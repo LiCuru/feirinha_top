@@ -533,9 +533,14 @@ class GrupoRepasseService {
         return Promise.all(lotes.map((l) => this.serializarLote(l.id, viewerId)));
     }
     /** Lotes DO produtor logado (visão pessoal — é aqui que ele confirma). */
-    static async meus(produtorId) {
+    static async meus(produtorId, grupoId = null) {
+        // Repasses são assunto da lente de GRUPO: sem contexto de grupo não há
+        // o que listar (a lente pessoal não mostra nada de grupo), e com
+        // contexto a lista é só dos lotes DAQUELE grupo para este usuário.
+        if (!grupoId)
+            return [];
         const lotes = await prismaClient_1.prisma.grupoRepasseLote.findMany({
-            where: { produtor_id: produtorId },
+            where: { produtor_id: produtorId, grupo_id: grupoId },
             orderBy: { pago_em: 'desc' },
             take: 60,
             select: { id: true },

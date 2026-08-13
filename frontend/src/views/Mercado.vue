@@ -840,6 +840,45 @@
             </n-space>
           </n-alert>
 
+          <!-- Filtro de período — mesmo idioma de Minhas finanças e do
+               histórico de entregas: presets + dois pickers, recorte no
+               cliente. A data efetiva é a mesma das finanças (pago ??
+               criação), então os dois concordam sobre o que é "julho".
+               Fora do v-if de loading para o picker não desmontar no meio
+               de uma seleção. -->
+          <div class="hist-filtro">
+            <div class="filtro-presets">
+              <n-button size="small" :type="vendasPreset === '7' ? 'primary' : 'default'" @click="aplicarVendasPreset(7)">7 dias</n-button>
+              <n-button size="small" :type="vendasPreset === '30' ? 'primary' : 'default'" @click="aplicarVendasPreset(30)">30 dias</n-button>
+              <n-button size="small" :type="vendasPreset === 'all' ? 'primary' : 'default'" @click="aplicarVendasPreset('all')">Tudo</n-button>
+            </div>
+            <div class="filtro-datas">
+              <n-date-picker
+                v-model:value="vendasFromDate"
+                type="date"
+                size="small"
+                clearable
+                input-readonly
+                format="dd/MM/yyyy"
+                placeholder="Início"
+                style="flex: 1;"
+                @update:value="onVendasDateChange"
+              />
+              <span class="filtro-sep">→</span>
+              <n-date-picker
+                v-model:value="vendasToDate"
+                type="date"
+                size="small"
+                clearable
+                input-readonly
+                format="dd/MM/yyyy"
+                placeholder="Fim"
+                style="flex: 1;"
+                @update:value="onVendasDateChange"
+              />
+            </div>
+          </div>
+
           <div class="status-filter-row">
             <n-tag
               v-for="opt in vendasFilterOptions"
@@ -856,8 +895,22 @@
           </div>
 
           <n-spin v-if="loadingPedidos" />
-          <n-empty v-else-if="vendasFiltradas.length === 0" :description="vendasStatusFiltro ? 'Nenhuma venda nesse status' : 'Nenhuma venda ainda'" />
+          <n-empty
+            v-else-if="vendasFiltradas.length === 0"
+            :description="vendasStatusFiltro
+              ? 'Nenhuma venda nesse status'
+              : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
+          />
           <div v-else class="lista">
+            <!-- Contador do recorte (período + status) — mesmo papel do
+                 contador do histórico de entregas: quantas vendas e quanto
+                 dinheiro estão no que os filtros deixaram visível. -->
+            <div class="entregas-contador">
+              <strong>{{ vendasFiltradas.length }}</strong>
+              {{ vendasFiltradas.length === 1 ? 'venda' : 'vendas' }}
+              <span class="contador-sep">·</span>
+              <strong>{{ formatBRL(totalVendasRecorte) }}</strong> no recorte
+            </div>
             <!--
               Same batch layout as "Compras feitas": each sale is one Compra
               (a batch of units bought together by one buyer). The header is the
@@ -4186,14 +4239,56 @@ function vendaNoFiltro(c: Compra, valor: string): boolean {
   if (valor === 'pending') return c.status === 'pending' && !c.pix?.comprovante
   return c.status === valor
 }
+// ── Período das vendas — mesmo idioma de Minhas finanças e do histórico de
+// entregas: presets + dois pickers, recorte todo no cliente sobre a lista já
+// carregada. Default "Tudo", para o uso operacional (pedidos recentes
+// esperando separar/conferir/entregar) não mudar em nada.
+type VendasPreset = '7' | '30' | 'all' | 'custom'
+const vendasPreset = ref<VendasPreset>('all')
+const vendasFromDate = ref<number | null>(null)
+const vendasToDate = ref<number | null>(null)
+function aplicarVendasPreset(p: 7 | 30 | 'all') {
+  if (p === 'all') {
+    vendasPreset.value = 'all'
+    vendasFromDate.value = null
+    vendasToDate.value = null
+  } else {
+    vendasPreset.value = String(p) as VendasPreset
+    const end = new Date(); end.setHours(0, 0, 0, 0)
+    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (p - 1))
+    vendasFromDate.value = start.getTime()
+    vendasToDate.value = end.getTime()
+  }
+}
+function onVendasDateChange() {
+  vendasPreset.value = (vendasFromDate.value || vendasToDate.value) ? 'custom' : 'all'
+}
+// Período primeiro: os chips de status contam sobre este recorte. A data
+// efetiva é a MESMA que as finanças usam (pago ?? criação), então "30 dias"
+// aqui contém exatamente as vendas que o resumo conta na mesma janela.
+const vendasPeriodo = computed(() => {
+  const from = vendasFromDate.value
+  const to = vendasToDate.value
+  if (from == null && to == null) return vendas.value
+  const DIA = 24 * 60 * 60 * 1000
+  return vendas.value.filter((c) => {
+    const t = new Date(c.workflow?.pago?.at ?? c.criado_em).getTime()
+    return (from == null || t >= from) && (to == null || t < to + DIA)
+  })
+})
 const vendasFilterOptions = computed(() => VENDAS_STATUS_OPTIONS.map((o) => ({
   ...o,
-  count: o.value == null ? vendas.value.length : vendas.value.filter((c) => vendaNoFiltro(c, o.value!)).length,
+  count: o.value == null ? vendasPeriodo.value.length : vendasPeriodo.value.filter((c) => vendaNoFiltro(c, o.value!)).length,
 })))
 const vendasFiltradas = computed(() => {
-  if (!vendasStatusFiltro.value) return vendas.value
-  return vendas.value.filter((c) => vendaNoFiltro(c, vendasStatusFiltro.value!))
+  if (!vendasStatusFiltro.value) return vendasPeriodo.value
+  return vendasPeriodo.value.filter((c) => vendaNoFiltro(c, vendasStatusFiltro.value!))
 })
+// Contador do recorte (período + status): quantas vendas e quanto dinheiro —
+// mesmo papel do contador do histórico de entregas.
+const totalVendasRecorte = computed(() =>
+  vendasFiltradas.value.reduce((s, c) => s + (c.total ?? 0), 0),
+)
 
 // ── Audit modal — opens on row click, shows every workflow step that fired ─
 const showAuditoria = ref(false)

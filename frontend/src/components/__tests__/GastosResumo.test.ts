@@ -67,12 +67,18 @@ const LANC_FRETE = {
     id: 'atv3', tipo: 'gasto', nome: 'caminhão', categoria: 'Frete',
     processo_rotulo: null, processo_data: null, valor: 25, data_atividade: null,
 }
+// Venda com as compras discriminadas — uma linha por compra no drawer,
+// mesmo idioma da face "minhas" da lente de grupo.
+const VENDA_PRODUTO = {
+    produto_id: 'pv1', titulo: 'Tomate fresco', unidades: 3, receita: 60,
+    compras: [{ compra_id: 'e1111111-0000-0000-0000-000000000000', data: '2026-08-03T12:00:00.000Z', quantidade: 3, receita: 60 }],
+}
 const RESUMO = {
     total_geral: 65, total_earned: 140, from: null, to: null,
     por_especie: [{
         especie_id: 'esp1', especie_nome: 'Solanum lycopersicum', especie_nome_popular: 'Tomate',
         produto_artesanal_id: null, total: 30, count: 1, earned: 100,
-        processos: [PROCESSO], vendas: [], atividades: [LANC_ESPECIE],
+        processos: [PROCESSO], vendas: [VENDA_PRODUTO], atividades: [LANC_ESPECIE],
     }],
     atividades: [LANC_FEIRA_NOVA, LANC_FEIRA_LEGADA, LANC_FRETE],
 }
@@ -98,7 +104,8 @@ async function mountResumo(): Promise<{ wrapper: VueWrapper; state: any }> {
 }
 
 const MINHA_PARTE_VAZIA = {
-    produtos: [], totais: { vendido: 0, quinhao: 0, grupo: 0, plataforma: 0 },
+    produtos: [], totais: { vendido: 0, quinhao: 0, grupo: 0, plataforma: 0, gastos: 0, saldo: 0 },
+    gastos_sobrepostos: false,
     entregas: [], totais_entregas: { recebido: 0, a_receber: 0 },
 }
 
@@ -260,13 +267,15 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
     const MINHA_PARTE = {
         produtos: [{
             post_id: 'p1111111-0000-0000-0000-000000000000', titulo: 'Queijo colonial', unidades: 2,
-            vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0,
+            vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0, gastos_producao: 12, saldo: 22,
+            imagens: ['https://x/queijo.jpg'],
             compras: [{
                 compra_id: 'd1111111-0000-0000-0000-000000000000', data: '2026-08-09T12:00:00.000Z',
                 quantidade: 2, vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0,
             }],
         }],
-        totais: { vendido: 40, quinhao: 34, grupo: 6, plataforma: 0 },
+        totais: { vendido: 40, quinhao: 34, grupo: 6, plataforma: 0, gastos: 12, saldo: 22 },
+        gastos_sobrepostos: false,
         entregas: [
             { compra_id: 'd2222222-0000-0000-0000-000000000000', data: '2026-08-08T12:00:00.000Z', valor: 5, pago: true },
             { compra_id: 'd3333333-0000-0000-0000-000000000000', data: '2026-08-07T12:00:00.000Z', valor: 7, pago: false },
@@ -317,32 +326,52 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/resumo-minha-parte')
             // Título acompanha a face ativa.
             expect(wrapper.find('.titulo-sticky-texto').text()).toBe('Minhas finanças')
-            // Totais: vendido · para o grupo · meu quinhão, no idioma do
-            // cabeçalho de período da tela.
+            // Totais em duas linhas: a divisão da venda e, embaixo, a economia
+            // pessoal do produtor (gastos contados + saldo), como na lente
+            // pessoal.
             const caps = wrapper.findAll('.resumo-total .resumo-cap').map((c) => c.text())
-            expect(caps).toEqual(['Vendido', 'Para o grupo', 'Meu quinhão'])
+            expect(caps).toEqual(['Vendido', 'Para o grupo', 'Meu quinhão', 'Gastos', 'Saldo'])
             const cols = wrapper.findAll('.resumo-total .resumo-col strong')
-            expect(cols.map((c) => c.text())).toEqual([brl(40), brl(6), brl(34)])
+            expect(cols.map((c) => c.text())).toEqual([brl(40), brl(6), brl(34), brl(12), brl(22)])
+            // Saldo positivo (34 − 12) em verde.
+            expect(cols[4].classes()).toContain('val-earn')
 
             // Uma LINHA POR PRODUTO no idioma das linhas de espécie: título,
             // contagem de unidades, barras e totais rotulados.
             const linha = wrapper.find('.especie-row')
             expect(linha.find('.especie-titulo').text()).toBe('Queijo colonial')
             expect(linha.find('.especie-sci').text()).toBe('2 unidades vendidas')
+            // Duas linhas de totais no produto: a divisão da venda e a
+            // economia pessoal (gastos + saldo), como na lente pessoal.
             const capsProduto = linha.findAll('.totais-cap').map((c) => c.text())
-            expect(capsProduto).toEqual(['Vendido', 'Grupo', 'Quinhão'])
+            expect(capsProduto).toEqual(['Vendido', 'Grupo', 'Quinhão', 'Gastos', 'Saldo'])
 
-            // Barras: grupo (vermelha) × quinhão (verde), escala pelo maior
-            // produto (40) — 6/40 → 15% e 34/40 → 85%, somando a venda inteira.
+            // Barras: grupo × quinhão (a divisão) e gasto × saldo (a economia
+            // pessoal), escala pelo maior valor (40) — 6/40 → 15%, 34/40 →
+            // 85%, 12/40 → 30% e saldo 22/40 → 55%.
             const barras = linha.findAll('.bar-linha')
-            expect(barras).toHaveLength(2)
-            expect(barras.map((b) => b.find('.bar-rotulo').text())).toEqual(['Grupo', 'Quinhão'])
+            expect(barras).toHaveLength(4)
+            expect(barras.map((b) => b.find('.bar-rotulo').text())).toEqual(['Grupo', 'Quinhão', 'Gasto', 'Saldo'])
             const fillGrupo = barras[0].find('.bar-fill')
             expect(fillGrupo.classes()).toContain('bar-gasto')
             expect(fillGrupo.attributes('style')).toContain('width: 15%')
             const fillQuinhao = barras[1].find('.bar-fill')
             expect(fillQuinhao.classes()).toContain('bar-earn')
             expect(fillQuinhao.attributes('style')).toContain('width: 85%')
+            const fillGasto = barras[2].find('.bar-fill')
+            expect(fillGasto.classes()).toContain('bar-gasto')
+            expect(fillGasto.attributes('style')).toContain('width: 30%')
+            const fillSaldo = barras[3].find('.bar-fill')
+            expect(fillSaldo.classes()).toContain('bar-earn')
+            expect(fillSaldo.attributes('style')).toContain('width: 55%')
+
+            // Sem sobreposição de produção no fixture — nada de aviso.
+            expect(wrapper.find('.minha-parte-aviso').exists()).toBe(false)
+
+            // Foto do anúncio no card do produto (o carrossel com loop duplica
+            // slides — basta A foto estar lá).
+            const srcs = linha.findAll('.planta-carousel-slide img').map((i) => i.attributes('src'))
+            expect(srcs).toContain('https://x/queijo.jpg')
 
             // As compras discriminadas vivem no "Detalhes" colapsável — mesmo
             // gesto das linhas de espécie da lente pessoal.
@@ -584,6 +613,62 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
         // Sem custo real ainda, o saldo do pedido é o frete recebido inteiro.
         const saldo = modal.querySelector('.frete-saldo strong')!
         expect(saldo.textContent!.trim()).toBe(brl(12))
+    })
+})
+
+describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
+    it('lists one line per compra inside the venda drawer', async () => {
+        const { wrapper } = await mountResumo()
+        // Abre o "Detalhes" da linha da espécie…
+        await wrapper.findAll('.processos-toggle')[0].trigger('click')
+        await nextTick()
+        // …e o drawer da venda (o header com a badge "vendas").
+        const vendaHeader = wrapper.findAll('.proc-header').find((h) => h.find('.proc-venda').exists())!
+        expect(vendaHeader).toBeDefined()
+        await vendaHeader.trigger('click')
+        await nextTick()
+
+        const linhas = wrapper.findAll('.venda-compra-linha')
+        expect(linhas).toHaveLength(1)
+        expect(linhas[0].text()).toContain('Pedido #e1111111')
+        expect(linhas[0].text()).toContain('3×')
+        expect(linhas[0].find('.val-earn').text()).toBe(brl(60))
+    })
+
+    it('a produto sold without species link gets its own bar-graph row', async () => {
+        // Antes, vendas sem vínculo desabavam todas num "outros produtos" só.
+        const PROD_ROW = {
+            especie_id: null, especie_nome: null, especie_nome_popular: 'Mel da serra',
+            produto_artesanal_id: null, produto_row_id: 'pv9',
+            // Sem produção fotografável: o backend cai nas fotos do anúncio.
+            imagens: ['https://x/mel.jpg'], imagem_url: 'https://x/mel.jpg',
+            total: 0, count: 0, earned: 45,
+            processos: [], atividades: [],
+            vendas: [{ produto_id: 'pv9', titulo: 'Mel da serra', unidades: 1, receita: 45, compras: [] }],
+        }
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, por_especie: [...RESUMO.por_especie, PROD_ROW] })
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+        const { wrapper } = await mountResumo()
+
+        const linha = wrapper.findAll('.especie-row').find((r) => r.find('.especie-titulo').text() === 'Mel da serra')!
+        expect(linha).toBeDefined()
+        expect(linha.find('.especie-sci').text()).toBe('produto do mercado')
+        // As fotos do anúncio alimentam o carrossel da linha.
+        const srcs = linha.findAll('.planta-carousel-slide img').map((i) => i.attributes('src'))
+        expect(srcs).toContain('https://x/mel.jpg')
+        // Barras completas, como qualquer linha de espécie.
+        expect(linha.findAll('.bar-linha')).toHaveLength(3)
+        expect(linha.findAll('.bar-linha')[2].find('.bar-fill').classes()).toContain('bar-earn')
+        // Sem espécie/PA não há onde pendurar lançamentos manuais — os botões
+        // "+ Gasto/+ Ganho" da linha não aparecem.
+        await linha.find('.processos-toggle').trigger('click')
+        await nextTick()
+        expect(linha.find('.atv-add-row').exists()).toBe(false)
     })
 })
 

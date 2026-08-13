@@ -43,9 +43,9 @@
                     </template>
                 </n-tab-pane>
                 <!-- Repasses do grupo — its own tab immediately right of Finanças.
-                     Shown in group lens (admins manage the rateio Pix) or when a
-                     produtor in personal lens has repasses to confirm; hidden for
-                     solo users with nothing to do with it. -->
+                     SÓ na lente de grupo: repasses são a relação do membro com
+                     aquele grupo (partição das finanças); a lente pessoal não
+                     tem a aba. -->
                 <n-tab-pane v-if="mostrarRepasses" name="repasses">
                     <template #tab>
                         <n-icon :size="20" title="Repasses do grupo" style="vertical-align: middle;">
@@ -3051,22 +3051,18 @@ function onSubTabChange(name: string | number) {
     router.push({ name: target })
 }
 
-// Whether to show the Repasses tab. Group lens (admins manage the rateio) shows
-// it synchronously; in personal lens it appears only when the produtor actually
-// has repasses to confirm — so it "some sozinho" for solo users, matching how
-// RepassesGrupo self-hid when it lived inside the Finanças tab.
-const temRepassesPessoais = ref(false)
-const mostrarRepasses = computed(() => !!grupoContexto.value?.id || temRepassesPessoais.value)
-onMounted(async () => {
-    if (grupoContexto.value?.id) return  // group lens already shows the tab
-    try {
-        const r = await api.get('/auth/repasses-lote/meus')
-        if (r.ok) {
-            const lotes = await r.json()
-            temRepassesPessoais.value = Array.isArray(lotes) && lotes.length > 0
-        }
-    } catch { /* non-fatal: tab simply stays hidden */ }
-})
+// Whether to show the Repasses tab: SÓ na lente de grupo. Repasses são a
+// relação do membro com um grupo específico — a lente pessoal não mostra nada
+// de grupo (regra de partição das finanças), então a aba nem existe lá; quem
+// tem repasse a confirmar troca para a lente do grupo em questão.
+const mostrarRepasses = computed(() => !!grupoContexto.value?.id)
+// Deep link /repasses fora da lente de grupo cai em Plantas em vez de numa
+// aba que não existe.
+watch([mostrarRepasses, activeSubTab], () => {
+    if (activeSubTab.value === 'repasses' && !mostrarRepasses.value) {
+        router.replace({ name: 'plantas' })
+    }
+}, { immediate: true })
 // Sideways swipe between the sub-tabs — same gesture Mercado uses for
 // Comprar/Vender, just route-driven here. Capture-phase listener so it
 // pre-empts TopMenu's bubble-phase route swipe. Order MUST mirror the strip

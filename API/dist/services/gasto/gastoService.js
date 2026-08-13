@@ -542,7 +542,22 @@ class GastoService {
                         { planta_ou_semente: { grupo_id: grupoId } },
                     ],
                 }
-                : { created_by: userId, deleted: false },
+                : {
+                    created_by: userId,
+                    deleted: false,
+                    // Lente pessoal SEM NADA de grupo: gasto pendurado em
+                    // processo do grupo é contabilidade do grupo — vive no
+                    // ledger de Nossas Finanças e na face "minhas" da lente
+                    // dele, nunca aqui.
+                    NOT: {
+                        OR: [
+                            { plantio: { grupo_id: { not: null } } },
+                            { colheita: { grupo_id: { not: null } } },
+                            { processamento: { grupo_id: { not: null } } },
+                            { planta_ou_semente: { grupo_id: { not: null } } },
+                        ],
+                    },
+                },
             orderBy: [{ data_gasto: { sort: 'asc', nulls: 'last' } }, { created_at: 'asc' }],
             select: {
                 id: true,
@@ -583,12 +598,13 @@ class GastoService {
         const round = (n) => Math.round(n * 1e4) / 1e4;
         const SEM_ESPECIE = '__sem_especie__';
         const porEspecie = new Map();
-        const ensureEsp = (key, especieId, nome, popular, produtoArtesanalId = null) => {
+        const ensureEsp = (key, especieId, nome, popular, produtoArtesanalId = null, produtoRowId = null) => {
             let e = porEspecie.get(key);
             if (!e) {
                 e = {
                     especie_id: especieId, especie_nome: nome, especie_nome_popular: popular,
                     produto_artesanal_id: produtoArtesanalId,
+                    produto_row_id: produtoRowId,
                     total: 0, count: 0, processos: new Map(), earned: 0, vendas: new Map(),
                     atividades: [],
                 };
@@ -697,13 +713,16 @@ class GastoService {
         const vendaRows = await prismaClient_1.prisma.compraProduto.findMany({
             where: grupoPostIds
                 ? { post_id: { in: grupoPostIds }, compra: { status: { in: EARNING_STATUS } } }
-                : { compra: { usuario_vendedor_id: userId, status: { in: EARNING_STATUS } } },
+                // Lente pessoal: SÓ vendas feitas como pessoa (compra sem
+                // grupo). Vendas sob a marca de um grupo — mesmo com este
+                // usuário como vendedor — pertencem à lente do grupo.
+                : { compra: { usuario_vendedor_id: userId, grupo_vendedor_id: null, status: { in: EARNING_STATUS } } },
             select: {
                 post_id: true,
                 quantidade: true,
                 preco_unitario_snapshot: true,
                 titulo_snapshot: true,
-                compra: { select: { paid_at: true, timestamp: true } },
+                compra: { select: { id: true, paid_at: true, timestamp: true } },
             },
         });
         const inRangeSale = (c) => {
@@ -832,9 +851,23 @@ class GastoService {
                 continue;
             const receita = Number(v.preco_unitario_snapshot) * v.quantidade;
             const agg = salesByProduct.get(v.post_id)
-                ?? { produto_id: v.post_id, titulo: v.titulo_snapshot ?? 'Produto', unidades: 0, receita: 0 };
+                ?? { produto_id: v.post_id, titulo: v.titulo_snapshot ?? 'Produto', unidades: 0, receita: 0, compras: [] };
             agg.unidades += v.quantidade;
             agg.receita += receita;
+            // Variantes do mesmo produto na mesma compra fundem numa linha.
+            const linha = agg.compras.find((l) => l.compra_id === v.compra.id);
+            if (linha) {
+                linha.quantidade += v.quantidade;
+                linha.receita = round(linha.receita + receita);
+            }
+            else {
+                agg.compras.push({
+                    compra_id: v.compra.id,
+                    data: v.compra.paid_at ?? v.compra.timestamp,
+                    quantidade: v.quantidade,
+                    receita: round(receita),
+                });
+            }
             salesByProduct.set(v.post_id, agg);
         }
         // Resolve each sold product → species (or produto artesanal) via its
@@ -875,12 +908,21 @@ class GastoService {
         // Fold per-product sales into their species (or produto artesanal) group.
         for (const sale of salesByProduct.values()) {
             const pe = prodEspecie.get(sale.produto_id) ?? { especie_id: null, nome: null, popular: null, pa_id: null, pa_nome: null };
-            const ekey = pe.pa_id ? `pa:${pe.pa_id}` : (pe.especie_id ?? SEM_ESPECIE);
+            // Venda sem espécie nem produto artesanal: linha PRÓPRIA por
+            // produto (com barras), em vez do balaio "outros produtos" — que
+            // segue existindo só para gastos sem espécie.
+            const ekey = pe.pa_id ? `pa:${pe.pa_id}` : (pe.especie_id ?? `prod:${sale.produto_id}`);
             const eAgg = pe.pa_id
                 ? ensureEsp(ekey, null, null, pe.pa_nome ?? 'Produto artesanal', pe.pa_id)
-                : ensureEsp(ekey, pe.especie_id, pe.nome, pe.popular);
+                : pe.especie_id
+                    ? ensureEsp(ekey, pe.especie_id, pe.nome, pe.popular)
+                    : ensureEsp(ekey, null, null, sale.titulo, null, sale.produto_id);
             eAgg.earned += sale.receita;
-            eAgg.vendas.set(sale.produto_id, { ...sale, receita: round(sale.receita) });
+            eAgg.vendas.set(sale.produto_id, {
+                ...sale,
+                receita: round(sale.receita),
+                compras: [...sale.compras].sort((a, b) => b.data.getTime() - a.data.getTime()),
+            });
         }
         // ── Manual entries ("+ Atividade") ───────────────────────────────────────
         // Species-attached entries (especie_id set) fold into that species'
@@ -1038,10 +1080,50 @@ class GastoService {
                     fotosPorPa.set(pa.id, lista);
             }
         }
+        // Fallback: linha SEM foto de produção (plantas da espécie / produto
+        // artesanal) usa as fotos do ANÚNCIO vendido nela — cobre tanto a
+        // espécie cujas plantas não têm foto quanto as linhas por-produto
+        // (produto_row_id), que nunca têm produção fotografável.
+        const fotosPorProduto = new Map();
+        const linhasSemFotoProducao = por_especie.filter((e) => {
+            const producao = e.produto_artesanal_id
+                ? (fotosPorPa.get(e.produto_artesanal_id) ?? []).length
+                : e.especie_id ? (fotosPorEspecie.get(e.especie_id) ?? []).length : 0;
+            return !producao && e.vendas.length > 0;
+        });
+        const produtoIdsFoto = [...new Set(linhasSemFotoProducao.flatMap((e) => e.vendas.map((v) => v.produto_id)))];
+        if (produtoIdsFoto.length) {
+            const prods = await prismaClient_1.prisma.produtoVenda.findMany({
+                where: { id: { in: produtoIdsFoto } },
+                select: {
+                    id: true,
+                    imagens: {
+                        where: { deleted: false },
+                        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                        take: MAX_FOTOS_POR_LINHA,
+                        select: { imagem: { select: { imagem_url: true } } },
+                    },
+                },
+            });
+            for (const p of prods) {
+                const lista = p.imagens.map((pi) => pi.imagem?.imagem_url).filter((u) => !!u);
+                if (lista.length)
+                    fotosPorProduto.set(p.id, lista);
+            }
+        }
         const por_especie_com_foto = por_especie.map((e) => {
-            const imagens = e.produto_artesanal_id
+            let imagens = e.produto_artesanal_id
                 ? fotosPorPa.get(e.produto_artesanal_id) ?? []
                 : e.especie_id ? fotosPorEspecie.get(e.especie_id) ?? [] : [];
+            if (!imagens.length) {
+                imagens = [];
+                for (const v of e.vendas) {
+                    for (const url of fotosPorProduto.get(v.produto_id) ?? []) {
+                        if (imagens.length < MAX_FOTOS_POR_LINHA && !imagens.includes(url))
+                            imagens.push(url);
+                    }
+                }
+            }
             return { ...e, imagens, imagem_url: imagens[0] ?? null };
         });
         const total_geral = round(por_especie.reduce((s, e) => s + e.total, 0) + atividadesGasto);
@@ -1151,7 +1233,7 @@ class GastoService {
                 const data = c.paid_at ?? c.timestamp;
                 entradas.forEach(([postId, e], i) => {
                     const prod = porProduto.get(postId)
-                        ?? { post_id: postId, titulo: e.titulo, unidades: 0, vendido: 0, quinhao: null, parte_grupo: null, parte_plataforma: null, compras: [] };
+                        ?? { post_id: postId, titulo: e.titulo, unidades: 0, vendido: 0, quinhao: null, parte_grupo: null, parte_plataforma: null, gastos_producao: 0, saldo: 0, imagens: [], compras: [] };
                     prod.unidades += e.quantidade;
                     prod.vendido = round(prod.vendido + e.bruto);
                     if (quinhoes)
@@ -1180,6 +1262,119 @@ class GastoService {
         // Maior venda primeiro — mesma ideia da ordenação padrão por peso
         // financeiro das linhas de espécie.
         const produtos = [...porProduto.values()].sort((a, b) => b.vendido - a.vendido);
+        // ── Gastos da MINHA produção de origem — CONTADOS nos totais ─────
+        // Segue o vínculo de proveniência do anúncio (processamento → colheita
+        // → plantio) e soma os gastos QUE EU REGISTREI (created_by) nos
+        // processos dessa cadeia — inclusive processos do GRUPO: quem define
+        // "de quem é o gasto" é o created_by, a mesma regra da lente pessoal
+        // (que também não restringe por grupo). Os gastos de OUTROS membros no
+        // mesmo processo ficam de fora desta face (são deles) e continuam no
+        // ledger de Nossas Finanças. Entram na contabilidade da face como na
+        // lente pessoal: filtrados pelo MESMO período (data_gasto ??
+        // created_at) e somados num saldo (quinhão − gastos). Como um mesmo
+        // plantio pode abastecer mais de um anúncio, o gasto aparece na linha
+        // de CADA produto que ele alimenta, mas os TOTAIS contam cada gasto
+        // UMA vez (gastos_sobrepostos avisa o front quando as linhas superam
+        // o total).
+        let gastosSobrepostos = false;
+        let totalGastos = 0;
+        if (produtos.length) {
+            const posts = await prismaClient_1.prisma.produtoVenda.findMany({
+                where: { id: { in: produtos.map((p) => p.post_id) } },
+                select: {
+                    id: true,
+                    plantio: { select: { id: true, grupo_id: true } },
+                    colheita: { select: { id: true, grupo_id: true, plantio: { select: { id: true, grupo_id: true } } } },
+                    processamento: { select: { id: true, grupo_id: true, colheita: { select: { id: true, grupo_id: true, plantio: { select: { id: true, grupo_id: true } } } } } },
+                    // Fotos do anúncio — o card do produto na face "minhas"
+                    // é o produto à venda, então a foto é a dele.
+                    imagens: {
+                        where: { deleted: false },
+                        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                        take: 8,
+                        select: { imagem: { select: { imagem_url: true } } },
+                    },
+                },
+            });
+            const fotosPorPost = new Map(posts.map((p) => [
+                p.id,
+                p.imagens.map((pi) => pi.imagem?.imagem_url).filter((u) => !!u),
+            ]));
+            for (const p of produtos) {
+                p.imagens = fotosPorPost.get(p.post_id) ?? [];
+            }
+            // processo (tipo:id) → anúncios que ele abastece. Um plantio pode
+            // alimentar mais de um produto — o gasto aparece nos dois, e a
+            // nota no front avisa da sobreposição. Processos do grupo entram
+            // na cadeia: o recorte de dono é o created_by do GASTO, não o
+            // dono do processo.
+            const alvoParaPosts = new Map();
+            const addAlvo = (tipo, proc, postId) => {
+                if (!proc)
+                    return;
+                const key = `${tipo}:${proc.id}`;
+                const lista = alvoParaPosts.get(key) ?? [];
+                if (!lista.includes(postId))
+                    lista.push(postId);
+                alvoParaPosts.set(key, lista);
+            };
+            for (const post of posts) {
+                addAlvo('plantio', post.plantio, post.id);
+                addAlvo('colheita', post.colheita, post.id);
+                addAlvo('plantio', post.colheita?.plantio, post.id);
+                addAlvo('processamento', post.processamento, post.id);
+                addAlvo('colheita', post.processamento?.colheita, post.id);
+                addAlvo('plantio', post.processamento?.colheita?.plantio, post.id);
+            }
+            if (alvoParaPosts.size) {
+                const idsPorTipo = { plantio: [], colheita: [], processamento: [] };
+                for (const key of alvoParaPosts.keys()) {
+                    const [tipo, id] = key.split(':');
+                    idsPorTipo[tipo].push(id);
+                }
+                const gastosRows = await prismaClient_1.prisma.gasto.findMany({
+                    where: {
+                        deleted: false,
+                        created_by: userId,
+                        OR: [
+                            ...(idsPorTipo.plantio.length ? [{ plantio_id: { in: idsPorTipo.plantio } }] : []),
+                            ...(idsPorTipo.colheita.length ? [{ colheita_id: { in: idsPorTipo.colheita } }] : []),
+                            ...(idsPorTipo.processamento.length ? [{ processamento_id: { in: idsPorTipo.processamento } }] : []),
+                        ],
+                    },
+                    select: { valor: true, data_gasto: true, created_at: true, plantio_id: true, colheita_id: true, processamento_id: true },
+                });
+                const porPost = new Map();
+                for (const g of gastosRows) {
+                    // Mesmo recorte de período da lente pessoal: data_gasto
+                    // quando existe, senão o registro.
+                    if (!inRange((g.data_gasto ?? g.created_at).getTime()))
+                        continue;
+                    const key = g.plantio_id
+                        ? `plantio:${g.plantio_id}`
+                        : g.colheita_id
+                            ? `colheita:${g.colheita_id}`
+                            : g.processamento_id ? `processamento:${g.processamento_id}` : null;
+                    if (!key)
+                        continue;
+                    const posts = alvoParaPosts.get(key) ?? [];
+                    if (!posts.length)
+                        continue;
+                    totalGastos = round(totalGastos + Number(g.valor));
+                    if (posts.length > 1)
+                        gastosSobrepostos = true;
+                    for (const postId of posts) {
+                        porPost.set(postId, round((porPost.get(postId) ?? 0) + Number(g.valor)));
+                    }
+                }
+                for (const p of produtos) {
+                    p.gastos_producao = porPost.get(p.post_id) ?? 0;
+                }
+            }
+        }
+        for (const p of produtos) {
+            p.saldo = round((p.quinhao ?? 0) - p.gastos_producao);
+        }
         // ── Minhas entregas na cidade ────────────────────────────────────
         // Entregas que EU fiz (ator do último evento 'entregar') ou cujo
         // repasse de entrega já foi pago A MIM. Datadas pela ENTREGA, não
@@ -1229,7 +1424,10 @@ class GastoService {
                 quinhao: round(totais.quinhao),
                 grupo: round(totais.grupo),
                 plataforma: round(totais.plataforma),
+                gastos: round(totalGastos),
+                saldo: round(totais.quinhao - totalGastos),
             },
+            gastos_sobrepostos: gastosSobrepostos,
             entregas,
             totais_entregas: { recebido: round(totaisEntregas.recebido), a_receber: round(totaisEntregas.a_receber) },
             from: opts.from ?? null,

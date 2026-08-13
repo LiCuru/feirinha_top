@@ -858,7 +858,13 @@ const meusRepasses = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await grupoRepasseService_1.GrupoRepasseService.meus(userId));
+        // Escopo pela lente: os lotes listados são os do grupo do contexto ativo.
+        // Sem contexto (lente pessoal) o service devolve [] — repasses não
+        // existem fora da lente de grupo. O header basta como escopo: a query é
+        // sempre produtor_id = userId, então só se vê o que é SEU naquele grupo.
+        const raw = req.headers['x-grupo-contexto'];
+        const grupoId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+        res.json(await grupoRepasseService_1.GrupoRepasseService.meus(userId, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

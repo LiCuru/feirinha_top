@@ -608,7 +608,13 @@ export const rejeitarComprovanteRepasse = async (req: Request, res: Response): P
 export const meusRepasses = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await GrupoRepasseService.meus(userId));
+    // Escopo pela lente: os lotes listados são os do grupo do contexto ativo.
+    // Sem contexto (lente pessoal) o service devolve [] — repasses não
+    // existem fora da lente de grupo. O header basta como escopo: a query é
+    // sempre produtor_id = userId, então só se vê o que é SEU naquele grupo.
+    const raw = req.headers['x-grupo-contexto'];
+    const grupoId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+    res.json(await GrupoRepasseService.meus(userId, grupoId));
   } catch (e) { handleServiceError(e, res); }
 };
 

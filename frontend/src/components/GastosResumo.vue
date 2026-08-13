@@ -69,6 +69,24 @@
                             <strong class="val-earn">{{ brl(minhaParte.totais.quinhao) }}</strong>
                         </span>
                     </div>
+                    <!-- Segunda linha: a economia pessoal do produtor — gastos
+                         da produção de origem (contados, mesmo período) e o
+                         saldo (quinhão − gastos), como na lente pessoal. -->
+                    <div class="resumo-total minha-parte-total2">
+                        <span class="resumo-col">
+                            <span class="resumo-cap">Gastos</span>
+                            <strong class="val-gasto">{{ brl(minhaParte.totais.gastos) }}</strong>
+                        </span>
+                        <span class="resumo-col resumo-col-right">
+                            <span class="resumo-cap">Saldo</span>
+                            <strong :class="minhaParte.totais.saldo < 0 ? 'val-gasto' : 'val-earn'">{{ brl(minhaParte.totais.saldo) }}</strong>
+                        </span>
+                    </div>
+                    <div v-if="minhaParte.gastos_sobrepostos" class="minha-producao-sub minha-parte-aviso">
+                        Uma mesma produção abastece mais de um produto: o gasto
+                        aparece na linha de cada um, mas os totais acima contam
+                        cada gasto uma vez.
+                    </div>
 
                     <!-- Uma linha por PRODUTO, no idioma das linhas de espécie
                          da lente pessoal: título, barras (grupo × quinhão),
@@ -81,10 +99,25 @@
                                 <div class="especie-sci">{{ p.unidades }} {{ p.unidades === 1 ? 'unidade vendida' : 'unidades vendidas' }}</div>
                             </div>
 
-                            <!-- Barras: a divisão da venda deste produto —
-                                 grupo (vermelha) × quinhão (verde), escala
-                                 pelo maior produto para comparar a olho. -->
-                            <div v-if="p.parte_grupo != null || p.quinhao != null" class="especie-bars minha-parte-bars">
+                            <!-- Fotos do anúncio — mesmo carrossel das linhas
+                                 de espécie da lente pessoal. -->
+                            <n-carousel
+                                v-if="p.imagens?.length"
+                                :show-dots="p.imagens.length > 1"
+                                :show-arrow="p.imagens.length > 1"
+                                :autoplay="false"
+                                class="planta-carousel carousel-fit"
+                            >
+                                <div v-for="(url, i) in p.imagens" :key="i" class="planta-carousel-slide carousel-fit-slide">
+                                    <img :src="url" :alt="p.titulo" />
+                                </div>
+                            </n-carousel>
+
+                            <!-- Barras: a divisão da venda (grupo × quinhão) e
+                                 a economia pessoal (gasto × saldo), no idioma
+                                 das linhas de espécie — escala pelo maior
+                                 valor entre os produtos para comparar a olho. -->
+                            <div class="especie-bars minha-parte-bars">
                                 <div v-if="p.parte_grupo != null" class="bar-linha">
                                     <span class="bar-rotulo">Grupo</span>
                                     <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pctMinha(p.parte_grupo) + '%' }" /></div>
@@ -92,6 +125,14 @@
                                 <div v-if="p.quinhao != null" class="bar-linha">
                                     <span class="bar-rotulo">Quinhão</span>
                                     <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pctMinha(p.quinhao) + '%' }" /></div>
+                                </div>
+                                <div class="bar-linha">
+                                    <span class="bar-rotulo">Gasto</span>
+                                    <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pctMinha(p.gastos_producao) + '%' }" /></div>
+                                </div>
+                                <div class="bar-linha">
+                                    <span class="bar-rotulo">Saldo</span>
+                                    <div class="bar-track"><div class="bar-fill" :class="p.saldo < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pctMinha(Math.abs(p.saldo)) + '%', opacity: 0.55 }" /></div>
                                 </div>
                             </div>
 
@@ -109,6 +150,19 @@
                                     <span class="totais-cap">Quinhão</span>
                                     <strong v-if="p.quinhao != null" class="val-earn">{{ brl(p.quinhao) }}</strong>
                                     <span v-else>—</span>
+                                </span>
+                            </div>
+                            <!-- Segunda linha de totais: gastos da produção de
+                                 origem (mesmo período do filtro) e o saldo do
+                                 produtor — quinhão − gastos. -->
+                            <div class="especie-totais">
+                                <span class="totais-col">
+                                    <span class="totais-cap">Gastos</span>
+                                    <span class="val-gasto">{{ brl(p.gastos_producao) }}</span>
+                                </span>
+                                <span class="totais-col totais-col-right">
+                                    <span class="totais-cap">Saldo</span>
+                                    <strong :class="p.saldo < 0 ? 'val-gasto' : 'val-earn'">{{ brl(p.saldo) }}</strong>
                                 </span>
                             </div>
 
@@ -296,13 +350,14 @@
                      interno intacto. -->
                 <div class="especie-list">
                     <template v-for="linha in linhasOrdenadas" :key="linha.chave">
-                    <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.especie_id ?? e.produto_artesanal_id ?? 'sem'" class="especie-row">
+                    <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'" class="especie-row">
                         <!-- Nome popular como título, científico como subtítulo abaixo.
                              Produto-artesanal rows carry the product name as título
                              and identify themselves in the subtitle slot. -->
                         <div class="especie-nome">
                             <div class="especie-titulo">{{ e.especie_nome_popular || e.especie_nome || 'outros produtos' }}</div>
                             <div v-if="e.produto_artesanal_id" class="especie-sci">produto artesanal</div>
+                            <div v-else-if="e.produto_row_id" class="especie-sci">produto do mercado</div>
                             <div v-else-if="e.especie_nome_popular && e.especie_nome" class="especie-sci">{{ e.especie_nome }}</div>
                         </div>
 
@@ -365,7 +420,7 @@
                              records) so the "+ Gasto"/"+ Ganho" buttons inside
                              stay reachable for every species. -->
                         <n-collapse class="especie-processos-wrap">
-                            <n-collapse-item :name="'det-' + (e.especie_id ?? e.produto_artesanal_id ?? 'sem')">
+                            <n-collapse-item :name="'det-' + (e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem')">
                                 <template #header>
                                     <span class="processos-toggle">
                                         Detalhes{{ detalheLabel(e) ? ` (${detalheLabel(e)})` : '' }}
@@ -434,6 +489,15 @@
                                                 <div class="venda-line"><span>Unidades vendidas</span><span class="val-earn">{{ v.unidades }}</span></div>
                                                 <div class="venda-line"><span>Preço médio</span><span class="val-earn">{{ brl(v.receita / v.unidades) }}</span></div>
                                                 <div class="venda-line"><span>Total recebido</span><span class="val-earn">{{ brl(v.receita) }}</span></div>
+                                                <!-- As vendas discriminadas, uma linha por
+                                                     compra — mesmo idioma da face "minhas"
+                                                     da lente de grupo. -->
+                                                <div v-if="v.compras?.length" class="venda-compras">
+                                                    <div v-for="l in v.compras" :key="l.compra_id" class="venda-line venda-compra-linha">
+                                                        <span>{{ fmtDate(l.data) }} — Pedido #{{ l.compra_id.slice(0, 8) }} — {{ l.quantidade }}×</span>
+                                                        <span class="val-earn">{{ brl(l.receita) }}</span>
+                                                    </div>
+                                                </div>
                                             </div>
                                         </div>
                                     </n-collapse-item>
@@ -1146,13 +1210,17 @@ interface PorProcesso {
     total: number
     itens: GastoItem[]
 }
-interface VendaItem { produto_id: string; titulo: string; unidades: number; receita: number }
+interface VendaCompraLinha { compra_id: string; data: string; quantidade: number; receita: number }
+interface VendaItem { produto_id: string; titulo: string; unidades: number; receita: number; compras?: VendaCompraLinha[] }
 interface PorEspecie {
     especie_id: string | null
     especie_nome: string | null
     especie_nome_popular: string | null
     /** Set when this row is a produto artesanal (renders exactly like a species). */
     produto_artesanal_id: string | null
+    /** Set when this row is a produto vendido sem vínculo de espécie/PA — one
+     *  row per anúncio instead of the old "outros produtos" lump. */
+    produto_row_id?: string | null
     /** Row thumbnail: the produto's photo, or a planta of the species. */
     imagem_url?: string | null
     /** Row photos (produto's, or across the viewer's plantas of the species). */
@@ -1445,7 +1513,7 @@ interface LinhaOrdenada {
 const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
     const linhas: LinhaOrdenada[] = [
         ...(data.value?.por_especie ?? []).map((e) => ({
-            chave: 'esp-' + (e.especie_id ?? e.produto_artesanal_id ?? 'sem'),
+            chave: 'esp-' + (e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'),
             especie: e,
             total: e.total,
             earned: e.earned,
@@ -1498,11 +1566,12 @@ async function load() {
 type ModoFinancas = 'grupo' | 'minhas'
 const modo = ref<ModoFinancas>('grupo')
 interface MinhaCompraLinha { compra_id: string; data: string; quantidade: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null }
-interface MinhaVendaProduto { post_id: string; titulo: string; unidades: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null; compras: MinhaCompraLinha[] }
+interface MinhaVendaProduto { post_id: string; titulo: string; unidades: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null; gastos_producao: number; saldo: number; imagens?: string[]; compras: MinhaCompraLinha[] }
 interface MinhaEntrega { compra_id: string; data: string | null; valor: number; pago: boolean }
 interface MinhaParte {
     produtos: MinhaVendaProduto[]
-    totais: { vendido: number; quinhao: number; grupo: number; plataforma: number }
+    totais: { vendido: number; quinhao: number; grupo: number; plataforma: number; gastos: number; saldo: number }
+    gastos_sobrepostos?: boolean
     entregas: MinhaEntrega[]
     totais_entregas: { recebido: number; a_receber: number }
 }
@@ -1528,11 +1597,15 @@ function setModo(m: ModoFinancas) {
     modo.value = m
     if (m === 'minhas') loadMinhaParte()
 }
-// Escala das barras da face "minhas": o teto é o maior bruto vendido entre os
-// PRODUTOS, então grupo × quinhão do mesmo produto somam ao comprimento da
-// venda inteira dele e produtos diferentes são comparáveis a olho — o mesmo
-// papel que maxValor cumpre nas linhas de espécie.
-const maxMinha = computed(() => Math.max(1, ...(minhaParte.value?.produtos ?? []).map((p) => p.vendido)))
+// Escala das barras da face "minhas": o teto é o maior valor em jogo entre os
+// PRODUTOS (bruto vendido ou gasto de produção — dá para gastar mais do que
+// vendeu), então grupo × quinhão do mesmo produto somam ao comprimento da
+// venda dele e produtos diferentes são comparáveis a olho — o mesmo papel que
+// maxValor cumpre nas linhas de espécie.
+const maxMinha = computed(() => Math.max(
+    1,
+    ...(minhaParte.value?.produtos ?? []).flatMap((p) => [p.vendido, p.gastos_producao ?? 0]),
+))
 function pctMinha(v: number): number {
     if (v <= 0) return 0
     return Math.max(2, Math.round((v / maxMinha.value) * 100))
@@ -2330,6 +2403,32 @@ onMounted(load)
 }
 .minha-parte-bars .bar-rotulo {
     width: 4rem;
+}
+.minha-producao-sub {
+    font-size: 0.72rem;
+    opacity: 0.65;
+    line-height: 1.35;
+}
+/* Segunda linha de totais do cabeçalho da face "minhas" — encosta na primeira
+   (o .resumo-total base afasta 24px do que vem depois). */
+.minha-parte-total2 {
+    margin-top: -16px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+}
+.minha-parte-aviso {
+    margin: -16px 0 18px;
+    text-align: center;
+}
+/* Vendas discriminadas no drawer da lente pessoal — separadas do resumo. */
+.venda-compras {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(128, 128, 128, 0.3);
+}
+.venda-compra-linha {
+    font-size: 0.8rem;
+    opacity: 0.9;
 }
 
 /* Menu inferior — mesmo desenho/cores do RepassesGrupo e do Mercado: toggle de

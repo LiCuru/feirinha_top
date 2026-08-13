@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.listColheitasByPlantioPublic = exports.listColheitaComentariosPublic = exports.listColheitaImagensPublic = exports.getColheitaPublic = exports.removeColheitaComentario = exports.addColheitaComentario = exports.listColheitaComentarios = exports.removeColheitaImagem = exports.setColheitaImagemPrincipal = exports.addColheitaImagem = exports.listColheitaImagens = exports.restoreColheita = exports.unlinkColheitaPlantio = exports.linkColheitaPlantio = exports.removeColheita = exports.setColheitaVisibility = exports.setColheitaQuantidade = exports.setColheitaPublic = exports.getColheita = exports.listDeletedColheitasByPlantio = exports.listDeletedColheitasByPlanta = exports.listColheitasByPlanta = exports.listColheitasByPlantio = exports.listPublicColheitas = exports.listMyColheitas = exports.setColheitaUnidade = exports.listUnidades = exports.createColheita = void 0;
 const colheitaService_1 = require("../services/colheita/colheitaService");
+const grupoContexto_1 = require("../middleware/grupoContexto");
 const colheitaImagemService_1 = require("../services/colheita/colheitaImagemService");
 const colheitaComentarioService_1 = require("../services/colheita/colheitaComentarioService");
 const unidadeService_1 = require("../services/colheita/unidadeService");
@@ -65,7 +66,10 @@ const listMyColheitas = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await colheitaService_1.ColheitaService.listMine(userId));
+        // Lente: pessoal = só colheitas fora de grupo; grupo = as do grupo +
+        // as pessoais do usuário (ponte da vinculação de produção).
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'plantas', 'visualizar');
+        res.json(await colheitaService_1.ColheitaService.listMine(userId, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

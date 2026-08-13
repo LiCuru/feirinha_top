@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.listProcessamentosByColheitaPublic = exports.listProcessamentoComentariosPublic = exports.listProcessamentoImagensPublic = exports.getProcessamentoPublic = exports.removeProcessamentoComentario = exports.addProcessamentoComentario = exports.listProcessamentoComentarios = exports.removeProcessamentoImagem = exports.setProcessamentoImagemPrincipal = exports.addProcessamentoImagem = exports.listProcessamentoImagens = exports.listDeletedProcessamentosByProdutoArtesanal = exports.listProcessamentosByProdutoArtesanal = exports.unlinkProcessamentoProdutoArtesanal = exports.linkProcessamentoProdutoArtesanal = exports.unlinkProcessamentoColheita = exports.linkProcessamentoColheita = exports.restoreProcessamento = exports.removeProcessamento = exports.setProcessamentoLote = exports.setProcessamentoTaxa = exports.setProcessamentoVisibility = exports.setProcessamentoPublic = exports.getProcessamento = exports.listDeletedProcessamentosByPlanta = exports.listProcessamentosByPlanta = exports.listDeletedProcessamentosByColheita = exports.listProcessamentosByColheita = exports.listPublicProcessamentos = exports.listMyProcessamentos = exports.createProcessamento = void 0;
 const processamentoService_1 = require("../services/processamento/processamentoService");
+const grupoContexto_1 = require("../middleware/grupoContexto");
 const processamentoImagemService_1 = require("../services/processamento/processamentoImagemService");
 const processamentoComentarioService_1 = require("../services/processamento/processamentoComentarioService");
 const errorHandler_1 = require("../middleware/errorHandler");
@@ -45,7 +46,10 @@ const listMyProcessamentos = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await processamentoService_1.ProcessamentoService.listMine(userId));
+        // Lente: pessoal = só processamentos fora de grupo; grupo = os do
+        // grupo + os pessoais do usuário (ponte da vinculação de produção).
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'plantas', 'visualizar');
+        res.json(await processamentoService_1.ProcessamentoService.listMine(userId, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

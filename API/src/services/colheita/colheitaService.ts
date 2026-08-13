@@ -168,9 +168,13 @@ export class ColheitaService {
         return this.getById(colheitaId, creatorId);
     }
 
-    static async listMine(usuarioId: string) {
+    /** Lente: pessoal = só as do usuário fora de grupo; grupo = as do grupo
+     *  (qualquer membro) + as pessoais do usuário (ponte da vinculação). */
+    static async listMine(usuarioId: string, grupoId: string | null = null) {
         const colheitas = await prisma.colheita.findMany({
-            where: { created_by: usuarioId, deleted: false },
+            where: grupoId
+                ? { deleted: false, OR: [{ grupo_id: grupoId }, { created_by: usuarioId, grupo_id: null }] }
+                : { created_by: usuarioId, grupo_id: null, deleted: false },
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { PlantioService } from '../services/plantio/plantioService';
+import { resolveGrupoContexto } from '../middleware/grupoContexto';
 import { PlantioImagemService } from '../services/plantio/plantioImagemService';
 import { PlantioComentarioService } from '../services/plantio/plantioComentarioService';
 import { handleServiceError } from '../middleware/errorHandler';
@@ -47,7 +48,11 @@ export const listMyPlantios = async (req: Request, res: Response): Promise<void>
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        res.json(await PlantioService.listMine(userId));
+        // Lente: pessoal = só plantios fora de grupo; com x-grupo-contexto
+        // (grant `plantas`) = os do grupo + os pessoais do usuário (a ponte
+        // da vinculação de produção nos anúncios do grupo).
+        const grupoId = await resolveGrupoContexto(req, userId, 'plantas', 'visualizar');
+        res.json(await PlantioService.listMine(userId, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 

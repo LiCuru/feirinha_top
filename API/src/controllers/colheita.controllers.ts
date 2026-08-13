@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { ColheitaService } from '../services/colheita/colheitaService';
+import { resolveGrupoContexto } from '../middleware/grupoContexto';
 import { ColheitaImagemService } from '../services/colheita/colheitaImagemService';
 import { ColheitaComentarioService } from '../services/colheita/colheitaComentarioService';
 import { UnidadeService } from '../services/colheita/unidadeService';
@@ -56,7 +57,10 @@ export const listMyColheitas = async (req: Request, res: Response): Promise<void
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        res.json(await ColheitaService.listMine(userId));
+        // Lente: pessoal = só colheitas fora de grupo; grupo = as do grupo +
+        // as pessoais do usuário (ponte da vinculação de produção).
+        const grupoId = await resolveGrupoContexto(req, userId, 'plantas', 'visualizar');
+        res.json(await ColheitaService.listMine(userId, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 

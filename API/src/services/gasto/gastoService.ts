@@ -355,8 +355,9 @@ export class GastoService {
         if (!especieId && !produtoArtesanalId) throw new ValidationError('Informe especie_id ou produto_artesanal_id');
 
         // Lens: in grupo context the dropdown offers the grupo's processos,
-        // not the member's personal ones.
-        const dono = grupoId ? { grupo_id: grupoId } : { created_by: userId };
+        // not the member's personal ones. Pessoal: só processos FORA de grupo
+        // — lançamento pessoal não pendura em produção do grupo (partição).
+        const dono = grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null };
         const procRotulo = (tipo: string | null) => (tipo ? `Processamento (${tipo})` : 'Processamento');
         const alvos: { tipo: GastoAlvoTipo; id: string; rotulo: string; data: Date | null }[] = [];
         if (produtoArtesanalId) {
@@ -1120,8 +1121,9 @@ export class GastoService {
                 where: {
                     especie_id: { in: especieIdsComFoto },
                     deleted_at: null,
-                    // Same ledger partition the report itself uses.
-                    ...(grupoId ? { grupo_id: grupoId } : { created_by: userId }),
+                    // Same ledger partition the report itself uses — pessoal
+                    // exclui plantas de grupo (a foto delas é da lente do grupo).
+                    ...(grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null }),
                 },
                 orderBy: { created_at: 'desc' },
                 select: {

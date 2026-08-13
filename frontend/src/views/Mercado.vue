@@ -613,15 +613,20 @@
                   📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
                 </div>
               </div>
+              <!-- Verbo de AÇÃO, não estado: "Entregue ✓" lia como se o pedido
+                   já estivesse entregue; "Registrar entrega" diz o que o toque
+                   faz. Empilhado em duas linhas para o botão não alargar o
+                   card, com o ✓ fechando a segunda. -->
               <n-button
                 size="small"
                 type="primary"
                 :disabled="!podeEntregarMetodo(e.frete_metodo)"
                 :loading="checkoutPendente === e.id"
-                :title="podeEntregarMetodo(e.frete_metodo) ? 'Marcar como entregue' : 'Você não tem permissão para entregas desse tipo'"
+                :title="podeEntregarMetodo(e.frete_metodo) ? 'Registrar a entrega deste pedido' : 'Você não tem permissão para entregas desse tipo'"
+                style="height: auto; padding-top: 4px; padding-bottom: 4px;"
                 @click="pedirCheckout(e)"
               >
-                Entregue ✓
+                <span class="btn-registrar-entrega"><span>Registrar</span><span>entrega ✓</span></span>
               </n-button>
             </div>
           </div>
@@ -2102,7 +2107,7 @@
       </n-modal>
 
       <!--
-        Confirmar o hand-off de uma entrega (aba Entregas → "Entregue ✓").
+        Confirmar o hand-off de uma entrega (aba Entregas → "Registrar entrega").
         Marcar entregue dispara o relógio do repasse e notifica o comprador,
         então passa pela mesma confirmação dos outros atos do view.
       -->
@@ -4515,7 +4520,7 @@ const podeGerenciarEntregas = computed(() => {
   if (acessoDe('produtos') === 'gerenciar') return true
   return ENTREGA_FUNCS.some((f) => acessoDe(f) === 'gerenciar')
 })
-/** Per-order gate for the "Entregue ✓" button: the grant of THAT method. */
+/** Per-order gate for the "Registrar entrega" button: the grant of THAT method. */
 function podeEntregarMetodo(metodo: string | null): boolean {
   if (!grupoContexto.value) return true
   if (acessoDe('produtos') === 'gerenciar') return true
@@ -6848,6 +6853,14 @@ $tablet: 640px
 // ── Aba Entregas ────────────────────────────────────────────────────────────
 // The "N entregas pendentes" headline — the number the delivery person opens
 // the tab to see, so it gets the only big digit on the page.
+// "Registrar / entrega ✓" empilhado no botão da fila — duas linhas curtas em
+// vez de uma comprida, para o botão não disputar largura com o card.
+.btn-registrar-entrega
+  display: flex
+  flex-direction: column
+  align-items: center
+  line-height: 1.2
+
 .entregas-contador
   text-align: center
   font-size: 0.9rem

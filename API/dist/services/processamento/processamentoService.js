@@ -168,9 +168,13 @@ class ProcessamentoService {
         });
         return this.getById(processamentoId, creatorId);
     }
-    static async listMine(usuarioId) {
+    /** Lente: pessoal = só os do usuário fora de grupo; grupo = os do grupo
+     *  (qualquer membro) + os pessoais do usuário (ponte da vinculação). */
+    static async listMine(usuarioId, grupoId = null) {
         const rows = await prismaClient_1.prisma.processamento.findMany({
-            where: { created_by: usuarioId, deleted: false },
+            where: grupoId
+                ? { deleted: false, OR: [{ grupo_id: grupoId }, { created_by: usuarioId, grupo_id: null }] }
+                : { created_by: usuarioId, grupo_id: null, deleted: false },
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });

@@ -153,7 +153,9 @@ class PlantaService {
      *  Soft-deleted plants are excluded — they live in {@link listDeleted}. */
     static async listMine(usuarioId) {
         const plantas = await prismaClient_1.prisma.plantaOuSemente.findMany({
-            where: { created_by: usuarioId, deleted_at: null },
+            // Lente pessoal: plantas de grupo vivem na lente do grupo
+            // (listForGrupo) — mesma partição das finanças.
+            where: { created_by: usuarioId, grupo_id: null, deleted_at: null },
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });
@@ -427,10 +429,11 @@ class PlantaService {
             data: { deleted_at: null, deleted_by: null },
         });
     }
-    /** Soft-deleted plants the user owns — the recovery list. */
+    /** Soft-deleted plants the user owns — the recovery list. Lente pessoal:
+     *  plantas de grupo não aparecem aqui (mesma partição do listMine). */
     static async listDeleted(usuarioId) {
         const plantas = await prismaClient_1.prisma.plantaOuSemente.findMany({
-            where: { created_by: usuarioId, deleted_at: { not: null } },
+            where: { created_by: usuarioId, grupo_id: null, deleted_at: { not: null } },
             orderBy: { deleted_at: 'desc' },
             select: this.summarySelect,
         });

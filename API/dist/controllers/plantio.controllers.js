@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.listPlantioComentariosPublic = exports.listPlantioImagensPublic = exports.getPlantioPublic = exports.removePlantioComentario = exports.addPlantioComentario = exports.listPlantioComentarios = exports.removePlantioImagem = exports.setPlantioImagemPrincipal = exports.addPlantioImagem = exports.listPlantioImagens = exports.listDeletedPlantiosByPlanta = exports.restorePlantio = exports.removePlantio = exports.setPlantioVisibility = exports.setPlantioPublic = exports.getPlantio = exports.listPlantiosByPlanta = exports.listPublicPlantios = exports.listMyPlantios = exports.createPlantio = void 0;
 const plantioService_1 = require("../services/plantio/plantioService");
+const grupoContexto_1 = require("../middleware/grupoContexto");
 const plantioImagemService_1 = require("../services/plantio/plantioImagemService");
 const plantioComentarioService_1 = require("../services/plantio/plantioComentarioService");
 const errorHandler_1 = require("../middleware/errorHandler");
@@ -42,7 +43,11 @@ const listMyPlantios = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await plantioService_1.PlantioService.listMine(userId));
+        // Lente: pessoal = só plantios fora de grupo; com x-grupo-contexto
+        // (grant `plantas`) = os do grupo + os pessoais do usuário (a ponte
+        // da vinculação de produção nos anúncios do grupo).
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'plantas', 'visualizar');
+        res.json(await plantioService_1.PlantioService.listMine(userId, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

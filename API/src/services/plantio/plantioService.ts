@@ -172,11 +172,16 @@ export class PlantioService {
         return this.getById(plantioId, creatorId);
     }
 
-    /** All active plantios the user owns. (Soft-deleted ones are hidden;
-     *  see listDeletedByPlanta for recovery.) */
-    static async listMine(usuarioId: string) {
+    /** Active plantios pela LENTE. Pessoal: só os do usuário FORA de grupo —
+     *  produção de grupo vive na lente do grupo (partição das finanças).
+     *  Grupo: os do grupo (de qualquer membro) + os PESSOAIS do usuário — a
+     *  ponte da vinculação de produção (o membro contribui a própria produção
+     *  a um anúncio do grupo). */
+    static async listMine(usuarioId: string, grupoId: string | null = null) {
         const plantios = await prisma.plantio.findMany({
-            where: { created_by: usuarioId, deleted: false },
+            where: grupoId
+                ? { deleted: false, OR: [{ grupo_id: grupoId }, { created_by: usuarioId, grupo_id: null }] }
+                : { created_by: usuarioId, grupo_id: null, deleted: false },
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });

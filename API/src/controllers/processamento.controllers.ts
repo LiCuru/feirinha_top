@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { ProcessamentoService } from '../services/processamento/processamentoService';
+import { resolveGrupoContexto } from '../middleware/grupoContexto';
 import { ProcessamentoImagemService } from '../services/processamento/processamentoImagemService';
 import { ProcessamentoComentarioService } from '../services/processamento/processamentoComentarioService';
 import { handleServiceError } from '../middleware/errorHandler';
@@ -43,7 +44,10 @@ export const listMyProcessamentos = async (req: Request, res: Response): Promise
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        res.json(await ProcessamentoService.listMine(userId));
+        // Lente: pessoal = só processamentos fora de grupo; grupo = os do
+        // grupo + os pessoais do usuário (ponte da vinculação de produção).
+        const grupoId = await resolveGrupoContexto(req, userId, 'plantas', 'visualizar');
+        res.json(await ProcessamentoService.listMine(userId, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 

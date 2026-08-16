@@ -10,7 +10,7 @@ import { GrupoAuthService } from '../services/grupo/grupoAuthService';
  * context stay attributed `created_by = human, grupo_id = grupo`, so the audit
  * trail always has a human answer.
  *
- * Surfaces map to funcionalidades: /plantas → 'plantas', Minhas finanças →
+ * Surfaces map to funcionalidades: /plantas (Nossa produção) → 'producao', Minhas finanças →
  * 'financeiro', Mercado seller side → 'produtos'. Reads require `visualizar`
  * (gerenciar satisfies it), writes require `gerenciar`.
  */
@@ -19,7 +19,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function resolveGrupoContexto(
     req: Request,
     usuarioId: string,
-    funcionalidade: 'plantas' | 'produtos' | 'financeiro',
+    funcionalidade: 'producao' | 'produtos' | 'financeiro',
     acesso: 'visualizar' | 'gerenciar' | 'aprovar',
 ): Promise<string | null> {
     const raw = req.headers['x-grupo-contexto'];

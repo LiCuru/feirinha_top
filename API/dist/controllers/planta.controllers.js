@@ -25,7 +25,7 @@ const createPlanta = async (req, res) => {
         // Lens: creating while in grupo context attaches the planta to the
         // grupo (requires a `plantas / gerenciar` grant). The explicit body
         // grupo_id keeps working for callers outside the lens.
-        const contextoGrupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'plantas', 'gerenciar');
+        const contextoGrupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'gerenciar');
         const planta = await plantaService_1.PlantaService.create(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : undefined,
             variedade_id: typeof variedade_id === 'string' ? variedade_id : undefined,
@@ -50,7 +50,7 @@ const listMyPlantas = async (req, res) => {
             return;
         // Lens: with an x-grupo-contexto header the same route serves the
         // grupo's plantas (requires an accepted `plantas` grant).
-        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'plantas', 'visualizar');
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'visualizar');
         res.json(grupoId ? await plantaService_1.PlantaService.listForGrupo(grupoId) : await plantaService_1.PlantaService.listMine(userId));
     }
     catch (e) {

@@ -99,16 +99,16 @@ afterAll(async () => {
 
 describe('resolveGrupoContexto — authorization matrix', () => {
     it('no header → personal context (null)', async () => {
-        expect(await resolveGrupoContexto(reqWith(), criadorId, 'plantas', 'visualizar')).toBeNull();
+        expect(await resolveGrupoContexto(reqWith(), criadorId, 'producao', 'visualizar')).toBeNull();
     });
 
     it('malformed header → forbidden', async () => {
-        await expect(resolveGrupoContexto(reqWith('not-a-uuid'), criadorId, 'plantas', 'visualizar'))
+        await expect(resolveGrupoContexto(reqWith('not-a-uuid'), criadorId, 'producao', 'visualizar'))
             .rejects.toThrow(/inválido/);
     });
 
     it('unknown grupo → not found', async () => {
-        await expect(resolveGrupoContexto(reqWith('00000000-0000-4000-8000-000000000000'), criadorId, 'plantas', 'visualizar'))
+        await expect(resolveGrupoContexto(reqWith('00000000-0000-4000-8000-000000000000'), criadorId, 'producao', 'visualizar'))
             .rejects.toThrow(/Grupo/);
     });
 
@@ -127,12 +127,12 @@ describe('resolveGrupoContexto — authorization matrix', () => {
         expect(await resolveGrupoContexto(reqWith(grupoId), membroGerenciarId, 'financeiro', 'visualizar')).toBe(grupoId);
         expect(await resolveGrupoContexto(reqWith(grupoId), membroGerenciarId, 'financeiro', 'gerenciar')).toBe(grupoId);
         // The grant is per-funcionalidade: financeiro/gerenciar buys nothing on plantas.
-        await expect(resolveGrupoContexto(reqWith(grupoId), membroGerenciarId, 'plantas', 'visualizar'))
+        await expect(resolveGrupoContexto(reqWith(grupoId), membroGerenciarId, 'producao', 'visualizar'))
             .rejects.toThrow(/não tem acesso/);
     });
 
     it('creator passes every funcionalidade at every level', async () => {
-        for (const f of ['plantas', 'produtos', 'financeiro'] as const) {
+        for (const f of ['producao', 'produtos', 'financeiro'] as const) {
             expect(await resolveGrupoContexto(reqWith(grupoId), criadorId, f, 'gerenciar')).toBe(grupoId);
         }
     });
@@ -318,7 +318,7 @@ describe('hasGrupoGrant — direct checks', () => {
         expect(await GrupoAuthService.hasGrupoGrant(membroVisualizarId, grupoId, 'financeiro', 'gerenciar')).toBe(false);
         expect(await GrupoAuthService.hasGrupoGrant(membroGerenciarId, grupoId, 'financeiro', 'gerenciar')).toBe(true);
         expect(await GrupoAuthService.hasGrupoGrant(estranhoId, grupoId, 'financeiro', 'visualizar')).toBe(false);
-        expect(await GrupoAuthService.hasGrupoGrant(criadorId, grupoId, 'plantas', 'gerenciar')).toBe(true);
+        expect(await GrupoAuthService.hasGrupoGrant(criadorId, grupoId, 'producao', 'gerenciar')).toBe(true);
     });
 });
 
@@ -500,7 +500,7 @@ describe('grupo profile — money-side gates', () => {
         // A plantas-only member: sees the grupo, not its bank details.
         const plantasOnly = await makeUser('plantas-only');
         try {
-            await grant(plantasOnly, 'plantas', 'visualizar');
+            await grant(plantasOnly, 'producao', 'visualizar');
             const semFin = await GrupoService.getById(grupoId, plantasOnly) as any;
             expect(semFin.pode_ver_financeiro).toBe(false);
             expect(semFin.pix_key).toBeNull();

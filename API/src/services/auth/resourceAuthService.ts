@@ -117,7 +117,7 @@ export class ResourceAuthService {
         // Lens: records attached to a grupo are managed COLLECTIVELY — any
         // member with the grupo's `plantas / gerenciar` grant (or a grupo
         // manager/creator) co-manages them regardless of who created them.
-        if (row.grupo_id) return GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'gerenciar');
+        if (row.grupo_id) return GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'gerenciar');
         return false;
     }
 
@@ -133,7 +133,7 @@ export class ResourceAuthService {
             if (row.created_by === userId) return true;
             if (await this.isRootAdmin(userId)) return true;
             // Lens: grupo members with the `plantas` grant see the grupo's records.
-            if (row.grupo_id && await GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'visualizar')) return true;
+            if (row.grupo_id && await GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'visualizar')) return true;
         }
         if (row.denouncedCount > 0) return false; // denounced — hidden from non-owners
         if (userId && await SocialGraphService.isBlocked(userId, row.created_by)) return false;

@@ -20,7 +20,7 @@ import { grupoContexto } from './GrupoContexto'
  * grupo-grantable — nothing reads it).
  */
 export type Funcionalidade =
-  | 'plantas' | 'produtos' | 'financeiro' | 'perfil'
+  | 'producao' | 'produtos' | 'financeiro' | 'perfil'
   | 'entrega_local' | 'entrega_correios' | 'entrega_retirada'
 
 /** Delivery funcionalidade for each compra frete_metodo. */

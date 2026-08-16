@@ -51,8 +51,8 @@ interface Cast {
 }
 
 export const CAST: Cast[] = [
-    { email: 'teste.plantas.ver@acessos.example.com',      slug: 'teste-plantas-ver',      nome: 'Vera Plantas (visualizar)',      grant: ['plantas', 'visualizar'] },
-    { email: 'teste.plantas.ger@acessos.example.com',      slug: 'teste-plantas-ger',      nome: 'Geraldo Plantas (gerenciar)',    grant: ['plantas', 'gerenciar'] },
+    { email: 'teste.plantas.ver@acessos.example.com',      slug: 'teste-plantas-ver',      nome: 'Vera Produção (visualizar)',      grant: ['producao', 'visualizar'] },
+    { email: 'teste.plantas.ger@acessos.example.com',      slug: 'teste-plantas-ger',      nome: 'Geraldo Produção (gerenciar)',    grant: ['producao', 'gerenciar'] },
     { email: 'teste.produtos.ver@acessos.example.com',     slug: 'teste-produtos-ver',     nome: 'Vitória Produtos (visualizar)',  grant: ['produtos', 'visualizar'] },
     { email: 'teste.produtos.ger@acessos.example.com',     slug: 'teste-produtos-ger',     nome: 'Gustavo Produtos (gerenciar)',   grant: ['produtos', 'gerenciar'], vendedor: true },
     { email: 'teste.produtos.aprovar@acessos.example.com', slug: 'teste-produtos-aprovar', nome: 'Aparecida Produtos (aprovar)',   grant: ['produtos', 'aprovar'] },
@@ -61,7 +61,7 @@ export const CAST: Cast[] = [
     { email: 'teste.perfil.ger@acessos.example.com',       slug: 'teste-perfil-ger',       nome: 'Paulo Perfil (gerenciar)',       grant: ['perfil', 'gerenciar'] },
     { email: 'teste.entrega.entregar@acessos.example.com', slug: 'teste-entrega-entregar', nome: 'Elias Entrega (entregar)',       grant: ['entrega_local', 'entregar'] },
     { email: 'teste.entrega.ger@acessos.example.com',      slug: 'teste-entrega-ger',      nome: 'Gilda Entrega (gerenciar)',      grant: ['entrega_local', 'gerenciar'] },
-    { email: 'teste.convidado@acessos.example.com',        slug: 'teste-convidado',        nome: 'Cida Convidada (pendente)',      grant: ['plantas', 'visualizar'], pending: true },
+    { email: 'teste.convidado@acessos.example.com',        slug: 'teste-convidado',        nome: 'Cida Convidada (pendente)',      grant: ['producao', 'visualizar'], pending: true },
     { email: 'teste.estranho@acessos.example.com',         slug: 'teste-estranho',         nome: 'Estevão Estranho (sem grupo)',   grant: null },
 ];
 

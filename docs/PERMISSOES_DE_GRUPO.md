@@ -21,7 +21,7 @@ oferece — só pares que significam algo).
 
 | funcionalidade | acessos válidos | superfície |
 |---|---|---|
-| `plantas` | visualizar, gerenciar | Nossa produção (plantas, plantios, colheitas, processamentos) |
+| `producao` | visualizar, gerenciar | Nossa produção (plantas, plantios, colheitas, processamentos). *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
 | `produtos` | visualizar, gerenciar, **aprovar** | Mercado lado vendedor; `aprovar` = fila de anúncios do grupo |
 | `financeiro` | visualizar, gerenciar | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
 | `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
@@ -70,7 +70,7 @@ não confere nada.
   não a cada edição; aprovação notifica quem anunciou (a reprovação já
   notificava).
 - **Portas que não abrem não aparecem.** Na lente, a aba Nossa Produção só
-  existe com algum grant de `plantas` (sem ele, o ícone cai em Finanças —
+  existe com algum grant de `producao` (sem ele, o ícone cai em Finanças —
   a face “minha parte” é de todo membro) e o lado Venda do Mercado só existe
   com `produtos` ou algum `entrega_*` (Compra fica: a pessoa compra como ela
   mesma). Os avisos “peça a permissão X” continuam como rede de segurança
@@ -95,8 +95,10 @@ não confere nada.
 
 `API/banco_de_dados/migracao_permissoes_grupo.sql` — idempotente:
 acesso `aprovar` (sem ele, aprovar é só do criador), coluna `accepted_at`
-(sem ela, toda consulta de membros quebra), dedupe + índice único, e reafirma
-os `entrega_*` (mesmo conteúdo da `migracao_entrega_permissoes.sql`).
+(sem ela, toda consulta de membros quebra), dedupe + índice único, o rename
+`plantas` → `producao` na tabela `funcionalidade` (grants apontam para o id,
+nada se perde), e reafirma os `entrega_*` (mesmo conteúdo da
+`migracao_entrega_permissoes.sql`).
 
 ```
 npx prisma db execute --file banco_de_dados/migracao_permissoes_grupo.sql

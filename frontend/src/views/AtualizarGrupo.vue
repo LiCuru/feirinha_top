@@ -712,7 +712,7 @@ function onFuncionalidadeChange() {
 }
 function explicacaoFuncionalidade(nome: string): string {
   switch (nome) {
-    case 'plantas': return 'Nossa produção: visualizar lê plantas, plantios e colheitas do grupo; gerenciar cria e edita.'
+    case 'producao': return 'Nossa produção: visualizar lê plantas, plantios e colheitas do grupo; gerenciar cria e edita.'
     case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
     case 'financeiro': return 'Nossas finanças: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
     case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, e também produção, anúncios, finanças e entregas. Só o criador concede ou remove. Dê a quem coordena o grupo com você, não a quem só cuida da página.'

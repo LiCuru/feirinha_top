@@ -13,7 +13,7 @@ const notificacaoService_1 = require("../marketplace/notificacaoService");
  * the backend, so storing it would only produce a tag that looks like a
  * permission and isn't.
  *
- *  - plantas      → Nossa produção (plantas, plantios, colheitas, processamentos)
+ *  - producao     → Nossa produção (plantas, plantios, colheitas, processamentos)
  *  - produtos     → Mercado, lado vendedor; `aprovar` = fila de aprovação de anúncios
  *  - financeiro   → Nossas finanças (lançamentos, repasses, comissão)
  *  - perfil       → gerenciar o grupo em si (perfil, membros, permissões). Só
@@ -28,7 +28,7 @@ const notificacaoService_1 = require("../marketplace/notificacaoService");
  * are platform-scoped and never group-grantable.
  */
 exports.GRUPO_GRANT_MATRIX = {
-    plantas: ['visualizar', 'gerenciar'],
+    producao: ['visualizar', 'gerenciar'],
     produtos: ['visualizar', 'gerenciar', 'aprovar'],
     financeiro: ['visualizar', 'gerenciar'],
     perfil: ['gerenciar'],

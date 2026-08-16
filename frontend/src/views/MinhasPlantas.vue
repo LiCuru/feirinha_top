@@ -131,7 +131,7 @@
             </div>
         </template>
         <template v-else>
-        <AcessoTag :nivel="acessoDe('plantas')" />
+        <AcessoTag :nivel="acessoDe('producao')" />
         <div class="container">
             <TituloSticky :texto="grupoContexto ? 'Nossa Produção' : 'Minha produção'" />
         </div>
@@ -544,7 +544,7 @@
                     <n-empty
                         v-if="plantas.length === 0"
                         :description="semAcessoPlantas
-                            ? 'Você não tem acesso à produção deste grupo — peça a permissão “plantas / visualizar” a quem gerencia o grupo'
+                            ? 'Você não tem acesso à produção deste grupo — peça a permissão “producao / visualizar” a quem gerencia o grupo'
                             : !podeEditar
                                 ? 'O grupo ainda não cadastrou nenhuma planta'
                                 : 'Você ainda não cadastrou nenhuma planta — use os botões abaixo para adicionar uma espécie cultivada ou um produto artesanal'"
@@ -2891,9 +2891,9 @@ import { grupoContexto } from '../stores/GrupoContexto'
  * `plantas / gerenciar` under a grupo lens. A `plantas / visualizar` member
  * reads Nossa Produção without a single button that would 403.
  */
-const podeEditar = computed(() => podeGerenciar('plantas'))
+const podeEditar = computed(() => podeGerenciar('producao'))
 /** Under a grupo lens without any `plantas` grant: the list is a 403, not "empty". */
-const semAcessoPlantas = computed(() => !!grupoContexto.value && !podeVer('plantas'))
+const semAcessoPlantas = computed(() => !!grupoContexto.value && !podeVer('producao'))
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
@@ -3080,10 +3080,10 @@ function onSubTabChange(name: string | number) {
 // de grupo (regra de partição das finanças), então a aba nem existe lá; quem
 // tem repasse a confirmar troca para a lente do grupo em questão.
 const mostrarRepasses = computed(() => !!grupoContexto.value?.id)
-// Nossa Produção só existe na lente para quem tem algum grant de `plantas`
+// Nossa Produção só existe na lente para quem tem algum grant de `producao`
 // (podeVer é sempre true no contexto pessoal). Enquanto os grants ainda não
 // chegaram (`permissoesProntas` false) a aba fica — sumir e voltar piscaria.
-const mostrarProducao = computed(() => !grupoContexto.value || !permissoesProntas.value || podeVer('plantas'))
+const mostrarProducao = computed(() => !grupoContexto.value || !permissoesProntas.value || podeVer('producao'))
 // Deep link /repasses fora da lente de grupo cai em Plantas em vez de numa
 // aba que não existe; deep link /plantas sem o grant, na lente, cai em
 // Finanças (a face "minha parte" existe para todo membro).

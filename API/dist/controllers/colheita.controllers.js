@@ -68,7 +68,7 @@ const listMyColheitas = async (req, res) => {
             return;
         // Lente: pessoal = só colheitas fora de grupo; grupo = as do grupo +
         // as pessoais do usuário (ponte da vinculação de produção).
-        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'plantas', 'visualizar');
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'visualizar');
         res.json(await colheitaService_1.ColheitaService.listMine(userId, grupoId));
     }
     catch (e) {

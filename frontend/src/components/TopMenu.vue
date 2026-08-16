@@ -390,9 +390,9 @@ function handleTabChange(name: string) {
     router.push({ name: 'atualizar-grupo', params: { grupoId: grupoContexto.value.id } })
     return
   }
-  // Lens without a `plantas` grant: the cluster still exists (Finanças,
+  // Lens without a `producao` grant: the cluster still exists (Finanças,
   // Repasses…) but its first tab doesn't — land on Finanças directly.
-  if (name === 'plantas' && grupoContexto.value && permissoesProntas.value && !podeVer('plantas')) {
+  if (name === 'plantas' && grupoContexto.value && permissoesProntas.value && !podeVer('producao')) {
     router.push({ name: 'gastos' })
     return
   }

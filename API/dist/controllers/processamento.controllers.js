@@ -48,7 +48,7 @@ const listMyProcessamentos = async (req, res) => {
             return;
         // Lente: pessoal = só processamentos fora de grupo; grupo = os do
         // grupo + os pessoais do usuário (ponte da vinculação de produção).
-        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'plantas', 'visualizar');
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'visualizar');
         res.json(await processamentoService_1.ProcessamentoService.listMine(userId, grupoId));
     }
     catch (e) {

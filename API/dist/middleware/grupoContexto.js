@@ -13,7 +13,7 @@ const grupoAuthService_1 = require("../services/grupo/grupoAuthService");
  * context stay attributed `created_by = human, grupo_id = grupo`, so the audit
  * trail always has a human answer.
  *
- * Surfaces map to funcionalidades: /plantas → 'plantas', Minhas finanças →
+ * Surfaces map to funcionalidades: /plantas (Nossa produção) → 'producao', Minhas finanças →
  * 'financeiro', Mercado seller side → 'produtos'. Reads require `visualizar`
  * (gerenciar satisfies it), writes require `gerenciar`.
  */

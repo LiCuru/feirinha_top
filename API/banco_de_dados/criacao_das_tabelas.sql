@@ -382,7 +382,7 @@ CREATE TABLE funcionalidade (
 
 -- Seed: application functionalities that access grants are scoped to. Idempotent.
 --   Group-scoped (grantable to members of a grupo):
---     plantas, pessoas, produtos, financeiro, perfil
+--     producao, pessoas, produtos, financeiro, perfil
 --     (perfil / gerenciar is what allows editing the grupo's own profile)
 --   Platform-scoped (granted only via admin/legal tooling, never group-level):
 --     seguranca     → root admin
@@ -411,7 +411,7 @@ CREATE TABLE funcionalidade (
 --                     `gerenciar` on any of them unlocks the delivery history
 --                     (who delivered what + payout totals).
 INSERT INTO funcionalidade (funcionalidade) VALUES
-    ('plantas'),
+    ('producao'),
     ('pessoas'),
     ('produtos'),
     ('financeiro'),
@@ -4977,7 +4977,7 @@ INSERT INTO acesso (acesso) VALUES
 ON CONFLICT (acesso) DO NOTHING;
 
 INSERT INTO funcionalidade (funcionalidade) VALUES
-    ('plantas'),
+    ('producao'),
     ('seguranca'),
     ('compliance'),
     ('produtos'),

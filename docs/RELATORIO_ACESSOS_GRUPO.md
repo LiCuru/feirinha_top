@@ -5,7 +5,7 @@
 ## Como ler
 
 - **Lente**: a pessoa continua ela mesma; escolhe “Atuando como Associação…” e cada tela pede a permissão certa.
-- **Permissão** = funcionalidade / acesso: `plantas` (Nossa Produção), `produtos` (Mercado do grupo), `financeiro` (Nossas Finanças), `perfil` (o grupo em si), `entrega_*` (baixa nas entregas). Acessos: `visualizar`, `gerenciar`, `aprovar` (só produtos), `entregar` (só entregas).
+- **Permissão** = funcionalidade / acesso: `producao` (Nossa Produção), `produtos` (Mercado do grupo), `financeiro` (Nossas Finanças), `perfil` (o grupo em si), `entrega_*` (baixa nas entregas). Acessos: `visualizar`, `gerenciar`, `aprovar` (só produtos), `entregar` (só entregas).
 - `gerenciar` ⊃ `visualizar`; em entregas `gerenciar` ⊃ `entregar`; **`gerenciar` NÃO ⊃ `aprovar`**; criador e `perfil / gerenciar` passam em tudo.
 - Na tela: etiqueta “Você pode gerenciar / visualizar / aprovar”; sem permissão o botão não aparece e o estado vazio diz qual permissão pedir.
 
@@ -14,8 +14,8 @@
 | Pessoa | E-mail | Permissão |
 |---|---|---|
 | Maria Vendedora | `maria.seller@example.com` | criou o grupo (nenhuma permissão precisa ser concedida) |
-| Vera Plantas | `teste.plantas.ver@acessos.example.com` | plantas / visualizar |
-| Geraldo Plantas | `teste.plantas.ger@acessos.example.com` | plantas / gerenciar |
+| Vera Produção | `teste.plantas.ver@acessos.example.com` | producao / visualizar |
+| Geraldo Produção | `teste.plantas.ger@acessos.example.com` | producao / gerenciar |
 | Vitória Produtos | `teste.produtos.ver@acessos.example.com` | produtos / visualizar |
 | Gustavo Produtos | `teste.produtos.ger@acessos.example.com` | produtos / gerenciar |
 | Aparecida Produtos | `teste.produtos.aprovar@acessos.example.com` | produtos / aprovar |
@@ -24,14 +24,14 @@
 | Paulo Perfil | `teste.perfil.ger@acessos.example.com` | perfil / gerenciar — “gestão do grupo (acesso total)” |
 | Elias Entrega | `teste.entrega.entregar@acessos.example.com` | entrega_local / entregar |
 | Gilda Entrega | `teste.entrega.ger@acessos.example.com` | entrega_local / gerenciar |
-| Cida Convidada | `teste.convidado@acessos.example.com` | plantas / visualizar — convite ainda não aceito |
+| Cida Convidada | `teste.convidado@acessos.example.com` | producao / visualizar — convite ainda não aceito |
 | Estevão Estranho | `teste.estranho@acessos.example.com` | nenhuma |
 
 Script: `API/scripts/seed-acessos-teste.ts --env docker` (idempotente; depende do seed-marketplace).
 
 ## Mapa geral (✓ = conseguiu, ✗ = 403)
 
-| O que a pessoa tenta fazer | Criador do grupo | plantas / visualizar | plantas / gerenciar | produtos / visualizar | produtos / gerenciar | produtos / aprovar | financeiro / visualizar | financeiro / gerenciar | gestão do grupo (acesso total) | entrega_local / entregar | entrega_local / gerenciar | Convite pendente | Sem grupo |
+| O que a pessoa tenta fazer | Criador do grupo | producao / visualizar | producao / gerenciar | produtos / visualizar | produtos / gerenciar | produtos / aprovar | financeiro / visualizar | financeiro / gerenciar | gestão do grupo (acesso total) | entrega_local / entregar | entrega_local / gerenciar | Convite pendente | Sem grupo |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Agir como o grupo (a lente) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ |
 | Nossa Produção — ver | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ |
@@ -89,7 +89,7 @@ minhas-permissoes → 200, grupo (dados) → 200, membros (lista) → 200, vende
 
 </details>
 
-## plantas / visualizar — Vera Plantas
+## producao / visualizar — Vera Produção
 
 Só olha a produção do grupo (plantas, plantios, colheitas, processamentos). Nenhum botão de mexer aparece. Não vê Mercado nem finanças do grupo.
 
@@ -115,7 +115,7 @@ minhas-permissoes → 200, grupo (dados) → 200, membros (lista) → 200, vende
 
 </details>
 
-## plantas / gerenciar — Geraldo Plantas
+## producao / gerenciar — Geraldo Produção
 
 Cadastra e edita a produção do grupo (planta, plantio, colheita, processamento, fotos). Continua sem acesso a anúncios e finanças.
 
@@ -123,7 +123,7 @@ Cadastra e edita a produção do grupo (planta, plantio, colheita, processamento
 *“Você pode gerenciar”: os mesmos controles do criador nesta tela — lápis, “+ foto”, “+ plantio”, barra de cadastro embaixo.*
 
 ![plantas-ger-3-mercado-venda](acessos/plantas-ger-3-mercado-venda.jpg)
-*Mercado só com Compra: gerenciar plantas não abre o lado Venda.*
+*Mercado só com Compra: gerenciar a produção não abre o lado Venda.*
 
 ![plantas-ger-4c-financeiro](acessos/plantas-ger-4c-financeiro.jpg)
 *Dados financeiros escondidos: Pix e CNPJ só para quem tem financeiro ou gerencia o grupo.*
@@ -152,7 +152,7 @@ Vê os anúncios do grupo, as vendas feitas e a fila de aprovação — mas não
 *Vê a fila de aprovação (transparência), mas os botões Aprovar/Reprovar não aparecem.*
 
 ![produtos-ver-1-producao](acessos/produtos-ver-1-producao.jpg)
-*Sem plantas, a aba Nossa Produção nem existe: tocar no ícone cai direto em Finanças (a face “minha parte”, que todo membro tem).*
+*Sem producao, a aba Nossa Produção nem existe: tocar no ícone cai direto em Finanças (a face “minha parte”, que todo membro tem).*
 
 **Pode:** Agir como o grupo (a lente); Nossos Anúncios — ver; Vendas do grupo — ver; Fila de aprovação — ver; Minha parte (quinhão / entregas); Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -178,7 +178,7 @@ Anuncia com a marca do grupo, edita, pausa, remove, dá baixa nas entregas. O an
 *O sino: “Seu anúncio foi aprovado pelo grupo” — o anúncio de teste que ele criou passou pela fila.*
 
 ![produtos-ger-2-financas](acessos/produtos-ger-2-financas.jpg)
-*Sem plantas nem financeiro: a aba de produção some e Finanças abre na própria parte (quinhão e entregas dele).*
+*Sem producao nem financeiro: a aba de produção some e Finanças abre na própria parte (quinhão e entregas dele).*
 
 **Pode:** Agir como o grupo (a lente); Nossos Anúncios — ver; Vendas do grupo — ver; Fila de aprovação — ver; Anunciar com a marca do grupo; Fila de entregas — abrir; Histórico de entregas; Minha parte (quinhão / entregas); Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -364,8 +364,8 @@ minhas-permissoes → 403, grupo (dados) → 403, membros (lista) → 403, vende
 
 ## Achados do teste (corrigidos na mesma sessão)
 
-- **Nossa Produção sem permissão mostrava “Erro ao carregar plantas” (toast vermelho) e um vazio que mandava “usar os botões abaixo” — sem botão nenhum.** Agora: sem toast; o vazio diz “peça a permissão plantas / visualizar”. Membro visualizar num grupo vazio lê “O grupo ainda não cadastrou nenhuma planta”.
-- **A aba “Aprovar Anúncios” aparecia para qualquer membro na lente (também para quem só tem plantas) — e dava 403 ao abrir.** Agora só aparece com algum acesso a produtos.
+- **Nossa Produção sem permissão mostrava “Erro ao carregar plantas” (toast vermelho) e um vazio que mandava “usar os botões abaixo” — sem botão nenhum.** Agora: sem toast; o vazio diz “peça a permissão producao / visualizar”. Membro visualizar num grupo vazio lê “O grupo ainda não cadastrou nenhuma planta”.
+- **A aba “Aprovar Anúncios” aparecia para qualquer membro na lente (também para quem só tem producao) — e dava 403 ao abrir.** Agora só aparece com algum acesso a produtos.
 - **Uma falha de rede numa única chamada a /auth/me (ao trocar de tela) derrubava a sessão inteira — a pessoa era mandada de volta ao login. Na roça, sem sinal, isso ia acontecer o tempo todo.** Agora: só 401/403 apagam a sessão; erro de rede ou 5xx mantém o token e tenta /auth/me uma segunda vez.
 - **Portas que não abrem ainda apareciam: a aba Nossa Produção e o botão Venda existiam na lente mesmo sem nenhum grant (e caíam num aviso).** Agora somem na lente para quem não tem o grant (Compra fica: a pessoa compra como ela mesma); tocar no ícone da produção sem plantas cai em Finanças. O aviso continua como rede de segurança para links diretos.
 - **A lista de membros mostrava e-mails e convidados pendentes a qualquer membro.** Agora: quem não gerencia vê nomes e papéis (governança é de todos), sem e-mails e sem quem ainda não aceitou o convite.

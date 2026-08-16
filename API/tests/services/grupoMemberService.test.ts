@@ -36,7 +36,7 @@ describe('GrupoMemberService', () => {
     grupoId = g.id;
 
     const [func, aRead, aManage] = await Promise.all([
-      prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+      prisma.funcionalidade.findFirst({ where: { funcionalidade: 'producao' } }),
       prisma.acesso.findFirst({ where: { acesso: 'visualizar' } }),
       prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
     ]);
@@ -72,7 +72,7 @@ describe('GrupoMemberService', () => {
         expect(m?.is_creator).toBe(false);
         expect(m?.nome).toBe('Bob');
         expect(m?.grants).toHaveLength(1);
-        expect(m?.grants[0].funcionalidade.funcionalidade).toBe('plantas');
+        expect(m?.grants[0].funcionalidade.funcionalidade).toBe('producao');
         expect(m?.grants[0].acesso.acesso).toBe('visualizar');
       } finally {
         await cleanupUser(member);
@@ -147,7 +147,7 @@ describe('GrupoMemberService', () => {
         });
         expect(grant.id).toBeDefined();
         expect(grant.usuario.id).toBe(target);
-        expect(grant.funcionalidade.funcionalidade).toBe('plantas');
+        expect(grant.funcionalidade.funcionalidade).toBe('producao');
       } finally {
         await cleanupUser(target);
       }
@@ -315,7 +315,7 @@ describe('GrupoMemberService', () => {
     const acessoId = async (nome: string) => (await prisma.acesso.findFirst({ where: { acesso: nome } }))!.id;
     const funcId = async (nome: string) => (await prisma.funcionalidade.findFirst({ where: { funcionalidade: nome } }))!.id;
 
-    it('rejects an acesso that means nothing on that funcionalidade (plantas / aprovar)', async () => {
+    it('rejects an acesso that means nothing on that funcionalidade (producao / aprovar)', async () => {
       const target = await makeUser('matrix-1');
       try {
         await expect(GrupoMemberService.grantAccess({
@@ -359,7 +359,7 @@ describe('GrupoMemberService', () => {
     it('catalogo() lists each grantable funcionalidade with only its valid acessos', async () => {
       const cat = await GrupoMemberService.catalogo();
       const nomes = cat.map((c) => c.funcionalidade);
-      expect(nomes).toEqual(expect.arrayContaining(['plantas', 'produtos', 'financeiro', 'perfil', 'entrega_local']));
+      expect(nomes).toEqual(expect.arrayContaining(['producao', 'produtos', 'financeiro', 'perfil', 'entrega_local']));
       expect(nomes).not.toContain('pessoas');
       expect(nomes).not.toContain('seguranca');
       const produtos = cat.find((c) => c.funcionalidade === 'produtos')!;
@@ -469,7 +469,7 @@ describe('GrupoMemberService', () => {
         const comoMembro = await GrupoMemberService.listMembers(membro, grupoId);
         expect(comoMembro.find((m) => m.id === invitee)).toBeUndefined();
         expect(comoMembro.find((m) => m.id === creatorId)?.email).toBe('');
-        expect(comoMembro.find((m) => m.id === membro)?.grants[0].funcionalidade.funcionalidade).toBe('plantas');
+        expect(comoMembro.find((m) => m.id === membro)?.grants[0].funcionalidade.funcionalidade).toBe('producao');
       } finally {
         await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [membro, invitee, creatorId] } } });
         await cleanupUser(membro); await cleanupUser(invitee);

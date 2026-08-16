@@ -74,7 +74,7 @@ class ResourceAuthService {
         // member with the grupo's `plantas / gerenciar` grant (or a grupo
         // manager/creator) co-manages them regardless of who created them.
         if (row.grupo_id)
-            return grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'gerenciar');
+            return grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'gerenciar');
         return false;
     }
     /**
@@ -91,7 +91,7 @@ class ResourceAuthService {
             if (await this.isRootAdmin(userId))
                 return true;
             // Lens: grupo members with the `plantas` grant see the grupo's records.
-            if (row.grupo_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'plantas', 'visualizar'))
+            if (row.grupo_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'visualizar'))
                 return true;
         }
         if (row.denouncedCount > 0)

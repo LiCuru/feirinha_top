@@ -51,7 +51,7 @@ export const listMyPlantios = async (req: Request, res: Response): Promise<void>
         // Lente: pessoal = só plantios fora de grupo; com x-grupo-contexto
         // (grant `plantas`) = os do grupo + os pessoais do usuário (a ponte
         // da vinculação de produção nos anúncios do grupo).
-        const grupoId = await resolveGrupoContexto(req, userId, 'plantas', 'visualizar');
+        const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'visualizar');
         res.json(await PlantioService.listMine(userId, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };

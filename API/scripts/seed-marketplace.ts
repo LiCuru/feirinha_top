@@ -1552,10 +1552,10 @@ async function seedGrupoLens(
         },
     });
     await GrupoService.setComissao(grupo.id, maria, 15);
-    await grantGrupo(grupo.id, maria, jose, 'plantas', 'gerenciar');
+    await grantGrupo(grupo.id, maria, jose, 'producao', 'gerenciar');
     await grantGrupo(grupo.id, maria, jose, 'produtos', 'gerenciar');
     await grantGrupo(grupo.id, maria, jose, 'financeiro', 'visualizar');
-    await grantGrupo(grupo.id, maria, ana, 'plantas', 'gerenciar');
+    await grantGrupo(grupo.id, maria, ana, 'producao', 'gerenciar');
     await grantGrupo(grupo.id, maria, ana, 'produtos', 'aprovar');
     await grantGrupo(grupo.id, maria, ana, 'financeiro', 'gerenciar');
 
@@ -1724,7 +1724,7 @@ async function seedSegundoGrupo(
         where: { id: grupo2.id },
         data: { pix_key: GRUPO2_SLUG + '@feirinha.local', pix_key_type: 'email' },
     });
-    await grantGrupo(grupo2.id, ana, jose, 'plantas', 'gerenciar');
+    await grantGrupo(grupo2.id, ana, jose, 'producao', 'gerenciar');
     await grantGrupo(grupo2.id, ana, jose, 'produtos', 'gerenciar');
     await grantGrupo(grupo2.id, ana, jose, 'financeiro', 'visualizar');
     counters.membros_multi_grupo++;

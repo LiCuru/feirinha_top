@@ -118,7 +118,7 @@ describe('GrupoService', () => {
 
       // Use any funcionalidade/acesso pair (we just need a row)
       const [func, acesso] = await Promise.all([
-        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'producao' } }),
         prisma.acesso.findFirst({ where: { acesso: 'visualizar' } }),
       ]);
       try {
@@ -255,7 +255,7 @@ describe('GrupoService', () => {
       try {
         const created = await GrupoService.create(creatorId, { nome: 'TestG' });
         const [func, acesso] = await Promise.all([
-          prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+          prisma.funcionalidade.findFirst({ where: { funcionalidade: 'producao' } }),
           prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
         ]);
         await prisma.grupoUsuarioFuncionalidadeAcesso.create({
@@ -403,7 +403,7 @@ describe('GrupoAuthService', () => {
     try {
       const grupo = await GrupoService.create(creatorId, { nome: 'TestG' });
       const [func, acesso] = await Promise.all([
-        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'producao' } }),
         prisma.acesso.findFirst({ where: { acesso: 'gerenciar' } }),
       ]);
       await prisma.grupoUsuarioFuncionalidadeAcesso.create({
@@ -477,7 +477,7 @@ describe('GrupoAuthService', () => {
     try {
       const grupo = await GrupoService.create(creatorId, { nome: 'TestG' });
       const [func, acesso] = await Promise.all([
-        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'plantas' } }),
+        prisma.funcionalidade.findFirst({ where: { funcionalidade: 'producao' } }),
         prisma.acesso.findFirst({ where: { acesso: 'visualizar' } }),
       ]);
       await prisma.grupoUsuarioFuncionalidadeAcesso.create({

@@ -19,7 +19,7 @@ interface GrantInput {
  * the backend, so storing it would only produce a tag that looks like a
  * permission and isn't.
  *
- *  - plantas      → Nossa produção (plantas, plantios, colheitas, processamentos)
+ *  - producao     → Nossa produção (plantas, plantios, colheitas, processamentos)
  *  - produtos     → Mercado, lado vendedor; `aprovar` = fila de aprovação de anúncios
  *  - financeiro   → Nossas finanças (lançamentos, repasses, comissão)
  *  - perfil       → gerenciar o grupo em si (perfil, membros, permissões). Só
@@ -34,7 +34,7 @@ interface GrantInput {
  * are platform-scoped and never group-grantable.
  */
 export const GRUPO_GRANT_MATRIX: Readonly<Record<string, readonly string[]>> = {
-    plantas: ['visualizar', 'gerenciar'],
+    producao: ['visualizar', 'gerenciar'],
     produtos: ['visualizar', 'gerenciar', 'aprovar'],
     financeiro: ['visualizar', 'gerenciar'],
     perfil: ['gerenciar'],

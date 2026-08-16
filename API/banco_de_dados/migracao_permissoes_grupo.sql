@@ -31,8 +31,16 @@ INSERT INTO acesso (acesso) VALUES
     ('entregar')
 ON CONFLICT (acesso) DO NOTHING;
 
+-- Renomeia a funcionalidade `plantas` → `producao` (2026-08-16): o nome da
+-- superfície é "Nossa Produção" (plantas, plantios, colheitas, processamentos)
+-- e "plantas" lia como "só a tabela planta". Grants apontam para o id da
+-- linha, então nada se perde. Só renomeia se `producao` ainda não existir.
+UPDATE funcionalidade SET funcionalidade = 'producao'
+ WHERE funcionalidade = 'plantas'
+   AND NOT EXISTS (SELECT 1 FROM funcionalidade WHERE funcionalidade = 'producao');
+
 INSERT INTO funcionalidade (funcionalidade) VALUES
-    ('plantas'),
+    ('producao'),
     ('produtos'),
     ('financeiro'),
     ('perfil'),

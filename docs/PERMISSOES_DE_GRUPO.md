@@ -69,6 +69,20 @@ não confere nada.
   quem pode aprovar (criador, `perfil`, `produtos / aprovar`) — só na criação,
   não a cada edição; aprovação notifica quem anunciou (a reprovação já
   notificava).
+- **Portas que não abrem não aparecem.** Na lente, a aba Nossa Produção só
+  existe com algum grant de `plantas` (sem ele, o ícone cai em Finanças —
+  a face “minha parte” é de todo membro) e o lado Venda do Mercado só existe
+  com `produtos` ou algum `entrega_*` (Compra fica: a pessoa compra como ela
+  mesma). Os avisos “peça a permissão X” continuam como rede de segurança
+  para links diretos.
+- **Roster com privacidade proporcional.** Todo membro vê quem tem qual
+  papel (governança é de todos); só quem gerencia vê e-mails e convidados
+  pendentes.
+- **`perfil / gerenciar` se apresenta como o que é**: “gestão do grupo
+  (acesso total)” nas etiquetas, no seletor e nas notificações — dê a quem
+  coordena junto, não a quem só cuida da página. (Alternativa de menor
+  privilégio — perfil = página + membros, e “só concede o que tem” — fica
+  registrada, não construída; ver RELATORIO_ACESSOS_GRUPO.)
 - **Nenhum botão que dá 403.** Mercado (anunciar/editar/remover/pausar/
   vincular), Nossas finanças (+ Atividade, lápis, lixeira, face "Nossas")
   e Nossa produção inteira renderizam contra `podeGerenciar(f)` /

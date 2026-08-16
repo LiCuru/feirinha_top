@@ -21,9 +21,12 @@
                 class="plantas-subtabs"
                 @update:value="onSubTabChange"
             >
-                <n-tab-pane name="plantas">
+                <!-- Under a grupo lens the production tab only exists for
+                     members with some `plantas` grant — no door you can't
+                     open. Personal context: always. -->
+                <n-tab-pane v-if="mostrarProducao" name="plantas">
                     <template #tab>
-                        <n-icon :size="20" title="Minhas plantas" style="vertical-align: middle;">
+                        <n-icon :size="20" :title="grupoContexto ? 'Nossa produção' : 'Minhas plantas'" style="vertical-align: middle;">
                             <span class="planta-solo-icon" />
                         </n-icon>
                     </template>
@@ -2891,7 +2894,7 @@ import { grupoContexto } from '../stores/GrupoContexto'
 const podeEditar = computed(() => podeGerenciar('plantas'))
 /** Under a grupo lens without any `plantas` grant: the list is a 403, not "empty". */
 const semAcessoPlantas = computed(() => !!grupoContexto.value && !podeVer('plantas'))
-import { acessoDe, podeGerenciar, podeVer } from '../stores/GrupoPermissoes'
+import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose, topoPilhaBackClose } from '../utils/backButtonClose'
@@ -3077,11 +3080,18 @@ function onSubTabChange(name: string | number) {
 // de grupo (regra de partição das finanças), então a aba nem existe lá; quem
 // tem repasse a confirmar troca para a lente do grupo em questão.
 const mostrarRepasses = computed(() => !!grupoContexto.value?.id)
+// Nossa Produção só existe na lente para quem tem algum grant de `plantas`
+// (podeVer é sempre true no contexto pessoal). Enquanto os grants ainda não
+// chegaram (`permissoesProntas` false) a aba fica — sumir e voltar piscaria.
+const mostrarProducao = computed(() => !grupoContexto.value || !permissoesProntas.value || podeVer('plantas'))
 // Deep link /repasses fora da lente de grupo cai em Plantas em vez de numa
-// aba que não existe.
-watch([mostrarRepasses, activeSubTab], () => {
+// aba que não existe; deep link /plantas sem o grant, na lente, cai em
+// Finanças (a face "minha parte" existe para todo membro).
+watch([mostrarRepasses, mostrarProducao, activeSubTab], () => {
     if (activeSubTab.value === 'repasses' && !mostrarRepasses.value) {
         router.replace({ name: 'plantas' })
+    } else if (activeSubTab.value === 'plantas' && !mostrarProducao.value) {
+        router.replace({ name: 'gastos' })
     }
 }, { immediate: true })
 // Sideways swipe between the sub-tabs — same gesture Mercado uses for

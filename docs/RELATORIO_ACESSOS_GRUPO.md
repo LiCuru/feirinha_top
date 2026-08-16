@@ -21,7 +21,7 @@
 | Aparecida Produtos | `teste.produtos.aprovar@acessos.example.com` | produtos / aprovar |
 | Valdir Finanças | `teste.financeiro.ver@acessos.example.com` | financeiro / visualizar |
 | Glória Finanças | `teste.financeiro.ger@acessos.example.com` | financeiro / gerenciar |
-| Paulo Perfil | `teste.perfil.ger@acessos.example.com` | perfil / gerenciar |
+| Paulo Perfil | `teste.perfil.ger@acessos.example.com` | perfil / gerenciar — “gestão do grupo (acesso total)” |
 | Elias Entrega | `teste.entrega.entregar@acessos.example.com` | entrega_local / entregar |
 | Gilda Entrega | `teste.entrega.ger@acessos.example.com` | entrega_local / gerenciar |
 | Cida Convidada | `teste.convidado@acessos.example.com` | plantas / visualizar — convite ainda não aceito |
@@ -31,7 +31,7 @@ Script: `API/scripts/seed-acessos-teste.ts --env docker` (idempotente; depende d
 
 ## Mapa geral (✓ = conseguiu, ✗ = 403)
 
-| O que a pessoa tenta fazer | Criador do grupo | plantas / visualizar | plantas / gerenciar | produtos / visualizar | produtos / gerenciar | produtos / aprovar | financeiro / visualizar | financeiro / gerenciar | perfil / gerenciar | entrega_local / entregar | entrega_local / gerenciar | Convite pendente | Sem grupo |
+| O que a pessoa tenta fazer | Criador do grupo | plantas / visualizar | plantas / gerenciar | produtos / visualizar | produtos / gerenciar | produtos / aprovar | financeiro / visualizar | financeiro / gerenciar | gestão do grupo (acesso total) | entrega_local / entregar | entrega_local / gerenciar | Convite pendente | Sem grupo |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Agir como o grupo (a lente) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ |
 | Nossa Produção — ver | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ |
@@ -100,10 +100,10 @@ Só olha a produção do grupo (plantas, plantios, colheitas, processamentos). N
 *Sem financeiro, a tela abre direto em “Minhas finanças” (só a própria parte) — o botão “Nossas finanças” nem existe.*
 
 ![plantas-ver-3-mercado-venda](acessos/plantas-ver-3-mercado-venda.jpg)
-*Mercado → Venda: em vez de um erro, o estado vazio explica qual permissão pedir.*
+*Mercado na lente: só o lado Compra — o botão Venda nem aparece para quem não tem produtos nem entregas.*
 
 ![plantas-ver-4b-membros](acessos/plantas-ver-4b-membros.jpg)
-*Página do grupo: vê os membros (é membro), mas nenhuma etiqueta fecha e não há formulário de conceder.*
+*Página do grupo: vê quem tem qual papel (governança é de todos), mas sem e-mails, sem convidados pendentes, sem × nas etiquetas e sem formulário de conceder.*
 
 **Pode:** Agir como o grupo (a lente); Nossa Produção — ver; Minha parte (quinhão / entregas); Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -123,7 +123,7 @@ Cadastra e edita a produção do grupo (planta, plantio, colheita, processamento
 *“Você pode gerenciar”: os mesmos controles do criador nesta tela — lápis, “+ foto”, “+ plantio”, barra de cadastro embaixo.*
 
 ![plantas-ger-3-mercado-venda](acessos/plantas-ger-3-mercado-venda.jpg)
-*Mercado continua fechado: gerenciar plantas não dá nada em produtos.*
+*Mercado só com Compra: gerenciar plantas não abre o lado Venda.*
 
 ![plantas-ger-4c-financeiro](acessos/plantas-ger-4c-financeiro.jpg)
 *Dados financeiros escondidos: Pix e CNPJ só para quem tem financeiro ou gerencia o grupo.*
@@ -152,7 +152,7 @@ Vê os anúncios do grupo, as vendas feitas e a fila de aprovação — mas não
 *Vê a fila de aprovação (transparência), mas os botões Aprovar/Reprovar não aparecem.*
 
 ![produtos-ver-1-producao](acessos/produtos-ver-1-producao.jpg)
-*Nossa Produção fechada: o aviso diz exatamente qual permissão pedir.*
+*Sem plantas, a aba Nossa Produção nem existe: tocar no ícone cai direto em Finanças (a face “minha parte”, que todo membro tem).*
 
 **Pode:** Agir como o grupo (a lente); Nossos Anúncios — ver; Vendas do grupo — ver; Fila de aprovação — ver; Minha parte (quinhão / entregas); Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -178,7 +178,7 @@ Anuncia com a marca do grupo, edita, pausa, remove, dá baixa nas entregas. O an
 *O sino: “Seu anúncio foi aprovado pelo grupo” — o anúncio de teste que ele criou passou pela fila.*
 
 ![produtos-ger-2-financas](acessos/produtos-ger-2-financas.jpg)
-*Finanças do grupo fechadas — cai na própria parte (quinhão e entregas dele).*
+*Sem plantas nem financeiro: a aba de produção some e Finanças abre na própria parte (quinhão e entregas dele).*
 
 **Pode:** Agir como o grupo (a lente); Nossos Anúncios — ver; Vendas do grupo — ver; Fila de aprovação — ver; Anunciar com a marca do grupo; Fila de entregas — abrir; Histórico de entregas; Minha parte (quinhão / entregas); Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -224,7 +224,7 @@ Lê o caixa do grupo (Nossas finanças), os repasses pendentes e os dados bancá
 *Dados financeiros visíveis (Pix, CNPJ, comissão), mas os campos ficam travados.*
 
 ![financeiro-ver-3-mercado-venda](acessos/financeiro-ver-3-mercado-venda.jpg)
-*Mercado do grupo fechado.*
+*Mercado só com Compra — sem produtos, o lado Venda não aparece.*
 
 **Pode:** Agir como o grupo (a lente); Nossas Finanças — ver; Minha parte (quinhão / entregas); Repasses do grupo — ver; Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -256,12 +256,12 @@ minhas-permissoes → 200, grupo (dados) → 200, membros (lista) → 200, vende
 
 </details>
 
-## perfil / gerenciar — Paulo Perfil
+## gestão do grupo (acesso total) — Paulo Perfil
 
 O super-acesso: equivale ao criador em tudo (perfil, membros, permissões, produção, anúncios, finanças, entregas). Só NÃO pode conceder ou tirar `perfil / gerenciar` de alguém — isso é do criador.
 
 ![perfil-ger-4b-membros](acessos/perfil-ger-4b-membros.jpg)
-*Membros: etiquetas fecham e há formulário de conceder — mas a opção “perfil” não aparece no seletor (só o criador concede).*
+*Membros: etiquetas fecham e há formulário de conceder — mas “gestão do grupo (acesso total)” não aparece no seletor, e a própria etiqueta dele não fecha (só o criador concede/remove).*
 
 ![perfil-ger-4c-financeiro](acessos/perfil-ger-4c-financeiro.jpg)
 *Dados financeiros abertos e editáveis (equivale ao criador).*
@@ -367,4 +367,7 @@ minhas-permissoes → 403, grupo (dados) → 403, membros (lista) → 403, vende
 - **Nossa Produção sem permissão mostrava “Erro ao carregar plantas” (toast vermelho) e um vazio que mandava “usar os botões abaixo” — sem botão nenhum.** Agora: sem toast; o vazio diz “peça a permissão plantas / visualizar”. Membro visualizar num grupo vazio lê “O grupo ainda não cadastrou nenhuma planta”.
 - **A aba “Aprovar Anúncios” aparecia para qualquer membro na lente (também para quem só tem plantas) — e dava 403 ao abrir.** Agora só aparece com algum acesso a produtos.
 - **Uma falha de rede numa única chamada a /auth/me (ao trocar de tela) derrubava a sessão inteira — a pessoa era mandada de volta ao login. Na roça, sem sinal, isso ia acontecer o tempo todo.** Agora: só 401/403 apagam a sessão; erro de rede ou 5xx mantém o token e tenta /auth/me uma segunda vez.
+- **Portas que não abrem ainda apareciam: a aba Nossa Produção e o botão Venda existiam na lente mesmo sem nenhum grant (e caíam num aviso).** Agora somem na lente para quem não tem o grant (Compra fica: a pessoa compra como ela mesma); tocar no ícone da produção sem plantas cai em Finanças. O aviso continua como rede de segurança para links diretos.
+- **A lista de membros mostrava e-mails e convidados pendentes a qualquer membro.** Agora: quem não gerencia vê nomes e papéis (governança é de todos), sem e-mails e sem quem ainda não aceitou o convite.
+- **“perfil / gerenciar” parecia “edita a página do grupo”, mas é acesso total.** Agora aparece como “gestão do grupo (acesso total)” nas etiquetas, no seletor e nas notificações, com a explicação de a quem dar.
 - **Chamadas pelo túnel do Cloudflare (o VITE_API_URL do dev) chegam com X-Forwarded-For e o detector de spoofing de IP as marca como suspeitas — no dev isso derrubava a sessão. Não é bug de permissão, mas explica logouts “do nada” em teste pelo túnel.** Não alterado (é configuração de dev/proxy confiável); anotado.

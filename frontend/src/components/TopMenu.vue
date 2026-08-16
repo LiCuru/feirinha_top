@@ -264,6 +264,7 @@ import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
+import { podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
 import { useChatStore } from '../stores/ChatStore'
@@ -387,6 +388,12 @@ function handleTabChange(name: string) {
   // instead of the personal /perfil.
   if (name === 'perfil' && grupoContexto.value) {
     router.push({ name: 'atualizar-grupo', params: { grupoId: grupoContexto.value.id } })
+    return
+  }
+  // Lens without a `plantas` grant: the cluster still exists (Finanças,
+  // Repasses…) but its first tab doesn't — land on Finanças directly.
+  if (name === 'plantas' && grupoContexto.value && permissoesProntas.value && !podeVer('plantas')) {
+    router.push({ name: 'gastos' })
     return
   }
   router.push({ name })

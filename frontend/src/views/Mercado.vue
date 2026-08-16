@@ -1126,7 +1126,11 @@
           </n-icon>
           <span>Compra</span>
         </button>
+        <!-- Under a grupo lens the seller side exists only for members with
+             produtos or some entrega grant (Compra stays: people buy as
+             themselves). Personal context: always. -->
         <button
+          v-if="mostrarVenda"
           class="bottom-action-btn"
           :class="{ active: modo === 'vender' }"
           @click="setModo('vender')"
@@ -2581,7 +2585,7 @@ import PlantioDetailView from '../components/PlantioDetailView.vue'
 import ColheitaDetailView from '../components/ColheitaDetailView.vue'
 import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
 import { grupoContexto } from '../stores/GrupoContexto'
-import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
+import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
@@ -4521,6 +4525,14 @@ const ENTREGA_FUNCS = ['entrega_local', 'entrega_correios', 'entrega_retirada'] 
 // Tab visibility mirrors the server gate on GET /auth/compras/entregas:
 // personal context = own sales, always in; grupo lens needs `entregar` on at
 // least one method or `produtos / gerenciar` (who can already mark delivered).
+// Whether the "Venda" side of the bottom bar exists at all under the lens.
+const mostrarVenda = computed(() => {
+  if (!grupoContexto.value) return true
+  if (!permissoesProntas.value) return true   // grants still loading — don't flicker
+  return podeVer('produtos') || ENTREGA_FUNCS.some((f) => podeEntregar(f))
+})
+// If the lens changes under us (or grants load) and Venda vanished, fall back to Compra.
+watch(mostrarVenda, (v) => { if (!v && modo.value === 'vender') aplicarModo('comprar') })
 const podeVerEntregas = computed(() => {
   if (!grupoContexto.value) return true
   if (acessoDe('produtos') === 'gerenciar') return true
@@ -5353,6 +5365,7 @@ async function podeEntrarVenda(): Promise<boolean> {
 }
 
 function setModo(m: 'comprar' | 'vender') {
+  if (m === 'vender' && !mostrarVenda.value) return   // no seller side under this lens (swipe etc.)
   if (m === 'vender') {
     void (async () => {
       if (await podeEntrarVenda()) aplicarModo('vender')

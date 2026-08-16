@@ -456,6 +456,26 @@ describe('GrupoMemberService', () => {
       } finally { await cleanupUser(invitee); }
     });
 
+    it('plain members see roles but no e-mails and no pending invitees; managers see all', async () => {
+      const membro = await makeUser('roster-membro', 'Zé Membro');
+      const invitee = await makeUser('roster-invitee', 'Convidada');
+      try {
+        await GrupoMemberService.grantAccess({ granterId: creatorId, grupoId, targetUserId: membro, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId });
+        await GrupoMemberService.acceptInvite(membro, grupoId);
+        await GrupoMemberService.grantAccess({ granterId: creatorId, grupoId, targetUserId: invitee, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId });
+        const comoGestor = await GrupoMemberService.listMembers(creatorId, grupoId);
+        expect(comoGestor.find((m) => m.id === invitee)?.pending).toBe(true);
+        expect(comoGestor.find((m) => m.id === membro)?.email).toContain('@');
+        const comoMembro = await GrupoMemberService.listMembers(membro, grupoId);
+        expect(comoMembro.find((m) => m.id === invitee)).toBeUndefined();
+        expect(comoMembro.find((m) => m.id === creatorId)?.email).toBe('');
+        expect(comoMembro.find((m) => m.id === membro)?.grants[0].funcionalidade.funcionalidade).toBe('plantas');
+      } finally {
+        await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [membro, invitee, creatorId] } } });
+        await cleanupUser(membro); await cleanupUser(invitee);
+      }
+    });
+
     it('a second grant to an unanswered invitee stays pending and is accepted together', async () => {
       const invitee = await makeUser('inv-2');
       const funcProdutosId = (await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'produtos' } }))!.id;

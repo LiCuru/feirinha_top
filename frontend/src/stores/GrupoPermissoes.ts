@@ -131,6 +131,21 @@ export function podeVer(funcionalidade: Funcionalidade): boolean {
   return acessoDe(funcionalidade) !== null
 }
 
+/**
+ * How a grant reads to a person. `perfil / gerenciar` is the super-grant
+ * (= the creator everywhere); "perfil" alone would suggest it only edits the
+ * group's page, so the label says what it really is. Everything else reads
+ * as "funcionalidade / acesso".
+ */
+export function rotuloGrant(funcionalidade: string, acesso: string): string {
+  if (funcionalidade === 'perfil' && acesso === 'gerenciar') return 'gestão do grupo (acesso total)'
+  return `${funcionalidade} / ${acesso}`
+}
+/** Label for a funcionalidade in pickers (the super-grant gets its honest name). */
+export function rotuloFuncionalidade(funcionalidade: string): string {
+  return funcionalidade === 'perfil' ? 'gestão do grupo (acesso total)' : funcionalidade
+}
+
 /** Creator of the grupo being acted as (creator-only actions). */
 export function souCriador(): boolean {
   return !!grupoContexto.value && isCreator.value

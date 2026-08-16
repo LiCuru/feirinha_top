@@ -78,6 +78,16 @@ class GrupoMemberService {
         return funcionalidade === 'perfil' && acesso === 'gerenciar';
     }
     /**
+     * How a grant reads to a person. `perfil / gerenciar` is the super-grant
+     * (equals the creator everywhere) — calling it "perfil" would suggest it
+     * only edits the group's page, so the copy says what it really is.
+     */
+    static rotulo(funcionalidade, acesso) {
+        if (this.isPerfilGerenciar(funcionalidade, acesso))
+            return 'gestão do grupo (acesso total)';
+        return `${funcionalidade} / ${acesso}`;
+    }
+    /**
      * The catalogue the "conceder permissão" form needs: each grupo-grantable
      * funcionalidade with the acesso rows that are valid for it (ids included,
      * since grants are issued by id). Requires the rows to be seeded — a
@@ -118,6 +128,11 @@ class GrupoMemberService {
      */
     static async listMembers(viewerId, grupoId) {
         await grupoAuthService_1.GrupoAuthService.assertCanView(viewerId, grupoId);
+        // Managers see everything (they run the roster). Plain members see who
+        // holds which role — governance is public inside the grupo — but not
+        // e-mails (name + public slug is enough to find someone) and not
+        // people who haven't accepted an invitation yet (not members).
+        const gerente = await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId);
         const grupo = await prismaClient_1.prisma.grupo.findUnique({
             where: { id: grupoId },
             select: {
@@ -212,7 +227,12 @@ class GrupoMemberService {
             byUserId.set(u.id, entry);
         }
         // Accepted members first (creator on top by construction), then invites.
-        return Array.from(byUserId.values()).sort((a, b) => Number(a.pending) - Number(b.pending));
+        const lista = Array.from(byUserId.values()).sort((a, b) => Number(a.pending) - Number(b.pending));
+        if (gerente)
+            return lista;
+        return lista
+            .filter((m) => !m.pending)
+            .map((m) => ({ ...m, email: '', grants: m.grants.filter((g) => !g.pending) }));
     }
     /**
      * Search users for the "add member" picker. Requires a non-empty query
@@ -361,7 +381,7 @@ class GrupoMemberService {
         // quiet (the first notification already points at /grupos); grants to
         // an existing member name the permission.
         const nome = await this.grupoNome(grupoId);
-        const par = `${funcionalidade.funcionalidade} / ${acesso.acesso}`;
+        const par = this.rotulo(funcionalidade.funcionalidade, acesso.acesso);
         if (isMember) {
             await notificacaoService_1.NotificacaoService.emit({
                 usuarioId: targetUserId,
@@ -576,7 +596,7 @@ class GrupoMemberService {
                 usuarioId: grant.usuario_id,
                 tipo: 'grupo_permissao_revogada',
                 titulo: `Permissão removida em ${nome}`,
-                corpo: `Sua permissão "${grant.funcionalidade.funcionalidade} / ${grant.acesso.acesso}" no grupo ${nome} foi removida.`,
+                corpo: `Sua permissão "${this.rotulo(grant.funcionalidade.funcionalidade, grant.acesso.acesso)}" no grupo ${nome} foi removida.`,
                 refTipo: 'grupo',
                 refId: grupoId,
                 createdBy: revokerId,

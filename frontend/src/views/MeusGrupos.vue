@@ -68,7 +68,7 @@
                                     </div>
                                     <n-space size="small" style="flex-wrap: wrap;">
                                         <n-tag v-for="(p, i) in c.permissoes" :key="i" type="info" size="small">
-                                            {{ p.funcionalidade }} / {{ p.acesso }}
+                                            {{ rotuloGrant(p.funcionalidade, p.acesso) }}
                                         </n-tag>
                                     </n-space>
                                     <n-space justify="end">
@@ -156,6 +156,7 @@ import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
+import { rotuloGrant } from '../stores/GrupoPermissoes'
 
 interface GrupoListItem {
   id: string

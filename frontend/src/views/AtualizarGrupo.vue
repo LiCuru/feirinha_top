@@ -143,8 +143,8 @@
                                             {{ iniciaisMembro(m) }}
                                         </n-avatar>
                                         <div class="membro-textos">
-                                            <span class="membro-nome">{{ m.nome ?? m.email }}</span>
-                                            <span v-if="m.nome" class="membro-email">{{ m.email }}</span>
+                                            <span class="membro-nome">{{ m.nome || m.email || m.username_slug || 'Membro' }}</span>
+                                            <span v-if="m.nome && m.email" class="membro-email">{{ m.email }}</span>
                                         </div>
                                         <n-tag v-if="m.is_creator" type="success" size="small">
                                             Criador
@@ -164,7 +164,7 @@
                                             :title="g.pending ? 'Convite pendente — fechar cancela' : (podeRevogar(g) ? 'Fechar remove a permissão' : 'Só quem criou o grupo remove perfil / gerenciar')"
                                             @close="handleRevokeGrant(g.id)"
                                         >
-                                            {{ g.funcionalidade.funcionalidade }} / {{ g.acesso.acesso }}
+                                            {{ rotuloGrant(g.funcionalidade.funcionalidade, g.acesso.acesso) }}
                                         </n-tag>
                                     </n-space>
                                     <n-text v-else-if="m.is_creator && m.grants.length === 0" depth="3" style="font-size: 0.85rem;">
@@ -482,7 +482,7 @@ import { api, getDeviceInfo } from '../utils/api'
 import { persistRef } from '../utils/persistState'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
-import { acessoDe } from '../stores/GrupoPermissoes'
+import { acessoDe, rotuloGrant, rotuloFuncionalidade } from '../stores/GrupoPermissoes'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
 import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
@@ -697,7 +697,7 @@ const grantForm = ref<{ targetUserId: string | null; funcionalidadeId: string | 
 const funcionalidadeOptions = computed(() =>
   catalogo.value
     .filter((f) => f.funcionalidade !== 'perfil' || grupo.value?.is_creator)
-    .map((f) => ({ label: f.funcionalidade, value: f.id }))
+    .map((f) => ({ label: rotuloFuncionalidade(f.funcionalidade), value: f.id }))
 )
 const funcionalidadeSelecionadaNome = computed(() =>
   catalogo.value.find((f) => f.id === grantForm.value.funcionalidadeId)?.funcionalidade ?? null,
@@ -715,7 +715,7 @@ function explicacaoFuncionalidade(nome: string): string {
     case 'plantas': return 'Nossa produção: visualizar lê plantas, plantios e colheitas do grupo; gerenciar cria e edita.'
     case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
     case 'financeiro': return 'Nossas finanças: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
-    case 'perfil': return 'Gerenciar o grupo em si — perfil, membros e permissões. Equivale ao criador em tudo; só o criador concede ou remove.'
+    case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, e também produção, anúncios, finanças e entregas. Só o criador concede ou remove. Dê a quem coordena o grupo com você, não a quem só cuida da página.'
     case 'entrega_local': return 'Entregas na cidade: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
     case 'entrega_correios': return 'Postagens nos Correios: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
     case 'entrega_retirada': return 'Retiradas no local: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'

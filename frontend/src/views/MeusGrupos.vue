@@ -30,9 +30,24 @@
                                         {{ g.username_slug ? `feirinhadesementes.com/g/${g.username_slug}` : 'Sem slug' }}
                                     </n-text>
                                 </div>
-                                <n-button size="small" type="primary" @click="acessarGrupo(g)">
-                                    Acessar
-                                </n-button>
+                                <n-space size="small" align="center">
+                                    <!-- Sair: revoga todas as minhas permissões no grupo.
+                                         O criador não sai (o grupo ficaria sem gestor). -->
+                                    <n-popconfirm
+                                        v-if="!g.is_creator"
+                                        positive-text="Sair"
+                                        negative-text="Cancelar"
+                                        @positive-click="sairDoGrupo(g)"
+                                    >
+                                        <template #trigger>
+                                            <n-button size="small" tertiary :loading="saindoId === g.id">Sair</n-button>
+                                        </template>
+                                        Sair de {{ g.nome ?? 'este grupo' }}? Você perde o acesso ao que é do grupo — quem gerencia pode convidar de novo.
+                                    </n-popconfirm>
+                                    <n-button size="small" type="primary" @click="acessarGrupo(g)">
+                                        Acessar
+                                    </n-button>
+                                </n-space>
                             </n-space>
                         </n-card>
                     </n-space>
@@ -140,7 +155,7 @@ import TituloSticky from '../components/TituloSticky.vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
-import { setGrupoContexto } from '../stores/GrupoContexto'
+import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 
 interface GrupoListItem {
   id: string
@@ -169,6 +184,21 @@ const loading    = ref(true)
 const showCreate = ref(false)
 const creating   = ref(false)
 const form       = ref({ nome: '', slug: '', cnpj: '', is_vendedor: false })
+
+const saindoId = ref<string | null>(null)
+async function sairDoGrupo(g: GrupoListItem) {
+  saindoId.value = g.id
+  try {
+    const res = await api.post(`/auth/grupos/${g.id}/sair`, {})
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Não foi possível sair do grupo'); return }
+    // Se eu estava agindo como esse grupo, volto a ser eu.
+    if (grupoContexto.value?.id === g.id) setGrupoContexto(null)
+    message.success(`Você saiu de ${g.nome ?? 'do grupo'}`)
+    await loadGrupos()
+  } catch { message.error('Erro de conexão') }
+  finally { saindoId.value = null }
+}
 
 const convites = ref<ConviteItem[]>([])
 // `${grupoId}:${acao}` while a response is in flight — drives per-button spinners.

@@ -27,3 +27,8 @@ client-wg0.conf
 # GitHub rejects files >100 MB, and a full dump carries real user data.
 # The .sql schema/diagram files in API/banco_de_dados/backup/ stay tracked.
 *.dump
+# rebuild-db-from-schema.sh artifacts: the data-only dump and its restore
+# wrapper are the whole database as INSERTs (GBs, real data). Only the row
+# counts are worth keeping next to the schema.
+API/banco_de_dados/backup/rebuild-*/data.sql
+API/banco_de_dados/backup/rebuild-*/restore.sql

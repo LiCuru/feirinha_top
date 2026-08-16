@@ -451,13 +451,7 @@ export class GastoService {
         atividadeId: string,
         input: { tipo?: unknown; nome?: string; valor?: unknown; data_atividade?: string | null; categoria?: string | null; processo_rotulo?: string | null },
     ) {
-        const existing = await prisma.atividadeFinanceira.findUnique({
-            where: { id: atividadeId },
-            select: { created_by: true, deleted: true },
-        });
-        if (!existing || existing.deleted || existing.created_by !== userId) {
-            throw new NotFoundError('Atividade');
-        }
+        await this.assertPodeGerirAtividade(userId, atividadeId);
 
         const data: Record<string, unknown> = {};
         if (input.tipo !== undefined) {
@@ -494,20 +488,34 @@ export class GastoService {
         return this.serialize(row);
     }
 
-    /** Shared ownership gate for the photo ops below. */
-    private static async assertMinhaAtividade(userId: string, atividadeId: string) {
+    /**
+     * Who may edit / delete / restore a lançamento. Personal entries
+     * (grupo_id NULL): only the author. Grupo entries: whoever holds
+     * `financeiro / gerenciar` on that grupo — the ledger is the grupo's, so
+     * the treasurer can fix a co-member's typo, and someone who left the grupo
+     * no longer touches it (even their own rows). Same collective rule
+     * ProdutoVendaService.assertCanManage applies to grupo anúncios.
+     * `wantDeleted` selects the restore case (row must be soft-deleted).
+     */
+    private static async assertPodeGerirAtividade(userId: string, atividadeId: string, wantDeleted = false) {
         const existing = await prisma.atividadeFinanceira.findUnique({
             where: { id: atividadeId },
-            select: { created_by: true, deleted: true },
+            select: { created_by: true, deleted: true, grupo_id: true },
         });
-        if (!existing || existing.deleted || existing.created_by !== userId) {
+        if (!existing || existing.deleted !== wantDeleted) throw new NotFoundError('Atividade');
+        if (existing.grupo_id) {
+            if (!(await GrupoAuthService.hasGrupoGrant(userId, existing.grupo_id, 'financeiro', 'gerenciar'))) {
+                throw new NotFoundError('Atividade');
+            }
+        } else if (existing.created_by !== userId) {
             throw new NotFoundError('Atividade');
         }
     }
 
+
     /** Link a pre-uploaded imagem to a lançamento (edit-modal "+ foto"). */
     static async addImagemAtividade(userId: string, atividadeId: string, imagemId: string) {
-        await this.assertMinhaAtividade(userId, atividadeId);
+        await this.assertPodeGerirAtividade(userId, atividadeId);
         const imagem = await prisma.imagem.findFirst({
             where: { id: imagemId, uploaded_by: userId, deleted: false },
             select: { id: true, imagem_url: true },
@@ -530,7 +538,7 @@ export class GastoService {
 
     /** Soft-delete a lançamento's photo link (edit-modal ×). */
     static async removeImagemAtividade(userId: string, atividadeId: string, linkId: string) {
-        await this.assertMinhaAtividade(userId, atividadeId);
+        await this.assertPodeGerirAtividade(userId, atividadeId);
         const result = await prisma.atividadeFinanceiraImagem.updateMany({
             where: { id: linkId, atividade_financeira_id: atividadeId, deleted: false },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
@@ -539,13 +547,7 @@ export class GastoService {
     }
 
     static async restoreAtividade(userId: string, atividadeId: string) {
-        const existing = await prisma.atividadeFinanceira.findUnique({
-            where: { id: atividadeId },
-            select: { created_by: true, deleted: true },
-        });
-        if (!existing || !existing.deleted || existing.created_by !== userId) {
-            throw new NotFoundError('Atividade');
-        }
+        await this.assertPodeGerirAtividade(userId, atividadeId, true);
         const row = await prisma.atividadeFinanceira.update({
             where: { id: atividadeId },
             data: { deleted: false, deleted_by: null, deleted_at: null },
@@ -555,13 +557,7 @@ export class GastoService {
     }
 
     static async removeAtividade(userId: string, atividadeId: string) {
-        const existing = await prisma.atividadeFinanceira.findUnique({
-            where: { id: atividadeId },
-            select: { created_by: true, deleted: true },
-        });
-        if (!existing || existing.deleted || existing.created_by !== userId) {
-            throw new NotFoundError('Atividade');
-        }
+        await this.assertPodeGerirAtividade(userId, atividadeId);
         await prisma.atividadeFinanceira.update({
             where: { id: atividadeId },
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },

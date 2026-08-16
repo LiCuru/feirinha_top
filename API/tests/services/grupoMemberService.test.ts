@@ -309,4 +309,229 @@ describe('GrupoMemberService', () => {
       }
     });
   });
+
+  // ── Grant matrix — only meaningful pairs are storable ─────────────────────
+  describe('grant matrix', () => {
+    const acessoId = async (nome: string) => (await prisma.acesso.findFirst({ where: { acesso: nome } }))!.id;
+    const funcId = async (nome: string) => (await prisma.funcionalidade.findFirst({ where: { funcionalidade: nome } }))!.id;
+
+    it('rejects an acesso that means nothing on that funcionalidade (plantas / aprovar)', async () => {
+      const target = await makeUser('matrix-1');
+      try {
+        await expect(GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: target,
+          funcionalidadeId: funcPlantasId, acessoId: await acessoId('aprovar'),
+        })).rejects.toThrow(/não é uma permissão de grupo válida/);
+      } finally { await cleanupUser(target); }
+    });
+
+    it('rejects perfil / visualizar and entrega_local / visualizar', async () => {
+      const target = await makeUser('matrix-2');
+      try {
+        await expect(GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: target,
+          funcionalidadeId: await funcId('perfil'), acessoId: acessoVisualizarId,
+        })).rejects.toThrow(/não é uma permissão de grupo válida/);
+        await expect(GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: target,
+          funcionalidadeId: await funcId('entrega_local'), acessoId: acessoVisualizarId,
+        })).rejects.toThrow(/não é uma permissão de grupo válida/);
+      } finally { await cleanupUser(target); }
+    });
+
+    it('rejects "pessoas" — in the catalogue but not grupo-grantable (nothing reads it)', async () => {
+      const target = await makeUser('matrix-3');
+      try {
+        await expect(GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: target,
+          funcionalidadeId: await funcId('pessoas'), acessoId: acessoGerenciarId,
+        })).rejects.toThrow(/não pode ser concedida em um grupo/);
+      } finally { await cleanupUser(target); }
+    });
+
+    it('refuses granting anything to the creator (they already hold everything)', async () => {
+      await expect(GrupoMemberService.grantAccess({
+        granterId: creatorId, grupoId, targetUserId: creatorId,
+        funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
+      })).rejects.toThrow(/acesso total/);
+    });
+
+    it('catalogo() lists each grantable funcionalidade with only its valid acessos', async () => {
+      const cat = await GrupoMemberService.catalogo();
+      const nomes = cat.map((c) => c.funcionalidade);
+      expect(nomes).toEqual(expect.arrayContaining(['plantas', 'produtos', 'financeiro', 'perfil', 'entrega_local']));
+      expect(nomes).not.toContain('pessoas');
+      expect(nomes).not.toContain('seguranca');
+      const produtos = cat.find((c) => c.funcionalidade === 'produtos')!;
+      expect(produtos.acessos.map((a) => a.acesso).sort()).toEqual(['aprovar', 'gerenciar', 'visualizar']);
+      const perfil = cat.find((c) => c.funcionalidade === 'perfil')!;
+      expect(perfil.acessos.map((a) => a.acesso)).toEqual(['gerenciar']);
+      const entrega = cat.find((c) => c.funcionalidade === 'entrega_local')!;
+      expect(entrega.acessos.map((a) => a.acesso).sort()).toEqual(['entregar', 'gerenciar']);
+      // Every acesso row carries an id (grants are issued by id).
+      for (const c of cat) for (const a of c.acessos) expect(a.id).toBeTruthy();
+    });
+  });
+
+  // ── perfil / gerenciar — the super-grant is creator-controlled ────────────
+  describe('perfil / gerenciar protections', () => {
+    let funcPerfilId: string;
+    beforeEach(async () => {
+      funcPerfilId = (await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'perfil' } }))!.id;
+    });
+
+    async function makeManager(label: string) {
+      const id = await makeUser(label);
+      await GrupoMemberService.grantAccess({
+        granterId: creatorId, grupoId, targetUserId: id,
+        funcionalidadeId: funcPerfilId, acessoId: acessoGerenciarId,
+      });
+      await GrupoMemberService.acceptInvite(id, grupoId);
+      return id;
+    }
+
+    it('a perfil/gerenciar holder can grant ordinary permissions but cannot mint another manager', async () => {
+      const manager = await makeManager('pg-manager');
+      const target = await makeUser('pg-target');
+      try {
+        // ordinary grant: fine
+        const g = await GrupoMemberService.grantAccess({
+          granterId: manager, grupoId, targetUserId: target,
+          funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
+        });
+        expect(g.id).toBeTruthy();
+        // super-grant: creator only
+        await expect(GrupoMemberService.grantAccess({
+          granterId: manager, grupoId, targetUserId: target,
+          funcionalidadeId: funcPerfilId, acessoId: acessoGerenciarId,
+        })).rejects.toThrow(/Só quem criou o grupo/);
+      } finally {
+        await cleanupUser(target);
+        await cleanupUser(manager);
+      }
+    });
+
+    it('a manager cannot revoke a peer manager, nor their own perfil/gerenciar; the creator can', async () => {
+      const m1 = await makeManager('pg-m1');
+      const m2 = await makeManager('pg-m2');
+      try {
+        const grantOf = async (uid: string) => (await prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
+          where: { grupo_id: grupoId, usuario_id: uid, deleted_at: null, funcionalidade_id: funcPerfilId },
+        }))!.id;
+        await expect(GrupoMemberService.revokeAccess(m1, grupoId, await grantOf(m2))).rejects.toThrow(/Só quem criou o grupo/);
+        await expect(GrupoMemberService.revokeAccess(m1, grupoId, await grantOf(m1))).rejects.toThrow(/própria permissão/);
+        // creator: allowed
+        await GrupoMemberService.revokeAccess(creatorId, grupoId, await grantOf(m2));
+        const list = await GrupoMemberService.listMembers(creatorId, grupoId);
+        expect(list.find((m) => m.id === m2)).toBeUndefined();
+      } finally {
+        await cleanupUser(m1);
+        await cleanupUser(m2);
+      }
+    });
+  });
+
+  // ── Invitations visible to the admin; leave group ─────────────────────────
+  describe('pending invites and leaving', () => {
+    it('listMembers shows a pending invitee flagged pending, and revoke cancels the invite', async () => {
+      const invitee = await makeUser('inv-1', 'Carla');
+      try {
+        const g = await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: invitee,
+          funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
+        });
+        expect(g.pending).toBe(true);
+        let list = await GrupoMemberService.listMembers(creatorId, grupoId);
+        const row = list.find((m) => m.id === invitee)!;
+        expect(row.pending).toBe(true);
+        expect(row.grants[0].pending).toBe(true);
+        // Not offered again in the picker while the invite is open.
+        const found = await GrupoMemberService.searchUsers(creatorId, grupoId, 'Carla');
+        expect(found.find((u) => u.id === invitee)).toBeUndefined();
+        // Admin cancels the invite.
+        await GrupoMemberService.revokeAccess(creatorId, grupoId, g.id);
+        list = await GrupoMemberService.listMembers(creatorId, grupoId);
+        expect(list.find((m) => m.id === invitee)).toBeUndefined();
+        await expect(GrupoMemberService.listMyInvites(invitee)).resolves.toEqual([]);
+      } finally { await cleanupUser(invitee); }
+    });
+
+    it('a second grant to an unanswered invitee stays pending and is accepted together', async () => {
+      const invitee = await makeUser('inv-2');
+      const funcProdutosId = (await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'produtos' } }))!.id;
+      try {
+        await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: invitee,
+          funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
+        });
+        const second = await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: invitee,
+          funcionalidadeId: funcProdutosId, acessoId: acessoVisualizarId,
+        });
+        expect(second.pending).toBe(true);
+        const invites = await GrupoMemberService.listMyInvites(invitee);
+        expect(invites[0].permissoes).toHaveLength(2);
+        const r = await GrupoMemberService.acceptInvite(invitee, grupoId);
+        expect(r.accepted).toBe(2);
+        const list = await GrupoMemberService.listMembers(creatorId, grupoId);
+        expect(list.find((m) => m.id === invitee)!.pending).toBe(false);
+      } finally { await cleanupUser(invitee); }
+    });
+
+    it('invite creates a notification for the invitee; grant to a member names the permission', async () => {
+      const invitee = await makeUser('inv-3');
+      const funcProdutosId = (await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'produtos' } }))!.id;
+      try {
+        await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: invitee,
+          funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
+        });
+        let notifs = await prisma.notificacao.findMany({ where: { usuario_id: invitee }, orderBy: { created_at: 'asc' } });
+        expect(notifs.map((n) => n.tipo)).toEqual(['grupo_convite']);
+        expect(notifs[0].ref_tipo).toBe('grupo_convite');
+        expect(notifs[0].ref_id).toBe(grupoId);
+        await GrupoMemberService.acceptInvite(invitee, grupoId);
+        // creator (the inviter) hears about the acceptance
+        const creatorNotifs = await prisma.notificacao.findMany({ where: { usuario_id: creatorId, tipo: 'grupo_convite_aceito' } });
+        expect(creatorNotifs.length).toBe(1);
+        await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: invitee,
+          funcionalidadeId: funcProdutosId, acessoId: acessoGerenciarId,
+        });
+        notifs = await prisma.notificacao.findMany({ where: { usuario_id: invitee }, orderBy: { created_at: 'asc' } });
+        expect(notifs.map((n) => n.tipo)).toEqual(['grupo_convite', 'grupo_permissao_concedida']);
+        expect(notifs[1].corpo).toMatch(/produtos \/ gerenciar/);
+      } finally {
+        await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [invitee, creatorId] } } });
+        await cleanupUser(invitee);
+      }
+    });
+
+    it('a member can leave (all grants revoked, creator notified); the creator cannot', async () => {
+      const member = await makeUser('leave-1');
+      const funcProdutosId = (await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'produtos' } }))!.id;
+      try {
+        await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: member,
+          funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
+        });
+        await GrupoMemberService.acceptInvite(member, grupoId);
+        await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: member,
+          funcionalidadeId: funcProdutosId, acessoId: acessoGerenciarId,
+        });
+        const r = await GrupoMemberService.leave(member, grupoId);
+        expect(r.revoked).toBe(2);
+        const list = await GrupoMemberService.listMembers(creatorId, grupoId);
+        expect(list.find((m) => m.id === member)).toBeUndefined();
+        await expect(GrupoMemberService.listMembers(member, grupoId)).rejects.toThrow();
+        const n = await prisma.notificacao.findMany({ where: { usuario_id: creatorId, tipo: 'grupo_membro_saiu' } });
+        expect(n.length).toBe(1);
+        await expect(GrupoMemberService.leave(creatorId, grupoId)).rejects.toThrow(/não pode sair/);
+      } finally {
+        await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [member, creatorId] } } });
+        await cleanupUser(member);
+      }
+    });
+  });
 });

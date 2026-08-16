@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { api } from '../utils/api'
 import { grupoContexto } from './GrupoContexto'
 
@@ -14,9 +14,13 @@ import { grupoContexto } from './GrupoContexto'
  * fetched just to answer "what may I do here".
  */
 
-/** The funcionalidades that can be granted at the grupo level. */
+/**
+ * The funcionalidades that can be granted at the grupo level (mirrors the
+ * API's GRUPO_GRANT_MATRIX; `pessoas` exists in the catalogue but is not
+ * grupo-grantable — nothing reads it).
+ */
 export type Funcionalidade =
-  | 'plantas' | 'pessoas' | 'produtos' | 'financeiro' | 'perfil'
+  | 'plantas' | 'produtos' | 'financeiro' | 'perfil'
   | 'entrega_local' | 'entrega_correios' | 'entrega_retirada'
 
 /** Delivery funcionalidade for each compra frete_metodo. */
@@ -36,14 +40,29 @@ interface Permissao {
 
 const permissoes = ref<Permissao[]>([])
 const canManage = ref(false)
+const isCreator = ref(false)
 export const permissoesLoading = ref(false)
 /** Flips true once a load settles, so tags can stay hidden until we know. */
 export const permissoesCarregadas = ref(false)
+/** Which grupo the loaded grants belong to (null = personal context). */
+const carregadoPara = ref<string | null>(null)
+
+/**
+ * "The grants for the CURRENT lens are known." `permissoesCarregadas` alone
+ * is not enough: right after a lens switch it is still true from the previous
+ * lens (the reload starts on the next tick), and a screen deciding its
+ * default face on that stale flag would read the new grupo as "no access".
+ */
+export const permissoesProntas = computed(
+  () => permissoesCarregadas.value && carregadoPara.value === (grupoContexto.value?.id ?? null),
+)
 
 async function carregar(grupoId: string | null): Promise<void> {
   if (!grupoId) {
     permissoes.value = []
     canManage.value = false
+    isCreator.value = false
+    carregadoPara.value = null
     permissoesCarregadas.value = true
     return
   }
@@ -55,17 +74,24 @@ async function carregar(grupoId: string | null): Promise<void> {
       const data = await res.json()
       permissoes.value = Array.isArray(data?.permissoes) ? data.permissoes : []
       canManage.value = data?.can_manage === true
+      isCreator.value = data?.is_creator === true
     } else {
       // A failed read must not read as "you may manage this" — fail closed.
       permissoes.value = []
       canManage.value = false
+      isCreator.value = false
     }
   } catch {
     permissoes.value = []
     canManage.value = false
+    isCreator.value = false
   } finally {
-    permissoesLoading.value = false
-    permissoesCarregadas.value = true
+    // A slower, older load must not overwrite a newer lens's answer.
+    if ((grupoContexto.value?.id ?? null) === grupoId) {
+      carregadoPara.value = grupoId
+      permissoesLoading.value = false
+      permissoesCarregadas.value = true
+    }
   }
 }
 
@@ -79,8 +105,35 @@ export function acessoDe(funcionalidade: Funcionalidade): NivelAcesso {
   if (canManage.value) return 'gerenciar'
   const minhas = permissoes.value.filter((p) => p.funcionalidade === funcionalidade)
   if (minhas.some((p) => p.acesso === 'gerenciar')) return 'gerenciar'
-  if (minhas.some((p) => p.acesso === 'visualizar' || p.acesso === 'aprovar')) return 'visualizar'
+  // Same as the server: aprovar and entregar both need to SEE the surface.
+  if (minhas.some((p) => p.acesso === 'visualizar' || p.acesso === 'aprovar' || p.acesso === 'entregar')) return 'visualizar'
   return null
+}
+
+/**
+ * The gate for mutation buttons ("+ Anunciar", editar, remover, "+ Atividade",
+ * "+ Plantio"…): in the PERSONAL context the user owns everything on the
+ * screen, so it is always true; under a grupo lens it is `gerenciar` on that
+ * funcionalidade. Buttons rendered against this never 403 on click.
+ */
+export function podeGerenciar(funcionalidade: Funcionalidade): boolean {
+  if (!grupoContexto.value) return true
+  return acessoDe(funcionalidade) === 'gerenciar'
+}
+
+/**
+ * Whether the user may even OPEN the surface under the lens (any level).
+ * Personal context: always. Used to hide tabs a member has no grant for
+ * (e.g. Mercado → Vender for a plantas-only member) instead of a bare 403.
+ */
+export function podeVer(funcionalidade: Funcionalidade): boolean {
+  if (!grupoContexto.value) return true
+  return acessoDe(funcionalidade) !== null
+}
+
+/** Creator of the grupo being acted as (creator-only actions). */
+export function souCriador(): boolean {
+  return !!grupoContexto.value && isCreator.value
 }
 
 /**
@@ -109,9 +162,14 @@ export function podeEntregar(funcionalidade: Funcionalidade): boolean {
   )
 }
 
-/** Re-fetch whenever the lens changes; `immediate` covers a hard page load. */
+/**
+ * Re-fetch whenever the lens changes; `immediate` covers a hard page load.
+ * `sync` so the "not loaded yet" state is visible in the same tick as the
+ * lens switch — screens mounted right after setGrupoContexto() see
+ * permissoesProntas === false instead of the previous lens's grants.
+ */
 watch(
   () => grupoContexto.value?.id ?? null,
   (grupoId) => { void carregar(grupoId) },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )

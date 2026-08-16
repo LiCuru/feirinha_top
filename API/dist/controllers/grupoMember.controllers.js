@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeGrupoMemberAccess = exports.grantGrupoMemberAccess = exports.searchGrupoUserCandidates = exports.declineGrupoConvite = exports.acceptGrupoConvite = exports.listMyGrupoConvites = exports.listGrupoMembers = exports.listAcessosAuth = exports.listFuncionalidadesAuth = void 0;
+exports.revokeGrupoMemberAccess = exports.grantGrupoMemberAccess = exports.searchGrupoUserCandidates = exports.leaveGrupo = exports.declineGrupoConvite = exports.acceptGrupoConvite = exports.listMyGrupoConvites = exports.listGrupoMembers = exports.getGrupoPermissoesCatalogo = exports.listAcessosAuth = exports.listFuncionalidadesAuth = void 0;
 const prismaClient_1 = require("../prismaClient");
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoMemberService_1 = require("../services/grupo/grupoMemberService");
@@ -37,6 +37,22 @@ const listAcessosAuth = async (req, res) => {
     }
 };
 exports.listAcessosAuth = listAcessosAuth;
+/**
+ * Grupo-grantable funcionalidades × the acessos valid for each — what the
+ * "conceder permissão" form offers. Replaces pairing the two flat lists above
+ * (which offered meaningless combos like plantas / aprovar).
+ */
+const getGrupoPermissoesCatalogo = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoMemberService_1.GrupoMemberService.catalogo());
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getGrupoPermissoesCatalogo = getGrupoPermissoesCatalogo;
 // ── Member management ─────────────────────────────────────────────────────
 const listGrupoMembers = async (req, res) => {
     try {
@@ -84,6 +100,18 @@ const declineGrupoConvite = async (req, res) => {
     }
 };
 exports.declineGrupoConvite = declineGrupoConvite;
+/** Leave the grupo — revokes every grant the caller holds on it. */
+const leaveGrupo = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoMemberService_1.GrupoMemberService.leave(String(req.user.id), req.params.grupoId));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.leaveGrupo = leaveGrupo;
 const searchGrupoUserCandidates = async (req, res) => {
     try {
         if (!authed(req, res))

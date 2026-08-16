@@ -3009,6 +3009,11 @@ model GrupoUsuarioFuncionalidadeAcesso {
   granter        Usuario        @relation("GrupoUsuarioFuncionalidadeAcessoGranter", fields: [granted_by], references: [id], onDelete: Cascade)
   deleter        Usuario?       @relation("GrupoUsuarioFuncionalidadeAcessoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
+  // DB-side (not expressible here): partial unique index `uq_grupo_grant_ativo`
+  // on (grupo_id, usuario_id, funcionalidade_id, acesso_id) WHERE deleted_at
+  // IS NULL — one ACTIVE row per pair; revoked rows stay as history. See
+  // criacao_das_tabelas.sql / migracao_permissoes_grupo.sql. grantAccess maps
+  // the P2002 to a ConflictError.
   @@map("grupo_usuario_funcionalidade_acesso")
 }
 

@@ -191,19 +191,32 @@ class GrupoService {
         if (!grupo)
             throw new errorHandler_1.NotFoundError('Grupo');
         const canManage = await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId);
+        // Money-side fields (Pix key, Efí account, CNPJ, the group↔produtor
+        // split) are for whoever runs the grupo or its finances — not for a
+        // member who only tends the plantas. canManage already implies it.
+        const podeVerFinanceiro = canManage
+            || await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar');
         const entregaCidades = await prismaClient_1.prisma.entregaLocalCidade.findMany({
             where: { grupo_id: grupoId },
             orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
             select: { cidade: true, uf: true, ibge_code: true },
         });
-        const { grupo_nomes, grupo_bios, grupo_commissions, ...rest } = grupo;
+        const { grupo_nomes, grupo_bios, grupo_commissions, cnpj, pix_key, pix_key_type, efi_conta, ...rest } = grupo;
         return {
             ...rest,
+            cnpj: podeVerFinanceiro ? cnpj : null,
+            pix_key: podeVerFinanceiro ? pix_key : null,
+            pix_key_type: podeVerFinanceiro ? pix_key_type : null,
+            efi_conta: podeVerFinanceiro ? efi_conta : null,
             nome: grupo_nomes[0]?.nome ?? null,
             bio: grupo_bios[0]?.bio ?? null,
+            // The split itself stays visible to every member — it is the deal
+            // each produtor is under, not a bank detail.
             comissao_percent: grupo_commissions[0] ? Number(grupo_commissions[0].commission_percent) : 0,
             entrega_cidades: entregaCidades,
             can_manage: canManage,
+            is_creator: grupo.created_by === viewerId,
+            pode_ver_financeiro: podeVerFinanceiro,
         };
     }
     /**
@@ -369,8 +382,12 @@ class GrupoService {
                 acesso: { select: { acesso: true } },
             },
         });
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
         return {
             can_manage: await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId),
+            // Creator-only actions (request seller authorization, grant/revoke
+            // perfil/gerenciar) are gated on this, not on can_manage.
+            is_creator: grupo?.created_by === viewerId,
             permissoes: rows.map((r) => ({
                 funcionalidade: r.funcionalidade.funcionalidade,
                 acesso: r.acesso.acesso,
@@ -494,7 +511,15 @@ class GrupoService {
         };
     }
     static async setComissao(grupoId, userId, percentualGrupo) {
-        await grupoAuthService_1.GrupoAuthService.assertCanManage(userId, grupoId);
+        // The group↔produtor split is a finance decision: whoever manages the
+        // grupo's finances sets it, same as who registers repasses. canManage
+        // (creator / perfil-gerenciar) passes through hasGrupoGrant anyway.
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+        if (!grupo)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        if (!(await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, grupoId, 'financeiro', 'gerenciar'))) {
+            throw new errorHandler_1.ForbiddenError('Só quem gerencia as finanças do grupo define a comissão');
+        }
         const pct = Number(percentualGrupo);
         if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
             throw new errorHandler_1.ValidationError('Percentual do grupo deve estar entre 0 e 100');

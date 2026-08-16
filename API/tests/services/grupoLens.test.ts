@@ -10,6 +10,7 @@ import { CompraService } from '../../src/services/marketplace/compraService';
 import { PlantaService } from '../../src/services/planta/plantaService';
 import { GastoService } from '../../src/services/gasto/gastoService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
+import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/grupoVendedorAutorizacaoService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // The "lens" model: acting as a grupo via the x-grupo-contexto header. Covers
@@ -450,5 +451,114 @@ describe('lens entregas — hand-off por grant de método', () => {
         expect(resumo).toBeDefined();
         expect(resumo!.a_receber).toBeGreaterThanOrEqual(6);
         expect(resumo!.por_metodo.local).toBeGreaterThanOrEqual(1);
+    });
+});
+
+describe('lens finanças — grupo lançamentos are managed by financeiro/gerenciar, not by author', () => {
+    it('the treasurer edits/removes/restores a co-member\'s grupo entry; a visualizar-only member cannot', async () => {
+        // Author = criador (passes everything); treasurer = membroGerenciar
+        // (financeiro/gerenciar); membroVisualizar has financeiro/visualizar.
+        const criado = await GastoService.addAtividade(criadorId, {
+            tipo: 'gasto', nome: 'gelo da barraca', valor: 12, data_atividade: null,
+        }, grupoId) as any;
+
+        await expect(GastoService.updateAtividade(membroVisualizarId, criado.id, { nome: 'x' })).rejects.toThrow();
+        const editado = await GastoService.updateAtividade(membroGerenciarId, criado.id, { nome: 'gelo da barraca (2 sacos)' }) as any;
+        expect(editado.nome).toBe('gelo da barraca (2 sacos)');
+
+        await expect(GastoService.removeAtividade(membroVisualizarId, criado.id)).rejects.toThrow();
+        await GastoService.removeAtividade(membroGerenciarId, criado.id);
+        await expect(GastoService.restoreAtividade(membroVisualizarId, criado.id)).rejects.toThrow();
+        const restaurado = await GastoService.restoreAtividade(membroGerenciarId, criado.id) as any;
+        expect(restaurado.id).toBe(criado.id);
+    });
+
+    it('a personal entry stays author-only, and a stranger never touches a grupo entry', async () => {
+        const pessoal = await GastoService.addAtividade(membroGerenciarId, {
+            tipo: 'gasto', nome: 'só meu', valor: 3, data_atividade: null,
+        }) as any;
+        await expect(GastoService.updateAtividade(criadorId, pessoal.id, { nome: 'x' })).rejects.toThrow();
+        const doGrupo = await GastoService.addAtividade(criadorId, {
+            tipo: 'gasto', nome: 'do grupo', valor: 3, data_atividade: null,
+        }, grupoId) as any;
+        await expect(GastoService.updateAtividade(estranhoId, doGrupo.id, { nome: 'x' })).rejects.toThrow();
+    });
+});
+
+describe('grupo profile — money-side gates', () => {
+    it('setComissao is a financeiro/gerenciar decision (creator passes; visualizar and strangers do not)', async () => {
+        await expect(GrupoService.setComissao(grupoId, membroVisualizarId, 10)).rejects.toThrow(/finanças/);
+        await expect(GrupoService.setComissao(grupoId, estranhoId, 10)).rejects.toThrow();
+        const r = await GrupoService.setComissao(grupoId, membroGerenciarId, 12.5) as any;
+        expect(r.percentual_grupo).toBe(12.5);
+        const r2 = await GrupoService.setComissao(grupoId, criadorId, 10) as any;
+        expect(r2.percentual_grupo).toBe(10);
+    });
+
+    it('getById hides Pix/Efí/CNPJ from members without financeiro, keeps the split visible', async () => {
+        await GrupoService.update(grupoId, criadorId, { pix_key: '11999990000', pix_key_type: 'telefone' } as any);
+        // A plantas-only member: sees the grupo, not its bank details.
+        const plantasOnly = await makeUser('plantas-only');
+        try {
+            await grant(plantasOnly, 'plantas', 'visualizar');
+            const semFin = await GrupoService.getById(grupoId, plantasOnly) as any;
+            expect(semFin.pode_ver_financeiro).toBe(false);
+            expect(semFin.pix_key).toBeNull();
+            expect(semFin.efi_conta).toBeNull();
+            expect(semFin.cnpj).toBeNull();
+            expect(typeof semFin.comissao_percent).toBe('number');
+            const comFin = await GrupoService.getById(grupoId, membroVisualizarId) as any;
+            expect(comFin.pode_ver_financeiro).toBe(true);
+            expect(comFin.pix_key).toBe('11999990000');
+            const dono = await GrupoService.getById(grupoId, criadorId) as any;
+            expect(dono.is_creator).toBe(true);
+            expect(comFin.is_creator).toBe(false);
+        } finally {
+            await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: grupoId, usuario_id: plantasOnly } });
+            await prisma.usuario.deleteMany({ where: { id: plantasOnly } });
+        }
+    });
+
+    it('vendedor-autorização status is members-only', async () => {
+        await expect(GrupoVendedorAutorizacaoService.statusDoGrupo(grupoId, estranhoId)).rejects.toThrow();
+        const st = await GrupoVendedorAutorizacaoService.statusDoGrupo(grupoId, membroVisualizarId);
+        expect(st.pode_solicitar).toBe(false);
+        const stDono = await GrupoVendedorAutorizacaoService.statusDoGrupo(grupoId, criadorId);
+        expect(stDono.pode_solicitar).toBe(true);
+    });
+});
+
+describe('approval flow — notifications in both directions', () => {
+    it('a new grupo listing notifies approvers (not the submitter); approval notifies the submitter', async () => {
+        const aprovadorId = await makeUser('notif-aprovador');
+        try {
+            await grant(aprovadorId, 'produtos', 'aprovar');
+            const quem = await GrupoAuthService.usuariosComGrant(grupoId, 'produtos', 'aprovar');
+            expect(quem).toEqual(expect.arrayContaining([criadorId, aprovadorId]));
+            expect(quem).not.toContain(membroVisualizarId);
+
+            const before = await prisma.notificacao.count({ where: { tipo: 'anuncio_aguardando_aprovacao' } });
+            const criado = await ProdutoVendaService.create(membroGerenciarId, {
+                titulo: 'Queijo da Associação',
+                unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 20, quantidade_inicial: 2 }],
+            } as any, grupoId) as any;
+            const avisos = await prisma.notificacao.findMany({
+                where: { tipo: 'anuncio_aguardando_aprovacao', ref_id: criado.id },
+                select: { usuario_id: true },
+            });
+            expect(avisos.length).toBeGreaterThanOrEqual(2);
+            const destinos = avisos.map((a) => a.usuario_id);
+            expect(destinos).toEqual(expect.arrayContaining([criadorId, aprovadorId]));
+            expect(destinos).not.toContain(membroGerenciarId);
+            expect(await prisma.notificacao.count({ where: { tipo: 'anuncio_aguardando_aprovacao' } })).toBeGreaterThan(before);
+
+            await ProdutoVendaService.aprovar(aprovadorId, grupoId, criado.id);
+            const ok = await prisma.notificacao.findMany({ where: { tipo: 'anuncio_aprovado', ref_id: criado.id } });
+            expect(ok.map((n) => n.usuario_id)).toEqual([membroGerenciarId]);
+        } finally {
+            await prisma.notificacao.deleteMany({ where: { usuario_id: aprovadorId } });
+            await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: grupoId, usuario_id: aprovadorId } });
+            await prisma.usuario.deleteMany({ where: { id: aprovadorId } });
+        }
     });
 });

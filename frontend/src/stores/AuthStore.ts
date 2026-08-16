@@ -341,7 +341,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const deviceInfo = getDeviceInfo();
 
-      const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/me`, {
+      const fetchMe = () => fetch(`${ENDERECO_DE_REDE_DA_API}/auth/me`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -355,6 +355,15 @@ export const useAuthStore = defineStore('auth', () => {
           }),
         },
       });
+      // One retry on a pure network failure (stale keep-alive socket, a blink
+      // of signal): the router guard runs this exactly once per boot, and a
+      // single failed round-trip must not decide the whole session.
+      let response: Response;
+      try { response = await fetchMe(); }
+      catch (first) {
+        await new Promise((r) => setTimeout(r, 400));
+        response = await fetchMe();
+      }
 
       if (response.ok) {
         const data = await response.json();
@@ -368,7 +377,8 @@ export const useAuthStore = defineStore('auth', () => {
         hasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
-      } else {
+      } else if (response.status === 401 || response.status === 403) {
+        // The server rejected the session: it is gone, forget it.
         sessionToken.value = null;
         user.value = null;
         isAdmin.value = false;
@@ -376,22 +386,21 @@ export const useAuthStore = defineStore('auth', () => {
         hasPlantaAdminAccess.value = false;
         hasModerationAccess.value = false;
         hasRevisorBotanicoAccess.value = false;
-      hasFinanceiroAccess.value = false;
+        hasFinanceiroAccess.value = false;
         consentStatus.value = null;
         localStorage.removeItem('sessionToken');
+      } else {
+        // 5xx / 429: the server is unwell, not the session. Keep the token —
+        // the next request re-validates it — and just report we know nothing
+        // new. Dropping it here would log people out on every hiccup.
+        sessionToken.value = token;
       }
     } catch (err) {
-      console.error('Auth check error:', err);
-      sessionToken.value = null;
-      user.value = null;
-      isAdmin.value = false;
-      hasLegalAccess.value = false;
-      hasPlantaAdminAccess.value = false;
-      hasModerationAccess.value = false;
-      hasRevisorBotanicoAccess.value = false;
-      hasFinanceiroAccess.value = false;
-      consentStatus.value = null;
-      localStorage.removeItem('sessionToken');
+      // Network error (offline, connection reset, roça sem sinal): the session
+      // may be perfectly valid — do NOT throw it away. Keep the token and let
+      // the router/pages retry; a real 401 on the next call clears it.
+      console.error('Auth check error (rede) — sessão mantida:', err);
+      sessionToken.value = token;
     } finally {
       isLoading.value = false;
     }

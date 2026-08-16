@@ -113,6 +113,76 @@ Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   alone.** The group / cooperative shares the operational load — the solidarity
   ethos *is* the load-sharing answer. → DELIVERY_ROADMAP, CONCLUSIONS
 
+## Fiscal (added 2026-08-15)
+
+- **D30 — NF generation/SEFAZ integration: not before 2028.** The platform never
+  issues NF for products (that would make it the merchant of record). Each seller
+  issues their own; the platform only records it (attach PDF/XML or chave de
+  acesso, conferir-photo pattern) and gates Correios/interstate shipping on a
+  per-seller fiscal-capability flag (coop CNPJ / produtor rural com IE / MEI /
+  informal). Platform's own NFS-e for subscriptions lands with formalization.
+  Revisit generation only if a design partner demonstrates attach-and-gate isn't
+  enough. **[contador]** — tax-reform platform-liability rules (LC 214/2025)
+  span the launch window. → [NOTA_FISCAL.md](NOTA_FISCAL.md)
+
+## Delivery — owner as entregador (added 2026-08-15)
+
+- **D31 — The owner may deliver on Saturdays as ONE entregador under the group's
+  light structure — provisional, bootstrap + learning, not a pillar.** Origin: a
+  Saturday drive to the feira (group absent — BR closed) that *felt* light; the
+  feeling came from a day with zero boxes, so it must be tested with real volume
+  before it counts. Rules:
+  - **Same rules as any entregador.** Same `entregar` grant, same `local`-frete
+    repasse, same visibility. No default, no featured placement, no nudge from
+    retirada or from the group's own entregadores toward "the owner delivers."
+    Same spirit as "ceiling by reputation, never purchasable."
+  - **Does not reopen Path 1 (D9) or touch D10.** The owner acts as a person the
+    group uses, not as the platform. Delivery money follows the group's channel
+    (buyer↔group→repasse); it is never platform revenue and never a reason to
+    price/hold/split.
+  - **Bootstrap, not dependency.** If the pilot's finances *need* this income,
+    the subscription price is wrong — fix the price, don't paper over it with
+    labor. Ceiling is linear in Saturdays; SaaS is not.
+  - **Cold-start use:** a fixed Saturday route in a fixed radius is a legitimate
+    way to manufacture buyer density for the local ring (IDR analysis §1.2).
+  - **Test first, in 2026 (D7):** 3–4 real Saturdays delivering for the group,
+    off-app, before committing. Yields route/time/spoilage data nobody else has.
+  - **Review after ~6 months of pilot data:** stays / handed to a group member /
+    dropped.
+  - **[contador] [lawyer]** — commercial goods transport is a second business:
+    CNAE/tax scope of the SaaS CNPJ, commercial vehicle insurance, and CDC
+    responsibility for perishables that arrive spoiled (the entregador eats it).
+    Fold into the Q4-2026 consult (D17) and formalization.
+
+## Focus — one build-target customer (added 2026-08-16)
+
+- **D32 — One build-target customer: the informal farmers' group that already
+  sells online. Everyone else is listen-only.** One person is building this and
+  the backlog outruns the hours; a second build target doubles the surface for
+  the same head. Why that group: it is the closest match to what exists — informal
+  (no CNPJ), perishables, direct sales already happening, group-run delivery
+  (D9/D10), split on trust (quinhão), a de-facto coordinator that the grupo
+  permission machinery was built for. Demand there is proven; their improvised
+  operation is the requirements document (ROTEIRO_GRUPO_QUE_JA_VENDE_ONLINE).
+  Rules:
+  - **Build only what that group needs.** Anything they don't need goes here with
+    a year attached, not to the backlog (ON_TOO_MUCH tripwires, applied harder).
+  - **The artisan (D4 single-user half) rides along** — the personal lens already
+    works and they push no scope. Not a second build target.
+  - **Cooperativas (IDR channel, incl. the dairy coop being introduced) = listen-
+    only until 2028.** Attend the meetings — IDR is lending legitimacy and
+    listening is cheap — but walk in as a listener, not a builder. Specifically
+    deferred until after the dairy meeting: *group as sole seller* (no per-farmer
+    attribution; `usuario_vendedor_id`-null listings). Today the grupo lens
+    already makes the group payee + approver with the farmer as seller of record
+    and a storefront credit line; dairy's shared processing would push that to
+    "no farmer at all", and only their repasse rules (IDR roteiro Q15/Q17) can
+    say whether that is real. Not built speculatively.
+  - **Sequence unchanged:** finish grupo access control as designed → D6
+    mapping/LGPD sprint → whatever the group's meeting said.
+  - **Reopens if** the group's meeting shows the pain isn't coordination (they're
+    fine on WhatsApp). Then the choice is re-made, not widened.
+
 ## Code shipped during these sessions
 
 - **D27 — PWA manifest + icons** added (`frontend/public/manifest.webmanifest`,

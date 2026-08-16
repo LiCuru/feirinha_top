@@ -487,6 +487,32 @@ class ProdutoVendaService {
             timeout: 30000,
             maxWait: 15000,
         });
+        // Grupo listing → it just entered the approval queue. Tell the people
+        // who can approve it (creator, perfil/gerenciar, produtos/aprovar),
+        // minus the submitter. Only on CREATE: edits also re-queue, but a
+        // notification per photo added would drown the signal — the queue
+        // itself is the source of truth for "what needs a look".
+        if (grupoId) {
+            const aprovadores = (await grupoAuthService_1.GrupoAuthService.usuariosComGrant(grupoId, 'produtos', 'aprovar'))
+                .filter((id) => id !== userId);
+            if (aprovadores.length) {
+                const [titulo, grupoNome] = await Promise.all([
+                    this.tituloAtual(created.id),
+                    prismaClient_1.prisma.grupoNome.findFirst({ where: { grupo_id: grupoId }, orderBy: { created_at: 'desc' }, select: { nome: true } }),
+                ]);
+                for (const id of aprovadores) {
+                    await notificacaoService_1.NotificacaoService.emit({
+                        usuarioId: id,
+                        tipo: 'anuncio_aguardando_aprovacao',
+                        titulo: `Anúncio aguardando aprovação em ${grupoNome?.nome ?? 'seu grupo'}`,
+                        corpo: `“${titulo}” foi enviado e espera a aprovação do grupo.`,
+                        refTipo: 'produto_venda',
+                        refId: created.id,
+                        createdBy: userId,
+                    });
+                }
+            }
+        }
         return this.getById(created.id);
     }
     /** Listings owned by the current user (their "Anúncios"), active or not. */
@@ -558,6 +584,25 @@ class ProdutoVendaService {
             // that stamp is otherwise the only trace the listing was approved.
             await this.registrarEvento(tx, produtoId, 'aprovado', userId);
         });
+        // Mirror of the reprovar notification: the submitter learns the good
+        // news too, instead of inferring it from the anúncio showing up on the
+        // shelf. Best-effort, outside the transaction (see reprovar).
+        const submitter = await prismaClient_1.prisma.produtoVenda.findUnique({
+            where: { id: produtoId },
+            select: { usuario_vendedor_id: true },
+        });
+        if (submitter?.usuario_vendedor_id && submitter.usuario_vendedor_id !== userId) {
+            const titulo = await this.tituloAtual(produtoId);
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: submitter.usuario_vendedor_id,
+                tipo: 'anuncio_aprovado',
+                titulo: 'Seu anúncio foi aprovado pelo grupo',
+                corpo: `“${titulo}” já está na feirinha.`,
+                refTipo: 'produto_venda',
+                refId: produtoId,
+                createdBy: userId,
+            });
+        }
         return { id: produtoId, aprovado: true };
     }
     /**

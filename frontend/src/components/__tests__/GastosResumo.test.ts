@@ -32,6 +32,9 @@ const { apiMock } = vi.hoisted(() => ({
 vi.mock('../../utils/api', () => ({ api: apiMock }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
+// O que GET /auth/grupos/:id/minhas-permissoes devolve para quem gerencia o
+// grupo — as suítes de lente assumem esse papel (vê e edita Nossas finanças).
+const PERMISSOES_GESTOR = { can_manage: true, is_creator: true, permissoes: [] }
 const fail = (body: unknown = {}) => ({ ok: false, json: async () => body })
 
 const brl = (n: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n)
@@ -112,6 +115,9 @@ const MINHA_PARTE_VAZIA = {
 beforeEach(() => {
     vi.clearAllMocks()
     apiMock.get.mockImplementation(async (url: string) => {
+        // Lente de grupo: o store de permissões consulta isto ao trocar de lente;
+        // sem resposta ele falha fechado e a tela vira somente-leitura.
+        if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
         // minha-parte ANTES do resumo: o prefixo '/auth/gastos/resumo' também
         // casa com '/auth/gastos/resumo-minha-parte'.
         if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
@@ -236,6 +242,9 @@ describe('GastosResumo — totais do período (cabeçalho)', () => {
 
     it('turns the saldo red when the period is in the red', async () => {
         apiMock.get.mockImplementation(async (url: string) => {
+        // Lente de grupo: o store de permissões consulta isto ao trocar de lente;
+        // sem resposta ele falha fechado e a tela vira somente-leitura.
+        if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
             if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, total_geral: 200, total_earned: 140 })
             if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
             if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
@@ -284,6 +293,9 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
     }
     const mockMinhaParte = () => {
         apiMock.get.mockImplementation(async (url: string) => {
+        // Lente de grupo: o store de permissões consulta isto ao trocar de lente;
+        // sem resposta ele falha fechado e a tela vira somente-leitura.
+        if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
             if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE)
             if (url.startsWith('/auth/gastos/resumo')) return ok(RESUMO)
             if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
@@ -442,6 +454,9 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
     }
     const mockWith = (frete: unknown) => {
         apiMock.get.mockImplementation(async (url: string) => {
+        // Lente de grupo: o store de permissões consulta isto ao trocar de lente;
+        // sem resposta ele falha fechado e a tela vira somente-leitura.
+        if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
             if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, frete })
             if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
             if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
@@ -647,6 +662,9 @@ describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
             vendas: [{ produto_id: 'pv9', titulo: 'Mel da serra', unidades: 1, receita: 45, compras: [] }],
         }
         apiMock.get.mockImplementation(async (url: string) => {
+        // Lente de grupo: o store de permissões consulta isto ao trocar de lente;
+        // sem resposta ele falha fechado e a tela vira somente-leitura.
+        if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
             if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
             if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, por_especie: [...RESUMO.por_especie, PROD_ROW] })
             if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
@@ -701,6 +719,9 @@ describe('GastosResumo — renomear atividade: carrossel de fotos', () => {
     }
     const mockWith = (resumo: unknown) => {
         apiMock.get.mockImplementation(async (url: string) => {
+        // Lente de grupo: o store de permissões consulta isto ao trocar de lente;
+        // sem resposta ele falha fechado e a tela vira somente-leitura.
+        if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
             if (url.startsWith('/auth/gastos/resumo')) return ok(resumo)
             if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
             if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)

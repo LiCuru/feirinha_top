@@ -424,6 +424,8 @@ taskRouter.post('/auth/grupos', ...A, (0, validation_1.validateBody)(validationP
 taskRouter.get('/auth/grupos', ...A, grupo_controllers_1.listMyGrupos);
 // Invitations — registered before /:grupoId so "convites" isn't captured as an id.
 taskRouter.get('/auth/grupos/convites', ...A, grupoMember_controllers_1.listMyGrupoConvites);
+// Grant catalogue (funcionalidade × valid acessos) — also before /:grupoId.
+taskRouter.get('/auth/grupos/permissoes-catalogo', ...A, grupoMember_controllers_1.getGrupoPermissoesCatalogo);
 taskRouter.get('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupo_controllers_1.getGrupo);
 // Must be registered before nothing in particular — distinct path segment, but
 // kept next to getGrupo since it is the same resource read from the caller's
@@ -460,6 +462,7 @@ taskRouter.get('/auth/access/funcionalidades', ...A, grupoMember_controllers_1.l
 taskRouter.get('/auth/access/acessos', ...A, grupoMember_controllers_1.listAcessosAuth);
 taskRouter.post('/auth/grupos/:grupoId/convites/aceitar', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.acceptGrupoConvite);
 taskRouter.post('/auth/grupos/:grupoId/convites/recusar', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.declineGrupoConvite);
+taskRouter.post('/auth/grupos/:grupoId/sair', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.leaveGrupo);
 taskRouter.get('/auth/grupos/:grupoId/members', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.listGrupoMembers);
 taskRouter.get('/auth/grupos/:grupoId/members/search', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.grantAccessBody), grupoMember_controllers_1.grantGrupoMemberAccess);

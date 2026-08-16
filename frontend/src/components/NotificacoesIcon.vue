@@ -106,6 +106,16 @@ async function onNotif(n: Notificacao) {
     const compraId = (n.dados as any)?.compra_id
     if (compraId) router.push({ name: 'mercado', query: { conversa: compraId } })
     else router.push({ name: 'mercado' })
+  } else if (n.ref_tipo === 'grupo_convite') {
+    // Invitation → Perfil → Meus grupos, where the Convites section lives.
+    router.push({ name: 'grupos' })
+  } else if (n.ref_tipo === 'grupo' && n.ref_id) {
+    // Grant/revoke/membership events → the grupo's own page (it switches the
+    // lens on arrival if needed).
+    router.push({ name: 'atualizar-grupo', params: { grupoId: n.ref_id } })
+  } else if (n.ref_tipo === 'produto_venda' && n.ref_id) {
+    // Anúncio aguardando aprovação / aprovado / reprovado → Mercado (Vender).
+    router.push({ name: 'mercado', query: { anuncio: n.ref_id } })
   }
 }
 

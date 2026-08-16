@@ -119,6 +119,40 @@ class GrupoAuthService {
         });
         return grant !== null;
     }
+    /**
+     * Everyone who would pass `hasGrupoGrant(…, funcionalidade, acesso)` on the
+     * grupo — creator, `perfil / gerenciar` holders and explicit holders of the
+     * pair (with the same implication rules). For fan-out notifications ("um
+     * anúncio entrou na fila"): the people who can act, nobody else.
+     */
+    static async usuariosComGrant(grupoId, funcionalidade, acesso) {
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (!grupo)
+            return [];
+        const ids = new Set();
+        if (grupo.created_by)
+            ids.add(grupo.created_by);
+        const acessos = acesso === 'visualizar'
+            ? ['visualizar', 'gerenciar', 'aprovar', 'entregar']
+            : acesso === 'entregar'
+                ? ['entregar', 'gerenciar']
+                : [acesso];
+        const rows = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: {
+                grupo_id: grupoId,
+                deleted_at: null,
+                accepted_at: { not: null },
+                OR: [
+                    { funcionalidade: { funcionalidade: 'perfil' }, acesso: { acesso: 'gerenciar' } },
+                    { funcionalidade: { funcionalidade }, acesso: { acesso: { in: acessos } } },
+                ],
+            },
+            select: { usuario_id: true },
+        });
+        for (const r of rows)
+            ids.add(r.usuario_id);
+        return [...ids];
+    }
     static async assertCanManage(usuarioId, grupoId) {
         const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
         if (!grupo)

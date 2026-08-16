@@ -183,7 +183,7 @@ import {
     listFuncionalidadesAuth, listAcessosAuth,
     listGrupoMembers, searchGrupoUserCandidates,
     grantGrupoMemberAccess, revokeGrupoMemberAccess,
-    listMyGrupoConvites, acceptGrupoConvite, declineGrupoConvite,
+    listMyGrupoConvites, acceptGrupoConvite, declineGrupoConvite, leaveGrupo, getGrupoPermissoesCatalogo,
 } from './controllers/grupoMember.controllers';
 
 // Import 2FA specific controllers
@@ -690,6 +690,8 @@ taskRouter.post('/auth/grupos',          ...A, validateBody(createGrupoBody),   
 taskRouter.get('/auth/grupos',           ...A,                                                                   listMyGrupos);
 // Invitations — registered before /:grupoId so "convites" isn't captured as an id.
 taskRouter.get('/auth/grupos/convites',  ...A,                                                                   listMyGrupoConvites);
+// Grant catalogue (funcionalidade × valid acessos) — also before /:grupoId.
+taskRouter.get('/auth/grupos/permissoes-catalogo', ...A,                                                         getGrupoPermissoesCatalogo);
 taskRouter.get('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams),                                    getGrupo);
 // Must be registered before nothing in particular — distinct path segment, but
 // kept next to getGrupo since it is the same resource read from the caller's
@@ -733,6 +735,7 @@ taskRouter.get('/auth/access/acessos',                                      ...A
 
 taskRouter.post('/auth/grupos/:grupoId/convites/aceitar',                   ...A, validateParams(grupoIdParams),    acceptGrupoConvite);
 taskRouter.post('/auth/grupos/:grupoId/convites/recusar',                   ...A, validateParams(grupoIdParams),    declineGrupoConvite);
+taskRouter.post('/auth/grupos/:grupoId/sair',                               ...A, validateParams(grupoIdParams),    leaveGrupo);
 taskRouter.get('/auth/grupos/:grupoId/members',                             ...A, validateParams(grupoIdParams),    listGrupoMembers);
 taskRouter.get('/auth/grupos/:grupoId/members/search',                      ...A, validateParams(grupoIdParams),    searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);

@@ -3,6 +3,7 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware
 import { fetchUserProfiles, fetchGrupoRefs } from './marketplaceUtils';
 import { NotificacaoService } from './notificacaoService';
 import { VendedorAutorizacaoService } from './vendedorAutorizacaoService';
+import { GrupoAuthService } from '../grupo/grupoAuthService';
 
 /**
  * Autorização de venda do GRUPO — o análogo grupo-level da fila de vendedores
@@ -86,6 +87,9 @@ export class GrupoVendedorAutorizacaoService {
 
     /** Status corrente (última solicitação) — alimenta a tela do grupo. */
     static async statusDoGrupo(grupoId: string, viewerId: string) {
+        // Members only — the review trail (who asked, rejection reasons) is the
+        // grupo's business, not a public fact keyed by id.
+        await GrupoAuthService.assertCanView(viewerId, grupoId);
         const grupo = await prisma.grupo.findUnique({
             where: { id: grupoId },
             select: { id: true, created_by: true },

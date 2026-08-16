@@ -6,6 +6,7 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
 const notificacaoService_1 = require("./notificacaoService");
 const vendedorAutorizacaoService_1 = require("./vendedorAutorizacaoService");
+const grupoAuthService_1 = require("../grupo/grupoAuthService");
 /**
  * Autorização de venda do GRUPO — o análogo grupo-level da fila de vendedores
  * (usuario_vendedor_autorizacao), com o mesmo ciclo request → listPending →
@@ -81,6 +82,9 @@ class GrupoVendedorAutorizacaoService {
     }
     /** Status corrente (última solicitação) — alimenta a tela do grupo. */
     static async statusDoGrupo(grupoId, viewerId) {
+        // Members only — the review trail (who asked, rejection reasons) is the
+        // grupo's business, not a public fact keyed by id.
+        await grupoAuthService_1.GrupoAuthService.assertCanView(viewerId, grupoId);
         const grupo = await prismaClient_1.prisma.grupo.findUnique({
             where: { id: grupoId },
             select: { id: true, created_by: true },

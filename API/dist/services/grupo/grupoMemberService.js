@@ -1,41 +1,120 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GrupoMemberService = exports.GROUP_FUNCIONALIDADES = void 0;
+exports.GrupoMemberService = exports.GROUP_FUNCIONALIDADES = exports.GRUPO_GRANT_MATRIX = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
+const notificacaoService_1 = require("../marketplace/notificacaoService");
 /**
- * Funcionalidades that may be granted at the grupo level. `seguranca` and
- * `compliance` are platform-scoped and never group-grantable.
+ * Which acessos MEAN something on each grupo-grantable funcionalidade — the
+ * single source of truth for what the UI offers and what `grantAccess`
+ * accepts. Anything outside this matrix (`plantas / aprovar`,
+ * `perfil / visualizar`, `entrega_local / visualizar`…) is checked nowhere in
+ * the backend, so storing it would only produce a tag that looks like a
+ * permission and isn't.
+ *
+ *  - plantas      → Nossa produção (plantas, plantios, colheitas, processamentos)
+ *  - produtos     → Mercado, lado vendedor; `aprovar` = fila de aprovação de anúncios
+ *  - financeiro   → Nossas finanças (lançamentos, repasses, comissão)
+ *  - perfil       → gerenciar o grupo em si (perfil, membros, permissões). Só
+ *                   `gerenciar`: é o super-grant, equivale ao criador em tudo.
+ *  - entrega_*    → dar baixa em entregas daquele método (`entregar`);
+ *                   `gerenciar` também abre o histórico + totais.
+ *
+ * `pessoas` exists in the funcionalidade catalogue but is NOT grupo-grantable:
+ * no code path reads it, and offering it would let a coordinator believe they
+ * delegated member management when they did not (that lives in `perfil`).
+ * `seguranca`, `compliance`, `moderacao`, `planta_admin`, `revisor_botanico`
+ * are platform-scoped and never group-grantable.
  */
-exports.GROUP_FUNCIONALIDADES = [
-    'plantas', 'pessoas', 'produtos', 'financeiro', 'perfil',
-    // Delivery hand-off surfaces — paired with the `entregar` acesso they let
-    // a member check out the grupo's orders of one frete_metodo; `gerenciar`
-    // additionally unlocks the delivery history + payout totals.
-    'entrega_local', 'entrega_correios', 'entrega_retirada',
-];
+exports.GRUPO_GRANT_MATRIX = {
+    plantas: ['visualizar', 'gerenciar'],
+    produtos: ['visualizar', 'gerenciar', 'aprovar'],
+    financeiro: ['visualizar', 'gerenciar'],
+    perfil: ['gerenciar'],
+    entrega_local: ['entregar', 'gerenciar'],
+    entrega_correios: ['entregar', 'gerenciar'],
+    entrega_retirada: ['entregar', 'gerenciar'],
+};
+/** Funcionalidades that may be granted at the grupo level (keys of the matrix). */
+exports.GROUP_FUNCIONALIDADES = Object.keys(exports.GRUPO_GRANT_MATRIX);
 /**
  * Member access management for a single grupo.
  *
  * Authorization:
- *  - Read endpoints (listMembers, listGrants, searchUsers) require canView.
+ *  - Read endpoints (listMembers, listGrants) require canView; searchUsers
+ *    requires canManage (it is the "add member" picker).
  *  - Write endpoints (grant, revoke) require canManage.
+ *  - `perfil / gerenciar` (the super-grant) can only be granted or revoked by
+ *    the grupo's creator or a root admin — a manager cannot mint peers, cannot
+ *    demote peers, and cannot lock themselves out.
  *
- * Only the funcionalidades in GROUP_FUNCIONALIDADES can be granted at the grupo
- * level — platform-scoped permissions (`seguranca`, `compliance`) are reserved
- * and assignable only through the seed/admin-creation tooling.
+ * Membership is derived: creator, or ≥1 active accepted grant.
  */
 class GrupoMemberService {
+    /**
+     * Throws unless (funcionalidade, acesso) is a meaningful grupo grant. Both
+     * checks live here so the error message names the whole rule.
+     */
+    static assertGrantable(funcionalidadeName, acessoName) {
+        const acessos = exports.GRUPO_GRANT_MATRIX[funcionalidadeName];
+        if (!acessos) {
+            throw new errorHandler_1.ForbiddenError(`A funcionalidade "${funcionalidadeName}" não pode ser concedida em um grupo. `
+                + `Permitidas: ${exports.GROUP_FUNCIONALIDADES.join(', ')}.`);
+        }
+        if (!acessos.includes(acessoName)) {
+            throw new errorHandler_1.ValidationError(`"${funcionalidadeName} / ${acessoName}" não é uma permissão de grupo válida. `
+                + `Para "${funcionalidadeName}" os acessos possíveis são: ${acessos.join(', ')}.`);
+        }
+    }
+    /** Kept for callers/tests that only know the funcionalidade. */
     static assertGroupGrantable(funcionalidadeName) {
-        if (!exports.GROUP_FUNCIONALIDADES.includes(funcionalidadeName)) {
+        if (!exports.GRUPO_GRANT_MATRIX[funcionalidadeName]) {
             throw new errorHandler_1.ForbiddenError(`A funcionalidade "${funcionalidadeName}" não pode ser concedida em um grupo. `
                 + `Permitidas: ${exports.GROUP_FUNCIONALIDADES.join(', ')}.`);
         }
     }
+    static isPerfilGerenciar(funcionalidade, acesso) {
+        return funcionalidade === 'perfil' && acesso === 'gerenciar';
+    }
+    /**
+     * The catalogue the "conceder permissão" form needs: each grupo-grantable
+     * funcionalidade with the acesso rows that are valid for it (ids included,
+     * since grants are issued by id). Requires the rows to be seeded — a
+     * funcionalidade/acesso missing from the DB is simply absent here, which is
+     * exactly what should happen on a live DB that skipped a migration.
+     */
+    static async catalogo() {
+        const [funcs, acessos] = await Promise.all([
+            prismaClient_1.prisma.funcionalidade.findMany({
+                where: { funcionalidade: { in: [...exports.GROUP_FUNCIONALIDADES] } },
+                select: { id: true, funcionalidade: true },
+            }),
+            prismaClient_1.prisma.acesso.findMany({ select: { id: true, acesso: true } }),
+        ]);
+        const acessoByName = new Map(acessos.map((a) => [a.acesso, a]));
+        return exports.GROUP_FUNCIONALIDADES
+            .map((name) => {
+            const f = funcs.find((x) => x.funcionalidade === name);
+            if (!f)
+                return null;
+            return {
+                id: f.id,
+                funcionalidade: name,
+                acessos: exports.GRUPO_GRANT_MATRIX[name]
+                    .map((a) => acessoByName.get(a))
+                    .filter((a) => !!a),
+            };
+        })
+            .filter((x) => x !== null);
+    }
     /**
      * List the grupo's members (creator + any user with at least one active
-     * grupo-level grant), each with the array of their active grants.
+     * grant), each with the array of their grants. Pending invitations are
+     * INCLUDED, flagged `pending: true` at both levels, so the admin can see
+     * who hasn't answered yet and cancel the invite (revoke) — otherwise an
+     * invited-but-silent person is invisible here and excluded from the
+     * search picker at the same time, with no way out for the admin.
      */
     static async listMembers(viewerId, grupoId) {
         await grupoAuthService_1.GrupoAuthService.assertCanView(viewerId, grupoId);
@@ -61,13 +140,13 @@ class GrupoMemberService {
                     },
                 },
                 grupo_funcionalidades: {
-                    // Only accepted grants — pending invitations aren't members yet.
-                    where: { deleted_at: null, accepted_at: { not: null } },
+                    where: { deleted_at: null },
                     orderBy: { granted_at: 'desc' },
                     select: {
                         id: true,
                         granted_at: true,
                         granted_by: true,
+                        accepted_at: true,
                         funcionalidade: { select: { id: true, funcionalidade: true } },
                         acesso: { select: { id: true, acesso: true } },
                         usuario: {
@@ -102,11 +181,13 @@ class GrupoMemberService {
                 avatar_url: grupo.criador.usuario_imagens[0]?.imagem?.imagem_url ?? null,
                 bio: grupo.criador.usuario_bios[0]?.bio ?? null,
                 is_creator: true,
+                pending: false,
                 grants: [],
             });
         }
         for (const g of grupo.grupo_funcionalidades) {
             const u = g.usuario;
+            const pending = g.accepted_at === null;
             const entry = byUserId.get(u.id) ?? {
                 id: u.id,
                 email: u.email,
@@ -115,6 +196,7 @@ class GrupoMemberService {
                 avatar_url: u.usuario_imagens[0]?.imagem?.imagem_url ?? null,
                 bio: u.usuario_bios[0]?.bio ?? null,
                 is_creator: u.id === grupo.created_by,
+                pending: true,
                 grants: [],
             };
             entry.grants.push({
@@ -123,15 +205,21 @@ class GrupoMemberService {
                 acesso: g.acesso,
                 granted_at: g.granted_at,
                 granted_by: g.granted_by,
+                pending,
             });
+            // A member is "pending" only while every grant is pending.
+            entry.pending = entry.pending && pending && !entry.is_creator;
             byUserId.set(u.id, entry);
         }
-        return Array.from(byUserId.values());
+        // Accepted members first (creator on top by construction), then invites.
+        return Array.from(byUserId.values()).sort((a, b) => Number(a.pending) - Number(b.pending));
     }
     /**
      * Search users for the "add member" picker. Requires a non-empty query
      * (positive lookup, not a directory dump). Excludes the grupo's creator
-     * and users who already have active grants on this grupo.
+     * and users who already have active grants on this grupo (accepted or
+     * pending — those show in the members list, where more grants are added
+     * per row).
      */
     static async searchUsers(viewerId, grupoId, query) {
         await grupoAuthService_1.GrupoAuthService.assertCanManage(viewerId, grupoId);
@@ -177,21 +265,42 @@ class GrupoMemberService {
             nome: u.usuario_nomes[0]?.nome ?? null,
         }));
     }
+    /** Latest display name of the grupo, for notification copy. */
+    static async grupoNome(grupoId) {
+        const row = await prismaClient_1.prisma.grupoNome.findFirst({
+            where: { grupo_id: grupoId },
+            orderBy: { created_at: 'desc' },
+            select: { nome: true },
+        });
+        return row?.nome ?? 'um grupo';
+    }
     static async grantAccess(input) {
         const { granterId, grupoId, targetUserId, funcionalidadeId, acessoId } = input;
         await grupoAuthService_1.GrupoAuthService.assertCanManage(granterId, grupoId);
-        const [funcionalidade, acesso, target] = await Promise.all([
+        const [funcionalidade, acesso, target, grupoRow] = await Promise.all([
             prismaClient_1.prisma.funcionalidade.findUnique({ where: { id: funcionalidadeId }, select: { id: true, funcionalidade: true } }),
             prismaClient_1.prisma.acesso.findUnique({ where: { id: acessoId }, select: { id: true, acesso: true } }),
             prismaClient_1.prisma.usuario.findUnique({ where: { id: targetUserId }, select: { id: true, email: true, banned: true, deleted_at: true } }),
+            prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } }),
         ]);
         if (!funcionalidade)
             throw new errorHandler_1.NotFoundError('Funcionalidade');
         if (!acesso)
             throw new errorHandler_1.NotFoundError('Acesso');
-        this.assertGroupGrantable(funcionalidade.funcionalidade);
+        this.assertGrantable(funcionalidade.funcionalidade, acesso.acesso);
         if (!target || target.banned || target.deleted_at)
             throw new errorHandler_1.NotFoundError('Usuário');
+        if (grupoRow?.created_by === targetUserId) {
+            throw new errorHandler_1.ConflictError('Quem criou o grupo já tem acesso total — não precisa de permissões.');
+        }
+        // The super-grant is minted only by the creator / root admin. A manager
+        // holding perfil/gerenciar can do everything else, but not create peers.
+        if (this.isPerfilGerenciar(funcionalidade.funcionalidade, acesso.acesso)) {
+            const isCreator = grupoRow?.created_by === granterId;
+            if (!isCreator && !(await grupoAuthService_1.GrupoAuthService.isRootAdmin(granterId))) {
+                throw new errorHandler_1.ForbiddenError('Só quem criou o grupo pode conceder "perfil / gerenciar".');
+            }
+        }
         const existing = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
             where: {
                 grupo_id: grupoId,
@@ -209,30 +318,72 @@ class GrupoMemberService {
         // (accepted_at NULL): the invitee sees it in /grupos and only joins —
         // and appears as a member — after accepting (LGPD-friendly consent
         // step). Grants to someone who is already a member apply immediately.
-        const grupoRow = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        // While an invite is still unanswered, further grants stay pending too
+        // (they all get accepted together).
         const acceptedGrant = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
             where: { grupo_id: grupoId, usuario_id: targetUserId, deleted_at: null, accepted_at: { not: null } },
             select: { id: true },
         });
-        const isMember = grupoRow?.created_by === targetUserId || acceptedGrant !== null;
-        const created = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.create({
-            data: {
-                grupo_id: grupoId,
-                usuario_id: targetUserId,
-                funcionalidade_id: funcionalidadeId,
-                acesso_id: acessoId,
-                granted_by: granterId,
-                accepted_at: isMember ? new Date() : null,
-            },
-            select: {
-                id: true,
-                granted_at: true,
-                accepted_at: true,
-                funcionalidade: { select: { id: true, funcionalidade: true } },
-                acesso: { select: { id: true, acesso: true } },
-                usuario: { select: { id: true, email: true } },
-            },
-        });
+        const isMember = acceptedGrant !== null;
+        const hadPending = !isMember && (await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.count({
+            where: { grupo_id: grupoId, usuario_id: targetUserId, deleted_at: null, accepted_at: null },
+        })) > 0;
+        let created;
+        try {
+            created = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.create({
+                data: {
+                    grupo_id: grupoId,
+                    usuario_id: targetUserId,
+                    funcionalidade_id: funcionalidadeId,
+                    acesso_id: acessoId,
+                    granted_by: granterId,
+                    accepted_at: isMember ? new Date() : null,
+                },
+                select: {
+                    id: true,
+                    granted_at: true,
+                    accepted_at: true,
+                    funcionalidade: { select: { id: true, funcionalidade: true } },
+                    acesso: { select: { id: true, acesso: true } },
+                    usuario: { select: { id: true, email: true } },
+                },
+            });
+        }
+        catch (e) {
+            // uq_grupo_grant_ativo — two concurrent grants of the same pair.
+            if (e?.code === 'P2002') {
+                throw new errorHandler_1.ConflictError(`Este usuário já possui a permissão "${funcionalidade.funcionalidade} / ${acesso.acesso}" neste grupo.`);
+            }
+            throw e;
+        }
+        // Tell the person. Best-effort (emit swallows failures). A brand-new
+        // invite says "convite"; extra grants on an unanswered invite stay
+        // quiet (the first notification already points at /grupos); grants to
+        // an existing member name the permission.
+        const nome = await this.grupoNome(grupoId);
+        const par = `${funcionalidade.funcionalidade} / ${acesso.acesso}`;
+        if (isMember) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: targetUserId,
+                tipo: 'grupo_permissao_concedida',
+                titulo: `Nova permissão em ${nome}`,
+                corpo: `Você agora tem "${par}" no grupo ${nome}.`,
+                refTipo: 'grupo',
+                refId: grupoId,
+                createdBy: granterId,
+            });
+        }
+        else if (!hadPending) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: targetUserId,
+                tipo: 'grupo_convite',
+                titulo: `Convite para o grupo ${nome}`,
+                corpo: `Você foi convidado(a) para participar de ${nome} com "${par}". Aceite ou recuse em Perfil → Meus grupos.`,
+                refTipo: 'grupo_convite',
+                refId: grupoId,
+                createdBy: granterId,
+            });
+        }
         return { ...created, pending: created.accepted_at === null };
     }
     // ── Invitations (pending first-time grants) ─────────────────────────────
@@ -247,6 +398,7 @@ class GrupoMemberService {
             select: {
                 id: true,
                 granted_at: true,
+                granted_by: true,
                 grupo: {
                     select: {
                         id: true,
@@ -285,39 +437,151 @@ class GrupoMemberService {
         }
         return [...byGrupo.values()];
     }
+    /** Who to tell when an invite is answered: the inviter(s) of the pending rows. */
+    static async invitersOf(userId, grupoId) {
+        const rows = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null, accepted_at: null },
+            select: { granted_by: true },
+        });
+        return [...new Set(rows.map((r) => r.granted_by))];
+    }
+    static async nomeDoUsuario(userId) {
+        const u = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: userId },
+            select: { email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } },
+        });
+        return u?.usuario_nomes[0]?.nome ?? u?.email ?? 'Alguém';
+    }
     /** Accept every pending grant this user has on the grupo. */
     static async acceptInvite(userId, grupoId) {
+        const inviters = await this.invitersOf(userId, grupoId);
         const result = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
             where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null, accepted_at: null },
             data: { accepted_at: new Date() },
         });
         if (result.count === 0)
             throw new errorHandler_1.NotFoundError('Convite');
+        const [nome, quem] = await Promise.all([this.grupoNome(grupoId), this.nomeDoUsuario(userId)]);
+        for (const inviterId of inviters) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: inviterId,
+                tipo: 'grupo_convite_aceito',
+                titulo: `${quem} entrou em ${nome}`,
+                corpo: `${quem} aceitou o convite para o grupo ${nome}.`,
+                refTipo: 'grupo',
+                refId: grupoId,
+                createdBy: userId,
+            });
+        }
         return { accepted: result.count };
     }
     /** Decline: soft-delete every pending grant this user has on the grupo. */
     static async declineInvite(userId, grupoId) {
+        const inviters = await this.invitersOf(userId, grupoId);
         const result = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
             where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null, accepted_at: null },
             data: { deleted_at: new Date(), deleted_by: userId },
         });
         if (result.count === 0)
             throw new errorHandler_1.NotFoundError('Convite');
+        const [nome, quem] = await Promise.all([this.grupoNome(grupoId), this.nomeDoUsuario(userId)]);
+        for (const inviterId of inviters) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: inviterId,
+                tipo: 'grupo_convite_recusado',
+                titulo: `${quem} recusou o convite de ${nome}`,
+                corpo: `${quem} não aceitou o convite para o grupo ${nome}.`,
+                refTipo: 'grupo',
+                refId: grupoId,
+                createdBy: userId,
+            });
+        }
         return { declined: result.count };
     }
     /**
+     * Leave the grupo: soft-revoke every active grant (accepted or pending) the
+     * user holds on it. The creator cannot leave — their power is not a row,
+     * and a grupo without a creator has no one to manage it.
+     */
+    static async leave(userId, grupoId) {
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (!grupo)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        if (grupo.created_by === userId) {
+            throw new errorHandler_1.ForbiddenError('Quem criou o grupo não pode sair dele.');
+        }
+        const result = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
+            where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null },
+            data: { deleted_at: new Date(), deleted_by: userId },
+        });
+        if (result.count === 0)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        // Tell the creator — the one person who is always there to notice.
+        if (grupo.created_by) {
+            const [nome, quem] = await Promise.all([this.grupoNome(grupoId), this.nomeDoUsuario(userId)]);
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: grupo.created_by,
+                tipo: 'grupo_membro_saiu',
+                titulo: `${quem} saiu de ${nome}`,
+                corpo: `${quem} deixou o grupo ${nome}.`,
+                refTipo: 'grupo',
+                refId: grupoId,
+                createdBy: userId,
+            });
+        }
+        return { revoked: result.count };
+    }
+    /**
      * Soft-revoke a single grant by id. The grant must belong to the grupo.
+     * Revoking a pending grant cancels the invitation (or part of it).
+     *
+     * `perfil / gerenciar` may only be revoked by the creator or a root admin:
+     * a manager can neither demote a peer manager nor lock themselves out.
      */
     static async revokeAccess(revokerId, grupoId, grantId) {
         await grupoAuthService_1.GrupoAuthService.assertCanManage(revokerId, grupoId);
         if (!grantId)
             throw new errorHandler_1.ValidationError('grantId é obrigatório');
+        const grant = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
+            where: { id: grantId, grupo_id: grupoId, deleted_at: null },
+            select: {
+                usuario_id: true,
+                accepted_at: true,
+                funcionalidade: { select: { funcionalidade: true } },
+                acesso: { select: { acesso: true } },
+            },
+        });
+        if (!grant)
+            throw new errorHandler_1.NotFoundError('Permissão');
+        if (this.isPerfilGerenciar(grant.funcionalidade.funcionalidade, grant.acesso.acesso)) {
+            const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+            const isCreator = grupo?.created_by === revokerId;
+            if (!isCreator && !(await grupoAuthService_1.GrupoAuthService.isRootAdmin(revokerId))) {
+                throw new errorHandler_1.ForbiddenError(grant.usuario_id === revokerId
+                    ? 'Você não pode remover a própria permissão "perfil / gerenciar" — peça a quem criou o grupo.'
+                    : 'Só quem criou o grupo pode remover "perfil / gerenciar" de alguém.');
+            }
+        }
         const result = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
             where: { id: grantId, grupo_id: grupoId, deleted_at: null },
             data: { deleted_at: new Date(), deleted_by: revokerId },
         });
         if (result.count === 0)
             throw new errorHandler_1.NotFoundError('Permissão');
+        // Tell the person — unless they revoked it themselves or it was an
+        // unanswered invite (nothing was ever theirs to lose).
+        if (grant.usuario_id !== revokerId && grant.accepted_at !== null) {
+            const nome = await this.grupoNome(grupoId);
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: grant.usuario_id,
+                tipo: 'grupo_permissao_revogada',
+                titulo: `Permissão removida em ${nome}`,
+                corpo: `Sua permissão "${grant.funcionalidade.funcionalidade} / ${grant.acesso.acesso}" no grupo ${nome} foi removida.`,
+                refTipo: 'grupo',
+                refId: grupoId,
+                createdBy: revokerId,
+            });
+        }
     }
 }
 exports.GrupoMemberService = GrupoMemberService;

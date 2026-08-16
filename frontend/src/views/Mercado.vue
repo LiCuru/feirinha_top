@@ -319,7 +319,7 @@
             <!-- Lens: approval queue for group-branded listings — leftmost,
                  grupo context only. Members' anúncios wait here until someone
                  with the `produtos / aprovar` grant checks them. -->
-            <n-tab-pane v-if="grupoContexto" name="aprovar">
+            <n-tab-pane v-if="grupoContexto && podeVer('produtos')" name="aprovar">
               <template #tab>
                 <n-icon :size="20" title="Aprovar Anúncios" style="vertical-align: middle;">
                   <!-- Bare checkmark rather than the filled square with the
@@ -404,11 +404,22 @@
             handler opens the same Anunciar produto modal — only the label
             and placement changed.
           -->
-          <div class="anunciar-row">
+          <!--
+            Mutation controls (anunciar / editar / remover / pausar / vincular)
+            follow `podeGerenciar('produtos')`: always in the personal context,
+            `produtos / gerenciar` under a grupo lens. A visualizar-only member
+            still sees the shelf and the histórico — never a button that 403s.
+          -->
+          <div v-if="podeGerenciar('produtos')" class="anunciar-row">
             <n-button size="small" type="primary" style="font-weight: 700; margin-bottom: 20px;" @click="abrirNovoProduto">+ Anunciar produto</n-button>
           </div>
           <n-spin v-if="loadingAnuncios" />
-          <n-empty v-else-if="meusAnuncios.length === 0" description="Você ainda não anunciou nada" />
+          <n-empty
+            v-else-if="meusAnuncios.length === 0"
+            :description="podeVer('produtos')
+              ? 'Você ainda não anunciou nada'
+              : 'Você não tem acesso aos anúncios deste grupo — peça a permissão “produtos / visualizar” a quem gerencia o grupo'"
+          />
           <!--
             Same ProdutoCard as the storefront (single source of truth), but for
             the seller's own listings: the buy stepper, "avaliar", denúncia and
@@ -450,14 +461,14 @@
                       </n-icon>
                     </template>
                   </n-button>
-                  <n-button text title="Editar anúncio" @click="abrirEditar(p)">
+                  <n-button v-if="podeGerenciar('produtos')" text title="Editar anúncio" @click="abrirEditar(p)">
                     <template #icon>
                       <n-icon :size="24">
                         <svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
                       </n-icon>
                     </template>
                   </n-button>
-                  <n-button text type="error" title="Remover anúncio" @click="confirmarRemover(p)">
+                  <n-button v-if="podeGerenciar('produtos')" text type="error" title="Remover anúncio" @click="confirmarRemover(p)">
                     <template #icon>
                       <n-icon :size="24">
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
@@ -471,7 +482,7 @@
                   <n-tag size="small" :type="p.ativo ? 'success' : 'default'" round>{{ p.ativo ? 'ativo' : 'inativo' }}</n-tag>
                   <span class="anuncio-estoque">{{ p.quantidade_disponivel }} em estoque</span>
                 </div>
-                <div class="anuncio-acoes">
+                <div v-if="podeGerenciar('produtos')" class="anuncio-acoes">
                   <n-button size="tiny" tertiary @click="p.ativo ? confirmarPausar(p) : alternarAtivo(p)">
                     <template #icon>
                       <n-icon>
@@ -902,9 +913,11 @@
           <n-spin v-if="loadingPedidos" />
           <n-empty
             v-else-if="vendasFiltradas.length === 0"
-            :description="vendasStatusFiltro
-              ? 'Nenhuma venda nesse status'
-              : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
+            :description="!podeVer('produtos')
+              ? 'Você não tem acesso às vendas deste grupo — peça a permissão “produtos / visualizar” a quem gerencia o grupo'
+              : vendasStatusFiltro
+                ? 'Nenhuma venda nesse status'
+                : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
           />
           <div v-else class="lista">
             <!-- Contador do recorte (período + status) — mesmo papel do
@@ -2568,7 +2581,7 @@ import PlantioDetailView from '../components/PlantioDetailView.vue'
 import ColheitaDetailView from '../components/ColheitaDetailView.vue'
 import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
 import { grupoContexto } from '../stores/GrupoContexto'
-import { acessoDe, podeAprovar, podeEntregar, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
+import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
@@ -5411,7 +5424,7 @@ function applyTab(snap: MercadoTab) {
       // The aprovar queue only exists in grupo context — a stale snapshot
       // (context switched off meanwhile) falls back to anúncios. Same for a
       // stale entregas snapshot after losing the delivery grants.
-      else if (snap.venderView === 'aprovar' && grupoContexto.value) irAprovarAnuncios()
+      else if (snap.venderView === 'aprovar' && grupoContexto.value && podeVer('produtos')) irAprovarAnuncios()
       else if (snap.venderView === 'entregas' && podeVerEntregas.value) irEntregas()
       else if (snap.venderView === 'entregas-historico' && podeGerenciarEntregas.value) irHistoricoEntregas()
       else irMeusAnuncios()
@@ -5612,6 +5625,7 @@ async function handleDeepLink() {
   // de baixa na cara. Cada toque a menos aqui é latência de baixa a menos.
   const vendaId = typeof route.query.venda === 'string' ? route.query.venda : null
   const produtoId = typeof route.query.produto === 'string' ? route.query.produto : null
+  const anuncioId = typeof route.query.anuncio === 'string' ? route.query.anuncio : null
   // `?aba=produtos|compras` opens a specific comprar sub-tab (used by the
   // sub-tab strip the user-profile page teleports into the TopMenu).
   const aba = typeof route.query.aba === 'string' ? route.query.aba : null
@@ -5636,6 +5650,14 @@ async function handleDeepLink() {
   } else if (produtoId) {
     // Deep-link to a single product → its dedicated, shareable page.
     router.replace({ name: 'produto', params: { id: produtoId } })
+  } else if (anuncioId) {
+    // `?anuncio=<id>`: notificações do fluxo de aprovação (aguardando /
+    // aprovado / reprovado). Quem pode aprovar cai na fila; os demais na
+    // própria prateleira — o anúncio está num dos dois lugares.
+    modo.value = 'vender'
+    if (grupoContexto.value && podeAprovar('produtos')) await irAprovarAnuncios()
+    else await irMeusAnuncios()
+    router.replace({ query: { ...route.query, anuncio: undefined } })
   } else if (aba === 'compras' || aba === 'produtos') {
     modo.value = 'comprar'
     if (aba === 'compras') await irMinhasCompras()

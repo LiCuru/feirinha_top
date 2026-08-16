@@ -149,11 +149,19 @@
                                         <n-tag v-if="m.is_creator" type="success" size="small">
                                             Criador
                                         </n-tag>
+                                        <!-- Convite ainda não respondido: a pessoa aparece
+                                             aqui (senão some do radar de quem convidou),
+                                             mas ainda não é membro. Fechar a tag cancela. -->
+                                        <n-tag v-else-if="m.pending" type="warning" size="small">
+                                            Convite pendente
+                                        </n-tag>
                                     </div>
                                     <n-space v-if="m.grants.length > 0" size="small" style="flex-wrap: wrap;">
                                         <n-tag
                                             v-for="g in m.grants" :key="g.id"
-                                            type="info" :closable="grupo.can_manage"
+                                            :type="g.pending ? 'warning' : 'info'"
+                                            :closable="podeRevogar(g)"
+                                            :title="g.pending ? 'Convite pendente — fechar cancela' : (podeRevogar(g) ? 'Fechar remove a permissão' : 'Só quem criou o grupo remove perfil / gerenciar')"
                                             @close="handleRevokeGrant(g.id)"
                                         >
                                             {{ g.funcionalidade.funcionalidade }} / {{ g.acesso.acesso }}
@@ -186,16 +194,21 @@
                                         :options="funcionalidadeOptions"
                                         placeholder="Selecione a funcionalidade"
                                         clearable
+                                        @update:value="onFuncionalidadeChange"
                                     />
                                 </n-form-item>
                                 <n-form-item label="Nível de acesso">
                                     <n-select
                                         v-model:value="grantForm.acessoId"
                                         :options="acessoOptions"
-                                        placeholder="Selecione o nível"
+                                        :placeholder="grantForm.funcionalidadeId ? 'Selecione o nível' : 'Escolha a funcionalidade primeiro'"
+                                        :disabled="!grantForm.funcionalidadeId"
                                         clearable
                                     />
                                 </n-form-item>
+                                <p v-if="funcionalidadeSelecionadaNome" class="split-explicacao" style="margin-top: -6px;">
+                                    {{ explicacaoFuncionalidade(funcionalidadeSelecionadaNome) }}
+                                </p>
                                 <div class="salvar-centro">
                                     <n-button
                                         type="primary"
@@ -331,6 +344,11 @@
                           dependiam do placeholder para se explicar, o que
                           sumia assim que o campo era preenchido.
                         -->
+                        <!-- Chave Pix / conta / CNPJ: quem gerencia o grupo ou
+                             tem `financeiro`. O servidor já devolve NULL para os
+                             demais; sem este v-if a tela mostraria campos
+                             vazios e desabilitados, que leem como "não tem". -->
+                        <template v-if="grupo.pode_ver_financeiro">
                         <n-form-item label="CNPJ (opcional)" :show-feedback="false">
                             <n-input
                                 v-model:value="basicForm.cnpj"
@@ -366,6 +384,11 @@
                                 Salvar dados básicos
                             </n-button>
                         </div>
+                        </template>
+                        <p v-else class="split-explicacao">
+                            A chave Pix e o CNPJ do grupo ficam visíveis para quem gerencia
+                            o grupo ou tem a permissão <strong>financeiro</strong>.
+                        </p>
 
                         <!-- Autorização de venda do GRUPO: o dono solicita e
                              um admin da plataforma aprova (aba Grupos do
@@ -416,7 +439,7 @@
                                 :min="0"
                                 :max="100"
                                 :step="0.5"
-                                :disabled="!grupo.can_manage || comissaoSaving"
+                                :disabled="!podeGerirComissao || comissaoSaving"
                                 style="width: 140px;"
                             >
                                 <template #suffix>%</template>
@@ -424,7 +447,7 @@
                             <n-tag type="info">Grupo: {{ comissaoForm ?? 0 }}%</n-tag>
                             <n-tag type="success">Produtor: {{ (100 - (comissaoForm ?? 0)).toFixed(1).replace(/\.0$/, '') }}%</n-tag>
                         </div>
-                        <div v-if="grupo.can_manage" class="salvar-centro">
+                        <div v-if="podeGerirComissao" class="salvar-centro">
                             <n-button
                                 type="primary"
                                 :loading="comissaoSaving"
@@ -459,6 +482,7 @@ import { api, getDeviceInfo } from '../utils/api'
 import { persistRef } from '../utils/persistState'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
+import { acessoDe } from '../stores/GrupoPermissoes'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
 import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
@@ -483,13 +507,18 @@ interface GrupoData {
   perfil_publico: boolean
   nome: string | null
   can_manage: boolean
+  is_creator?: boolean
+  pode_ver_financeiro?: boolean
 }
 
-interface CatalogItem { id: string; funcionalidade?: string; acesso?: string }
+/** One entry of GET /auth/grupos/permissoes-catalogo: a grupo-grantable
+ *  funcionalidade with the acessos that mean something on it. */
+interface CatalogoItem { id: string; funcionalidade: string; acessos: { id: string; acesso: string }[] }
 interface MemberGrant {
   id: string
   funcionalidade: { id: string; funcionalidade: string }
   acesso: { id: string; acesso: string }
+  pending?: boolean
 }
 interface Member {
   id: string
@@ -499,6 +528,7 @@ interface Member {
   username_slug: string | null
   avatar_url: string | null
   is_creator: boolean
+  pending?: boolean
   grants: MemberGrant[]
 }
 
@@ -647,8 +677,7 @@ const {
 const members             = ref<Member[]>([])
 const membersLoading      = ref(true)
 const grantSaving         = ref(false)
-const funcionalidades     = ref<CatalogItem[]>([])
-const acessos             = ref<CatalogItem[]>([])
+const catalogo            = ref<CatalogoItem[]>([])
 const userSearchQuery     = ref('')
 const userSearchOptions   = ref<{ label: string; value: string; userId: string }[]>([])
 const userSearchLoading   = ref(false)
@@ -660,23 +689,47 @@ const grantForm = ref<{ targetUserId: string | null; funcionalidadeId: string | 
   acessoId: null,
 })
 
-// `perfil` (+ acesso `gerenciar`) is what GrupoAuthService.canManage checks —
-// granting it lets a member manage the grupo (settings + Nosso perfil edits).
-// The `entrega_*` trio pairs with the `entregar` acesso: it lets a member
-// check out (marcar entregue) the grupo's orders of that delivery method in
-// the Mercado "Entregas" tab; `gerenciar` on any of them also opens the
-// delivery history with payout totals.
-const GRUPO_FUNCIONALIDADES = new Set([
-  'plantas', 'produtos', 'financeiro', 'pessoas', 'perfil',
-  'entrega_local', 'entrega_correios', 'entrega_retirada',
-])
-
+// The catalogue (funcionalidade × valid acessos) comes from the server —
+// single source of truth with what grantAccess accepts, so the picker can't
+// offer a pair that means nothing (plantas / aprovar, perfil / visualizar…).
+// `perfil / gerenciar` is the super-grant (= creator in everything) and only
+// the creator can hand it out, so it is hidden from co-managers.
 const funcionalidadeOptions = computed(() =>
-  funcionalidades.value
-    .filter((f) => GRUPO_FUNCIONALIDADES.has(f.funcionalidade!))
-    .map((f) => ({ label: f.funcionalidade!, value: f.id }))
+  catalogo.value
+    .filter((f) => f.funcionalidade !== 'perfil' || grupo.value?.is_creator)
+    .map((f) => ({ label: f.funcionalidade, value: f.id }))
 )
-const acessoOptions = computed(() => acessos.value.map((a) => ({ label: a.acesso!, value: a.id })))
+const funcionalidadeSelecionadaNome = computed(() =>
+  catalogo.value.find((f) => f.id === grantForm.value.funcionalidadeId)?.funcionalidade ?? null,
+)
+const acessoOptions = computed(() => {
+  const f = catalogo.value.find((x) => x.id === grantForm.value.funcionalidadeId)
+  return (f?.acessos ?? []).map((a) => ({ label: a.acesso, value: a.id }))
+})
+function onFuncionalidadeChange() {
+  // The valid acessos change with the funcionalidade — never keep a stale pick.
+  grantForm.value.acessoId = null
+}
+function explicacaoFuncionalidade(nome: string): string {
+  switch (nome) {
+    case 'plantas': return 'Nossa produção: visualizar lê plantas, plantios e colheitas do grupo; gerenciar cria e edita.'
+    case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
+    case 'financeiro': return 'Nossas finanças: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
+    case 'perfil': return 'Gerenciar o grupo em si — perfil, membros e permissões. Equivale ao criador em tudo; só o criador concede ou remove.'
+    case 'entrega_local': return 'Entregas na cidade: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
+    case 'entrega_correios': return 'Postagens nos Correios: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
+    case 'entrega_retirada': return 'Retiradas no local: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
+    default: return ''
+  }
+}
+/** perfil / gerenciar tags close only for the creator; everything else for any manager. */
+function podeRevogar(g: MemberGrant): boolean {
+  if (!grupo.value?.can_manage) return false
+  if (g.funcionalidade.funcionalidade === 'perfil' && g.acesso.acesso === 'gerenciar') return !!grupo.value?.is_creator
+  return true
+}
+/** The split is a finance decision (server: financeiro/gerenciar; can_manage passes). */
+const podeGerirComissao = computed(() => !!grupo.value?.can_manage || acessoDe('financeiro') === 'gerenciar')
 
 // ── Helpers ──
 
@@ -759,12 +812,8 @@ async function loadMembers() {
 
 async function loadCatalogs() {
   try {
-    const [fRes, aRes] = await Promise.all([
-      api.get('/auth/access/funcionalidades'),
-      api.get('/auth/access/acessos'),
-    ])
-    if (fRes.ok) funcionalidades.value = await fRes.json()
-    if (aRes.ok) acessos.value         = await aRes.json()
+    const res = await api.get('/auth/grupos/permissoes-catalogo')
+    if (res.ok) catalogo.value = await res.json()
   } catch {/* ignore — picker will be empty */}
 }
 
@@ -978,7 +1027,7 @@ async function handleGrantAccess() {
     if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao conceder acesso'); return }
     // First grant for a non-member creates a pending invitation — the user
     // only appears in the members list after accepting it in /grupos.
-    if (data?.pending) message.success('Convite enviado — o usuário poderá aceitá-lo em Meus grupos')
+    if (data?.pending) message.success('Convite enviado — a pessoa foi avisada e pode aceitá-lo em Perfil → Meus grupos')
     else message.success('Acesso concedido')
     grantForm.value = { targetUserId: null, funcionalidadeId: null, acessoId: null }
     userSearchQuery.value = ''
@@ -993,7 +1042,7 @@ async function handleRevokeGrant(grantId: string) {
     const res = await api.delete(`/auth/grupos/${grupoId.value}/grants/${grantId}`)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Erro ao revogar'); return }
-    message.success('Permissão revogada')
+    message.success('Permissão removida')
     await loadMembers()
   } catch { message.error('Erro de conexão') }
 }

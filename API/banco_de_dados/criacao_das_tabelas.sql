@@ -327,6 +327,13 @@ CREATE TABLE grupo_usuario_funcionalidade_acesso (
 
 COMMENT ON COLUMN grupo_usuario_funcionalidade_acesso.accepted_at IS 'NULL = pending invitation awaiting the invitee; set = active grant.';
 
+-- One ACTIVE row per (grupo, usuário, funcionalidade, acesso). Revoked rows
+-- (deleted_at set) stay as history, so a re-grant after a revoke is a new row.
+-- Concurrent double-grants hit this instead of the app-level findFirst check.
+CREATE UNIQUE INDEX uq_grupo_grant_ativo
+    ON grupo_usuario_funcionalidade_acesso (grupo_id, usuario_id, funcionalidade_id, acesso_id)
+    WHERE deleted_at IS NULL;
+
 -- grupo_ou_usuario_fornece
 CREATE TABLE grupo_ou_usuario_fornece (
     grupo_vendedor_id UUID NOT NULL,
@@ -4959,9 +4966,13 @@ ANALYZE tabela_modificada;
 -- These rows must exist before any grant can be issued.
 -- INSERT ... ON CONFLICT DO NOTHING makes this script safe to re-run.
 
+-- Mirror of the authoritative seed next to the CREATE TABLEs above (kept in
+-- sync on purpose — this is the block a "just re-seed permissions" copy-paste
+-- reaches for, so it must not under-seed).
 INSERT INTO acesso (acesso) VALUES
-    ('gerenciar'),
     ('visualizar'),
+    ('gerenciar'),
+    ('aprovar'),
     ('entregar')
 ON CONFLICT (acesso) DO NOTHING;
 
@@ -4973,6 +4984,9 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('financeiro'),
     ('pessoas'),
     ('perfil'),
+    ('planta_admin'),
+    ('moderacao'),
+    ('revisor_botanico'),
     ('entrega_local'),
     ('entrega_correios'),
     ('entrega_retirada')

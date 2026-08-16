@@ -183,6 +183,10 @@ Table grupo_usuario_funcionalidade_acesso [headercolor: #9B59B6] {
   accepted_at timestamp(3) [default: `CURRENT_TIMESTAMP`, note: 'NULL = pending invitation awaiting the invitee; set = active grant']
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
+
+  indexes {
+    (grupo_id, usuario_id, funcionalidade_id, acesso_id) [unique, name: 'uq_grupo_grant_ativo', note: 'Parcial: WHERE deleted_at IS NULL — uma linha ATIVA por par; revogações ficam como histórico']
+  }
 }
 
 Table grupo_ou_usuario_fornece [headercolor: #9B59B6] {
@@ -230,12 +234,12 @@ Table grupo_social_profile [headercolor: #9B59B6] {
 
 Table funcionalidade [headercolor: #6A1B9A] {
   id uuid [pk]
-  funcionalidade varchar(100) [not null, unique, note: 'Seeded: plantas | pessoas | produtos | financeiro | perfil | planta_admin | seguranca | compliance | moderacao | revisor_botanico | entrega_local | entrega_correios | entrega_retirada. As entrega_* (uma por frete_metodo da compra) autorizam o hand-off das entregas do grupo daquele método.']
+  funcionalidade varchar(100) [not null, unique, note: 'Seeded: plantas | pessoas | produtos | financeiro | perfil | planta_admin | seguranca | compliance | moderacao | revisor_botanico | entrega_local | entrega_correios | entrega_retirada. Concedíveis em GRUPO (GRUPO_GRANT_MATRIX): plantas, produtos, financeiro, perfil, entrega_* — pessoas e as de plataforma não. As entrega_* (uma por frete_metodo da compra) autorizam o hand-off das entregas do grupo daquele método.']
 }
 
 Table acesso [headercolor: #7B1FA2] {
   id uuid [pk]
-  acesso varchar(50) [not null, unique, note: 'Seeded: visualizar | gerenciar | aprovar | entregar. `entregar` em entrega_* = marcar pedidos do grupo como entregues (gerenciar implica); gerenciar em qualquer entrega_* libera o histórico de entregas.']
+  acesso varchar(50) [not null, unique, note: 'Seeded: visualizar | gerenciar | aprovar | entregar. Válidos por funcionalidade: plantas/financeiro → visualizar,gerenciar; produtos → +aprovar (só um grant aprovar aprova — gerenciar não implica); perfil → só gerenciar (super-grant, concedido/removido só pelo criador); entrega_* → entregar,gerenciar (gerenciar implica entregar e abre o histórico).']
 }
 
 Table usuario_commission [headercolor: #4B82B0] {

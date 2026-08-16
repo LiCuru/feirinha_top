@@ -453,7 +453,7 @@
                                                     </div>
                                                 </div>
                                                 <div v-if="it.descricao" class="proc-item-descricao">{{ it.descricao }}</div>
-                                                <div class="lancamento-acoes">
+                                                <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar este gasto" @click="abrirEditarGasto(p, it)">
                                                         <template #icon>
                                                             <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
@@ -530,7 +530,7 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
-                                                <div class="lancamento-acoes">
+                                                <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar este lançamento" @click="abrirEditarAtividade(a)">
                                                         <template #icon>
                                                             <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
@@ -663,7 +663,7 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
-                                                <div class="lancamento-acoes">
+                                                <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar este lançamento" @click="abrirEditarAtividade(a)">
                                                         <template #icon>
                                                             <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
@@ -698,15 +698,18 @@
 
             <!-- "+ Atividade" — always available at the bottom of the screen,
                  even before any finance data exists. Creates just the atividade
-                 (category); gastos/ganhos are added from the row's drawer. -->
-            <div class="atividade-add">
+                 (category); gastos/ganhos are added from the row's drawer.
+                 Under a grupo lens it needs `financeiro / gerenciar` — a
+                 visualizar-only member reads the ledger, never a button that
+                 403s. Same rule as the edit/remove pencils on each row. -->
+            <div v-if="podeGerenciar('financeiro')" class="atividade-add">
                 <n-button type="primary" style="width: max-content; display: block; margin: 0 auto;" @click="abrirNovaAtividade">
                     <n-icon :size="18" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></n-icon><span style="font-weight: bold;">+ Atividade</span>
                 </n-button>
             </div>
 
             <!-- Trash: recover soft-deleted gastos e lançamentos. -->
-            <div class="excluidos-link">
+            <div v-if="podeGerenciar('financeiro')" class="excluidos-link">
                 <n-button text size="small" @click="abrirExcluidos">
                     <n-icon :size="14" style="margin-right: 4px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
                     ver excluídos
@@ -719,7 +722,7 @@
              grupo e a parte do próprio membro, mesmo idioma do RepassesGrupo. -->
         <Teleport v-if="grupoContexto" to="#app-bottom-slot">
             <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
-                <button class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
+                <button v-if="podeVer('financeiro')" class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
                     <n-icon :size="20">
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
                     </n-icon>
@@ -1187,14 +1190,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { grupoContexto } from '../stores/GrupoContexto'
-import { acessoDe } from '../stores/GrupoPermissoes'
+import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import AcessoTag from './AcessoTag.vue'
 import TituloSticky from './TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -1597,6 +1600,18 @@ function setModo(m: ModoFinancas) {
     modo.value = m
     if (m === 'minhas') loadMinhaParte()
 }
+// A member without any `financeiro` grant still has a "minha parte" (their
+// own quinhão + entregas), so that face is the only one they get and the one
+// the screen lands on. Decided once the grants are known (they load async
+// with the lens), not at setup — before that, podeVer() reads as "no".
+// Declared after loadMinhaParte/setModo: `immediate` runs it right here.
+watch(
+    () => [permissoesProntas.value, grupoContexto.value?.id ?? null] as const,
+    ([prontas]) => {
+        if (prontas && grupoContexto.value && !podeVer('financeiro') && modo.value !== 'minhas') setModo('minhas')
+    },
+    { immediate: true },
+)
 // Escala das barras da face "minhas": o teto é o maior valor em jogo entre os
 // PRODUTOS (bruto vendido ou gasto de produção — dá para gastar mais do que
 // vendeu), então grupo × quinhão do mesmo produto somam ao comprimento da

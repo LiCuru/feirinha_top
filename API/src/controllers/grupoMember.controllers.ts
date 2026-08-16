@@ -33,6 +33,20 @@ export const listAcessosAuth = async (req: Request, res: Response): Promise<void
     }
 };
 
+/**
+ * Grupo-grantable funcionalidades × the acessos valid for each — what the
+ * "conceder permissão" form offers. Replaces pairing the two flat lists above
+ * (which offered meaningless combos like plantas / aprovar).
+ */
+export const getGrupoPermissoesCatalogo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoMemberService.catalogo());
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 // ── Member management ─────────────────────────────────────────────────────
 export const listGrupoMembers = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -67,6 +81,16 @@ export const declineGrupoConvite = async (req: Request, res: Response): Promise<
     try {
         if (!authed(req, res)) return;
         res.json(await GrupoMemberService.declineInvite(String(req.user!.id), req.params.grupoId));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** Leave the grupo — revokes every grant the caller holds on it. */
+export const leaveGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoMemberService.leave(String(req.user!.id), req.params.grupoId));
     } catch (error) {
         handleServiceError(error, res);
     }

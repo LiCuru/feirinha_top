@@ -1,0 +1,103 @@
+# Permissões de grupo — o modelo, fechado
+
+> Estado em 2026-08-16. Consolida o que estava espalhado no diário
+> (2026-07-17, 07-19, 07-31) e nos comentários do código, e registra o passe
+> de "fechar o controle de acesso do grupo" (D32: é o que o grupo-alvo
+> precisa antes de qualquer outra coisa).
+
+## A ideia em uma frase
+
+Uma pessoa nunca deixa de ser ela mesma: o app declara uma **lente** de grupo
+(header `x-grupo-contexto`) e cada request é autorizado contra os **grants de
+grupo** daquela pessoa. O que é escrito na lente fica `created_by = humano,
+grupo_id = grupo` — a auditoria sempre tem um rosto.
+
+## O catálogo (o que pode ser concedido)
+
+Fonte única: `GRUPO_GRANT_MATRIX` em
+`API/src/services/grupo/grupoMemberService.ts`, servido em
+`GET /auth/grupos/permissoes-catalogo` (é o que o formulário "Conceder acesso"
+oferece — só pares que significam algo).
+
+| funcionalidade | acessos válidos | superfície |
+|---|---|---|
+| `plantas` | visualizar, gerenciar | Nossa produção (plantas, plantios, colheitas, processamentos) |
+| `produtos` | visualizar, gerenciar, **aprovar** | Mercado lado vendedor; `aprovar` = fila de anúncios do grupo |
+| `financeiro` | visualizar, gerenciar | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
+| `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
+| `entrega_local` / `entrega_correios` / `entrega_retirada` | entregar, gerenciar | dar baixa nas entregas daquele método; `gerenciar` abre histórico + totais |
+
+`pessoas` existe no catálogo de funcionalidades mas **não é concedível em
+grupo** (nada lê; membros vivem em `perfil`). `seguranca`, `compliance`,
+`moderacao`, `planta_admin`, `revisor_botanico` são de plataforma.
+
+### Implicações (`GrupoAuthService.hasGrupoGrant`)
+
+- `visualizar` é satisfeito por visualizar, gerenciar, aprovar, entregar
+- `entregar` é satisfeito por entregar, gerenciar
+- `gerenciar` só por gerenciar; **`aprovar` só por aprovar** (separação de
+  responsabilidades — quem gerencia não aprova por tabela)
+- `canManage` (criador, root admin, `perfil / gerenciar`) passa em tudo
+
+### Membro
+
+Derivado, não armazenado: criador **ou** ≥1 grant ativo (`deleted_at IS NULL`)
+e aceito (`accepted_at IS NOT NULL`). Convite pendente (`accepted_at NULL`)
+não confere nada.
+
+## Regras fechadas neste passe
+
+- **`perfil / gerenciar` é controlado pelo criador.** Só o criador (ou root
+  admin) concede ou remove; um gestor não cria pares, não rebaixa pares, não
+  se tranca para fora. O criador não sai do grupo (`POST /grupos/:id/sair`
+  recusa) — o poder dele não é uma linha, e um grupo sem criador não tem gestor.
+- **Convites viram visíveis e avisados.** `listMembers` inclui convidados
+  pendentes (`pending: true`), fechar a tag cancela; quem convida ouve o
+  aceite/recusa; grant e revogação notificam a pessoa (`grupo_convite`,
+  `grupo_permissao_concedida`, `grupo_permissao_revogada`,
+  `grupo_convite_aceito|recusado`, `grupo_membro_saiu`).
+- **Ledger do grupo é coletivo.** Lançamentos com `grupo_id` são editados /
+  removidos / restaurados por quem tem `financeiro / gerenciar`, não só pelo
+  autor — a mesma regra que os anúncios do grupo já tinham
+  (`ProdutoVendaService.assertCanManage`). Quem saiu do grupo não toca mais.
+- **Dinheiro atrás de `financeiro`.** Pix, conta Efí e CNPJ do grupo só vão ao
+  cliente para `canManage` ou `financeiro / visualizar` (`pode_ver_financeiro`
+  no payload); a comissão do grupo é definida por `financeiro / gerenciar`.
+  O percentual em si continua visível a todo membro (é o acordo de cada
+  produtor).
+- **Fila de aprovação avisa nos dois sentidos.** Anúncio novo do grupo notifica
+  quem pode aprovar (criador, `perfil`, `produtos / aprovar`) — só na criação,
+  não a cada edição; aprovação notifica quem anunciou (a reprovação já
+  notificava).
+- **Nenhum botão que dá 403.** Mercado (anunciar/editar/remover/pausar/
+  vincular), Nossas finanças (+ Atividade, lápis, lixeira, face "Nossas")
+  e Nossa produção inteira renderizam contra `podeGerenciar(f)` /
+  `podeVer(f)` (`frontend/src/stores/GrupoPermissoes.ts`): no contexto pessoal
+  sempre; na lente, o grant. Estados vazios explicam qual permissão pedir.
+- **Uma linha ativa por par** — índice único parcial `uq_grupo_grant_ativo`.
+- **`GET /grupos/:id/vendedor-autorizacao/status`** exige ser membro.
+
+## Migração para o banco vivo (pendente de aplicar em staging/produção)
+
+`API/banco_de_dados/migracao_permissoes_grupo.sql` — idempotente:
+acesso `aprovar` (sem ele, aprovar é só do criador), coluna `accepted_at`
+(sem ela, toda consulta de membros quebra), dedupe + índice único, e reafirma
+os `entrega_*` (mesmo conteúdo da `migracao_entrega_permissoes.sql`).
+
+```
+npx prisma db execute --file banco_de_dados/migracao_permissoes_grupo.sql
+```
+
+## O que ficou de fora, de propósito
+
+- **Sub-delegação de membros** (`pessoas / gerenciar` = convidar sem ser
+  gestor total). Não há caso hoje; `perfil` cobre. Se o coordenador do grupo
+  real pedir, é um `if` no `grantAccess`.
+- **Transferir a criação / excluir grupo.** Não pedido; root admin resolve
+  enquanto isso.
+- **`gasto` (o lançamento preso a plantio/colheita)** segue por
+  `ResourceAuthService` linha a linha; só a lixeira (`listExcluidos`) é
+  por autor. Fora do caminho do dia a dia do grupo.
+- Duas álgebras de grant sobre o mesmo catálogo (`hasGrupoGrant` implica,
+  `requireGrant` de plataforma não). Nada as liga; anotado para não ligar por
+  engano.

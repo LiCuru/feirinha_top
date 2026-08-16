@@ -183,7 +183,7 @@
                                 style="font-size: 0.78rem; opacity: 0.6;"
                             >{{ p.especie.nome_cientifico }}</span>
                         </div>
-                        <n-button
+                        <n-button v-if="podeEditar"
                             size="small"
                             type="primary"
                             tertiary
@@ -222,7 +222,7 @@
                                     <div class="titulo-texto">
                                         <div class="titulo-linha">
                                             <span class="produto-seller-nome titulo-nome">{{ pr.nome ?? '(sem nome)' }}</span>
-                                            <n-button
+                                            <n-button v-if="podeEditar"
                                                 text
                                                 size="tiny"
                                                 class="inline-edit-pencil"
@@ -285,7 +285,7 @@
                                         </template>
                                     </n-button>
                                 </n-dropdown>
-                                <n-button
+                                <n-button v-if="podeEditar"
                                     text
                                     size="small"
                                     type="error"
@@ -320,7 +320,7 @@
                                     <div v-if="img.creator" class="planta-carousel-author">
                                         <UserChip :user="img.creator" />
                                     </div>
-                                    <n-button
+                                    <n-button v-if="podeEditar"
                                         circle
                                         size="small"
                                         type="error"
@@ -356,7 +356,7 @@
                                 @change="(e) => onProdutoPhotoSelected(pr, e)"
                             />
                             <div style="display: flex; justify-content: center; margin-bottom: 50px; margin-top: 6px;">
-                                <n-button type="primary" :loading="produtoPhotoUploadingId === pr.id" @click="triggerProdutoPhotoPicker(pr.id)">
+                                <n-button v-if="podeEditar" type="primary" :loading="produtoPhotoUploadingId === pr.id" @click="triggerProdutoPhotoPicker(pr.id)">
                                     <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>  <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                                 </n-button>
                             </div>
@@ -365,7 +365,7 @@
                             <div style="margin-top: 8px;">
                                 <template v-if="editingProdutoDescricaoForId !== pr.id">
                                     <n-text style="font-size: 0.9rem; white-space: pre-wrap;">{{ pr.descricao ?? '' }}</n-text>
-                                    <n-button
+                                    <n-button v-if="podeEditar"
                                         text
                                         size="tiny"
                                         class="inline-edit-pencil"
@@ -506,7 +506,7 @@
                                                     : 'Data não informada' }}<template v-if="proc.lote"> · lote {{ proc.lote }}</template>
                                             </div>
                                         </div>
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             text
                                             size="tiny"
                                             type="success"
@@ -523,7 +523,7 @@
 
                             <!-- + processamento (centered, attached to its section) -->
                             <div style="display: flex; justify-content: center; margin-top: 8px;">
-                                <n-button
+                                <n-button v-if="podeEditar"
                                     type="primary"
                                     style="width: max-content;"
                                     @click="openProcessamentoCreateForProduto(pr.id)"
@@ -534,9 +534,17 @@
                         </n-card>
                     </n-space>
 
+                    <!-- Three different "nothing here": no grant on the grupo's
+                         production (say which permission to ask for), a
+                         visualizar-only member of an empty grupo (no buttons to
+                         point at), and the personal/gerenciar case that can act. -->
                     <n-empty
                         v-if="plantas.length === 0"
-                        description="Você ainda não cadastrou nenhuma planta — use os botões abaixo para adicionar uma espécie cultivada ou um produto artesanal"
+                        :description="semAcessoPlantas
+                            ? 'Você não tem acesso à produção deste grupo — peça a permissão “plantas / visualizar” a quem gerencia o grupo'
+                            : !podeEditar
+                                ? 'O grupo ainda não cadastrou nenhuma planta'
+                                : 'Você ainda não cadastrou nenhuma planta — use os botões abaixo para adicionar uma espécie cultivada ou um produto artesanal'"
                         style="margin-bottom: 16px;"
                     />
                     <n-empty
@@ -596,7 +604,7 @@
                                         style="max-width: 320px;"
                                     />
                                     <n-space style="margin-top: 4px; gap: 4px;">
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             size="tiny"
                                             type="primary"
                                             :loading="savingNomeId === p.id"
@@ -631,7 +639,7 @@
                                         </template>
                                     </n-button>
                                 </n-dropdown>
-                                <n-button
+                                <n-button v-if="podeEditar"
                                     text
                                     size="small"
                                     type="error"
@@ -666,7 +674,7 @@
                                     <div v-if="img.creator" class="planta-carousel-author">
                                         <UserChip :user="img.creator" />
                                     </div>
-                                    <n-button
+                                    <n-button v-if="podeEditar"
                                         circle
                                         size="small"
                                         type="error"
@@ -702,7 +710,7 @@
                                 @change="(e) => onPlantaPhotoSelected(p, e)"
                             />
                             <div style="display: flex; justify-content: center; margin-bottom: 50px; margin-top: 6px;">
-                                <n-button type="primary" :loading="plantaPhotoUploadingId === p.id" @click="triggerPlantaPhotoPicker(p.id)">
+                                <n-button v-if="podeEditar" type="primary" :loading="plantaPhotoUploadingId === p.id" @click="triggerPlantaPhotoPicker(p.id)">
                                     <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>  <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                                 </n-button>
                             </div>
@@ -720,7 +728,7 @@
                                     <n-text depth="3" style="font-size: 0.85rem;">
                                         <em>{{ p.especie?.variedade ?? 'Sem variedade registrada' }}</em>
                                     </n-text>
-                                    <n-button
+                                    <n-button v-if="podeEditar"
                                         text
                                         size="tiny"
                                         class="inline-edit-pencil"
@@ -785,7 +793,7 @@
                             <div style="margin-top: 8px;">
                                 <template v-if="editingDescricaoForId !== p.id">
                                     <n-text style="font-size: 0.9rem; white-space: pre-wrap;">{{ p.descricao ?? '' }}</n-text>
-                                    <n-button
+                                    <n-button v-if="podeEditar"
                                         text
                                         size="tiny"
                                         class="inline-edit-pencil"
@@ -926,7 +934,7 @@
                                                 {{ pl.descricao }}
                                             </div>
                                         </div>
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             text
                                             size="tiny"
                                             type="success"
@@ -943,7 +951,7 @@
 
                             <!-- + plantio (centered, attached to its section) -->
                             <div style="display: flex; justify-content: center; margin-top: 8px;">
-                                <n-button type="primary" style="width: max-content;" @click="openPlantioModal(p)">
+                                <n-button v-if="podeEditar" type="primary" style="width: max-content;" @click="openPlantioModal(p)">
                                     <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></n-icon><span style="font-weight: bold;">+ plantio</span>
                                 </n-button>
                             </div>
@@ -1052,7 +1060,7 @@
                                                 {{ c.descricao }}
                                             </div>
                                         </div>
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             text
                                             size="tiny"
                                             type="success"
@@ -1069,7 +1077,7 @@
 
                             <!-- + colheita (centered, attached to its section) -->
                             <div style="display: flex; justify-content: center; margin-top: 8px;">
-                                <n-button
+                                <n-button v-if="podeEditar"
                                     type="primary"
                                     style="width: max-content;"
                                     @click="openColheitaCreateModalForPlanta(p.id, p.especie_id, p.nome)"
@@ -1179,7 +1187,7 @@
                                                     : 'Data não informada' }}<template v-if="pr.lote"> · lote {{ pr.lote }}</template>
                                             </div>
                                         </div>
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             text
                                             size="tiny"
                                             type="success"
@@ -1198,7 +1206,7 @@
                                  processamento hangs off a colheita, so this opens the create
                                  modal with a picker of this planta's colheitas. -->
                             <div style="display: flex; justify-content: center; margin-top: 8px;">
-                                <n-button
+                                <n-button v-if="podeEditar"
                                     type="primary"
                                     style="width: max-content;"
                                     @click="openProcessamentoCreateForPlanta(p.id)"
@@ -1274,7 +1282,7 @@
                     </n-space>
 
                     <div style="display: flex; justify-content: center; margin-top: 50px;">
-                        <n-button text size="small" @click="openDeletedModal">
+                        <n-button v-if="podeEditar" text size="small" @click="openDeletedModal">
                             🗑 Plantas excluídas
                         </n-button>
                     </div>
@@ -1320,7 +1328,7 @@
 
                 <!-- Owner-only per-photo delete. -->
                 <template #image-extra="{ img }">
-                    <n-button
+                    <n-button v-if="podeEditar"
                         circle
                         size="small"
                         type="error"
@@ -1363,7 +1371,7 @@
                                     ✕
                                 </n-button>
                             </div>
-                            <n-button class="multi-photo-add" :disabled="detailUploading" @click="triggerDetailFilePicker">+</n-button>
+                            <n-button v-if="podeEditar" class="multi-photo-add" :disabled="detailUploading" @click="triggerDetailFilePicker">+</n-button>
                         </div>
                         <n-space vertical size="small" style="margin-top: 8px;">
                             <n-text depth="3" style="font-size: 0.8rem;">
@@ -1390,7 +1398,7 @@
                         </n-space>
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
-                        <n-button type="primary" :disabled="detailUploading" @click="triggerDetailFilePicker">
+                        <n-button v-if="podeEditar" type="primary" :disabled="detailUploading" @click="triggerDetailFilePicker">
                             <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                         </n-button>
                     </div>
@@ -1405,7 +1413,7 @@
 
                 <!-- Owner-only per-anotação delete. -->
                 <template #comentario-extra="{ comentario }">
-                    <n-button
+                    <n-button v-if="podeEditar"
                         circle
                         size="tiny"
                         type="error"
@@ -1424,7 +1432,7 @@
                 <!-- Owner-only "+ anotação". -->
                 <template #after-anotacoes>
                     <div style="display: flex; justify-content: center; margin-top: 12px;">
-                        <n-button size="small" type="primary" @click="showPlantioAnotacaoModal = true">
+                        <n-button v-if="podeEditar" size="small" type="primary" @click="showPlantioAnotacaoModal = true">
                             + anotação
                         </n-button>
                     </div>
@@ -1484,7 +1492,7 @@
                                     {{ c.descricao }}
                                 </div>
                             </div>
-                            <n-button
+                            <n-button v-if="podeEditar"
                                 text
                                 size="tiny"
                                 type="success"
@@ -1497,7 +1505,7 @@
                         </div>
                     </template>
                     <n-button
-                        v-if="!viewingDeletedColheitas"
+                        v-if="!viewingDeletedColheitas && podeEditar"
                         type="primary"
                         style="width: max-content; display: block; margin: 8px auto 0;"
                         @click="openColheitaCreateModalForPlantio(
@@ -1550,7 +1558,7 @@
                 </template>
 
                 <template #image-extra="{ img }">
-                    <n-button
+                    <n-button v-if="podeEditar"
                         circle
                         size="small"
                         type="error"
@@ -1582,7 +1590,7 @@
                                 <img :src="colheitaDetailFilePreviews[i]" alt="" />
                                 <n-button circle size="tiny" type="error" :disabled="colheitaDetailUploading" class="multi-photo-remove" @click="removeColheitaDetailFileAt(i)">✕</n-button>
                             </div>
-                            <n-button class="multi-photo-add" :disabled="colheitaDetailUploading" @click="triggerColheitaDetailFilePicker">+</n-button>
+                            <n-button v-if="podeEditar" class="multi-photo-add" :disabled="colheitaDetailUploading" @click="triggerColheitaDetailFilePicker">+</n-button>
                         </div>
                         <n-space vertical size="small" style="margin-top: 8px;">
                             <n-text depth="3" style="font-size: 0.8rem;">
@@ -1598,7 +1606,7 @@
                         </n-space>
                     </div>
                     <div v-else style="display: flex; justify-content: center;">
-                        <n-button type="primary" :disabled="colheitaDetailUploading" @click="triggerColheitaDetailFilePicker">
+                        <n-button v-if="podeEditar" type="primary" :disabled="colheitaDetailUploading" @click="triggerColheitaDetailFilePicker">
                             <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon> <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
                         </n-button>
                     </div>
@@ -1612,7 +1620,7 @@
                 </template>
 
                 <template #quantidade-extra>
-                    <n-button
+                    <n-button v-if="podeEditar"
                         text
                         size="tiny"
                         class="inline-edit-pencil"
@@ -1668,7 +1676,7 @@
                 </template>
 
                 <template #comentario-extra="{ comentario }">
-                    <n-button
+                    <n-button v-if="podeEditar"
                         circle
                         size="tiny"
                         type="error"
@@ -1686,7 +1694,7 @@
 
                 <template #after-anotacoes>
                     <div style="display: flex; justify-content: center; margin-top: 12px;">
-                        <n-button size="small" type="primary" @click="showColheitaAnotacaoModal = true">
+                        <n-button v-if="podeEditar" size="small" type="primary" @click="showColheitaAnotacaoModal = true">
                             + anotação
                         </n-button>
                     </div>
@@ -1697,7 +1705,7 @@
                 </template>
 
                 <template #plantio-empty>
-                    <n-button type="primary" block style="margin-bottom: 12px;" @click="openPlantioModalForColheita">
+                    <n-button v-if="podeEditar" type="primary" block style="margin-bottom: 12px;" @click="openPlantioModalForColheita">
                         <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg></n-icon><span style="font-weight: bold;">+ plantio</span>
                     </n-button>
                 </template>
@@ -1721,7 +1729,7 @@
                 </template>
 
                 <template #processamentos-footer>
-                    <n-button type="primary" style="width: max-content; display: block; margin: 8px auto 0;" @click="openProcessamentoCreateForColheita(colheitaDetail.id)">
+                    <n-button v-if="podeEditar" type="primary" style="width: max-content; display: block; margin: 8px auto 0;" @click="openProcessamentoCreateForColheita(colheitaDetail.id)">
                         <n-icon :size="16" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg></n-icon><span style="font-weight: bold;">+ processamento</span>
                     </n-button>
                 </template>
@@ -2846,8 +2854,10 @@
         </n-modal>
 
 
-        <!-- Global bottom action bar -->
-        <Teleport to="#app-bottom-slot">
+        <!-- Global bottom action bar. Creation needs `plantas / gerenciar`
+             under a grupo lens (personal context: always) — same gate as every
+             edit control on this screen (`podeEditar`). -->
+        <Teleport v-if="podeEditar" to="#app-bottom-slot">
         <div class="bottom-action-bar">
             <button class="bottom-action-btn" @click="openProdutoCreateModal">
                 <n-icon :size="20">
@@ -2870,7 +2880,18 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { grupoContexto } from '../stores/GrupoContexto'
-import { acessoDe } from '../stores/GrupoPermissoes'
+
+/**
+ * Every mutation control on this screen (cadastrar, editar nome/descrição/
+ * variedade, fotos, excluir/restaurar, + plantio/colheita/processamento,
+ * comentários) renders against this: always in the personal context, and
+ * `plantas / gerenciar` under a grupo lens. A `plantas / visualizar` member
+ * reads Nossa Produção without a single button that would 403.
+ */
+const podeEditar = computed(() => podeGerenciar('plantas'))
+/** Under a grupo lens without any `plantas` grant: the list is a 403, not "empty". */
+const semAcessoPlantas = computed(() => !!grupoContexto.value && !podeVer('plantas'))
+import { acessoDe, podeGerenciar, podeVer } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose, topoPilhaBackClose } from '../utils/backButtonClose'
@@ -3308,7 +3329,10 @@ async function loadPlantas() {
   try {
     const res = await api.get('/auth/plantas')
     if (!res.ok) {
-      message.error('Erro ao carregar plantas')
+      // A 403 under the lens is "no grant on this grupo", which the empty
+      // state already explains — a red toast on top would read as a bug.
+      if (res.status !== 403) message.error('Erro ao carregar plantas')
+      plantas.value = []
       return
     }
     plantas.value = await res.json()

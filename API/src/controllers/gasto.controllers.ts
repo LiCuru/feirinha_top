@@ -242,6 +242,11 @@ export const getGastosResumoMinhaParte = async (req: Request, res: Response): Pr
             res.status(400).json({ error: 'Esta visão só existe no contexto de grupo' });
             return;
         }
+        // Same shape check every other lens path does before touching the DB.
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(grupoId)) {
+            res.status(403).json({ error: 'Contexto de grupo inválido' });
+            return;
+        }
         const from = typeof req.query.from === 'string' ? req.query.from : null;
         const to = typeof req.query.to === 'string' ? req.query.to : null;
         res.json(await GastoService.resumoMinhaParte(userId, grupoId, { from, to }));

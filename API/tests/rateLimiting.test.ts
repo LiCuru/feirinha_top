@@ -80,6 +80,30 @@ describe('Rate Limiting - Comprehensive Tests', () => {
       expect(rateLimited[0].body.details[0]).toContain('tentativas de login');
     }, 10000);
 
+    it('login limiter counts only FAILED attempts — successful logins from a shared IP do not lock the group out', async () => {
+      // 12 people behind one IP (CGNAT / the association's router) log in
+      // successfully, one after another — none of them must see a 429.
+      const { createIPRateLimiter } = await import('../src/middleware/validation');
+      const express = (await import('express')).default;
+      const app2 = express();
+      app2.use(express.json());
+      const limiter = createIPRateLimiter(15 * 60 * 1000, 3, 'max 3 falhas', { countOnlyFailures: true });
+      app2.post('/login', limiter, (req, res) => {
+        if (req.body?.ok) res.status(200).json({ ok: true });
+        else res.status(401).json({ error: 'nope' });
+      });
+      for (let i = 0; i < 12; i++) {
+        const r = await request(app2).post('/login').send({ ok: true });
+        expect(r.status).toBe(200);
+      }
+      // 3 failures still trip it.
+      for (let i = 0; i < 3; i++) await request(app2).post('/login').send({ ok: false }).expect(401);
+      await request(app2).post('/login').send({ ok: false }).expect(429);
+      // …and a would-be success behind the same IP is now blocked too (the
+      // brute-force guard is per IP; the per-ACCOUNT lockout is separate).
+      await request(app2).post('/login').send({ ok: true }).expect(429);
+    });
+
     it('should rate limit POST /auth/reset-password-request after 3 requests', async () => {
       // Send requests sequentially to ensure rate limiter state is updated
       const responses = [];

@@ -394,7 +394,7 @@
         </Teleport>
 
         <div v-if="venderView === 'anuncios'" class="container">
-          <AcessoTag :nivel="acessoDe('produtos')" />
+          <AcessoTag :nivel="acessoDe('produtos')" :sem-acesso="semAcessoProdutos" />
           <TituloSticky :texto="grupoContexto ? 'Nossos Anúncios' : 'Meus anúncios'" />
           <!--
             "+ Anúncio" action button — now lives inside the Anúncios tab
@@ -819,6 +819,8 @@
         </div>
 
         <div v-else class="container">
+          <!-- Same permission surface as Nossos Anúncios (produtos). -->
+          <AcessoTag :nivel="acessoDe('produtos')" :sem-acesso="semAcessoProdutos" />
           <TituloSticky texto="Vendas feitas" />
           <!--
             Status filter — a row of `n-tag` chips, one per reachable status
@@ -4446,11 +4448,14 @@ async function irMeusAnuncios() {
     const r = await api.get('/auth/produtos/meus')
     if (r.ok) meusAnuncios.value = await r.json()
     else {
-      // Surface the real reason (e.g. missing grupo grant in the lens)
-      // instead of a misleading "nothing announced yet" empty state.
       meusAnuncios.value = []
-      const body = await r.json().catch(() => ({}))
-      message.error(body?.error ?? 'Não foi possível carregar os anúncios')
+      // A 403 under the lens is "no grant on produtos": the access tag and
+      // the empty state already say it — a red toast on top reads as a bug.
+      // Any other failure still surfaces its real reason.
+      if (r.status !== 403) {
+        const body = await r.json().catch(() => ({}))
+        message.error(body?.error ?? 'Não foi possível carregar os anúncios')
+      }
     }
   } finally { loadingAnuncios.value = false }
 }
@@ -4525,6 +4530,8 @@ const ENTREGA_FUNCS = ['entrega_local', 'entrega_correios', 'entrega_retirada'] 
 // Tab visibility mirrors the server gate on GET /auth/compras/entregas:
 // personal context = own sales, always in; grupo lens needs `entregar` on at
 // least one method or `produtos / gerenciar` (who can already mark delivered).
+/** Under the lens with no grant on produtos (e.g. an entregador): label it. */
+const semAcessoProdutos = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('produtos'))
 // Whether the "Venda" side of the bottom bar exists at all under the lens.
 const mostrarVenda = computed(() => {
   if (!grupoContexto.value) return true

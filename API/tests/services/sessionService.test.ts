@@ -118,6 +118,33 @@ describe('SecureSessionService', () => {
       expect(validationResult.session?.device_detail_id).toBe(createResult.deviceDetailId);
     });
 
+    // ── Things a real phone does that must NOT log the person out ────────────
+    it('accepts the same phone after a browser auto-update (UA major version bump)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, mobileDevice);
+      testSessionToken = createResult.sessionToken;
+      const updatedUA = MOBILE_UA.replace(/(Chrome|CriOS|Version)\/(\d+)/, (_m, name, v) => `${name}/${Number(v) + 1}`);
+      expect(updatedUA).not.toBe(MOBILE_UA);
+      const r = await SecureSessionService.validateSession(testSessionToken, { ...mobileDevice, userAgent: updatedUA });
+      expect(r.valid).toBe(true);
+    });
+
+    it('accepts the same phone turned sideways (screen resolution swapped)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, mobileDevice);
+      testSessionToken = createResult.sessionToken;
+      const [w, h] = mobileDevice.screenResolution!.split('x');
+      const r = await SecureSessionService.validateSession(testSessionToken, { ...mobileDevice, screenResolution: `${h}x${w}` });
+      expect(r.valid).toBe(true);
+    });
+
+    it('still rejects the same UA family on a different OS (stolen token, other machine)', async () => {
+      const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
+      testSessionToken = createResult.sessionToken;
+      const linuxUA = DESKTOP_UA.replace('Windows NT 10.0; Win64; x64', 'X11; Linux x86_64');
+      const r = await SecureSessionService.validateSession(testSessionToken, { ...desktopDevice, userAgent: linuxUA });
+      expect(r.valid).toBe(false);
+      expect(r.requiresReauth).toBe(true);
+    });
+
     it('should reject and revoke when UA changes (device change)', async () => {
       const createResult = await SecureSessionService.createSession(testUserId, desktopDevice);
       testSessionToken = createResult.sessionToken;

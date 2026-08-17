@@ -573,7 +573,14 @@ const isRateLimitingDisabled = () => {
     return !forceEnable && (process.env.NODE_ENV === 'test' || (process.env.DISABLE_RATE_LIMIT || '').toLowerCase() === 'true');
 };
 // IP-based rate limiter - for public/unauthenticated endpoints
-const createIPRateLimiter = (windowMs, max, message) => {
+/**
+ * @param opts.countOnlyFailures — a 2xx response gives the slot back. For the
+ *   login limiter: many people share one public IP (carrier CGNAT in the
+ *   countryside, one router at the association's hall), so counting
+ *   SUCCESSFUL logins would lock a whole group out during an in-person
+ *   onboarding. Brute force is what this guards, and brute force fails.
+ */
+const createIPRateLimiter = (windowMs, max, message, opts = {}) => {
     if (isRateLimitingDisabled()) {
         return (_req, _res, next) => next();
     }
@@ -581,11 +588,10 @@ const createIPRateLimiter = (windowMs, max, message) => {
     return (req, res, next) => {
         const clientIP = (0, getClientIP_1.getClientIP)(req) || 'unknown';
         const now = Date.now();
-        const clientData = requests.get(clientIP);
+        let clientData = requests.get(clientIP);
         if (!clientData || now > clientData.resetTime) {
-            requests.set(clientIP, { count: 1, resetTime: now + windowMs });
-            next();
-            return;
+            clientData = { count: 0, resetTime: now + windowMs };
+            requests.set(clientIP, clientData);
         }
         if (clientData.count >= max) {
             res.status(429).json({
@@ -595,6 +601,13 @@ const createIPRateLimiter = (windowMs, max, message) => {
             return;
         }
         clientData.count++;
+        if (opts.countOnlyFailures) {
+            const entry = clientData;
+            res.once('finish', () => {
+                if (res.statusCode >= 200 && res.statusCode < 300 && entry.count > 0)
+                    entry.count--;
+            });
+        }
         next();
     };
 };

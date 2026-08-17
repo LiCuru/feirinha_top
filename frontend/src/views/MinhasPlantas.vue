@@ -131,7 +131,7 @@
             </div>
         </template>
         <template v-else>
-        <AcessoTag :nivel="acessoDe('producao')" />
+        <AcessoTag :nivel="acessoDe('producao')" :sem-acesso="semAcessoPlantas" />
         <div class="container">
             <TituloSticky :texto="grupoContexto ? 'Nossa Produção' : 'Minha produção'" />
         </div>
@@ -468,7 +468,7 @@
                                             <path v-else-if="proc.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
                                             <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
                                         </svg>
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             text
                                             size="tiny"
                                             type="error"
@@ -579,7 +579,7 @@
                                     <div class="titulo-texto">
                                         <div class="titulo-linha">
                                             <span class="produto-seller-nome titulo-nome">{{ p.nome ?? '(sem nome)' }}</span>
-                                            <n-button
+                                            <n-button v-if="podeEditar"
                                                 text
                                                 size="tiny"
                                                 class="inline-edit-pencil"
@@ -894,7 +894,7 @@
                                             <path v-else-if="pl.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
                                             <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
                                         </svg>
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             text
                                             size="tiny"
                                             type="error"
@@ -1020,7 +1020,7 @@
                                             <path v-else-if="c.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
                                             <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
                                         </svg>
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             text
                                             size="tiny"
                                             type="error"
@@ -1149,7 +1149,7 @@
                                             <path v-else-if="pr.visibility === 'public'" fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
                                             <path v-else fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/>
                                         </svg>
-                                        <n-button
+                                        <n-button v-if="podeEditar"
                                             text
                                             size="tiny"
                                             type="error"
@@ -2512,7 +2512,7 @@
                 </template>
 
                 <template #image-extra="{ img }">
-                    <n-button circle size="small" type="error" class="plantio-detail-slide-delete" :loading="procImagemDeletingId === img.id" title="Excluir foto" @click="removeProcImage(img.id)">
+                    <n-button v-if="podeEditar" circle size="small" type="error" class="plantio-detail-slide-delete" :loading="procImagemDeletingId === img.id" title="Excluir foto" @click="removeProcImage(img.id)">
                         <template #icon><n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon></template>
                     </n-button>
                 </template>
@@ -2550,7 +2550,7 @@
                 </template>
 
                 <template #fields-extra>
-                    <n-button text size="tiny" class="inline-edit-pencil" title="Editar" @click="startEditProcFields">
+                    <n-button v-if="podeEditar" text size="tiny" class="inline-edit-pencil" title="Editar" @click="startEditProcFields">
                         <template #icon><n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon></template>
                     </n-button>
                 </template>
@@ -2573,14 +2573,14 @@
                 </template>
 
                 <template #comentario-extra="{ comentario }">
-                    <n-button circle size="tiny" type="error" title="Excluir anotação" :loading="procComentarioDeletingId === comentario.id" @click="removeProcComentario(comentario.id)">
+                    <n-button v-if="podeEditar" circle size="tiny" type="error" title="Excluir anotação" :loading="procComentarioDeletingId === comentario.id" @click="removeProcComentario(comentario.id)">
                         <template #icon><n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon></template>
                     </n-button>
                 </template>
 
                 <template #after-anotacoes>
                     <div style="display: flex; justify-content: center; margin-top: 12px;">
-                        <n-button size="small" type="primary" @click="showProcAnotacaoModal = true">+ anotação</n-button>
+                        <n-button v-if="podeEditar" size="small" type="primary" @click="showProcAnotacaoModal = true">+ anotação</n-button>
                     </div>
                 </template>
 
@@ -2590,7 +2590,7 @@
 
                 <template #footer>
                     <div style="display: flex; justify-content: center; margin-top: 12px;">
-                        <n-button size="small" type="error" tertiary @click="removeProcessamento">Excluir processamento</n-button>
+                        <n-button v-if="podeEditar" size="small" type="error" tertiary @click="removeProcessamento">Excluir processamento</n-button>
                     </div>
                 </template>
             </ProcessamentoDetailView>
@@ -2893,7 +2893,7 @@ import { grupoContexto } from '../stores/GrupoContexto'
  */
 const podeEditar = computed(() => podeGerenciar('producao'))
 /** Under a grupo lens without any `plantas` grant: the list is a 403, not "empty". */
-const semAcessoPlantas = computed(() => !!grupoContexto.value && !podeVer('producao'))
+const semAcessoPlantas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('producao'))
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'

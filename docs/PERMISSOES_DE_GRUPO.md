@@ -85,11 +85,39 @@ não confere nada.
   registrada, não construída; ver RELATORIO_ACESSOS_GRUPO.)
 - **Nenhum botão que dá 403.** Mercado (anunciar/editar/remover/pausar/
   vincular), Nossas finanças (+ Atividade, lápis, lixeira, face "Nossas")
-  e Nossa produção inteira renderizam contra `podeGerenciar(f)` /
-  `podeVer(f)` (`frontend/src/stores/GrupoPermissoes.ts`): no contexto pessoal
-  sempre; na lente, o grant. Estados vazios explicam qual permissão pedir.
+  e Nossa produção inteira (inclusive o lápis do nome, as lixeiras de
+  plantio/colheita/processamento e o detalhe do processamento) renderizam
+  contra `podeGerenciar(f)` / `podeVer(f)`
+  (`frontend/src/stores/GrupoPermissoes.ts`): no contexto pessoal sempre; na
+  lente, o grant. Estados vazios explicam qual permissão pedir.
+- **Etiqueta em três estados.** `AcessoTag`: "Você pode gerenciar" /
+  "Você pode visualizar" (ou "aprovar") e, numa tela alcançável sem grant
+  nenhum na lente, **"Você não tem acesso"** (vermelha) — sem toast de erro
+  por cima (403 na lente não é bug, é a regra).
 - **Uma linha ativa por par** — índice único parcial `uq_grupo_grant_ativo`.
 - **`GET /grupos/:id/vendedor-autorizacao/status`** exige ser membro.
+
+## Fora das permissões, mas do mesmo teste: sessão e login (D33)
+
+Duas fontes de "não consigo entrar / me deslogou" que apareceriam no piloto,
+verificadas e fechadas em 2026-08-16:
+
+- **Sessão presa ao aparelho, não à versão.** A comparação da sessão usa
+  família do navegador + família do sistema + tipo de aparelho + tela física
+  (sem orientação) + profundidade de cor (`generateBindingFingerprint`).
+  Atualização mensal do Chrome/Samsung Internet e virar o celular deixaram de
+  derrubar a sessão; token replicado de outra máquina/navegador continua
+  caindo. A impressão exata (`generateDeviceFingerprint`) segue identificando o
+  aparelho para bloqueios e limites.
+- **Limite de login por IP só conta falhas.** Muitos celulares saem com um IP
+  só (CGNAT, roteador do salão): 10 logins bem-sucedidos numa noite de cadastro
+  não trancam mais a 11ª pessoa. Força bruta: bloqueio por conta (5) + captcha.
+- **Atrás do Cloudflare (nuvem laranja → LB → ingress → pod)** o detector de
+  spoofing fica quieto e é só de log; o IP real vem de `CF-Connecting-IP`.
+  Regra: a origem nunca fica exposta sem o Cloudflare.
+
+Detalhes: `CLOUDFLARE_IP_DETECTION.md`, `DEBUG_FINGERPRINT_ISSUE.md`,
+`DECISION_LOG.md` (D33).
 
 ## Migração para o banco vivo (pendente de aplicar em staging/produção)
 

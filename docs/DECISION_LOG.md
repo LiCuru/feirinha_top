@@ -87,6 +87,22 @@ Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
 - **D19 — The ethical-hacking course + a vulnerability assessment are a *launch*
   gate (before any farmer data), NOT a *meeting* gate.** "Course and vulnerability
   assessment before *data*, not before *dialogue*." → SESSION_NOTES §17, §18
+- **D33 — Security controls must not manufacture support tickets in the roça
+  (2026-08-16).** Two checks made before the pilot, both fixed: (a) the
+  session's device binding now compares browser family + OS family + device
+  class + physical screen (orientation-free) + colour depth — NOT the full UA
+  (Chrome/Samsung auto-update monthly → every phone was logged out) nor raw
+  `screen.width×height` (rotating an Android phone changed it). A token
+  replayed from another OS/browser class still fails; the exact fingerprint
+  keeps keying device rows, blacklists and throttling. (b) The per-IP login
+  limiter counts **failures only**: many farmers share one public IP (carrier
+  CGNAT, the association's router), so 10 successful logins in an onboarding
+  evening used to lock the 11th person out. Brute force stays covered by the
+  per-account lockout + captcha. Verified topology: Cloudflare (orange cloud)
+  → DO LB → ingress-nginx → pod, so the API's socket peer is a private IP
+  (spoofing detector quiet, log-only anyway) and `getClientIP` takes
+  `CF-Connecting-IP`. If the origin is ever exposed *without* Cloudflare, that
+  header can be forged for rate-limit evasion — keep the orange cloud on.
 
 ## UX, product method & tech
 
@@ -182,6 +198,55 @@ Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
     mapping/LGPD sprint → whatever the group's meeting said.
   - **Reopens if** the group's meeting shows the pain isn't coordination (they're
     fine on WhatsApp). Then the choice is re-made, not widened.
+
+## Hosting & sustainability (added 2026-08-17)
+
+- **D34 — Pilot hosting shape decided, execution deferred: small VPS
+  (candidate: Vultr São Paulo — ~10–30 ms to Paraná vs ~120–150 ms from DO's US
+  regions; data in Brazil) + compose (api, frontend, Caddy) + managed Postgres
+  (PITR) in the same region + Cloudflare R2 (media — already moved off DO
+  Spaces — + weekly off-provider dumps) + Cloudflare in front. k8s stays in the repo as the
+  scale shape; switch back on a trigger (3+ groups, zero-downtime need, or the
+  box costs sleep), not on principle.** Why: "pay itself" at pilot scale means
+  covering costs, so the cost floor (~US$27/mo) matters more than price; the DB
+  is the only irreplaceable state, so pay for its backups and simplify the rest;
+  one person part-time can reason about a compose file at 22h, not a cluster.
+  Migration either way = same ghcr images + pg_dump/restore + DNS flip; a
+  later DB move (bigger node / dedicated / other provider) is the cheapest
+  migration in the stack (one DATABASE_URL, vanilla Postgres, small data). Not
+  built now — too much else first. → PLANO_DEPLOY_VPS.md
+- **Money, honestly (same conversation):** at pilot scale the project cannot pay
+  hours, only costs; the floor is set by the fiscal shape, not hosting — a SaaS
+  can't be MEI, it's an ME (Simples) with a contador — online accounting
+  quoted at R$174,93/mo (Conta Dev, annual) — so the floor is ≈ R$330/mo
+  (hosting ≈ R$150 + contador ≈ R$175) plus Simples on revenue, and break-even
+  ≈ 3–4 groups + artisans; paying a person needs
+  many groups (relational work doesn't scale), the coop channel (2028) or grants
+  (editais — realistic bridge; strongest shape is the association/coop as
+  applicant with the tool in the budget; ask IDR which calls they use). Grant
+  mapping = one item on the D6 sprint, not a project. → MONETIZACAO.md
+- **D35 — The announced price: R$120/grupo/mês (or R$1.200–1.500/ano, paid
+  by the association after harvest) + R$25/artesão/mês; free during the
+  pilot, price posted from day one.** Arithmetic: fixed floor ≈ R$375/mês
+  (hosting ~150, contador 175, domain/R2/monitor ~10, CNPJ opening ~R$600–1.200
+  amortised over 24 months ~40) + Simples on revenue (Anexo III ≈ 6% with
+  fator R, else Anexo V ≈ 15,5% — D17 decides) → break-even ≈ R$400/mês gross
+  without pró-labore, ≈ R$585 with a minimum pró-labore (INSS 11%). At that
+  price break-even is **3–4 groups + a few artisans** (or ~12–15 artisans);
+  with only the pilot group + one artisan it would take R$350/grupo (≈ R$29
+  per farmer/month, one banca-day — the ceiling of "sempre menos que uma
+  diária"), so break-even is a seller-count problem, not a pricing problem.
+  Group plan, not per-farmer billing (the group is the cashier, D9/D10; one
+  Pix, one conversation; annual matches when farmers have money). **Flat, with
+  no promise tied to sales volume**: the earlier per-band ladder ("never more
+  than 10% of what you sell") and a "10% cap settled yearly" were both
+  rejected — they move harvest risk onto fixed costs, rely on a number the
+  platform only partly sees (manual Pix, off-app sales), and become an annual
+  negotiation. The only promise about change is procedural: **3 months'
+  notice**. Size bands (up to 8 / 20 / more) are the only tiering ever
+  contemplated, never volume. `VendedorOnboarding.vue` (`PRECO_PLANOS`) shows
+  this. Ceiling by reputation, never purchasable, stays. Revisit only with
+  pilot data on willingness to pay (risk #2 in ON_THE_ODDS). → MONETIZACAO.md
 
 ## Code shipped during these sessions
 

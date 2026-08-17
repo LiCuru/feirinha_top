@@ -561,7 +561,9 @@ app.use(initRequestContext);
 // Per-route rate limiters (tighter limits for sensitive endpoints)
 // IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
 const registerLimiter = createIPRateLimiter(15 * 60 * 1000, 5, 'Máximo 5 registros por IP a cada 15 minutos');
-const loginLimiter = createIPRateLimiter(15 * 60 * 1000, 10, 'Máximo 10 tentativas de login por IP a cada 15 minutos');
+// Failures only: a group onboarding from one shared IP (CGNAT / one hall
+// router) must not lock itself out with successful logins.
+const loginLimiter = createIPRateLimiter(15 * 60 * 1000, 10, 'Máximo 10 tentativas de login por IP a cada 15 minutos', { countOnlyFailures: true });
 const passwordResetRequestLimiter = createIPRateLimiter(60 * 60 * 1000, 3, 'Máximo 3 solicitações de reset por IP a cada hora');
 const cepLimiter = createIPRateLimiter(60 * 1000, 20, 'Máximo 20 consultas de CEP por IP por minuto');
 

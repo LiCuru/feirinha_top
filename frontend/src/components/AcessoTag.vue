@@ -17,15 +17,21 @@
 
     Renders nothing outside a grupo lens: in the personal context there are no
     grants to report, and nothing to disambiguate.
+
+    `semAcesso` is the third state: the person IS under a lens, the grants
+    are known, and they hold nothing on this surface — say so in words
+    ("Você não tem acesso") instead of leaving the screen unlabeled. The
+    caller decides (it knows which funcionalidade the surface is), so the
+    personal context and the still-loading state never show it.
   -->
-  <template v-if="nivel">
+  <template v-if="nivel || semAcesso">
     <div class="acesso-tag-spacer" :style="{ height: alturaReservada + 'px' }" aria-hidden="true" />
 
     <n-tag
       ref="tagRef"
       class="acesso-tag"
       :style="{ top: tagTop }"
-      :type="nivel === 'gerenciar' ? 'success' : 'info'"
+      :type="nivel === 'gerenciar' ? 'success' : nivel ? 'info' : 'error'"
       size="small"
     >
       {{ rotulo }}
@@ -48,13 +54,20 @@ const props = withDefaults(defineProps<{
   /** Overrides the default wording (used by the "aprovar" surfaces). */
   rotuloGerenciar?: string
   rotuloVisualizar?: string
+  /** Under a lens with NO grant on this surface: show "Você não tem acesso". */
+  semAcesso?: boolean
+  rotuloSemAcesso?: string
 }>(), {
   rotuloGerenciar: 'Você pode gerenciar',
   rotuloVisualizar: 'Você pode visualizar',
+  semAcesso: false,
+  rotuloSemAcesso: 'Você não tem acesso',
 })
 
 const rotulo = computed(() =>
-  props.nivel === 'gerenciar' ? props.rotuloGerenciar : props.rotuloVisualizar,
+  props.nivel === 'gerenciar' ? props.rotuloGerenciar
+    : props.nivel === 'visualizar' ? props.rotuloVisualizar
+    : props.rotuloSemAcesso,
 )
 
 // The tag is position:fixed, so its `top` has to clear two things:

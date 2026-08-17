@@ -94,7 +94,7 @@ minhas-permissoes → 200, grupo (dados) → 200, membros (lista) → 200, vende
 Só olha a produção do grupo (plantas, plantios, colheitas, processamentos). Nenhum botão de mexer aparece. Não vê Mercado nem finanças do grupo.
 
 ![plantas-ver-1-producao](acessos/plantas-ver-1-producao.jpg)
-*“Você pode visualizar”: a produção do grupo aparece, sem lápis, sem lixeira, sem barra de “+ planta” embaixo.*
+*“Você pode visualizar”: a produção do grupo aparece sem nenhum controle de edição — nem o lápis do nome, nem lixeiras nas linhas, nem a barra de “+ planta”.*
 
 ![plantas-ver-2-financas](acessos/plantas-ver-2-financas.jpg)
 *Sem financeiro, a tela abre direto em “Minhas finanças” (só a própria parte) — o botão “Nossas finanças” nem existe.*
@@ -290,7 +290,7 @@ Abre a fila de entregas do grupo e dá baixa nos pedidos de entrega na cidade. N
 *Fila de entregas: só os pedidos de entrega na cidade têm “Registrar entrega” ativo — Correios e retirada ficam travados.*
 
 ![entrega-entregar-3-mercado-venda](acessos/entrega-entregar-3-mercado-venda.jpg)
-*Nossos Anúncios fechado (sem produtos), mas a aba de Entregas existe.*
+*Venda existe por causa das entregas, mas Nossos Anúncios traz a etiqueta “Você não tem acesso” e o vazio diz qual permissão pedir — sem erro vermelho.*
 
 ![entrega-entregar-2-financas](acessos/entrega-entregar-2-financas.jpg)
 *Finanças: só a própria parte (entregas que ele fez e o que tem a receber).*
@@ -362,7 +362,7 @@ minhas-permissoes → 403, grupo (dados) → 403, membros (lista) → 403, vende
 
 </details>
 
-## Achados do teste (corrigidos na mesma sessão)
+## Achados do teste (corrigidos na mesma sessão) — inclui as verificações de sessão/login
 
 - **Nossa Produção sem permissão mostrava “Erro ao carregar plantas” (toast vermelho) e um vazio que mandava “usar os botões abaixo” — sem botão nenhum.** Agora: sem toast; o vazio diz “peça a permissão producao / visualizar”. Membro visualizar num grupo vazio lê “O grupo ainda não cadastrou nenhuma planta”.
 - **A aba “Aprovar Anúncios” aparecia para qualquer membro na lente (também para quem só tem producao) — e dava 403 ao abrir.** Agora só aparece com algum acesso a produtos.
@@ -370,4 +370,7 @@ minhas-permissoes → 403, grupo (dados) → 403, membros (lista) → 403, vende
 - **Portas que não abrem ainda apareciam: a aba Nossa Produção e o botão Venda existiam na lente mesmo sem nenhum grant (e caíam num aviso).** Agora somem na lente para quem não tem o grant (Compra fica: a pessoa compra como ela mesma); tocar no ícone da produção sem plantas cai em Finanças. O aviso continua como rede de segurança para links diretos.
 - **A lista de membros mostrava e-mails e convidados pendentes a qualquer membro.** Agora: quem não gerencia vê nomes e papéis (governança é de todos), sem e-mails e sem quem ainda não aceitou o convite.
 - **“perfil / gerenciar” parecia “edita a página do grupo”, mas é acesso total.** Agora aparece como “gestão do grupo (acesso total)” nas etiquetas, no seletor e nas notificações, com a explicação de a quem dar.
-- **Chamadas pelo túnel do Cloudflare (o VITE_API_URL do dev) chegam com X-Forwarded-For e o detector de spoofing de IP as marca como suspeitas — no dev isso derrubava a sessão. Não é bug de permissão, mas explica logouts “do nada” em teste pelo túnel.** Não alterado (é configuração de dev/proxy confiável); anotado.
+- **Sem grant nenhum numa tela ainda alcançável (ex.: entregador em Nossos Anúncios), a tela ficava sem etiqueta; e na Nossa Produção ainda sobravam o lápis do nome, lixeiras de plantio/colheita/processamento e os controles do detalhe do processamento para quem só visualiza.** Agora a etiqueta diz “Você não tem acesso” (vermelha) e todos esses controles seguem producao / gerenciar.
+- **A sessão estava presa ao User-Agent completo (que muda a cada atualização mensal do Chrome/Samsung Internet) e à resolução crua da tela (que no Android vira quando o celular deita) — cada atualização ou rotação derrubava a sessão: “o app me deslogou do nada”.** Agora a sessão compara família do navegador + família do sistema + tipo de aparelho + tela física (sem orientação) + profundidade de cor. Atualizar o navegador ou virar o celular não desloga; um token usado de outra máquina ou outro navegador continua caindo. A impressão exata segue identificando o aparelho para bloqueios e limites.
+- **O limite de login por IP (10 a cada 15 min) contava logins bem-sucedidos. Na roça muitos celulares saem com o mesmo IP (CGNAT da operadora, ou o roteador do salão da associação): numa noite de cadastro presencial, a 11ª pessoa recebia “Muitas tentativas”.** Agora só falhas contam (uma resposta 2xx devolve a vaga). Força bruta continua coberta pelo bloqueio por conta (5 tentativas) + captcha.
+- **Verificado, sem mudança: atrás do Cloudflare (nuvem laranja → balanceador → ingress → pod) o detector de spoofing de IP fica quieto (o vizinho de socket é IP privado) e é só de log; o IP real vem de CF-Connecting-IP. Os logouts vistos no dev pelo túnel eram a sessão sendo apagada por erro de rede (já corrigido acima), não o detector.** Regra que fica: a origem nunca deve ser exposta sem o Cloudflare — sem ele, esse header pode ser forjado para driblar limites por IP.

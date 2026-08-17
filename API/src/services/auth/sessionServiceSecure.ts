@@ -57,6 +57,55 @@ export { generateDeviceFingerprint as computeDeviceFingerprint };
 // NOTE: pixelRatio is normalized to 1 (or omitted) to prevent fingerprint mismatch when
 // users zoom their browser. screenResolution uses screen dimensions (not window) so it
 // remains stable across window resizes.
+/**
+ * Browser family + OS family from a User-Agent — deliberately WITHOUT versions.
+ * The full UA string carries the browser's major version, which Chrome/Samsung
+ * Internet/Firefox bump about monthly (auto-update); binding the session to
+ * it meant every browser update revoked every session on that phone ("o app
+ * me deslogou do nada"). Family-level still separates a stolen token used from
+ * a different machine or browser (Chrome/Android vs Chrome/Windows vs
+ * Safari/iOS) — the threat this binding exists for.
+ */
+export function normalizeUserAgent(ua: string): string {
+    const browser =
+        /Edg(e|A|iOS)?\//.test(ua) ? 'Edge'
+        : /OPR\/|Opera/.test(ua) ? 'Opera'
+        : /SamsungBrowser\//.test(ua) ? 'SamsungInternet'
+        : /Firefox\/|FxiOS\//.test(ua) ? 'Firefox'
+        : /CriOS\//.test(ua) ? 'ChromeiOS'
+        : /Chrome\/|Chromium\//.test(ua) ? 'Chrome'
+        : /Safari\//.test(ua) ? 'Safari'
+        : 'Other';
+    const os =
+        /Android/.test(ua) ? 'Android'
+        : /iPhone|iPad|iPod/.test(ua) ? 'iOS'
+        : /Windows/.test(ua) ? 'Windows'
+        : /Mac OS X|Macintosh/.test(ua) ? 'macOS'
+        : /CrOS/.test(ua) ? 'ChromeOS'
+        : /Linux|X11/.test(ua) ? 'Linux'
+        : 'Other';
+    return `${browser}/${os}`;
+}
+
+/**
+ * Screen resolution independent of orientation: "390x844" and "844x390" are
+ * the same phone held two ways (Android Chrome reports screen.width/height in
+ * the current orientation), so both normalize to "390x844".
+ */
+export function normalizeScreenResolution(res: string | null | undefined): string {
+    if (!res) return '';
+    const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(res.trim());
+    if (!m) return res.trim();
+    const a = Number(m[1]), b = Number(m[2]);
+    return `${Math.min(a, b)}x${Math.max(a, b)}`;
+}
+
+/**
+ * Device IDENTITY hash — exact fields. Keys the device_detail row, per-device
+ * blacklists and throttling; a new browser version is simply a new device row
+ * (harmless). Session BINDING does not compare this one — see
+ * generateBindingFingerprint.
+ */
 function generateDeviceFingerprint(fields: DeviceInfo): string | null {
     if (!fields.userAgent) return null;
 
@@ -71,6 +120,31 @@ function generateDeviceFingerprint(fields: DeviceInfo): string | null {
         normalizedPixelRatio.toString(),
     ];
 
+    return crypto.createHash('sha256').update(characteristics.join('|')).digest('hex');
+}
+
+/**
+ * Session BINDING hash — the tolerant one validateSession compares. What is
+ * bound: browser family + OS family, device class, the physical screen
+ * (orientation-free), colour depth. What is NOT bound, on purpose: browser/OS
+ * versions (auto-updates), orientation, zoom, window size, IP (IP has its own
+ * adaptive rules). A rural user's phone must be able to update itself and be
+ * turned sideways without logging them out — while a token replayed from a
+ * different machine or browser class still fails.
+ */
+export function generateBindingFingerprint(fields: {
+    userAgent?: string | null;
+    deviceType?: string | null;
+    screenResolution?: string | null;
+    screenColorDepth?: number | null;
+}): string | null {
+    if (!fields.userAgent) return null;
+    const characteristics = [
+        normalizeUserAgent(fields.userAgent),
+        fields.deviceType ?? '',
+        normalizeScreenResolution(fields.screenResolution),
+        fields.screenColorDepth != null ? fields.screenColorDepth.toString() : '',
+    ];
     return crypto.createHash('sha256').update(characteristics.join('|')).digest('hex');
 }
 
@@ -310,7 +384,11 @@ export class SecureSessionService {
                     device_detail: {
                         select: {
                             id: true,
-                            fingerprint_hash: true
+                            fingerprint_hash: true,
+                            user_agent: true,
+                            device_type: true,
+                            screen_resolution: true,
+                            screen_color_depth: true,
                         }
                     }
                 }
@@ -388,8 +466,16 @@ export class SecureSessionService {
                         };
                     }
 
-                    const storedFingerprint  = candidate.device_detail.fingerprint_hash;
-                    const incomingFingerprint = generateDeviceFingerprint(currentDeviceInfo);
+                    // Compare the TOLERANT binding hash, recomputed from the stored
+                    // device_detail columns and from the incoming fields — not the
+                    // exact identity hash (which changes on every browser update).
+                    const storedFingerprint  = generateBindingFingerprint({
+                        userAgent: candidate.device_detail.user_agent,
+                        deviceType: candidate.device_detail.device_type,
+                        screenResolution: candidate.device_detail.screen_resolution,
+                        screenColorDepth: candidate.device_detail.screen_color_depth,
+                    });
+                    const incomingFingerprint = generateBindingFingerprint(currentDeviceInfo);
 
                     if (!incomingFingerprint || !storedFingerprint) {
                         console.warn(`[Security] Missing fingerprint data for session ${candidate.id} — revoking`);

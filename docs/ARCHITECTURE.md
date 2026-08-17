@@ -290,7 +290,7 @@ Incoming Request
   ├─ Input validation + sanitization (validation.ts — Joi + validator.js)
   ├─ Threat detection (threatDetection.ts)
   ├─ Security restriction checks (securityCheck.ts)
-  ├─ Device fingerprint verification (deviceVerification.ts)
+  ├─ Device fingerprint verification (deviceVerification.ts) — session binding is family-level: browser/OS family + device class + orientation-free screen (D33)
   ├─ Activity logging (activityLogger.ts)
   └─ Controller
 ```

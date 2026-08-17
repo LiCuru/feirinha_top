@@ -74,30 +74,34 @@
            autorização específica é solicitada na tela de anúncio, onde o
            vendedor escolhe a categoria — aqui só confundia. -->
 
-      <!-- ── Mensalidade por faixa de vendas ──
-           A feirinha não cobra comissão por venda: o vendedor paga uma
-           mensalidade pela FAIXA de quanto vende por mês. Cada faixa custa,
-           no máximo, 10% do que se vende na entrada dela — a promessa que dá
-           para dizer em voz alta: "você nunca paga mais de 10% do que vende".
-           Valores em PRECO_FAIXAS no script; durante o piloto é grátis. -->
+      <!-- ── Mensalidade fixa (D35) ──
+           A feirinha não cobra comissão por venda e não cobra por faixa de
+           vendas: é uma mensalidade FIXA — o grupo paga uma (a associação, num
+           Pix só, de preferência uma vez por ano depois da colheita) e quem
+           vende sozinho paga a sua. Sem promessa atrelada a quanto se vendeu:
+           é a única promessa que dá para cumprir com custos fixos. Valores em
+           PRECO_PLANOS no script; durante o piloto é grátis; qualquer mudança
+           é avisada com 3 meses de antecedência. -->
       <div class="tier-bloco">
         <div class="tier-titulo">
           <n-tag type="default" size="small">R$</n-tag>
           Quanto custa vender
         </div>
         <p class="modal-sub" style="margin-left: 30px;">
-          Aqui não tem comissão por venda: é uma mensalidade pela sua faixa de
-          vendas — e ela nunca passa de <strong>10% do que você vende</strong>
-          (nos marketplaces grandes a comissão fica entre 12% e 17%).
+          Aqui não tem comissão por venda: é uma mensalidade fixa, sempre menor
+          que uma diária de banca. Nos marketplaces grandes a comissão fica
+          entre 12% e 17% do que você vende.
         </p>
         <ul class="tier-lista preco-faixas">
-          <li v-for="f in PRECO_FAIXAS" :key="f.faixa" class="ok">
-            {{ f.faixa }} → <strong>{{ f.preco }}</strong>
+          <li v-for="p in PRECO_PLANOS" :key="p.plano" class="ok">
+            <strong>{{ p.plano }}</strong> — {{ p.preco }}
+            <span v-if="p.nota" class="modal-sub"> · {{ p.nota }}</span>
           </li>
         </ul>
         <n-alert type="success" :show-icon="false" style="margin: 8px 0 0 30px;">
           Durante o piloto, vender é <strong>gratuito</strong>. Os valores acima
-          passam a valer depois, avisados com antecedência.
+          passam a valer depois, e qualquer mudança é avisada com
+          <strong>3 meses de antecedência</strong>.
         </n-alert>
       </div>
 
@@ -217,15 +221,16 @@ function irParaPerfil() {
 const loading = ref(false)
 const tier = ref<TierStatus | null>(null)
 
-// Faixas de mensalidade anunciadas no modal. Regra de cálculo: cada preço é
-// 10% do PISO da faixa, então o custo efetivo é no máximo 10% das vendas e cai
-// conforme o vendedor cresce dentro da faixa. Os limites das faixas são
-// provisórios até o piloto medir o volume real dos vendedores.
-const PRECO_FAIXAS = [
-  { faixa: 'Vendendo até R$ 150 por mês',    preco: 'grátis' },
-  { faixa: 'De R$ 150 a R$ 350 por mês',     preco: 'R$ 15/mês' },
-  { faixa: 'De R$ 350 a R$ 700 por mês',     preco: 'R$ 35/mês' },
-  { faixa: 'Acima de R$ 700 por mês',        preco: 'R$ 70/mês' },
+// Planos anunciados no modal (D35, docs/MONETIZACAO.md). Preço FIXO — não
+// varia com quanto se vendeu (promessa que só se cumpre com custos fixos se
+// for fixa). O grupo paga um plano (a associação, um Pix, de preferência
+// anual pós-colheita — o grupo é o caixa); quem vende sozinho paga o seu; a
+// faixa gratuita individual (poucos anúncios, teto baixo) é permanente.
+// Revisto só com dado real do piloto; qualquer mudança avisada com 3 meses.
+const PRECO_PLANOS = [
+  { plano: 'Grupo (associação, cooperativa)', preco: 'R$ 120/mês ou R$ 1.200 a 1.500/ano', nota: 'pago pelo grupo, de preferência depois da colheita — dá uns R$ 10 por pessoa num grupo de 12' },
+  { plano: 'Vendedor sozinho (artesão, produtor)', preco: 'R$ 25/mês', nota: null },
+  { plano: 'Começando (poucos anúncios, teto baixo)', preco: 'grátis, sempre', nota: null },
 ] as const
 
 const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)

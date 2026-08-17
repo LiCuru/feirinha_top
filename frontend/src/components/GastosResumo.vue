@@ -1,6 +1,11 @@
 <template>
     <div class="gastos-resumo">
-        <AcessoTag :nivel="acessoDe('financeiro')" />
+        <!-- Só a face do grupo é uma superfície permissionada; "Minhas
+             finanças" (a própria parte) é de todo membro e não leva etiqueta. -->
+        <AcessoTag
+            :nivel="modo === 'grupo' ? acessoDe('financeiro') : null"
+            :sem-acesso="modo === 'grupo' && !!grupoContexto && permissoesProntas && !podeVer('financeiro')"
+        />
         <TituloSticky :texto="grupoContexto ? (modo === 'minhas' ? 'Minhas finanças' : 'Nossas Finanças') : 'Minhas finanças'" />
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.

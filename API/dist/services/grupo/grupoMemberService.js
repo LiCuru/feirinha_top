@@ -551,6 +551,74 @@ class GrupoMemberService {
         }
         return { revoked: result.count };
     }
+    // ── "Knock": a member asks the managers for a permission ──────────────
+    /** Managers of the grupo = creator + accepted `perfil / gerenciar` holders. */
+    static async gestoresDe(grupoId) {
+        return grupoAuthService_1.GrupoAuthService.usuariosComGrant(grupoId, 'perfil', 'gerenciar');
+    }
+    /**
+     * Funcionalidades this member asked for in the last PEDIDO_JANELA_DIAS —
+     * so the modal shows "já pedido" instead of a second button. Derived from
+     * the notifications the request produced (no extra table for a knock).
+     */
+    static async pedidosRecentes(userId, grupoId) {
+        await grupoAuthService_1.GrupoAuthService.assertCanView(userId, grupoId);
+        const desde = new Date(Date.now() - this.PEDIDO_JANELA_DIAS * 24 * 60 * 60 * 1000);
+        const rows = await prismaClient_1.prisma.notificacao.findMany({
+            where: { tipo: 'grupo_pedido_acesso', created_by: userId, ref_id: grupoId, created_at: { gte: desde } },
+            select: { dados: true },
+        });
+        const funcs = new Set();
+        for (const r of rows) {
+            const f = r.dados?.funcionalidade;
+            if (typeof f === 'string')
+                funcs.add(f);
+        }
+        return [...funcs];
+    }
+    /**
+     * A member (any accepted grant, or the creator — who never needs it) asks
+     * for access to a funcionalidade. Notifies every manager once; a repeat
+     * within the window is answered with `ja_pedido: true` and sends nothing —
+     * the knock is a signal, not a channel for nagging.
+     */
+    static async pedirAcesso(userId, grupoId, funcionalidade) {
+        await grupoAuthService_1.GrupoAuthService.assertCanView(userId, grupoId);
+        // "entregas" is a SURFACE (the Nossas entregas tab), not a funcionalidade:
+        // it sits over entrega_local / entrega_correios / entrega_retirada. One
+        // knock for the surface — the manager picks which method(s) to grant —
+        // rather than three notifications per gestor for a single request.
+        const superficieEntregas = funcionalidade === this.SUPERFICIE_ENTREGAS;
+        if (!superficieEntregas && !exports.GRUPO_GRANT_MATRIX[funcionalidade]) {
+            throw new errorHandler_1.ValidationError(`"${funcionalidade}" não é uma funcionalidade de grupo.`);
+        }
+        const gestores = (await this.gestoresDe(grupoId)).filter((id) => id !== userId);
+        if (gestores.length === 0)
+            throw new errorHandler_1.NotFoundError('Gestor do grupo');
+        if ((await this.pedidosRecentes(userId, grupoId)).includes(funcionalidade)) {
+            return { enviado: false, ja_pedido: true, gestores: gestores.length };
+        }
+        const [nome, quem] = await Promise.all([this.grupoNome(grupoId), this.nomeDoUsuario(userId)]);
+        const titulo = superficieEntregas
+            ? `${quem} pediu para registrar entregas`
+            : `${quem} pediu acesso a ${funcionalidade}`;
+        const corpo = superficieEntregas
+            ? `${quem} pediu permissão para registrar entregas do grupo ${nome} (entrega na cidade, Correios ou retirada). Conceda na página do grupo, em Membros — "entregar" no(s) tipo(s) que a pessoa faz.`
+            : `${quem} pediu permissão em "${funcionalidade}" no grupo ${nome}. Conceda na página do grupo, em Membros.`;
+        for (const gestorId of gestores) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: gestorId,
+                tipo: 'grupo_pedido_acesso',
+                titulo,
+                corpo,
+                refTipo: 'grupo',
+                refId: grupoId,
+                dados: { funcionalidade, solicitante_id: userId },
+                createdBy: userId,
+            });
+        }
+        return { enviado: true, ja_pedido: false, gestores: gestores.length };
+    }
     /**
      * Soft-revoke a single grant by id. The grant must belong to the grupo.
      * Revoking a pending grant cancels the invitation (or part of it).
@@ -605,4 +673,7 @@ class GrupoMemberService {
     }
 }
 exports.GrupoMemberService = GrupoMemberService;
+GrupoMemberService.PEDIDO_JANELA_DIAS = 7;
+/** The Nossas entregas surface, knockable as one thing (see pedirAcesso). */
+GrupoMemberService.SUPERFICIE_ENTREGAS = 'entregas';
 //# sourceMappingURL=grupoMemberService.js.map

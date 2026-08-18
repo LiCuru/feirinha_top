@@ -69,12 +69,23 @@ não confere nada.
   quem pode aprovar (criador, `perfil`, `produtos / aprovar`) — só na criação,
   não a cada edição; aprovação notifica quem anunciou (a reprovação já
   notificava).
-- **Portas que não abrem não aparecem.** Na lente, a aba Nossa Produção só
-  existe com algum grant de `producao` (sem ele, o ícone cai em Finanças —
-  a face “minha parte” é de todo membro) e o lado Venda do Mercado só existe
-  com `produtos` ou algum `entrega_*` (Compra fica: a pessoa compra como ela
-  mesma). Os avisos “peça a permissão X” continuam como rede de segurança
-  para links diretos.
+- **Portas visíveis; a porta trancada se explica e deixa bater** (revisto em
+  2026-08-17 — a versão anterior escondia as portas, o que num grupo que
+  está aprendendo a ferramenta impede a pessoa de saber o que existe e de
+  pedir). Na lente, Venda, Nossa Produção e Nossas finanças ficam visíveis
+  para todo membro; sem grant, a tela abre e, no lugar do conteúdo, mostra
+  o `GrupoAcessoPainel` (painel, não modal — a tela trancada É a explicação,
+  igual em Nossos Anúncios, Vendas, Nossa Produção, Nossas Finanças,
+  Repasses do grupo, Nossas entregas e Histórico de entregas — a aba do
+  histórico também fica sempre visível na lente; sem `gerenciar` em algum
+  tipo de entrega, abre no painel, não some): (1) o estado
+  do grupo naquela superfície (para vender: autorizado / em análise / não
+  pediu), (2) a sua situação (sem acesso / só visualizar), (3) quem gerencia,
+  por nome, e o botão **Pedir acesso** → `POST /auth/grupos/:id/pedir-acesso
+  {funcionalidade}` notifica os gestores. Vale também para Repasses do grupo
+  (`financeiro`; sem grant a tela abre em Meus repasses, que é de todo membro) (`grupo_pedido_acesso`, uma vez por
+  janela de 7 dias; `GET …/pedidos-acesso` diz o que já foi pedido). Estados vazios continuam explicando; o 403 nunca vira botão vermelho — o
+  painel é a resposta.
 - **Roster com privacidade proporcional.** Todo membro vê quem tem qual
   papel (governança é de todos); só quem gerencia vê e-mails e convidados
   pendentes.
@@ -93,7 +104,16 @@ não confere nada.
 - **Etiqueta em três estados.** `AcessoTag`: "Você pode gerenciar" /
   "Você pode visualizar" (ou "aprovar") e, numa tela alcançável sem grant
   nenhum na lente, **"Você não tem acesso"** (vermelha) — sem toast de erro
-  por cima (403 na lente não é bug, é a regra).
+  por cima (403 na lente não é bug, é a regra). A etiqueta descreve a tela
+  que a pessoa está vendo: nas faces pessoais dentro da lente (Minhas
+  finanças, Meus repasses — de todo membro) não há etiqueta; nas faces do
+  grupo (Nossas finanças, Repasses do grupo) ela diz o nível ou "sem
+  acesso", junto do painel.
+- **Um grupo não compra.** Na lente, o Mercado é o lado Venda (Nossos
+  Anúncios); o botão de compra vira **“Comprar como eu”** e sai da lente —
+  a feirinha, o carrinho, o Pix e o endereço são sempre da pessoa. Não existe
+  "comprar em nome do grupo" (ver "fora de propósito"; `grupo_comprador_id`
+  reservado, nunca escrito).
 - **Uma linha ativa por par** — índice único parcial `uq_grupo_grant_ativo`.
 - **`GET /grupos/:id/vendedor-autorizacao/status`** exige ser membro.
 
@@ -133,6 +153,14 @@ npx prisma db execute --file banco_de_dados/migracao_permissoes_grupo.sql
 ```
 
 ## O que ficou de fora, de propósito
+
+- **Comprar em nome do grupo** (`compras` como funcionalidade de grupo:
+  pedido atribuído ao grupo, endereço do grupo, pago da conta do grupo,
+  vira gasto em Nossas finanças; a cooperativa como *compradora* dos grupos
+  é o caso interessante). Ninguém pediu; toca partição das finanças e
+  comprador de registro (CDC). Barato quando houver caso — perguntar ao
+  grupo-parceiro ("vocês compram junto?") e à cooperativa ("compraria dos
+  grupos pela feirinha?").
 
 - **Sub-delegação de membros** (`pessoas / gerenciar` = convidar sem ser
   gestor total). Não há caso hoje; `perfil` cobre. Se o coordenador do grupo

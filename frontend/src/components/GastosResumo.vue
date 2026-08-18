@@ -1,17 +1,21 @@
 <template>
     <div class="gastos-resumo">
-        <!-- Só a face do grupo é uma superfície permissionada; "Minhas
-             finanças" (a própria parte) é de todo membro e não leva etiqueta. -->
+        <!-- Etiqueta de acesso às finanças DO GRUPO — só na face "Nossas": a
+             etiqueta descreve a tela que a pessoa está vendo, e "Minhas
+             finanças" (a própria parte) é de todo membro; dizer "você não tem
+             acesso" ali contradiz a tela. Sem grant, a face "Nossas" mostra
+             a etiqueta vermelha e o painel. -->
         <AcessoTag
-            :nivel="modo === 'grupo' ? acessoDe('financeiro') : null"
-            :sem-acesso="modo === 'grupo' && !!grupoContexto && permissoesProntas && !podeVer('financeiro')"
+            v-if="modo === 'grupo'"
+            :nivel="acessoDe('financeiro')"
+            :sem-acesso="!!grupoContexto && permissoesProntas && !podeVer('financeiro')"
         />
         <TituloSticky :texto="grupoContexto ? (modo === 'minhas' ? 'Minhas finanças' : 'Nossas Finanças') : 'Minhas finanças'" />
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.
              Fica SEMPRE montado (fora do v-if de loading) — senão o date-picker
              desmonta no meio de uma seleção de intervalo, perdendo a 1ª data. -->
-        <div class="gastos-filtro">
+        <div v-if="!(modo === 'grupo' && semAcessoFinanceiro)" class="gastos-filtro">
             <div class="filtro-presets">
                 <n-button size="small" :type="preset === '7' ? 'primary' : 'default'" @click="applyPreset(7)">7 dias</n-button>
                 <n-button size="small" :type="preset === '30' ? 'primary' : 'default'" @click="applyPreset(30)">30 dias</n-button>
@@ -228,7 +232,9 @@
 
         <!-- ═════ Ledger (pessoal, ou a face "Nossas Finanças" do grupo) ═════ -->
         <template v-else>
-        <n-spin v-if="loading" style="display: block; margin: 40px auto;" />
+        <!-- Locked door, explained in place (no financeiro grant under the lens). -->
+        <GrupoAcessoPainel v-if="semAcessoFinanceiro" funcionalidade="financeiro" titulo="Nossas Finanças" />
+        <n-spin v-else-if="loading" style="display: block; margin: 40px auto;" />
 
         <template v-else>
             <n-empty
@@ -727,7 +733,9 @@
              grupo e a parte do próprio membro, mesmo idioma do RepassesGrupo. -->
         <Teleport v-if="grupoContexto" to="#app-bottom-slot">
             <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
-                <button v-if="podeVer('financeiro')" class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
+                <!-- Door visible for every member; without financeiro the group
+                     face shows the locked-door panel in place. -->
+                <button class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
                     <n-icon :size="20">
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
                     </n-icon>
@@ -1204,6 +1212,7 @@ import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import AcessoTag from './AcessoTag.vue'
+import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import TituloSticky from './TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
@@ -1605,6 +1614,8 @@ function setModo(m: ModoFinancas) {
     modo.value = m
     if (m === 'minhas') loadMinhaParte()
 }
+/** Under the lens with no financeiro grant: the group face is a locked door, explained in place. */
+const semAcessoFinanceiro = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('financeiro'))
 // A member without any `financeiro` grant still has a "minha parte" (their
 // own quinhão + entregas), so that face is the only one they get and the one
 // the screen lands on. Decided once the grants are known (they load async

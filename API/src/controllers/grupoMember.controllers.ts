@@ -86,6 +86,27 @@ export const declineGrupoConvite = async (req: Request, res: Response): Promise<
     }
 };
 
+/** A member knocks: asks the managers for a funcionalidade. */
+export const pedirAcessoGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        const funcionalidade = typeof req.body?.funcionalidade === 'string' ? req.body.funcionalidade.trim() : '';
+        res.json(await GrupoMemberService.pedirAcesso(String(req.user!.id), req.params.grupoId, funcionalidade));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** Which funcionalidades the caller already asked for recently (for the modal). */
+export const listPedidosAcessoGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json({ funcionalidades: await GrupoMemberService.pedidosRecentes(String(req.user!.id), req.params.grupoId) });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 /** Leave the grupo — revokes every grant the caller holds on it. */
 export const leaveGrupo = async (req: Request, res: Response): Promise<void> => {
     try {

@@ -527,6 +527,39 @@ describe('GrupoMemberService', () => {
       }
     });
 
+    it('a member can knock: managers are notified once per window, repeats are ja_pedido', async () => {
+      const membro = await makeUser('knock-membro', 'Zeca');
+      const funcProdutosId = (await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'produtos' } }))!.id;
+      try {
+        await GrupoMemberService.grantAccess({ granterId: creatorId, grupoId, targetUserId: membro, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId });
+        await GrupoMemberService.acceptInvite(membro, grupoId);
+        const r1 = await GrupoMemberService.pedirAcesso(membro, grupoId, 'produtos');
+        expect(r1.enviado).toBe(true);
+        expect(r1.gestores).toBe(1); // creator only
+        const n = await prisma.notificacao.findMany({ where: { usuario_id: creatorId, tipo: 'grupo_pedido_acesso' } });
+        expect(n).toHaveLength(1);
+        expect((n[0].dados as any).funcionalidade).toBe('produtos');
+        expect(await GrupoMemberService.pedidosRecentes(membro, grupoId)).toEqual(['produtos']);
+        const r2 = await GrupoMemberService.pedirAcesso(membro, grupoId, 'produtos');
+        expect(r2.ja_pedido).toBe(true);
+        expect(await prisma.notificacao.count({ where: { usuario_id: creatorId, tipo: 'grupo_pedido_acesso' } })).toBe(1);
+        // "entregas" is a knockable surface (one knock over the three entrega_* funcionalidades)
+        const r3 = await GrupoMemberService.pedirAcesso(membro, grupoId, 'entregas');
+        expect(r3.enviado).toBe(true);
+        expect(await prisma.notificacao.count({ where: { usuario_id: creatorId, tipo: 'grupo_pedido_acesso' } })).toBe(2);
+        expect((await GrupoMemberService.pedidosRecentes(membro, grupoId)).sort()).toEqual(['entregas', 'produtos']);
+        // invalid funcionalidade / stranger
+        await expect(GrupoMemberService.pedirAcesso(membro, grupoId, 'seguranca')).rejects.toThrow();
+        const stranger = await makeUser('knock-stranger');
+        await expect(GrupoMemberService.pedirAcesso(stranger, grupoId, 'produtos')).rejects.toThrow();
+        await cleanupUser(stranger);
+        void funcProdutosId;
+      } finally {
+        await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [membro, creatorId] } } });
+        await cleanupUser(membro);
+      }
+    });
+
     it('a member can leave (all grants revoked, creator notified); the creator cannot', async () => {
       const member = await makeUser('leave-1');
       const funcProdutosId = (await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'produtos' } }))!.id;

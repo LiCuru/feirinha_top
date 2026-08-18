@@ -10,6 +10,7 @@ import { PlataformaComissaoService } from './plataformaComissaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { SpacesService } from '../infra/spacesService';
+import { ImageService } from '../content/imageService';
 
 // ── About this service ──────────────────────────────────────────────────────
 // Phase A multi-variant marketplace. The buyer transacts on a variant
@@ -1249,6 +1250,9 @@ export class CompraService {
                 frete_metodo: true,
                 frete_valor: true,
                 frete_rastreio: true,
+                frete_custo_real: true,
+                frete_comprovante_imagem_id: true,
+                frete_comprovante_em: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, bairro: true, localidade: true, uf: true, nome: true } },
                 itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true } },
                 // Todos os passos do workflow, não só a baixa: o histórico
@@ -1264,6 +1268,13 @@ export class CompraService {
             ...rows.map((r) => r.usuario_comprador_id),
             ...rows.flatMap((r) => r.eventos.map((e) => e.ator_id)),
         ]);
+        // Comprovantes da postagem: só o mime importa aqui (imagem × PDF muda
+        // como o cliente exibe); o arquivo em si sai pelo proxy autenticado.
+        const comprovanteIds = rows.map((r) => r.frete_comprovante_imagem_id).filter((v): v is string => !!v);
+        const comprovantes = comprovanteIds.length
+            ? await prisma.imagem.findMany({ where: { id: { in: comprovanteIds }, deleted: false }, select: { id: true, mime_type: true } })
+            : [];
+        const mimePorImagem = new Map(comprovantes.map((i) => [i.id, i.mime_type ?? '']));
         const entregas = rows.map((r) => {
             // Último evento de cada ação — mesmo critério do workflow de
             // Vendas feitas: um re-avanço depois de um reverter mostra o
@@ -1293,6 +1304,17 @@ export class CompraService {
                 frete_metodo: r.frete_metodo,
                 frete_valor: decToNum(r.frete_valor),
                 frete_rastreio: r.frete_rastreio,
+                // O que foi pago no balcão dos Correios ao postar (método
+                // correios) e o recibo anexado — a conta da postagem, que não
+                // é repasse a ninguém.
+                frete_custo_real: decToNum(r.frete_custo_real),
+                frete_comprovante: r.frete_comprovante_imagem_id && mimePorImagem.has(r.frete_comprovante_imagem_id)
+                    ? {
+                          imagem_url: `/auth/compras/${r.id}/frete-comprovante/arquivo`,
+                          enviado_em: r.frete_comprovante_em ?? entregue?.criado_em ?? new Date(0),
+                          is_pdf: mimePorImagem.get(r.frete_comprovante_imagem_id)!.toLowerCase() === 'application/pdf',
+                      }
+                    : null,
                 itens: r.itens.map((i) => ({
                     id: i.id, titulo: i.titulo_snapshot, quantidade: i.quantidade, unidade: i.unidade_snapshot,
                 })),
@@ -1434,6 +1456,69 @@ export class CompraService {
         const res = await this.getById(id, userId);
         await this.notify(res.comprador?.id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.', id);
         return res;
+    }
+
+    /**
+     * Anexa o recibo da postagem nos Correios ao pedido (método correios).
+     * Quem pode: quem pode dar a baixa deste pedido (seller party ou titular
+     * de `entrega_correios / entregar` no grupo) — o mesmo gate de
+     * marcarEntregue, porque o comprovante nasce no mesmo gesto (o valor pago
+     * no balcão). Aceito antes E depois da baixa: quem esqueceu de anexar na
+     * hora acrescenta pelo Histórico de entregas. Um por pedido — reenviar
+     * substitui o ponteiro (o arquivo anterior fica órfão no bucket privado).
+     * A imagem tem que ser upload do PRÓPRIO usuário (mesma regra da foto de
+     * conferência): anexar o arquivo de outra pessoa forjaria a autoria.
+     */
+    static async anexarComprovanteFrete(compraId: string, userId: string, imagemId: string) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(imagemId)) {
+            throw new ValidationError('imagem_id inválido');
+        }
+        const c = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, frete_metodo: true },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!(await this.podeEntregar(c, userId))) {
+            throw new ForbiddenError('Você não tem permissão para anexar o comprovante desta postagem');
+        }
+        if (c.frete_metodo !== 'correios') {
+            throw new ValidationError('O comprovante da postagem só se aplica a pedidos enviados pelos Correios');
+        }
+        const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, deleted: true, mime_type: true } });
+        if (!img || img.deleted || img.uploaded_by !== userId) {
+            throw new ValidationError('Comprovante inválido — envie o arquivo pela sua conta e tente de novo');
+        }
+        const agora = new Date();
+        await prisma.compra.update({
+            where: { id: compraId },
+            data: { frete_comprovante_imagem_id: imagemId, frete_comprovante_em: agora },
+        });
+        console.log(`[CompraService] Comprovante de postagem anexado: compra=${compraId} imagem=${imagemId} por=${userId}`);
+        return {
+            imagem_url: `/auth/compras/${compraId}/frete-comprovante/arquivo`,
+            enviado_em: agora,
+            is_pdf: (img.mime_type ?? '').toLowerCase() === 'application/pdf',
+        };
+    }
+
+    /**
+     * Serve o recibo da postagem (imagem ou PDF) — objeto do bucket privado,
+     * sem URL pública. Quem vê é quem vê a entrega no Histórico: quem pode
+     * dar baixa neste pedido, ou quem tem `gerenciar` em algum tipo de
+     * entrega do grupo vendedor (o gate de GET /auth/compras/entregas/historico).
+     */
+    static async getComprovanteFreteArquivo(compraId: string, userId: string) {
+        const c = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, frete_metodo: true, frete_comprovante_imagem_id: true },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!(await this.podeVerEntrega(c, userId))) {
+            throw new ForbiddenError('Você não tem acesso a este comprovante');
+        }
+        if (!c.frete_comprovante_imagem_id) throw new NotFoundError('Comprovante');
+        console.log(`[CompraService] Comprovante de postagem servido: compra=${compraId} imagem=${c.frete_comprovante_imagem_id} leitor=${userId}`);
+        return ImageService.resolveArquivoPrivado(c.frete_comprovante_imagem_id);
     }
 
     /**
@@ -1863,6 +1948,24 @@ export class CompraService {
         const func = this.ENTREGA_FUNCIONALIDADE[c.frete_metodo as FreteMetodo];
         if (!func) return false;
         return GrupoAuthService.hasGrupoGrant(userId, c.grupo_vendedor_id, func, 'entregar');
+    }
+
+    /**
+     * Quem vê os detalhes de uma entrega (ex.: o recibo da postagem): quem
+     * pode dar a baixa dela, ou — numa venda de grupo — quem tem `gerenciar`
+     * em qualquer tipo de entrega, o mesmo gate do Histórico de entregas
+     * (gerenciar entrega na cidade mostra o histórico dos Correios também).
+     */
+    private static async podeVerEntrega(
+        c: { id: string; usuario_vendedor_id: string | null; grupo_vendedor_id: string | null; frete_metodo: string | null },
+        userId: string,
+    ): Promise<boolean> {
+        if (await this.podeEntregar(c, userId)) return true;
+        if (!c.grupo_vendedor_id) return false;
+        for (const func of Object.values(this.ENTREGA_FUNCIONALIDADE)) {
+            if (await GrupoAuthService.hasGrupoGrant(userId, c.grupo_vendedor_id, func, 'gerenciar')) return true;
+        }
+        return false;
     }
 
     private static async assertPodeEntregar(id: string, userId: string) {

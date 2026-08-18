@@ -97,10 +97,19 @@ Só olha a produção do grupo (plantas, plantios, colheitas, processamentos). N
 *“Você pode visualizar”: a produção do grupo aparece sem nenhum controle de edição — nem o lápis do nome, nem lixeiras nas linhas, nem a barra de “+ planta”.*
 
 ![plantas-ver-2-financas](acessos/plantas-ver-2-financas.jpg)
-*Sem financeiro, a tela abre direto em “Minhas finanças” (só a própria parte) — o botão “Nossas finanças” nem existe.*
+*Sem financeiro, a tela abre em “Minhas finanças” (só a própria parte, que é de todo membro — por isso sem etiqueta); tocar em “Nossas finanças” abre a face do grupo com a etiqueta vermelha e o painel no lugar do caixa.*
 
 ![plantas-ver-3-mercado-venda](acessos/plantas-ver-3-mercado-venda.jpg)
-*Mercado na lente: só o lado Compra — o botão Venda nem aparece para quem não tem produtos nem entregas.*
+*Mercado na lente é o Mercado do grupo: abre em Nossos Anúncios e, sem produtos, o lugar do conteúdo é o painel “Vender pelo grupo” — o grupo pode vender, você não tem acesso, quem gerencia, e Pedir acesso (aqui já pedido). A feirinha é sua: “Comprar como eu” sai da lente.*
+
+![plantas-ver-2b-repasses](acessos/plantas-ver-2b-repasses.jpg)
+*Repasses: abre em “Meus repasses” (a parte dela, sem etiqueta); “Repasses do grupo” abre com a etiqueta vermelha e o painel no lugar da lista.*
+
+![plantas-ver-3g-comprar-como-eu](acessos/plantas-ver-3g-comprar-como-eu.jpg)
+*Depois de “Comprar como eu”: lente desligada, Feirinha pessoal, botões “Compra · Venda” de novo. Um grupo não compra — quem compra é a pessoa, com o Pix e o endereço dela.*
+
+![plantas-ver-3f-pedido](acessos/plantas-ver-3f-pedido.jpg)
+*“Pedir acesso” avisa quem gerencia (Maria e Paulo): “Vera pediu acesso a produtos”; um segundo pedido na mesma semana não avisa de novo — o painel mostra “Pedido enviado”.*
 
 ![plantas-ver-4b-membros](acessos/plantas-ver-4b-membros.jpg)
 *Página do grupo: vê quem tem qual papel (governança é de todos), mas sem e-mails, sem convidados pendentes, sem × nas etiquetas e sem formulário de conceder.*
@@ -123,7 +132,7 @@ Cadastra e edita a produção do grupo (planta, plantio, colheita, processamento
 *“Você pode gerenciar”: os mesmos controles do criador nesta tela — lápis, “+ foto”, “+ plantio”, barra de cadastro embaixo.*
 
 ![plantas-ger-3-mercado-venda](acessos/plantas-ger-3-mercado-venda.jpg)
-*Mercado só com Compra: gerenciar a produção não abre o lado Venda.*
+*Gerenciar a produção não abre o lado Venda: Nossos Anúncios mostra o painel da porta trancada, com Pedir acesso.*
 
 ![plantas-ger-4c-financeiro](acessos/plantas-ger-4c-financeiro.jpg)
 *Dados financeiros escondidos: Pix e CNPJ só para quem tem financeiro ou gerencia o grupo.*
@@ -152,7 +161,7 @@ Vê os anúncios do grupo, as vendas feitas e a fila de aprovação — mas não
 *Vê a fila de aprovação (transparência), mas os botões Aprovar/Reprovar não aparecem.*
 
 ![produtos-ver-1-producao](acessos/produtos-ver-1-producao.jpg)
-*Sem producao, a aba Nossa Produção nem existe: tocar no ícone cai direto em Finanças (a face “minha parte”, que todo membro tem).*
+*Sem producao, a aba Nossa Produção continua visível: dentro, no lugar das plantas, o painel explica e deixa pedir acesso.*
 
 **Pode:** Agir como o grupo (a lente); Nossos Anúncios — ver; Vendas do grupo — ver; Fila de aprovação — ver; Minha parte (quinhão / entregas); Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -178,7 +187,7 @@ Anuncia com a marca do grupo, edita, pausa, remove, dá baixa nas entregas. O an
 *O sino: “Seu anúncio foi aprovado pelo grupo” — o anúncio de teste que ele criou passou pela fila.*
 
 ![produtos-ger-2-financas](acessos/produtos-ger-2-financas.jpg)
-*Sem producao nem financeiro: a aba de produção some e Finanças abre na própria parte (quinhão e entregas dele).*
+*Sem financeiro: Finanças abre na própria parte (quinhão e entregas dele); “Nossas finanças” continua ali e, ao abrir, mostra o painel.*
 
 **Pode:** Agir como o grupo (a lente); Nossos Anúncios — ver; Vendas do grupo — ver; Fila de aprovação — ver; Anunciar com a marca do grupo; Fila de entregas — abrir; Histórico de entregas; Minha parte (quinhão / entregas); Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -224,7 +233,7 @@ Lê o caixa do grupo (Nossas finanças), os repasses pendentes e os dados bancá
 *Dados financeiros visíveis (Pix, CNPJ, comissão), mas os campos ficam travados.*
 
 ![financeiro-ver-3-mercado-venda](acessos/financeiro-ver-3-mercado-venda.jpg)
-*Mercado só com Compra — sem produtos, o lado Venda não aparece.*
+*Sem produtos, Nossos Anúncios mostra o painel — o grupo pode vender, você não tem acesso, quem gerencia, Pedir acesso.*
 
 **Pode:** Agir como o grupo (a lente); Nossas Finanças — ver; Minha parte (quinhão / entregas); Repasses do grupo — ver; Ver a lista de membros; Ver a autorização de venda do grupo
 
@@ -290,7 +299,7 @@ Abre a fila de entregas do grupo e dá baixa nos pedidos de entrega na cidade. N
 *Fila de entregas: só os pedidos de entrega na cidade têm “Registrar entrega” ativo — Correios e retirada ficam travados.*
 
 ![entrega-entregar-3-mercado-venda](acessos/entrega-entregar-3-mercado-venda.jpg)
-*Venda existe por causa das entregas, mas Nossos Anúncios traz a etiqueta “Você não tem acesso” e o vazio diz qual permissão pedir — sem erro vermelho.*
+*Venda existe por causa das entregas, mas Nossos Anúncios mostra o painel da porta trancada em vez dos anúncios — sem erro vermelho.*
 
 ![entrega-entregar-2-financas](acessos/entrega-entregar-2-financas.jpg)
 *Finanças: só a própria parte (entregas que ele fez e o que tem a receber).*
@@ -367,10 +376,11 @@ minhas-permissoes → 403, grupo (dados) → 403, membros (lista) → 403, vende
 - **Nossa Produção sem permissão mostrava “Erro ao carregar plantas” (toast vermelho) e um vazio que mandava “usar os botões abaixo” — sem botão nenhum.** Agora: sem toast; o vazio diz “peça a permissão producao / visualizar”. Membro visualizar num grupo vazio lê “O grupo ainda não cadastrou nenhuma planta”.
 - **A aba “Aprovar Anúncios” aparecia para qualquer membro na lente (também para quem só tem producao) — e dava 403 ao abrir.** Agora só aparece com algum acesso a produtos.
 - **Uma falha de rede numa única chamada a /auth/me (ao trocar de tela) derrubava a sessão inteira — a pessoa era mandada de volta ao login. Na roça, sem sinal, isso ia acontecer o tempo todo.** Agora: só 401/403 apagam a sessão; erro de rede ou 5xx mantém o token e tenta /auth/me uma segunda vez.
-- **Portas que não abrem ainda apareciam: a aba Nossa Produção e o botão Venda existiam na lente mesmo sem nenhum grant (e caíam num aviso).** Agora somem na lente para quem não tem o grant (Compra fica: a pessoa compra como ela mesma); tocar no ícone da produção sem plantas cai em Finanças. O aviso continua como rede de segurança para links diretos.
+- **Portas trancadas: primeiro foram escondidas (aba Nossa Produção e botão Venda sumiam sem grant); revisto no dia seguinte — num grupo que está aprendendo a ferramenta, quem não vê a porta não sabe o que existe nem pede.** Regra final: portas visíveis; a porta trancada se explica no próprio lugar do conteúdo (painel, não modal — mesma experiência em Nossos Anúncios, Vendas, Nossa Produção, Nossas Finanças e Repasses do grupo): o estado do grupo (ex.: autorizado a vender), a sua situação, quem gerencia (por nome) e “Pedir acesso” — que avisa os gestores uma vez por semana. O 403 continua sem botão vermelho: o painel É a resposta.
 - **A lista de membros mostrava e-mails e convidados pendentes a qualquer membro.** Agora: quem não gerencia vê nomes e papéis (governança é de todos), sem e-mails e sem quem ainda não aceitou o convite.
 - **“perfil / gerenciar” parecia “edita a página do grupo”, mas é acesso total.** Agora aparece como “gestão do grupo (acesso total)” nas etiquetas, no seletor e nas notificações, com a explicação de a quem dar.
 - **Sem grant nenhum numa tela ainda alcançável (ex.: entregador em Nossos Anúncios), a tela ficava sem etiqueta; e na Nossa Produção ainda sobravam o lápis do nome, lixeiras de plantio/colheita/processamento e os controles do detalhe do processamento para quem só visualiza.** Agora a etiqueta diz “Você não tem acesso” (vermelha) e todos esses controles seguem producao / gerenciar.
 - **A sessão estava presa ao User-Agent completo (que muda a cada atualização mensal do Chrome/Samsung Internet) e à resolução crua da tela (que no Android vira quando o celular deita) — cada atualização ou rotação derrubava a sessão: “o app me deslogou do nada”.** Agora a sessão compara família do navegador + família do sistema + tipo de aparelho + tela física (sem orientação) + profundidade de cor. Atualizar o navegador ou virar o celular não desloga; um token usado de outra máquina ou outro navegador continua caindo. A impressão exata segue identificando o aparelho para bloqueios e limites.
 - **O limite de login por IP (10 a cada 15 min) contava logins bem-sucedidos. Na roça muitos celulares saem com o mesmo IP (CGNAT da operadora, ou o roteador do salão da associação): numa noite de cadastro presencial, a 11ª pessoa recebia “Muitas tentativas”.** Agora só falhas contam (uma resposta 2xx devolve a vaga). Força bruta continua coberta pelo bloqueio por conta (5 tentativas) + captcha.
+- **Na lente, o Mercado abria na Feirinha (compra) como se o grupo fosse comprar — mas um grupo não compra (ninguém pediu; seria excesso), e o Pix/endereço eram sempre da pessoa: confuso.** Agora, na lente, o Mercado é o lado Venda (Nossos Anúncios, com etiqueta); o botão vira “Comprar como eu” e sai da lente para a feirinha pessoal. A coluna `grupo_comprador_id` fica reservada e documentada: só nasceria com um grant `compras`.
 - **Verificado, sem mudança: atrás do Cloudflare (nuvem laranja → balanceador → ingress → pod) o detector de spoofing de IP fica quieto (o vizinho de socket é IP privado) e é só de log; o IP real vem de CF-Connecting-IP. Os logouts vistos no dev pelo túnel eram a sessão sendo apagada por erro de rede (já corrigido acima), não o detector.** Regra que fica: a origem nunca deve ser exposta sem o Cloudflare — sem ele, esse header pode ser forjado para driblar limites por IP.

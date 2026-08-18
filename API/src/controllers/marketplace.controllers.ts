@@ -670,6 +670,41 @@ export const entregarCompra = async (req: Request, res: Response): Promise<void>
   } catch (e) { handleServiceError(e, res); }
 };
 
+/**
+ * Recibo da postagem nos Correios: upload + anexo numa chamada só (multipart,
+ * imagem ou PDF — `uploadComprovante` nas rotas; o arquivo vai para o bucket
+ * privado, pasta 'comprovantes'). Autorização (quem pode dar baixa no pedido,
+ * método correios) fica no service.
+ */
+export const enviarComprovanteFrete = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+    const imagem = await ImageService.createComprovante({ file: req.file, userId });
+    res.json(await CompraService.anexarComprovanteFrete(req.params.compraId, userId, imagem.id));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Serve o recibo da postagem pelo proxy autenticado — mesmos headers do
+ *  comprovante de Pix (inline para imagem, attachment para PDF, cache privado). */
+export const baixarComprovanteFrete = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const arquivo = await CompraService.getComprovanteFreteArquivo(req.params.compraId, userId);
+    res.setHeader('Content-Type', arquivo.contentType);
+    if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+    res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="comprovante-correios${arquivo.isPdf ? '.pdf' : ''}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (arquivo.buffer) { res.end(arquivo.buffer); return; }
+    arquivo.body!.on('error', (err: Error) => {
+      console.error('[baixarComprovanteFrete] stream error:', err.message);
+      if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o comprovante do armazenamento' });
+      else res.destroy(err);
+    });
+    arquivo.body!.pipe(res);
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const reverterCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;

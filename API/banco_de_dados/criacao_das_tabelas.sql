@@ -2064,6 +2064,12 @@ CREATE TABLE compra (
     -- informado na baixa da entrega. Card de Frete do Gastos — fora dos
     -- totais de produção/produto.
     frete_custo_real DECIMAL(14,2),
+    -- Recibo da postagem nos Correios (imagem PRIVADA, pasta 'comprovantes'),
+    -- anexado por quem postou junto com o valor pago — ou depois, pelo
+    -- Histórico de entregas. Um por pedido (reenviar substitui). Servido só
+    -- pelo proxy autenticado; FK abaixo (SET NULL), sem relação no Prisma.
+    frete_comprovante_imagem_id UUID,
+    frete_comprovante_em TIMESTAMP(3),
     -- Quando o repasse ao vendedor/grupo é liberado. Estampada na CONFIRMAÇÃO
     -- DE ENTREGA: pedido só de perecíveis → imediato (CDC art. 49 não alcança
     -- perecíveis); qualquer item não perecível → entrega + 7 dias corridos
@@ -4273,6 +4279,10 @@ ADD CONSTRAINT fk_compra_status_evento_ator_id
     FOREIGN KEY (ator_id)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
+
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_frete_comprovante_imagem_id
+FOREIGN KEY (frete_comprovante_imagem_id) REFERENCES imagem(id) ON DELETE SET NULL;
 
 ALTER TABLE compra_status_evento
 ADD CONSTRAINT fk_compra_status_evento_imagem_id

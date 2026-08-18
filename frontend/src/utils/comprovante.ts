@@ -57,6 +57,32 @@ export function enviarComprovanteRepasseArquivo(loteId: string, file: File): Pro
   })
 }
 
+/** Mesmo upload multipart, para o RECIBO DA POSTAGEM nos Correios de um
+ *  pedido (método correios): quem posta anexa junto com o valor pago no
+ *  balcão — ou depois, pelo Histórico de entregas. Bucket privado; um por
+ *  pedido (reenviar substitui). */
+export function enviarComprovanteFreteArquivo(compraId: string, file: File): Promise<Response> {
+  const auth = useAuthStore()
+  const form = new FormData()
+  form.append('file', file, file.name)
+  const di = getDeviceInfo()
+  return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/frete-comprovante/arquivo`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.sessionToken}`,
+      'x-device-info': JSON.stringify({
+        user_agent: di.user_agent,
+        device_type: di.device_type,
+        screen_resolution: di.screen_resolution,
+        screen_color_depth: di.screen_color_depth,
+        pixel_ratio: di.pixel_ratio,
+      }),
+    },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  })
+}
+
 /** Erro de timeout do fetch acima — a UI diferencia "demorou demais" de outros erros. */
 export function ehTimeout(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'TimeoutError'

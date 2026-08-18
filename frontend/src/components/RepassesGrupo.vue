@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { enviarComprovanteRepasseArquivo } from '../utils/comprovante'
 import { grupoContexto } from '../stores/GrupoContexto'
-import { acessoDe } from '../stores/GrupoPermissoes'
+import { acessoDe, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
+import AcessoTag from './AcessoTag.vue'
+import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import ComprovantesPix from './ComprovantesPix.vue'
 import TituloSticky from './TituloSticky.vue'
 
@@ -86,6 +88,8 @@ const podeVerLenteGrupo = computed(() => !!grupoContexto.value?.id)
 const modo = ref<Modo>(podeVerLenteGrupo.value ? 'grupo' : 'meus')
 const ehLenteGrupo = computed(() => modo.value === 'grupo')
 const podeGerenciar = computed(() => acessoDe('financeiro') === 'gerenciar')
+/** Under the lens with no financeiro grant at all — the tag says so. */
+const semAcessoFinanceiro = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('financeiro'))
 
 const pendencias = ref<Pendencia[]>([])
 const lotes = ref<Lote[]>([])
@@ -168,6 +172,15 @@ function setModo(m: Modo) {
   modo.value = m
   carregar()
 }
+// Without financeiro the screen lands on "Meus repasses" (the face that is
+// theirs), decided once the grants are known — same as Nossas finanças.
+watch(
+  () => [permissoesProntas.value, grupoContexto.value?.id ?? null] as const,
+  ([prontas]) => {
+    if (prontas && grupoContexto.value && !podeVer('financeiro') && modo.value === 'grupo') setModo('meus')
+  },
+  { immediate: true },
+)
 
 async function copiar(texto: string) {
   try { await navigator.clipboard.writeText(texto); message.success('Copiado') }
@@ -315,6 +328,14 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 <template>
   <div class="repasses">
     <div class="container">
+      <!-- Mesma etiqueta das outras telas do grupo, só na face do grupo:
+           "Meus repasses" é da pessoa (todo membro), então não leva etiqueta;
+           "Repasses do grupo" diz o nível ou "sem acesso" (com o painel). -->
+      <AcessoTag
+        v-if="ehLenteGrupo"
+        :nivel="acessoDe('financeiro')"
+        :sem-acesso="semAcessoFinanceiro"
+      />
       <TituloSticky :texto="ehLenteGrupo ? 'Repasses do grupo' : 'Meus repasses'" />
     </div>
 
@@ -324,8 +345,9 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
         <!-- Recorte por data de liberação. Fica fora do v-if de carregamento
              para o seletor de data não desmontar no meio de uma escolha. O
              filtro é do SERVIDOR: o total, o copia-e-cola e o QR vêm do mesmo
-             recorte, então o que está na tela é exatamente o que se paga. -->
-        <div class="hist-filtro">
+             recorte, então o que está na tela é exatamente o que se paga.
+             Some na porta trancada (sem financeiro): o painel é o conteúdo. -->
+        <div v-if="!semAcessoFinanceiro" class="hist-filtro">
           <div class="filtro-presets">
             <n-button size="small" :type="periodoPreset === '7' ? 'primary' : 'default'" @click="aplicarPeriodo(7)">7 dias</n-button>
             <n-button size="small" :type="periodoPreset === '30' ? 'primary' : 'default'" @click="aplicarPeriodo(30)">30 dias</n-button>
@@ -359,8 +381,8 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
         </div>
 
         <n-spin v-if="carregando" size="small" />
-        <template v-else-if="semAcesso">
-          <n-empty description="Você não tem acesso financeiro a este grupo." size="small" />
+        <template v-else-if="semAcesso || semAcessoFinanceiro">
+          <GrupoAcessoPainel funcionalidade="financeiro" titulo="Repasses do grupo" />
         </template>
         <template v-else>
           <n-empty
@@ -596,6 +618,8 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
          está disponível; um produtor solo vê apenas "Meus repasses"). -->
     <Teleport v-if="podeVerLenteGrupo" to="#app-bottom-slot">
       <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
+        <!-- Porta visível: sem financeiro, tocar em "Repasses do grupo"
+             explica e deixa pedir acesso em vez de trocar de face. -->
         <button class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
           <n-icon :size="20">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
@@ -618,6 +642,10 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
    variant, rather than a different hue. */
 .repasses { margin: 18px 0; color: #fff; }
 .repasses, .repasses :deep(*) { color: #fff; }
+/* The access tag keeps its own semantic colours (green / blue / RED for
+   "sem acesso") — the white-everything rule above must not flatten it. */
+.repasses :deep(.acesso-tag),
+.repasses :deep(.acesso-tag *) { color: var(--n-text-color); }
 
 /* Same width-cap as the other tabs so the content stays under the top menu. */
 .container { width: 100vw; margin: auto; }

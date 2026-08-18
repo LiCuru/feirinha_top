@@ -30,6 +30,7 @@
     <n-tag
       ref="tagRef"
       class="acesso-tag"
+      :class="{ 'acesso-tag--sem': !nivel && semAcesso }"
       :style="{ top: tagTop }"
       :type="nivel === 'gerenciar' ? 'success' : nivel ? 'info' : 'error'"
       size="small"
@@ -54,20 +55,18 @@ const props = withDefaults(defineProps<{
   /** Overrides the default wording (used by the "aprovar" surfaces). */
   rotuloGerenciar?: string
   rotuloVisualizar?: string
-  /** Under a lens with NO grant on this surface: show "Você não tem acesso". */
+  /** Under a lens with NO grant on this surface: show "Você não tem acesso" — always this wording. */
   semAcesso?: boolean
-  rotuloSemAcesso?: string
 }>(), {
   rotuloGerenciar: 'Você pode gerenciar',
   rotuloVisualizar: 'Você pode visualizar',
   semAcesso: false,
-  rotuloSemAcesso: 'Você não tem acesso',
 })
 
 const rotulo = computed(() =>
   props.nivel === 'gerenciar' ? props.rotuloGerenciar
     : props.nivel === 'visualizar' ? props.rotuloVisualizar
-    : props.rotuloSemAcesso,
+    : 'Você não tem acesso',
 )
 
 // The tag is position:fixed, so its `top` has to clear two things:
@@ -187,4 +186,12 @@ $content: 45rem
   max-width: calc(min(100vw, #{$content}) - 24px)
   // Above page content, below the top menu's own stacking context (1000).
   z-index: 20
+
+// "Você não tem acesso": red by its own rule, not by theme variables — the
+// lens theme override recolours tags and this one must read as a lock.
+.acesso-tag--sem
+  --n-text-color: #e88080
+  --n-border: 1px solid rgba(232, 128, 128, 0.6)
+  --n-color: rgba(232, 128, 128, 0.12)
+  color: #e88080
 </style>

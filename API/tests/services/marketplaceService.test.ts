@@ -1071,6 +1071,70 @@ describe('Non-delivery dispute (Phase 8)', () => {
     });
 });
 
+// Recibo da postagem nos Correios: anexado por quem pode dar a baixa (junto
+// com o valor pago no balcão ou depois), um por pedido, servido só pelo proxy
+// autenticado; o Histórico de entregas devolve valor pago + comprovante.
+describe('Recibo da postagem nos Correios (frete_comprovante)', () => {
+    async function compraCorreiosPaga() {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
+        // Método correios estampado direto: o que está em teste é o anexo, não a cotação.
+        await prisma.compra.update({ where: { id: compra.id }, data: { frete_metodo: 'correios', frete_valor: 25 } });
+        return compra;
+    }
+    const DATA_URI = 'data:image/png;base64,iVBORw0KGgo=';
+    async function imagemDe(userId: string, url = DATA_URI) {
+        return prisma.imagem.create({ data: { imagem_url: url, uploaded_by: userId, mime_type: 'image/png' } });
+    }
+
+    it('anexa (antes ou depois da baixa), substitui, e o histórico devolve valor pago + comprovante', async () => {
+        const compra = await compraCorreiosPaga();
+        const img1 = await imagemDe(vendedor.id);
+        const r1 = await CompraService.anexarComprovanteFrete(compra.id, vendedor.id, img1.id);
+        expect(r1.imagem_url).toBe(`/auth/compras/${compra.id}/frete-comprovante/arquivo`);
+        expect(r1.is_pdf).toBe(false);
+
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await CompraService.marcarConferido(compra.id, vendedor.id);
+        await CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 18.5);
+
+        // Depois da baixa ainda anexa — e substitui o ponteiro (um por pedido).
+        const img2 = await imagemDe(vendedor.id);
+        await CompraService.anexarComprovanteFrete(compra.id, vendedor.id, img2.id);
+        const row = await prisma.compra.findUnique({ where: { id: compra.id }, select: { frete_comprovante_imagem_id: true, frete_custo_real: true } });
+        expect(row?.frete_comprovante_imagem_id).toBe(img2.id);
+        expect(Number(row?.frete_custo_real)).toBe(18.5);
+
+        const hist = await CompraService.historicoEntregas(vendedor.id, null, 'correios');
+        const e = hist.entregas.find((x) => x.id === compra.id)!;
+        expect(e.frete_custo_real).toBe(18.5);
+        expect(e.frete_comprovante?.imagem_url).toBe(`/auth/compras/${compra.id}/frete-comprovante/arquivo`);
+        expect(e.frete_comprovante?.is_pdf).toBe(false);
+
+        // O arquivo sai pelo proxy: vendedor lê; comprador não (é conta interna da entrega).
+        const arq = await CompraService.getComprovanteFreteArquivo(compra.id, vendedor.id);
+        expect(arq.contentType).toBe('image/png');
+        expect(arq.buffer?.length).toBeGreaterThan(0);
+        await expect(CompraService.getComprovanteFreteArquivo(compra.id, comprador.id)).rejects.toThrow(/acesso/);
+    });
+
+    it('recusa quem não pode dar baixa, imagem alheia e pedido que não é Correios', async () => {
+        const compra = await compraCorreiosPaga();
+        const doComprador = await imagemDe(comprador.id);
+        const doVendedor = await imagemDe(vendedor.id);
+        // Comprador não é seller party.
+        await expect(CompraService.anexarComprovanteFrete(compra.id, comprador.id, doComprador.id)).rejects.toThrow(/permissão/);
+        // Upload de outra pessoa não vale como comprovante do vendedor.
+        await expect(CompraService.anexarComprovanteFrete(compra.id, vendedor.id, doComprador.id)).rejects.toThrow(/inválido/);
+        // Método retirada/local: o comprovante da postagem não se aplica.
+        await prisma.compra.update({ where: { id: compra.id }, data: { frete_metodo: 'retirada' } });
+        await expect(CompraService.anexarComprovanteFrete(compra.id, vendedor.id, doVendedor.id)).rejects.toThrow(/Correios/);
+        // Sem anexo, o proxy responde 404 (não 403) para quem pode ver.
+        await expect(CompraService.getComprovanteFreteArquivo(compra.id, vendedor.id)).rejects.toThrow(/Comprovante/);
+    });
+});
+
 describe('Chat (Phase 11b)', () => {
     it('getOrCreate is participant-only and idempotent per order', async () => {
         const p = await novoProduto();

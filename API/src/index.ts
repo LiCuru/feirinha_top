@@ -113,7 +113,7 @@ import {
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
-    separarCompra, conferirCompra, entregarCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra,
+    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
@@ -184,6 +184,7 @@ import {
     listGrupoMembers, searchGrupoUserCandidates,
     grantGrupoMemberAccess, revokeGrupoMemberAccess,
     listMyGrupoConvites, acceptGrupoConvite, declineGrupoConvite, leaveGrupo, getGrupoPermissoesCatalogo,
+    pedirAcessoGrupo, listPedidosAcessoGrupo,
 } from './controllers/grupoMember.controllers';
 
 // Import 2FA specific controllers
@@ -738,6 +739,9 @@ taskRouter.get('/auth/access/acessos',                                      ...A
 taskRouter.post('/auth/grupos/:grupoId/convites/aceitar',                   ...A, validateParams(grupoIdParams),    acceptGrupoConvite);
 taskRouter.post('/auth/grupos/:grupoId/convites/recusar',                   ...A, validateParams(grupoIdParams),    declineGrupoConvite);
 taskRouter.post('/auth/grupos/:grupoId/sair',                               ...A, validateParams(grupoIdParams),    leaveGrupo);
+// "Knock": a member asks the managers for a permission (notifies them once per window).
+taskRouter.post('/auth/grupos/:grupoId/pedir-acesso',                       ...A, validateParams(grupoIdParams),    pedirAcessoGrupo);
+taskRouter.get('/auth/grupos/:grupoId/pedidos-acesso',                      ...A, validateParams(grupoIdParams),    listPedidosAcessoGrupo);
 taskRouter.get('/auth/grupos/:grupoId/members',                             ...A, validateParams(grupoIdParams),    listGrupoMembers);
 taskRouter.get('/auth/grupos/:grupoId/members/search',                      ...A, validateParams(grupoIdParams),    searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);
@@ -1002,6 +1006,11 @@ taskRouter.post  ('/auth/compras/:compraId/confirmar-pagamento', ...A, validateP
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
 taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);
+// Recibo da postagem nos Correios (método correios): anexo pelo entregador —
+// junto com o valor pago no balcão ou depois, pelo Histórico — e leitura pelo
+// proxy autenticado (bucket privado, sem URL pública). Um por pedido.
+taskRouter.post  ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteFrete);
+taskRouter.get   ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, validateParams(compraIdParams),         baixarComprovanteFrete);
 taskRouter.post  ('/auth/compras/:compraId/reverter',...A, validateParams(compraIdParams),                        reverterCompra);
 taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams),                        cancelarCompra);
 taskRouter.post  ('/auth/compras/:compraId/reembolsar',...A, validateParams(compraIdParams),                      reembolsarCompra);

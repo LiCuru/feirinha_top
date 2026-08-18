@@ -1527,7 +1527,10 @@ async function seedGrupoLens(
     // `slug` matters: it is the grupo's public handle, and /g/:slug (the public
     // storefront that product cards link to) can only resolve a grupo that has
     // one. Seeding without it left the grupo credit on every card inert.
-    const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME, slug: GRUPO_SLUG } as any);
+    // is_vendedor: the seed also inserts an approved seller authorization for
+    // the grupo below, and an authorized grupo is a seller — keep the profile
+    // flag consistent with that (the "Vendedor" switch on Dados financeiros).
+    const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME, slug: GRUPO_SLUG, is_vendedor: true } as any);
     counters.grupos++;
     // Autorização de venda do GRUPO já aprovada (o dono solicitaria e um
     // admin aprovaria — mesmo atalho do ensureVendedorHabilitado pessoal):
@@ -1711,7 +1714,7 @@ async function seedSegundoGrupo(
     substep(`${GRUPO2_NOME} — criação + grants…`);
     // Ana founds this one; José joins it while already belonging to the
     // Associação, which is the whole point of this phase.
-    const grupo2 = await GrupoService.create(ana, { nome: GRUPO2_NOME, slug: GRUPO2_SLUG } as any);
+    const grupo2 = await GrupoService.create(ana, { nome: GRUPO2_NOME, slug: GRUPO2_SLUG, is_vendedor: true } as any);
     counters.grupos++;
     // Autorização de venda do grupo (mesmo atalho da associação acima).
     await prisma.grupoVendedorAutorizacao.create({

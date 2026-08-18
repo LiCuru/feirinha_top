@@ -10,7 +10,21 @@
       -->
 
       <!-- ══════════════ COMPRAR ══════════════ -->
-      <template v-if="modo === 'comprar'">
+      <!-- The feirinha is the PERSON's, never the group's: a grupo does not
+           buy (no "buy on the group's behalf" — nobody asked; the reserved
+           column stays unwritten). Under a lens the buying side is a hand-off
+           back to yourself, not a storefront. -->
+      <template v-if="modo === 'comprar' && grupoContexto">
+        <div class="container">
+          <TituloSticky texto="Feirinha" />
+          <n-empty style="margin-top: 32px;" description="A feirinha é sua, não do grupo. Um grupo não compra — quem compra é você, com o seu Pix e o seu endereço.">
+            <template #extra>
+              <n-button type="primary" @click="comprarComoEu">Comprar como {{ authStore.user?.nome?.split(' ')[0] || 'você' }}</n-button>
+            </template>
+          </n-empty>
+        </div>
+      </template>
+      <template v-else-if="modo === 'comprar'">
         <!--
           The 🛒 button used to live here; it moved into TopMenu's icons row
           (alongside chat + notifications) where the CartIcon component now
@@ -361,10 +375,13 @@
               </template>
             </n-tab-pane>
             <!-- The hand-off queue (retirada / correios / entrega na cidade).
-                 In grupo context it only shows for members who can deliver at
-                 least one method (or manage produtos) — mirroring the
-                 server-side gate on /auth/compras/entregas. -->
-            <n-tab-pane v-if="podeVerEntregas" name="entregas">
+                 Always present — under the lens the door stays visible to
+                 every member (same rule as Anúncios / Vendas / Finanças): a
+                 member with no delivery grant opens it onto the locked-door
+                 panel with "Pedir acesso", not onto a hidden tab. The server
+                 gate on /auth/compras/entregas is mirrored by
+                 `podeVerEntregas`, which decides the CONTENT, not the tab. -->
+            <n-tab-pane name="entregas">
               <template #tab>
                 <n-icon :size="20" title="Entregas" style="vertical-align: middle;">
                   <!-- Material truck-delivery — the bar's only vehicle glyph,
@@ -376,11 +393,13 @@
               </template>
             </n-tab-pane>
             <!-- Rightmost: delivery history (who delivered what + payouts).
-                 Needs `gerenciar` on some delivery method — same rule as the
-                 server gate on /auth/compras/entregas/historico. `gerenciar`
-                 implies `entregar`, so this pane never shows without the
-                 Entregas pane beside it. -->
-            <n-tab-pane v-if="podeGerenciarEntregas" name="entregas-historico">
+                 Always present, like Entregas — the lens rule (every door
+                 visible) applies here too: without `gerenciar` on some
+                 delivery method the tab opens onto the locked-door panel with
+                 "Pedir acesso". The server gate on
+                 /auth/compras/entregas/historico is mirrored by
+                 `podeGerenciarEntregas`, which decides the CONTENT. -->
+            <n-tab-pane name="entregas-historico">
               <template #tab>
                 <n-icon :size="20" title="Histórico de entregas" style="vertical-align: middle;">
                   <!-- Material history (clock with a back arrow). -->
@@ -414,11 +433,13 @@
             <n-button size="small" type="primary" style="font-weight: 700; margin-bottom: 20px;" @click="abrirNovoProduto">+ Anunciar produto</n-button>
           </div>
           <n-spin v-if="loadingAnuncios" />
+          <!-- Locked door, explained (same as Nossa Produção / Nossas
+               finanças): what this screen is, that you have no grant, and the
+               GrupoAcessoPainel in place, with "Pedir acesso". -->
+          <GrupoAcessoPainel v-else-if="semAcessoProdutos" funcionalidade="produtos" titulo="Vender pelo grupo" />
           <n-empty
             v-else-if="meusAnuncios.length === 0"
-            :description="podeVer('produtos')
-              ? 'Você ainda não anunciou nada'
-              : 'Você não tem acesso aos anúncios deste grupo — peça a permissão “produtos / visualizar” a quem gerencia o grupo'"
+            description="Você ainda não anunciou nada"
           />
           <!--
             Same ProdutoCard as the storefront (single source of truth), but for
@@ -577,8 +598,17 @@
 
         <!-- ══════════════ ENTREGAS — fila de hand-off ══════════════ -->
         <div v-else-if="venderView === 'entregas'" class="container">
+          <!-- Level = best of the three entrega_* grants (produtos/gerenciar
+               short-circuits, same as the server). No grant at all → the red
+               "Você não tem acesso" badge, like the other locked surfaces. -->
+          <AcessoTag :nivel="nivelEntregas" :sem-acesso="semAcessoEntregas" />
           <TituloSticky :texto="grupoContexto ? 'Nossas entregas pendentes' : 'Entregas pendentes'" />
 
+          <!-- Locked door, explained (same as Nossos Anúncios / Nossa Produção /
+               Nossas finanças): what this screen is, that you hold no delivery
+               grant, and "Pedir acesso" — in place of the queue. -->
+          <GrupoAcessoPainel v-if="semAcessoEntregas" funcionalidade="entregas" />
+          <template v-else>
           <!-- Quantas ainda faltam sair — o número que a pessoa da entrega
                abre esta aba para ver. Sempre o total pendente, não o filtro
                ativo (os chips abaixo já mostram a conta por método). -->
@@ -641,11 +671,23 @@
               </n-button>
             </div>
           </div>
+          </template>
         </div>
 
         <!-- ══════ ENTREGAS — histórico (quem entregou o quê + a receber) ══════ -->
         <div v-else-if="venderView === 'entregas-historico'" class="container">
+          <!-- Badge: this surface is gerenciar-or-nothing (an entregador with
+               only `entregar` cannot see it), so the level is either
+               'gerenciar' or the red "Você não tem acesso" — never "pode
+               visualizar", which would promise something the pane refuses. -->
+          <AcessoTag :nivel="podeGerenciarEntregas && grupoContexto ? 'gerenciar' : null" :sem-acesso="semAcessoHistoricoEntregas" />
           <TituloSticky texto="Histórico de entregas" />
+
+          <!-- Locked door, explained (same as Nossas entregas / Nossas finanças):
+               what this screen is, that you hold no `gerenciar` on any delivery
+               method, and "Pedir acesso" — in place of the filters and list. -->
+          <GrupoAcessoPainel v-if="semAcessoHistoricoEntregas" funcionalidade="entregas-historico" />
+          <template v-else>
 
           <!-- Filtro de período — mesmo idioma de Minhas finanças: presets
                rápidos + intervalo personalizado com dois pickers simples.
@@ -697,9 +739,12 @@
               {{ historicoFiltrado.length === 1 ? 'entrega concluída' : 'entregas concluídas' }}
               <span class="contador-sep">·</span>
               <strong class="entregador-valor-total">{{ formatBRL(histTotalAReceber) }}</strong> a repassar
+              <!-- O que saiu do caixa para os Correios no recorte (soma do
+                   que foi pago no balcão em cada postagem, frete_custo_real);
+                   não é repasse a ninguém. -->
               <template v-if="histTotalCorreios > 0">
                 <span class="contador-sep">·</span>
-                <strong class="correios-valor-total">{{ formatBRL(histTotalCorreios) }}</strong> em Correios
+                <strong class="correios-valor-total">{{ formatBRL(histTotalCorreios) }}</strong> pagos nos Correios
               </template>
             </div>
 
@@ -781,11 +826,19 @@
                   <div class="pedido-sub">
                     {{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}
                     <template v-if="e.entregue_em"> · {{ formatData(e.entregue_em) }}</template>
-                    <!-- Quanto essa postagem custou; o frete de entrega na
+                    <!-- Correios: o frete cobrado do comprador e, ao lado, o
+                         que foi pago no balcão ao postar (frete_custo_real —
+                         a conta real da postagem). O frete de entrega na
                          cidade aparece na linha do entregador (é repasse). -->
                     <template v-if="e.frete_metodo === 'correios' && e.frete_valor != null">
-                      · {{ formatBRL(e.frete_valor) }} de postagem
+                      · frete cobrado {{ formatBRL(e.frete_valor) }}
                     </template>
+                  </div>
+                  <div v-if="e.frete_metodo === 'correios'" class="pedido-sub">
+                    <template v-if="e.frete_custo_real != null">
+                      💸 Pago nos Correios: <strong>{{ formatBRL(e.frete_custo_real) }}</strong>
+                    </template>
+                    <template v-else>💸 Valor pago nos Correios não informado</template>
                   </div>
                   <!-- Mesma regra da fila: em retirada o endereço não é
                        parte da entrega, então não aparece no histórico. -->
@@ -812,9 +865,29 @@
                     ✔ Entregue por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}
                     <template v-if="e.frete_metodo === 'local' && e.frete_valor != null"> · {{ formatBRL(e.frete_valor) }}</template>
                   </div>
+                  <!-- Recibo da postagem (correios): o mesmo visor dos
+                       comprovantes de Pix — proxy autenticado, imagem inline
+                       ou PDF para baixar. Sem recibo, quem pode dar baixa
+                       nesse tipo de entrega ainda anexa por aqui. -->
+                  <template v-if="e.frete_metodo === 'correios'">
+                    <ComprovantesPix
+                      v-if="e.frete_comprovante"
+                      :comprovantes="[e.frete_comprovante]"
+                      :pago="false"
+                      rotulo="Comprovante dos Correios"
+                    />
+                    <div v-else-if="podeEntregarMetodo('correios')" class="pedido-sub" style="margin-top: 6px;">
+                      <FreteComprovanteBotao
+                        :compra-id="e.id"
+                        rotulo="Anexar comprovante dos Correios"
+                        @anexado="(c: FreteComprovante) => e.frete_comprovante = c"
+                      />
+                    </div>
+                  </template>
                 </div>
               </div>
             </div>
+          </template>
           </template>
         </div>
 
@@ -837,7 +910,7 @@
             é ruído). "Agora não" dispensa por sessão de navegador.
           -->
           <n-alert
-            v-if="mostrarConvitePush"
+            v-if="mostrarConvitePush && !semAcessoProdutos"
             type="info"
             style="margin-bottom: 12px;"
             :show-icon="false"
@@ -863,8 +936,9 @@
                cliente. A data efetiva é a mesma das finanças (pago ??
                criação), então os dois concordam sobre o que é "julho".
                Fora do v-if de loading para o picker não desmontar no meio
-               de uma seleção. -->
-          <div class="hist-filtro">
+               de uma seleção. Nada disso aparece na porta trancada (sem
+               grant em produtos): o painel é todo o conteúdo. -->
+          <div v-if="!semAcessoProdutos" class="hist-filtro">
             <div class="filtro-presets">
               <n-button size="small" :type="vendasPreset === '7' ? 'primary' : 'default'" @click="aplicarVendasPreset(7)">7 dias</n-button>
               <n-button size="small" :type="vendasPreset === '30' ? 'primary' : 'default'" @click="aplicarVendasPreset(30)">30 dias</n-button>
@@ -897,7 +971,7 @@
             </div>
           </div>
 
-          <div class="status-filter-row">
+          <div v-if="!semAcessoProdutos" class="status-filter-row">
             <n-tag
               v-for="opt in vendasFilterOptions"
               :key="opt.value ?? 'all'"
@@ -913,13 +987,12 @@
           </div>
 
           <n-spin v-if="loadingPedidos" />
+          <GrupoAcessoPainel v-else-if="semAcessoProdutos" funcionalidade="produtos" titulo="Vendas do grupo" />
           <n-empty
             v-else-if="vendasFiltradas.length === 0"
-            :description="!podeVer('produtos')
-              ? 'Você não tem acesso às vendas deste grupo — peça a permissão “produtos / visualizar” a quem gerencia o grupo'
-              : vendasStatusFiltro
-                ? 'Nenhuma venda nesse status'
-                : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
+            :description="vendasStatusFiltro
+              ? 'Nenhuma venda nesse status'
+              : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
           />
           <div v-else class="lista">
             <!-- Contador do recorte (período + status) — mesmo papel do
@@ -1112,7 +1185,7 @@
         <button
           class="bottom-action-btn"
           :class="{ active: modo === 'comprar' }"
-          @click="setModo('comprar')"
+          @click="grupoContexto ? comprarComoEu() : setModo('comprar')"
         >
           <!--
             Flying dollar notes — traced from public/icons/flying-money.png
@@ -1126,13 +1199,14 @@
               <path fill="currentColor" fill-rule="evenodd" d="M2.84,1.50 3.05,1.48 3.30,1.69 3.40,2.34 3.77,2.91 6.38,5.04 7.34,6.14 7.52,6.61 7.52,7.27 7.24,8.16 7.27,9.02 8.74,7.12 10.36,5.74 11.86,4.90 12.75,4.57 12.98,4.52 13.36,4.76 19.17,9.87 19.34,10.12 19.22,10.48 18.54,10.78 19.48,11.62 19.52,12.00 19.31,12.21 18.84,12.35 17.58,13.05 16.01,14.39 16.83,13.99 17.67,14.04 18.75,14.51 21.47,16.24 22.12,16.48 23.02,16.38 23.32,16.64 23.32,16.88 22.85,17.67 22.22,18.30 21.47,18.73 20.91,18.87 20.25,18.87 20.55,19.22 20.55,19.45 20.16,19.95 19.69,20.27 19.08,20.51 18.33,20.55 17.25,20.18 17.32,20.72 16.97,20.98 16.17,20.93 15.28,20.51 14.37,19.45 13.69,18.02 13.20,19.08 12.59,19.97 11.72,20.88 10.97,21.45 9.98,21.96 8.77,22.34 7.73,22.48 6.52,22.38 0.82,16.22 1.08,15.82 1.76,15.89 0.68,14.72 0.63,14.44 0.84,14.18 2.62,14.27 3.52,14.04 4.69,13.34 5.32,12.70 5.93,11.81 5.88,11.58 5.25,11.13 4.41,10.95 3.42,10.90 2.20,10.52 1.29,9.75 0.96,9.14 0.91,8.58 1.17,8.37 1.62,8.39 1.05,7.78 0.77,7.22 0.68,6.89 0.73,5.86 1.17,4.99 1.41,4.90 1.80,5.06 1.62,4.41 1.71,3.09 2.23,2.11 2.84,1.50ZM2.77,2.70 2.37,3.56 2.37,4.36 2.70,5.16 3.45,6.05 3.49,6.33 3.38,6.54 3.05,6.63 1.55,5.84 1.43,6.14 1.43,6.80 1.71,7.41 2.25,7.95 3.52,8.60 3.68,9.00 3.38,9.30 1.80,9.19 2.16,9.59 2.81,9.96 3.52,10.15 5.25,10.34 6.38,10.95 6.87,9.89 6.49,9.05 6.49,8.06 6.77,7.17 6.73,6.61 6.14,5.84 3.89,4.05 3.12,3.28 2.77,2.70ZM12.75,5.37 11.79,5.81 12.47,6.02 13.45,6.02 13.57,5.95 13.50,5.88 12.89,5.37 12.75,5.37ZM10.97,6.26 9.52,7.43 8.27,8.91 7.48,10.27 6.40,12.52 5.79,13.31 4.95,14.06 4.85,14.81 4.52,15.61 4.03,16.20 3.45,16.55 5.58,18.87 6.98,18.82 7.50,18.91 8.58,19.29 9.28,19.76 9.94,19.43 10.85,18.56 11.41,17.77 12.49,15.47 13.48,13.92 15.14,12.12 16.48,11.11 16.34,10.41 16.38,9.84 16.85,8.86 16.59,8.60 14.30,6.59 13.50,6.77 12.42,6.77 11.53,6.54 10.97,6.26ZM11.88,9.23 12.70,9.30 13.24,9.94 13.29,10.45 13.10,10.92 12.47,11.37 12.19,11.41 11.58,11.23 11.27,10.92 11.09,10.50 11.18,9.80 11.53,9.40 11.88,9.23ZM17.44,9.35 17.13,9.94 17.16,10.66 18.26,10.08 17.44,9.35ZM12.05,9.96 11.84,10.17 11.84,10.41 12.19,10.66 12.49,10.45 12.54,10.22 12.33,9.96 12.05,9.96ZM9.16,11.16 9.70,11.13 9.89,11.23 10.01,11.62 9.75,11.88 9.09,11.98 8.70,12.33 8.60,12.52 8.65,13.03 8.81,13.20 9.19,13.15 10.03,12.59 10.69,12.30 11.44,12.40 11.84,12.80 11.98,13.12 11.98,13.55 11.70,14.16 12.21,14.67 12.21,14.91 12.05,15.12 11.72,15.16 11.20,14.74 10.78,15.02 10.17,15.12 9.84,15.02 9.54,14.77 9.54,14.44 9.75,14.23 10.41,14.37 10.99,13.92 11.23,13.45 11.23,13.22 11.06,13.05 10.78,13.05 9.19,13.95 8.53,13.90 8.09,13.55 7.85,13.08 7.85,12.38 7.99,12.00 7.76,11.77 7.71,11.53 7.97,11.23 8.20,11.23 8.53,11.46 9.16,11.16ZM17.77,11.18 15.66,12.68 14.65,13.69 14.04,14.48 14.72,14.74 15.40,13.92 16.50,12.91 17.34,12.30 18.42,11.74 17.77,11.18ZM4.03,14.60 3.09,14.93 1.99,15.05 2.86,15.96 3.33,15.77 3.77,15.38 4.05,14.86 4.03,14.60ZM7.38,14.72 7.88,14.74 8.16,14.88 8.46,15.19 8.65,15.66 8.51,16.36 8.25,16.66 7.78,16.90 7.31,16.90 6.89,16.71 6.45,16.03 6.59,15.23 6.94,14.88 7.38,14.72ZM16.92,14.74 15.94,15.35 15.09,15.54 14.34,15.45 13.59,15.12 12.91,16.31 12.94,16.43 13.45,16.62 13.99,17.11 15.16,19.31 15.70,19.90 16.22,20.18 16.38,20.16 15.77,18.84 15.77,18.61 15.98,18.35 16.36,18.40 17.53,19.48 18.00,19.71 18.75,19.80 19.41,19.57 19.62,19.36 18.40,18.23 18.35,17.95 18.47,17.74 18.80,17.65 19.83,18.07 20.86,18.12 21.52,17.88 22.20,17.30 20.77,16.71 17.95,14.93 17.39,14.74 16.92,14.74ZM7.45,15.45 7.24,15.61 7.20,15.94 7.41,16.15 7.64,16.15 7.85,15.98 7.90,15.75 7.69,15.49 7.45,15.45ZM2.25,16.66 6.94,21.73 8.81,21.59 9.98,21.16 10.83,20.65 12.12,19.36 13.15,17.44 13.08,17.27 12.61,17.13 11.51,18.94 10.83,19.66 10.08,20.23 8.91,20.74 7.31,20.93 6.33,20.74 3.02,17.20 2.48,16.66 2.25,16.66ZM6.28,19.57 6.70,20.09 6.89,20.13 8.02,20.18 8.41,20.06 7.22,19.62 6.28,19.57Z" />
             </svg>
           </n-icon>
-          <span>Compra</span>
+          <span>{{ grupoContexto ? 'Comprar como eu' : 'Compra' }}</span>
         </button>
-        <!-- Under a grupo lens the seller side exists only for members with
-             produtos or some entrega grant (Compra stays: people buy as
-             themselves). Personal context: always. -->
+        <!-- Doors visible, locked doors explain themselves: under a grupo
+             lens the Venda button is there for every member; without produtos
+             or some entrega grant, the Venda screens show the locked-door
+             panel in place (GrupoAcessoPainel: the group's status, your
+             situation, who to ask, "Pedir acesso"). Personal context: always. -->
         <button
-          v-if="mostrarVenda"
           class="bottom-action-btn"
           :class="{ active: modo === 'vender' }"
           @click="setModo('vender')"
@@ -2165,16 +2239,25 @@
               style="width: 100%;"
               :disabled="checkoutPendente !== null"
             />
+            <!-- O recibo do balcão junto com o valor: sobe na hora da escolha
+                 e já fica no pedido (bucket privado); aparece no Histórico
+                 de entregas. Opcional. -->
+            <FreteComprovanteBotao
+              v-if="entregaToCheckout"
+              :compra-id="entregaToCheckout.id"
+              :disabled="checkoutPendente !== null"
+              @update:uploading="(v: boolean) => freteComprovanteUploading = v"
+            />
           </template>
           <div class="confirm-acoes">
-            <n-button size="small" secondary :disabled="checkoutPendente !== null" @click="entregaToCheckout = null">
+            <n-button size="small" secondary :disabled="checkoutPendente !== null || freteComprovanteUploading" @click="entregaToCheckout = null">
               Voltar
             </n-button>
             <n-button
               size="small"
               type="primary"
               :loading="checkoutPendente !== null"
-              :disabled="entregaToCheckout?.frete_metodo === 'correios' && custoCorreiosCheckout == null"
+              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && custoCorreiosCheckout == null) || freteComprovanteUploading"
               @click="confirmarCheckout"
             >
               Confirmar entrega
@@ -2328,7 +2411,7 @@
         negative-text="Cancelar"
         :positive-button-props="{
           type: workflowPrompt?.kind === 'undo' ? 'warning' : 'primary',
-          disabled: (workflowPrecisaCustoCorreios && custoCorreiosWorkflow == null) || conferirFotoUploading,
+          disabled: (workflowPrecisaCustoCorreios && custoCorreiosWorkflow == null) || conferirFotoUploading || freteComprovanteUploading,
         }"
         @positive-click="confirmarWorkflow"
         @negative-click="cancelarWorkflow"
@@ -2352,6 +2435,14 @@
             placeholder="Quanto você pagou nos Correios? (R$)"
             style="width: 100%;"
           />
+          <!-- Mesmo recibo da postagem do confirm da fila de entregas — sobe
+               na escolha e fica no pedido; visível no Histórico de entregas. -->
+          <div v-if="workflowPrecisaCustoCorreios" style="margin-top: 8px;">
+            <FreteComprovanteBotao
+              :compra-id="workflowPrompt.compra.id"
+              @update:uploading="(v: boolean) => freteComprovanteUploading = v"
+            />
+          </div>
           <!--
             Conferido: foto opcional do pedido como ele sai para entrega.
             `capture="environment"` abre a câmera traseira direto no celular.
@@ -2586,12 +2677,14 @@ import ProdutoCard from '../components/ProdutoCard.vue'
 import PlantioDetailView from '../components/PlantioDetailView.vue'
 import ColheitaDetailView from '../components/ColheitaDetailView.vue'
 import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
-import { grupoContexto } from '../stores/GrupoContexto'
+import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
+import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
 import { enviarComprovanteArquivo, ehTimeout } from '../utils/comprovante'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -2738,7 +2831,9 @@ async function conversarVendedor(p: { vendedor?: UserRef | null }) {
   showChat.value = true
 }
 
-const modo = ref<'comprar' | 'vender'>('comprar')
+// Under a grupo lens the group's Mercado is the Venda side; buying is the
+// person's (see comprarComoEu), so the lens opens on Venda.
+const modo = ref<'comprar' | 'vender'>(grupoContexto.value ? 'vender' : 'comprar')
 const comprarView = ref<'produtos' | 'compras'>('produtos')
 
 // Scroll-aware sub-tabs strip. `hideTabs` collapses the Produtos / Minhas
@@ -4144,6 +4239,9 @@ function removerConferirFoto() {
 // Baixa de entrega correios = postagem: o modal pede o valor pago no balcão
 // antes de confirmar — vira o card de Frete do Gastos.
 const custoCorreiosWorkflow = ref<number | null>(null)
+// Recibo da postagem em upload (FreteComprovanteBotao, nos dois confirms):
+// segura o "Confirmar" até o arquivo estar preso ao pedido.
+const freteComprovanteUploading = ref(false)
 const workflowPrecisaCustoCorreios = computed(() =>
   workflowPrompt.value?.kind === 'forward' &&
   workflowPrompt.value.action === 'entregar' &&
@@ -4503,6 +4601,9 @@ interface EntregaFeita {
   id: string; comprador: UserRef | null; endereco: EnderecoResumo | null
   frete_metodo: string | null; frete_valor: number | null
   frete_rastreio: string | null
+  /** Correios: o que foi pago no balcão ao postar, e o recibo anexado. */
+  frete_custo_real: number | null
+  frete_comprovante: FreteComprovante | null
   itens: { id: string; titulo: string | null; quantidade: number; unidade: string | null }[]
   entregue_em: string | null; entregador: UserRef | null
   workflow: { separado: EntregaPasso | null; conferido: EntregaPasso | null; entregue: EntregaPasso | null } | null
@@ -4527,23 +4628,30 @@ function metodoIcone(m: string | null): string { return m ? (ENTREGA_METODO_ICON
 
 const ENTREGA_FUNCS = ['entrega_local', 'entrega_correios', 'entrega_retirada'] as const
 
-// Tab visibility mirrors the server gate on GET /auth/compras/entregas:
-// personal context = own sales, always in; grupo lens needs `entregar` on at
-// least one method or `produtos / gerenciar` (who can already mark delivered).
+// Content gate for the Entregas tab — mirrors the server gate on
+// GET /auth/compras/entregas: personal context = own sales, always in; grupo
+// lens needs `entregar` on at least one method or `produtos / gerenciar` (who
+// can already mark delivered). The TAB itself is always rendered (lens rule:
+// every door visible); this decides queue vs. locked-door panel.
 /** Under the lens with no grant on produtos (e.g. an entregador): label it. */
 const semAcessoProdutos = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('produtos'))
-// Whether the "Venda" side of the bottom bar exists at all under the lens.
-const mostrarVenda = computed(() => {
-  if (!grupoContexto.value) return true
-  if (!permissoesProntas.value) return true   // grants still loading — don't flicker
-  return podeVer('produtos') || ENTREGA_FUNCS.some((f) => podeEntregar(f))
-})
-// If the lens changes under us (or grants load) and Venda vanished, fall back to Compra.
-watch(mostrarVenda, (v) => { if (!v && modo.value === 'vender') aplicarModo('comprar') })
 const podeVerEntregas = computed(() => {
   if (!grupoContexto.value) return true
   if (acessoDe('produtos') === 'gerenciar') return true
   return ENTREGA_FUNCS.some((f) => podeEntregar(f))
+})
+/** Under the lens, grants known, and no way to see the queue: the locked door. */
+const semAcessoEntregas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVerEntregas.value)
+/**
+ * Level for the Entregas access badge: the best of the three method grants
+ * (`produtos / gerenciar` counts as gerenciar, as on the server). Personal
+ * context → null → no badge.
+ */
+const nivelEntregas = computed<NivelAcesso>(() => {
+  if (!grupoContexto.value) return null
+  if (acessoDe('produtos') === 'gerenciar') return 'gerenciar'
+  const niveis = ENTREGA_FUNCS.map((f) => acessoDe(f))
+  return niveis.includes('gerenciar') ? 'gerenciar' : niveis.includes('visualizar') ? 'visualizar' : null
 })
 // The histórico tab ("who delivered what + payouts") needs `gerenciar` on some
 // delivery method — same rule as GET /auth/compras/entregas/historico.
@@ -4552,6 +4660,8 @@ const podeGerenciarEntregas = computed(() => {
   if (acessoDe('produtos') === 'gerenciar') return true
   return ENTREGA_FUNCS.some((f) => acessoDe(f) === 'gerenciar')
 })
+/** Under the lens, grants known, and no `gerenciar` on any method: the locked door. */
+const semAcessoHistoricoEntregas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeGerenciarEntregas.value)
 /** Per-order gate for the "Registrar entrega" button: the grant of THAT method. */
 function podeEntregarMetodo(metodo: string | null): boolean {
   if (!grupoContexto.value) return true
@@ -4664,12 +4774,13 @@ const histTotalAReceber = computed(() =>
     (s, e) => s + (e.frete_metodo === 'local' ? (e.frete_valor ?? 0) : 0), 0,
   ) * 100) / 100,
 )
-// O outro lado do frete: o que foi gasto com postagem nos Correios dentro do
-// mesmo recorte. Não é repasse a ninguém — é dinheiro que saiu para os
+// O outro lado do frete: o que foi PAGO nos Correios ao postar dentro do
+// mesmo recorte (frete_custo_real, informado na baixa — não o frete cobrado
+// do comprador). Não é repasse a ninguém — é dinheiro que saiu para os
 // Correios —, por isso soma separado do `histTotalAReceber`.
 const histTotalCorreios = computed(() =>
   Math.round(historicoFiltrado.value.reduce(
-    (s, e) => s + (e.frete_metodo === 'correios' ? (e.frete_valor ?? 0) : 0), 0,
+    (s, e) => s + (e.frete_metodo === 'correios' ? (e.frete_custo_real ?? 0) : 0), 0,
   ) * 100) / 100,
 )
 function toggleEntregadorFiltro(chave: string) {
@@ -4683,6 +4794,10 @@ async function loadEntregas() {
     if (r.ok) entregas.value = await r.json()
     else {
       entregas.value = []
+      // A 403 under the lens is the locked door, which the pane already
+      // explains (GrupoAcessoPainel) — no toast on top of it. Can happen when
+      // the fetch races the grants load right after a lens switch.
+      if (r.status === 403 && grupoContexto.value) return
       const body = await r.json().catch(() => ({}))
       message.error(body?.error ?? 'Não foi possível carregar as entregas')
     }
@@ -4706,10 +4821,16 @@ async function loadHistoricoEntregas() {
 }
 function irEntregas() {
   venderView.value = 'entregas'
+  // No delivery grant under the lens: the pane shows the locked-door panel,
+  // and the fetch would only 403 into an error toast.
+  if (semAcessoEntregas.value) { entregas.value = []; return }
   void loadEntregas()
 }
 function irHistoricoEntregas() {
   venderView.value = 'entregas-historico'
+  // No `gerenciar` under the lens: the pane shows the locked-door panel, and
+  // the fetch would only 403 into an error toast.
+  if (semAcessoHistoricoEntregas.value) { entregasHistorico.value = []; return }
   void loadHistoricoEntregas()
 }
 
@@ -5372,7 +5493,10 @@ async function podeEntrarVenda(): Promise<boolean> {
 }
 
 function setModo(m: 'comprar' | 'vender') {
-  if (m === 'vender' && !mostrarVenda.value) return   // no seller side under this lens (swipe etc.)
+  // Under a lens Venda always opens (the locked surface explains itself in
+  // place — GrupoAcessoPainel); the personal onboarding only applies to the
+  // person's own selling.
+  if (m === 'vender' && grupoContexto.value) { aplicarModo('vender'); return }
   if (m === 'vender') {
     void (async () => {
       if (await podeEntrarVenda()) aplicarModo('vender')
@@ -5382,6 +5506,16 @@ function setModo(m: 'comprar' | 'vender') {
   }
   aplicarModo(m)
 }
+/**
+ * Buying is personal. Under a lens, "Compra" hands the person back to
+ * themselves: clear the lens (App reacts to the store) and open the
+ * storefront as them. The group is never the buyer.
+ */
+function comprarComoEu() {
+  setGrupoContexto(null)
+  aplicarModo('comprar')
+}
+
 function aplicarModo(m: 'comprar' | 'vender') {
   guardarScrollFeirinha()
   modo.value = m
@@ -5430,6 +5564,11 @@ function pushTabHistory() {
 // the click handlers do so the active list refreshes. No-op when already there
 // — which also makes "back to close a modal" leave the tabs untouched.
 function applyTab(snap: MercadoTab) {
+  // Under a lens the Mercado is the Venda side (buying is personal — see
+  // comprarComoEu): a remembered "comprar" snapshot from the personal
+  // context opens on Venda instead. Without access, Venda is a visible,
+  // explained locked door (tag + empty state), not a redirect.
+  if (grupoContexto.value && snap.modo === 'comprar') snap = { ...snap, modo: 'vender' }
   if (sameTab(snap, tabSnapshot())) return
   restoringTab = true
   try {
@@ -5442,11 +5581,12 @@ function applyTab(snap: MercadoTab) {
     } else {
       if (snap.venderView === 'vendas') irMinhasVendas()
       // The aprovar queue only exists in grupo context — a stale snapshot
-      // (context switched off meanwhile) falls back to anúncios. Same for a
-      // stale entregas snapshot after losing the delivery grants.
+      // (context switched off meanwhile) falls back to anúncios. Entregas
+      // and its histórico always render (locked door without grants), so they
+      // restore as-is.
       else if (snap.venderView === 'aprovar' && grupoContexto.value && podeVer('produtos')) irAprovarAnuncios()
-      else if (snap.venderView === 'entregas' && podeVerEntregas.value) irEntregas()
-      else if (snap.venderView === 'entregas-historico' && podeGerenciarEntregas.value) irHistoricoEntregas()
+      else if (snap.venderView === 'entregas') irEntregas()
+      else if (snap.venderView === 'entregas-historico') irHistoricoEntregas()
       else irMeusAnuncios()
     }
   } finally {
@@ -5529,11 +5669,11 @@ function onMercadoSwipeEnd(e: TouchEvent) {
     ? ['produtos', 'compras']
     : [
         ...(grupoContexto.value ? ['aprovar', 'anuncios', 'vendas'] : ['anuncios', 'vendas']),
-        // Entregas + its histórico close the strip and, like aprovar, are
-        // only present when their tab-panes render — otherwise the swipe
-        // would land on a hidden view.
-        ...(podeVerEntregas.value ? ['entregas'] : []),
-        ...(podeGerenciarEntregas.value ? ['entregas-historico'] : []),
+        // Entregas and its histórico always render (locked door when there
+        // is no grant), so both are always swipe targets; the histórico
+        // closes the strip.
+        'entregas',
+        'entregas-historico',
       ]
   const current = modo.value === 'comprar' ? comprarView.value : venderView.value
   const idx = subViews.indexOf(current as string)

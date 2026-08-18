@@ -74,23 +74,24 @@
            autorização específica é solicitada na tela de anúncio, onde o
            vendedor escolhe a categoria — aqui só confundia. -->
 
-      <!-- ── Mensalidade fixa (D35) ──
+      <!-- ── Mensalidade fixa por tamanho do grupo (D35) ──
            A feirinha não cobra comissão por venda e não cobra por faixa de
-           vendas: é uma mensalidade FIXA — o grupo paga uma (a associação, num
-           Pix só, de preferência uma vez por ano depois da colheita) e quem
-           vende sozinho paga a sua. Sem promessa atrelada a quanto se vendeu:
-           é a única promessa que dá para cumprir com custos fixos. Valores em
-           PRECO_PLANOS no script; durante o piloto é grátis; qualquer mudança
-           é avisada com 3 meses de antecedência. -->
+           vendas: é uma mensalidade FIXA, por tamanho do grupo — o grupo paga
+           uma (a associação, num Pix só, mês a mês) e quem vende sozinho paga
+           a sua. Sem free tier e sem promessa atrelada a quanto se vendeu: é
+           a única promessa que dá para cumprir com custos fixos. Valores em
+           PRECO_PLANOS no script; durante o piloto é grátis; parceiros de
+           desenho têm condições combinadas diretamente; qualquer mudança é
+           avisada com 3 meses de antecedência. -->
       <div class="tier-bloco">
         <div class="tier-titulo">
           <n-tag type="default" size="small">R$</n-tag>
           Quanto custa vender
         </div>
         <p class="modal-sub" style="margin-left: 30px;">
-          Aqui não tem comissão por venda: é uma mensalidade fixa, sempre menor
-          que uma diária de banca. Nos marketplaces grandes a comissão fica
-          entre 12% e 17% do que você vende.
+          Aqui não tem comissão por venda: é uma mensalidade fixa, pelo tamanho
+          do grupo — por pessoa, sempre menos que uma diária de banca. Nos
+          marketplaces grandes a comissão fica entre 12% e 17% do que você vende.
         </p>
         <ul class="tier-lista preco-faixas">
           <li v-for="p in PRECO_PLANOS" :key="p.plano" class="ok">
@@ -100,8 +101,9 @@
         </ul>
         <n-alert type="success" :show-icon="false" style="margin: 8px 0 0 30px;">
           Durante o piloto, vender é <strong>gratuito</strong>. Os valores acima
-          passam a valer depois, e qualquer mudança é avisada com
-          <strong>3 meses de antecedência</strong>.
+          passam a valer depois — grupos que estão construindo a ferramenta
+          junto têm as condições combinadas diretamente —, e qualquer mudança é
+          avisada com <strong>3 meses de antecedência</strong>.
         </n-alert>
       </div>
 
@@ -227,10 +229,17 @@ const tier = ref<TierStatus | null>(null)
 // anual pós-colheita — o grupo é o caixa); quem vende sozinho paga o seu; a
 // faixa gratuita individual (poucos anúncios, teto baixo) é permanente.
 // Revisto só com dado real do piloto; qualquer mudança avisada com 3 meses.
+// Faixas por TAMANHO do grupo (nunca por volume vendido): tamanho é o que mede
+// o quanto o grupo usa a ferramenta, é conhecido pelo grupo e não muda com a
+// safra. Membro = quem tem qualquer permissão ativa no grupo. Valores
+// provisórios até o piloto medir; a estrutura é o que se anuncia.
+// Ordem: vendedor sozinho primeiro — é a opção de quem chega sem grupo (a
+// maioria de quem abre este modal); as faixas de grupo vêm em seguida.
 const PRECO_PLANOS = [
-  { plano: 'Grupo (associação, cooperativa)', preco: 'R$ 120/mês ou R$ 1.200 a 1.500/ano', nota: 'pago pelo grupo, de preferência depois da colheita — dá uns R$ 10 por pessoa num grupo de 12' },
   { plano: 'Vendedor sozinho (artesão, produtor)', preco: 'R$ 25/mês', nota: null },
-  { plano: 'Começando (poucos anúncios, teto baixo)', preco: 'grátis, sempre', nota: null },
+  { plano: 'Grupo até 10 pessoas', preco: 'R$ 120/mês', nota: 'pago pelo grupo, num Pix só — dá uns R$ 10 por pessoa' },
+  { plano: 'Grupo até 25 pessoas', preco: 'R$ 200/mês', nota: null },
+  { plano: 'Grupo com mais de 25', preco: 'R$ 300/mês', nota: null },
 ] as const
 
 const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)

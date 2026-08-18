@@ -225,9 +225,11 @@ Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   (editais — realistic bridge; strongest shape is the association/coop as
   applicant with the tool in the budget; ask IDR which calls they use). Grant
   mapping = one item on the D6 sprint, not a project. → MONETIZACAO.md
-- **D35 — The announced price: R$120/grupo/mês (or R$1.200–1.500/ano, paid
-  by the association after harvest) + R$25/artesão/mês; free during the
-  pilot, price posted from day one.** Arithmetic: fixed floor ≈ R$375/mês
+- **D35 — The announced price: group plans by SIZE — até 10 membros
+  R$120/mês, até 25 R$200/mês, acima R$300/mês (annual = 10× monthly as a
+  convenience option) — plus R$25/mês per individual seller; no free tier;
+  monthly cadence; free during the pilot; price posted from day one; values
+  provisional until pilot data, structure firm.** Arithmetic: fixed floor ≈ R$375/mês
   (hosting ~150, contador 175, domain/R2/monitor ~10, CNPJ opening ~R$600–1.200
   amortised over 24 months ~40) + Simples on revenue (Anexo III ≈ 6% with
   fator R, else Anexo V ≈ 15,5% — D17 decides) → break-even ≈ R$400/mês gross
@@ -237,14 +239,18 @@ Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   per farmer/month, one banca-day — the ceiling of "sempre menos que uma
   diária"), so break-even is a seller-count problem, not a pricing problem.
   Group plan, not per-farmer billing (the group is the cashier, D9/D10; one
-  Pix, one conversation; annual matches when farmers have money). **Flat, with
-  no promise tied to sales volume**: the earlier per-band ladder ("never more
+  Pix, one conversation). Size bands because size is what measures the value
+  the group takes from the tool, is known to the group, and doesn't move with
+  the harvest; a member = anyone with an active grant. Versus marketplaces
+  (12–17% of sales for traffic + payments + logistics) this is small-business
+  SaaS pricing (R$30–200/month band) for a coordination tool that never
+  touches money — deliberately below, structurally not flat. **No promise
+  tied to sales volume**: the earlier per-band ladder ("never more
   than 10% of what you sell") and a "10% cap settled yearly" were both
   rejected — they move harvest risk onto fixed costs, rely on a number the
   platform only partly sees (manual Pix, off-app sales), and become an annual
   negotiation. The only promise about change is procedural: **3 months'
-  notice**. Size bands (up to 8 / 20 / more) are the only tiering ever
-  contemplated, never volume. `VendedorOnboarding.vue` (`PRECO_PLANOS`) shows
+  notice**. Size bands are the only tiering, never volume. `VendedorOnboarding.vue` (`PRECO_PLANOS`) shows
   this. Ceiling by reputation, never purchasable, stays. Revisit only with
   pilot data on willingness to pay (risk #2 in ON_THE_ODDS). → MONETIZACAO.md
 

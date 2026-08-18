@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeGrupoMemberAccess = exports.grantGrupoMemberAccess = exports.searchGrupoUserCandidates = exports.leaveGrupo = exports.declineGrupoConvite = exports.acceptGrupoConvite = exports.listMyGrupoConvites = exports.listGrupoMembers = exports.getGrupoPermissoesCatalogo = exports.listAcessosAuth = exports.listFuncionalidadesAuth = void 0;
+exports.revokeGrupoMemberAccess = exports.grantGrupoMemberAccess = exports.searchGrupoUserCandidates = exports.leaveGrupo = exports.listPedidosAcessoGrupo = exports.pedirAcessoGrupo = exports.declineGrupoConvite = exports.acceptGrupoConvite = exports.listMyGrupoConvites = exports.listGrupoMembers = exports.getGrupoPermissoesCatalogo = exports.listAcessosAuth = exports.listFuncionalidadesAuth = void 0;
 const prismaClient_1 = require("../prismaClient");
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoMemberService_1 = require("../services/grupo/grupoMemberService");
@@ -100,6 +100,31 @@ const declineGrupoConvite = async (req, res) => {
     }
 };
 exports.declineGrupoConvite = declineGrupoConvite;
+/** A member knocks: asks the managers for a funcionalidade. */
+const pedirAcessoGrupo = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        const funcionalidade = typeof req.body?.funcionalidade === 'string' ? req.body.funcionalidade.trim() : '';
+        res.json(await grupoMemberService_1.GrupoMemberService.pedirAcesso(String(req.user.id), req.params.grupoId, funcionalidade));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.pedirAcessoGrupo = pedirAcessoGrupo;
+/** Which funcionalidades the caller already asked for recently (for the modal). */
+const listPedidosAcessoGrupo = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json({ funcionalidades: await grupoMemberService_1.GrupoMemberService.pedidosRecentes(String(req.user.id), req.params.grupoId) });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.listPedidosAcessoGrupo = listPedidosAcessoGrupo;
 /** Leave the grupo — revokes every grant the caller holds on it. */
 const leaveGrupo = async (req, res) => {
     try {

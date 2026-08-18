@@ -1699,6 +1699,11 @@ model ProdutoEvento {
 model Compra {
   id                   String    @id @default(uuid()) @db.Uuid
   usuario_comprador_id String    @db.Uuid
+  // RESERVED, never written (2026-08-17): "comprar em nome do grupo" is not a
+  // feature — every compra is the logged-in person's. If it ever becomes one,
+  // it MUST arrive with a `compras` grupo grant in GRUPO_GRANT_MATRIX and a
+  // resolveGrupoContexto('compras', 'gerenciar') on checkout; never populate
+  // this from the lens header alone. See PERMISSOES_DE_GRUPO "fora de propósito".
   grupo_comprador_id   String?   @db.Uuid
   usuario_vendedor_id  String?   @db.Uuid
   grupo_vendedor_id    String?   @db.Uuid
@@ -1723,6 +1728,13 @@ model Compra {
   // informado na baixa da entrega. Alimenta o card de Frete do Gastos —
   // fora dos totais de gastos/ganhos, que são só de produção e produto.
   frete_custo_real     Decimal?  @db.Decimal(14, 2)
+  // Comprovante da postagem (recibo do balcão dos Correios), anexado por quem
+  // postou junto com o valor pago — bucket PRIVADO, servido só pelo proxy
+  // autenticado (/auth/compras/:id/frete-comprovante/arquivo). Um por pedido:
+  // reenviar substitui. FK no banco (SET NULL) sem relação Prisma — mesmo
+  // padrão dos comprovantes de Pix.
+  frete_comprovante_imagem_id String?   @db.Uuid
+  frete_comprovante_em        DateTime? @db.Timestamp(3)
   // Quando o repasse ao vendedor/grupo é liberado. Estampada na confirmação
   // de entrega: pedido só de perecíveis → imediato (CDC art. 49 não alcança
   // perecíveis); qualquer item não perecível → entrega + 7 dias corridos.

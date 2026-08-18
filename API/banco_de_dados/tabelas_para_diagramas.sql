@@ -1208,6 +1208,10 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. status is the curren
   frete_valor decimal(14,2) [note: 'Somado ao total; 100% do produtor — fora da base de comissão']
   frete_servico varchar(30) [note: 'PAC | SEDEX | estimado | local']
   frete_prazo_dias int
+  frete_rastreio varchar(30) [note: 'Código de rastreio dos Correios, informado por quem posta ao dar baixa (método correios). NULL nos outros métodos e antes da postagem.']
+  frete_custo_real decimal(14,2) [note: 'O que foi PAGO no balcão dos Correios ao postar (método correios), informado na baixa. Card de Frete do Gastos + Histórico de entregas.']
+  frete_comprovante_imagem_id uuid [ref: > imagem.id, note: 'Recibo da postagem nos Correios (imagem PRIVADA, pasta comprovantes), anexado por quem postou — junto com o valor ou depois, pelo Histórico. Um por pedido (reenviar substitui). Servido só pelo proxy autenticado.']
+  frete_comprovante_em timestamp(3) [note: 'Quando o recibo da postagem foi anexado (o mais recente).']
   liberacao_prevista timestamp(3) [note: 'Quando o repasse é liberado. Estampada na entrega: perecíveis → imediato; item não perecível → +7 dias (CDC art. 49). NULL = não entregue.']
 
   indexes {

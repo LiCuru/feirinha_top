@@ -465,6 +465,9 @@ taskRouter.get('/auth/access/acessos', ...A, grupoMember_controllers_1.listAcess
 taskRouter.post('/auth/grupos/:grupoId/convites/aceitar', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.acceptGrupoConvite);
 taskRouter.post('/auth/grupos/:grupoId/convites/recusar', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.declineGrupoConvite);
 taskRouter.post('/auth/grupos/:grupoId/sair', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.leaveGrupo);
+// "Knock": a member asks the managers for a permission (notifies them once per window).
+taskRouter.post('/auth/grupos/:grupoId/pedir-acesso', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.pedirAcessoGrupo);
+taskRouter.get('/auth/grupos/:grupoId/pedidos-acesso', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.listPedidosAcessoGrupo);
 taskRouter.get('/auth/grupos/:grupoId/members', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.listGrupoMembers);
 taskRouter.get('/auth/grupos/:grupoId/members/search', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.grantAccessBody), grupoMember_controllers_1.grantGrupoMemberAccess);
@@ -708,6 +711,11 @@ taskRouter.post('/auth/compras/:compraId/confirmar-pagamento', ...A, (0, validat
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
 taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.entregarCompra);
+// Recibo da postagem nos Correios (método correios): anexo pelo entregador —
+// junto com o valor pago no balcão ou depois, pelo Histórico — e leitura pelo
+// proxy autenticado (bucket privado, sem URL pública). Um por pedido.
+taskRouter.post('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, uploadImageLimiter, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteFrete);
+taskRouter.get('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.baixarComprovanteFrete);
 taskRouter.post('/auth/compras/:compraId/reverter', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.reverterCompra);
 taskRouter.post('/auth/compras/:compraId/cancelar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.cancelarCompra);
 taskRouter.post('/auth/compras/:compraId/reembolsar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.reembolsarCompra);

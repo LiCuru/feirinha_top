@@ -34,15 +34,22 @@ const props = defineProps<{
   semDropdown?: boolean
   /** Centraliza o comprovante (imagem, título e metadados). */
   centralizado?: boolean
+  /**
+   * O que este comprovante é, no título e no alt — por padrão o Pix. O
+   * Histórico de entregas reaproveita o componente para o recibo da postagem
+   * nos Correios (mesmo proxy privado, mesma leitura imagem × PDF).
+   */
+  rotulo?: string
 }>()
 
 function formatData(s: string): string {
   return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
 }
+const nome = computed(() => props.rotulo ?? 'Comprovante')
 const titulo = computed(() =>
   props.comprovantes.length === 1
-    ? `📎 Comprovante enviado ${formatData(props.comprovantes[0].enviado_em)}`
-    : `📎 Comprovantes (${props.comprovantes.length})`,
+    ? `📎 ${nome.value} enviado ${formatData(props.comprovantes[0].enviado_em)}`
+    : `📎 ${nome.value}s (${props.comprovantes.length})`,
 )
 /** O comprovante que respaldou a baixa: o mais recente entre os conferidos. */
 const idxConferido = computed(() => props.comprovantes.findIndex((c) => c.conferido))
@@ -151,11 +158,11 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
           <img
             v-else-if="!cp.is_pdf && resolvidas[i]"
             :src="resolvidas[i] ?? undefined"
-            alt="Comprovante do Pix"
+            :alt="rotulo ?? 'Comprovante do Pix'"
             class="cp-img"
           />
           <span v-else-if="cp.imagem_url && resolvidas[i] === undefined" class="cp-meta">Carregando…</span>
-          <span v-else class="cp-meta">Comprovante indisponível</span>
+          <span v-else class="cp-meta">{{ nome }} indisponível</span>
         </div>
       </div>
       </component>

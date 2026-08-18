@@ -170,6 +170,9 @@ class GrupoVendedorAutorizacaoService {
             where: { id },
             data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date() },
         });
+        // An authorized grupo IS a seller: keep the self-declared profile flag
+        // in step, so "Não vendedor" can never sit next to "autorizado a vender".
+        await prismaClient_1.prisma.grupo.update({ where: { id: existing.grupo_id }, data: { is_vendedor: true } });
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: existing.requested_by,
             tipo: 'grupo_vendedor_autorizado',

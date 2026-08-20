@@ -113,7 +113,7 @@ import {
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
-    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra,
+    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
@@ -126,7 +126,7 @@ import {
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
-    confirmarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse,
+    confirmarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao,
     purgeVendedorAutorizacaoDocs,
     avaliarFrete, getPlataformaComissao, setPlataformaComissao,
@@ -949,6 +949,9 @@ taskRouter.post  ('/auth/repasses-lote/:loteId/confirmar',     ...A,            
 taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/:comprovanteId/rejeitar', ...A,             rejeitarComprovanteRepasse);
 taskRouter.get   ('/auth/repasses-lote/meus',                  ...A,                                     meusRepasses);
 taskRouter.get   ('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A,                    baixarComprovanteRepasse);
+// QR do lote arquivado no ato do pagamento (auditoria) — produtor favorecido
+// ou financeiro/visualizar no grupo.
+taskRouter.get   ('/auth/repasses-lote/:loteId/qrcode/arquivo',               ...A,                    baixarQrCodeRepasse);
 taskRouter.get   ('/auth/grupo-vendedor/autorizacao',                  ...A, requireGrant('moderacao', 'gerenciar'), listGrupoVendedorAutorizacoes);
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar',  ...A, requireGrant('moderacao', 'gerenciar'), approveGrupoVendedorAutorizacao);
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectGrupoVendedorAutorizacao);
@@ -997,6 +1000,9 @@ taskRouter.post  ('/auth/compras/:compraId/comprovante/arquivo', ...A, uploadIma
 // Leitura do comprovante: proxy autenticado (o objeto no bucket é privado e
 // não tem URL pública). Comprador ou seller party; streaming de imagem/PDF.
 taskRouter.get   ('/auth/compras/:compraId/comprovantes/:imagemId/arquivo', ...A, validateParams(comprovanteArquivoParams), baixarComprovanteCompra);
+// QR da cobrança arquivado no bucket privado na criação do pedido (auditoria):
+// o PNG exatamente como o comprador viu. Comprador ou seller party.
+taskRouter.get   ('/auth/compras/:compraId/qrcode/arquivo', ...A, validateParams(compraIdParams),                 baixarQrCodeCompra);
 // Web push (avisos no celular): assinatura por navegador. A chave pública
 // VAPID é dado público; assinar/remover exige sessão.
 taskRouter.get   ('/auth/push/vapid-key',   ...A, getVapidKey);

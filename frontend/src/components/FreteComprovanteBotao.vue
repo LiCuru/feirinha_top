@@ -6,7 +6,9 @@
     (quem esqueceu de anexar na hora). O upload acontece no ato da escolha e
     já fica preso ao pedido (POST /auth/compras/:id/frete-comprovante/arquivo,
     bucket privado); confirmar a entrega depois não precisa levar id nenhum.
-    Um por pedido — escolher outro substitui.
+    Um por pedido — escolher outro substitui. No Correios a baixa EXIGE o
+    recibo (o servidor recusa sem), por isso os confirms seguram o botão de
+    confirmar até ele estar no pedido — desta sessão ou de antes (`jaAnexado`).
   -->
   <div class="fc-bloco">
     <input
@@ -25,9 +27,10 @@
       :loading="uploading"
       :disabled="disabled || uploading"
     >
-      📎 {{ anexado ? 'Trocar o comprovante dos Correios' : rotulo }}
+      📎 {{ anexado || jaAnexado ? 'Trocar o comprovante dos Correios' : rotulo }}
     </n-button>
     <span v-if="anexado" class="fc-ok">✓ {{ anexado }}</span>
+    <span v-else-if="jaAnexado" class="fc-ok">✓ Comprovante já anexado a este pedido</span>
   </div>
 </template>
 
@@ -42,7 +45,9 @@ const props = withDefaults(defineProps<{
   compraId: string
   disabled?: boolean
   rotulo?: string
-}>(), { disabled: false, rotulo: 'Anexar comprovante dos Correios (opcional)' })
+  /** O pedido já tem um recibo (de uma sessão anterior): o botão vira "trocar". */
+  jaAnexado?: boolean
+}>(), { disabled: false, rotulo: 'Anexar comprovante dos Correios', jaAnexado: false })
 
 const emit = defineEmits<{
   (e: 'anexado', comprovante: FreteComprovante): void

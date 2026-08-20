@@ -2218,14 +2218,14 @@
             ({{ metodoLabel(entregaToCheckout?.frete_metodo ?? null) }})
             será marcado como <strong>entregue</strong> e o comprador será avisado.
           </span>
-          <!-- Correios: a baixa é a POSTAGEM — quem postou pode colar aqui o
-               código de rastreio do comprovante. Opcional: a baixa funciona
-               sem ele (nem sempre o código sai em mãos). -->
+          <!-- Correios: a baixa é a POSTAGEM — quem postou cola aqui o código
+               de rastreio do comprovante. Obrigatório (como o valor e o
+               recibo): é a resposta do comprador para "cadê meu pedido?". -->
           <template v-if="entregaToCheckout?.frete_metodo === 'correios'">
             <n-input
               v-model:value="rastreioCheckout"
               size="small"
-              placeholder="Código de rastreio (ex.: AA123456789BR) — opcional"
+              placeholder="Código de rastreio (ex.: AA123456789BR) — obrigatório"
               :maxlength="30"
               :disabled="checkoutPendente !== null"
             />
@@ -2241,13 +2241,20 @@
             />
             <!-- O recibo do balcão junto com o valor: sobe na hora da escolha
                  e já fica no pedido (bucket privado); aparece no Histórico
-                 de entregas. Opcional. -->
+                 de entregas. OBRIGATÓRIO no Correios — o servidor recusa a
+                 baixa sem ele; "Confirmar" só abre com valor + recibo. -->
             <FreteComprovanteBotao
               v-if="entregaToCheckout"
               :compra-id="entregaToCheckout.id"
               :disabled="checkoutPendente !== null"
+              :ja-anexado="!!entregaToCheckout.comprovante_postagem"
+              rotulo="Anexar comprovante dos Correios (obrigatório)"
+              @anexado="() => { if (entregaToCheckout) entregaToCheckout.comprovante_postagem = true }"
               @update:uploading="(v: boolean) => freteComprovanteUploading = v"
             />
+            <span v-if="!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem" class="confirm-hint">
+              A postagem só é registrada com o código de rastreio, o valor pago e o comprovante dos Correios.
+            </span>
           </template>
           <div class="confirm-acoes">
             <n-button size="small" secondary :disabled="checkoutPendente !== null || freteComprovanteUploading" @click="entregaToCheckout = null">
@@ -2257,7 +2264,7 @@
               size="small"
               type="primary"
               :loading="checkoutPendente !== null"
-              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && custoCorreiosCheckout == null) || freteComprovanteUploading"
+              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem)) || freteComprovanteUploading"
               @click="confirmarCheckout"
             >
               Confirmar entrega
@@ -2411,7 +2418,7 @@
         negative-text="Cancelar"
         :positive-button-props="{
           type: workflowPrompt?.kind === 'undo' ? 'warning' : 'primary',
-          disabled: (workflowPrecisaCustoCorreios && custoCorreiosWorkflow == null) || conferirFotoUploading || freteComprovanteUploading,
+          disabled: (workflowPrecisaCustoCorreios && (!rastreioWorkflowOk || custoCorreiosWorkflow == null || !workflowPrompt?.compra.frete?.comprovante_postagem)) || conferirFotoUploading || freteComprovanteUploading,
         }"
         @positive-click="confirmarWorkflow"
         @negative-click="cancelarWorkflow"
@@ -2424,9 +2431,17 @@
               ? `Voltar este pedido de “${workflowPrompt.fromLabel}” para “${workflowPrompt.toLabel}”?`
               : `Marcar este pedido como “${workflowPrompt.label}”? O comprador será notificado.` }}
           </p>
-          <!-- Correios: a baixa é a POSTAGEM — registra aqui o que foi pago
-               no balcão. O valor vai para o card de Frete do Gastos (fora
-               dos totais de produção/produto). -->
+          <!-- Correios: a baixa é a POSTAGEM — o código de rastreio (a
+               resposta ao comprador) e o que foi pago no balcão (card de
+               Frete do Gastos, fora dos totais de produção/produto). Os dois
+               obrigatórios, mais o recibo abaixo. -->
+          <n-input
+            v-if="workflowPrecisaCustoCorreios"
+            v-model:value="rastreioWorkflow"
+            placeholder="Código de rastreio (ex.: AA123456789BR) — obrigatório"
+            :maxlength="30"
+            style="margin-bottom: 8px;"
+          />
           <n-input-number
             v-if="workflowPrecisaCustoCorreios"
             v-model:value="custoCorreiosWorkflow"
@@ -2436,12 +2451,19 @@
             style="width: 100%;"
           />
           <!-- Mesmo recibo da postagem do confirm da fila de entregas — sobe
-               na escolha e fica no pedido; visível no Histórico de entregas. -->
+               na escolha e fica no pedido; visível no Histórico de entregas.
+               OBRIGATÓRIO no Correios (o servidor recusa a baixa sem ele). -->
           <div v-if="workflowPrecisaCustoCorreios" style="margin-top: 8px;">
             <FreteComprovanteBotao
               :compra-id="workflowPrompt.compra.id"
+              :ja-anexado="!!workflowPrompt.compra.frete?.comprovante_postagem"
+              rotulo="Anexar comprovante dos Correios (obrigatório)"
+              @anexado="() => { if (workflowPrompt?.compra.frete) workflowPrompt.compra.frete.comprovante_postagem = true }"
               @update:uploading="(v: boolean) => freteComprovanteUploading = v"
             />
+            <p v-if="!rastreioWorkflowOk || custoCorreiosWorkflow == null || !workflowPrompt.compra.frete?.comprovante_postagem" style="margin: 6px 0 0; font-size: 12px; opacity: .8;">
+              A postagem só é registrada com o código de rastreio, o valor pago e o comprovante dos Correios.
+            </p>
           </div>
           <!--
             Conferido: foto opcional do pedido como ele sai para entrega.
@@ -2792,7 +2814,7 @@ interface Compra {
   endereco: EnderecoResumo | null;
   // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
   // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
-  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null } | null;
+  frete: { metodo: string; valor: number | null; servico: string | null; prazo_dias: number | null; rastreio: string | null; custo_real?: number | null; comprovante_postagem?: boolean } | null;
   // Per-step summary (latest event per status); the full ordered timeline,
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
@@ -4192,6 +4214,8 @@ function pedirAvanco(c: Compra, step: typeof workflowSteps[number]) {
   if (acaoVendaPendente.value || !step.action || !isStepActionable(c, step.key)) return
   workflowPrompt.value = { kind: 'forward', compra: c, action: step.action, label: step.label }
   custoCorreiosWorkflow.value = null
+  rastreioWorkflow.value = ''
+
   conferirFotoId.value = null
   conferirFotoPreview.value = null
   workflowShow.value = true
@@ -4239,6 +4263,11 @@ function removerConferirFoto() {
 // Baixa de entrega correios = postagem: o modal pede o valor pago no balcão
 // antes de confirmar — vira o card de Frete do Gastos.
 const custoCorreiosWorkflow = ref<number | null>(null)
+// Código de rastreio (obrigatório no correios) — só letras e números, até 30,
+// a mesma regra do servidor; a validação inline evita o 400 depois do toque.
+const RASTREIO_RE = /^[A-Za-z0-9]{1,30}$/
+const rastreioWorkflow = ref('')
+const rastreioWorkflowOk = computed(() => RASTREIO_RE.test(rastreioWorkflow.value.trim()))
 // Recibo da postagem em upload (FreteComprovanteBotao, nos dois confirms):
 // segura o "Confirmar" até o arquivo estar preso ao pedido.
 const freteComprovanteUploading = ref(false)
@@ -4319,8 +4348,9 @@ async function confirmarPagamentoRecebido() {
 async function confirmarWorkflow() {
   const p = workflowPrompt.value
   if (!p || acaoVendaPendente.value || conferirFotoUploading.value) return
-  if (workflowPrecisaCustoCorreios.value && custoCorreiosWorkflow.value == null) return
+  if (workflowPrecisaCustoCorreios.value && (!rastreioWorkflowOk.value || custoCorreiosWorkflow.value == null || !p.compra.frete?.comprovante_postagem)) return
   const custo = workflowPrecisaCustoCorreios.value ? custoCorreiosWorkflow.value : null
+  const rastreio = workflowPrecisaCustoCorreios.value ? rastreioWorkflow.value.trim().toUpperCase() : null
   const fotoConferencia = p.kind === 'forward' && p.action === 'conferir' ? conferirFotoId.value : null
   workflowShow.value = false
   acaoVendaPendente.value = p.compra.id
@@ -4330,10 +4360,14 @@ async function confirmarWorkflow() {
       : `/auth/compras/${p.compra.id}/reverter`
     const body: Record<string, unknown> = {}
     if (custo != null) body.frete_custo_real = custo
+    if (rastreio) body.rastreio = rastreio
     if (fotoConferencia) body.imagem_id = fotoConferencia
     const r = await api.post(url, body)
     if (r.ok) { message.success(p.kind === 'forward' ? 'Pedido atualizado' : 'Etapa desfeita'); await irMinhasVendas() }
-    else message.error('Falha ao atualizar')
+    else {
+      const err = await r.json().catch(() => ({}))
+      message.error(err?.error ?? 'Falha ao atualizar')
+    }
   } finally { acaoVendaPendente.value = null }
 }
 
@@ -4595,6 +4629,8 @@ interface EntregaPendente {
   comprador: UserRef | null
   endereco: EnderecoResumo | null
   frete_metodo: string | null; frete_valor: number | null; itens_count: number
+  /** Correios: o recibo da postagem já está no pedido (a baixa exige). */
+  comprovante_postagem?: boolean
 }
 interface EntregaPasso { em: string | null; por: UserRef | null }
 interface EntregaFeita {
@@ -4843,9 +4879,10 @@ const entregaCheckoutOpen = computed<boolean>({
   set: (v) => { if (!v) entregaToCheckout.value = null },
 })
 useBackButtonClose(entregaCheckoutOpen)
-// Código de rastreio digitado no confirm (só método correios; opcional) e o
-// valor pago no balcão ao postar (obrigatório no correios — card de Frete).
+// Código de rastreio, valor pago no balcão e (via FreteComprovanteBotao) o
+// recibo — os três obrigatórios na baixa correios; o servidor recusa sem.
 const rastreioCheckout = ref('')
+const rastreioCheckoutOk = computed(() => RASTREIO_RE.test(rastreioCheckout.value.trim()))
 const custoCorreiosCheckout = ref<number | null>(null)
 function pedirCheckout(e: EntregaPendente) {
   if (!podeEntregarMetodo(e.frete_metodo) || checkoutPendente.value) return
@@ -4856,10 +4893,10 @@ function pedirCheckout(e: EntregaPendente) {
 async function confirmarCheckout() {
   const e = entregaToCheckout.value
   if (!e || checkoutPendente.value) return
-  if (e.frete_metodo === 'correios' && custoCorreiosCheckout.value == null) return
+  if (e.frete_metodo === 'correios' && (!rastreioCheckoutOk.value || custoCorreiosCheckout.value == null || !e.comprovante_postagem)) return
   checkoutPendente.value = e.id
   try {
-    const rastreio = rastreioCheckout.value.trim()
+    const rastreio = rastreioCheckout.value.trim().toUpperCase()
     const r = await api.post(`/auth/compras/${e.id}/entregar`, {
       ...(rastreio ? { rastreio } : {}),
       ...(e.frete_metodo === 'correios' && custoCorreiosCheckout.value != null

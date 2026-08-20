@@ -1088,6 +1088,27 @@ describe('Recibo da postagem nos Correios (frete_comprovante)', () => {
         return prisma.imagem.create({ data: { imagem_url: url, uploaded_by: userId, mime_type: 'image/png' } });
     }
 
+    it('a baixa Correios exige valor pago E recibo anexado', async () => {
+        const compra = await compraCorreiosPaga();
+        await CompraService.marcarSeparado(compra.id, vendedor.id);
+        await CompraService.marcarConferido(compra.id, vendedor.id);
+        // Sem rastreio → recusa; sem valor → recusa; sem recibo → recusa; nada mudou.
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id)).rejects.toThrow(/rastreio/);
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR')).rejects.toThrow(/pagou nos Correios/);
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 18.5)).rejects.toThrow(/comprovante/i);
+        expect((await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true, frete_rastreio: true } })))
+            .toEqual({ status: 'conferido', frete_rastreio: null });
+        // Com o recibo no pedido, fecha — e grava rastreio + valor.
+        const img = await imagemDe(vendedor.id);
+        await CompraService.anexarComprovanteFrete(compra.id, vendedor.id, img.id);
+        expect((await CompraService.marcarEntregue(compra.id, vendedor.id, 'AA123456789BR', 18.5)).status).toBe('entregue');
+        expect((await prisma.compra.findUnique({ where: { id: compra.id }, select: { frete_rastreio: true } }))?.frete_rastreio).toBe('AA123456789BR');
+        // Retirada/local não pedem nada disso.
+        const outra = await compraCorreiosPaga();
+        await prisma.compra.update({ where: { id: outra.id }, data: { frete_metodo: 'retirada' } });
+        expect((await CompraService.marcarEntregue(outra.id, vendedor.id)).status).toBe('entregue');
+    });
+
     it('anexa (antes ou depois da baixa), substitui, e o histórico devolve valor pago + comprovante', async () => {
         const compra = await compraCorreiosPaga();
         const img1 = await imagemDe(vendedor.id);

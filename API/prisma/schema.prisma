@@ -1722,7 +1722,8 @@ model Compra {
   frete_prazo_dias     Int?
   // Código de rastreio dos Correios (ex.: AA123456789BR), informado por quem
   // posta o pacote ao dar baixa na entrega (método correios, onde 'entregar'
-  // significa POSTADO). NULL nos outros métodos e antes da postagem.
+  // significa POSTADO) — obrigatório na baixa, junto com o valor pago e o
+  // recibo. NULL nos outros métodos e antes da postagem.
   frete_rastreio       String?   @db.VarChar(30)
   // O que o vendedor PAGOU no balcão dos Correios ao postar (método correios),
   // informado na baixa da entrega. Alimenta o card de Frete do Gastos —
@@ -1823,6 +1824,10 @@ model PagamentoPix {
   pix_key              String?   @db.VarChar(255)
   pix_key_type         String?   @db.VarChar(20)
   qr_code_text         String?   @db.Text
+  // KEY (não URL) do PNG do QR no bucket PRIVADO (qrcodes/pagamentos/), gravado
+  // na criação da cobrança para auditoria — o QR exatamente como exibido ao
+  // comprador. Leitura só pelo proxy autenticado; null quando o bucket não
+  // estava configurado ou o upload falhou (best-effort; o texto é o canônico).
   qr_code_image_url    String?   @db.VarChar(500)
   txid                 String?   @unique @db.VarChar(100)
   end_to_end_id        String?   @db.VarChar(100)
@@ -1926,6 +1931,12 @@ model GrupoRepasseLote {
   confirmado_em DateTime? @db.Timestamp(3)
   // 'produtor' | 'entrega' — com 'entrega', `produtor_id` é quem entregou.
   papel         String    @default("produtor") @db.VarChar(20)
+  // Auditoria do Pix do lote: o copia-e-cola gerado no ato do pagamento (mesmo
+  // chave/valor/nome do QR exibido nas pendências) e a KEY do PNG no bucket
+  // privado (qrcodes/repasses/). Nulos quando o favorecido não tinha chave Pix
+  // ou o upload falhou (best-effort).
+  qr_code_text  String?   @db.Text
+  qr_code_key   String?   @db.VarChar(500)
 
   grupo    Grupo   @relation("GrupoRepasseLoteGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
   produtor Usuario @relation("GrupoRepasseLoteProdutor", fields: [produtor_id], references: [id], onDelete: Cascade)

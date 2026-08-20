@@ -103,6 +103,11 @@ describe('checkout no modo manual', () => {
 
         const pag = await prisma.pagamentoPix.findUnique({ where: { compra_id: c.id } });
         expect(pag?.pix_key).toBe(PIX_VENDEDOR);
+        // Auditoria: o PNG do QR foi arquivado no bucket privado (S3 mockado
+        // em tests/setup.ts) e o pointer — a KEY, não URL — ficou na cobrança;
+        // o payload só sinaliza que existe (a leitura é pelo proxy autenticado).
+        expect(pag?.qr_code_image_url).toBe(`qrcodes/pagamentos/compra-${c.id}.png`);
+        expect(c.pix.qr_code_arquivado).toBe(true);
     });
 
     it('carrinho ("Finalizar com PIX") passa pelo mesmo caminho manual', async () => {
@@ -119,11 +124,35 @@ describe('checkout no modo manual', () => {
         expect(c.pix.copia_cola).toContain('br.gov.bcb.pix');
         // O QR do modal de checkout é gerado deste copia-e-cola.
         expect(c.pix.qr_code_base64).toMatch(/^data:image\//);
+        // E o mesmo QR fica arquivado para auditoria também no caminho do carrinho.
+        expect(c.pix.qr_code_arquivado).toBe(true);
         expect(c.pix.split.modo).toBe('manual');
         expect(EfiPixService.createCharge).not.toHaveBeenCalled();
         // E a baixa do vendedor fecha o ciclo igual à compra direta.
         const pago: any = await CompraService.confirmarPagamento(c.id, vendedor.id);
         expect(pago.status).toBe('pago');
+    });
+
+    it('QR arquivado: comprador e vendedor leem pelo proxy; terceiro toma 403', async () => {
+        const p = await novoProdutoComum();
+        const c: any = await CompraService.create(comprador.id, {
+            produto_unidade_tipo_id: p.default_tipo_id,
+            quantidade: 1,
+            endereco_id: endereco.id,
+        });
+        // S3 mockado (tests/setup.ts): o que se testa é autorização + key.
+        const lido = await CompraService.getQrCodeArquivo(c.id, comprador.id);
+        expect(lido.contentType).toBe('image/png');
+        await expect(CompraService.getQrCodeArquivo(c.id, vendedor.id)).resolves.toBeDefined();
+        const outro = await createUserWithPassword({ email: `x-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            await expect(CompraService.getQrCodeArquivo(c.id, outro.id)).rejects.toThrow(/acesso/i);
+        } finally {
+            await prisma.usuario.delete({ where: { id: outro.id } });
+        }
+        // Sem pointer (bucket indisponível na criação) ⇒ 404, não 500.
+        await prisma.pagamentoPix.update({ where: { compra_id: c.id }, data: { qr_code_image_url: null } });
+        await expect(CompraService.getQrCodeArquivo(c.id, comprador.id)).rejects.toThrow(/QR Code/i);
     });
 
     it('expõe o WhatsApp público do vendedor enquanto aguarda o comprovante', async () => {

@@ -4,6 +4,7 @@ import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils'
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { NotificacaoService } from './notificacaoService';
 import { PixManualService } from './pixManualService';
+import { PixQrArquivoService } from './pixQrArquivoService';
 import { ImageService } from '../content/imageService';
 
 /**
@@ -439,6 +440,19 @@ export class GrupoRepasseService {
         }
         const total = Math.round(linhas.reduce((s, l) => s + l.valor, 0) * 100) / 100;
 
+        // Copia-e-cola do lote, congelado no ato do pagamento (auditoria) —
+        // MESMOS insumos do QR exibido em pendencias() (chave = última não
+        // nula das linhas, valor = total, nome do favorecido), então o que se
+        // arquiva é byte a byte o que o admin tinha na tela ao pagar.
+        const pixKeyLote = linhas.reduce<string | null>((acc, l) => l.pix_key ?? acc, null);
+        const qrCodeText = pixKeyLote
+            ? PixManualService.montarCopiaCola({
+                  chave: pixKeyLote,
+                  valor: total,
+                  nome: (await fetchUserProfiles([produtorId])).get(produtorId)?.nome ?? null,
+              })
+            : null;
+
         const lote = await prisma.$transaction(async (tx) => {
             const novo = await tx.grupoRepasseLote.create({
                 data: {
@@ -448,6 +462,7 @@ export class GrupoRepasseService {
                     observacao: input.observacao ?? null,
                     pago_por: adminId,
                     papel,
+                    qr_code_text: qrCodeText,
                 },
             });
             for (const l of linhas) {
@@ -466,6 +481,17 @@ export class GrupoRepasseService {
             }
             return novo;
         });
+
+        // PNG do QR no bucket privado + pointer — fora da transação, best-effort
+        // (falha de armazenamento não desfaz o repasse; fica o texto).
+        if (qrCodeText) {
+            const key = await PixQrArquivoService.arquivar({ pasta: 'repasses', id: lote.id, copiaCola: qrCodeText });
+            if (key) {
+                await prisma.grupoRepasseLote
+                    .update({ where: { id: lote.id }, data: { qr_code_key: key } })
+                    .catch((err: any) => console.error(`[GrupoRepasse] QR arquivado mas pointer não gravado (lote=${lote.id}): ${err?.message}`));
+            }
+        }
 
         const grupos = await fetchGrupoRefs([grupoId]);
         await NotificacaoService.emit({
@@ -631,12 +657,35 @@ export class GrupoRepasseService {
         return ImageService.resolveArquivoPrivado(imagemId);
     }
 
+    /**
+     * PNG do QR do lote arquivado no bucket privado (auditoria), pelo proxy
+     * autenticado. Mesma autorização do comprovante: o produtor favorecido ou
+     * `financeiro / visualizar` no grupo. 404 se o lote não teve QR arquivado
+     * (favorecido sem chave Pix, bucket ausente, falha de upload).
+     */
+    static async qrCodeArquivo(loteId: string, viewerId: string) {
+        const lote = await prisma.grupoRepasseLote.findUnique({
+            where: { id: loteId },
+            select: { id: true, grupo_id: true, produtor_id: true, qr_code_key: true },
+        });
+        if (!lote) throw new NotFoundError('Repasse');
+        if (lote.produtor_id !== viewerId) {
+            if (!(await GrupoAuthService.hasGrupoGrant(viewerId, lote.grupo_id, 'financeiro', 'visualizar'))) {
+                throw new ForbiddenError('Você não tem acesso a este repasse');
+            }
+        }
+        if (!lote.qr_code_key) throw new NotFoundError('QR Code arquivado');
+        console.log(`[GrupoRepasse] QR arquivado servido: lote=${loteId} leitor=${viewerId}`);
+        return PixQrArquivoService.ler(lote.qr_code_key);
+    }
+
     private static async serializarLote(loteId: string, _viewerId: string) {
         const l = await prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
             select: {
                 id: true, grupo_id: true, produtor_id: true, valor: true, observacao: true,
                 pago_por: true, pago_em: true, confirmado_em: true, papel: true,
+                qr_code_text: true, qr_code_key: true,
                 comprovantes: { orderBy: { enviado_em: 'desc' }, select: { id: true, imagem_id: true, enviado_em: true, rejeitado_em: true, motivo: true } },
                 repasses: { select: { compra_id: true, valor: true } },
             },
@@ -686,6 +735,10 @@ export class GrupoRepasseService {
             pago_em: l.pago_em,
             confirmado_em: l.confirmado_em,
             papel: l.papel,
+            // Auditoria do Pix do lote: o copia-e-cola gerado no ato e se o
+            // PNG está arquivado (GET /auth/repasses-lote/:id/qrcode/arquivo).
+            copia_cola: l.qr_code_text,
+            qr_code_arquivado: !!l.qr_code_key,
             compras: l.repasses.map((r) => {
                 const c = compraById.get(r.compra_id);
                 return {

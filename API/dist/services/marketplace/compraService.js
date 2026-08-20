@@ -10,6 +10,7 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
 const efiPixService_1 = require("./efiPixService");
 const pixManualService_1 = require("./pixManualService");
+const pixQrArquivoService_1 = require("./pixQrArquivoService");
 const notificacaoService_1 = require("./notificacaoService");
 const plataformaComissaoService_1 = require("./plataformaComissaoService");
 const freteService_1 = require("./freteService");
@@ -42,6 +43,8 @@ const compraSelect = {
     frete_servico: true,
     frete_prazo_dias: true,
     frete_rastreio: true,
+    frete_custo_real: true,
+    frete_comprovante_imagem_id: true,
     liberacao_prevista: true,
     eventos: {
         select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true, imagem: { select: { imagem_url: true } } },
@@ -75,6 +78,7 @@ const compraSelect = {
                 orderBy: { enviado_em: 'desc' },
             },
             qr_code_text: true,
+            qr_code_image_url: true,
             txid: true,
             pix_amount: true,
             expires_at: true,
@@ -260,6 +264,11 @@ async function toCompra(c) {
                 servico: c.frete_servico,
                 prazo_dias: c.frete_prazo_dias,
                 rastreio: c.frete_rastreio ?? null,
+                // Correios: a postagem só fecha com o valor pago no balcão E
+                // o recibo anexado (marcarEntregue exige os dois). O cliente
+                // usa isto para saber se o recibo já está no pedido.
+                custo_real: (0, marketplaceUtils_1.decToNum)(c.frete_custo_real),
+                comprovante_postagem: !!c.frete_comprovante_imagem_id,
             }
             : null,
         divisao,
@@ -328,6 +337,9 @@ async function toCompra(c) {
                 status: c.pagamento.pix_status,
                 copia_cola: c.pagamento.qr_code_text,
                 qr_code_base64,
+                // PNG do QR congelado no bucket privado na criação da
+                // cobrança (auditoria) — lido por GET .../qrcode/arquivo.
+                qr_code_arquivado: !!c.pagamento.qr_code_image_url,
                 txid: c.pagamento.txid,
                 valor: (0, marketplaceUtils_1.decToNum)(c.pagamento.pix_amount),
                 expira_em: c.pagamento.expires_at,
@@ -569,7 +581,25 @@ class CompraService {
             });
             return c;
         });
+        // Fora da transação: I/O de rede não segura lock, e falha de bucket
+        // não desfaz a compra (best-effort, logado).
+        await this.arquivarQrCobranca(compra.id, charge.pixCopiaCola);
         return this.getById(compra.id, userId);
+    }
+    /**
+     * Arquiva o PNG do QR da cobrança no bucket privado e grava a KEY em
+     * pagamento_pix.qr_code_image_url — o QR exatamente como o comprador viu,
+     * congelado para auditoria. Best-effort: null/erro viram só log.
+     */
+    static async arquivarQrCobranca(compraId, copiaCola) {
+        if (!copiaCola)
+            return;
+        const key = await pixQrArquivoService_1.PixQrArquivoService.arquivar({ pasta: 'pagamentos', id: compraId, copiaCola });
+        if (!key)
+            return;
+        await prismaClient_1.prisma.pagamentoPix
+            .update({ where: { compra_id: compraId }, data: { qr_code_image_url: key } })
+            .catch((err) => console.error(`[CompraService] QR arquivado mas pointer não gravado (compra=${compraId}): ${err?.message}`));
     }
     /**
      * Freeze the payment split for one compra at purchase time.
@@ -985,6 +1015,9 @@ class CompraService {
             }
             return out;
         });
+        // createdIds segue a ordem de `plans` (um push por plano, na mesma
+        // iteração). Fora da transação, best-effort — ver arquivarQrCobranca.
+        await Promise.all(createdIds.map((id, i) => this.arquivarQrCobranca(id, plans[i]?.charge.pixCopiaCola)));
         return Promise.all(createdIds.map((id) => this.getById(id, userId)));
     }
     static async getById(id, userId) {
@@ -1074,6 +1107,7 @@ class CompraService {
                 timestamp: true,
                 frete_metodo: true,
                 frete_valor: true,
+                frete_comprovante_imagem_id: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, bairro: true, localidade: true, uf: true, nome: true } },
                 _count: { select: { itens: true } },
             },
@@ -1096,6 +1130,8 @@ class CompraService {
                 : null,
             frete_metodo: r.frete_metodo,
             frete_valor: (0, marketplaceUtils_1.decToNum)(r.frete_valor),
+            // Correios: o recibo da postagem já está no pedido? (a baixa exige)
+            comprovante_postagem: !!r.frete_comprovante_imagem_id,
             itens_count: r._count.itens,
         }));
     }
@@ -1285,9 +1321,10 @@ class CompraService {
     }
     static async marcarEntregue(id, userId, rastreio = null, custoFrete = null) {
         // Código de rastreio (método correios, onde a baixa = postado).
-        // Opcional — nem toda postagem sai com o código em mãos. Validado
-        // ANTES da transição: código inválido não pode deixar o pedido
-        // marcado entregue com o erro voltando pro cliente.
+        // Obrigatório no Correios (junto com o valor pago e o recibo — ver
+        // abaixo); o formato é validado ANTES da transição: código inválido
+        // não pode deixar o pedido marcado entregue com o erro voltando pro
+        // cliente.
         const codigo = (rastreio ?? '').trim().toUpperCase();
         if (codigo && (codigo.length > 30 || !/^[A-Z0-9]+$/.test(codigo))) {
             throw new errorHandler_1.ValidationError('Código de rastreio inválido — use só letras e números (ex.: AA123456789BR)');
@@ -1304,6 +1341,28 @@ class CompraService {
             custo = Math.round(custo * 100) / 100;
         }
         await this.assertPodeEntregar(id, userId);
+        // Correios: a baixa é a POSTAGEM, e a postagem só fecha com a conta
+        // completa — o código de rastreio (a resposta ao comprador para "cadê
+        // meu pedido?"), o valor pago no balcão (agora ou já gravado) e o
+        // recibo anexado ao pedido (POST /frete-comprovante/arquivo, antes
+        // desta chamada). Sem os três, o Histórico ficaria com uma postagem
+        // sem rastro nem prova do que saiu do caixa. Validado ANTES da
+        // transição.
+        const atual = await prismaClient_1.prisma.compra.findUnique({
+            where: { id },
+            select: { frete_metodo: true, frete_rastreio: true, frete_custo_real: true, frete_comprovante_imagem_id: true },
+        });
+        if (atual?.frete_metodo === 'correios') {
+            if (!codigo && !atual.frete_rastreio) {
+                throw new errorHandler_1.ValidationError('Informe o código de rastreio dos Correios para registrar a postagem');
+            }
+            if (custo == null && atual.frete_custo_real == null) {
+                throw new errorHandler_1.ValidationError('Informe quanto você pagou nos Correios para registrar a postagem');
+            }
+            if (!atual.frete_comprovante_imagem_id) {
+                throw new errorHandler_1.ValidationError('Anexe o comprovante dos Correios (recibo da postagem) para registrar a postagem');
+            }
+        }
         await this.transicionar(id, 'entregue', 'entregar', userId);
         if (codigo || custo != null) {
             await prismaClient_1.prisma.compra.update({
@@ -2045,6 +2104,35 @@ class CompraService {
             contentLength: obj.contentLength ?? (img.file_size != null ? Number(img.file_size) : undefined),
             isPdf,
         };
+    }
+    /**
+     * PNG do QR da cobrança arquivado no bucket privado (auditoria), pelo
+     * proxy autenticado. Mesma autorização do comprovante: comprador ou
+     * seller party. 404 quando a compra não teve QR arquivado (bucket ausente
+     * na criação, ou falha de upload) — o copia-e-cola em texto continua no
+     * payload do pedido.
+     */
+    static async getQrCodeArquivo(compraId, userId) {
+        const c = await prismaClient_1.prisma.compra.findUnique({
+            where: { id: compraId },
+            select: {
+                id: true,
+                usuario_comprador_id: true,
+                usuario_vendedor_id: true,
+                grupo_vendedor_id: true,
+                pagamento: { select: { qr_code_image_url: true } },
+            },
+        });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
+        if (c.usuario_comprador_id !== userId && !(await this.isSellerParty(c, userId))) {
+            throw new errorHandler_1.ForbiddenError('Você não tem acesso a este pedido');
+        }
+        const key = c.pagamento?.qr_code_image_url;
+        if (!key)
+            throw new errorHandler_1.NotFoundError('QR Code arquivado');
+        console.log(`[CompraService] QR arquivado servido: compra=${compraId} leitor=${userId}`);
+        return pixQrArquivoService_1.PixQrArquivoService.ler(key);
     }
     /**
      * Baixa MANUAL de um pagamento (PAGAMENTO_MANUAL=true): o comprador pagou

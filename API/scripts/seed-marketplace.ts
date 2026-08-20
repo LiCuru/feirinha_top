@@ -61,6 +61,14 @@
  *     banco_de_dados/migracao_entrega_permissoes.sql (a fase avisa e pula
  *     se faltar). O frete local do grupo sobe para R$ 8 para o "a repassar"
  *     do resumo ter valor.
+ *   • Postagens Correios (2026-08-18) — material para testar o recibo da
+ *     postagem: 4 pedidos do grupo por Correios ainda POR POSTAR na fila de
+ *     Nossas entregas (um em cada etapa: pago / separado / conferido — o
+ *     entregador dá a baixa informando o valor pago no balcão e anexando o
+ *     comprovante — obrigatório no Correios), mais 3 postagens já
+ *     concluídas no Histórico com recibo (imagem e PDF). Toda baixa Correios
+ *     do seed anexa um recibo antes (a baixa exige). Idempotente: pula se
+ *     algum pedido do grupo já tem recibo.
  *   • Horários — working hours on sellers/grupos: Maria seg–sáb 06:00–12:00
  *     and Ana every day 07:00–19:00 (pedidos), the Associação seg–sex
  *     08:00–18:00; José and the Rede have none, so their listings show around
@@ -304,6 +312,7 @@ const counters = {
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
     comprovantes: 0, baixas_manuais: 0, pix_expirados: 0, custos_postagem: 0,
     entregas_historico: 0, repasses_pendencias: 0, repasses_lotes: 0,
+    postagens_por_postar: 0, recibos_postagem: 0,
     reviews_produto: 0, reviews_vendedor: 0, comentarios: 0,
     chats: 0, mensagens: 0,
     grupos: 0, grupo_grants: 0, grupo_lancamentos: 0,
@@ -1346,8 +1355,12 @@ async function advanceOrder(compraId: string, pixTxid: string | null, opts: {
     await CompraService.marcarConferido(compraId, opts.sellerId);
     if (opts.target === 'conferido') { counters.compras_conferido++; return compraId; }
 
-    if (opts.custoCorreios != null) counters.custos_postagem++;
-    await CompraService.marcarEntregue(compraId, opts.sellerId, null, opts.custoCorreios ?? null);
+    if (opts.custoCorreios != null) {
+        counters.custos_postagem++;
+        // Correios: a baixa exige rastreio + valor + recibo da postagem.
+        await anexarReciboPostagemSeed(compraId, opts.sellerId);
+    }
+    await CompraService.marcarEntregue(compraId, opts.sellerId, opts.custoCorreios != null ? rastreioSeed() : null, opts.custoCorreios ?? null);
     if (opts.target === 'entregue') { counters.compras_entregue++; return compraId; }
 
     if (opts.target === 'entregue_nao_recebi') {
@@ -1414,6 +1427,52 @@ function custoPostagemDe(compra: any): number | null {
     const frete = compra?.frete;
     if (frete?.metodo !== 'correios' || !frete?.valor) return null;
     return Math.round(Number(frete.valor) * 0.92 * 100) / 100;
+}
+
+/**
+ * Recibo de postagem "de mentira" para o seed: um SVG data-URI com o
+ * carimbo dos Correios (imagem) ou um PDF mínimo (o caminho "baixar PDF" do
+ * visor). Vira uma linha de `imagem` do entregador — como o upload real,
+ * mas sem bucket: `resolveArquivoPrivado` entende data-URI e serve os bytes.
+ */
+function reciboPostagemDataUri(kind: 'imagem' | 'pdf', valor: number, rastreio: string): string {
+    // imagem.imagem_url é VARCHAR(500): os dois cabem com folga só se forem
+    // mínimos — um SVG de 60×40 e um PDF de uma página em branco.
+    if (kind === 'pdf') {
+        const pdf = '%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>';
+        return `data:application/pdf;base64,${Buffer.from(pdf, 'latin1').toString('base64')}`;
+    }
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'><rect width='60' height='40' fill='#fdf6e3'/><text x='30' y='16' font-size='8' text-anchor='middle' fill='#0a3d91'>CORREIOS</text><text x='30' y='32' font-size='7' text-anchor='middle'>R$ ${valor.toFixed(2).replace('.', ',')}</text></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * Anexa o recibo da postagem a um pedido Correios ANTES da baixa — a baixa
+ * exige o recibo (marcarEntregue recusa postagem sem comprovante), então todo
+ * caminho do seed que entrega um pedido Correios passa por aqui. Vira uma
+ * linha de `imagem` do entregador (data-URI, sem bucket) presa ao pedido via
+ * o mesmo service do upload real. `kind: 'pdf'` cobre o caminho "baixar PDF"
+ * do visor. Reenviar substitui — é assim que o seed troca imagem por PDF.
+ */
+/** Código de rastreio "de mentira" no formato dos Correios (AA + 9 dígitos + BR). */
+function rastreioSeed(): string {
+    return 'AA' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0') + 'BR';
+}
+
+async function anexarReciboPostagemSeed(compraId: string, entregadorId: string, kind: 'imagem' | 'pdf' = 'imagem', rastreio: string | null = null): Promise<void> {
+    const c = await prisma.compra.findUnique({ where: { id: compraId }, select: { frete_valor: true, frete_custo_real: true } });
+    const valor = Number(c?.frete_custo_real ?? (c?.frete_valor != null ? Number(c.frete_valor) * 0.92 : 0));
+    if (rastreio) await prisma.compra.update({ where: { id: compraId }, data: { frete_rastreio: rastreio } });
+    const img = await prisma.imagem.create({
+        data: {
+            imagem_url: reciboPostagemDataUri(kind, Math.round(valor * 100) / 100, rastreio ?? 'AA000000000BR'),
+            uploaded_by: entregadorId,
+            mime_type: kind === 'pdf' ? 'application/pdf' : 'image/svg+xml',
+            approved: true,
+        },
+    });
+    await CompraService.anexarComprovanteFrete(compraId, entregadorId, img.id);
+    counters.recibos_postagem++;
 }
 
 /**
@@ -1841,8 +1900,12 @@ async function seedEntregaHistorica(opts: {
     // Postagem correios com o custo de balcão informado — dados do card de
     // Frete também na lente do grupo.
     const custoHistorico = custoPostagemDe(compra);
-    if (custoHistorico != null) counters.custos_postagem++;
-    await CompraService.marcarEntregue(compra.id, opts.entregadorId, null, custoHistorico);
+    if (custoHistorico != null) {
+        counters.custos_postagem++;
+        // Correios: a baixa exige rastreio + valor + recibo da postagem.
+        await anexarReciboPostagemSeed(compra.id, opts.entregadorId);
+    }
+    await CompraService.marcarEntregue(compra.id, opts.entregadorId, custoHistorico != null ? rastreioSeed() : null, custoHistorico);
     counters.compras_entregue++;
     counters.entregas_historico++;
 
@@ -2008,6 +2071,102 @@ async function seedEntregasHistorico(
         where: { compra_id: sistemaId, acao: 'entregar' },
         data: { ator_id: null },
     });
+}
+
+/**
+ * Material para testar o RECIBO DA POSTAGEM nos Correios, na Associação:
+ *
+ *   • FILA (Nossas entregas / workflow de Vendas): 4 pedidos por Correios
+ *     ainda por postar — Lia (Rolândia, fora da área) e Pedro (na cidade, mas
+ *     escolheu Correios) — um em cada etapa: pago, pago, separado, conferido.
+ *     É onde a Duda (entrega_correios / entregar) ou a Maria dá a baixa,
+ *     informa quanto pagou no balcão e anexa o recibo.
+ *   • HISTÓRICO: 3 postagens já feitas pela Duda com o valor pago no balcão
+ *     e recibo anexado (duas imagens, um PDF: os dois caminhos do visor). A
+ *     baixa Correios EXIGE o recibo, então toda postagem do seed tem um; o
+ *     botão "Anexar comprovante" do Histórico só aparece em pedidos legados.
+ *
+ * Idempotente: pula se algum pedido do grupo já tem recibo de postagem.
+ */
+async function seedPostagensCorreios(
+    ids: { maria: string; duda: string; pedro: string; lia: string },
+    enderecos: { pedroEndereco: string; liaEndereco: string },
+): Promise<void> {
+    const { maria, duda, pedro, lia } = ids;
+    const { pedroEndereco, liaEndereco } = enderecos;
+
+    const grupoNome = await prisma.grupoNome.findFirst({ where: { nome: GRUPO_NOME }, select: { grupo_id: true } });
+    if (!grupoNome) { substep('Associação não existe — pulando as postagens'); return; }
+    const grupoId = grupoNome.grupo_id;
+
+    const jaTem = await prisma.compra.count({
+        where: { grupo_vendedor_id: grupoId, frete_metodo: 'correios', frete_comprovante_imagem_id: { not: null } },
+    });
+    if (jaTem > 0) { substep('postagens Correios já semeadas — pulando'); return; }
+
+    const farinha = await anuncioDoGrupo(grupoId, 'Farinha de Mandioca Artesanal (1kg)');
+    if (!farinha) { substep('anúncio enviável do grupo não encontrado — pulando as postagens'); return; }
+    const tipoFarinha = await defaultTipoId(farinha);
+
+    // Estoque: as fases anteriores já venderam quase toda a farinha (30 un.);
+    // repõe o que faltar para as 11 unidades desta fase — o mesmo "mintar
+    // unidades disponíveis" da reposição de estoque no app.
+    const PRECISA = 12;
+    const disponiveis = await prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: tipoFarinha, status: 'disponivel' } });
+    if (disponiveis < PRECISA) {
+        substep(`repondo estoque da farinha (+${PRECISA - disponiveis} un.)…`);
+        await prisma.produtoUnidade.createMany({
+            data: Array.from({ length: PRECISA - disponiveis }, () => ({
+                produto_unidade_tipo_id: tipoFarinha, status: 'disponivel', created_by: maria,
+            })),
+        });
+    }
+
+    // Quem posta: a Duda, se tem o grant (fase de entregas rodou); senão a
+    // própria Maria (seller party). Sem isso o anexo cai no 403 do service.
+    const dudaPosta = (await prisma.grupoUsuarioFuncionalidadeAcesso.count({
+        where: { grupo_id: grupoId, usuario_id: duda, funcionalidade: { funcionalidade: 'entrega_correios' } },
+    })) > 0;
+    const entregador = dudaPosta ? duda : maria;
+
+    // ── Fila: por postar, um em cada etapa ──────────────────────────────────
+    // Guarda própria: uma run interrompida entre a fila e o histórico não pode
+    // duplicar a fila na re-execução (a guarda da fase só vê recibos).
+    const filaJa = await prisma.compra.count({
+        where: { grupo_vendedor_id: grupoId, frete_metodo: 'correios', status: { in: ['pago', 'separado', 'conferido'] } },
+    });
+    if (filaJa >= 4) {
+        substep(`fila de Correios por postar (já tem ${filaJa})`);
+    } else {
+    substep('4 pedidos por Correios ainda por postar (pago ×2, separado, conferido)…');
+    const porPostar = async (buyerId: string, enderecoId: string, quantidade: number, ate: 'pago' | 'separado' | 'conferido') => {
+        const compras = await CompraService.createFromCart(buyerId, [{ produto_unidade_tipo_id: tipoFarinha, quantidade }], enderecoId, [
+            { usuario_vendedor_id: null, grupo_vendedor_id: grupoId, metodo: 'correios' },
+        ]);
+        const compra = compras[0];
+        await CompraService.handleWebhook({
+            pix: [{ txid: compra.pix!.txid, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }],
+        });
+        if (ate === 'separado' || ate === 'conferido') await CompraService.marcarSeparado(compra.id, maria);
+        if (ate === 'conferido') await CompraService.marcarConferido(compra.id, maria);
+        counters.postagens_por_postar++;
+        return compra.id;
+    };
+    await porPostar(lia,   liaEndereco,   1, 'pago');
+    await porPostar(pedro, pedroEndereco, 2, 'pago');
+    await porPostar(lia,   liaEndereco,   3, 'separado');
+    await porPostar(pedro, pedroEndereco, 1, 'conferido');
+    }
+
+    // ── Histórico: já postadas, com recibo (imagem e PDF) ────────────────────
+    // O recibo entra pela própria seedEntregaHistorica (a baixa exige); aqui
+    // só o rastreio e, na segunda, a troca por PDF — o outro caminho do visor.
+    substep('3 postagens concluídas com recibo (2 imagens, 1 PDF)…');
+    const p1 = await seedEntregaHistorica({ grupoId, buyerId: lia,   enderecoId: liaEndereco,   itens: [{ produtoId: farinha, quantidade: 2 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: entregador, diasAtras: 1 });
+    await prisma.compra.update({ where: { id: p1 }, data: { frete_rastreio: 'AA123456789BR' } });
+    const p2 = await seedEntregaHistorica({ grupoId, buyerId: pedro, enderecoId: pedroEndereco, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: entregador, diasAtras: 4 });
+    await anexarReciboPostagemSeed(p2, entregador, 'pdf', 'AA987654321BR');
+    await seedEntregaHistorica({ grupoId, buyerId: lia, enderecoId: liaEndereco, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: entregador, diasAtras: 9 });
 }
 
 /** O anúncio do grupo com este título (o mais recente, se houver homônimos). */
@@ -2698,6 +2857,17 @@ async function main(): Promise<void> {
         { pedroEndereco, liaEndereco },
     );
 
+    // ── Fase postagens Correios — fila por postar + recibos no histórico ────
+    // Depois das entregas (a Duda já tem entrega_correios / entregar) e antes
+    // do bail, com guarda própria (pula se algum pedido do grupo já tem
+    // recibo). Material do recibo da postagem: baixa com valor + comprovante
+    // na fila, e visor/anexo tardio no Histórico.
+    step('Fase postagens: pedidos por Correios por postar + recibos no histórico…');
+    await seedPostagensCorreios(
+        { maria, pedro, lia, duda: byEmail['duda.entregadora@example.com'] },
+        { pedroEndereco, liaEndereco },
+    );
+
     // ── Fase repasses do grupo ──────────────────────────────────────────────
     // Depois das entregas (reusa os mesmos anúncios e entregadores) e antes do
     // bail, com guarda própria: pendências para o admin pagar + lotes pagos
@@ -3058,6 +3228,8 @@ function printSummary(): void {
     console.log( '    frete (card do Gastos):');
     console.log(`       custos de postagem   : ${counters.custos_postagem}  (informados na baixa correios; recebido = fretes cobrados + entrega local da Maria a R$ 5)`);
     console.log(`    histórico de entregas   : ${counters.entregas_historico}  (Carlos/Duda/Rafa + Maria + sistema, hoje → ~40d atrás)`);
+    console.log(`    postagens por postar    : ${counters.postagens_por_postar}  (Correios na fila de Nossas entregas: pago/separado/conferido)`);
+    console.log(`    recibos de postagem     : ${counters.recibos_postagem}  (comprovantes dos Correios anexados antes de cada baixa; imagem + PDF)`);
     console.log(`    avaliações de produto   : ${counters.reviews_produto}`);
     console.log(`    avaliações de vendedor  : ${counters.reviews_vendedor}`);
     console.log(`    comentários em review   : ${counters.comentarios}`);

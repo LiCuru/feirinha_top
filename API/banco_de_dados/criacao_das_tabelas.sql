@@ -2058,7 +2058,8 @@ CREATE TABLE compra (
     frete_servico VARCHAR(30),
     frete_prazo_dias INTEGER,
     -- Código de rastreio dos Correios, informado por quem posta ao dar baixa
-    -- (método correios, onde 'entregar' = postado). NULL nos outros métodos.
+    -- (método correios, onde 'entregar' = postado) — obrigatório na baixa,
+    -- junto com o valor pago e o recibo. NULL nos outros métodos.
     frete_rastreio VARCHAR(30),
     -- Quanto o vendedor pagou nos Correios ao postar (método correios),
     -- informado na baixa da entrega. Card de Frete do Gastos — fora dos
@@ -2187,6 +2188,8 @@ CREATE TABLE pagamento_pix (
 COMMENT ON TABLE pagamento_pix IS 'PIX payment details with webhook integration and payment splits';
 COMMENT ON COLUMN pagamento_pix.comprovante_imagem_id IS 'Comprovante do Pix anexado pelo comprador (modo manual). FK para imagem, sem relação Prisma — resolvida no service.';
 COMMENT ON COLUMN pagamento_pix.comprovante_enviado_em IS 'Quando o comprador anexou (ou substituiu) o comprovante.';
+COMMENT ON COLUMN pagamento_pix.qr_code_text IS 'Copia-e-cola (BR Code) da cobrança — artefato canônico, imutável após a criação.';
+COMMENT ON COLUMN pagamento_pix.qr_code_image_url IS 'KEY (não URL) do PNG do QR no bucket PRIVADO (qrcodes/pagamentos/), arquivado na criação da cobrança para auditoria; leitura só via proxy autenticado. NULL se o bucket não estava configurado ou o upload falhou.';
 COMMENT ON COLUMN pagamento_pix.txid IS 'PIX transaction ID from payment provider';
 COMMENT ON COLUMN pagamento_pix.end_to_end_id IS 'PIX end-to-end transaction identifier';
 COMMENT ON COLUMN pagamento_pix.splits IS 'JSON object containing payment split details for marketplace commission';
@@ -5104,8 +5107,16 @@ CREATE TABLE grupo_repasse_lote (
     pago_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     confirmado_em TIMESTAMP(3),
     papel VARCHAR(20) NOT NULL DEFAULT 'produtor'
-        CHECK (papel IN ('produtor', 'entrega'))
+        CHECK (papel IN ('produtor', 'entrega')),
+    -- Auditoria do Pix do lote: copia-e-cola gerado no ato do pagamento e a
+    -- KEY do PNG do QR no bucket privado (qrcodes/repasses/). Nulos quando o
+    -- favorecido não tinha chave Pix ou o upload falhou (best-effort).
+    qr_code_text TEXT,
+    qr_code_key VARCHAR(500)
 );
+
+COMMENT ON COLUMN grupo_repasse_lote.qr_code_text IS 'Copia-e-cola Pix gerado para este lote no ato do pagamento (auditoria).';
+COMMENT ON COLUMN grupo_repasse_lote.qr_code_key IS 'KEY do PNG do QR no bucket PRIVADO (qrcodes/repasses/); leitura só via proxy autenticado.';
 
 CREATE INDEX idx_grupo_repasse_lote_grupo ON grupo_repasse_lote (grupo_id, pago_em DESC);
 CREATE INDEX idx_grupo_repasse_lote_produtor ON grupo_repasse_lote (produtor_id, confirmado_em);

@@ -535,6 +535,28 @@ export const baixarComprovanteCompra = async (req: Request, res: Response): Prom
   } catch (e) { handleServiceError(e, res); }
 };
 
+/**
+ * PNG do QR da cobrança, arquivado no bucket privado na criação do pedido
+ * (auditoria: o QR exatamente como o comprador viu). Mesma autorização do
+ * comprovante (comprador ou seller party), no service. Cache privado.
+ */
+export const baixarQrCodeCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const arquivo = await CompraService.getQrCodeArquivo(req.params.compraId, userId);
+    res.setHeader('Content-Type', arquivo.contentType);
+    if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+    res.setHeader('Content-Disposition', 'inline; filename="qrcode-pix.png"');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    arquivo.body.on('error', (err: Error) => {
+      console.error('[baixarQrCodeCompra] stream error:', err.message);
+      if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o QR Code do armazenamento' });
+      else res.destroy(err);
+    });
+    arquivo.body.pipe(res);
+  } catch (e) { handleServiceError(e, res); }
+};
+
 // ── Repasse grupo→produtor (rateio do Pix manual) ───────────────────────────
 // Autorização inteira no service: financeiro/visualizar|gerenciar no grupo
 // para o lado do admin; só o produtor favorecido confirma.
@@ -633,6 +655,25 @@ export const baixarComprovanteRepasse = async (req: Request, res: Response): Pro
       else res.destroy(err);
     });
     arquivo.body!.pipe(res);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** PNG do QR do lote de repasse, arquivado no ato do pagamento (auditoria).
+ *  Produtor favorecido ou financeiro/visualizar no grupo — checado no service. */
+export const baixarQrCodeRepasse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const arquivo = await GrupoRepasseService.qrCodeArquivo(req.params.loteId, userId);
+    res.setHeader('Content-Type', arquivo.contentType);
+    if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+    res.setHeader('Content-Disposition', 'inline; filename="qrcode-repasse.png"');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    arquivo.body.on('error', (err: Error) => {
+      console.error('[baixarQrCodeRepasse] stream error:', err.message);
+      if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o QR Code do armazenamento' });
+      else res.destroy(err);
+    });
+    arquivo.body.pipe(res);
   } catch (e) { handleServiceError(e, res); }
 };
 

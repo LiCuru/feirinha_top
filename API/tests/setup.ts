@@ -7,9 +7,29 @@ import { prisma } from './testPrismaClient';
 // We disconnect BOTH here so every suite cleans up its own pool, regardless
 // of which prisma it imported.
 import { prisma as srcPrisma } from '../src/prismaClient';
-import { afterAll } from '@jest/globals';
+import { afterAll, jest } from '@jest/globals';
 import bcrypt from 'bcrypt';
 import { SecureSessionService } from '../src/services/auth/sessionServiceSecure';
+
+// Object storage NUNCA sai para a rede nos testes. O .env.test tem chaves
+// falsas de Spaces (SpacesService.isConfigured() === true), e o checkout
+// agora arquiva o PNG do QR Pix no bucket privado (PixQrArquivoService) —
+// sem este mock cada compra de teste faria uma chamada real ao endpoint da
+// DigitalOcean com credenciais inválidas (NoSuchBucket; lenta e com retries
+// em CI sem egress). Mock no nível do SDK, não do SpacesService, para o
+// serviço rodar inteiro (keys, pastas, buckets) sem I/O — mesmo padrão de
+// tests/images.test.ts, que sobrepõe com o mock próprio dele quando precisa
+// inspecionar as chamadas.
+jest.mock('@aws-sdk/client-s3', () => {
+  class Cmd { input: any; constructor(input: any) { this.input = input; } }
+  return {
+    S3Client: class { async send(_cmd: any) { return { $metadata: { httpStatusCode: 200 } }; } },
+    PutObjectCommand: Cmd,
+    GetObjectCommand: Cmd,
+    DeleteObjectCommand: Cmd,
+    HeadObjectCommand: Cmd,
+  };
+});
 
 // Schema is applied by pretest.sh via banco_de_dados/criacao_das_tabelas.sql before
 // any test run. No patching needed here.

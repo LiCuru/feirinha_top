@@ -155,6 +155,46 @@ comprovantes, teria distribuído tokens de upload que nem funcionam para
 ler. Agora assina `GetObjectCommand`, que é o que a documentação dele sempre
 disse.
 
+## Vizinho de cofre: os QR Codes Pix arquivados (2026-08-19)
+
+O mesmo bucket privado guarda uma segunda família de objetos, na pasta
+`qrcodes/` — o **PNG do QR Pix exatamente como foi gerado** em cada momento
+em que dinheiro pediu para andar:
+
+| Momento | Pasta / nome | Pointer no banco |
+|---|---|---|
+| Checkout (compra direta e carrinho; modo manual e Efí) | `qrcodes/pagamentos/compra-<compra_id>.png` | `pagamento_pix.qr_code_image_url` (é a **key**, apesar do nome) |
+| Lote de repasse grupo→produtor/entregador | `qrcodes/repasses/lote-<lote_id>.png` | `grupo_repasse_lote.qr_code_key` (+ `qr_code_text`, o copia-e-cola do lote, que antes não era persistido) |
+
+Por quê, se o copia-e-cola em texto já estava no banco e o QR é só a
+renderização dele? Porque auditoria é "o que a pessoa viu", não "o que dá
+para reconstruir": biblioteca de QR, chave do favorecido e código mudam; o
+arquivo congelado não. O texto continua sendo o artefato canônico — a imagem
+é a prova visual, e é **best-effort por desenho**: bucket fora do ar ou não
+configurado vira `null` no pointer e um log `[PixQrArquivo] FALHA ...` —
+nunca derruba o checkout nem o registro do repasse. Cada arquivamento bem
+sucedido loga `[PixQrArquivo] QR arquivado para auditoria: ... key=...`.
+
+Os mesmos princípios acima valem: key, não URL; leitura só pelo proxy
+autenticado, com a mesma lista de convidados do comprovante correspondente;
+cada leitura logada.
+
+```
+GET /auth/compras/:compraId/qrcode/arquivo          # comprador ou seller party
+GET /auth/repasses-lote/:loteId/qrcode/arquivo      # produtor favorecido ou financeiro/visualizar
+```
+
+Os payloads só sinalizam a existência (`pix.qr_code_arquivado`,
+`lote.qr_code_arquivado`); 404 quando não há arquivo. O que NÃO se arquiva:
+o QR da tela de **pendências** do grupo (é um preview regenerado a cada
+visita, com os mesmos insumos que o lote congela na hora do pagamento) e os
+repasses da **plataforma** (`/financeiro`), que não geram QR nenhum — o admin
+paga por Envio Pix da Efí ou registra o pagamento feito por fora.
+
+Serviço: `API/src/services/marketplace/pixQrArquivoService.ts`. Migração:
+`API/banco_de_dados/migracao_qrcode_auditoria.sql` (duas colunas novas no
+lote; em `pagamento_pix` a coluna já existia, só ganha uso).
+
 ## O modelo mental para levar
 
 > Arquivo público é **endereço**: quem tem o endereço, entra.

@@ -658,6 +658,9 @@ taskRouter.post('/auth/repasses-lote/:loteId/confirmar', ...A, marketplace_contr
 taskRouter.post('/auth/repasses-lote/:loteId/comprovante/:comprovanteId/rejeitar', ...A, marketplace_controllers_1.rejeitarComprovanteRepasse);
 taskRouter.get('/auth/repasses-lote/meus', ...A, marketplace_controllers_1.meusRepasses);
 taskRouter.get('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A, marketplace_controllers_1.baixarComprovanteRepasse);
+// QR do lote arquivado no ato do pagamento (auditoria) — produtor favorecido
+// ou financeiro/visualizar no grupo.
+taskRouter.get('/auth/repasses-lote/:loteId/qrcode/arquivo', ...A, marketplace_controllers_1.baixarQrCodeRepasse);
 taskRouter.get('/auth/grupo-vendedor/autorizacao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listGrupoVendedorAutorizacoes);
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveGrupoVendedorAutorizacao);
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectGrupoVendedorAutorizacao);
@@ -702,6 +705,9 @@ taskRouter.post('/auth/compras/:compraId/comprovante/arquivo', ...A, uploadImage
 // Leitura do comprovante: proxy autenticado (o objeto no bucket é privado e
 // não tem URL pública). Comprador ou seller party; streaming de imagem/PDF.
 taskRouter.get('/auth/compras/:compraId/comprovantes/:imagemId/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.comprovanteArquivoParams), marketplace_controllers_1.baixarComprovanteCompra);
+// QR da cobrança arquivado no bucket privado na criação do pedido (auditoria):
+// o PNG exatamente como o comprador viu. Comprador ou seller party.
+taskRouter.get('/auth/compras/:compraId/qrcode/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.baixarQrCodeCompra);
 // Web push (avisos no celular): assinatura por navegador. A chave pública
 // VAPID é dado público; assinar/remover exige sessão.
 taskRouter.get('/auth/push/vapid-key', ...A, push_controllers_1.getVapidKey);

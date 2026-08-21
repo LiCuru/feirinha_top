@@ -505,6 +505,9 @@ ProcessamentoService.summarySelect = {
     created_at: true,
     especie: { select: { id: true, nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
     colheita: { select: { id: true, data_colheita: true, descricao: true } },
+    // Nome mais recente do produto artesanal (histórico append-only) — usado
+    // como rótulo nas fabricações, que não têm espécie.
+    produto_artesanal: { select: { id: true, produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
     creator: { select: userProfileSelect_1.userProfileSelect },
     processamento_imagens: {
         where: { deleted: false },
@@ -534,6 +537,10 @@ ProcessamentoService.toSummary = (p) => ({
         id: p.colheita.id,
         data_colheita: p.colheita.data_colheita,
         descricao: p.colheita.descricao,
+    } : null,
+    produto_artesanal: p.produto_artesanal ? {
+        id: p.produto_artesanal.id,
+        nome: p.produto_artesanal.produto_nomes?.[0]?.nome ?? null,
     } : null,
     creator: (0, userProfileSelect_1.toUserProfile)(p.creator),
     imagem_url: p.processamento_imagens[0]?.imagem?.imagem_url ?? null,

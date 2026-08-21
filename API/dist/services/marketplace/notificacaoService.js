@@ -15,9 +15,27 @@ const pushService_1 = require("../infra/pushService");
  *    (deep-link no pedido em Compras feitas);
  *  - baixa_lembrete → resumo matinal do que segue aguardando confirmação.
  */
+// Mudanças de status do pedido (lado do comprador): toda etapa vira push e
+// abre Compras feitas com o pedido expandido + um modal explicando o que
+// aconteceu (`&evento=<tipo>` é lido pelo deep-link do Mercado).
+const compraEvento = (tipo) => (id) => (id ? `/mercado?compra=${id}&evento=${tipo}` : '/mercado?aba=compras');
 const PUSH_URLS = {
     comprovante_recebido: (id) => (id ? `/mercado?venda=${id}` : '/mercado?aba=vendas'),
-    pedido_pago: (id) => (id ? `/mercado?compra=${id}` : '/mercado?aba=compras'),
+    comprovante_recusado: (id) => (id ? `/mercado?compra=${id}` : '/mercado?aba=compras'),
+    // Vendedor: o Pix caiu (webhook ou baixa manual) — abre a venda.
+    pagamento_recebido: (id) => (id ? `/mercado?venda=${id}` : '/mercado?aba=vendas'),
+    pedido_pago: compraEvento('pedido_pago'),
+    pedido_separado: compraEvento('pedido_separado'),
+    pedido_conferido: compraEvento('pedido_conferido'),
+    pedido_entregue: compraEvento('pedido_entregue'),
+    pedido_revertido: compraEvento('pedido_revertido'),
+    pedido_cancelado: compraEvento('pedido_cancelado'),
+    pedido_reembolsado: compraEvento('pedido_reembolsado'),
+    reembolso_comprovante: compraEvento('reembolso_comprovante'),
+    // Vendedor: o comprador confirmou o reembolso — fecha o ciclo em Vendas.
+    reembolso_confirmado: (id) => (id ? `/mercado?venda=${id}` : '/mercado?aba=vendas'),
+    // Vendedor: o comprador contestou ("não recebi") — abre a venda.
+    reembolso_contestado: (id) => (id ? `/mercado?venda=${id}` : '/mercado?aba=vendas'),
     baixa_lembrete: () => '/mercado?aba=vendas',
     // Rateio grupo→produtor: repasses agora têm aba própria (/repasses). O
     // produtor confirma/recusa em "Meus repasses"; o admin gerencia em

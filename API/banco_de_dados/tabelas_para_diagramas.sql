@@ -1212,6 +1212,13 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. status is the curren
   frete_custo_real decimal(14,2) [note: 'O que foi PAGO no balcão dos Correios ao postar (método correios), informado na baixa. Card de Frete do Gastos + Histórico de entregas.']
   frete_comprovante_imagem_id uuid [ref: > imagem.id, note: 'Recibo da postagem nos Correios (imagem PRIVADA, pasta comprovantes), anexado por quem postou — junto com o valor ou depois, pelo Histórico. Um por pedido (reenviar substitui). Servido só pelo proxy autenticado.']
   frete_comprovante_em timestamp(3) [note: 'Quando o recibo da postagem foi anexado (o mais recente).']
+  reembolso_comprovante_imagem_id uuid [ref: > imagem.id, note: 'Comprovante da transferência de REEMBOLSO (modo manual: Pix devolvido por fora), anexado pelo vendedor. Imagem PRIVADA, proxy autenticado. Um por pedido (reenviar substitui e zera a confirmação).']
+  reembolso_comprovante_em timestamp(3) [note: 'Quando o comprovante do reembolso foi anexado.']
+  reembolso_confirmado_em timestamp(3) [note: 'Quando o comprador confirmou ter recebido o reembolso. Zerado se o comprovante for reenviado.']
+  reembolso_contestado_em timestamp(3) [note: 'Comprador contestou ("não recebi o reembolso"). Flag sobre reembolsado, não status novo. Zerado se o comprovante for reenviado ou ao confirmar.']
+  reembolso_contestado_nota varchar(500) [note: 'Nota do comprador na contestação.']
+  reembolso_e2e_id varchar(32) [note: 'Identificador Pix (E2E) da transferência do reembolso, informado pelo vendedor. Único entre compras; o comprador confere no extrato.']
+  reembolso_encerrado_auto boolean [not null, default: false, note: 'Confirmação estampada pela varredura: comprador não contestou no prazo.']
   liberacao_prevista timestamp(3) [note: 'Quando o repasse é liberado. Estampada na entrega: perecíveis → imediato; item não perecível → +7 dias (CDC art. 49). NULL = não entregue.']
 
   indexes {
@@ -1295,6 +1302,23 @@ Table pagamento_pix [headercolor: #E74C3C, note: 'PIX payment details with webho
     pix_status [name: 'idx_pagamento_pix_status']
     txid [name: 'idx_pagamento_pix_txid']
     end_to_end_id [name: 'idx_pagamento_pix_end_to_end_id']
+  }
+}
+
+Table pagamento_pix_comprovante [headercolor: #E74C3C, note: 'Histórico APPEND-ONLY dos comprovantes Pix anexados pelo comprador (modo manual). A linha vigente na baixa é a que o vendedor conferiu. pagamento_pix.comprovante_imagem_id aponta para a MAIS RECENTE.'] {
+  id uuid [pk, default: `gen_random_uuid()`]
+  pagamento_pix_id uuid [not null, ref: > pagamento_pix.id]
+  imagem_id uuid [ref: > imagem.id, note: 'Imagem PRIVADA, proxy autenticado. Apagar a imagem anula a referência, a linha fica.']
+  enviado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  rejeitado_em timestamp(3) [note: 'Vendedor marcou "não confere" (D37). Pedido segue pending; comprador reenvia (linha nova). Espelho de grupo_repasse_comprovante.']
+  rejeitado_por uuid [ref: > usuario.id]
+  motivo varchar(20) [note: 'valor_diferente | favorecido_errado | nao_esta_no_extrato | ilegivel | outro']
+  nota varchar(500) [note: 'Texto livre do vendedor na recusa (obrigatório em outro).']
+  e2e_id varchar(32) [note: 'Identificador Pix (E2E) do pagamento, informado pelo comprador. Único entre comprovantes e reembolsos — o vendedor procura no extrato.']
+
+  indexes {
+    (pagamento_pix_id, enviado_em) [name: 'idx_pagamento_pix_comprovante_pagamento']
+    e2e_id [name: 'pagamento_pix_comprovante_e2e_id_idx']
   }
 }
 

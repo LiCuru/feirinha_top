@@ -11,10 +11,12 @@ import { getDeviceInfo } from './api'
  * conexão pendurada não pode deixar o botão em loading eterno — o abort
  * devolve o controle à UI com um erro claro.
  */
-export function enviarComprovanteArquivo(compraId: string, file: File): Promise<Response> {
+export function enviarComprovanteArquivo(compraId: string, file: File, e2eId?: string | null): Promise<Response> {
   const auth = useAuthStore()
   const form = new FormData()
   form.append('file', file, file.name)
+  // E2E opcional (D37): o vendedor procura este código no extrato.
+  if (e2eId?.trim()) form.append('e2e_id', e2eId.trim())
   const di = getDeviceInfo()
   return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/comprovante/arquivo`, {
     method: 'POST',
@@ -86,4 +88,60 @@ export function enviarComprovanteFreteArquivo(compraId: string, file: File): Pro
 /** Erro de timeout do fetch acima — a UI diferencia "demorou demais" de outros erros. */
 export function ehTimeout(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'TimeoutError'
+}
+
+/** Mesmo upload multipart, para o COMPROVANTE DO REEMBOLSO (modo manual: o
+ *  vendedor devolve o Pix por fora e anexa a prova). Bucket privado; um por
+ *  pedido (reenviar substitui e zera a confirmação do comprador). */
+/** Identificador Pix (E2E) informado junto com o comprovante — opcional; o
+ *  servidor valida formato e rejeita reuso. Vai no multipart como `e2e_id`. */
+export function enviarComprovanteReembolsoArquivo(compraId: string, file: File, e2eId: string | null = null): Promise<Response> {
+  const auth = useAuthStore()
+  const form = new FormData()
+  form.append('file', file, file.name)
+  if (e2eId?.trim()) form.append('e2e_id', e2eId.trim())
+  const di = getDeviceInfo()
+  return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/reembolso-comprovante/arquivo`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.sessionToken}`,
+      'x-device-info': JSON.stringify({
+        user_agent: di.user_agent,
+        device_type: di.device_type,
+        screen_resolution: di.screen_resolution,
+        screen_color_depth: di.screen_color_depth,
+        pixel_ratio: di.pixel_ratio,
+      }),
+    },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  })
+}
+
+/** Reembolso pelo vendedor (ou aceite de devolução, que desemboca no mesmo
+ *  reembolso). Multipart com `file` = comprovante da transferência feita por
+ *  fora — no modo manual o servidor recusa sem ele; com PSP real é opcional.
+ *  Sem arquivo manda o multipart vazio mesmo (o servidor lê `file` ausente). */
+export function reembolsarComArquivo(compraId: string, file: File | null, aceiteDevolucao = false, e2eId: string | null = null): Promise<Response> {
+  const auth = useAuthStore()
+  const form = new FormData()
+  if (file) form.append('file', file, file.name)
+  if (file && e2eId?.trim()) form.append('e2e_id', e2eId.trim())
+  const di = getDeviceInfo()
+  const rota = aceiteDevolucao ? 'devolucao/aceitar' : 'reembolsar'
+  return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/${rota}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.sessionToken}`,
+      'x-device-info': JSON.stringify({
+        user_agent: di.user_agent,
+        device_type: di.device_type,
+        screen_resolution: di.screen_resolution,
+        screen_color_depth: di.screen_color_depth,
+        pixel_ratio: di.pixel_ratio,
+      }),
+    },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  })
 }

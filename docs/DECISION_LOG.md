@@ -254,6 +254,65 @@ Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   this. Ceiling by reputation, never purchasable, stays. Revisit only with
   pilot data on willingness to pay (risk #2 in ON_THE_ODDS). → MONETIZACAO.md
 
+## Trust & disputes — reembolso por fora (added 2026-08-21)
+
+- **D36 — Off-platform refunds get a contestation door, a timer and a cheap
+  signal — not an adjudication system.** The platform never holds the money
+  (manual Pix is permanent, D-monetização), so it cannot verify a seller's
+  refund receipt or a buyer's "it never arrived". It can make lying costly,
+  visible and **symmetric**, then hand genuine standoffs to the people and
+  institutions that can resolve them. Mechanisms (lean set, all built):
+  (1) buyer **"Não recebi o reembolso"** — a flag over `reembolsado`, not a new
+  status (mirror of `nao_entregue` over `entregue`): stock, repasse and
+  finanças don't move; seller/group is notified; a re-sent comprovante opens
+  a new round; confirming closes it. (2) **Silence never hurts the seller**:
+  un-contested, un-confirmed refunds auto-close after
+  `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS` (7); only an active contestation
+  holds the cycle open. (3) Optional **Pix E2E id** on the comprovante —
+  format-checked, rejected if reused across any order or original payment;
+  the buyer checks it in their bank app, the server proves nothing. (4)
+  **Visibility only**: contested badge on the Vendas card (so the group lens
+  sees it for free), `contestar_reembolso`/`encerrar_reembolso` events in the
+  histórico, and a read-only "Reembolsos contestados" tab in the security
+  dashboard showing per-side counts over the period — the pattern is the
+  signal, not the single case. Rejected: a `reembolso_contestado` status,
+  operator arbitration, auto-blocking, buyer extrato upload, receipt OCR (the
+  structural fix is Efí split, already modelled). Reputation isn't built yet;
+  the events are its future source. ToS line ("platform doesn't hold the
+  money; disputes go to the bank's Pix MED and consumidor.gov.br") → 2027
+  ToS/LGPD list. → REEMBOLSO_CONTESTACAO.md
+- **D37 — The buyer's Pix comprovante gets a symmetric "não confere" door;
+  the extrato stays the only truth.** In manual mode the seller today can
+  only confirm or cancel a pending order — there is no way to say "this
+  receipt is not in my extrato", so a doctored/wrong screenshot either stalls
+  the order forever (while `baixa_lembrete` nags the seller as if they had
+  merely forgotten) or ends in a reasonless cancel that an honest mis-uploader
+  reads as ghosting. Decided: mirror the repasse precedent
+  (`GrupoRepasseComprovante.rejeitado_em/rejeitado_por/motivo`,
+  `GrupoRepasseService.rejeitarComprovante`) on `pagamento_pix_comprovante`.
+  (1) Seller marks the **specific** comprovante as `nao_confere` with a canned
+  motivo (valor diferente / favorecido errado / não está no extrato /
+  ilegível); order stays `pending`, buyer is notified and re-sends
+  (append-only — the rejected one stays on record). (2) The reminder sweep
+  goes quiet for that order until a comprovante **newer than the last
+  rejection** arrives — doing the right thing must not be punished. (3)
+  **Hostage stock closes**: a pending order whose latest comprovante is
+  rejected and gets no new one in `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`
+  (48) is auto-cancelled with a reason, releasing reserved units; `cancelar`
+  gains a `motivo` so the buyer's notification is never bare. (4) Optional
+  **E2E id** on the buyer's comprovante — same VARCHAR(32)+index as the
+  refund leg (D36), checked only for format and reuse; it turns "it's not in
+  my extrato" into a concrete lookup. (5) **Record, don't adjudicate**: the
+  rejection rows become a per-buyer counter in the security dashboard
+  ("comprovantes recusados por comprador / por vendedor", read-only) — a
+  buyer rejected across several sellers is the classic fake-receipt con, and
+  surfacing the pattern is the only enforcement that scales. Rejected: OCR /
+  bank-statement upload / operator arbitration / auto-block (structural fix =
+  Efí split). Copy rule everywhere: the comprovante is a **claim**, the
+  extrato is the **proof**; no extrato, no shipment. ToS items →
+  TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md. **Built same day** (all five
+  mechanisms + dashboard tab + tests). → COMPROVANTE_PIX_RECUSA.md
+
 ## Code shipped during these sessions
 
 - **D27 — PWA manifest + icons** added (`frontend/public/manifest.webmanifest`,

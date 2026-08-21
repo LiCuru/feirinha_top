@@ -2071,6 +2071,18 @@ CREATE TABLE compra (
     -- pelo proxy autenticado; FK abaixo (SET NULL), sem relação no Prisma.
     frete_comprovante_imagem_id UUID,
     frete_comprovante_em TIMESTAMP(3),
+    -- Reembolso por fora (modo manual): comprovante do vendedor + confirmação
+    -- do comprador (ver compraService.anexarComprovanteReembolso).
+    reembolso_comprovante_imagem_id UUID,
+    reembolso_comprovante_em TIMESTAMP(3),
+    reembolso_confirmado_em TIMESTAMP(3),
+    -- Contestação ("não recebi") — flag sobre 'reembolsado', não status novo.
+    -- Reenviar o comprovante zera; confirmar encerra. E2E = identificador
+    -- Pix informado pelo vendedor (único entre compras, índice abaixo).
+    reembolso_contestado_em TIMESTAMP(3),
+    reembolso_contestado_nota VARCHAR(500),
+    reembolso_e2e_id VARCHAR(32),
+    reembolso_encerrado_auto BOOLEAN NOT NULL DEFAULT FALSE,
     -- Quando o repasse ao vendedor/grupo é liberado. Estampada na CONFIRMAÇÃO
     -- DE ENTREGA: pedido só de perecíveis → imediato (CDC art. 49 não alcança
     -- perecíveis); qualquer item não perecível → entrega + 7 dias corridos
@@ -2081,6 +2093,10 @@ CREATE TABLE compra (
 
 COMMENT ON TABLE compra IS 'Customer orders. Current state is `status` (denormalized cache); the full who/when transition history — including reverts — lives in compra_status_evento.';
 COMMENT ON COLUMN compra.status IS 'Current order status (cache of the latest compra_status_evento): pending, pago, separado, conferido, entregue, devolucao_solicitada (arrependimento CDC art. 49 em análise), cancelado, reembolsado.';
+COMMENT ON COLUMN compra.reembolso_contestado_em IS 'Comprador contestou ("não recebi o reembolso"). Zerado se o comprovante for reenviado ou ao confirmar.';
+COMMENT ON COLUMN compra.reembolso_contestado_nota IS 'Nota do comprador na contestação.';
+COMMENT ON COLUMN compra.reembolso_e2e_id IS 'Identificador Pix (E2E) da transferência do reembolso, informado pelo vendedor. Único entre compras.';
+COMMENT ON COLUMN compra.reembolso_encerrado_auto IS 'Confirmação estampada pela varredura: comprador não contestou no prazo.';
 
 -- compra_status_evento (append-only audit log of every status transition).
 -- Source of truth for the order workflow history: each forward step, payment,
@@ -2208,13 +2224,27 @@ CREATE TABLE pagamento_pix_comprovante (
     -- FK para imagem sem relação Prisma (padrão comprovante_imagem_id):
     -- apagar a imagem anula a referência, a linha do histórico permanece.
     imagem_id UUID,
-    enviado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    enviado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Recusa pelo vendedor ("não confere", D37): o comprovante fica no
+    -- histórico, marcado; o pedido continua pending e o comprador reenvia.
+    -- Espelho de grupo_repasse_comprovante.rejeitado_*.
+    rejeitado_em TIMESTAMP(3),
+    rejeitado_por UUID,
+    motivo VARCHAR(20),
+    nota VARCHAR(500),
+    -- Identificador Pix (E2E) informado pelo comprador — opcional; único entre
+    -- comprovantes e entre compra.reembolso_e2e_id. Vira lookup no extrato.
+    e2e_id VARCHAR(32)
 );
 
 CREATE INDEX idx_pagamento_pix_comprovante_pagamento
     ON pagamento_pix_comprovante (pagamento_pix_id, enviado_em DESC);
+CREATE INDEX pagamento_pix_comprovante_e2e_id_idx ON pagamento_pix_comprovante (e2e_id);
 
 COMMENT ON TABLE pagamento_pix_comprovante IS 'Histórico append-only dos comprovantes Pix anexados pelo comprador (modo manual). A linha vigente na baixa é a conferida pelo vendedor.';
+COMMENT ON COLUMN pagamento_pix_comprovante.rejeitado_em IS 'Vendedor marcou "não confere" (não achou no extrato). Pedido segue pending; comprador reenvia (linha nova).';
+COMMENT ON COLUMN pagamento_pix_comprovante.motivo IS 'valor_diferente | favorecido_errado | nao_esta_no_extrato | ilegivel | outro (outro exige nota).';
+COMMENT ON COLUMN pagamento_pix_comprovante.e2e_id IS 'Identificador Pix (E2E) do pagamento, informado pelo comprador. Único entre comprovantes e reembolsos.';
 
 -- repasse
 -- Ledger append-only dos repasses EXECUTADOS ao produtor/grupo — um por
@@ -4287,6 +4317,12 @@ ALTER TABLE compra
 ADD CONSTRAINT fk_compra_frete_comprovante_imagem_id
 FOREIGN KEY (frete_comprovante_imagem_id) REFERENCES imagem(id) ON DELETE SET NULL;
 
+ALTER TABLE compra
+ADD CONSTRAINT compra_reembolso_comprovante_imagem_fk
+FOREIGN KEY (reembolso_comprovante_imagem_id) REFERENCES imagem(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS compra_reembolso_e2e_id_idx ON compra (reembolso_e2e_id);
+
 ALTER TABLE compra_status_evento
 ADD CONSTRAINT fk_compra_status_evento_imagem_id
     FOREIGN KEY (imagem_id)
@@ -4360,6 +4396,12 @@ ALTER TABLE pagamento_pix_comprovante
 ADD CONSTRAINT fk_ppc_imagem_id
     FOREIGN KEY (imagem_id)
     REFERENCES imagem(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE pagamento_pix_comprovante
+ADD CONSTRAINT fk_ppc_rejeitado_por
+    FOREIGN KEY (rejeitado_por)
+    REFERENCES usuario(id)
     ON DELETE SET NULL;
 
 ALTER TABLE avaliacao_produto

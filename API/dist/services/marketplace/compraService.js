@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CompraService = void 0;
+exports.CompraService = exports.CANCELAMENTO_MOTIVOS = exports.RECUSA_MOTIVOS = void 0;
 const qrcode_1 = __importDefault(require("qrcode"));
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
@@ -45,6 +45,13 @@ const compraSelect = {
     frete_rastreio: true,
     frete_custo_real: true,
     frete_comprovante_imagem_id: true,
+    reembolso_comprovante_imagem_id: true,
+    reembolso_comprovante_em: true,
+    reembolso_confirmado_em: true,
+    reembolso_contestado_em: true,
+    reembolso_contestado_nota: true,
+    reembolso_e2e_id: true,
+    reembolso_encerrado_auto: true,
     liberacao_prevista: true,
     eventos: {
         select: { de_status: true, para_status: true, acao: true, ator_id: true, nota: true, criado_em: true, imagem: { select: { imagem_url: true } } },
@@ -74,7 +81,7 @@ const compraSelect = {
             comprovante_imagem_id: true,
             comprovante_enviado_em: true,
             comprovantes: {
-                select: { imagem_id: true, enviado_em: true },
+                select: { id: true, imagem_id: true, enviado_em: true, rejeitado_em: true, motivo: true, nota: true, e2e_id: true },
                 orderBy: { enviado_em: 'desc' },
             },
             qr_code_text: true,
@@ -127,6 +134,24 @@ async function whatsappVendedor(c) {
  *  `conferido` marca o que já existia na hora da baixa — o material que o
  *  vendedor tinha diante de si ao confirmar. `is_pdf` decide no front entre
  *  <img> inline e botão de download. */
+// Motivos enumerados da recusa de comprovante (D37) — chips no front, nunca
+// campo aberto obrigatório. 'outro' exige nota.
+exports.RECUSA_MOTIVOS = ['valor_diferente', 'favorecido_errado', 'nao_esta_no_extrato', 'ilegivel', 'outro'];
+const RECUSA_ROTULO = {
+    valor_diferente: 'Valor diferente',
+    favorecido_errado: 'Favorecido errado',
+    nao_esta_no_extrato: 'Não está no extrato',
+    ilegivel: 'Ilegível',
+    outro: 'Outro',
+};
+// Motivos do cancelamento — o "Pedido cancelado" seco acabou (D37).
+exports.CANCELAMENTO_MOTIVOS = ['comprovante_nao_conferido', 'desistencia', 'sem_estoque', 'outro'];
+const CANCELAMENTO_ROTULO = {
+    comprovante_nao_conferido: 'Comprovante não conferido',
+    desistencia: 'Desistência',
+    sem_estoque: 'Sem estoque',
+    outro: 'Outro',
+};
 async function comprovantesPix(c) {
     let rows = c.pagamento?.comprovantes ?? [];
     // Fallback pré-migração: histórico ainda vazio mas com o ponteiro antigo
@@ -157,10 +182,15 @@ async function comprovantesPix(c) {
                 ? stored
                 : `/auth/compras/${c.id}/comprovantes/${r.imagem_id}/arquivo`;
         return {
+            id: r.id ?? null,
             imagem_url: url,
             enviado_em: r.enviado_em,
             is_pdf: (img?.mime_type ?? '').toLowerCase() === 'application/pdf',
             conferido: !!paidAt && r.enviado_em <= paidAt,
+            rejeitado_em: r.rejeitado_em ?? null,
+            motivo: r.motivo ?? null,
+            nota: r.nota ?? null,
+            e2e_id: r.e2e_id ?? null,
         };
     });
     return { comprovante: comprovantes[0] ?? null, comprovantes };
@@ -252,6 +282,9 @@ async function toCompra(c) {
             })),
         }
         : null;
+    const reembolsoPdf = !!c.reembolso_comprovante_imagem_id
+        && (await prismaClient_1.prisma.imagem.findUnique({ where: { id: c.reembolso_comprovante_imagem_id }, select: { mime_type: true } }))
+            ?.mime_type?.toLowerCase() === 'application/pdf';
     return {
         id: c.id,
         status: c.status,
@@ -272,6 +305,28 @@ async function toCompra(c) {
             }
             : null,
         divisao,
+        // Reembolso por fora (modo manual): comprovante anexado pelo vendedor
+        // e confirmação do comprador. `comprovante` segue o shape dos
+        // comprovantes de Pix para reusar o mesmo visor.
+        reembolso: c.status === 'reembolsado'
+            ? {
+                comprovante: c.reembolso_comprovante_imagem_id
+                    ? {
+                        imagem_url: `/auth/compras/${c.id}/reembolso-comprovante/arquivo`,
+                        enviado_em: c.reembolso_comprovante_em ?? new Date(0),
+                        is_pdf: reembolsoPdf,
+                    }
+                    : null,
+                confirmado_em: c.reembolso_confirmado_em ?? null,
+                // Contestação ("não recebi") — ver contestarReembolso.
+                contestado_em: c.reembolso_contestado_em ?? null,
+                contestado_nota: c.reembolso_contestado_nota ?? null,
+                // Identificador Pix da transferência, para o comprador
+                // conferir no extrato. NULL se o vendedor não informou.
+                e2e_id: c.reembolso_e2e_id ?? null,
+                encerrado_auto: !!c.reembolso_encerrado_auto,
+            }
+            : null,
         // Quando o repasse ao vendedor libera (CDC art. 49) — null enquanto
         // o pedido não for entregue.
         liberacao_prevista: c.liberacao_prevista ?? null,
@@ -1389,6 +1444,203 @@ class CompraService {
      * A imagem tem que ser upload do PRÓPRIO usuário (mesma regra da foto de
      * conferência): anexar o arquivo de outra pessoa forjaria a autoria.
      */
+    /**
+     * Desfaz uma confirmação MANUAL de pagamento (vendedor marcou "recebi" por
+     * engano): pedido volta a 'pending', cobrança a 'pending', unidades de
+     * 'vendido' para 'reservado'. Tudo numa transação, com evento 'reverter'.
+     */
+    static async desfazerPagamentoManual(id, userId) {
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            const pag = await tx.pagamentoPix.findUnique({
+                where: { compra_id: id },
+                select: { id: true, pix_status: true, last_webhook_type: true },
+            });
+            if (!pag || pag.pix_status !== 'paid')
+                throw new errorHandler_1.ValidationError('Este pedido não tem pagamento confirmado');
+            if (pag.last_webhook_type !== 'manual') {
+                throw new errorHandler_1.ValidationError('Este pagamento foi confirmado pelo banco e não pode ser desfeito por aqui');
+            }
+            await tx.pagamentoPix.update({
+                where: { id: pag.id },
+                data: { pix_status: 'pending', paid_at: null, last_webhook_type: 'manual_desfeito', last_webhook_at: new Date() },
+            });
+            await tx.compra.update({ where: { id }, data: { status: 'pending', paid_at: null } });
+            await this.logEvento(tx, id, 'pago', 'pending', 'reverter', userId);
+            const itens = await tx.compraProduto.findMany({ where: { compra_id: id }, select: { id: true } });
+            for (const item of itens) {
+                await transitionCompraProdutoUnits(tx, item.id, ['vendido'], 'reservado');
+            }
+        });
+    }
+    /**
+     * Comprovante do REEMBOLSO (transferência feita por fora, modo manual):
+     * anexado por quem vende, num pedido já 'reembolsado'. Reenviar substitui
+     * e zera a confirmação do comprador. Avisa o comprador (sino + push) para
+     * ele conferir e confirmar.
+     */
+    static async anexarComprovanteReembolso(compraId, userId, imagemId, e2eId = null) {
+        await this.validarImagemComprovante(imagemId, userId);
+        const e2e = await this.normalizarE2eReembolso(e2eId, compraId);
+        const c = await prismaClient_1.prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, status: true },
+        });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
+        if (!(await this.isSellerParty(c, userId))) {
+            throw new errorHandler_1.ForbiddenError('Apenas o vendedor pode anexar o comprovante do reembolso');
+        }
+        if (c.status !== 'reembolsado')
+            throw new errorHandler_1.ValidationError('O comprovante do reembolso só se aplica a pedidos reembolsados');
+        const img = await prismaClient_1.prisma.imagem.findUnique({ where: { id: imagemId }, select: { mime_type: true } });
+        const agora = new Date();
+        await prismaClient_1.prisma.compra.update({
+            where: { id: compraId },
+            // Novo comprovante = nova rodada: zera confirmação E contestação
+            // (a contestação anterior fica no histórico de eventos).
+            data: {
+                reembolso_comprovante_imagem_id: imagemId, reembolso_comprovante_em: agora, reembolso_e2e_id: e2e,
+                reembolso_confirmado_em: null, reembolso_contestado_em: null, reembolso_contestado_nota: null, reembolso_encerrado_auto: false,
+            },
+        });
+        console.log(`[CompraService] Comprovante de reembolso anexado: compra=${compraId} imagem=${imagemId} por=${userId}`);
+        await this.notify(c.usuario_comprador_id, userId, 'reembolso_comprovante', 'Comprovante do reembolso', 'O vendedor anexou o comprovante do seu reembolso. Confira no pedido e confirme quando o dinheiro cair na sua conta.', compraId);
+        return {
+            imagem_url: `/auth/compras/${compraId}/reembolso-comprovante/arquivo`,
+            enviado_em: agora,
+            is_pdf: (img?.mime_type ?? '').toLowerCase() === 'application/pdf',
+            e2e_id: e2e,
+        };
+    }
+    /** Serve o comprovante do reembolso — comprador ou parte vendedora. */
+    static async getComprovanteReembolsoArquivo(compraId, userId) {
+        const c = await prismaClient_1.prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, reembolso_comprovante_imagem_id: true },
+        });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
+        if (c.usuario_comprador_id !== userId && !(await this.isSellerParty(c, userId))) {
+            throw new errorHandler_1.ForbiddenError('Você não tem acesso a este comprovante');
+        }
+        if (!c.reembolso_comprovante_imagem_id)
+            throw new errorHandler_1.NotFoundError('Comprovante');
+        console.log(`[CompraService] Comprovante de reembolso servido: compra=${compraId} imagem=${c.reembolso_comprovante_imagem_id} leitor=${userId}`);
+        return imageService_1.ImageService.resolveArquivoPrivado(c.reembolso_comprovante_imagem_id);
+    }
+    /** Comprador confirma que o reembolso caiu na conta. Avisa o vendedor. */
+    static async confirmarReembolsoRecebido(compraId, userId) {
+        const c = await prismaClient_1.prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, status: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true },
+        });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
+        if (c.usuario_comprador_id !== userId)
+            throw new errorHandler_1.ForbiddenError('Apenas o comprador pode confirmar o reembolso');
+        if (c.status !== 'reembolsado')
+            throw new errorHandler_1.ValidationError('Este pedido não foi reembolsado');
+        if (!c.reembolso_comprovante_imagem_id)
+            throw new errorHandler_1.ValidationError('Aguarde o vendedor anexar o comprovante do reembolso');
+        if (c.reembolso_confirmado_em)
+            throw new errorHandler_1.ValidationError('Reembolso já confirmado');
+        // Confirmar depois de contestar é permitido e encerra a disputa — a
+        // contestação fica só no histórico de eventos.
+        await prismaClient_1.prisma.compra.update({
+            where: { id: compraId },
+            data: { reembolso_confirmado_em: new Date(), reembolso_contestado_em: null, reembolso_contestado_nota: null },
+        });
+        await this.notifySellers(compraId, c.usuario_vendedor_id, userId, 'reembolso_confirmado', 'Reembolso confirmado', 'O comprador confirmou que recebeu o reembolso.');
+        return this.getById(compraId, userId);
+    }
+    /**
+     * Comprador contesta o reembolso ("não recebi"). Flag SOBRE 'reembolsado'
+     * — o status não muda, estoque/repasse/finanças não se movem; igual ao
+     * `nao_entregue` sobre 'entregue'. A plataforma não arbitra: registra,
+     * avisa a parte vendedora (o grupo enxerga pelo card de Vendas) e trava
+     * o encerramento automático até o vendedor reenviar comprovante (nova
+     * rodada) ou o comprador confirmar. Silêncio nunca vira contestação.
+     */
+    static async contestarReembolso(compraId, userId, nota = null) {
+        const c = await prismaClient_1.prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, status: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true, reembolso_contestado_em: true },
+        });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
+        if (c.usuario_comprador_id !== userId)
+            throw new errorHandler_1.ForbiddenError('Apenas o comprador pode contestar o reembolso');
+        if (c.status !== 'reembolsado')
+            throw new errorHandler_1.ValidationError('Este pedido não foi reembolsado');
+        if (!c.reembolso_comprovante_imagem_id)
+            throw new errorHandler_1.ValidationError('Aguarde o vendedor anexar o comprovante do reembolso');
+        if (c.reembolso_confirmado_em)
+            throw new errorHandler_1.ValidationError('Reembolso já confirmado');
+        if (c.reembolso_contestado_em)
+            throw new errorHandler_1.ValidationError('Reembolso já contestado — aguarde o vendedor reenviar o comprovante');
+        const notaLimpa = nota?.trim() || null;
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            await tx.compra.update({
+                where: { id: compraId },
+                data: { reembolso_contestado_em: new Date(), reembolso_contestado_nota: notaLimpa },
+            });
+            await tx.compraStatusEvento.create({
+                data: { compra_id: compraId, de_status: 'reembolsado', para_status: 'reembolsado', acao: 'contestar_reembolso', ator_id: userId, nota: notaLimpa },
+            });
+        });
+        console.log(`[CompraService] Reembolso contestado: compra=${compraId} por=${userId}`);
+        await this.notifySellers(compraId, c.usuario_vendedor_id, userId, 'reembolso_contestado', 'Reembolso contestado', 'O comprador informou que o reembolso não caiu na conta. Confira a transferência e reenvie o comprovante.');
+        return this.getById(compraId, userId);
+    }
+    /**
+     * Encerramento AUTOMÁTICO de reembolsos silenciosos: comprovante anexado
+     * há mais de N dias, sem confirmação e sem contestação → vale como
+     * confirmado. Silêncio do comprador nunca prejudica o vendedor; só a
+     * contestação ativa segura o ciclo aberto. Chamado pelo relógio em
+     * reembolsoEncerramentoService; falha num pedido não derruba a rodada.
+     */
+    static async encerrarReembolsosSilenciosos() {
+        const dias = Number(process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS ?? 7);
+        if (!Number.isFinite(dias) || dias <= 0)
+            return { encerrados: 0 };
+        const corte = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+        const pendentes = await prismaClient_1.prisma.compra.findMany({
+            where: {
+                status: 'reembolsado',
+                reembolso_comprovante_imagem_id: { not: null },
+                reembolso_comprovante_em: { lt: corte },
+                reembolso_confirmado_em: null,
+                reembolso_contestado_em: null,
+            },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true },
+        });
+        let encerrados = 0;
+        for (const c of pendentes) {
+            try {
+                await prismaClient_1.prisma.$transaction(async (tx) => {
+                    await tx.compra.update({
+                        where: { id: c.id },
+                        data: { reembolso_confirmado_em: new Date(), reembolso_encerrado_auto: true },
+                    });
+                    await tx.compraStatusEvento.create({
+                        data: {
+                            compra_id: c.id, de_status: 'reembolsado', para_status: 'reembolsado', acao: 'encerrar_reembolso', ator_id: null,
+                            nota: `Encerrado automaticamente: comprador não contestou em ${dias} dia(s).`,
+                        },
+                    });
+                });
+                // Mesmo evento da confirmação manual — fecha o ciclo em Vendas
+                // sem modal novo. `createdBy` precisa de usuário real: o
+                // comprador, em nome de quem o sistema age.
+                await this.notifySellers(c.id, c.usuario_vendedor_id, c.usuario_comprador_id, 'reembolso_confirmado', 'Reembolso encerrado', `O comprador não contestou o reembolso em ${dias} dia(s) — considerado recebido.`);
+                encerrados++;
+            }
+            catch (e) {
+                console.error(`encerrarReembolsosSilenciosos: falha na compra ${c.id} — fica para a próxima rodada`, e);
+            }
+        }
+        return { encerrados };
+    }
     static async anexarComprovanteFrete(compraId, userId, imagemId) {
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(imagemId)) {
             throw new errorHandler_1.ValidationError('imagem_id inválido');
@@ -1485,23 +1737,36 @@ class CompraService {
         const c = await prismaClient_1.prisma.compra.findUnique({ where: { id }, select: { status: true } });
         if (!c)
             throw new errorHandler_1.NotFoundError('Pedido');
-        const PREV = { separado: 'pago', conferido: 'separado', entregue: 'conferido' };
+        // 'entregue' NÃO se desfaz: a entrega é o gatilho do repasse e do
+        // relógio do arrependimento — voltar atrás reabriria dinheiro já em
+        // movimento. Erro na entrega vira disputa (não recebi / devolução).
+        // 'pago' só se desfaz quando a baixa foi MANUAL (o vendedor confirmou
+        // por engano); pago por webhook pertence ao PSP.
+        const PREV = { pago: 'pending', separado: 'pago', conferido: 'separado' };
         const prev = PREV[c.status];
-        if (!prev)
-            throw new errorHandler_1.ValidationError('Esta etapa não pode ser desfeita');
-        await this.transicionar(id, prev, 'reverter', userId);
-        // Desfazer a entrega zera o relógio do repasse — a liberação será
-        // re-estampada quando o pedido for entregue de novo.
-        if (c.status === 'entregue') {
-            await prismaClient_1.prisma.compra.update({ where: { id }, data: { liberacao_prevista: null } });
+        if (!prev) {
+            throw new errorHandler_1.ValidationError(c.status === 'entregue'
+                ? 'A entrega não pode ser desfeita — se houve erro, trate pela devolução ou pelo "não recebi" do comprador'
+                : 'Esta etapa não pode ser desfeita');
         }
-        return this.getById(id, userId);
+        if (c.status === 'pago') {
+            await this.desfazerPagamentoManual(id, userId);
+        }
+        else {
+            await this.transicionar(id, prev, 'reverter', userId);
+        }
+        const res = await this.getById(id, userId);
+        // O comprador já foi avisado da etapa que acabou de ser desfeita —
+        // sem este aviso ele ficaria com a informação errada.
+        const ROTULO = { pago: 'pagamento confirmado', separado: 'separado', conferido: 'conferido' };
+        await this.notify(res.comprador?.id, userId, 'pedido_revertido', 'Etapa do pedido desfeita', `O vendedor desfez a última etapa — seu pedido voltou para "${ROTULO[prev] ?? prev}".`, id);
+        return res;
     }
     /**
      * Cancel an unpaid order. Releases the reserved units back to disponivel
      * so other buyers can claim them immediately.
      */
-    static async cancelar(id, userId) {
+    static async cancelar(id, userId, motivo = null, nota = null) {
         const c = await prismaClient_1.prisma.compra.findUnique({
             where: { id },
             select: { usuario_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true },
@@ -1515,21 +1780,151 @@ class CompraService {
         if (['pago', 'paid', 'entregue', 'cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)) {
             throw new errorHandler_1.ValidationError('Pedido não pode mais ser cancelado');
         }
+        if (motivo === 'outro' && !nota?.trim())
+            throw new errorHandler_1.ValidationError('Explique o motivo do cancelamento');
+        const quem = userId === c.usuario_comprador_id ? 'comprador' : 'vendedor';
+        await this.executarCancelamento(id, c.status, userId, motivo, nota, quem);
+        return this.getById(id, userId);
+    }
+    /**
+     * Núcleo do cancelamento — compartilhado por `cancelar` (gesto humano) e
+     * pelo encerramento automático de comprovante recusado (atorId NULL =
+     * sistema). O motivo vai no evento (nota legível) e no corpo da
+     * notificação: o "Pedido cancelado" seco acabou (D37).
+     */
+    static async executarCancelamento(id, statusAtual, atorId, motivo, nota, quem) {
+        const notaLimpa = nota?.trim() || null;
+        const rotulo = motivo ? CANCELAMENTO_ROTULO[motivo] : null;
+        const notaEvento = [rotulo, notaLimpa].filter(Boolean).join(' — ') || null;
+        const c = await prismaClient_1.prisma.compra.findUnique({ where: { id }, select: { usuario_comprador_id: true, usuario_vendedor_id: true } });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
         await prismaClient_1.prisma.$transaction(async (tx) => {
             await tx.compra.update({ where: { id }, data: { status: 'cancelado' } });
-            await this.logEvento(tx, id, c.status, 'cancelado', 'cancelar', userId);
+            await tx.compraStatusEvento.create({
+                data: { compra_id: id, de_status: statusAtual, para_status: 'cancelado', acao: 'cancelar', ator_id: atorId, nota: notaEvento },
+            });
             const itens = await tx.compraProduto.findMany({ where: { compra_id: id }, select: { id: true } });
             for (const it of itens) {
                 await transitionCompraProdutoUnits(tx, it.id, ['reservado'], 'disponivel');
             }
         });
-        if (userId === c.usuario_comprador_id) {
-            await this.notifySellers(id, c.usuario_vendedor_id, userId, 'pedido_cancelado', 'Pedido cancelado', 'Um pedido foi cancelado.');
+        const porque = rotulo ? ` Motivo: ${rotulo.toLowerCase()}${notaLimpa ? ` (${notaLimpa})` : ''}.` : '';
+        if (quem === 'comprador') {
+            await this.notifySellers(id, c.usuario_vendedor_id, atorId ?? c.usuario_comprador_id, 'pedido_cancelado', 'Pedido cancelado', `O comprador cancelou o pedido.${porque}`);
+        }
+        else if (quem === 'vendedor') {
+            await this.notify(c.usuario_comprador_id, atorId ?? c.usuario_comprador_id, 'pedido_cancelado', 'Pedido cancelado', `O vendedor cancelou o pedido.${porque}`, id);
         }
         else {
-            await this.notify(c.usuario_comprador_id, userId, 'pedido_cancelado', 'Pedido cancelado', 'Um pedido foi cancelado.', id);
+            // Sistema: avisa os dois lados. O comprador recebe com createdBy
+            // NULL (emitir em nome dele mesmo seria suprimido como auto-aviso);
+            // os vendedores, em nome do comprador, como no encerramento do
+            // reembolso.
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: c.usuario_comprador_id, tipo: 'pedido_cancelado', titulo: 'Pedido cancelado',
+                corpo: `Pedido cancelado automaticamente.${porque} Se ainda quiser, faça um pedido novo.`,
+                refTipo: 'compra', refId: id, createdBy: null,
+            });
+            await this.notifySellers(id, c.usuario_vendedor_id, c.usuario_comprador_id, 'pedido_cancelado', 'Pedido cancelado', `Pedido cancelado automaticamente.${porque}`);
         }
-        return this.getById(id, userId);
+    }
+    /**
+     * Vendedor marca um comprovante do comprador como "não confere" (D37):
+     * não achou no extrato, valor/favorecido diferente, ilegível. Só seller
+     * party, só modo manual, só enquanto o pedido aguarda pagamento (se já
+     * deu baixa, o caminho é desfazer a baixa). O pedido NÃO muda de status —
+     * a recusa é sobre o comprovante, que fica no histórico marcado; o
+     * comprador é avisado e reenvia (linha nova). Espelho de
+     * GrupoRepasseService.rejeitarComprovante. Ver docs/COMPROVANTE_PIX_RECUSA.md.
+     */
+    static async recusarComprovantePix(compraId, comprovanteId, userId, motivo, nota = null) {
+        const c = await prismaClient_1.prisma.compra.findUnique({
+            where: { id: compraId },
+            select: {
+                id: true, usuario_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true,
+                pagamento: { select: { id: true, split_mode: true, pix_status: true } },
+            },
+        });
+        if (!c)
+            throw new errorHandler_1.NotFoundError('Pedido');
+        if (!(await this.isSellerParty({ id: compraId, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id }, userId))) {
+            throw new errorHandler_1.ForbiddenError('Só quem vende pode recusar um comprovante');
+        }
+        if (c.pagamento?.split_mode !== 'manual')
+            throw new errorHandler_1.ValidationError('Este pedido não usa pagamento manual');
+        if (c.status !== 'pending' || c.pagamento.pix_status === 'paid') {
+            throw new errorHandler_1.ValidationError('O pedido já teve a baixa — para voltar atrás, desfaça a confirmação do pagamento');
+        }
+        if (!exports.RECUSA_MOTIVOS.includes(motivo))
+            throw new errorHandler_1.ValidationError('Motivo inválido');
+        const notaLimpa = nota?.trim() || null;
+        if (motivo === 'outro' && !notaLimpa)
+            throw new errorHandler_1.ValidationError('Explique o que não confere');
+        const comp = await prismaClient_1.prisma.pagamentoPixComprovante.findFirst({
+            where: { id: comprovanteId, pagamento_pix_id: c.pagamento.id },
+            select: { id: true, rejeitado_em: true },
+        });
+        if (!comp)
+            throw new errorHandler_1.NotFoundError('Comprovante');
+        if (comp.rejeitado_em)
+            throw new errorHandler_1.ValidationError('Este comprovante já foi recusado');
+        const rotulo = RECUSA_ROTULO[motivo];
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            await tx.pagamentoPixComprovante.update({
+                where: { id: comp.id },
+                data: { rejeitado_em: new Date(), rejeitado_por: userId, motivo, nota: notaLimpa },
+            });
+            await tx.compraStatusEvento.create({
+                data: {
+                    compra_id: compraId, de_status: 'pending', para_status: 'pending', acao: 'recusar_comprovante', ator_id: userId,
+                    nota: [rotulo, notaLimpa].filter(Boolean).join(' — '),
+                },
+            });
+        });
+        console.log(`[CompraService] Comprovante recusado: compra=${compraId} comprovante=${comp.id} por=${userId} motivo=${motivo}`);
+        // Tom: motivo objetivo, sem acusação — a maioria das recusas honestas
+        // é chave errada ou valor trocado. Nunca "falso".
+        await this.notify(c.usuario_comprador_id, userId, 'comprovante_recusado', 'Comprovante não confere', `O vendedor não encontrou esse pagamento no extrato (${rotulo.toLowerCase()}${notaLimpa ? `: ${notaLimpa}` : ''}). Confira os dados do Pix e envie um comprovante novo.`, compraId);
+        return this.getById(compraId, userId);
+    }
+    /**
+     * Encerramento AUTOMÁTICO do estoque refém (D37): pedido pending, modo
+     * manual, cujo comprovante MAIS RECENTE foi recusado há mais de N horas
+     * sem nenhum comprovante posterior → cancela (ator = sistema), libera as
+     * unidades reservadas, avisa os dois lados com o motivo. Pedido sem
+     * comprovante nenhum fica com a expiração da cobrança, não com isto.
+     * Chamado pelo relógio em comprovanteRecusadoService.
+     */
+    static async encerrarPedidosComComprovanteRecusado() {
+        const horas = Number(process.env.MARKETPLACE_COMPROVANTE_RECUSADO_HORAS ?? 48);
+        if (!Number.isFinite(horas) || horas <= 0)
+            return { encerrados: 0 };
+        const corte = new Date(Date.now() - horas * 60 * 60 * 1000);
+        const candidatos = await prismaClient_1.prisma.compra.findMany({
+            where: {
+                status: 'pending',
+                pagamento: { is: { split_mode: 'manual', pix_status: 'pending', comprovantes: { some: { rejeitado_em: { lt: corte } } } } },
+            },
+            select: {
+                id: true, status: true,
+                pagamento: { select: { comprovantes: { select: { rejeitado_em: true }, orderBy: { enviado_em: 'desc' }, take: 1 } } },
+            },
+        });
+        let encerrados = 0;
+        for (const c of candidatos) {
+            const ultimo = c.pagamento?.comprovantes[0];
+            if (!ultimo?.rejeitado_em || ultimo.rejeitado_em >= corte)
+                continue;
+            try {
+                await this.executarCancelamento(c.id, c.status, null, 'comprovante_nao_conferido', `Sem comprovante novo em ${horas}h após a recusa.`, 'sistema');
+                encerrados++;
+            }
+            catch (e) {
+                console.error(`encerrarPedidosComComprovanteRecusado: falha na compra ${c.id} — fica para a próxima rodada`, e);
+            }
+        }
+        return { encerrados };
     }
     static async reportarNaoEntregue(compraId, itemId, userId, note) {
         const compra = await prismaClient_1.prisma.compra.findUnique({
@@ -1567,17 +1962,90 @@ class CompraService {
      * stock; the seller can call ProdutoVendaService.addUnits if they want
      * to re-list it.
      */
-    static async refund(compraId, userId) {
+    static async refund(compraId, userId, imagemId = null, e2eId = null) {
         const compra = await prismaClient_1.prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true },
+            select: {
+                id: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
+                pagamento: { select: { end_to_end_id: true, split_mode: true } },
+            },
         });
         if (!compra)
             throw new errorHandler_1.NotFoundError('Pedido');
         if (!(await this.isSellerParty(compra, userId))) {
             throw new errorHandler_1.ForbiddenError('Apenas o vendedor pode reembolsar');
         }
-        return this.executarReembolso(compraId, userId, 'Seu pagamento foi reembolsado pelo vendedor.');
+        // Sem PSP o dinheiro volta por uma transferência feita POR FORA — e o
+        // pedido só vira 'reembolsado' (estoque devolvido, comprador avisado)
+        // com a prova dessa transferência em mãos. Antes o status mudava no
+        // toque e o comprovante era opcional depois: um toque acidental já
+        // avisava o comprador de um reembolso que não existia.
+        if (compra.pagamento && this.semPsp(compra.pagamento) && !imagemId) {
+            throw new errorHandler_1.ValidationError('Anexe o comprovante da transferência do reembolso para confirmar');
+        }
+        if (imagemId)
+            await this.validarImagemComprovante(imagemId, userId);
+        const e2e = imagemId ? await this.normalizarE2eReembolso(e2eId, compraId) : null;
+        return this.executarReembolso(compraId, userId, imagemId
+            ? 'Seu pagamento foi reembolsado pelo vendedor. O comprovante da devolução está no pedido — confirme quando o dinheiro cair na sua conta.'
+            : 'Seu pagamento foi reembolsado pelo vendedor.', imagemId, e2e);
+    }
+    /** Reembolso que NÃO passa por PSP — o dinheiro volta por transferência
+     *  feita por fora:
+     *   • cobrança do modo manual (o dinheiro nunca passou pela Efí);
+     *   • resíduo do sandbox EFI_FAKE (e2e sintético que a Efí real não conhece);
+     *   • Efí não configurada no servidor — não EXISTE PSP para devolver; sem
+     *     isto, um pedido antigo em devolucao_solicitada travaria a varredura
+     *     do auto-aceite para sempre (EFI_NOT_CONFIGURED a cada rodada,
+     *     dinheiro do comprador preso). */
+    static semPsp(pag) {
+        return pag.split_mode === 'manual'
+            || (pag.end_to_end_id ?? '').startsWith('E2E-FAKE-')
+            || !efiPixService_1.EfiPixService.isConfigured();
+    }
+    /** Comprovante (imagem/PDF privado) precisa existir e ser de quem anexa. */
+    static async validarImagemComprovante(imagemId, userId) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(imagemId)) {
+            throw new errorHandler_1.ValidationError('imagem_id inválido');
+        }
+        const img = await prismaClient_1.prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, deleted: true } });
+        if (!img || img.deleted || img.uploaded_by !== userId) {
+            throw new errorHandler_1.ValidationError('Comprovante inválido — envie o arquivo pela sua conta e tente de novo');
+        }
+    }
+    /**
+     * E2E informado junto com o comprovante do reembolso. Opcional (parte do
+     * público não acha o E2E no app do banco — exigir travaria reembolsos
+     * honestos); quando vem, precisa ter formato de Pix e ser inédito: o
+     * mesmo identificador reaproveitado em outro pedido — como reembolso ou
+     * como pagamento original — é o sinal barato de comprovante reciclado.
+     * O servidor não verifica a transferência; é o comprador quem confere
+     * o E2E no extrato.
+     */
+    static async normalizarE2eReembolso(raw, compraId) {
+        return this.normalizarE2e(raw, { compraId, reembolsoDe: compraId });
+    }
+    /**
+     * Régua única do E2E nas duas pernas (pagamento do comprador, D37, e
+     * reembolso do vendedor, D36): formato de Pix e inédito em QUALQUER
+     * lugar — comprovante de pagamento de qualquer pedido, reembolso de outro
+     * pedido, ou end_to_end_id de cobrança via PSP. `reembolsoDe` isenta o
+     * próprio pedido no reembolso (reenvio com o mesmo E2E é legítimo).
+     */
+    static async normalizarE2e(raw, ctx) {
+        const e2e = (raw ?? '').trim().toUpperCase();
+        if (!e2e)
+            return null;
+        if (!this.E2E_RE.test(e2e))
+            throw new errorHandler_1.ValidationError('Identificador Pix (E2E) inválido — confira no comprovante: começa com E e tem 32 caracteres');
+        const [reembolso, pagamento, comprovante] = await Promise.all([
+            prismaClient_1.prisma.compra.findFirst({ where: { reembolso_e2e_id: e2e, ...(ctx.reembolsoDe ? { id: { not: ctx.reembolsoDe } } : {}) }, select: { id: true } }),
+            prismaClient_1.prisma.pagamentoPix.findFirst({ where: { end_to_end_id: e2e }, select: { id: true } }),
+            prismaClient_1.prisma.pagamentoPixComprovante.findFirst({ where: { e2e_id: e2e }, select: { id: true } }),
+        ]);
+        if (reembolso || pagamento || comprovante)
+            throw new errorHandler_1.ValidationError('Este identificador Pix já foi usado em outro pedido');
+        return e2e;
     }
     /**
      * Núcleo do reembolso — compartilhado pelo refund do vendedor e pelo
@@ -1585,7 +2053,7 @@ class CompraService {
      * webhook em markPaidByTxid). Devolve o pix_amount INTEIRO (CDC: inclusive
      * frete), fecha em 'reembolsado' e marca as unidades como devolvidas.
      */
-    static async executarReembolso(compraId, atorId, corpoNotificacao) {
+    static async executarReembolso(compraId, atorId, corpoNotificacao, imagemId = null, e2eId = null) {
         const compra = await prismaClient_1.prisma.compra.findUnique({
             where: { id: compraId },
             select: {
@@ -1609,20 +2077,10 @@ class CompraService {
         if (pag.pix_status === 'refunded')
             throw new errorHandler_1.ValidationError('Pedido já reembolsado');
         const valor = (0, marketplaceUtils_1.decToNum)(pag.pix_amount) ?? 0;
-        // Reembolso SEM PSP — o pedido fecha em 'reembolsado' normalmente e a
-        // devolução do dinheiro é uma transferência feita por fora:
-        //   • cobrança do modo manual (o dinheiro nunca passou pela Efí);
-        //   • resíduo do sandbox EFI_FAKE (e2e sintético que a Efí real não
-        //     conhece);
-        //   • Efí não configurada no servidor — não EXISTE PSP para devolver;
-        //     sem isto, um pedido antigo em devolucao_solicitada travaria a
-        //     varredura do auto-aceite para sempre (EFI_NOT_CONFIGURED a cada
-        //     rodada, dinheiro do comprador preso).
-        const semPsp = pag.split_mode === 'manual' ||
-            (pag.end_to_end_id ?? '').startsWith('E2E-FAKE-') ||
-            !efiPixService_1.EfiPixService.isConfigured();
+        // Reembolso SEM PSP (ver semPsp) — o pedido fecha em 'reembolsado'
+        // normalmente e a devolução do dinheiro é uma transferência por fora.
         let result;
-        if (semPsp) {
+        if (this.semPsp(pag)) {
             result = { id: efiPixService_1.EfiPixService.newRefundId(), status: 'MANUAL' };
         }
         else {
@@ -1641,7 +2099,15 @@ class CompraService {
                     },
                 },
             });
-            await tx.compra.update({ where: { id: compraId }, data: { status: 'reembolsado' } });
+            await tx.compra.update({
+                where: { id: compraId },
+                data: {
+                    status: 'reembolsado',
+                    // Comprovante da transferência, quando veio junto (modo
+                    // manual): mesma transação que a mudança de status.
+                    ...(imagemId ? { reembolso_comprovante_imagem_id: imagemId, reembolso_comprovante_em: new Date(), reembolso_confirmado_em: null, reembolso_e2e_id: e2eId } : {}),
+                },
+            });
             await this.logEvento(tx, compraId, compra.status, 'reembolsado', 'reembolsar', atorId);
             const itens = await tx.compraProduto.findMany({ where: { compra_id: compraId }, select: { id: true } });
             for (const it of itens) {
@@ -1767,7 +2233,7 @@ class CompraService {
         return this.getById(compraId, userId);
     }
     /** Vendedor aceita a devolução → reembolso integral (produtos + frete). */
-    static async aceitarDevolucao(compraId, userId) {
+    static async aceitarDevolucao(compraId, userId, imagemId = null) {
         const c = await prismaClient_1.prisma.compra.findUnique({
             where: { id: compraId },
             select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true },
@@ -1785,7 +2251,7 @@ class CompraService {
         await prismaClient_1.prisma.compraStatusEvento.create({
             data: { compra_id: compraId, de_status: 'devolucao_solicitada', para_status: 'devolucao_solicitada', acao: 'aceitar_devolucao', ator_id: userId },
         });
-        return this.refund(compraId, userId);
+        return this.refund(compraId, userId, imagemId);
     }
     static async notify(recipientId, actorId, tipo, titulo, corpo, compraId) {
         if (!recipientId)
@@ -1925,7 +2391,7 @@ class CompraService {
      * comprovante é documento de quem paga, e o vínculo não pode apontar para
      * a imagem de outra pessoa.
      */
-    static async anexarComprovante(compraId, userId, imagemId) {
+    static async anexarComprovante(compraId, userId, imagemId, e2eId = null) {
         const c = await prismaClient_1.prisma.compra.findUnique({
             where: { id: compraId },
             select: {
@@ -1957,10 +2423,13 @@ class CompraService {
             throw new errorHandler_1.NotFoundError('Imagem');
         if (img.uploaded_by !== userId)
             throw new errorHandler_1.ForbiddenError('A imagem não é um upload seu');
+        // E2E opcional: mesma régua do reembolso (formato + inédito). Não
+        // prova nada — vira o código que o vendedor PROCURA no extrato.
+        const e2e = await this.normalizarE2e(e2eId, { compraId });
         const agora = new Date();
         await prismaClient_1.prisma.$transaction([
             prismaClient_1.prisma.pagamentoPixComprovante.create({
-                data: { pagamento_pix_id: c.pagamento.id, imagem_id: imagemId, enviado_em: agora },
+                data: { pagamento_pix_id: c.pagamento.id, imagem_id: imagemId, enviado_em: agora, e2e_id: e2e },
             }),
             // Ponteiro do MAIS RECENTE — é o "tem comprovante?" barato das
             // listas e a forma antiga (`pix.comprovante`) do payload.
@@ -2006,10 +2475,17 @@ class CompraService {
                     },
                 },
             },
-            select: { id: true, usuario_vendedor_id: true },
+            select: {
+                id: true, usuario_vendedor_id: true,
+                pagamento: { select: { comprovantes: { select: { rejeitado_em: true }, orderBy: { enviado_em: 'desc' }, take: 1 } } },
+            },
         });
         let enviados = 0;
         for (const c of pendentes) {
+            // Comprovante mais recente recusado pelo vendedor (D37): ele já
+            // fez a parte dele — o lembrete se cala até chegar um novo.
+            if (c.pagamento?.comprovantes[0]?.rejeitado_em)
+                continue;
             const ja = await prismaClient_1.prisma.notificacao.findFirst({
                 where: {
                     tipo: 'baixa_lembrete',
@@ -2160,9 +2636,9 @@ class CompraService {
         const ok = await this.markPaidByTxid(pag.txid, null, { manual: true, confirmado_por: userId }, userId);
         if (!ok)
             throw new errorHandler_1.ValidationError('Pagamento não pôde ser confirmado');
-        const res = await this.getById(id, userId);
-        await this.notify(res.comprador?.id, userId, 'pedido_pago', 'Pagamento confirmado', 'O vendedor confirmou o recebimento do seu Pix — pedido em andamento.', id);
-        return res;
+        // O aviso ao comprador ("o vendedor confirmou o seu Pix") sai de dentro
+        // do markPaidByTxid, junto com o do vendedor.
+        return this.getById(id, userId);
     }
     static async handleWebhook(body) {
         const items = Array.isArray(body?.pix) ? body.pix : [];
@@ -2220,7 +2696,27 @@ class CompraService {
             where: { id: compraId },
             select: { usuario_vendedor_id: true, usuario_comprador_id: true },
         });
-        await this.notifySellers(compraId, compra?.usuario_vendedor_id, compra?.usuario_comprador_id ?? '', 'pedido_pago', 'Pagamento recebido', 'Você recebeu um pagamento PIX de um pedido.');
+        const compradorId = compra?.usuario_comprador_id ?? '';
+        // Dois avisos, um por lado, com TIPOS distintos — o tipo decide o
+        // deep-link do push/sino (vendas × compras) e o texto que cada um lê:
+        //  • quem vende: 'pagamento_recebido' → Vendas feitas;
+        //  • quem compra: 'pedido_pago' → Compras feitas + modal do evento.
+        // Antes o aviso do vendedor saía como 'pedido_pago', e quando a mesma
+        // pessoa compra e vende (ou é produtora num pedido de grupo) ela lia
+        // "você recebeu um pagamento" no lugar de "seu pagamento foi confirmado".
+        await this.notifySellers(compraId, compra?.usuario_vendedor_id, compradorId, 'pagamento_recebido', 'Pagamento recebido', 'Você recebeu um pagamento PIX de um pedido.');
+        // Webhook/simulado: ator é o SISTEMA (createdBy null) — passar o próprio
+        // comprador como autor faria o create() descartar o aviso como
+        // auto-notificação.
+        if (compradorId) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: compradorId, tipo: 'pedido_pago', titulo: 'Pagamento confirmado',
+                corpo: atorId
+                    ? 'O vendedor confirmou o recebimento do seu Pix — pedido em andamento.'
+                    : 'Seu pagamento Pix foi confirmado — pedido em andamento.',
+                refTipo: 'compra', refId: compraId, createdBy: atorId,
+            });
+        }
         return true;
     }
     /**
@@ -2253,4 +2749,6 @@ CompraService.ENTREGA_FUNCIONALIDADE = {
     correios: 'entrega_correios',
     retirada: 'entrega_retirada',
 };
+/** Identificador Pix (E2E): E + ISPB(8) + AAAAMMDDhhmm(12) + 11 alfanuméricos. */
+CompraService.E2E_RE = /^E\d{8}\d{12}[A-Za-z0-9]{11}$/;
 //# sourceMappingURL=compraService.js.map

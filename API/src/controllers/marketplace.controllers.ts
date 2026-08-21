@@ -296,7 +296,9 @@ export const solicitarDevolucao = async (req: Request, res: Response): Promise<v
 export const aceitarDevolucao = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.aceitarDevolucao(req.params.compraId, userId));
+    // Multipart opcional: `file` = comprovante da transferência (obrigatório no modo manual).
+    const imagemId = req.file ? (await ImageService.createComprovante({ file: req.file, userId })).id : null;
+    res.json(await CompraService.aceitarDevolucao(req.params.compraId, userId, imagemId));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -492,7 +494,17 @@ export const separarCompra = async (req: Request, res: Response): Promise<void> 
 export const anexarComprovanteCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.anexarComprovante(req.params.compraId, userId, req.body.imagem_id));
+    res.json(await CompraService.anexarComprovante(req.params.compraId, userId, req.body.imagem_id, req.body.e2e_id ?? null));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Vendedor marca um comprovante do comprador como "não confere" (D37). */
+export const recusarComprovanteCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.recusarComprovantePix(
+      req.params.compraId, req.params.comprovanteId, userId, req.body.motivo, req.body?.nota ?? null,
+    ));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -506,7 +518,7 @@ export const enviarComprovanteCompra = async (req: Request, res: Response): Prom
     const userId = requireAuth(req, res); if (!userId) return;
     if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
     const imagem = await ImageService.createComprovante({ file: req.file, userId });
-    res.json(await CompraService.anexarComprovante(req.params.compraId, userId, imagem.id));
+    res.json(await CompraService.anexarComprovante(req.params.compraId, userId, imagem.id, req.body?.e2e_id ?? null));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -746,6 +758,49 @@ export const baixarComprovanteFrete = async (req: Request, res: Response): Promi
   } catch (e) { handleServiceError(e, res); }
 };
 
+export const enviarComprovanteReembolso = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+    const imagem = await ImageService.createComprovante({ file: req.file, userId });
+    const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
+    res.json(await CompraService.anexarComprovanteReembolso(req.params.compraId, userId, imagem.id, e2e));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const baixarComprovanteReembolso = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const arquivo = await CompraService.getComprovanteReembolsoArquivo(req.params.compraId, userId);
+    res.setHeader('Content-Type', arquivo.contentType);
+    if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+    res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="comprovante-reembolso${arquivo.isPdf ? '.pdf' : ''}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (arquivo.buffer) { res.end(arquivo.buffer); return; }
+    arquivo.body!.on('error', (err: Error) => {
+      console.error('[baixarComprovanteReembolso] stream error:', err.message);
+      if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o comprovante do armazenamento' });
+      else res.destroy(err);
+    });
+    arquivo.body!.pipe(res);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const confirmarReembolsoCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.confirmarReembolsoRecebido(req.params.compraId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// Comprador: "Não recebi o reembolso" — flag sobre 'reembolsado', avisa o vendedor.
+export const contestarReembolsoCompra = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.contestarReembolso(req.params.compraId, userId, req.body?.nota ?? null));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const reverterCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -756,14 +811,18 @@ export const reverterCompra = async (req: Request, res: Response): Promise<void>
 export const cancelarCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.cancelar(req.params.compraId, userId));
+    res.json(await CompraService.cancelar(req.params.compraId, userId, req.body?.motivo ?? null, req.body?.nota ?? null));
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** Reembolso pelo vendedor. Multipart opcional: `file` = comprovante da
+ *  transferência — OBRIGATÓRIO no modo manual (o serviço recusa sem ele). */
 export const reembolsarCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.refund(req.params.compraId, userId));
+    const imagemId = req.file ? (await ImageService.createComprovante({ file: req.file, userId })).id : null;
+    const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
+    res.json(await CompraService.refund(req.params.compraId, userId, imagemId, e2e));
   } catch (e) { handleServiceError(e, res); }
 };
 

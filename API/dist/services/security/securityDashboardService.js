@@ -428,6 +428,120 @@ class SecurityDashboardService {
         }));
     }
     /**
+     * Reembolsos contestados nos últimos `dias`: abertos (flag ainda na compra)
+     * e já encerrados (evento no histórico). A contagem por comprador/vendedor
+     * no período é o que separa o caso isolado do padrão. Somente leitura.
+     */
+    static async getReembolsosContestados(dias = 90, limit = 200) {
+        const corte = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+        const eventos = await prismaClient_1.prisma.compraStatusEvento.findMany({
+            where: { acao: 'contestar_reembolso', criado_em: { gte: corte } },
+            orderBy: { criado_em: 'desc' },
+            take: limit,
+            select: {
+                criado_em: true, nota: true,
+                compra: {
+                    select: {
+                        id: true, usuario_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
+                        reembolso_contestado_em: true, reembolso_comprovante_em: true, reembolso_e2e_id: true,
+                    },
+                },
+            },
+        });
+        if (!eventos.length)
+            return [];
+        const userIds = Array.from(new Set(eventos.flatMap(e => [e.compra.usuario_comprador_id, e.compra.usuario_vendedor_id]).filter((x) => !!x)));
+        const usuarios = await prismaClient_1.prisma.usuario.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } });
+        const email = new Map(usuarios.map(u => [u.id, u.email]));
+        const porComprador = new Map();
+        const porVendedor = new Map();
+        for (const e of eventos) {
+            porComprador.set(e.compra.usuario_comprador_id, (porComprador.get(e.compra.usuario_comprador_id) ?? 0) + 1);
+            if (e.compra.usuario_vendedor_id)
+                porVendedor.set(e.compra.usuario_vendedor_id, (porVendedor.get(e.compra.usuario_vendedor_id) ?? 0) + 1);
+        }
+        return eventos.map(e => {
+            const c = e.compra;
+            const aberta = !!c.reembolso_contestado_em && Math.abs(c.reembolso_contestado_em.getTime() - e.criado_em.getTime()) < 5000;
+            return {
+                compraId: c.id,
+                contestadoEm: e.criado_em,
+                nota: e.nota,
+                comprovanteEm: c.reembolso_comprovante_em,
+                e2eId: c.reembolso_e2e_id,
+                aberta,
+                comprador: { id: c.usuario_comprador_id, email: email.get(c.usuario_comprador_id) ?? '—' },
+                vendedor: c.usuario_vendedor_id ? { id: c.usuario_vendedor_id, email: email.get(c.usuario_vendedor_id) ?? '—' } : null,
+                grupoVendedorId: c.grupo_vendedor_id,
+                contestacoesComprador: porComprador.get(c.usuario_comprador_id) ?? 0,
+                contestacoesVendedor: c.usuario_vendedor_id ? (porVendedor.get(c.usuario_vendedor_id) ?? 0) : 0,
+            };
+        });
+    }
+    /**
+     * Comprovantes de Pix recusados pelo vendedor nos últimos `dias` (D37).
+     * Um comprador recusado por vendedores DIFERENTES é o padrão clássico do
+     * comprovante falso; um vendedor que recusa todo mundo também é sinal.
+     * Somente leitura — nada automático deriva daqui.
+     */
+    static async getComprovantesRecusados(dias = 90, limit = 200) {
+        const corte = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+        const rows = await prismaClient_1.prisma.pagamentoPixComprovante.findMany({
+            where: { rejeitado_em: { gte: corte } },
+            orderBy: { rejeitado_em: 'desc' },
+            take: limit,
+            select: {
+                id: true, rejeitado_em: true, rejeitado_por: true, motivo: true, nota: true, e2e_id: true, enviado_em: true,
+                pagamento: {
+                    select: {
+                        comprovantes: { select: { enviado_em: true }, orderBy: { enviado_em: 'desc' }, take: 1 },
+                        compra: { select: { id: true, status: true, usuario_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true } },
+                    },
+                },
+            },
+        });
+        if (!rows.length)
+            return [];
+        const userIds = Array.from(new Set(rows.flatMap(r => [r.pagamento.compra.usuario_comprador_id, r.pagamento.compra.usuario_vendedor_id, r.rejeitado_por]).filter((x) => !!x)));
+        const usuarios = await prismaClient_1.prisma.usuario.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } });
+        const email = new Map(usuarios.map(u => [u.id, u.email]));
+        const porComprador = new Map();
+        const vendedoresPorComprador = new Map();
+        const porVendedor = new Map();
+        for (const r of rows) {
+            const c = r.pagamento.compra;
+            porComprador.set(c.usuario_comprador_id, (porComprador.get(c.usuario_comprador_id) ?? 0) + 1);
+            const ladoVendedor = r.rejeitado_por ?? c.usuario_vendedor_id ?? c.grupo_vendedor_id;
+            if (ladoVendedor) {
+                if (!vendedoresPorComprador.has(c.usuario_comprador_id))
+                    vendedoresPorComprador.set(c.usuario_comprador_id, new Set());
+                vendedoresPorComprador.get(c.usuario_comprador_id).add(ladoVendedor);
+                porVendedor.set(ladoVendedor, (porVendedor.get(ladoVendedor) ?? 0) + 1);
+            }
+        }
+        return rows.map(r => {
+            const c = r.pagamento.compra;
+            const ultimoEnvio = r.pagamento.comprovantes[0]?.enviado_em ?? r.enviado_em;
+            const ladoVendedor = r.rejeitado_por ?? c.usuario_vendedor_id;
+            return {
+                compraId: c.id,
+                comprovanteId: r.id,
+                recusadoEm: r.rejeitado_em,
+                motivo: r.motivo,
+                nota: r.nota,
+                e2eId: r.e2e_id,
+                aguardandoReenvio: c.status === 'pending' && ultimoEnvio <= r.enviado_em,
+                statusPedido: c.status,
+                comprador: { id: c.usuario_comprador_id, email: email.get(c.usuario_comprador_id) ?? '—' },
+                vendedor: ladoVendedor ? { id: ladoVendedor, email: email.get(ladoVendedor) ?? '—' } : null,
+                grupoVendedorId: c.grupo_vendedor_id,
+                recusasComprador: porComprador.get(c.usuario_comprador_id) ?? 0,
+                vendedoresDistintosComprador: vendedoresPorComprador.get(c.usuario_comprador_id)?.size ?? 0,
+                recusasVendedor: ladoVendedor ? (porVendedor.get(ladoVendedor) ?? 0) : 0,
+            };
+        });
+    }
+    /**
      * All actively forbidden devices across all users, newest first.
      */
     static async getActiveBlacklistedDevices(limit = 100) {

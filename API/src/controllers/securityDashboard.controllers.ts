@@ -92,6 +92,32 @@ export const getActiveLockouts = async (_req: AuthenticatedRequest, res: Respons
   }
 };
 
+// Reembolsos por fora contestados pelo comprador — só listagem (operador
+// olha padrões; nenhuma ação automática). Ver docs/REEMBOLSO_CONTESTACAO.md.
+export const getReembolsosContestados = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const dias = Math.min(365, Math.max(1, Number(req.query.days) || 90));
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+    res.json(await SecurityDashboardService.getReembolsosContestados(dias, limit));
+  } catch (e) {
+    console.error('[securityDashboard] getReembolsosContestados:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+// Comprovantes de Pix recusados pelo vendedor ("não confere", D37) — só
+// listagem; o padrão é o sinal. Ver docs/COMPROVANTE_PIX_RECUSA.md.
+export const getComprovantesRecusados = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const dias = Math.min(365, Math.max(1, Number(req.query.days) || 90));
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+    res.json(await SecurityDashboardService.getComprovantesRecusados(dias, limit));
+  } catch (e) {
+    console.error('[securityDashboard] getComprovantesRecusados:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
 export const getActiveBlacklistedDevices = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const limit = parseLimit(req.query.limit, 100);

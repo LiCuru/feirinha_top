@@ -955,6 +955,83 @@
       </n-tab-pane>
 
       <!-- ══════════════════════════════════════════════════════════════════════
+           TAB — REEMBOLSOS CONTESTADOS (só leitura)
+           Comprador disse "não recebi" num reembolso por fora. A plataforma
+           não arbitra; o operador olha PADRÕES (contagem por lado no período).
+           Ver docs/REEMBOLSO_CONTESTACAO.md.
+      ═══════════════════════════════════════════════════════════════════════ -->
+      <n-tab-pane name="reembolsos" tab="💸 Reembolsos contestados">
+        <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
+          <n-select
+            v-model:value="store.reembolsosContestadosDays"
+            :options="[{ label: '30 dias', value: 30 }, { label: '90 dias', value: 90 }, { label: '365 dias', value: 365 }]"
+            style="width: 130px"
+            @update:value="store.fetchReembolsosContestados()"
+          />
+          <n-button :loading="store.reembolsosContestadosLoading" @click="store.fetchReembolsosContestados()" type="primary" ghost>
+            Atualizar
+          </n-button>
+        </div>
+        <n-card class="section-card">
+          <template #header>
+            <n-text depth="3" style="font-size:0.9rem">
+              {{ store.reembolsosContestados.length }} contestações ·
+              {{ store.reembolsosContestados.filter(r => r.aberta).length }} abertas
+            </n-text>
+          </template>
+          <n-empty v-if="!store.reembolsosContestados.length && !store.reembolsosContestadosLoading" description="Nenhuma contestação no período" />
+          <n-data-table
+            v-else
+            :columns="reembolsoContestadoColumns"
+            :data="store.reembolsosContestados"
+            :pagination="{ pageSize: 25 }"
+            size="small"
+            striped
+            :scroll-x="1300"
+          />
+        </n-card>
+      </n-tab-pane>
+
+      <!-- ══════════════════════════════════════════════════════════════════════
+           TAB — COMPROVANTES RECUSADOS (só leitura)
+           Vendedor disse "não confere" sobre o comprovante de Pix do comprador.
+           Um comprador recusado por VENDEDORES DIFERENTES é o padrão do
+           comprovante reciclado. Ver docs/COMPROVANTE_PIX_RECUSA.md.
+      ═══════════════════════════════════════════════════════════════════════ -->
+      <n-tab-pane name="comprovantes" tab="🧾 Comprovantes recusados">
+        <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
+          <n-select
+            v-model:value="store.comprovantesRecusadosDays"
+            :options="[{ label: '30 dias', value: 30 }, { label: '90 dias', value: 90 }, { label: '365 dias', value: 365 }]"
+            style="width: 130px"
+            @update:value="store.fetchComprovantesRecusados()"
+          />
+          <n-button :loading="store.comprovantesRecusadosLoading" @click="store.fetchComprovantesRecusados()" type="primary" ghost>
+            Atualizar
+          </n-button>
+        </div>
+        <n-card class="section-card">
+          <template #header>
+            <n-text depth="3" style="font-size:0.9rem">
+              {{ store.comprovantesRecusados.length }} recusas ·
+              {{ store.comprovantesRecusados.filter(r => r.aguardandoReenvio).length }} aguardando reenvio ·
+              {{ store.comprovantesRecusados.filter(r => r.vendedoresDistintosComprador >= 2).length }} de compradores recusados por 2+ vendedores
+            </n-text>
+          </template>
+          <n-empty v-if="!store.comprovantesRecusados.length && !store.comprovantesRecusadosLoading" description="Nenhuma recusa no período" />
+          <n-data-table
+            v-else
+            :columns="comprovanteRecusadoColumns"
+            :data="store.comprovantesRecusados"
+            :pagination="{ pageSize: 25 }"
+            size="small"
+            striped
+            :scroll-x="1400"
+          />
+        </n-card>
+      </n-tab-pane>
+
+      <!-- ══════════════════════════════════════════════════════════════════════
            TAB 7 — VISUALIZAÇÃO DE DISPOSITIVO POR ID
       ═══════════════════════════════════════════════════════════════════════ -->
       <n-tab-pane name="deviceview" tab="📱 Visualização de Dispositivo">
@@ -2609,6 +2686,12 @@ function onTabChange(name: string) {
       break
     case 'ip-blocks':
       if (!store.ipBlocks.length) store.fetchIPBlocks()
+      break
+    case 'reembolsos':
+      if (!store.reembolsosContestados.length) store.fetchReembolsosContestados()
+      break
+    case 'comprovantes':
+      if (!store.comprovantesRecusados.length) store.fetchComprovantesRecusados()
       break
   }
 }
@@ -4498,6 +4581,39 @@ const autoActionColumns = computed<DataTableColumns>(() => [
     }, { default: () => row.reviewedBy ? 'Ver/Editar' : 'Revisar' })
   },
 ])
+
+const MOTIVO_RECUSA: Record<string, string> = {
+  valor_diferente: 'Valor diferente', favorecido_errado: 'Favorecido errado',
+  nao_esta_no_extrato: 'Não está no extrato', ilegivel: 'Ilegível', outro: 'Outro',
+}
+const comprovanteRecusadoColumns: DataTableColumns = [
+  { title: 'Quando',     key: 'recusadoEm',  width: 150, render: (row: any) => fmtDate(row.recusadoEm) },
+  { title: 'Estado',     key: 'aguardandoReenvio', width: 150,
+    render: (row: any) => h(NTag, { size: 'small', type: row.aguardandoReenvio ? 'warning' : 'default' },
+      { default: () => (row.aguardandoReenvio ? 'Aguardando reenvio' : row.statusPedido) }) },
+  { title: 'Motivo',     key: 'motivo',      width: 160, render: (row: any) => MOTIVO_RECUSA[row.motivo] ?? row.motivo ?? '—' },
+  { title: 'Comprador',  key: 'comprador',   ellipsis: true, render: (row: any) => row.comprador.email },
+  { title: '× compr.',   key: 'recusasComprador', width: 90 },
+  { title: 'vend. dist.', key: 'vendedoresDistintosComprador', width: 100,
+    render: (row: any) => h(NTag, { size: 'small', type: row.vendedoresDistintosComprador >= 2 ? 'error' : 'default' }, { default: () => String(row.vendedoresDistintosComprador) }) },
+  { title: 'Vendedor',   key: 'vendedor',    ellipsis: true, render: (row: any) => row.vendedor?.email ?? (row.grupoVendedorId ? 'grupo' : '—') },
+  { title: '× vend.',    key: 'recusasVendedor', width: 90 },
+  { title: 'E2E',        key: 'e2eId',       width: 300, ellipsis: true, render: (row: any) => row.e2eId ?? '—' },
+  { title: 'Nota',       key: 'nota',        ellipsis: true, render: (row: any) => row.nota ?? '—' },
+  { title: 'Pedido',     key: 'compraId',    width: 120, ellipsis: true, render: (row: any) => row.compraId.slice(0, 8) + '…' },
+]
+const reembolsoContestadoColumns: DataTableColumns = [
+  { title: 'Quando',     key: 'contestadoEm', width: 150, render: (row: any) => fmtDate(row.contestadoEm) },
+  { title: 'Estado',     key: 'aberta',       width: 100,
+    render: (row: any) => h(NTag, { size: 'small', type: row.aberta ? 'warning' : 'default' }, { default: () => (row.aberta ? 'Aberta' : 'Encerrada') }) },
+  { title: 'Comprador',  key: 'comprador',    ellipsis: true, render: (row: any) => row.comprador.email },
+  { title: '× compr.',   key: 'contestacoesComprador', width: 90 },
+  { title: 'Vendedor',   key: 'vendedor',     ellipsis: true, render: (row: any) => row.vendedor?.email ?? (row.grupoVendedorId ? 'grupo' : '—') },
+  { title: '× vend.',    key: 'contestacoesVendedor',  width: 90 },
+  { title: 'E2E',        key: 'e2eId',        width: 300, ellipsis: true, render: (row: any) => row.e2eId ?? '—' },
+  { title: 'Nota',       key: 'nota',         ellipsis: true, render: (row: any) => row.nota ?? '—' },
+  { title: 'Pedido',     key: 'compraId',     width: 120, ellipsis: true, render: (row: any) => row.compraId.slice(0, 8) + '…' },
+]
 
 const ipBlockColumns = computed<DataTableColumns>(() => [
   { key: 'blockedAt_date', width: W_DATE_COL, title: 'Bloqueado em', render: (row: any) => row.blockedAt_date ?? '—' },

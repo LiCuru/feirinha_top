@@ -33,9 +33,9 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.conferirCompra = exports.confirmarPagamentoCompra = exports.baixarQrCodeRepasse = exports.baixarComprovanteRepasse = exports.meusRepasses = exports.rejeitarComprovanteRepasse = exports.confirmarGrupoRepasse = exports.enviarComprovanteRepasse = exports.pagarGrupoRepasse = exports.listGrupoRepasses = exports.getGrupoRepassePendencias = exports.baixarQrCodeCompra = exports.baixarComprovanteCompra = exports.enviarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.setPlataformaComissao = exports.getPlataformaComissao = exports.pagarRepasse = exports.listRepasses = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.simularPagamento = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.listDenuncias = exports.fileDenunciaProduto = exports.purgeVendedorAutorizacaoDocs = exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.baixarComprovanteFrete = exports.enviarComprovanteFrete = exports.entregarCompra = void 0;
-exports.reviewDenuncia = void 0;
+exports.confirmarPagamentoCompra = exports.baixarQrCodeRepasse = exports.baixarComprovanteRepasse = exports.meusRepasses = exports.rejeitarComprovanteRepasse = exports.confirmarGrupoRepasse = exports.enviarComprovanteRepasse = exports.pagarGrupoRepasse = exports.listGrupoRepasses = exports.getGrupoRepassePendencias = exports.baixarQrCodeCompra = exports.baixarComprovanteCompra = exports.enviarComprovanteCompra = exports.recusarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.setPlataformaComissao = exports.getPlataformaComissao = exports.pagarRepasse = exports.listRepasses = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.simularPagamento = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.contestarReembolsoCompra = exports.confirmarReembolsoCompra = exports.baixarComprovanteReembolso = exports.enviarComprovanteReembolso = exports.baixarComprovanteFrete = exports.enviarComprovanteFrete = exports.entregarCompra = exports.conferirCompra = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.purgeVendedorAutorizacaoDocs = exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -395,7 +395,9 @@ const aceitarDevolucao = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await compraService_1.CompraService.aceitarDevolucao(req.params.compraId, userId));
+        // Multipart opcional: `file` = comprovante da transferência (obrigatório no modo manual).
+        const imagemId = req.file ? (await imageService_1.ImageService.createComprovante({ file: req.file, userId })).id : null;
+        res.json(await compraService_1.CompraService.aceitarDevolucao(req.params.compraId, userId, imagemId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -690,13 +692,26 @@ const anexarComprovanteCompra = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await compraService_1.CompraService.anexarComprovante(req.params.compraId, userId, req.body.imagem_id));
+        res.json(await compraService_1.CompraService.anexarComprovante(req.params.compraId, userId, req.body.imagem_id, req.body.e2e_id ?? null));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
 exports.anexarComprovanteCompra = anexarComprovanteCompra;
+/** Vendedor marca um comprovante do comprador como "não confere" (D37). */
+const recusarComprovanteCompra = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.recusarComprovantePix(req.params.compraId, req.params.comprovanteId, userId, req.body.motivo, req.body?.nota ?? null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.recusarComprovanteCompra = recusarComprovanteCompra;
 /**
  * Upload + vínculo do comprovante numa chamada só (multipart). Aceita imagem
  * OU PDF (uploadComprovante nas rotas); o arquivo vira uma linha de `imagem`
@@ -712,7 +727,7 @@ const enviarComprovanteCompra = async (req, res) => {
             return;
         }
         const imagem = await imageService_1.ImageService.createComprovante({ file: req.file, userId });
-        res.json(await compraService_1.CompraService.anexarComprovante(req.params.compraId, userId, imagem.id));
+        res.json(await compraService_1.CompraService.anexarComprovante(req.params.compraId, userId, imagem.id, req.body?.e2e_id ?? null));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -1061,6 +1076,78 @@ const baixarComprovanteFrete = async (req, res) => {
     }
 };
 exports.baixarComprovanteFrete = baixarComprovanteFrete;
+const enviarComprovanteReembolso = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        if (!req.file) {
+            res.status(400).json({ error: 'Nenhum arquivo foi enviado' });
+            return;
+        }
+        const imagem = await imageService_1.ImageService.createComprovante({ file: req.file, userId });
+        const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
+        res.json(await compraService_1.CompraService.anexarComprovanteReembolso(req.params.compraId, userId, imagem.id, e2e));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.enviarComprovanteReembolso = enviarComprovanteReembolso;
+const baixarComprovanteReembolso = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const arquivo = await compraService_1.CompraService.getComprovanteReembolsoArquivo(req.params.compraId, userId);
+        res.setHeader('Content-Type', arquivo.contentType);
+        if (arquivo.contentLength)
+            res.setHeader('Content-Length', String(arquivo.contentLength));
+        res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="comprovante-reembolso${arquivo.isPdf ? '.pdf' : ''}"`);
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        if (arquivo.buffer) {
+            res.end(arquivo.buffer);
+            return;
+        }
+        arquivo.body.on('error', (err) => {
+            console.error('[baixarComprovanteReembolso] stream error:', err.message);
+            if (!res.headersSent)
+                res.status(502).json({ error: 'Falha ao ler o comprovante do armazenamento' });
+            else
+                res.destroy(err);
+        });
+        arquivo.body.pipe(res);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.baixarComprovanteReembolso = baixarComprovanteReembolso;
+const confirmarReembolsoCompra = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.confirmarReembolsoRecebido(req.params.compraId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.confirmarReembolsoCompra = confirmarReembolsoCompra;
+// Comprador: "Não recebi o reembolso" — flag sobre 'reembolsado', avisa o vendedor.
+const contestarReembolsoCompra = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await compraService_1.CompraService.contestarReembolso(req.params.compraId, userId, req.body?.nota ?? null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.contestarReembolsoCompra = contestarReembolsoCompra;
 const reverterCompra = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -1078,19 +1165,23 @@ const cancelarCompra = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await compraService_1.CompraService.cancelar(req.params.compraId, userId));
+        res.json(await compraService_1.CompraService.cancelar(req.params.compraId, userId, req.body?.motivo ?? null, req.body?.nota ?? null));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
 exports.cancelarCompra = cancelarCompra;
+/** Reembolso pelo vendedor. Multipart opcional: `file` = comprovante da
+ *  transferência — OBRIGATÓRIO no modo manual (o serviço recusa sem ele). */
 const reembolsarCompra = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await compraService_1.CompraService.refund(req.params.compraId, userId));
+        const imagemId = req.file ? (await imageService_1.ImageService.createComprovante({ file: req.file, userId })).id : null;
+        const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
+        res.json(await compraService_1.CompraService.refund(req.params.compraId, userId, imagemId, e2e));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

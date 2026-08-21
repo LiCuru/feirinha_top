@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reviewAutoAction = exports.reviewSuspiciousActivity = exports.getUserSecurityProfile = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
+exports.reviewAutoAction = exports.reviewSuspiciousActivity = exports.getUserSecurityProfile = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getComprovantesRecusados = exports.getReembolsosContestados = exports.getActiveLockouts = exports.getRecentlyRevokedSessions = exports.getSuspiciousTimeline = exports.getLoginTimeline = exports.getTopRiskUsers = exports.getSystemOverview = void 0;
 const securityDashboardService_1 = require("../services/security/securityDashboardService");
 // ─── Query-param sanitisers (BE-10) ───────────────────────────────────────────
 // Cap and validate numeric query params so `?limit=1000000` can't exhaust memory
@@ -98,6 +98,34 @@ const getActiveLockouts = async (_req, res) => {
     }
 };
 exports.getActiveLockouts = getActiveLockouts;
+// Reembolsos por fora contestados pelo comprador — só listagem (operador
+// olha padrões; nenhuma ação automática). Ver docs/REEMBOLSO_CONTESTACAO.md.
+const getReembolsosContestados = async (req, res) => {
+    try {
+        const dias = Math.min(365, Math.max(1, Number(req.query.days) || 90));
+        const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+        res.json(await securityDashboardService_1.SecurityDashboardService.getReembolsosContestados(dias, limit));
+    }
+    catch (e) {
+        console.error('[securityDashboard] getReembolsosContestados:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getReembolsosContestados = getReembolsosContestados;
+// Comprovantes de Pix recusados pelo vendedor ("não confere", D37) — só
+// listagem; o padrão é o sinal. Ver docs/COMPROVANTE_PIX_RECUSA.md.
+const getComprovantesRecusados = async (req, res) => {
+    try {
+        const dias = Math.min(365, Math.max(1, Number(req.query.days) || 90));
+        const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+        res.json(await securityDashboardService_1.SecurityDashboardService.getComprovantesRecusados(dias, limit));
+    }
+    catch (e) {
+        console.error('[securityDashboard] getComprovantesRecusados:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getComprovantesRecusados = getComprovantesRecusados;
 const getActiveBlacklistedDevices = async (req, res) => {
     try {
         const limit = parseLimit(req.query.limit, 100);

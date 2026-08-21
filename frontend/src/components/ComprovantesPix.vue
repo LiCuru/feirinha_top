@@ -19,8 +19,24 @@ interface ComprovanteItem {
   enviado_em: string
   is_pdf?: boolean
   conferido?: boolean
-  /** Repasses: o produtor recusou este comprovante (errado/ilegível). */
+  /** Repasses: o produtor recusou este comprovante (errado/ilegível).
+   *  Pix do comprador (D37): o vendedor marcou "não confere". */
   rejeitado_em?: string | null
+  motivo?: string | null
+  nota?: string | null
+  /** Identificador Pix (E2E) informado por quem pagou — o outro lado procura no extrato. */
+  e2e_id?: string | null
+}
+const MOTIVO_ROTULO: Record<string, string> = {
+  valor_diferente: 'valor diferente',
+  favorecido_errado: 'favorecido errado',
+  nao_esta_no_extrato: 'não está no extrato',
+  ilegivel: 'ilegível',
+  outro: 'outro',
+}
+function motivoTexto(cp: ComprovanteItem): string {
+  const m = cp.motivo ? MOTIVO_ROTULO[cp.motivo] ?? cp.motivo : ''
+  return [m, cp.nota].filter(Boolean).join(' — ')
 }
 const props = defineProps<{
   comprovantes: ComprovanteItem[]
@@ -130,6 +146,14 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
           {{ semDropdown ? `Data do envio ${formatData(cp.enviado_em)}` : formatData(cp.enviado_em) }}
           <n-tag v-if="i === idxConferido" size="tiny" type="success" round>conferido na baixa</n-tag>
           <n-tag v-else-if="pago && !cp.conferido && !cp.rejeitado_em" size="tiny" round>após a confirmação</n-tag>
+          <n-tag v-else-if="!semDropdown && cp.rejeitado_em" size="tiny" type="error" round>não confere</n-tag>
+        </div>
+        <!-- Recusa (D37): motivo objetivo, sem acusação — fica no histórico. -->
+        <div v-if="cp.rejeitado_em && motivoTexto(cp)" class="cp-meta cp-motivo">
+          Recusado {{ formatData(cp.rejeitado_em) }}: {{ motivoTexto(cp) }}
+        </div>
+        <div v-if="cp.e2e_id" class="cp-meta cp-e2e">
+          Identificador Pix: <code>{{ cp.e2e_id }}</code>
         </div>
         <!-- O wrapper encolhe até o tamanho do comprovante (inline-block), para
              a etiqueta de estado pousar no canto da IMAGEM e não da coluna. -->
@@ -175,6 +199,8 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
 .cp-item:last-child { margin-bottom: 0; }
 .cp-meta { font-size: 12px; opacity: 0.75; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
 .cp-img { max-width: 100%; border-radius: 6px; display: block; margin: 0 auto; }
+.cp-motivo { opacity: 0.9; color: #c0392b; }
+.cp-e2e code { font-size: 11px; word-break: break-all; }
 
 /* Moldura do comprovante — é ela que a etiqueta de estado ancora pelo canto
    superior direito. Largura DEFINIDA de propósito: com `inline-block` a caixa

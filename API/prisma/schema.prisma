@@ -1736,6 +1736,25 @@ model Compra {
   // padrão dos comprovantes de Pix.
   frete_comprovante_imagem_id String?   @db.Uuid
   frete_comprovante_em        DateTime? @db.Timestamp(3)
+  // Comprovante do REEMBOLSO (Pix devolvido por fora, modo manual / sem PSP):
+  // o vendedor anexa o comprovante da transferência — bucket PRIVADO, proxy
+  // autenticado (/auth/compras/:id/reembolso-comprovante/arquivo) — e o
+  // comprador confirma que o dinheiro voltou (`reembolso_confirmado_em`).
+  // Reenviar substitui o arquivo e zera a confirmação.
+  reembolso_comprovante_imagem_id String?   @db.Uuid
+  reembolso_comprovante_em        DateTime? @db.Timestamp(3)
+  reembolso_confirmado_em         DateTime? @db.Timestamp(3)
+  // Contestação do reembolso ("não recebi"): flag SOBRE `reembolsado`, não
+  // um status novo — estoque, repasse e finanças não se movem. Reenviar o
+  // comprovante zera a contestação (nova rodada); confirmar encerra.
+  // `reembolso_e2e_id` é o identificador Pix (E + ISPB + data + 11) que o
+  // vendedor informa junto com o comprovante — único entre compras, para o
+  // comprador conferir no extrato. `reembolso_encerrado_auto` marca o
+  // encerramento pela varredura (sem contestação no prazo).
+  reembolso_contestado_em         DateTime? @db.Timestamp(3)
+  reembolso_contestado_nota       String?   @db.VarChar(500)
+  reembolso_e2e_id                String?   @db.VarChar(32)
+  reembolso_encerrado_auto        Boolean   @default(false)
   // Quando o repasse ao vendedor/grupo é liberado. Estampada na confirmação
   // de entrega: pedido só de perecíveis → imediato (CDC art. 49 não alcança
   // perecíveis); qualquer item não perecível → entrega + 7 dias corridos.
@@ -1750,6 +1769,7 @@ model Compra {
 
   @@index([usuario_comprador_id])
   @@index([usuario_vendedor_id])
+  @@index([reembolso_e2e_id])
   @@index([status])
   @@map("compra")
 }
@@ -1870,10 +1890,21 @@ model PagamentoPixComprovante {
   pagamento_pix_id String   @db.Uuid
   imagem_id        String?  @db.Uuid
   enviado_em       DateTime @default(now()) @db.Timestamp(3)
+  // Recusa pelo vendedor ("não confere", D37) — espelho de
+  // GrupoRepasseComprovante.rejeitado_*. O pedido segue pending; o comprador
+  // reenvia (linha nova). `rejeitado_por` é FK no banco sem relação Prisma.
+  rejeitado_em     DateTime? @db.Timestamp(3)
+  rejeitado_por    String?   @db.Uuid
+  motivo           String?   @db.VarChar(20)
+  nota             String?   @db.VarChar(500)
+  // E2E do Pix informado pelo comprador (opcional; único entre comprovantes e
+  // compra.reembolso_e2e_id). Vira lookup no extrato do vendedor.
+  e2e_id           String?   @db.VarChar(32)
 
   pagamento PagamentoPix @relation(fields: [pagamento_pix_id], references: [id], onDelete: Cascade)
 
   @@index([pagamento_pix_id, enviado_em(sort: Desc)])
+  @@index([e2e_id])
   @@map("pagamento_pix_comprovante")
 }
 

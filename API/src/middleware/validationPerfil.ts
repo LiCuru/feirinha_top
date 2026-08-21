@@ -891,10 +891,34 @@ export const naoEntregueBody = Joi.object({
     note: Joi.string().trim().max(2000).allow('', null),
 });
 
+// Contestação do reembolso por fora ("não recebi") — nota opcional.
+export const contestarReembolsoBody = Joi.object({
+    nota: Joi.string().trim().max(500).allow('', null),
+});
+
 // Comprovante do Pix (modo PAGAMENTO_MANUAL): vínculo de uma imagem já
 // enviada (POST /imagens) à compra do próprio comprador.
 export const comprovantePixBody = Joi.object({
     imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    // E2E opcional (formato e ineditismo conferidos no service).
+    e2e_id: Joi.string().trim().max(32).allow('', null),
+});
+
+// Recusa de comprovante pelo vendedor ("não confere", D37).
+export const comprovantePixParams = Joi.object({
+    compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    comprovanteId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const recusarComprovanteBody = Joi.object({
+    motivo: Joi.string().valid('valor_diferente', 'favorecido_errado', 'nao_esta_no_extrato', 'ilegivel', 'outro').required(),
+    nota: Joi.string().trim().max(500).allow('', null),
+});
+
+// Cancelamento com motivo (D37) — opcional para não quebrar clientes antigos.
+export const cancelarCompraBody = Joi.object({
+    motivo: Joi.string().valid('comprovante_nao_conferido', 'desistencia', 'sem_estoque', 'outro').allow(null),
+    nota: Joi.string().trim().max(500).allow('', null),
 });
 
 // One variant in the multi-variant create shape (mirrors VariantInput on the

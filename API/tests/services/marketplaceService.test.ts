@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, jest } from '@je
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
+import { TestSetup } from '../setup';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { PlantioService } from '../../src/services/plantio/plantioService';
 import { ColheitaService } from '../../src/services/colheita/colheitaService';
@@ -540,36 +541,39 @@ describe('CompraService + PIX', () => {
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
         await CompraService.marcarSeparado(compra.id, vendedor.id);
+        expect((await CompraService.marcarConferido(compra.id, vendedor.id)).status).toBe('conferido');
+
+        // Undo the last step → back to separado, recorded rather than erased.
+        expect((await CompraService.reverterStatus(compra.id, vendedor.id)).status).toBe('separado');
         await CompraService.marcarConferido(compra.id, vendedor.id);
         expect((await CompraService.marcarEntregue(compra.id, vendedor.id)).status).toBe('entregue');
-
-        // Undo the last step → back to conferido, recorded rather than erased.
-        expect((await CompraService.reverterStatus(compra.id, vendedor.id)).status).toBe('conferido');
+        // 'entregue' starts the payout clock — it is never undone.
+        await expect(CompraService.reverterStatus(compra.id, vendedor.id)).rejects.toThrow(/entrega não pode ser desfeita/i);
 
         const eventos = await prisma.compraStatusEvento.findMany({
             where: { compra_id: compra.id },
             orderBy: { criado_em: 'asc' },
             select: { acao: true, de_status: true, para_status: true, ator_id: true },
         });
-        expect(eventos.map((e) => e.acao)).toEqual(['criar', 'pagar', 'separar', 'conferir', 'entregar', 'reverter']);
-        expect(eventos[eventos.length - 1]).toMatchObject({
-            acao: 'reverter', de_status: 'entregue', para_status: 'conferido', ator_id: vendedor.id,
+        expect(eventos.map((e) => e.acao)).toEqual(['criar', 'pagar', 'separar', 'conferir', 'reverter', 'conferir', 'entregar']);
+        expect(eventos[4]).toMatchObject({
+            acao: 'reverter', de_status: 'conferido', para_status: 'separado', ator_id: vendedor.id,
         });
         // The payment event is system-driven (PIX webhook), so it has no actor.
         expect(eventos.find((e) => e.acao === 'pagar')?.ator_id).toBeNull();
 
         // getById exposes the same ordered timeline to buyer/seller clients.
         const payload: any = await CompraService.getById(compra.id, vendedor.id);
-        expect(payload.eventos.map((e: any) => e.acao)).toEqual(['criar', 'pagar', 'separar', 'conferir', 'entregar', 'reverter']);
+        expect(payload.eventos.map((e: any) => e.acao)).toEqual(['criar', 'pagar', 'separar', 'conferir', 'reverter', 'conferir', 'entregar']);
     });
 
-    it('refuses to undo past the pago floor, and only the seller may undo', async () => {
+    it('refuses to undo a webhook-confirmed pago, and only the seller may undo', async () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
 
-        // pago is the floor — the PIX webhook owns it, so it can't be reverted.
-        await expect(CompraService.reverterStatus(compra.id, vendedor.id)).rejects.toThrow(/desfeita/i);
+        // pago by webhook belongs to the PSP — only a MANUAL baixa can be undone.
+        await expect(CompraService.reverterStatus(compra.id, vendedor.id)).rejects.toThrow(/banco/i);
 
         // After advancing, a non-seller cannot undo.
         await CompraService.marcarSeparado(compra.id, vendedor.id);
@@ -966,7 +970,11 @@ describe('Notifications (Phase 11a)', () => {
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
 
         const vend = await NotificacaoService.list(vendedor.id, {});
-        expect(vend.some((n: any) => n.tipo === 'pedido_pago')).toBe(true);
+        expect(vend.some((n: any) => n.tipo === 'pagamento_recebido')).toBe(true);
+        // Buyer gets their own, differently-worded aviso on the same event.
+        const compr = await NotificacaoService.list(comprador.id, {});
+        const pago = compr.find((n: any) => n.tipo === 'pedido_pago');
+        expect(pago?.corpo).toMatch(/Seu pagamento Pix foi confirmado/);
         expect(await NotificacaoService.unreadCount(vendedor.id)).toBeGreaterThanOrEqual(1);
 
         await CompraService.marcarSeparado(compra.id, vendedor.id);
@@ -1023,9 +1031,23 @@ describe('Refund (Phase 9)', () => {
         // Only the seller may refund.
         await expect(CompraService.refund(compra.id, comprador.id)).rejects.toThrow();
 
-        const refunded = await CompraService.refund(compra.id, vendedor.id);
+        // Sem PSP (Efí não configurada nos testes) o dinheiro volta por fora:
+        // sem o comprovante da transferência o pedido NÃO muda de status nem
+        // o comprador é avisado — um toque acidental não pode "reembolsar".
+        await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow(/comprovante/i);
+        expect((await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true } }))?.status).toBe('pago');
+        expect((await NotificacaoService.list(comprador.id, {})).some((n: any) => n.tipo === 'pedido_reembolsado' && n.ref_id === compra.id)).toBe(false);
+        // Comprovante de outra pessoa também não serve.
+        const alheio = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: comprador.id } });
+        await expect(CompraService.refund(compra.id, vendedor.id, alheio.id)).rejects.toThrow(/inválido/i);
+
+        const prova = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id, mime_type: 'image/png' } });
+        const refunded = await CompraService.refund(compra.id, vendedor.id, prova.id);
         expect(refunded.status).toBe('reembolsado');
         expect(refunded.pix?.status).toBe('refunded');
+        // O comprovante fica preso ao pedido na mesma transação.
+        expect(refunded.reembolso?.comprovante?.enviado_em).toBeTruthy();
+        expect(refunded.reembolso?.confirmado_em).toBeNull();
         // Phase A semantics: refunded units flip to 'devolvido' (a terminal
         // state), NOT back to 'disponivel'. The seller can call
         // ProdutoVendaService.addUnits if they want to re-list returned
@@ -1038,7 +1060,7 @@ describe('Refund (Phase 9)', () => {
         expect(devolvidos).toBe(2);
 
         // Double-refund is rejected.
-        await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
+        await expect(CompraService.refund(compra.id, vendedor.id, prova.id)).rejects.toThrow();
     });
 
     it('rejects refunding an unpaid order', async () => {
@@ -1440,6 +1462,171 @@ describe('Non-delivery dispute — guards (Phase 8)', () => {
     });
 });
 
+describe('Reembolso por fora — contestação, E2E e encerramento', () => {
+    const E2E_OK = 'E12345678202608211200ABCDEFGHIJK';
+
+    async function pedidoReembolsado(e2e: string | null = null) {
+        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf' + randomUUID().replace(/-/g, ''), status: 'DEVOLVIDO' } as any);
+        const p = await novoProduto({ quantidade_disponivel: 3 });
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 8) }] });
+        const prova = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id, mime_type: 'image/png' } });
+        return { compra: await CompraService.refund(compra.id, vendedor.id, prova.id, e2e), prova };
+    }
+
+    it('E2E: opcional, normalizado, formato validado, reuso rejeitado', async () => {
+        const { compra } = await pedidoReembolsado(null);
+        expect(compra.reembolso?.e2e_id).toBeNull();
+
+        // Formato errado não passa.
+        const p2 = await novoProduto();
+        const c2 = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p2.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await CompraService.handleWebhook({ pix: [{ txid: c2.pix!.txid, endToEndId: 'E-ORIG-' + randomUUID() }] });
+        const prova2 = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
+        await expect(CompraService.refund(c2.id, vendedor.id, prova2.id, 'abc123')).rejects.toThrow(/E2E/i);
+        // Minúsculas + espaços são normalizados.
+        const ok = await CompraService.refund(c2.id, vendedor.id, prova2.id, `  ${E2E_OK.toLowerCase()} `);
+        expect(ok.reembolso?.e2e_id).toBe(E2E_OK);
+
+        // O mesmo E2E em outro pedido é rejeitado (comprovante reciclado).
+        const p3 = await novoProduto();
+        const c3 = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p3.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await CompraService.handleWebhook({ pix: [{ txid: c3.pix!.txid, endToEndId: 'E-ORIG-' + randomUUID() }] });
+        const prova3 = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
+        await expect(CompraService.refund(c3.id, vendedor.id, prova3.id, E2E_OK)).rejects.toThrow(/já foi usado/i);
+        // E2E do PAGAMENTO original de qualquer pedido também não serve.
+        const pagoCom = (await prisma.pagamentoPix.findFirst({ where: { end_to_end_id: { startsWith: 'E-ORIG-' } }, select: { end_to_end_id: true } }))!.end_to_end_id!;
+        await prisma.pagamentoPix.updateMany({ where: { end_to_end_id: pagoCom }, data: { end_to_end_id: 'E99999999202601010000ZZZZZZZZZZZ' } });
+        await expect(CompraService.refund(c3.id, vendedor.id, prova3.id, 'E99999999202601010000ZZZZZZZZZZZ')).rejects.toThrow(/já foi usado/i);
+        // Reenviar no MESMO pedido com o mesmo E2E é permitido.
+        const ree = await CompraService.anexarComprovanteReembolso(c2.id, vendedor.id, (await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } })).id, E2E_OK);
+        expect(ree.e2e_id).toBe(E2E_OK);
+    });
+
+    it('contestar: só o comprador, só reembolsado com comprovante, uma vez; avisa o vendedor; confirmar encerra', async () => {
+        const { compra } = await pedidoReembolsado();
+        await expect(CompraService.contestarReembolso(compra.id, vendedor.id, 'x')).rejects.toThrow(/comprador/i);
+
+        const contestada = await CompraService.contestarReembolso(compra.id, comprador.id, '  Olhei o extrato, nada caiu.  ');
+        expect(contestada.status).toBe('reembolsado'); // flag, não status novo
+        expect(contestada.reembolso?.contestado_em).toBeTruthy();
+        expect(contestada.reembolso?.contestado_nota).toBe('Olhei o extrato, nada caiu.');
+        expect(contestada.reembolso?.confirmado_em).toBeNull();
+        // Evento no histórico + notificação ao vendedor.
+        const ev = await prisma.compraStatusEvento.findFirst({ where: { compra_id: compra.id, acao: 'contestar_reembolso' } });
+        expect(ev?.ator_id).toBe(comprador.id);
+        expect((await NotificacaoService.list(vendedor.id, {})).some((n: any) => n.tipo === 'reembolso_contestado' && n.ref_id === compra.id)).toBe(true);
+        // Segunda contestação na mesma rodada não passa.
+        await expect(CompraService.contestarReembolso(compra.id, comprador.id)).rejects.toThrow(/já contestado/i);
+
+        // Confirmar depois de contestar é permitido e limpa a contestação.
+        const conf = await CompraService.confirmarReembolsoRecebido(compra.id, comprador.id);
+        expect(conf.reembolso?.confirmado_em).toBeTruthy();
+        expect(conf.reembolso?.contestado_em).toBeNull();
+        await expect(CompraService.contestarReembolso(compra.id, comprador.id)).rejects.toThrow(/já confirmado/i);
+    });
+
+    it('contestar: pedido sem comprovante ou não reembolsado é rejeitado', async () => {
+        const p = await novoProduto();
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await expect(CompraService.contestarReembolso(compra.id, comprador.id)).rejects.toThrow(/não foi reembolsado/i);
+        await prisma.compra.update({ where: { id: compra.id }, data: { status: 'reembolsado' } });
+        await expect(CompraService.contestarReembolso(compra.id, comprador.id)).rejects.toThrow(/comprovante/i);
+    });
+
+    it('reenviar o comprovante abre nova rodada: zera contestação e confirmação', async () => {
+        const { compra } = await pedidoReembolsado();
+        await CompraService.contestarReembolso(compra.id, comprador.id, 'nada');
+        const nova = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
+        await CompraService.anexarComprovanteReembolso(compra.id, vendedor.id, nova.id);
+        const c = await CompraService.getById(compra.id, comprador.id);
+        expect(c.reembolso?.contestado_em).toBeNull();
+        expect(c.reembolso?.contestado_nota).toBeNull();
+        expect(c.reembolso?.confirmado_em).toBeNull();
+        // A contestação antiga continua no histórico.
+        expect(await prisma.compraStatusEvento.count({ where: { compra_id: compra.id, acao: 'contestar_reembolso' } })).toBe(1);
+        // E dá para contestar de novo nesta rodada.
+        await expect(CompraService.contestarReembolso(compra.id, comprador.id)).resolves.toBeTruthy();
+    });
+
+    it('encerramento automático: só após o prazo, nunca se contestado ou já confirmado', async () => {
+        const prev = process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS;
+        process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS = '7';
+        try {
+            const { compra: recente } = await pedidoReembolsado();
+            const { compra: velha } = await pedidoReembolsado();
+            const { compra: contestada } = await pedidoReembolsado();
+            const antes = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+            await prisma.compra.updateMany({ where: { id: { in: [velha.id, contestada.id] } }, data: { reembolso_comprovante_em: antes } });
+            await CompraService.contestarReembolso(contestada.id, comprador.id, 'não caiu');
+
+            const r1 = await CompraService.encerrarReembolsosSilenciosos();
+            expect(r1.encerrados).toBe(1);
+
+            const v = await CompraService.getById(velha.id, comprador.id);
+            expect(v.reembolso?.confirmado_em).toBeTruthy();
+            expect(v.reembolso?.encerrado_auto).toBe(true);
+            const ev = await prisma.compraStatusEvento.findFirst({ where: { compra_id: velha.id, acao: 'encerrar_reembolso' } });
+            expect(ev?.ator_id).toBeNull();
+            expect((await NotificacaoService.list(vendedor.id, {})).some((n: any) => n.tipo === 'reembolso_confirmado' && n.ref_id === velha.id)).toBe(true);
+
+            expect((await CompraService.getById(recente.id, comprador.id)).reembolso?.confirmado_em).toBeNull();
+            const ct = await CompraService.getById(contestada.id, comprador.id);
+            expect(ct.reembolso?.confirmado_em).toBeNull();
+            expect(ct.reembolso?.contestado_em).toBeTruthy();
+
+            // Idempotente: segunda rodada não encerra nada.
+            expect((await CompraService.encerrarReembolsosSilenciosos()).encerrados).toBe(0);
+            // Prazo 0 desliga a varredura.
+            process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS = '0';
+            await prisma.compra.update({ where: { id: recente.id }, data: { reembolso_comprovante_em: antes } });
+            expect((await CompraService.encerrarReembolsosSilenciosos()).encerrados).toBe(0);
+        } finally {
+            if (prev === undefined) delete process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS; else process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS = prev;
+        }
+    });
+
+    it('painel de segurança: lista contestações com contagem por lado e estado aberto/encerrado', async () => {
+        const { SecurityDashboardService } = await import('../../src/services/security/securityDashboardService');
+        const { compra: a } = await pedidoReembolsado('E11111111202608211200AAAAAAAAAAA');
+        const { compra: b } = await pedidoReembolsado();
+        await CompraService.contestarReembolso(a.id, comprador.id, 'nada no extrato');
+        await CompraService.contestarReembolso(b.id, comprador.id);
+        // b: vendedor reenvia o comprovante → contestação encerrada (fica só no histórico).
+        const nova = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
+        await CompraService.anexarComprovanteReembolso(b.id, vendedor.id, nova.id);
+
+        const lista = await SecurityDashboardService.getReembolsosContestados(90);
+        const la = lista.find(x => x.compraId === a.id)!;
+        const lb = lista.find(x => x.compraId === b.id)!;
+        expect(la.aberta).toBe(true);
+        expect(la.nota).toBe('nada no extrato');
+        expect(la.e2eId).toBe('E11111111202608211200AAAAAAAAAAA');
+        expect(la.comprador.email).toBe(comprador.email);
+        expect(la.vendedor?.email).toBe(vendedor.email);
+        expect(la.contestacoesComprador).toBe(2);
+        expect(la.contestacoesVendedor).toBe(2);
+        expect(lb.aberta).toBe(false);
+        // Fora da janela não aparece.
+        expect((await SecurityDashboardService.getReembolsosContestados(1)).length).toBeGreaterThanOrEqual(2);
+        await prisma.compraStatusEvento.updateMany({ where: { compra_id: { in: [a.id, b.id] }, acao: 'contestar_reembolso' }, data: { criado_em: new Date(Date.now() - 2 * 24 * 3600 * 1000) } });
+        expect((await SecurityDashboardService.getReembolsosContestados(1)).some(x => x.compraId === a.id)).toBe(false);
+    });
+
+    it('rota: POST /reembolso-contestar valida nota e responde o pedido', async () => {
+        const { compra } = await pedidoReembolsado();
+        const token = await TestSetup.createTestSession(comprador.id);
+        const device = JSON.stringify({ user_agent: 'Test Agent', device_type: 'test', screen_resolution: '1920x1080', screen_color_depth: 24, pixel_ratio: 1 });
+        const post = (body: object) => request(app).post(`/auth/compras/${compra.id}/reembolso-contestar`)
+            .set('Authorization', `Bearer ${token}`).set('x-device-info', device).send(body);
+        const bad = await post({ nota: 'x'.repeat(501) });
+        expect(bad.status).toBe(400);
+        const res = await post({ nota: 'não caiu' });
+        expect(res.status).toBe(200);
+        expect(res.body.reembolso.contestado_nota).toBe('não caiu');
+    });
+});
+
 describe('Refund — state guards (Phase 9)', () => {
     it('cannot refund an order that has already been cancelled', async () => {
         jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
@@ -1490,7 +1677,7 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
         const tiposSeller = sellerNotifs.map((n: any) => n.tipo);
 
         // Seller-side: pagamento.
-        expect(tiposSeller).toEqual(expect.arrayContaining(['pedido_pago']));
+        expect(tiposSeller).toEqual(expect.arrayContaining(['pagamento_recebido']));
         // Buyer-side: each workflow step.
         expect(tiposBuyer).toEqual(expect.arrayContaining(['pedido_separado', 'pedido_conferido', 'pedido_entregue']));
     });
@@ -1515,10 +1702,14 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
-        await CompraService.refund(compra.id, vendedor.id);
+        const prova = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
+        await CompraService.refund(compra.id, vendedor.id, prova.id);
 
         const buyerNotifs = await NotificacaoService.list(comprador.id, {});
-        expect(buyerNotifs.some((n: any) => n.tipo === 'pedido_reembolsado' && n.ref_id === compra.id)).toBe(true);
+        const aviso = buyerNotifs.find((n: any) => n.tipo === 'pedido_reembolsado' && n.ref_id === compra.id);
+        expect(aviso).toBeTruthy();
+        // Com o comprovante junto, o aviso já pede a confirmação do comprador.
+        expect(aviso?.corpo).toMatch(/comprovante/i);
     });
 
     it('reportarNaoEntregue emits pedido_nao_entregue to the seller', async () => {

@@ -282,6 +282,133 @@ describe('comprovante anexado à compra', () => {
     });
 });
 
+describe('comprovante recusado pelo vendedor ("não confere", D37)', () => {
+    async function imagemDe(userId: string) {
+        return prisma.imagem.create({
+            data: { imagem_url: `/uploads/imagens/comprovante-${randomUUID()}.jpg`, uploaded_by: userId },
+            select: { id: true },
+        });
+    }
+    async function pedidoComComprovante(e2e: string | null = null) {
+        const p = await novoProdutoComum();
+        const c: any = await CompraService.create(comprador.id, {
+            produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: endereco.id,
+        });
+        const img = await imagemDe(comprador.id);
+        const r: any = await CompraService.anexarComprovante(c.id, comprador.id, img.id, e2e);
+        return { p, c, comprovanteId: r.pix.comprovante.id as string };
+    }
+    const E2E_OK = 'E12345678202608211200ABCDEFGHIJK';
+
+    it('vendedor recusa com motivo: pedido segue pending, comprovante marcado, comprador avisado', async () => {
+        const { c, comprovanteId } = await pedidoComComprovante();
+        const r: any = await CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'valor_diferente', 'Caiu R$ 10, não R$ 15');
+        expect(r.status).toBe('pending');
+        expect(r.pix.status).toBe('pending');
+        expect(r.pix.comprovante.rejeitado_em).toBeTruthy();
+        expect(r.pix.comprovante.motivo).toBe('valor_diferente');
+        expect(r.pix.comprovante.nota).toBe('Caiu R$ 10, não R$ 15');
+        const ev = await prisma.compraStatusEvento.findFirst({ where: { compra_id: c.id, acao: 'recusar_comprovante' } });
+        expect(ev?.de_status).toBe('pending');
+        expect(ev?.para_status).toBe('pending');
+        expect(ev?.nota).toMatch(/Valor diferente/);
+        const avisos = await prisma.notificacao.findMany({ where: { usuario_id: comprador.id, tipo: 'comprovante_recusado', ref_id: c.id } });
+        expect(avisos).toHaveLength(1);
+        expect(avisos[0].corpo).not.toMatch(/fals/i);
+        // Recusar duas vezes o mesmo falha.
+        await expect(CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'ilegivel')).rejects.toThrow(/já foi recusado/);
+    });
+
+    it('só seller party recusa; após a baixa não dá; "outro" exige nota', async () => {
+        const { c, comprovanteId } = await pedidoComComprovante();
+        await expect(CompraService.recusarComprovantePix(c.id, comprovanteId, comprador.id, 'ilegivel')).rejects.toThrow(/quem vende/);
+        await expect(CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'outro')).rejects.toThrow(/Explique/);
+        await CompraService.confirmarPagamento(c.id, vendedor.id);
+        await expect(CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'ilegivel')).rejects.toThrow(/baixa/);
+    });
+
+    it('reenvio depois da recusa: linha nova em avaliação, a recusada fica no histórico', async () => {
+        const { c, comprovanteId } = await pedidoComComprovante();
+        await CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'nao_esta_no_extrato');
+        const img2 = await imagemDe(comprador.id);
+        const r: any = await CompraService.anexarComprovante(c.id, comprador.id, img2.id);
+        expect(r.pix.comprovantes).toHaveLength(2);
+        expect(r.pix.comprovante.rejeitado_em).toBeNull();
+        expect(r.pix.comprovantes[1].rejeitado_em).toBeTruthy();
+    });
+
+    it('lembrete de baixa se cala com o último comprovante recusado e volta com reenvio', async () => {
+        const { c, comprovanteId } = await pedidoComComprovante();
+        // Envelhece o envio para cair na janela do lembrete (2h+).
+        const velho = new Date(Date.now() - 3 * 3600_000);
+        await prisma.pagamentoPix.update({ where: { compra_id: c.id }, data: { comprovante_enviado_em: velho } });
+        await prisma.pagamentoPixComprovante.update({ where: { id: comprovanteId }, data: { enviado_em: velho } });
+        await CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'ilegivel');
+        await prisma.notificacao.deleteMany({ where: { ref_id: c.id, tipo: 'baixa_lembrete' } });
+        await CompraService.lembrarBaixasPendentes();
+        expect(await prisma.notificacao.count({ where: { ref_id: c.id, tipo: 'baixa_lembrete' } })).toBe(0);
+        // Reenvio (também envelhecido) reativa o lembrete.
+        const img2 = await imagemDe(comprador.id);
+        const r: any = await CompraService.anexarComprovante(c.id, comprador.id, img2.id);
+        await prisma.pagamentoPix.update({ where: { compra_id: c.id }, data: { comprovante_enviado_em: velho } });
+        await prisma.pagamentoPixComprovante.update({ where: { id: r.pix.comprovante.id }, data: { enviado_em: new Date(velho.getTime() + 1000) } });
+        await CompraService.lembrarBaixasPendentes();
+        expect(await prisma.notificacao.count({ where: { ref_id: c.id, tipo: 'baixa_lembrete' } })).toBe(1);
+    });
+
+    it('varredura cancela pedido com recusa antiga sem reenvio e libera o estoque; com reenvio, não', async () => {
+        const { p, c, comprovanteId } = await pedidoComComprovante();
+        await CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'nao_esta_no_extrato');
+        process.env.MARKETPLACE_COMPROVANTE_RECUSADO_HORAS = '48';
+        // Recente: não cancela.
+        expect((await CompraService.encerrarPedidosComComprovanteRecusado()).encerrados).toBe(0);
+        // Envelhece a recusa além do prazo.
+        await prisma.pagamentoPixComprovante.update({ where: { id: comprovanteId }, data: { rejeitado_em: new Date(Date.now() - 49 * 3600_000) } });
+        // Um pedido irmão que REENVIOU depois da recusa deve sobreviver.
+        const outro = await pedidoComComprovante();
+        await CompraService.recusarComprovantePix(outro.c.id, outro.comprovanteId, vendedor.id, 'ilegivel');
+        await prisma.pagamentoPixComprovante.update({ where: { id: outro.comprovanteId }, data: { rejeitado_em: new Date(Date.now() - 49 * 3600_000) } });
+        await CompraService.anexarComprovante(outro.c.id, comprador.id, (await imagemDe(comprador.id)).id);
+
+        expect((await CompraService.encerrarPedidosComComprovanteRecusado()).encerrados).toBe(1);
+        const cancelado = await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } });
+        expect(cancelado?.status).toBe('cancelado');
+        expect((await prisma.compra.findUnique({ where: { id: outro.c.id }, select: { status: true } }))?.status).toBe('pending');
+        const ev = await prisma.compraStatusEvento.findFirst({ where: { compra_id: c.id, acao: 'cancelar' } });
+        expect(ev?.ator_id).toBeNull();
+        expect(ev?.nota).toMatch(/Comprovante não conferido/);
+        expect((await ProdutoVendaService.getById(p.id)).quantidade_disponivel_total).toBe(3);
+        // Os dois lados recebem o motivo.
+        const doComprador = await prisma.notificacao.findFirst({ where: { usuario_id: comprador.id, tipo: 'pedido_cancelado', ref_id: c.id } });
+        expect(doComprador?.corpo).toMatch(/não conferido/);
+        expect(await prisma.notificacao.count({ where: { usuario_id: vendedor.id, tipo: 'pedido_cancelado', ref_id: c.id } })).toBe(1);
+        // Desligado (0) não faz nada.
+        process.env.MARKETPLACE_COMPROVANTE_RECUSADO_HORAS = '0';
+        expect((await CompraService.encerrarPedidosComComprovanteRecusado()).encerrados).toBe(0);
+        delete process.env.MARKETPLACE_COMPROVANTE_RECUSADO_HORAS;
+    });
+
+    it('E2E do comprador: formato, ineditismo entre comprovantes e reembolsos', async () => {
+        const { c } = await pedidoComComprovante(E2E_OK);
+        const lido: any = await CompraService.getById(c.id, vendedor.id);
+        expect(lido.pix.comprovante.e2e_id).toBe(E2E_OK);
+        // Reaproveitar em outro pedido é recusado na hora.
+        await expect(pedidoComComprovante(E2E_OK)).rejects.toThrow(/já foi usado/);
+        // Formato errado.
+        await expect(pedidoComComprovante('E123')).rejects.toThrow(/inválido/);
+    });
+
+    it('cancelar com motivo: o vendedor recebe o porquê; "outro" exige nota', async () => {
+        const { c } = await pedidoComComprovante();
+        await expect(CompraService.cancelar(c.id, comprador.id, 'outro')).rejects.toThrow(/Explique/);
+        await CompraService.cancelar(c.id, comprador.id, 'desistencia');
+        const ev = await prisma.compraStatusEvento.findFirst({ where: { compra_id: c.id, acao: 'cancelar' } });
+        expect(ev?.nota).toBe('Desistência');
+        const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: vendedor.id, tipo: 'pedido_cancelado', ref_id: c.id } });
+        expect(aviso?.corpo).toMatch(/desistência/);
+    });
+});
+
 describe('baixa manual', () => {
     it('vendedor confirma: pedido pago, unidades vendidas, ator na auditoria', async () => {
         const p = await novoProdutoComum();
@@ -340,7 +467,9 @@ describe('baixa manual', () => {
             endereco_id: endereco.id,
         });
         await CompraService.confirmarPagamento(c.id, vendedor.id);
-        const r: any = await CompraService.refund(c.id, vendedor.id);
+        // Sem PSP o comprovante da transferência é obrigatório (D36).
+        const prova = await prisma.imagem.create({ data: { imagem_url: `/uploads/imagens/reembolso-${randomUUID()}.jpg`, uploaded_by: vendedor.id }, select: { id: true } });
+        const r: any = await CompraService.refund(c.id, vendedor.id, prova.id);
         expect(r.status).toBe('reembolsado');
         expect(EfiPixService.refund).not.toHaveBeenCalled();
         const pag = await prisma.pagamentoPix.findUnique({ where: { compra_id: c.id }, select: { pix_status: true, splits: true } });

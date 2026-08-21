@@ -35,6 +35,27 @@ export interface ActiveLockout {
   lockedAt: string; lockedUntil: string
 }
 
+/** Reembolso por fora contestado pelo comprador (GET /admin/security/reembolsos-contestados). */
+export interface ReembolsoContestado {
+  compraId: string; contestadoEm: string; nota: string | null
+  comprovanteEm: string | null; e2eId: string | null; aberta: boolean
+  comprador: { id: string; email: string }
+  vendedor: { id: string; email: string } | null
+  grupoVendedorId: string | null
+  contestacoesComprador: number; contestacoesVendedor: number
+}
+
+/** Comprovante de Pix do comprador recusado pelo vendedor (GET /admin/security/comprovantes-recusados). */
+export interface ComprovanteRecusado {
+  compraId: string; comprovanteId: string; recusadoEm: string
+  motivo: string | null; nota: string | null; e2eId: string | null
+  aguardandoReenvio: boolean; statusPedido: string
+  comprador: { id: string; email: string }
+  vendedor: { id: string; email: string } | null
+  grupoVendedorId: string | null
+  recusasComprador: number; vendedoresDistintosComprador: number; recusasVendedor: number
+}
+
 export interface ForbiddenDevice {
   entryId: string; usuarioId: string; email: string; deviceDetailId: string
   fingerprintHash: string | null; userAgent: string | null; forbiddenAt: string
@@ -468,6 +489,33 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     reviewed: '',
   })
   const autoActionLogsDays = ref(7)
+
+  // Reembolsos contestados (só leitura)
+  const comprovantesRecusados = ref<ComprovanteRecusado[]>([])
+  const comprovantesRecusadosDays = ref(90)
+  const comprovantesRecusadosLoading = ref(false)
+  async function fetchComprovantesRecusados() {
+    comprovantesRecusadosLoading.value = true
+    try {
+      const res = await api.get(`/admin/security/comprovantes-recusados?days=${comprovantesRecusadosDays.value}`)
+      if (!res.ok) throw new Error(String(res.status))
+      comprovantesRecusados.value = await res.json()
+    } catch (e) { console.error('[SecurityDashboardStore] comprovantesRecusados', e) }
+    finally { comprovantesRecusadosLoading.value = false }
+  }
+
+  const reembolsosContestados = ref<ReembolsoContestado[]>([])
+  const reembolsosContestadosDays = ref(90)
+  const reembolsosContestadosLoading = ref(false)
+  async function fetchReembolsosContestados() {
+    reembolsosContestadosLoading.value = true
+    try {
+      const res = await api.get(`/admin/security/reembolsos-contestados?days=${reembolsosContestadosDays.value}`)
+      if (!res.ok) throw new Error(await res.text())
+      reembolsosContestados.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { reembolsosContestadosLoading.value = false }
+  }
 
   // IP blocks
   const ipBlocks = ref<IPBlock[]>([])
@@ -1221,6 +1269,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     autoActionLogs, autoActionLogsFilter, autoActionLogsDays, fetchAutoActionLogs,
     fetchAutoActionTypeSuggestions,
     ipBlocks, ipBlocksFilter, fetchIPBlocks,
+    reembolsosContestados, reembolsosContestadosDays, reembolsosContestadosLoading, fetchReembolsosContestados,
+    comprovantesRecusados, comprovantesRecusadosDays, comprovantesRecusadosLoading, fetchComprovantesRecusados,
     ipBlockHistory, ipBlockHistoryTotal, fetchIPBlockHistory,
     deviceDetailView, deviceDetailViewLoading, deviceDetailViewError, deviceDetailViewSearchId, fetchDeviceDetailView,
     userDetail, userDetailLoading, fetchUserDetail,

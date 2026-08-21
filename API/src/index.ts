@@ -74,7 +74,7 @@ import {
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
     produtoIdParams, reprovarProdutoBody, compraIdParams, comprovanteArquivoParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
-    createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, setCarrinhoItemBody, comprovantePixBody,
+    createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
     conversaIdParams, enviarMensagemBody, mensagemParams,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     addGastoBody, updateGastoBody, gastoRestoreParams, gastoAlvoProcessamentoBody, plantioGastoParams, colheitaGastoParams, processamentoGastoParams, plantaGastoParams,
@@ -113,7 +113,7 @@ import {
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
-    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
+    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
@@ -196,7 +196,7 @@ import { createImagem, createVideoImagem, deleteImagem, upload, uploadComprovant
 // Import security dashboard controllers
 import {
   getSystemOverview, getTopRiskUsers, getLoginTimeline, getSuspiciousTimeline,
-  getRecentlyRevokedSessions, getActiveLockouts, getActiveBlacklistedDevices as getActiveForbiddenDevices,
+  getRecentlyRevokedSessions, getActiveLockouts, getReembolsosContestados, getComprovantesRecusados, getActiveBlacklistedDevices as getActiveForbiddenDevices,
   getDeviceDetail, getUserDetail, getTableRecord,
   getTwoFactorAttempts, getSuspiciousActivities,
   getActivityLogs, getActivityLogUserSuggestions, getActivityLogTableSuggestions,
@@ -283,6 +283,8 @@ import { detectAndLogIPSpoofing } from './middleware/ipSpoofingDetection';
 import { sessionCleanupService } from './services/infra/sessionCleanupService';
 import { passwordResetTokenCleanupService } from './services/infra/passwordResetTokenCleanupService';
 import { devolucaoAutoAceiteService } from './services/marketplace/devolucaoAutoAceiteService';
+import { reembolsoEncerramentoService } from './services/marketplace/reembolsoEncerramentoService';
+import { comprovanteRecusadoService } from './services/marketplace/comprovanteRecusadoService';
 import { baixaLembreteService } from './services/marketplace/baixaLembreteService';
 import { repasseLembreteService } from './services/marketplace/repasseLembreteService';
 import { securityLogCleanupService } from './services/infra/securityLogCleanupService';
@@ -995,6 +997,7 @@ taskRouter.get   ('/auth/compras/:compraId',         ...A, validateParams(compra
 // (imagem já enviada via POST /imagens) e o vendedor dá a baixa depois de
 // conferir; 403 nos outros modos.
 taskRouter.post  ('/auth/compras/:compraId/comprovante', ...A, validateParams(compraIdParams), validateBody(comprovantePixBody), anexarComprovanteCompra);
+taskRouter.post  ('/auth/compras/:compraId/comprovante/:comprovanteId/recusar', ...A, validateParams(comprovantePixParams), validateBody(recusarComprovanteBody), recusarComprovanteCompra);
 // Upload + vínculo numa chamada só (multipart, aceita imagem ou PDF).
 taskRouter.post  ('/auth/compras/:compraId/comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteCompra);
 // Leitura do comprovante: proxy autenticado (o objeto no bucket é privado e
@@ -1018,15 +1021,26 @@ taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compra
 taskRouter.post  ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteFrete);
 taskRouter.get   ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, validateParams(compraIdParams),         baixarComprovanteFrete);
 taskRouter.post  ('/auth/compras/:compraId/reverter',...A, validateParams(compraIdParams),                        reverterCompra);
-taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams),                        cancelarCompra);
-taskRouter.post  ('/auth/compras/:compraId/reembolsar',...A, validateParams(compraIdParams),                      reembolsarCompra);
+taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams), validateBody(cancelarCompraBody), cancelarCompra);
+// Reembolsar aceita multipart com `file` (comprovante da transferência) — no
+// modo manual o serviço só fecha o pedido com ele. Sem arquivo o JSON vazio
+// continua válido (PSP real devolve sozinho).
+taskRouter.post  ('/auth/compras/:compraId/reembolsar',...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), reembolsarCompra);
+// Reembolso por fora (modo manual): comprovante do vendedor + confirmação do comprador.
+taskRouter.post  ('/auth/compras/:compraId/reembolso-comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteReembolso);
+taskRouter.get   ('/auth/compras/:compraId/reembolso-comprovante/arquivo', ...A, validateParams(compraIdParams),     baixarComprovanteReembolso);
+taskRouter.post  ('/auth/compras/:compraId/reembolso-confirmar', ...A, validateParams(compraIdParams),               confirmarReembolsoCompra);
+// "Não recebi o reembolso": flag sobre 'reembolsado' (sem status novo, sem
+// arbitragem) — avisa o vendedor e trava o encerramento automático. Ver
+// docs/REEMBOLSO_CONTESTACAO.md.
+taskRouter.post  ('/auth/compras/:compraId/reembolso-contestar', ...A, validateParams(compraIdParams), validateBody(contestarReembolsoBody), contestarReembolsoCompra);
 taskRouter.post  ('/auth/compras/:compraId/itens/:itemId/nao-entregue', ...A, validateParams(compraItemParams), validateBody(naoEntregueBody), reportarNaoEntregue);
 // Arrependimento (CDC art. 49): comprador desiste do pedido entregue dentro
 // da janela (o mesmo relógio que segura o repasse); o vendedor aceita e o
 // reembolso é integral. NÃO há rota de recusa — o direito é potestativo;
 // abuso vira denúncia de usuário (POST /auth/usuarios/:id/denuncias).
 taskRouter.post  ('/auth/compras/:compraId/devolucao',         ...A, validateParams(compraIdParams), validateBody(solicitarDevolucaoBody), solicitarDevolucao);
-taskRouter.post  ('/auth/compras/:compraId/devolucao/aceitar', ...A, validateParams(compraIdParams),                                      aceitarDevolucao);
+taskRouter.post  ('/auth/compras/:compraId/devolucao/aceitar', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), aceitarDevolucao);
 
 taskRouter.get   ('/auth/vendedores/:vendedorId/avaliacoes', ...A, validateParams(vendedorIdParams),               getVendedorAvaliacao);
 taskRouter.post  ('/auth/vendedores/:vendedorId/avaliacoes', ...A, validateParams(vendedorIdParams), validateBody(avaliarProdutoBody), avaliarVendedor);
@@ -1400,6 +1414,8 @@ taskRouter.get('/admin/security/login-timeline',      authenticateSession, requi
 taskRouter.get('/admin/security/suspicious-timeline', authenticateSession, requireSecurityRead, monitorThreats, getSuspiciousTimeline);
 taskRouter.get('/admin/security/revoked-sessions',    authenticateSession, requireSecurityRead, monitorThreats, getRecentlyRevokedSessions);
 taskRouter.get('/admin/security/lockouts',            authenticateSession, requireSecurityRead, monitorThreats, getActiveLockouts);
+taskRouter.get('/admin/security/reembolsos-contestados', authenticateSession, requireSecurityRead, monitorThreats, getReembolsosContestados);
+taskRouter.get('/admin/security/comprovantes-recusados', authenticateSession, requireSecurityRead, monitorThreats, getComprovantesRecusados);
 taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireSecurityRead, monitorThreats, getActiveForbiddenDevices);
 taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, requireSecurityRead, monitorThreats, getDeviceDetail);
 taskRouter.get('/admin/security/device-detail-view/:id', authenticateSession, requireSecurityRead, monitorThreats, getDeviceDetailView);
@@ -1877,6 +1893,8 @@ if (process.env.NODE_ENV !== 'test') {
 
     // Aceite automático de devoluções silenciosas (CDC art. 49) — a cada hora.
     devolucaoAutoAceiteService.start();
+    reembolsoEncerramentoService.start();
+    comprovanteRecusadoService.start();
 
     // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
     baixaLembreteService.start();
@@ -1896,6 +1914,8 @@ process.on('SIGTERM', () => {
   sessionCleanupService.stopCleanup();
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
+  reembolsoEncerramentoService.stop();
+  comprovanteRecusadoService.stop();
   baixaLembreteService.stop();
   repasseLembreteService.stop();
   securityLogCleanupService.stop();
@@ -1907,6 +1927,8 @@ process.on('SIGINT', () => {
   sessionCleanupService.stopCleanup();
   passwordResetTokenCleanupService.stop();
   devolucaoAutoAceiteService.stop();
+  reembolsoEncerramentoService.stop();
+  comprovanteRecusadoService.stop();
   baixaLembreteService.stop();
   repasseLembreteService.stop();
   securityLogCleanupService.stop();

@@ -248,6 +248,56 @@
                   :comprovantes="c.pix?.comprovantes ?? []"
                   :pago="c.pix?.status === 'paid'"
                 />
+                <!-- Reembolso por fora: o vendedor anexou a prova da
+                     devolução? O comprador confere e confirma que o dinheiro
+                     caiu — o vendedor é avisado e o ciclo fecha. -->
+                <div v-if="c.status === 'reembolsado'" class="reembolso-bloco">
+                  <ComprovantesPix
+                    v-if="c.reembolso?.comprovante"
+                    :comprovantes="[c.reembolso.comprovante]"
+                    :pago="false"
+                    rotulo="Comprovante do reembolso"
+                  />
+                  <div v-if="c.reembolso?.e2e_id" class="pedido-sub reembolso-e2e">
+                    Identificador Pix: <code>{{ c.reembolso.e2e_id }}</code> — procure este código no extrato do seu banco.
+                  </div>
+                  <div v-if="c.reembolso?.confirmado_em" class="pedido-sub reembolso-ok">
+                    {{ c.reembolso.encerrado_auto
+                      ? `✅ Reembolso considerado recebido (sem contestação no prazo) · ${formatDataHora(c.reembolso.confirmado_em)}`
+                      : `✅ Você confirmou o reembolso · ${formatDataHora(c.reembolso.confirmado_em)}` }}
+                  </div>
+                  <template v-else-if="c.reembolso?.comprovante">
+                    <div v-if="c.reembolso.contestado_em" class="pedido-sub reembolso-contestado">
+                      ⚠️ Você contestou este reembolso · {{ formatDataHora(c.reembolso.contestado_em) }}.
+                      O vendedor foi avisado; se ele reenviar o comprovante você recebe um aviso.
+                      Se o valor cair depois, confirme abaixo.
+                    </div>
+                    <div v-else class="pedido-sub">O vendedor anexou o comprovante acima. O valor já caiu na sua conta?</div>
+                    <n-button
+                      size="small"
+                      type="primary"
+                      block
+                      :loading="reembolsoConfirmando === c.id"
+                      :disabled="reembolsoConfirmando !== null"
+                      @click="confirmarReembolso(c)"
+                    >
+                      ✅ Recebi o reembolso
+                    </n-button>
+                    <n-button
+                      v-if="!c.reembolso.contestado_em"
+                      size="small"
+                      tertiary
+                      block
+                      :disabled="reembolsoConfirmando !== null"
+                      @click="abrirContestarReembolso(c)"
+                    >
+                      ❌ Não recebi o reembolso
+                    </n-button>
+                  </template>
+                  <div v-else class="pedido-sub">
+                    Aguardando o vendedor devolver o valor e anexar o comprovante — você recebe um aviso.
+                  </div>
+                </div>
                 <!-- Anexar/trocar comprovante vive SÓ no modal "Pagar com
                      PIX", junto do QR, e só enquanto o pedido aguarda
                      pagamento — depois da baixa o histórico acima é leitura:
@@ -270,6 +320,13 @@
                      conversa) — o destrutivo não disputa espaço com o fluxo. -->
                 <!-- Ação principal sozinha na linha, CENTRADA — o caminho
                      feliz do pedido não disputa canto com nada. -->
+                <!-- Comprovante recusado pelo vendedor (D37): sem acusação,
+                     só o que não bateu — e o caminho: conferir e reenviar. -->
+                <div v-if="c.status === 'pending' && c.pix?.comprovante?.rejeitado_em" class="reembolso-contestado-badge">
+                  <strong>⚠️ Comprovante não confere</strong> · {{ formatDataHora(c.pix.comprovante.rejeitado_em) }}
+                  <div>O vendedor não encontrou esse pagamento no extrato{{ motivoRecusaTexto(c.pix.comprovante) ? ` (${motivoRecusaTexto(c.pix.comprovante)})` : '' }}.</div>
+                  <div>Confira os dados do Pix e envie um comprovante novo em “Pagar com PIX” — sem reenvio em {{ horasRecusa }}h o pedido é cancelado e os itens liberados.</div>
+                </div>
                 <div v-if="c.pix && c.status === 'pending'" class="pedido-acoes" style="justify-content: center;">
                   <n-button size="tiny" type="primary" @click="reabrirPix(c)">Pagar com PIX</n-button>
                 </div>
@@ -297,7 +354,25 @@
                     ↩️ Quero devolver
                   </n-button>
                   <n-tag v-else-if="(c as any).devolucao?.solicitada" size="small" type="warning" round>devolução em análise</n-tag>
-                  <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
+                </div>
+                <!-- Os dois toques que o comprador mais procura no pedido:
+                     falar com quem vende e ver a linha do tempo (mesma do
+                     modal dos avisos). Grandes, centralizados, lado a lado. -->
+                <div class="pedido-cta">
+                  <n-button size="medium" type="info" secondary @click="conversarPedido(c)">
+                    <template #icon>
+                      <!-- Mesmo balão do ChatIcon no menu de cima. -->
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
+                    </template>
+                    Conversar com o vendedor
+                  </n-button>
+                  <n-button size="medium" type="info" secondary @click="abrirHistoricoCompra(c)">
+                    <template #icon>
+                      <!-- Mesmo relógio do "Histórico de entregas" (Material history). -->
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3"/></svg></n-icon>
+                    </template>
+                    Linha do tempo do pedido
+                  </n-button>
                 </div>
               </div>
             </div>
@@ -825,7 +900,7 @@
                   </div>
                   <div class="pedido-sub">
                     {{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}
-                    <template v-if="e.entregue_em"> · {{ formatData(e.entregue_em) }}</template>
+                    <template v-if="e.entregue_em"> · {{ formatDataHora(e.entregue_em) }}</template>
                     <!-- Correios: o frete cobrado do comprador e, ao lado, o
                          que foi pago no balcão ao postar (frete_custo_real —
                          a conta real da postagem). O frete de entrega na
@@ -836,7 +911,7 @@
                   </div>
                   <div v-if="e.frete_metodo === 'correios'" class="pedido-sub">
                     <template v-if="e.frete_custo_real != null">
-                      💸 Pago nos Correios: <strong>{{ formatBRL(e.frete_custo_real) }}</strong>
+                      💸 Pago nos Correios: <strong class="valor-saida">{{ formatBRL(e.frete_custo_real) }}</strong>
                     </template>
                     <template v-else>💸 Valor pago nos Correios não informado</template>
                   </div>
@@ -856,14 +931,15 @@
                     </li>
                   </ul>
                   <div v-if="e.workflow?.separado" class="pedido-sub">
-                    🧺 Separado por {{ e.workflow.separado.por ? nomeUser(e.workflow.separado.por) : 'sistema' }}<template v-if="e.workflow.separado.em"> · {{ formatData(e.workflow.separado.em) }}</template>
+                    🧺 Separado por {{ e.workflow.separado.por ? nomeUser(e.workflow.separado.por) : 'sistema' }}<template v-if="e.workflow.separado.em"> · {{ formatDataHora(e.workflow.separado.em) }}</template>
                   </div>
                   <div v-if="e.workflow?.conferido" class="pedido-sub">
-                    ☑ Conferido por {{ e.workflow.conferido.por ? nomeUser(e.workflow.conferido.por) : 'sistema' }}<template v-if="e.workflow.conferido.em"> · {{ formatData(e.workflow.conferido.em) }}</template>
+                    ☑ Conferido por {{ e.workflow.conferido.por ? nomeUser(e.workflow.conferido.por) : 'sistema' }}<template v-if="e.workflow.conferido.em"> · {{ formatDataHora(e.workflow.conferido.em) }}</template>
                   </div>
                   <div class="pedido-sub">
-                    ✔ Entregue por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}
-                    <template v-if="e.frete_metodo === 'local' && e.frete_valor != null"> · {{ formatBRL(e.frete_valor) }}</template>
+                    ✔ Entregue por {{ e.entregador ? nomeUser(e.entregador) : 'sistema' }}<template v-if="e.entregue_em"> · {{ formatDataHora(e.entregue_em) }}</template>
+                    <!-- Frete da entrega na cidade = repasse a quem entregou: dinheiro que sai, no mesmo vermelho do cabeçalho. -->
+                    <template v-if="e.frete_metodo === 'local' && e.frete_valor != null"> · <strong class="valor-saida">{{ formatBRL(e.frete_valor) }}</strong> a repassar</template>
                   </div>
                   <!-- Recibo da postagem (correios): o mesmo visor dos
                        comprovantes de Pix — proxy autenticado, imagem inline
@@ -1050,6 +1126,17 @@
                 <!-- O combinado de entrega — o vendedor precisa saber se leva,
                      posta ou se o comprador vem buscar. -->
                 <div v-if="c.frete" class="pedido-sub">{{ freteResumo(c) }}</div>
+                <!-- Linha do tempo completa (mesma do lado do comprador): cada
+                     etapa, comprovante, quem fez e quando. -->
+                <div class="pedido-sub">
+                  <a
+                    class="batch-item-link"
+                    role="link"
+                    tabindex="0"
+                    @click.stop="abrirAuditoria(c)"
+                    @keydown.enter.prevent="abrirAuditoria(c)"
+                  >🕓 Ver histórico do pedido</a>
+                </div>
 
                 <!-- One warn line per flagged unit, so the seller sees exactly
                      which items in the batch the buyer reported. -->
@@ -1098,8 +1185,12 @@
                   the seller unchecks the *current* (latest) step — that opens
                   the same confirmation (`pedirDesfazer`) and steps the order
                   back one. Earlier steps stay locked (you can only undo the most
-                  recent one); `pago` is never uncheckable (the PIX webhook owns
-                  it). Terminal states (cancelado / reembolsado) hide the row.
+                  recent one). Every step undoes EXCEPT `entregue` (it starts the
+                  payout clock); `pago` undoes only when the baixa was manual —
+                  the server refuses webhook-paid orders. "Entregue" is NOT
+                  registered here: ticking it opens a modal pointing to Entregas
+                  pendentes, where the delivery (rastreio, recibo, custo) lives.
+                  Terminal states (cancelado / reembolsado) hide the row.
                 -->
                 <div v-if="!['cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)" class="workflow-row" @click.stop>
                   <n-checkbox
@@ -1107,10 +1198,55 @@
                     :key="step.key"
                     :checked="isStepDone(c, step.key)"
                     :disabled="!(isStepActionable(c, step.key) || isStepUndoable(c, step.key)) || acaoVendaPendente === c.id"
-                    @update:checked="(v: boolean) => v ? pedirAvanco(c, step) : pedirDesfazer(c)"
+                    @update:checked="(v: boolean) => v ? (step.key === 'entregue' ? abrirIrEntregasModal(c) : pedirAvanco(c, step)) : pedirDesfazer(c)"
                   >
                     {{ step.label }}
                   </n-checkbox>
+                </div>
+
+                <!--
+                  Reembolso por fora (modo manual): o vendedor devolve o Pix
+                  pelo banco e anexa a prova aqui; o comprador recebe o aviso,
+                  vê o comprovante (bucket privado) e confirma que o dinheiro
+                  voltou — isso fecha o ciclo dos dois lados.
+                -->
+                <div v-if="c.status === 'reembolsado'" class="reembolso-bloco" @click.stop>
+                  <ComprovantesPix
+                    v-if="c.reembolso?.comprovante"
+                    :comprovantes="[c.reembolso.comprovante]"
+                    :pago="false"
+                    rotulo="Comprovante do reembolso"
+                  />
+                  <div v-if="c.reembolso?.e2e_id" class="pedido-sub reembolso-e2e">
+                    Identificador Pix: <code>{{ c.reembolso.e2e_id }}</code>
+                  </div>
+                  <div v-if="c.reembolso?.confirmado_em" class="pedido-sub reembolso-ok">
+                    {{ c.reembolso.encerrado_auto
+                      ? `✅ Reembolso encerrado — o comprador não contestou no prazo · ${formatDataHora(c.reembolso.confirmado_em)}`
+                      : `✅ Comprador confirmou o reembolso · ${formatDataHora(c.reembolso.confirmado_em)}` }}
+                  </div>
+                  <template v-else>
+                    <!-- Contestação: visível para toda a parte vendedora (a
+                         lente do grupo vê o mesmo card). Reenviar o
+                         comprovante abre nova rodada e limpa o aviso. -->
+                    <div v-if="c.reembolso?.contestado_em" class="reembolso-contestado-badge">
+                      <strong>⚠️ Reembolso contestado</strong> · {{ formatDataHora(c.reembolso.contestado_em) }}
+                      <div>O comprador informou que o valor não caiu na conta.</div>
+                      <div v-if="c.reembolso.contestado_nota" class="reembolso-contestado-nota">“{{ c.reembolso.contestado_nota }}”</div>
+                      <div>Confira a transferência no seu banco e reenvie o comprovante (com o identificador Pix, se tiver).</div>
+                    </div>
+                    <div v-else class="pedido-sub">
+                      {{ c.reembolso?.comprovante
+                        ? 'Aguardando o comprador confirmar que recebeu o reembolso.'
+                        : 'Devolva o valor pelo banco e anexe o comprovante — o comprador será avisado para confirmar.' }}
+                    </div>
+                    <FreteComprovanteBotao
+                      :compra-id="c.id"
+                      tipo="reembolso"
+                      :ja-anexado="!!c.reembolso?.comprovante"
+                      @anexado="(cp: FreteComprovante) => onReembolsoComprovanteAnexado(c, cp)"
+                    />
+                  </template>
                 </div>
 
                 <!--
@@ -1132,6 +1268,13 @@
                   <div v-if="!c.pix?.comprovante" class="pedido-sub">
                     Sem comprovante anexado ainda — confira o extrato ou o WhatsApp antes de confirmar.
                   </div>
+                  <div v-else-if="c.pix.comprovante.rejeitado_em" class="pedido-sub">
+                    Comprovante recusado em {{ formatDataHora(c.pix.comprovante.rejeitado_em) }} — aguardando o comprador reenviar.
+                    Sem reenvio em {{ horasRecusa }}h o pedido é cancelado e o estoque liberado.
+                  </div>
+                  <div v-else-if="c.pix.comprovante.e2e_id" class="pedido-sub">
+                    Procure o identificador <code>{{ c.pix.comprovante.e2e_id }}</code> no extrato do seu banco.
+                  </div>
                   <n-button
                     size="small"
                     type="primary"
@@ -1143,11 +1286,24 @@
                   >
                     ✅ Confirmar pagamento recebido
                   </n-button>
+                  <!-- "Não confere" (D37): só sobre o comprovante mais recente
+                       ainda não recusado. O pedido continua pendente. -->
+                  <n-button
+                    v-if="c.pix?.comprovante && !c.pix.comprovante.rejeitado_em"
+                    size="small"
+                    tertiary
+                    type="error"
+                    block
+                    style="margin-bottom: 8px;"
+                    :disabled="acaoVendaPendente !== null"
+                    @click="pedirRecusarComprovante(c)"
+                  >
+                    ❌ Comprovante não confere
+                  </n-button>
                 </template>
 
                 <div class="pedido-acoes">
-                  <n-button size="tiny" tertiary @click="abrirAuditoria(c)">🕘 Histórico</n-button>
-                  <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="reembolsar(c)">Reembolsar</n-button>
+                  <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="abrirReembolso(c, false)">Reembolsar</n-button>
                   <!--
                     Devolução solicitada (CDC art. 49): o arrependimento é
                     direito potestativo — não existe recusa. Aceitar reembolsa
@@ -1156,7 +1312,7 @@
                     denuncia o comprador e a moderação decide sobre a conta.
                   -->
                   <template v-if="c.status === 'devolucao_solicitada'">
-                    <n-button size="tiny" type="primary" :loading="devolucaoBusy === c.id" @click="aceitarDevolucao(c)">Aceitar devolução</n-button>
+                    <n-button size="tiny" type="primary" :loading="devolucaoBusy === c.id" @click="abrirReembolso(c, true)">Aceitar devolução</n-button>
                     <n-button size="tiny" tertiary @click="abrirDenunciaComprador(c)">🚩 Denunciar comprador</n-button>
                     <n-tag v-if="devolucaoAutoAceiteDias" size="tiny" type="warning" round>
                       aceite automático em {{ devolucaoAutoAceiteDias }} dia(s) sem resposta
@@ -1229,6 +1385,51 @@
 
 
       <!-- ══════════════ PIX MODAL ══════════════ -->
+      <!-- "O que aconteceu com meu pedido": aberto ao tocar numa notificação
+           de mudança de status. Explica a etapa e mostra o pedido por trás,
+           já expandido na lista de Compras feitas. -->
+      <n-modal
+        v-model:show="showEventoPedidoModal"
+        preset="card"
+        :title="eventoPedidoInfo ? `${eventoPedidoInfo.icone} ${eventoPedidoInfo.titulo}` : 'Seu pedido'"
+        style="width: 92vw; max-width: 420px;"
+      >
+        <template v-if="eventoPedidoInfo">
+          <p class="evento-explicacao">{{ eventoPedidoInfo.explicacao }}</p>
+          <div v-if="eventoPedidoCompra" class="evento-pedido">
+            <div class="pedido-sub">
+              {{ tituloPedido(eventoPedidoCompra) }}
+              <template v-if="eventoPedidoCompra.total != null"> · {{ formatBRL(eventoPedidoCompra.total) }}</template>
+              · status atual: <strong>{{ statusLabel(eventoPedidoCompra.status) }}</strong>
+            </div>
+            <!-- Linha do tempo do pedido: a mesma história append-only que o
+                 vendedor vê no Histórico — cada etapa, quem fez e quando,
+                 incluindo desfeitos e o reembolso. A etapa que motivou o
+                 aviso fica destacada. -->
+            <div class="evento-timeline">
+              <div
+                v-for="row in auditoriaRows(eventoPedidoCompra)"
+                :key="row.key"
+                class="audit-row"
+                :class="{ 'audit-row-atual': row.key === eventoPedidoRowAtual }"
+              >
+                <div class="audit-row-head">
+                  <span class="audit-row-icon" :class="`audit-row-icon-${row.tone}`">✓</span>
+                  <span class="audit-row-label">{{ row.label }}</span>
+                </div>
+                <div class="audit-row-meta">
+                  <template v-if="row.por">por <strong>{{ nomeUser(row.por) }}</strong> · </template>{{ formatDataHora(row.at) }}
+                </div>
+                <a v-if="row.imagem_url" :href="row.imagem_url" target="_blank" rel="noopener" class="audit-row-foto">
+                  <img :src="row.imagem_url" alt="Foto da etapa" />
+                </a>
+              </div>
+            </div>
+          </div>
+          <n-button block type="primary" style="margin-top: 12px;" @click="showEventoPedidoModal = false">Ver pedido</n-button>
+        </template>
+      </n-modal>
+
       <n-modal v-model:show="showPixModal" preset="card" title="Pagamento PIX" style="width: 92vw; max-width: 420px;">
         <template v-if="pixCompra?.pix">
           <div v-if="pixCompra.status === 'pago'" class="pix-pago">✅ Pagamento confirmado!</div>
@@ -1268,6 +1469,16 @@
               accept="image/*,application/pdf"
               style="display: none"
               @change="anexarComprovante(pixCompra, $event)"
+            />
+            <!-- E2E opcional (D37): vira o código que o vendedor PROCURA no
+                 extrato — acelera a baixa e blinda contra comprovante reciclado. -->
+            <n-input
+              v-if="pagamentoManual && pixCompra.pix.status !== 'paid'"
+              v-model:value="e2eDigitado[pixCompra.id]"
+              size="small"
+              maxlength="32"
+              placeholder="Identificador Pix (E2E) — opcional, está no comprovante"
+              style="margin-bottom: 8px;"
             />
             <n-button
               v-if="pagamentoManual && pixCompra.pix.status !== 'paid'"
@@ -1373,14 +1584,9 @@
               </div>
               <div class="campo">
                 <label class="campo-label">Qtd por pacote</label>
-                <n-input-number
+                <InputDecimalMascara
                   v-model:value="v.quantidade_por_unidade"
                   :min="0.01"
-                  :step="0.1"
-                  :precision="2"
-                  :parse="parseNumberLoose"
-                  :format="formatComma2"
-                  :input-props="decimalKeypadInput"
                   style="width: 100%;"
                   @focus="selectOnFocus"
                 />
@@ -1391,14 +1597,10 @@
               </div>
               <div class="campo">
                 <label class="campo-label">Preço do pacote (R$) *</label>
-                <n-input-number
+                <InputDecimalMascara
                   v-model:value="v.preco"
                   :min="0"
-                  :precision="2"
                   :disabled="novoForm.is_doacao"
-                  :parse="parseNumberLoose"
-                  :format="formatComma2"
-                  :input-props="decimalKeypadInput"
                   style="width: 100%;"
                 />
               </div>
@@ -1523,7 +1725,7 @@
           </div>
         </div>
         <div class="campo">
-          <label class="campo-label">Processamento</label>
+          <label class="campo-label">Processamento ou fabricação</label>
           <div class="vincular-row">
             <n-select v-model:value="novoForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
             <n-button quaternary :disabled="!novoForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', novoForm.processamento_id)">👁 Ver</n-button>
@@ -1607,14 +1809,9 @@
               </div>
               <div class="campo">
                 <label class="campo-label">Qtd por pacote</label>
-                <n-input-number
+                <InputDecimalMascara
                   v-model:value="v.quantidade_por_unidade"
                   :min="0.01"
-                  :step="0.1"
-                  :precision="2"
-                  :parse="parseNumberLoose"
-                  :format="formatComma2"
-                  :input-props="decimalKeypadInput"
                   style="width: 100%;"
                   @focus="selectOnFocus"
                 />
@@ -1625,13 +1822,9 @@
               </div>
               <div class="campo">
                 <label class="campo-label">Preço do pacote (R$) *</label>
-                <n-input-number
+                <InputDecimalMascara
                   v-model:value="v.preco"
                   :min="0"
-                  :precision="2"
-                  :parse="parseNumberLoose"
-                  :format="formatComma2"
-                  :input-props="decimalKeypadInput"
                   style="width: 100%;"
                 />
               </div>
@@ -1678,7 +1871,7 @@
           </div>
         </div>
         <div class="campo">
-          <label class="campo-label">Processamento</label>
+          <label class="campo-label">Processamento ou fabricação</label>
           <div class="vincular-row">
             <n-select v-model:value="editForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
             <n-button quaternary :disabled="!editForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', editForm.processamento_id)">👁 Ver</n-button>
@@ -1710,7 +1903,7 @@
           </div>
         </div>
         <div class="campo">
-          <label class="campo-label">Processamento</label>
+          <label class="campo-label">Processamento ou fabricação</label>
           <div class="vincular-row">
             <n-select v-model:value="vincularForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
             <n-button quaternary :disabled="!vincularForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', vincularForm.processamento_id)">👁 Ver</n-button>
@@ -1863,6 +2056,39 @@
       </n-modal>
 
       <!-- ══════════════ DEVOLUÇÃO — denunciar comprador abusivo ══════════════ -->
+      <!--
+        "Não recebi o reembolso" — porta do comprador, espelho do "não
+        entregue". Não muda o status nem arbitra: registra, avisa a parte
+        vendedora e segura o encerramento automático até o vendedor reenviar
+        o comprovante ou o comprador confirmar. Ver docs/REEMBOLSO_CONTESTACAO.md.
+      -->
+      <n-modal v-model:show="showContestarReembolso" preset="card" title="Não recebi o reembolso" style="width: 92vw; max-width: 460px;">
+        <p class="modal-sub" style="margin-bottom: 8px;">
+          Antes de contestar, confira o extrato do seu banco — o Pix pode levar
+          alguns minutos e o nome do remetente pode ser diferente do esperado.
+          <template v-if="contestarReembolsoCompra?.reembolso?.e2e_id">
+            Procure pelo identificador <code>{{ contestarReembolsoCompra.reembolso.e2e_id }}</code>.
+          </template>
+        </p>
+        <p class="modal-sub" style="margin-bottom: 8px;">
+          O vendedor será avisado para conferir a transferência e reenviar o
+          comprovante. A plataforma não movimenta o dinheiro: se o impasse
+          continuar, o caminho é o seu banco (devolução de Pix) e o
+          consumidor.gov.br.
+        </p>
+        <n-input
+          v-model:value="contestarReembolsoNota"
+          type="textarea"
+          :rows="3"
+          :maxlength="500"
+          placeholder="Conte o que você viu no extrato (opcional)"
+        />
+        <n-space justify="end" style="margin-top: 12px;">
+          <n-button :disabled="contestarReembolsoBusy" @click="showContestarReembolso = false">Voltar</n-button>
+          <n-button type="error" :loading="contestarReembolsoBusy" @click="confirmarContestarReembolso">Contestar reembolso</n-button>
+        </n-space>
+      </n-modal>
+
       <n-modal v-model:show="showDenunciaCompradorModal" preset="card" title="Denunciar comprador" style="width: 92vw; max-width: 460px;">
         <p class="modal-sub" style="margin-bottom: 8px;">
           O arrependimento em 7 dias é um <strong>direito do consumidor</strong> —
@@ -2188,11 +2414,26 @@
             será cancelado e os itens voltam para o estoque do vendedor.
             Esta ação não pode ser desfeita.
           </span>
+          <!-- Motivo (D37): o vendedor recebe o porquê, não um "cancelado" seco. -->
+          <n-radio-group v-model:value="cancelMotivo">
+            <n-space vertical size="small">
+              <n-radio value="desistencia">Desisti da compra</n-radio>
+              <n-radio value="outro">Outro motivo</n-radio>
+            </n-space>
+          </n-radio-group>
+          <n-input
+            v-if="cancelMotivo === 'outro'"
+            v-model:value="cancelNota"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            maxlength="500"
+            placeholder="Conte ao vendedor o motivo"
+          />
           <div class="confirm-acoes">
             <n-button size="small" secondary :disabled="cancelandoCompra" @click="compraToCancel = null">
               Voltar
             </n-button>
-            <n-button size="small" type="error" :loading="cancelandoCompra" @click="confirmarCancelamento">
+            <n-button size="small" type="error" :loading="cancelandoCompra" :disabled="cancelMotivo === 'outro' && !cancelNota.trim()" @click="confirmarCancelamento">
               Cancelar pedido
             </n-button>
           </div>
@@ -2409,6 +2650,27 @@
         the tick row can't silently advance or revert an order. `workflowPrompt`
         carries the kind + labels; either button or the mask clears it.
       -->
+      <!-- "Entregue" é registrado em Entregas pendentes, não aqui. -->
+      <n-modal
+        v-model:show="showIrEntregasModal"
+        preset="card"
+        title="🚚 Registrar a entrega"
+        style="width: 92vw; max-width: 420px;"
+      >
+        <p style="margin: 0 0 8px; line-height: 1.45;">
+          A entrega é registrada na aba <strong>Entregas pendentes</strong>, não por aqui.
+          É lá que ficam o código de rastreio, o comprovante dos Correios, o valor pago no balcão e quem entregou
+          <template v-if="irEntregasCompra?.frete?.metodo === 'retirada'"> — ou a confirmação de que o comprador retirou</template>.
+        </p>
+        <p class="pedido-sub" style="margin: 0 0 12px;">
+          Este pedido já está conferido e aparece na fila de entregas.
+        </p>
+        <div style="display: flex; gap: 8px; justify-content: flex-end;">
+          <n-button size="small" tertiary @click="showIrEntregasModal = false">Agora não</n-button>
+          <n-button size="small" type="primary" @click="irParaEntregasPendentes">Ir para Entregas pendentes</n-button>
+        </div>
+      </n-modal>
+
       <n-modal
         :show="workflowShow"
         preset="dialog"
@@ -2430,6 +2692,11 @@
             {{ workflowPrompt.kind === 'undo'
               ? `Voltar este pedido de “${workflowPrompt.fromLabel}” para “${workflowPrompt.toLabel}”?`
               : `Marcar este pedido como “${workflowPrompt.label}”? O comprador será notificado.` }}
+          </p>
+          <p v-if="workflowPrompt.kind === 'undo'" class="pedido-sub" style="margin: 0 0 8px;">
+            {{ workflowPrompt.compra.status === 'pago'
+              ? 'O pedido volta a aguardar pagamento e as unidades voltam a ficar reservadas. O comprador será avisado.'
+              : 'O comprador será avisado de que a etapa foi desfeita.' }}
           </p>
           <!-- Correios: a baixa é a POSTAGEM — o código de rastreio (a
                resposta ao comprador) e o que foi pago no balcão (card de
@@ -2507,6 +2774,82 @@
       </n-modal>
 
       <!--
+        Reembolsar / Aceitar devolução — confirmação ANTES de fechar o pedido.
+        Reembolsar é irreversível (estoque vira "devolvido", comprador avisado)
+        e no modo manual o dinheiro volta por transferência feita por fora: o
+        comprovante dela é obrigatório AQUI — o pedido só vira "reembolsado"
+        com a prova anexada (o servidor recusa sem). Um toque acidental no
+        botão não faz mais nada sozinho.
+      -->
+      <n-modal
+        v-model:show="showReembolso"
+        preset="card"
+        :title="reembolsoAceite ? 'Aceitar devolução e reembolsar?' : 'Reembolsar este pedido?'"
+        style="width: 92vw; max-width: 440px;"
+      >
+        <template v-if="reembolsoCompra">
+          <p class="modal-sub">
+            {{ tituloPedido(reembolsoCompra) }} · {{ nomeUser(reembolsoCompra.comprador) }} ·
+            <strong>{{ formatBRL(reembolsoCompra.pix?.valor ?? reembolsoCompra.total) }}</strong>
+            <template v-if="reembolsoAceite"> (integral — produtos + frete, CDC art. 49)</template>
+          </p>
+          <template v-if="compraManual(reembolsoCompra)">
+            <p class="modal-sub">
+              Devolva o valor pelo seu banco (Pix para o comprador) e anexe o
+              comprovante da transferência. Só com ele o pedido fecha como
+              reembolsado — o comprador recebe o comprovante e confirma quando
+              o dinheiro cair.
+            </p>
+            <div class="fc-bloco">
+              <input
+                id="reembolso-comprovante-input"
+                type="file"
+                accept="image/*,application/pdf"
+                style="display: none"
+                :disabled="reembolsoBusy"
+                @change="onPickReembolsoArquivo"
+              />
+              <n-button size="small" tertiary tag="label" for="reembolso-comprovante-input" :disabled="reembolsoBusy">
+                📎 {{ reembolsoArquivo ? 'Trocar comprovante' : 'Anexar comprovante do reembolso' }}
+              </n-button>
+              <span v-if="reembolsoArquivo" class="fc-ok">✓ {{ reembolsoArquivo.name }}</span>
+            </div>
+            <n-input
+              v-model:value="reembolsoE2e"
+              size="small"
+              :maxlength="32"
+              placeholder="Identificador Pix (E2E) — opcional"
+              :disabled="reembolsoBusy"
+              style="margin-top: 8px;"
+            />
+            <p class="modal-sub" style="margin-top: 4px;">
+              O E2E está no comprovante do seu banco (começa com E, 32 caracteres).
+              Ajuda o comprador a achar a transferência no extrato.
+            </p>
+          </template>
+          <p v-else class="modal-sub">
+            O estorno é feito pelo PSP e o comprador é avisado. Esta ação não pode ser desfeita.
+          </p>
+          <p class="modal-sub">
+            As unidades deste pedido ficam como <strong>devolvidas</strong> — elas NÃO voltam ao estoque
+            sozinhas. Se a mercadoria voltou para você, reponha a quantidade no anúncio.
+          </p>
+          <div class="pedido-acoes" style="margin-top: 12px;">
+            <n-button size="small" tertiary :disabled="reembolsoBusy" @click="showReembolso = false">Cancelar</n-button>
+            <n-button
+              size="small"
+              type="error"
+              :loading="reembolsoBusy"
+              :disabled="reembolsoBusy || (compraManual(reembolsoCompra) && !reembolsoArquivo)"
+              @click="confirmarReembolsoVendedor"
+            >
+              {{ reembolsoAceite ? 'Aceitar e reembolsar' : 'Confirmar reembolso' }}
+            </n-button>
+          </div>
+        </template>
+      </n-modal>
+
+      <!--
         Baixa manual do Pix (modo PAGAMENTO_MANUAL) — confirmação antes de
         marcar como pago: a baixa vende o estoque reservado e notifica o
         comprador, então só depois de conferir o comprovante × extrato.
@@ -2527,6 +2870,53 @@
         @close="confirmarPagShow = false"
         @mask-click="confirmarPagShow = false"
       />
+
+      <!--
+        Recusar comprovante (D37): motivo em chips, nunca campo aberto
+        obrigatório ('outro' pede nota). O pedido segue pendente; o comprador
+        é avisado para conferir e reenviar.
+      -->
+      <n-modal
+        v-model:show="recusaOpen"
+        preset="card"
+        title="Comprovante não confere"
+        style="width: min(92vw, 440px);"
+        size="small"
+        :bordered="false"
+      >
+        <div class="confirm-form">
+          <span class="confirm-hint">
+            Você conferiu o extrato e o Pix de
+            <strong>{{ formatBRL(recusaCompra?.pix?.valor ?? recusaCompra?.total ?? null) }}</strong>
+            de <strong>{{ recusaCompra ? nomeUser(recusaCompra.comprador) : '' }}</strong> não está lá?
+            O comprador será avisado do motivo e poderá enviar outro comprovante. O pedido continua aguardando.
+          </span>
+          <n-radio-group v-model:value="recusaMotivo">
+            <n-space vertical size="small">
+              <n-radio v-for="m in RECUSA_MOTIVOS" :key="m.value" :value="m.value">{{ m.label }}</n-radio>
+            </n-space>
+          </n-radio-group>
+          <n-input
+            v-model:value="recusaNota"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            maxlength="500"
+            :placeholder="recusaMotivo === 'outro' ? 'Explique o que não confere (obrigatório)' : 'Detalhe (opcional)'"
+          />
+          <div class="confirm-acoes">
+            <n-button size="small" secondary :disabled="recusando" @click="recusaOpen = false">Voltar</n-button>
+            <n-button
+              size="small"
+              type="error"
+              :loading="recusando"
+              :disabled="!recusaMotivo || (recusaMotivo === 'outro' && !recusaNota.trim())"
+              @click="confirmarRecusaComprovante"
+            >
+              Recusar comprovante
+            </n-button>
+          </div>
+        </div>
+      </n-modal>
 
       <!-- ══════════════ CHECKOUT (multi-PIX) MODAL ══════════════ -->
       <n-modal v-model:show="showCheckoutModal" preset="card" title="Pagamento PIX" style="width: 92vw; max-width: 440px;">
@@ -2565,6 +2955,14 @@
             accept="image/*,application/pdf"
             style="display: none"
             @change="anexarComprovante(c, $event)"
+          />
+          <n-input
+            v-if="pagamentoManual && c.pix?.status !== 'paid'"
+            v-model:value="e2eDigitado[c.id]"
+            size="small"
+            maxlength="32"
+            placeholder="Identificador Pix (E2E) — opcional, está no comprovante"
+            style="margin-top: 8px;"
           />
           <n-space style="margin-top: 6px;">
             <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
@@ -2707,10 +3105,11 @@ import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
-import { enviarComprovanteArquivo, ehTimeout } from '../utils/comprovante'
+import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { selectOnFocus } from '../utils/selectOnFocus'
+import InputDecimalMascara from '../components/InputDecimalMascara.vue'
 import { persistRef } from '../utils/persistState'
 import { useCartStore } from '../stores/CartStore'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
@@ -2772,10 +3171,15 @@ interface PixInfo {
   // chave do vendedor/grupo e anexa o comprovante (ou manda no WhatsApp).
   chave?: string | null
   contato_whatsapp?: string | null
-  comprovante?: { imagem_url: string | null; enviado_em: string; is_pdf?: boolean } | null
+  comprovante?: ComprovantePix | null
   // Histórico append-only (mais recente primeiro); `conferido` marca o que já
   // existia na hora da baixa — ver ComprovantesPix.vue.
-  comprovantes?: { imagem_url: string | null; enviado_em: string; is_pdf?: boolean; conferido?: boolean }[]
+  comprovantes?: ComprovantePix[]
+}
+// Recusa pelo vendedor (D37) = `rejeitado_em` + motivo; E2E opcional do comprador.
+interface ComprovantePix {
+  id?: string | null; imagem_url: string | null; enviado_em: string; is_pdf?: boolean; conferido?: boolean
+  rejeitado_em?: string | null; motivo?: string | null; nota?: string | null; e2e_id?: string | null
 }
 interface CompraItem {
   id: string; titulo: string | null; unidade: string | null; quantidade: number; preco_unitario: number | null
@@ -2819,6 +3223,20 @@ interface Compra {
   // including reverts, is `eventos`. Both feed the seller's audit modal.
   workflow: CompraWorkflow;
   eventos: CompraEvento[];
+  // Reembolso por fora (modo manual): comprovante anexado pelo vendedor e a
+  // confirmação do comprador. Só vem em pedidos 'reembolsado'.
+  reembolso?: ReembolsoInfo | null;
+}
+// Reembolso por fora: contestação ("não recebi") é flag sobre 'reembolsado';
+// `e2e_id` é o identificador Pix para o comprador conferir no extrato;
+// `encerrado_auto` = confirmado pela varredura (sem contestação no prazo).
+interface ReembolsoInfo {
+  comprovante: FreteComprovante | null;
+  confirmado_em: string | null;
+  contestado_em?: string | null;
+  contestado_nota?: string | null;
+  e2e_id?: string | null;
+  encerrado_auto?: boolean;
 }
 
 const message = useMessage()
@@ -3042,8 +3460,6 @@ function onLocalizacaoMudou() {
 // quantity can be entered straight from the keypad instead of tapping + many
 // times. (Not readonly — that's what used to block typing.)
 const numericKeypadInput = { inputmode: 'numeric' } as const
-// Decimal pad (with the dot) for quantity/price fields that accept fractions.
-const decimalKeypadInput = { inputmode: 'decimal' } as const
 
 // Parser for n-input-number that accepts comma OR dot as the decimal separator
 // (pt-BR keyboards often only offer the comma). Strips spaces/currency symbols
@@ -3054,13 +3470,6 @@ function parseNumberLoose(input: string): number | null {
   if (cleaned === '' || cleaned === '-' || cleaned === '.') return null
   const n = Number(cleaned)
   return Number.isNaN(n) ? null : n
-}
-// Display formatter for the decimal money/quantity inputs: pt-BR comma decimal
-// separator with exactly two digits after it (e.g. 12,50). Pairs with
-// parseNumberLoose, which accepts the comma back in.
-function formatComma2(value: number | null): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return ''
-  return value.toFixed(2).replace('.', ',')
 }
 const { showModal: showCartModal } = storeToRefs(cartStore)
 // Mobile back button / browser back closes the cart instead of navigating away,
@@ -3091,6 +3500,19 @@ const pagamentoManual = ref(false)
 // /auth/compras/:id/comprovante/arquivo sobe o arquivo e faz o vínculo.
 // Reenvio permitido enquanto o pedido aguarda (o servidor troca o vínculo).
 const enviandoComprovante = ref<string | null>(null)
+// E2E digitado por pedido (opcional) — vai junto no multipart do comprovante.
+const e2eDigitado = ref<Record<string, string>>({})
+// Prazo do cancelamento automático após recusa (só texto; a regra é do servidor).
+const horasRecusa = 48
+const MOTIVO_RECUSA_ROTULO: Record<string, string> = {
+  valor_diferente: 'valor diferente', favorecido_errado: 'favorecido errado',
+  nao_esta_no_extrato: 'não está no extrato', ilegivel: 'ilegível', outro: 'outro',
+}
+function motivoRecusaTexto(cp: ComprovantePix | null | undefined): string {
+  if (!cp) return ''
+  const m = cp.motivo ? MOTIVO_RECUSA_ROTULO[cp.motivo] ?? cp.motivo : ''
+  return [m, cp.nota].filter(Boolean).join(' — ')
+}
 
 async function anexarComprovante(c: Compra, e: Event) {
   const input = e.target as HTMLInputElement
@@ -3099,7 +3521,7 @@ async function anexarComprovante(c: Compra, e: Event) {
   enviandoComprovante.value = c.id
   try {
     // Upload compartilhado com o fluxo de share target — ver utils/comprovante.
-    const res = await enviarComprovanteArquivo(c.id, file)
+    const res = await enviarComprovanteArquivo(c.id, file, e2eDigitado.value[c.id] ?? null)
     const atualizado = await res.json().catch(() => ({}))
     if (!res.ok) {
       message.error(atualizado?.error ?? 'Falha ao enviar o comprovante')
@@ -3110,6 +3532,7 @@ async function anexarComprovante(c: Compra, e: Event) {
       return
     }
     message.success('Comprovante enviado — aguardando a confirmação do vendedor')
+    delete e2eDigitado.value[c.id]
     // Reflete o comprovante onde o pedido estiver aberto (checkout ou "Ver PIX").
     const i = checkoutCompras.value.findIndex((x) => x.id === c.id)
     if (i >= 0) checkoutCompras.value[i] = atualizado
@@ -3517,7 +3940,8 @@ async function carregarProvenancia() {
     if (rpr.ok) {
       const rows = await rpr.json()
       meusProcessamentos.value = (Array.isArray(rows) ? rows : []).map((p: any) => ({
-        id: p.id, especie_nome: p.especie?.nomes_populares?.[0]?.nome_popular ?? p.especie?.nome_cientifico ?? null, data: p.data_processamento ?? null, visibility: p.visibility,
+        // Fabricações não têm espécie — o rótulo vem do nome do produto artesanal.
+        id: p.id, especie_nome: p.especie?.nomes_populares?.[0]?.nome_popular ?? p.especie?.nome_cientifico ?? p.produto_artesanal?.nome ?? null, data: p.data_processamento ?? null, visibility: p.visibility,
       }))
     }
   } catch { /* non-fatal — the selects just stay empty */ }
@@ -4063,6 +4487,8 @@ function dispensarConvitePush() {
 // bridgeada para um boolean writable para o Back do celular fechar o modal.
 const compraToCancel = ref<Compra | null>(null)
 const cancelandoCompra = ref(false)
+const cancelMotivo = ref<'desistencia' | 'outro'>('desistencia')
+const cancelNota = ref('')
 const compraCancelOpen = computed<boolean>({
   get: () => compraToCancel.value !== null,
   set: (v) => { if (!v) compraToCancel.value = null },
@@ -4078,10 +4504,15 @@ async function confirmarCancelamento() {
   if (!c || cancelandoCompra.value) return
   cancelandoCompra.value = true
   try {
-    const r = await api.post(`/auth/compras/${c.id}/cancelar`, {})
+    const r = await api.post(`/auth/compras/${c.id}/cancelar`, {
+      motivo: cancelMotivo.value,
+      nota: cancelMotivo.value === 'outro' ? cancelNota.value.trim() : null,
+    })
     if (r.ok) {
       message.success('Pedido cancelado')
       compraToCancel.value = null
+      cancelMotivo.value = 'desistencia'
+      cancelNota.value = ''
       irMinhasCompras()
     } else {
       const body = await r.json().catch(() => ({}))
@@ -4194,20 +4625,43 @@ const workflowPromptOpen = computed<boolean>({
 })
 useBackButtonClose(workflowPromptOpen)
 
-// Statuses a seller can undo (pago is owned by the PIX webhook, never reverted).
-const STATUS_REVERTIVEL = ['separado', 'conferido', 'entregue']
+// Statuses a seller can undo. `entregue` never: it stamps the payout clock
+// and the CDC window — mistakes after delivery go through devolução / "não
+// recebi". `pago` undoes only for manual baixas (server enforces: a webhook
+// payment belongs to the PSP).
+const STATUS_REVERTIVEL = ['pago', 'separado', 'conferido']
 function podeDesfazer(c: Compra): boolean { return STATUS_REVERTIVEL.includes(c.status) }
-function labelDoStatus(s: string): string { return workflowSteps.find((w) => w.key === s)?.label ?? s }
+function labelDoStatus(s: string): string { return s === 'pending' ? 'Aguardando pagamento' : (workflowSteps.find((w) => w.key === s)?.label ?? s) }
 function statusAnterior(s: string): string {
-  const order = ['pago', 'separado', 'conferido', 'entregue']
+  const order = ['pending', 'pago', 'separado', 'conferido', 'entregue']
   const i = order.indexOf(s)
   return i > 0 ? order[i - 1] : s
 }
 
 /** Only the current (latest) step is uncheckable, to undo it; earlier steps
- *  stay locked and `pago` is never undoable. Drives the checkbox `:disabled`. */
+ *  stay locked. `pago` is undoable only when the seller confirmed it by hand
+ *  (modo manual) — a webhook payment is the PSP's. Drives `:disabled`. */
 function isStepUndoable(c: Compra, step: WorkflowKey): boolean {
-  return podeDesfazer(c) && c.status === step
+  if (!podeDesfazer(c) || c.status !== step) return false
+  if (step === 'pago') return compraManual(c)
+  return true
+}
+
+// ── "Entregue" sai daqui: vai para Entregas pendentes ───────────────────────
+// A entrega tem dados próprios (rastreio, recibo dos Correios, valor pago no
+// balcão, quem entregou) e permissão própria (eixo de entregas). Marcar pelo
+// checkbox de Vendas pulava tudo isso; agora o toque explica e leva para lá.
+const showIrEntregasModal = ref(false)
+const irEntregasCompra = ref<Compra | null>(null)
+useBackButtonClose(showIrEntregasModal)
+function abrirIrEntregasModal(c: Compra) {
+  if (acaoVendaPendente.value) return
+  irEntregasCompra.value = c
+  showIrEntregasModal.value = true
+}
+function irParaEntregasPendentes() {
+  showIrEntregasModal.value = false
+  irEntregas()
 }
 /** Checkbox tick on the next step → ask before advancing. */
 function pedirAvanco(c: Compra, step: typeof workflowSteps[number]) {
@@ -4321,6 +4775,51 @@ const confirmarPagOpen = computed<boolean>({
   set: (v) => { if (!v) confirmarPagShow.value = false },
 })
 useBackButtonClose(confirmarPagOpen)
+
+// ── Recusar comprovante (D37) ────────────────────────────────────────────
+const RECUSA_MOTIVOS = [
+  { value: 'nao_esta_no_extrato', label: 'Não está no extrato' },
+  { value: 'valor_diferente', label: 'Valor diferente' },
+  { value: 'favorecido_errado', label: 'Favorecido errado' },
+  { value: 'ilegivel', label: 'Ilegível' },
+  { value: 'outro', label: 'Outro' },
+] as const
+const recusaCompra = ref<Compra | null>(null)
+const recusaMotivo = ref<string>('nao_esta_no_extrato')
+const recusaNota = ref('')
+const recusando = ref(false)
+const recusaOpen = computed({
+  get: () => recusaCompra.value !== null,
+  set: (v) => { if (!v) recusaCompra.value = null },
+})
+useBackButtonClose(recusaOpen)
+
+function pedirRecusarComprovante(c: Compra) {
+  if (acaoVendaPendente.value) return
+  recusaMotivo.value = 'nao_esta_no_extrato'
+  recusaNota.value = ''
+  recusaCompra.value = c
+}
+
+async function confirmarRecusaComprovante() {
+  const c = recusaCompra.value
+  const cp = c?.pix?.comprovante
+  if (!c || !cp?.id || recusando.value) return
+  recusando.value = true
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/comprovante/${cp.id}/recusar`, {
+      motivo: recusaMotivo.value,
+      nota: recusaNota.value.trim() || null,
+    })
+    const data = await r.json().catch(() => ({}))
+    if (r.ok) {
+      message.success('Comprovante recusado — o comprador foi avisado')
+      recusaCompra.value = null
+      await irMinhasVendas()
+    } else message.error(data?.error ?? 'Não foi possível recusar o comprovante')
+  } catch { message.error('Erro de conexão') }
+  finally { recusando.value = false }
+}
 
 function pedirConfirmarPagamento(c: Compra) {
   if (acaoVendaPendente.value) return
@@ -4465,11 +4964,14 @@ const ACAO_LABEL: Record<string, string> = {
   conferir: 'Conferido', entregar: 'Entregue', cancelar: 'Cancelado', reembolsar: 'Reembolsado',
   solicitar_devolucao: 'Devolução solicitada (CDC art. 49)',
   aceitar_devolucao: 'Devolução aceita pelo vendedor',
+  contestar_reembolso: 'Comprador contestou o reembolso (não recebeu)',
+  encerrar_reembolso: 'Reembolso encerrado sem contestação no prazo',
 }
 const ACAO_TONE: Record<string, 'ok' | 'error' | 'muted'> = {
   criar: 'ok', pagar: 'ok', separar: 'ok', conferir: 'ok', entregar: 'ok',
   reverter: 'muted', cancelar: 'error', reembolsar: 'muted',
   solicitar_devolucao: 'muted', aceitar_devolucao: 'ok',
+  contestar_reembolso: 'error', encerrar_reembolso: 'muted',
 }
 const STATUS_LABEL_PT: Record<string, string> = {
   pending: 'Pendente', pago: 'Pago', separado: 'Separado', conferido: 'Conferido',
@@ -4484,16 +4986,38 @@ function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: strin
   if (evs.length === 0) {
     return [{ key: 'criado', label: 'Pedido criado', at: c.criado_em, por: c.comprador, tone: 'ok', imagem_url: null }]
   }
-  return evs.map((e, i) => ({
+  const rows = evs.map((e, i) => ({
     key: `${e.acao}-${i}`,
     label: e.acao === 'reverter'
       ? `Desfeito — voltou para ${STATUS_LABEL_PT[e.para_status] ?? e.para_status}`
       : (ACAO_LABEL[e.acao] ?? e.para_status),
-    at: e.at,
+    at: e.at as string | null,
     por: e.por,
-    tone: ACAO_TONE[e.acao] ?? 'ok',
+    tone: (ACAO_TONE[e.acao] ?? 'ok') as 'ok' | 'error' | 'muted',
     imagem_url: e.imagem_url ?? null,
   }))
+  // Reembolso por fora: comprovante e confirmação não são eventos de status,
+  // mas fecham a história do pedido — entram como linhas sintéticas no fim.
+  if (c.reembolso?.comprovante) {
+    rows.push({ key: 'reembolso_comprovante-0', label: 'Comprovante do reembolso anexado', at: c.reembolso.comprovante.enviado_em, por: c.vendedor, tone: 'muted', imagem_url: null })
+  }
+  if (c.reembolso?.confirmado_em && !c.reembolso.encerrado_auto) {
+    rows.push({ key: 'reembolso_confirmado-0', label: 'Comprador confirmou o reembolso', at: c.reembolso.confirmado_em, por: c.comprador, tone: 'ok', imagem_url: null })
+  }
+  // Comprovante(s) do Pix (modo manual): o comprador envia, o vendedor confere
+  // e dá a baixa. Não é evento de status, mas é o "quando" que explica a
+  // espera entre "Pedido criado" e "Pagamento confirmado" — sem ele a timeline
+  // sugere que o vendedor demorou. Um por envio (reenvios aparecem todos).
+  const cps = [...(c.pix?.comprovantes ?? [])].reverse() // a API manda do mais recente ao mais antigo
+  cps.forEach((cp, i) => {
+    rows.push({ key: `comprovante_pix-${i}`, label: i === 0 ? 'Comprovante do Pix enviado' : 'Comprovante do Pix reenviado', at: cp.enviado_em, por: c.comprador, tone: 'muted', imagem_url: null })
+  })
+  // Ordem cronológica: as linhas sintéticas entram no lugar certo da história
+  // (sort estável — empates e datas nulas mantêm a ordem de inserção).
+  return rows
+    .map((r, i) => ({ r, i, t: r.at ? new Date(r.at).getTime() : NaN }))
+    .sort((a, b) => (Number.isNaN(a.t) || Number.isNaN(b.t)) ? a.i - b.i : (a.t - b.t || a.i - b.i))
+    .map((x) => x.r)
 }
 // ── Arrependimento (CDC art. 49) ────────────────────────────────────────────
 // Comprador: modal "Quero devolver" (motivo opcional) → POST /devolucao.
@@ -4530,17 +5054,6 @@ async function confirmarDevolucao() {
   finally { devolucaoBusy.value = null }
 }
 
-async function aceitarDevolucao(c: Compra) {
-  devolucaoBusy.value = c.id
-  try {
-    const r = await api.post(`/auth/compras/${c.id}/devolucao/aceitar`)
-    const data = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(data?.error ?? 'Falha ao aceitar devolução'); return }
-    message.success('Devolução aceita — pedido reembolsado integralmente.')
-    irMinhasVendas()
-  } catch { message.error('Erro de conexão') }
-  finally { devolucaoBusy.value = null }
-}
 
 function abrirDenunciaComprador(c: Compra) {
   devolucaoTarget.value = c
@@ -4566,10 +5079,96 @@ async function confirmarDenunciaComprador() {
   finally { devolucaoBusy.value = null }
 }
 
-async function reembolsar(c: Compra) {
-  const r = await api.post(`/auth/compras/${c.id}/reembolsar`, {})
-  if (r.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
-  if (r.ok) { message.success('Pedido reembolsado'); irMinhasVendas() } else message.error('Falha ao reembolsar')
+/** Vendedor anexou o comprovante do reembolso — reflete no card sem recarregar
+ *  (reenviar zera a confirmação do comprador, igual ao servidor). */
+function onReembolsoComprovanteAnexado(c: Compra, cp: FreteComprovante) {
+  // Nova rodada: zera confirmação E contestação (igual ao servidor).
+  c.reembolso = { comprovante: cp, confirmado_em: null, contestado_em: null, contestado_nota: null, e2e_id: cp.e2e_id ?? null, encerrado_auto: false }
+}
+// Comprador: "Recebi o reembolso" → POST /reembolso-confirmar; o servidor
+// avisa a parte vendedora.
+const reembolsoConfirmando = ref<string | null>(null)
+async function confirmarReembolso(c: Compra) {
+  if (reembolsoConfirmando.value) return
+  reembolsoConfirmando.value = c.id
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/reembolso-confirmar`, {})
+    const data = await r.json().catch(() => ({}))
+    if (r.ok) {
+      message.success('Reembolso confirmado — o vendedor foi avisado')
+      c.reembolso = data?.reembolso ?? { ...(c.reembolso ?? { comprovante: null }), confirmado_em: new Date().toISOString(), contestado_em: null, contestado_nota: null }
+    } else message.error(data?.error ?? 'Não foi possível confirmar o reembolso')
+  } catch { message.error('Erro de conexão') }
+  finally { reembolsoConfirmando.value = null }
+}
+// Comprador: "Não recebi o reembolso" → POST /reembolso-contestar (nota
+// opcional); o servidor avisa a parte vendedora. Flag, não status.
+const showContestarReembolso = ref(false)
+const contestarReembolsoCompra = ref<Compra | null>(null)
+const contestarReembolsoNota = ref('')
+const contestarReembolsoBusy = ref(false)
+useBackButtonClose(showContestarReembolso)
+function abrirContestarReembolso(c: Compra) {
+  contestarReembolsoCompra.value = c
+  contestarReembolsoNota.value = ''
+  showContestarReembolso.value = true
+}
+async function confirmarContestarReembolso() {
+  const c = contestarReembolsoCompra.value
+  if (!c || contestarReembolsoBusy.value) return
+  contestarReembolsoBusy.value = true
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/reembolso-contestar`, { nota: contestarReembolsoNota.value.trim() || null })
+    const data = await r.json().catch(() => ({}))
+    if (r.ok) {
+      message.success('Contestação registrada — o vendedor foi avisado')
+      c.reembolso = data?.reembolso ?? { ...(c.reembolso ?? { comprovante: null, confirmado_em: null }), contestado_em: new Date().toISOString(), contestado_nota: contestarReembolsoNota.value.trim() || null }
+      showContestarReembolso.value = false
+    } else message.error(data?.error ?? 'Não foi possível contestar o reembolso')
+  } catch { message.error('Erro de conexão') }
+  finally { contestarReembolsoBusy.value = false }
+}
+
+// ── Reembolsar / Aceitar devolução (modal de confirmação) ───────────────────
+// Os dois desembocam no mesmo reembolso do servidor. No modo manual o
+// comprovante da transferência é obrigatório e vai JUNTO (multipart): o
+// pedido só fecha com a prova. `devolucaoBusy` continua alimentando o
+// loading do botão "Aceitar devolução" no card.
+const showReembolso = ref(false)
+const reembolsoCompra = ref<Compra | null>(null)
+const reembolsoAceite = ref(false)
+const reembolsoArquivo = ref<File | null>(null)
+const reembolsoE2e = ref('')
+const reembolsoBusy = ref(false)
+useBackButtonClose(showReembolso)
+function abrirReembolso(c: Compra, aceiteDevolucao: boolean) {
+  reembolsoCompra.value = c
+  reembolsoAceite.value = aceiteDevolucao
+  reembolsoArquivo.value = null
+  reembolsoE2e.value = ''
+  showReembolso.value = true
+}
+function onPickReembolsoArquivo(e: Event) {
+  const input = e.target as HTMLInputElement
+  reembolsoArquivo.value = input.files?.[0] ?? null
+  input.value = ''
+}
+async function confirmarReembolsoVendedor() {
+  const c = reembolsoCompra.value
+  if (!c || reembolsoBusy.value) return
+  if (compraManual(c) && !reembolsoArquivo.value) { message.warning('Anexe o comprovante da transferência do reembolso'); return }
+  reembolsoBusy.value = true
+  if (reembolsoAceite.value) devolucaoBusy.value = c.id
+  try {
+    const r = await reembolsarComArquivo(c.id, reembolsoArquivo.value, reembolsoAceite.value, reembolsoE2e.value)
+    const data = await r.json().catch(() => ({}))
+    if (r.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
+    if (!r.ok) { message.error(data?.error ?? (reembolsoAceite.value ? 'Falha ao aceitar devolução' : 'Falha ao reembolsar')); return }
+    message.success(reembolsoAceite.value ? 'Devolução aceita — pedido reembolsado integralmente.' : 'Pedido reembolsado — o comprador foi avisado')
+    showReembolso.value = false
+    irMinhasVendas()
+  } catch (err) { message.error(ehTimeout(err) ? 'O envio demorou demais — tente de novo' : 'Erro de conexão') }
+  finally { reembolsoBusy.value = false; devolucaoBusy.value = null }
 }
 
 // ── Vender / anúncios ────────────────────────────────────────────────────────
@@ -5810,6 +6409,76 @@ onBeforeUnmount(() => {
  * `?produto=<id>` lands from a seller's profile (UserProfile.vue) and opens
  * the product modal so the buy flow is one tap away.
  */
+// ── Modal "o que aconteceu com meu pedido" ─────────────────────────────
+// Aberto pelo deep-link das notificações de status (`?compra=&evento=`).
+// Texto por tipo de evento; o pedido em si (itens, total, status atual) é
+// lido da lista de compras já carregada.
+interface EventoPedidoInfo { icone: string; titulo: string; explicacao: string }
+const EVENTO_PEDIDO_INFO: Record<string, EventoPedidoInfo> = {
+  // Aberto pelo link "Ver histórico do pedido" do card (sem etapa a destacar):
+  // mesma linha do tempo, só a explicação é genérica.
+  historico: {
+    icone: '🕓', titulo: 'Histórico do pedido',
+    explicacao: 'Cada etapa do seu pedido, quem fez e quando — do pedido criado ao comprovante, pagamento, separação, conferência e entrega.',
+  },
+  pedido_pago: {
+    icone: '✅', titulo: 'Pagamento confirmado',
+    explicacao: 'O vendedor confirmou que recebeu o seu Pix. Agora ele vai separar e conferir os itens antes da entrega — você recebe um aviso a cada etapa.',
+  },
+  pedido_separado: {
+    icone: '🧺', titulo: 'Pedido separado',
+    explicacao: 'O vendedor já separou os itens do seu pedido. O próximo passo é a conferência, antes de sair para entrega.',
+  },
+  pedido_conferido: {
+    icone: '☑️', titulo: 'Pedido conferido',
+    explicacao: 'Os itens foram conferidos e o pedido está pronto. A próxima etapa é a entrega (ou a retirada, se você escolheu buscar).',
+  },
+  pedido_entregue: {
+    icone: '📦', titulo: 'Pedido entregue',
+    explicacao: 'O vendedor marcou o pedido como entregue (nos Correios, isso significa postado — o código de rastreio fica no pedido). Se algo não chegou, use "Não recebi" no item.',
+  },
+  pedido_revertido: {
+    icone: '↩️', titulo: 'Etapa desfeita',
+    explicacao: 'O vendedor desfez a última etapa do seu pedido — geralmente para corrigir um toque errado. O status atual aparece abaixo; nada mais muda para você.',
+  },
+  pedido_cancelado: {
+    icone: '🚫', titulo: 'Pedido cancelado',
+    explicacao: 'Este pedido foi cancelado antes do pagamento. Os itens voltaram para a prateleira; nenhum valor foi cobrado.',
+  },
+  pedido_reembolsado: {
+    icone: '💸', titulo: 'Pedido reembolsado',
+    explicacao: 'O vendedor marcou este pedido como reembolsado. No Pix manual, ele devolve o valor pelo banco e anexa o comprovante aqui — você recebe outro aviso para confirmar quando o dinheiro cair.',
+  },
+  reembolso_comprovante: {
+    icone: '🧾', titulo: 'Comprovante do reembolso',
+    explicacao: 'O vendedor anexou o comprovante da devolução do seu dinheiro. Confira o comprovante no pedido e, quando o valor aparecer na sua conta, toque em "Recebi o reembolso".',
+  },
+}
+const showEventoPedidoModal = ref(false)
+const eventoPedidoModal = ref<{ tipo: string; compraId: string } | null>(null)
+function abrirHistoricoCompra(c: Compra) {
+  eventoPedidoModal.value = { tipo: 'historico', compraId: c.id }
+  showEventoPedidoModal.value = true
+}
+const eventoPedidoInfo = computed(() => eventoPedidoModal.value ? EVENTO_PEDIDO_INFO[eventoPedidoModal.value.tipo] ?? null : null)
+const eventoPedidoCompra = computed(() => eventoPedidoModal.value ? compras.value.find((c) => c.id === eventoPedidoModal.value!.compraId) ?? null : null)
+// Qual linha da timeline o aviso se refere: a última com a ação correspondente
+// ao tipo da notificação (o aviso chega depois do evento ser gravado).
+const EVENTO_ACAO: Record<string, string> = {
+  pedido_pago: 'pagar', pedido_separado: 'separar', pedido_conferido: 'conferir', pedido_entregue: 'entregar',
+  pedido_revertido: 'reverter', pedido_cancelado: 'cancelar', pedido_reembolsado: 'reembolsar',
+  reembolso_comprovante: 'reembolso_comprovante',
+}
+const eventoPedidoRowAtual = computed(() => {
+  const c = eventoPedidoCompra.value
+  const tipo = eventoPedidoModal.value?.tipo
+  if (!c || !tipo) return null
+  const rows = auditoriaRows(c)
+  const acao = EVENTO_ACAO[tipo]
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key.startsWith(`${acao}-`)) return rows[i].key
+  return null
+})
+
 async function handleDeepLink() {
   const conversaCompraId = typeof route.query.conversa === 'string' ? route.query.conversa : null
   // `?conversaId=<id>` opens any thread by its conversa id (chat list rows,
@@ -5817,6 +6486,10 @@ async function handleDeepLink() {
   // order-keyed link used by bell/notification deep-links — both kept.
   const conversaId = typeof route.query.conversaId === 'string' ? route.query.conversaId : null
   const compraId = typeof route.query.compra === 'string' ? route.query.compra : null
+  // `?evento=pedido_*`: vem junto do `?compra` nas notificações de mudança
+  // de status (sino e push). Além de abrir o pedido, mostra um modal
+  // explicando a etapa — quem toca no aviso quer saber "o que aconteceu?".
+  const evento = typeof route.query.evento === 'string' ? route.query.evento : null
   // `?venda=<compraId>`: deep-link do push "comprovante recebido" — abre
   // Vendas feitas com o lote do pedido já expandido, o comprovante e o botão
   // de baixa na cara. Cada toque a menos aqui é latência de baixa a menos.
@@ -5836,9 +6509,13 @@ async function handleDeepLink() {
     router.replace({ query: { ...route.query, conversa: undefined } })
   } else if (compraId) {
     modo.value = 'comprar'
-    comprarView.value = 'compras'
     comprasExpandidas.value[compraId] = true
-    router.replace({ query: { ...route.query, compra: undefined } })
+    await irMinhasCompras()
+    if (evento && EVENTO_PEDIDO_INFO[evento]) {
+      eventoPedidoModal.value = { tipo: evento, compraId }
+      showEventoPedidoModal.value = true
+    }
+    router.replace({ query: { ...route.query, compra: undefined, evento: undefined } })
   } else if (vendaId) {
     modo.value = 'vender'
     vendasExpandidas.value[vendaId] = true
@@ -6405,6 +7082,20 @@ $tablet: 640px
   justify-content: space-between
   gap: 8px
   margin-top: 8px
+
+// Botões principais do card de compra (Conversar / Linha do tempo):
+// centralizados, maiores que as ações miúdas acima, respiro por cima.
+.pedido-cta
+  display: flex
+  flex-wrap: wrap
+  justify-content: center
+  gap: 10px
+  margin-top: 18px
+  // Largura = conteúdo (ícone + rótulo), não esticada.
+  .n-button
+    flex: 0 0 auto
+    width: min-content
+    white-space: nowrap
 
 // Footer of a "Meus anúncios" ProdutoCard: status tag + stock, above the actions.
 .anuncio-status
@@ -7095,6 +7786,68 @@ $tablet: 640px
   strong.entregador-valor-total,
   strong.correios-valor-total
     color: #e88c8c
+
+// Valor que SAI em cada card do histórico (pago nos Correios, repasse ao
+// entregador) — mesmo vermelho dos totais do cabeçalho.
+.entrega-card strong.valor-saida
+  color: #e88c8c
+
+// Picker do comprovante no modal de reembolso (mesmo visual do FreteComprovanteBotao).
+.fc-bloco
+  display: flex
+  align-items: center
+  gap: 8px
+  flex-wrap: wrap
+  margin: 8px 0
+.fc-ok
+  font-size: 12px
+  opacity: 0.8
+  overflow: hidden
+  text-overflow: ellipsis
+  max-width: 100%
+
+.reembolso-bloco
+  margin: 6px 0 8px
+  display: flex
+  flex-direction: column
+  gap: 6px
+.reembolso-ok
+  color: #8fd19e
+.reembolso-e2e code
+  font-size: 11px
+  word-break: break-all
+.reembolso-contestado
+  color: #f0b429
+.reembolso-contestado-badge
+  font-size: 12px
+  padding: 6px 8px
+  border-radius: 6px
+  border: 1px solid rgba(240, 180, 41, 0.5)
+  background: rgba(240, 180, 41, 0.08)
+  display: flex
+  flex-direction: column
+  gap: 2px
+.reembolso-contestado-nota
+  font-style: italic
+  opacity: 0.85
+
+.evento-explicacao
+  margin: 0 0 10px
+  line-height: 1.45
+.evento-pedido
+  padding: 8px 10px
+  border-radius: 8px
+  background: rgba(255, 255, 255, 0.05)
+.evento-timeline
+  margin-top: 8px
+  max-height: 45vh
+  overflow-y: auto
+.audit-row-atual
+  background: rgba(143, 209, 158, 0.12)
+  border-radius: 6px
+  padding: 4px 6px
+  margin-left: -6px
+  margin-right: -6px
   .contador-sep
     margin: 0 6px
     opacity: 0.5

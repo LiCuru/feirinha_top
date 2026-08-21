@@ -100,8 +100,15 @@ watch(popoverOpen, (isOpen) => {
 async function onNotif(n: Notificacao) {
   if (!n.lida) await notif.markRead(n.id)
   // Deep-link by ref_tipo/ref_id — same contract as the original bell.
-  if (n.ref_tipo === 'compra' && n.ref_id) {
-    router.push({ name: 'mercado', query: { compra: n.ref_id } })
+  if (n.ref_tipo === 'compra' && n.ref_id && ['comprovante_recebido', 'pagamento_recebido', 'reembolso_confirmado'].includes(n.tipo)) {
+    // Avisos que só o VENDEDOR recebe → Vendas feitas com o pedido aberto
+    // (mesmo deep-link do push).
+    router.push({ name: 'mercado', query: { venda: n.ref_id } })
+  } else if (n.ref_tipo === 'compra' && n.ref_id) {
+    // Mudanças de status do pedido levam o tipo junto: o Mercado abre o
+    // pedido e explica num modal o que aconteceu (mesmo link do push).
+    const evento = n.tipo.startsWith('pedido_') || n.tipo === 'reembolso_comprovante' ? n.tipo : undefined
+    router.push({ name: 'mercado', query: { compra: n.ref_id, ...(evento ? { evento } : {}) } })
   } else if (n.ref_tipo === 'conversa' && n.ref_id) {
     const compraId = (n.dados as any)?.compra_id
     if (compraId) router.push({ name: 'mercado', query: { conversa: compraId } })

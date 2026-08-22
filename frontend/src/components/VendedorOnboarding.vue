@@ -45,6 +45,9 @@
           <li :class="{ ok: tier.anunciar.requisitos.entrega_configurada }">
             Escolher ao menos uma forma de entrega
           </li>
+          <li :class="{ ok: tier.anunciar.requisitos.cadastro_fiscal_respondido }">
+            Responder o cadastro fiscal ("qual destes você tem?")
+          </li>
           <li :class="{ ok: tier.anunciar.requisitos.aprovado_como_vendedor }">
             Solicitar autorização para vender
             <n-tag v-if="solicitacaoStatus" size="tiny" :type="solicitacaoTagType">
@@ -128,6 +131,15 @@
             Revisar meus dados
           </n-button>
         </n-alert>
+        <!-- Passo "Cadastro fiscal": a mesma pergunta do perfil, aqui dentro
+             do pedido — o servidor recusa a solicitação sem resposta (422). -->
+        <div class="campo-label" style="margin-top: 4px;">Cadastro fiscal — qual destes você tem?</div>
+        <CadastroFiscalForm
+          endpoint="/auth/perfil/cadastro-fiscal"
+          @salvo="onCadastroFiscalSalvo"
+        />
+        <n-divider style="margin: 12px 0;" />
+        <div class="campo-label">Documentos</div>
         <div class="docs-upload">
           <div
             v-for="(d, i) in docs"
@@ -155,11 +167,15 @@
           type="primary"
           block
           :loading="enviando"
-          :disabled="docs.length === 0"
+          :disabled="docs.length === 0 || !cadastroFiscalRespondido"
           @click="enviarSolicitacao"
         >
           Enviar para revisão
         </n-button>
+        <p v-if="!cadastroFiscalRespondido" class="modal-sub" style="margin-top: 6px;">
+          Salve o cadastro fiscal acima para liberar o envio.
+        </p>
+        <n-alert v-if="erroEnvio" type="error" :show-icon="false" style="margin-top: 8px;">{{ erroEnvio }}</n-alert>
       </template>
       <n-alert v-else-if="solicitacaoStatus === 'pendente'" type="info" style="margin-top: 8px;">
         Sua solicitação está na fila da moderação. Você será notificado quando for revisada.
@@ -180,6 +196,7 @@ import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 
 interface TierStatus {
   anunciar: {
@@ -190,6 +207,7 @@ interface TierStatus {
       termos_assinados: boolean
       whatsapp_cadastrado: boolean
       aprovado_como_vendedor: boolean
+      cadastro_fiscal_respondido?: boolean
       endereco_definido: boolean
       entrega_configurada: boolean
     }
@@ -255,6 +273,12 @@ const docs = ref<{ imagem_id: string; descricao: string; preview: string }[]>([]
 const observacao = ref('')
 const uploadingDoc = ref(false)
 const enviando = ref(false)
+// Mensagem do 422 do servidor (ex.: cadastro fiscal faltando) inline, não só toast.
+const erroEnvio = ref<string | null>(null)
+const cadastroFiscalRespondido = computed(() => tier.value?.anunciar.requisitos.cadastro_fiscal_respondido === true)
+function onCadastroFiscalSalvo(_dto: CadastroFiscalDto) {
+  if (tier.value) tier.value.anunciar.requisitos.cadastro_fiscal_respondido = true
+}
 
 // Documentos já enviados e observação digitada sobrevivem ao reload (os
 // uploads acontecem na hora da escolha, então os imagem_ids continuam
@@ -316,6 +340,7 @@ async function onPickDocumento(e: Event) {
 async function enviarSolicitacao() {
   if (docs.value.length === 0) return
   enviando.value = true
+  erroEnvio.value = null
   try {
     const r = await api.post('/auth/vendedor/autorizacao', {
       documentos: docs.value.map((d) => ({ imagem_id: d.imagem_id, descricao: d.descricao })),
@@ -330,7 +355,8 @@ async function enviarSolicitacao() {
       await carregar()
     } else {
       const body = await r.json().catch(() => ({}))
-      message.error(body?.error ?? 'Falha ao enviar solicitação')
+      erroEnvio.value = body?.error ?? 'Falha ao enviar solicitação'
+      message.error(erroEnvio.value ?? '')
     }
   } catch { message.error('Erro de conexão') }
   finally { enviando.value = false }

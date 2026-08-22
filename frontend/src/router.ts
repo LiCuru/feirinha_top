@@ -92,6 +92,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/reset-password',  name: 'reset-password',  component: () => import('./views/ResetPassword.vue') },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: () => import('./views/TwoFactorRecovery.vue') },
   { path: '/verify-email',    name: 'verify-email',    component: () => import('./views/VerifyEmail.vue') },
+  // Ajuda estática: nota fiscal (link "o que é isso?" do cadastro fiscal).
+  { path: '/ajuda/nota-fiscal', name: 'ajuda-nota-fiscal', component: () => import('./views/AjudaNotaFiscal.vue'), meta: { requiresAuth: true } },
   { path: '/termos',          name: 'termos',          component: () => import('./views/TermosEPolitica.vue'), meta: { requiresAuth: true } },
   { path: '/admin/termos',    name: 'admin-termos',    component: () => import('./views/AdminTermos.vue'),     meta: { requiresAuth: true, requiresLegal: true } },
   { path: '/admin/plantas',   name: 'planta-admin',    component: () => import('./views/PlantaAdmin.vue'),     meta: { requiresAuth: true, requiresPlantaAdmin: true } },

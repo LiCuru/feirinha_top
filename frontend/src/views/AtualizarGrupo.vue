@@ -273,9 +273,13 @@
                         </p>
 
                         <div class="grupo-campo-titulo">Despacho pelos correios</div>
-                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving">
+                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || correiosBloqueado">
                             Despachamos pelos Correios (produtos não perecíveis)
                         </n-checkbox>
+                        <p v-if="correiosBloqueado" class="campo-explicacao">
+                            Envio pelos Correios exige emitir nota fiscal. Cadastre o CNPJ do grupo
+                            no bloco "Cadastro fiscal".
+                        </p>
 
                         <!-- Retirada: frete 0, na MESMA área da entrega do grupo
                              (município do grupo + cidades declaradas) — cobre
@@ -304,6 +308,27 @@
                 </n-card>
             </div>
 
+
+            <!--
+              ── Cadastro fiscal do grupo ──
+              O grupo é o veículo de CNPJ: venda grupo-branded usa o perfil do
+              grupo; compra em nome do grupo exige CNPJ. perfil/gerenciar
+              edita; os demais leem (mascarado pelo servidor).
+            -->
+            <div class="container">
+                <h2 class="subtitulo">Cadastro fiscal</h2>
+            </div>
+            <div class="container">
+                <n-card class="grupo-card" size="small">
+                    <div class="grupo-campo-titulo sem-topo">Qual destes o grupo tem?</div>
+                    <CadastroFiscalForm
+                        :key="grupo.id"
+                        :endpoint="`/auth/grupos/${grupo.id}/cadastro-fiscal`"
+                        :somente-leitura="!grupo.can_manage"
+                        @salvo="onCadastroFiscalSalvo"
+                    />
+                </n-card>
+            </div>
 
             <!--
               ── Dados financeiros ──
@@ -349,14 +374,8 @@
                              demais; sem este v-if a tela mostraria campos
                              vazios e desabilitados, que leem como "não tem". -->
                         <template v-if="grupo.pode_ver_financeiro">
-                        <n-form-item label="CNPJ (opcional)" :show-feedback="false">
-                            <n-input
-                                v-model:value="basicForm.cnpj"
-                                placeholder="00.000.000/0000-00"
-                                :disabled="!grupo.can_manage || basicSaving"
-                                maxlength="18"
-                            />
-                        </n-form-item>
+                        <!-- O CNPJ do grupo saiu daqui: mora no bloco "Cadastro
+                             fiscal" acima, que deriva o perfil fiscal. -->
                         <n-form-item label="Tipo de chave PIX" :show-feedback="false">
                             <n-select
                                 v-model:value="basicForm.pix_key_type"
@@ -492,6 +511,7 @@ import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaC
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 
 interface GrupoData {
   id: string
@@ -504,6 +524,8 @@ interface GrupoData {
   envio_correios: boolean
   retirada_local: boolean
   is_vendedor: boolean
+  perfil_fiscal?: string
+  perfil_fiscal_em?: string | null
   perfil_publico: boolean
   nome: string | null
   can_manage: boolean
@@ -595,6 +617,15 @@ const basicForm = ref({
 })
 const originalBasic = ref({ ...basicForm.value })
 const basicSaving = ref(false)
+
+// Correios exige emitir nota: grupo nao_contribuinte não despacha. O perfil
+// vem no GET do grupo; o form de cadastro fiscal atualiza ao salvar.
+const perfilFiscalGrupo = ref<string>('nao_contribuinte')
+const correiosBloqueado = computed(() => perfilFiscalGrupo.value === 'nao_contribuinte')
+function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
+  perfilFiscalGrupo.value = dto.perfil_fiscal
+  if (dto.perfil_fiscal === 'nao_contribuinte') basicForm.value.envio_correios = false
+}
 const basicChanged = computed(() => JSON.stringify(basicForm.value) !== JSON.stringify(originalBasic.value))
 
 // ── "Vendedor" → autorização ────────────────────────────────────────────────
@@ -746,6 +777,7 @@ async function loadGrupo() {
     grupo.value = data
     bioAtual.value = data.bio ?? ''
     aplicarHorariosDoGrupo(data)
+    perfilFiscalGrupo.value = data.perfil_fiscal ?? 'nao_contribuinte'
     basicForm.value = {
       cnpj:         data.cnpj ?? '',
       pix_key:      data.pix_key ?? '',

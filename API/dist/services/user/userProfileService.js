@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UserProfileService = void 0;
 const prismaClient_1 = require("../../prismaClient");
+const fiscalService_1 = require("../fiscal/fiscalService");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const slugValidation_1 = require("../../utils/slugValidation");
 const horarioComercial_1 = require("../../utils/horarioComercial");
@@ -136,6 +137,7 @@ class UserProfileService {
             orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
             select: { cidade: true, uf: true, ibge_code: true },
         });
+        const cadastroFiscal = await fiscalService_1.FiscalService.getCadastro({ usuarioId }, { cru: true });
         const { usuario_nomes, usuario_bios, ...rest } = user;
         return {
             ...rest,
@@ -143,6 +145,8 @@ class UserProfileService {
             bio: usuario_bios[0]?.bio ?? null,
             avatar_url: avatarUrl,
             entrega_cidades: entregaCidades,
+            // Cadastro fiscal (crus — é o próprio dono lendo).
+            cadastro_fiscal: cadastroFiscal,
         };
     }
     /**
@@ -184,6 +188,9 @@ class UserProfileService {
             const trimmed = (input.pix_key ?? '').trim();
             if (trimmed.length > 255)
                 throw new errorHandler_1.ValidationError('Chave Pix muito longa (máximo 255 caracteres)');
+            // Receber dinheiro (Tier 1) exige o cadastro fiscal respondido.
+            if (trimmed)
+                await fiscalService_1.FiscalService.exigirCadastro({ usuarioId });
             data.pix_key = trimmed || null;
         }
         if (input.pix_key_type !== undefined) {
@@ -225,8 +232,12 @@ class UserProfileService {
             }
             data.entrega_local_valor = input.entrega_local_valor;
         }
-        if (input.envio_correios !== undefined)
+        if (input.envio_correios !== undefined) {
+            // Correios exige emitir nota: cadastro respondido e perfil ≠ nao_contribuinte.
+            if (input.envio_correios)
+                await fiscalService_1.FiscalService.exigirPerfilParaCorreios({ usuarioId });
             data.envio_correios = input.envio_correios;
+        }
         if (input.retirada_local !== undefined)
             data.retirada_local = input.retirada_local;
         const temCidades = input.entrega_cidades !== undefined;

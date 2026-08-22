@@ -13,6 +13,13 @@ Table usuario [headercolor: #4B82B0] {
   website varchar(255)
   pix_key varchar(255)
   pix_key_type varchar(20)
+  cnpj varchar(18) [note: 'Cadastro fiscal ("qual destes você tem?"). Único parcial uq_usuario_cnpj.']
+  razao_social varchar(120)
+  mei boolean [note: 'CNPJ é MEI → perfil mei_dispensado_pf']
+  inscricao_estadual varchar(20) [note: 'IE de produtor rural (sem CNPJ → produtor_ie). Único parcial com a UF.']
+  inscricao_estadual_uf char(2)
+  perfil_fiscal varchar(24) [not null, default: 'nao_contribuinte', note: 'DERIVADO pelo FiscalService: nao_contribuinte | mei_dispensado_pf | produtor_ie | obrigado_sempre. Decide a trava da nota no pedido.']
+  perfil_fiscal_em timestamp(3) [note: 'NULL = ainda não respondeu o cadastro fiscal (grace).']
   efi_conta varchar(20) [note: 'Conta Efí do usuário — favorecido do split nativo Pix (split só entre contas Efí). NULL = repasse via ledger.']
   entrega_local_valor decimal(14,2) [note: 'Taxa fixa da entrega local feita pelo vendedor (0 = grátis; NULL = não oferece). Sem default: nasce NULL.']
   envio_correios boolean [not null, default: false, note: 'Vendedor aceita despachar pelos Correios (só produtos enviavel_correios).']
@@ -81,6 +88,7 @@ Table sessao [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid [not null]
   token varchar(255) [not null, unique]
+  token_lookup char(64) [note: 'SHA-256 do token apimentado — chave de BUSCA (não o segredo) para achar a sessão candidata sem argon2.verify em todas. NULL = sessão antiga (caminho lento).']
   expires_at timestamp(3) [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   last_used_at timestamp(3)
@@ -99,6 +107,12 @@ Table grupo [headercolor: #9B59B6] {
   id uuid [pk]
   username_slug varchar(100) [unique]
   cnpj varchar(18)
+  razao_social varchar(120) [note: 'Cadastro fiscal do grupo — mesma semântica do usuario. Compra em nome do grupo exige cnpj.']
+  mei boolean
+  inscricao_estadual varchar(20)
+  inscricao_estadual_uf char(2)
+  perfil_fiscal varchar(24) [not null, default: 'nao_contribuinte', note: 'DERIVADO: venda grupo-branded usa o perfil do grupo.']
+  perfil_fiscal_em timestamp(3)
   created_by uuid [ref: > usuario.id]
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
   pix_key varchar(255)
@@ -234,7 +248,7 @@ Table grupo_social_profile [headercolor: #9B59B6] {
 
 Table funcionalidade [headercolor: #6A1B9A] {
   id uuid [pk]
-  funcionalidade varchar(100) [not null, unique, note: 'Seeded: producao | pessoas | produtos | financeiro | perfil | planta_admin | seguranca | compliance | moderacao | revisor_botanico | entrega_local | entrega_correios | entrega_retirada. Concedíveis em GRUPO (GRUPO_GRANT_MATRIX): producao, produtos, financeiro, perfil, entrega_* — pessoas e as de plataforma não. As entrega_* (uma por frete_metodo da compra) autorizam o hand-off das entregas do grupo daquele método.']
+  funcionalidade varchar(100) [not null, unique, note: 'Seeded: producao | pessoas | produtos | financeiro | perfil | planta_admin | seguranca | compliance | moderacao | revisor_botanico | entrega_local | entrega_correios | entrega_retirada | compras. Concedíveis em GRUPO (GRUPO_GRANT_MATRIX): producao, produtos, financeiro, perfil, entrega_*, compras (visualizar = ver compras do grupo; gerenciar = comprar em nome do grupo e agir no pedido) — pessoas e as de plataforma não. As entrega_* (uma por frete_metodo da compra) autorizam o hand-off das entregas do grupo daquele método.']
 }
 
 Table acesso [headercolor: #7B1FA2] {
@@ -678,6 +692,7 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   destaque boolean [not null, default: false, note: 'Featured product']
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
   enviavel_correios boolean [not null, default: false, note: 'FALSE = perecível/só entrega local; TRUE = pode ir pelos Correios']
+  perecivel boolean [not null, default: true, note: 'Decide a janela de arrependimento (CDC art. 49): perecível não tem; outros itens dão 7 dias do recebimento. Pergunta obrigatória ao publicar.']
   peso_gramas int [note: 'Peso por unidade p/ cotação de frete (NULL → 500 g)']
   altura_cm int [note: 'Dimensões da embalagem p/ cotação (NULL → mínimos Correios)']
   largura_cm int
@@ -748,6 +763,23 @@ Table documento_imagem [headercolor: #2ECC71, note: 'Image-backed documents atta
 
   indexes {
     autorizacao_id [name: 'idx_documento_imagem_autorizacao']
+  }
+}
+
+Table cadastro_fiscal_historico [headercolor: #8e44ad, note: 'Histórico append-only do cadastro fiscal (usuário OU grupo): o que declarou e quando. Defesa da plataforma (LC 214/2025 art. 22). snapshot = documentos crus, nunca em DTO público.'] {
+  id uuid [pk]
+  usuario_id uuid [ref: > usuario.id, note: 'XOR com grupo_id (ck_cadastro_fiscal_alvo)']
+  grupo_id uuid [ref: > grupo.id]
+  de_perfil varchar(24)
+  para_perfil varchar(24) [not null]
+  snapshot jsonb [not null]
+  alterado_por uuid [not null, ref: > usuario.id]
+  ip varchar(45)
+  criado_em timestamp(3) [not null, default: `now()`]
+
+  indexes {
+    (usuario_id, criado_em) [name: 'idx_cadastro_fiscal_historico_usuario', note: 'Partial: WHERE usuario_id IS NOT NULL']
+    (grupo_id, criado_em) [name: 'idx_cadastro_fiscal_historico_grupo', note: 'Partial: WHERE grupo_id IS NOT NULL']
   }
 }
 
@@ -1195,7 +1227,7 @@ Table processamento_comentario [headercolor: #34495E, note: 'Dated user comments
 Table compra [headercolor: #c0392b, note: 'Customer orders. status is the current-state cache; full transition history (incl. reverts) lives in compra_status_evento.'] {
   id uuid [pk]
   usuario_comprador_id uuid [not null, ref: > usuario.id]
-  grupo_comprador_id uuid [ref: > grupo.id]
+  grupo_comprador_id uuid [ref: > grupo.id, note: 'Compra EM NOME do grupo (CNPJ): usuario_comprador_id é a pessoa que clicou. Exige grant compras/gerenciar + CNPJ no grupo. Só aparece sob a lente.']
   usuario_vendedor_id uuid [ref: > usuario.id]
   grupo_vendedor_id uuid [ref: > grupo.id]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -1219,6 +1251,17 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. status is the curren
   reembolso_contestado_nota varchar(500) [note: 'Nota do comprador na contestação.']
   reembolso_e2e_id varchar(32) [note: 'Identificador Pix (E2E) da transferência do reembolso, informado pelo vendedor. Único entre compras; o comprador confere no extrato.']
   reembolso_encerrado_auto boolean [not null, default: false, note: 'Confirmação estampada pela varredura: comprador não contestou no prazo.']
+  vendedor_perfil_fiscal varchar(24) [note: 'Snapshot no checkout do perfil fiscal do EMITENTE (grupo se grupo-branded, senão produtor): nao_contribuinte | mei_dispensado_pf | produtor_ie | obrigado_sempre. O que vale é o perfil DA VENDA.']
+  vendedor_documento varchar(18) [note: 'Snapshot: CNPJ ou CPF (só dígitos) do emitente esperado.']
+  vendedor_uf char(2) [note: 'Snapshot: UF do endereço principal do emitente (confere com a chave da nota).']
+  nota_fiscal_chave char(44) [note: 'Chave de acesso da NF-e/NFC-e/NFP-e emitida FORA do site. DV + UF + emitente + modelo conferidos ao anexar.']
+  nota_fiscal_modelo char(2) [note: '55 (NF-e) | 65 (NFC-e). Comprador CNPJ exige 55.']
+  nota_fiscal_imagem_id uuid [ref: > imagem.id, note: 'PDF/foto da nota (imagem PRIVADA, proxy /auth/compras/:id/nota-fiscal/arquivo). Reenviar substitui.']
+  nota_fiscal_anexada_em timestamp(3)
+  nota_fiscal_anexada_por uuid [ref: > usuario.id]
+  nota_fiscal_solicitada_em timestamp(3) [note: 'Comprador pediu nota (direito dele) — torna a nota obrigatória para MEI/produtor dispensado antes de entregue.']
+  comprador_documento varchar(18) [note: 'Compra em nome do GRUPO: CNPJ do grupo comprador (snapshot). NULL = compra pessoal.']
+  comprador_razao_social varchar(120) [note: 'Snapshot da razão social do grupo comprador — destinatário da nota.']
   liberacao_prevista timestamp(3) [note: 'Quando o repasse é liberado. Estampada na entrega: perecíveis → imediato; item não perecível → +7 dias (CDC art. 49). NULL = não entregue.']
 
   indexes {
@@ -1236,6 +1279,7 @@ Table compra_status_evento [headercolor: #c0392b, note: 'Append-only history of 
   para_status varchar(50) [not null, note: 'Status after the transition.']
   acao varchar(20) [not null, note: 'criar | pagar | separar | conferir | entregar | reverter | cancelar | reembolsar']
   ator_id uuid [ref: > usuario.id, note: 'Usuario who triggered it; NULL = PIX webhook/system.']
+  ator_grupo_id uuid [ref: > grupo.id, note: '"por Fulano, pelo grupo X": grupo comprador quando a ação é do lado comprador de uma compra em nome do grupo.']
   nota text
   criado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 

@@ -182,14 +182,10 @@ export class FreteService {
         userId: string,
         itens: { produto_unidade_tipo_id: string; quantidade?: number | null }[],
         enderecoId: string,
+        grupoCompradorId: string | null = null,
     ): Promise<{ grupos: GrupoFreteAvaliado[] }> {
         if (!Array.isArray(itens) || itens.length === 0) throw new ValidationError('Carrinho vazio');
-        const link = await prisma.usuarioEndereco.findFirst({
-            where: { usuario_id: userId, endereco_id: enderecoId },
-            include: { endereco: { select: { cep: true, localidade: true, uf: true, ibge_code: true } } },
-        });
-        if (!link) throw new ValidationError('Endereço de entrega inválido');
-        const destino = link.endereco;
+        const destino = await this.destinoDoComprador(userId, enderecoId, grupoCompradorId);
 
         // Merge de linhas duplicadas (mesma variante).
         const merged = new Map<string, number>();
@@ -374,11 +370,25 @@ export class FreteService {
         };
     }
 
-    /** Endereço-resumo do destino a partir de um endereco_id do comprador. */
-    static async destinoDoComprador(userId: string, enderecoId: string): Promise<EnderecoResumo> {
+    /**
+     * Endereço-resumo do destino a partir de um endereco_id do comprador —
+     * ou, em compra em nome do grupo, de um endereço DO GRUPO (não deletado).
+     * A posse do endereço é conferida aqui; o grant no grupo é conferido por
+     * quem chama (checkout).
+     */
+    static async destinoDoComprador(userId: string, enderecoId: string, grupoCompradorId: string | null = null): Promise<EnderecoResumo> {
+        const sel = { select: { cep: true, localidade: true, uf: true, ibge_code: true } };
+        if (grupoCompradorId) {
+            const link = await prisma.grupoEndereco.findFirst({
+                where: { grupo_id: grupoCompradorId, endereco_id: enderecoId, deleted: false },
+                include: { endereco: sel },
+            });
+            if (!link) throw new ValidationError('Escolha um endereço do grupo para a entrega — endereço pessoal não vale em compra em nome do grupo');
+            return link.endereco;
+        }
         const link = await prisma.usuarioEndereco.findFirst({
             where: { usuario_id: userId, endereco_id: enderecoId },
-            include: { endereco: { select: { cep: true, localidade: true, uf: true, ibge_code: true } } },
+            include: { endereco: sel },
         });
         if (!link) throw new ValidationError('Endereço de entrega inválido');
         return link.endereco;

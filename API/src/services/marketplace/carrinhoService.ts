@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
 
@@ -27,6 +28,7 @@ const cartItemSelect = {
                     ativo: true,
                     usuario_vendedor_id: true,
                     grupo_vendedor_id: true,
+                    perecivel: true,
                     titulos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { titulo: true } },
                 },
             },
@@ -47,13 +49,20 @@ async function countDisponivel(tipoIds: string[]): Promise<Map<string, number>> 
     return new Map(rows.map((r) => [r.produto_unidade_tipo_id, r._count._all]));
 }
 
-async function toCartItem(row: any, vendedores: Map<string, any>, grupos: Map<string, any>, disponiveis: Map<string, number>) {
+async function toCartItem(row: any, vendedores: Map<string, any>, grupos: Map<string, any>, disponiveis: Map<string, number>, perfis: { usuarios: Map<string, any>; grupos: Map<string, any> }) {
     const tipo = row.tipo;
+    const perfilFiscal = tipo.produto.grupo_vendedor_id
+        ? perfis.grupos.get(tipo.produto.grupo_vendedor_id)?.perfil_fiscal
+        : perfis.usuarios.get(tipo.produto.usuario_vendedor_id ?? '')?.perfil_fiscal;
     return {
         quantidade: row.quantidade,
         produto: {
             id: tipo.produto.id,
             titulo: tipo.produto.titulos?.[0]?.titulo ?? null,
+            // Perecível (CDC art. 49) — a linha do checkout nomeia os perecíveis.
+            perecivel: tipo.produto.perecivel ?? true,
+            // Perfil fiscal do dono da venda: compra em nome de grupo recusa informal.
+            vendedor_perfil_fiscal: perfilFiscal ?? 'nao_contribuinte',
             vendedor: tipo.produto.usuario_vendedor_id
                 ? vendedores.get(tipo.produto.usuario_vendedor_id) ?? null
                 : null,
@@ -88,7 +97,8 @@ export class CarrinhoService {
         const vendedores = await fetchUserProfiles(sellerIds);
         const grupos = await fetchGrupoRefs(rows.map((r) => r.tipo.produto.grupo_vendedor_id));
         const disponiveis = await countDisponivel(rows.map((r) => r.tipo.id));
-        return Promise.all(rows.map((r) => toCartItem(r, vendedores, grupos, disponiveis)));
+        const perfis = await FiscalService.fetchIdentidadesPublicas(sellerIds, rows.map((r) => r.tipo.produto.grupo_vendedor_id));
+        return Promise.all(rows.map((r) => toCartItem(r, vendedores, grupos, disponiveis, perfis)));
     }
 
     /**

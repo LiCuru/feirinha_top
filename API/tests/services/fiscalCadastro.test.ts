@@ -1,0 +1,256 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { randomUUID } from 'crypto';
+import { prisma } from '../../src/prismaClient';
+import { createUserWithPassword } from '../helpers/testHelpers';
+import { FiscalService } from '../../src/services/fiscal/fiscalService';
+import { VendedorAutorizacaoService } from '../../src/services/marketplace/vendedorAutorizacaoService';
+import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/grupoVendedorAutorizacaoService';
+import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
+import { UserProfileService } from '../../src/services/user/userProfileService';
+import { GrupoService } from '../../src/services/grupo/grupoService';
+
+// ── About this suite ─────────────────────────────────────────────────────────
+// Cadastro fiscal ("qual destes você tem?") — etapa 3 da sprint fiscal:
+// atualizar o cadastro nos 4 perfis, histórico append-only, unicidade de
+// CNPJ, grace por env, os 4 gates (ligados localmente via
+// FISCAL_EXIGIR_CADASTRO), Correios com informal → 403 e DTO público
+// mascarado (nunca CPF cru). O global deixa o gate DESLIGADO.
+
+const CPF_VALIDO = '52998224725';
+const CNPJ_OK = '11.222.333/0001-81';
+const CNPJ_OK_2 = '11.444.777/0001-61';
+const IE_PR_OK = '123.45678-50';
+const MUNICIPIO = { localidade: 'Curitiba', uf: 'PR', ibge_code: '4106902' };
+
+let u: any; // vendedor
+let ator: any; // moderador / outro
+let grupoId: string;
+
+async function criarEndereco(userId: string) {
+    const e = await prisma.endereco.create({ data: { cep: '80010-000', ...MUNICIPIO, created_by: userId }, select: { id: true } });
+    await prisma.usuarioEndereco.create({ data: { usuario_id: userId, endereco_id: e.id, modified_by: userId, modification_type: 'CREATE' } });
+    return e.id;
+}
+
+async function novaImagem(userId: string) {
+    const img = await prisma.imagem.create({ data: { imagem_url: `https://cdn.example.com/${randomUUID()}.jpg`, uploaded_by: userId }, select: { id: true } });
+    return img.id;
+}
+
+async function withEnv(vars: Record<string, string | undefined>, fn: () => Promise<void>) {
+    const prev: Record<string, string | undefined> = {};
+    for (const k of Object.keys(vars)) { prev[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
+    try { await fn(); } finally {
+        for (const k of Object.keys(vars)) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
+    }
+}
+
+async function resetFiscal(userId: string) {
+    await prisma.usuario.update({ where: { id: userId }, data: { cnpj: null, razao_social: null, mei: null, inscricao_estadual: null, inscricao_estadual_uf: null, perfil_fiscal: 'nao_contribuinte', perfil_fiscal_em: null, pix_key: null, envio_correios: false } });
+    await prisma.cadastroFiscalHistorico.deleteMany({ where: { usuario_id: userId } });
+}
+
+beforeAll(async () => {
+    u = await createUserWithPassword({ email: `fisc-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    ator = await createUserWithPassword({ email: `fisc-ator-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    await prisma.usuario.update({ where: { id: u.id }, data: { cpf: CPF_VALIDO, retirada_local: true } });
+    await criarEndereco(u.id);
+    const g = await GrupoService.create(u.id, { nome: 'Grupo Fiscal' });
+    grupoId = g.id;
+});
+
+afterAll(async () => {
+    await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: u.id } });
+    await prisma.produtoUnidade.deleteMany({ where: { created_by: u.id } });
+    await prisma.imagem.deleteMany({ where: { uploaded_by: u.id } });
+    await prisma.usuarioVendedorAutorizacao.deleteMany({ where: { usuario_id: u.id } });
+    await prisma.grupo.deleteMany({ where: { created_by: u.id } });
+    await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: u.id } });
+    await prisma.endereco.deleteMany({ where: { created_by: u.id } });
+    await prisma.usuario.deleteMany({ where: { id: { in: [u.id, ator.id] } } });
+});
+
+beforeEach(async () => {
+    await resetFiscal(u.id);
+    await prisma.usuarioVendedorAutorizacao.deleteMany({ where: { usuario_id: u.id } });
+    await prisma.grupoVendedorAutorizacao.deleteMany({ where: { grupo_id: grupoId } });
+    await prisma.grupo.update({ where: { id: grupoId }, data: { cnpj: null, razao_social: null, mei: null, perfil_fiscal: 'nao_contribuinte', perfil_fiscal_em: null, pix_key: null, envio_correios: false } });
+});
+
+describe('FiscalService.atualizarCadastro — 4 perfis + histórico', () => {
+    it('nenhum documento → nao_contribuinte, respondido', async () => {
+        const out = await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id, '10.0.0.1');
+        expect(out.perfil_fiscal).toBe('nao_contribuinte');
+        expect(out.respondido).toBe(true);
+        const h = await prisma.cadastroFiscalHistorico.findMany({ where: { usuario_id: u.id } });
+        expect(h).toHaveLength(1);
+        expect(h[0].de_perfil).toBeNull(); // primeira resposta
+        expect(h[0].para_perfil).toBe('nao_contribuinte');
+        expect(h[0].ip).toBe('10.0.0.1');
+        expect(h[0].alterado_por).toBe(u.id);
+    });
+
+    it('CNPJ + MEI → mei_dispensado_pf; CNPJ sem MEI → obrigado_sempre; IE → produtor_ie', async () => {
+        let out = await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
+        expect(out.perfil_fiscal).toBe('mei_dispensado_pf');
+        expect(out.cnpj).toBe(CNPJ_OK);
+        out = await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Coop', mei: false }, u.id);
+        expect(out.perfil_fiscal).toBe('obrigado_sempre');
+        out = await FiscalService.atualizarCadastro({ usuarioId: u.id }, { inscricaoEstadual: IE_PR_OK, inscricaoEstadualUf: 'pr' }, u.id);
+        expect(out.perfil_fiscal).toBe('produtor_ie');
+        expect(out.inscricao_estadual).toBe('1234567850');
+        expect(out.inscricao_estadual_uf).toBe('PR');
+        expect(out.cnpj).toBeNull(); // substituiu
+        const h = await prisma.cadastroFiscalHistorico.findMany({ where: { usuario_id: u.id }, orderBy: { criado_em: 'asc' } });
+        expect(h.map((x) => x.para_perfil)).toEqual(['mei_dispensado_pf', 'obrigado_sempre', 'produtor_ie']);
+        expect(h[1].de_perfil).toBe('mei_dispensado_pf');
+        expect((h[0].snapshot as any).cnpj).toBe('11222333000181');
+    });
+
+    it('valida: CNPJ inválido, razão social obrigatória, IE sem UF', async () => {
+        await expect(FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: '11222333000182', razaoSocial: 'x' }, u.id)).rejects.toThrow(/CNPJ inválido/);
+        await expect(FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK }, u.id)).rejects.toThrow(/razão social/);
+        await expect(FiscalService.atualizarCadastro({ usuarioId: u.id }, { inscricaoEstadual: IE_PR_OK }, u.id)).rejects.toThrow(/UF/);
+        expect(await prisma.cadastroFiscalHistorico.count({ where: { usuario_id: u.id } })).toBe(0);
+    });
+
+    it('CNPJ duplicado em outra conta → erro legível', async () => {
+        await FiscalService.atualizarCadastro({ usuarioId: ator.id }, { cnpj: CNPJ_OK_2, razaoSocial: 'Outra', mei: false }, ator.id);
+        try {
+            await expect(FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK_2, razaoSocial: 'Minha', mei: false }, u.id))
+                .rejects.toThrow(/já cadastrado em outra conta/);
+        } finally {
+            await resetFiscal(ator.id);
+        }
+    });
+
+    it('grupo: grava no grupo e no histórico com grupo_id', async () => {
+        const out = await FiscalService.atualizarCadastro({ grupoId }, { cnpj: CNPJ_OK, razaoSocial: 'Assoc. Feira', mei: false }, u.id);
+        expect(out.perfil_fiscal).toBe('obrigado_sempre');
+        const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { cnpj: true, perfil_fiscal_em: true } });
+        expect(g?.cnpj).toBe('11222333000181');
+        expect(g?.perfil_fiscal_em).not.toBeNull();
+        const h = await prisma.cadastroFiscalHistorico.findFirst({ where: { grupo_id: grupoId } });
+        expect(h?.usuario_id).toBeNull();
+        await prisma.cadastroFiscalHistorico.deleteMany({ where: { grupo_id: grupoId } });
+    });
+
+    it('getCadastro mascara a IE para quem não é o dono', async () => {
+        await FiscalService.atualizarCadastro({ usuarioId: u.id }, { inscricaoEstadual: IE_PR_OK, inscricaoEstadualUf: 'PR' }, u.id);
+        const m = await FiscalService.getCadastro({ usuarioId: u.id });
+        expect(m.inscricao_estadual).toBe('******7850');
+        const c = await FiscalService.getCadastro({ usuarioId: u.id }, { cru: true });
+        expect(c.inscricao_estadual).toBe('1234567850');
+    });
+});
+
+describe('FiscalService.exigirCadastro — gate, kill-switch e grace', () => {
+    it('gate desligado passa sem cadastro; ligado lança', async () => {
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'false' }, async () => {
+            await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).resolves.toBeUndefined();
+        });
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
+            await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).rejects.toThrow(/cadastro fiscal/i);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
+            await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).resolves.toBeUndefined();
+        });
+    });
+
+    it('grace: vendedor aprovado antes da data passa até a data; depois não', async () => {
+        const doc = await novaImagem(u.id);
+        const req = await VendedorAutorizacaoService.request(u.id, { documentos: [{ imagem_id: doc }] });
+        await VendedorAutorizacaoService.approve(req.id, ator.id);
+        const amanha = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+        const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true', FISCAL_GRACE_ATE: amanha }, async () => {
+            await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).resolves.toBeUndefined();
+        });
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true', FISCAL_GRACE_ATE: ontem }, async () => {
+            await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).rejects.toThrow(/cadastro fiscal/i);
+        });
+        // Sem autorização aprovada o grace não vale.
+        await prisma.usuarioVendedorAutorizacao.deleteMany({ where: { usuario_id: u.id } });
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true', FISCAL_GRACE_ATE: amanha }, async () => {
+            await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).rejects.toThrow(/cadastro fiscal/i);
+        });
+    });
+});
+
+describe('Os 4 gates (ligados localmente)', () => {
+    it('(1) pedir autorização de vendedor exige cadastro; grupo idem', async () => {
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
+            const doc = await novaImagem(u.id);
+            await expect(VendedorAutorizacaoService.request(u.id, { documentos: [{ imagem_id: doc }] })).rejects.toThrow(/cadastro fiscal/i);
+            await expect(GrupoVendedorAutorizacaoService.request(grupoId, u.id)).rejects.toThrow(/cadastro fiscal do grupo/i);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
+            await FiscalService.atualizarCadastro({ grupoId }, {}, u.id);
+            const r = await VendedorAutorizacaoService.request(u.id, { documentos: [{ imagem_id: doc }] });
+            expect(r.status).toBe('pendente');
+            expect((r as any).fiscal.perfil_fiscal).toBe('nao_contribuinte');
+            expect((r as any).fiscal.documento_exibicao).toBe('CPF ***.982.247-**');
+            const rg = await GrupoVendedorAutorizacaoService.request(grupoId, u.id);
+            expect(rg.status).toBe('pendente');
+        });
+    });
+
+    it('(2) publicar anúncio exige cadastro do dono da venda', async () => {
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true', MARKETPLACE_EXIGIR_VENDEDOR_APROVADO: 'false' }, async () => {
+            const input = { titulo: 'Tomate', unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 1 }] } as any;
+            await expect(ProdutoVendaService.create(u.id, input)).rejects.toThrow(/cadastro fiscal/i);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
+            const p = await ProdutoVendaService.create(u.id, input);
+            expect((p as any).id).toBeTruthy();
+        });
+    });
+
+    it('(3) chave Pix exige cadastro (usuário e grupo)', async () => {
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
+            await expect(UserProfileService.updateRecebimento(u.id, { pix_key: 'a@b.com', pix_key_type: 'email' })).rejects.toThrow(/cadastro fiscal/i);
+            await expect(GrupoService.update(grupoId, u.id, { pix_key: 'a@b.com', pix_key_type: 'email' })).rejects.toThrow(/cadastro fiscal/i);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
+            await FiscalService.atualizarCadastro({ grupoId }, {}, u.id);
+            const r = await UserProfileService.updateRecebimento(u.id, { pix_key: 'a@b.com', pix_key_type: 'email' });
+            expect(r.pix_key).toBe('a@b.com');
+            const g = await GrupoService.update(grupoId, u.id, { pix_key: 'a@b.com', pix_key_type: 'email' });
+            expect(g.pix_key).toBe('a@b.com');
+            // limpar a chave não exige nada
+            await resetFiscal(u.id);
+            await expect(UserProfileService.updateRecebimento(u.id, { pix_key: '' })).resolves.toBeTruthy();
+        });
+    });
+
+    it('(4) Correios exige cadastro E perfil ≠ nao_contribuinte (informal → 403)', async () => {
+        await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true' }, async () => {
+            await expect(UserProfileService.updateEntrega(u.id, { envio_correios: true })).rejects.toThrow(/cadastro fiscal/i);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, {}, u.id);
+            await expect(UserProfileService.updateEntrega(u.id, { envio_correios: true })).rejects.toMatchObject({ statusCode: 403 });
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
+            const r = await UserProfileService.updateEntrega(u.id, { envio_correios: true });
+            expect(r.envio_correios).toBe(true);
+            // desligar nunca exige
+            await resetFiscal(u.id);
+            await expect(UserProfileService.updateEntrega(u.id, { envio_correios: false })).resolves.toBeTruthy();
+            // grupo
+            await expect(GrupoService.update(grupoId, u.id, { envio_correios: true })).rejects.toThrow(/cadastro fiscal/i);
+            await FiscalService.atualizarCadastro({ grupoId }, {}, u.id);
+            await expect(GrupoService.update(grupoId, u.id, { envio_correios: true })).rejects.toMatchObject({ statusCode: 403 });
+        });
+    });
+});
+
+describe('DTO público — documento_exibicao mascarado', () => {
+    it('produto expõe CNPJ formatado ou CPF mascarado e nunca o CPF cru', async () => {
+        await withEnv({ MARKETPLACE_EXIGIR_VENDEDOR_APROVADO: 'false' }, async () => {
+            const p: any = await ProdutoVendaService.create(u.id, { titulo: 'Alface', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 3, quantidade_inicial: 2 }] } as any);
+            let dto: any = await ProdutoVendaService.getById(p.id, null);
+            expect(dto.vendedor_fiscal.documento_exibicao).toBe('CPF ***.982.247-**');
+            expect(dto.vendedor_fiscal.municipio).toBe('Curitiba - PR');
+            expect(JSON.stringify(dto)).not.toContain(CPF_VALIDO);
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
+            dto = await ProdutoVendaService.getById(p.id, null);
+            expect(dto.vendedor_fiscal.documento_exibicao).toBe(`CNPJ ${CNPJ_OK}`);
+            expect(dto.vendedor_fiscal.perfil_fiscal).toBe('mei_dispensado_pf');
+            expect(JSON.stringify(dto)).not.toContain(CPF_VALIDO);
+        });
+    });
+});

@@ -92,9 +92,13 @@ const routes: RouteRecordRaw[] = [
   { path: '/reset-password',  name: 'reset-password',  component: () => import('./views/ResetPassword.vue') },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: () => import('./views/TwoFactorRecovery.vue') },
   { path: '/verify-email',    name: 'verify-email',    component: () => import('./views/VerifyEmail.vue') },
+  // Ajuda estática: nota fiscal (link "o que é isso?" do cadastro fiscal).
+  { path: '/ajuda/nota-fiscal', name: 'ajuda-nota-fiscal', component: () => import('./views/AjudaNotaFiscal.vue'), meta: { requiresAuth: true } },
   { path: '/termos',          name: 'termos',          component: () => import('./views/TermosEPolitica.vue'), meta: { requiresAuth: true } },
   { path: '/admin/termos',    name: 'admin-termos',    component: () => import('./views/AdminTermos.vue'),     meta: { requiresAuth: true, requiresLegal: true } },
   { path: '/admin/plantas',   name: 'planta-admin',    component: () => import('./views/PlantaAdmin.vue'),     meta: { requiresAuth: true, requiresPlantaAdmin: true } },
+  // Qualquer caminho desconhecido: página "não encontrada" em vez de tela vazia.
+  { path: '/:pathMatch(.*)*', name: 'nao-encontrado', component: () => import('./views/NaoEncontrado.vue') },
 ]
 
 export const router = createRouter({
@@ -108,8 +112,10 @@ router.beforeEach(async (to) => {
   const authStore = useAuthStore()
 
   if (!authInitialized) {
-    await authStore.checkAuth()
-    authInitialized = true
+    // Só marca como resolvido quando o servidor respondeu; falha de rede
+    // (API reiniciando, sinal fraco) deixa a próxima navegação tentar de novo
+    // em vez de cravar "deslogado".
+    authInitialized = await authStore.checkAuth()
   }
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {

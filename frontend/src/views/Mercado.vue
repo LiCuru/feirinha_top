@@ -10,18 +10,76 @@
       -->
 
       <!-- ══════════════ COMPRAR ══════════════ -->
-      <!-- The feirinha is the PERSON's, never the group's: a grupo does not
-           buy (no "buy on the group's behalf" — nobody asked; the reserved
-           column stays unwritten). Under a lens the buying side is a hand-off
-           back to yourself, not a storefront. -->
+      <!-- A vitrine é da PESSOA: o carrinho e o Pix são dela. Sob a lente o
+           modo Comprar vira "Compras do grupo" — a lista das compras feitas EM
+           NOME do grupo (CNPJ), visível para quem tem compras/visualizar, com
+           a porta trancada explicada para quem não tem. Comprar em nome do
+           grupo é um ato explícito no checkout pessoal ("Comprar como"), nunca
+           herdado da lente — por isso a vitrine aqui aponta de volta para a
+           pessoa. -->
       <template v-if="modo === 'comprar' && grupoContexto">
         <div class="container">
-          <TituloSticky texto="Feirinha" />
-          <n-empty style="margin-top: 32px;" description="A feirinha é sua, não do grupo. Um grupo não compra — quem compra é você, com o seu Pix e o seu endereço.">
-            <template #extra>
-              <n-button type="primary" @click="comprarComoEu">Comprar como {{ authStore.user?.nome?.split(' ')[0] || 'você' }}</n-button>
-            </template>
-          </n-empty>
+          <TituloSticky texto="Compras do grupo" />
+          <AcessoTag :nivel="acessoDe('compras')" :sem-acesso="semAcessoCompras" />
+          <n-alert type="info" :show-icon="false" style="margin-top: 8px;">
+            Para comprar, saia da lente: a vitrine e o carrinho são seus. No
+            fechar do pedido você escolhe "Comprar como {{ grupoContexto.nome }}".
+            <n-button size="tiny" tertiary style="margin-left: 6px;" @click="comprarComoEu">Comprar como {{ authStore.user?.nome?.split(' ')[0] || 'você' }}</n-button>
+          </n-alert>
+          <GrupoAcessoPainel v-if="semAcessoCompras" funcionalidade="compras" titulo="Compras do grupo" />
+          <template v-else>
+            <n-spin v-if="loadingPedidos" />
+            <n-empty v-else-if="compras.length === 0" description="O grupo ainda não fez nenhuma compra em seu nome" />
+            <div v-else class="lista">
+              <div
+                v-for="c in compras"
+                :key="c.id"
+                class="batch-card"
+                :class="{ aberto: comprasExpandidas[c.id] }"
+              >
+                <div
+                  class="batch-header"
+                  role="button"
+                  tabindex="0"
+                  :aria-expanded="!!comprasExpandidas[c.id]"
+                  @click="toggleCompra(c.id)"
+                  @keydown.enter.prevent="toggleCompra(c.id)"
+                  @keydown.space.prevent="toggleCompra(c.id)"
+                >
+                  <div class="pedido-topo">
+                    <span class="pedido-titulo">{{ nomeVendedorCompra(c) }}</span>
+                    <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c) }}</n-tag>
+                  </div>
+                  <div class="pedido-sub">
+                    {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
+                    {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
+                    <span v-if="c.comprador_grupo?.por"> · por {{ c.comprador_grupo.por }}</span>
+                    <span class="batch-chevron">{{ comprasExpandidas[c.id] ? '▴' : '▾' }}</span>
+                  </div>
+                </div>
+                <div v-if="comprasExpandidas[c.id]" class="batch-body">
+                  <div class="pedido-sub">Vendedor: {{ nomeVendedorCompra(c) }}</div>
+                  <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
+                  <div v-if="c.frete" class="pedido-sub">{{ freteResumo(c) }}</div>
+                  <div v-for="i in c.itens" :key="i.id" class="pedido-sub">
+                    {{ i.quantidade }} × {{ i.titulo ?? 'item' }}<template v-if="i.unidade"> ({{ i.unidade }})</template>
+                  </div>
+                  <!-- Ações do lado comprador (comprovante, contestar, nota):
+                       só com compras/gerenciar; quem só visualiza lê. -->
+                  <NotaFiscalBloco
+                    v-if="c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status) && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.pode_solicitar || !!c.nota_fiscal.solicitada_em)"
+                    :compra-id="c.id"
+                    :dto="c.nota_fiscal"
+                    papel="comprador"
+                    @atualizado="loadMinhasCompras()"
+                  />
+                  <div v-if="acessoDe('compras') !== 'gerenciar'" class="pedido-sub" style="opacity: .75;">
+                    Você pode visualizar esta compra; agir nela (comprovante, contestar, pedir nota) pede <em>compras / gerenciar</em>.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
         </div>
       </template>
       <template v-else-if="modo === 'comprar'">
@@ -345,16 +403,21 @@
                     (o servidor manda `devolucao.elegivel`; perecíveis nunca
                     têm janela).
                   -->
-                  <n-button
-                    v-if="(c as any).devolucao?.elegivel"
-                    size="tiny"
-                    tertiary
-                    @click="abrirDevolucao(c)"
-                  >
-                    ↩️ Quero devolver
-                  </n-button>
-                  <n-tag v-else-if="(c as any).devolucao?.solicitada" size="small" type="warning" round>devolução em análise</n-tag>
+                  <ArrependimentoAcao
+                    :status="c.status"
+                    :arrependimento="(c as any).arrependimento ?? null"
+                    :solicitada="(c as any).devolucao?.solicitada === true"
+                    @desistir="abrirDevolucao(c)"
+                  />
                 </div>
+                <!-- Nota fiscal (comprador): estado + "Quero nota fiscal" (MEI). -->
+                <NotaFiscalBloco
+                  v-if="c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status) && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.pode_solicitar || !!c.nota_fiscal.solicitada_em)"
+                  :compra-id="c.id"
+                  :dto="c.nota_fiscal"
+                  papel="comprador"
+                  @atualizado="(nova: any) => aplicarCompraAtualizada(nova)"
+                />
                 <!-- Os dois toques que o comprador mais procura no pedido:
                      falar com quem vende e ver a linha do tempo (mesma do
                      modal dos avisos). Grandes, centralizados, lado a lado. -->
@@ -480,6 +543,21 @@
                   <!-- Material history (clock with a back arrow). -->
                   <svg viewBox="0 0 24 24">
                     <path fill="currentColor" d="M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
+            <!-- Lente: "Compras do grupo" — as compras feitas EM NOME do grupo
+                 (CNPJ). Porta sempre visível (sem compras/visualizar abre no
+                 painel trancado). Fica na barra do lado Venda porque, sob a
+                 lente, o rodapé "Comprar como eu" sai da lente — sem esta
+                 aba a lista não tinha porta. -->
+            <n-tab-pane v-if="grupoContexto" name="compras-grupo">
+              <template #tab>
+                <n-icon :size="20" title="Compras do grupo" style="vertical-align: middle;">
+                  <!-- Material "store" (prédio com toldo): o grupo como comprador. -->
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M12,18H6V14H12M21,14V12L20,7H4L3,12V14H4V20H14V14H18V20H20V14M20,4H4V6H20V4Z" />
                   </svg>
                 </n-icon>
               </template>
@@ -1105,7 +1183,7 @@
                 @keydown.space.prevent="toggleVenda(c.id)"
               >
                 <div class="pedido-topo">
-                  <span class="pedido-titulo">{{ nomeUser(c.comprador) }}</span>
+                  <span class="pedido-titulo">{{ c.comprador_grupo ? `🏢 ${c.comprador_grupo.razao_social ?? c.comprador_grupo.nome}` : nomeUser(c.comprador) }}</span>
                   <span class="status-tags">
                     <!-- Jornada do Pix manual (mesmo rótulo dos dois lados):
                          aguardando comprovante → comprovante enviado →
@@ -1122,6 +1200,17 @@
               </div>
 
               <div v-if="vendasExpandidas[c.id]" class="batch-body">
+                <!-- Compra EM NOME de grupo: destinatário da nota (razão
+                     social + CNPJ + endereço), copiável de uma vez. -->
+                <div v-if="c.comprador_grupo" class="comprador-grupo-bloco">
+                  <div class="pedido-sub">
+                    🏢 Comprador: <strong>{{ c.comprador_grupo.razao_social ?? c.comprador_grupo.nome }}</strong>
+                    <template v-if="c.comprador_grupo.cnpj"> (CNPJ {{ c.comprador_grupo.cnpj }})</template>
+                    <template v-if="c.comprador_grupo.por"> — por {{ c.comprador_grupo.por }}</template>
+                  </div>
+                  <div v-if="c.comprador_grupo.endereco_completo" class="pedido-sub">{{ c.comprador_grupo.endereco_completo }}</div>
+                  <n-button size="tiny" tertiary @click="copiarDestinatarioNota(c)">Copiar destinatário da nota</n-button>
+                </div>
                 <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
                 <!-- O combinado de entrega — o vendedor precisa saber se leva,
                      posta ou se o comprador vem buscar. -->
@@ -1259,6 +1348,15 @@
                 <ComprovantesPix
                   :comprovantes="c.pix?.comprovantes ?? []"
                   :pago="c.pix?.status === 'paid'"
+                />
+                <!-- Nota fiscal (vendedor): pendente/anexada + chave/arquivo.
+                     Só em pedidos pagos (antes disso não há venda). -->
+                <NotaFiscalBloco
+                  v-if="c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status) && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.vendedor_perfil_fiscal !== 'nao_contribuinte')"
+                  :compra-id="c.id"
+                  :dto="c.nota_fiscal"
+                  papel="vendedor"
+                  @atualizado="(nova: any) => aplicarCompraAtualizada(nova)"
                 />
                 <!--
                   Modo manual: a venda espera a AÇÃO do vendedor — conferir o
@@ -1656,6 +1754,25 @@
           </n-space>
         </div>
 
+        <!--
+          Perecível é pergunta própria (obrigatória): decide a janela de
+          arrependimento do CDC art. 49 — perecível não tem os 7 dias e o
+          repasse libera na entrega. Antes era inferido do Correios (errado:
+          artesanato vendido só localmente perdia o direito).
+        -->
+        <div class="campo">
+          <label class="campo-label">Este produto é perecível? <span style="color:#d03050">*</span></label>
+          <n-radio-group v-model:value="novoForm.perecivel">
+            <n-space>
+              <n-radio :value="true">Sim, é perecível</n-radio>
+              <n-radio :value="false">Não</n-radio>
+            </n-space>
+          </n-radio-group>
+          <p class="campo-explicacao" style="margin: 4px 0 0;">
+            Perecível: não tem os 7 dias de arrependimento do CDC; o repasse libera na entrega.
+          </p>
+        </div>
+
         <div v-if="novoForm.enviavel_correios" class="campo">
           <label class="campo-label">Peso (obrigatório) e embalagem — por unidade, usados na cotação do frete</label>
           <n-space>
@@ -2018,6 +2135,13 @@
         <p v-if="freteTotalEscolhido > 0" class="modal-sub" style="margin-top: 10px;">
           Frete total: <strong>R$ {{ freteTotalEscolhido.toFixed(2) }}</strong> (somado ao Pix)
         </p>
+        <!-- CDC art. 49, fixo abaixo do total: os perecíveis do pedido são nomeados. -->
+        <p v-if="grupoCompradorAtivo" class="modal-sub cdc-linha" style="margin-top: 10px;">
+          Compra em nome de empresa (CNPJ) não tem direito de arrependimento (CDC art. 49). Devolução por defeito continua valendo.
+        </p>
+        <p v-else class="modal-sub cdc-linha" style="margin-top: 10px;">
+          Você pode desistir em até 7 dias após receber (CDC art. 49). Itens perecíveis não têm essa janela<span v-if="itensPereciveisCheckout.length">: <strong>{{ itensPereciveisCheckout.join(', ') }}</strong></span>.
+        </p>
         <n-space justify="end" style="margin-top: 12px;">
           <n-button @click="showFreteEscolha = false">Cancelar</n-button>
           <n-button type="primary" @click="confirmarFreteEFinalizar">Confirmar e gerar Pix</n-button>
@@ -2253,7 +2377,40 @@
             shared choice that applies to every per-seller "Finalizar com PIX"
             click below.
           -->
-          <div v-if="enderecos.length" class="campo" style="margin-top: 0;">
+          <!-- Em nome de quem: a pessoa (padrão) ou um grupo de que ela é
+               membro (compra no CNPJ do grupo). Só aparece se há grupos. -->
+          <ComprarComoSeletor
+            v-if="meusGruposCompra.length"
+            v-model="compradorSel"
+            :nome-pessoa="authStore.user?.nome?.split(' ')[0] || 'você'"
+            :grupos="meusGruposCompra"
+          />
+
+          <!-- Grupo escolhido SEM compras/gerenciar: porta trancada que se
+               explica, no lugar do botão de fechar pedido. Carrinho intacto. -->
+          <template v-if="grupoSelecionadoSemGerenciar">
+            <n-tag type="error" size="small" round>Você não tem acesso a compras em {{ grupoSelecionado?.nome ?? 'este grupo' }}</n-tag>
+            <GrupoAcessoPainel
+              funcionalidade="compras"
+              titulo="Comprar pelo grupo"
+              :grupo-id="grupoSelecionado?.id"
+              :grupo-nome="grupoSelecionado?.nome"
+              :nivel="grupoSelecionado?.compras_acesso ?? null"
+            />
+            <n-button size="small" tertiary @click="compradorSel = null">Comprar como pessoa</n-button>
+          </template>
+
+          <template v-else>
+          <!-- Endereço: do GRUPO quando a compra é em nome dele (escolhido no
+               modal de confirmação); senão o pessoal. -->
+          <div v-if="grupoCompradorAtivo" class="campo" style="margin-top: 0;">
+            <label class="campo-label">Entrega no endereço do grupo</label>
+            <div class="pedido-sub">
+              📦 {{ grupoCompradorAtivo.enderecoLabel }}
+              <n-button size="tiny" tertiary @click="showComprarComoGrupo = true">trocar</n-button>
+            </div>
+          </div>
+          <div v-else-if="enderecos.length" class="campo" style="margin-top: 0;">
             <label class="campo-label">Endereço de entrega</label>
             <n-select v-model:value="enderecoSel" :options="enderecoOptions" placeholder="escolha um endereço" />
           </div>
@@ -2359,7 +2516,7 @@
               type="primary"
               block
               :loading="finalizandoVendedorKey === grupo.vendedorKey"
-              :disabled="!pixConfigurado || !enderecoSel || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
+              :disabled="!pixConfigurado || !enderecoAtivoId || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
               style="margin-top: 8px;"
               @click="finalizarVendedor(grupo)"
             >
@@ -2370,8 +2527,30 @@
           <div class="pix-total" style="margin-top: 16px;">
             Total geral: {{ formatBRL(cartStore.cartTotal) }}
           </div>
+          <p v-if="grupoCompradorAtivo" class="modal-sub cdc-linha">
+            Compra em nome de empresa (CNPJ) não tem direito de arrependimento (CDC art. 49). Devolução por defeito continua valendo.
+          </p>
+          <p v-else class="modal-sub cdc-linha">
+            Você pode desistir em até 7 dias após receber (CDC art. 49). Itens perecíveis não têm essa janela<span v-if="cartStore.items.some((i) => i.produto.perecivel === true)">: <strong>{{ cartStore.items.filter((i) => i.produto.perecivel === true).map((i) => i.produto.titulo ?? 'item').join(', ') }}</strong></span>.
+          </p>
+          </template>
         </template>
       </n-modal>
+
+      <!-- Confirmação de compra em nome do grupo (CNPJ + endereço do grupo +
+           sem itens informais). Erros 422 do checkout voltam para cá. -->
+      <ComprarComoGrupoModal
+        v-if="grupoSelecionado && grupoSelecionado.compras_acesso === 'gerenciar'"
+        :show="showComprarComoGrupo"
+        :grupo="grupoSelecionado"
+        :itens-informais="itensInformaisCarrinho"
+        :erro="erroComprarComoGrupo"
+        :removendo="removendoInformais"
+        @cancelar="cancelarComprarComoGrupo"
+        @continuar="confirmarComprarComoGrupo"
+        @remover-informais="removerItensInformais"
+        @comprar-como-pessoa="compradorSel = null"
+      />
 
       <!--
         Confirmation dialog for removing a cart line. `indexToRemove` tracks
@@ -2497,6 +2676,18 @@
               A postagem só é registrada com o código de rastreio, o valor pago e o comprovante dos Correios.
             </span>
           </template>
+          <!-- Nota fiscal exigida e ausente: o botão fica travado com a
+               explicação inline (não esperar o 422) e dá para anexar aqui. -->
+          <NotaFiscalBloco
+            v-if="entregaToCheckout?.nota_fiscal && (entregaToCheckout.nota_fiscal.exigida || entregaToCheckout.nota_fiscal.anexada)"
+            :compra-id="entregaToCheckout.id"
+            :dto="entregaToCheckout.nota_fiscal"
+            papel="vendedor"
+            @atualizado="(nova: any) => { if (entregaToCheckout && nova?.nota_fiscal) entregaToCheckout.nota_fiscal = nova.nota_fiscal; aplicarCompraAtualizada(nova) }"
+          />
+          <span v-if="notaFiscalTravaBaixa" class="confirm-hint">
+            {{ entregaToCheckout?.nota_fiscal?.mensagem ?? 'Anexe a nota fiscal antes de confirmar' }}
+          </span>
           <div class="confirm-acoes">
             <n-button size="small" secondary :disabled="checkoutPendente !== null || freteComprovanteUploading" @click="entregaToCheckout = null">
               Voltar
@@ -2505,7 +2696,7 @@
               size="small"
               type="primary"
               :loading="checkoutPendente !== null"
-              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem)) || freteComprovanteUploading"
+              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem)) || freteComprovanteUploading || notaFiscalTravaBaixa"
               @click="confirmarCheckout"
             >
               Confirmar entrega
@@ -3101,7 +3292,12 @@ import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import ArrependimentoAcao from '../components/ArrependimentoAcao.vue'
+import NotaFiscalBloco, { type NotaFiscalDto } from '../components/NotaFiscalBloco.vue'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
+import { copyText } from '../utils/clipboard'
+import ComprarComoSeletor, { type GrupoComprador } from '../components/ComprarComoSeletor.vue'
+import ComprarComoGrupoModal, { type ItemInformal } from '../components/ComprarComoGrupoModal.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
@@ -3212,6 +3408,9 @@ interface CompraEvento {
 interface Compra {
   id: string; status: string; total: number | null; criado_em: string;
   comprador: UserRef | null; vendedor: UserRef | null; itens: CompraItem[]; pix: PixInfo | null;
+  // Compra EM NOME de grupo (CNPJ): destinatário da nota — razão social,
+  // CNPJ formatado, endereço completo e quem clicou. Null em compra pessoal.
+  comprador_grupo?: { tipo: 'grupo'; grupo_id: string; nome: string | null; razao_social: string | null; cnpj: string | null; endereco_completo: string | null; por: string | null } | null;
   // Grupo dono da venda (anúncio grupo-branded). Numa compra de grupo com
   // vários produtores `vendedor` é null e este é o nome exibido.
   grupo_vendedor: { id: string; nome: string | null; username_slug: string | null } | null;
@@ -3226,6 +3425,8 @@ interface Compra {
   // Reembolso por fora (modo manual): comprovante anexado pelo vendedor e a
   // confirmação do comprador. Só vem em pedidos 'reembolsado'.
   reembolso?: ReembolsoInfo | null;
+  // Nota fiscal do pedido (exigida? motivo? anexada?) — ver NotaFiscalBloco.
+  nota_fiscal?: NotaFiscalDto | null;
 }
 // Reembolso por fora: contestação ("não recebi") é flag sobre 'reembolsado';
 // `e2e_id` é o identificador Pix para o comprador conferir no extrato;
@@ -3439,6 +3640,83 @@ async function loadEnderecos() {
       enderecoSel.value = enderecos.value[0].id
     }
   } catch { /* ignore */ }
+}
+
+// ── Comprar como grupo (CNPJ) ───────────────────────────────────────────────
+// O carrinho é pessoal; em NOME DE QUEM o pedido fecha é escolha explícita
+// no checkout (seletor "Comprar como"). Grupo com compras/gerenciar → modal
+// de confirmação (CNPJ + endereço do grupo + sem itens informais); grupo sem
+// → porta trancada (GrupoAcessoPainel) no lugar do botão. O id vai no BODY
+// do checkout, nunca no header de lente.
+const meusGruposCompra = ref<GrupoComprador[]>([])
+const compradorSel = ref<string | null>(null)
+const showComprarComoGrupo = ref(false)
+useBackButtonClose(showComprarComoGrupo)
+const erroComprarComoGrupo = ref<string | null>(null)
+const removendoInformais = ref(false)
+/** Confirmado no modal: grupo + endereço do grupo que vão no checkout. */
+const grupoCompradorAtivo = ref<{ grupoId: string; enderecoId: string; enderecoLabel: string } | null>(null)
+const grupoSelecionado = computed(() => meusGruposCompra.value.find((g) => g.id === compradorSel.value) ?? null)
+const grupoSelecionadoSemGerenciar = computed(() => !!grupoSelecionado.value && grupoSelecionado.value.compras_acesso !== 'gerenciar')
+/** Endereço que vai no checkout: do grupo (compra em nome dele) ou o pessoal. */
+const enderecoAtivoId = computed(() => grupoCompradorAtivo.value?.enderecoId ?? enderecoSel.value)
+/** Itens de vendedor informal — recusados em compra em nome de empresa. */
+const itensInformaisCarrinho = computed<ItemInformal[]>(() =>
+  cartStore.items
+    .filter((i) => (i.produto.vendedor_perfil_fiscal ?? 'nao_contribuinte') === 'nao_contribuinte')
+    .map((i) => ({ varianteId: i.variante.id, titulo: i.produto.titulo ?? 'item' })),
+)
+async function loadMeusGruposCompra() {
+  try {
+    const r = await api.get('/auth/grupos')
+    if (!r.ok) return
+    const lista = await r.json()
+    meusGruposCompra.value = Array.isArray(lista)
+      ? lista.map((g: any) => ({
+          id: g.id, nome: g.nome ?? null, username_slug: g.username_slug ?? null, cnpj: g.cnpj ?? null,
+          compras_acesso: g.compras_acesso ?? null, perfil_gerenciar: g.perfil_gerenciar === true,
+        }))
+      : []
+  } catch { /* sem grupos: compra sempre pessoal */ }
+}
+watch(compradorSel, (id) => {
+  erroComprarComoGrupo.value = null
+  grupoCompradorAtivo.value = null
+  const g = meusGruposCompra.value.find((x) => x.id === id)
+  showComprarComoGrupo.value = !!g && g.compras_acesso === 'gerenciar'
+})
+function cancelarComprarComoGrupo() {
+  showComprarComoGrupo.value = false
+  // Cancelar sem ter confirmado antes = voltar a comprar como pessoa.
+  if (!grupoCompradorAtivo.value) compradorSel.value = null
+}
+async function confirmarComprarComoGrupo(p: { grupoId: string; enderecoId: string }) {
+  let label = 'endereço do grupo'
+  try {
+    const r = await api.get(`/auth/grupos/${p.grupoId}/enderecos`)
+    if (r.ok) {
+      const e = ((await r.json()) as Endereco[]).find((x) => x.id === p.enderecoId)
+      if (e) label = enderecoLabel(e)
+    }
+  } catch { /* rótulo é só cosmético */ }
+  grupoCompradorAtivo.value = { grupoId: p.grupoId, enderecoId: p.enderecoId, enderecoLabel: label }
+  erroComprarComoGrupo.value = null
+  showComprarComoGrupo.value = false
+}
+async function removerItensInformais() {
+  removendoInformais.value = true
+  try {
+    await Promise.all(itensInformaisCarrinho.value.map((i) => cartStore.removeByVariantId(i.varianteId)))
+  } finally { removendoInformais.value = false }
+}
+/** Bloco copiável "destinatário da nota" no card da venda. */
+async function copiarDestinatarioNota(c: Compra) {
+  const g = c.comprador_grupo
+  if (!g) return
+  const texto = [g.razao_social ?? g.nome, g.cnpj ? `CNPJ ${g.cnpj}` : null, g.endereco_completo].filter(Boolean).join('\n')
+  const ok = await copyText(texto)
+  if (ok) message.success('Destinatário copiado')
+  else message.error('Não foi possível copiar')
 }
 
 // Cart (Phase 6) — state lives in CartStore so the TopMenu CartIcon and this
@@ -3714,6 +3992,13 @@ const freteCtx = ref<{ itens: CheckoutItens; grupos: GrupoFrete[] } | null>(null
 const showFreteAviso = ref(false)
 const showFreteEscolha = ref(false)
 const freteEscolhas = ref<Record<string, FreteMetodo>>({})
+/** Títulos dos itens perecíveis do checkout em curso (linha do CDC art. 49). */
+const itensPereciveisCheckout = computed(() => {
+  const ids = new Set((freteCtx.value?.itens ?? []).map((i) => i.produto_unidade_tipo_id))
+  return cartStore.items
+    .filter((i) => ids.has(i.variante.id) && i.produto.perecivel === true)
+    .map((i) => i.produto.titulo ?? 'item')
+})
 useBackButtonClose(showFreteAviso)
 useBackButtonClose(showFreteEscolha)
 
@@ -3752,13 +4037,16 @@ async function iniciarCheckoutComFrete(itens: CheckoutItens) {
   if (itens.length === 0) return
   // Endereço é obrigatório: é ele que diz se o vendedor atende a região, e
   // isso vale também para a retirada no local. O backend recusa sem ele.
-  if (!enderecoSel.value) {
+  if (!enderecoAtivoId.value) {
     message.error('Escolha um endereço — é por ele que conferimos se o vendedor atende sua região')
     return
   }
   let aval: { grupos: GrupoFrete[] } | null = null
   try {
-    const r = await api.post('/auth/compras/frete', { itens, endereco_id: enderecoSel.value })
+    const r = await api.post('/auth/compras/frete', {
+      itens, endereco_id: enderecoAtivoId.value,
+      ...(grupoCompradorAtivo.value ? { grupo_comprador_id: grupoCompradorAtivo.value.grupoId } : {}),
+    })
     if (r.ok) aval = await r.json()
   } catch { /* avaliação de frete nunca bloqueia o checkout */ }
   if (!aval) { await executarCheckout(itens, []); return }
@@ -3813,10 +4101,20 @@ async function executarCheckout(
   fretes: { usuario_vendedor_id: string | null; grupo_vendedor_id: string | null; metodo: FreteMetodo }[],
 ) {
   try {
-    const res = await api.post('/auth/compras/carrinho', { itens, endereco_id: enderecoSel.value, fretes })
+    const res = await api.post('/auth/compras/carrinho', {
+      itens, endereco_id: enderecoAtivoId.value, fretes,
+      ...(grupoCompradorAtivo.value ? { grupo_comprador_id: grupoCompradorAtivo.value.grupoId } : {}),
+    })
     if (res.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
+      // Compra em nome do grupo: o 422/403 do servidor (sem CNPJ, auto-compra,
+      // item informal, grant revogado…) aparece inline no modal, não em toast.
+      if (grupoCompradorAtivo.value && (res.status === 422 || res.status === 403 || res.status === 400)) {
+        erroComprarComoGrupo.value = body?.error ?? 'Não foi possível comprar em nome do grupo'
+        showComprarComoGrupo.value = true
+        return
+      }
       message.error(body?.error ?? 'Não foi possível finalizar a compra')
       return
     }
@@ -3879,6 +4177,7 @@ const novoForm = ref<{
   unidades_tipo: NovaVariante[];
   semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
   enviavel_correios: boolean;
+  perecivel: boolean | null;
   peso_gramas: number | null; altura_cm: number | null; largura_cm: number | null; comprimento_cm: number | null;
   plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
 }>({
@@ -3888,6 +4187,8 @@ const novoForm = ref<{
   semente_crioula: false, is_doacao: false, compliance_attested: false,
   // Frete: perecível por default (não vai pelos Correios).
   enviavel_correios: false,
+  // Perecível: pergunta obrigatória (sem default — o vendedor responde).
+  perecivel: null,
   peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
   // Optional provenance links (plantio/colheita/processamento this seed came from).
   plantio_id: null, colheita_id: null, processamento_id: null,
@@ -4358,15 +4659,26 @@ async function copiar(text: string | null) {
 /** Silent loader for the buyer's orders — used both by the "Minhas compras" */
 /** view switch and on mount (so `comprouProduto` works on the listing grid */
 /** immediately, without waiting for the user to open the orders tab). */
+// Sequência da última chamada: montagem + deep-link (+ troca de lente) podem
+// disparar duas cargas — só a mais recente escreve em `compras`, senão a
+// resposta atrasada (de outra lente) sobrescreve a certa.
+let comprasSeq = 0
 async function loadMinhasCompras() {
+  const seq = ++comprasSeq
   loadingPedidos.value = true
-  try { const r = await api.get('/auth/compras/minhas'); compras.value = r.ok ? await r.json() : [] }
-  finally { loadingPedidos.value = false }
+  try {
+    const r = await api.get('/auth/compras/minhas')
+    if (seq !== comprasSeq) return
+    compras.value = r.ok ? await r.json() : []
+  } finally { if (seq === comprasSeq) loadingPedidos.value = false }
 }
 async function irMinhasCompras() {
   comprarView.value = 'compras'
   await loadMinhasCompras()
 }
+// A lista de compras muda de dona com a lente (pessoal ↔ "Compras do grupo",
+// nunca união): trocar a lente dentro do Mercado recarrega.
+watch(() => grupoContexto.value?.id ?? null, () => { void loadMinhasCompras() })
 /**
  * Dispatcher for the Comprar sub-tab — fetches the orders list whenever the
  * user switches to "Minhas compras" so the data is fresh, otherwise just
@@ -4437,7 +4749,8 @@ function onComprarViewChange(name: string | number) {
  * already set the view and fetch their respective list, so we just dispatch.
  */
 function onVenderViewChange(name: string | number) {
-  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico'
+  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico' | 'compras-grupo'
+  if (v === 'compras-grupo') { irComprasDoGrupo(); return }
   if (v === 'vendas') irMinhasVendas()
   else if (v === 'aprovar') irAprovarAnuncios()
   else if (v === 'entregas') irEntregas()
@@ -4885,11 +5198,13 @@ const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string | null
   { label: 'Separado',              value: 'separado' },
   { label: 'Conferido',             value: 'conferido' },
   { label: 'Entregue',              value: 'entregue' },
+  { label: 'Nota pendente',         value: 'nota_pendente' },
   { label: 'Reembolsado',           value: 'reembolsado' },
   { label: 'Cancelado',             value: 'cancelado' },
   { label: 'Aguardando comprovante', value: 'pending' },
 ]
 function vendaNoFiltro(c: Compra, valor: string): boolean {
+  if (valor === 'nota_pendente') return !!c.nota_fiscal?.exigida && !c.nota_fiscal?.anexada && ['pago', 'separado', 'conferido'].includes(c.status)
   if (valor === 'comprovante') return c.status === 'pending' && !!c.pix?.comprovante
   if (valor === 'pending') return c.status === 'pending' && !c.pix?.comprovante
   return c.status === valor
@@ -5081,6 +5396,15 @@ async function confirmarDenunciaComprador() {
 
 /** Vendedor anexou o comprovante do reembolso — reflete no card sem recarregar
  *  (reenviar zera a confirmação do comprador, igual ao servidor). */
+/** Substitui o pedido nas listas (compras e vendas) pelo DTO devolvido pelo servidor. */
+function aplicarCompraAtualizada(nova: Compra | null | undefined) {
+  if (!nova?.id) return
+  for (const lista of [compras, vendas]) {
+    const i = lista.value.findIndex((x) => x.id === nova.id)
+    if (i >= 0) lista.value.splice(i, 1, nova)
+  }
+}
+
 function onReembolsoComprovanteAnexado(c: Compra, cp: FreteComprovante) {
   // Nova rodada: zera confirmação E contestação (igual ao servidor).
   c.reembolso = { comprovante: cp, confirmado_em: null, contestado_em: null, contestado_nota: null, e2e_id: cp.e2e_id ?? null, encerrado_auto: false }
@@ -5230,6 +5554,8 @@ interface EntregaPendente {
   frete_metodo: string | null; frete_valor: number | null; itens_count: number
   /** Correios: o recibo da postagem já está no pedido (a baixa exige). */
   comprovante_postagem?: boolean
+  /** Nota fiscal: quando exigida e ausente, a baixa é recusada pelo servidor. */
+  nota_fiscal?: NotaFiscalDto | null
 }
 interface EntregaPasso { em: string | null; por: UserRef | null }
 interface EntregaFeita {
@@ -5270,6 +5596,8 @@ const ENTREGA_FUNCS = ['entrega_local', 'entrega_correios', 'entrega_retirada'] 
 // every door visible); this decides queue vs. locked-door panel.
 /** Under the lens with no grant on produtos (e.g. an entregador): label it. */
 const semAcessoProdutos = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('produtos'))
+// Compras do grupo (modo Comprar sob a lente): só com compras/visualizar.
+const semAcessoCompras = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('compras'))
 const podeVerEntregas = computed(() => {
   if (!grupoContexto.value) return true
   if (acessoDe('produtos') === 'gerenciar') return true
@@ -5473,6 +5801,11 @@ function irHistoricoEntregas() {
 // nullable + bridge booleana para o Back do celular fechar o modal.
 const entregaToCheckout = ref<EntregaPendente | null>(null)
 const checkoutPendente = ref<string | null>(null)
+/** Nota exigida e ausente no pedido em baixa → botão travado (mesma regra do servidor). */
+const notaFiscalTravaBaixa = computed(() => {
+  const nf = entregaToCheckout.value?.nota_fiscal
+  return !!nf && nf.exigida && !nf.anexada
+})
 const entregaCheckoutOpen = computed<boolean>({
   get: () => entregaToCheckout.value !== null,
   set: (v) => { if (!v) entregaToCheckout.value = null },
@@ -5677,6 +6010,7 @@ async function abrirNovoProduto() {
     // Ordinary listing by default; the seller opts in to "semente crioula".
     semente_crioula: false, is_doacao: false, compliance_attested: false,
     enviavel_correios: false,
+    perecivel: null,
     peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
     plantio_id: null, colheita_id: null, processamento_id: null,
   }
@@ -5837,6 +6171,10 @@ async function criarProduto() {
     message.error('Para envio pelos Correios, informe o peso do produto — o frete é calculado por ele')
     return
   }
+  if (f0.perecivel == null) {
+    message.error('Informe se o produto é perecível — isso decide a janela de arrependimento do comprador')
+    return
+  }
   criando.value = true
   try {
     const f = novoForm.value
@@ -5865,6 +6203,7 @@ async function criarProduto() {
       // Frete: só produtos não perecíveis viajam pelos Correios; peso e
       // dimensões (por unidade) alimentam a cotação.
       enviavel_correios: f.enviavel_correios,
+      perecivel: f.perecivel,
       peso_gramas: f.enviavel_correios ? f.peso_gramas : null,
       altura_cm: f.enviavel_correios ? f.altura_cm : null,
       largura_cm: f.enviavel_correios ? f.largura_cm : null,
@@ -6147,6 +6486,16 @@ function setModo(m: 'comprar' | 'vender') {
  * themselves: clear the lens (App reacts to the store) and open the
  * storefront as them. The group is never the buyer.
  */
+/** Lente → "Compras do grupo": a lista das compras em nome do grupo (modo
+ *  comprar sob a lente). A aba da barra Venda é a porta; o conteúdo decide
+ *  pelo grant (painel trancado sem compras/visualizar). */
+function irComprasDoGrupo() {
+  modo.value = 'comprar'
+  comprarView.value = 'compras'
+  void loadMinhasCompras()
+  pushTabHistory()
+}
+
 function comprarComoEu() {
   setGrupoContexto(null)
   aplicarModo('comprar')
@@ -6343,6 +6692,7 @@ onMounted(async () => {
   void carregarModoPagamento()
   loadProdutos()
   loadEnderecos()
+  loadMeusGruposCompra()
   // Silent — feeds `produtosComprados` so the "Sua nota" widget shows up on
   // the card grid without waiting for the user to open the Compras tab.
   loadMinhasCompras()
@@ -7977,4 +8327,8 @@ $tablet: 640px
   font-size: 0.78em
   opacity: 0.6
   line-height: 1.2
+.cdc-linha
+  font-size: 0.8rem
+  color: #666
+  line-height: 1.35
 </style>

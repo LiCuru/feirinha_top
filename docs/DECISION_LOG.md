@@ -140,6 +140,28 @@ Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   Revisit generation only if a design partner demonstrates attach-and-gate isn't
   enough. **[contador]** — tax-reform platform-liability rules (LC 214/2025)
   span the launch window. → [NOTA_FISCAL.md](NOTA_FISCAL.md)
+- **D38 — Cadastro fiscal por documento; gate da nota por obrigação (não por
+  canal); CNPJ obrigatório para compra em nome do grupo; arrependimento
+  desligado em compra empresarial** (2026-08-22, sprint
+  `sprint/fiscal-e-compra-por-grupo`). (1) Vendedor (pessoa ou grupo) declara
+  CNPJ / MEI / inscrição estadual — o perfil fiscal é **derivado** do
+  documento (`nao_contribuinte` | `mei_dispensado_pf` | `produtor_rural_ie` |
+  `obrigado_sempre`), nunca escolhido, e cada mudança fica em histórico
+  append-only. (2) A nota é exigida no pedido quando a **obrigação** existe
+  (perfil do vendedor × CPF/CNPJ do comprador × Correios), não porque o canal
+  é Correios; `marcar entregue/postado` trava sem a chave válida (DV, UF,
+  emitente, modelo 55/65, mês) ou o arquivo. (3) Um grupo só compra em nome
+  próprio com **CNPJ** cadastrado, no endereço do grupo, por quem tem
+  `compras / gerenciar`, nunca de si mesmo nem de vendedor informal; a
+  compra do grupo só aparece **sob a lente** (nunca união com Minhas
+  compras). (4) Compra em nome de grupo (CNPJ) **não tem arrependimento**
+  (CDC art. 49 é para consumidor); devolução por vício continua. Flags:
+  `FISCAL_EXIGIR_CADASTRO`, `FISCAL_GRACE_ATE`,
+  `FISCAL_PRODUTOR_IE_DISPENSA_PF`. **[contador]** dispensa do produtor com IE
+  para PF no PR; layout do emitente na NFP-e. **[advogado]** cláusula de
+  compra empresarial; texto do modal (mandato?). →
+  [PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md](PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md),
+  [SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md](SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md)
 
 ## Delivery — owner as entregador (added 2026-08-15)
 

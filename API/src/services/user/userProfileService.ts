@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
@@ -138,6 +139,7 @@ export class UserProfileService {
             orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
             select: { cidade: true, uf: true, ibge_code: true },
         });
+        const cadastroFiscal = await FiscalService.getCadastro({ usuarioId }, { cru: true });
         const { usuario_nomes, usuario_bios, ...rest } = user;
         return {
             ...rest,
@@ -145,6 +147,8 @@ export class UserProfileService {
             bio: usuario_bios[0]?.bio ?? null,
             avatar_url: avatarUrl,
             entrega_cidades: entregaCidades,
+            // Cadastro fiscal (crus — é o próprio dono lendo).
+            cadastro_fiscal: cadastroFiscal,
         };
     }
 
@@ -190,6 +194,8 @@ export class UserProfileService {
         if (input.pix_key !== undefined) {
             const trimmed = (input.pix_key ?? '').trim();
             if (trimmed.length > 255) throw new ValidationError('Chave Pix muito longa (máximo 255 caracteres)');
+            // Receber dinheiro (Tier 1) exige o cadastro fiscal respondido.
+            if (trimmed) await FiscalService.exigirCadastro({ usuarioId });
             data.pix_key = trimmed || null;
         }
         if (input.pix_key_type !== undefined) {
@@ -239,7 +245,11 @@ export class UserProfileService {
             }
             data.entrega_local_valor = input.entrega_local_valor;
         }
-        if (input.envio_correios !== undefined) data.envio_correios = input.envio_correios;
+        if (input.envio_correios !== undefined) {
+            // Correios exige emitir nota: cadastro respondido e perfil ≠ nao_contribuinte.
+            if (input.envio_correios) await FiscalService.exigirPerfilParaCorreios({ usuarioId });
+            data.envio_correios = input.envio_correios;
+        }
         if (input.retirada_local !== undefined) data.retirada_local = input.retirada_local;
         const temCidades = input.entrega_cidades !== undefined;
         if (Object.keys(data).length === 0 && !temCidades) {

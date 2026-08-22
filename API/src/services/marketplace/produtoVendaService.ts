@@ -13,6 +13,7 @@ import { ProcessamentoService } from '../processamento/processamentoService';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { NotificacaoService } from './notificacaoService';
+import { FiscalService } from '../fiscal/fiscalService';
 
 // One variant offered for a listing — granularity + unit + price + initial
 // stock. The seller defines N of these when creating the listing; each becomes
@@ -44,6 +45,13 @@ interface CreateProdutoInput {
     altura_cm?: number | null;
     largura_cm?: number | null;
     comprimento_cm?: number | null;
+    /**
+     * Perecível decide a janela de arrependimento (CDC art. 49): perecível
+     * não tem; qualquer outro item dá 7 dias do recebimento. Pergunta
+     * obrigatória na publicação (Joi); ausente aqui → inferido de
+     * enviavel_correios (compatibilidade com chamadas antigas).
+     */
+    perecivel?: boolean | null;
     /** Variants offered for sale. Must contain at least one element. */
     unidades_tipo: VariantInput[];
     /** ids of already-uploaded `imagem` rows to link, in display order. */
@@ -65,6 +73,7 @@ interface UpdateProdutoInput {
     destaque?: boolean | null;
     /** Frete — `undefined` leaves untouched; null clears peso/dimensões. */
     enviavel_correios?: boolean | null;
+    perecivel?: boolean | null;
     peso_gramas?: number | null;
     altura_cm?: number | null;
     largura_cm?: number | null;
@@ -154,6 +163,7 @@ const listingSelect = {
     is_doacao: true,
     compliance_attested_at: true,
     enviavel_correios: true,
+    perecivel: true,
     peso_gramas: true,
     altura_cm: true,
     largura_cm: true,
@@ -279,6 +289,7 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         is_doacao: p.is_doacao,
         compliance_attested_at: p.compliance_attested_at,
         enviavel_correios: p.enviavel_correios,
+        perecivel: p.perecivel,
         peso_gramas: p.peso_gramas,
         altura_cm: p.altura_cm,
         largura_cm: p.largura_cm,
@@ -333,7 +344,37 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
     };
 }
 
+/**
+ * Identidade fiscal pública do dono da venda (grupo se grupo-branded, senão o
+ * produtor): `vendedor_fiscal = { documento_exibicao, perfil_fiscal, razao_social,
+ * municipio }` — CNPJ formatado completo OU CPF mascarado; nunca CPF cru
+ * (LGPD). Alimenta a linha "Vendido por {nome} · {documento} · {município}".
+ */
+async function attachIdentidadeFiscal(items: any[]): Promise<any[]> {
+    if (items.length === 0) return items;
+    const uIds = items.filter((i) => !i.grupo_vendedor?.id).map((i) => i.usuario_vendedor_id);
+    const gIds = items.map((i) => i.grupo_vendedor?.id);
+    const [ident, entrega] = await Promise.all([
+        FiscalService.fetchIdentidadesPublicas(uIds, gIds),
+        fetchEntregaConfigs(uIds, gIds),
+    ]);
+    for (const it of items) {
+        const gid = it.grupo_vendedor?.id as string | undefined;
+        const id = gid ? ident.grupos.get(gid) : (it.usuario_vendedor_id ? ident.usuarios.get(it.usuario_vendedor_id) : undefined);
+        const cfg = gid ? entrega.grupos.get(gid) : (it.usuario_vendedor_id ? entrega.usuarios.get(it.usuario_vendedor_id) : undefined);
+        const o = cfg?.origem ?? null;
+        it.vendedor_fiscal = {
+            perfil_fiscal: id?.perfil_fiscal ?? 'nao_contribuinte',
+            documento_exibicao: id?.documento_exibicao ?? null,
+            razao_social: id?.razao_social ?? null,
+            municipio: o?.localidade ? `${o.localidade}${o.uf ? ` - ${o.uf}` : ''}` : null,
+        };
+    }
+    return items;
+}
+
 async function attachVendedorRatings(items: any[]): Promise<any[]> {
+    await attachIdentidadeFiscal(items);
     const map = await AvaliacaoVendedorService.getAggregatesMap(items.map((i) => i.usuario_vendedor_id));
     for (const it of items) {
         const agg = it.usuario_vendedor_id ? map.get(it.usuario_vendedor_id) : null;
@@ -444,6 +485,10 @@ export class ProdutoVendaService {
         // sairia da vitrine para todo mundo com localização definida e, se
         // alguém chegasse por link, o checkout recusaria. Barrar na publicação
         // é mais honesto do que publicar um anúncio invisível.
+        // Cadastro fiscal do DONO da venda (grupo se grupo-branded, senão o
+        // produtor): sem ele não se sabe se a venda exige nota. Gate
+        // desligável em dev (FISCAL_EXIGIR_CADASTRO=false).
+        await FiscalService.exigirCadastro(grupoId ? { grupoId } : { usuarioId: userId });
         const origem = await origemDoDono(grupoId ? null : userId, grupoId);
         if (!municipioResolvivel(origem)) {
             throw new ValidationError(
@@ -526,6 +571,7 @@ export class ProdutoVendaService {
                     compliance_attested_at: complianceAttestedAt,
                     // Frete: perecível (default) não vai pelos Correios.
                     enviavel_correios: input.enviavel_correios === true,
+                    perecivel: input.perecivel != null ? input.perecivel : input.enviavel_correios !== true,
                     peso_gramas: input.peso_gramas ?? null,
                     altura_cm: input.altura_cm ?? null,
                     largura_cm: input.largura_cm ?? null,
@@ -1266,6 +1312,7 @@ export class ProdutoVendaService {
             if (input.destaque != null) patch.destaque = input.destaque;
             // Frete — undefined deixa como está; null limpa peso/dimensões.
             if (input.enviavel_correios != null) patch.enviavel_correios = input.enviavel_correios;
+            if (input.perecivel != null) patch.perecivel = input.perecivel;
             if (input.peso_gramas !== undefined) patch.peso_gramas = input.peso_gramas;
             if (input.altura_cm !== undefined) patch.altura_cm = input.altura_cm;
             if (input.largura_cm !== undefined) patch.largura_cm = input.largura_cm;

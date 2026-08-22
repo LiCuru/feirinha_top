@@ -22,6 +22,9 @@ import { grupoContexto } from './GrupoContexto'
 export type Funcionalidade =
   | 'producao' | 'produtos' | 'financeiro' | 'perfil'
   | 'entrega_local' | 'entrega_correios' | 'entrega_retirada'
+  // Compras do grupo: visualizar = ver as compras feitas em nome do grupo;
+  // gerenciar = comprar em nome do grupo (CNPJ) e agir no pedido.
+  | 'compras'
 
 /** Delivery funcionalidade for each compra frete_metodo. */
 export const ENTREGA_FUNCIONALIDADES: Record<'local' | 'correios' | 'retirada', Funcionalidade> = {
@@ -139,11 +142,27 @@ export function podeVer(funcionalidade: Funcionalidade): boolean {
  */
 export function rotuloGrant(funcionalidade: string, acesso: string): string {
   if (funcionalidade === 'perfil' && acesso === 'gerenciar') return 'gestão do grupo (acesso total)'
+  if (funcionalidade === 'compras') {
+    return acesso === 'gerenciar'
+      ? 'Compras do grupo / comprar em nome do grupo'
+      : 'Compras do grupo / ver as compras'
+  }
   return `${funcionalidade} / ${acesso}`
 }
 /** Label for a funcionalidade in pickers (the super-grant gets its honest name). */
 export function rotuloFuncionalidade(funcionalidade: string): string {
-  return funcionalidade === 'perfil' ? 'gestão do grupo (acesso total)' : funcionalidade
+  if (funcionalidade === 'perfil') return 'gestão do grupo (acesso total)'
+  if (funcionalidade === 'compras') return 'Compras do grupo'
+  return funcionalidade
+}
+/** One-line description of what each level of a funcionalidade unlocks. */
+export function descricaoGrant(funcionalidade: string, acesso: string): string | null {
+  if (funcionalidade === 'compras') {
+    return acesso === 'gerenciar'
+      ? 'Fecha pedidos em nome do grupo (no CNPJ), anexa comprovante, contesta e pede nota — e vê todas as compras do grupo.'
+      : 'Vê as compras feitas em nome do grupo (sob a lente), sem agir nelas.'
+  }
+  return null
 }
 
 /** Creator of the grupo being acted as (creator-only actions). */

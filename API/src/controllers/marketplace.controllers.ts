@@ -81,6 +81,7 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       is_doacao: b.is_doacao === true,
       compliance_attested: b.compliance_attested === true,
       enviavel_correios: b.enviavel_correios === true,
+      perecivel: typeof b.perecivel === 'boolean' ? b.perecivel : null,
       peso_gramas: b.peso_gramas ?? null,
       altura_cm: b.altura_cm ?? null,
       largura_cm: b.largura_cm ?? null,
@@ -238,6 +239,9 @@ export const createCarrinho = async (req: Request, res: Response): Promise<void>
       req.body?.itens ?? [],
       req.body?.endereco_id ?? null,
       Array.isArray(req.body?.fretes) ? req.body.fretes : [],
+      // Compra em nome do grupo: id do BODY (ato explícito) — o serviço
+      // confere o grant compras/gerenciar, o CNPJ e o endereço do grupo.
+      typeof req.body?.grupo_comprador_id === 'string' ? req.body.grupo_comprador_id : null,
     ));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -250,7 +254,10 @@ export const createCarrinho = async (req: Request, res: Response): Promise<void>
 export const avaliarFrete = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await FreteService.avaliar(userId, req.body?.itens ?? [], req.body?.endereco_id));
+    res.json(await FreteService.avaliar(
+      userId, req.body?.itens ?? [], req.body?.endereco_id,
+      typeof req.body?.grupo_comprador_id === 'string' ? req.body.grupo_comprador_id : null,
+    ));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -386,7 +393,10 @@ export const getCompra = async (req: Request, res: Response): Promise<void> => {
 export const listMinhasCompras = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.listMine(userId));
+    // Sob a lente: "Compras do grupo" (compras em nome do grupo; exige
+    // compras/visualizar). Fora dela: só as compras pessoais — nunca união.
+    const grupoId = await resolveGrupoContexto(req, userId, 'compras', 'visualizar');
+    res.json(await CompraService.listMine(userId, grupoId));
   } catch (e) { handleServiceError(e, res); }
 };
 

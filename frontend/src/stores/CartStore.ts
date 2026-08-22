@@ -23,6 +23,10 @@ export interface CartProduto {
     // Grupo dono do anúncio (grupo-branded) — o checkout agrupa por ele:
     // itens de produtores diferentes do mesmo grupo fecham num Pix só.
     grupo_vendedor?: { id: string; username_slug: string | null; nome: string | null } | null
+    // Perecível (CDC art. 49): sem janela de arrependimento. Marcado no checkout.
+    perecivel?: boolean | null
+    // Perfil fiscal do dono da venda — compra em nome de grupo recusa informal.
+    vendedor_perfil_fiscal?: string | null
 }
 
 export interface CartVariante {

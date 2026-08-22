@@ -145,3 +145,28 @@ export function reembolsarComArquivo(compraId: string, file: File | null, aceite
     signal: AbortSignal.timeout(60_000),
   })
 }
+
+/** Nota fiscal do pedido: arquivo (PDF/foto) + chave opcional, no mesmo
+ *  multipart (POST /auth/compras/:id/nota-fiscal, bucket privado). */
+export function enviarNotaFiscalArquivo(compraId: string, file: File, chave?: string | null): Promise<Response> {
+  const auth = useAuthStore()
+  const form = new FormData()
+  form.append('file', file, file.name)
+  if (chave?.trim()) form.append('chave', chave.trim())
+  const di = getDeviceInfo()
+  return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/compras/${compraId}/nota-fiscal`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.sessionToken}`,
+      'x-device-info': JSON.stringify({
+        user_agent: di.user_agent,
+        device_type: di.device_type,
+        screen_resolution: di.screen_resolution,
+        screen_color_depth: di.screen_color_depth,
+        pixel_ratio: di.pixel_ratio,
+      }),
+    },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  })
+}

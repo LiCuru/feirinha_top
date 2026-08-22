@@ -19,7 +19,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function resolveGrupoContexto(
     req: Request,
     usuarioId: string,
-    funcionalidade: 'producao' | 'produtos' | 'financeiro',
+    funcionalidade: 'producao' | 'produtos' | 'financeiro' | 'compras',
     acesso: 'visualizar' | 'gerenciar' | 'aprovar',
 ): Promise<string | null> {
     const raw = req.headers['x-grupo-contexto'];

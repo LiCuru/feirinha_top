@@ -149,9 +149,14 @@
                     </p>
 
                     <div class="grupo-campo-titulo">Despacho pelos correios</div>
-                    <n-checkbox v-model:checked="entregaForm.correios" :disabled="entregaSaving">
+                    <n-checkbox v-model:checked="entregaForm.correios" :disabled="entregaSaving || correiosBloqueado">
                         Despacho pelos Correios (produtos não perecíveis)
                     </n-checkbox>
+                    <!-- Correios exige emitir nota: informal (só CPF) não despacha. -->
+                    <p v-if="correiosBloqueado" class="campo-explicacao">
+                        Envio pelos Correios exige emitir nota fiscal. Cadastre um CNPJ (MEI ou
+                        empresa) ou Inscrição Estadual de produtor no bloco "Cadastro fiscal".
+                    </p>
 
                     <!-- Retirada: frete 0, na MESMA área da entrega na cidade
                          (seu município + as cidades declaradas). -->
@@ -171,6 +176,36 @@
                         </n-button>
                     </div>
                 </n-space>
+            </n-card>
+        </div>
+
+        <!--
+          ── Cadastro fiscal ──
+          "Qual destes você tem?" — deriva o perfil fiscal e decide quando a
+          nota é exigida no pedido. Exigido para pedir autorização de vendedor,
+          anunciar, cadastrar Pix e Correios. Banner de grace para vendedor
+          aprovado antes do cadastro existir.
+        -->
+        <div class='container'>
+            <h2 class="subtitulo">Cadastro fiscal</h2>
+        </div>
+        <div class='container'>
+            <n-card class="perfil-card" size="small">
+                <n-alert
+                    v-if="vendedorAprovado && cadastroFiscal && !cadastroFiscal.respondido"
+                    type="warning"
+                    :show-icon="false"
+                    style="margin-bottom: 10px;"
+                >
+                    Responda o cadastro fiscal<span v-if="graceAteTexto"> até {{ graceAteTexto }}</span> —
+                    depois disso anunciar, receber e enviar ficam travados até responder.
+                </n-alert>
+                <div class="grupo-campo-titulo sem-topo">Qual destes você tem?</div>
+                <CadastroFiscalForm
+                    endpoint="/auth/perfil/cadastro-fiscal"
+                    :inicial="cadastroFiscal"
+                    @salvo="onCadastroFiscalSalvo"
+                />
             </n-card>
         </div>
 
@@ -833,6 +868,7 @@ import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
 const authStore = useAuthStore()
@@ -997,6 +1033,22 @@ const entregaForm = ref({
   cidades: [] as EntregaCidade[],
 })
 const entregaSaving = ref(false)
+
+// ── Cadastro fiscal ──────────────────────────────────────────────────────────
+// Vem em /auth/profile/full (`cadastro_fiscal`); o form grava e devolve o
+// DTO novo. Correios fica travado enquanto o perfil é nao_contribuinte.
+const cadastroFiscal = ref<CadastroFiscalDto | null>(null)
+const correiosBloqueado = computed(() =>
+  !cadastroFiscal.value || cadastroFiscal.value.perfil_fiscal === 'nao_contribuinte',
+)
+const graceAteTexto = computed(() => {
+  const g = cadastroFiscal.value?.grace_ate
+  return g ? new Date(g).toLocaleDateString('pt-BR') : null
+})
+function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
+  cadastroFiscal.value = dto
+  if (dto.perfil_fiscal === 'nao_contribuinte') entregaForm.value.correios = false
+}
 
 // ── Vendedor (Tier 0) ────────────────────────────────────────────────────────
 // Não há coluna a alternar: ser vendedor É a aprovação da moderação. O switch
@@ -1202,6 +1254,7 @@ async function loadProfile() {
     horarioPedidos.value  = parseJanela(data.horario_pedidos_inicio, data.horario_pedidos_fim, data.horario_pedidos_dias)
     horarioEntregas.value = parseJanela(data.horario_entregas_inicio, data.horario_entregas_fim, data.horario_entregas_dias)
     perfilPublico.value = data.perfil_publico === true
+    cadastroFiscal.value = data.cadastro_fiscal ?? null
     recebForm.value = {
       cpf: data.cpf ?? '',
       pix_key: data.pix_key ?? '',

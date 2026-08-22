@@ -26,6 +26,7 @@ oferece — só pares que significam algo).
 | `financeiro` | visualizar, gerenciar | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
 | `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
 | `entrega_local` / `entrega_correios` / `entrega_retirada` | entregar, gerenciar | dar baixa nas entregas daquele método; `gerenciar` abre histórico + totais |
+| `compras` | visualizar, gerenciar | **Compras do grupo** (sprint fiscal, 2026-08-22): `visualizar` lê as compras feitas em nome do grupo (só sob a lente); `gerenciar` fecha pedido **em nome do grupo** (CNPJ do grupo, endereço do grupo, nota fiscal em nome do grupo), anexa comprovante, contesta reembolso, pede nota e avalia o vendedor. `compras / aprovar` não existe. Exige `cnpj` no cadastro fiscal do grupo. Ver `SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md` etapas 8–10. |
 
 `pessoas` existe no catálogo de funcionalidades mas **não é concedível em
 grupo** (nada lê; membros vivem em `perfil`). `seguranca`, `compliance`,
@@ -109,11 +110,22 @@ não confere nada.
   finanças, Meus repasses — de todo membro) não há etiqueta; nas faces do
   grupo (Nossas finanças, Repasses do grupo) ela diz o nível ou "sem
   acesso", junto do painel.
-- **Um grupo não compra.** Na lente, o Mercado é o lado Venda (Nossos
-  Anúncios); o botão de compra vira **“Comprar como eu”** e sai da lente —
-  a feirinha, o carrinho, o Pix e o endereço são sempre da pessoa. Não existe
-  "comprar em nome do grupo" (ver "fora de propósito"; `grupo_comprador_id`
-  reservado, nunca escrito).
+- **Comprar em nome do grupo é um ato explícito, nunca a lente.** O
+  carrinho, o Pix e a feirinha continuam da pessoa; no checkout ela escolhe
+  *Eu* ou *um grupo* (`ComprarComoSeletor`). Escolher o grupo exige
+  `compras / gerenciar` **naquele grupo** (conferido com o id do BODY, não
+  do header — `assertGrupoGrant`), CNPJ no cadastro fiscal do grupo, endereço
+  do grupo, nenhum item do próprio grupo e nenhum item de vendedor informal
+  (`nao_contribuinte` não emite nota). `usuario_comprador_id` continua sendo
+  quem clicou; `grupo_comprador_id` + `comprador_documento` +
+  `comprador_razao_social` são o comprador de registro. Sem o grant, o
+  checkout mostra a porta trancada (`GrupoAcessoPainel funcionalidade=
+  "compras"`) no lugar do botão. **As compras do grupo só aparecem sob a
+  lente** (Compras do grupo, `compras / visualizar`); fora dela, Minhas
+  compras não as lista — nunca união. Compra em nome de grupo **não tem
+  arrependimento** (CDC art. 49 é do consumidor PF); a devolução por vício
+  continua. Eventos do lado comprador levam `ator_grupo_id` ("por Fulano,
+  pelo grupo X").
 - **Uma linha ativa por par** — índice único parcial `uq_grupo_grant_ativo`.
 - **`GET /grupos/:id/vendedor-autorizacao/status`** exige ser membro.
 
@@ -154,13 +166,11 @@ npx prisma db execute --file banco_de_dados/migracao_permissoes_grupo.sql
 
 ## O que ficou de fora, de propósito
 
-- **Comprar em nome do grupo** (`compras` como funcionalidade de grupo:
-  pedido atribuído ao grupo, endereço do grupo, pago da conta do grupo,
-  vira gasto em Nossas finanças; a cooperativa como *compradora* dos grupos
-  é o caso interessante). Ninguém pediu; toca partição das finanças e
-  comprador de registro (CDC). Barato quando houver caso — perguntar ao
-  grupo-parceiro ("vocês compram junto?") e à cooperativa ("compraria dos
-  grupos pela feirinha?").
+- ~~Comprar em nome do grupo~~ — **entrou** na sprint fiscal (2026-08-22)
+  como funcionalidade `compras` (ver o catálogo acima). O que ainda ficou de
+  fora: a compra do grupo virar *gasto* em Nossas finanças automaticamente
+  (o grupo lança à mão, se quiser) e "pago da conta do grupo" (o Pix é de
+  quem clica — o reembolso entre pessoa e grupo é assunto do grupo).
 
 - **Sub-delegação de membros** (`pessoas / gerenciar` = convidar sem ser
   gestor total). Não há caso hoje; `perfil` cobre. Se o coordenador do grupo

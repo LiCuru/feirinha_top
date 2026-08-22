@@ -4,6 +4,7 @@ import { fetchUserProfiles, fetchGrupoRefs } from './marketplaceUtils';
 import { NotificacaoService } from './notificacaoService';
 import { VendedorAutorizacaoService } from './vendedorAutorizacaoService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
+import { FiscalService } from '../fiscal/fiscalService';
 
 /**
  * Autorização de venda do GRUPO — o análogo grupo-level da fila de vendedores
@@ -125,6 +126,8 @@ export class GrupoVendedorAutorizacaoService {
         if (observacao && observacao.length > OBSERVACAO_MAX) {
             throw new ValidationError(`Observação muito longa (máximo ${OBSERVACAO_MAX} caracteres)`);
         }
+        // Cadastro fiscal do grupo respondido — venda grupo-branded usa o perfil do grupo.
+        await FiscalService.exigirCadastro({ grupoId });
         const atual = await prisma.grupoVendedorAutorizacao.findFirst({
             where: { grupo_id: grupoId, status: { in: ['pendente', 'aprovada'] } },
             orderBy: { submitted_at: 'desc' },

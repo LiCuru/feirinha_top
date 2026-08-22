@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
 import { assertSlugAvailable } from '../../utils/slugValidation';
@@ -164,17 +165,28 @@ export class GrupoService {
             },
         });
 
-        return grupos.map((g) => ({
-            id: g.id,
-            username_slug: g.username_slug,
-            cnpj: g.cnpj,
-            created_by: g.created_by,
-            created_at: g.created_at,
-            pix_key: g.pix_key,
-            pix_key_type: g.pix_key_type,
-            is_vendedor: g.is_vendedor,
-            nome: g.grupo_nomes[0]?.nome ?? null,
-            is_creator: g.created_by === usuarioId,
+        // Nível em `compras` e se pode editar o perfil do grupo: o seletor
+        // "Comprar como" do checkout precisa saber, por grupo, se a pessoa
+        // pode fechar pedido em nome dele (compras/gerenciar), só ver
+        // (visualizar) ou nada — sem uma chamada por grupo. Poucos grupos por
+        // pessoa; duas consultas por grupo é barato.
+        return Promise.all(grupos.map(async (g) => {
+            const gerenciar = await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'gerenciar');
+            const visualizar = gerenciar || await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'visualizar');
+            return {
+                id: g.id,
+                username_slug: g.username_slug,
+                cnpj: g.cnpj,
+                created_by: g.created_by,
+                created_at: g.created_at,
+                pix_key: g.pix_key,
+                pix_key_type: g.pix_key_type,
+                is_vendedor: g.is_vendedor,
+                nome: g.grupo_nomes[0]?.nome ?? null,
+                is_creator: g.created_by === usuarioId,
+                compras_acesso: (gerenciar ? 'gerenciar' : visualizar ? 'visualizar' : null) as 'gerenciar' | 'visualizar' | null,
+                perfil_gerenciar: await GrupoAuthService.canManage(usuarioId, g.id),
+            };
         }));
     }
 
@@ -196,6 +208,8 @@ export class GrupoService {
                 envio_correios: true,
                 retirada_local: true,
                 is_vendedor: true,
+                perfil_fiscal: true,
+                perfil_fiscal_em: true,
                 perfil_publico: true,
                 horario_pedidos_inicio: true,
                 horario_pedidos_fim: true,
@@ -476,6 +490,8 @@ export class GrupoService {
         }
         if (input.pix_key !== undefined) {
             data.pix_key = input.pix_key === null ? null : this.normalizePixKey(input.pix_key);
+            // Receber em nome do grupo exige o cadastro fiscal do grupo respondido.
+            if (data.pix_key) await FiscalService.exigirCadastro({ grupoId });
         }
         if (input.pix_key_type !== undefined) {
             data.pix_key_type = input.pix_key_type === null ? null : this.normalizePixType(input.pix_key_type);
@@ -501,6 +517,8 @@ export class GrupoService {
             data.entrega_local_valor = input.entrega_local_valor;
         }
         if (input.envio_correios !== undefined) {
+            // Correios exige emitir nota: cadastro respondido e perfil ≠ nao_contribuinte.
+            if (input.envio_correios) await FiscalService.exigirPerfilParaCorreios({ grupoId });
             data.envio_correios = input.envio_correios;
         }
         if (input.retirada_local !== undefined) {

@@ -30,10 +30,15 @@ interface Produto {
   preco_min?: number | null; preco: number | null; unidade: string | null;
   quantidade_disponivel: number;
   vendedor?: UserRef | null; grupo_vendedor?: GrupoRef | null; imagens: ProdutoImg[];
+  /** Identidade fiscal pública do dono da venda: CNPJ formatado completo OU
+   *  CPF mascarado (***.456.789-**) + município. Nunca CPF cru. */
+  vendedor_fiscal?: { perfil_fiscal: string; documento_exibicao: string | null; razao_social: string | null; municipio: string | null } | null;
   avaliacao_media: number | null; avaliacao_count: number;
   /** Entrega: true = não perecível, pode ir pelos Correios; false/ausente =
    *  perecível, só entrega local do vendedor. */
   enviavel_correios?: boolean | null;
+  /** Perecível (CDC art. 49): sem janela de arrependimento. */
+  perecivel?: boolean | null;
   /** Disponibilidade REAL de entrega (produto × opt-in do dono da venda),
    *  calculada no backend. Ausente em respostas antigas → fallback no flag
    *  do produto. */
@@ -109,6 +114,20 @@ const numericKeypadInput = { inputmode: 'numeric' } as const
 function formatBRL(v: number | null | undefined): string {
   return v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
+/** Linha fiscal sob o nome: documento exibível + município (ambos opcionais). */
+const ROTULO_PERFIL_FISCAL: Record<string, string> = {
+  nao_contribuinte: 'sem nota fiscal',
+  mei_dispensado_pf: 'MEI',
+  produtor_ie: 'produtor rural (IE)',
+  obrigado_sempre: 'emite nota fiscal',
+}
+const linhaFiscal = computed(() => {
+  const f = props.produto.vendedor_fiscal
+  if (!f) return null
+  // Rótulo do perfil (o que decide se a venda tem nota) + documento mascarado + município.
+  return [ROTULO_PERFIL_FISCAL[f.perfil_fiscal] ?? null, f.documento_exibicao, f.municipio].filter(Boolean).join(' · ') || null
+})
+
 function nomeUser(u: UserRef | null | undefined): string {
   return u?.nome ?? u?.username_slug ?? 'usuário'
 }
@@ -232,7 +251,7 @@ async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null
   const produto = props.produto
   const anterior = cartStore.quantityOf(variante.id)
   const res = await cartStore.setQuantity(
-    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor ?? null, grupo_vendedor: produto.grupo_vendedor ?? null },
+    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor ?? null, grupo_vendedor: produto.grupo_vendedor ?? null, perecivel: produto.perecivel ?? null, vendedor_perfil_fiscal: produto.vendedor_fiscal?.perfil_fiscal ?? null },
     {
       id: variante.id, unidade: variante.unidade,
       quantidade_por_unidade: variante.quantidade_por_unidade,
@@ -444,6 +463,9 @@ async function confirmarAvaliacao() {
           :class="{ 'is-link': !!produto.grupo_vendedor.username_slug }"
           @click.stop="emit('go-grupo', produto.grupo_vendedor ?? null)"
         >{{ produto.grupo_vendedor.nome ?? 'Grupo' }}</a>
+        <!-- "Vendido por {nome} · {documento} · {município}": quem responde
+             pela venda, com documento exibível (CNPJ inteiro / CPF mascarado). -->
+        <span v-if="linhaFiscal" class="produto-seller-fiscal">{{ linhaFiscal }}</span>
       </div>
     </div>
 
@@ -523,7 +545,8 @@ async function confirmarAvaliacao() {
         <span>
           {{ entregaLabel }}
           <span v-if="entregaAConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
-          <span v-if="!produto.enviavel_correios && !entregaCorreios" class="produto-entrega-nota">· perecível</span>
+          <!-- Perecível é o campo declarado no anúncio (CDC art. 49), não o Correios. -->
+          <span v-if="produto.perecivel === true" class="produto-entrega-nota">· perecível</span>
         </span>
       </div>
 
@@ -795,6 +818,11 @@ async function confirmarAvaliacao() {
   overflow: hidden
 
 // Seller header row on top of the card.
+.produto-seller-fiscal
+  display: block
+  font-size: 0.72rem
+  color: #777
+  line-height: 1.2
 .produto-seller
   display: flex
   align-items: center

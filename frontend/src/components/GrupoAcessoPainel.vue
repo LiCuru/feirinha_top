@@ -118,9 +118,15 @@ import { acessoDe, rotuloFuncionalidade, ENTREGA_FUNCIONALIDADES, type Funcional
  * method instead of `entregar`): same knock on the API — the manager decides
  * which level to tick — with its own wording here.
  */
-type Superficie = 'produtos' | 'producao' | 'financeiro' | 'entregas' | 'entregas-historico'
+type Superficie = 'produtos' | 'producao' | 'financeiro' | 'entregas' | 'entregas-historico' | 'compras'
 
-const props = defineProps<{ funcionalidade: Superficie; titulo?: string }>()
+/**
+ * `grupoId` / `grupoNome` / `nivel`: fora da lente (o checkout "Comprar como
+ * grupo" acontece no contexto pessoal) o painel não pode ler a lente nem
+ * `acessoDe` — o chamador diz de que grupo se trata e qual o nível da pessoa.
+ * Sob a lente os três ficam vazios e tudo vem de GrupoContexto/GrupoPermissoes.
+ */
+const props = defineProps<{ funcionalidade: Superficie; titulo?: string; grupoId?: string | null; grupoNome?: string | null; nivel?: NivelAcesso }>()
 const message = useMessage()
 
 const loading = ref(false)
@@ -129,10 +135,12 @@ const jaPedido = ref(false)
 const gestores = ref<{ id: string; nome: string }[]>([])
 const vendaStatus = ref<{ autorizado: boolean; ultima: { status: string } | null } | null>(null)
 
-const nomeGrupo = computed(() => grupoContexto.value?.nome ?? 'O grupo')
+const grupoIdAtivo = computed(() => props.grupoId ?? grupoContexto.value?.id ?? null)
+const nomeGrupo = computed(() => props.grupoNome ?? grupoContexto.value?.nome ?? 'O grupo')
 /** What the API knows this surface as (the histórico knocks on `entregas`). */
 const funcionalidadeApi = computed(() => props.funcionalidade === 'entregas-historico' ? 'entregas' : props.funcionalidade)
 const nivel = computed<NivelAcesso>(() => {
+  if (props.grupoId) return props.nivel ?? null
   if (props.funcionalidade !== 'entregas' && props.funcionalidade !== 'entregas-historico') return acessoDe(props.funcionalidade as Funcionalidade)
   const niveis = Object.values(ENTREGA_FUNCIONALIDADES).map((f) => acessoDe(f))
   return niveis.includes('gerenciar') ? 'gerenciar' : niveis.includes('visualizar') ? 'visualizar' : null
@@ -144,6 +152,7 @@ const titulo = computed(() =>
     : props.funcionalidade === 'producao' ? 'Nossa Produção'
     : props.funcionalidade === 'entregas' ? 'Nossas entregas'
     : props.funcionalidade === 'entregas-historico' ? 'Histórico de entregas'
+    : props.funcionalidade === 'compras' ? 'Comprar pelo grupo'
     : 'Nossas Finanças',
 )
 const descricaoSuperficie = computed(() =>
@@ -151,6 +160,8 @@ const descricaoSuperficie = computed(() =>
     ? `Nossa Produção é onde ${nomeGrupo.value} registra plantas, plantios, colheitas e processamentos — a produção que aparece nos anúncios do grupo.`
     : props.funcionalidade === 'entregas-historico'
     ? `Histórico de entregas é o registro do que já saiu de ${nomeGrupo.value}: quem entregou cada pedido, quando, por qual tipo de entrega, e quanto de frete vira repasse a quem entregou. É a conta de quem coordena as entregas — a fila do dia fica em Nossas entregas.`
+    : props.funcionalidade === 'compras'
+    ? `Comprar pelo grupo é fechar um pedido em nome de ${nomeGrupo.value} — no CNPJ do grupo, entregue no endereço do grupo, com nota fiscal em nome do grupo. A pessoa que clica continua registrada; o comprador é o grupo. As compras do grupo só aparecem sob a lente, em Compras do grupo.`
     : props.funcionalidade === 'entregas'
     ? `Nossas entregas é a fila dos pedidos de ${nomeGrupo.value} que ainda faltam sair — retirada, Correios ou entrega na cidade — com o nome e o endereço de quem comprou; quem entrega registra a saída aqui. As suas próprias entregas você já vê em Entregas pendentes fora da lente do grupo.`
     : `Nossas Finanças e Repasses do grupo são o caixa de ${nomeGrupo.value}: gastos, ganhos, os repasses pagos a cada produtor e a comissão do grupo. A sua parte (o que você vendeu, entregou e recebeu) você já vê em Minhas finanças e Meus repasses.`,
@@ -160,17 +171,19 @@ const verboVer = computed(() =>
     : props.funcionalidade === 'producao' ? 'ver a produção do grupo'
     : props.funcionalidade === 'entregas' ? 'ver a fila de entregas do grupo'
     : props.funcionalidade === 'entregas-historico' ? 'ver o histórico e os repasses de frete'
+    : props.funcionalidade === 'compras' ? 'ver as compras feitas em nome do grupo'
     : 'ver as finanças e os repasses do grupo',
 )
 const verboGerenciar = computed(() =>
   props.funcionalidade === 'produtos' ? 'anunciar, editar e dar baixa'
     : props.funcionalidade === 'producao' ? 'cadastrar e editar a produção'
     : props.funcionalidade === 'entregas' || props.funcionalidade === 'entregas-historico' ? 'ver o histórico e os repasses de frete'
+    : props.funcionalidade === 'compras' ? 'comprar em nome do grupo e agir nos pedidos'
     : 'lançar, editar e registrar repasses',
 )
 
 async function carregar() {
-  const gid = grupoContexto.value?.id
+  const gid = grupoIdAtivo.value
   if (!gid) return
   loading.value = true
   try {
@@ -195,7 +208,7 @@ async function carregar() {
 }
 
 async function pedir() {
-  const gid = grupoContexto.value?.id
+  const gid = grupoIdAtivo.value
   if (!gid) return
   pedindo.value = true
   try {
@@ -209,7 +222,7 @@ async function pedir() {
 }
 
 onMounted(() => { void carregar() })
-watch(() => grupoContexto.value?.id, () => { void carregar() })
+watch(grupoIdAtivo, () => { void carregar() })
 </script>
 
 <style scoped>

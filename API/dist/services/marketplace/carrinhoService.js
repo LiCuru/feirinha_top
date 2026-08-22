@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.CarrinhoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
+const fiscalService_1 = require("../fiscal/fiscalService");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
 /**
@@ -29,6 +30,7 @@ const cartItemSelect = {
                     ativo: true,
                     usuario_vendedor_id: true,
                     grupo_vendedor_id: true,
+                    perecivel: true,
                     titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
                 },
             },
@@ -48,13 +50,20 @@ async function countDisponivel(tipoIds) {
     });
     return new Map(rows.map((r) => [r.produto_unidade_tipo_id, r._count._all]));
 }
-async function toCartItem(row, vendedores, grupos, disponiveis) {
+async function toCartItem(row, vendedores, grupos, disponiveis, perfis) {
     const tipo = row.tipo;
+    const perfilFiscal = tipo.produto.grupo_vendedor_id
+        ? perfis.grupos.get(tipo.produto.grupo_vendedor_id)?.perfil_fiscal
+        : perfis.usuarios.get(tipo.produto.usuario_vendedor_id ?? '')?.perfil_fiscal;
     return {
         quantidade: row.quantidade,
         produto: {
             id: tipo.produto.id,
             titulo: tipo.produto.titulos?.[0]?.titulo ?? null,
+            // Perecível (CDC art. 49) — a linha do checkout nomeia os perecíveis.
+            perecivel: tipo.produto.perecivel ?? true,
+            // Perfil fiscal do dono da venda: compra em nome de grupo recusa informal.
+            vendedor_perfil_fiscal: perfilFiscal ?? 'nao_contribuinte',
             vendedor: tipo.produto.usuario_vendedor_id
                 ? vendedores.get(tipo.produto.usuario_vendedor_id) ?? null
                 : null,
@@ -88,7 +97,8 @@ class CarrinhoService {
         const vendedores = await (0, marketplaceUtils_1.fetchUserProfiles)(sellerIds);
         const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)(rows.map((r) => r.tipo.produto.grupo_vendedor_id));
         const disponiveis = await countDisponivel(rows.map((r) => r.tipo.id));
-        return Promise.all(rows.map((r) => toCartItem(r, vendedores, grupos, disponiveis)));
+        const perfis = await fiscalService_1.FiscalService.fetchIdentidadesPublicas(sellerIds, rows.map((r) => r.tipo.produto.grupo_vendedor_id));
+        return Promise.all(rows.map((r) => toCartItem(r, vendedores, grupos, disponiveis, perfis)));
     }
     /**
      * Upsert a cart line for `produto_unidade_tipo_id` to an absolute pack

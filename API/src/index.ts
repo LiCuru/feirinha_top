@@ -30,6 +30,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, upda
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
+import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal } from './controllers/fiscal.controllers';
 import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
@@ -41,6 +42,7 @@ import {
 import {
     grupoIdParams, grupoEnderecoParams, grupoSocialParams, grupoWhatsappParams,
     enderecoIdParams, socialProfileIdParams, whatsappIdParams,
+    cadastroFiscalBody, notaFiscalBody,
     updateNomeBody, updateSlugBody, setAvatarBody, updateGrupoBioBody, updateHorariosBody, updateRecebimentoBody,
     cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
     createGrupoBody, updateGrupoBody, setGrupoComissaoBody,
@@ -676,6 +678,10 @@ taskRouter.put('/auth/profile/recebimento',              ...A, validateBody(upda
 // Configuração de entrega do vendedor (taxa local fixa + opt-in Correios).
 taskRouter.put('/auth/profile/entrega',                  ...A, validateBody(updateEntregaBody), updateEntrega);
 taskRouter.put('/auth/profile/avatar',                   ...A, validateBody(setAvatarBody),  setAvatar);
+// Cadastro fiscal do vendedor ("qual destes você tem?") — deriva perfil_fiscal
+// e grava histórico append-only. Gate para anunciar / Pix / Correios.
+taskRouter.get('/auth/perfil/cadastro-fiscal',           ...A, getMeuCadastroFiscal);
+taskRouter.put('/auth/perfil/cadastro-fiscal',           ...A, validateBody(cadastroFiscalBody), putMeuCadastroFiscal);
 
 taskRouter.post('/auth/profile/enderecos/preview',       ...A, validateBody(cepPreviewBody),  previewCep);
 taskRouter.get('/auth/profile/enderecos',                ...A, listEnderecos);
@@ -698,6 +704,9 @@ taskRouter.get('/auth/grupos/convites',  ...A,                                  
 // Grant catalogue (funcionalidade × valid acessos) — also before /:grupoId.
 taskRouter.get('/auth/grupos/permissoes-catalogo', ...A,                                                         getGrupoPermissoesCatalogo);
 taskRouter.get('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams),                                    getGrupo);
+// Cadastro fiscal do grupo (o veículo de CNPJ): perfil/gerenciar grava; membro lê mascarado.
+taskRouter.get('/auth/grupos/:grupoId/cadastro-fiscal', ...A, validateParams(grupoIdParams),                     getCadastroFiscalGrupo);
+taskRouter.put('/auth/grupos/:grupoId/cadastro-fiscal', ...A, validateParams(grupoIdParams), validateBody(cadastroFiscalBody), putCadastroFiscalGrupo);
 // Must be registered before nothing in particular — distinct path segment, but
 // kept next to getGrupo since it is the same resource read from the caller's
 // own-access angle.
@@ -1020,6 +1029,14 @@ taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compra
 // proxy autenticado (bucket privado, sem URL pública). Um por pedido.
 taskRouter.post  ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteFrete);
 taskRouter.get   ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, validateParams(compraIdParams),         baixarComprovanteFrete);
+// Nota fiscal do pedido: o vendedor anexa chave (44 dígitos) e/ou arquivo
+// (bucket privado, proxy); o comprador pode PEDIR nota (MEI/produtor
+// dispensado). A trava de entregue/postado está em marcarEntregue.
+taskRouter.post  ('/auth/compras/:compraId/nota-fiscal',         ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), validateBody(notaFiscalBody), anexarNotaFiscalCompra);
+taskRouter.get   ('/auth/compras/:compraId/nota-fiscal/arquivo', ...A, validateParams(compraIdParams),                 baixarNotaFiscalCompra);
+taskRouter.post  ('/auth/compras/:compraId/solicitar-nota',      ...A, validateParams(compraIdParams),                 solicitarNotaFiscalCompra);
+// Exportação fiscal por período (operador) — grava admin_action_log.
+taskRouter.get   ('/auth/admin/fiscal/operacoes.csv',            ...A, requireGrant('moderacao', 'gerenciar'),         baixarCsvFiscal);
 taskRouter.post  ('/auth/compras/:compraId/reverter',...A, validateParams(compraIdParams),                        reverterCompra);
 taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams), validateBody(cancelarCompraBody), cancelarCompra);
 // Reembolsar aceita multipart com `file` (comprovante da transferência) — no

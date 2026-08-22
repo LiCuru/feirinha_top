@@ -149,6 +149,21 @@ export const updateRecebimentoBody = Joi.object({
     'object.min': 'Ao menos um campo deve ser informado',
 });
 
+// Cadastro fiscal ("qual destes você tem?") — usuário e grupo compartilham o
+// mesmo body. Validação de DV e de combinação fica no FiscalService.
+export const cadastroFiscalBody = Joi.object({
+    cnpj: Joi.string().trim().max(18).allow('', null).optional(),
+    razao_social: Joi.string().trim().max(120).allow('', null).optional(),
+    mei: Joi.boolean().allow(null).optional(),
+    inscricao_estadual: Joi.string().trim().max(20).allow('', null).optional(),
+    inscricao_estadual_uf: Joi.string().trim().uppercase().length(2).allow('', null).optional(),
+});
+
+// Nota fiscal no pedido: chave de acesso (44 dígitos, com ou sem pontuação).
+export const notaFiscalBody = Joi.object({
+    chave: Joi.string().trim().max(60).allow('', null).optional(),
+});
+
 // ── Bodies — grupo ──────────────────────────────────────────────────────────
 const PIX_TYPES = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];
 
@@ -952,6 +967,9 @@ export const createProdutoBody = Joi.object({
     // Frete: enviável pelos Correios (não perecível) + dados de cotação POR
     // UNIDADE. Ausentes → defaults na cotação (500 g / caixa mínima).
     enviavel_correios:     Joi.boolean(),
+    // Perecível: obrigatório ao publicar — decide a janela de arrependimento
+    // (CDC art. 49); não é mais inferido do Correios.
+    perecivel:             Joi.boolean().required().messages({ 'any.required': 'Informe se o produto é perecível' }),
     peso_gramas:           Joi.number().integer().min(1).max(30000).allow(null),
     altura_cm:             Joi.number().integer().min(1).max(150).allow(null),
     largura_cm:            Joi.number().integer().min(1).max(150).allow(null),
@@ -972,6 +990,7 @@ export const updateProdutoBody = Joi.object({
     ativo:                 Joi.boolean(),
     destaque:              Joi.boolean(),
     enviavel_correios:     Joi.boolean(),
+    perecivel:             Joi.boolean(),
     peso_gramas:           Joi.number().integer().min(1).max(30000).allow(null),
     altura_cm:             Joi.number().integer().min(1).max(150).allow(null),
     largura_cm:            Joi.number().integer().min(1).max(150).allow(null),
@@ -1026,6 +1045,9 @@ export const createCarrinhoBody = Joi.object({
     })).min(1).max(50).required(),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     fretes: Joi.array().items(freteEscolhaItem).max(50),
+    // Compra EM NOME do grupo (CNPJ): o id vem do BODY (ato explícito), nunca
+    // do header de lente. Com ele, `endereco_id` é um endereço DO GRUPO.
+    grupo_comprador_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 });
 
 // POST /auth/compras/frete — avaliação de entrega do carrinho: quais métodos
@@ -1036,6 +1058,8 @@ export const avaliarFreteBody = Joi.object({
         quantidade: Joi.number().integer().min(1),
     })).min(1).max(50).required(),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    // Compra em nome do grupo: o endereço avaliado é do grupo.
+    grupo_comprador_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 });
 
 // Arrependimento (CDC art. 49): motivo é opcional (a lei não exige

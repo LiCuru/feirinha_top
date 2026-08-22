@@ -164,6 +164,28 @@ function detectDeviceType(userAgent?: string): 'mobile' | 'tablet' | 'desktop' {
     return 'desktop';
 }
 
+/**
+ * Chave de BUSCA da sessão: SHA-256 do token apimentado. Não substitui o
+ * Argon2 (que continua sendo o segredo verificado) — só reduz o conjunto de
+ * candidatas a UMA linha. Sem ela, cada requisição autenticada rodava
+ * argon2.verify contra todas as sessões ativas (97 sessões ≈ 1,5 s).
+ */
+function lookupSessionToken(token: string): string {
+    return crypto.createHash('sha256').update(applyPepper(token)).digest('hex');
+}
+
+/**
+ * Sessões candidatas para um token: primeiro pela chave de busca (uma linha);
+ * se nada vier, as sessões ANTIGAS (token_lookup NULL) pelo caminho lento,
+ * até expirarem. `where`/`include` são os da consulta original.
+ */
+async function candidateSessions<T extends { where: any; include?: any }>(token: string, args: T): Promise<any[]> {
+    const lookup = lookupSessionToken(token);
+    const fast = await prisma.sessao.findMany({ ...args, where: { ...args.where, token_lookup: lookup } } as any);
+    if (fast.length) return fast;
+    return prisma.sessao.findMany({ ...args, where: { ...args.where, token_lookup: null } } as any);
+}
+
 // Hash session token with Argon2id
 async function hashSessionToken(token: string): Promise<string> {
     const pepperedToken = applyPepper(token);
@@ -269,6 +291,7 @@ export class SecureSessionService {
                 id: sessionId,
                 usuario_id: userId,
                 token: tokenHash,
+                token_lookup: lookupSessionToken(sessionToken),
                 expires_at: expiresAt,
                 last_used_at: now,
                 ip_address: deviceInfo?.ip || null,
@@ -343,7 +366,7 @@ export class SecureSessionService {
         // session before rejecting, so the event is fully recorded in the audit trail.
         if (!currentDeviceInfo?.userAgent) {
             try {
-                const allActive = await prisma.sessao.findMany({
+                const allActive = await candidateSessions(token, {
                     where: { expires_at: { gt: new Date() }, revoked: false }
                 });
                 for (const s of allActive) {
@@ -365,7 +388,7 @@ export class SecureSessionService {
 
         try {
             // Get all non-expired, non-revoked sessions
-            const candidates = await prisma.sessao.findMany({
+            const candidates = await candidateSessions(token, {
                 where: {
                     expires_at: { gt: new Date() },
                     revoked: false
@@ -700,7 +723,7 @@ export class SecureSessionService {
         reason?: string;
     }> {
         try {
-            const candidates = await prisma.sessao.findMany({
+            const candidates = await candidateSessions(token, {
                 where: { expires_at: { gt: new Date() }, revoked: false },
                 include: {
                     usuario: {
@@ -744,7 +767,7 @@ export class SecureSessionService {
      */
     static async deleteSession(token: string): Promise<boolean> {
         // Only consider non-revoked sessions — revoked ones must not be touched.
-        const sessions = await prisma.sessao.findMany({
+        const sessions = await candidateSessions(token, {
             where: { revoked: false }
         });
         
@@ -837,7 +860,7 @@ export class SecureSessionService {
      * Only rotates non-revoked sessions.
      */
     static async rotateToken(oldToken: string): Promise<string | null> {
-        const sessions = await prisma.sessao.findMany({
+        const sessions = await candidateSessions(oldToken, {
             where: { revoked: false }
         });
         
@@ -852,7 +875,7 @@ export class SecureSessionService {
                 // Update session
                 await prisma.sessao.update({
                     where: { id: session.id },
-                    data: { token: newTokenHash }
+                    data: { token: newTokenHash, token_lookup: lookupSessionToken(newToken) }
                 });
                 
                 return newToken;

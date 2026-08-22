@@ -21,6 +21,21 @@ CREATE TABLE usuario (
     website VARCHAR(255),
     pix_key VARCHAR(255),
     pix_key_type VARCHAR(20),
+    -- Cadastro fiscal do vendedor ("qual destes você tem?"): CNPJ (+ razão
+    -- social, + mei=true se for MEI) ou Inscrição Estadual de produtor rural
+    -- (+ UF). perfil_fiscal é DERIVADO pelo FiscalService (nunca editado à
+    -- mão): nao_contribuinte | mei_dispensado_pf | produtor_ie |
+    -- obrigado_sempre. perfil_fiscal_em NULL = ainda não respondeu (grace
+    -- para vendedores aprovados antes do cadastro existir). A plataforma não
+    -- emite nota nem pede credencial fiscal — só sabe quem é obrigado.
+    cnpj VARCHAR(18),
+    razao_social VARCHAR(120),
+    mei BOOLEAN,
+    inscricao_estadual VARCHAR(20),
+    inscricao_estadual_uf CHAR(2),
+    perfil_fiscal VARCHAR(24) NOT NULL DEFAULT 'nao_contribuinte'
+        CHECK (perfil_fiscal IN ('nao_contribuinte', 'mei_dispensado_pf', 'produtor_ie', 'obrigado_sempre')),
+    perfil_fiscal_em TIMESTAMP(3),
     -- Número da conta Efí do usuário — favorecido do split nativo Pix (o split
     -- da Efí só funciona entre contas Efí). NULL = repasse via ledger (o valor
     -- fica registrado em pagamento_pix.splits e é repassado manualmente).
@@ -145,6 +160,12 @@ CREATE TABLE sessao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     token VARCHAR(255) NOT NULL UNIQUE,
+    -- Chave de BUSCA da sessão: SHA-256 (hex) do token apimentado. Não é o
+    -- segredo (o segredo continua sendo o Argon2 em `token`): serve só para
+    -- achar a ÚNICA candidata em vez de rodar argon2.verify contra todas as
+    -- sessões ativas a cada requisição (~15 ms × N sessões). NULL = sessão
+    -- anterior à coluna; valida pelo caminho lento até expirar.
+    token_lookup CHAR(64),
     expires_at TIMESTAMP(3) NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_used_at TIMESTAMP(3),
@@ -164,6 +185,16 @@ CREATE TABLE grupo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     username_slug VARCHAR(100) UNIQUE,
     cnpj VARCHAR(18),
+    -- Cadastro fiscal do grupo — mesma semântica das colunas do usuario. O
+    -- grupo é o veículo de CNPJ: venda grupo-branded usa o perfil do grupo;
+    -- compra em nome do grupo exige cnpj.
+    razao_social VARCHAR(120),
+    mei BOOLEAN,
+    inscricao_estadual VARCHAR(20),
+    inscricao_estadual_uf CHAR(2),
+    perfil_fiscal VARCHAR(24) NOT NULL DEFAULT 'nao_contribuinte'
+        CHECK (perfil_fiscal IN ('nao_contribuinte', 'mei_dispensado_pf', 'produtor_ie', 'obrigado_sempre')),
+    perfil_fiscal_em TIMESTAMP(3),
     created_by UUID,
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
     pix_key VARCHAR(255),
@@ -423,7 +454,8 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('revisor_botanico'),
     ('entrega_local'),
     ('entrega_correios'),
-    ('entrega_retirada')
+    ('entrega_retirada'),
+    ('compras')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- acesso
@@ -1109,6 +1141,11 @@ CREATE TABLE produto_venda (
     -- despachado pelos Correios. Peso e dimensões POR UNIDADE alimentam a
     -- cotação de frete (NULL → defaults na cotação: 500 g e caixa mínima).
     enviavel_correios BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Perecível: decide a janela de arrependimento (CDC art. 49) — perecível
+    -- não tem janela; qualquer outro item dá 7 dias corridos do recebimento.
+    -- Antes era inferido de enviavel_correios (errado: artesanato vendido só
+    -- localmente perdia o direito). Pergunta obrigatória ao publicar.
+    perecivel BOOLEAN NOT NULL DEFAULT TRUE,
     peso_gramas INTEGER,
     altura_cm INTEGER,
     largura_cm INTEGER,
@@ -1405,6 +1442,40 @@ CREATE INDEX idx_usuario_vendedor_autorizacao_pending
 
 COMMENT ON TABLE usuario_vendedor_autorizacao IS 'Fila de aprovação manual de vendedores (Tier 0). Última linha aprovada = vendedor autorizado a anunciar.';
 COMMENT ON COLUMN usuario_vendedor_autorizacao.status IS 'pendente → aprovada/rejeitada/revogada. Última linha aprovada = autorização ativa.';
+
+-- cadastro_fiscal_historico
+-- Histórico append-only do cadastro fiscal (usuário OU grupo): "o que declarou
+-- e quando". É a defesa da plataforma quando um vendedor mente sobre o
+-- próprio status (LC 214/2025 art. 22 — a plataforma responde junto só com
+-- contribuinte que não emite; saber quem é contribuinte é o que a protege).
+-- snapshot = documentos como foram gravados (crus — é registro interno,
+-- nunca sai em DTO público).
+CREATE TABLE cadastro_fiscal_historico (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID,
+    grupo_id UUID,
+    de_perfil VARCHAR(24),
+    para_perfil VARCHAR(24) NOT NULL,
+    snapshot JSONB NOT NULL,
+    alterado_por UUID NOT NULL,
+    ip VARCHAR(45),
+    criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_cadastro_fiscal_alvo CHECK ((usuario_id IS NULL) <> (grupo_id IS NULL))
+);
+
+CREATE INDEX idx_cadastro_fiscal_historico_usuario
+    ON cadastro_fiscal_historico (usuario_id, criado_em DESC)
+    WHERE usuario_id IS NOT NULL;
+CREATE INDEX idx_cadastro_fiscal_historico_grupo
+    ON cadastro_fiscal_historico (grupo_id, criado_em DESC)
+    WHERE grupo_id IS NOT NULL;
+
+-- Unicidade dos documentos fiscais (parciais: NULL é "não informou").
+CREATE UNIQUE INDEX uq_usuario_cpf ON usuario (cpf) WHERE cpf IS NOT NULL;
+CREATE UNIQUE INDEX uq_usuario_cnpj ON usuario (cnpj) WHERE cnpj IS NOT NULL;
+CREATE UNIQUE INDEX uq_usuario_ie ON usuario (inscricao_estadual_uf, inscricao_estadual) WHERE inscricao_estadual IS NOT NULL;
+CREATE UNIQUE INDEX uq_grupo_cnpj ON grupo (cnpj) WHERE cnpj IS NOT NULL;
+CREATE UNIQUE INDEX uq_grupo_ie ON grupo (inscricao_estadual_uf, inscricao_estadual) WHERE inscricao_estadual IS NOT NULL;
 
 -- grupo_vendedor_autorizacao
 -- Autorização de venda do GRUPO — o análogo grupo-level da fila acima: o DONO
@@ -2041,6 +2112,8 @@ COMMENT ON COLUMN processamento_comentario.data_do_comentario IS 'Optional date 
 CREATE TABLE compra (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_comprador_id UUID NOT NULL,
+    -- grupo_comprador_id: compra EM NOME do grupo (ver comprador_documento
+    -- abaixo). NULL = compra pessoal.
     grupo_comprador_id UUID,
     usuario_vendedor_id UUID,
     grupo_vendedor_id UUID,
@@ -2083,6 +2156,28 @@ CREATE TABLE compra (
     reembolso_contestado_nota VARCHAR(500),
     reembolso_e2e_id VARCHAR(32),
     reembolso_encerrado_auto BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Nota fiscal do pedido. Snapshot do EMITENTE esperado no checkout
+    -- (perfil fiscal, documento e UF do grupo em venda grupo-branded, senão
+    -- do produtor) — o que vale é o perfil DA VENDA, não o de hoje. A nota é
+    -- emitida fora do site; aqui fica a chave de acesso (44 dígitos) e/ou o
+    -- PDF/foto no bucket PRIVADO (proxy /auth/compras/:id/nota-fiscal/arquivo).
+    -- nota_fiscal_solicitada_em = o comprador pediu (direito dele; torna a
+    -- nota obrigatória para MEI/produtor antes de 'entregue').
+    vendedor_perfil_fiscal VARCHAR(24),
+    vendedor_documento VARCHAR(18),
+    vendedor_uf CHAR(2),
+    nota_fiscal_chave CHAR(44),
+    nota_fiscal_modelo CHAR(2),
+    nota_fiscal_imagem_id UUID,
+    nota_fiscal_anexada_em TIMESTAMP(3),
+    nota_fiscal_anexada_por UUID,
+    nota_fiscal_solicitada_em TIMESTAMP(3),
+    -- Compra em nome do GRUPO (comprador CNPJ): usuario_comprador_id continua
+    -- sendo a PESSOA que clicou; grupo_comprador_id é o CNPJ em nome de quem.
+    -- Exige grant compras/gerenciar no grupo e CNPJ cadastrado; snapshot do
+    -- destinatário da nota aqui. Compras do grupo só aparecem sob a lente.
+    comprador_documento VARCHAR(18),
+    comprador_razao_social VARCHAR(120),
     -- Quando o repasse ao vendedor/grupo é liberado. Estampada na CONFIRMAÇÃO
     -- DE ENTREGA: pedido só de perecíveis → imediato (CDC art. 49 não alcança
     -- perecíveis); qualquer item não perecível → entrega + 7 dias corridos
@@ -2109,6 +2204,7 @@ CREATE TABLE compra_status_evento (
     para_status VARCHAR(50) NOT NULL,
     acao VARCHAR(20) NOT NULL,             -- criar|pagar|separar|conferir|entregar|reverter|cancelar|reembolsar|solicitar_devolucao|aceitar_devolucao|recusar_devolucao
     ator_id UUID,                          -- usuario who triggered it; NULL = PIX webhook/system
+    ator_grupo_id UUID,                    -- "por Fulano, pelo grupo X": grupo comprador quando a ação é do lado comprador de uma compra em nome do grupo; FK SET NULL abaixo
     nota TEXT,
     imagem_id UUID,                        -- optional photo evidence (e.g. acao='conferir'); FK added below
     criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -3711,6 +3807,25 @@ ADD CONSTRAINT fk_vendedor_autorizacao_reviewer
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+-- cadastro_fiscal_historico FKs (histórico append-only do cadastro fiscal)
+ALTER TABLE cadastro_fiscal_historico
+ADD CONSTRAINT fk_cadastro_fiscal_usuario
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE cadastro_fiscal_historico
+ADD CONSTRAINT fk_cadastro_fiscal_grupo
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE cadastro_fiscal_historico
+ADD CONSTRAINT fk_cadastro_fiscal_ator
+    FOREIGN KEY (alterado_por)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
+
 -- vendedor_documento_imagem FKs
 ALTER TABLE vendedor_documento_imagem
 ADD CONSTRAINT fk_vendedor_documento_autorizacao
@@ -4321,6 +4436,26 @@ ALTER TABLE compra
 ADD CONSTRAINT compra_reembolso_comprovante_imagem_fk
 FOREIGN KEY (reembolso_comprovante_imagem_id) REFERENCES imagem(id) ON DELETE SET NULL;
 
+-- Nota fiscal do pedido (arquivo privado; padrão do frete_comprovante).
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_nota_fiscal_imagem
+FOREIGN KEY (nota_fiscal_imagem_id) REFERENCES imagem(id) ON DELETE SET NULL;
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_nota_fiscal_anexada_por
+FOREIGN KEY (nota_fiscal_anexada_por) REFERENCES usuario(id) ON DELETE SET NULL;
+-- Pedidos sem nota, por vendedor (lembrete da manhã + filtro "nota pendente").
+CREATE INDEX idx_compra_nota_pendente
+    ON compra (usuario_vendedor_id, grupo_vendedor_id, status)
+    WHERE nota_fiscal_chave IS NULL AND nota_fiscal_imagem_id IS NULL;
+-- Compras em nome do grupo (lista sob a lente).
+CREATE INDEX idx_compra_grupo_comprador
+    ON compra (grupo_comprador_id, timestamp DESC)
+    WHERE grupo_comprador_id IS NOT NULL;
+-- "por Fulano, pelo grupo X"
+ALTER TABLE compra_status_evento
+ADD CONSTRAINT fk_compra_status_evento_ator_grupo_id
+FOREIGN KEY (ator_grupo_id) REFERENCES grupo(id) ON DELETE SET NULL;
+
 CREATE INDEX IF NOT EXISTS compra_reembolso_e2e_id_idx ON compra (reembolso_e2e_id);
 
 ALTER TABLE compra_status_evento
@@ -4905,6 +5040,7 @@ CREATE INDEX IF NOT EXISTS idx_usuario_lockout_locked_until ON usuario_lockout(l
 -- Sessao indexes for active session queries
 CREATE INDEX IF NOT EXISTS idx_sessao_usuario_revoked ON sessao(usuario_id, revoked);
 CREATE INDEX IF NOT EXISTS idx_sessao_expires ON sessao(expires_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessao_token_lookup ON sessao(token_lookup) WHERE token_lookup IS NOT NULL;
 
 -- ForbiddenDevice indexes
 CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(unforbidden);
@@ -5044,7 +5180,8 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('revisor_botanico'),
     ('entrega_local'),
     ('entrega_correios'),
-    ('entrega_retirada')
+    ('entrega_retirada'),
+    ('compras')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- =============================================================================

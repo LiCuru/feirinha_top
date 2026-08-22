@@ -43,28 +43,50 @@ async function limpar(ids: string[]) {
     await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } });
     await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
+    await prisma.imagem.deleteMany({ where: { uploaded_by: { in: ids } } });
     await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
 }
 
-async function novoProduto(enviavel: boolean) {
+/**
+ * `naoPerecivel=true` → artesanato/café (tem a janela do art. 49);
+ * `false` → alface (perecível, sem janela). A elegibilidade vem de
+ * `perecivel`, NÃO do Correios: aqui nenhum produto é enviável — artesanato
+ * vendido só localmente continua com o direito.
+ */
+async function novoProduto(naoPerecivel: boolean, opts: { enviavel?: boolean } = {}) {
     const created = await ProdutoVendaService.create(vendedor.id, {
-        titulo: enviavel ? 'Café de Teste' : 'Alface de Teste',
+        titulo: naoPerecivel ? 'Café de Teste' : 'Alface de Teste',
         unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 30, quantidade_inicial: 5 }],
-        enviavel_correios: enviavel,
+        perecivel: !naoPerecivel,
+        enviavel_correios: !!opts.enviavel,
         // Correios exige peso declarado (o frete é cotado por ele).
-        ...(enviavel ? { peso_gramas: 500 } : {}),
+        ...(opts.enviavel ? { peso_gramas: 500 } : {}),
     } as any);
     return (created as any).variantes[0].id as string;
 }
 
-async function pedidoEntregue(tipoId: string): Promise<string> {
+/** Comprovante do reembolso (modo manual exige; imagem do próprio vendedor). */
+async function comprovanteDoVendedor(): Promise<string> {
+    const img = await prisma.imagem.create({
+        data: { imagem_url: 'data:image/png;base64,iVBORw0KGgo=', mime_type: 'image/png', uploaded_by: vendedor.id },
+        select: { id: true },
+    });
+    return img.id;
+}
+
+async function pedidoPago(tipoId: string): Promise<string> {
     const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
     await (CompraService as any).markPaidByTxid(compra.pix.txid, 'E2E-TEST', {});
-    await CompraService.marcarSeparado(compra.id, vendedor.id);
-    await CompraService.marcarConferido(compra.id, vendedor.id);
-    await CompraService.marcarEntregue(compra.id, vendedor.id);
     return compra.id;
+}
+
+async function pedidoEntregue(tipoId: string): Promise<string> {
+    const id = await pedidoPago(tipoId);
+    await CompraService.marcarSeparado(id, vendedor.id);
+    await CompraService.marcarConferido(id, vendedor.id);
+    await CompraService.marcarEntregue(id, vendedor.id);
+    return id;
 }
 
 beforeAll(async () => {
@@ -93,14 +115,61 @@ beforeEach(async () => {
 });
 
 describe('elegibilidade', () => {
-    it('não perecível entregue: elegivel=true com prazo; perecível: false', async () => {
+    it('não perecível entregue: elegivel=true com prazo; perecível: false (motivo perecivel)', async () => {
         const naoPerecivelId = await pedidoEntregue(await novoProduto(true));
         const perecivelId = await pedidoEntregue(await novoProduto(false));
         const c1: any = await CompraService.getById(naoPerecivelId, comprador.id);
         const c2: any = await CompraService.getById(perecivelId, comprador.id);
         expect(c1.devolucao.elegivel).toBe(true);
         expect(c1.devolucao.ate).not.toBeNull();
+        expect(c1.arrependimento).toMatchObject({ elegivel: true, motivo_inelegivel: null });
+        expect(c1.pode_arrepender).toBe(true);
         expect(c2.devolucao.elegivel).toBe(false);
+        expect(c2.arrependimento.motivo_inelegivel).toBe('perecivel');
+        expect(c2.pode_arrepender).toBe(false);
+    });
+
+    it('perecível enviável pelos Correios NÃO ganha janela (a regra é perecivel, não o canal)', async () => {
+        const id = await pedidoEntregue(await novoProduto(false, { enviavel: true }));
+        const c: any = await CompraService.getById(id, comprador.id);
+        expect(c.arrependimento.motivo_inelegivel).toBe('perecivel');
+        const liber = await prisma.compra.findUnique({ where: { id }, select: { liberacao_prevista: true } });
+        // Perecível: repasse libera na entrega (sem +7 dias).
+        expect(liber!.liberacao_prevista!.getTime()).toBeLessThan(Date.now() + 60_000);
+    });
+
+    it('desistir ANTES de receber: item não perecível em pago → devolucao_solicitada e reembolso integral; perecível → 422', async () => {
+        const okId = await pedidoPago(await novoProduto(true));
+        let c: any = await CompraService.getById(okId, comprador.id);
+        expect(c.arrependimento).toMatchObject({ elegivel: true, ate: null, motivo_inelegivel: null });
+        c = await CompraService.solicitarDevolucao(okId, comprador.id, 'Desisti');
+        expect(c.status).toBe('devolucao_solicitada');
+        const ev = await prisma.compraStatusEvento.findFirst({ where: { compra_id: okId, acao: 'solicitar_devolucao' } });
+        expect(ev?.de_status).toBe('pago');
+        await prisma.pagamentoPix.update({ where: { compra_id: okId }, data: { end_to_end_id: 'E2E-TEST' } });
+        const done: any = await CompraService.aceitarDevolucao(okId, vendedor.id, await comprovanteDoVendedor());
+        expect(done.status).toBe('reembolsado');
+        expect(done.pix.valor).toBe(done.total);
+
+        const perecivelId = await pedidoPago(await novoProduto(false));
+        c = await CompraService.getById(perecivelId, comprador.id);
+        expect(c.arrependimento.motivo_inelegivel).toBe('perecivel');
+        await expect(CompraService.solicitarDevolucao(perecivelId, comprador.id, null)).rejects.toThrow(/perecíveis/i);
+    });
+
+    it('compra em nome de grupo → 422 e motivo "empresa"', async () => {
+        const id = await pedidoPago(await novoProduto(true));
+        const g = await prisma.grupo.create({ data: { created_by: comprador.id, cnpj: '11222333000181', razao_social: 'Assoc', perfil_fiscal: 'obrigado_sempre' }, select: { id: true } });
+        try {
+            await prisma.compra.update({ where: { id }, data: { grupo_comprador_id: g.id, comprador_documento: '11222333000181', comprador_razao_social: 'Assoc' } });
+            const c: any = await CompraService.getById(id, comprador.id);
+            expect(c.arrependimento.motivo_inelegivel).toBe('empresa');
+            expect(c.pode_arrepender).toBe(false);
+            await expect(CompraService.solicitarDevolucao(id, comprador.id, null)).rejects.toThrow(/empresarial|art\. 49/i);
+        } finally {
+            await prisma.compra.update({ where: { id }, data: { grupo_comprador_id: null } });
+            await prisma.grupo.delete({ where: { id: g.id } });
+        }
     });
 
     it('recusa solicitação de perecível (sem janela) e de quem não é o comprador', async () => {
@@ -120,6 +189,8 @@ describe('elegibilidade', () => {
         });
         await expect(CompraService.solicitarDevolucao(compraId, comprador.id, null))
             .rejects.toThrow(/encerrada/i);
+        const c: any = await CompraService.getById(compraId, comprador.id);
+        expect(c.arrependimento.motivo_inelegivel).toBe('janela_encerrada');
     });
 });
 
@@ -137,7 +208,7 @@ describe('fluxo solicitar → aceitar / recusar', () => {
         expect([...fila.liberados, ...fila.aguardando].some((r) => r.compra_id === compraId)).toBe(false);
 
         await prisma.pagamentoPix.update({ where: { compra_id: compraId }, data: { end_to_end_id: 'E2E-TEST' } });
-        const done: any = await CompraService.aceitarDevolucao(compraId, vendedor.id);
+        const done: any = await CompraService.aceitarDevolucao(compraId, vendedor.id, await comprovanteDoVendedor());
         expect(done.status).toBe('reembolsado');
         // Unidades do pedido consumidas como devolvidas.
         const unidades = await prisma.produtoUnidade.findMany({
@@ -166,7 +237,7 @@ describe('fluxo solicitar → aceitar / recusar', () => {
         expect(denuncia.status).toBe('pendente');
         // …e mesmo assim o reembolso segue: o direito não pode ser negado.
         await prisma.pagamentoPix.update({ where: { compra_id: compraId }, data: { end_to_end_id: 'E2E-TEST' } });
-        const done: any = await CompraService.aceitarDevolucao(compraId, vendedor.id);
+        const done: any = await CompraService.aceitarDevolucao(compraId, vendedor.id, await comprovanteDoVendedor());
         expect(done.status).toBe('reembolsado');
         // Limpeza da denúncia (fora do cascade dos usuários? usuario cascade cobre).
         await prisma.denuncia.deleteMany({ where: { usuario_id: comprador.id } });

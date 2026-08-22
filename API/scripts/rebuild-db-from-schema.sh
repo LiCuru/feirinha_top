@@ -8,7 +8,9 @@
 #   3. DROP SCHEMA public CASCADE  ← everything goes
 #   4. replay criacao_das_tabelas.sql — the canonical schema
 #   5. replay the data
-#   6. compare per-table row counts before/after; any mismatch is a failure
+#   6. compare per-table row counts before/after; any mismatch on a table that
+#      existed before is a failure (tables the file just introduced are listed
+#      separately — they are empty by construction)
 #
 # Why you'd run it: criacao_das_tabelas.sql is the source of truth for a fresh
 # install, but a long-lived database is the accumulation of ad-hoc migrations.
@@ -173,10 +175,20 @@ echo "     restored"
 
 say "6/6  Verifying row counts"
 count_rows > "$COUNTS_AFTER"
-if diff -u "$COUNTS_BEFORE" "$COUNTS_AFTER" > "$BACKUP_DIR/counts.diff"; then
-    rm -f "$BACKUP_DIR/counts.diff"
+# A table that exists only AFTER the rebuild is a table the schema file just
+# introduced — it is empty by construction and is not lost data. It is listed
+# separately; the diff below covers every table that existed before (so a
+# table the file FORGOT still shows up as missing rows and fails the run).
+NEW_TABLES="$(comm -13 <(cut -d'|' -f1 "$COUNTS_BEFORE" | sort) <(cut -d'|' -f1 "$COUNTS_AFTER" | sort))"
+if [[ -n "$NEW_TABLES" ]]; then
+    echo "     new table(s) introduced by the schema file (empty):"
+    echo "$NEW_TABLES" | sed 's/^/       + /'
+fi
+grep -v -F -x -f <(echo "$NEW_TABLES" | sed 's/$/|0/') "$COUNTS_AFTER" > "$BACKUP_DIR/counts-after-existing.txt" || true
+if diff -u "$COUNTS_BEFORE" "$BACKUP_DIR/counts-after-existing.txt" > "$BACKUP_DIR/counts.diff"; then
+    rm -f "$BACKUP_DIR/counts.diff" "$BACKUP_DIR/counts-after-existing.txt"
     trap - ERR
-    say "OK — $(wc -l < "$COUNTS_AFTER") tables, $(awk -F'|' '{s+=$2} END{print s+0}' "$COUNTS_AFTER") rows, every table matches"
+    say "OK — $(wc -l < "$COUNTS_AFTER") tables, $(awk -F'|' '{s+=$2} END{print s+0}' "$COUNTS_AFTER") rows, every pre-existing table matches"
     echo "$DB_NAME now runs on the schema in criacao_das_tabelas.sql, with its data intact."
     echo "Rollback point kept at: $FULL_DUMP"
 else

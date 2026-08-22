@@ -43,6 +43,17 @@ Tudo abaixo é desdobramento disso.
   Os Termos de vendedor precisam de cláusula "você é responsável pelos seus
   tributos" (D30: tax honesty), porque golpe fiscal contra o vendedor vira
   problema meu quando o vendedor diz "a plataforma disse que podia".
+- **Cadastro fiscal e seu histórico (LGPD).** Desde 2026-08-22 (D38) o
+  vendedor declara CNPJ / MEI / inscrição estadual e o sistema guarda cada
+  versão em `cadastro_fiscal_historico` (append-only: o que ele declarou e
+  quando). O pedido guarda um **snapshot** do perfil fiscal do vendedor e do
+  documento do comprador (CPF/CNPJ) para saber se a nota era exigida. Base
+  legal: cumprimento de obrigação legal (LC 214/2025 art. 22 —
+  responsabilidade da plataforma quando o contribuinte não emite) + execução
+  de contrato. Retenção: enquanto a conta existir + prazo fiscal (5 anos,
+  CTN art. 173/174) — **[advogado]** confirmar prazo e redação na política de
+  privacidade. O CSV fiscal do operador (CPF/CNPJ de todos) é tratamento em
+  massa: cada download fica registrado (quem, quando).
 
 ---
 
@@ -169,9 +180,22 @@ produto.
   estado do item. O comprador aceita que ela seja usada em disputa.
 - `nao_entregue` reportado pelo comprador é registro, não decisão; o
   vendedor é notificado e pode contestar com comprovante de postagem/rastreio.
+- Desistência **antes de receber** (pedido pago/separado/conferido) também
+  vale dentro dos 7 dias, para item não perecível — o sistema cancela e o
+  vendedor reembolsa (implementado 2026-08-22).
+- **Compra em nome de grupo (CNPJ) não tem direito de arrependimento.** O
+  art. 49 protege o consumidor (destinatário final, pessoa física); compra
+  empresarial com nota em nome do CNPJ é relação B2B. A tela do checkout
+  avisa antes de fechar; o pedido mostra "sem arrependimento"; devolução por
+  vício/defeito continua. **[advogado]** redação da cláusula de compra
+  empresarial e se o texto do modal "Você está comprando em nome do grupo"
+  vale como declaração de representação (mandato) — ver
+  `PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md` §E.
 
 **Apoio no sistema:** `liberacao_prevista`, `devolucao_solicitada` +
-auto-aceite, foto de conferência, `nao_entregue`, comprovante de postagem.
+auto-aceite, foto de conferência, `nao_entregue`, comprovante de postagem,
+`produto_venda.perecivel`, `compra.grupo_comprador_id` (desliga o
+arrependimento).
 
 ---
 

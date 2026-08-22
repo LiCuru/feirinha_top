@@ -206,9 +206,17 @@ Both roteiros already probe this before anything gets built:
 - [ ] Contador consult inside the formalization workstream: confirm the
       intermediary posture, NFS-e obligations, and LC 214/2025 platform
       liability **[contador]**
-- [ ] Build the fiscal-capability flag + NF attach + shipping gate (lean
-      version, pre-pilot) — detailed plan in
-      `PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md` (frentes A, B) + compra em
-      nome do grupo (frente C); guia de sprint em
+- [x] Build the fiscal-capability flag + NF attach + shipping gate (lean
+      version, pre-pilot) — **built 2026-08-22** (branch
+      `sprint/fiscal-e-compra-por-grupo`): cadastro fiscal por documento
+      (perfil derivado + histórico), nota no pedido (chave/arquivo, gate em
+      entregue/postado, "quero nota" para MEI, lembrete, CSV do operador).
+      Plan: `PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md` (frentes A, B); guia
       `SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md`
+- [x] Compra em nome do grupo (frente C) — **built 2026-08-22**: grant
+      `compras`, checkout "Comprar como", CNPJ + endereço do grupo, nota
+      modelo 55 exigida, sem arrependimento, lista só sob a lente
+- [ ] **[contador]** dispensa do produtor com IE para PF no PR
+      (`FISCAL_PRODUTOR_IE_DISPENSA_PF`); layout do emitente na chave da
+      NFP-e (CPF); MEI vendendo a CNPJ — NF-e 55 ou NFA-e basta?
 - [ ] Revisit D30 only on design-partner evidence, never on meeting enthusiasm

@@ -349,6 +349,24 @@ describe('GrupoMemberService', () => {
       } finally { await cleanupUser(target); }
     });
 
+    it('compras (sprint fiscal): visualizar e gerenciar são concedíveis; aprovar não', async () => {
+      const target = await makeUser('matrix-compras');
+      try {
+        await expect(GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: target,
+          funcionalidadeId: await funcId('compras'), acessoId: await acessoId('aprovar'),
+        })).rejects.toThrow(/não é uma permissão de grupo válida/);
+        const g = await GrupoMemberService.grantAccess({
+          granterId: creatorId, grupoId, targetUserId: target,
+          funcionalidadeId: await funcId('compras'), acessoId: acessoGerenciarId,
+        });
+        expect(g).toBeTruthy();
+        const cat = await GrupoMemberService.catalogo();
+        const compras = cat.find((c) => c.funcionalidade === 'compras')!;
+        expect(compras.acessos.map((a) => a.acesso).sort()).toEqual(['gerenciar', 'visualizar']);
+      } finally { await cleanupUser(target); }
+    });
+
     it('refuses granting anything to the creator (they already hold everything)', async () => {
       await expect(GrupoMemberService.grantAccess({
         granterId: creatorId, grupoId, targetUserId: creatorId,

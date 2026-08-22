@@ -41,6 +41,10 @@ export const GRUPO_GRANT_MATRIX: Readonly<Record<string, readonly string[]>> = {
     entrega_local: ['entregar', 'gerenciar'],
     entrega_correios: ['entregar', 'gerenciar'],
     entrega_retirada: ['entregar', 'gerenciar'],
+    // Compras do grupo (sprint fiscal 2026-08-22): `visualizar` lê as compras
+    // feitas em nome do grupo (só sob a lente); `gerenciar` fecha pedido em
+    // nome do grupo (CNPJ) e age nele (comprovante, contestar, pedir nota).
+    compras: ['visualizar', 'gerenciar'],
 };
 
 /** Funcionalidades that may be granted at the grupo level (keys of the matrix). */

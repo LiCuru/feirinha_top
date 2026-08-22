@@ -810,7 +810,11 @@ async function confirmarAvaliacao() {
   overflow: hidden
 
 // Seller header row on top of the card.
-.produto-seller-fiscal { display: block; font-size: 0.72rem; color: #777; line-height: 1.2; }
+.produto-seller-fiscal
+  display: block
+  font-size: 0.72rem
+  color: #777
+  line-height: 1.2
 .produto-seller
   display: flex
   align-items: center

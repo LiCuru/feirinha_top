@@ -8290,5 +8290,8 @@ $tablet: 640px
   font-size: 0.78em
   opacity: 0.6
   line-height: 1.2
-.cdc-linha { font-size: 0.8rem; color: #666; line-height: 1.35; }
+.cdc-linha
+  font-size: 0.8rem
+  color: #666
+  line-height: 1.35
 </style>

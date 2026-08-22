@@ -83,6 +83,113 @@ Roughly a week of work total — and steps 1–3 double as the answer when a coo
 or the IDR asks "e a nota fiscal?": *"cada vendedor emite a sua, a plataforma
 registra e só libera envio interestadual para quem emite."*
 
+## Em português simples: o que o site precisa fazer sobre impostos, e por quê
+
+*Adicionado 2026-08-21, depois da análise em
+`RESPONSABILIDADE_LEGAL_PLATAFORMA.md` §5. Versão para eu entender; a de lá é
+para o contador.*
+
+O assunto confunde porque são **três impostos diferentes, de três pessoas
+diferentes**, e costumam ser falados misturados.
+
+| Quem | Sobre o quê | Quem emite nota | O site faz o quê |
+|---|---|---|---|
+| **Eu (a plataforma)** | A **assinatura** que o grupo/artesão me paga | Eu (NFS-e) | Nada no site — é contador + CNPJ |
+| **O vendedor** | O **produto** que ele vendeu | O vendedor (NF-e / nota de produtor) — **se** for obrigado | Registrar e, quando ele é obrigado, **exigir a nota** |
+| **Ninguém** | Produto vendido por PF informal abaixo do teto | Ninguém — não existe imposto | Registrar que ele declarou isso |
+
+O site **não cobra, não calcula, não recolhe** imposto de ninguém e **não
+emite nota de produto** de ninguém. O site é um caderno: anota quem vendeu o
+quê, por quanto, para quem — e, para quem é obrigado a emitir nota, **cobra a
+nota, não o imposto**. O "split payment" da reforma (a parcela de imposto
+que sai direto no pagamento) é feito pelo **banco**, não por mim; não ligo
+nem desligo.
+
+### O que fazer, em ordem
+
+1. **Meus próprios impostos (fora do site).** CNPJ; contador define o regime
+   (provável Simples, serviço de tecnologia); todo mês, uma **NFS-e** por
+   assinatura recebida + DAS. Zero código.
+
+2. **Saber quem é cada vendedor (no site).** No cadastro de quem vende:
+   **CPF obrigatório** e a pergunta **"Qual destes você tem?"** (não "você
+   emite nota?" — isso é pergunta de advogado; a resposta certa está na
+   gaveta da pessoa):
+   - **Nenhum** (só CPF) → agricultor/artesão informal. Não há nota a emitir
+     nem imposto novo sobre a venda dele. Fim.
+   - **MEI** → dispensado de emitir para pessoa física; emite se o comprador
+     pedir ou se o comprador for empresa.
+   - **Inscrição Estadual de produtor rural** (no Paraná, CAD/PRO) → emite
+     NFP-e; pode haver dispensa na venda direta ao consumidor (confirmar).
+   - **CNPJ** (cooperativa, empresa, agroindústria) → emite sempre.
+
+   O sistema deriva o perfil fiscal a partir do documento informado.
+   "Perecível" **não entra** na conta — a lei olha quem vende, para quem e
+   se a mercadoria cruza fronteira, não se o produto estraga.
+
+   **Por quê:** a LC 214/2025 (art. 22) só põe a plataforma para responder
+   **junto** com o vendedor quando ele **é obrigado a emitir nota e não
+   emite**. Logo, a proteção é saber quem é obrigado e não deixar esse
+   vendedor fechar a venda sem nota.
+
+3. **Exigir a nota de quem é obrigado (no site).** A nota não entra no
+   checkout (o comprador paga antes de o vendedor saber da venda). Entra
+   **depois**, no clique que corresponde ao momento legal da nota:
+   - entrega local / retirada → o vendedor não consegue marcar
+     **"entregue"** sem anexar a nota;
+   - Correios → não consegue marcar **"enviado"** (a nota viaja no pacote).
+
+   Quem é exigido: **CNPJ** e **produtor com IE** sempre; **MEI** só se o
+   comprador pediu (há um botão "quero nota fiscal", direito do comprador)
+   ou se o comprador é empresa; **informal** nunca — e informal não usa
+   Correios (mercadoria sem nota pode ser apreendida na estrada).
+
+   Nunca trava a entrega física nem o pagamento; trava o clique
+   administrativo que vem depois.
+
+   **O que o vendedor anexa — e o que o site nunca pede.** O vendedor emite
+   a nota **no sistema dele** (SEFAZ, app do MEI, sistema da coop), como já
+   faz. Toda nota eletrônica sai com uma **chave de acesso de 44 dígitos**,
+   impressa no DANFE/cupom e no PDF — é o "número" da nota em versão longa
+   (o número curto está dentro dela). É um identificador público, não um
+   segredo. No pedido ele cola essa chave e/ou anexa o PDF/foto. O site só
+   confere o óbvio na chave: 44 dígitos, estado = estado do vendedor,
+   documento do emitente = documento cadastrado. **O site nunca pede
+   certificado digital, senha da SEFAZ ou qualquer código de emissão** —
+   isso seria emitir em nome do vendedor, e aí a nota (e o problema) viraria
+   minha.
+
+4. **Guardar e poder exportar (no site).** Exportação por período:
+   vendedor, CPF/CNPJ, pedido, valor, data do pagamento, chave da nota.
+   **Por quê:** a mesma lei obriga plataformas a **informar** as operações
+   ao fisco mesmo sem dever imposto; o regulamento ainda não saiu, mas vai
+   pedir essa lista. Serve ao contador do vendedor também.
+
+5. **Dizer nos Termos (texto).** "Cada vendedor é responsável pelos próprios
+   tributos e pela emissão da nota fiscal. A plataforma não emite nota de
+   produto, não recolhe e não calcula imposto de vendas." É verdade — e ser
+   verdade é o que protege.
+
+### O que NÃO fazer
+
+- **Não emitir nota dos produtos** — viraria vendedora de tudo que passa no site.
+- **Não calcular nem "cobrar" imposto no checkout** — não sou fisco nem banco.
+- **Não tentar ligar o split payment** — é do banco do vendedor.
+- **Não reter dinheiro "para garantir o imposto"** — viraria intermediação
+  financeira, com outro mundo de obrigações.
+
+### Linha do tempo
+
+- **Agora:** nada muda. Piloto gratuito, sem CNPJ, vendedores informais.
+- **2027 (formalização):** CNPJ + contador + NFS-e (item 1); cadastro
+  "qual documento você tem?" e gate da nota em entregue/enviado (itens 2 e
+  3). Detalhe técnico em `PLANO_REDUCAO_EXPOSICAO_LEGAL.md` itens 2 e 6.
+- **Quando o regulamento sair:** exportação (item 4); eventual identificador
+  no QR, se o Bacen pedir.
+
+**Em uma frase:** cuido do meu imposto (assinatura), obrigo quem deve emitir
+nota a emitir, anoto tudo, e não encosto no imposto de mais ninguém.
+
 ## Open questions the meetings will answer
 
 Both roteiros already probe this before anything gets built:
@@ -100,5 +207,8 @@ Both roteiros already probe this before anything gets built:
       intermediary posture, NFS-e obligations, and LC 214/2025 platform
       liability **[contador]**
 - [ ] Build the fiscal-capability flag + NF attach + shipping gate (lean
-      version, pre-pilot)
+      version, pre-pilot) — detailed plan in
+      `PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md` (frentes A, B) + compra em
+      nome do grupo (frente C); guia de sprint em
+      `SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md`
 - [ ] Revisit D30 only on design-partner evidence, never on meeting enthusiasm

@@ -13,6 +13,13 @@ Table usuario [headercolor: #4B82B0] {
   website varchar(255)
   pix_key varchar(255)
   pix_key_type varchar(20)
+  cnpj varchar(18) [note: 'Cadastro fiscal ("qual destes você tem?"). Único parcial uq_usuario_cnpj.']
+  razao_social varchar(120)
+  mei boolean [note: 'CNPJ é MEI → perfil mei_dispensado_pf']
+  inscricao_estadual varchar(20) [note: 'IE de produtor rural (sem CNPJ → produtor_ie). Único parcial com a UF.']
+  inscricao_estadual_uf char(2)
+  perfil_fiscal varchar(24) [not null, default: 'nao_contribuinte', note: 'DERIVADO pelo FiscalService: nao_contribuinte | mei_dispensado_pf | produtor_ie | obrigado_sempre. Decide a trava da nota no pedido.']
+  perfil_fiscal_em timestamp(3) [note: 'NULL = ainda não respondeu o cadastro fiscal (grace).']
   efi_conta varchar(20) [note: 'Conta Efí do usuário — favorecido do split nativo Pix (split só entre contas Efí). NULL = repasse via ledger.']
   entrega_local_valor decimal(14,2) [note: 'Taxa fixa da entrega local feita pelo vendedor (0 = grátis; NULL = não oferece). Sem default: nasce NULL.']
   envio_correios boolean [not null, default: false, note: 'Vendedor aceita despachar pelos Correios (só produtos enviavel_correios).']
@@ -99,6 +106,12 @@ Table grupo [headercolor: #9B59B6] {
   id uuid [pk]
   username_slug varchar(100) [unique]
   cnpj varchar(18)
+  razao_social varchar(120) [note: 'Cadastro fiscal do grupo — mesma semântica do usuario. Compra em nome do grupo exige cnpj.']
+  mei boolean
+  inscricao_estadual varchar(20)
+  inscricao_estadual_uf char(2)
+  perfil_fiscal varchar(24) [not null, default: 'nao_contribuinte', note: 'DERIVADO: venda grupo-branded usa o perfil do grupo.']
+  perfil_fiscal_em timestamp(3)
   created_by uuid [ref: > usuario.id]
   created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
   pix_key varchar(255)
@@ -748,6 +761,23 @@ Table documento_imagem [headercolor: #2ECC71, note: 'Image-backed documents atta
 
   indexes {
     autorizacao_id [name: 'idx_documento_imagem_autorizacao']
+  }
+}
+
+Table cadastro_fiscal_historico [headercolor: #8e44ad, note: 'Histórico append-only do cadastro fiscal (usuário OU grupo): o que declarou e quando. Defesa da plataforma (LC 214/2025 art. 22). snapshot = documentos crus, nunca em DTO público.'] {
+  id uuid [pk]
+  usuario_id uuid [ref: > usuario.id, note: 'XOR com grupo_id (ck_cadastro_fiscal_alvo)']
+  grupo_id uuid [ref: > grupo.id]
+  de_perfil varchar(24)
+  para_perfil varchar(24) [not null]
+  snapshot jsonb [not null]
+  alterado_por uuid [not null, ref: > usuario.id]
+  ip varchar(45)
+  criado_em timestamp(3) [not null, default: `now()`]
+
+  indexes {
+    (usuario_id, criado_em) [name: 'idx_cadastro_fiscal_historico_usuario', note: 'Partial: WHERE usuario_id IS NOT NULL']
+    (grupo_id, criado_em) [name: 'idx_cadastro_fiscal_historico_grupo', note: 'Partial: WHERE grupo_id IS NOT NULL']
   }
 }
 

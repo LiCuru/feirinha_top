@@ -149,6 +149,16 @@ export const updateRecebimentoBody = Joi.object({
     'object.min': 'Ao menos um campo deve ser informado',
 });
 
+// Cadastro fiscal ("qual destes você tem?") — usuário e grupo compartilham o
+// mesmo body. Validação de DV e de combinação fica no FiscalService.
+export const cadastroFiscalBody = Joi.object({
+    cnpj: Joi.string().trim().max(18).allow('', null).optional(),
+    razao_social: Joi.string().trim().max(120).allow('', null).optional(),
+    mei: Joi.boolean().allow(null).optional(),
+    inscricao_estadual: Joi.string().trim().max(20).allow('', null).optional(),
+    inscricao_estadual_uf: Joi.string().trim().uppercase().length(2).allow('', null).optional(),
+});
+
 // ── Bodies — grupo ──────────────────────────────────────────────────────────
 const PIX_TYPES = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];
 

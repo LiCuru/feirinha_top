@@ -13,6 +13,7 @@ import { ProcessamentoService } from '../processamento/processamentoService';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { NotificacaoService } from './notificacaoService';
+import { FiscalService } from '../fiscal/fiscalService';
 
 // One variant offered for a listing — granularity + unit + price + initial
 // stock. The seller defines N of these when creating the listing; each becomes
@@ -333,7 +334,37 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
     };
 }
 
+/**
+ * Identidade fiscal pública do dono da venda (grupo se grupo-branded, senão o
+ * produtor): `vendedor_fiscal = { documento_exibicao, perfil_fiscal, razao_social,
+ * municipio }` — CNPJ formatado completo OU CPF mascarado; nunca CPF cru
+ * (LGPD). Alimenta a linha "Vendido por {nome} · {documento} · {município}".
+ */
+async function attachIdentidadeFiscal(items: any[]): Promise<any[]> {
+    if (items.length === 0) return items;
+    const uIds = items.filter((i) => !i.grupo_vendedor?.id).map((i) => i.usuario_vendedor_id);
+    const gIds = items.map((i) => i.grupo_vendedor?.id);
+    const [ident, entrega] = await Promise.all([
+        FiscalService.fetchIdentidadesPublicas(uIds, gIds),
+        fetchEntregaConfigs(uIds, gIds),
+    ]);
+    for (const it of items) {
+        const gid = it.grupo_vendedor?.id as string | undefined;
+        const id = gid ? ident.grupos.get(gid) : (it.usuario_vendedor_id ? ident.usuarios.get(it.usuario_vendedor_id) : undefined);
+        const cfg = gid ? entrega.grupos.get(gid) : (it.usuario_vendedor_id ? entrega.usuarios.get(it.usuario_vendedor_id) : undefined);
+        const o = cfg?.origem ?? null;
+        it.vendedor_fiscal = {
+            perfil_fiscal: id?.perfil_fiscal ?? 'nao_contribuinte',
+            documento_exibicao: id?.documento_exibicao ?? null,
+            razao_social: id?.razao_social ?? null,
+            municipio: o?.localidade ? `${o.localidade}${o.uf ? ` - ${o.uf}` : ''}` : null,
+        };
+    }
+    return items;
+}
+
 async function attachVendedorRatings(items: any[]): Promise<any[]> {
+    await attachIdentidadeFiscal(items);
     const map = await AvaliacaoVendedorService.getAggregatesMap(items.map((i) => i.usuario_vendedor_id));
     for (const it of items) {
         const agg = it.usuario_vendedor_id ? map.get(it.usuario_vendedor_id) : null;
@@ -444,6 +475,10 @@ export class ProdutoVendaService {
         // sairia da vitrine para todo mundo com localização definida e, se
         // alguém chegasse por link, o checkout recusaria. Barrar na publicação
         // é mais honesto do que publicar um anúncio invisível.
+        // Cadastro fiscal do DONO da venda (grupo se grupo-branded, senão o
+        // produtor): sem ele não se sabe se a venda exige nota. Gate
+        // desligável em dev (FISCAL_EXIGIR_CADASTRO=false).
+        await FiscalService.exigirCadastro(grupoId ? { grupoId } : { usuarioId: userId });
         const origem = await origemDoDono(grupoId ? null : userId, grupoId);
         if (!municipioResolvivel(origem)) {
             throw new ValidationError(

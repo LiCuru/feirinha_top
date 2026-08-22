@@ -21,6 +21,21 @@ CREATE TABLE usuario (
     website VARCHAR(255),
     pix_key VARCHAR(255),
     pix_key_type VARCHAR(20),
+    -- Cadastro fiscal do vendedor ("qual destes você tem?"): CNPJ (+ razão
+    -- social, + mei=true se for MEI) ou Inscrição Estadual de produtor rural
+    -- (+ UF). perfil_fiscal é DERIVADO pelo FiscalService (nunca editado à
+    -- mão): nao_contribuinte | mei_dispensado_pf | produtor_ie |
+    -- obrigado_sempre. perfil_fiscal_em NULL = ainda não respondeu (grace
+    -- para vendedores aprovados antes do cadastro existir). A plataforma não
+    -- emite nota nem pede credencial fiscal — só sabe quem é obrigado.
+    cnpj VARCHAR(18),
+    razao_social VARCHAR(120),
+    mei BOOLEAN,
+    inscricao_estadual VARCHAR(20),
+    inscricao_estadual_uf CHAR(2),
+    perfil_fiscal VARCHAR(24) NOT NULL DEFAULT 'nao_contribuinte'
+        CHECK (perfil_fiscal IN ('nao_contribuinte', 'mei_dispensado_pf', 'produtor_ie', 'obrigado_sempre')),
+    perfil_fiscal_em TIMESTAMP(3),
     -- Número da conta Efí do usuário — favorecido do split nativo Pix (o split
     -- da Efí só funciona entre contas Efí). NULL = repasse via ledger (o valor
     -- fica registrado em pagamento_pix.splits e é repassado manualmente).
@@ -164,6 +179,16 @@ CREATE TABLE grupo (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     username_slug VARCHAR(100) UNIQUE,
     cnpj VARCHAR(18),
+    -- Cadastro fiscal do grupo — mesma semântica das colunas do usuario. O
+    -- grupo é o veículo de CNPJ: venda grupo-branded usa o perfil do grupo;
+    -- compra em nome do grupo exige cnpj.
+    razao_social VARCHAR(120),
+    mei BOOLEAN,
+    inscricao_estadual VARCHAR(20),
+    inscricao_estadual_uf CHAR(2),
+    perfil_fiscal VARCHAR(24) NOT NULL DEFAULT 'nao_contribuinte'
+        CHECK (perfil_fiscal IN ('nao_contribuinte', 'mei_dispensado_pf', 'produtor_ie', 'obrigado_sempre')),
+    perfil_fiscal_em TIMESTAMP(3),
     created_by UUID,
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
     pix_key VARCHAR(255),
@@ -1405,6 +1430,40 @@ CREATE INDEX idx_usuario_vendedor_autorizacao_pending
 
 COMMENT ON TABLE usuario_vendedor_autorizacao IS 'Fila de aprovação manual de vendedores (Tier 0). Última linha aprovada = vendedor autorizado a anunciar.';
 COMMENT ON COLUMN usuario_vendedor_autorizacao.status IS 'pendente → aprovada/rejeitada/revogada. Última linha aprovada = autorização ativa.';
+
+-- cadastro_fiscal_historico
+-- Histórico append-only do cadastro fiscal (usuário OU grupo): "o que declarou
+-- e quando". É a defesa da plataforma quando um vendedor mente sobre o
+-- próprio status (LC 214/2025 art. 22 — a plataforma responde junto só com
+-- contribuinte que não emite; saber quem é contribuinte é o que a protege).
+-- snapshot = documentos como foram gravados (crus — é registro interno,
+-- nunca sai em DTO público).
+CREATE TABLE cadastro_fiscal_historico (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID,
+    grupo_id UUID,
+    de_perfil VARCHAR(24),
+    para_perfil VARCHAR(24) NOT NULL,
+    snapshot JSONB NOT NULL,
+    alterado_por UUID NOT NULL,
+    ip VARCHAR(45),
+    criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_cadastro_fiscal_alvo CHECK ((usuario_id IS NULL) <> (grupo_id IS NULL))
+);
+
+CREATE INDEX idx_cadastro_fiscal_historico_usuario
+    ON cadastro_fiscal_historico (usuario_id, criado_em DESC)
+    WHERE usuario_id IS NOT NULL;
+CREATE INDEX idx_cadastro_fiscal_historico_grupo
+    ON cadastro_fiscal_historico (grupo_id, criado_em DESC)
+    WHERE grupo_id IS NOT NULL;
+
+-- Unicidade dos documentos fiscais (parciais: NULL é "não informou").
+CREATE UNIQUE INDEX uq_usuario_cpf ON usuario (cpf) WHERE cpf IS NOT NULL;
+CREATE UNIQUE INDEX uq_usuario_cnpj ON usuario (cnpj) WHERE cnpj IS NOT NULL;
+CREATE UNIQUE INDEX uq_usuario_ie ON usuario (inscricao_estadual_uf, inscricao_estadual) WHERE inscricao_estadual IS NOT NULL;
+CREATE UNIQUE INDEX uq_grupo_cnpj ON grupo (cnpj) WHERE cnpj IS NOT NULL;
+CREATE UNIQUE INDEX uq_grupo_ie ON grupo (inscricao_estadual_uf, inscricao_estadual) WHERE inscricao_estadual IS NOT NULL;
 
 -- grupo_vendedor_autorizacao
 -- Autorização de venda do GRUPO — o análogo grupo-level da fila acima: o DONO
@@ -3710,6 +3769,25 @@ ADD CONSTRAINT fk_vendedor_autorizacao_reviewer
     FOREIGN KEY (reviewed_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
+
+-- cadastro_fiscal_historico FKs (histórico append-only do cadastro fiscal)
+ALTER TABLE cadastro_fiscal_historico
+ADD CONSTRAINT fk_cadastro_fiscal_usuario
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE cadastro_fiscal_historico
+ADD CONSTRAINT fk_cadastro_fiscal_grupo
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE cadastro_fiscal_historico
+ADD CONSTRAINT fk_cadastro_fiscal_ator
+    FOREIGN KEY (alterado_por)
+    REFERENCES usuario(id)
+    ON DELETE RESTRICT;
 
 -- vendedor_documento_imagem FKs
 ALTER TABLE vendedor_documento_imagem

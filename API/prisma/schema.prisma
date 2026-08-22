@@ -27,6 +27,16 @@ model Usuario {
   website                      String?   @db.VarChar(255)
   pix_key                      String?   @db.VarChar(255)
   pix_key_type                 String?   @db.VarChar(20)
+  // Cadastro fiscal ("qual destes você tem?"). perfil_fiscal é DERIVADO pelo
+  // FiscalService — nunca editado à mão. Índices únicos parciais (cpf, cnpj,
+  // uf+ie) vivem só no SQL (Prisma não expressa WHERE).
+  cnpj                         String?   @db.VarChar(18)
+  razao_social                 String?   @db.VarChar(120)
+  mei                          Boolean?
+  inscricao_estadual           String?   @db.VarChar(20)
+  inscricao_estadual_uf        String?   @db.Char(2)
+  perfil_fiscal                String    @default("nao_contribuinte") @db.VarChar(24)
+  perfil_fiscal_em             DateTime? @db.Timestamp(3)
   // Conta Efí do usuário — favorecido do split nativo Pix (o split da Efí só
   // funciona entre contas Efí). NULL = repasse via ledger.
   efi_conta                    String?   @db.VarChar(20)
@@ -199,6 +209,7 @@ model Usuario {
   // Seed-seller authorization queue (Lei 10.711/2003)
   sementes_autorizacoes_requested      UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
   sementes_autorizacoes_reviewed       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
+  cadastro_fiscal_historico            CadastroFiscalHistorico[]          @relation("CadastroFiscalUsuario")
   vendedor_autorizacoes_requested      UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoRequester")
   vendedor_autorizacoes_reviewed       UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoReviewer")
   grupo_vendedor_autorizacoes_requested GrupoVendedorAutorizacao[]        @relation("GrupoVendedorAutorizacaoRequester")
@@ -824,6 +835,13 @@ model Grupo {
   id            String   @id @default(uuid()) @db.Uuid
   username_slug String?  @unique @db.VarChar(100)
   cnpj          String?  @db.VarChar(18)
+  // Cadastro fiscal do grupo — mesma semântica do Usuario. Único parcial no SQL.
+  razao_social          String?   @db.VarChar(120)
+  mei                   Boolean?
+  inscricao_estadual    String?   @db.VarChar(20)
+  inscricao_estadual_uf String?   @db.Char(2)
+  perfil_fiscal         String    @default("nao_contribuinte") @db.VarChar(24)
+  perfil_fiscal_em      DateTime? @db.Timestamp(3)
   created_by    String?  @db.Uuid
   created_at    DateTime @default(now()) @db.Timestamp(3)
   pix_key       String?  @db.VarChar(255)
@@ -851,6 +869,7 @@ model Grupo {
 
   // Relations
   criador               Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
+  cadastro_fiscal_historico CadastroFiscalHistorico[] @relation("CadastroFiscalGrupo")
   grupo_nomes           GrupoNome[]
   vendedor_autorizacoes GrupoVendedorAutorizacao[]
   repasse_lotes         GrupoRepasseLote[]         @relation("GrupoRepasseLoteGrupo")
@@ -1499,6 +1518,27 @@ model DocumentoImagem {
 // UsuarioSementesAutorizacao — que segue sendo a fila ESPECÍFICA de sementes
 // crioulas (Tier 2, categoria restrita). "Está aprovado?" = última linha por
 // submitted_at com status='aprovada'.
+// Histórico append-only do cadastro fiscal (usuário OU grupo): o que declarou
+// e quando. snapshot = documentos crus; alterado_por é FK no banco sem relação.
+model CadastroFiscalHistorico {
+  id           String   @id @default(uuid()) @db.Uuid
+  usuario_id   String?  @db.Uuid
+  grupo_id     String?  @db.Uuid
+  de_perfil    String?  @db.VarChar(24)
+  para_perfil  String   @db.VarChar(24)
+  snapshot     Json
+  alterado_por String   @db.Uuid
+  ip           String?  @db.VarChar(45)
+  criado_em    DateTime @default(now()) @db.Timestamp(3)
+
+  usuario Usuario? @relation("CadastroFiscalUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  grupo   Grupo?   @relation("CadastroFiscalGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id, criado_em(sort: Desc)])
+  @@index([grupo_id, criado_em(sort: Desc)])
+  @@map("cadastro_fiscal_historico")
+}
+
 model UsuarioVendedorAutorizacao {
   id               String    @id @default(uuid()) @db.Uuid
   usuario_id       String    @db.Uuid

@@ -22,8 +22,10 @@
 // SEFAZ; só registra a chave (44 dígitos) e/ou o arquivo da nota emitida fora.
 // Base: LC 214/2025 art. 22; docs/NOTA_FISCAL.md; docs/PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md.
 
-import { ValidationError } from '../../middleware/errorHandler';
-import { isValidCnpj, isValidIE, isUF, somenteDigitos } from './documentos';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../prismaClient';
+import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
+import { isValidCnpj, isValidIE, isUF, somenteDigitos, formatarCnpj, mascararCpf } from './documentos';
 
 export const PERFIS_FISCAIS = ['nao_contribuinte', 'mei_dispensado_pf', 'produtor_ie', 'obrigado_sempre'] as const;
 export type PerfilFiscal = (typeof PERFIS_FISCAIS)[number];
@@ -38,6 +40,13 @@ export interface DocumentosFiscais {
     inscricaoEstadual?: string | null;
     inscricaoEstadualUf?: string | null;
     razaoSocial?: string | null;
+}
+
+export interface IdentidadeFiscalPublica {
+    perfil_fiscal: string;
+    /** "CNPJ 11.222.333/0001-81" | "CPF ***.456.789-**" | null */
+    documento_exibicao: string | null;
+    razao_social: string | null;
 }
 
 export type MotivoNota = 'correios' | 'perfil' | 'solicitada' | 'comprador_cnpj' | null;
@@ -132,5 +141,198 @@ export class FiscalService {
             case 'perfil': return 'Anexe a nota fiscal antes de marcar como entregue';
             default: return '';
         }
+    }
+
+    // ── Com banco ────────────────────────────────────────────────────────────
+
+    /** O gate de cadastro pode ser desligado em dev (default: exigido) — mesmo padrão de MARKETPLACE_EXIGIR_VENDEDOR_APROVADO. */
+    static cadastroExigido(): boolean {
+        return process.env.FISCAL_EXIGIR_CADASTRO !== 'false';
+    }
+
+    /** Fim do período de grace (FISCAL_GRACE_ATE=YYYY-MM-DD) ou null. */
+    static graceAte(): Date | null {
+        const raw = (process.env.FISCAL_GRACE_ATE ?? '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+        const d = new Date(`${raw}T23:59:59.999-03:00`);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+
+    /**
+     * Grava o cadastro fiscal de um usuário OU de um grupo: valida e normaliza
+     * os documentos, deriva o perfil e registra uma linha no histórico
+     * append-only (snapshot = documentos crus). Unicidade de CNPJ/IE/CPF é dos
+     * índices parciais do banco — a violação vira ValidationError legível.
+     */
+    static async atualizarCadastro(
+        alvo: { usuarioId?: string | null; grupoId?: string | null },
+        docs: DocumentosFiscais,
+        atorId: string,
+        ip: string | null = null,
+    ) {
+        if (!!alvo.usuarioId === !!alvo.grupoId) throw new ValidationError('Informe usuário OU grupo');
+        const norm = this.normalizarDocumentos(docs);
+        const snapshot = {
+            cnpj: norm.cnpj, razao_social: norm.razao_social, mei: norm.mei,
+            inscricao_estadual: norm.inscricao_estadual, inscricao_estadual_uf: norm.inscricao_estadual_uf,
+        };
+        try {
+            await prisma.$transaction(async (tx) => {
+                const agora = new Date();
+                if (alvo.usuarioId) {
+                    const atual = await tx.usuario.findUnique({ where: { id: alvo.usuarioId }, select: { perfil_fiscal: true, perfil_fiscal_em: true } });
+                    if (!atual) throw new NotFoundError('Usuário');
+                    await tx.usuario.update({ where: { id: alvo.usuarioId }, data: { ...norm, perfil_fiscal_em: agora } });
+                    await tx.cadastroFiscalHistorico.create({
+                        data: {
+                            usuario_id: alvo.usuarioId,
+                            de_perfil: atual.perfil_fiscal_em ? atual.perfil_fiscal : null,
+                            para_perfil: norm.perfil_fiscal,
+                            snapshot, alterado_por: atorId, ip,
+                        },
+                    });
+                } else {
+                    const atual = await tx.grupo.findUnique({ where: { id: alvo.grupoId! }, select: { perfil_fiscal: true, perfil_fiscal_em: true } });
+                    if (!atual) throw new NotFoundError('Grupo');
+                    await tx.grupo.update({ where: { id: alvo.grupoId! }, data: { ...norm, perfil_fiscal_em: agora } });
+                    await tx.cadastroFiscalHistorico.create({
+                        data: {
+                            grupo_id: alvo.grupoId!,
+                            de_perfil: atual.perfil_fiscal_em ? atual.perfil_fiscal : null,
+                            para_perfil: norm.perfil_fiscal,
+                            snapshot, alterado_por: atorId, ip,
+                        },
+                    });
+                }
+            });
+        } catch (e) {
+            if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+                const alvoStr = String((e.meta as any)?.target ?? '');
+                const campo = /cnpj/.test(alvoStr) ? 'CNPJ' : /ie|inscricao/.test(alvoStr) ? 'Inscrição Estadual' : 'Documento';
+                throw new ValidationError(`${campo} já cadastrado em outra conta`);
+            }
+            throw e;
+        }
+        return this.getCadastro(alvo, { cru: true });
+    }
+
+    /**
+     * Cadastro fiscal de um alvo. `cru: true` devolve os documentos inteiros
+     * (dono/gestor); senão mascarados (CNPJ formatado é público; IE parcial).
+     */
+    static async getCadastro(alvo: { usuarioId?: string | null; grupoId?: string | null }, opts: { cru?: boolean } = {}) {
+        const select = {
+            cnpj: true, razao_social: true, mei: true, inscricao_estadual: true,
+            inscricao_estadual_uf: true, perfil_fiscal: true, perfil_fiscal_em: true,
+        } as const;
+        const row = alvo.usuarioId
+            ? await prisma.usuario.findUnique({ where: { id: alvo.usuarioId }, select })
+            : await prisma.grupo.findUnique({ where: { id: alvo.grupoId! }, select });
+        if (!row) throw new NotFoundError(alvo.usuarioId ? 'Usuário' : 'Grupo');
+        const ie = row.inscricao_estadual;
+        return {
+            perfil_fiscal: row.perfil_fiscal,
+            perfil_fiscal_em: row.perfil_fiscal_em,
+            respondido: row.perfil_fiscal_em != null,
+            cnpj: row.cnpj ? formatarCnpj(row.cnpj) : null,
+            razao_social: row.razao_social,
+            mei: row.mei,
+            inscricao_estadual: ie ? (opts.cru ? ie : `${'*'.repeat(Math.max(ie.length - 4, 0))}${ie.slice(-4)}`) : null,
+            inscricao_estadual_uf: row.inscricao_estadual_uf,
+            grace_ate: this.graceAte(),
+            cadastro_exigido: this.cadastroExigido(),
+        };
+    }
+
+    /**
+     * Exige que o alvo tenha respondido o cadastro fiscal. Passa quando:
+     *   - o gate está desligado (FISCAL_EXIGIR_CADASTRO=false);
+     *   - perfil_fiscal_em != null;
+     *   - período de grace: hoje ≤ FISCAL_GRACE_ATE e o alvo já tinha
+     *     autorização de vendedor aprovada antes dessa data.
+     */
+    static async exigirCadastro(alvo: { usuarioId?: string | null; grupoId?: string | null }): Promise<void> {
+        if (!this.cadastroExigido()) return;
+        const row = alvo.usuarioId
+            ? await prisma.usuario.findUnique({ where: { id: alvo.usuarioId }, select: { perfil_fiscal_em: true } })
+            : await prisma.grupo.findUnique({ where: { id: alvo.grupoId! }, select: { perfil_fiscal_em: true } });
+        if (!row) throw new NotFoundError(alvo.usuarioId ? 'Usuário' : 'Grupo');
+        if (row.perfil_fiscal_em) return;
+        const grace = this.graceAte();
+        if (grace && new Date() <= grace) {
+            const aprovada = alvo.usuarioId
+                ? await prisma.usuarioVendedorAutorizacao.findFirst({
+                    where: { usuario_id: alvo.usuarioId, status: 'aprovada', reviewed_at: { lte: grace } }, select: { id: true } })
+                : await prisma.grupoVendedorAutorizacao.findFirst({
+                    where: { grupo_id: alvo.grupoId!, status: 'aprovada', reviewed_at: { lte: grace } }, select: { id: true } });
+            if (aprovada) return;
+        }
+        throw new ValidationError(
+            alvo.usuarioId
+                ? 'Responda o cadastro fiscal no seu perfil ("Qual destes você tem?") antes de continuar'
+                : 'Responda o cadastro fiscal do grupo antes de continuar',
+        );
+    }
+
+    /** Correios exige emitir nota: além do cadastro respondido, perfil ≠ nao_contribuinte. */
+    static async exigirPerfilParaCorreios(alvo: { usuarioId?: string | null; grupoId?: string | null }): Promise<void> {
+        await this.exigirCadastro(alvo);
+        if (!this.cadastroExigido()) return;
+        const row = alvo.usuarioId
+            ? await prisma.usuario.findUnique({ where: { id: alvo.usuarioId }, select: { perfil_fiscal: true } })
+            : await prisma.grupo.findUnique({ where: { id: alvo.grupoId! }, select: { perfil_fiscal: true } });
+        if (row?.perfil_fiscal === 'nao_contribuinte') {
+            throw new ForbiddenError('Envio pelos Correios exige emitir nota fiscal — cadastre um CNPJ ou Inscrição Estadual de produtor');
+        }
+    }
+
+    /**
+     * Identidade fiscal PÚBLICA de um conjunto de donos de venda (usuários e
+     * grupos), em lote: `documento_exibicao` = CNPJ formatado completo OU CPF
+     * mascarado (`***.456.789-**`) — nunca CPF cru em JSON público.
+     */
+    static async fetchIdentidadesPublicas(
+        userIds: (string | null | undefined)[],
+        grupoIds: (string | null | undefined)[],
+    ): Promise<{ usuarios: Map<string, IdentidadeFiscalPublica>; grupos: Map<string, IdentidadeFiscalPublica> }> {
+        const uIds = [...new Set(userIds.filter((x): x is string => !!x))];
+        const gIds = [...new Set(grupoIds.filter((x): x is string => !!x))];
+        const [us, gs] = await Promise.all([
+            uIds.length ? prisma.usuario.findMany({ where: { id: { in: uIds } }, select: { id: true, cpf: true, cnpj: true, razao_social: true, perfil_fiscal: true } }) : [],
+            gIds.length ? prisma.grupo.findMany({ where: { id: { in: gIds } }, select: { id: true, cnpj: true, razao_social: true, perfil_fiscal: true } }) : [],
+        ]);
+        const usuarios = new Map<string, IdentidadeFiscalPublica>();
+        for (const u of us) {
+            usuarios.set(u.id, {
+                perfil_fiscal: u.perfil_fiscal,
+                documento_exibicao: u.cnpj ? `CNPJ ${formatarCnpj(u.cnpj)}` : (mascararCpf(u.cpf) ? `CPF ${mascararCpf(u.cpf)}` : null),
+                razao_social: u.razao_social,
+            });
+        }
+        const grupos = new Map<string, IdentidadeFiscalPublica>();
+        for (const g of gs) {
+            grupos.set(g.id, {
+                perfil_fiscal: g.perfil_fiscal,
+                documento_exibicao: g.cnpj ? `CNPJ ${formatarCnpj(g.cnpj)}` : null,
+                razao_social: g.razao_social,
+            });
+        }
+        return { usuarios, grupos };
+    }
+
+    /** Documento e perfil MASCARADOS de um usuário — fila de moderação. */
+    static async resumoModeracao(userId: string) {
+        const { usuarios } = await this.fetchIdentidadesPublicas([userId], []);
+        const u = await prisma.usuario.findUnique({ where: { id: userId }, select: { inscricao_estadual: true, inscricao_estadual_uf: true, mei: true, perfil_fiscal_em: true } });
+        const ident = usuarios.get(userId);
+        return {
+            perfil_fiscal: ident?.perfil_fiscal ?? 'nao_contribuinte',
+            respondido: !!u?.perfil_fiscal_em,
+            documento_exibicao: ident?.documento_exibicao ?? null,
+            razao_social: ident?.razao_social ?? null,
+            mei: u?.mei ?? null,
+            inscricao_estadual: u?.inscricao_estadual ? `${'*'.repeat(Math.max(u.inscricao_estadual.length - 4, 0))}${u.inscricao_estadual.slice(-4)}` : null,
+            inscricao_estadual_uf: u?.inscricao_estadual_uf ?? null,
+        };
     }
 }

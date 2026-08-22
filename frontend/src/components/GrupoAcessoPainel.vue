@@ -120,7 +120,13 @@ import { acessoDe, rotuloFuncionalidade, ENTREGA_FUNCIONALIDADES, type Funcional
  */
 type Superficie = 'produtos' | 'producao' | 'financeiro' | 'entregas' | 'entregas-historico' | 'compras'
 
-const props = defineProps<{ funcionalidade: Superficie; titulo?: string }>()
+/**
+ * `grupoId` / `grupoNome` / `nivel`: fora da lente (o checkout "Comprar como
+ * grupo" acontece no contexto pessoal) o painel não pode ler a lente nem
+ * `acessoDe` — o chamador diz de que grupo se trata e qual o nível da pessoa.
+ * Sob a lente os três ficam vazios e tudo vem de GrupoContexto/GrupoPermissoes.
+ */
+const props = defineProps<{ funcionalidade: Superficie; titulo?: string; grupoId?: string | null; grupoNome?: string | null; nivel?: NivelAcesso }>()
 const message = useMessage()
 
 const loading = ref(false)
@@ -129,10 +135,12 @@ const jaPedido = ref(false)
 const gestores = ref<{ id: string; nome: string }[]>([])
 const vendaStatus = ref<{ autorizado: boolean; ultima: { status: string } | null } | null>(null)
 
-const nomeGrupo = computed(() => grupoContexto.value?.nome ?? 'O grupo')
+const grupoIdAtivo = computed(() => props.grupoId ?? grupoContexto.value?.id ?? null)
+const nomeGrupo = computed(() => props.grupoNome ?? grupoContexto.value?.nome ?? 'O grupo')
 /** What the API knows this surface as (the histórico knocks on `entregas`). */
 const funcionalidadeApi = computed(() => props.funcionalidade === 'entregas-historico' ? 'entregas' : props.funcionalidade)
 const nivel = computed<NivelAcesso>(() => {
+  if (props.grupoId) return props.nivel ?? null
   if (props.funcionalidade !== 'entregas' && props.funcionalidade !== 'entregas-historico') return acessoDe(props.funcionalidade as Funcionalidade)
   const niveis = Object.values(ENTREGA_FUNCIONALIDADES).map((f) => acessoDe(f))
   return niveis.includes('gerenciar') ? 'gerenciar' : niveis.includes('visualizar') ? 'visualizar' : null
@@ -175,7 +183,7 @@ const verboGerenciar = computed(() =>
 )
 
 async function carregar() {
-  const gid = grupoContexto.value?.id
+  const gid = grupoIdAtivo.value
   if (!gid) return
   loading.value = true
   try {
@@ -200,7 +208,7 @@ async function carregar() {
 }
 
 async function pedir() {
-  const gid = grupoContexto.value?.id
+  const gid = grupoIdAtivo.value
   if (!gid) return
   pedindo.value = true
   try {
@@ -214,7 +222,7 @@ async function pedir() {
 }
 
 onMounted(() => { void carregar() })
-watch(() => grupoContexto.value?.id, () => { void carregar() })
+watch(grupoIdAtivo, () => { void carregar() })
 </script>
 
 <style scoped>

@@ -165,17 +165,28 @@ export class GrupoService {
             },
         });
 
-        return grupos.map((g) => ({
-            id: g.id,
-            username_slug: g.username_slug,
-            cnpj: g.cnpj,
-            created_by: g.created_by,
-            created_at: g.created_at,
-            pix_key: g.pix_key,
-            pix_key_type: g.pix_key_type,
-            is_vendedor: g.is_vendedor,
-            nome: g.grupo_nomes[0]?.nome ?? null,
-            is_creator: g.created_by === usuarioId,
+        // Nível em `compras` e se pode editar o perfil do grupo: o seletor
+        // "Comprar como" do checkout precisa saber, por grupo, se a pessoa
+        // pode fechar pedido em nome dele (compras/gerenciar), só ver
+        // (visualizar) ou nada — sem uma chamada por grupo. Poucos grupos por
+        // pessoa; duas consultas por grupo é barato.
+        return Promise.all(grupos.map(async (g) => {
+            const gerenciar = await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'gerenciar');
+            const visualizar = gerenciar || await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'visualizar');
+            return {
+                id: g.id,
+                username_slug: g.username_slug,
+                cnpj: g.cnpj,
+                created_by: g.created_by,
+                created_at: g.created_at,
+                pix_key: g.pix_key,
+                pix_key_type: g.pix_key_type,
+                is_vendedor: g.is_vendedor,
+                nome: g.grupo_nomes[0]?.nome ?? null,
+                is_creator: g.created_by === usuarioId,
+                compras_acesso: (gerenciar ? 'gerenciar' : visualizar ? 'visualizar' : null) as 'gerenciar' | 'visualizar' | null,
+                perfil_gerenciar: await GrupoAuthService.canManage(usuarioId, g.id),
+            };
         }));
     }
 

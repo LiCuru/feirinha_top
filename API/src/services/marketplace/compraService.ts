@@ -1952,7 +1952,7 @@ export class CompraService {
             throw new ForbiddenError(
                 c.grupo_comprador_id
                     ? (nivel === 'gerenciar' ? 'Você não tem permissão para agir nas compras deste grupo' : 'Você não tem acesso às compras deste grupo')
-                    : 'Sem permissão',
+                    : 'Apenas o comprador pode fazer isso',
             );
         }
     }

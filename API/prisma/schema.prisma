@@ -317,6 +317,9 @@ model Sessao {
   id               String    @id @default(uuid()) @db.Uuid
   usuario_id       String    @db.Uuid
   token            String    @unique @db.VarChar(255)
+  // Chave de busca (SHA-256 do token apimentado), não o segredo — evita
+  // argon2.verify contra todas as sessões ativas por requisição.
+  token_lookup     String?   @db.Char(64)
   expires_at       DateTime  @db.Timestamp(3)
   created_at       DateTime  @default(now()) @db.Timestamp(3)
   last_used_at     DateTime? @db.Timestamp(3)

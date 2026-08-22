@@ -547,6 +547,21 @@
                 </n-icon>
               </template>
             </n-tab-pane>
+            <!-- Lente: "Compras do grupo" — as compras feitas EM NOME do grupo
+                 (CNPJ). Porta sempre visível (sem compras/visualizar abre no
+                 painel trancado). Fica na barra do lado Venda porque, sob a
+                 lente, o rodapé "Comprar como eu" sai da lente — sem esta
+                 aba a lista não tinha porta. -->
+            <n-tab-pane v-if="grupoContexto" name="compras-grupo">
+              <template #tab>
+                <n-icon :size="20" title="Compras do grupo" style="vertical-align: middle;">
+                  <!-- Material "store" (prédio com toldo): o grupo como comprador. -->
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M12,18H6V14H12M21,14V12L20,7H4L3,12V14H4V20H14V14H18V20H20V14M20,4H4V6H20V4Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
         </Teleport>
 
@@ -4644,10 +4659,18 @@ async function copiar(text: string | null) {
 /** Silent loader for the buyer's orders — used both by the "Minhas compras" */
 /** view switch and on mount (so `comprouProduto` works on the listing grid */
 /** immediately, without waiting for the user to open the orders tab). */
+// Sequência da última chamada: montagem + deep-link (+ troca de lente) podem
+// disparar duas cargas — só a mais recente escreve em `compras`, senão a
+// resposta atrasada (de outra lente) sobrescreve a certa.
+let comprasSeq = 0
 async function loadMinhasCompras() {
+  const seq = ++comprasSeq
   loadingPedidos.value = true
-  try { const r = await api.get('/auth/compras/minhas'); compras.value = r.ok ? await r.json() : [] }
-  finally { loadingPedidos.value = false }
+  try {
+    const r = await api.get('/auth/compras/minhas')
+    if (seq !== comprasSeq) return
+    compras.value = r.ok ? await r.json() : []
+  } finally { if (seq === comprasSeq) loadingPedidos.value = false }
 }
 async function irMinhasCompras() {
   comprarView.value = 'compras'
@@ -4726,7 +4749,8 @@ function onComprarViewChange(name: string | number) {
  * already set the view and fetch their respective list, so we just dispatch.
  */
 function onVenderViewChange(name: string | number) {
-  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico'
+  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico' | 'compras-grupo'
+  if (v === 'compras-grupo') { irComprasDoGrupo(); return }
   if (v === 'vendas') irMinhasVendas()
   else if (v === 'aprovar') irAprovarAnuncios()
   else if (v === 'entregas') irEntregas()
@@ -6462,6 +6486,16 @@ function setModo(m: 'comprar' | 'vender') {
  * themselves: clear the lens (App reacts to the store) and open the
  * storefront as them. The group is never the buyer.
  */
+/** Lente → "Compras do grupo": a lista das compras em nome do grupo (modo
+ *  comprar sob a lente). A aba da barra Venda é a porta; o conteúdo decide
+ *  pelo grant (painel trancado sem compras/visualizar). */
+function irComprasDoGrupo() {
+  modo.value = 'comprar'
+  comprarView.value = 'compras'
+  void loadMinhasCompras()
+  pushTabHistory()
+}
+
 function comprarComoEu() {
   setGrupoContexto(null)
   aplicarModo('comprar')

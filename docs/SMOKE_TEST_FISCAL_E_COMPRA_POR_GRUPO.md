@@ -324,16 +324,21 @@ só sob a lente). **Corrigidos na hora:**
 
 **Anotados, não corrigidos:**
 
-10. `GET /auth/compras/minhas` com 71 pedidos leva **5,4 s** (`toCompra` faz
-    consultas por pedido; `arrependimentoDe` acrescentou 2). Vale um batch.
+10. ~~`GET /auth/compras/minhas` com 71 pedidos leva 5,4 s~~ **Corrigido**: a
+    listagem em si era 0,16 s — o custo era o `sessionAuth`, que rodava
+    `argon2.verify` contra **todas** as sessões ativas a cada requisição (97
+    sessões ≈ 1,5 s fixos em qualquer endpoint autenticado). Agora `sessao`
+    tem `token_lookup` (SHA-256 do token apimentado; o Argon2 continua sendo o
+    segredo) e só a candidata é verificada; sessões antigas (lookup NULL)
+    seguem pelo caminho lento até expirar. De quebra, `toCompra` ganhou um
+    contexto em lote para as listas. Resultado: `/auth/grupos` 1,5 s → 0,27 s;
+    `compras/minhas` 5,4 s → 0,7–1,0 s (490 KB, 71 pedidos).
 11. Card da feirinha mostra só o documento (CNPJ / CPF mascarado), sem o
     rótulo do perfil ("MEI", "produtor com IE").
-12. "Compras do grupo" sob a lente não tem porta visível — só por
-    `?aba=compras` (o rodapé "Comprar como eu" sai da lente). Precisa de uma
-    aba/atalho na barra da lente.
-13. Corrida ao abrir "Compras do grupo": duas chamadas a `/auth/compras/minhas`
-    (montagem + deep-link) e a última vence — às vezes mostra "nenhuma compra"
-    por alguns segundos.
+12. ~~"Compras do grupo" sob a lente sem porta visível~~ **Corrigido**: aba
+    "Compras do grupo" (ícone de loja) na barra do lado Venda, só sob a lente.
+13. ~~Corrida ao abrir "Compras do grupo"~~ **Corrigido**: só a última chamada
+    a `/auth/compras/minhas` escreve na lista.
 14. Reiniciar a API desloga o navegador (sessão não sobrevive ao restart no
     dev) — confirmar se é esperado.
 15. Form de cadastro fiscal mostra "Nenhum" marcado enquanto o perfil carrega

@@ -88,6 +88,7 @@ Table sessao [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid [not null]
   token varchar(255) [not null, unique]
+  token_lookup char(64) [note: 'SHA-256 do token apimentado — chave de BUSCA (não o segredo) para achar a sessão candidata sem argon2.verify em todas. NULL = sessão antiga (caminho lento).']
   expires_at timestamp(3) [not null]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   last_used_at timestamp(3)

@@ -277,7 +277,52 @@ function notaFiscalDto(c: any) {
     };
 }
 
-async function toCompra(c: any) {
+/**
+ * Contexto pré-carregado para montar MUITOS pedidos de uma vez (listas):
+ * em vez de ~6 consultas por pedido (produtor de cada item, perfis, grupos,
+ * perecível, mime do comprovante), uma consulta por tabela para a lista
+ * inteira. `toCompra` sem contexto (pedido avulso) continua consultando.
+ */
+interface CompraCtx {
+    sellerByPost: Map<string, string | null>;
+    perfis: Map<string, any>;
+    grupos: Map<string, any>;
+    naoPerecivel: Map<string, boolean>;
+    imagemMime: Map<string, string | null>;
+}
+
+async function buildCompraCtx(rows: any[]): Promise<CompraCtx> {
+    const postIds = [...new Set(rows.flatMap((c) => ((c.itens ?? []) as any[]).map((i) => i.post_id)).filter(Boolean))];
+    const posts = postIds.length
+        ? await prisma.produtoVenda.findMany({ where: { id: { in: postIds } }, select: { id: true, usuario_vendedor_id: true, perecivel: true } })
+        : [];
+    const sellerByPost = new Map<string, string | null>(posts.map((p) => [p.id, p.usuario_vendedor_id]));
+    const perecivelByPost = new Map<string, boolean>(posts.map((p) => [p.id, p.perecivel]));
+    const naoPerecivel = new Map<string, boolean>();
+    for (const c of rows) {
+        naoPerecivel.set(c.id, ((c.itens ?? []) as any[]).some((i) => perecivelByPost.get(i.post_id) === false));
+    }
+    const userIds: (string | null | undefined)[] = [];
+    const grupoIds: (string | null | undefined)[] = [];
+    for (const c of rows) {
+        userIds.push(c.usuario_comprador_id, c.usuario_vendedor_id);
+        for (const e of c.eventos ?? []) userIds.push(e.ator_id);
+        for (const i of c.itens ?? []) userIds.push(sellerByPost.get(i.post_id));
+        const spRaw: any = c.pagamento?.splits ?? null;
+        const prods: any[] = Array.isArray(spRaw?.produtores) ? spRaw.produtores : spRaw?.produtor?.id ? [spRaw.produtor] : [];
+        for (const p of prods) userIds.push(p.id);
+        grupoIds.push(c.grupo_vendedor_id, c.grupo_comprador_id);
+    }
+    const imagemIds = [...new Set(rows.map((c) => c.reembolso_comprovante_imagem_id).filter(Boolean))] as string[];
+    const [perfis, grupos, imagens] = await Promise.all([
+        fetchUserProfiles(userIds),
+        fetchGrupoRefs(grupoIds),
+        imagemIds.length ? prisma.imagem.findMany({ where: { id: { in: imagemIds } }, select: { id: true, mime_type: true } }) : Promise.resolve([]),
+    ]);
+    return { sellerByPost, perfis, grupos, naoPerecivel, imagemMime: new Map(imagens.map((i) => [i.id, i.mime_type])) };
+}
+
+async function toCompra(c: any, ctx?: CompraCtx) {
     const eventos: Array<{
         de_status: string | null; para_status: string; acao: string;
         ator_id: string | null; nota: string | null; criado_em: Date;
@@ -286,7 +331,9 @@ async function toCompra(c: any) {
     // Produtor de cada item (via o anúncio de origem) — numa compra de grupo
     // com vários produtores é o que diz "quem vende o quê" pro comprador.
     const postIds = [...new Set(((c.itens ?? []) as any[]).map((i) => i.post_id).filter(Boolean))];
-    const postSellers = postIds.length
+    const postSellers = ctx
+        ? postIds.map((id) => ({ id, usuario_vendedor_id: ctx.sellerByPost.get(id) ?? null }))
+        : postIds.length
         ? await prisma.produtoVenda.findMany({
               where: { id: { in: postIds } },
               select: { id: true, usuario_vendedor_id: true },
@@ -301,14 +348,14 @@ async function toCompra(c: any) {
         : spRaw?.produtor?.id
         ? [spRaw.produtor]
         : [];
-    const map = await fetchUserProfiles([
+    const map = ctx ? ctx.perfis : await fetchUserProfiles([
         c.usuario_comprador_id,
         c.usuario_vendedor_id,
         ...eventos.map((e) => e.ator_id),
         ...postSellers.map((p) => p.usuario_vendedor_id),
         ...produtoresSplit.map((p) => p.id),
     ]);
-    const gruposRef = await fetchGrupoRefs([c.grupo_vendedor_id, c.grupo_comprador_id]);
+    const gruposRef = ctx ? ctx.grupos : await fetchGrupoRefs([c.grupo_vendedor_id, c.grupo_comprador_id]);
     // The latest event that reached a given status drives the per-step who/when.
     // (Latest, not first, so a re-advance after an undo shows the current actor.)
     const latestPara = (status: string) => {
@@ -366,10 +413,13 @@ async function toCompra(c: any) {
               })),
           }
         : null;
-    const arrependimento = await CompraService.arrependimentoPublico(c);
-    const reembolsoPdf = !!c.reembolso_comprovante_imagem_id
-        && (await prisma.imagem.findUnique({ where: { id: c.reembolso_comprovante_imagem_id }, select: { mime_type: true } }))
-            ?.mime_type?.toLowerCase() === 'application/pdf';
+    const arrependimento = await CompraService.arrependimentoPublico(c, ctx?.naoPerecivel.get(c.id));
+    const reembolsoMime = !c.reembolso_comprovante_imagem_id
+        ? null
+        : ctx
+        ? ctx.imagemMime.get(c.reembolso_comprovante_imagem_id) ?? null
+        : (await prisma.imagem.findUnique({ where: { id: c.reembolso_comprovante_imagem_id }, select: { mime_type: true } }))?.mime_type ?? null;
+    const reembolsoPdf = reembolsoMime?.toLowerCase() === 'application/pdf';
     return {
         id: c.id,
         status: c.status,
@@ -1336,7 +1386,8 @@ export class CompraService {
             orderBy: { timestamp: 'desc' },
             select: compraSelect,
         });
-        return Promise.all(rows.map(toCompra));
+        const ctx = await buildCompraCtx(rows);
+        return Promise.all(rows.map((r) => toCompra(r, ctx)));
     }
 
     // ── Compra em nome do grupo ─────────────────────────────────────────────
@@ -1415,7 +1466,8 @@ export class CompraService {
             orderBy: { timestamp: 'desc' },
             select: compraSelect,
         });
-        return Promise.all(rows.map(toCompra));
+        const ctx = await buildCompraCtx(rows);
+        return Promise.all(rows.map((r) => toCompra(r, ctx)));
     }
 
     /** Paid orders still awaiting their hand-off to the buyer. */
@@ -2834,14 +2886,14 @@ export class CompraService {
     private static async arrependimentoDe(c: {
         id: string; status: string; liberacao_prevista: Date | null; grupo_comprador_id: string | null;
         pagamento?: { pix_status: string | null } | null;
-    }): Promise<{ elegivel: boolean; ate: Date | null; motivo_inelegivel: 'perecivel' | 'janela_encerrada' | 'empresa' | 'nao_pago' | null; texto: string }> {
+    }, naoPerecivelPre?: boolean): Promise<{ elegivel: boolean; ate: Date | null; motivo_inelegivel: 'perecivel' | 'janela_encerrada' | 'empresa' | 'nao_pago' | null; texto: string }> {
         if (c.grupo_comprador_id) {
             return { elegivel: false, ate: null, motivo_inelegivel: 'empresa', texto: 'Compra em nome de empresa não tem direito de arrependimento (CDC art. 49); use devolução por defeito.' };
         }
         if (c.pagamento && c.pagamento.pix_status !== 'paid') {
             return { elegivel: false, ate: null, motivo_inelegivel: 'nao_pago', texto: 'Pedido sem pagamento confirmado.' };
         }
-        const naoPerecivel = await this.temItemNaoPerecivel(c.id);
+        const naoPerecivel = naoPerecivelPre ?? (await this.temItemNaoPerecivel(c.id));
         if (!naoPerecivel) {
             return { elegivel: false, ate: null, motivo_inelegivel: 'perecivel', texto: 'Itens perecíveis não têm a janela de 7 dias de arrependimento (CDC art. 49).' };
         }
@@ -2858,8 +2910,8 @@ export class CompraService {
     }
 
     /** Ponte para o DTO (toCompra é função de módulo). */
-    static arrependimentoPublico(c: Parameters<typeof CompraService.arrependimentoDe>[0]) {
-        return this.arrependimentoDe(c);
+    static arrependimentoPublico(c: Parameters<typeof CompraService.arrependimentoDe>[0], naoPerecivelPre?: boolean) {
+        return this.arrependimentoDe(c, naoPerecivelPre);
     }
 
     /** Comprador solicita a devolução dentro da janela. `motivo` é opcional —

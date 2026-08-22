@@ -160,6 +160,12 @@ CREATE TABLE sessao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     token VARCHAR(255) NOT NULL UNIQUE,
+    -- Chave de BUSCA da sessão: SHA-256 (hex) do token apimentado. Não é o
+    -- segredo (o segredo continua sendo o Argon2 em `token`): serve só para
+    -- achar a ÚNICA candidata em vez de rodar argon2.verify contra todas as
+    -- sessões ativas a cada requisição (~15 ms × N sessões). NULL = sessão
+    -- anterior à coluna; valida pelo caminho lento até expirar.
+    token_lookup CHAR(64),
     expires_at TIMESTAMP(3) NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_used_at TIMESTAMP(3),
@@ -5034,6 +5040,7 @@ CREATE INDEX IF NOT EXISTS idx_usuario_lockout_locked_until ON usuario_lockout(l
 -- Sessao indexes for active session queries
 CREATE INDEX IF NOT EXISTS idx_sessao_usuario_revoked ON sessao(usuario_id, revoked);
 CREATE INDEX IF NOT EXISTS idx_sessao_expires ON sessao(expires_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessao_token_lookup ON sessao(token_lookup) WHERE token_lookup IS NOT NULL;
 
 -- ForbiddenDevice indexes
 CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(unforbidden);

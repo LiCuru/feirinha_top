@@ -35,6 +35,7 @@ async function criarEndereco(userId: string, cep: string) {
 }
 
 async function limpar(ids: string[]) {
+    await prisma.imagem.deleteMany({ where: { uploaded_by: { in: ids } } });
     if (!ids.length) return;
     await prisma.compra.deleteMany({
         where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
@@ -51,6 +52,9 @@ async function novoProduto(enviavel: boolean) {
         titulo: enviavel ? 'Mel de Teste' : 'Queijo de Teste',
         unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 40, quantidade_inicial: 5 }],
         enviavel_correios: enviavel,
+        // Perecível é pergunta própria (CDC art. 49); aqui segue o Correios
+        // como antes: mel (enviável) não perecível, queijo perecível.
+        perecivel: !enviavel,
         // Correios exige peso declarado (o frete é cotado por ele).
         ...(enviavel ? { peso_gramas: 500 } : {}),
     } as any);
@@ -111,14 +115,12 @@ describe('liberacao_prevista (CDC art. 49)', () => {
         expect(diffDias).toBeLessThanOrEqual(7.0);
     });
 
-    it('reverter a entrega zera o relógio; nova entrega re-estampa', async () => {
+    it('a entrega NÃO se desfaz (relógio do repasse e do arrependimento já correm); conferido ainda reverte', async () => {
         const tipoId = await novoProduto(false);
         const compraId = await pedidoEntregue(tipoId);
-        await CompraService.reverterStatus(compraId, vendedor.id);
-        let c = await prisma.compra.findUnique({ where: { id: compraId }, select: { liberacao_prevista: true } });
-        expect(c!.liberacao_prevista).toBeNull();
-        await CompraService.marcarEntregue(compraId, vendedor.id);
-        c = await prisma.compra.findUnique({ where: { id: compraId }, select: { liberacao_prevista: true } });
+        await expect(CompraService.reverterStatus(compraId, vendedor.id)).rejects.toThrow(/não pode ser desfeita/i);
+        const c = await prisma.compra.findUnique({ where: { id: compraId }, select: { liberacao_prevista: true, status: true } });
+        expect(c!.status).toBe('entregue');
         expect(c!.liberacao_prevista).not.toBeNull();
     });
 });
@@ -173,20 +175,18 @@ describe('RepasseService — fila e execução', () => {
             compra_id: compraId, favorecido_tipo: 'produtor', automatico: false,
         })).rejects.toThrow(/não liberado/i);
 
-        // Reembolso dentro da janela: o fluxo atual exige desfazer a entrega
-        // (refund não roda em 'entregue'), aí reembolsa — e a compra sai da
-        // fila derivada por status + liberação zerada.
-        await CompraService.reverterStatus(compraId, vendedor.id); // entregue → conferido
+        // Reembolso dentro da janela: a entrega não se desfaz — o caminho é o
+        // arrependimento (CDC art. 49): comprador solicita, vendedor aceita
+        // com o comprovante, e a compra sai da fila derivada por status.
+        await CompraService.solicitarDevolucao(compraId, comprador.id, null);
         await prisma.pagamentoPix.update({
             where: { compra_id: compraId }, data: { end_to_end_id: 'E2E-TEST' },
         });
-        const prevFake = process.env.EFI_FAKE;
-        process.env.EFI_FAKE = 'true'; // refund via provedor simulado
-        try {
-            await CompraService.refund(compraId, vendedor.id);
-        } finally {
-            process.env.EFI_FAKE = prevFake;
-        }
+        const img = await prisma.imagem.create({
+            data: { imagem_url: 'data:image/png;base64,iVBORw0KGgo=', mime_type: 'image/png', uploaded_by: vendedor.id },
+            select: { id: true },
+        });
+        await CompraService.aceitarDevolucao(compraId, vendedor.id, img.id);
         const fila = await RepasseService.fila();
         expect(fila.aguardando.some((r) => r.compra_id === compraId)).toBe(false);
         expect(fila.liberados.some((r) => r.compra_id === compraId)).toBe(false);

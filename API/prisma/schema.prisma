@@ -1349,6 +1349,9 @@ model ProdutoVenda {
   // Frete: FALSE (default) = perecível/só entrega local. Peso/dimensões POR
   // UNIDADE alimentam a cotação (NULL → 500 g / caixa mínima dos Correios).
   enviavel_correios      Boolean   @default(false)
+  // Perecível decide a janela de arrependimento (CDC art. 49); pergunta
+  // obrigatória ao publicar. DEFAULT TRUE preserva linhas antigas.
+  perecivel              Boolean   @default(true)
   peso_gramas            Int?
   altura_cm              Int?
   largura_cm             Int?
@@ -1739,11 +1742,11 @@ model ProdutoEvento {
 model Compra {
   id                   String    @id @default(uuid()) @db.Uuid
   usuario_comprador_id String    @db.Uuid
-  // RESERVED, never written (2026-08-17): "comprar em nome do grupo" is not a
-  // feature — every compra is the logged-in person's. If it ever becomes one,
-  // it MUST arrive with a `compras` grupo grant in GRUPO_GRANT_MATRIX and a
-  // resolveGrupoContexto('compras', 'gerenciar') on checkout; never populate
-  // this from the lens header alone. See PERMISSOES_DE_GRUPO "fora de propósito".
+  // Compra EM NOME do grupo (comprador CNPJ, sprint fiscal 2026-08-22):
+  // usuario_comprador_id continua sendo a PESSOA que clicou; este é o grupo em
+  // nome de quem. Só é gravado pelo checkout com o id do BODY + grant
+  // `compras/gerenciar` (GRUPO_GRANT_MATRIX) + CNPJ cadastrado — nunca do
+  // header de lente sozinho. Compras do grupo só aparecem sob a lente.
   grupo_comprador_id   String?   @db.Uuid
   usuario_vendedor_id  String?   @db.Uuid
   grupo_vendedor_id    String?   @db.Uuid
@@ -1795,6 +1798,24 @@ model Compra {
   reembolso_contestado_nota       String?   @db.VarChar(500)
   reembolso_e2e_id                String?   @db.VarChar(32)
   reembolso_encerrado_auto        Boolean   @default(false)
+  // Nota fiscal do pedido: snapshot do EMITENTE esperado (perfil, documento,
+  // UF — do grupo em venda grupo-branded, senão do produtor) gravado no
+  // checkout; chave de acesso (44 dígitos) e/ou arquivo PRIVADO
+  // (nota_fiscal_imagem_id: FK no banco sem relação Prisma, padrão do
+  // frete_comprovante). nota_fiscal_solicitada_em = comprador pediu nota.
+  vendedor_perfil_fiscal          String?   @db.VarChar(24)
+  vendedor_documento              String?   @db.VarChar(18)
+  vendedor_uf                     String?   @db.Char(2)
+  nota_fiscal_chave               String?   @db.Char(44)
+  nota_fiscal_modelo              String?   @db.Char(2)
+  nota_fiscal_imagem_id           String?   @db.Uuid
+  nota_fiscal_anexada_em          DateTime? @db.Timestamp(3)
+  nota_fiscal_anexada_por         String?   @db.Uuid
+  nota_fiscal_solicitada_em       DateTime? @db.Timestamp(3)
+  // Compra em nome do GRUPO: snapshot do destinatário da nota (CNPJ + razão
+  // social do grupo comprador). NULL = compra pessoal.
+  comprador_documento             String?   @db.VarChar(18)
+  comprador_razao_social          String?   @db.VarChar(120)
   // Quando o repasse ao vendedor/grupo é liberado. Estampada na confirmação
   // de entrega: pedido só de perecíveis → imediato (CDC art. 49 não alcança
   // perecíveis); qualquer item não perecível → entrega + 7 dias corridos.
@@ -1826,6 +1847,9 @@ model CompraStatusEvento {
   para_status String   @db.VarChar(50)
   acao        String   @db.VarChar(20)
   ator_id     String?  @db.Uuid
+  // "por Fulano, pelo grupo X": grupo comprador quando a ação é do lado
+  // comprador de uma compra em nome do grupo. FK SET NULL, sem relação.
+  ator_grupo_id String? @db.Uuid
   nota        String?  @db.Text
   // Foto tirada na etapa (hoje só 'conferir'): registro do estado da mercadoria
   // antes de sair para entrega — prova contra fotos adulteradas por IA em

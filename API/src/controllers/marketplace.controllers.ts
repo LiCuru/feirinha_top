@@ -81,6 +81,7 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       is_doacao: b.is_doacao === true,
       compliance_attested: b.compliance_attested === true,
       enviavel_correios: b.enviavel_correios === true,
+      perecivel: typeof b.perecivel === 'boolean' ? b.perecivel : null,
       peso_gramas: b.peso_gramas ?? null,
       altura_cm: b.altura_cm ?? null,
       largura_cm: b.largura_cm ?? null,

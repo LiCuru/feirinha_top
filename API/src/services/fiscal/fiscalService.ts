@@ -26,6 +26,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { isValidCnpj, isValidIE, isUF, somenteDigitos, formatarCnpj, mascararCpf } from './documentos';
+import { origemDoDono } from '../marketplace/marketplaceUtils';
 
 export const PERFIS_FISCAIS = ['nao_contribuinte', 'mei_dispensado_pf', 'produtor_ie', 'obrigado_sempre'] as const;
 export type PerfilFiscal = (typeof PERFIS_FISCAIS)[number];
@@ -318,6 +319,27 @@ export class FiscalService {
             });
         }
         return { usuarios, grupos };
+    }
+
+    /**
+     * Snapshot do EMITENTE esperado de uma venda, gravado no checkout: o grupo
+     * em venda grupo-branded, senão o produtor. O que vale para a nota é o
+     * perfil DA VENDA — mudar o cadastro depois não muda o pedido.
+     */
+    static async snapshotEmitente(usuarioId: string | null, grupoId: string | null): Promise<{
+        vendedor_perfil_fiscal: string; vendedor_documento: string | null; vendedor_uf: string | null;
+    }> {
+        const origem = await origemDoDono(grupoId ? null : usuarioId, grupoId);
+        const uf = origem?.uf ? origem.uf.trim().toUpperCase().slice(0, 2) : null;
+        if (grupoId) {
+            const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { cnpj: true, perfil_fiscal: true } });
+            return { vendedor_perfil_fiscal: g?.perfil_fiscal ?? 'nao_contribuinte', vendedor_documento: somenteDigitos(g?.cnpj) || null, vendedor_uf: uf };
+        }
+        if (usuarioId) {
+            const u = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { cpf: true, cnpj: true, perfil_fiscal: true } });
+            return { vendedor_perfil_fiscal: u?.perfil_fiscal ?? 'nao_contribuinte', vendedor_documento: somenteDigitos(u?.cnpj) || somenteDigitos(u?.cpf) || null, vendedor_uf: uf };
+        }
+        return { vendedor_perfil_fiscal: 'nao_contribuinte', vendedor_documento: null, vendedor_uf: uf };
     }
 
     /** Documento e perfil MASCARADOS de um usuário — fila de moderação. */

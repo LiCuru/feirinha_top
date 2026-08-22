@@ -750,6 +750,7 @@ function explicacaoFuncionalidade(nome: string): string {
     case 'entrega_local': return 'Entregas na cidade: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
     case 'entrega_correios': return 'Postagens nos Correios: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
     case 'entrega_retirada': return 'Retiradas no local: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
+    case 'compras': return 'Compras do grupo: visualizar vê as compras feitas em nome do grupo (sob a lente); gerenciar fecha pedidos no CNPJ do grupo, anexa comprovante, contesta e pede nota. O grupo precisa ter CNPJ no cadastro fiscal.'
     default: return ''
   }
 }

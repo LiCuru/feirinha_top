@@ -30,6 +30,9 @@ export class BaixaLembreteService {
         try {
             const n = await CompraService.lembrarBaixasPendentes();
             if (n > 0) console.log(`[BaixaLembrete] ${n} pedido(s) lembrado(s)`);
+            // Mesma manhã: vendedores com nota fiscal exigida e ausente.
+            const nf = await CompraService.lembrarNotasPendentes();
+            if (nf > 0) console.log(`[BaixaLembrete] ${nf} vendedor(es) lembrado(s) de nota fiscal`);
         } catch (e) {
             console.error('[BaixaLembrete] falhou:', e);
         }

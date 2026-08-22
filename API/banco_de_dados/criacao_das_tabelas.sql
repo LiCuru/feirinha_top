@@ -448,7 +448,8 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('revisor_botanico'),
     ('entrega_local'),
     ('entrega_correios'),
-    ('entrega_retirada')
+    ('entrega_retirada'),
+    ('compras')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- acesso
@@ -1134,6 +1135,11 @@ CREATE TABLE produto_venda (
     -- despachado pelos Correios. Peso e dimensões POR UNIDADE alimentam a
     -- cotação de frete (NULL → defaults na cotação: 500 g e caixa mínima).
     enviavel_correios BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Perecível: decide a janela de arrependimento (CDC art. 49) — perecível
+    -- não tem janela; qualquer outro item dá 7 dias corridos do recebimento.
+    -- Antes era inferido de enviavel_correios (errado: artesanato vendido só
+    -- localmente perdia o direito). Pergunta obrigatória ao publicar.
+    perecivel BOOLEAN NOT NULL DEFAULT TRUE,
     peso_gramas INTEGER,
     altura_cm INTEGER,
     largura_cm INTEGER,
@@ -2100,6 +2106,8 @@ COMMENT ON COLUMN processamento_comentario.data_do_comentario IS 'Optional date 
 CREATE TABLE compra (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_comprador_id UUID NOT NULL,
+    -- grupo_comprador_id: compra EM NOME do grupo (ver comprador_documento
+    -- abaixo). NULL = compra pessoal.
     grupo_comprador_id UUID,
     usuario_vendedor_id UUID,
     grupo_vendedor_id UUID,
@@ -2142,6 +2150,28 @@ CREATE TABLE compra (
     reembolso_contestado_nota VARCHAR(500),
     reembolso_e2e_id VARCHAR(32),
     reembolso_encerrado_auto BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Nota fiscal do pedido. Snapshot do EMITENTE esperado no checkout
+    -- (perfil fiscal, documento e UF do grupo em venda grupo-branded, senão
+    -- do produtor) — o que vale é o perfil DA VENDA, não o de hoje. A nota é
+    -- emitida fora do site; aqui fica a chave de acesso (44 dígitos) e/ou o
+    -- PDF/foto no bucket PRIVADO (proxy /auth/compras/:id/nota-fiscal/arquivo).
+    -- nota_fiscal_solicitada_em = o comprador pediu (direito dele; torna a
+    -- nota obrigatória para MEI/produtor antes de 'entregue').
+    vendedor_perfil_fiscal VARCHAR(24),
+    vendedor_documento VARCHAR(18),
+    vendedor_uf CHAR(2),
+    nota_fiscal_chave CHAR(44),
+    nota_fiscal_modelo CHAR(2),
+    nota_fiscal_imagem_id UUID,
+    nota_fiscal_anexada_em TIMESTAMP(3),
+    nota_fiscal_anexada_por UUID,
+    nota_fiscal_solicitada_em TIMESTAMP(3),
+    -- Compra em nome do GRUPO (comprador CNPJ): usuario_comprador_id continua
+    -- sendo a PESSOA que clicou; grupo_comprador_id é o CNPJ em nome de quem.
+    -- Exige grant compras/gerenciar no grupo e CNPJ cadastrado; snapshot do
+    -- destinatário da nota aqui. Compras do grupo só aparecem sob a lente.
+    comprador_documento VARCHAR(18),
+    comprador_razao_social VARCHAR(120),
     -- Quando o repasse ao vendedor/grupo é liberado. Estampada na CONFIRMAÇÃO
     -- DE ENTREGA: pedido só de perecíveis → imediato (CDC art. 49 não alcança
     -- perecíveis); qualquer item não perecível → entrega + 7 dias corridos
@@ -2168,6 +2198,7 @@ CREATE TABLE compra_status_evento (
     para_status VARCHAR(50) NOT NULL,
     acao VARCHAR(20) NOT NULL,             -- criar|pagar|separar|conferir|entregar|reverter|cancelar|reembolsar|solicitar_devolucao|aceitar_devolucao|recusar_devolucao
     ator_id UUID,                          -- usuario who triggered it; NULL = PIX webhook/system
+    ator_grupo_id UUID,                    -- "por Fulano, pelo grupo X": grupo comprador quando a ação é do lado comprador de uma compra em nome do grupo; FK SET NULL abaixo
     nota TEXT,
     imagem_id UUID,                        -- optional photo evidence (e.g. acao='conferir'); FK added below
     criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -4399,6 +4430,26 @@ ALTER TABLE compra
 ADD CONSTRAINT compra_reembolso_comprovante_imagem_fk
 FOREIGN KEY (reembolso_comprovante_imagem_id) REFERENCES imagem(id) ON DELETE SET NULL;
 
+-- Nota fiscal do pedido (arquivo privado; padrão do frete_comprovante).
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_nota_fiscal_imagem
+FOREIGN KEY (nota_fiscal_imagem_id) REFERENCES imagem(id) ON DELETE SET NULL;
+ALTER TABLE compra
+ADD CONSTRAINT fk_compra_nota_fiscal_anexada_por
+FOREIGN KEY (nota_fiscal_anexada_por) REFERENCES usuario(id) ON DELETE SET NULL;
+-- Pedidos sem nota, por vendedor (lembrete da manhã + filtro "nota pendente").
+CREATE INDEX idx_compra_nota_pendente
+    ON compra (usuario_vendedor_id, grupo_vendedor_id, status)
+    WHERE nota_fiscal_chave IS NULL AND nota_fiscal_imagem_id IS NULL;
+-- Compras em nome do grupo (lista sob a lente).
+CREATE INDEX idx_compra_grupo_comprador
+    ON compra (grupo_comprador_id, timestamp DESC)
+    WHERE grupo_comprador_id IS NOT NULL;
+-- "por Fulano, pelo grupo X"
+ALTER TABLE compra_status_evento
+ADD CONSTRAINT fk_compra_status_evento_ator_grupo_id
+FOREIGN KEY (ator_grupo_id) REFERENCES grupo(id) ON DELETE SET NULL;
+
 CREATE INDEX IF NOT EXISTS compra_reembolso_e2e_id_idx ON compra (reembolso_e2e_id);
 
 ALTER TABLE compra_status_evento
@@ -5122,7 +5173,8 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('revisor_botanico'),
     ('entrega_local'),
     ('entrega_correios'),
-    ('entrega_retirada')
+    ('entrega_retirada'),
+    ('compras')
 ON CONFLICT (funcionalidade) DO NOTHING;
 
 -- =============================================================================

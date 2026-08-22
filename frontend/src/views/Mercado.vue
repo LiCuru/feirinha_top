@@ -345,16 +345,21 @@
                     (o servidor manda `devolucao.elegivel`; perecíveis nunca
                     têm janela).
                   -->
-                  <n-button
-                    v-if="(c as any).devolucao?.elegivel"
-                    size="tiny"
-                    tertiary
-                    @click="abrirDevolucao(c)"
-                  >
-                    ↩️ Quero devolver
-                  </n-button>
-                  <n-tag v-else-if="(c as any).devolucao?.solicitada" size="small" type="warning" round>devolução em análise</n-tag>
+                  <ArrependimentoAcao
+                    :status="c.status"
+                    :arrependimento="(c as any).arrependimento ?? null"
+                    :solicitada="(c as any).devolucao?.solicitada === true"
+                    @desistir="abrirDevolucao(c)"
+                  />
                 </div>
+                <!-- Nota fiscal (comprador): estado + "Quero nota fiscal" (MEI). -->
+                <NotaFiscalBloco
+                  v-if="c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status) && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.pode_solicitar || !!c.nota_fiscal.solicitada_em)"
+                  :compra-id="c.id"
+                  :dto="c.nota_fiscal"
+                  papel="comprador"
+                  @atualizado="(nova: any) => aplicarCompraAtualizada(nova)"
+                />
                 <!-- Os dois toques que o comprador mais procura no pedido:
                      falar com quem vende e ver a linha do tempo (mesma do
                      modal dos avisos). Grandes, centralizados, lado a lado. -->
@@ -1260,6 +1265,15 @@
                   :comprovantes="c.pix?.comprovantes ?? []"
                   :pago="c.pix?.status === 'paid'"
                 />
+                <!-- Nota fiscal (vendedor): pendente/anexada + chave/arquivo.
+                     Só em pedidos pagos (antes disso não há venda). -->
+                <NotaFiscalBloco
+                  v-if="c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status) && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.vendedor_perfil_fiscal !== 'nao_contribuinte')"
+                  :compra-id="c.id"
+                  :dto="c.nota_fiscal"
+                  papel="vendedor"
+                  @atualizado="(nova: any) => aplicarCompraAtualizada(nova)"
+                />
                 <!--
                   Modo manual: a venda espera a AÇÃO do vendedor — conferir o
                   comprovante acima (ou o extrato/WhatsApp) e dar a baixa.
@@ -1656,6 +1670,25 @@
           </n-space>
         </div>
 
+        <!--
+          Perecível é pergunta própria (obrigatória): decide a janela de
+          arrependimento do CDC art. 49 — perecível não tem os 7 dias e o
+          repasse libera na entrega. Antes era inferido do Correios (errado:
+          artesanato vendido só localmente perdia o direito).
+        -->
+        <div class="campo">
+          <label class="campo-label">Este produto é perecível? <span style="color:#d03050">*</span></label>
+          <n-radio-group v-model:value="novoForm.perecivel">
+            <n-space>
+              <n-radio :value="true">Sim, é perecível</n-radio>
+              <n-radio :value="false">Não</n-radio>
+            </n-space>
+          </n-radio-group>
+          <p class="campo-explicacao" style="margin: 4px 0 0;">
+            Perecível: não tem os 7 dias de arrependimento do CDC; o repasse libera na entrega.
+          </p>
+        </div>
+
         <div v-if="novoForm.enviavel_correios" class="campo">
           <label class="campo-label">Peso (obrigatório) e embalagem — por unidade, usados na cotação do frete</label>
           <n-space>
@@ -2018,6 +2051,10 @@
         <p v-if="freteTotalEscolhido > 0" class="modal-sub" style="margin-top: 10px;">
           Frete total: <strong>R$ {{ freteTotalEscolhido.toFixed(2) }}</strong> (somado ao Pix)
         </p>
+        <!-- CDC art. 49, fixo abaixo do total: os perecíveis do pedido são nomeados. -->
+        <p class="modal-sub cdc-linha" style="margin-top: 10px;">
+          Você pode desistir em até 7 dias após receber (CDC art. 49). Itens perecíveis não têm essa janela<span v-if="itensPereciveisCheckout.length">: <strong>{{ itensPereciveisCheckout.join(', ') }}</strong></span>.
+        </p>
         <n-space justify="end" style="margin-top: 12px;">
           <n-button @click="showFreteEscolha = false">Cancelar</n-button>
           <n-button type="primary" @click="confirmarFreteEFinalizar">Confirmar e gerar Pix</n-button>
@@ -2370,6 +2407,9 @@
           <div class="pix-total" style="margin-top: 16px;">
             Total geral: {{ formatBRL(cartStore.cartTotal) }}
           </div>
+          <p class="modal-sub cdc-linha">
+            Você pode desistir em até 7 dias após receber (CDC art. 49). Itens perecíveis não têm essa janela<span v-if="cartStore.items.some((i) => i.produto.perecivel === true)">: <strong>{{ cartStore.items.filter((i) => i.produto.perecivel === true).map((i) => i.produto.titulo ?? 'item').join(', ') }}</strong></span>.
+          </p>
         </template>
       </n-modal>
 
@@ -2497,6 +2537,18 @@
               A postagem só é registrada com o código de rastreio, o valor pago e o comprovante dos Correios.
             </span>
           </template>
+          <!-- Nota fiscal exigida e ausente: o botão fica travado com a
+               explicação inline (não esperar o 422) e dá para anexar aqui. -->
+          <NotaFiscalBloco
+            v-if="entregaToCheckout?.nota_fiscal && (entregaToCheckout.nota_fiscal.exigida || entregaToCheckout.nota_fiscal.anexada)"
+            :compra-id="entregaToCheckout.id"
+            :dto="entregaToCheckout.nota_fiscal"
+            papel="vendedor"
+            @atualizado="(nova: any) => { if (entregaToCheckout && nova?.nota_fiscal) entregaToCheckout.nota_fiscal = nova.nota_fiscal; aplicarCompraAtualizada(nova) }"
+          />
+          <span v-if="notaFiscalTravaBaixa" class="confirm-hint">
+            {{ entregaToCheckout?.nota_fiscal?.mensagem ?? 'Anexe a nota fiscal antes de confirmar' }}
+          </span>
           <div class="confirm-acoes">
             <n-button size="small" secondary :disabled="checkoutPendente !== null || freteComprovanteUploading" @click="entregaToCheckout = null">
               Voltar
@@ -2505,7 +2557,7 @@
               size="small"
               type="primary"
               :loading="checkoutPendente !== null"
-              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem)) || freteComprovanteUploading"
+              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem)) || freteComprovanteUploading || notaFiscalTravaBaixa"
               @click="confirmarCheckout"
             >
               Confirmar entrega
@@ -3101,6 +3153,8 @@ import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import ArrependimentoAcao from '../components/ArrependimentoAcao.vue'
+import NotaFiscalBloco, { type NotaFiscalDto } from '../components/NotaFiscalBloco.vue'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
@@ -3226,6 +3280,8 @@ interface Compra {
   // Reembolso por fora (modo manual): comprovante anexado pelo vendedor e a
   // confirmação do comprador. Só vem em pedidos 'reembolsado'.
   reembolso?: ReembolsoInfo | null;
+  // Nota fiscal do pedido (exigida? motivo? anexada?) — ver NotaFiscalBloco.
+  nota_fiscal?: NotaFiscalDto | null;
 }
 // Reembolso por fora: contestação ("não recebi") é flag sobre 'reembolsado';
 // `e2e_id` é o identificador Pix para o comprador conferir no extrato;
@@ -3714,6 +3770,13 @@ const freteCtx = ref<{ itens: CheckoutItens; grupos: GrupoFrete[] } | null>(null
 const showFreteAviso = ref(false)
 const showFreteEscolha = ref(false)
 const freteEscolhas = ref<Record<string, FreteMetodo>>({})
+/** Títulos dos itens perecíveis do checkout em curso (linha do CDC art. 49). */
+const itensPereciveisCheckout = computed(() => {
+  const ids = new Set((freteCtx.value?.itens ?? []).map((i) => i.produto_unidade_tipo_id))
+  return cartStore.items
+    .filter((i) => ids.has(i.variante.id) && i.produto.perecivel === true)
+    .map((i) => i.produto.titulo ?? 'item')
+})
 useBackButtonClose(showFreteAviso)
 useBackButtonClose(showFreteEscolha)
 
@@ -3879,6 +3942,7 @@ const novoForm = ref<{
   unidades_tipo: NovaVariante[];
   semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
   enviavel_correios: boolean;
+  perecivel: boolean | null;
   peso_gramas: number | null; altura_cm: number | null; largura_cm: number | null; comprimento_cm: number | null;
   plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
 }>({
@@ -3888,6 +3952,8 @@ const novoForm = ref<{
   semente_crioula: false, is_doacao: false, compliance_attested: false,
   // Frete: perecível por default (não vai pelos Correios).
   enviavel_correios: false,
+  // Perecível: pergunta obrigatória (sem default — o vendedor responde).
+  perecivel: null,
   peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
   // Optional provenance links (plantio/colheita/processamento this seed came from).
   plantio_id: null, colheita_id: null, processamento_id: null,
@@ -4885,11 +4951,13 @@ const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string | null
   { label: 'Separado',              value: 'separado' },
   { label: 'Conferido',             value: 'conferido' },
   { label: 'Entregue',              value: 'entregue' },
+  { label: 'Nota pendente',         value: 'nota_pendente' },
   { label: 'Reembolsado',           value: 'reembolsado' },
   { label: 'Cancelado',             value: 'cancelado' },
   { label: 'Aguardando comprovante', value: 'pending' },
 ]
 function vendaNoFiltro(c: Compra, valor: string): boolean {
+  if (valor === 'nota_pendente') return !!c.nota_fiscal?.exigida && !c.nota_fiscal?.anexada && ['pago', 'separado', 'conferido'].includes(c.status)
   if (valor === 'comprovante') return c.status === 'pending' && !!c.pix?.comprovante
   if (valor === 'pending') return c.status === 'pending' && !c.pix?.comprovante
   return c.status === valor
@@ -5081,6 +5149,15 @@ async function confirmarDenunciaComprador() {
 
 /** Vendedor anexou o comprovante do reembolso — reflete no card sem recarregar
  *  (reenviar zera a confirmação do comprador, igual ao servidor). */
+/** Substitui o pedido nas listas (compras e vendas) pelo DTO devolvido pelo servidor. */
+function aplicarCompraAtualizada(nova: Compra | null | undefined) {
+  if (!nova?.id) return
+  for (const lista of [compras, vendas]) {
+    const i = lista.value.findIndex((x) => x.id === nova.id)
+    if (i >= 0) lista.value.splice(i, 1, nova)
+  }
+}
+
 function onReembolsoComprovanteAnexado(c: Compra, cp: FreteComprovante) {
   // Nova rodada: zera confirmação E contestação (igual ao servidor).
   c.reembolso = { comprovante: cp, confirmado_em: null, contestado_em: null, contestado_nota: null, e2e_id: cp.e2e_id ?? null, encerrado_auto: false }
@@ -5230,6 +5307,8 @@ interface EntregaPendente {
   frete_metodo: string | null; frete_valor: number | null; itens_count: number
   /** Correios: o recibo da postagem já está no pedido (a baixa exige). */
   comprovante_postagem?: boolean
+  /** Nota fiscal: quando exigida e ausente, a baixa é recusada pelo servidor. */
+  nota_fiscal?: NotaFiscalDto | null
 }
 interface EntregaPasso { em: string | null; por: UserRef | null }
 interface EntregaFeita {
@@ -5473,6 +5552,11 @@ function irHistoricoEntregas() {
 // nullable + bridge booleana para o Back do celular fechar o modal.
 const entregaToCheckout = ref<EntregaPendente | null>(null)
 const checkoutPendente = ref<string | null>(null)
+/** Nota exigida e ausente no pedido em baixa → botão travado (mesma regra do servidor). */
+const notaFiscalTravaBaixa = computed(() => {
+  const nf = entregaToCheckout.value?.nota_fiscal
+  return !!nf && nf.exigida && !nf.anexada
+})
 const entregaCheckoutOpen = computed<boolean>({
   get: () => entregaToCheckout.value !== null,
   set: (v) => { if (!v) entregaToCheckout.value = null },
@@ -5677,6 +5761,7 @@ async function abrirNovoProduto() {
     // Ordinary listing by default; the seller opts in to "semente crioula".
     semente_crioula: false, is_doacao: false, compliance_attested: false,
     enviavel_correios: false,
+    perecivel: null,
     peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
     plantio_id: null, colheita_id: null, processamento_id: null,
   }
@@ -5837,6 +5922,10 @@ async function criarProduto() {
     message.error('Para envio pelos Correios, informe o peso do produto — o frete é calculado por ele')
     return
   }
+  if (f0.perecivel == null) {
+    message.error('Informe se o produto é perecível — isso decide a janela de arrependimento do comprador')
+    return
+  }
   criando.value = true
   try {
     const f = novoForm.value
@@ -5865,6 +5954,7 @@ async function criarProduto() {
       // Frete: só produtos não perecíveis viajam pelos Correios; peso e
       // dimensões (por unidade) alimentam a cotação.
       enviavel_correios: f.enviavel_correios,
+      perecivel: f.perecivel,
       peso_gramas: f.enviavel_correios ? f.peso_gramas : null,
       altura_cm: f.enviavel_correios ? f.altura_cm : null,
       largura_cm: f.enviavel_correios ? f.largura_cm : null,
@@ -7977,4 +8067,5 @@ $tablet: 640px
   font-size: 0.78em
   opacity: 0.6
   line-height: 1.2
+.cdc-linha { font-size: 0.8rem; color: #666; line-height: 1.35; }
 </style>

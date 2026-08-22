@@ -30,7 +30,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, upda
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
-import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo } from './controllers/fiscal.controllers';
+import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal } from './controllers/fiscal.controllers';
 import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
@@ -42,7 +42,7 @@ import {
 import {
     grupoIdParams, grupoEnderecoParams, grupoSocialParams, grupoWhatsappParams,
     enderecoIdParams, socialProfileIdParams, whatsappIdParams,
-    cadastroFiscalBody,
+    cadastroFiscalBody, notaFiscalBody,
     updateNomeBody, updateSlugBody, setAvatarBody, updateGrupoBioBody, updateHorariosBody, updateRecebimentoBody,
     cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
     createGrupoBody, updateGrupoBody, setGrupoComissaoBody,
@@ -1029,6 +1029,14 @@ taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compra
 // proxy autenticado (bucket privado, sem URL pública). Um por pedido.
 taskRouter.post  ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteFrete);
 taskRouter.get   ('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, validateParams(compraIdParams),         baixarComprovanteFrete);
+// Nota fiscal do pedido: o vendedor anexa chave (44 dígitos) e/ou arquivo
+// (bucket privado, proxy); o comprador pode PEDIR nota (MEI/produtor
+// dispensado). A trava de entregue/postado está em marcarEntregue.
+taskRouter.post  ('/auth/compras/:compraId/nota-fiscal',         ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), validateBody(notaFiscalBody), anexarNotaFiscalCompra);
+taskRouter.get   ('/auth/compras/:compraId/nota-fiscal/arquivo', ...A, validateParams(compraIdParams),                 baixarNotaFiscalCompra);
+taskRouter.post  ('/auth/compras/:compraId/solicitar-nota',      ...A, validateParams(compraIdParams),                 solicitarNotaFiscalCompra);
+// Exportação fiscal por período (operador) — grava admin_action_log.
+taskRouter.get   ('/auth/admin/fiscal/operacoes.csv',            ...A, requireGrant('moderacao', 'gerenciar'),         baixarCsvFiscal);
 taskRouter.post  ('/auth/compras/:compraId/reverter',...A, validateParams(compraIdParams),                        reverterCompra);
 taskRouter.post  ('/auth/compras/:compraId/cancelar',...A, validateParams(compraIdParams), validateBody(cancelarCompraBody), cancelarCompra);
 // Reembolsar aceita multipart com `file` (comprovante da transferência) — no

@@ -37,6 +37,8 @@ interface Produto {
   /** Entrega: true = não perecível, pode ir pelos Correios; false/ausente =
    *  perecível, só entrega local do vendedor. */
   enviavel_correios?: boolean | null;
+  /** Perecível (CDC art. 49): sem janela de arrependimento. */
+  perecivel?: boolean | null;
   /** Disponibilidade REAL de entrega (produto × opt-in do dono da venda),
    *  calculada no backend. Ausente em respostas antigas → fallback no flag
    *  do produto. */
@@ -242,7 +244,7 @@ async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null
   const produto = props.produto
   const anterior = cartStore.quantityOf(variante.id)
   const res = await cartStore.setQuantity(
-    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor ?? null, grupo_vendedor: produto.grupo_vendedor ?? null },
+    { id: produto.id, titulo: produto.titulo, vendedor: produto.vendedor ?? null, grupo_vendedor: produto.grupo_vendedor ?? null, perecivel: produto.perecivel ?? null, vendedor_perfil_fiscal: produto.vendedor_fiscal?.perfil_fiscal ?? null },
     {
       id: variante.id, unidade: variante.unidade,
       quantidade_por_unidade: variante.quantidade_por_unidade,

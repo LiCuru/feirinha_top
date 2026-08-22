@@ -45,6 +45,13 @@ interface CreateProdutoInput {
     altura_cm?: number | null;
     largura_cm?: number | null;
     comprimento_cm?: number | null;
+    /**
+     * Perecível decide a janela de arrependimento (CDC art. 49): perecível
+     * não tem; qualquer outro item dá 7 dias do recebimento. Pergunta
+     * obrigatória na publicação (Joi); ausente aqui → inferido de
+     * enviavel_correios (compatibilidade com chamadas antigas).
+     */
+    perecivel?: boolean | null;
     /** Variants offered for sale. Must contain at least one element. */
     unidades_tipo: VariantInput[];
     /** ids of already-uploaded `imagem` rows to link, in display order. */
@@ -66,6 +73,7 @@ interface UpdateProdutoInput {
     destaque?: boolean | null;
     /** Frete — `undefined` leaves untouched; null clears peso/dimensões. */
     enviavel_correios?: boolean | null;
+    perecivel?: boolean | null;
     peso_gramas?: number | null;
     altura_cm?: number | null;
     largura_cm?: number | null;
@@ -155,6 +163,7 @@ const listingSelect = {
     is_doacao: true,
     compliance_attested_at: true,
     enviavel_correios: true,
+    perecivel: true,
     peso_gramas: true,
     altura_cm: true,
     largura_cm: true,
@@ -280,6 +289,7 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         is_doacao: p.is_doacao,
         compliance_attested_at: p.compliance_attested_at,
         enviavel_correios: p.enviavel_correios,
+        perecivel: p.perecivel,
         peso_gramas: p.peso_gramas,
         altura_cm: p.altura_cm,
         largura_cm: p.largura_cm,
@@ -561,6 +571,7 @@ export class ProdutoVendaService {
                     compliance_attested_at: complianceAttestedAt,
                     // Frete: perecível (default) não vai pelos Correios.
                     enviavel_correios: input.enviavel_correios === true,
+                    perecivel: input.perecivel != null ? input.perecivel : input.enviavel_correios !== true,
                     peso_gramas: input.peso_gramas ?? null,
                     altura_cm: input.altura_cm ?? null,
                     largura_cm: input.largura_cm ?? null,
@@ -1301,6 +1312,7 @@ export class ProdutoVendaService {
             if (input.destaque != null) patch.destaque = input.destaque;
             // Frete — undefined deixa como está; null limpa peso/dimensões.
             if (input.enviavel_correios != null) patch.enviavel_correios = input.enviavel_correios;
+            if (input.perecivel != null) patch.perecivel = input.perecivel;
             if (input.peso_gramas !== undefined) patch.peso_gramas = input.peso_gramas;
             if (input.altura_cm !== undefined) patch.altura_cm = input.altura_cm;
             if (input.largura_cm !== undefined) patch.largura_cm = input.largura_cm;

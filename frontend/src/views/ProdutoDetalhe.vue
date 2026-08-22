@@ -141,7 +141,7 @@ async function setCartQty(v: number | null) {
   if (!p || !variante || !podeComprar.value) return
   const anterior = cartStore.quantityOf(variante.id)
   const res = await cartStore.setQuantity(
-    { id: p.id, titulo: p.titulo, vendedor: p.vendedor, grupo_vendedor: p.grupo_vendedor ?? null },
+    { id: p.id, titulo: p.titulo, vendedor: p.vendedor, grupo_vendedor: p.grupo_vendedor ?? null, perecivel: (p as any).perecivel ?? null, vendedor_perfil_fiscal: (p as any).vendedor_fiscal?.perfil_fiscal ?? null },
     { id: variante.id, unidade: variante.unidade, quantidade_por_unidade: variante.quantidade_por_unidade, rotulo: variante.rotulo, preco: variante.preco, disponivel: variante.disponivel },
     v,
   )

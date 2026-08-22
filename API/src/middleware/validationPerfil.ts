@@ -159,6 +159,11 @@ export const cadastroFiscalBody = Joi.object({
     inscricao_estadual_uf: Joi.string().trim().uppercase().length(2).allow('', null).optional(),
 });
 
+// Nota fiscal no pedido: chave de acesso (44 dígitos, com ou sem pontuação).
+export const notaFiscalBody = Joi.object({
+    chave: Joi.string().trim().max(60).allow('', null).optional(),
+});
+
 // ── Bodies — grupo ──────────────────────────────────────────────────────────
 const PIX_TYPES = ['cpf', 'cnpj', 'email', 'telefone', 'aleatoria'];
 
@@ -962,6 +967,9 @@ export const createProdutoBody = Joi.object({
     // Frete: enviável pelos Correios (não perecível) + dados de cotação POR
     // UNIDADE. Ausentes → defaults na cotação (500 g / caixa mínima).
     enviavel_correios:     Joi.boolean(),
+    // Perecível: obrigatório ao publicar — decide a janela de arrependimento
+    // (CDC art. 49); não é mais inferido do Correios.
+    perecivel:             Joi.boolean().required().messages({ 'any.required': 'Informe se o produto é perecível' }),
     peso_gramas:           Joi.number().integer().min(1).max(30000).allow(null),
     altura_cm:             Joi.number().integer().min(1).max(150).allow(null),
     largura_cm:            Joi.number().integer().min(1).max(150).allow(null),
@@ -982,6 +990,7 @@ export const updateProdutoBody = Joi.object({
     ativo:                 Joi.boolean(),
     destaque:              Joi.boolean(),
     enviavel_correios:     Joi.boolean(),
+    perecivel:             Joi.boolean(),
     peso_gramas:           Joi.number().integer().min(1).max(30000).allow(null),
     altura_cm:             Joi.number().integer().min(1).max(150).allow(null),
     largura_cm:            Joi.number().integer().min(1).max(150).allow(null),

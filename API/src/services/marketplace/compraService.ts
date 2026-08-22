@@ -269,7 +269,9 @@ function notaFiscalDto(c: any) {
         anexada,
         anexada_em: c.nota_fiscal_anexada_em ?? null,
         solicitada_em: c.nota_fiscal_solicitada_em ?? null,
-        pode_solicitar: !anexada && !c.nota_fiscal_solicitada_em && !compradorCnpj
+        // Pedir só faz sentido quando a nota AINDA não é exigida por outro
+        // motivo (Correios, comprador CNPJ, perfil) — senão o botão seria ruído.
+        pode_solicitar: motivo === null && !anexada && !c.nota_fiscal_solicitada_em && !compradorCnpj
             && FiscalService.podeSolicitarNota(c.vendedor_perfil_fiscal)
             && STATUS_ABERTOS.includes(c.status),
     };

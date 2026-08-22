@@ -538,7 +538,8 @@ async function confirmarAvaliacao() {
         <span>
           {{ entregaLabel }}
           <span v-if="entregaAConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
-          <span v-if="!produto.enviavel_correios && !entregaCorreios" class="produto-entrega-nota">· perecível</span>
+          <!-- Perecível é o campo declarado no anúncio (CDC art. 49), não o Correios. -->
+          <span v-if="produto.perecivel === true" class="produto-entrega-nota">· perecível</span>
         </span>
       </div>
 

@@ -300,3 +300,48 @@ Com a lente da **Associação**, um login por linha, só conferir que o que o
    fecharia no dev. O seed criou **Otávio** (MEI, sem grupo) para isso.
 4. `ValidationError` responde **400**, não 422 como o guia da sprint escreve —
    o front trata os dois do mesmo jeito; o script aceita ambos.
+
+### Camada B — rodada de 2026-08-22 (Pedro → José → Carla → Nilo → Otávio)
+
+Tudo do roteiro B passou de ponta a ponta (seletor *Comprar como*, modal
+CNPJ/endereço, porta trancada + *Pedir acesso*, nota solicitada, chave
+inválida/válida, trava e liberação do entregue, NFC-e recusada / NF-e aceita
+para comprador CNPJ, destinatário da nota no card da venda, Compras do grupo
+só sob a lente). **Corrigidos na hora:**
+
+5. Bloco da nota (comprador) repetia a frase do vendedor ("Anexe…") — agora
+   tem texto próprio por motivo; `pode_solicitar` ficava `true` com nota já
+   exigida por Correios (DTO); botão "Quero nota fiscal" sem contraste.
+6. Bloco da nota ilegível no tema escuro (herdava `color: black` do card;
+   input/botões claros sobre o fundo âmbar claro) — fundo âmbar escuro e
+   cores explícitas.
+7. Chip "· perecível" do card inferia de `enviavel_correios` (Geleia não
+   perecível aparecia como perecível) — agora lê `produto.perecivel`.
+8. Modal "Como você quer receber?" mostrava a linha do CDC (7 dias) em compra
+   de grupo — agora mostra a frase de compra empresarial.
+9. Título do card em Vendas feitas era a pessoa ("Carla Compras") — agora é
+   "🏢 Razão social" quando a compra é em nome de grupo.
+
+**Anotados, não corrigidos:**
+
+10. `GET /auth/compras/minhas` com 71 pedidos leva **5,4 s** (`toCompra` faz
+    consultas por pedido; `arrependimentoDe` acrescentou 2). Vale um batch.
+11. Card da feirinha mostra só o documento (CNPJ / CPF mascarado), sem o
+    rótulo do perfil ("MEI", "produtor com IE").
+12. "Compras do grupo" sob a lente não tem porta visível — só por
+    `?aba=compras` (o rodapé "Comprar como eu" sai da lente). Precisa de uma
+    aba/atalho na barra da lente.
+13. Corrida ao abrir "Compras do grupo": duas chamadas a `/auth/compras/minhas`
+    (montagem + deep-link) e a última vence — às vezes mostra "nenhuma compra"
+    por alguns segundos.
+14. Reiniciar a API desloga o navegador (sessão não sobrevive ao restart no
+    dev) — confirmar se é esperado.
+15. Form de cadastro fiscal mostra "Nenhum" marcado enquanto o perfil carrega
+    (parece resposta) — falta estado de loading.
+16. `/perfil/atualizar` (rota inexistente) renderiza tela vazia, sem 404.
+17. Última aba do Mercado persiste entre logins diferentes no mesmo
+    navegador (Carla abriu em "Entregas pendentes" do José).
+18. Notificação do pedido de acesso diz "pediu acesso a compras" (nome cru)
+    em vez de "Compras do grupo".
+19. Otávio (Tamarana) só atende o próprio município — para o smoke no
+    celular, defina a cidade como **Tamarana/PR** antes de procurar a Geleia.

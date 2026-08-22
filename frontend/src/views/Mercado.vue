@@ -1168,7 +1168,7 @@
                 @keydown.space.prevent="toggleVenda(c.id)"
               >
                 <div class="pedido-topo">
-                  <span class="pedido-titulo">{{ nomeUser(c.comprador) }}</span>
+                  <span class="pedido-titulo">{{ c.comprador_grupo ? `🏢 ${c.comprador_grupo.razao_social ?? c.comprador_grupo.nome}` : nomeUser(c.comprador) }}</span>
                   <span class="status-tags">
                     <!-- Jornada do Pix manual (mesmo rótulo dos dois lados):
                          aguardando comprovante → comprovante enviado →
@@ -2121,7 +2121,10 @@
           Frete total: <strong>R$ {{ freteTotalEscolhido.toFixed(2) }}</strong> (somado ao Pix)
         </p>
         <!-- CDC art. 49, fixo abaixo do total: os perecíveis do pedido são nomeados. -->
-        <p class="modal-sub cdc-linha" style="margin-top: 10px;">
+        <p v-if="grupoCompradorAtivo" class="modal-sub cdc-linha" style="margin-top: 10px;">
+          Compra em nome de empresa (CNPJ) não tem direito de arrependimento (CDC art. 49). Devolução por defeito continua valendo.
+        </p>
+        <p v-else class="modal-sub cdc-linha" style="margin-top: 10px;">
           Você pode desistir em até 7 dias após receber (CDC art. 49). Itens perecíveis não têm essa janela<span v-if="itensPereciveisCheckout.length">: <strong>{{ itensPereciveisCheckout.join(', ') }}</strong></span>.
         </p>
         <n-space justify="end" style="margin-top: 12px;">

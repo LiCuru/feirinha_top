@@ -26,7 +26,8 @@
       <span v-if="dto.anexada_em" class="nf-sub">· {{ formatData(dto.anexada_em) }}</span>
     </p>
     <p v-else-if="dto.exigida" class="nf-linha nf-aviso">
-      {{ dto.mensagem ?? 'Anexe a nota fiscal antes de marcar como entregue' }}
+      <template v-if="papel === 'vendedor'">{{ dto.mensagem ?? 'Anexe a nota fiscal antes de marcar como entregue' }}</template>
+      <template v-else>{{ mensagemComprador }}</template>
       <span v-if="dto.modelo_exigido" class="nf-sub">· comprador CNPJ: NF-e modelo {{ dto.modelo_exigido }}</span>
     </p>
     <p v-else-if="papel === 'comprador' && dto.solicitada_em" class="nf-linha nf-sub">Você pediu a nota em {{ formatData(dto.solicitada_em) }}.</p>
@@ -72,7 +73,7 @@
         Este vendedor é dispensado de emitir nota para pessoa física, mas você tem direito a pedir.
         Ao pedir, a nota passa a ser obrigatória antes de o pedido ser marcado como entregue.
       </p>
-      <n-button size="small" secondary :loading="enviando" @click="solicitar">Quero nota fiscal</n-button>
+      <n-button size="small" type="primary" secondary :loading="enviando" @click="solicitar">Quero nota fiscal</n-button>
       <span v-if="erroServidor" class="nf-erro">{{ erroServidor }}</span>
     </div>
   </div>
@@ -113,6 +114,16 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ (e: 'atualizado', compra: any): void }>()
 const message = useMessage()
+
+/** Lado comprador: a mesma regra, na voz de quem compra (não "anexe"). */
+const mensagemComprador = computed(() => {
+  switch (props.dto.motivo) {
+    case 'correios': return 'Envio pelos Correios: o vendedor precisa anexar a nota fiscal antes de postar.'
+    case 'comprador_cnpj': return 'Compra em nome de empresa: o vendedor precisa anexar a NF-e (modelo 55) antes de entregar.'
+    case 'solicitada': return 'Você pediu a nota — o vendedor precisa anexá-la antes de marcar como entregue.'
+    default: return 'Este vendedor é obrigado a emitir nota fiscal — ela será anexada antes da entrega.'
+  }
+})
 
 const chaveInput = ref('')
 const enviando = ref(false)
@@ -183,12 +194,15 @@ async function solicitar() {
 </script>
 
 <style scoped>
-.nf-bloco { border: 1px solid #e5e5e5; border-radius: 8px; padding: 8px 10px; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
-.nf-pendente { border-color: #f0a020; background: #fff8ec; }
+/* O card do pedido herda color preto do container; o tema é escuro — cor explícita. */
+.nf-bloco { border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 8px 10px; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; color: #ddd; background: rgba(255, 255, 255, 0.04); }
+.nf-pendente { border-color: #f0a020; background: rgba(240, 160, 32, 0.12); }
+.nf-pendente .nf-aviso { color: #f5b350; }
+.nf-chave { color: inherit; }
 .nf-cabeca { display: flex; align-items: center; gap: 8px; }
 .nf-titulo { font-weight: 600; }
 .nf-linha { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.nf-aviso { color: #b45309; }
+.nf-aviso { color: #f5b350; }
 .nf-sub { color: #777; font-size: 0.78rem; }
 .nf-chave { font-size: 0.78rem; word-break: break-all; }
 .nf-form { display: flex; flex-direction: column; gap: 6px; }

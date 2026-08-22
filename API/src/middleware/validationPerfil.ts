@@ -1045,6 +1045,9 @@ export const createCarrinhoBody = Joi.object({
     })).min(1).max(50).required(),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     fretes: Joi.array().items(freteEscolhaItem).max(50),
+    // Compra EM NOME do grupo (CNPJ): o id vem do BODY (ato explícito), nunca
+    // do header de lente. Com ele, `endereco_id` é um endereço DO GRUPO.
+    grupo_comprador_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 });
 
 // POST /auth/compras/frete — avaliação de entrega do carrinho: quais métodos
@@ -1055,6 +1058,8 @@ export const avaliarFreteBody = Joi.object({
         quantidade: Joi.number().integer().min(1),
     })).min(1).max(50).required(),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    // Compra em nome do grupo: o endereço avaliado é do grupo.
+    grupo_comprador_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 });
 
 // Arrependimento (CDC art. 49): motivo é opcional (a lei não exige

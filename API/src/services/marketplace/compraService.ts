@@ -223,6 +223,28 @@ async function comprovantesPix(c: any): Promise<{
     return { comprovante: comprovantes[0] ?? null, comprovantes };
 }
 
+/**
+ * Bloco `comprador_grupo` do DTO — só em compra em nome do grupo. O vendedor
+ * copia daqui o destinatário da nota (razão social, CNPJ, endereço completo).
+ */
+function compradorGrupoDto(c: any, nomePessoa: string | null, grupos: Map<string, any>) {
+    if (!c.grupo_comprador_id) return null;
+    const cnpj = somenteDigitos(c.comprador_documento);
+    const e = c.endereco;
+    const enderecoCompleto = e
+        ? [e.logradouro, e.complemento, e.bairro, e.localidade && e.uf ? `${e.localidade} - ${e.uf}` : e.localidade || e.uf, e.cep ? `CEP ${e.cep}` : null].filter(Boolean).join(', ')
+        : null;
+    return {
+        tipo: 'grupo' as const,
+        grupo_id: c.grupo_comprador_id,
+        nome: grupos.get(c.grupo_comprador_id)?.nome ?? c.comprador_razao_social ?? null,
+        razao_social: c.comprador_razao_social ?? null,
+        cnpj: cnpj.length === 14 ? formatarCnpj(cnpj) : null,
+        endereco_completo: enderecoCompleto,
+        por: nomePessoa,
+    };
+}
+
 /** Bloco `nota_fiscal` do DTO — mesma regra do gate de marcarEntregue. */
 function notaFiscalDto(c: any) {
     const compradorCnpj = !!c.comprador_documento && somenteDigitos(c.comprador_documento).length === 14;
@@ -284,7 +306,7 @@ async function toCompra(c: any) {
         ...postSellers.map((p) => p.usuario_vendedor_id),
         ...produtoresSplit.map((p) => p.id),
     ]);
-    const gruposRef = await fetchGrupoRefs([c.grupo_vendedor_id]);
+    const gruposRef = await fetchGrupoRefs([c.grupo_vendedor_id, c.grupo_comprador_id]);
     // The latest event that reached a given status drives the per-step who/when.
     // (Latest, not first, so a re-advance after an undo shows the current actor.)
     const latestPara = (status: string) => {
@@ -410,6 +432,10 @@ async function toCompra(c: any) {
         pago_em: c.paid_at,
         cancelado_em: latestPara('cancelado')?.criado_em ?? null,
         comprador: map.get(c.usuario_comprador_id) ?? null,
+        // Compra EM NOME do grupo: o comprador de registro (destinatário da
+        // nota) — razão social + CNPJ + endereço do grupo, "por {pessoa}".
+        // NULL em compra pessoal. `comprador` acima continua sendo a pessoa.
+        comprador_grupo: compradorGrupoDto(c, map.get(c.usuario_comprador_id)?.nome ?? null, gruposRef),
         vendedor: c.usuario_vendedor_id ? map.get(c.usuario_vendedor_id) ?? null : null,
         // Grupo dono da venda (anúncio grupo-branded). Numa compra de grupo com
         // vários produtores `vendedor` é NULL e este é o "nome do vendedor".
@@ -1030,8 +1056,13 @@ export class CompraService {
         cart: { produto_unidade_tipo_id: string; quantidade?: number | null }[],
         enderecoId?: string | null,
         fretes: FreteEscolha[] = [],
+        grupoCompradorId: string | null = null,
     ) {
         if (!Array.isArray(cart) || cart.length === 0) throw new ValidationError('Carrinho vazio');
+        // Compra EM NOME DO GRUPO (CNPJ): ato explícito — o id vem do body,
+        // nunca do header de lente. Quem clica precisa de compras/gerenciar
+        // no grupo; o grupo precisa de CNPJ; o endereço é do grupo.
+        const grupoComprador = grupoCompradorId ? await this.resolverGrupoComprador(userId, grupoCompradorId) : null;
         // Endereço obrigatório: mesmo sem escolha de frete a compra é uma
         // retirada combinada, e retirada só vale na área que o vendedor
         // atende — sem destino não dá para conferir isso (ver `create`).
@@ -1042,7 +1073,7 @@ export class CompraService {
                     : 'Escolha um endereço para conferirmos se os vendedores atendem sua região',
             );
         }
-        await assertEnderecoOwned(userId, enderecoId);
+        if (!grupoComprador) await assertEnderecoOwned(userId, enderecoId);
 
         // Merge duplicate cart lines for the same variant by summing quantities.
         const merged = new Map<string, number>();
@@ -1098,6 +1129,15 @@ export class CompraService {
             const preco = decToNum(t.precos?.[0]?.preco_unitario);
             if (preco == null || preco <= 0) throw new ValidationError('Variante sem preço definido');
         }
+        if (grupoComprador) {
+            await this.assertItensCompraveisPeloGrupo(
+                grupoComprador.id,
+                tipoIds.map((id) => {
+                    const p = byId.get(id)!.produto;
+                    return { usuario_vendedor_id: p.usuario_vendedor_id, grupo_vendedor_id: p.grupo_vendedor_id, titulo: p.titulos?.[0]?.titulo ?? 'Produto' };
+                }),
+            );
+        }
 
         // Partition: anúncios grupo-branded agrupam pelo GRUPO — itens de
         // produtores diferentes do mesmo grupo fecham numa compra só (um
@@ -1116,7 +1156,7 @@ export class CompraService {
         // Destino resolvido uma vez — vale para TODOS os grupos de venda, com
         // ou sem escolha de frete (o default é retirada, que também é aferida
         // contra a área atendida).
-        const destino = await FreteService.destinoDoComprador(userId, enderecoId);
+        const destino = await FreteService.destinoDoComprador(userId, enderecoId, grupoComprador?.id ?? null);
         // Venda grupo-branded casa só pelo grupo (o usuario do aval é NULL);
         // venda pessoal casa pelo vendedor.
         const escolhaDe = (sellerId: string | null, grupoId: string | null) =>
@@ -1203,10 +1243,17 @@ export class CompraService {
                         frete_servico: plan.frete?.servico ?? null,
                         frete_prazo_dias: plan.frete?.prazo_dias ?? null,
                         ...plan.emitente,
+                        // Comprador de registro em compra de grupo: snapshot do
+                        // destinatário da nota (CNPJ + razão social).
+                        ...(grupoComprador ? {
+                            grupo_comprador_id: grupoComprador.id,
+                            comprador_documento: grupoComprador.cnpj,
+                            comprador_razao_social: grupoComprador.razao_social,
+                        } : {}),
                     },
                     select: { id: true },
                 });
-                await this.logEvento(tx, c.id, null, 'pending', 'criar', userId);
+                await this.logEvento(tx, c.id, null, 'pending', 'criar', userId, null, null, grupoComprador?.id ?? null);
                 for (const item of plan.itens) {
                     const unitIds = await claimUnits(tx, item.tipo.id, item.quantidade, userId);
                     if (unitIds.length < item.quantidade) {
@@ -1263,7 +1310,7 @@ export class CompraService {
         // `entrega_<metodo> / entregar` grant can read the order they just
         // checked out — marcarEntregue returns this very payload.
         if (
-            c.usuario_comprador_id !== userId &&
+            !(await this.podeAtuarComoComprador(c, userId, 'visualizar')) &&
             !(await this.podeEntregar(
                 { id: c.id, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id, frete_metodo: c.frete_metodo },
                 userId,
@@ -1274,13 +1321,72 @@ export class CompraService {
         return toCompra(c);
     }
 
-    static async listMine(userId: string) {
+    /**
+     * Minhas compras (sem lente): só as compras PESSOAIS de quem pede —
+     * `grupo_comprador_id IS NULL`. Sob a lente (`grupoId`, já autorizado por
+     * compras/visualizar no controller): só as compras EM NOME daquele grupo.
+     * Nunca união — a compra do grupo não aparece na lista pessoal de quem
+     * clicou.
+     */
+    static async listMine(userId: string, grupoId: string | null = null) {
         const rows = await prisma.compra.findMany({
-            where: { usuario_comprador_id: userId },
+            where: grupoId ? { grupo_comprador_id: grupoId } : { usuario_comprador_id: userId, grupo_comprador_id: null },
             orderBy: { timestamp: 'desc' },
             select: compraSelect,
         });
         return Promise.all(rows.map(toCompra));
+    }
+
+    // ── Compra em nome do grupo ─────────────────────────────────────────────
+
+    /**
+     * Resolve o grupo comprador do checkout: grant `compras/gerenciar` de quem
+     * clica (403), grupo existente com CNPJ válido (422). Devolve o snapshot
+     * do destinatário da nota.
+     */
+    private static async resolverGrupoComprador(userId: string, grupoId: string): Promise<{ id: string; cnpj: string; razao_social: string }> {
+        const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true, cnpj: true, razao_social: true, grupo_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } });
+        if (!g) throw new NotFoundError('Grupo');
+        if (!(await GrupoAuthService.hasGrupoGrant(userId, grupoId, 'compras', 'gerenciar'))) {
+            throw new ForbiddenError('Você não tem permissão para comprar em nome deste grupo (compras / gerenciar)');
+        }
+        const cnpj = somenteDigitos(g.cnpj);
+        if (cnpj.length !== 14) throw new ValidationError('Este grupo não tem CNPJ cadastrado — a compra em nome do grupo exige CNPJ (cadastro fiscal do grupo)');
+        return { id: g.id, cnpj, razao_social: (g.razao_social ?? g.grupo_nomes?.[0]?.nome ?? '').slice(0, 120) };
+    }
+
+    /**
+     * Regras dos itens numa compra em nome do grupo:
+     *   • AUTO-COMPRA: nenhum anúncio do próprio grupo, e nenhum produtor que
+     *     seja membro do grupo vendendo pessoalmente — "um grupo não compra de
+     *     si mesmo" (a nota seria do grupo para o grupo);
+     *   • vendedor INFORMAL (nao_contribuinte) não emite nota — comprador CNPJ
+     *     precisa de nota, então o item é recusado com a lista.
+     */
+    private static async assertItensCompraveisPeloGrupo(
+        grupoId: string,
+        itens: { usuario_vendedor_id: string | null; grupo_vendedor_id: string | null; titulo: string }[],
+    ): Promise<void> {
+        if (itens.some((i) => i.grupo_vendedor_id === grupoId)) {
+            throw new ValidationError('Um grupo não pode comprar de si mesmo');
+        }
+        const produtores = [...new Set(itens.map((i) => i.usuario_vendedor_id).filter((x): x is string => !!x))];
+        for (const p of produtores) {
+            if (await GrupoAuthService.isMembro(p, grupoId)) {
+                throw new ValidationError('Um grupo não pode comprar de si mesmo — um dos produtos é de um membro do grupo');
+            }
+        }
+        const perfis = await FiscalService.fetchIdentidadesPublicas(produtores, itens.map((i) => i.grupo_vendedor_id));
+        const informais = itens.filter((i) => {
+            const perfil = i.grupo_vendedor_id
+                ? perfis.grupos.get(i.grupo_vendedor_id)?.perfil_fiscal
+                : perfis.usuarios.get(i.usuario_vendedor_id ?? '')?.perfil_fiscal;
+            return (perfil ?? 'nao_contribuinte') === 'nao_contribuinte';
+        });
+        if (informais.length) {
+            const lista = [...new Set(informais.map((i) => i.titulo))].join(', ');
+            throw new ValidationError(`Compra em nome do grupo precisa de nota fiscal, e estes itens são de vendedor que não emite nota: ${lista}. Remova-os ou compre como pessoa.`);
+        }
     }
 
     static async listSales(userId: string, grupoId: string | null = null) {
@@ -1543,7 +1649,7 @@ export class CompraService {
      * transaction. Reads the current status inside the tx so the event's
      * de_status is accurate. Used by the simple status transitions.
      */
-    private static async transicionar(id: string, paraStatus: string, acao: string, atorId: string | null, nota: string | null = null, imagemId: string | null = null): Promise<void> {
+    private static async transicionar(id: string, paraStatus: string, acao: string, atorId: string | null, nota: string | null = null, imagemId: string | null = null, atorGrupoId: string | null = null): Promise<void> {
         await prisma.$transaction(async (tx) => {
             const cur = await tx.compra.findUnique({ where: { id }, select: { status: true } });
             if (!cur) throw new NotFoundError('Pedido');
@@ -1556,7 +1662,7 @@ export class CompraService {
                 throw new ValidationError(`Pedido está "${cur.status}" — etapa não pode ser alterada`);
             }
             await tx.compra.update({ where: { id }, data: { status: paraStatus } });
-            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId, nota, imagemId);
+            await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId, nota, imagemId, atorGrupoId);
         });
     }
 
@@ -1564,7 +1670,7 @@ export class CompraService {
         await this.assertSeller(id, userId);
         await this.transicionar(id, 'separado', 'separar', userId);
         const res = await this.getById(id, userId);
-        await this.notify(res.comprador?.id, userId, 'pedido_separado', 'Pedido separado', 'Seu pedido foi separado pelo vendedor.', id);
+        await this.notifyBuyers(id, userId, 'pedido_separado', 'Pedido separado', 'Seu pedido foi separado pelo vendedor.');
         return res;
     }
     static async marcarConferido(id: string, userId: string, imagemId: string | null = null) {
@@ -1584,7 +1690,7 @@ export class CompraService {
         }
         await this.transicionar(id, 'conferido', 'conferir', userId, null, imagemId);
         const res = await this.getById(id, userId);
-        await this.notify(res.comprador?.id, userId, 'pedido_conferido', 'Pedido conferido', 'Seu pedido foi conferido e está pronto.', id);
+        await this.notifyBuyers(id, userId, 'pedido_conferido', 'Pedido conferido', 'Seu pedido foi conferido e está pronto.');
         return res;
     }
     static async marcarEntregue(id: string, userId: string, rastreio: string | null = null, custoFrete: number | null = null) {
@@ -1663,7 +1769,7 @@ export class CompraService {
         }
         await this.estamparLiberacao(id);
         const res = await this.getById(id, userId);
-        await this.notify(res.comprador?.id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.', id);
+        await this.notifyBuyers(id, userId, 'pedido_entregue', 'Pedido entregue', 'Seu pedido foi marcado como entregue.');
         return res;
     }
 
@@ -1981,9 +2087,9 @@ export class CompraService {
             },
         });
         console.log(`[CompraService] Comprovante de reembolso anexado: compra=${compraId} imagem=${imagemId} por=${userId}`);
-        await this.notify(
-            c.usuario_comprador_id, userId, 'reembolso_comprovante', 'Comprovante do reembolso',
-            'O vendedor anexou o comprovante do seu reembolso. Confira no pedido e confirme quando o dinheiro cair na sua conta.', compraId,
+        await this.notifyBuyers(
+            compraId, userId, 'reembolso_comprovante', 'Comprovante do reembolso',
+            'O vendedor anexou o comprovante do seu reembolso. Confira no pedido e confirme quando o dinheiro cair na sua conta.',
         );
         return {
             imagem_url: `/auth/compras/${compraId}/reembolso-comprovante/arquivo`,
@@ -1997,10 +2103,10 @@ export class CompraService {
     static async getComprovanteReembolsoArquivo(compraId: string, userId: string) {
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, reembolso_comprovante_imagem_id: true },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true, reembolso_comprovante_imagem_id: true },
         });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_comprador_id !== userId && !(await this.isSellerParty(c, userId))) {
+        if (!(await this.podeAtuarComoComprador(c, userId, 'visualizar')) && !(await this.isSellerParty(c, userId))) {
             throw new ForbiddenError('Você não tem acesso a este comprovante');
         }
         if (!c.reembolso_comprovante_imagem_id) throw new NotFoundError('Comprovante');
@@ -2012,10 +2118,10 @@ export class CompraService {
     static async confirmarReembolsoRecebido(compraId: string, userId: string) {
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, status: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true, status: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true },
         });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_comprador_id !== userId) throw new ForbiddenError('Apenas o comprador pode confirmar o reembolso');
+        await this.assertPodeAtuarComoComprador(c, userId, 'gerenciar');
         if (c.status !== 'reembolsado') throw new ValidationError('Este pedido não foi reembolsado');
         if (!c.reembolso_comprovante_imagem_id) throw new ValidationError('Aguarde o vendedor anexar o comprovante do reembolso');
         if (c.reembolso_confirmado_em) throw new ValidationError('Reembolso já confirmado');
@@ -2043,10 +2149,10 @@ export class CompraService {
     static async contestarReembolso(compraId: string, userId: string, nota: string | null = null) {
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, status: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true, reembolso_contestado_em: true },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true, status: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true, reembolso_contestado_em: true },
         });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_comprador_id !== userId) throw new ForbiddenError('Apenas o comprador pode contestar o reembolso');
+        await this.assertPodeAtuarComoComprador(c, userId, 'gerenciar');
         if (c.status !== 'reembolsado') throw new ValidationError('Este pedido não foi reembolsado');
         if (!c.reembolso_comprovante_imagem_id) throw new ValidationError('Aguarde o vendedor anexar o comprovante do reembolso');
         if (c.reembolso_confirmado_em) throw new ValidationError('Reembolso já confirmado');
@@ -2058,7 +2164,7 @@ export class CompraService {
                 data: { reembolso_contestado_em: new Date(), reembolso_contestado_nota: notaLimpa },
             });
             await tx.compraStatusEvento.create({
-                data: { compra_id: compraId, de_status: 'reembolsado', para_status: 'reembolsado', acao: 'contestar_reembolso', ator_id: userId, nota: notaLimpa },
+                data: { compra_id: compraId, de_status: 'reembolsado', para_status: 'reembolsado', acao: 'contestar_reembolso', ator_id: userId, ator_grupo_id: c.grupo_comprador_id, nota: notaLimpa },
             });
         });
         console.log(`[CompraService] Reembolso contestado: compra=${compraId} por=${userId}`);
@@ -2236,9 +2342,9 @@ export class CompraService {
         // O comprador já foi avisado da etapa que acabou de ser desfeita —
         // sem este aviso ele ficaria com a informação errada.
         const ROTULO: Record<string, string> = { pago: 'pagamento confirmado', separado: 'separado', conferido: 'conferido' };
-        await this.notify(
-            res.comprador?.id, userId, 'pedido_revertido', 'Etapa do pedido desfeita',
-            `O vendedor desfez a última etapa — seu pedido voltou para "${ROTULO[prev] ?? prev}".`, id,
+        await this.notifyBuyers(
+            id, userId, 'pedido_revertido', 'Etapa do pedido desfeita',
+            `O vendedor desfez a última etapa — seu pedido voltou para "${ROTULO[prev] ?? prev}".`,
         );
         return res;
     }
@@ -2250,11 +2356,11 @@ export class CompraService {
     static async cancelar(id: string, userId: string, motivo: CancelamentoMotivo | null = null, nota: string | null = null) {
         const c = await prisma.compra.findUnique({
             where: { id },
-            select: { usuario_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true },
+            select: { usuario_comprador_id: true, grupo_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true },
         });
         if (!c) throw new NotFoundError('Pedido');
         if (
-            c.usuario_comprador_id !== userId &&
+            !(await this.podeAtuarComoComprador(c, userId, 'gerenciar')) &&
             !(await this.isSellerParty({ id, usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id }, userId))
         ) {
             throw new ForbiddenError('Você não tem acesso a este pedido');
@@ -2263,8 +2369,10 @@ export class CompraService {
             throw new ValidationError('Pedido não pode mais ser cancelado');
         }
         if (motivo === 'outro' && !nota?.trim()) throw new ValidationError('Explique o motivo do cancelamento');
-        const quem = userId === c.usuario_comprador_id ? 'comprador' : 'vendedor';
-        await this.executarCancelamento(id, c.status, userId, motivo, nota, quem);
+        // Lado comprador = dono pessoal OU gestor de compras do grupo comprador.
+        const ladoComprador = await this.podeAtuarComoComprador(c, userId, 'gerenciar');
+        const quem = ladoComprador ? 'comprador' : 'vendedor';
+        await this.executarCancelamento(id, c.status, userId, motivo, nota, quem, ladoComprador ? c.grupo_comprador_id : null);
         return this.getById(id, userId);
     }
 
@@ -2277,6 +2385,7 @@ export class CompraService {
     private static async executarCancelamento(
         id: string, statusAtual: string, atorId: string | null,
         motivo: CancelamentoMotivo | null, nota: string | null, quem: 'comprador' | 'vendedor' | 'sistema',
+        atorGrupoId: string | null = null,
     ) {
         const notaLimpa = nota?.trim() || null;
         const rotulo = motivo ? CANCELAMENTO_ROTULO[motivo] : null;
@@ -2286,7 +2395,7 @@ export class CompraService {
         await prisma.$transaction(async (tx) => {
             await tx.compra.update({ where: { id }, data: { status: 'cancelado' } });
             await tx.compraStatusEvento.create({
-                data: { compra_id: id, de_status: statusAtual, para_status: 'cancelado', acao: 'cancelar', ator_id: atorId, nota: notaEvento },
+                data: { compra_id: id, de_status: statusAtual, para_status: 'cancelado', acao: 'cancelar', ator_id: atorId, ator_grupo_id: atorGrupoId, nota: notaEvento },
             });
             const itens = await tx.compraProduto.findMany({ where: { compra_id: id }, select: { id: true } });
             for (const it of itens) {
@@ -2297,7 +2406,7 @@ export class CompraService {
         if (quem === 'comprador') {
             await this.notifySellers(id, c.usuario_vendedor_id, atorId ?? c.usuario_comprador_id, 'pedido_cancelado', 'Pedido cancelado', `O comprador cancelou o pedido.${porque}`);
         } else if (quem === 'vendedor') {
-            await this.notify(c.usuario_comprador_id, atorId ?? c.usuario_comprador_id, 'pedido_cancelado', 'Pedido cancelado', `O vendedor cancelou o pedido.${porque}`, id);
+            await this.notifyBuyers(id, atorId ?? c.usuario_comprador_id, 'pedido_cancelado', 'Pedido cancelado', `O vendedor cancelou o pedido.${porque}`);
         } else {
             // Sistema: avisa os dois lados. O comprador recebe com createdBy
             // NULL (emitir em nome dele mesmo seria suprimido como auto-aviso);
@@ -2363,10 +2472,9 @@ export class CompraService {
         console.log(`[CompraService] Comprovante recusado: compra=${compraId} comprovante=${comp.id} por=${userId} motivo=${motivo}`);
         // Tom: motivo objetivo, sem acusação — a maioria das recusas honestas
         // é chave errada ou valor trocado. Nunca "falso".
-        await this.notify(
-            c.usuario_comprador_id, userId, 'comprovante_recusado', 'Comprovante não confere',
+        await this.notifyBuyers(
+            compraId, userId, 'comprovante_recusado', 'Comprovante não confere',
             `O vendedor não encontrou esse pagamento no extrato (${rotulo.toLowerCase()}${notaLimpa ? `: ${notaLimpa}` : ''}). Confira os dados do Pix e envie um comprovante novo.`,
-            compraId,
         );
         return this.getById(compraId, userId);
     }
@@ -2413,10 +2521,10 @@ export class CompraService {
     static async reportarNaoEntregue(compraId: string, itemId: string, userId: string, note: string | null) {
         const compra = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, usuario_comprador_id: true, usuario_vendedor_id: true, status: true },
+            select: { id: true, usuario_comprador_id: true, grupo_comprador_id: true, usuario_vendedor_id: true, status: true },
         });
         if (!compra) throw new NotFoundError('Pedido');
-        if (compra.usuario_comprador_id !== userId) throw new ForbiddenError('Apenas o comprador pode reportar');
+        await this.assertPodeAtuarComoComprador(compra, userId, 'gerenciar');
         if (compra.status !== 'entregue') throw new ValidationError('Só é possível reportar após a entrega');
 
         const item = await prisma.compraProduto.findFirst({
@@ -2606,10 +2714,10 @@ export class CompraService {
         // `createdBy` da notificação precisa de um usuário real; no aceite
         // automático (ator NULL) creditamos ao vendedor — é em nome dele que o
         // sistema age.
-        await this.notify(
-            compra.usuario_comprador_id,
+        await this.notifyBuyers(
+            compraId,
             atorId ?? compra.usuario_vendedor_id ?? compra.usuario_comprador_id,
-            'pedido_reembolsado', 'Pedido reembolsado', corpoNotificacao, compraId,
+            'pedido_reembolsado', 'Pedido reembolsado', corpoNotificacao,
         );
         return this.getById(compraId, compra.usuario_comprador_id);
     }
@@ -2947,11 +3055,11 @@ export class CompraService {
         }
         const pag = await prisma.pagamentoPix.findUnique({
             where: { txid },
-            select: { compra_id: true, compra: { select: { usuario_comprador_id: true } } },
+            select: { compra_id: true, compra: { select: { usuario_comprador_id: true, grupo_comprador_id: true } } },
         });
         if (!pag) throw new NotFoundError('Cobrança');
         // Só o comprador do pedido simula o próprio pagamento.
-        if (pag.compra.usuario_comprador_id !== userId) {
+        if (!(await this.podeAtuarComoComprador(pag.compra, userId, 'gerenciar'))) {
             throw new ForbiddenError('Este pagamento não é seu');
         }
         const ok = await this.markPaidByTxid(txid, `E2E-FAKE-${txid.slice(0, 20)}`, { simulado: true });
@@ -2975,13 +3083,14 @@ export class CompraService {
             where: { id: compraId },
             select: {
                 usuario_comprador_id: true,
+                grupo_comprador_id: true,
                 usuario_vendedor_id: true,
                 status: true,
                 pagamento: { select: { id: true, split_mode: true, pix_status: true } },
             },
         });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_comprador_id !== userId) {
+        if (!(await this.podeAtuarComoComprador(c, userId, 'gerenciar'))) {
             throw new ForbiddenError('Só o comprador anexa o comprovante do próprio pedido');
         }
         // Gate pelo pagamento da compra (split_mode), não pelo env: pedidos
@@ -3163,6 +3272,7 @@ export class CompraService {
             select: {
                 id: true,
                 usuario_comprador_id: true,
+                grupo_comprador_id: true,
                 usuario_vendedor_id: true,
                 grupo_vendedor_id: true,
                 pagamento: {
@@ -3174,7 +3284,7 @@ export class CompraService {
             },
         });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_comprador_id !== userId && !(await this.isSellerParty(c, userId))) {
+        if (!(await this.podeAtuarComoComprador(c, userId, 'visualizar')) && !(await this.isSellerParty(c, userId))) {
             throw new ForbiddenError('Você não tem acesso a este comprovante');
         }
         // O imagemId tem que pertencer ao histórico DESTA compra — sem isso a
@@ -3231,13 +3341,14 @@ export class CompraService {
             select: {
                 id: true,
                 usuario_comprador_id: true,
+                grupo_comprador_id: true,
                 usuario_vendedor_id: true,
                 grupo_vendedor_id: true,
                 pagamento: { select: { qr_code_image_url: true } },
             },
         });
         if (!c) throw new NotFoundError('Pedido');
-        if (c.usuario_comprador_id !== userId && !(await this.isSellerParty(c, userId))) {
+        if (!(await this.podeAtuarComoComprador(c, userId, 'visualizar')) && !(await this.isSellerParty(c, userId))) {
             throw new ForbiddenError('Você não tem acesso a este pedido');
         }
         const key = c.pagamento?.qr_code_image_url;

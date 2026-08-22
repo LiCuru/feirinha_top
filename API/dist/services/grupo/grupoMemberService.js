@@ -35,6 +35,10 @@ exports.GRUPO_GRANT_MATRIX = {
     entrega_local: ['entregar', 'gerenciar'],
     entrega_correios: ['entregar', 'gerenciar'],
     entrega_retirada: ['entregar', 'gerenciar'],
+    // Compras do grupo (sprint fiscal 2026-08-22): `visualizar` lê as compras
+    // feitas em nome do grupo (só sob a lente); `gerenciar` fecha pedido em
+    // nome do grupo (CNPJ) e age nele (comprovante, contestar, pedir nota).
+    compras: ['visualizar', 'gerenciar'],
 };
 /** Funcionalidades that may be granted at the grupo level (keys of the matrix). */
 exports.GROUP_FUNCIONALIDADES = Object.keys(exports.GRUPO_GRANT_MATRIX);
@@ -86,6 +90,16 @@ class GrupoMemberService {
         if (this.isPerfilGerenciar(funcionalidade, acesso))
             return 'gestão do grupo (acesso total)';
         return `${funcionalidade} / ${acesso}`;
+    }
+    /** Nome humano da funcionalidade no PEDIDO de acesso ("compras" → "Compras do grupo").
+     *  As etiquetas de permissão continuam "funcionalidade / acesso" (é o par que se concede). */
+    static rotuloFuncionalidade(funcionalidade) {
+        const NOMES = {
+            compras: 'Compras do grupo', produtos: 'Mercado do grupo', producao: 'Nossa Produção',
+            financeiro: 'Nossas Finanças', perfil: 'gestão do grupo',
+            entrega_local: 'Entregas na cidade', entrega_correios: 'Postagens nos Correios', entrega_retirada: 'Retiradas no local',
+        };
+        return NOMES[funcionalidade] ?? funcionalidade;
     }
     /**
      * The catalogue the "conceder permissão" form needs: each grupo-grantable
@@ -601,10 +615,10 @@ class GrupoMemberService {
         const [nome, quem] = await Promise.all([this.grupoNome(grupoId), this.nomeDoUsuario(userId)]);
         const titulo = superficieEntregas
             ? `${quem} pediu para registrar entregas`
-            : `${quem} pediu acesso a ${funcionalidade}`;
+            : `${quem} pediu acesso a ${this.rotuloFuncionalidade(funcionalidade)}`;
         const corpo = superficieEntregas
             ? `${quem} pediu permissão para registrar entregas do grupo ${nome} (entrega na cidade, Correios ou retirada). Conceda na página do grupo, em Membros — "entregar" no(s) tipo(s) que a pessoa faz.`
-            : `${quem} pediu permissão em "${funcionalidade}" no grupo ${nome}. Conceda na página do grupo, em Membros.`;
+            : `${quem} pediu permissão em "${this.rotuloFuncionalidade(funcionalidade)}" no grupo ${nome}. Conceda na página do grupo, em Membros.`;
         for (const gestorId of gestores) {
             await notificacaoService_1.NotificacaoService.emit({
                 usuarioId: gestorId,

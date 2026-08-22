@@ -7,6 +7,7 @@ const marketplaceUtils_1 = require("./marketplaceUtils");
 const notificacaoService_1 = require("./notificacaoService");
 const sementesAutorizacaoService_1 = require("./sementesAutorizacaoService");
 const termsService_1 = require("../user/termsService");
+const fiscalService_1 = require("../fiscal/fiscalService");
 /**
  * Fila de aprovação manual de VENDEDORES — o coração do onboarding em tiers
  * do marketplace MVP:
@@ -45,9 +46,14 @@ async function hydrate(rows) {
             userIds.add(r.reviewed_by);
     }
     const profiles = await (0, marketplaceUtils_1.fetchUserProfiles)([...userIds]);
+    // Moderação vê o perfil fiscal + documentos MASCARADOS do solicitante.
+    const fiscais = new Map();
+    for (const id of new Set(rows.map((r) => r.usuario_id)))
+        fiscais.set(id, await fiscalService_1.FiscalService.resumoModeracao(id));
     return rows.map((r) => ({
         id: r.id,
         usuario: profiles.get(r.usuario_id) ?? null,
+        fiscal: fiscais.get(r.usuario_id) ?? null,
         status: r.status,
         observacao: r.observacao,
         submitted_at: r.submitted_at,
@@ -107,6 +113,9 @@ class VendedorAutorizacaoService {
         if (consent.consentRequired) {
             throw new errorHandler_1.ValidationError('Assine os termos de uso e a política de privacidade antes de solicitar aprovação como vendedor');
         }
+        // Cadastro fiscal respondido ("qual destes você tem?") — é ele que
+        // decide a trava da nota no pedido. Gate desligável (FISCAL_EXIGIR_CADASTRO).
+        await fiscalService_1.FiscalService.exigirCadastro({ usuarioId: userId });
         if (!input.documentos || input.documentos.length === 0) {
             throw new errorHandler_1.ValidationError('Envie ao menos um documento (ex.: foto do CPF)');
         }
@@ -328,6 +337,8 @@ class VendedorAutorizacaoService {
                     envio_correios: true,
                     retirada_local: true,
                     usuario_whatsapps: { where: { deleted_at: null }, take: 1, select: { id: true } },
+                    perfil_fiscal: true,
+                    perfil_fiscal_em: true,
                 },
             }),
             termsService_1.TermsService.getUserConsentStatus(userId),
@@ -365,6 +376,8 @@ class VendedorAutorizacaoService {
                     // Recomendado (contato com o comprador), não bloqueante.
                     whatsapp_cadastrado: usuario.usuario_whatsapps.length > 0,
                     aprovado_como_vendedor: aprovado,
+                    // Cadastro fiscal respondido (exigido na solicitação quando o gate está ligado).
+                    cadastro_fiscal_respondido: usuario.perfil_fiscal_em != null,
                     endereco_definido: enderecoDefinido,
                     entrega_configurada: entregaConfigurada,
                 },
@@ -383,6 +396,13 @@ class VendedorAutorizacaoService {
                 pix_configurado: pixConfigurado,
                 // Split nativo no PSP (opcional): precisa de conta Efí.
                 efi_conta_configurada: Boolean(usuario.efi_conta),
+            },
+            // Cadastro fiscal: perfil derivado + grace (banner do perfil).
+            fiscal: {
+                perfil_fiscal: usuario.perfil_fiscal,
+                respondido: usuario.perfil_fiscal_em != null,
+                exigido: fiscalService_1.FiscalService.cadastroExigido(),
+                grace_ate: fiscalService_1.FiscalService.graceAte(),
             },
             // Tier 2 — categorias restritas.
             categorias: {

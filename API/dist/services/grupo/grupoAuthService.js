@@ -73,6 +73,23 @@ class GrupoAuthService {
             return true;
         return this.hasPerfilManageGrant(usuarioId, grupoId);
     }
+    /**
+     * Membro do grupo = criador ou alguém com QUALQUER grant ativo e aceito.
+     * (Sem root admin: é pertencimento, não poder.) Usado pela regra de
+     * auto-compra do checkout em nome do grupo.
+     */
+    static async isMembro(usuarioId, grupoId) {
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (!grupo)
+            return false;
+        if (grupo.created_by === usuarioId)
+            return true;
+        const anyGrant = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
+            where: { grupo_id: grupoId, usuario_id: usuarioId, deleted_at: null, accepted_at: { not: null } },
+            select: { id: true },
+        });
+        return anyGrant !== null;
+    }
     static async canView(usuarioId, grupoId) {
         if (await this.canManage(usuarioId, grupoId))
             return true;

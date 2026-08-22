@@ -7,6 +7,7 @@ const marketplaceUtils_1 = require("./marketplaceUtils");
 const notificacaoService_1 = require("./notificacaoService");
 const vendedorAutorizacaoService_1 = require("./vendedorAutorizacaoService");
 const grupoAuthService_1 = require("../grupo/grupoAuthService");
+const fiscalService_1 = require("../fiscal/fiscalService");
 /**
  * Autorização de venda do GRUPO — o análogo grupo-level da fila de vendedores
  * (usuario_vendedor_autorizacao), com o mesmo ciclo request → listPending →
@@ -121,6 +122,8 @@ class GrupoVendedorAutorizacaoService {
         if (observacao && observacao.length > OBSERVACAO_MAX) {
             throw new errorHandler_1.ValidationError(`Observação muito longa (máximo ${OBSERVACAO_MAX} caracteres)`);
         }
+        // Cadastro fiscal do grupo respondido — venda grupo-branded usa o perfil do grupo.
+        await fiscalService_1.FiscalService.exigirCadastro({ grupoId });
         const atual = await prismaClient_1.prisma.grupoVendedorAutorizacao.findFirst({
             where: { grupo_id: grupoId, status: { in: ['pendente', 'aprovada'] } },
             orderBy: { submitted_at: 'desc' },

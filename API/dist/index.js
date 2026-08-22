@@ -55,6 +55,7 @@ const userProfile_controllers_1 = require("./controllers/userProfile.controllers
 const userEndereco_controllers_1 = require("./controllers/userEndereco.controllers");
 const userSocialProfile_controllers_1 = require("./controllers/userSocialProfile.controllers");
 const userWhatsapp_controllers_1 = require("./controllers/userWhatsapp.controllers");
+const fiscal_controllers_1 = require("./controllers/fiscal.controllers");
 const grupo_controllers_1 = require("./controllers/grupo.controllers");
 const grupoSubresources_controllers_1 = require("./controllers/grupoSubresources.controllers");
 const validationPerfil_1 = require("./middleware/validationPerfil");
@@ -413,6 +414,10 @@ taskRouter.put('/auth/profile/recebimento', ...A, (0, validation_1.validateBody)
 // Configuração de entrega do vendedor (taxa local fixa + opt-in Correios).
 taskRouter.put('/auth/profile/entrega', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateEntregaBody), userProfile_controllers_1.updateEntrega);
 taskRouter.put('/auth/profile/avatar', ...A, (0, validation_1.validateBody)(validationPerfil_1.setAvatarBody), userProfile_controllers_1.setAvatar);
+// Cadastro fiscal do vendedor ("qual destes você tem?") — deriva perfil_fiscal
+// e grava histórico append-only. Gate para anunciar / Pix / Correios.
+taskRouter.get('/auth/perfil/cadastro-fiscal', ...A, fiscal_controllers_1.getMeuCadastroFiscal);
+taskRouter.put('/auth/perfil/cadastro-fiscal', ...A, (0, validation_1.validateBody)(validationPerfil_1.cadastroFiscalBody), fiscal_controllers_1.putMeuCadastroFiscal);
 taskRouter.post('/auth/profile/enderecos/preview', ...A, (0, validation_1.validateBody)(validationPerfil_1.cepPreviewBody), userEndereco_controllers_1.previewCep);
 taskRouter.get('/auth/profile/enderecos', ...A, userEndereco_controllers_1.listEnderecos);
 taskRouter.post('/auth/profile/enderecos', ...A, (0, validation_1.validateBody)(validationPerfil_1.addEnderecoBody), userEndereco_controllers_1.addEndereco);
@@ -431,6 +436,9 @@ taskRouter.get('/auth/grupos/convites', ...A, grupoMember_controllers_1.listMyGr
 // Grant catalogue (funcionalidade × valid acessos) — also before /:grupoId.
 taskRouter.get('/auth/grupos/permissoes-catalogo', ...A, grupoMember_controllers_1.getGrupoPermissoesCatalogo);
 taskRouter.get('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupo_controllers_1.getGrupo);
+// Cadastro fiscal do grupo (o veículo de CNPJ): perfil/gerenciar grava; membro lê mascarado.
+taskRouter.get('/auth/grupos/:grupoId/cadastro-fiscal', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), fiscal_controllers_1.getCadastroFiscalGrupo);
+taskRouter.put('/auth/grupos/:grupoId/cadastro-fiscal', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.cadastroFiscalBody), fiscal_controllers_1.putCadastroFiscalGrupo);
 // Must be registered before nothing in particular — distinct path segment, but
 // kept next to getGrupo since it is the same resource read from the caller's
 // own-access angle.
@@ -725,6 +733,14 @@ taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.valid
 // proxy autenticado (bucket privado, sem URL pública). Um por pedido.
 taskRouter.post('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, uploadImageLimiter, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteFrete);
 taskRouter.get('/auth/compras/:compraId/frete-comprovante/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.baixarComprovanteFrete);
+// Nota fiscal do pedido: o vendedor anexa chave (44 dígitos) e/ou arquivo
+// (bucket privado, proxy); o comprador pode PEDIR nota (MEI/produtor
+// dispensado). A trava de entregue/postado está em marcarEntregue.
+taskRouter.post('/auth/compras/:compraId/nota-fiscal', ...A, uploadImageLimiter, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), imagens_controllers_1.uploadComprovante.single('file'), (0, validation_1.validateBody)(validationPerfil_1.notaFiscalBody), fiscal_controllers_1.anexarNotaFiscalCompra);
+taskRouter.get('/auth/compras/:compraId/nota-fiscal/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), fiscal_controllers_1.baixarNotaFiscalCompra);
+taskRouter.post('/auth/compras/:compraId/solicitar-nota', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), fiscal_controllers_1.solicitarNotaFiscalCompra);
+// Exportação fiscal por período (operador) — grava admin_action_log.
+taskRouter.get('/auth/admin/fiscal/operacoes.csv', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), fiscal_controllers_1.baixarCsvFiscal);
 taskRouter.post('/auth/compras/:compraId/reverter', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.reverterCompra);
 taskRouter.post('/auth/compras/:compraId/cancelar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), (0, validation_1.validateBody)(validationPerfil_1.cancelarCompraBody), marketplace_controllers_1.cancelarCompra);
 // Reembolsar aceita multipart com `file` (comprovante da transferência) — no

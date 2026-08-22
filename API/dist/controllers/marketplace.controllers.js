@@ -117,6 +117,7 @@ const createProduto = async (req, res) => {
             is_doacao: b.is_doacao === true,
             compliance_attested: b.compliance_attested === true,
             enviavel_correios: b.enviavel_correios === true,
+            perecivel: typeof b.perecivel === 'boolean' ? b.perecivel : null,
             peso_gramas: b.peso_gramas ?? null,
             altura_cm: b.altura_cm ?? null,
             largura_cm: b.largura_cm ?? null,
@@ -320,7 +321,10 @@ const createCarrinho = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.status(201).json(await compraService_1.CompraService.createFromCart(userId, req.body?.itens ?? [], req.body?.endereco_id ?? null, Array.isArray(req.body?.fretes) ? req.body.fretes : []));
+        res.status(201).json(await compraService_1.CompraService.createFromCart(userId, req.body?.itens ?? [], req.body?.endereco_id ?? null, Array.isArray(req.body?.fretes) ? req.body.fretes : [], 
+        // Compra em nome do grupo: id do BODY (ato explícito) — o serviço
+        // confere o grant compras/gerenciar, o CNPJ e o endereço do grupo.
+        typeof req.body?.grupo_comprador_id === 'string' ? req.body.grupo_comprador_id : null));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -337,7 +341,7 @@ const avaliarFrete = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await freteService_1.FreteService.avaliar(userId, req.body?.itens ?? [], req.body?.endereco_id));
+        res.json(await freteService_1.FreteService.avaliar(userId, req.body?.itens ?? [], req.body?.endereco_id, typeof req.body?.grupo_comprador_id === 'string' ? req.body.grupo_comprador_id : null));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -532,7 +536,10 @@ const listMinhasCompras = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await compraService_1.CompraService.listMine(userId));
+        // Sob a lente: "Compras do grupo" (compras em nome do grupo; exige
+        // compras/visualizar). Fora dela: só as compras pessoais — nunca união.
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'compras', 'visualizar');
+        res.json(await compraService_1.CompraService.listMine(userId, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

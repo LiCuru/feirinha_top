@@ -322,18 +322,28 @@ export const useAuthStore = defineStore('auth', () => {
       // Drop the lens: the next login (possibly another person on a shared
       // device) must start in their own personal context.
       setGrupoContexto(null);
+      // Estado de tela persistido por aba (última aba do Mercado, rascunhos de
+      // formulário…) é da PESSOA que saiu — outro login no mesmo navegador não
+      // pode abrir nas "Entregas pendentes" de quem deslogou.
+      try { sessionStorage.clear(); } catch { /* storage indisponível */ }
       resetUser();
       isLoading.value = false;
     }
     return serverRevoked;
   };
 
-  const checkAuth = async (): Promise<void> => {
+  /**
+   * Resolve a sessão guardada contra /auth/me. Devolve `true` quando o servidor
+   * RESPONDEU (ok ou recusou) e `false` quando só a rede falhou — nesse caso o
+   * token fica e quem chamou deve tentar de novo na próxima navegação, em vez
+   * de tratar "não sei" como "deslogado" (reinício da API, sinal fraco).
+   */
+  const checkAuth = async (): Promise<boolean> => {
     const token = localStorage.getItem('sessionToken');
     if (!token) {
       sessionToken.value = null;
       user.value = null;
-      return;
+      return true;
     }
 
     isLoading.value = true;
@@ -358,12 +368,13 @@ export const useAuthStore = defineStore('auth', () => {
       // One retry on a pure network failure (stale keep-alive socket, a blink
       // of signal): the router guard runs this exactly once per boot, and a
       // single failed round-trip must not decide the whole session.
-      let response: Response;
-      try { response = await fetchMe(); }
-      catch (first) {
-        await new Promise((r) => setTimeout(r, 400));
-        response = await fetchMe();
+      // Reinício da API no dev leva ~8 s: tentativas em 0 / 0,4 / 2 / 5 s.
+      let response: Response | null = null;
+      for (const espera of [0, 400, 2000, 5000]) {
+        if (espera) await new Promise((r) => setTimeout(r, espera));
+        try { response = await fetchMe(); break; } catch { response = null; }
       }
+      if (!response) throw new Error('sem resposta de /auth/me');
 
       if (response.ok) {
         const data = await response.json();
@@ -401,9 +412,12 @@ export const useAuthStore = defineStore('auth', () => {
       // the router/pages retry; a real 401 on the next call clears it.
       console.error('Auth check error (rede) — sessão mantida:', err);
       sessionToken.value = token;
+      isLoading.value = false;
+      return false;
     } finally {
       isLoading.value = false;
     }
+    return true;
   };
 
   const clearError = (): void => {

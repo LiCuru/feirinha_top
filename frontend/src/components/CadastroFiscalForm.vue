@@ -6,6 +6,10 @@
     `endpoint` (perfil próprio ou grupo). Texto fixo D30 abaixo da pergunta.
   -->
   <div class="cadastro-fiscal">
+    <!-- Enquanto o cadastro salvo não chegou, nada de "Nenhum" marcado como se
+         fosse resposta: spinner curto, o form aparece com o valor real. -->
+    <n-spin v-if="carregando" size="small" />
+    <template v-else>
     <n-radio-group v-model:value="opcao" :disabled="somenteLeitura || saving" name="cadastro-fiscal">
       <n-space vertical size="small">
         <n-radio value="nenhum">Nenhum — só CPF (produtor ou artesão informal)</n-radio>
@@ -63,6 +67,7 @@
       </n-button>
       <span v-if="respondido && respondidoEm" class="respondido">Respondido em {{ respondidoEm }}</span>
     </div>
+    </template>
   </div>
 </template>
 
@@ -102,6 +107,8 @@ const emit = defineEmits<{ (e: 'salvo', dto: CadastroFiscalDto): void }>()
 const message = useMessage()
 
 const opcao = ref<Opcao>('nenhum')
+/** true até o cadastro salvo chegar (via `inicial` ou pelo GET do endpoint). */
+const carregando = ref(true)
 const cnpj = ref('')
 const razaoSocial = ref('')
 const ie = ref('')
@@ -115,6 +122,7 @@ const ufOptions = UFS.map((u) => ({ label: u, value: u }))
 
 function aplicar(dto: CadastroFiscalDto | null) {
   if (!dto) return
+  carregando.value = false
   respondido.value = dto.respondido
   respondidoEm.value = dto.perfil_fiscal_em ? new Date(dto.perfil_fiscal_em).toLocaleDateString('pt-BR') : null
   cnpj.value = dto.cnpj ? mascararCnpjInput(dto.cnpj) : ''
@@ -134,6 +142,7 @@ if (!props.inicial) {
       const r = await api.get(props.endpoint)
       if (r.ok) aplicar(await r.json())
     } catch { /* sem rede: o form fica em branco */ }
+    finally { carregando.value = false }
   })()
 }
 

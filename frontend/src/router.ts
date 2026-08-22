@@ -97,6 +97,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/termos',          name: 'termos',          component: () => import('./views/TermosEPolitica.vue'), meta: { requiresAuth: true } },
   { path: '/admin/termos',    name: 'admin-termos',    component: () => import('./views/AdminTermos.vue'),     meta: { requiresAuth: true, requiresLegal: true } },
   { path: '/admin/plantas',   name: 'planta-admin',    component: () => import('./views/PlantaAdmin.vue'),     meta: { requiresAuth: true, requiresPlantaAdmin: true } },
+  // Qualquer caminho desconhecido: página "não encontrada" em vez de tela vazia.
+  { path: '/:pathMatch(.*)*', name: 'nao-encontrado', component: () => import('./views/NaoEncontrado.vue') },
 ]
 
 export const router = createRouter({
@@ -110,8 +112,10 @@ router.beforeEach(async (to) => {
   const authStore = useAuthStore()
 
   if (!authInitialized) {
-    await authStore.checkAuth()
-    authInitialized = true
+    // Só marca como resolvido quando o servidor respondeu; falha de rede
+    // (API reiniciando, sinal fraco) deixa a próxima navegação tentar de novo
+    // em vez de cravar "deslogado".
+    authInitialized = await authStore.checkAuth()
   }
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {

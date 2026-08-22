@@ -333,20 +333,25 @@ só sob a lente). **Corrigidos na hora:**
     seguem pelo caminho lento até expirar. De quebra, `toCompra` ganhou um
     contexto em lote para as listas. Resultado: `/auth/grupos` 1,5 s → 0,27 s;
     `compras/minhas` 5,4 s → 0,7–1,0 s (490 KB, 71 pedidos).
-11. Card da feirinha mostra só o documento (CNPJ / CPF mascarado), sem o
-    rótulo do perfil ("MEI", "produtor com IE").
+11. ~~Card sem rótulo do perfil~~ **Corrigido**: linha fiscal = "MEI ·
+    CNPJ … · cidade" / "produtor rural (IE) · CPF ***… · cidade" / "sem nota
+    fiscal · …" / "emite nota fiscal · …".
 12. ~~"Compras do grupo" sob a lente sem porta visível~~ **Corrigido**: aba
     "Compras do grupo" (ícone de loja) na barra do lado Venda, só sob a lente.
 13. ~~Corrida ao abrir "Compras do grupo"~~ **Corrigido**: só a última chamada
     a `/auth/compras/minhas` escreve na lista.
-14. Reiniciar a API desloga o navegador (sessão não sobrevive ao restart no
-    dev) — confirmar se é esperado.
-15. Form de cadastro fiscal mostra "Nenhum" marcado enquanto o perfil carrega
-    (parece resposta) — falta estado de loading.
-16. `/perfil/atualizar` (rota inexistente) renderiza tela vazia, sem 404.
-17. Última aba do Mercado persiste entre logins diferentes no mesmo
-    navegador (Carla abriu em "Entregas pendentes" do José).
-18. Notificação do pedido de acesso diz "pediu acesso a compras" (nome cru)
-    em vez de "Compras do grupo".
+14. ~~Reiniciar a API desloga o navegador~~ **Corrigido**: era o front — na
+    falha de rede do `/auth/me` ele mantinha o token mas zerava o usuário, o
+    guard mandava para `/login` e nunca rechecava. Agora tenta em 0/0,4/2/5 s
+    e, se ainda sem resposta, a próxima navegação recheca.
+15. ~~Form fiscal mostra "Nenhum" enquanto carrega~~ **Corrigido**: spinner
+    até o cadastro salvo chegar.
+16. ~~Rota inexistente em branco~~ **Corrigido**: página "Página não
+    encontrada" (catch-all do router).
+17. ~~Aba do Mercado persiste entre logins~~ **Corrigido**: logout limpa o
+    `sessionStorage` (estado de telas da pessoa que saiu).
+18. ~~"pediu acesso a compras"~~ **Corrigido**: o pedido de acesso usa o nome
+    humano ("Compras do grupo", "Mercado do grupo", …); as etiquetas de
+    permissão continuam "funcionalidade / acesso".
 19. Otávio (Tamarana) só atende o próprio município — para o smoke no
     celular, defina a cidade como **Tamarana/PR** antes de procurar a Geleia.

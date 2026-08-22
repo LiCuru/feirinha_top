@@ -115,10 +115,17 @@ function formatBRL(v: number | null | undefined): string {
   return v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 /** Linha fiscal sob o nome: documento exibível + município (ambos opcionais). */
+const ROTULO_PERFIL_FISCAL: Record<string, string> = {
+  nao_contribuinte: 'sem nota fiscal',
+  mei_dispensado_pf: 'MEI',
+  produtor_ie: 'produtor rural (IE)',
+  obrigado_sempre: 'emite nota fiscal',
+}
 const linhaFiscal = computed(() => {
   const f = props.produto.vendedor_fiscal
   if (!f) return null
-  return [f.documento_exibicao, f.municipio].filter(Boolean).join(' · ') || null
+  // Rótulo do perfil (o que decide se a venda tem nota) + documento mascarado + município.
+  return [ROTULO_PERFIL_FISCAL[f.perfil_fiscal] ?? null, f.documento_exibicao, f.municipio].filter(Boolean).join(' · ') || null
 })
 
 function nomeUser(u: UserRef | null | undefined): string {

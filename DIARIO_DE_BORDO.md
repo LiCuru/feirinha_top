@@ -17,6 +17,142 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-08-22 — a sprint fiscal inteira num dia, e o smoke que a fechou
+`72 arquivos de código · +7.917 / −221` · 17 commits em `sprint/fiscal-e-compra-por-grupo`,
+mesclados em `main` (`30acb00`) · duas sessões de agente em paralelo no mesmo
+working tree, um guia de 12 etapas escrito antes
+
+**Cadastro fiscal: "qual destes você tem?", nunca "você emite nota?"**
+- Pessoa e grupo declaram o documento — nenhum / MEI / CNPJ / inscrição
+  estadual de produtor — e o perfil fiscal é **derivado** (`nao_contribuinte`,
+  `mei_dispensado_pf`, `produtor_ie`, `obrigado_sempre`), nunca escolhido.
+  Cada mudança vai para um histórico append-only com quem, quando e IP; o
+  público vê só o documento mascarado. Anunciar, pedir autorização de vendedor
+  e ligar Correios exigem o cadastro; um grace por data segura quem já vendia.
+- Validadores de verdade: DV de CNPJ, DV da IE do Paraná (outras UFs só pelo
+  comprimento, anotado), parser da chave de acesso de 44 dígitos.
+
+**A nota no pedido, sem emitir nota**
+- O checkout grava um **snapshot do emitente** (perfil, documento, UF do
+  grupo em venda grupo-branded, senão do produtor) — o que vale é o perfil da
+  venda; mudar o cadastro depois não muda o pedido.
+- O vendedor anexa a chave (conferida offline: DV, UF igual à do emitente,
+  documento igual ao da venda, modelo 55/65, competência não no futuro) e/ou o
+  PDF/foto no bucket privado, servido por proxy autenticado. Reenviar
+  substitui. O comprador pode **pedir** nota ao MEI / produtor dispensado.
+- A trava é na baixa — entregue ou postado — e segue a **obrigação**, não o
+  canal: perfil do vendedor × comprador CNPJ × Correios × pedido do
+  comprador. Quem é informal nunca trava. Lembrete matinal de notas pendentes;
+  CSV por período para o operador, com registro de quem baixou.
+
+**Perecível é pergunta, não inferência**
+- O anúncio ganhou "este produto é perecível?" obrigatório. Antes era deduzido
+  de "vai pelos Correios", e o artesanato vendido só na cidade perdia o direito
+  de arrependimento. Agora desistir antes de receber vale em pago/separado/
+  conferido com item não perecível; o checkout nomeia os perecíveis do pedido.
+
+**Comprar em nome do grupo**
+- Funcionalidade `compras` (visualizar / gerenciar) na matriz de grants. No
+  checkout a pessoa escolhe *Eu* ou um grupo; o grupo exige `compras /
+  gerenciar` conferido pelo id do body (nunca pela lente), CNPJ no cadastro
+  fiscal, endereço do grupo, nenhum item do próprio grupo nem de membro dele
+  ("um grupo não pode comprar de si mesmo"), nenhum item de vendedor informal
+  (a recusa lista os itens). Quem clicou continua sendo a pessoa; o comprador
+  de registro é o grupo, com CNPJ e razão social congelados.
+- As compras do grupo só existem **sob a lente** — nunca união com Minhas
+  compras. Comprador CNPJ exige NF-e modelo 55; compra empresarial não tem
+  arrependimento. O vendedor vê "Comprador: Rede de Sementes (CNPJ …) — por
+  Carla" com botão de copiar: é o destinatário da nota.
+- Sem o grant, o checkout mostra a porta trancada com "Pedir acesso", como
+  as outras telas do grupo.
+
+**O smoke que achou o que os testes não acham**
+- Etapa 12 "verde" — 1.504 testes na API, `vue-tsc`, 150 no Vitest — e o app
+  **não abria**: um bloco de estilo com chaves dentro de `<style lang="sass">`.
+  Só o Vite pega. Ficou como regra: pronto inclui o app aberto (D39).
+- Três camadas: um script de API (59 checagens, roda em um minuto, cobre a
+  matriz inteira de vendedor × comprador × frete × pedido de nota), o navegador
+  dirigido por agente (a dona faz os cinco logins, o agente clica e lê) e o
+  roteiro de celular (≈ 2 h, ainda por fazer). Um seed próprio: um vendedor por
+  perfil fiscal, um grupo comprador com CNPJ, três pessoas com acessos
+  diferentes nele, e um padeiro MEI fora de qualquer grupo — sem ele a compra
+  em nome do grupo nunca fechava, porque todo vendedor do seed era membro.
+- Dezenove achados, dezoito corrigidos no dia. O maior não era da sprint:
+  cada requisição autenticada rodava `argon2.verify` contra **todas** as
+  sessões ativas — 97 sessões, 1,5 s fixos em qualquer endpoint. Na roça, pelo
+  túnel, isso era "o app é lento". Agora a sessão tem uma chave de busca
+  (SHA-256 do token; o Argon2 continua sendo o segredo) e só a candidata é
+  verificada: 1,5 s → 0,27 s. De quebra: o `/auth/me` deixou de deslogar
+  quando a API reinicia ou o sinal falha; logout limpa o estado de tela da
+  pessoa que saiu (o próximo login no mesmo celular abria na aba dela);
+  página 404; tema escuro legível nos blocos novos; a lista "Compras do grupo"
+  ganhou uma porta (só existia por URL).
+- Achados que ficam de lição: horários de pedido escondem anúncios da feirinha
+  (Maria 06–12h, Associação só seg–sex) — não é bug, mas derruba quem testa
+  no sábado à noite; o vendedor do seed só atende o próprio município.
+
+**O que ficou devendo**
+- O smoke no celular (Firefox + PWA), o único que ninguém rodou.
+- Aplicar o schema no banco vivo: um rebuild cobre as três migrações antigas
+  e a sprint toda; depois a seed `('compras')` e o `UPDATE perecivel` de uma
+  vez. Nada foi para o GitHub: a chave SSH está recusada e o `gh` sem login —
+  o merge foi local.
+- Três regras para o contador (dispensa do produtor com IE para PF; layout do
+  emitente na NFP-e; MEI vendendo a CNPJ) e duas para o advogado (cláusula de
+  compra empresarial; CNPJ destinatário final) viraram flags e TODOs, não
+  bloqueios.
+- Lição do dia: um plano escrito com "pronto quando" por etapa deixa duas
+  sessões trabalharem no mesmo repositório sem se pisar — desde que ninguém
+  use `git stash` e que o `npm test` (que recria o banco de teste) rode uma
+  por vez. E o smoke vale mais que a suíte: a suíte prova a lógica, o smoke
+  prova que existe um app.
+
+## 2026-08-21 — o comprovante que não confere
+`commit b1c288f` · `D37`
+
+- O vendedor no modo manual só podia confirmar ou cancelar; agora marca o
+  comprovante específico como "não confere" com motivo (valor diferente,
+  favorecido errado, não está no extrato, ilegível). O pedido fica pendente,
+  o comprador é avisado e reenvia; o recusado fica no registro.
+- O lembrete da manhã silencia até chegar comprovante mais novo que a recusa;
+  pedido com comprovante recusado e sem outro em 48 h é cancelado sozinho com
+  motivo, liberando o estoque refém. E2E opcional no comprovante, conferido
+  só no formato e no reaproveitamento.
+- Painel de segurança conta recusas por comprador e por vendedor — o padrão é
+  o sinal, não o caso. Regra de texto: o comprovante é alegação, o extrato é
+  prova. Detalhe em `COMPROVANTE_PIX_RECUSA.md`; as cláusulas de Termos
+  contra golpes ficaram inventariadas para 2027.
+
+## 2026-08-16 e 17 — o controle de acesso do grupo, fechado, e o mapa redesenhado
+`commits 9ba4c04, 203a326, ea8d829, fe6ca24…c0d2129` · `D32, D33, D34, D35`
+
+- Um login por permissão (13 pessoas de teste) percorreu cada tela da lente;
+  o que estava errado foi corrigido no mesmo passe e virou
+  `RELATORIO_ACESSOS_GRUPO.md` + `PERMISSOES_DE_GRUPO.md`: `perfil /
+  gerenciar` só o criador concede e se chama pelo que é ("gestão do grupo,
+  acesso total"); convites visíveis e avisados; ledger do grupo editado por
+  quem tem `financeiro`; Pix e CNPJ só para quem tem financeiro; fila de
+  aprovação avisa nos dois sentidos; lista de membros sem e-mail para quem não
+  gerencia. No dia seguinte, a decisão que fica: **portas visíveis** — a tela
+  trancada explica, diz quem gerencia e deixa "Pedir acesso", em vez de sumir.
+- Dois sustos de roça antes de acontecerem (D33): a sessão não cai mais quando
+  o Chrome atualiza ou o celular vira, e o limite de login por IP só conta
+  falhas (um roteador de salão não tranca a 11ª pessoa).
+- Roadmap redesenhado pelo ritmo medido (~12 dias ativos/mês): o caminho
+  crítico até o piloto deixou de ser código. Um cliente-alvo de construção
+  (D32); hospedagem do piloto em VPS + compose (D34); o preço anunciado por
+  tamanho de grupo, sem plano grátis (D35).
+
+## 2026-08-12 e 13 — minhas finanças × nossas finanças; a reunião do IDR
+`commits 09dea33, 5d044e1, 96dc97c, e0fb1dc, aa502ef`
+
+- A partição das finanças: o ganho do grupo só existe sob a lente do grupo;
+  o quinhão de cada produtor nunca se mistura em "Minhas finanças" de uma
+  pessoa. Mesma regra para a produção (escopo pessoal × grupo) e janela de
+  tempo em Vendas feitas.
+- Notas da reunião com o IDR sobre cooperativas e laticínio: ir como ouvinte
+  até 2028; "grupo como único vendedor" espera a reunião do laticínio.
+
 ## 2026-08-04 — dá para vender sem CNPJ, e o grupo entra na fila
 `pagamento manual · comprovantes · autorização de grupo · instalar` ·
 `sem commit — as datas vêm dos arquivos, não do git`

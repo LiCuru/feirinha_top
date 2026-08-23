@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
+import { AssinaturaService } from '../marketplace/assinaturaService';
 import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
 import { parseEntregaCidades, replaceEntregaCidades } from '../marketplace/marketplaceUtils';
@@ -186,6 +187,8 @@ export class GrupoService {
                 is_creator: g.created_by === usuarioId,
                 compras_acesso: (gerenciar ? 'gerenciar' : visualizar ? 'visualizar' : null) as 'gerenciar' | 'visualizar' | null,
                 perfil_gerenciar: await GrupoAuthService.canManage(usuarioId, g.id),
+                // Mensalidade do grupo (D35): situação derivada + faixa pelos membros.
+                assinatura: await AssinaturaService.resumoGrupo(g.id),
             };
         }));
     }

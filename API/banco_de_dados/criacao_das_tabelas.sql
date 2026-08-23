@@ -267,6 +267,45 @@ CREATE INDEX idx_plataforma_comissao_created ON plataforma_comissao (created_at 
 
 COMMENT ON TABLE plataforma_comissao IS 'Histórico append-only do % da plataforma em cada venda — última linha vale. Editado pelo admin financeiro (grant financeiro/gerenciar); env MARKETPLACE_COMMISSION_PCT é fallback quando vazio.';
 
+-- assinatura
+-- A mensalidade de quem VENDE (D35): pessoa (individual) ou grupo (por
+-- tamanho). Quem só compra nunca paga. Append-only: cada pagamento ou
+-- cortesia é uma linha com período; "vencida" é DERIVADO (última linha com
+-- valido_ate < agora), nunca gravado. Paga por Pix manual ao CNPJ da
+-- plataforma e marcada por um operador (grant financeiro/gerenciar) — sem
+-- PSP, sem split. O gate (anunciar / publicar pelo grupo) fica atrás de
+-- COBRANCA_ATIVA; anúncio no ar nunca é apagado por vencimento.
+CREATE TABLE assinatura (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Exatamente um dos dois: quem paga.
+    usuario_id UUID,
+    grupo_id UUID,
+    -- individual | grupo_ate_10 | grupo_ate_25 | grupo_acima
+    plano VARCHAR(20) NOT NULL,
+    -- paga = Pix recebido; cortesia = grupo-parceiro / piloto (sem valor)
+    tipo VARCHAR(10) NOT NULL,
+    valor_centavos INTEGER NOT NULL DEFAULT 0,
+    valido_de TIMESTAMP(3) NOT NULL,
+    valido_ate TIMESTAMP(3) NOT NULL,
+    -- Quantos membros o grupo tinha ao registrar (a faixa conferida).
+    membros_na_data INTEGER,
+    -- E2E do Pix recebido (opcional; único entre assinaturas).
+    pix_e2e VARCHAR(32),
+    motivo VARCHAR(300),
+    marcado_por UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL)),
+    CHECK (plano IN ('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima')),
+    CHECK (tipo IN ('paga', 'cortesia')),
+    CHECK (valido_ate > valido_de)
+);
+
+CREATE INDEX idx_assinatura_usuario ON assinatura (usuario_id, valido_ate DESC) WHERE usuario_id IS NOT NULL;
+CREATE INDEX idx_assinatura_grupo ON assinatura (grupo_id, valido_ate DESC) WHERE grupo_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_assinatura_pix_e2e ON assinatura (pix_e2e) WHERE pix_e2e IS NOT NULL;
+
+COMMENT ON TABLE assinatura IS 'Mensalidade de quem vende (D35), append-only. Uma linha por pagamento/cortesia com período; vencida = última linha com valido_ate < now(). Pix manual ao CNPJ da plataforma, marcado pelo admin financeiro. Gate atrás de COBRANCA_ATIVA.';
+
 -- grupo_nome
 -- Append-only history (no soft-delete columns) — the latest row by
 -- `created_at` is the current name. Changing the name appends a new row;
@@ -3857,6 +3896,16 @@ ADD CONSTRAINT fk_grupo_vendedor_autorizacao_reviewer
     FOREIGN KEY (reviewed_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
+
+-- assinatura FKs: o registro é histórico financeiro — apagar a pessoa/grupo
+-- leva junto (LGPD: a linha não faz sentido sem o titular); quem marcou fica
+-- só como referência.
+ALTER TABLE assinatura
+ADD CONSTRAINT fk_assinatura_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE assinatura
+ADD CONSTRAINT fk_assinatura_grupo FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE;
+ALTER TABLE assinatura
+ADD CONSTRAINT fk_assinatura_marcado_por FOREIGN KEY (marcado_por) REFERENCES usuario(id) ON DELETE RESTRICT;
 
 -- plataforma_comissao FK — RESTRICT porque a linha é registro histórico de
 -- quem definiu a comissão; apagar o admin não pode apagar o histórico.

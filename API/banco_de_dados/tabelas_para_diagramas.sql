@@ -148,6 +148,22 @@ Table plataforma_comissao [headercolor: #9B59B6, note: 'Histórico append-only d
   }
 }
 
+Table assinatura [headercolor: #9B59B6, note: 'Mensalidade de quem VENDE (D35): pessoa (individual) ou grupo (por tamanho). Append-only: cada pagamento/cortesia é uma linha com período; vencida = última linha com valido_ate < now(). Pix manual ao CNPJ da plataforma, marcada pelo admin financeiro. Gate de anunciar atrás de COBRANCA_ATIVA.'] {
+  id uuid [pk]
+  usuario_id uuid [ref: > usuario.id, note: 'Exatamente um de usuario_id / grupo_id.']
+  grupo_id uuid [ref: > grupo.id]
+  plano varchar(20) [not null, note: 'individual | grupo_ate_10 | grupo_ate_25 | grupo_acima']
+  tipo varchar(10) [not null, note: 'paga | cortesia']
+  valor_centavos int [not null, default: 0]
+  valido_de timestamp(3) [not null]
+  valido_ate timestamp(3) [not null]
+  membros_na_data int [note: 'Membros do grupo ao registrar (faixa conferida).']
+  pix_e2e varchar(32) [unique, note: 'E2E do Pix recebido (opcional).']
+  motivo varchar(300)
+  marcado_por uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
 Table grupo_nome [headercolor: #9B59B6] {
   grupo_id uuid [not null, ref: > grupo.id]
   nome varchar(255) [not null]

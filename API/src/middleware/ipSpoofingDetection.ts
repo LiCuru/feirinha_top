@@ -8,7 +8,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { detectIPSpoofing } from '../utils/getClientIP';
+import { detectIPSpoofing, captureSocketIP } from '../utils/getClientIP';
 import { DeviceDetailService } from '../services/security/deviceDetailService';
 import { computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
 import { prisma } from '../prismaClient';
@@ -72,6 +72,9 @@ export const detectAndLogIPSpoofing = async (
         ? (req.headers['x-test-socket-ip'] as string | undefined)
         : undefined;
 
+    // Guarda o IP do socket enquanto a conexão existe — as checagens
+    // assíncronas (sessão) o reutilizam.
+    captureSocketIP(req);
     // Detect spoofing attempt
     const detection = detectIPSpoofing(req, socketIPOverride);
     

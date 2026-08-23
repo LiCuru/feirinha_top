@@ -32,7 +32,7 @@
         <n-spin :show="store.alertsLoading">
 
           <!-- Alert Summary Cards -->
-          <n-grid :cols="4" :x-gap="12" :y-gap="12" responsive="screen" class="kpi-grid">
+          <n-grid cols="1 s:2 l:4" :x-gap="12" :y-gap="12" responsive="screen" class="kpi-grid">
             <n-gi>
               <n-card size="small">
                 <n-statistic label="🔴 Críticos" :value="store.alertSummary.critical">
@@ -282,6 +282,8 @@
               :pagination="{ pageSize: 10 }"
               size="small"
               striped
+              :scroll-x="760"
+
             />
             <n-alert v-if="lockoutActionError" type="error" :title="lockoutActionError" closable @close="lockoutActionError = null" style="margin-top:8px" />
           </n-card>
@@ -304,6 +306,8 @@
               :pagination="{ pageSize: 10 }"
               size="small"
               striped
+              :scroll-x="760"
+
             />
             <n-alert v-if="sessionRevokeError" type="error" :title="sessionRevokeError" closable @close="sessionRevokeError = null" style="margin-top:10px" />
           </n-card>
@@ -326,6 +330,8 @@
               :pagination="{ pageSize: 10 }"
               size="small"
               striped
+              :scroll-x="760"
+
             />
             <n-alert v-if="deviceBlacklistError" type="error" :title="deviceBlacklistError" closable @close="deviceBlacklistError = null" style="margin-top:10px" />
           </n-card>
@@ -354,6 +360,8 @@
               :pagination="{ pageSize: 10 }"
               size="small"
               striped
+              :scroll-x="760"
+
             />
             <n-alert v-if="globalBlacklistError" type="error" :title="globalBlacklistError" closable @close="globalBlacklistError = null" style="margin-top:10px" />
           </n-card>
@@ -393,6 +401,8 @@
               :pagination="{ pageSize: 15 }"
               size="small"
               striped
+              :scroll-x="760"
+
             />
             <n-alert v-if="tfaActionError" type="error" :title="tfaActionError" closable @close="tfaActionError = null" style="margin-top:8px" />
           </n-card>
@@ -429,6 +439,8 @@
               :pagination="{ pageSize: 15 }"
               size="small"
               striped
+              :scroll-x="760"
+
             />
             <n-alert v-if="emailTfaActionError" type="error" :title="emailTfaActionError" closable @close="emailTfaActionError = null" style="margin-top:8px" />
           </n-card>
@@ -452,6 +464,8 @@
               :pagination="{ pageSize: 15 }"
               size="small"
               striped
+              :scroll-x="760"
+
             />
           </n-card>
 
@@ -1095,7 +1109,7 @@
             </n-card>
 
             <!-- Summary Stats -->
-            <n-grid :cols="4" :x-gap="12" :y-gap="12" responsive="screen" class="kpi-grid" style="margin-top: 1rem;">
+            <n-grid cols="1 s:2 l:4" :x-gap="12" :y-gap="12" responsive="screen" class="kpi-grid" style="margin-top: 1rem;">
               <n-gi>
                 <n-card size="small">
                   <n-statistic label="🔒 Total de Sessões" :value="store.deviceDetailView.summary.totalSessions" />
@@ -1581,6 +1595,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>
@@ -1625,6 +1641,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>
@@ -1669,6 +1687,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>
@@ -1712,6 +1732,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>
@@ -1793,6 +1815,8 @@
             size="small"
             striped
             :max-height="drawerTableHeight - 80"
+            :scroll-x="760"
+
           />
           <div style="display:flex;justify-content:flex-end;margin-top:12px">
             <n-pagination
@@ -1843,6 +1867,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>
@@ -1865,6 +1891,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>
@@ -1902,6 +1930,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>
@@ -1939,6 +1969,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>
@@ -1976,6 +2008,8 @@
           size="small"
           striped
           :max-height="drawerTableHeight"
+          :scroll-x="760"
+
         />
       </n-spin>
     </n-drawer-content>

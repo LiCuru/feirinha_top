@@ -128,3 +128,36 @@ body {
   max-height: var(--carousel-fit-max-h, 70vh);
   object-fit: var(--carousel-fit-fit, contain);
 }
+
+/* ── Telas de administração no celular ───────────────────────────────────────
+   Segurança (.dashboard), Moderação (.moderacao-page), Financeiro
+   (.financeiro-page), Termos e Plantas (.container dentro de /admin/*).
+   Regra: nada sai da tela para os lados — tabela rola dentro da própria
+   caixa (n-data-table com scroll-x), filtros quebram linha, modais cabem na
+   largura, e os itens de largura fixa (inputs de 280px) viram 100%. */
+.dashboard, .moderacao-page, .financeiro-page { max-width: 100%; overflow-x: hidden; }
+.dashboard .n-data-table .n-data-table-base-table,
+.moderacao-page .n-data-table .n-data-table-base-table,
+.financeiro-page .n-data-table .n-data-table-base-table { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.dashboard .n-card > .n-card-header { flex-wrap: wrap; gap: 8px; }
+.dashboard .n-card > .n-card-header .n-card-header__extra { margin-left: 0; }
+.dashboard .n-tabs .n-tabs-nav { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.dashboard pre, .moderacao-page pre { overflow-x: auto; max-width: 100%; }
+.dashboard .n-modal, .moderacao-page .n-modal, .financeiro-page .n-modal { max-width: 96vw !important; }
+
+@media (max-width: 640px) {
+  .dashboard, .moderacao-page, .financeiro-page { padding-left: 6px; padding-right: 6px; }
+  .dashboard .n-card { --n-padding-left: 10px; --n-padding-right: 10px; }
+  .dashboard .n-card__content, .financeiro-page .n-card__content { padding-left: 10px !important; padding-right: 10px !important; }
+  /* Inputs/selects com largura fixa inline (style="width: 280px") ocupam a linha toda. */
+  .dashboard .n-space > div > .n-input[style*="width"],
+  .dashboard .n-space > div > .n-select[style*="width"],
+  .dashboard .n-space > div > .n-date-picker[style*="width"],
+  .dashboard .n-space > div > .n-input-number[style*="width"] { width: 100% !important; min-width: 0; }
+  .dashboard .n-space > div:has(> .n-input), .dashboard .n-space > div:has(> .n-select), .dashboard .n-space > div:has(> .n-date-picker) { flex: 1 1 100%; }
+  .dashboard .n-tabs .n-tabs-tab { padding: 6px 10px; font-size: 0.85rem; }
+  .dashboard .n-statistic .n-statistic-value__content { font-size: 1.3rem; }
+  .dashboard .n-data-table, .moderacao-page .n-data-table, .financeiro-page .n-data-table { font-size: 0.82rem; }
+  .dashboard .n-drawer { width: 96vw !important; }
+  .financeiro-page .n-space, .moderacao-page .n-space { flex-wrap: wrap; }
+}

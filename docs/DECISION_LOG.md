@@ -1,11 +1,12 @@
-# Decision Log — feirinha top
+# Registro de decisões — feirinha top
 
-Consolidated key decisions from the planning conversations of **2026-07-08 →
-2026-07-13**. Each is stated once, with a one-line rationale and a pointer to the
-doc that holds the detail. "Decided" unless marked **[lawyer]** (needs
-professional confirmation) or **[superseded]**.
+Decisões-chave consolidadas das conversas de planejamento de **2026-07-08 →
+2026-07-13**, com acréscimos datados depois (até **2026-08-22**). Cada uma é
+dita uma vez, com a razão em uma linha e um ponteiro para o documento que tem o
+detalhe. "Decidido" salvo quando marcado **[advogado]** / **[contador]**
+(precisa de confirmação profissional) ou **[superada]**.
 
-Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
+O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
 [DELIVERY_ROADMAP.md](DELIVERY_ROADMAP.md) ·
 [SESSION_NOTES_2026-07-08_MVP_AND_PWA.md](SESSION_NOTES_2026-07-08_MVP_AND_PWA.md) ·
 [FIRST_MEETING_DEMO_PLAN.md](FIRST_MEETING_DEMO_PLAN.md) ·
@@ -14,343 +15,417 @@ Detail lives in: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
 
 ---
 
-## Product & scope
+## Produto e escopo
 
-- **D1 — Groups stay in the MVP.** They are the product (the go-to-market is a
-  farmers' group), not scope creep. → MVP_VALIDATION_STRATEGY §1
-- **D2 — The product is mainly GROCERIES (perishables), not just seeds.** Real
-  domain is *order during the week → harvest Friday → Saturday handoff*; feedback
-  cycle is weekly, not seasonal. The crioula-only gate was already reversed. →
-  SESSION_NOTES §20
-- **D3 — The security dashboard is legitimate ops tooling**, not scope creep.
-  Question is sequencing (acting features before conveniences), not existence. →
-  MVP_VALIDATION_STRATEGY §1
-- **D4 — Validation cohort: 1 artisan (single-user) + a group of 12 farmers
-  (group), staged** — leadership (2–3) first, then all 12 via one in-person
-  onboarding. → MVP_VALIDATION_STRATEGY §2
+- **D1 — Os grupos ficam no MVP.** Eles *são* o produto (o caminho de mercado
+  é um grupo de agricultores), não escopo a mais. → MVP_VALIDATION_STRATEGY §1
+- **D2 — O produto é principalmente HORTIFRÚTI (perecíveis), não só sementes.**
+  O domínio real é *pedir na semana → colher sexta → entregar sábado*; o ciclo
+  de retorno é semanal, não por safra. O filtro "só crioula" já foi revertido.
+  → SESSION_NOTES §20
+- **D3 — O painel de segurança é ferramenta legítima de operação**, não escopo
+  a mais. A questão é sequência (o que age antes do que é conveniência), não
+  existência. → MVP_VALIDATION_STRATEGY §1
+- **D4 — Coorte de validação: 1 artesã (uso individual) + um grupo de 12
+  agricultores (grupo), em etapas** — liderança (2–3) primeiro, depois os 12
+  num onboarding presencial. → MVP_VALIDATION_STRATEGY §2
 
-## Timeline
+## Cronograma
 
-- **D5 — Two-gate launch:** M1 leadership pilot **~Jul 2027**; M2 full group +
-  group-run delivery **~Nov 2027**. → DELIVERY_ROADMAP §3
-- **D6 — The end-of-Aug-2026 vacation is a mapping/LGPD sprint, not a build
-  sprint** — the highest-leverage two weeks (one journey map, three lenses:
-  UX/LGPD/security). → DELIVERY_ROADMAP §9
-- **D7 — Field work (feira visits) starts in 2026** and never stops — the slowest,
-  least-compressible dependency. First presentation waits for a deployed staging
-  instance. → SESSION_NOTES §16, §19
-- **D8 — The date that matters is first real contact (~mid-2027), not the "finish."
-  ~2 years for this scope is reasonable; the risk is drift, not length.** →
-  DELIVERY_ROADMAP §11
+- **D5 — Lançamento em dois portões:** M1 piloto com a liderança **~jul 2027**;
+  M2 grupo inteiro + entrega feita pelo grupo **~nov 2027**. →
+  DELIVERY_ROADMAP §3
+- **D6 — As férias do fim de agosto de 2026 são uma sprint de mapeamento/LGPD,
+  não de construção** — as duas semanas de maior alavancagem (um mapa de
+  jornadas, três lentes: UX/LGPD/segurança). → DELIVERY_ROADMAP §9
+- **D7 — O trabalho de campo (visitas à feira) começa em 2026** e nunca para —
+  a dependência mais lenta e menos compressível. A primeira apresentação
+  espera um staging implantado. → SESSION_NOTES §16, §19
+- **D8 — A data que importa é o primeiro contato real (~meados de 2027), não o
+  "terminar". ~2 anos para este escopo é razoável; o risco é deriva, não
+  duração.** → DELIVERY_ROADMAP §12
 
-## Delivery & legal
+## Entrega e jurídico
 
-- **D9 — Delivery structure = LIGHT (main direction): the group delivers its own
-  goods through its own members; the platform is software.** The "Path 1 / owned
-  operator delivery" posture is **deferred as a scale option.** → DELIVERY_ROADMAP
-  §0, §5, §10
-- **D10 — The platform never prices, holds, or splits delivery money.** The group
-  is the cashier; the buyer pays the group; money never touches the platform's
-  account. → DELIVERY_ROADMAP §0
-- **D11 — Charging for delivery is fine in any structure; the only question is
-  *who holds the money.*** Light = money flows buyer↔group; Path 1 = through the
-  platform (= operator). → CONCLUSIONS
-- **D12 — Transparency is never the risky direction — display more, not less.
-  Displaying a figure ≠ being the operator; pricing/holding/splitting money =
-  being the operator.** → SESSION_NOTES / CONCLUSIONS
-- **D13 — Honesty rule: a structure is legitimate only if it is *true*, not a
-  trick.** Don't dodge responsibility; don't over-carry it. Own what is true, at
-  its real weight. → DELIVERY_ROADMAP §0
-- **D14 — Any delivery cooperative must be genuinely independent** (never a
-  platform-controlled *coopergato*, Lei 12.690/2012). For the pilot, the
-  group-member structure is lighter than standing up a courier co-op. **[lawyer]**
-  → DELIVERY_ROADMAP §5b-context, §10
-- **D15 — The data-controller duty stays with the platform regardless** — because
-  it collected the buyers' addresses. Discharged by a data-handling agreement with
-  the group + minimization (share only the delivery address, only for that
-  delivery, expiring). → DELIVERY_ROADMAP §0, §6
-- **D16 — Platform as conduit:** when the group inputs figures (delivery price,
-  worker pay), the group owns their truthfulness — Marco Civil user-generated-
-  content principle. Strengthen via attribution + accuracy in the agreement +
-  good-faith relaying. **[lawyer]** for the consumer-context edge. →
-  DELIVERY_ROADMAP §5b
-- **D17 — Lawyer consult BEFORE the payment/delivery build (~Q4 2026)**, reframed
-  to "confirm the software-provider posture." Accountant downstream (fiscal follows
-  legal structure). No CNPJ-for-delivery in the light structure. **[lawyer]** →
-  DELIVERY_ROADMAP §7, §7b
+- **D9 — Estrutura de entrega = LEVE (direção principal): o grupo entrega os
+  próprios produtos pelos próprios membros; a plataforma é software.** A
+  postura "Caminho 1 / entrega própria como operadora" fica **adiada como opção
+  de escala**. → DELIVERY_ROADMAP §0, §5, §10
+- **D10 — A plataforma nunca precifica, guarda ou divide o dinheiro da
+  entrega.** O grupo é o caixa; o comprador paga o grupo; o dinheiro nunca
+  passa pela conta da plataforma. → DELIVERY_ROADMAP §0
+- **D11 — Cobrar pela entrega é aceitável em qualquer estrutura; a única
+  pergunta é *quem fica com o dinheiro*.** Leve = dinheiro comprador↔grupo;
+  Caminho 1 = pela plataforma (= operadora). → CONCLUSIONS
+- **D12 — Transparência nunca é a direção arriscada — mostrar mais, não menos.
+  Exibir um número ≠ ser operadora; precificar/guardar/dividir dinheiro = ser
+  operadora.** → SESSION_NOTES / CONCLUSIONS
+- **D13 — Regra da honestidade: uma estrutura só é legítima se for
+  *verdadeira*, não um truque.** Não fugir da responsabilidade; não carregar
+  responsabilidade a mais. Assumir o que é verdade, no peso real. →
+  DELIVERY_ROADMAP §0
+- **D14 — Qualquer cooperativa de entrega tem de ser genuinamente
+  independente** (nunca uma *coopergato* controlada pela plataforma, Lei
+  12.690/2012). Para o piloto, a estrutura de membro do grupo é mais leve do
+  que montar uma coop de entregadores. **[advogado]** → DELIVERY_ROADMAP §5b, §10
+- **D15 — O dever de controladora fica com a plataforma de qualquer jeito** —
+  porque foi ela que coletou os endereços dos compradores. Cumprido por um
+  acordo de tratamento com o grupo + minimização (compartilhar só o endereço
+  de entrega, só para aquela entrega, com validade). → DELIVERY_ROADMAP §0, §6
+- **D16 — Plataforma como conduto:** quando o grupo informa números (preço de
+  entrega, pagamento a membro), o grupo é dono da veracidade deles — princípio
+  de conteúdo de terceiro do Marco Civil. Reforçar com atribuição + cláusula
+  de exatidão no acordo + repasse de boa-fé. **[advogado]** para a borda do
+  contexto de consumo. → DELIVERY_ROADMAP §5b
+- **D17 — Consulta ao advogado ANTES da construção de pagamento/entrega (~T4
+  2026)**, reenquadrada como "confirmar a postura de fornecedora de software".
+  Contador em seguida (o fiscal segue a estrutura jurídica). Sem CNPJ-para-
+  entrega na estrutura leve. **[advogado]** → DELIVERY_ROADMAP §7, §7b
 
-## Security
+## Segurança
 
-- **D18 — Security is delivered *with* the product: four layers** (CI automation +
-  gitleaks over history; per-feature attack; threat-model passes; two pentests). →
-  DELIVERY_ROADMAP §4
-- **D19 — The ethical-hacking course + a vulnerability assessment are a *launch*
-  gate (before any farmer data), NOT a *meeting* gate.** "Course and vulnerability
-  assessment before *data*, not before *dialogue*." → SESSION_NOTES §17, §18
-- **D33 — Security controls must not manufacture support tickets in the roça
-  (2026-08-16).** Two checks made before the pilot, both fixed: (a) the
-  session's device binding now compares browser family + OS family + device
-  class + physical screen (orientation-free) + colour depth — NOT the full UA
-  (Chrome/Samsung auto-update monthly → every phone was logged out) nor raw
-  `screen.width×height` (rotating an Android phone changed it). A token
-  replayed from another OS/browser class still fails; the exact fingerprint
-  keeps keying device rows, blacklists and throttling. (b) The per-IP login
-  limiter counts **failures only**: many farmers share one public IP (carrier
-  CGNAT, the association's router), so 10 successful logins in an onboarding
-  evening used to lock the 11th person out. Brute force stays covered by the
-  per-account lockout + captcha. Verified topology: Cloudflare (orange cloud)
-  → DO LB → ingress-nginx → pod, so the API's socket peer is a private IP
-  (spoofing detector quiet, log-only anyway) and `getClientIP` takes
-  `CF-Connecting-IP`. If the origin is ever exposed *without* Cloudflare, that
-  header can be forged for rate-limit evasion — keep the orange cloud on.
+- **D18 — Segurança entregue *junto* com o produto: quatro camadas** (automação
+  de CI + gitleaks no histórico; ataque por funcionalidade; passadas de modelo
+  de ameaças; dois pentests). → DELIVERY_ROADMAP §8
+- **D19 — O curso de hacking ético + uma avaliação de vulnerabilidades são
+  portão de *lançamento* (antes de qualquer dado de agricultor), NÃO portão de
+  *reunião*.** "Curso e avaliação antes dos *dados*, não antes do *diálogo*."
+  → SESSION_NOTES §17, §18
+- **D33 — Controles de segurança não podem fabricar chamados de suporte na
+  roça (2026-08-16).** Duas verificações feitas antes do piloto, ambas
+  corrigidas: (a) o vínculo da sessão com o dispositivo agora compara família
+  do navegador + família do sistema + classe do aparelho + tela física (sem
+  orientação) + profundidade de cor — NÃO o UA inteiro (Chrome/Samsung
+  atualizam todo mês → todo celular era deslogado) nem `screen.width×height`
+  cru (virar um Android mudava). Um token reaproveitado de outro sistema/
+  navegador continua falhando; a impressão exata segue indexando aparelhos,
+  bloqueios e limites. (b) O limite de login por IP conta **só falhas**: muitos
+  agricultores dividem um IP público (CGNAT da operadora, roteador da
+  associação), então 10 logins bem-sucedidos numa noite de cadastro travavam a
+  11ª pessoa. Força bruta continua coberta pelo bloqueio por conta + captcha.
+  Topologia verificada: Cloudflare (nuvem laranja) → LB da DO → ingress-nginx
+  → pod, então o par de socket da API é IP privado (detector de spoofing
+  quieto, e só de log) e `getClientIP` usa `CF-Connecting-IP`. Se a origem
+  algum dia ficar exposta *sem* Cloudflare, esse header pode ser forjado para
+  driblar limites — manter a nuvem laranja.
 
-## UX, product method & tech
+## UX, método de produto e tecnologia
 
-- **D20 — UX-driven development for the year; design around the *week*, not a
-  catalog** ("what can I get this Saturday, and by when do I order?"). Persona
-  walkthroughs prepare, real users decide. → SESSION_NOTES §15, §20
-- **D21 — PWA, not a native app.** Manifest shipped; distribution via a WhatsApp
-  link; home-screen pinning at onboarding; **no service worker except the driver's
-  delivery-confirmation**; notifications via WhatsApp. → SESSION_NOTES §8, §9, §13
-- **D22 — First meeting = discovery, not a pitch.** Show a small working slice
-  (photo → list → buy → group) via a **recorded video** (less expectation than a
-  live app); don't lead with security features; hand over the phone and watch. →
-  FIRST_MEETING_DEMO_PLAN, DEMO_SHOT_LIST
-- **D23 — 0% platform revenue during the pilot;** monetization is a separate
-  question (MONETIZACAO.md), not a delivery question. → DELIVERY_ROADMAP §7b
+- **D20 — Desenvolvimento guiado por UX no ano; desenhar em torno da
+  *semana*, não de um catálogo** ("o que consigo neste sábado e até quando
+  peço?"). Passeios por persona preparam; usuários reais decidem. →
+  SESSION_NOTES §15, §20
+- **D21 — PWA, não app nativo.** Manifesto entregue; distribuição por link de
+  WhatsApp; fixar na tela inicial no onboarding; **sem service worker exceto a
+  confirmação de entrega do entregador**; avisos pelo WhatsApp. →
+  SESSION_NOTES §8, §9, §13
+- **D22 — Primeira reunião = descoberta, não pitch.** Mostrar uma fatia
+  pequena funcionando (foto → anúncio → compra → grupo) em **vídeo gravado**
+  (menos expectativa do que app ao vivo); não abrir com segurança; entregar o
+  celular e observar. → FIRST_MEETING_DEMO_PLAN, DEMO_SHOT_LIST
+- **D23 — 0% de receita da plataforma durante o piloto;** monetização é
+  pergunta separada (MONETIZACAO.md), não de entrega. → DELIVERY_ROADMAP §7b
 
-## Working principles (decided stances)
+## Princípios de trabalho (posturas decididas)
 
-- **D24 — Users first, then the years.** Meet reality early; don't perfect guesses.
-- **D25 — The perfectionist gate keeps changing costume** (polish → the extra year
-  → the course → staging → the PC at the feira → "features must be ready"). Name
-  it; don't obey it. → CONCLUSIONS
-- **D26 — It's not too much for one person to *build*; it's too much to *operate*
-  alone.** The group / cooperative shares the operational load — the solidarity
-  ethos *is* the load-sharing answer. → DELIVERY_ROADMAP, CONCLUSIONS
+- **D24 — Pessoas primeiro, depois os anos.** Encontrar a realidade cedo; não
+  aperfeiçoar palpites.
+- **D25 — O portão perfeccionista troca de fantasia** (polimento → o ano extra
+  → o curso → staging → o notebook na feira → "as funcionalidades têm de
+  estar prontas"). Nomear; não obedecer. → CONCLUSIONS
+- **D26 — Não é demais para uma pessoa *construir*; é demais para *operar*
+  sozinha.** O grupo / a cooperativa divide a carga operacional — o ethos
+  solidário *é* a resposta para dividir carga. → DELIVERY_ROADMAP, CONCLUSIONS
 
-## Fiscal (added 2026-08-15)
+## Fiscal (acrescentado 2026-08-15; ampliado 2026-08-22)
 
-- **D30 — NF generation/SEFAZ integration: not before 2028.** The platform never
-  issues NF for products (that would make it the merchant of record). Each seller
-  issues their own; the platform only records it (attach PDF/XML or chave de
-  acesso, conferir-photo pattern) and gates Correios/interstate shipping on a
-  per-seller fiscal-capability flag (coop CNPJ / produtor rural com IE / MEI /
-  informal). Platform's own NFS-e for subscriptions lands with formalization.
-  Revisit generation only if a design partner demonstrates attach-and-gate isn't
-  enough. **[contador]** — tax-reform platform-liability rules (LC 214/2025)
-  span the launch window. → [NOTA_FISCAL.md](NOTA_FISCAL.md)
+- **D30 — Emissão de NF / integração com a SEFAZ: não antes de 2028.** A
+  plataforma nunca emite nota de produto (isso a tornaria vendedora de
+  registro). Cada vendedor emite a própria; a plataforma só registra (anexar
+  PDF/XML ou chave de acesso, padrão da foto de conferência) e trava
+  Correios/interestadual numa flag de capacidade fiscal por vendedor (CNPJ de
+  coop / produtor rural com IE / MEI / informal). A NFS-e da própria
+  plataforma pelas assinaturas chega com a formalização. Rever emissão só se
+  um grupo-parceiro mostrar que anexar-e-travar não basta. **[contador]** —
+  as regras de responsabilidade de plataforma da reforma tributária (LC
+  214/2025) caem dentro da janela de lançamento. → [NOTA_FISCAL.md](NOTA_FISCAL.md)
 - **D38 — Cadastro fiscal por documento; gate da nota por obrigação (não por
   canal); CNPJ obrigatório para compra em nome do grupo; arrependimento
   desligado em compra empresarial** (2026-08-22, sprint
-  `sprint/fiscal-e-compra-por-grupo`). (1) Vendedor (pessoa ou grupo) declara
-  CNPJ / MEI / inscrição estadual — o perfil fiscal é **derivado** do
-  documento (`nao_contribuinte` | `mei_dispensado_pf` | `produtor_rural_ie` |
-  `obrigado_sempre`), nunca escolhido, e cada mudança fica em histórico
-  append-only. (2) A nota é exigida no pedido quando a **obrigação** existe
-  (perfil do vendedor × CPF/CNPJ do comprador × Correios), não porque o canal
-  é Correios; `marcar entregue/postado` trava sem a chave válida (DV, UF,
-  emitente, modelo 55/65, mês) ou o arquivo. (3) Um grupo só compra em nome
-  próprio com **CNPJ** cadastrado, no endereço do grupo, por quem tem
-  `compras / gerenciar`, nunca de si mesmo nem de vendedor informal; a
-  compra do grupo só aparece **sob a lente** (nunca união com Minhas
-  compras). (4) Compra em nome de grupo (CNPJ) **não tem arrependimento**
-  (CDC art. 49 é para consumidor); devolução por vício continua. Flags:
-  `FISCAL_EXIGIR_CADASTRO`, `FISCAL_GRACE_ATE`,
+  `sprint/fiscal-e-compra-por-grupo`, mesclada em `main`). (1) Vendedor
+  (pessoa ou grupo) declara *qual documento tem* — CNPJ / MEI / inscrição
+  estadual / nenhum — e o perfil fiscal é **derivado** do documento
+  (`nao_contribuinte` | `mei_dispensado_pf` | `produtor_ie` |
+  `obrigado_sempre`), nunca escolhido; cada mudança vai para um histórico
+  append-only (quem, quando, IP); o público vê só o documento mascarado.
+  Anunciar, pedir autorização de vendedor e ligar Correios exigem o cadastro
+  (`FISCAL_EXIGIR_CADASTRO`, grace por `FISCAL_GRACE_ATE`). (2) O pedido grava
+  no checkout um **snapshot do emitente** (perfil, documento, UF — o que vale é
+  o perfil *da venda*); a nota é exigida quando a **obrigação** existe
+  (perfil do vendedor × comprador CNPJ × Correios × pedido do comprador), não
+  porque o canal é Correios; `marcar entregue/postado` trava sem a chave de 44
+  dígitos conferida offline (DV, UF, emitente, modelo 55/65, competência) ou o
+  arquivo no bucket privado; o comprador pode **pedir** nota ao MEI /
+  produtor dispensado; o informal nunca trava. Lembrete matinal e CSV por
+  período para o operador (com `admin_action_log`). (3) **Perecível vira
+  pergunta obrigatória** do anúncio e passa a decidir a janela do CDC art. 49
+  (antes era inferido de `enviavel_correios` — o artesanato vendido
+  localmente perdia o direito); desistir antes de receber passa a valer em
+  `pago/separado/conferido` com item não perecível. (4) Um grupo só compra em
+  nome próprio com **CNPJ** cadastrado, no endereço do grupo, por quem tem
+  `compras / gerenciar` (conferido pelo id do *body*, nunca pela lente), nunca
+  de si mesmo (anúncio do grupo ou produtor membro) nem de vendedor informal;
+  `usuario_comprador_id` segue sendo a pessoa; o comprador de registro é
+  `grupo_comprador_id` + snapshot do destinatário; a compra do grupo só
+  aparece **sob a lente** (nunca união com Minhas compras); eventos do lado
+  comprador levam `ator_grupo_id`; o vendedor vê o destinatário da nota
+  copiável; comprador CNPJ exige NF-e modelo 55. (5) Compra em nome de grupo
+  (CNPJ) **não tem arrependimento** (o art. 49 é do consumidor PF); devolução
+  por vício continua. Flags: `FISCAL_EXIGIR_CADASTRO`, `FISCAL_GRACE_ATE`,
   `FISCAL_PRODUTOR_IE_DISPENSA_PF`. **[contador]** dispensa do produtor com IE
-  para PF no PR; layout do emitente na NFP-e. **[advogado]** cláusula de
-  compra empresarial; texto do modal (mandato?). →
+  para PF no PR; layout do emitente (CPF) na chave da NFP-e; MEI vendendo a
+  CNPJ (55 ou NFA-e). **[advogado]** cláusula de compra empresarial; CNPJ
+  "destinatário final" (finalismo mitigado); texto do modal como mandato;
+  retenção do histórico fiscal (sugestão: 5 anos). *Exceção consciente ao
+  D32:* a compra em nome do grupo não foi pedida por ninguém, mas custou pouco
+  (em cima do grant de grupo já existente) e responde à mesma pergunta fiscal
+  — a reunião de agosto decide se fica visível ("vocês compram junto?"). →
   [PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md](PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md),
   [SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md](SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md)
+- **D39 — "Pronto" inclui o app aberto de verdade: smoke em três camadas
+  (API automatizada, navegador, celular) fecha toda sprint que toca tela
+  (2026-08-22).** A etapa 12 da sprint fiscal estava "verde" — 1504 testes na
+  API, `vue-tsc` e 150 Vitest — e o app **não abria**: um bloco de estilo com
+  chaves dentro de `<style lang="sass">` só o Vite pega. O smoke do mesmo dia
+  achou 19 coisas (18 corrigidas na hora), entre elas uma que não era da
+  sprint: cada requisição autenticada rodava `argon2.verify` contra **todas**
+  as sessões ativas (97 ≈ 1,5 s fixos em qualquer endpoint — na roça, pelo
+  túnel, era o app "lento") — resolvido com `sessao.token_lookup` (SHA-256 de
+  busca; o Argon2 continua sendo o segredo). Regras que ficam: (a) a camada A
+  (`scripts/smoke-fiscal-api.py`, 59 checagens) roda depois de qualquer
+  mudança em nota/compras/permissões; (b) a camada B (Claude in Chrome; a
+  pessoa faz os logins, o agente clica e lê) é o olho barato para contraste,
+  textos na voz errada e portas sem atalho; (c) a camada C (celular, Firefox +
+  PWA, ≈ 2 h) é da dona e fica registrada no guia; (d) um seed dedicado
+  (`seed-fiscal-smoke.ts`: um vendedor por perfil fiscal, um grupo comprador
+  com CNPJ e um vendedor MEI fora dos grupos) é parte do entregável, porque
+  sem ele a compra em nome do grupo não fecha em dev. →
+  [SMOKE_TEST_FISCAL_E_COMPRA_POR_GRUPO.md](SMOKE_TEST_FISCAL_E_COMPRA_POR_GRUPO.md)
 
-## Delivery — owner as entregador (added 2026-08-15)
+## Entrega — a dona como entregadora (acrescentado 2026-08-15)
 
-- **D31 — The owner may deliver on Saturdays as ONE entregador under the group's
-  light structure — provisional, bootstrap + learning, not a pillar.** Origin: a
-  Saturday drive to the feira (group absent — BR closed) that *felt* light; the
-  feeling came from a day with zero boxes, so it must be tested with real volume
-  before it counts. Rules:
-  - **Same rules as any entregador.** Same `entregar` grant, same `local`-frete
-    repasse, same visibility. No default, no featured placement, no nudge from
-    retirada or from the group's own entregadores toward "the owner delivers."
-    Same spirit as "ceiling by reputation, never purchasable."
-  - **Does not reopen Path 1 (D9) or touch D10.** The owner acts as a person the
-    group uses, not as the platform. Delivery money follows the group's channel
-    (buyer↔group→repasse); it is never platform revenue and never a reason to
-    price/hold/split.
-  - **Bootstrap, not dependency.** If the pilot's finances *need* this income,
-    the subscription price is wrong — fix the price, don't paper over it with
-    labor. Ceiling is linear in Saturdays; SaaS is not.
-  - **Cold-start use:** a fixed Saturday route in a fixed radius is a legitimate
-    way to manufacture buyer density for the local ring (IDR analysis §1.2).
-  - **Test first, in 2026 (D7):** 3–4 real Saturdays delivering for the group,
-    off-app, before committing. Yields route/time/spoilage data nobody else has.
-  - **Review after ~6 months of pilot data:** stays / handed to a group member /
-    dropped.
-  - **[contador] [lawyer]** — commercial goods transport is a second business:
-    CNAE/tax scope of the SaaS CNPJ, commercial vehicle insurance, and CDC
-    responsibility for perishables that arrive spoiled (the entregador eats it).
-    Fold into the Q4-2026 consult (D17) and formalization.
+- **D31 — A dona pode entregar aos sábados como UMA entregadora sob a
+  estrutura leve do grupo — provisório, bootstrap + aprendizado, não pilar.**
+  Origem: um sábado de carro até a feira (grupo ausente — BR fechada) que
+  *pareceu* leve; a sensação veio de um dia com zero caixas, então tem de ser
+  testada com volume real antes de contar. Regras:
+  - **Mesmas regras de qualquer entregador.** Mesmo grant `entregar`, mesmo
+    repasse do frete `local`, mesma visibilidade. Sem padrão, sem destaque,
+    sem empurrão da retirada ou dos entregadores do grupo para "a dona
+    entrega". Mesmo espírito de "teto por reputação, nunca comprável".
+  - **Não reabre o Caminho 1 (D9) nem toca o D10.** A dona age como pessoa
+    que o grupo usa, não como plataforma. O dinheiro da entrega segue o canal
+    do grupo (comprador↔grupo→repasse); nunca é receita da plataforma nem
+    razão para precificar/guardar/dividir.
+  - **Bootstrap, não dependência.** Se as finanças do piloto *precisarem*
+    dessa renda, o preço da assinatura está errado — corrigir o preço, não
+    tapar com trabalho braçal. O teto é linear em sábados; SaaS não é.
+  - **Uso de partida a frio:** uma rota fixa de sábado num raio fixo é um jeito
+    legítimo de fabricar densidade de compradores no anel local (análise IDR
+    §1.2).
+  - **Testar primeiro, em 2026 (D7):** 3–4 sábados reais entregando pelo
+    grupo, fora do app, antes de se comprometer. Rende dados de rota/tempo/
+    perda que ninguém mais tem.
+  - **Rever depois de ~6 meses de piloto:** fica / passa a um membro / cai.
+  - **[contador] [advogado]** — transporte comercial de mercadoria é um
+    segundo negócio: CNAE/escopo tributário do CNPJ SaaS, seguro de veículo
+    comercial, e responsabilidade do CDC por perecível que chega estragado (o
+    entregador arca). Entra na consulta do T4 2026 (D17) e na formalização.
 
-## Focus — one build-target customer (added 2026-08-16)
+## Foco — um cliente-alvo de construção (acrescentado 2026-08-16)
 
-- **D32 — One build-target customer: the informal farmers' group that already
-  sells online. Everyone else is listen-only.** One person is building this and
-  the backlog outruns the hours; a second build target doubles the surface for
-  the same head. Why that group: it is the closest match to what exists — informal
-  (no CNPJ), perishables, direct sales already happening, group-run delivery
-  (D9/D10), split on trust (quinhão), a de-facto coordinator that the grupo
-  permission machinery was built for. Demand there is proven; their improvised
-  operation is the requirements document (ROTEIRO_GRUPO_QUE_JA_VENDE_ONLINE).
-  Rules:
-  - **Build only what that group needs.** Anything they don't need goes here with
-    a year attached, not to the backlog (ON_TOO_MUCH tripwires, applied harder).
-  - **The artisan (D4 single-user half) rides along** — the personal lens already
-    works and they push no scope. Not a second build target.
-  - **Cooperativas (IDR channel, incl. the dairy coop being introduced) = listen-
-    only until 2028.** Attend the meetings — IDR is lending legitimacy and
-    listening is cheap — but walk in as a listener, not a builder. Specifically
-    deferred until after the dairy meeting: *group as sole seller* (no per-farmer
-    attribution; `usuario_vendedor_id`-null listings). Today the grupo lens
-    already makes the group payee + approver with the farmer as seller of record
-    and a storefront credit line; dairy's shared processing would push that to
-    "no farmer at all", and only their repasse rules (IDR roteiro Q15/Q17) can
-    say whether that is real. Not built speculatively.
-  - **Sequence unchanged:** finish grupo access control as designed → D6
-    mapping/LGPD sprint → whatever the group's meeting said.
-  - **Reopens if** the group's meeting shows the pain isn't coordination (they're
-    fine on WhatsApp). Then the choice is re-made, not widened.
+- **D32 — Um cliente-alvo de construção: o grupo informal de agricultores que
+  já vende online. Todos os outros só são ouvidos.** Uma pessoa constrói isto
+  e o backlog corre mais que as horas; um segundo alvo dobra a superfície
+  para a mesma cabeça. Por que esse grupo: é o mais parecido com o que
+  existe — informal (sem CNPJ), perecíveis, venda direta já acontecendo,
+  entrega feita pelo grupo (D9/D10), divisão na confiança (quinhão), uma
+  coordenadora de fato para quem a máquina de permissões de grupo foi feita.
+  A demanda ali está provada; a operação improvisada deles é o documento de
+  requisitos (ROTEIRO_GRUPO_QUE_JA_VENDE_ONLINE). Regras:
+  - **Construir só o que esse grupo precisa.** O que eles não precisam vem
+    para cá com um ano anexado, não para o backlog (fios de disparo do
+    ON_TOO_MUCH, aplicados com mais força).
+  - **A artesã (metade individual do D4) vem junto** — a lente pessoal já
+    funciona e ela não empurra escopo. Não é um segundo alvo.
+  - **Cooperativas (canal IDR, inclusive o laticínio sendo apresentado) = só
+    ouvir até 2028.** Ir às reuniões — o IDR empresta legitimidade e ouvir é
+    barato — mas entrar como ouvinte, não construtora. Adiado especificamente
+    até depois da reunião do laticínio: *grupo como único vendedor* (sem
+    atribuição por agricultor; anúncios com `usuario_vendedor_id` nulo). Hoje a
+    lente já faz do grupo o recebedor + aprovador com o agricultor como
+    vendedor de registro e uma linha de crédito na vitrine; o processamento
+    compartilhado do laticínio empurraria isso para "nenhum agricultor", e só
+    as regras de repasse deles (roteiro IDR Q15/Q17) dizem se é real. Não se
+    constrói por especulação.
+  - **Sequência inalterada:** terminar o controle de acesso do grupo como
+    desenhado → sprint D6 de mapeamento/LGPD → o que a reunião do grupo
+    disser. *(A sprint fiscal entrou antes da D6 por ser obrigação legal, não
+    pedido de cliente — D38.)*
+  - **Reabre se** a reunião do grupo mostrar que a dor não é coordenação
+    (eles estão bem no WhatsApp). Aí a escolha é refeita, não alargada.
 
-## Hosting & sustainability (added 2026-08-17)
+## Hospedagem e sustentabilidade (acrescentado 2026-08-17)
 
-- **D34 — Pilot hosting shape decided, execution deferred: small VPS
-  (candidate: Vultr São Paulo — ~10–30 ms to Paraná vs ~120–150 ms from DO's US
-  regions; data in Brazil) + compose (api, frontend, Caddy) + managed Postgres
-  (PITR) in the same region + Cloudflare R2 (media — already moved off DO
-  Spaces — + weekly off-provider dumps) + Cloudflare in front. k8s stays in the repo as the
-  scale shape; switch back on a trigger (3+ groups, zero-downtime need, or the
-  box costs sleep), not on principle.** Why: "pay itself" at pilot scale means
-  covering costs, so the cost floor (~US$27/mo) matters more than price; the DB
-  is the only irreplaceable state, so pay for its backups and simplify the rest;
-  one person part-time can reason about a compose file at 22h, not a cluster.
-  Migration either way = same ghcr images + pg_dump/restore + DNS flip; a
-  later DB move (bigger node / dedicated / other provider) is the cheapest
-  migration in the stack (one DATABASE_URL, vanilla Postgres, small data). Not
-  built now — too much else first. → PLANO_DEPLOY_VPS.md
-- **Money, honestly (same conversation):** at pilot scale the project cannot pay
-  hours, only costs; the floor is set by the fiscal shape, not hosting — a SaaS
-  can't be MEI, it's an ME (Simples) with a contador — online accounting
-  quoted at R$174,93/mo (Conta Dev, annual) — so the floor is ≈ R$330/mo
-  (hosting ≈ R$150 + contador ≈ R$175) plus Simples on revenue, and break-even
-  ≈ 3–4 groups + artisans; paying a person needs
-  many groups (relational work doesn't scale), the coop channel (2028) or grants
-  (editais — realistic bridge; strongest shape is the association/coop as
-  applicant with the tool in the budget; ask IDR which calls they use). Grant
-  mapping = one item on the D6 sprint, not a project. → MONETIZACAO.md
-- **D35 — The announced price: group plans by SIZE — até 10 membros
-  R$120/mês, até 25 R$200/mês, acima R$300/mês (annual = 10× monthly as a
-  convenience option) — plus R$25/mês per individual seller; no free tier;
-  monthly cadence; free during the pilot; price posted from day one; values
-  provisional until pilot data, structure firm.** Arithmetic: fixed floor ≈ R$375/mês
-  (hosting ~150, contador 175, domain/R2/monitor ~10, CNPJ opening ~R$600–1.200
-  amortised over 24 months ~40) + Simples on revenue (Anexo III ≈ 6% with
-  fator R, else Anexo V ≈ 15,5% — D17 decides) → break-even ≈ R$400/mês gross
-  without pró-labore, ≈ R$585 with a minimum pró-labore (INSS 11%). At that
-  price break-even is **3–4 groups + a few artisans** (or ~12–15 artisans);
-  with only the pilot group + one artisan it would take R$350/grupo (≈ R$29
-  per farmer/month, one banca-day — the ceiling of "sempre menos que uma
-  diária"), so break-even is a seller-count problem, not a pricing problem.
-  Group plan, not per-farmer billing (the group is the cashier, D9/D10; one
-  Pix, one conversation). Size bands because size is what measures the value
-  the group takes from the tool, is known to the group, and doesn't move with
-  the harvest; a member = anyone with an active grant. Versus marketplaces
-  (12–17% of sales for traffic + payments + logistics) this is small-business
-  SaaS pricing (R$30–200/month band) for a coordination tool that never
-  touches money — deliberately below, structurally not flat. **No promise
-  tied to sales volume**: the earlier per-band ladder ("never more
-  than 10% of what you sell") and a "10% cap settled yearly" were both
-  rejected — they move harvest risk onto fixed costs, rely on a number the
-  platform only partly sees (manual Pix, off-app sales), and become an annual
-  negotiation. The only promise about change is procedural: **3 months'
-  notice**. Size bands are the only tiering, never volume. `VendedorOnboarding.vue` (`PRECO_PLANOS`) shows
-  this. Ceiling by reputation, never purchasable, stays. Revisit only with
-  pilot data on willingness to pay (risk #2 in ON_THE_ODDS). → MONETIZACAO.md
+- **D34 — Formato de hospedagem do piloto decidido, execução adiada: VPS
+  pequena (candidata: Vultr São Paulo — ~10–30 ms até o Paraná vs ~120–150 ms
+  das regiões americanas da DO; dados no Brasil) + compose (api, frontend,
+  Caddy) + Postgres gerenciado (PITR) na mesma região + Cloudflare R2 (mídia —
+  já tirada do DO Spaces — + dumps semanais fora do provedor) + Cloudflare na
+  frente. k8s fica no repositório como formato de escala; volta por gatilho
+  (3+ grupos, necessidade de zero-downtime, ou a máquina custar sono), não por
+  princípio.** Por quê: "se pagar" na escala do piloto significa cobrir
+  custos, então o piso de custo (~US$27/mês) importa mais que o preço; o banco
+  é o único estado insubstituível, então pagar pelos backups dele e
+  simplificar o resto; uma pessoa meio período raciocina sobre um compose às
+  22h, não sobre um cluster. Migração em qualquer direção = mesmas imagens do
+  ghcr + pg_dump/restore + troca de DNS; uma mudança de banco depois (nó
+  maior / dedicado / outro provedor) é a migração mais barata da pilha (um
+  DATABASE_URL, Postgres puro, dados pequenos). Não construído agora — há
+  muito antes. → PLANO_DEPLOY_VPS.md
+- **Dinheiro, com honestidade (mesma conversa):** na escala do piloto o
+  projeto não paga horas, só custos; o piso vem do formato fiscal, não da
+  hospedagem — SaaS não pode ser MEI, é ME (Simples) com contador —
+  contabilidade online orçada em R$174,93/mês (Conta Dev, anual) — então o
+  piso é ≈ R$330/mês (hospedagem ≈ R$150 + contador ≈ R$175) mais Simples
+  sobre a receita, e o break-even ≈ 3–4 grupos + artesãs; pagar uma pessoa
+  exige muitos grupos (trabalho relacional não escala), o canal das coops
+  (2028) ou editais (ponte realista; o formato mais forte é a associação/coop
+  como proponente com a ferramenta no orçamento; perguntar ao IDR quais
+  chamadas usam). Mapear editais = um item da sprint D6, não um projeto. →
+  MONETIZACAO.md
+- **D35 — O preço anunciado: planos de grupo por TAMANHO — até 10 membros
+  R$120/mês, até 25 R$200/mês, acima R$300/mês (anual = 10× o mensal, como
+  conveniência) — mais R$25/mês por vendedor individual; sem plano gratuito;
+  cadência mensal; grátis durante o piloto; preço publicado desde o primeiro
+  dia; valores provisórios até dados do piloto, estrutura firme.**
+  Aritmética: piso fixo ≈ R$375/mês (hospedagem ~150, contador 175,
+  domínio/R2/monitor ~10, abertura do CNPJ ~R$600–1.200 amortizada em 24
+  meses ~40) + Simples sobre a receita (Anexo III ≈ 6% com fator R, senão
+  Anexo V ≈ 15,5% — D17 decide) → break-even ≈ R$400/mês brutos sem
+  pró-labore, ≈ R$585 com pró-labore mínimo (INSS 11%). Nesse preço o
+  break-even é **3–4 grupos + algumas artesãs** (ou ~12–15 artesãs); só com o
+  grupo do piloto + uma artesã seriam R$350/grupo (≈ R$29 por agricultor/mês,
+  um dia de banca — o teto do "sempre menos que uma diária"), então break-even
+  é problema de número de vendedores, não de preço. Plano de grupo, não
+  cobrança por agricultor (o grupo é o caixa, D9/D10; um Pix, uma conversa).
+  Faixas por tamanho porque tamanho é o que mede o valor que o grupo tira da
+  ferramenta, é conhecido pelo grupo e não se move com a safra; membro =
+  qualquer um com grant ativo. Frente a marketplaces (12–17% das vendas por
+  tráfego + pagamento + logística) isto é preço de SaaS de pequeno negócio
+  (faixa R$30–200/mês) para uma ferramenta de coordenação que nunca toca
+  dinheiro — deliberadamente abaixo, estruturalmente não plano. **Nenhuma
+  promessa atrelada a volume de vendas**: a escada por faixa anterior ("nunca
+  mais de 10% do que você vende") e um "teto de 10% acertado por ano" foram
+  rejeitados — transferem risco de safra para custo fixo, dependem de um
+  número que a plataforma só vê em parte (Pix manual, venda fora do app) e
+  viram negociação anual. A única promessa sobre mudança é procedimental:
+  **3 meses de aviso**. Faixas por tamanho são o único escalonamento, nunca
+  volume. `VendedorOnboarding.vue` (`PRECO_PLANOS`) mostra isso. Teto por
+  reputação, nunca comprável, continua. Rever só com dados do piloto sobre
+  disposição a pagar (risco nº 2 em ON_THE_ODDS). → MONETIZACAO.md
 
-## Trust & disputes — reembolso por fora (added 2026-08-21)
+## Confiança e disputas — reembolso por fora (acrescentado 2026-08-21)
 
-- **D36 — Off-platform refunds get a contestation door, a timer and a cheap
-  signal — not an adjudication system.** The platform never holds the money
-  (manual Pix is permanent, D-monetização), so it cannot verify a seller's
-  refund receipt or a buyer's "it never arrived". It can make lying costly,
-  visible and **symmetric**, then hand genuine standoffs to the people and
-  institutions that can resolve them. Mechanisms (lean set, all built):
-  (1) buyer **"Não recebi o reembolso"** — a flag over `reembolsado`, not a new
-  status (mirror of `nao_entregue` over `entregue`): stock, repasse and
-  finanças don't move; seller/group is notified; a re-sent comprovante opens
-  a new round; confirming closes it. (2) **Silence never hurts the seller**:
-  un-contested, un-confirmed refunds auto-close after
-  `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS` (7); only an active contestation
-  holds the cycle open. (3) Optional **Pix E2E id** on the comprovante —
-  format-checked, rejected if reused across any order or original payment;
-  the buyer checks it in their bank app, the server proves nothing. (4)
-  **Visibility only**: contested badge on the Vendas card (so the group lens
-  sees it for free), `contestar_reembolso`/`encerrar_reembolso` events in the
-  histórico, and a read-only "Reembolsos contestados" tab in the security
-  dashboard showing per-side counts over the period — the pattern is the
-  signal, not the single case. Rejected: a `reembolso_contestado` status,
-  operator arbitration, auto-blocking, buyer extrato upload, receipt OCR (the
-  structural fix is Efí split, already modelled). Reputation isn't built yet;
-  the events are its future source. ToS line ("platform doesn't hold the
-  money; disputes go to the bank's Pix MED and consumidor.gov.br") → 2027
-  ToS/LGPD list. → REEMBOLSO_CONTESTACAO.md
-- **D37 — The buyer's Pix comprovante gets a symmetric "não confere" door;
-  the extrato stays the only truth.** In manual mode the seller today can
-  only confirm or cancel a pending order — there is no way to say "this
-  receipt is not in my extrato", so a doctored/wrong screenshot either stalls
-  the order forever (while `baixa_lembrete` nags the seller as if they had
-  merely forgotten) or ends in a reasonless cancel that an honest mis-uploader
-  reads as ghosting. Decided: mirror the repasse precedent
-  (`GrupoRepasseComprovante.rejeitado_em/rejeitado_por/motivo`,
-  `GrupoRepasseService.rejeitarComprovante`) on `pagamento_pix_comprovante`.
-  (1) Seller marks the **specific** comprovante as `nao_confere` with a canned
-  motivo (valor diferente / favorecido errado / não está no extrato /
-  ilegível); order stays `pending`, buyer is notified and re-sends
-  (append-only — the rejected one stays on record). (2) The reminder sweep
-  goes quiet for that order until a comprovante **newer than the last
-  rejection** arrives — doing the right thing must not be punished. (3)
-  **Hostage stock closes**: a pending order whose latest comprovante is
-  rejected and gets no new one in `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`
-  (48) is auto-cancelled with a reason, releasing reserved units; `cancelar`
-  gains a `motivo` so the buyer's notification is never bare. (4) Optional
-  **E2E id** on the buyer's comprovante — same VARCHAR(32)+index as the
-  refund leg (D36), checked only for format and reuse; it turns "it's not in
-  my extrato" into a concrete lookup. (5) **Record, don't adjudicate**: the
-  rejection rows become a per-buyer counter in the security dashboard
-  ("comprovantes recusados por comprador / por vendedor", read-only) — a
-  buyer rejected across several sellers is the classic fake-receipt con, and
-  surfacing the pattern is the only enforcement that scales. Rejected: OCR /
-  bank-statement upload / operator arbitration / auto-block (structural fix =
-  Efí split). Copy rule everywhere: the comprovante is a **claim**, the
-  extrato is the **proof**; no extrato, no shipment. ToS items →
-  TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md. **Built same day** (all five
-  mechanisms + dashboard tab + tests). → COMPROVANTE_PIX_RECUSA.md
+- **D36 — Reembolsos fora da plataforma ganham uma porta de contestação, um
+  relógio e um sinal barato — não um sistema de arbitragem.** A plataforma
+  nunca guarda o dinheiro (Pix manual é permanente, D-monetização), então não
+  consegue verificar o comprovante de reembolso do vendedor nem o "nunca
+  chegou" do comprador. Consegue tornar a mentira cara, visível e
+  **simétrica**, e entregar os impasses genuínos a quem pode resolvê-los.
+  Mecanismos (conjunto enxuto, todos construídos): (1) comprador **"Não recebi
+  o reembolso"** — flag sobre `reembolsado`, não status novo (espelho do
+  `nao_entregue` sobre `entregue`): estoque, repasse e finanças não se movem;
+  vendedor/grupo é avisado; um comprovante reenviado abre nova rodada;
+  confirmar fecha. (2) **Silêncio nunca prejudica o vendedor**: reembolsos não
+  contestados e não confirmados fecham sozinhos após
+  `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS` (7); só uma contestação ativa
+  segura o ciclo. (3) **E2E do Pix** opcional no comprovante — conferido só no
+  formato, recusado se reaproveitado em qualquer pedido ou pagamento; o
+  comprador confere no app do banco, o servidor não prova nada. (4) **Só
+  visibilidade**: selo de contestado no card de Vendas (a lente do grupo vê de
+  graça), eventos `contestar_reembolso`/`encerrar_reembolso` no histórico, e
+  uma aba só-leitura "Reembolsos contestados" no painel de segurança com
+  contagens por lado no período — o padrão é o sinal, não o caso isolado.
+  Rejeitados: status `reembolso_contestado`, arbitragem do operador, bloqueio
+  automático, upload de extrato do comprador, OCR de recibo (a correção
+  estrutural é o split da Efí, já modelado). Reputação ainda não existe; os
+  eventos são a fonte futura dela. Linha dos Termos ("a plataforma não guarda
+  o dinheiro; disputas vão ao MED do Pix do banco e ao consumidor.gov.br") →
+  lista de Termos/LGPD de 2027. → REEMBOLSO_CONTESTACAO.md
+- **D37 — O comprovante de Pix do comprador ganha a porta simétrica "não
+  confere"; o extrato continua sendo a única verdade.** No modo manual o
+  vendedor só podia confirmar ou cancelar um pedido pendente — não havia como
+  dizer "esse recibo não está no meu extrato", então um print adulterado ou
+  errado ou travava o pedido para sempre (com o `baixa_lembrete` cobrando o
+  vendedor como se tivesse esquecido) ou acabava num cancelamento sem motivo
+  que quem errou o anexo de boa-fé lê como abandono. Decidido: espelhar o
+  precedente do repasse (`GrupoRepasseComprovante.rejeitado_em/rejeitado_por/
+  motivo`, `GrupoRepasseService.rejeitarComprovante`) em
+  `pagamento_pix_comprovante`. (1) O vendedor marca o comprovante
+  **específico** como `nao_confere` com motivo pronto (valor diferente /
+  favorecido errado / não está no extrato / ilegível); o pedido fica
+  `pending`, o comprador é avisado e reenvia (append-only — o recusado fica no
+  registro). (2) A varredura de lembrete silencia para aquele pedido até
+  chegar um comprovante **mais novo que a última recusa** — fazer o certo não
+  pode ser punido. (3) **Estoque refém fecha**: pedido pendente cujo último
+  comprovante foi recusado e não recebe outro em
+  `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS` (48) é cancelado sozinho com
+  motivo, liberando as unidades; `cancelar` ganha `motivo` para o aviso ao
+  comprador nunca ser seco. (4) **E2E** opcional no comprovante do comprador
+  — mesmo VARCHAR(32)+índice da perna do reembolso (D36), conferido só no
+  formato e no reaproveitamento; transforma "não está no meu extrato" numa
+  busca concreta. (5) **Registrar, não arbitrar**: as linhas de recusa viram
+  contador por comprador no painel de segurança ("comprovantes recusados por
+  comprador / por vendedor", só-leitura) — comprador recusado por vários
+  vendedores é o golpe clássico do recibo falso, e expor o padrão é a única
+  fiscalização que escala. Rejeitados: OCR / upload de extrato / arbitragem do
+  operador / bloqueio automático (correção estrutural = split da Efí). Regra
+  de texto em todo lugar: o comprovante é uma **alegação**, o extrato é a
+  **prova**; sem extrato, sem envio. Itens dos Termos →
+  TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md. **Construído no mesmo dia** (os
+  cinco mecanismos + aba do painel + testes). → COMPROVANTE_PIX_RECUSA.md
 
-## Code shipped during these sessions
+## Código entregue durante essas sessões
 
-- **D27 — PWA manifest + icons** added (`frontend/public/manifest.webmanifest`,
+- **D27 — Manifesto PWA + ícones** (`frontend/public/manifest.webmanifest`,
   `/icons/`, `index.html`).
-- **D28 — Fixed the disappearing bottom-menu bug** — app-shell height now tracks
-  `window.visualViewport` instead of `100dvh` (`App.vue`).
-- **D29 — MinhasPlantas card work** — planta & produto-artesanal cards match
-  Mercado styling; title at the top; espécie avatar linking to EspecieProfile;
-  edit pencil / author-tag placement; matching bottom spacing; **recover deleted
-  processamentos on produto cards** (mirrors plantas).
+- **D28 — Corrigido o menu inferior que sumia** — a altura do app-shell segue
+  `window.visualViewport` em vez de `100dvh` (`App.vue`).
+- **D29 — Cards de MinhasPlantas** — cards de planta e produto artesanal no
+  estilo do Mercado; título no topo; avatar da espécie ligando ao
+  EspecieProfile; posição do lápis de edição / etiqueta de autor; espaçamento
+  inferior igual; **recuperar processamentos apagados nos cards de produto**
+  (espelha plantas).
+- **2026-08-22 (com D38/D39)** — `sessao.token_lookup` (validação de sessão
+  deixa de ser O(sessões ativas) em argon2); `/auth/me` com tentativas
+  0/0,4/2/5 s e recheck na próxima navegação (reiniciar a API ou sinal fraco
+  não desloga); logout limpa o `sessionStorage` (estado de tela da pessoa que
+  saiu não vaza para o próximo login no mesmo aparelho); página "não
+  encontrada"; aba "Compras do grupo" na barra da lente; contexto em lote no
+  DTO de pedidos; contraste do tema escuro nos blocos novos.
 
-## Superseded along the way (kept for context)
+## Superadas pelo caminho (mantidas por contexto)
 
-- **[superseded]** 2026 launch → **2027** (pace + scope).
-- **[superseded]** Path 1 / owned operator delivery → **light structure** (D9).
-- **[superseded]** Planting-season launch anchor → **readiness anchor** (groceries
-  sell year-round, so the seasonal-urgency argument was seed logic).
-- **[superseded]** crioula-seeds-only marketplace → **all listings** (groceries are
-  the main product).
+- **[superada]** Lançamento em 2026 → **2027** (ritmo + escopo).
+- **[superada]** Caminho 1 / entrega própria como operadora → **estrutura
+  leve** (D9).
+- **[superada]** Âncora de lançamento na época de plantio → **âncora de
+  prontidão** (hortifrúti vende o ano todo, então o argumento da urgência
+  sazonal era lógica de semente).
+- **[superada]** Marketplace só de sementes crioulas → **todos os anúncios**
+  (hortifrúti é o produto principal).
+- **[superada]** "Comprar em nome do grupo" fora de propósito
+  (PERMISSOES_DE_GRUPO, 2026-08-17: `grupo_comprador_id` reservado, nunca
+  escrito) → **construído** como grant `compras` com CNPJ obrigatório (D38),
+  condicionado à reunião de agosto para continuar visível.

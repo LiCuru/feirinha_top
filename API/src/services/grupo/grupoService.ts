@@ -163,6 +163,13 @@ export class GrupoService {
                     take: 1,
                     select: { nome: true },
                 },
+                // Logo do grupo — o seletor de lente mostra a imagem, não só a inicial.
+                grupo_imagens: {
+                    where: { deleted: false, imagem: { deleted: false } },
+                    orderBy: { created_at: 'desc' },
+                    take: 1,
+                    select: { imagem: { select: { imagem_url: true } } },
+                },
             },
         });
 
@@ -184,6 +191,7 @@ export class GrupoService {
                 pix_key_type: g.pix_key_type,
                 is_vendedor: g.is_vendedor,
                 nome: g.grupo_nomes[0]?.nome ?? null,
+                logo_url: g.grupo_imagens[0]?.imagem?.imagem_url ?? null,
                 is_creator: g.created_by === usuarioId,
                 compras_acesso: (gerenciar ? 'gerenciar' : visualizar ? 'visualizar' : null) as 'gerenciar' | 'visualizar' | null,
                 perfil_gerenciar: await GrupoAuthService.canManage(usuarioId, g.id),

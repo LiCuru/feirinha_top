@@ -1,5 +1,6 @@
 // Authentication controller - handles all authentication and authorization operations
 import { Request, Response } from 'express';
+import { UserProfileService } from '../services/user/userProfileService';
 import { UserService } from '../services/user/userService';
 import { PasswordService } from '../services/auth/passwordService';
 import { SecureSessionService, computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
@@ -388,8 +389,10 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
         const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(req.user.id));
 
         const consentStatus = await TermsService.getUserConsentStatus(req.user.id);
+        // Avatar atual (foto "on display") — o seletor de lente mostra a pessoa, não só a inicial.
+        const avatarUrl = await UserProfileService.getCurrentAvatarUrl(String(req.user.id)).catch(() => null);
 
-        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus });
+        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus });
     } catch (error) {
         handleServiceError(error, res);
     }

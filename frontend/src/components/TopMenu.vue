@@ -22,6 +22,7 @@
               <n-avatar
                 round
                 :size="30"
+                :src="contextoAvatarUrl ?? undefined"
                 :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'"
               >
                 {{ contextoInicial }}
@@ -218,10 +219,10 @@
     <n-drawer v-model:show="showContextoDrawer" placement="left" :width="300">
       <n-drawer-content title="Quem está usando?" closable>
         <div class="contexto-atual">
-          <n-avatar round :size="72" :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'">
+          <n-avatar round :size="72" :src="contextoAvatarUrl ?? undefined" :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'">
             {{ contextoInicial }}
           </n-avatar>
-          <div class="contexto-atual-nome">{{ grupoContexto?.nome ?? (authStore.user?.nome || 'Meu perfil') }}</div>
+          <div class="contexto-atual-nome">{{ grupoContexto?.nome ?? nomePessoa }}</div>
           <div class="contexto-atual-tipo">{{ grupoContexto ? 'atuando como grupo' : 'seu perfil pessoal' }}</div>
         </div>
 
@@ -229,8 +230,8 @@
 
         <div class="contexto-lista">
           <button class="contexto-opcao" :class="{ ativa: !grupoContexto }" @click="trocarContexto(null)">
-            <n-avatar round :size="34" class="contexto-avatar-pessoal">{{ inicialDe(authStore.user?.nome) }}</n-avatar>
-            <span class="contexto-opcao-nome">{{ authStore.user?.nome || 'Meu perfil' }}</span>
+            <n-avatar round :size="34" :src="authStore.user?.avatar_url ?? undefined" class="contexto-avatar-pessoal">{{ inicialDe(nomePessoa) }}</n-avatar>
+            <span class="contexto-opcao-nome">{{ nomePessoa }}</span>
             <span v-if="!grupoContexto" class="contexto-check">✓</span>
           </button>
 
@@ -243,7 +244,7 @@
               :class="{ ativa: grupoContexto?.id === g.id }"
               @click="trocarContexto(g)"
             >
-              <n-avatar round :size="34" class="contexto-avatar-grupo">{{ inicialDe(g.nome) }}</n-avatar>
+              <n-avatar round :size="34" :src="g.logo_url ?? undefined" class="contexto-avatar-grupo">{{ inicialDe(g.nome) }}</n-avatar>
               <span class="contexto-opcao-nome">{{ g.nome || 'Grupo sem nome' }}</span>
               <span v-if="grupoContexto?.id === g.id" class="contexto-check">✓</span>
             </button>
@@ -281,7 +282,7 @@ const showLogoutConfirm = ref(false)
 // Current acting-as context + the drawer that switches it. Groups are loaded
 // lazily on first open; switching persists to localStorage (GrupoContexto)
 // and reloads so every view refetches through the new lens.
-interface GrupoResumo { id: string; nome: string | null }
+interface GrupoResumo { id: string; nome: string | null; logo_url?: string | null }
 const showContextoDrawer = ref(false)
 useBackButtonClose(showContextoDrawer)
 const meusGrupos = ref<GrupoResumo[]>([])
@@ -289,8 +290,19 @@ const carregandoGrupos = ref(false)
 let gruposCarregados = false
 
 const contextoInicial = computed(() =>
-  grupoContexto.value ? inicialDe(grupoContexto.value.nome) : inicialDe(authStore.user?.nome),
+  grupoContexto.value ? inicialDe(grupoContexto.value.nome) : inicialDe(nomePessoa.value),
 )
+/** Nome da pessoa no seletor: o nome cadastrado; sem nome, o @slug; sem slug, o e-mail. Nunca "Meu perfil". */
+const nomePessoa = computed(() =>
+  authStore.user?.nome?.trim() || (authStore.user?.username_slug ? `@${authStore.user.username_slug}` : authStore.user?.email) || 'Você',
+)
+/** Imagem do avatar do contexto atual: logo do grupo (da lista carregada ou do contexto) ou foto da pessoa. */
+const contextoAvatarUrl = computed(() => {
+  if (grupoContexto.value) {
+    return meusGrupos.value.find((g) => g.id === grupoContexto.value?.id)?.logo_url ?? grupoContexto.value.logo_url ?? null
+  }
+  return authStore.user?.avatar_url ?? null
+})
 
 function inicialDe(nome?: string | null): string {
   const n = (nome ?? '').trim()
@@ -320,7 +332,7 @@ function trocarContexto(g: GrupoResumo | null) {
     showContextoDrawer.value = false
     return
   }
-  setGrupoContexto(g ? { id: g.id, nome: g.nome ?? 'Grupo' } : null)
+  setGrupoContexto(g ? { id: g.id, nome: g.nome ?? 'Grupo', logo_url: g.logo_url ?? null } : null)
   // Full reload: every mounted view refetches through the new lens and the
   // theme tint flips atomically — no half-switched state.
   window.location.reload()

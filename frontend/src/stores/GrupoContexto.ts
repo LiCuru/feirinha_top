@@ -13,6 +13,8 @@ import { ref } from 'vue'
 export interface GrupoContexto {
   id: string
   nome: string
+  /** Logo do grupo (opcional) — para o avatar do topo e do seletor. */
+  logo_url?: string | null
 }
 
 const STORAGE_KEY = 'grupoContexto'

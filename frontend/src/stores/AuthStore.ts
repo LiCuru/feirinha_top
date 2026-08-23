@@ -12,6 +12,8 @@ export interface User {
   // Public-profile slug (from /auth/me). Lets the app tell when a viewer is
   // looking at their own /u/:slug profile.
   username_slug?: string | null;
+  /** Foto atual (on display) — o seletor de lente mostra a pessoa. */
+  avatar_url?: string | null;
 }
 
 export interface ConsentDocStatus {

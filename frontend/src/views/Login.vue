@@ -112,7 +112,16 @@
           closable
           @close="authStore.clearError"
           class="error-alert"
-        />
+        >
+          <!-- Perdeu o link de 24 h? Aqui é a saída — sem isso a pessoa fica
+               presa entre "não verificado" no login e "já está em uso" no cadastro. -->
+          <template v-if="authStore.emailNaoVerificado">
+            <n-button size="small" secondary :loading="reenviando" style="margin-top: 6px;" @click="reenviarLink">
+              Reenviar e-mail de verificação
+            </n-button>
+            <p v-if="reenvioMsg" class="modal-sub" style="margin: 6px 0 0;">{{ reenvioMsg }}</p>
+          </template>
+        </n-alert>
       </n-form>
     </n-card>
     </div>
@@ -808,6 +817,14 @@ const registerData = ref({
 });
 const forgotData = ref({ email: '' });
 const forgotSuccess = ref(false);
+const reenviando = ref(false);
+const reenvioMsg = ref<string | null>(null);
+async function reenviarLink() {
+  const email = authStore.emailNaoVerificado || formData.value.email;
+  if (!email) return;
+  reenviando.value = true;
+  try { reenvioMsg.value = await authStore.reenviarVerificacao(email); } finally { reenviando.value = false; }
+}
 
 const forceChangeRules: FormRules = {
   novaSenha: [

@@ -51,6 +51,21 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** Último login falhou por e-mail não verificado — a tela oferece reenviar o link. */
+  const emailNaoVerificado = ref<string | null>(null)
+
+  /** POST /auth/resend-verification — resposta sempre neutra (não revela cadastro). */
+  const reenviarVerificacao = async (email: string): Promise<string> => {
+    try {
+      const r = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/resend-verification`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+      })
+      const d = await r.json().catch(() => ({}))
+      return d.message || 'Se esse e-mail tiver um cadastro aguardando verificação, enviamos um link novo.'
+    } catch {
+      return 'Sem conexão — tente de novo.'
+    }
+  }
   const apiBase = ENDERECO_DE_REDE_DA_API
 
   const isAdmin = ref(false)
@@ -198,6 +213,7 @@ export const useAuthStore = defineStore('auth', () => {
           error.value = 'Endpoint de login não encontrado (404)';
         } else if (response.status === 403) {
           error.value = data.error || 'Email não verificado. Verifique seu email.';
+          if (data.code === 'EMAIL_NOT_VERIFIED') emailNaoVerificado.value = email;
         } else if (response.status >= 500) {
           error.value = 'Erro no servidor (tente novamente)';
         } else if (response.status === 401) {
@@ -424,6 +440,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const clearError = (): void => {
     error.value = null;
+    emailNaoVerificado.value = null;
   };
 
   const clearRequiresPasswordChange = (): void => {
@@ -719,6 +736,8 @@ export const useAuthStore = defineStore('auth', () => {
     checkAuth,
     requestPasswordReset,
     clearError,
+    emailNaoVerificado,
+    reenviarVerificacao,
     clearRequiresPasswordChange,
     commitPendingSession,
     verify2FA,

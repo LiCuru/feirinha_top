@@ -100,12 +100,43 @@ describe('Authentication Endpoints', () => {
         senha: 'AnotherPass456@'
       };
 
+      // E-mail cadastrado mas NÃO verificado: recadastrar não trava — reenvia
+      // o link (a posse do e-mail é provada pelo link, então a conta é de quem
+      // verificar) e a senha passa a ser a nova.
       const response = await request(app)
         .post('/register')
         .send(duplicateUserData)
-        .expect(409);
+        .expect(201);
+      expect(response.body.message).toMatch(/já tinha um cadastro sem verificação/);
+      const u = await prisma.usuario.findUnique({ where: { email: 'duplicate@example.com' }, select: { id: true } });
+      const senhas = await prisma.usuarioPassword.count({ where: { usuario_id: u!.id } });
+      expect(senhas).toBe(2);
 
-      expect(response.body).toHaveProperty('error', 'Email já está em uso.');
+      // Verificado → aí sim 409.
+      await prisma.usuario.update({ where: { email: 'duplicate@example.com' }, data: { email_validado: true } });
+      const r409 = await request(app)
+        .post('/register')
+        .send(duplicateUserData)
+        .expect(409);
+      expect(r409.body).toHaveProperty('error', 'Email já está em uso.');
+    });
+
+    it('POST /auth/resend-verification: resposta neutra sempre; login sem verificar devolve o código', async () => {
+      await request(app).post('/register').send({ email: 'perdeu-link@example.com', senha: 'SecurePass123@' }).expect(201);
+      const neutra = /cadastro aguardando verificação/;
+      // não verificado → 200 (envia)
+      let r = await request(app).post('/auth/resend-verification').send({ email: 'perdeu-link@example.com' }).expect(200);
+      expect(r.body.message).toMatch(neutra);
+      // inexistente → 200, mesma frase (não revela)
+      r = await request(app).post('/auth/resend-verification').send({ email: 'ninguem@example.com' }).expect(200);
+      expect(r.body.message).toMatch(neutra);
+      // inválido → 200, mesma frase
+      r = await request(app).post('/auth/resend-verification').send({ email: 'x' }).expect(200);
+      expect(r.body.message).toMatch(neutra);
+      // login sem verificar → 403 com code EMAIL_NOT_VERIFIED (o front oferece o reenvio)
+      r = await request(app).post('/auth/login').set('User-Agent', 'Test-Browser/1.0')
+        .send({ email: 'perdeu-link@example.com', senha: 'SecurePass123@' }).expect(403);
+      expect(r.body.code).toBe('EMAIL_NOT_VERIFIED');
     });
   });
 

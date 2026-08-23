@@ -179,15 +179,48 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         const user = await UserService.createUser({ email, senha });
 
         // Generate verification token and send email
-        const token = createEmailVerifyToken(user.id);
-        const frontendBase = (process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com').replace(/\/+$/, '');
-        const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
-
-        await sendVerificationEmail(user.email, verifyUrl);
+        await enviarVerificacao(user.id, user.email);
 
         res.status(201).json({
-            message: 'Usuário registrado com sucesso. Verifique seu email para ativar sua conta.'
+            message: (user as any).recadastro
+                ? 'Esse e-mail já tinha um cadastro sem verificação. Enviamos um link novo — confira a caixa de entrada (e o spam).'
+                : 'Usuário registrado com sucesso. Verifique seu email para ativar sua conta.',
         });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** Gera o token (24 h) e manda o e-mail de verificação. */
+async function enviarVerificacao(userId: string, email: string): Promise<void> {
+    const token = createEmailVerifyToken(userId);
+    const frontendBase = (process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com').replace(/\/+$/, '');
+    const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
+    await sendVerificationEmail(email, verifyUrl);
+}
+
+/**
+ * Reenvio do e-mail de verificação — a saída para quem perdeu o link de 24 h.
+ * POST /auth/resend-verification { email }
+ * Resposta sempre igual (200, mesma frase), exista ou não o e-mail, esteja ou
+ * não verificado: não revela cadastro. Só envia de fato quando há conta não
+ * verificada. Limitado por IP (3/h) e por e-mail (1 a cada 2 min).
+ */
+const ultimoReenvio = new Map<string, number>();
+export const resendVerification = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const email = String(req.body?.email ?? '').trim().toLowerCase();
+        const resposta = { message: 'Se esse e-mail tiver um cadastro aguardando verificação, enviamos um link novo. Confira a caixa de entrada e o spam.' };
+        if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { res.status(200).json(resposta); return; }
+        const agora = Date.now();
+        if ((ultimoReenvio.get(email) ?? 0) > agora - 2 * 60_000) { res.status(200).json(resposta); return; }
+        const user = await UserService.findUnverifiedByEmail(email);
+        if (user) {
+            ultimoReenvio.set(email, agora);
+            await enviarVerificacao(user.id, user.email);
+            console.log(`[Auth] Verificação de e-mail reenviada: ${user.id}`);
+        }
+        res.status(200).json(resposta);
     } catch (error) {
         handleServiceError(error, res);
     }

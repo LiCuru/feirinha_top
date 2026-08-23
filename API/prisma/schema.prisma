@@ -71,159 +71,159 @@ model Usuario {
   created_at                   DateTime  @default(now()) @db.Timestamp(3)
 
   // Relations
-  usuario_social_profiles              UsuarioSocialProfile[]             @relation("SocialProfileOwner")
-  social_profiles_added_by             UsuarioSocialProfile[]             @relation("SocialProfileAdder")
-  social_profiles_deleted_by           UsuarioSocialProfile[]             @relation("SocialProfileDeleter")
-  usuario_whatsapps                    UsuarioWhatsapp[]                  @relation("WhatsappOwner")
-  whatsapps_added_by                   UsuarioWhatsapp[]                  @relation("WhatsappAdder")
-  whatsapps_deleted_by                 UsuarioWhatsapp[]                  @relation("WhatsappDeleter")
-  usuario_passwords                    UsuarioPassword[]                  @relation("UsuarioPasswordOwner")
-  created_passwords                    UsuarioPassword[]                  @relation("UsuarioPasswordCreator")
-  sessoes                              Sessao[]                           @relation("UserSessions")
-  revoked_sessions                     Sessao[]                           @relation("RevokedSessions")
-  usuario_nomes                        UsuarioNome[]
-  usuario_enderecos                    UsuarioEndereco[]
-  usuario_imagens                      UsuarioImagem[]
-  usuario_commissions                  UsuarioCommission[]
-  usuario_funcionalidades              UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoUsuario")
-  usuario_funcionalidades_granted      UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoGranter")
-  usuario_funcionalidades_deleted      UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoDeleter")
-  grupo_funcionalidades_granted        GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGranter")
-  grupo_funcionalidades_deleted        GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoDeleter")
-  especie_unificacoes                  EspecieUnificacao[]                @relation("EspecieUnificacaoUnifier")
-  especie_unificacoes_desfeitas        EspecieUnificacao[]                @relation("EspecieUnificacaoDesfazedor")
-  grupos_criados                       Grupo[]
-  usuario_forbidden                    UsuarioForbiddenDevice[]
-  devices_forbidden_by_user            UsuarioForbiddenDevice[]           @relation("ForbiddenByUsuario")
-  devices_unforbidden_by_user          UsuarioForbiddenDevice[]           @relation("UnforbiddenByUsuario")
-  usuario_trusted                      UsuarioTrustedDevice[]
-  devices_trusted_by_user              UsuarioTrustedDevice[]             @relation("TrustedByUsuario")
-  devices_untrusted_by_user            UsuarioTrustedDevice[]             @relation("UntrustedByUsuario")
-  forbidden_devices_globally           ForbiddenDevice[]                  @relation("ForbiddenDeviceBy")
-  unforbidden_devices_globally         ForbiddenDevice[]                  @relation("UnforbiddenDeviceBy")
-  two_factor_attempts                  TwoFactorAttempt[]
-  two_factor_email_otps                TwoFactorEmailOtp[]
-  two_factor_recoveries                TwoFactorRecovery[]
-  two_factor_mobile_enabled_history    UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledOwner")
-  two_factor_mobile_enabled_activated  UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledActivator")
-  two_factor_mobile_enabled_cancelled  UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledCanceller")
-  two_factor_mobile_required_history   UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredOwner")
-  two_factor_mobile_required_activated UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredActivator")
-  two_factor_mobile_required_cancelled UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredCanceller")
-  two_factor_email_enabled_history     UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledOwner")
-  two_factor_email_enabled_activated   UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledActivator")
-  two_factor_email_enabled_cancelled   UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledCanceller")
-  password_reset_tokens                PasswordResetToken[]               @relation("UserPasswordResetTokens")
-  revoked_password_tokens              PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
-  password_reset_attempts              PasswordResetAttempt[]
-  user_activity_logs                   UserActivityLog[]
-  usuario_bios                         UsuarioBio[]
-  grupo_nomes_criados                  GrupoNome[]                        @relation("GrupoNomeCreator")
-  grupo_bios_criados                   GrupoBio[]                         @relation("GrupoBioCreator")
-  grupo_imagens_criadas                GrupoImagem[]                      @relation("GrupoImagemCreator")
-  grupo_imagens_deletadas              GrupoImagem[]                      @relation("GrupoImagemDeleter")
-  grupo_funcionalidades                GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoUsuario")
-  imagens_uploaded                     Imagem[]
-  fornece_grupo                        GrupoOuUsuarioFornece[]            @relation("ForneceUsuario")
-  fornece_modificado                   GrupoOuUsuarioFornece[]            @relation("ForneceModificador")
-  enderecos_modificados                Endereco[]
-  usuario_endereco_modifier            UsuarioEndereco[]                  @relation("UsuarioEnderecoModifier")
-  grupo_endereco_criador               GrupoEndereco[]                    @relation("GrupoEnderecoCreator")
-  grupo_endereco_deletador             GrupoEndereco[]                    @relation("GrupoEnderecoDeleter")
-  sessao_details                       SessaoDetail[]
-  login_attempts                       LoginAttempt[]
-  usuario_lockouts                     UsuarioLockout[]
-  lockouts_issued                      UsuarioLockout[]                   @relation("locker")
-  lockouts_unlocked                    UsuarioLockout[]                   @relation("unlocker")
-  admin_actions                        AdminActionLog[]                   @relation("AdminActionActor")
-  blocked_users                        UsuarioBlocked[]                   @relation("BlockerRelation")
-  blocked_by_users                     UsuarioBlocked[]                   @relation("BlockedRelation")
-  reviewed_suspicious_activities       SuspiciousActivityLog[]            @relation("SuspiciousActivityReviewer")
-  auto_action_logs                     AutoActionLog[]
-  reviewed_auto_actions                AutoActionLog[]                    @relation("AutoActionReviewer")
-  ip_blocks_created                    IpBlock[]                          @relation("ip_block_blocked_by")
-  ip_blocks_unblocked                  IpBlock[]                          @relation("ip_block_unblocked_by")
-  termos_de_uso_criados                TermosDeUso[]                      @relation("TermosDeUsoCriador")
-  termos_de_uso_revogados              TermosDeUso[]                      @relation("TermosDeUsoRevogador")
-  politicas_criadas                    PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeCriador")
-  politicas_revogadas                  PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeRevogador")
-  usuario_termos_de_uso                UsuarioTermosDeUso[]               @relation("UsuarioTermosDeUso")
-  usuario_politicas                    UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
+  usuario_social_profiles               UsuarioSocialProfile[]             @relation("SocialProfileOwner")
+  social_profiles_added_by              UsuarioSocialProfile[]             @relation("SocialProfileAdder")
+  social_profiles_deleted_by            UsuarioSocialProfile[]             @relation("SocialProfileDeleter")
+  usuario_whatsapps                     UsuarioWhatsapp[]                  @relation("WhatsappOwner")
+  whatsapps_added_by                    UsuarioWhatsapp[]                  @relation("WhatsappAdder")
+  whatsapps_deleted_by                  UsuarioWhatsapp[]                  @relation("WhatsappDeleter")
+  usuario_passwords                     UsuarioPassword[]                  @relation("UsuarioPasswordOwner")
+  created_passwords                     UsuarioPassword[]                  @relation("UsuarioPasswordCreator")
+  sessoes                               Sessao[]                           @relation("UserSessions")
+  revoked_sessions                      Sessao[]                           @relation("RevokedSessions")
+  usuario_nomes                         UsuarioNome[]
+  usuario_enderecos                     UsuarioEndereco[]
+  usuario_imagens                       UsuarioImagem[]
+  usuario_commissions                   UsuarioCommission[]
+  usuario_funcionalidades               UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoUsuario")
+  usuario_funcionalidades_granted       UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoGranter")
+  usuario_funcionalidades_deleted       UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoDeleter")
+  grupo_funcionalidades_granted         GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGranter")
+  grupo_funcionalidades_deleted         GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoDeleter")
+  especie_unificacoes                   EspecieUnificacao[]                @relation("EspecieUnificacaoUnifier")
+  especie_unificacoes_desfeitas         EspecieUnificacao[]                @relation("EspecieUnificacaoDesfazedor")
+  grupos_criados                        Grupo[]
+  usuario_forbidden                     UsuarioForbiddenDevice[]
+  devices_forbidden_by_user             UsuarioForbiddenDevice[]           @relation("ForbiddenByUsuario")
+  devices_unforbidden_by_user           UsuarioForbiddenDevice[]           @relation("UnforbiddenByUsuario")
+  usuario_trusted                       UsuarioTrustedDevice[]
+  devices_trusted_by_user               UsuarioTrustedDevice[]             @relation("TrustedByUsuario")
+  devices_untrusted_by_user             UsuarioTrustedDevice[]             @relation("UntrustedByUsuario")
+  forbidden_devices_globally            ForbiddenDevice[]                  @relation("ForbiddenDeviceBy")
+  unforbidden_devices_globally          ForbiddenDevice[]                  @relation("UnforbiddenDeviceBy")
+  two_factor_attempts                   TwoFactorAttempt[]
+  two_factor_email_otps                 TwoFactorEmailOtp[]
+  two_factor_recoveries                 TwoFactorRecovery[]
+  two_factor_mobile_enabled_history     UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledOwner")
+  two_factor_mobile_enabled_activated   UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledActivator")
+  two_factor_mobile_enabled_cancelled   UsuarioTwoFactorMobileEnabled[]    @relation("TFMobileEnabledCanceller")
+  two_factor_mobile_required_history    UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredOwner")
+  two_factor_mobile_required_activated  UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredActivator")
+  two_factor_mobile_required_cancelled  UsuarioTwoFactorMobileRequired[]   @relation("TFMobileRequiredCanceller")
+  two_factor_email_enabled_history      UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledOwner")
+  two_factor_email_enabled_activated    UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledActivator")
+  two_factor_email_enabled_cancelled    UsuarioTwoFactorEmailEnabled[]     @relation("TFEmailEnabledCanceller")
+  password_reset_tokens                 PasswordResetToken[]               @relation("UserPasswordResetTokens")
+  revoked_password_tokens               PasswordResetToken[]               @relation("RevokedPasswordResetTokens")
+  password_reset_attempts               PasswordResetAttempt[]
+  user_activity_logs                    UserActivityLog[]
+  usuario_bios                          UsuarioBio[]
+  grupo_nomes_criados                   GrupoNome[]                        @relation("GrupoNomeCreator")
+  grupo_bios_criados                    GrupoBio[]                         @relation("GrupoBioCreator")
+  grupo_imagens_criadas                 GrupoImagem[]                      @relation("GrupoImagemCreator")
+  grupo_imagens_deletadas               GrupoImagem[]                      @relation("GrupoImagemDeleter")
+  grupo_funcionalidades                 GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoUsuario")
+  imagens_uploaded                      Imagem[]
+  fornece_grupo                         GrupoOuUsuarioFornece[]            @relation("ForneceUsuario")
+  fornece_modificado                    GrupoOuUsuarioFornece[]            @relation("ForneceModificador")
+  enderecos_modificados                 Endereco[]
+  usuario_endereco_modifier             UsuarioEndereco[]                  @relation("UsuarioEnderecoModifier")
+  grupo_endereco_criador                GrupoEndereco[]                    @relation("GrupoEnderecoCreator")
+  grupo_endereco_deletador              GrupoEndereco[]                    @relation("GrupoEnderecoDeleter")
+  sessao_details                        SessaoDetail[]
+  login_attempts                        LoginAttempt[]
+  usuario_lockouts                      UsuarioLockout[]
+  lockouts_issued                       UsuarioLockout[]                   @relation("locker")
+  lockouts_unlocked                     UsuarioLockout[]                   @relation("unlocker")
+  admin_actions                         AdminActionLog[]                   @relation("AdminActionActor")
+  blocked_users                         UsuarioBlocked[]                   @relation("BlockerRelation")
+  blocked_by_users                      UsuarioBlocked[]                   @relation("BlockedRelation")
+  reviewed_suspicious_activities        SuspiciousActivityLog[]            @relation("SuspiciousActivityReviewer")
+  auto_action_logs                      AutoActionLog[]
+  reviewed_auto_actions                 AutoActionLog[]                    @relation("AutoActionReviewer")
+  ip_blocks_created                     IpBlock[]                          @relation("ip_block_blocked_by")
+  ip_blocks_unblocked                   IpBlock[]                          @relation("ip_block_unblocked_by")
+  termos_de_uso_criados                 TermosDeUso[]                      @relation("TermosDeUsoCriador")
+  termos_de_uso_revogados               TermosDeUso[]                      @relation("TermosDeUsoRevogador")
+  politicas_criadas                     PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeCriador")
+  politicas_revogadas                   PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeRevogador")
+  usuario_termos_de_uso                 UsuarioTermosDeUso[]               @relation("UsuarioTermosDeUso")
+  usuario_politicas                     UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
   // Plantas (Stage 1)
-  plantas_ou_sementes_criadas          PlantaOuSemente[]                  @relation("PlantaOuSementeCreator")
-  plantas_ou_sementes_public_changes   PlantaOuSementePublic[]            @relation("PlantaOuSementePublicChanger")
-  planta_visibility_proposals_made     PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalProposer")
-  planta_visibility_proposals_resolved PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalResolver")
-  planta_visibility_votes              PlantaVisibilityVote[]             @relation("PlantaVisibilityVoter")
-  planta_nomes_criados                 PlantaNome[]                       @relation("PlantaNomeCreator")
-  planta_descricoes_criadas            PlantaDescricao[]                  @relation("PlantaDescricaoCreator")
-  planta_imagens_criadas               PlantaImagem[]                     @relation("PlantaImagemCreator")
-  planta_imagens_deletadas             PlantaImagem[]                     @relation("PlantaImagemDeleter")
+  plantas_ou_sementes_criadas           PlantaOuSemente[]                  @relation("PlantaOuSementeCreator")
+  plantas_ou_sementes_public_changes    PlantaOuSementePublic[]            @relation("PlantaOuSementePublicChanger")
+  planta_visibility_proposals_made      PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalProposer")
+  planta_visibility_proposals_resolved  PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalResolver")
+  planta_visibility_votes               PlantaVisibilityVote[]             @relation("PlantaVisibilityVoter")
+  planta_nomes_criados                  PlantaNome[]                       @relation("PlantaNomeCreator")
+  planta_descricoes_criadas             PlantaDescricao[]                  @relation("PlantaDescricaoCreator")
+  planta_imagens_criadas                PlantaImagem[]                     @relation("PlantaImagemCreator")
+  planta_imagens_deletadas              PlantaImagem[]                     @relation("PlantaImagemDeleter")
   // Produtos artesanais
-  produtos_artesanais_criados          ProdutoArtesanal[]                 @relation("ProdutoArtesanalCreator")
-  produtos_artesanais_public_changes   ProdutoArtesanalPublic[]           @relation("ProdutoArtesanalPublicChanger")
-  produto_artesanal_nomes_criados      ProdutoArtesanalNome[]             @relation("ProdutoArtesanalNomeCreator")
-  produto_artesanal_descricoes_criadas ProdutoArtesanalDescricao[]        @relation("ProdutoArtesanalDescricaoCreator")
-  produto_artesanal_imagens_criadas    ProdutoArtesanalImagem[]           @relation("ProdutoArtesanalImagemCreator")
-  produto_artesanal_imagens_deletadas  ProdutoArtesanalImagem[]           @relation("ProdutoArtesanalImagemDeleter")
+  produtos_artesanais_criados           ProdutoArtesanal[]                 @relation("ProdutoArtesanalCreator")
+  produtos_artesanais_public_changes    ProdutoArtesanalPublic[]           @relation("ProdutoArtesanalPublicChanger")
+  produto_artesanal_nomes_criados       ProdutoArtesanalNome[]             @relation("ProdutoArtesanalNomeCreator")
+  produto_artesanal_descricoes_criadas  ProdutoArtesanalDescricao[]        @relation("ProdutoArtesanalDescricaoCreator")
+  produto_artesanal_imagens_criadas     ProdutoArtesanalImagem[]           @relation("ProdutoArtesanalImagemCreator")
+  produto_artesanal_imagens_deletadas   ProdutoArtesanalImagem[]           @relation("ProdutoArtesanalImagemDeleter")
   // Plantios (Stage 2)
-  plantios_criados                     Plantio[]                          @relation("PlantioCreator")
-  plantios_deleted                     Plantio[]                          @relation("PlantioDeleter")
-  plantios_public_changes              PlantioPublic[]                    @relation("PlantioPublicChanger")
-  plantio_imagens_criadas              PlantioImagem[]                    @relation("PlantioImagemCreator")
-  plantio_imagens_deletadas            PlantioImagem[]                    @relation("PlantioImagemDeleter")
-  plantio_comentarios_criados          PlantioComentario[]                @relation("PlantioComentarioCreator")
-  plantio_comentarios_deletados        PlantioComentario[]                @relation("PlantioComentarioDeleter")
+  plantios_criados                      Plantio[]                          @relation("PlantioCreator")
+  plantios_deleted                      Plantio[]                          @relation("PlantioDeleter")
+  plantios_public_changes               PlantioPublic[]                    @relation("PlantioPublicChanger")
+  plantio_imagens_criadas               PlantioImagem[]                    @relation("PlantioImagemCreator")
+  plantio_imagens_deletadas             PlantioImagem[]                    @relation("PlantioImagemDeleter")
+  plantio_comentarios_criados           PlantioComentario[]                @relation("PlantioComentarioCreator")
+  plantio_comentarios_deletados         PlantioComentario[]                @relation("PlantioComentarioDeleter")
   // Colheitas (Stage 3)
-  colheitas_criadas                    Colheita[]                         @relation("ColheitaCreator")
-  colheitas_deleted                    Colheita[]                         @relation("ColheitaDeleter")
-  colheitas_harvested                  Colheita[]                         @relation("ColheitaHarvester")
-  colheitas_public_changes             ColheitaPublic[]                   @relation("ColheitaPublicChanger")
-  colheita_imagens_criadas             ColheitaImagem[]                   @relation("ColheitaImagemCreator")
-  colheita_imagens_deletadas           ColheitaImagem[]                   @relation("ColheitaImagemDeleter")
-  colheita_comentarios_criados         ColheitaComentario[]               @relation("ColheitaComentarioCreator")
-  colheita_comentarios_deletados       ColheitaComentario[]               @relation("ColheitaComentarioDeleter")
-  processamentos_criados               Processamento[]                    @relation("ProcessamentoCreator")
-  processamentos_deleted               Processamento[]                    @relation("ProcessamentoDeleter")
-  processamentos_public_changes        ProcessamentoPublic[]              @relation("ProcessamentoPublicChanger")
-  processamento_imagens_criadas        ProcessamentoImagem[]              @relation("ProcessamentoImagemCreator")
-  processamento_imagens_deletadas      ProcessamentoImagem[]              @relation("ProcessamentoImagemDeleter")
-  processamento_comentarios_criados    ProcessamentoComentario[]          @relation("ProcessamentoComentarioCreator")
-  processamento_comentarios_deletados  ProcessamentoComentario[]          @relation("ProcessamentoComentarioDeleter")
+  colheitas_criadas                     Colheita[]                         @relation("ColheitaCreator")
+  colheitas_deleted                     Colheita[]                         @relation("ColheitaDeleter")
+  colheitas_harvested                   Colheita[]                         @relation("ColheitaHarvester")
+  colheitas_public_changes              ColheitaPublic[]                   @relation("ColheitaPublicChanger")
+  colheita_imagens_criadas              ColheitaImagem[]                   @relation("ColheitaImagemCreator")
+  colheita_imagens_deletadas            ColheitaImagem[]                   @relation("ColheitaImagemDeleter")
+  colheita_comentarios_criados          ColheitaComentario[]               @relation("ColheitaComentarioCreator")
+  colheita_comentarios_deletados        ColheitaComentario[]               @relation("ColheitaComentarioDeleter")
+  processamentos_criados                Processamento[]                    @relation("ProcessamentoCreator")
+  processamentos_deleted                Processamento[]                    @relation("ProcessamentoDeleter")
+  processamentos_public_changes         ProcessamentoPublic[]              @relation("ProcessamentoPublicChanger")
+  processamento_imagens_criadas         ProcessamentoImagem[]              @relation("ProcessamentoImagemCreator")
+  processamento_imagens_deletadas       ProcessamentoImagem[]              @relation("ProcessamentoImagemDeleter")
+  processamento_comentarios_criados     ProcessamentoComentario[]          @relation("ProcessamentoComentarioCreator")
+  processamento_comentarios_deletados   ProcessamentoComentario[]          @relation("ProcessamentoComentarioDeleter")
   // Social graph
-  follows_outgoing                     UsuarioFollow[]                    @relation("UsuarioFollower")
-  follows_incoming                     UsuarioFollow[]                    @relation("UsuarioFollowed")
-  blocks_made                          UsuarioBlock[]                     @relation("UsuarioBlocker")
-  blocks_received                      UsuarioBlock[]                     @relation("UsuarioBlocked")
+  follows_outgoing                      UsuarioFollow[]                    @relation("UsuarioFollower")
+  follows_incoming                      UsuarioFollow[]                    @relation("UsuarioFollowed")
+  blocks_made                           UsuarioBlock[]                     @relation("UsuarioBlocker")
+  blocks_received                       UsuarioBlock[]                     @relation("UsuarioBlocked")
   // Botanical contributions
-  variedades_criadas                   Variedade[]                        @relation("VariedadeCreator")
-  variedades_banidas                   Variedade[]                        @relation("VariedadeBanner")
-  nomes_populares_criados              EspecieNomePopular[]               @relation("EspecieNomePopularCreator")
-  produto_eventos                      ProdutoEvento[]                    @relation("ProdutoEventoAutor")
-  atividade_imagens_criadas            AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemCreator")
-  atividade_imagens_deletadas          AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemDeleter")
+  variedades_criadas                    Variedade[]                        @relation("VariedadeCreator")
+  variedades_banidas                    Variedade[]                        @relation("VariedadeBanner")
+  nomes_populares_criados               EspecieNomePopular[]               @relation("EspecieNomePopularCreator")
+  produto_eventos                       ProdutoEvento[]                    @relation("ProdutoEventoAutor")
+  atividade_imagens_criadas             AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemCreator")
+  atividade_imagens_deletadas           AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemDeleter")
   // Notifications (Phase 11a)
-  notificacoes                         Notificacao[]                      @relation("NotificacaoUsuario")
-  push_subscriptions                   PushSubscription[]                 @relation("PushSubscriptionUsuario")
-  grupo_repasse_lotes                  GrupoRepasseLote[]                 @relation("GrupoRepasseLoteProdutor")
+  notificacoes                          Notificacao[]                      @relation("NotificacaoUsuario")
+  push_subscriptions                    PushSubscription[]                 @relation("PushSubscriptionUsuario")
+  grupo_repasse_lotes                   GrupoRepasseLote[]                 @relation("GrupoRepasseLoteProdutor")
   // Seed-seller authorization queue (Lei 10.711/2003)
-  sementes_autorizacoes_requested      UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
-  sementes_autorizacoes_reviewed       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
-  cadastro_fiscal_historico            CadastroFiscalHistorico[]          @relation("CadastroFiscalUsuario")
-  vendedor_autorizacoes_requested      UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoRequester")
-  vendedor_autorizacoes_reviewed       UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoReviewer")
-  grupo_vendedor_autorizacoes_requested GrupoVendedorAutorizacao[]        @relation("GrupoVendedorAutorizacaoRequester")
-  grupo_vendedor_autorizacoes_reviewed  GrupoVendedorAutorizacao[]        @relation("GrupoVendedorAutorizacaoReviewer")
+  sementes_autorizacoes_requested       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
+  sementes_autorizacoes_reviewed        UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
+  cadastro_fiscal_historico             CadastroFiscalHistorico[]          @relation("CadastroFiscalUsuario")
+  vendedor_autorizacoes_requested       UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoRequester")
+  vendedor_autorizacoes_reviewed        UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoReviewer")
+  grupo_vendedor_autorizacoes_requested GrupoVendedorAutorizacao[]         @relation("GrupoVendedorAutorizacaoRequester")
+  grupo_vendedor_autorizacoes_reviewed  GrupoVendedorAutorizacao[]         @relation("GrupoVendedorAutorizacaoReviewer")
   // Moderation denúncias (generic — any target type)
-  denuncias_feitas                     Denuncia[]                         @relation("DenunciaReporter")
-  denuncias_revisadas                  Denuncia[]                         @relation("DenunciaReviewer")
-  denuncias_recebidas                  Denuncia[]                         @relation("DenunciaUsuarioAlvo")
+  denuncias_feitas                      Denuncia[]                         @relation("DenunciaReporter")
+  denuncias_revisadas                   Denuncia[]                         @relation("DenunciaReviewer")
+  denuncias_recebidas                   Denuncia[]                         @relation("DenunciaUsuarioAlvo")
   // Expense records (gastos)
-  gastos_criados                       Gasto[]                            @relation("GastoCreator")
-  gastos_deletados                     Gasto[]                            @relation("GastoDeleter")
+  gastos_criados                        Gasto[]                            @relation("GastoCreator")
+  gastos_deletados                      Gasto[]                            @relation("GastoDeleter")
   // Manual finance entries (Minhas finanças "+ Atividade")
-  atividades_financeiras_criadas       AtividadeFinanceira[]              @relation("AtividadeFinanceiraCreator")
-  atividades_financeiras_deletadas     AtividadeFinanceira[]              @relation("AtividadeFinanceiraDeleter")
+  atividades_financeiras_criadas        AtividadeFinanceira[]              @relation("AtividadeFinanceiraCreator")
+  atividades_financeiras_deletadas      AtividadeFinanceira[]              @relation("AtividadeFinanceiraDeleter")
 
   @@map("usuario")
 }
@@ -253,8 +253,8 @@ model UsuarioNome {
 
   // Relations
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  @@index([usuario_id, timestamp(sort: Desc)])
 
+  @@index([usuario_id, timestamp(sort: Desc)])
   @@map("usuario_nome")
 }
 
@@ -384,8 +384,8 @@ model SessaoDetail {
   two_factor_attempt TwoFactorAttempt? @relation(fields: [two_factor_attempt_id], references: [id], onDelete: Restrict)
   login_attempt      LoginAttempt?     @relation(fields: [login_attempt_id], references: [id], onDelete: Restrict)
   user_activity_logs UserActivityLog[]
-  @@index([device_detail_id])
 
+  @@index([device_detail_id])
   @@map("sessao_detail")
 }
 
@@ -416,8 +416,8 @@ model DeviceDetail {
   password_reset_attempts_asking       PasswordResetAttempt[]   @relation("PasswordResetAttemptAsking")
   password_reset_attempts_confirmation PasswordResetAttempt[]   @relation("PasswordResetAttemptConfirmation")
   auto_action_logs                     AutoActionLog[]
-  @@index([fingerprint_hash])
 
+  @@index([fingerprint_hash])
   @@map("device_detail")
 }
 
@@ -524,9 +524,9 @@ model UsuarioTrustedDevice {
   device_detail        DeviceDetail @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   trusted_by_usuario   Usuario?     @relation("TrustedByUsuario", fields: [trusted_by], references: [id], onDelete: SetNull)
   untrusted_by_usuario Usuario?     @relation("UntrustedByUsuario", fields: [untrusted_by], references: [id], onDelete: SetNull)
+
   @@index([device_detail_id])
   @@index([usuario_id, device_detail_id])
-
   @@map("usuario_trusted_device")
 }
 
@@ -668,9 +668,9 @@ model PasswordResetAttempt {
   device_detail_confirmation DeviceDetail?           @relation("PasswordResetAttemptConfirmation", fields: [device_detail_confirmation_id], references: [id], onDelete: Restrict)
   suspicious_activity_logs   SuspiciousActivityLog[]
   auto_action_logs           AutoActionLog[]
+
   @@index([attempted_at(sort: Desc)])
   @@index([device_detail_asking_id])
-
   @@map("password_reset_attempt")
 }
 
@@ -692,8 +692,8 @@ model TabelaModificada {
   // Relations
   tabela             Tabela            @relation(fields: [tabela_id], references: [id], onDelete: Restrict)
   user_activity_logs UserActivityLog[]
-  @@index([tabela_id])
 
+  @@index([tabela_id])
   @@map("tabela_modificada")
 }
 
@@ -835,60 +835,60 @@ model IpBlock {
 // =============================================================================
 
 model Grupo {
-  id            String   @id @default(uuid()) @db.Uuid
-  username_slug String?  @unique @db.VarChar(100)
-  cnpj          String?  @db.VarChar(18)
+  id                      String    @id @default(uuid()) @db.Uuid
+  username_slug           String?   @unique @db.VarChar(100)
+  cnpj                    String?   @db.VarChar(18)
   // Cadastro fiscal do grupo — mesma semântica do Usuario. Único parcial no SQL.
-  razao_social          String?   @db.VarChar(120)
-  mei                   Boolean?
-  inscricao_estadual    String?   @db.VarChar(20)
-  inscricao_estadual_uf String?   @db.Char(2)
-  perfil_fiscal         String    @default("nao_contribuinte") @db.VarChar(24)
-  perfil_fiscal_em      DateTime? @db.Timestamp(3)
-  created_by    String?  @db.Uuid
-  created_at    DateTime @default(now()) @db.Timestamp(3)
-  pix_key       String?  @db.VarChar(255)
-  pix_key_type  String?  @db.VarChar(20)
+  razao_social            String?   @db.VarChar(120)
+  mei                     Boolean?
+  inscricao_estadual      String?   @db.VarChar(20)
+  inscricao_estadual_uf   String?   @db.Char(2)
+  perfil_fiscal           String    @default("nao_contribuinte") @db.VarChar(24)
+  perfil_fiscal_em        DateTime? @db.Timestamp(3)
+  created_by              String?   @db.Uuid
+  created_at              DateTime  @default(now()) @db.Timestamp(3)
+  pix_key                 String?   @db.VarChar(255)
+  pix_key_type            String?   @db.VarChar(20)
   // Conta Efí do grupo — favorecido do split nativo Pix. NULL = ledger.
-  efi_conta     String?  @db.VarChar(20)
+  efi_conta               String?   @db.VarChar(20)
   // Entrega — mesma semântica das colunas do Usuario (opt-in, sem default).
-  entrega_local_valor Decimal? @db.Decimal(14, 2)
-  envio_correios      Boolean  @default(false)
-  retirada_local      Boolean  @default(false)
-  is_vendedor   Boolean  @default(false)
+  entrega_local_valor     Decimal?  @db.Decimal(14, 2)
+  envio_correios          Boolean   @default(false)
+  retirada_local          Boolean   @default(false)
+  is_vendedor             Boolean   @default(false)
   // Vitrine pública do grupo (/g/<slug>) visível a quem não está logado.
   // Default TRUE, ao contrário do `perfil_publico` do Usuario: a página do
   // grupo sempre foi pública, e nascer `false` tiraria do ar todo grupo já
   // existente. Um grupo é uma entidade coletiva que se anuncia; a pessoa é
   // quem começa fechada.
-  perfil_publico Boolean @default(true)
+  perfil_publico          Boolean   @default(true)
   // Same semantics as Usuario's horario_* columns.
-  horario_pedidos_inicio  String? @db.VarChar(5)
-  horario_pedidos_fim     String? @db.VarChar(5)
-  horario_pedidos_dias    String? @db.VarChar(13)
-  horario_entregas_inicio String? @db.VarChar(5)
-  horario_entregas_fim    String? @db.VarChar(5)
-  horario_entregas_dias   String? @db.VarChar(13)
+  horario_pedidos_inicio  String?   @db.VarChar(5)
+  horario_pedidos_fim     String?   @db.VarChar(5)
+  horario_pedidos_dias    String?   @db.VarChar(13)
+  horario_entregas_inicio String?   @db.VarChar(5)
+  horario_entregas_fim    String?   @db.VarChar(5)
+  horario_entregas_dias   String?   @db.VarChar(13)
 
   // Relations
-  criador               Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
-  cadastro_fiscal_historico CadastroFiscalHistorico[] @relation("CadastroFiscalGrupo")
-  grupo_nomes           GrupoNome[]
-  vendedor_autorizacoes GrupoVendedorAutorizacao[]
-  repasse_lotes         GrupoRepasseLote[]         @relation("GrupoRepasseLoteGrupo")
-  grupo_bios            GrupoBio[]
-  grupo_enderecos       GrupoEndereco[]
-  grupo_imagens         GrupoImagem[]
-  grupo_social_profiles GrupoSocialProfile[]
-  grupo_whatsapps       GrupoWhatsapp[]
-  grupo_commissions     GrupoCommission[]
-  grupo_funcionalidades GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGrupo")
-  fornece               GrupoOuUsuarioFornece[]            @relation("ForneceGrupo")
-  plantas_ou_sementes   PlantaOuSemente[]
-  plantios              Plantio[]
-  colheitas             Colheita[]
-  processamentos        Processamento[]
-  atividades_financeiras AtividadeFinanceira[]
+  criador                   Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
+  cadastro_fiscal_historico CadastroFiscalHistorico[]          @relation("CadastroFiscalGrupo")
+  grupo_nomes               GrupoNome[]
+  vendedor_autorizacoes     GrupoVendedorAutorizacao[]
+  repasse_lotes             GrupoRepasseLote[]                 @relation("GrupoRepasseLoteGrupo")
+  grupo_bios                GrupoBio[]
+  grupo_enderecos           GrupoEndereco[]
+  grupo_imagens             GrupoImagem[]
+  grupo_social_profiles     GrupoSocialProfile[]
+  grupo_whatsapps           GrupoWhatsapp[]
+  grupo_commissions         GrupoCommission[]
+  grupo_funcionalidades     GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGrupo")
+  fornece                   GrupoOuUsuarioFornece[]            @relation("ForneceGrupo")
+  plantas_ou_sementes       PlantaOuSemente[]
+  plantios                  Plantio[]
+  colheitas                 Colheita[]
+  processamentos            Processamento[]
+  atividades_financeiras    AtividadeFinanceira[]
 
   @@map("grupo")
 }
@@ -931,6 +931,28 @@ model GrupoBio {
 // a última linha por created_at vale; env MARKETPLACE_COMMISSION_PCT é
 // fallback enquanto a tabela está vazia. `created_by` é coluna simples (sem
 // relação Prisma) para não inflar o Usuario — resolvido no service.
+// Mensalidade de quem vende (D35), append-only; vencida é derivado (última
+// linha com valido_ate < now()). FKs no banco sem relação Prisma.
+model Assinatura {
+  id              String   @id @default(uuid()) @db.Uuid
+  usuario_id      String?  @db.Uuid
+  grupo_id        String?  @db.Uuid
+  plano           String   @db.VarChar(20)
+  tipo            String   @db.VarChar(10)
+  valor_centavos  Int      @default(0)
+  valido_de       DateTime @db.Timestamp(3)
+  valido_ate      DateTime @db.Timestamp(3)
+  membros_na_data Int?
+  pix_e2e         String?  @db.VarChar(32)
+  motivo          String?  @db.VarChar(300)
+  marcado_por     String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([usuario_id, valido_ate(sort: Desc)])
+  @@index([grupo_id, valido_ate(sort: Desc)])
+  @@map("assinatura")
+}
+
 model PlataformaComissao {
   id                 String   @id @default(uuid()) @db.Uuid
   commission_percent Decimal  @db.Decimal(5, 2)
@@ -1172,12 +1194,12 @@ model Especie {
   created_at        DateTime @default(now()) @db.Timestamp(3)
 
   // Relations
-  plantas_ou_sementes PlantaOuSemente[]
-  plantios            Plantio[]
-  colheitas           Colheita[]
-  processamentos      Processamento[]
-  variedades          Variedade[]
-  nomes_populares     EspecieNomePopular[]
+  plantas_ou_sementes    PlantaOuSemente[]
+  plantios               Plantio[]
+  colheitas              Colheita[]
+  processamentos         Processamento[]
+  variedades             Variedade[]
+  nomes_populares        EspecieNomePopular[]
   atividades_financeiras AtividadeFinanceira[]
 
   localizacao                ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
@@ -1298,21 +1320,21 @@ model Imagem {
   deleted          Boolean  @default(false)
 
   // Relations
-  uploader         Usuario           @relation(fields: [uploaded_by], references: [id], onDelete: Cascade)
-  produto_imagens  ProdutoImagem[]
-  usuario_imagens  UsuarioImagem[]
-  grupo_imagens    GrupoImagem[]
-  planta_imagens   PlantaImagem[]
+  uploader                  Usuario                     @relation(fields: [uploaded_by], references: [id], onDelete: Cascade)
+  produto_imagens           ProdutoImagem[]
+  usuario_imagens           UsuarioImagem[]
+  grupo_imagens             GrupoImagem[]
+  planta_imagens            PlantaImagem[]
   produto_artesanal_imagens ProdutoArtesanalImagem[]
-  plantio_imagens  PlantioImagem[]
-  colheita_imagens ColheitaImagem[]
-  processamento_imagens ProcessamentoImagem[]
-  documentos       DocumentoImagem[]
-  vendedor_documentos VendedorDocumentoImagem[]
-  compra_status_eventos CompraStatusEvento[]
+  plantio_imagens           PlantioImagem[]
+  colheita_imagens          ColheitaImagem[]
+  processamento_imagens     ProcessamentoImagem[]
+  documentos                DocumentoImagem[]
+  vendedor_documentos       VendedorDocumentoImagem[]
+  compra_status_eventos     CompraStatusEvento[]
+  atividade_imagens         AtividadeFinanceiraImagem[]
 
   @@map("imagem")
-  atividade_imagens AtividadeFinanceiraImagem[]
 }
 
 // =============================================================================
@@ -1383,18 +1405,18 @@ model ProdutoVenda {
   created_at             DateTime  @default(now()) @db.Timestamp(3)
   updated_at             DateTime  @default(now()) @db.Timestamp(3)
 
-  plantio        Plantio?  @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
-  colheita       Colheita? @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
-  processamento  Processamento? @relation(fields: [processamento_id], references: [id], onDelete: SetNull)
+  plantio       Plantio?       @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
+  colheita      Colheita?      @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
+  processamento Processamento? @relation(fields: [processamento_id], references: [id], onDelete: SetNull)
 
-  unidades_tipo  ProdutoUnidadeTipo[]
-  titulos        ProdutoTitulo[]
-  descricoes     ProdutoDescricao[]
-  imagens        ProdutoImagem[]
-  avaliacoes     AvaliacaoProduto[]
-  fornece        GrupoOuUsuarioFornece[]
-  denuncias      Denuncia[]                @relation("DenunciaProdutoAlvo")
-  eventos        ProdutoEvento[]
+  unidades_tipo ProdutoUnidadeTipo[]
+  titulos       ProdutoTitulo[]
+  descricoes    ProdutoDescricao[]
+  imagens       ProdutoImagem[]
+  avaliacoes    AvaliacaoProduto[]
+  fornece       GrupoOuUsuarioFornece[]
+  denuncias     Denuncia[]              @relation("DenunciaProdutoAlvo")
+  eventos       ProdutoEvento[]
 
   @@index([usuario_vendedor_id])
   @@index([especie_id])
@@ -1556,8 +1578,8 @@ model UsuarioVendedorAutorizacao {
   reviewed_at      DateTime? @db.Timestamp(3)
   rejection_reason String?   @db.Text
 
-  usuario    Usuario                    @relation("VendedorAutorizacaoRequester", fields: [usuario_id], references: [id], onDelete: Cascade)
-  reviewer   Usuario?                   @relation("VendedorAutorizacaoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  usuario    Usuario                   @relation("VendedorAutorizacaoRequester", fields: [usuario_id], references: [id], onDelete: Cascade)
+  reviewer   Usuario?                  @relation("VendedorAutorizacaoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
   documentos VendedorDocumentoImagem[]
 
   @@index([usuario_id, status])
@@ -1743,45 +1765,45 @@ model ProdutoEvento {
 }
 
 model Compra {
-  id                   String    @id @default(uuid()) @db.Uuid
-  usuario_comprador_id String    @db.Uuid
+  id                              String    @id @default(uuid()) @db.Uuid
+  usuario_comprador_id            String    @db.Uuid
   // Compra EM NOME do grupo (comprador CNPJ, sprint fiscal 2026-08-22):
   // usuario_comprador_id continua sendo a PESSOA que clicou; este é o grupo em
   // nome de quem. Só é gravado pelo checkout com o id do BODY + grant
   // `compras/gerenciar` (GRUPO_GRANT_MATRIX) + CNPJ cadastrado — nunca do
   // header de lente sozinho. Compras do grupo só aparecem sob a lente.
-  grupo_comprador_id   String?   @db.Uuid
-  usuario_vendedor_id  String?   @db.Uuid
-  grupo_vendedor_id    String?   @db.Uuid
-  timestamp            DateTime  @default(now()) @db.Timestamp(3)
-  endereco_id          String?   @db.Uuid
-  status               String    @default("pending") @db.VarChar(50)
-  payment_method       String?   @db.VarChar(50)
-  total_amount         Decimal?  @db.Decimal(14, 4)
-  paid_at              DateTime? @db.Timestamp(3)
+  grupo_comprador_id              String?   @db.Uuid
+  usuario_vendedor_id             String?   @db.Uuid
+  grupo_vendedor_id               String?   @db.Uuid
+  timestamp                       DateTime  @default(now()) @db.Timestamp(3)
+  endereco_id                     String?   @db.Uuid
+  status                          String    @default("pending") @db.VarChar(50)
+  payment_method                  String?   @db.VarChar(50)
+  total_amount                    Decimal?  @db.Decimal(14, 4)
+  paid_at                         DateTime? @db.Timestamp(3)
   // Frete escolhido no checkout: 'local' | 'correios'. Valor somado ao total
   // mas FORA da base de comissão (vai ao grupo em venda grupo-branded, senão
   // ao produtor).
-  frete_metodo         String?   @db.VarChar(20)
-  frete_valor          Decimal?  @db.Decimal(14, 2)
-  frete_servico        String?   @db.VarChar(30)
-  frete_prazo_dias     Int?
+  frete_metodo                    String?   @db.VarChar(20)
+  frete_valor                     Decimal?  @db.Decimal(14, 2)
+  frete_servico                   String?   @db.VarChar(30)
+  frete_prazo_dias                Int?
   // Código de rastreio dos Correios (ex.: AA123456789BR), informado por quem
   // posta o pacote ao dar baixa na entrega (método correios, onde 'entregar'
   // significa POSTADO) — obrigatório na baixa, junto com o valor pago e o
   // recibo. NULL nos outros métodos e antes da postagem.
-  frete_rastreio       String?   @db.VarChar(30)
+  frete_rastreio                  String?   @db.VarChar(30)
   // O que o vendedor PAGOU no balcão dos Correios ao postar (método correios),
   // informado na baixa da entrega. Alimenta o card de Frete do Gastos —
   // fora dos totais de gastos/ganhos, que são só de produção e produto.
-  frete_custo_real     Decimal?  @db.Decimal(14, 2)
+  frete_custo_real                Decimal?  @db.Decimal(14, 2)
   // Comprovante da postagem (recibo do balcão dos Correios), anexado por quem
   // postou junto com o valor pago — bucket PRIVADO, servido só pelo proxy
   // autenticado (/auth/compras/:id/frete-comprovante/arquivo). Um por pedido:
   // reenviar substitui. FK no banco (SET NULL) sem relação Prisma — mesmo
   // padrão dos comprovantes de Pix.
-  frete_comprovante_imagem_id String?   @db.Uuid
-  frete_comprovante_em        DateTime? @db.Timestamp(3)
+  frete_comprovante_imagem_id     String?   @db.Uuid
+  frete_comprovante_em            DateTime? @db.Timestamp(3)
   // Comprovante do REEMBOLSO (Pix devolvido por fora, modo manual / sem PSP):
   // o vendedor anexa o comprovante da transferência — bucket PRIVADO, proxy
   // autenticado (/auth/compras/:id/reembolso-comprovante/arquivo) — e o
@@ -1823,7 +1845,7 @@ model Compra {
   // de entrega: pedido só de perecíveis → imediato (CDC art. 49 não alcança
   // perecíveis); qualquer item não perecível → entrega + 7 dias corridos.
   // NULL = ainda não entregue.
-  liberacao_prevista   DateTime? @db.Timestamp(3)
+  liberacao_prevista              DateTime? @db.Timestamp(3)
 
   itens     CompraProduto[]
   pagamento PagamentoPix?
@@ -1844,21 +1866,21 @@ model Compra {
 // a plain column (resolved to a profile in the service, not a Prisma relation)
 // so we avoid a back-reference on Usuario; NULL means a system/webhook event.
 model CompraStatusEvento {
-  id          String   @id @default(uuid()) @db.Uuid
-  compra_id   String   @db.Uuid
-  de_status   String?  @db.VarChar(50)
-  para_status String   @db.VarChar(50)
-  acao        String   @db.VarChar(20)
-  ator_id     String?  @db.Uuid
+  id            String   @id @default(uuid()) @db.Uuid
+  compra_id     String   @db.Uuid
+  de_status     String?  @db.VarChar(50)
+  para_status   String   @db.VarChar(50)
+  acao          String   @db.VarChar(20)
+  ator_id       String?  @db.Uuid
   // "por Fulano, pelo grupo X": grupo comprador quando a ação é do lado
   // comprador de uma compra em nome do grupo. FK SET NULL, sem relação.
-  ator_grupo_id String? @db.Uuid
-  nota        String?  @db.Text
+  ator_grupo_id String?  @db.Uuid
+  nota          String?  @db.Text
   // Foto tirada na etapa (hoje só 'conferir'): registro do estado da mercadoria
   // antes de sair para entrega — prova contra fotos adulteradas por IA em
   // disputas de "chegou impróprio para consumo".
-  imagem_id   String?  @db.Uuid
-  criado_em   DateTime @default(now()) @db.Timestamp(3)
+  imagem_id     String?  @db.Uuid
+  criado_em     DateTime @default(now()) @db.Timestamp(3)
 
   compra Compra  @relation(fields: [compra_id], references: [id], onDelete: Cascade)
   imagem Imagem? @relation(fields: [imagem_id], references: [id], onDelete: SetNull)
@@ -1870,15 +1892,15 @@ model CompraStatusEvento {
 model CompraProduto {
   id                              String    @id @default(uuid()) @db.Uuid
   compra_id                       String    @db.Uuid
-  post_id                         String    @db.Uuid                                          // produto_venda snapshot
-  produto_unidade_tipo_id         String    @db.Uuid                                          // variant transacted on
-  quantidade                      Int                                                          // packs of this variant
-  preco_unitario_snapshot         Decimal   @db.Decimal(14, 4)                                // price per pack at purchase time
-  quantidade_por_unidade_snapshot Decimal   @db.Decimal(14, 4)                                // granularity at purchase time
+  post_id                         String    @db.Uuid // produto_venda snapshot
+  produto_unidade_tipo_id         String    @db.Uuid // variant transacted on
+  quantidade                      Int // packs of this variant
+  preco_unitario_snapshot         Decimal   @db.Decimal(14, 4) // price per pack at purchase time
+  quantidade_por_unidade_snapshot Decimal   @db.Decimal(14, 4) // granularity at purchase time
   titulo_snapshot                 String?   @db.VarChar(255)
   descricao_snapshot              String?   @db.Text
-  unidade_snapshot                String?   @db.VarChar(50)                                   // base unit name at purchase time
-  rotulo_snapshot                 String?   @db.VarChar(120)                                  // variant label at purchase time
+  unidade_snapshot                String?   @db.VarChar(50) // base unit name at purchase time
+  rotulo_snapshot                 String?   @db.VarChar(120) // variant label at purchase time
   nao_entregue                    Boolean   @default(false)
   nao_entregue_informado_por      String?   @db.Uuid
   nao_entregue_informado_at       DateTime? @db.Timestamp(3)
@@ -1888,7 +1910,7 @@ model CompraProduto {
   compra    Compra                        @relation(fields: [compra_id], references: [id], onDelete: Cascade)
   tipo      ProdutoUnidadeTipo            @relation(fields: [produto_unidade_tipo_id], references: [id], onDelete: NoAction)
   snapshots CompraProdutoImagemSnapshot[]
-  unidades  ProdutoUnidade[]                                                                  // specific packs fulfilling this line
+  unidades  ProdutoUnidade[] // specific packs fulfilling this line
 
   @@index([compra_id])
   @@index([produto_unidade_tipo_id])
@@ -1906,39 +1928,39 @@ model CompraProdutoImagemSnapshot {
 }
 
 model PagamentoPix {
-  id                   String    @id @default(uuid()) @db.Uuid
-  compra_id            String    @unique @db.Uuid
-  pix_key              String?   @db.VarChar(255)
-  pix_key_type         String?   @db.VarChar(20)
-  qr_code_text         String?   @db.Text
+  id                     String    @id @default(uuid()) @db.Uuid
+  compra_id              String    @unique @db.Uuid
+  pix_key                String?   @db.VarChar(255)
+  pix_key_type           String?   @db.VarChar(20)
+  qr_code_text           String?   @db.Text
   // KEY (não URL) do PNG do QR no bucket PRIVADO (qrcodes/pagamentos/), gravado
   // na criação da cobrança para auditoria — o QR exatamente como exibido ao
   // comprador. Leitura só pelo proxy autenticado; null quando o bucket não
   // estava configurado ou o upload falhou (best-effort; o texto é o canônico).
-  qr_code_image_url    String?   @db.VarChar(500)
-  txid                 String?   @unique @db.VarChar(100)
-  end_to_end_id        String?   @db.VarChar(100)
-  pix_amount           Decimal   @db.Decimal(14, 4)
-  pix_status           String?   @default("pending") @db.VarChar(50)
-  expires_at           DateTime? @db.Timestamp(3)
-  paid_at              DateTime? @db.Timestamp(3)
-  seller_amount        Decimal?  @db.Decimal(14, 4)
-  platform_amount      Decimal?  @db.Decimal(14, 4)
-  splits               Json?
+  qr_code_image_url      String?   @db.VarChar(500)
+  txid                   String?   @unique @db.VarChar(100)
+  end_to_end_id          String?   @db.VarChar(100)
+  pix_amount             Decimal   @db.Decimal(14, 4)
+  pix_status             String?   @default("pending") @db.VarChar(50)
+  expires_at             DateTime? @db.Timestamp(3)
+  paid_at                DateTime? @db.Timestamp(3)
+  seller_amount          Decimal?  @db.Decimal(14, 4)
+  platform_amount        Decimal?  @db.Decimal(14, 4)
+  splits                 Json?
   // 'ledger' = divisão registrada em `splits`, repasse manual; 'psp' = split
   // nativo Efí vinculado à cobrança (split_config_id = config na Efí).
-  split_mode           String?   @db.VarChar(10)
-  split_config_id      String?   @db.VarChar(60)
-  last_webhook_type    String?   @db.VarChar(50)
-  last_webhook_payload Json?
-  last_webhook_at      DateTime? @db.Timestamp(3)
-  webhook_count        Int?      @default(0)
+  split_mode             String?   @db.VarChar(10)
+  split_config_id        String?   @db.VarChar(60)
+  last_webhook_type      String?   @db.VarChar(50)
+  last_webhook_payload   Json?
+  last_webhook_at        DateTime? @db.Timestamp(3)
+  webhook_count          Int?      @default(0)
   // Comprovante do Pix anexado pelo comprador (modo PAGAMENTO_MANUAL). FK no
   // banco (SET NULL) sem relação Prisma — mesmo padrão de repasse.*; a URL é
   // resolvida no service (toCompra).
   comprovante_imagem_id  String?   @db.Uuid
   comprovante_enviado_em DateTime? @db.Timestamp(3)
-  created_at           DateTime? @default(now()) @db.Timestamp(3)
+  created_at             DateTime? @default(now()) @db.Timestamp(3)
 
   compra       Compra                    @relation(fields: [compra_id], references: [id], onDelete: Cascade)
   comprovantes PagamentoPixComprovante[]
@@ -1953,10 +1975,10 @@ model PagamentoPix {
 // PagamentoPix segue apontando para o MAIS RECENTE (flag barata das listas).
 // `imagem_id` é FK no banco (SET NULL) sem relação Prisma — padrão repasse.*.
 model PagamentoPixComprovante {
-  id               String   @id @default(uuid()) @db.Uuid
-  pagamento_pix_id String   @db.Uuid
-  imagem_id        String?  @db.Uuid
-  enviado_em       DateTime @default(now()) @db.Timestamp(3)
+  id               String    @id @default(uuid()) @db.Uuid
+  pagamento_pix_id String    @db.Uuid
+  imagem_id        String?   @db.Uuid
+  enviado_em       DateTime  @default(now()) @db.Timestamp(3)
   // Recusa pelo vendedor ("não confere", D37) — espelho de
   // GrupoRepasseComprovante.rejeitado_*. O pedido segue pending; o comprador
   // reenvia (linha nova). `rejeitado_por` é FK no banco sem relação Prisma.
@@ -2323,12 +2345,12 @@ model ProdutoArtesanal {
   deleted_at DateTime? @db.Timestamp(3)
   deleted_by String?   @db.Uuid
 
-  creator           Usuario                     @relation("ProdutoArtesanalCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  produto_nomes     ProdutoArtesanalNome[]
-  produto_descricoes ProdutoArtesanalDescricao[]
-  produto_imagens   ProdutoArtesanalImagem[]
-  public_changes    ProdutoArtesanalPublic[]
-  processamentos    Processamento[]
+  creator                Usuario                     @relation("ProdutoArtesanalCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  produto_nomes          ProdutoArtesanalNome[]
+  produto_descricoes     ProdutoArtesanalDescricao[]
+  produto_imagens        ProdutoArtesanalImagem[]
+  public_changes         ProdutoArtesanalPublic[]
+  processamentos         Processamento[]
   atividades_financeiras AtividadeFinanceira[]
 
   @@index([created_by])
@@ -2459,20 +2481,20 @@ model Plantio {
   created_by           String    @db.Uuid
   created_at           DateTime  @default(now()) @db.Timestamp(3)
 
-  especie             Especie                @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  variedade           Variedade?             @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  grupo               Grupo?                 @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  planta_ou_semente   PlantaOuSemente?       @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
-  localizacao         ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
-  creator             Usuario                @relation("PlantioCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter             Usuario?               @relation("PlantioDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
-  denuncias           Denuncia[]             @relation("DenunciaPlantioAlvo")
-  plantio_imagens     PlantioImagem[]
-  plantio_comentarios PlantioComentario[]
-  public_changes      PlantioPublic[]
-  colheitas           Colheita[]
-  produtos_vinculados ProdutoVenda[]
-  gastos              Gasto[]
+  especie                Especie                @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  variedade              Variedade?             @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  grupo                  Grupo?                 @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  planta_ou_semente      PlantaOuSemente?       @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
+  localizacao            ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
+  creator                Usuario                @relation("PlantioCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter                Usuario?               @relation("PlantioDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  denuncias              Denuncia[]             @relation("DenunciaPlantioAlvo")
+  plantio_imagens        PlantioImagem[]
+  plantio_comentarios    PlantioComentario[]
+  public_changes         PlantioPublic[]
+  colheitas              Colheita[]
+  produtos_vinculados    ProdutoVenda[]
+  gastos                 Gasto[]
   atividades_financeiras AtividadeFinanceira[]
 
   @@index([created_by])
@@ -2564,21 +2586,21 @@ model Colheita {
   created_at         DateTime  @default(now()) @db.Timestamp(3)
   colhido_por        String?   @db.Uuid
 
-  especie              Especie?             @relation(fields: [especie_id], references: [id], onDelete: SetNull)
-  variedade            Variedade?           @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  plantio              Plantio?             @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
-  grupo                Grupo?               @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  unidade              PostUnidade?         @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
-  creator              Usuario              @relation("ColheitaCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter              Usuario?             @relation("ColheitaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
-  harvester            Usuario?             @relation("ColheitaHarvester", fields: [colhido_por], references: [id], onDelete: SetNull)
-  denuncias            Denuncia[]           @relation("DenunciaColheitaAlvo")
-  colheita_imagens     ColheitaImagem[]
-  colheita_comentarios ColheitaComentario[]
-  public_changes       ColheitaPublic[]
-  produtos_vinculados  ProdutoVenda[]
-  processamentos       Processamento[]
-  gastos               Gasto[]
+  especie                Especie?              @relation(fields: [especie_id], references: [id], onDelete: SetNull)
+  variedade              Variedade?            @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  plantio                Plantio?              @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
+  grupo                  Grupo?                @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  unidade                PostUnidade?          @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
+  creator                Usuario               @relation("ColheitaCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter                Usuario?              @relation("ColheitaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  harvester              Usuario?              @relation("ColheitaHarvester", fields: [colhido_por], references: [id], onDelete: SetNull)
+  denuncias              Denuncia[]            @relation("DenunciaColheitaAlvo")
+  colheita_imagens       ColheitaImagem[]
+  colheita_comentarios   ColheitaComentario[]
+  public_changes         ColheitaPublic[]
+  produtos_vinculados    ProdutoVenda[]
+  processamentos         Processamento[]
+  gastos                 Gasto[]
   atividades_financeiras AtividadeFinanceira[]
 
   @@index([created_by])
@@ -2644,40 +2666,40 @@ model ColheitaComentario {
 }
 
 model Processamento {
-  id                   String  @id @default(uuid()) @db.Uuid
-  colheita_id          String? @db.Uuid
+  id                   String    @id @default(uuid()) @db.Uuid
+  colheita_id          String?   @db.Uuid
   // Optional parent "produto artesanal" (handmade product) — a processamento can
   // belong to a colheita OR to an artisanal product (or neither / standalone).
-  produto_artesanal_id String? @db.Uuid
-  especie_id         String?   @db.Uuid
-  variedade_id       String?   @db.Uuid
-  grupo_id           String?   @db.Uuid
-  tipo               String?   @db.VarChar(30)
-  data_processamento DateTime? @db.Date
-  taxa_germinacao    Decimal?  @db.Decimal(5, 2)
-  lote               String?   @db.VarChar(120)
-  descricao          String?   @db.Text
-  visibility         String    @default("private") @db.VarChar(20)
-  deleted            Boolean   @default(false)
-  deleted_by         String?   @db.Uuid
-  deleted_at         DateTime? @db.Timestamp(3)
-  created_by         String    @db.Uuid
-  created_at         DateTime  @default(now()) @db.Timestamp(3)
+  produto_artesanal_id String?   @db.Uuid
+  especie_id           String?   @db.Uuid
+  variedade_id         String?   @db.Uuid
+  grupo_id             String?   @db.Uuid
+  tipo                 String?   @db.VarChar(30)
+  data_processamento   DateTime? @db.Date
+  taxa_germinacao      Decimal?  @db.Decimal(5, 2)
+  lote                 String?   @db.VarChar(120)
+  descricao            String?   @db.Text
+  visibility           String    @default("private") @db.VarChar(20)
+  deleted              Boolean   @default(false)
+  deleted_by           String?   @db.Uuid
+  deleted_at           DateTime? @db.Timestamp(3)
+  created_by           String    @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamp(3)
 
-  colheita                 Colheita?                @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
-  produto_artesanal        ProdutoArtesanal?        @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
-  especie                  Especie?                 @relation(fields: [especie_id], references: [id], onDelete: SetNull)
-  variedade                Variedade?               @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  grupo                    Grupo?                   @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  creator                  Usuario                  @relation("ProcessamentoCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter                  Usuario?                 @relation("ProcessamentoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
-  denuncias                Denuncia[]               @relation("DenunciaProcessamentoAlvo")
-  processamento_imagens    ProcessamentoImagem[]
+  colheita                  Colheita?                 @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
+  produto_artesanal         ProdutoArtesanal?         @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
+  especie                   Especie?                  @relation(fields: [especie_id], references: [id], onDelete: SetNull)
+  variedade                 Variedade?                @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  grupo                     Grupo?                    @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  creator                   Usuario                   @relation("ProcessamentoCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter                   Usuario?                  @relation("ProcessamentoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  denuncias                 Denuncia[]                @relation("DenunciaProcessamentoAlvo")
+  processamento_imagens     ProcessamentoImagem[]
   processamento_comentarios ProcessamentoComentario[]
-  public_changes           ProcessamentoPublic[]
-  produtos_vinculados      ProdutoVenda[]
-  gastos                   Gasto[]
-  atividades_financeiras   AtividadeFinanceira[]
+  public_changes            ProcessamentoPublic[]
+  produtos_vinculados       ProdutoVenda[]
+  gastos                    Gasto[]
+  atividades_financeiras    AtividadeFinanceira[]
 
   @@index([created_by])
   @@index([colheita_id])
@@ -2783,18 +2805,18 @@ model Gasto {
 // unattached to any plantio/colheita/processamento/planta.
 // =============================================================================
 model AtividadeFinanceira {
-  id             String    @id @default(uuid()) @db.Uuid
-  tipo           String    @db.VarChar(10)
-  nome           String    @db.VarChar(255)
+  id                   String    @id @default(uuid()) @db.Uuid
+  tipo                 String    @db.VarChar(10)
+  nome                 String    @db.VarChar(255)
   // Grouping key of the atividade avulsa this lançamento belongs to. When
   // null (legacy rows / species-attached rows) the entry groups by `nome`,
   // which then doubles as both title and category.
-  categoria      String?   @db.VarChar(255)
+  categoria            String?   @db.VarChar(255)
   // Free-text sub-group ("processamento") label inside an atividade avulsa —
   // picked from the category's existing labels or typed new. Display-only.
-  processo_rotulo String?  @db.VarChar(255)
-  valor          Decimal   @db.Decimal(14, 4)
-  data_atividade DateTime? @db.Date
+  processo_rotulo      String?   @db.VarChar(255)
+  valor                Decimal   @db.Decimal(14, 4)
+  data_atividade       DateTime? @db.Date
   // Optional attribution — set when the entry was added from a species or
   // produto-artesanal row's details drawer; both null for standalone
   // category entries. At most one of the two is set (service-enforced).
@@ -2810,20 +2832,21 @@ model AtividadeFinanceira {
   // belongs to the grupo's shared ledger, not the member's personal one.
   // created_by still names the human (audit trail).
   grupo_id             String?   @db.Uuid
-  created_by     String    @db.Uuid
-  created_at     DateTime  @default(now()) @db.Timestamp(3)
-  deleted        Boolean   @default(false)
-  deleted_by     String?   @db.Uuid
-  deleted_at     DateTime? @db.Timestamp(3)
+  created_by           String    @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamp(3)
+  deleted              Boolean   @default(false)
+  deleted_by           String?   @db.Uuid
+  deleted_at           DateTime? @db.Timestamp(3)
 
-  especie           Especie?          @relation(fields: [especie_id], references: [id], onDelete: SetNull)
-  produto_artesanal ProdutoArtesanal? @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
-  plantio           Plantio?          @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
-  colheita          Colheita?         @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
-  processamento     Processamento?    @relation(fields: [processamento_id], references: [id], onDelete: SetNull)
-  grupo             Grupo?            @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  creator           Usuario           @relation("AtividadeFinanceiraCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter           Usuario?          @relation("AtividadeFinanceiraDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  especie           Especie?                    @relation(fields: [especie_id], references: [id], onDelete: SetNull)
+  produto_artesanal ProdutoArtesanal?           @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
+  plantio           Plantio?                    @relation(fields: [plantio_id], references: [id], onDelete: SetNull)
+  colheita          Colheita?                   @relation(fields: [colheita_id], references: [id], onDelete: SetNull)
+  processamento     Processamento?              @relation(fields: [processamento_id], references: [id], onDelete: SetNull)
+  grupo             Grupo?                      @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  creator           Usuario                     @relation("AtividadeFinanceiraCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter           Usuario?                    @relation("AtividadeFinanceiraDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  imagens           AtividadeFinanceiraImagem[]
 
   @@index([created_by])
   @@index([especie_id])
@@ -2833,7 +2856,6 @@ model AtividadeFinanceira {
   @@index([processamento_id])
   @@index([grupo_id])
   @@map("atividade_financeira")
-  imagens        AtividadeFinanceiraImagem[]
 }
 
 // Photos on a manual finance entry — mirrors PlantaImagem. The Minhas Finanças

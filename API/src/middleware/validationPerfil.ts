@@ -159,6 +159,18 @@ export const cadastroFiscalBody = Joi.object({
     inscricao_estadual_uf: Joi.string().trim().uppercase().length(2).allow('', null).optional(),
 });
 
+// Assinatura (D35): o operador registra pagamento ou cortesia.
+export const registrarAssinaturaBody = Joi.object({
+    usuario_id: Joi.string().guid({ version: ['uuidv4'] }),
+    grupo_id: Joi.string().guid({ version: ['uuidv4'] }),
+    plano: Joi.string().valid('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima').required(),
+    tipo: Joi.string().valid('paga', 'cortesia').required(),
+    meses: Joi.number().integer().min(1).max(12).required(),
+    valor_centavos: Joi.number().integer().min(0).max(10_000_000).allow(null),
+    pix_e2e: Joi.string().trim().max(32).allow('', null),
+    motivo: Joi.string().trim().max(300).allow('', null),
+}).xor('usuario_id', 'grupo_id');
+
 // Nota fiscal no pedido: chave de acesso (44 dígitos, com ou sem pontuação).
 export const notaFiscalBody = Joi.object({
     chave: Joi.string().trim().max(60).allow('', null).optional(),

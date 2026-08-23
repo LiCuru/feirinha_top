@@ -1,4 +1,5 @@
 import { CompraService } from './compraService';
+import { AssinaturaService } from './assinaturaService';
 
 /**
  * Agendador do lembrete matinal de baixas pendentes (Pix manual). Tick por
@@ -33,6 +34,9 @@ export class BaixaLembreteService {
             // Mesma manhã: vendedores com nota fiscal exigida e ausente.
             const nf = await CompraService.lembrarNotasPendentes();
             if (nf > 0) console.log(`[BaixaLembrete] ${nf} vendedor(es) lembrado(s) de nota fiscal`);
+            // Assinaturas vencendo / vencidas (só com COBRANCA_ATIVA).
+            const av = await AssinaturaService.avisarVencimentos();
+            if (av > 0) console.log(`[BaixaLembrete] ${av} aviso(s) de assinatura`);
         } catch (e) {
             console.error('[BaixaLembrete] falhou:', e);
         }

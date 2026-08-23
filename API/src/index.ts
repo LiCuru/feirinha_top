@@ -30,6 +30,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, upda
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
+import { getMinhaAssinatura, listAssinaturas, getAssinaturaHistorico, registrarAssinatura } from './controllers/assinatura.controllers';
 import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal } from './controllers/fiscal.controllers';
 import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
@@ -42,7 +43,7 @@ import {
 import {
     grupoIdParams, grupoEnderecoParams, grupoSocialParams, grupoWhatsappParams,
     enderecoIdParams, socialProfileIdParams, whatsappIdParams,
-    cadastroFiscalBody, notaFiscalBody,
+    cadastroFiscalBody, notaFiscalBody, registrarAssinaturaBody,
     updateNomeBody, updateSlugBody, setAvatarBody, updateGrupoBioBody, updateHorariosBody, updateRecebimentoBody,
     cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
     createGrupoBody, updateGrupoBody, setGrupoComissaoBody,
@@ -986,6 +987,11 @@ taskRouter.post  ('/auth/compras/carrinho',          ...A, validateBody(createCa
 taskRouter.post  ('/auth/compras/frete',             ...A, validateBody(avaliarFreteBody),                        avaliarFrete);
 
 // Comissão da plataforma — admin financeiro (grant financeiro/gerenciar).
+// Assinaturas (D35): a pessoa vê a própria; o admin financeiro registra Pix/cortesia.
+taskRouter.get   ('/auth/assinatura/minha',          ...A,                                                        getMinhaAssinatura);
+taskRouter.get   ('/auth/financeiro/assinaturas',    ...A, requireGrant('financeiro', 'gerenciar'),               listAssinaturas);
+taskRouter.get   ('/auth/financeiro/assinaturas/historico', ...A, requireGrant('financeiro', 'gerenciar'),        getAssinaturaHistorico);
+taskRouter.post  ('/auth/financeiro/assinaturas',    ...A, requireGrant('financeiro', 'gerenciar'), validateBody(registrarAssinaturaBody), registrarAssinatura);
 taskRouter.get   ('/auth/financeiro/comissao',       ...A, requireGrant('financeiro', 'gerenciar'),               getPlataformaComissao);
 taskRouter.put   ('/auth/financeiro/comissao',       ...A, requireGrant('financeiro', 'gerenciar'), validateBody(setPlataformaComissaoBody), setPlataformaComissao);
 // Repasses aos vendedores/grupos — fila derivada (pagas + entregues +

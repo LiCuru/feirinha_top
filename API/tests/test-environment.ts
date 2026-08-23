@@ -16,6 +16,8 @@ process.env.MARKETPLACE_EXIGIR_PIX_VENDEDOR = process.env.MARKETPLACE_EXIGIR_PIX
 process.env.FISCAL_EXIGIR_CADASTRO = process.env.FISCAL_EXIGIR_CADASTRO ?? 'false';
 delete process.env.FISCAL_GRACE_ATE;
 delete process.env.FISCAL_PRODUTOR_IE_DISPENSA_PF;
+// Cobrança (D35): gate desligado na suíte global; assinaturaService.test.ts liga localmente.
+delete process.env.COBRANCA_ATIVA;
 
 // Suppress console logs during tests (optional)
 if (process.env.SUPPRESS_TEST_LOGS === 'true') {

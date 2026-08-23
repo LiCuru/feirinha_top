@@ -14,6 +14,7 @@ import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { NotificacaoService } from './notificacaoService';
 import { FiscalService } from '../fiscal/fiscalService';
+import { AssinaturaService } from './assinaturaService';
 
 // One variant offered for a listing — granularity + unit + price + initial
 // stock. The seller defines N of these when creating the listing; each becomes
@@ -489,6 +490,9 @@ export class ProdutoVendaService {
         // produtor): sem ele não se sabe se a venda exige nota. Gate
         // desligável em dev (FISCAL_EXIGIR_CADASTRO=false).
         await FiscalService.exigirCadastro(grupoId ? { grupoId } : { usuarioId: userId });
+        // Mensalidade de quem vende (D35): anunciar / publicar pelo grupo exige
+        // assinatura ativa ou cortesia do DONO da venda. No-op sem COBRANCA_ATIVA.
+        await AssinaturaService.exigirAtiva(grupoId ? { grupoId } : { usuarioId: userId });
         const origem = await origemDoDono(grupoId ? null : userId, grupoId);
         if (!municipioResolvivel(origem)) {
             throw new ValidationError(

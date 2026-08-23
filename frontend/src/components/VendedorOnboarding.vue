@@ -96,18 +96,28 @@
           do grupo — por pessoa, sempre menos que uma diária de banca. Nos
           marketplaces grandes a comissão fica entre 12% e 17% do que você vende.
         </p>
+        <!-- A situação DESTA pessoa primeiro (ativa / cortesia / vencida /
+             nenhuma, com a chave Pix para pagar); a tabela de preços depois. -->
+        <div v-if="tier.assinatura" style="margin-left: 30px;">
+          <AssinaturaSituacao :dto="tier.assinatura" />
+        </div>
         <ul class="tier-lista preco-faixas">
           <li v-for="p in PRECO_PLANOS" :key="p.plano" class="ok">
             <strong>{{ p.plano }}</strong> — {{ p.preco }}
             <span v-if="p.nota" class="modal-sub"> · {{ p.nota }}</span>
           </li>
         </ul>
-        <n-alert type="success" :show-icon="false" style="margin: 8px 0 0 30px;">
+        <n-alert v-if="!tier.assinatura || !tier.assinatura.cobranca_ativa" type="success" :show-icon="false" style="margin: 8px 0 0 30px;">
           Durante o piloto, vender é <strong>gratuito</strong>. Os valores acima
           passam a valer depois — grupos que estão construindo a ferramenta
           junto têm as condições combinadas diretamente —, e qualquer mudança é
           avisada com <strong>3 meses de antecedência</strong>.
         </n-alert>
+        <p v-else class="modal-sub" style="margin-left: 30px;">
+          Pagamento por Pix manual para a plataforma, registrado por uma pessoa —
+          sem cartão, sem cobrança automática. Qualquer mudança de preço é avisada
+          com <strong>3 meses de antecedência</strong>.
+        </p>
       </div>
 
       <!-- ── Solicitação de aprovação (Tier 0) ── -->
@@ -188,6 +198,7 @@
 </template>
 
 <script setup lang="ts">
+import AssinaturaSituacao, { type AssinaturaResumo } from './AssinaturaSituacao.vue'
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -215,9 +226,11 @@ interface TierStatus {
   }
   receber: { liberado: boolean; pix_configurado: boolean }
   categorias: { sementes_crioulas: boolean }
+  assinatura?: AssinaturaResumo | null
 }
 
 const props = defineProps<{ show: boolean }>()
+
 const emit = defineEmits<{ (e: 'update:show', v: boolean): void; (e: 'liberado'): void }>()
 
 const message = useMessage()

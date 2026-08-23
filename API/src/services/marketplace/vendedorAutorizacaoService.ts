@@ -5,6 +5,7 @@ import { NotificacaoService } from './notificacaoService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 import { TermsService } from '../user/termsService';
 import { FiscalService } from '../fiscal/fiscalService';
+import { AssinaturaService } from './assinaturaService';
 
 /**
  * Fila de aprovação manual de VENDEDORES — o coração do onboarding em tiers
@@ -424,6 +425,8 @@ export class VendedorAutorizacaoService {
             categorias: {
                 sementes_crioulas: sementes,
             },
+            // Mensalidade (D35): a situação DESTA pessoa + como pagar.
+            assinatura: await AssinaturaService.resumoPessoa(userId),
         };
     }
 }

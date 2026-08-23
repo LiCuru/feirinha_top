@@ -49,8 +49,23 @@ async function escolher(wrapper: ReturnType<typeof mount>, value: string) {
 beforeEach(() => { vi.clearAllMocks(); apiMock.get.mockResolvedValue(ok(VAZIO)) })
 
 describe('CadastroFiscalForm', () => {
+    it('sem resposta: nenhuma opção marcada, botão desabilitado, orientação para marcar', async () => {
+        const w = await mountForm()
+        expect(w.findAll('input[type="radio"]').some((r) => (r.element as HTMLInputElement).checked)).toBe(false)
+        expect(w.text()).toContain('Marque uma opção')
+        expect(w.text()).not.toContain('No site você fica como')
+        const btn = w.findAll('button').find((b) => /Salvar cadastro fiscal/.test(b.text()))
+        expect(btn?.attributes('disabled')).toBeDefined()
+        await escolher(w, 'nenhum')
+        await nextTick()
+        expect(w.text()).toContain('Sem nota fiscal (só CPF)')
+        expect(btn?.attributes('disabled')).toBeUndefined()
+    })
+
     it('deriva o perfil ao vivo conforme a opção e os documentos', async () => {
         const w = await mountForm()
+        await escolher(w, 'nenhum')
+        await nextTick()
         expect(w.text()).toContain('Sem nota fiscal (só CPF)')
         await escolher(w, 'mei')
         await nextTick()

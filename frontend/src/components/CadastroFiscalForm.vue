@@ -52,9 +52,10 @@
     <p v-if="erroLocal" class="erro">{{ erroLocal }}</p>
     <p v-else-if="erroServidor" class="erro">{{ erroServidor }}</p>
 
-    <p class="perfil-derivado">
+    <p v-if="opcao" class="perfil-derivado">
       <strong>No site você fica como:</strong> {{ PERFIL_FISCAL_LABEL[perfilDerivado] }}
     </p>
+    <p v-else class="perfil-derivado">Marque uma opção — se não tiver nenhum documento, marque "Nenhum".</p>
 
     <p class="texto-d30">
       {{ TEXTO_D30 }}
@@ -62,7 +63,7 @@
     </p>
 
     <div v-if="!somenteLeitura" class="acoes">
-      <n-button type="primary" size="small" :loading="saving" :disabled="!!erroLocal" @click="salvar">
+      <n-button type="primary" size="small" :loading="saving" :disabled="!opcao || !!erroLocal" @click="salvar">
         {{ respondido ? 'Atualizar cadastro fiscal' : 'Salvar cadastro fiscal' }}
       </n-button>
       <span v-if="respondido && respondidoEm" class="respondido">Respondido em {{ respondidoEm }}</span>
@@ -94,6 +95,7 @@ export interface CadastroFiscalDto {
 }
 
 type Opcao = 'nenhum' | 'mei' | 'ie' | 'cnpj'
+/** null = ainda não respondeu: nenhuma opção marcada (marcar 'Nenhum' é uma resposta). */
 
 const props = withDefaults(defineProps<{
   /** Endpoint do PUT/GET: '/auth/perfil/cadastro-fiscal' ou '/auth/grupos/:id/cadastro-fiscal'. */
@@ -106,7 +108,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ (e: 'salvo', dto: CadastroFiscalDto): void }>()
 const message = useMessage()
 
-const opcao = ref<Opcao>('nenhum')
+const opcao = ref<Opcao | null>(null)
 /** true até o cadastro salvo chegar (via `inicial` ou pelo GET do endpoint). */
 const carregando = ref(true)
 const cnpj = ref('')
@@ -131,7 +133,7 @@ function aplicar(dto: CadastroFiscalDto | null) {
   uf.value = dto.inscricao_estadual_uf ?? 'PR'
   if (dto.cnpj) opcao.value = dto.mei ? 'mei' : 'cnpj'
   else if (dto.inscricao_estadual) opcao.value = 'ie'
-  else opcao.value = 'nenhum'
+  else opcao.value = dto.respondido ? 'nenhum' : null
 }
 
 watch(() => props.inicial, (v) => aplicar(v), { immediate: true })

@@ -25,7 +25,8 @@
                 :src="contextoAvatarUrl ?? undefined"
                 :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'"
               >
-                {{ contextoInicial }}
+                <!-- Slot só sem imagem: no Naive o slot de texto vence o src. -->
+                <template v-if="!contextoAvatarUrl">{{ contextoInicial }}</template>
               </n-avatar>
             </n-button>
           </div>
@@ -220,7 +221,7 @@
       <n-drawer-content title="Quem está usando?" closable>
         <div class="contexto-atual">
           <n-avatar round :size="72" :src="contextoAvatarUrl ?? undefined" :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'">
-            {{ contextoInicial }}
+            <template v-if="!contextoAvatarUrl">{{ contextoInicial }}</template>
           </n-avatar>
           <div class="contexto-atual-nome">{{ grupoContexto?.nome ?? nomePessoa }}</div>
           <div class="contexto-atual-tipo">{{ grupoContexto ? 'atuando como grupo' : 'seu perfil pessoal' }}</div>
@@ -230,7 +231,9 @@
 
         <div class="contexto-lista">
           <button class="contexto-opcao" :class="{ ativa: !grupoContexto }" @click="trocarContexto(null)">
-            <n-avatar round :size="34" :src="authStore.user?.avatar_url ?? undefined" class="contexto-avatar-pessoal">{{ inicialDe(authStore.user?.nome || authStore.user?.username_slug || authStore.user?.email) }}</n-avatar>
+            <n-avatar round :size="34" :src="authStore.user?.avatar_url ?? undefined" class="contexto-avatar-pessoal">
+              <template v-if="!authStore.user?.avatar_url">{{ inicialDe(authStore.user?.nome || authStore.user?.username_slug || authStore.user?.email) }}</template>
+            </n-avatar>
             <span class="contexto-opcao-nome">{{ nomePessoa }}</span>
             <span v-if="!grupoContexto" class="contexto-check">✓</span>
           </button>
@@ -244,7 +247,9 @@
               :class="{ ativa: grupoContexto?.id === g.id }"
               @click="trocarContexto(g)"
             >
-              <n-avatar round :size="34" :src="g.logo_url ?? undefined" class="contexto-avatar-grupo">{{ inicialDe(g.nome) }}</n-avatar>
+              <n-avatar round :size="34" :src="g.logo_url ?? undefined" class="contexto-avatar-grupo">
+                <template v-if="!g.logo_url">{{ inicialDe(g.nome) }}</template>
+              </n-avatar>
               <span class="contexto-opcao-nome">{{ g.nome || 'Grupo sem nome' }}</span>
               <span v-if="grupoContexto?.id === g.id" class="contexto-check">✓</span>
             </button>

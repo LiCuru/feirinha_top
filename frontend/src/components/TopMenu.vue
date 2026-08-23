@@ -230,7 +230,7 @@
 
         <div class="contexto-lista">
           <button class="contexto-opcao" :class="{ ativa: !grupoContexto }" @click="trocarContexto(null)">
-            <n-avatar round :size="34" :src="authStore.user?.avatar_url ?? undefined" class="contexto-avatar-pessoal">{{ inicialDe(nomePessoa) }}</n-avatar>
+            <n-avatar round :size="34" :src="authStore.user?.avatar_url ?? undefined" class="contexto-avatar-pessoal">{{ inicialDe(authStore.user?.nome || authStore.user?.username_slug || authStore.user?.email) }}</n-avatar>
             <span class="contexto-opcao-nome">{{ nomePessoa }}</span>
             <span v-if="!grupoContexto" class="contexto-check">✓</span>
           </button>
@@ -290,7 +290,7 @@ const carregandoGrupos = ref(false)
 let gruposCarregados = false
 
 const contextoInicial = computed(() =>
-  grupoContexto.value ? inicialDe(grupoContexto.value.nome) : inicialDe(nomePessoa.value),
+  grupoContexto.value ? inicialDe(grupoContexto.value.nome) : inicialDe(authStore.user?.nome || authStore.user?.username_slug || authStore.user?.email),
 )
 /** Nome da pessoa no seletor: o nome cadastrado; sem nome, o @slug; sem slug, o e-mail. Nunca "Meu perfil". */
 const nomePessoa = computed(() =>

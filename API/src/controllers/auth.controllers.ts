@@ -299,7 +299,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
                 requiresPasswordChange: (result as any).requiresPasswordChange ?? false,
                 requiresTwoFactorSetup: (result as any).requiresTwoFactorSetup ?? false,
                 sessionToken: result.sessionToken,
-                user: result.user,
+                user: { ...result.user, avatar_url: await UserProfileService.getCurrentAvatarUrl(String(result.user.id)).catch(() => null) },
                 isAdmin,
                 hasLegalAccess,
                 hasPlantaAdminAccess,

@@ -15,7 +15,6 @@ const processamentoService_1 = require("../processamento/processamentoService");
 const denunciaService_1 = require("../social/denunciaService");
 const grupoAuthService_1 = require("../grupo/grupoAuthService");
 const notificacaoService_1 = require("./notificacaoService");
-const fiscalService_1 = require("../fiscal/fiscalService");
 /**
  * Validate + normalize a variant input. Throws on bad shape so the
  * transaction never opens.
@@ -75,7 +74,6 @@ const listingSelect = {
     is_doacao: true,
     compliance_attested_at: true,
     enviavel_correios: true,
-    perecivel: true,
     peso_gramas: true,
     altura_cm: true,
     largura_cm: true,
@@ -196,7 +194,6 @@ function summarize(p, vendedores, counts, grupos = new Map()) {
         is_doacao: p.is_doacao,
         compliance_attested_at: p.compliance_attested_at,
         enviavel_correios: p.enviavel_correios,
-        perecivel: p.perecivel,
         peso_gramas: p.peso_gramas,
         altura_cm: p.altura_cm,
         largura_cm: p.largura_cm,
@@ -250,37 +247,7 @@ function summarize(p, vendedores, counts, grupos = new Map()) {
         avaliacao_count: notas.length,
     };
 }
-/**
- * Identidade fiscal pública do dono da venda (grupo se grupo-branded, senão o
- * produtor): `vendedor_fiscal = { documento_exibicao, perfil_fiscal, razao_social,
- * municipio }` — CNPJ formatado completo OU CPF mascarado; nunca CPF cru
- * (LGPD). Alimenta a linha "Vendido por {nome} · {documento} · {município}".
- */
-async function attachIdentidadeFiscal(items) {
-    if (items.length === 0)
-        return items;
-    const uIds = items.filter((i) => !i.grupo_vendedor?.id).map((i) => i.usuario_vendedor_id);
-    const gIds = items.map((i) => i.grupo_vendedor?.id);
-    const [ident, entrega] = await Promise.all([
-        fiscalService_1.FiscalService.fetchIdentidadesPublicas(uIds, gIds),
-        (0, marketplaceUtils_1.fetchEntregaConfigs)(uIds, gIds),
-    ]);
-    for (const it of items) {
-        const gid = it.grupo_vendedor?.id;
-        const id = gid ? ident.grupos.get(gid) : (it.usuario_vendedor_id ? ident.usuarios.get(it.usuario_vendedor_id) : undefined);
-        const cfg = gid ? entrega.grupos.get(gid) : (it.usuario_vendedor_id ? entrega.usuarios.get(it.usuario_vendedor_id) : undefined);
-        const o = cfg?.origem ?? null;
-        it.vendedor_fiscal = {
-            perfil_fiscal: id?.perfil_fiscal ?? 'nao_contribuinte',
-            documento_exibicao: id?.documento_exibicao ?? null,
-            razao_social: id?.razao_social ?? null,
-            municipio: o?.localidade ? `${o.localidade}${o.uf ? ` - ${o.uf}` : ''}` : null,
-        };
-    }
-    return items;
-}
 async function attachVendedorRatings(items) {
-    await attachIdentidadeFiscal(items);
     const map = await avaliacaoVendedorService_1.AvaliacaoVendedorService.getAggregatesMap(items.map((i) => i.usuario_vendedor_id));
     for (const it of items) {
         const agg = it.usuario_vendedor_id ? map.get(it.usuario_vendedor_id) : null;
@@ -380,10 +347,6 @@ class ProdutoVendaService {
         // sairia da vitrine para todo mundo com localização definida e, se
         // alguém chegasse por link, o checkout recusaria. Barrar na publicação
         // é mais honesto do que publicar um anúncio invisível.
-        // Cadastro fiscal do DONO da venda (grupo se grupo-branded, senão o
-        // produtor): sem ele não se sabe se a venda exige nota. Gate
-        // desligável em dev (FISCAL_EXIGIR_CADASTRO=false).
-        await fiscalService_1.FiscalService.exigirCadastro(grupoId ? { grupoId } : { usuarioId: userId });
         const origem = await (0, marketplaceUtils_1.origemDoDono)(grupoId ? null : userId, grupoId);
         if (!(0, marketplaceUtils_1.municipioResolvivel)(origem)) {
             throw new errorHandler_1.ValidationError(grupoId
@@ -454,7 +417,6 @@ class ProdutoVendaService {
                     compliance_attested_at: complianceAttestedAt,
                     // Frete: perecível (default) não vai pelos Correios.
                     enviavel_correios: input.enviavel_correios === true,
-                    perecivel: input.perecivel != null ? input.perecivel : input.enviavel_correios !== true,
                     peso_gramas: input.peso_gramas ?? null,
                     altura_cm: input.altura_cm ?? null,
                     largura_cm: input.largura_cm ?? null,
@@ -1142,8 +1104,6 @@ class ProdutoVendaService {
             // Frete — undefined deixa como está; null limpa peso/dimensões.
             if (input.enviavel_correios != null)
                 patch.enviavel_correios = input.enviavel_correios;
-            if (input.perecivel != null)
-                patch.perecivel = input.perecivel;
             if (input.peso_gramas !== undefined)
                 patch.peso_gramas = input.peso_gramas;
             if (input.altura_cm !== undefined)

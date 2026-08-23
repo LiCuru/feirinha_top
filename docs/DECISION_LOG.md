@@ -407,6 +407,12 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   EspecieProfile; posição do lápis de edição / etiqueta de autor; espaçamento
   inferior igual; **recuperar processamentos apagados nos cards de produto**
   (espelha plantas).
+- **2026-08-22 — D35 executada** (`SPRINT_COBRANCA.md`): tabela `assinatura`
+  append-only com vencida derivada; `AssinaturaService` (faixa por membros,
+  registrar/renovar/cortesia, gate `exigirAtiva` atrás de `COBRANCA_ATIVA`,
+  avisos de vencimento); gate em anunciar / publicar pelo grupo; tela do
+  admin financeiro; situação própria no onboarding e no grupo. Sem decisão
+  nova — é a D35 no código, desligada até o CNPJ.
 - **2026-08-22 (com D38/D39)** — `sessao.token_lookup` (validação de sessão
   deixa de ser O(sessões ativas) em argon2); `/auth/me` com tentativas
   0/0,4/2/5 s e recheck na próxima navegação (reiniciar a API ou sinal fraco

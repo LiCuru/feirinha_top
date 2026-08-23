@@ -558,6 +558,9 @@ const FIELD_TEXT_TYPES: Record<string, TextType> = {
     proposed_visibility: 'identifier',
     vote: 'identifier',
     tipo_conhecimento: 'identifier',
+    // Assinatura (D35): enums com underscore ('grupo_ate_10') e o E2E do Pix.
+    plano: 'identifier',
+    pix_e2e: 'identifier',
 
     // Working-hour windows are 'HH:MM' strings; the time whitelist keeps the
     // colon that 'general' would strip (validationPerfil.ts requires HH:MM).

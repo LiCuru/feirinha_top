@@ -1854,6 +1854,14 @@
           permanece pública).
         </p>
 
+        <!-- Erro do servidor que pede ação fora deste modal (assinatura, cadastro
+             fiscal): inline, com a porta certa — não um toast que some. -->
+        <n-alert v-if="erroPublicar" type="warning" :show-icon="false" style="margin-bottom: 8px;" data-testid="erro-publicar">
+          {{ erroPublicar }}
+          <n-button size="tiny" tertiary style="margin-left: 6px;" @click="irResolverPublicar">
+            {{ grupoContexto ? 'Ir ao grupo' : 'Ir ao perfil' }}
+          </n-button>
+        </n-alert>
         <n-button type="primary" block :loading="criando" :disabled="!podeAnunciar" @click="criarProduto">Publicar anúncio</n-button>
       </n-modal>
 
@@ -4155,6 +4163,14 @@ function isOwnProduto(p: Produto): boolean {
 
 // Novo produto modal
 const showNovoModal = ref(false)
+/** Erro de publicação que pede ação fora do modal (assinatura, cadastro fiscal). */
+const erroPublicar = ref<string | null>(null)
+watch(showNovoModal, (v) => { if (!v) erroPublicar.value = null })
+function irResolverPublicar() {
+  showNovoModal.value = false
+  if (grupoContexto.value) void router.push({ name: 'atualizar-grupo', params: { grupoId: grupoContexto.value.id } })
+  else void router.push({ name: 'perfil' })
+}
 // Browser/system back closes the Anunciar produto modal instead of leaving Mercado.
 useBackButtonClose(showNovoModal)
 const criando = ref(false)
@@ -6218,7 +6234,10 @@ async function criarProduto() {
     if (res.ok) { message.success('Anúncio publicado!'); showNovoModal.value = false; irMeusAnuncios() }
     else {
       const body = await res.json().catch(() => ({}))
-      message.error(body?.error ?? 'Não foi possível publicar')
+      const msg: string = body?.error ?? 'Não foi possível publicar'
+      // Assinatura / cadastro fiscal: a solução está em outra tela — fica inline com a porta.
+      if (/assinatura|cadastro fiscal/i.test(msg)) erroPublicar.value = msg
+      else message.error(msg)
     }
   } catch { message.error('Erro de conexão') } finally { criando.value = false }
 }

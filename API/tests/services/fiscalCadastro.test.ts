@@ -160,8 +160,10 @@ describe('FiscalService.exigirCadastro — gate, kill-switch e grace', () => {
         const doc = await novaImagem(u.id);
         const req = await VendedorAutorizacaoService.request(u.id, { documentos: [{ imagem_id: doc }] });
         await VendedorAutorizacaoService.approve(req.id, ator.id);
-        const amanha = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-        const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        // Dois dias para cada lado: toISOString é UTC e, à noite no Brasil, "ontem"
+        // em UTC ainda é hoje em -03 (o grace vale até 23:59 -03 da data).
+        const amanha = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+        const ontem = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
         await withEnv({ FISCAL_EXIGIR_CADASTRO: 'true', FISCAL_GRACE_ATE: amanha }, async () => {
             await expect(FiscalService.exigirCadastro({ usuarioId: u.id })).resolves.toBeUndefined();
         });

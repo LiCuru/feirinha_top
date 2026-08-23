@@ -374,6 +374,9 @@
                              demais; sem este v-if a tela mostraria campos
                              vazios e desabilitados, que leem como "não tem". -->
                         <template v-if="grupo.pode_ver_financeiro">
+                        <!-- Mensalidade do grupo (D35): situação + faixa pelos
+                             membros de hoje + como pagar. Quem vê finanças vê. -->
+                        <AssinaturaSituacao v-if="assinaturaGrupo" :dto="assinaturaGrupo" alvo-grupo />
                         <!-- O CNPJ do grupo saiu daqui: mora no bloco "Cadastro
                              fiscal" acima, que deriva o perfil fiscal. -->
                         <n-form-item label="Tipo de chave PIX" :show-feedback="false">
@@ -512,6 +515,7 @@ import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
+import AssinaturaSituacao, { type AssinaturaResumo } from '../components/AssinaturaSituacao.vue'
 
 interface GrupoData {
   id: string
@@ -560,6 +564,18 @@ const message   = useMessage()
 const authStore = useAuthStore()
 
 const grupoId = computed(() => String(route.params.grupoId))
+/** Mensalidade do grupo — vem de GET /auth/grupos (lista com `assinatura` por grupo). */
+const assinaturaGrupo = ref<AssinaturaResumo | null>(null)
+async function carregarAssinaturaGrupo() {
+  try {
+    const r = await api.get('/auth/grupos')
+    if (!r.ok) return
+    const lista = await r.json()
+    const g = (Array.isArray(lista) ? lista : []).find((x: any) => x.id === grupoId.value)
+    assinaturaGrupo.value = g?.assinatura ?? null
+  } catch { /* sem rede: a caixa não aparece */ }
+}
+void carregarAssinaturaGrupo()
 
 // Both /grupos/:grupoId (settings) and /grupos/:grupoId/perfil (Nosso perfil)
 // map to this component; route.name picks the sub-view.

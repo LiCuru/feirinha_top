@@ -57,6 +57,9 @@
         </template>
       </n-card>
 
+      <!-- ══════════════ ASSINATURAS (D35) ══════════════ -->
+      <AdminAssinaturas />
+
       <!-- ══════════════ REPASSES ══════════════ -->
       <n-card size="small" class="fin-card">
         <h3 class="fin-subtitulo">
@@ -130,6 +133,7 @@
 import { ref, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import AdminAssinaturas from '../components/AdminAssinaturas.vue'
 
 interface HistoricoLinha {
   percentual_plataforma: number

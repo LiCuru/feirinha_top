@@ -20,6 +20,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { NotificacaoService } from './notificacaoService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
+import { fetchUserProfiles, fetchGrupoRefs } from './marketplaceUtils';
 
 export const PLANOS = {
     individual:   { rotulo: 'Vendedor sozinho (artesão, produtor)', valor_centavos: 2500,  membros_max: null },
@@ -215,6 +216,11 @@ export class AssinaturaService {
         }
         const chaves = new Set<string>([...ultimaPor.keys(), ...vendedores.map((v) => `u:${v.usuario_id}`), ...grupos.map((g) => `g:${g.grupo_id}`)]);
         const agora = new Date();
+        const ids = [...chaves].map((k) => k.split(':'));
+        const [perfis, refs] = await Promise.all([
+            fetchUserProfiles(ids.filter(([t]) => t === 'u').map(([, id]) => id)),
+            fetchGrupoRefs(ids.filter(([t]) => t === 'g').map(([, id]) => id)),
+        ]);
         const out = [];
         for (const k of chaves) {
             const [tipoAlvo, id] = k.split(':');
@@ -224,7 +230,9 @@ export class AssinaturaService {
             const membros = tipoAlvo === 'g' ? await this.contarMembros(id).catch(() => 0) : null;
             const planoSugerido: Plano = tipoAlvo === 'g' ? this.planoDoGrupo(membros ?? 0) : 'individual';
             out.push({
-                alvo: tipoAlvo === 'u' ? { tipo: 'usuario' as const, id } : { tipo: 'grupo' as const, id },
+                alvo: tipoAlvo === 'u'
+                    ? { tipo: 'usuario' as const, id, nome: perfis.get(id)?.nome ?? null, slug: perfis.get(id)?.username_slug ?? null }
+                    : { tipo: 'grupo' as const, id, nome: refs.get(id)?.nome ?? null, slug: refs.get(id)?.username_slug ?? null },
                 situacao, plano: u?.plano ?? null, tipo: u?.tipo ?? null, valido_ate: u?.valido_ate ?? null,
                 dias_restantes: u ? Math.ceil((u.valido_ate.getTime() - agora.getTime()) / DIA) : null,
                 membros, plano_sugerido: planoSugerido, valor_sugerido_centavos: PLANOS[planoSugerido].valor_centavos,

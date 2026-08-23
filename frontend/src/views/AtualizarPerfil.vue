@@ -197,8 +197,17 @@
                     :show-icon="false"
                     style="margin-bottom: 10px;"
                 >
-                    Responda o cadastro fiscal<span v-if="graceAteTexto"> até {{ graceAteTexto }}</span> —
-                    depois disso anunciar, receber e enviar ficam travados até responder.
+                    <!-- O que a pessoa precisa saber: o que falta, o que isso trava e
+                         até quando (grace). Sem jargão ("cadastro fiscal" sozinho não
+                         diz nada) e sem listar travas que não existem. -->
+                    <strong>Falta uma resposta: qual documento você tem?</strong>
+                    Sem ela, você não consegue publicar anúncio novo nem ligar o envio pelos Correios.
+                    <template v-if="graceAteTexto">
+                        Seus anúncios atuais continuam no ar e você tem até <strong>{{ graceAteTexto }}</strong> para responder.
+                    </template>
+                    <template v-else>
+                        É só marcar uma das opções abaixo — "Nenhum" também vale.
+                    </template>
                 </n-alert>
                 <div class="grupo-campo-titulo sem-topo">Qual destes você tem?</div>
                 <CadastroFiscalForm

@@ -23,6 +23,7 @@
                 round
                 :size="30"
                 :src="contextoAvatarUrl ?? undefined"
+                object-fit="cover"
                 :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'"
               >
                 <!-- Slot só sem imagem: no Naive o slot de texto vence o src. -->
@@ -220,7 +221,7 @@
     <n-drawer v-model:show="showContextoDrawer" placement="left" :width="300">
       <n-drawer-content title="Quem está usando?" closable>
         <div class="contexto-atual">
-          <n-avatar round :size="72" :src="contextoAvatarUrl ?? undefined" :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'">
+          <n-avatar round :size="72" :src="contextoAvatarUrl ?? undefined" object-fit="cover" :class="grupoContexto ? 'contexto-avatar-grupo' : 'contexto-avatar-pessoal'">
             <template v-if="!contextoAvatarUrl">{{ contextoInicial }}</template>
           </n-avatar>
           <div class="contexto-atual-nome">{{ grupoContexto?.nome ?? nomePessoa }}</div>
@@ -231,7 +232,7 @@
 
         <div class="contexto-lista">
           <button class="contexto-opcao" :class="{ ativa: !grupoContexto }" @click="trocarContexto(null)">
-            <n-avatar round :size="34" :src="authStore.user?.avatar_url ?? undefined" class="contexto-avatar-pessoal">
+            <n-avatar round :size="34" :src="authStore.user?.avatar_url ?? undefined" object-fit="cover" class="contexto-avatar-pessoal">
               <template v-if="!authStore.user?.avatar_url">{{ inicialDe(authStore.user?.nome || authStore.user?.username_slug || authStore.user?.email) }}</template>
             </n-avatar>
             <span class="contexto-opcao-nome">{{ nomePessoa }}</span>
@@ -247,7 +248,7 @@
               :class="{ ativa: grupoContexto?.id === g.id }"
               @click="trocarContexto(g)"
             >
-              <n-avatar round :size="34" :src="g.logo_url ?? undefined" class="contexto-avatar-grupo">
+              <n-avatar round :size="34" :src="g.logo_url ?? undefined" object-fit="cover" class="contexto-avatar-grupo">
                 <template v-if="!g.logo_url">{{ inicialDe(g.nome) }}</template>
               </n-avatar>
               <span class="contexto-opcao-nome">{{ g.nome || 'Grupo sem nome' }}</span>

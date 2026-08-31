@@ -33,9 +33,9 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.confirmarPagamentoCompra = exports.baixarQrCodeRepasse = exports.baixarComprovanteRepasse = exports.meusRepasses = exports.rejeitarComprovanteRepasse = exports.confirmarGrupoRepasse = exports.enviarComprovanteRepasse = exports.pagarGrupoRepasse = exports.listGrupoRepasses = exports.getGrupoRepassePendencias = exports.baixarQrCodeCompra = exports.baixarComprovanteCompra = exports.enviarComprovanteCompra = exports.recusarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.setPlataformaComissao = exports.getPlataformaComissao = exports.pagarRepasse = exports.listRepasses = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.simularPagamento = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.contestarReembolsoCompra = exports.confirmarReembolsoCompra = exports.baixarComprovanteReembolso = exports.enviarComprovanteReembolso = exports.baixarComprovanteFrete = exports.enviarComprovanteFrete = exports.entregarCompra = exports.conferirCompra = void 0;
-exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.purgeVendedorAutorizacaoDocs = exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = void 0;
+exports.entregarCompra = exports.conferirCompra = exports.confirmarPagamentoCompra = exports.baixarQrCodeRepasse = exports.baixarComprovanteRepasse = exports.meusRepasses = exports.rejeitarComprovanteRepasse = exports.confirmarGrupoRepasse = exports.enviarComprovanteRepasse = exports.pagarGrupoRepasse = exports.listGrupoRepasses = exports.getGrupoRepassePendencias = exports.baixarQrCodeCompra = exports.baixarComprovanteCompra = exports.enviarComprovanteCompra = exports.recusarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.pagarRepasse = exports.listRepasses = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.simularPagamento = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.updateProduto = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.reactivateVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.reactivateSementesAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.efiPixWebhook = exports.getPagamentoStatus = exports.streamEvents = exports.countMensagens = exports.marcarConversaLida = exports.enviarMensagem = exports.listMensagens = exports.deletarMensagem = exports.getOrCreateConversaComVendedor = exports.listConversas = exports.getOrCreateConversa = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.contestarReembolsoCompra = exports.confirmarReembolsoCompra = exports.baixarComprovanteReembolso = exports.enviarComprovanteReembolso = exports.baixarComprovanteFrete = exports.enviarComprovanteFrete = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.reactivateGrupoVendedorAutorizacao = exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -51,7 +51,6 @@ const sementesAutorizacaoService_1 = require("../services/marketplace/sementesAu
 const vendedorAutorizacaoService_1 = require("../services/marketplace/vendedorAutorizacaoService");
 const grupoVendedorAutorizacaoService_1 = require("../services/marketplace/grupoVendedorAutorizacaoService");
 const grupoRepasseService_1 = require("../services/marketplace/grupoRepasseService");
-const plataformaComissaoService_1 = require("../services/marketplace/plataformaComissaoService");
 const repasseService_1 = require("../services/marketplace/repasseService");
 const freteService_1 = require("../services/marketplace/freteService");
 const denunciaService_1 = require("../services/social/denunciaService");
@@ -123,9 +122,7 @@ const createProduto = async (req, res) => {
             largura_cm: b.largura_cm ?? null,
             comprimento_cm: b.comprimento_cm ?? null,
             imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
-            plantio_id: b.plantio_id ?? null,
-            colheita_id: b.colheita_id ?? null,
-            processamento_id: b.processamento_id ?? null,
+            atividade_id: b.atividade_id ?? null,
             unidades_tipo,
         }, grupoId));
     }
@@ -434,6 +431,7 @@ const pagarRepasse = async (req, res) => {
             favorecido_tipo: b.favorecido_tipo,
             favorecido_id: typeof b.favorecido_id === 'string' ? b.favorecido_id : null,
             automatico: b.automatico === true,
+            e2e_id: typeof b.e2e_id === 'string' && b.e2e_id.trim() ? b.e2e_id.trim() : null,
             observacao: typeof b.observacao === 'string' ? b.observacao : null,
         }));
     }
@@ -442,32 +440,6 @@ const pagarRepasse = async (req, res) => {
     }
 };
 exports.pagarRepasse = pagarRepasse;
-// ── Comissão da plataforma (admin financeiro) ───────────────────────────────
-/** % vigente + histórico. Rota gated por requireGrant('financeiro','gerenciar'). */
-const getPlataformaComissao = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        res.json(await plataformaComissaoService_1.PlataformaComissaoService.get());
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.getPlataformaComissao = getPlataformaComissao;
-const setPlataformaComissao = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        res.json(await plataformaComissaoService_1.PlataformaComissaoService.set(userId, Number(req.body?.percentual_plataforma)));
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.setPlataformaComissao = setPlataformaComissao;
 // ── Persistent shopping cart (distinct from `createCarrinho`, which is the
 // checkout-from-cart bulk-order endpoint). These four operate on
 // `carrinho_item` so the cart survives reloads / re-logins.
@@ -1608,6 +1580,19 @@ const revokeSementesAutorizacao = async (req, res) => {
     }
 };
 exports.revokeSementesAutorizacao = revokeSementesAutorizacao;
+/** Moderador reverte uma revogação de sementes (revogada → aprovada), com motivo. */
+const reactivateSementesAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await sementesAutorizacaoService_1.SementesAutorizacaoService.reactivate(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.reactivateSementesAutorizacao = reactivateSementesAutorizacao;
 // ── Vendedor — fila de aprovação manual (Tier 0 do onboarding) ─────────────
 /** Submete a solicitação de cadastro de vendedor com documentos anexados. */
 const requestVendedorAutorizacao = async (req, res) => {
@@ -1702,6 +1687,19 @@ const revokeVendedorAutorizacao = async (req, res) => {
     }
 };
 exports.revokeVendedorAutorizacao = revokeVendedorAutorizacao;
+/** Moderador reverte uma revogação (revogada → aprovada), com motivo. */
+const reactivateVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.reactivate(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.reactivateVendedorAutorizacao = reactivateVendedorAutorizacao;
 // ── Grupo vendedor — autorização de venda do GRUPO (dono solicita, admin
 // aprova). Mesmo ciclo da fila pessoal acima; as duas se compõem. ───────────
 /** Dono do grupo solicita a autorização de venda do grupo. */
@@ -1781,21 +1779,19 @@ const revokeGrupoVendedorAutorizacao = async (req, res) => {
     }
 };
 exports.revokeGrupoVendedorAutorizacao = revokeGrupoVendedorAutorizacao;
-/** LGPD: apaga os documentos de uma solicitação já decidida (mantém o veredito). */
-const purgeVendedorAutorizacaoDocs = async (req, res) => {
+/** Admin reverte uma revogação do grupo (revogada → aprovada), com motivo. */
+const reactivateGrupoVendedorAutorizacao = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await vendedorAutorizacaoService_1.VendedorAutorizacaoService.purgeDocumentos(req.params.autorizacaoId, userId));
+        res.json(await grupoVendedorAutorizacaoService_1.GrupoVendedorAutorizacaoService.reactivate(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
-exports.purgeVendedorAutorizacaoDocs = purgeVendedorAutorizacaoDocs;
-// ── Denúncias de produto ───────────────────────────────────────────────────
-/** Anyone signed in can file a denúncia (one per produto). */
+exports.reactivateGrupoVendedorAutorizacao = reactivateGrupoVendedorAutorizacao;
 const fileDenunciaProduto = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -1833,7 +1829,7 @@ const reviewDenuncia = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await denunciaService_1.DenunciaService.review(req.params.denunciaId, userId, req.body?.status, req.body?.action_taken ?? null));
+        res.json(await denunciaService_1.DenunciaService.review(req.params.denunciaId, userId, req.body?.status, req.body?.action_taken ?? null, req.body?.nota ?? null));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

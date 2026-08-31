@@ -209,6 +209,24 @@ describe('gate em marcarEntregue — perfil × frete × solicitada', () => {
         expect(dto.status).toBe('entregue');
     });
 
+    it('venda antiga SEM snapshot (NULL) não é informal: preenche com o perfil atual do emitente e trava', async () => {
+        await setPerfil(vendedor.id, 'obrigado_sempre');
+        const id = await pedidoPago(await novoProduto());
+        // Simula a venda de antes do sprint fiscal: nenhum snapshot gravado.
+        await prisma.compra.update({ where: { id }, data: { vendedor_perfil_fiscal: null, vendedor_documento: null, vendedor_uf: null } });
+        // Leitura já cura e expõe a exigência.
+        const dto: any = await CompraService.getById(id, vendedor.id);
+        expect(dto.nota_fiscal.exigida).toBe(true);
+        expect(dto.nota_fiscal.motivo).toBe('perfil');
+        const curado = await prisma.compra.findUnique({ where: { id }, select: { vendedor_perfil_fiscal: true, vendedor_documento: true } });
+        expect(curado).toEqual({ vendedor_perfil_fiscal: 'obrigado_sempre', vendedor_documento: CNPJ_OK });
+        // E a baixa trava até a nota — mesmo partindo de NULL direto no gate.
+        await prisma.compra.update({ where: { id }, data: { vendedor_perfil_fiscal: null } });
+        await expect(CompraService.marcarEntregue(id, vendedor.id)).rejects.toThrow(/antes de marcar como entregue/);
+        await CompraService.anexarNotaFiscal(id, vendedor.id, { chave: chave() });
+        expect(((await CompraService.marcarEntregue(id, vendedor.id)) as any).status).toBe('entregue');
+    });
+
     it('CNPJ: trava em retirada até anexar; mensagem de entregue', async () => {
         await setPerfil(vendedor.id, 'obrigado_sempre');
         const id = await pedidoPago(await novoProduto());

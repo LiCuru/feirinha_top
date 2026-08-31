@@ -264,15 +264,15 @@ export class ZarcService {
     }
 
     /**
-     * Assess an existing plantio. Pulls the crop code from its espécie, the
-     * coordinate and soil class from its linked localização, and the date from
-     * data_plantio. Returns a `reason` (never throws for missing inputs).
+     * Assess an existing atividade de plantio. Pulls the crop code from its
+     * espécie, the coordinate and soil class from its linked localização, and
+     * the date from `data`. Returns a `reason` (never throws for missing inputs).
      */
-    static async assessPlantio(plantioId: string): Promise<ZarcAssessment> {
-        const plantio = await prisma.plantio.findUnique({
-            where: { id: plantioId },
+    static async assessAtividade(atividadeId: string): Promise<ZarcAssessment> {
+        const plantio = await prisma.atividade.findUnique({
+            where: { id: atividadeId },
             select: {
-                data_plantio: true,
+                data: true,
                 especie: { select: { zarc_crop_code: true } },
                 localizacao: {
                     select: {
@@ -283,25 +283,25 @@ export class ZarcService {
                 },
             },
         });
-        if (!plantio) throw new NotFoundError('Plantio');
+        if (!plantio) throw new NotFoundError('Atividade');
 
         const loc = plantio.localizacao;
         if (!loc || loc.latitude == null || loc.longitude == null) {
             return this.assess({
-                zarcCropCode: plantio.especie.zarc_crop_code,
+                zarcCropCode: plantio.especie?.zarc_crop_code ?? null,
                 latitude: 0,
                 longitude: 0,
                 soloTextural: null,
-                dataPlantio: plantio.data_plantio,
+                dataPlantio: plantio.data,
             });
         }
 
         return this.assess({
-            zarcCropCode: plantio.especie.zarc_crop_code,
+            zarcCropCode: plantio.especie?.zarc_crop_code ?? null,
             latitude: Number(loc.latitude),
             longitude: Number(loc.longitude),
             soloTextural: loc.solo?.zarc_solo_tipo ?? null,
-            dataPlantio: plantio.data_plantio,
+            dataPlantio: plantio.data,
         });
     }
 

@@ -218,6 +218,11 @@ export class GeographicThreatDetector {
   /**
    * Get location from IP address (simplified)
    */
+  /** Localidade aproximada por prefixo de IP (tabela interna; sem GeoIP de verdade). */
+  static localidadeDoIP(ip: string): { country: string; city?: string } | null {
+    return this.getLocationFromIP(ip);
+  }
+
   private static getLocationFromIP(
     ip: string
   ): { country: string; city?: string } | null {

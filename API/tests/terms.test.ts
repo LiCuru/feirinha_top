@@ -13,6 +13,10 @@ const DEVICE_HEADER = JSON.stringify({
   pixel_ratio: 1,
 });
 
+// Publicação exige DOC_MIN_CHARS (200) — um ToS real tem parágrafos. Os
+// textos dos testes continuam curtos e legíveis; `longo` só completa o mínimo.
+function longo(t: string): string { return t + ' ' + 'Lorem ipsum dolor sit amet. '.repeat(10); }
+
 describe('Terms of Use & Privacy Policy Endpoints', () => {
   let testData: any;
   let sessionToken: string;
@@ -475,7 +479,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
   describe('POST /admin/terms/termos', () => {
     it('returns 401 without auth', async () => {
-      await request(app).post('/admin/terms/termos').send({ text: 'T' }).expect(401);
+      await request(app).post('/admin/terms/termos').send({ text: longo('T') }).expect(401);
     });
 
     it('returns 403 for non-admin user', async () => {
@@ -483,7 +487,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
         .post('/admin/terms/termos')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
-        .send({ text: 'Termos novos' });
+        .send({ text: longo('Termos novos') });
       expect(res.status).toBe(403);
     });
 
@@ -491,12 +495,12 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       // Service-level test: bypass admin auth by calling TermsService directly.
       const { TermsService } = await import('../src/services/user/termsService');
 
-      const v1 = await TermsService.publishTermos('Versão 1', userId);
+      const v1 = await TermsService.publishTermos(longo('Versão 1'), userId);
       expect(v1.revoked).toBe(false);
       expect(v1.data_limite).toBeNull();
 
       const before = Date.now();
-      const v2 = await TermsService.publishTermos('Versão 2', userId);
+      const v2 = await TermsService.publishTermos(longo('Versão 2'), userId);
       const after = Date.now();
 
       expect(v2.revoked).toBe(false);
@@ -516,8 +520,8 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
     it('publishing new politica auto-revokes previous version with 30-day data_limite', async () => {
       const { TermsService } = await import('../src/services/user/termsService');
 
-      const v1 = await TermsService.publishPolitica('Política 1', userId);
-      const v2 = await TermsService.publishPolitica('Política 2', userId);
+      const v1 = await TermsService.publishPolitica(longo('Política 1'), userId);
+      const v2 = await TermsService.publishPolitica(longo('Política 2'), userId);
       expect(v2.revoked).toBe(false);
 
       const v1Refreshed = await prisma.politicaDePrivacidade.findUnique({ where: { id: v1.id } });
@@ -528,8 +532,8 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
     it('user who signed v1 stays consented during the data_limite grace, becomes required after', async () => {
       const { TermsService } = await import('../src/services/user/termsService');
 
-      const v1 = await TermsService.publishTermos('Versão 1', userId);
-      const politica = await TermsService.publishPolitica('Política', userId);
+      const v1 = await TermsService.publishTermos(longo('Versão 1'), userId);
+      const politica = await TermsService.publishPolitica(longo('Política'), userId);
       // User signs both (so politica side never trips the check)
       await TermsService.signTermos(userId, v1.id);
       await TermsService.signPolitica(userId, politica.id);
@@ -539,7 +543,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       expect(status.consentRequired).toBe(false);
 
       // Admin publishes v2 → v1 auto-revoked with data_limite +30d in the future.
-      await TermsService.publishTermos('Versão 2', userId);
+      await TermsService.publishTermos(longo('Versão 2'), userId);
 
       // Within grace: still consented (v1 valid because data_limite > now).
       status = await TermsService.getUserConsentStatus(userId);
@@ -561,7 +565,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
   describe('POST /admin/terms/politica', () => {
     it('returns 401 without auth', async () => {
-      await request(app).post('/admin/terms/politica').send({ text: 'P' }).expect(401);
+      await request(app).post('/admin/terms/politica').send({ text: longo('P') }).expect(401);
     });
 
     it('returns 403 for non-admin user', async () => {
@@ -569,7 +573,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
         .post('/admin/terms/politica')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
-        .send({ text: 'Política nova' });
+        .send({ text: longo('Política nova') });
       expect(res.status).toBe(403);
     });
   });
@@ -727,7 +731,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
         .post('/admin/terms/termos')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
-        .send({ text: 'Texto novo' });
+        .send({ text: longo('Texto novo') });
       expect(res.status).toBe(403);
     });
 
@@ -738,7 +742,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
         .post('/admin/terms/politica')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
-        .send({ text: 'Política nova' });
+        .send({ text: longo('Política nova') });
       expect(res.status).toBe(403);
     });
 
@@ -749,8 +753,14 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
         .post('/admin/terms/termos')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
-        .send({ text: 'Termos v1' });
+        .send({ text: longo('Termos v1') });
       expect(publishRes.status).toBe(201);
+      // Abaixo do mínimo (DOC_MIN_CHARS): 400, nada publicado.
+      await request(app).post('/admin/terms/termos')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ text: 'curto' })
+        .expect(400);
       expect(publishRes.body).toHaveProperty('id');
 
       const historyRes = await request(app)
@@ -769,7 +779,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
         .post('/admin/terms/politica')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
-        .send({ text: 'Política v1' });
+        .send({ text: longo('Política v1') });
       expect(publishRes.status).toBe(201);
 
       const historyRes = await request(app)
@@ -801,10 +811,10 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       // userId is testUser ("Test User"); testUser2 publishes the second version
       const otherUserId = testData.users[1].id;
 
-      const v1 = await TermsService.publishTermos('Versão 1', userId);
+      const v1 = await TermsService.publishTermos(longo('Versão 1'), userId);
       // small delay to keep created_at ordering deterministic
       await new Promise((r) => setTimeout(r, 5));
-      await TermsService.publishTermos('Versão 2', otherUserId);
+      await TermsService.publishTermos(longo('Versão 2'), otherUserId);
 
       const res = await request(app)
         .get('/admin/terms/termos/history')
@@ -814,8 +824,8 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
       expect(res.body).toHaveLength(2);
       // newest-first
-      expect(res.body[0].text).toBe('Versão 2');
-      expect(res.body[1].text).toBe('Versão 1');
+      expect(res.body[0].text).toBe(longo('Versão 2'));
+      expect(res.body[1].text).toBe(longo('Versão 1'));
 
       // Creator is flattened to { id, email, nome }
       expect(res.body[0].creator).toMatchObject({
@@ -852,9 +862,9 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
     it('returns versions newest-first with creator + revoker metadata', async () => {
       const { TermsService } = await import('../src/services/user/termsService');
 
-      const v1 = await TermsService.publishPolitica('Política 1', userId);
+      const v1 = await TermsService.publishPolitica(longo('Política 1'), userId);
       await new Promise((r) => setTimeout(r, 5));
-      await TermsService.publishPolitica('Política 2', userId);
+      await TermsService.publishPolitica(longo('Política 2'), userId);
 
       const res = await request(app)
         .get('/admin/terms/politica/history')
@@ -863,7 +873,7 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
         .expect(200);
 
       expect(res.body).toHaveLength(2);
-      expect(res.body[0].text).toBe('Política 2');
+      expect(res.body[0].text).toBe(longo('Política 2'));
       expect(res.body[0].revoked).toBe(false);
       expect(res.body[0].revoker).toBeNull();
 

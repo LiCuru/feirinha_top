@@ -191,6 +191,7 @@ class DeviceSecurityService {
                 risk_score: input.riskScore ?? null,
                 reason: input.reason ?? null,
                 auto_action_taken: input.autoActionTaken ?? null,
+                details: (input.details ?? undefined),
                 reviewed_by: input.reviewedBy ?? null,
                 reviewed_at: input.reviewedAt ?? null,
             },

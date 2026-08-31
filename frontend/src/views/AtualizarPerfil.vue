@@ -68,7 +68,7 @@
                 :bio="bioInput"
                 :editavel="true"
                 :salvando="identidadeSaving"
-                slug-hint="URL pública: feirinhadesementes.com/<seu-slug>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
+                slug-hint="URL pública: feirinhatop.com/<seu-slug>. Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
                 com-contatos
                 :whatsapps="whatsappsHeader"
                 :redes-sociais="sociaisHeader"
@@ -283,6 +283,28 @@
                         </n-button>
                     </div>
                 </n-space>
+            </n-card>
+        </div>
+
+        <!--
+          ── Assinatura ──
+          A mensalidade de quem vende (D40: sem comissão por venda). Seção
+          sempre presente, espelho da do grupo: a pessoa vê a situação, paga o
+          Pix e anexa o comprovante; o admin financeiro confirma em /financeiro.
+          Grupo tem a dele nos dados do grupo (nunca misturada com a da pessoa).
+        -->
+        <div class='container'>
+            <h2 class="subtitulo">Assinatura</h2>
+        </div>
+        <div class='container'>
+            <n-card class="perfil-card" size="small">
+                <p class="campo-explicacao" style="margin-top: 0;">
+                    Vender na Feirinha custa uma mensalidade fixa — sem comissão sobre as
+                    vendas. Pague por Pix e anexe o comprovante; a plataforma confere e
+                    avisa aqui.
+                </p>
+                <AssinaturaSituacao v-if="assinaturaPessoa" :dto="assinaturaPessoa" @enviado="carregarAssinaturaPessoa" />
+                <p v-else class="campo-explicacao">Carregando a situação da assinatura…</p>
             </n-card>
         </div>
 
@@ -877,6 +899,7 @@ import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
+import AssinaturaSituacao, { type AssinaturaResumo } from '../components/AssinaturaSituacao.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
@@ -1095,6 +1118,16 @@ const vendedorStatusTexto = computed(() => {
   }
   return 'Vender exige aprovação da moderação. Ligue para enviar seu pedido.'
 })
+
+// ── Assinatura (mensalidade de quem vende) ───────────────────────────────────
+const assinaturaPessoa = ref<AssinaturaResumo | null>(null)
+async function carregarAssinaturaPessoa() {
+  try {
+    const r = await api.get('/auth/assinatura/minha')
+    if (r.ok) assinaturaPessoa.value = (await r.json())?.pessoa ?? null
+  } catch { /* sem rede: a caixa fica em "carregando" */ }
+}
+void carregarAssinaturaPessoa()
 
 async function carregarTierVendedor() {
   try {

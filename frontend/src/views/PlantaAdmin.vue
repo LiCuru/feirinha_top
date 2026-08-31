@@ -118,7 +118,8 @@
         <template v-else>
           <n-empty v-if="history.length === 0" description="Nenhuma unificação registrada" />
           <n-space v-else vertical size="small">
-            <n-card v-for="u in history" :key="u.id" size="small" :bordered="true">
+            <n-input v-model:value="historyFiltro" size="small" clearable placeholder="Filtrar por nome científico" />
+            <n-card v-for="u in historyFiltrado" :key="u.id" size="small" :bordered="true">
               <n-space justify="space-between" align="start" style="flex-wrap: wrap; gap: 12px;">
                 <div style="flex: 1; min-width: 220px;">
                   <div class="chip-primary">
@@ -156,6 +157,7 @@
                   reativa no catálogo. Continuar?
                 </n-popconfirm>
               </n-space>
+          <n-button v-if="historyHasMore" size="small" tertiary block style="margin-top: 8px;" :loading="historyLoading" @click="loadHistory(true)">Carregar mais</n-button>
             </n-card>
           </n-space>
         </template>
@@ -226,9 +228,11 @@ async function runSearch(p: PickerState, q: string) {
   p.loading = true
   try {
     const res = await api.get(`/auth/especies/search?q=${encodeURIComponent(term)}`)
-    p.results = res.ok ? await res.json() : []
+    if (!res.ok) { p.results = []; message.error(`Falha ao buscar espécies (HTTP ${res.status})`); return }
+    p.results = await res.json()
   } catch {
     p.results = []
+    message.error('Erro de conexão ao buscar espécies')
   } finally {
     p.loading = false
   }
@@ -277,6 +281,12 @@ async function confirmMerge() {
 // ── Histórico ──
 const history = ref<Unificacao[]>([])
 const historyLoading = ref(true)
+const historyFiltro = ref('')
+const historyFiltrado = computed(() => {
+  const q = historyFiltro.value.trim().toLowerCase()
+  if (!q) return history.value
+  return history.value.filter((u) => (u.nome_cientifico_duplicado ?? '').toLowerCase().includes(q) || (u.nome_cientifico_canonico ?? '').toLowerCase().includes(q))
+})
 const undoingId = ref<string | null>(null)
 
 async function confirmUndo(u: Unificacao) {
@@ -302,13 +312,19 @@ function formatDate(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('pt-BR')
 }
 
-async function loadHistory() {
+const HISTORY_PAGE = 30
+const historyHasMore = ref(false)
+async function loadHistory(append = false) {
   historyLoading.value = true
   try {
-    const res = await api.get('/admin/especies/unificacoes')
-    history.value = res.ok ? await res.json() : []
+    const offset = append ? history.value.length : 0
+    const res = await api.get(`/admin/especies/unificacoes?limit=${HISTORY_PAGE}&offset=${offset}`)
+    if (!res.ok) { message.error(`Falha ao carregar histórico (HTTP ${res.status})`); return }
+    const page: Unificacao[] = await res.json()
+    history.value = append ? [...history.value, ...page] : page
+    historyHasMore.value = page.length === HISTORY_PAGE
   } catch {
-    history.value = []
+    message.error('Erro de conexão ao carregar histórico')
   } finally {
     historyLoading.value = false
   }

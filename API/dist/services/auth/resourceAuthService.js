@@ -15,23 +15,11 @@ const AUTH_SELECT = {
 };
 const toAuthRow = (r) => r ? { created_by: r.created_by, visibility: r.visibility, grupo_id: r.grupo_id, denouncedCount: r.denuncias.length } : null;
 const RESOURCES = {
-    plantio: {
-        label: 'Plantio',
-        manageError: 'Você não tem permissão para gerenciar este plantio',
-        viewError: 'Você não tem acesso a este plantio',
-        fetch: (id) => prismaClient_1.prisma.plantio.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
-    },
-    colheita: {
-        label: 'Colheita',
-        manageError: 'Você não tem permissão para gerenciar esta colheita',
-        viewError: 'Você não tem acesso a esta colheita',
-        fetch: (id) => prismaClient_1.prisma.colheita.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
-    },
-    processamento: {
-        label: 'Processamento',
-        manageError: 'Você não tem permissão para gerenciar este processamento',
-        viewError: 'Você não tem acesso a este processamento',
-        fetch: (id) => prismaClient_1.prisma.processamento.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
+    atividade: {
+        label: 'Atividade',
+        manageError: 'Você não tem permissão para gerenciar esta atividade',
+        viewError: 'Você não tem acesso a esta atividade',
+        fetch: (id) => prismaClient_1.prisma.atividade.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
     },
     planta: {
         label: 'Planta',
@@ -81,7 +69,7 @@ class ResourceAuthService {
      * `userId: null` = visitante deslogado (vitrine pública). Para ele só o
      * degrau super_public abre — sem dono, sem admin, sem grupo, sem amizade —
      * e conteúdo denunciado continua escondido. É o que permite os links de
-     * proveniência (plantio/colheita/processamento) dos anúncios, promovidos a
+     * proveniência (atividade) dos anúncios, promovidos a
      * super_public ao vincular, abrirem na área deslogada.
      */
     static async canViewRow(userId, row) {

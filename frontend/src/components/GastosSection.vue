@@ -196,7 +196,7 @@ interface Gasto {
 }
 
 const props = withDefaults(defineProps<{
-    tipo: 'plantio' | 'colheita' | 'processamento' | 'planta'
+    tipo: 'atividade' | 'planta'
     alvoId: string
     title?: string
 }>(), { title: 'Gastos' })
@@ -207,9 +207,7 @@ const message = useMessage()
 
 // Route segment for each target type.
 const SEGMENT: Record<string, string> = {
-    plantio: 'plantios',
-    colheita: 'colheitas',
-    processamento: 'processamentos',
+    atividade: 'atividades',
     planta: 'plantas',
 }
 const baseUrl = computed(() => `/auth/${SEGMENT[props.tipo]}/${props.alvoId}/gastos`)
@@ -225,9 +223,12 @@ const expanded = ref(true) // whole list collapses under the header
 // panel — the daterange's selecting-state machine collapsed both ends onto the
 // first picked date. Mirrors GastosResumo.vue.
 type Preset = '7' | '30' | 'all' | 'custom'
-const preset = ref<Preset>('all')
-const fromDate = ref<number | null>(null)
-const toDate = ref<number | null>(null)
+// Default: os últimos 7 dias já selecionados — 'Tudo' continua a um toque.
+const preset = ref<Preset>('7')
+const _fim7 = new Date(); _fim7.setHours(0, 0, 0, 0)
+const _ini7 = new Date(); _ini7.setHours(0, 0, 0, 0); _ini7.setDate(_ini7.getDate() - 6)
+const fromDate = ref<number | null>(_ini7.getTime())
+const toDate = ref<number | null>(_fim7.getTime())
 const filteredGastos = computed(() => {
     if (fromDate.value == null && toDate.value == null) return gastos.value
     // Inclusive day bounds: Início at 00:00, Fim at 23:59:59.999.
@@ -294,7 +295,7 @@ function openAdd() {
 // Epoch ms of the day named by an ISO date string, in LOCAL time — Date.parse
 // would read "YYYY-MM-DD..." as UTC midnight, showing the previous day in UTC-3.
 function dateMs(d: string): number {
-    const [y, m, day] = d.slice(0, 10).split('-').map(Number)
+    const [y = 0, m = 1, day = 1] = d.slice(0, 10).split('-').map(Number)
     return new Date(y, m - 1, day).getTime()
 }
 

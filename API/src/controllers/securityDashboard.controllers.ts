@@ -25,63 +25,6 @@ function optionalInt(raw: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-export const getSystemOverview = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const days = parseDays(req.query.days, 30);
-    const data = await SecurityDashboardService.getSystemOverview({ days });
-    res.json(data);
-  } catch (e) {
-    console.error('[securityDashboard] getSystemOverview:', e);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-};
-
-export const getTopRiskUsers = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const days  = parseDays(req.query.days, 30);
-    const limit = parseLimit(req.query.limit, 20);
-    const data = await SecurityDashboardService.getTopRiskUsers({ days }, limit);
-    res.json(data);
-  } catch (e) {
-    console.error('[securityDashboard] getTopRiskUsers:', e);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-};
-
-export const getLoginTimeline = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const days = parseDays(req.query.days, 30);
-    const data = await SecurityDashboardService.getLoginTimeline({ days });
-    res.json(data);
-  } catch (e) {
-    console.error('[securityDashboard] getLoginTimeline:', e);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-};
-
-export const getSuspiciousTimeline = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const days = parseDays(req.query.days, 30);
-    const data = await SecurityDashboardService.getSuspiciousActivityTimeline({ days });
-    res.json(data);
-  } catch (e) {
-    console.error('[securityDashboard] getSuspiciousTimeline:', e);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-};
-
-export const getRecentlyRevokedSessions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const days  = parseDays(req.query.days, 30);
-    const limit = parseLimit(req.query.limit, 50);
-    const data = await SecurityDashboardService.getRecentlyRevokedSessions({ days }, limit);
-    res.json(data);
-  } catch (e) {
-    console.error('[securityDashboard] getRecentlyRevokedSessions:', e);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-};
-
 export const getActiveLockouts = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const data = await SecurityDashboardService.getActiveLockouts();
@@ -299,22 +242,6 @@ export const getAutoActionTypeSuggestions = async (req: AuthenticatedRequest, re
     res.json(data);
   } catch (e) {
     console.error('[securityDashboard] getAutoActionTypeSuggestions:', e);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-};
-
-export const getUserSecurityProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { usuarioId } = req.params;
-    const days = parseDays(req.query.days, 30);
-    const data = await SecurityDashboardService.getUserSecurityProfile(usuarioId, days);
-    res.json(data);
-  } catch (e: any) {
-    if (e?.name === 'NotFoundError' || e?.code === 'P2025') {
-      res.status(404).json({ error: 'Usuário não encontrado' });
-      return;
-    }
-    console.error('[securityDashboard] getUserSecurityProfile:', e);
     res.status(500).json({ error: 'Erro interno do servidor' });
   }
 };

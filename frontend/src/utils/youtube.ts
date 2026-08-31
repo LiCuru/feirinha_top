@@ -10,7 +10,7 @@ export function youtubeVideoId(url: string | null | undefined): string | null {
   const m = url.match(
     /(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/,
   )
-  return m ? m[1] : null
+  return m?.[1] ?? null
 }
 
 /** True when the string is a recognizable YouTube video URL. */

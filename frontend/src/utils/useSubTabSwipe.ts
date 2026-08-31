@@ -53,8 +53,10 @@ export function useSubTabSwipe(opts: UseSubTabSwipeOptions): void {
     }
 
     function onStart(e: TouchEvent): void {
-        startX = e.touches[0].clientX
-        startY = e.touches[0].clientY
+        const t = e.touches[0]
+        if (!t) return
+        startX = t.clientX
+        startY = t.clientY
         const target = e.target as Element
         blocked =
             hasHorizontalScroll(target) ||
@@ -64,8 +66,10 @@ export function useSubTabSwipe(opts: UseSubTabSwipeOptions): void {
 
     function onEnd(e: TouchEvent): void {
         if (blocked) return
-        const dx = e.changedTouches[0].clientX - startX
-        const dy = e.changedTouches[0].clientY - startY
+        const t = e.changedTouches[0]
+        if (!t) return
+        const dx = t.clientX - startX
+        const dy = t.clientY - startY
         if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
 
         const subViews = opts.subViews()
@@ -73,8 +77,8 @@ export function useSubTabSwipe(opts: UseSubTabSwipeOptions): void {
         if (idx === -1) return
 
         let next: string | null = null
-        if (dx < 0 && idx < subViews.length - 1) next = subViews[idx + 1]
-        else if (dx > 0 && idx > 0) next = subViews[idx - 1]
+        if (dx < 0 && idx < subViews.length - 1) next = subViews[idx + 1] ?? null
+        else if (dx > 0 && idx > 0) next = subViews[idx - 1] ?? null
         if (!next) return
 
         // Consume the gesture — stop it from bubbling up to TopMenu's

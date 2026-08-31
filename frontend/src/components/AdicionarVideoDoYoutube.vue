@@ -1,5 +1,5 @@
 <!--
-  "Add a YouTube video" control for a plantio/colheita/processamento.
+  "Add a YouTube video" control for an atividade (plantio / colheita / fabricação).
 
   Clicking reveals an input to paste a link. On submit it creates a video-backed
   `imagem` row (POST /imagens/video) and attaches it to the post via `attachUrl`
@@ -54,7 +54,7 @@ import { api } from '../utils/api'
 import { isYoutubeUrl } from '../utils/youtube'
 
 const props = defineProps<{
-  /** Endpoint that links an imagem_id to the post, e.g. /auth/plantios/<id>/imagens */
+  /** Endpoint that links an imagem_id to the post, e.g. /auth/atividades/<id>/imagens */
   attachUrl: string
   disabled?: boolean
 }>()

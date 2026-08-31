@@ -32,7 +32,7 @@ function getSmtpTransport() {
     });
 }
 function getFrom() {
-    return process.env.SMTP_FROM || 'Feirinha Top <noreply@feirinhadesementes.com>';
+    return process.env.SMTP_FROM || 'Feirinha Top <noreply@feirinhatop.com>';
 }
 /**
  * Sends an email using Resend if RESEND_API_KEY is set, otherwise falls back

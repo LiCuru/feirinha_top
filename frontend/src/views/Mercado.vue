@@ -10,79 +10,12 @@
       -->
 
       <!-- ══════════════ COMPRAR ══════════════ -->
-      <!-- A vitrine é da PESSOA: o carrinho e o Pix são dela. Sob a lente o
-           modo Comprar vira "Compras do grupo" — a lista das compras feitas EM
-           NOME do grupo (CNPJ), visível para quem tem compras/visualizar, com
-           a porta trancada explicada para quem não tem. Comprar em nome do
-           grupo é um ato explícito no checkout pessoal ("Comprar como"), nunca
-           herdado da lente — por isso a vitrine aqui aponta de volta para a
-           pessoa. -->
-      <template v-if="modo === 'comprar' && grupoContexto">
-        <div class="container">
-          <TituloSticky texto="Compras do grupo" />
-          <AcessoTag :nivel="acessoDe('compras')" :sem-acesso="semAcessoCompras" />
-          <n-alert type="info" :show-icon="false" style="margin-top: 8px;">
-            Para comprar, saia da lente: a vitrine e o carrinho são seus. No
-            fechar do pedido você escolhe "Comprar como {{ grupoContexto.nome }}".
-            <n-button size="tiny" tertiary style="margin-left: 6px;" @click="comprarComoEu">Comprar como {{ authStore.user?.nome?.split(' ')[0] || 'você' }}</n-button>
-          </n-alert>
-          <GrupoAcessoPainel v-if="semAcessoCompras" funcionalidade="compras" titulo="Compras do grupo" />
-          <template v-else>
-            <n-spin v-if="loadingPedidos" />
-            <n-empty v-else-if="compras.length === 0" description="O grupo ainda não fez nenhuma compra em seu nome" />
-            <div v-else class="lista">
-              <div
-                v-for="c in compras"
-                :key="c.id"
-                class="batch-card"
-                :class="{ aberto: comprasExpandidas[c.id] }"
-              >
-                <div
-                  class="batch-header"
-                  role="button"
-                  tabindex="0"
-                  :aria-expanded="!!comprasExpandidas[c.id]"
-                  @click="toggleCompra(c.id)"
-                  @keydown.enter.prevent="toggleCompra(c.id)"
-                  @keydown.space.prevent="toggleCompra(c.id)"
-                >
-                  <div class="pedido-topo">
-                    <span class="pedido-titulo">{{ nomeVendedorCompra(c) }}</span>
-                    <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c) }}</n-tag>
-                  </div>
-                  <div class="pedido-sub">
-                    {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
-                    {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
-                    <span v-if="c.comprador_grupo?.por"> · por {{ c.comprador_grupo.por }}</span>
-                    <span class="batch-chevron">{{ comprasExpandidas[c.id] ? '▴' : '▾' }}</span>
-                  </div>
-                </div>
-                <div v-if="comprasExpandidas[c.id]" class="batch-body">
-                  <div class="pedido-sub">Vendedor: {{ nomeVendedorCompra(c) }}</div>
-                  <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
-                  <div v-if="c.frete" class="pedido-sub">{{ freteResumo(c) }}</div>
-                  <div v-for="i in c.itens" :key="i.id" class="pedido-sub">
-                    {{ i.quantidade }} × {{ i.titulo ?? 'item' }}<template v-if="i.unidade"> ({{ i.unidade }})</template>
-                  </div>
-                  <!-- Ações do lado comprador (comprovante, contestar, nota):
-                       só com compras/gerenciar; quem só visualiza lê. -->
-                  <NotaFiscalBloco
-                    v-if="c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status) && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.pode_solicitar || !!c.nota_fiscal.solicitada_em)"
-                    :compra-id="c.id"
-                    :dto="c.nota_fiscal"
-                    papel="comprador"
-                    @atualizado="loadMinhasCompras()"
-                  />
-                  <div v-if="acessoDe('compras') !== 'gerenciar'" class="pedido-sub" style="opacity: .75;">
-                    Você pode visualizar esta compra; agir nela (comprovante, contestar, pedir nota) pede <em>compras / gerenciar</em>.
-                  </div>
-                </div>
-              </div>
-            </div>
-          </template>
-        </div>
-      </template>
-      <template v-else-if="modo === 'comprar'">
+      <!-- A vitrine segue a LENTE: sem lente, a pessoa compra em seu nome;
+           sob a lente do grupo, a pessoa compra EM NOME do grupo (CNPJ,
+           endereço do grupo, nota fiscal obrigatória) — sem perguntar "como
+           quem". As abas são as mesmas nos dois casos (Feirinha / Compras);
+           o que muda é de quem é o pedido e de quem é a lista. -->
+      <template v-if="modo === 'comprar'">
         <!--
           The 🛒 button used to live here; it moved into TopMenu's icons row
           (alongside chat + notifications) where the CartIcon component now
@@ -214,9 +147,13 @@
         </template>
 
         <div v-else class="container">
-          <TituloSticky texto="Compras feitas" />
-          <n-spin v-if="loadingPedidos" />
-          <n-empty v-else-if="compras.length === 0" description="Você ainda não comprou nada" />
+          <TituloSticky :texto="grupoContexto ? 'Compras do grupo' : 'Compras feitas'" />
+          <!-- Sob a lente a lista é a do GRUPO (compras em nome dele): porta
+               sempre visível, trancada e explicada sem compras/visualizar. -->
+          <AcessoTag v-if="grupoContexto" :nivel="acessoDe('compras')" :sem-acesso="semAcessoCompras" />
+          <GrupoAcessoPainel v-if="semAcessoCompras" funcionalidade="compras" titulo="Compras do grupo" />
+          <n-spin v-else-if="loadingPedidos" />
+          <n-empty v-else-if="compras.length === 0" :description="grupoContexto ? 'O grupo ainda não fez nenhuma compra em seu nome' : 'Você ainda não comprou nada'" />
           <div v-else class="lista">
             <!--
               Each Compra is a "batch": one purchase from one vendor that can
@@ -247,6 +184,8 @@
                 <div class="pedido-sub">
                   {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
                   {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
+                  <!-- Compra do grupo: quem fez a compra em nome dele. -->
+                  <span v-if="c.comprador_grupo?.por"> · por {{ c.comprador_grupo.por }}</span>
                   <span class="batch-chevron">{{ comprasExpandidas[c.id] ? '▴' : '▾' }}</span>
                 </div>
               </div>
@@ -331,6 +270,7 @@
                       Se o valor cair depois, confirme abaixo.
                     </div>
                     <div v-else class="pedido-sub">O vendedor anexou o comprovante acima. O valor já caiu na sua conta?</div>
+                    <template v-if="podeGerenciar('compras')">
                     <n-button
                       size="small"
                       type="primary"
@@ -351,6 +291,7 @@
                     >
                       ❌ Não recebi o reembolso
                     </n-button>
+                    </template>
                   </template>
                   <div v-else class="pedido-sub">
                     Aguardando o vendedor devolver o valor e anexar o comprovante — você recebe um aviso.
@@ -385,10 +326,14 @@
                   <div>O vendedor não encontrou esse pagamento no extrato{{ motivoRecusaTexto(c.pix.comprovante) ? ` (${motivoRecusaTexto(c.pix.comprovante)})` : '' }}.</div>
                   <div>Confira os dados do Pix e envie um comprovante novo em “Pagar com PIX” — sem reenvio em {{ horasRecusa }}h o pedido é cancelado e os itens liberados.</div>
                 </div>
-                <div v-if="c.pix && c.status === 'pending'" class="pedido-acoes" style="justify-content: center;">
+                <!-- Ações do lado comprador (pagar, cancelar, não recebi,
+                     desistir, nota): sob a lente só com compras/gerenciar —
+                     quem só visualiza lê a compra e conversa/vê a linha do
+                     tempo. Sem lente, sempre. -->
+                <div v-if="c.pix && c.status === 'pending' && podeGerenciar('compras')" class="pedido-acoes" style="justify-content: center;">
                   <n-button size="tiny" type="primary" @click="reabrirPix(c)">Pagar com PIX</n-button>
                 </div>
-                <div class="pedido-acoes">
+                <div v-if="podeGerenciar('compras')" class="pedido-acoes">
                   <n-button v-if="['pending'].includes(c.status)" size="tiny" tertiary type="error" @click="cancelar(c)">Cancelar</n-button>
                   <!--
                     "Não recebi" only while the order is entregue *and* the
@@ -418,6 +363,9 @@
                   papel="comprador"
                   @atualizado="(nova: any) => aplicarCompraAtualizada(nova)"
                 />
+                <div v-if="!podeGerenciar('compras')" class="pedido-sub" style="opacity: .75;">
+                  Você pode visualizar esta compra; agir nela (pagar, cancelar, comprovante, contestar) pede <em>compras / gerenciar</em>.
+                </div>
                 <!-- Os dois toques que o comprador mais procura no pedido:
                      falar com quem vende e ver a linha do tempo (mesma do
                      modal dos avisos). Grandes, centralizados, lado a lado. -->
@@ -547,21 +495,6 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <!-- Lente: "Compras do grupo" — as compras feitas EM NOME do grupo
-                 (CNPJ). Porta sempre visível (sem compras/visualizar abre no
-                 painel trancado). Fica na barra do lado Venda porque, sob a
-                 lente, o rodapé "Comprar como eu" sai da lente — sem esta
-                 aba a lista não tinha porta. -->
-            <n-tab-pane v-if="grupoContexto" name="compras-grupo">
-              <template #tab>
-                <n-icon :size="20" title="Compras do grupo" style="vertical-align: middle;">
-                  <!-- Material "store" (prédio com toldo): o grupo como comprador. -->
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M12,18H6V14H12M21,14V12L20,7H4L3,12V14H4V20H14V14H18V20H20V14M20,4H4V6H20V4Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
           </n-tabs>
         </Teleport>
 
@@ -599,7 +532,7 @@
             the seller's own listings: the buy stepper, "avaliar", denúncia and
             "Falar com vendedor" are hidden (you don't buy/rate/report/message
             your own anúncio). Title, price, the seller header and the
-            plantio/colheita/processamento provenance links stay; the listing-
+            atividade (plantio/colheita/fabricação) provenance link stay; the listing-
             management actions live in the card's footer slot. The provenance
             slides navigate to the detail pages exactly like the storefront.
 
@@ -768,6 +701,11 @@
           <div class="entregas-contador">
             <strong>{{ entregas.length }}</strong>
             {{ entregas.length === 1 ? 'entrega pendente' : 'entregas pendentes' }}
+          </div>
+          <!-- Retidos pela nota: fora da fila (a baixa seria recusada), mas
+               ditos — sumir sem explicação faria procurar o pedido. -->
+          <div v-if="entregasAguardandoNota > 0" class="pedido-sub" style="text-align: center; margin-bottom: 10px;">
+            🧾 {{ entregasAguardandoNota }} pedido{{ entregasAguardandoNota === 1 ? '' : 's' }} aguardando nota fiscal para entrar na fila — anexe em <strong>Vendas feitas</strong>.
           </div>
 
           <!-- Mesmo idioma dos chips de status de Vendas feitas: um chip por
@@ -1282,15 +1220,27 @@
                   Terminal states (cancelado / reembolsado) hide the row.
                 -->
                 <div v-if="!['cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)" class="workflow-row" @click.stop>
-                  <n-checkbox
-                    v-for="step in workflowSteps"
-                    :key="step.key"
-                    :checked="isStepDone(c, step.key)"
-                    :disabled="!(isStepActionable(c, step.key) || isStepUndoable(c, step.key)) || acaoVendaPendente === c.id"
-                    @update:checked="(v: boolean) => v ? (step.key === 'entregue' ? abrirIrEntregasModal(c) : pedirAvanco(c, step)) : pedirDesfazer(c)"
-                  >
-                    {{ step.label }}
-                  </n-checkbox>
+                  <template v-for="step in workflowSteps" :key="step.key">
+                    <!-- Nota fiscal, na MESMA fileira dos passos e ANTES de
+                         Entregue (é a ordem real: sem nota, quando exigida, a
+                         entrega nem registra): marcada quando anexada; o toque
+                         abre/fecha o form de anexar (ou trocar) no bloco 🧾
+                         logo abaixo. Nunca "desanexa" — desmarcar só fecha. -->
+                    <n-checkbox
+                      v-if="step.key === 'entregue' && mostraNotaFiscalVendedor(c)"
+                      :checked="c.nota_fiscal!.anexada || !!notaVendaAberta[c.id]"
+                      @update:checked="() => (notaVendaAberta[c.id] = !notaVendaAberta[c.id])"
+                    >
+                      Nota fiscal
+                    </n-checkbox>
+                    <n-checkbox
+                      :checked="isStepDone(c, step.key)"
+                      :disabled="!(isStepActionable(c, step.key) || isStepUndoable(c, step.key)) || acaoVendaPendente === c.id"
+                      @update:checked="(v: boolean) => v ? (step.key === 'entregue' ? abrirIrEntregasModal(c) : pedirAvanco(c, step)) : pedirDesfazer(c)"
+                    >
+                      {{ step.label }}
+                    </n-checkbox>
+                  </template>
                 </div>
 
                 <!--
@@ -1352,11 +1302,12 @@
                 <!-- Nota fiscal (vendedor): pendente/anexada + chave/arquivo.
                      Só em pedidos pagos (antes disso não há venda). -->
                 <NotaFiscalBloco
-                  v-if="c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status) && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.vendedor_perfil_fiscal !== 'nao_contribuinte')"
+                  v-if="mostraNotaFiscalVendedor(c)"
                   :compra-id="c.id"
-                  :dto="c.nota_fiscal"
+                  :dto="c.nota_fiscal!"
                   papel="vendedor"
-                  @atualizado="(nova: any) => aplicarCompraAtualizada(nova)"
+                  :form-aberto="!!notaVendaAberta[c.id]"
+                  @atualizado="(nova: any) => { aplicarCompraAtualizada(nova); notaVendaAberta[c.id] = false }"
                 />
                 <!--
                   Modo manual: a venda espera a AÇÃO do vendedor — conferir o
@@ -1439,7 +1390,7 @@
         <button
           class="bottom-action-btn"
           :class="{ active: modo === 'comprar' }"
-          @click="grupoContexto ? comprarComoEu() : setModo('comprar')"
+          @click="setModo('comprar')"
         >
           <!--
             Flying dollar notes — traced from public/icons/flying-money.png
@@ -1453,7 +1404,7 @@
               <path fill="currentColor" fill-rule="evenodd" d="M2.84,1.50 3.05,1.48 3.30,1.69 3.40,2.34 3.77,2.91 6.38,5.04 7.34,6.14 7.52,6.61 7.52,7.27 7.24,8.16 7.27,9.02 8.74,7.12 10.36,5.74 11.86,4.90 12.75,4.57 12.98,4.52 13.36,4.76 19.17,9.87 19.34,10.12 19.22,10.48 18.54,10.78 19.48,11.62 19.52,12.00 19.31,12.21 18.84,12.35 17.58,13.05 16.01,14.39 16.83,13.99 17.67,14.04 18.75,14.51 21.47,16.24 22.12,16.48 23.02,16.38 23.32,16.64 23.32,16.88 22.85,17.67 22.22,18.30 21.47,18.73 20.91,18.87 20.25,18.87 20.55,19.22 20.55,19.45 20.16,19.95 19.69,20.27 19.08,20.51 18.33,20.55 17.25,20.18 17.32,20.72 16.97,20.98 16.17,20.93 15.28,20.51 14.37,19.45 13.69,18.02 13.20,19.08 12.59,19.97 11.72,20.88 10.97,21.45 9.98,21.96 8.77,22.34 7.73,22.48 6.52,22.38 0.82,16.22 1.08,15.82 1.76,15.89 0.68,14.72 0.63,14.44 0.84,14.18 2.62,14.27 3.52,14.04 4.69,13.34 5.32,12.70 5.93,11.81 5.88,11.58 5.25,11.13 4.41,10.95 3.42,10.90 2.20,10.52 1.29,9.75 0.96,9.14 0.91,8.58 1.17,8.37 1.62,8.39 1.05,7.78 0.77,7.22 0.68,6.89 0.73,5.86 1.17,4.99 1.41,4.90 1.80,5.06 1.62,4.41 1.71,3.09 2.23,2.11 2.84,1.50ZM2.77,2.70 2.37,3.56 2.37,4.36 2.70,5.16 3.45,6.05 3.49,6.33 3.38,6.54 3.05,6.63 1.55,5.84 1.43,6.14 1.43,6.80 1.71,7.41 2.25,7.95 3.52,8.60 3.68,9.00 3.38,9.30 1.80,9.19 2.16,9.59 2.81,9.96 3.52,10.15 5.25,10.34 6.38,10.95 6.87,9.89 6.49,9.05 6.49,8.06 6.77,7.17 6.73,6.61 6.14,5.84 3.89,4.05 3.12,3.28 2.77,2.70ZM12.75,5.37 11.79,5.81 12.47,6.02 13.45,6.02 13.57,5.95 13.50,5.88 12.89,5.37 12.75,5.37ZM10.97,6.26 9.52,7.43 8.27,8.91 7.48,10.27 6.40,12.52 5.79,13.31 4.95,14.06 4.85,14.81 4.52,15.61 4.03,16.20 3.45,16.55 5.58,18.87 6.98,18.82 7.50,18.91 8.58,19.29 9.28,19.76 9.94,19.43 10.85,18.56 11.41,17.77 12.49,15.47 13.48,13.92 15.14,12.12 16.48,11.11 16.34,10.41 16.38,9.84 16.85,8.86 16.59,8.60 14.30,6.59 13.50,6.77 12.42,6.77 11.53,6.54 10.97,6.26ZM11.88,9.23 12.70,9.30 13.24,9.94 13.29,10.45 13.10,10.92 12.47,11.37 12.19,11.41 11.58,11.23 11.27,10.92 11.09,10.50 11.18,9.80 11.53,9.40 11.88,9.23ZM17.44,9.35 17.13,9.94 17.16,10.66 18.26,10.08 17.44,9.35ZM12.05,9.96 11.84,10.17 11.84,10.41 12.19,10.66 12.49,10.45 12.54,10.22 12.33,9.96 12.05,9.96ZM9.16,11.16 9.70,11.13 9.89,11.23 10.01,11.62 9.75,11.88 9.09,11.98 8.70,12.33 8.60,12.52 8.65,13.03 8.81,13.20 9.19,13.15 10.03,12.59 10.69,12.30 11.44,12.40 11.84,12.80 11.98,13.12 11.98,13.55 11.70,14.16 12.21,14.67 12.21,14.91 12.05,15.12 11.72,15.16 11.20,14.74 10.78,15.02 10.17,15.12 9.84,15.02 9.54,14.77 9.54,14.44 9.75,14.23 10.41,14.37 10.99,13.92 11.23,13.45 11.23,13.22 11.06,13.05 10.78,13.05 9.19,13.95 8.53,13.90 8.09,13.55 7.85,13.08 7.85,12.38 7.99,12.00 7.76,11.77 7.71,11.53 7.97,11.23 8.20,11.23 8.53,11.46 9.16,11.16ZM17.77,11.18 15.66,12.68 14.65,13.69 14.04,14.48 14.72,14.74 15.40,13.92 16.50,12.91 17.34,12.30 18.42,11.74 17.77,11.18ZM4.03,14.60 3.09,14.93 1.99,15.05 2.86,15.96 3.33,15.77 3.77,15.38 4.05,14.86 4.03,14.60ZM7.38,14.72 7.88,14.74 8.16,14.88 8.46,15.19 8.65,15.66 8.51,16.36 8.25,16.66 7.78,16.90 7.31,16.90 6.89,16.71 6.45,16.03 6.59,15.23 6.94,14.88 7.38,14.72ZM16.92,14.74 15.94,15.35 15.09,15.54 14.34,15.45 13.59,15.12 12.91,16.31 12.94,16.43 13.45,16.62 13.99,17.11 15.16,19.31 15.70,19.90 16.22,20.18 16.38,20.16 15.77,18.84 15.77,18.61 15.98,18.35 16.36,18.40 17.53,19.48 18.00,19.71 18.75,19.80 19.41,19.57 19.62,19.36 18.40,18.23 18.35,17.95 18.47,17.74 18.80,17.65 19.83,18.07 20.86,18.12 21.52,17.88 22.20,17.30 20.77,16.71 17.95,14.93 17.39,14.74 16.92,14.74ZM7.45,15.45 7.24,15.61 7.20,15.94 7.41,16.15 7.64,16.15 7.85,15.98 7.90,15.75 7.69,15.49 7.45,15.45ZM2.25,16.66 6.94,21.73 8.81,21.59 9.98,21.16 10.83,20.65 12.12,19.36 13.15,17.44 13.08,17.27 12.61,17.13 11.51,18.94 10.83,19.66 10.08,20.23 8.91,20.74 7.31,20.93 6.33,20.74 3.02,17.20 2.48,16.66 2.25,16.66ZM6.28,19.57 6.70,20.09 6.89,20.13 8.02,20.18 8.41,20.06 7.22,19.62 6.28,19.57Z" />
             </svg>
           </n-icon>
-          <span>{{ grupoContexto ? 'Comprar como eu' : 'Compra' }}</span>
+          <span>Compra</span>
         </button>
         <!-- Doors visible, locked doors explain themselves: under a grupo
              lens the Venda button is there for every member; without produtos
@@ -1821,31 +1772,18 @@
         </div>
 
         <!--
-          Provenance links — identical UI to the "Vincular produção" modal opened
-          from a card: the same title, the Plantio/Colheita/Processamento rows with
-          a 👁 Ver preview, and the same public-visibility hint. Linking promotes
-          the chosen record to public.
+          Provenance link — identical UI to the "Vincular produção" modal opened
+          from a card: the same title, ONE "Atividade" row (plantio, colheita ou
+          fabricação — the chain shows via the atividade's origem) with a 👁 Ver
+          button, and the same public-visibility hint. Linking promotes the
+          chosen record to public.
         -->
         <div class="vincular-secao-titulo">Vincular produção</div>
         <div class="campo">
-          <label class="campo-label">Plantio</label>
+          <label class="campo-label">Atividade</label>
           <div class="vincular-row">
-            <n-select v-model:value="novoForm.plantio_id" :options="plantioOptions" placeholder="Selecione um plantio seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!novoForm.plantio_id" title="Visualizar este plantio antes de vincular" @click="previewProvenancia('plantio', novoForm.plantio_id)">👁 Ver</n-button>
-          </div>
-        </div>
-        <div class="campo">
-          <label class="campo-label">Colheita</label>
-          <div class="vincular-row">
-            <n-select v-model:value="novoForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!novoForm.colheita_id" title="Visualizar esta colheita antes de vincular" @click="previewProvenancia('colheita', novoForm.colheita_id)">👁 Ver</n-button>
-          </div>
-        </div>
-        <div class="campo">
-          <label class="campo-label">Processamento ou fabricação</label>
-          <div class="vincular-row">
-            <n-select v-model:value="novoForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!novoForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', novoForm.processamento_id)">👁 Ver</n-button>
+            <n-select v-model:value="novoForm.atividade_id" :options="atividadeOptions" placeholder="Selecione um plantio, colheita ou fabricação seu" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!novoForm.atividade_id" title="Ver esta atividade antes de vincular" @click="previewProvenancia(novoForm.atividade_id)">👁 Ver</n-button>
           </div>
         </div>
         <p class="provenancia-hint" style="margin: 20px 0;">
@@ -1982,24 +1920,10 @@
 
         <div class="vincular-secao-titulo">Vincular produção</div>
         <div class="campo">
-          <label class="campo-label">Plantio</label>
+          <label class="campo-label">Atividade</label>
           <div class="vincular-row">
-            <n-select v-model:value="editForm.plantio_id" :options="plantioOptions" placeholder="Selecione um plantio seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!editForm.plantio_id" title="Visualizar este plantio antes de vincular" @click="previewProvenancia('plantio', editForm.plantio_id)">👁 Ver</n-button>
-          </div>
-        </div>
-        <div class="campo">
-          <label class="campo-label">Colheita</label>
-          <div class="vincular-row">
-            <n-select v-model:value="editForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!editForm.colheita_id" title="Visualizar esta colheita antes de vincular" @click="previewProvenancia('colheita', editForm.colheita_id)">👁 Ver</n-button>
-          </div>
-        </div>
-        <div class="campo">
-          <label class="campo-label">Processamento ou fabricação</label>
-          <div class="vincular-row">
-            <n-select v-model:value="editForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!editForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', editForm.processamento_id)">👁 Ver</n-button>
+            <n-select v-model:value="editForm.atividade_id" :options="atividadeOptions" placeholder="Selecione um plantio, colheita ou fabricação seu" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!editForm.atividade_id" title="Ver esta atividade antes de vincular" @click="previewProvenancia(editForm.atividade_id)">👁 Ver</n-button>
           </div>
         </div>
         <p class="provenancia-hint" style="margin: 20px 0;">
@@ -2014,24 +1938,10 @@
       <!-- ══════════════ VINCULAR PLANTIO / COLHEITA (edit existing) ══════════════ -->
       <n-modal v-model:show="showVincularModal" preset="card" title="Vincular produção" style="width: 92vw; max-width: 460px;">
         <div class="campo">
-          <label class="campo-label">Plantio</label>
+          <label class="campo-label">Atividade</label>
           <div class="vincular-row">
-            <n-select v-model:value="vincularForm.plantio_id" :options="plantioOptions" placeholder="Selecione um plantio seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!vincularForm.plantio_id" title="Visualizar este plantio antes de vincular" @click="previewProvenancia('plantio', vincularForm.plantio_id)">👁 Ver</n-button>
-          </div>
-        </div>
-        <div class="campo">
-          <label class="campo-label">Colheita</label>
-          <div class="vincular-row">
-            <n-select v-model:value="vincularForm.colheita_id" :options="colheitaOptions" placeholder="Selecione uma colheita sua" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!vincularForm.colheita_id" title="Visualizar esta colheita antes de vincular" @click="previewProvenancia('colheita', vincularForm.colheita_id)">👁 Ver</n-button>
-          </div>
-        </div>
-        <div class="campo">
-          <label class="campo-label">Processamento ou fabricação</label>
-          <div class="vincular-row">
-            <n-select v-model:value="vincularForm.processamento_id" :options="processamentoOptions" placeholder="Selecione um processamento seu" clearable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!vincularForm.processamento_id" title="Visualizar este processamento antes de vincular" @click="previewProvenancia('processamento', vincularForm.processamento_id)">👁 Ver</n-button>
+            <n-select v-model:value="vincularForm.atividade_id" :options="atividadeOptions" placeholder="Selecione um plantio, colheita ou fabricação seu" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
+            <n-button quaternary :disabled="!vincularForm.atividade_id" title="Ver esta atividade antes de vincular" @click="previewProvenancia(vincularForm.atividade_id)">👁 Ver</n-button>
           </div>
         </div>
         <p class="provenancia-hint" style="margin: 20px 0;">
@@ -2042,58 +1952,18 @@
         <n-button type="primary" block :loading="salvandoVinculo" style="font-weight: 700;" @click="salvarVinculo">Vincular produção</n-button>
       </n-modal>
 
-      <!-- ══════════════ PRÉ-VISUALIZAÇÃO DE PROVENIÊNCIA ══════════════ -->
-      <!--
-        Read-only preview of the selected plantio/colheita/processamento, shown
-        before linking. Reuses the shared DetailView components (no owner-control
-        slots, no #gastos → finances never appear). Stacks over the Vincular modal
-        so closing it returns to the in-progress selection.
-      -->
-      <n-modal v-model:show="showProvPreview">
-        <n-card
-          v-if="provPreviewLoading && !provPreview"
-          class="detail-modal-card"
-          style="width: 560px; max-width: 100vw;"
-          :bordered="false"
-          size="huge"
+      <!-- Pré-visualização da atividade escolhida nos modais de anúncio
+           (criar / editar / vincular). Empilha por cima do modal do anúncio —
+           que fica aberto, com a seleção intacta. Só leitura: o vínculo é
+           decidido no modal de baixo. -->
+      <n-modal v-model:show="showProvPreview" @after-leave="provPreviewId = null">
+        <AtividadeDetailView
+          v-if="provPreviewId"
+          :atividade-id="provPreviewId"
+          :editable="false"
           closable
           @close="showProvPreview = false"
-        >
-          <n-spin style="display: block; margin: 24px auto;" />
-        </n-card>
-        <PlantioDetailView
-          v-else-if="provPreviewKind === 'plantio' && provPreview"
-          :plantio="provPreview"
-          :imagens="provPreviewImagens"
-          :imagens-loading="provPreviewLoading"
-          :comentarios="provPreviewComentarios"
-          :comentarios-loading="provPreviewLoading"
-          :colheitas="provPreviewColheitas"
-          :colheitas-loading="provPreviewLoading"
-          closable
-          @close="showProvPreview = false"
-        />
-        <ColheitaDetailView
-          v-else-if="provPreviewKind === 'colheita' && provPreview"
-          :colheita="provPreview"
-          :imagens="provPreviewImagens"
-          :imagens-loading="provPreviewLoading"
-          :comentarios="provPreviewComentarios"
-          :comentarios-loading="provPreviewLoading"
-          :processamentos="provPreviewProcessamentos"
-          :processamentos-loading="provPreviewLoading"
-          closable
-          @close="showProvPreview = false"
-        />
-        <ProcessamentoDetailView
-          v-else-if="provPreviewKind === 'processamento' && provPreview"
-          :proc="provPreview"
-          :imagens="provPreviewImagens"
-          :imagens-loading="provPreviewLoading"
-          :comentarios="provPreviewComentarios"
-          :comentarios-loading="provPreviewLoading"
-          closable
-          @close="showProvPreview = false"
+          @open-atividade="(id) => { provPreviewId = id }"
         />
       </n-modal>
 
@@ -2144,7 +2014,7 @@
           Frete total: <strong>R$ {{ freteTotalEscolhido.toFixed(2) }}</strong> (somado ao Pix)
         </p>
         <!-- CDC art. 49, fixo abaixo do total: os perecíveis do pedido são nomeados. -->
-        <p v-if="grupoCompradorAtivo" class="modal-sub cdc-linha" style="margin-top: 10px;">
+        <p v-if="grupoContexto" class="modal-sub cdc-linha" style="margin-top: 10px;">
           Compra em nome de empresa (CNPJ) não tem direito de arrependimento (CDC art. 49). Devolução por defeito continua valendo.
         </p>
         <p v-else class="modal-sub cdc-linha" style="margin-top: 10px;">
@@ -2385,47 +2255,38 @@
             shared choice that applies to every per-seller "Finalizar com PIX"
             click below.
           -->
-          <!-- Em nome de quem: a pessoa (padrão) ou um grupo de que ela é
-               membro (compra no CNPJ do grupo). Só aparece se há grupos. -->
-          <ComprarComoSeletor
-            v-if="meusGruposCompra.length"
-            v-model="compradorSel"
-            :nome-pessoa="authStore.user?.nome?.split(' ')[0] || 'você'"
-            :grupos="meusGruposCompra"
-          />
-
-          <!-- Grupo escolhido SEM compras/gerenciar: porta trancada que se
-               explica, no lugar do botão de fechar pedido. Carrinho intacto. -->
-          <template v-if="grupoSelecionadoSemGerenciar">
-            <n-tag type="error" size="small" round>Você não tem acesso a compras em {{ grupoSelecionado?.nome ?? 'este grupo' }}</n-tag>
-            <GrupoAcessoPainel
-              funcionalidade="compras"
-              titulo="Comprar pelo grupo"
-              :grupo-id="grupoSelecionado?.id"
-              :grupo-nome="grupoSelecionado?.nome"
-              :nivel="grupoSelecionado?.compras_acesso ?? null"
-            />
-            <n-button size="small" tertiary @click="compradorSel = null">Comprar como pessoa</n-button>
+          <!-- Em nome de quem: a LENTE decide. Sob a lente do grupo a compra
+               é do grupo (CNPJ, endereço do grupo, nota obrigatória) — sem
+               seletor. Sem lente, da pessoa. -->
+          <!-- Lente SEM compras/gerenciar: porta trancada que se explica, no
+               lugar do botão de fechar pedido. Carrinho intacto. -->
+          <template v-if="lenteSemGerenciarCompras">
+            <n-tag type="error" size="small" round>Você não tem acesso a compras em {{ grupoContexto?.nome ?? 'este grupo' }}</n-tag>
+            <GrupoAcessoPainel funcionalidade="compras" titulo="Comprar pelo grupo" />
           </template>
 
           <template v-else>
-          <!-- Endereço: do GRUPO quando a compra é em nome dele (escolhido no
-               modal de confirmação); senão o pessoal. -->
-          <div v-if="grupoCompradorAtivo" class="campo" style="margin-top: 0;">
-            <label class="campo-label">Entrega no endereço do grupo</label>
-            <div class="pedido-sub">
-              📦 {{ grupoCompradorAtivo.enderecoLabel }}
-              <n-button size="tiny" tertiary @click="showComprarComoGrupo = true">trocar</n-button>
-            </div>
-          </div>
-          <div v-else-if="enderecos.length" class="campo" style="margin-top: 0;">
+          <!-- Sob a lente: CNPJ + endereço do grupo + sem itens informais,
+               inline. `grupoCompradorLente` só existe com compras/gerenciar. -->
+          <CompraPeloGrupoBloco
+            v-if="grupoCompradorLente"
+            :grupo="grupoCompradorLente"
+            :itens-informais="itensInformaisCarrinho"
+            :erro="erroCompraGrupo"
+            :removendo="removendoInformais"
+            @update:endereco-id="(v: string | null) => (enderecoGrupoSel = v)"
+            @update:pronto="(v: boolean) => (compraGrupoPronta = v)"
+            @remover-informais="removerItensInformais"
+          />
+          <n-spin v-else-if="grupoContexto && !gruposCompraProntos" size="small" />
+          <div v-else-if="!grupoContexto && enderecos.length" class="campo" style="margin-top: 0;">
             <label class="campo-label">Endereço de entrega</label>
             <n-select v-model:value="enderecoSel" :options="enderecoOptions" placeholder="escolha um endereço" />
           </div>
           <!-- Endereço é obrigatório mesmo na retirada: retirada no local só
                vale onde o vendedor faz entrega local, e é o endereço que diz
                se o comprador está nessa área. -->
-          <n-alert v-else type="warning" :show-icon="false" style="margin-top: 0;">
+          <n-alert v-else-if="!grupoContexto" type="warning" :show-icon="false" style="margin-top: 0;">
             Cadastre um endereço no seu perfil para finalizar — é por ele que
             conferimos se cada vendedor entrega ou aceita retirada na sua região.
           </n-alert>
@@ -2514,7 +2375,7 @@
                   size="small"
                   style="width: 130px;"
                   @focus="selectOnFocus"
-                  @update:value="(v) => cartStore.setQuantity(item.produto, item.variante, v)"
+                  @update:value="(v: number | null) => cartStore.setQuantity(item.produto, item.variante, v)"
                 />
               </div>
             </div>
@@ -2524,7 +2385,7 @@
               type="primary"
               block
               :loading="finalizandoVendedorKey === grupo.vendedorKey"
-              :disabled="!pixConfigurado || !enderecoAtivoId || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
+              :disabled="!pixConfigurado || !enderecoAtivoId || (!!grupoContexto && !compraGrupoPronta) || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
               style="margin-top: 8px;"
               @click="finalizarVendedor(grupo)"
             >
@@ -2535,7 +2396,7 @@
           <div class="pix-total" style="margin-top: 16px;">
             Total geral: {{ formatBRL(cartStore.cartTotal) }}
           </div>
-          <p v-if="grupoCompradorAtivo" class="modal-sub cdc-linha">
+          <p v-if="grupoContexto" class="modal-sub cdc-linha">
             Compra em nome de empresa (CNPJ) não tem direito de arrependimento (CDC art. 49). Devolução por defeito continua valendo.
           </p>
           <p v-else class="modal-sub cdc-linha">
@@ -2544,21 +2405,6 @@
           </template>
         </template>
       </n-modal>
-
-      <!-- Confirmação de compra em nome do grupo (CNPJ + endereço do grupo +
-           sem itens informais). Erros 422 do checkout voltam para cá. -->
-      <ComprarComoGrupoModal
-        v-if="grupoSelecionado && grupoSelecionado.compras_acesso === 'gerenciar'"
-        :show="showComprarComoGrupo"
-        :grupo="grupoSelecionado"
-        :itens-informais="itensInformaisCarrinho"
-        :erro="erroComprarComoGrupo"
-        :removendo="removendoInformais"
-        @cancelar="cancelarComprarComoGrupo"
-        @continuar="confirmarComprarComoGrupo"
-        @remover-informais="removerItensInformais"
-        @comprar-como-pessoa="compradorSel = null"
-      />
 
       <!--
         Confirmation dialog for removing a cart line. `indexToRemove` tracks
@@ -2691,6 +2537,7 @@
             :compra-id="entregaToCheckout.id"
             :dto="entregaToCheckout.nota_fiscal"
             papel="vendedor"
+            :form-aberto="true"
             @atualizado="(nova: any) => { if (entregaToCheckout && nova?.nota_fiscal) entregaToCheckout.nota_fiscal = nova.nota_fiscal; aplicarCompraAtualizada(nova) }"
           />
           <span v-if="notaFiscalTravaBaixa" class="confirm-hint">
@@ -3293,10 +3140,8 @@ import { useAuthStore } from '../stores/AuthStore'
 import { useChatStore } from '../stores/ChatStore'
 import ChatModal from '../components/ChatModal.vue'
 import ProdutoCard from '../components/ProdutoCard.vue'
-import PlantioDetailView from '../components/PlantioDetailView.vue'
-import ColheitaDetailView from '../components/ColheitaDetailView.vue'
-import ProcessamentoDetailView from '../components/ProcessamentoDetailView.vue'
-import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
+import AtividadeDetailView from '../components/AtividadeDetailView.vue'
+import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
@@ -3304,8 +3149,7 @@ import ArrependimentoAcao from '../components/ArrependimentoAcao.vue'
 import NotaFiscalBloco, { type NotaFiscalDto } from '../components/NotaFiscalBloco.vue'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import { copyText } from '../utils/clipboard'
-import ComprarComoSeletor, { type GrupoComprador } from '../components/ComprarComoSeletor.vue'
-import ComprarComoGrupoModal, { type ItemInformal } from '../components/ComprarComoGrupoModal.vue'
+import CompraPeloGrupoBloco, { type GrupoComprador, type ItemInformal } from '../components/CompraPeloGrupoBloco.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
@@ -3355,20 +3199,21 @@ interface Produto {
   // Viewer's own rating, if any. Backend attaches this per request (server
   // side: `ProdutoVendaService.attachMinhaNota`). Null = not rated yet.
   minha_nota: number | null;
-  // Provenance links to the seller's plantio/colheita/processamento for this seed.
-  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
-  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null; processamento: ProvenanciaRef | null;
+  // Provenance: the seller's atividade (plantio/colheita/fabricação) this product came from.
+  atividade_id: string | null;
+  atividade: AtividadeRef | null;
 }
-// Lightweight provenance record surfaced on a listing (plantio/colheita/processamento).
-interface ProvenanciaRef {
-  id: string; especie_nome: string | null; imagem_url?: string | null;
-  data_plantio?: string | null; data_colheita?: string | null; data_processamento?: string | null;
-  tipo?: string | null; taxa_germinacao?: number | string | null; lote?: string | null
+// Lightweight provenance record surfaced on a listing.
+interface AtividadeRef {
+  id: string; tipo: AtividadeTipo; subtipo?: string | null; data?: string | null;
+  especie_nome: string | null; imagem_url?: string | null;
+  taxa_germinacao?: number | string | null; lote?: string | null
 }
-// One provenance "slide" appended to a product card's gallery.
-interface ProvSlide { kind: 'plantio' | 'colheita' | 'processamento'; id: string; imagem_url: string | null; label: string }
-// One selectable record in the link picker (from /auth/plantios|colheitas|processamentos).
-interface ProvenanciaOpcao { id: string; especie_nome: string | null; data: string | null; visibility: string }
+type AtividadeTipo = 'plantio' | 'colheita' | 'fabricacao'
+// One provenance "slide" appended to a product card's gallery (kind = tipo da atividade).
+interface ProvSlide { kind: AtividadeTipo; id: string; imagem_url: string | null; label: string }
+// One selectable record in the link picker (from GET /auth/atividades).
+interface ProvenanciaOpcao { id: string; tipo: AtividadeTipo; subtipo: string | null; especie_nome: string | null; data: string | null; visibility: string }
 interface PixInfo {
   status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null
   // Modo manual (PAGAMENTO_MANUAL no servidor): o comprador paga direto na
@@ -3480,9 +3325,9 @@ async function conversarVendedor(p: { vendedor?: UserRef | null }) {
   showChat.value = true
 }
 
-// Under a grupo lens the group's Mercado is the Venda side; buying is the
-// person's (see comprarComoEu), so the lens opens on Venda.
-const modo = ref<'comprar' | 'vender'>(grupoContexto.value ? 'vender' : 'comprar')
+// Same two modes with or without the lens: under a grupo lens Compra is the
+// group's storefront (buying in the group's name) and Venda the group's shelf.
+const modo = ref<'comprar' | 'vender'>('comprar')
 const comprarView = ref<'produtos' | 'compras'>('produtos')
 
 // Scroll-aware sub-tabs strip. `hideTabs` collapses the Produtos / Minhas
@@ -3644,30 +3489,39 @@ async function loadEnderecos() {
     // em "sem endereço" e pulava o frete SILENCIOSAMENTE — um vendedor/grupo
     // com taxa de entrega configurada nunca a recebia. Retirada continua
     // disponível, mas como escolha explícita.
-    if (enderecoSel.value == null && enderecos.value.length > 0) {
-      enderecoSel.value = enderecos.value[0].id
+    const primeiro = enderecos.value[0]
+    if (enderecoSel.value == null && primeiro) {
+      enderecoSel.value = primeiro.id
     }
   } catch { /* ignore */ }
 }
 
-// ── Comprar como grupo (CNPJ) ───────────────────────────────────────────────
-// O carrinho é pessoal; em NOME DE QUEM o pedido fecha é escolha explícita
-// no checkout (seletor "Comprar como"). Grupo com compras/gerenciar → modal
-// de confirmação (CNPJ + endereço do grupo + sem itens informais); grupo sem
-// → porta trancada (GrupoAcessoPainel) no lugar do botão. O id vai no BODY
-// do checkout, nunca no header de lente.
+// ── Compra pelo grupo (CNPJ) — a LENTE decide ───────────────────────────────
+// O carrinho é da pessoa; EM NOME DE QUEM o pedido fecha é a lente: sob a
+// lente do grupo a compra é do grupo (CNPJ + endereço do grupo + nota fiscal
+// obrigatória + sem itens informais); sem lente, da pessoa. Não há seletor
+// nem confirmação — só os pré-requisitos, inline (CompraPeloGrupoBloco), e o
+// painel trancado para quem não tem compras/gerenciar. O id do grupo vai no
+// BODY do checkout (o servidor confere o grant), além do header da lente.
 const meusGruposCompra = ref<GrupoComprador[]>([])
-const compradorSel = ref<string | null>(null)
-const showComprarComoGrupo = ref(false)
-useBackButtonClose(showComprarComoGrupo)
-const erroComprarComoGrupo = ref<string | null>(null)
+const gruposCompraProntos = ref(false)
+const erroCompraGrupo = ref<string | null>(null)
 const removendoInformais = ref(false)
-/** Confirmado no modal: grupo + endereço do grupo que vão no checkout. */
-const grupoCompradorAtivo = ref<{ grupoId: string; enderecoId: string; enderecoLabel: string } | null>(null)
-const grupoSelecionado = computed(() => meusGruposCompra.value.find((g) => g.id === compradorSel.value) ?? null)
-const grupoSelecionadoSemGerenciar = computed(() => !!grupoSelecionado.value && grupoSelecionado.value.compras_acesso !== 'gerenciar')
-/** Endereço que vai no checkout: do grupo (compra em nome dele) ou o pessoal. */
-const enderecoAtivoId = computed(() => grupoCompradorAtivo.value?.enderecoId ?? enderecoSel.value)
+/** Endereço do grupo escolhido no bloco (só sob a lente). */
+const enderecoGrupoSel = ref<string | null>(null)
+/** CNPJ + endereço do grupo + sem informais (CompraPeloGrupoBloco). */
+const compraGrupoPronta = ref(false)
+/** O grupo da lente como comprador — só com compras/gerenciar. */
+const grupoCompradorLente = computed<GrupoComprador | null>(() => {
+  const id = grupoContexto.value?.id
+  if (!id) return null
+  const g = meusGruposCompra.value.find((x) => x.id === id) ?? null
+  return g && g.compras_acesso === 'gerenciar' ? g : null
+})
+/** Sob a lente, grupos carregados, e sem compras/gerenciar: porta trancada. */
+const lenteSemGerenciarCompras = computed(() => !!grupoContexto.value && gruposCompraProntos.value && !grupoCompradorLente.value)
+/** Endereço que vai no checkout: do grupo (sob a lente) ou o pessoal. */
+const enderecoAtivoId = computed(() => (grupoContexto.value ? enderecoGrupoSel.value : enderecoSel.value))
 /** Itens de vendedor informal — recusados em compra em nome de empresa. */
 const itensInformaisCarrinho = computed<ItemInformal[]>(() =>
   cartStore.items
@@ -3686,31 +3540,14 @@ async function loadMeusGruposCompra() {
         }))
       : []
   } catch { /* sem grupos: compra sempre pessoal */ }
+  finally { gruposCompraProntos.value = true }
 }
-watch(compradorSel, (id) => {
-  erroComprarComoGrupo.value = null
-  grupoCompradorAtivo.value = null
-  const g = meusGruposCompra.value.find((x) => x.id === id)
-  showComprarComoGrupo.value = !!g && g.compras_acesso === 'gerenciar'
+// Trocar a lente zera o que era do grupo anterior (endereço, erro, pronto).
+watch(() => grupoContexto.value?.id ?? null, () => {
+  erroCompraGrupo.value = null
+  enderecoGrupoSel.value = null
+  compraGrupoPronta.value = false
 })
-function cancelarComprarComoGrupo() {
-  showComprarComoGrupo.value = false
-  // Cancelar sem ter confirmado antes = voltar a comprar como pessoa.
-  if (!grupoCompradorAtivo.value) compradorSel.value = null
-}
-async function confirmarComprarComoGrupo(p: { grupoId: string; enderecoId: string }) {
-  let label = 'endereço do grupo'
-  try {
-    const r = await api.get(`/auth/grupos/${p.grupoId}/enderecos`)
-    if (r.ok) {
-      const e = ((await r.json()) as Endereco[]).find((x) => x.id === p.enderecoId)
-      if (e) label = enderecoLabel(e)
-    }
-  } catch { /* rótulo é só cosmético */ }
-  grupoCompradorAtivo.value = { grupoId: p.grupoId, enderecoId: p.enderecoId, enderecoLabel: label }
-  erroComprarComoGrupo.value = null
-  showComprarComoGrupo.value = false
-}
 async function removerItensInformais() {
   removendoInformais.value = true
   try {
@@ -4053,7 +3890,7 @@ async function iniciarCheckoutComFrete(itens: CheckoutItens) {
   try {
     const r = await api.post('/auth/compras/frete', {
       itens, endereco_id: enderecoAtivoId.value,
-      ...(grupoCompradorAtivo.value ? { grupo_comprador_id: grupoCompradorAtivo.value.grupoId } : {}),
+      ...(grupoCompradorLente.value ? { grupo_comprador_id: grupoCompradorLente.value.id } : {}),
     })
     if (r.ok) aval = await r.json()
   } catch { /* avaliação de frete nunca bloqueia o checkout */ }
@@ -4066,7 +3903,8 @@ async function iniciarCheckoutComFrete(itens: CheckoutItens) {
   }
   const esc: Record<string, FreteMetodo> = {}
   for (const g of aval.grupos) {
-    if (g.opcoes.length > 0) esc[grupoFreteKey(g)] = g.opcoes[0].metodo
+    const primeira = g.opcoes[0]
+    if (primeira) esc[grupoFreteKey(g)] = primeira.metodo
   }
   freteEscolhas.value = esc
   if (aval.grupos.some((g) => g.opcoes.length > 0)) {
@@ -4095,11 +3933,15 @@ async function removerItensSemEntrega() {
 async function confirmarFreteEFinalizar() {
   const ctx = freteCtx.value
   if (!ctx) return
-  const fretes = gruposComOpcoes.value.map((g) => ({
-    usuario_vendedor_id: g.usuario_vendedor_id,
-    grupo_vendedor_id: g.grupo_vendedor_id,
-    metodo: freteEscolhas.value[grupoFreteKey(g)],
-  }))
+  const fretes = gruposComOpcoes.value.flatMap((g) => {
+    const metodo = freteEscolhas.value[grupoFreteKey(g)]
+    if (!metodo) return []
+    return [{
+      usuario_vendedor_id: g.usuario_vendedor_id,
+      grupo_vendedor_id: g.grupo_vendedor_id,
+      metodo,
+    }]
+  })
   showFreteEscolha.value = false
   await executarCheckout(ctx.itens, fretes)
 }
@@ -4111,16 +3953,17 @@ async function executarCheckout(
   try {
     const res = await api.post('/auth/compras/carrinho', {
       itens, endereco_id: enderecoAtivoId.value, fretes,
-      ...(grupoCompradorAtivo.value ? { grupo_comprador_id: grupoCompradorAtivo.value.grupoId } : {}),
+      ...(grupoCompradorLente.value ? { grupo_comprador_id: grupoCompradorLente.value.id } : {}),
     })
     if (res.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
       // Compra em nome do grupo: o 422/403 do servidor (sem CNPJ, auto-compra,
-      // item informal, grant revogado…) aparece inline no modal, não em toast.
-      if (grupoCompradorAtivo.value && (res.status === 422 || res.status === 403 || res.status === 400)) {
-        erroComprarComoGrupo.value = body?.error ?? 'Não foi possível comprar em nome do grupo'
-        showComprarComoGrupo.value = true
+      // item informal, grant revogado…) aparece inline no bloco do carrinho,
+      // não em toast.
+      if (grupoCompradorLente.value && (res.status === 422 || res.status === 403 || res.status === 400)) {
+        erroCompraGrupo.value = body?.error ?? 'Não foi possível comprar em nome do grupo'
+        cartStore.showModal = true
         return
       }
       message.error(body?.error ?? 'Não foi possível finalizar a compra')
@@ -4158,7 +4001,7 @@ function comprouProduto(produtoId: string): boolean {
 // uses this to hide the rating row entirely instead of showing the disabled
 // hint — which would be confusing on your own listing.
 function isOwnProduto(p: Produto): boolean {
-  return !!authStore.user?.id && p.vendedor?.id === authStore.user.id
+  return !!authStore.user?.id && p.vendedor?.id === String(authStore.user.id)
 }
 
 // Novo produto modal
@@ -4195,7 +4038,7 @@ const novoForm = ref<{
   enviavel_correios: boolean;
   perecivel: boolean | null;
   peso_gramas: number | null; altura_cm: number | null; largura_cm: number | null; comprimento_cm: number | null;
-  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
+  atividade_id: string | null;
 }>({
   titulo: '', descricao: '',
   unidades_tipo: [blankVariante()],
@@ -4206,8 +4049,8 @@ const novoForm = ref<{
   // Perecível: pergunta obrigatória (sem default — o vendedor responde).
   perecivel: null,
   peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
-  // Optional provenance links (plantio/colheita/processamento this seed came from).
-  plantio_id: null, colheita_id: null, processamento_id: null,
+  // Optional provenance link (the atividade this product came from).
+  atividade_id: null,
 })
 
 function addVariante() {
@@ -4222,65 +4065,58 @@ const novoImagemPreviews = ref<string[]>([])
 const uploadingImg = ref(false)
 const unidadeOptions = ['kg', 'g', 'unidade', 'dúzia', 'maço', 'l', 'ml', 'caixa', 'pacote', 'envelope', 'vaso'].map((u) => ({ label: u, value: u }))
 
-// ── Provenance links (plantio / colheita) ───────────────────────────────────
-// The seller can tie a crioula-seed listing to the plantio (planting) and/or
-// colheita (harvest) the seeds came from. These lists are the seller's own
-// records (GET /auth/plantios|colheitas), loaded when the create/edit modal
-// opens. Linking promotes the chosen record to super_public server-side so
-// buyers can open it — the modal copy makes that explicit.
-const meusPlantios = ref<ProvenanciaOpcao[]>([])
-const meusColheitas = ref<ProvenanciaOpcao[]>([])
-const meusProcessamentos = ref<ProvenanciaOpcao[]>([])
+// ── Provenance link (atividade) ─────────────────────────────────────────────
+// The seller can tie a listing to ONE atividade — the plantio, colheita or
+// fabricação the product came from (the chain colheita ← plantio shows on the
+// atividade page via `origem`). The list is the seller's own records
+// (GET /auth/atividades), loaded when the create/edit modal opens. Linking
+// promotes the chosen record to super_public server-side so buyers can open
+// it — the modal copy makes that explicit.
+const meusAtividades = ref<ProvenanciaOpcao[]>([])
 const provenanciaCarregada = ref(false)
-function rotuloProvenancia(especie: string | null, data: string | null): string {
-  const nome = especie?.trim() || 'Espécie não informada'
-  return data ? `${nome} — ${formatData(data)}` : nome
+const ROTULO_TIPO: Record<AtividadeTipo, string> = { plantio: 'Plantio', colheita: 'Colheita', fabricacao: 'Fabricação' }
+/** "Colheita" / "Fabricação (secagem)". */
+function rotuloTipoAtividade(tipo: AtividadeTipo, subtipo: string | null | undefined): string {
+  const base = ROTULO_TIPO[tipo] ?? tipo
+  return subtipo ? `${base} (${subtipo})` : base
+}
+function rotuloProvenancia(a: ProvenanciaOpcao): string {
+  const nome = a.especie_nome?.trim() || 'Espécie não informada'
+  const tipo = rotuloTipoAtividade(a.tipo, a.subtipo)
+  return a.data ? `${tipo} · ${formatData(a.data)} — ${nome}` : `${tipo} — ${nome}`
 }
 async function carregarProvenancia() {
   if (provenanciaCarregada.value) return
   try {
-    const [rp, rc, rpr] = await Promise.all([
-      api.get('/auth/plantios'), api.get('/auth/colheitas'), api.get('/auth/processamentos'),
-    ])
-    if (rp.ok) {
-      const rows = await rp.json()
-      meusPlantios.value = (Array.isArray(rows) ? rows : []).map((p: any) => ({
-        id: p.id, especie_nome: p.especie?.nomes_populares?.[0]?.nome_popular ?? p.especie?.nome_cientifico ?? null, data: p.data_plantio ?? null, visibility: p.visibility,
+    const r = await api.get('/auth/atividades')
+    if (r.ok) {
+      const rows = await r.json()
+      meusAtividades.value = (Array.isArray(rows) ? rows : []).map((a: any) => ({
+        id: a.id, tipo: a.tipo, subtipo: a.subtipo ?? null,
+        // Fabricações de produto artesanal não têm espécie — o rótulo vem do nome do produto.
+        especie_nome: a.especie?.nomes_populares?.[0]?.nome_popular ?? a.especie?.nome_cientifico ?? a.produto_artesanal?.nome ?? null,
+        data: a.data ?? null, visibility: a.visibility,
       }))
     }
-    if (rc.ok) {
-      const rows = await rc.json()
-      meusColheitas.value = (Array.isArray(rows) ? rows : []).map((c: any) => ({
-        id: c.id, especie_nome: c.especie?.nomes_populares?.[0]?.nome_popular ?? c.especie?.nome_cientifico ?? null, data: c.data_colheita ?? null, visibility: c.visibility,
-      }))
-    }
-    if (rpr.ok) {
-      const rows = await rpr.json()
-      meusProcessamentos.value = (Array.isArray(rows) ? rows : []).map((p: any) => ({
-        // Fabricações não têm espécie — o rótulo vem do nome do produto artesanal.
-        id: p.id, especie_nome: p.especie?.nomes_populares?.[0]?.nome_popular ?? p.especie?.nome_cientifico ?? p.produto_artesanal?.nome ?? null, data: p.data_processamento ?? null, visibility: p.visibility,
-      }))
-    }
-  } catch { /* non-fatal — the selects just stay empty */ }
+  } catch { /* non-fatal — the select just stays empty */ }
   finally { provenanciaCarregada.value = true }
 }
 // Each option carries `nome` + `data` separately so `renderProvOption` can show
-// the plant name (bold) on the first line and the date beneath it. `label` is
-// the combined string kept for the value/accessibility fallback.
-function provOption(especie: string | null, data: string | null, id: string) {
+// "Tipo — espécie" (bold) on the first line and the date beneath it. `label` is
+// the combined string kept for the value/accessibility/filter fallback.
+function provOption(a: ProvenanciaOpcao) {
+  const nome = a.especie_nome?.trim() || 'Espécie não informada'
   return {
-    label: rotuloProvenancia(especie, data),
-    value: id,
-    nome: especie?.trim() || 'Espécie não informada',
-    data: data ? formatData(data) : null,
+    label: rotuloProvenancia(a),
+    value: a.id,
+    nome: `${rotuloTipoAtividade(a.tipo, a.subtipo)} — ${nome}`,
+    data: a.data ? formatData(a.data) : null,
   }
 }
-const plantioOptions = computed(() => meusPlantios.value.map((p) => provOption(p.especie_nome, p.data, p.id)))
-const colheitaOptions = computed(() => meusColheitas.value.map((c) => provOption(c.especie_nome, c.data, c.id)))
-const processamentoOptions = computed(() => meusProcessamentos.value.map((p) => provOption(p.especie_nome, p.data, p.id)))
+const atividadeOptions = computed(() => meusAtividades.value.map(provOption))
 
-// Two-line option: bold plant name, date underneath. Used as :render-label on
-// the three Vincular selects (applies to both the menu options and the trigger).
+// Two-line option: bold "tipo — espécie", date underneath. Used as :render-label
+// on the Vincular selects (applies to both the menu options and the trigger).
 function renderProvOption(option: { nome?: string; data?: string | null; label?: string }) {
   if (option.nome == null) return option.label ?? ''
   return h('div', { class: 'prov-opt' }, [
@@ -4294,7 +4130,7 @@ function renderProvOption(option: { nome?: string; data?: string | null; label?:
 // (or cleared) links and refreshes the list.
 const showVincularModal = ref(false)
 const vincularProduto = ref<Produto | null>(null)
-const vincularForm = ref<{ plantio_id: string | null; colheita_id: string | null; processamento_id: string | null }>({ plantio_id: null, colheita_id: null, processamento_id: null })
+const vincularForm = ref<{ atividade_id: string | null }>({ atividade_id: null })
 const salvandoVinculo = ref(false)
 // Browser/system back closes the Vincular modal instead of leaving Mercado.
 useBackButtonClose(showVincularModal)
@@ -4310,13 +4146,11 @@ persistRef('mercado:novoModal:imgPreviews', novoImagemPreviews)
 persistRef('mercado:vincularModal:show', showVincularModal)
 persistRef('mercado:vincularModal:produto', vincularProduto)
 persistRef('mercado:vincularModal:form', vincularForm)
-persistRef('mercado:prov:plantios', meusPlantios)
-persistRef('mercado:prov:colheitas', meusColheitas)
-persistRef('mercado:prov:processamentos', meusProcessamentos)
+persistRef('mercado:prov:atividades', meusAtividades)
 
 function abrirVincular(p: Produto) {
   vincularProduto.value = p
-  vincularForm.value = { plantio_id: p.plantio_id ?? null, colheita_id: p.colheita_id ?? null, processamento_id: p.processamento_id ?? null }
+  vincularForm.value = { atividade_id: p.atividade_id ?? null }
   provenanciaCarregada.value = false
   void carregarProvenancia()
   showVincularModal.value = true
@@ -4326,9 +4160,7 @@ async function salvarVinculo() {
   salvandoVinculo.value = true
   try {
     const res = await api.put(`/auth/produtos/${vincularProduto.value.id}`, {
-      plantio_id: vincularForm.value.plantio_id,
-      colheita_id: vincularForm.value.colheita_id,
-      processamento_id: vincularForm.value.processamento_id,
+      atividade_id: vincularForm.value.atividade_id,
     })
     if (res.ok) {
       message.success('Vínculos atualizados!')
@@ -4342,51 +4174,16 @@ async function salvarVinculo() {
 }
 
 // ── Provenance preview (visualize before linking) ───────────────────────────
-// Lets the seller actually SEE a plantio/colheita/processamento — photos, notes,
-// dates, linked records — before committing the link. Renders the same read-only
-// DetailView components the shareable pages use, in a modal stacked on top of the
-// Vincular modal, so the in-progress selection stays intact when it closes.
-type ProvKind = 'plantio' | 'colheita' | 'processamento'
-const SEG_BY_KIND: Record<ProvKind, string> = { plantio: 'plantios', colheita: 'colheitas', processamento: 'processamentos' }
+// Lets the seller actually SEE the atividade — photos, notes, dates, origem,
+// derivadas — before committing the link. Opens AtividadeDetailView in a
+// modal stacked over the anúncio modal (which stays open, mid-edit, with the
+// selection intact). Origem/derivada clicked inside swaps the same modal.
 const showProvPreview = ref(false)
-const provPreviewKind = ref<ProvKind | null>(null)
-const provPreviewLoading = ref(false)
-// `any` here: the three detail shapes differ and the DetailView props are typed
-// on their own side — this view only forwards the payload.
-const provPreview = ref<any>(null)
-const provPreviewImagens = ref<any[]>([])
-const provPreviewComentarios = ref<any[]>([])
-const provPreviewColheitas = ref<any[]>([])           // plantio → its colheitas
-const provPreviewProcessamentos = ref<any[]>([])      // colheita → its processamentos
-useBackButtonClose(showProvPreview)
-
-async function previewProvenancia(kind: ProvKind, id: string | null) {
+const provPreviewId = ref<string | null>(null)
+function previewProvenancia(id: string | null) {
   if (!id) return
-  provPreviewKind.value = kind
-  provPreview.value = null
-  provPreviewImagens.value = []
-  provPreviewComentarios.value = []
-  provPreviewColheitas.value = []
-  provPreviewProcessamentos.value = []
+  provPreviewId.value = id
   showProvPreview.value = true
-  provPreviewLoading.value = true
-  const seg = SEG_BY_KIND[kind]
-  const fetchJson = async (url: string): Promise<any> => {
-    try { const r = await api.get(url); return r.ok ? await r.json() : null } catch { return null }
-  }
-  try {
-    provPreview.value = await fetchJson(`/auth/${seg}/${id}`)
-    if (!provPreview.value) { message.error('Não foi possível carregar a pré-visualização'); showProvPreview.value = false; return }
-    const tasks: Promise<void>[] = [
-      fetchJson(`/auth/${seg}/${id}/imagens`).then((d) => { provPreviewImagens.value = Array.isArray(d) ? d : [] }),
-      fetchJson(`/auth/${seg}/${id}/comentarios`).then((d) => { provPreviewComentarios.value = Array.isArray(d) ? d : [] }),
-    ]
-    if (kind === 'plantio') tasks.push(fetchJson(`/auth/plantios/${id}/colheitas`).then((d) => { provPreviewColheitas.value = Array.isArray(d) ? d : [] }))
-    if (kind === 'colheita') tasks.push(fetchJson(`/auth/colheitas/${id}/processamentos`).then((d) => { provPreviewProcessamentos.value = Array.isArray(d) ? d : [] }))
-    await Promise.all(tasks)
-  } finally {
-    provPreviewLoading.value = false
-  }
 }
 
 // ── Sementes crioulas authorization gate ────────────────────────────────────
@@ -4505,9 +4302,6 @@ function goToGrupo(g: { username_slug?: string | null } | null) {
   if (!g?.username_slug) return
   router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
 }
-function fotoUrl(p: Produto): string | null {
-  return p.imagens?.find((i) => i.principal)?.imagem_url ?? p.imagens?.[0]?.imagem_url ?? null
-}
 function tituloPedido(c: Compra): string {
   return c.itens?.[0]?.titulo ?? 'Pedido'
 }
@@ -4585,17 +4379,12 @@ async function loadProdutos() {
 function verProduto(id: string) {
   router.push({ name: 'produto', params: { id } })
 }
-function verPlantio(id: string) {
-  router.push({ name: 'plantio-detail', params: { plantioId: id } })
-}
-function verColheita(id: string) {
-  router.push({ name: 'colheita-detail', params: { colheitaId: id } })
-}
-function verProcessamento(id: string) {
-  router.push({ name: 'processamento-detail', params: { processamentoId: id } })
+// One page for every tipo of atividade (plantio/colheita/fabricação).
+function verAtividade(id: string) {
+  router.push(`/atividades/${id}`)
 }
 // ── Return-to-card after a provenance detour ────────────────────────────────
-// Opening a plantio/colheita/processamento is a full route change, so coming
+// Opening an atividade is a full route change, so coming
 // back remounts Mercado and the list starts at the top — losing whichever card
 // the user was reading, which on a long shelf can be a lot of scrolling to find
 // again. Remember the card and scroll it back into view on return.
@@ -4641,11 +4430,9 @@ async function restaurarProdutoVisivel(): Promise<boolean> {
   return false
 }
 
-function verProvenancia(kind: ProvSlide['kind'], id: string, produtoId: string | null = null) {
+function verProvenancia(_kind: ProvSlide['kind'], id: string, produtoId: string | null = null) {
   lembrarProdutoVisivel(produtoId)
-  if (kind === 'plantio') verPlantio(id)
-  else if (kind === 'colheita') verColheita(id)
-  else verProcessamento(id)
+  verAtividade(id)
 }
 async function atualizarPix() {
   if (!pixCompra.value) return
@@ -4765,8 +4552,7 @@ function onComprarViewChange(name: string | number) {
  * already set the view and fetch their respective list, so we just dispatch.
  */
 function onVenderViewChange(name: string | number) {
-  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico' | 'compras-grupo'
-  if (v === 'compras-grupo') { irComprasDoGrupo(); return }
+  const v = String(name) as 'anuncios' | 'vendas' | 'aprovar' | 'entregas' | 'entregas-historico'
   if (v === 'vendas') irMinhasVendas()
   else if (v === 'aprovar') irAprovarAnuncios()
   else if (v === 'entregas') irEntregas()
@@ -4866,6 +4652,15 @@ const compraNaoRecebiOpen = computed<boolean>({
 useBackButtonClose(compraNaoRecebiOpen)
 
 /** Returns true if any item in the order has been flagged by the buyer. */
+/** Form da nota (anexar/trocar) aberto por venda — o checkbox "Nota fiscal"
+ *  da fileira do workflow é quem liga/desliga. */
+const notaVendaAberta = ref<Record<string, boolean>>({})
+/** O bloco 🧾 (e o checkbox) aparecem nesta venda? Mesma regra de antes. */
+function mostraNotaFiscalVendedor(c: Compra): boolean {
+  return !!c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status)
+    && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.vendedor_perfil_fiscal !== 'nao_contribuinte')
+}
+
 function temNaoEntregue(c: Compra): boolean {
   return (c.itens ?? []).some((i) => i.nao_entregue)
 }
@@ -4964,7 +4759,7 @@ function labelDoStatus(s: string): string { return s === 'pending' ? 'Aguardando
 function statusAnterior(s: string): string {
   const order = ['pending', 'pago', 'separado', 'conferido', 'entregue']
   const i = order.indexOf(s)
-  return i > 0 ? order[i - 1] : s
+  return i > 0 ? (order[i - 1] ?? s) : s
 }
 
 /** Only the current (latest) step is uncheckable, to undo it; earlier steps
@@ -5214,25 +5009,28 @@ const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string | null
   { label: 'Separado',              value: 'separado' },
   { label: 'Conferido',             value: 'conferido' },
   { label: 'Entregue',              value: 'entregue' },
-  { label: 'Nota pendente',         value: 'nota_pendente' },
+  { label: 'Com nota fiscal',       value: 'com_nota' },
   { label: 'Reembolsado',           value: 'reembolsado' },
   { label: 'Cancelado',             value: 'cancelado' },
   { label: 'Aguardando comprovante', value: 'pending' },
 ]
 function vendaNoFiltro(c: Compra, valor: string): boolean {
-  if (valor === 'nota_pendente') return !!c.nota_fiscal?.exigida && !c.nota_fiscal?.anexada && ['pago', 'separado', 'conferido'].includes(c.status)
+  // Vendas que JÁ têm a nota anexada (chave e/ou arquivo), em qualquer etapa.
+  if (valor === 'com_nota') return !!c.nota_fiscal?.anexada
   if (valor === 'comprovante') return c.status === 'pending' && !!c.pix?.comprovante
   if (valor === 'pending') return c.status === 'pending' && !c.pix?.comprovante
   return c.status === valor
 }
 // ── Período das vendas — mesmo idioma de Minhas finanças e do histórico de
 // entregas: presets + dois pickers, recorte todo no cliente sobre a lista já
-// carregada. Default "Tudo", para o uso operacional (pedidos recentes
-// esperando separar/conferir/entregar) não mudar em nada.
+// carregada. Default: últimos 7 dias (padrão do app inteiro); "Tudo" fica a
+// um toque para quem procura um pedido antigo.
 type VendasPreset = '7' | '30' | 'all' | 'custom'
-const vendasPreset = ref<VendasPreset>('all')
-const vendasFromDate = ref<number | null>(null)
-const vendasToDate = ref<number | null>(null)
+const vendasPreset = ref<VendasPreset>('7')
+const _vendasFim7 = new Date(); _vendasFim7.setHours(0, 0, 0, 0)
+const _vendasIni7 = new Date(); _vendasIni7.setHours(0, 0, 0, 0); _vendasIni7.setDate(_vendasIni7.getDate() - 6)
+const vendasFromDate = ref<number | null>(_vendasIni7.getTime())
+const vendasToDate = ref<number | null>(_vendasFim7.getTime())
 function aplicarVendasPreset(p: 7 | 30 | 'all') {
   if (p === 'all') {
     vendasPreset.value = 'all'
@@ -5591,6 +5389,10 @@ interface EntregadorResumo {
 }
 
 const entregas = ref<EntregaPendente[]>([])
+/** Pedidos RETIDOS da fila: nota fiscal exigida e ainda não anexada — a baixa
+ *  seria recusada pelo servidor, então não há entrega a fazer neles ainda.
+ *  Só a contagem fica na tela, apontando para Vendas feitas (onde se anexa). */
+const entregasAguardandoNota = ref(0)
 const loadingEntregas = ref(false)
 const entregasFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
 const entregasHistorico = ref<EntregaFeita[]>([])
@@ -5667,9 +5469,12 @@ const entregasFiltradas = computed(() =>
 // para fugir da máquina de estados frágil do daterange), método (chips) e
 // entregador (tocar no card do resumo) só fatiam a lista já carregada.
 type HistPreset = '7' | '30' | 'all' | 'custom'
-const histPreset = ref<HistPreset>('all')
-const histFromDate = ref<number | null>(null)
-const histToDate = ref<number | null>(null)
+// Default: últimos 7 dias, como em todo filtro de período do app.
+const histPreset = ref<HistPreset>('7')
+const _histFim7 = new Date(); _histFim7.setHours(0, 0, 0, 0)
+const _histIni7 = new Date(); _histIni7.setHours(0, 0, 0, 0); _histIni7.setDate(_histIni7.getDate() - 6)
+const histFromDate = ref<number | null>(_histIni7.getTime())
+const histToDate = ref<number | null>(_histFim7.getTime())
 const histMetodoFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
 const histEntregadorFiltro = ref<string | null>(null)
 
@@ -5770,7 +5575,14 @@ async function loadEntregas() {
   loadingEntregas.value = true
   try {
     const r = await api.get('/auth/compras/entregas')
-    if (r.ok) entregas.value = await r.json()
+    if (r.ok) {
+      // Fila só com o que dá para entregar: nota exigida sem anexo fica fora
+      // (o servidor recusaria a baixa) — some da fila, não do app: o pedido
+      // segue em Vendas feitas com a nota pendente e o checkbox de anexar.
+      const lista: EntregaPendente[] = await r.json()
+      entregas.value = lista.filter((e) => !(e.nota_fiscal?.exigida && !e.nota_fiscal?.anexada))
+      entregasAguardandoNota.value = lista.length - entregas.value.length
+    }
     else {
       entregas.value = []
       // A 403 under the lens is the locked door, which the pane already
@@ -5984,6 +5796,8 @@ async function abrirHistorico(p: Produto) {
 function historicoLabel(e: HistoricoEvento): string {
   const base = HISTORICO_LABELS[e.tipo] ?? e.tipo
   if (e.tipo === 'preco_alterado' && e.detalhe) return `${base} para R$ ${Number(e.detalhe).toFixed(2)}`
+  // producao_vinculada carries the atividade's tipo — show the human label.
+  if (e.tipo === 'producao_vinculada' && e.detalhe) return `${base}: ${ROTULO_TIPO[e.detalhe as AtividadeTipo] ?? e.detalhe}`
   if (e.detalhe) return `${base}: ${e.detalhe}`
   return base
 }
@@ -6028,7 +5842,7 @@ async function abrirNovoProduto() {
     enviavel_correios: false,
     perecivel: null,
     peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
-    plantio_id: null, colheita_id: null, processamento_id: null,
+    atividade_id: null,
   }
   provenanciaCarregada.value = false
   void carregarProvenancia()
@@ -6121,19 +5935,9 @@ async function onPickDocumento(e: Event) {
   try {
     const form = new FormData()
     form.append('file', file, file.name)
-    const di = getDeviceInfo()
-    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${authStore.sessionToken}`,
-        'x-device-info': JSON.stringify({
-          user_agent: di.user_agent, device_type: di.device_type,
-          screen_resolution: di.screen_resolution,
-          screen_color_depth: di.screen_color_depth, pixel_ratio: di.pixel_ratio,
-        }),
-      },
-      body: form,
-    })
+    // Documento de identificação → bucket PRIVADO (só moderação vê);
+    // preview local, o servidor não devolve URL de propósito.
+    const res = await api.postForm('/auth/vendedor/autorizacao/documento', form)
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data?.imagem?.id) {
       message.error(data?.error ?? 'Falha ao enviar documento')
@@ -6142,7 +5946,7 @@ async function onPickDocumento(e: Event) {
     autDocs.value.push({
       imagem_id: data.imagem.id,
       descricao: file.name,
-      preview: data.imagem.imagem_url ?? '',
+      preview: URL.createObjectURL(file),
     })
   } catch {
     message.error('Erro ao enviar documento')
@@ -6225,11 +6029,9 @@ async function criarProduto() {
       largura_cm: f.enviavel_correios ? f.largura_cm : null,
       comprimento_cm: f.enviavel_correios ? f.comprimento_cm : null,
       imagem_ids: novoImagemIds.value,
-      // Optional provenance links. Linking promotes the record to super_public
+      // Optional provenance link. Linking promotes the atividade to super_public
       // server-side so buyers can open it from the produto card.
-      plantio_id: f.plantio_id,
-      colheita_id: f.colheita_id,
-      processamento_id: f.processamento_id,
+      atividade_id: f.atividade_id,
     })
     if (res.ok) { message.success('Anúncio publicado!'); showNovoModal.value = false; irMeusAnuncios() }
     else {
@@ -6304,8 +6106,8 @@ const editandoProdutoId = ref<string | null>(null)
 const editForm = ref<{
   titulo: string; descricao: string;
   unidades_tipo: EditVariante[];
-  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
-}>({ titulo: '', descricao: '', unidades_tipo: [], plantio_id: null, colheita_id: null, processamento_id: null })
+  atividade_id: string | null;
+}>({ titulo: '', descricao: '', unidades_tipo: [], atividade_id: null })
 const editVariantesRemovidas = ref<string[]>([])
 const editImagens = ref<ProdutoImg[]>([])
 const editUploadingImg = ref(false)
@@ -6323,7 +6125,7 @@ function abrirEditar(p: Produto) {
       preco: v.preco,
       estoque: v.disponivel,
     })),
-    plantio_id: p.plantio_id, colheita_id: p.colheita_id, processamento_id: p.processamento_id,
+    atividade_id: p.atividade_id ?? null,
   }
   editVariantesRemovidas.value = []
   editImagens.value = [...(p.imagens ?? [])]
@@ -6337,7 +6139,7 @@ function addEditVariante() {
 }
 function removeEditVariante(i: number) {
   const v = editForm.value.unidades_tipo[i]
-  if (v.id) editVariantesRemovidas.value.push(v.id)
+  if (v?.id) editVariantesRemovidas.value.push(v.id)
   editForm.value.unidades_tipo.splice(i, 1)
 }
 
@@ -6441,9 +6243,7 @@ async function salvarEdicao() {
       titulo: f.titulo.trim(),
       descricao: f.descricao.trim(),
       unidades_tipo_patch: patch,
-      plantio_id: f.plantio_id,
-      colheita_id: f.colheita_id,
-      processamento_id: f.processamento_id,
+      atividade_id: f.atividade_id,
     })
     if (res.ok) { message.success('Anúncio atualizado!'); showEditarModal.value = false; irMeusAnuncios() }
     else {
@@ -6500,26 +6300,6 @@ function setModo(m: 'comprar' | 'vender') {
   }
   aplicarModo(m)
 }
-/**
- * Buying is personal. Under a lens, "Compra" hands the person back to
- * themselves: clear the lens (App reacts to the store) and open the
- * storefront as them. The group is never the buyer.
- */
-/** Lente → "Compras do grupo": a lista das compras em nome do grupo (modo
- *  comprar sob a lente). A aba da barra Venda é a porta; o conteúdo decide
- *  pelo grant (painel trancado sem compras/visualizar). */
-function irComprasDoGrupo() {
-  modo.value = 'comprar'
-  comprarView.value = 'compras'
-  void loadMinhasCompras()
-  pushTabHistory()
-}
-
-function comprarComoEu() {
-  setGrupoContexto(null)
-  aplicarModo('comprar')
-}
-
 function aplicarModo(m: 'comprar' | 'vender') {
   guardarScrollFeirinha()
   modo.value = m
@@ -6568,11 +6348,6 @@ function pushTabHistory() {
 // the click handlers do so the active list refreshes. No-op when already there
 // — which also makes "back to close a modal" leave the tabs untouched.
 function applyTab(snap: MercadoTab) {
-  // Under a lens the Mercado is the Venda side (buying is personal — see
-  // comprarComoEu): a remembered "comprar" snapshot from the personal
-  // context opens on Venda instead. Without access, Venda is a visible,
-  // explained locked door (tag + empty state), not a redirect.
-  if (grupoContexto.value && snap.modo === 'comprar') snap = { ...snap, modo: 'vender' }
   if (sameTab(snap, tabSnapshot())) return
   restoringTab = true
   try {
@@ -6648,8 +6423,10 @@ function mercadoStartedInsideCarousel(el: Element | null): boolean {
 }
 
 function onMercadoSwipeStart(e: TouchEvent) {
-  mercadoSwipeStartX = e.touches[0].clientX
-  mercadoSwipeStartY = e.touches[0].clientY
+  const toque = e.touches[0]
+  if (!toque) return
+  mercadoSwipeStartX = toque.clientX
+  mercadoSwipeStartY = toque.clientY
   const target = e.target as Element
   mercadoSwipeBlocked = mercadoHasHorizontalScroll(target)
     || mercadoStartedInsideCarousel(target)
@@ -6658,8 +6435,10 @@ function onMercadoSwipeStart(e: TouchEvent) {
 
 function onMercadoSwipeEnd(e: TouchEvent) {
   if (mercadoSwipeBlocked) return
-  const dx = e.changedTouches[0].clientX - mercadoSwipeStartX
-  const dy = e.changedTouches[0].clientY - mercadoSwipeStartY
+  const toque = e.changedTouches[0]
+  if (!toque) return
+  const dx = toque.clientX - mercadoSwipeStartX
+  const dy = toque.clientY - mercadoSwipeStartY
   if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
 
   // Sub-view order depends on the active mode. Match the n-tab-pane order
@@ -6684,8 +6463,8 @@ function onMercadoSwipeEnd(e: TouchEvent) {
   if (idx === -1) return
 
   let nextView: string | null = null
-  if (dx < 0 && idx < subViews.length - 1) nextView = subViews[idx + 1]
-  else if (dx > 0 && idx > 0) nextView = subViews[idx - 1]
+  if (dx < 0 && idx < subViews.length - 1) nextView = subViews[idx + 1] ?? null
+  else if (dx > 0 && idx > 0) nextView = subViews[idx - 1] ?? null
   if (!nextView) return
 
   // We're consuming this gesture — stop it from bubbling up to TopMenu's
@@ -6844,7 +6623,10 @@ const eventoPedidoRowAtual = computed(() => {
   if (!c || !tipo) return null
   const rows = auditoriaRows(c)
   const acao = EVENTO_ACAO[tipo]
-  for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key.startsWith(`${acao}-`)) return rows[i].key
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const key = rows[i]?.key
+    if (key?.startsWith(`${acao}-`)) return key
+  }
   return null
 })
 
@@ -7129,7 +6911,7 @@ $tablet: 640px
   .produto-emoji
     font-size: 3rem
 
-// Provenance slide — the linked plantio/colheita/processamento's first photo
+// Provenance slide — the linked atividade's first photo
 // under a dark shade, with a big centered white icon + "Ver …" label.
 .produto-prov-noimg
   width: 100%
@@ -7925,7 +7707,7 @@ $tablet: 640px
   color: rgba(255, 255, 255, 0.55)
   margin: 8px 0 0 26px
 
-// Provenance ("Ver plantio/colheita") link row on a product card.
+// Provenance ("Ver plantio/colheita/fabricação") link row on a product card.
 .produto-provenancia
   display: flex
   flex-wrap: wrap
@@ -7942,7 +7724,7 @@ $tablet: 640px
   color: rgba(255, 255, 255, 0.55)
   margin: 6px 0 0
 
-// "plantio/colheita vinculado" tags under a listing in Meus anúncios.
+// "atividade vinculada" tags under a listing in Meus anúncios.
 .provenancia-tags
   display: flex
   gap: 12px
@@ -8308,7 +8090,7 @@ $tablet: 640px
 
 <!--
   Unscoped: n-select's dropdown teleports to <body>, so scoped rules can't reach
-  it. Lets the "Vincular plantio/colheita/processamento" options wrap to multiple
+  it. Lets the "Vincular produção" (atividade) options wrap to multiple
   lines so long espécie names + dates are fully visible.
 -->
 <style lang="sass">

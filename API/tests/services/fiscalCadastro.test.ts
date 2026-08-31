@@ -256,3 +256,33 @@ describe('DTO público — documento_exibicao mascarado', () => {
         });
     });
 });
+
+describe('CPF único entre perfis (uq_usuario_cpf + checagem amigável)', () => {
+    // Outro CPF válido (DV correto), diferente do CPF_VALIDO usado acima.
+    const CPF_OUTRO = '11144477735';
+    let u2: any;
+    beforeAll(async () => {
+        u2 = await createUserWithPassword({ email: `fiscal-cpf2-${Date.now()}@example.com`, senha: 'Senha123!' });
+    });
+    afterAll(async () => {
+        await prisma.usuario.deleteMany({ where: { id: u2.id } });
+    });
+
+    it('segundo perfil com o MESMO CPF → recusa que se entende; outro CPF passa; o próprio dono regrava o seu', async () => {
+        // `u` já está com CPF_VALIDO (beforeEach global).
+        await expect(UserProfileService.updateRecebimento(u2.id, { cpf: CPF_VALIDO }))
+            .rejects.toThrow(/CPF já cadastrado em outra conta/);
+        // Nada foi gravado no perfil de u2.
+        const depois = await prisma.usuario.findUnique({ where: { id: u2.id }, select: { cpf: true } });
+        expect(depois?.cpf).toBeNull();
+        // CPF diferente entra normalmente (formatado → dígitos).
+        const ok = await UserProfileService.updateRecebimento(u2.id, { cpf: '111.444.777-35' });
+        expect(ok.cpf).toBe(CPF_OUTRO);
+        // O próprio dono pode reenviar o MESMO CPF (não conflita consigo).
+        const proprio = await UserProfileService.updateRecebimento(u.id, { cpf: CPF_VALIDO });
+        expect(proprio.cpf).toBe(CPF_VALIDO);
+        // Limpar libera o documento para outra conta.
+        await UserProfileService.updateRecebimento(u2.id, { cpf: '' });
+        expect((await prisma.usuario.findUnique({ where: { id: u2.id }, select: { cpf: true } }))?.cpf).toBeNull();
+    });
+});

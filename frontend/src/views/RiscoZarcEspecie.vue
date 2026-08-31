@@ -450,7 +450,7 @@ const chartOption = computed<EChartsOption>(() => {
 
   return {
     backgroundColor: 'transparent',
-    color: ticked.map((c) => COMBO_COLORS[c.key]),
+    color: ticked.map((c) => COMBO_COLORS[c.key] ?? '#888'),
     legend: {
       top: 0,
       textStyle: { color: axis, fontSize: 11 },
@@ -480,7 +480,7 @@ const chartOption = computed<EChartsOption>(() => {
         interval: 0,
         formatter: (val: string) => {
           const d = Number(val)
-          return (d - 1) % 3 === 0 ? MESES_CURTOS[(d - 1) / 3] : ''
+          return (d - 1) % 3 === 0 ? (MESES_CURTOS[(d - 1) / 3] ?? '') : ''
         },
       },
       axisLine: { lineStyle: { color: split } },

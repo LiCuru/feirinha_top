@@ -192,7 +192,7 @@ class RepasseService {
         if (jaExiste)
             throw new errorHandler_1.ValidationError('Repasse já registrado para este favorecido');
         let metodo = 'pix_manual';
-        let e2e = null;
+        let e2e = input.e2e_id?.trim() || null;
         if (input.automatico) {
             if (!pixKey)
                 throw new errorHandler_1.ValidationError('Favorecido sem chave Pix — registre o pagamento manual');

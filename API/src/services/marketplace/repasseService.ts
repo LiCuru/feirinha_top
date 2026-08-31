@@ -181,6 +181,8 @@ export class RepasseService {
             favorecido_id?: string | null;
             automatico?: boolean;
             observacao?: string | null;
+            /** Pagamento manual: E2E do Pix feito por fora, se o admin informar. */
+            e2e_id?: string | null;
         },
     ) {
         const compra = await prisma.compra.findUnique({
@@ -237,7 +239,7 @@ export class RepasseService {
         if (jaExiste) throw new ValidationError('Repasse já registrado para este favorecido');
 
         let metodo = 'pix_manual';
-        let e2e: string | null = null;
+        let e2e: string | null = input.e2e_id?.trim() || null;
         if (input.automatico) {
             if (!pixKey) throw new ValidationError('Favorecido sem chave Pix — registre o pagamento manual');
             // idEnvio idempotente e determinístico por (compra, favorecido):

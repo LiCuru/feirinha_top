@@ -161,3 +161,21 @@ body {
   .dashboard .n-drawer { width: 96vw !important; }
   .financeiro-page .n-space, .moderacao-page .n-space { flex-wrap: wrap; }
 }
+
+/* ── Filtro de período (7 dias / 30 dias / Tudo) ──────────────────────────
+   O preset selecionado vira n-button type="primary" (verde; âmbar sob a
+   lente). O texto do botão primário do tema escuro não é preto — aqui, sobre
+   o preenchimento claro do chip, preto lê melhor. Vale para todos os filtros
+   de período (Finanças, Repasses, Vendas feitas, Histórico de entregas), que
+   compartilham a classe .filtro-presets. */
+/* !important porque o naive injeta as vars por instância (.n-button.__button-x)
+   depois deste arquivo, com a mesma especificidade — sem isso o branco do tema
+   escuro vence. */
+.filtro-presets .n-button--primary-type,
+.filtro-presets .n-button--primary-type .n-button__content {
+  --n-text-color: #000 !important;
+  --n-text-color-hover: #000 !important;
+  --n-text-color-pressed: #000 !important;
+  --n-text-color-focus: #000 !important;
+  color: #000 !important;
+}

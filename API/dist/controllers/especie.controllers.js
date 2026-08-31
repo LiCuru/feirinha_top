@@ -101,7 +101,9 @@ const listEspecieUnificacoes = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await especieUnificacaoService_1.EspecieUnificacaoService.listHistory());
+        const limit = Number(req.query.limit) || 50;
+        const offset = Number(req.query.offset) || 0;
+        res.json(await especieUnificacaoService_1.EspecieUnificacaoService.listHistory(limit, offset));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

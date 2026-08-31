@@ -82,7 +82,7 @@ export const useAuthStore = defineStore('auth', () => {
   // agronomists, extension agents, EMBRAPA researchers and university
   // extension professors per CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md Phase 4.
   const hasRevisorBotanicoAccess = ref(false)
-  // `financeiro / gerenciar` — admin financeiro (comissão da plataforma).
+  // `financeiro / gerenciar` — admin financeiro (mensalidades + repasses).
   const hasFinanceiroAccess = ref(false)
   const requiresPasswordChange = ref(false)
   const consentStatus = ref<ConsentStatus | null>(null)
@@ -140,7 +140,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.login] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; hasFinanceiroAccess?: boolean; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -526,7 +526,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const request2FARecovery = async (email: string): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const res = await fetch(`${apiBase}/auth/2fa/request-recovery`, {
+      await fetch(`${apiBase}/auth/2fa/request-recovery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),

@@ -374,9 +374,6 @@
                              demais; sem este v-if a tela mostraria campos
                              vazios e desabilitados, que leem como "não tem". -->
                         <template v-if="grupo.pode_ver_financeiro">
-                        <!-- Mensalidade do grupo (D35): situação + faixa pelos
-                             membros de hoje + como pagar. Quem vê finanças vê. -->
-                        <AssinaturaSituacao v-if="assinaturaGrupo" :dto="assinaturaGrupo" alvo-grupo />
                         <!-- O CNPJ do grupo saiu daqui: mora no bloco "Cadastro
                              fiscal" acima, que deriva o perfil fiscal. -->
                         <n-form-item label="Tipo de chave PIX" :show-feedback="false">
@@ -482,6 +479,38 @@
                     </n-space>
                 </n-card>
             </div>
+
+            <!--
+              ── Assinatura ──
+              A mensalidade do grupo (D40: faixa pelos membros de hoje, sem
+              comissão por venda). Seção própria, espelho da do perfil da
+              pessoa: quem vê finanças vê a situação, paga o Pix e anexa o
+              comprovante em nome do grupo; o admin financeiro confirma em
+              /financeiro. Nunca misturada com a assinatura pessoal de quem
+              gerencia.
+            -->
+            <template v-if="grupo.pode_ver_financeiro">
+                <div class="container">
+                    <h2 class="subtitulo">Assinatura</h2>
+                </div>
+                <div class="container">
+                    <n-card class="grupo-card" size="small">
+                        <p class="campo-explicacao" style="margin-top: 0;">
+                            Vender pelo grupo custa uma mensalidade fixa, pela quantidade de
+                            membros — sem comissão sobre as vendas. Pague por Pix em nome do
+                            grupo e anexe o comprovante; a plataforma confere e avisa aqui.
+                        </p>
+                        <AssinaturaSituacao
+                            v-if="assinaturaGrupo"
+                            :dto="assinaturaGrupo"
+                            alvo-grupo
+                            :grupo-id="grupoId"
+                            @enviado="carregarAssinaturaGrupo"
+                        />
+                        <p v-else class="campo-explicacao">Carregando a situação da assinatura…</p>
+                    </n-card>
+                </div>
+            </template>
 
         </template>
         </template>
@@ -759,7 +788,7 @@ function onFuncionalidadeChange() {
 }
 function explicacaoFuncionalidade(nome: string): string {
   switch (nome) {
-    case 'producao': return 'Nossa produção: visualizar lê plantas, plantios e colheitas do grupo; gerenciar cria e edita.'
+    case 'producao': return 'Nossa produção: visualizar lê plantas e atividades (plantios, colheitas, fabricações) do grupo; gerenciar cria e edita.'
     case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
     case 'financeiro': return 'Nossas finanças: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
     case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, e também produção, anúncios, finanças e entregas. Só o criador concede ou remove. Dê a quem coordena o grupo com você, não a quem só cuida da página.'

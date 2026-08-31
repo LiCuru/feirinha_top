@@ -23,6 +23,7 @@
 #
 # Usage:
 #   scripts/rebuild-db-from-schema.sh [database_name]
+#   BACKUP_ROOT=/elsewhere scripts/rebuild-db-from-schema.sh   # backups off-repo
 #
 # Defaults to the database in the api container's DATABASE_URL.
 
@@ -40,7 +41,10 @@ DB_PASS="$(docker exec "$CONTAINER_API" node -e 'console.log(new URL(process.env
 DB_NAME="${1:-$(docker exec "$CONTAINER_API" node -e 'console.log(new URL(process.env.DATABASE_URL).pathname.slice(1))')}"
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
-BACKUP_DIR="$REPO_ROOT/banco_de_dados/backup/rebuild-$DB_NAME-$STAMP"
+# BACKUP_ROOT: where the rollback point + dumps land (~2× the data size).
+# Override when the repo's partition is short on space.
+BACKUP_ROOT="${BACKUP_ROOT:-$REPO_ROOT/banco_de_dados/backup}"
+BACKUP_DIR="$BACKUP_ROOT/rebuild-$DB_NAME-$STAMP"
 mkdir -p "$BACKUP_DIR"
 
 FULL_DUMP="$BACKUP_DIR/full.dump"
@@ -54,6 +58,18 @@ COUNTS_AFTER="$BACKUP_DIR/counts-after.txt"
 psql_q()  { docker exec -i -e PGPASSWORD="$DB_PASS" "$CONTAINER_DB" psql  -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 "$@"; }
 psql_adm(){ docker exec -i -e PGPASSWORD="$DB_PASS" "$CONTAINER_DB" psql  -U "$DB_USER" -d postgres  -v ON_ERROR_STOP=1 "$@"; }
 pgdump()  { docker exec    -e PGPASSWORD="$DB_PASS" "$CONTAINER_DB" pg_dump -U "$DB_USER" -d "$DB_NAME" "$@"; }
+
+# Big inputs are NEVER streamed through `docker exec -i` stdin: with a ~1 GB
+# restore.sql the pipe was cut mid-statement ("unterminated quoted string"),
+# the restore died half-way and the rollback — same pipe — died too. Files go
+# INTO the container with `docker cp` and psql/pg_restore read them from disk.
+IN_CONTAINER_DIR="/tmp/rebuild-$STAMP"
+ship_in() {   # ship_in <local file>  → prints the in-container path
+    docker exec "$CONTAINER_DB" mkdir -p "$IN_CONTAINER_DIR"
+    docker cp "$1" "$CONTAINER_DB:$IN_CONTAINER_DIR/$(basename "$1")"
+    echo "$IN_CONTAINER_DIR/$(basename "$1")"
+}
+cleanup_in_container() { docker exec "$CONTAINER_DB" rm -rf "$IN_CONTAINER_DIR" >/dev/null 2>&1 || true; }
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
@@ -76,13 +92,23 @@ on_error() {
     local code=$?
     if [[ "$ROLLBACK_ARMED" == "1" && -s "$FULL_DUMP" ]]; then
         say "FAILED (exit $code) — restoring $DB_NAME from $FULL_DUMP"
-        psql_q -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;" >/dev/null 2>&1 || true
-        docker exec -i -e PGPASSWORD="$DB_PASS" "$CONTAINER_DB" \
-            pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner --no-privileges < "$FULL_DUMP" >/dev/null 2>&1 || true
-        echo "Rolled back. The database is as it was before this run."
+        # The rollback is the one step that must NOT fail quietly: an error here
+        # is exactly the moment the operator needs to see it. Everything is
+        # logged to rollback.log and echoed; the row counts are re-checked.
+        local rb_log="$BACKUP_DIR/rollback.log" dump_in
+        {
+            psql_q -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"
+            dump_in="$(ship_in "$FULL_DUMP")"
+            docker exec -e PGPASSWORD="$DB_PASS" "$CONTAINER_DB" \
+                pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner --no-privileges --exit-on-error "$dump_in"
+        } >"$rb_log" 2>&1 && count_rows > "$BACKUP_DIR/counts-rolled-back.txt" \
+          && diff -q "$COUNTS_BEFORE" "$BACKUP_DIR/counts-rolled-back.txt" >/dev/null \
+          && echo "Rolled back. The database is as it was before this run (row counts verified)." \
+          || { echo "!!! ROLLBACK DID NOT COMPLETE — see $rb_log"; tail -20 "$rb_log"; echo "Restore by hand from: $FULL_DUMP"; }
     else
         say "FAILED (exit $code) before any destructive step — database untouched."
     fi
+    cleanup_in_container
     echo "Artifacts kept in: $BACKUP_DIR"
     exit "$code"
 }
@@ -135,7 +161,7 @@ psql_q -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null
 echo "     dropped"
 
 say "4/6  Recreating schema from criacao_das_tabelas.sql"
-psql_q -q < "$SCHEMA_FILE" >/dev/null
+psql_q -q -f "$(ship_in "$SCHEMA_FILE")" >/dev/null
 echo "     $(psql_q -t -A -c "SELECT count(*) FROM pg_tables WHERE schemaname='public';") tables created"
 
 # criacao_das_tabelas.sql is not pure DDL — it also SEEDS lookup tables (acesso,
@@ -169,8 +195,10 @@ END \$\$;" >/dev/null
 
 say "5/6  Restoring data"
 # Single transaction: a partial restore is worse than none, and the ERR trap
-# would then be rolling back on top of half-loaded tables.
-psql_q --single-transaction -q < "$RESTORE_SQL" >/dev/null
+# would then be rolling back on top of half-loaded tables. Read from a file
+# inside the container (see ship_in) — never from the docker exec stdin pipe.
+psql_q --single-transaction -q -f "$(ship_in "$RESTORE_SQL")" >"$BACKUP_DIR/restore.log" 2>&1 \
+    || { tail -20 "$BACKUP_DIR/restore.log"; false; }
 echo "     restored"
 
 say "6/6  Verifying row counts"
@@ -188,6 +216,7 @@ grep -v -F -x -f <(echo "$NEW_TABLES" | sed 's/$/|0/') "$COUNTS_AFTER" > "$BACKU
 if diff -u "$COUNTS_BEFORE" "$BACKUP_DIR/counts-after-existing.txt" > "$BACKUP_DIR/counts.diff"; then
     rm -f "$BACKUP_DIR/counts.diff" "$BACKUP_DIR/counts-after-existing.txt"
     trap - ERR
+    cleanup_in_container
     say "OK — $(wc -l < "$COUNTS_AFTER") tables, $(awk -F'|' '{s+=$2} END{print s+0}' "$COUNTS_AFTER") rows, every pre-existing table matches"
     echo "$DB_NAME now runs on the schema in criacao_das_tabelas.sql, with its data intact."
     echo "Rollback point kept at: $FULL_DUMP"

@@ -16,7 +16,11 @@ const notificacaoService_1 = require("./notificacaoService");
  *   3. Moderator calls `approve` or `reject`. Approval emits a `notificacao`
  *      of type 'sementes_autorizado' to the requester.
  *   4. "Is this user authorized to list sementes?" = latest row for them with
- *      status='aprovada' (`isAuthorized`). A subsequent `revoke` flips it.
+ *      status='aprovada' (`isAuthorized`). A subsequent `revoke` flips it;
+ *      `reactivate` reverts a revocation on the same row.
+ *   5. Every decision (approve/reject/revoke/reactivate) is appended to
+ *      `usuario_sementes_autorizacao_evento` — the row keeps only the latest
+ *      state; the moderation card lists the full trail (`historico`).
  *
  * Authorization is checked at produto-creation time: if `semente_crioula = true`
  * but the seller is not authorized, the create is rejected. That check lives
@@ -38,6 +42,9 @@ async function hydrate(rows) {
         userIds.add(r.usuario_id);
         if (r.reviewed_by)
             userIds.add(r.reviewed_by);
+        for (const e of r.eventos ?? [])
+            if (e.por)
+                userIds.add(e.por);
     }
     const profiles = await (0, marketplaceUtils_1.fetchUserProfiles)([...userIds]);
     return rows.map((r) => ({
@@ -50,6 +57,15 @@ async function hydrate(rows) {
         reviewed_at: r.reviewed_at,
         reviewer: r.reviewed_by ? profiles.get(r.reviewed_by) ?? null : null,
         rejection_reason: r.rejection_reason,
+        // Trilha completa de decisões (mais antiga primeiro) — o card da
+        // moderação lista; a linha só guarda a última.
+        historico: (r.eventos ?? []).map((e) => ({
+            id: e.id,
+            acao: e.acao,
+            motivo: e.motivo,
+            por: e.por ? profiles.get(e.por) ?? null : null,
+            em: e.created_at,
+        })),
         documentos: (r.documentos ?? []).map((d) => ({
             id: d.id,
             descricao: d.descricao,
@@ -76,7 +92,17 @@ const fullSelect = {
             imagem: { select: { imagem_url: true } },
         },
     },
+    eventos: {
+        orderBy: { created_at: 'asc' },
+        select: { id: true, acao: true, motivo: true, por: true, created_at: true },
+    },
 };
+/** Uma linha no histórico da autorização. Append-only: nunca se edita. */
+async function registrarEvento(autorizacaoId, acao, por, motivo) {
+    await prismaClient_1.prisma.usuarioSementesAutorizacaoEvento.create({
+        data: { autorizacao_id: autorizacaoId, acao, por, motivo },
+    });
+}
 class SementesAutorizacaoService {
     /**
      * Submit a new authorization request. The caller must own every attached
@@ -188,6 +214,7 @@ class SementesAutorizacaoService {
             where: { id },
             data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date() },
         });
+        await registrarEvento(id, 'aprovada', moderatorId, null);
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'sementes_autorizado',
@@ -224,6 +251,7 @@ class SementesAutorizacaoService {
                 rejection_reason: trimmed,
             },
         });
+        await registrarEvento(id, 'rejeitada', moderatorId, trimmed);
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'sementes_autorizado',
@@ -243,6 +271,9 @@ class SementesAutorizacaoService {
         const trimmed = (reason ?? '').trim();
         if (!trimmed)
             throw new errorHandler_1.ValidationError('Motivo da revogação é obrigatório');
+        if (trimmed.length > REJECTION_MAX) {
+            throw new errorHandler_1.ValidationError(`Motivo muito longo (máximo ${REJECTION_MAX} caracteres)`);
+        }
         const existing = await prismaClient_1.prisma.usuarioSementesAutorizacao.findUnique({
             where: { id },
             select: { id: true, usuario_id: true, status: true },
@@ -261,11 +292,67 @@ class SementesAutorizacaoService {
                 rejection_reason: trimmed,
             },
         });
+        await registrarEvento(id, 'revogada', moderatorId, trimmed);
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'sementes_autorizado',
             titulo: 'Sua autorização para venda de sementes foi revogada',
             corpo: trimmed,
+            refTipo: 'usuario_sementes_autorizacao',
+            refId: id,
+            createdBy: moderatorId,
+        });
+        return this.getById(id, moderatorId, { allowOwner: true });
+    }
+    /**
+     * Reverte uma revogação: revogada → aprovada de novo, na MESMA linha
+     * (a pessoa não precisa reenviar documentos — a moderação mudou de ideia
+     * ou a violação foi sanada). O motivo da revogação sai da linha, mas
+     * continua no histórico; a reativação entra lá com o motivo dela.
+     */
+    static async reactivate(id, moderatorId, reason) {
+        const trimmed = (reason ?? '').trim();
+        if (!trimmed)
+            throw new errorHandler_1.ValidationError('Motivo da reativação é obrigatório');
+        if (trimmed.length > REJECTION_MAX) {
+            throw new errorHandler_1.ValidationError(`Motivo muito longo (máximo ${REJECTION_MAX} caracteres)`);
+        }
+        const existing = await prismaClient_1.prisma.usuarioSementesAutorizacao.findUnique({
+            where: { id },
+            select: { id: true, usuario_id: true, status: true, submitted_at: true },
+        });
+        if (!existing)
+            throw new errorHandler_1.NotFoundError('Solicitação');
+        if (existing.status !== 'revogada') {
+            throw new errorHandler_1.ValidationError('Só uma autorização revogada pode ser reativada');
+        }
+        // `isAuthorized` olha a linha MAIS RECENTE da pessoa. Se depois da
+        // revogação ela abriu outra solicitação, reativar esta não mudaria
+        // nada (a mais nova manda) e só confundiria — o moderador decide lá.
+        const maisNova = await prismaClient_1.prisma.usuarioSementesAutorizacao.findFirst({
+            where: { usuario_id: existing.usuario_id, submitted_at: { gt: existing.submitted_at } },
+            select: { id: true, status: true },
+        });
+        if (maisNova) {
+            throw new errorHandler_1.ValidationError(maisNova.status === 'aprovada'
+                ? 'Esta pessoa já tem outra autorização aprovada — nada a reverter'
+                : 'Esta pessoa abriu uma solicitação mais recente — decida por ela na fila');
+        }
+        await prismaClient_1.prisma.usuarioSementesAutorizacao.update({
+            where: { id },
+            data: {
+                status: 'aprovada',
+                reviewed_by: moderatorId,
+                reviewed_at: new Date(),
+                rejection_reason: null,
+            },
+        });
+        await registrarEvento(id, 'reativada', moderatorId, trimmed);
+        await notificacaoService_1.NotificacaoService.emit({
+            usuarioId: existing.usuario_id,
+            tipo: 'sementes_autorizado',
+            titulo: 'Sua autorização para venda de sementes foi restabelecida',
+            corpo: `A revogação foi revertida pela moderação: ${trimmed}. Você já pode publicar anúncios de sementes de novo.`,
             refTipo: 'usuario_sementes_autorizacao',
             refId: id,
             createdBy: moderatorId,

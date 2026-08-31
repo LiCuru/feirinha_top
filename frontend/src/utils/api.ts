@@ -39,6 +39,12 @@ export async function apiRequest(
     ...(options.headers as Record<string, string> || {}),
   };
 
+  // Multipart: o browser precisa montar o boundary sozinho — Content-Type
+  // manual quebraria o parse no servidor.
+  if (options.body instanceof FormData) {
+    delete headers['Content-Type'];
+  }
+
   if (token && !headers['Authorization']) {
     headers['Authorization'] = `Bearer ${token}`;
   }
@@ -102,6 +108,10 @@ export const api = {
       body: body ? JSON.stringify(body) : undefined,
     }),
   
+  /** POST multipart (FormData) — uploads autenticados (documentos, comprovantes). */
+  postForm: (endpoint: string, form: FormData, options?: RequestOptions) =>
+    apiRequest(endpoint, { ...options, method: 'POST', body: form }),
+
   put: (endpoint: string, body?: any, options?: RequestOptions) =>
     apiRequest(endpoint, {
       ...options,

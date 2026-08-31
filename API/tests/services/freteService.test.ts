@@ -5,8 +5,8 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { CorreiosFreteService } from '../../src/services/marketplace/correiosFreteService';
 import { FreteService } from '../../src/services/marketplace/freteService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
-import { CompraService } from '../../src/services/marketplace/compraService';
 import { PlataformaComissaoService } from '../../src/services/marketplace/plataformaComissaoService';
+import { CompraService } from '../../src/services/marketplace/compraService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 
@@ -17,7 +17,7 @@ import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 //     opt-in) × itens sem entrega (perecível fora do município);
 //   - checkout com frete: total = subtotal + frete, frete 100% do produtor
 //     (fora da base de comissão), colunas frete_* na compra;
-//   - PlataformaComissaoService: fallback env → tabela append-only.
+//   - PlataformaComissaoService: 0% salvo env de dev/teste (D40: mensalidade).
 // Efí é mockada; tier gates globais estão OFF (tests/test-environment.ts).
 
 let vendedor: any;
@@ -173,8 +173,11 @@ describe('Checkout com frete', () => {
         const destinoId = await criarEndereco(comprador.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
         const { tipoId } = await novoProduto(); // R$50
 
-        // Comissão da plataforma via tabela (10%) — o frete fica fora da base.
-        await PlataformaComissaoService.set(vendedor.id, 10);
+        // Env de dev/teste (10%) só para provar que o frete fica fora da base —
+        // em produção a plataforma é 0 (D40).
+        const prevPct = process.env.MARKETPLACE_COMMISSION_PCT;
+        process.env.MARKETPLACE_COMMISSION_PCT = '10';
+        try {
 
         const compra = await CompraService.create(comprador.id, {
             produto_unidade_tipo_id: tipoId,
@@ -195,6 +198,9 @@ describe('Checkout com frete', () => {
         // Produtor: 45 + 10 de frete.
         expect(splits.produtor.amount).toBeCloseTo(55, 2);
         expect(splits.frete).toEqual({ valor: 10, para: 'produtor' });
+        } finally {
+            process.env.MARKETPLACE_COMMISSION_PCT = prevPct;
+        }
     });
 
     it('venda de GRUPO: frete vai para o grupo e a divisão sai na compra', async () => {
@@ -320,23 +326,18 @@ describe('Checkout com frete', () => {
 });
 
 describe('PlataformaComissaoService', () => {
-    it('cai para a env quando a tabela está vazia; tabela passa a valer depois do set', async () => {
+    it('é 0 por padrão (D40: mensalidade, não comissão) e só lê a env de dev/teste', async () => {
         const prev = process.env.MARKETPLACE_COMMISSION_PCT;
-        process.env.MARKETPLACE_COMMISSION_PCT = '7';
+        delete process.env.MARKETPLACE_COMMISSION_PCT;
         try {
+            expect(await PlataformaComissaoService.currentPercent()).toBe(0);
+            process.env.MARKETPLACE_COMMISSION_PCT = '7';
             expect(await PlataformaComissaoService.currentPercent()).toBe(7);
-            await PlataformaComissaoService.set(vendedor.id, 12.5);
-            expect(await PlataformaComissaoService.currentPercent()).toBe(12.5);
-            const info = await PlataformaComissaoService.get();
-            expect(info.fonte).toBe('tabela');
-            expect(info.historico[0].percentual_plataforma).toBe(12.5);
+            process.env.MARKETPLACE_COMMISSION_PCT = '250';
+            expect(await PlataformaComissaoService.currentPercent()).toBe(100);
         } finally {
-            process.env.MARKETPLACE_COMMISSION_PCT = prev;
+            if (prev === undefined) delete process.env.MARKETPLACE_COMMISSION_PCT;
+            else process.env.MARKETPLACE_COMMISSION_PCT = prev;
         }
-    });
-
-    it('rejeita percentuais fora de 0–100', async () => {
-        await expect(PlataformaComissaoService.set(vendedor.id, 101)).rejects.toThrow(/entre 0 e 100/);
-        await expect(PlataformaComissaoService.set(vendedor.id, -1)).rejects.toThrow(/entre 0 e 100/);
     });
 });

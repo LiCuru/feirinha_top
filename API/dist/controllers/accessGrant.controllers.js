@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getAllActiveGrants = exports.getTwoFactorHistory = exports.adminSetEmailTwoFactorEnabled = exports.adminDisable2FA = exports.setTwoFactorRequired = exports.listUsuariosTwoFactorStatus = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listForbiddenDeviceHistory = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.getUserGrantHistory = exports.getUserGrants = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
+exports.getAllActiveGrants = exports.getTwoFactorHistory = exports.adminSetEmailTwoFactorEnabled = exports.adminDisable2FA = exports.setTwoFactorRequired = exports.listUsuariosTwoFactorStatus = exports.listRevokedGrants = exports.listGloballyBlacklistedDevices = exports.listForbiddenDeviceHistory = exports.listBlacklistedDevicesHistory = exports.listRevokedSessions = exports.listLockoutHistory = exports.unlockUser = exports.lockUser = exports.listActiveLockoutsAdmin = exports.globalUnblacklistDevice = exports.globalBlacklistDevice = exports.listAllDevices = exports.unblacklistDevice = exports.blacklistDevice = exports.listDevicesForBlacklist = exports.adminRevokeSession = exports.listActiveSessions = exports.setOneTimePassword = exports.revokeUserAccess = exports.grantUserAccess = exports.listUsuarios = exports.listAcessos = exports.listFuncionalidades = void 0;
 const prismaClient_1 = require("../prismaClient");
 const requestContext_1 = require("../requestContext");
 const accessGrantService_1 = __importStar(require("../services/security/accessGrantService"));
@@ -163,28 +163,6 @@ const revokeUserAccess = async (req, res) => {
     }
 };
 exports.revokeUserAccess = revokeUserAccess;
-const getUserGrants = async (req, res) => {
-    try {
-        const { usuarioId } = req.params;
-        const grants = await accessGrantService_1.default.getUserGrants(usuarioId);
-        res.json(grants);
-    }
-    catch (e) {
-        res.status(500).json({ error: 'Erro interno do servidor' });
-    }
-};
-exports.getUserGrants = getUserGrants;
-const getUserGrantHistory = async (req, res) => {
-    try {
-        const { usuarioId } = req.params;
-        const history = await accessGrantService_1.default.getUserGrantHistory(usuarioId);
-        res.json(history);
-    }
-    catch (e) {
-        res.status(500).json({ error: 'Erro interno do servidor' });
-    }
-};
-exports.getUserGrantHistory = getUserGrantHistory;
 /** Set a one-time (temporary) password for a user */
 const setOneTimePassword = async (req, res) => {
     try {

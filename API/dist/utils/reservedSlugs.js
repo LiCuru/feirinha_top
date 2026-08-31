@@ -7,7 +7,7 @@ exports.isReservedSlug = isReservedSlug;
 // (or be shadowed by) an application route, so they are rejected at write time.
 exports.RESERVED_SLUGS = new Set([
     // Frontend routes — frontend/src/router.ts
-    'login', 'perfil', 'grupos', 'plantas', 'plantios', 'colheitas',
+    'login', 'perfil', 'grupos', 'plantas', 'plantios', 'colheitas', 'atividades',
     'u', 'seguranca', 'reset-password', '2fa-recovery', 'verify-email',
     'termos', 'admin',
     // Backend route segments — API/src/index.ts

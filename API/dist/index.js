@@ -55,6 +55,7 @@ const userProfile_controllers_1 = require("./controllers/userProfile.controllers
 const userEndereco_controllers_1 = require("./controllers/userEndereco.controllers");
 const userSocialProfile_controllers_1 = require("./controllers/userSocialProfile.controllers");
 const userWhatsapp_controllers_1 = require("./controllers/userWhatsapp.controllers");
+const assinatura_controllers_1 = require("./controllers/assinatura.controllers");
 const fiscal_controllers_1 = require("./controllers/fiscal.controllers");
 const grupo_controllers_1 = require("./controllers/grupo.controllers");
 const grupoSubresources_controllers_1 = require("./controllers/grupoSubresources.controllers");
@@ -65,10 +66,7 @@ const especie_controllers_1 = require("./controllers/especie.controllers");
 const geo_controllers_1 = require("./controllers/geo.controllers");
 const marketplace_controllers_1 = require("./controllers/marketplace.controllers");
 const plantaVisibilityProposal_controllers_1 = require("./controllers/plantaVisibilityProposal.controllers");
-const plantio_controllers_1 = require("./controllers/plantio.controllers");
-const social_controllers_1 = require("./controllers/social.controllers");
-const colheita_controllers_1 = require("./controllers/colheita.controllers");
-const processamento_controllers_1 = require("./controllers/processamento.controllers");
+const atividade_controllers_1 = require("./controllers/atividade.controllers");
 const gasto_controllers_1 = require("./controllers/gasto.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
 // Import 2FA specific controllers
@@ -109,6 +107,7 @@ const passwordResetTokenCleanupService_1 = require("./services/infra/passwordRes
 const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAutoAceiteService");
 const reembolsoEncerramentoService_1 = require("./services/marketplace/reembolsoEncerramentoService");
 const comprovanteRecusadoService_1 = require("./services/marketplace/comprovanteRecusadoService");
+const identidade_controllers_1 = require("./controllers/identidade.controllers");
 const baixaLembreteService_1 = require("./services/marketplace/baixaLembreteService");
 const repasseLembreteService_1 = require("./services/marketplace/repasseLembreteService");
 const securityLogCleanupService_1 = require("./services/infra/securityLogCleanupService");
@@ -156,13 +155,11 @@ const corsOptions = {
             recordCors(origin, true, 'no-origin-enterprise-proxy');
             return callback(null, true);
         }
+        // Domínio definitivo (2026-08-23): feirinhatop.com.
         const PROD_ORIGINS = [
-            'https://feirinhadesementes.com',
-            'https://www.feirinhadesementes.com',
-            'https://staging.feirinhadesementes.com',
-            'https://feirinhadaesquina.com',
-            'https://www.feirinhadaesquina.com',
-            'https://staging.feirinhadaesquina.com',
+            'https://feirinhatop.com',
+            'https://www.feirinhatop.com',
+            'https://staging.feirinhatop.com',
         ];
         const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '')
             .split(',')
@@ -273,7 +270,7 @@ exports.app.use((req, res, next) => {
     // Allow broader connect-src in development so that a mobile device accessing the frontend via a LAN IP
     // can still reach the API (which may be the same host:3000). In production keep it strict (self + primary domains).
     const connectSrc = isProd
-        ? "'self' https://feirinhadesementes.com https://www.feirinhadesementes.com"
+        ? "'self' https://feirinhatop.com https://www.feirinhatop.com"
         : "*"; // In development allow any connect target to simplify LAN/mobile testing
     res.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src ${connectSrc}; frame-ancestors 'none';`);
     next();
@@ -393,6 +390,8 @@ taskRouter.post('/register', securityCheck_1.checkSecurityRestrictions, threatDe
 taskRouter.post('/auth/login', securityCheck_1.checkSecurityRestrictions, loginLimiter, (0, validation_1.validateBody)(validation_1.loginSchema), auth_controllers_1.login);
 // Email verification
 taskRouter.get('/auth/verify-email', auth_controllers_1.verifyEmail);
+// Reenvio do link de verificação (24 h) — saída para quem perdeu o prazo.
+taskRouter.post('/auth/resend-verification', passwordResetRequestLimiter, auth_controllers_1.resendVerification);
 // Password reset (public endpoint)
 taskRouter.post('/auth/reset-password-request', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetRequestSchema), auth_controllers_1.requestPasswordReset);
 taskRouter.post('/auth/reset-password', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
@@ -506,10 +505,10 @@ taskRouter.get('/auth/plantas/:plantaId/imagens', ...A, (0, validation_1.validat
 taskRouter.post('/auth/plantas/:plantaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantaImagemBody), planta_controllers_1.addPlantaImagem);
 taskRouter.put('/auth/plantas/:plantaId/imagens/:plantaImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaImagemParams), planta_controllers_1.setPlantaImagemPrincipal);
 taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaImagemParams), planta_controllers_1.removePlantaImagem);
-// Plantios scoped under a planta (handy for "show me this plant's plantings").
-taskRouter.get('/auth/plantas/:plantaId/plantios', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantio_controllers_1.listPlantiosByPlanta);
-taskRouter.get('/auth/plantas/:plantaId/plantios/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantio_controllers_1.listDeletedPlantiosByPlanta);
-// ── Produtos artesanais (handmade products; no species, only processamentos) ──
+// Atividades (plantio/colheita/fabricação) de uma planta — ?tipo= filtra.
+taskRouter.get('/auth/plantas/:plantaId/atividades', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), atividade_controllers_1.listAtividadesByPlanta);
+taskRouter.get('/auth/plantas/:plantaId/atividades/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), atividade_controllers_1.listDeletedAtividadesByPlanta);
+// ── Produtos artesanais (handmade products; no species, only fabricações) ──
 // Same privacy model as plantas: created private; owner opts in via visibility.
 taskRouter.post('/auth/produtos-artesanais', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProdutoArtesanalBody), produtoArtesanal_controllers_1.createProdutoArtesanal);
 taskRouter.get('/auth/produtos-artesanais', ...A, produtoArtesanal_controllers_1.listMyProdutosArtesanais);
@@ -526,9 +525,9 @@ taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/imagens', ...A, (0
 taskRouter.post('/auth/produtos-artesanais/:produtoArtesanalId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProdutoArtesanalImagemBody), produtoArtesanal_controllers_1.addProdutoArtesanalImagem);
 taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/imagens/:produtoArtesanalImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalImagemParams), produtoArtesanal_controllers_1.setProdutoArtesanalImagemPrincipal);
 taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId/imagens/:produtoArtesanalImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalImagemParams), produtoArtesanal_controllers_1.removeProdutoArtesanalImagem);
-// Processamentos scoped under a produto artesanal.
-taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/processamentos', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), processamento_controllers_1.listProcessamentosByProdutoArtesanal);
-taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), processamento_controllers_1.listDeletedProcessamentosByProdutoArtesanal);
+// Atividades (fabricações) de um produto artesanal.
+taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/atividades', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), atividade_controllers_1.listAtividadesByProdutoArtesanal);
+taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/atividades/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), atividade_controllers_1.listDeletedAtividadesByProdutoArtesanal);
 // ── Espécie / Variedade (shared botanical catalog) ──────────────────────────
 // Read-write to the community-contributed Especie + Variedade tables. Used by
 // the planta create flow to explicitly link a plant to its species & variety
@@ -589,17 +588,10 @@ taskRouter.get('/produtos', marketplace_controllers_1.searchProdutosPublic);
 // Proveniência dos anúncios na vitrine deslogada — leitura sem auth dos
 // registros super_public (promovidos ao serem vinculados a um anúncio). O
 // ResourceAuthService trata viewer null: privado/public/denunciado seguem 403.
-taskRouter.get('/plantios/:plantioId', (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.getPlantioPublic);
-taskRouter.get('/plantios/:plantioId/imagens', (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioImagensPublic);
-taskRouter.get('/plantios/:plantioId/comentarios', (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioComentariosPublic);
-taskRouter.get('/plantios/:plantioId/colheitas', (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), colheita_controllers_1.listColheitasByPlantioPublic);
-taskRouter.get('/colheitas/:colheitaId', (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.getColheitaPublic);
-taskRouter.get('/colheitas/:colheitaId/imagens', (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaImagensPublic);
-taskRouter.get('/colheitas/:colheitaId/comentarios', (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaComentariosPublic);
-taskRouter.get('/colheitas/:colheitaId/processamentos', (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), processamento_controllers_1.listProcessamentosByColheitaPublic);
-taskRouter.get('/processamentos/:processamentoId', (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.getProcessamentoPublic);
-taskRouter.get('/processamentos/:processamentoId/imagens', (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoImagensPublic);
-taskRouter.get('/processamentos/:processamentoId/comentarios', (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoComentariosPublic);
+taskRouter.get('/atividades/:atividadeId', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.getAtividadePublic);
+taskRouter.get('/atividades/:atividadeId/imagens', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeImagensPublic);
+taskRouter.get('/atividades/:atividadeId/comentarios', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeComentariosPublic);
+taskRouter.get('/atividades/:atividadeId/derivadas', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeDerivadasPublic);
 taskRouter.get('/auth/produtos', ...A, marketplace_controllers_1.searchProdutos);
 taskRouter.get('/auth/produtos/meus', ...A, marketplace_controllers_1.listMeusProdutos);
 // Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
@@ -636,6 +628,7 @@ taskRouter.get('/auth/sementes/autorizacao', ...A, (0, adminAuth_1.requireGrant)
 taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveSementesAutorizacao);
 taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectSementesAutorizacao);
 taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/revogar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.revokeSementesAutorizacao);
+taskRouter.post('/auth/sementes/autorizacao/:autorizacaoId/reativar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reactivateSementesAutorizacao);
 // Vendedor — fila de aprovação manual (Tier 0 do onboarding do marketplace).
 // Mesmo desenho da fila de sementes: o usuário solicita com documentos, um
 // moderador aprova/rejeita/revoga. GET /auth/vendedor/tier devolve o
@@ -648,13 +641,25 @@ taskRouter.get('/auth/vendedor/autorizacao', ...A, (0, adminAuth_1.requireGrant)
 taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveVendedorAutorizacao);
 taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectVendedorAutorizacao);
 taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/revogar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.revokeVendedorAutorizacao);
-// LGPD (minimização): após a decisão, o moderador apaga os documentos; o
-// veredito (quem revisou, quando, resultado) permanece.
-taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/purgar-documentos', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.purgeVendedorAutorizacaoDocs);
+taskRouter.post('/auth/vendedor/autorizacao/:autorizacaoId/reativar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reactivateVendedorAutorizacao);
+// Documentos da solicitação são RETIDOS após a decisão (registro de quem
+// vende — ver vendedorAutorizacaoService); só saem pelo proxy autenticado.
 // Grupo vendedor — autorização de venda do GRUPO: o dono solicita, um admin
 // da plataforma (grant moderacao/gerenciar) aprova/rejeita/revoga na aba
 // Grupos do /moderacao. Anúncio grupo-branded exige o grupo aprovado ALÉM da
 // aprovação pessoal de quem anuncia.
+// ── Identidade do usuário (documento no bucket privado) ─────────────────────
+// Exigida para agir sob a lente de grupo (gate em resolveGrupoContexto*);
+// aprovada por quem modera a entrada de vendedores. O upload do documento da
+// SOLICITAÇÃO de vendedor também vive aqui (mesmo pipeline privado).
+taskRouter.post('/auth/identidade/documento', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), identidade_controllers_1.enviarDocumentoIdentidade);
+taskRouter.get('/auth/identidade', ...A, identidade_controllers_1.getIdentidade);
+taskRouter.get('/auth/moderacao/identidades', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.listIdentidades);
+taskRouter.post('/auth/moderacao/identidades/:id/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.aprovarIdentidade);
+taskRouter.post('/auth/moderacao/identidades/:id/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.rejeitarIdentidade);
+taskRouter.get('/auth/moderacao/identidades/:id/arquivo', ...A, identidade_controllers_1.baixarIdentidadeArquivo);
+taskRouter.post('/auth/vendedor/autorizacao/documento', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), identidade_controllers_1.enviarDocumentoVendedor);
+taskRouter.get('/auth/vendedor/autorizacao/:id/documentos/:docId/arquivo', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.baixarDocumentoVendedor);
 taskRouter.post('/auth/grupos/:grupoId/vendedor-autorizacao', ...A, marketplace_controllers_1.requestGrupoVendedorAutorizacao);
 taskRouter.get('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A, marketplace_controllers_1.getGrupoVendedorAutorizacaoStatus);
 // Rateio grupo→produtor (Pix manual): pendências derivadas dos splits
@@ -675,6 +680,7 @@ taskRouter.get('/auth/grupo-vendedor/autorizacao', ...A, (0, adminAuth_1.require
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.approveGrupoVendedorAutorizacao);
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectGrupoVendedorAutorizacao);
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/revogar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.revokeGrupoVendedorAutorizacao);
+taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/reativar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reactivateGrupoVendedorAutorizacao);
 // Denúncias — moderation queue + review action (same grant gate).
 taskRouter.get('/auth/denuncias', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listDenuncias);
 taskRouter.post('/auth/denuncias/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reviewDenuncia);
@@ -690,9 +696,23 @@ taskRouter.post('/auth/compras/carrinho', ...A, (0, validation_1.validateBody)(v
 // Avaliação de entrega do carrinho — métodos por vendedor (local × correios
 // com cotação) + itens sem opção de entrega para o endereço do comprador.
 taskRouter.post('/auth/compras/frete', ...A, (0, validation_1.validateBody)(validationPerfil_1.avaliarFreteBody), marketplace_controllers_1.avaliarFrete);
-// Comissão da plataforma — admin financeiro (grant financeiro/gerenciar).
-taskRouter.get('/auth/financeiro/comissao', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), marketplace_controllers_1.getPlataformaComissao);
-taskRouter.put('/auth/financeiro/comissao', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateBody)(validationPerfil_1.setPlataformaComissaoBody), marketplace_controllers_1.setPlataformaComissao);
+// Assinaturas (D35/D40): a receita da plataforma é a MENSALIDADE de quem vende,
+// não comissão por venda. A pessoa vê a própria; o admin financeiro registra
+// Pix/cortesia. (As rotas GET/PUT /auth/financeiro/comissao foram removidas.)
+taskRouter.get('/auth/assinatura/minha', ...A, assinatura_controllers_1.getMinhaAssinatura);
+taskRouter.get('/auth/financeiro/assinaturas', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), assinatura_controllers_1.listAssinaturas);
+taskRouter.get('/auth/financeiro/assinaturas/historico', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), assinatura_controllers_1.getAssinaturaHistorico);
+taskRouter.post('/auth/financeiro/assinaturas', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateBody)(validationPerfil_1.registrarAssinaturaBody), assinatura_controllers_1.registrarAssinatura);
+// Comprovante do Pix da mensalidade: quem vende anexa (perfil / dados do grupo,
+// bucket privado); o admin financeiro confere o extrato e confirma (gera a
+// linha em assinatura) ou recusa com motivo.
+taskRouter.post('/auth/assinatura/comprovante/arquivo', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), assinatura_controllers_1.enviarComprovanteAssinatura);
+taskRouter.get('/auth/assinatura/comprovantes', ...A, assinatura_controllers_1.listMeusComprovantesAssinatura);
+taskRouter.get('/auth/assinatura/comprovantes/:id/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), assinatura_controllers_1.baixarComprovanteAssinatura);
+taskRouter.get('/auth/financeiro/assinaturas/comprovantes', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), assinatura_controllers_1.listComprovantesAssinatura);
+taskRouter.get('/auth/financeiro/assinaturas/comprovantes/:id/arquivo', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), assinatura_controllers_1.baixarComprovanteAssinaturaFinanceiro);
+taskRouter.post('/auth/financeiro/assinaturas/comprovantes/:id/confirmar', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), (0, validation_1.validateBody)(validationPerfil_1.confirmarComprovanteAssinaturaBody), assinatura_controllers_1.confirmarComprovanteAssinatura);
+taskRouter.post('/auth/financeiro/assinaturas/comprovantes/:id/recusar', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), (0, validation_1.validateBody)(validationPerfil_1.recusarComprovanteAssinaturaBody), assinatura_controllers_1.recusarComprovanteAssinatura);
 // Repasses aos vendedores/grupos — fila derivada (pagas + entregues +
 // liberacao_prevista vencida − repasses executados) e execução manual ou via
 // Envio Pix da Efí. Mesmo grant do resto do painel financeiro.
@@ -792,112 +812,55 @@ taskRouter.get('/auth/pagamento/modo', ...A, marketplace_controllers_1.getPagame
 taskRouter.post('/auth/pagamento/:txid/simular', ...A, marketplace_controllers_1.simularPagamento);
 // Efí PIX webhook — no session auth (Efí calls it).
 taskRouter.post('/webhooks/efi/pix', marketplace_controllers_1.efiPixWebhook);
-// ── Plantios (Stage 2) ──────────────────────────────────────────────────────
-// Same LGPD private-by-default + moderation pattern as plantas.
-taskRouter.post('/auth/plantios', ...A, (0, validation_1.validateBody)(validationPerfil_1.createPlantioBody), plantio_controllers_1.createPlantio);
-taskRouter.get('/auth/plantios', ...A, plantio_controllers_1.listMyPlantios);
-taskRouter.get('/auth/plantios/public', ...A, plantio_controllers_1.listPublicPlantios);
-taskRouter.get('/auth/plantios/:plantioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.getPlantio);
-taskRouter.put('/auth/plantios/:plantioId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantioPublicBody), plantio_controllers_1.setPlantioPublic);
-taskRouter.put('/auth/plantios/:plantioId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantioVisibilityBody), plantio_controllers_1.setPlantioVisibility);
-taskRouter.delete('/auth/plantios/:plantioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.removePlantio);
-taskRouter.put('/auth/plantios/:plantioId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.restorePlantio);
-taskRouter.get('/auth/plantios/:plantioId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioImagens);
-taskRouter.post('/auth/plantios/:plantioId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantioImagemBody), plantio_controllers_1.addPlantioImagem);
-taskRouter.put('/auth/plantios/:plantioId/imagens/:plantioImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioImagemParams), plantio_controllers_1.setPlantioImagemPrincipal);
-taskRouter.delete('/auth/plantios/:plantioId/imagens/:plantioImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioImagemParams), plantio_controllers_1.removePlantioImagem);
-// Comentários
-taskRouter.get('/auth/plantios/:plantioId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), plantio_controllers_1.listPlantioComentarios);
-taskRouter.post('/auth/plantios/:plantioId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantioComentarioBody), plantio_controllers_1.addPlantioComentario);
-taskRouter.delete('/auth/plantios/:plantioId/comentarios/:plantioComentarioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioComentarioParams), plantio_controllers_1.removePlantioComentario);
-// ── Social graph (follow / block) ──────────────────────────────────────────
-// Follow is asymmetric. A friendship (for "public" visibility) requires a
-// mutual follow. Blocks override everything.
-taskRouter.get('/auth/follow/following', ...A, social_controllers_1.listFollowing);
-taskRouter.get('/auth/follow/followers', ...A, social_controllers_1.listFollowers);
-taskRouter.post('/auth/follow/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.followUser);
-taskRouter.delete('/auth/follow/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.unfollowUser);
-taskRouter.get('/auth/block', ...A, social_controllers_1.listBlocked);
-taskRouter.post('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), (0, validation_1.validateBody)(validationPerfil_1.blockUserBody), social_controllers_1.blockUser);
-taskRouter.delete('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.unblockUser);
-// Report an abusive user (offensive chat, harassment, scams). Moderators
-// (moderacao/gerenciar) list + review them.
-taskRouter.post('/auth/usuarios/:targetUserId/denuncias', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), (0, validation_1.validateBody)(validationPerfil_1.reportUserBody), social_controllers_1.reportUser);
-taskRouter.get('/auth/denuncias-usuarios', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), social_controllers_1.listDenunciasUsuario);
-taskRouter.post('/auth/denuncias-usuarios/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.denunciaUsuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.reviewDenunciaUsuarioBody), social_controllers_1.reviewDenunciaUsuario);
-// ── Colheitas (Stage 3) ────────────────────────────────────────────────────
-// Same LGPD private-by-default + 3-tier visibility + soft-delete pattern as plantios.
-taskRouter.post('/auth/colheitas', ...A, (0, validation_1.validateBody)(validationPerfil_1.createColheitaBody), colheita_controllers_1.createColheita);
-taskRouter.get('/auth/colheitas', ...A, colheita_controllers_1.listMyColheitas);
-taskRouter.get('/auth/colheitas/public', ...A, colheita_controllers_1.listPublicColheitas);
-taskRouter.get('/auth/colheitas/:colheitaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.getColheita);
-taskRouter.put('/auth/colheitas/:colheitaId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setColheitaPublicBody), colheita_controllers_1.setColheitaPublic);
-taskRouter.put('/auth/colheitas/:colheitaId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setColheitaVisibilityBody), colheita_controllers_1.setColheitaVisibility);
-taskRouter.put('/auth/colheitas/:colheitaId/quantidade', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setColheitaQuantidadeBody), colheita_controllers_1.setColheitaQuantidade);
-taskRouter.put('/auth/colheitas/:colheitaId/unidade', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setColheitaUnidadeBody), colheita_controllers_1.setColheitaUnidade);
-taskRouter.get('/auth/unidades', ...A, colheita_controllers_1.listUnidades);
-taskRouter.delete('/auth/colheitas/:colheitaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.removeColheita);
-taskRouter.put('/auth/colheitas/:colheitaId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.restoreColheita);
-taskRouter.put('/auth/colheitas/:colheitaId/plantio', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkColheitaPlantioBody), colheita_controllers_1.linkColheitaPlantio);
-taskRouter.delete('/auth/colheitas/:colheitaId/plantio', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.unlinkColheitaPlantio);
-// Imagens
-taskRouter.get('/auth/colheitas/:colheitaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaImagens);
-taskRouter.post('/auth/colheitas/:colheitaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addColheitaImagemBody), colheita_controllers_1.addColheitaImagem);
-taskRouter.put('/auth/colheitas/:colheitaId/imagens/:colheitaImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaImagemParams), colheita_controllers_1.setColheitaImagemPrincipal);
-taskRouter.delete('/auth/colheitas/:colheitaId/imagens/:colheitaImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaImagemParams), colheita_controllers_1.removeColheitaImagem);
-// Comentários
-taskRouter.get('/auth/colheitas/:colheitaId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), colheita_controllers_1.listColheitaComentarios);
-taskRouter.post('/auth/colheitas/:colheitaId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addColheitaComentarioBody), colheita_controllers_1.addColheitaComentario);
-taskRouter.delete('/auth/colheitas/:colheitaId/comentarios/:colheitaComentarioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaComentarioParams), colheita_controllers_1.removeColheitaComentario);
-// Plantio-scoped helpers
-taskRouter.get('/auth/plantios/:plantioId/colheitas', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), colheita_controllers_1.listColheitasByPlantio);
-taskRouter.get('/auth/plantios/:plantioId/colheitas/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), colheita_controllers_1.listDeletedColheitasByPlantio);
-// Planta-scoped helper (plant card view)
-taskRouter.get('/auth/plantas/:plantaId/colheitas', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), colheita_controllers_1.listColheitasByPlanta);
-taskRouter.get('/auth/plantas/:plantaId/colheitas/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), colheita_controllers_1.listDeletedColheitasByPlanta);
-// ── Processamentos (seed processing / beneficiamento) ──────────────────────
-// Same LGPD private-by-default + 3-tier visibility + soft-delete pattern as colheitas.
-taskRouter.post('/auth/processamentos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProcessamentoBody), processamento_controllers_1.createProcessamento);
-taskRouter.get('/auth/processamentos', ...A, processamento_controllers_1.listMyProcessamentos);
-taskRouter.get('/auth/processamentos/public', ...A, processamento_controllers_1.listPublicProcessamentos);
-taskRouter.get('/auth/processamentos/:processamentoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.getProcessamento);
-taskRouter.put('/auth/processamentos/:processamentoId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProcessamentoPublicBody), processamento_controllers_1.setProcessamentoPublic);
-taskRouter.put('/auth/processamentos/:processamentoId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProcessamentoVisibilityBody), processamento_controllers_1.setProcessamentoVisibility);
-taskRouter.put('/auth/processamentos/:processamentoId/germinacao', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProcessamentoTaxaBody), processamento_controllers_1.setProcessamentoTaxa);
-taskRouter.put('/auth/processamentos/:processamentoId/lote', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProcessamentoLoteBody), processamento_controllers_1.setProcessamentoLote);
-taskRouter.delete('/auth/processamentos/:processamentoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.removeProcessamento);
-taskRouter.put('/auth/processamentos/:processamentoId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.restoreProcessamento);
-taskRouter.put('/auth/processamentos/:processamentoId/colheita', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkProcessamentoColheitaBody), processamento_controllers_1.linkProcessamentoColheita);
-taskRouter.delete('/auth/processamentos/:processamentoId/colheita', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.unlinkProcessamentoColheita);
-taskRouter.put('/auth/processamentos/:processamentoId/produto-artesanal', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkProcessamentoProdutoArtesanalBody), processamento_controllers_1.linkProcessamentoProdutoArtesanal);
-taskRouter.delete('/auth/processamentos/:processamentoId/produto-artesanal', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.unlinkProcessamentoProdutoArtesanal);
-// Imagens
-taskRouter.get('/auth/processamentos/:processamentoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoImagens);
-taskRouter.post('/auth/processamentos/:processamentoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProcessamentoImagemBody), processamento_controllers_1.addProcessamentoImagem);
-taskRouter.put('/auth/processamentos/:processamentoId/imagens/:processamentoImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoImagemParams), processamento_controllers_1.setProcessamentoImagemPrincipal);
-taskRouter.delete('/auth/processamentos/:processamentoId/imagens/:processamentoImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoImagemParams), processamento_controllers_1.removeProcessamentoImagem);
-// Comentários
-taskRouter.get('/auth/processamentos/:processamentoId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), processamento_controllers_1.listProcessamentoComentarios);
-taskRouter.post('/auth/processamentos/:processamentoId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addProcessamentoComentarioBody), processamento_controllers_1.addProcessamentoComentario);
-taskRouter.delete('/auth/processamentos/:processamentoId/comentarios/:processamentoComentarioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoComentarioParams), processamento_controllers_1.removeProcessamentoComentario);
-// Colheita-scoped helpers
-taskRouter.get('/auth/colheitas/:colheitaId/processamentos', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), processamento_controllers_1.listProcessamentosByColheita);
-taskRouter.get('/auth/colheitas/:colheitaId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), processamento_controllers_1.listDeletedProcessamentosByColheita);
-// Planta-scoped helpers (plant card view)
-taskRouter.get('/auth/plantas/:plantaId/processamentos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listProcessamentosByPlanta);
-taskRouter.get('/auth/plantas/:plantaId/processamentos/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), processamento_controllers_1.listDeletedProcessamentosByPlanta);
-// ── Gastos (expenses) — owner-only, attached to a plantio/colheita/processamento/planta ──
+// ── Atividades (plantio / colheita / fabricação) ─────────────────────────────
+// LGPD private-by-default + 3-tier visibility + soft-delete. ?tipo= filtra as listas.
+taskRouter.post('/auth/atividades', ...A, (0, validation_1.validateBody)(validationPerfil_1.createAtividadeBody), atividade_controllers_1.createAtividade);
+taskRouter.get('/auth/atividades', ...A, atividade_controllers_1.listMyAtividades);
+taskRouter.get('/auth/atividades/public', ...A, atividade_controllers_1.listPublicAtividades);
+taskRouter.get('/auth/unidades', ...A, atividade_controllers_1.listUnidades);
+taskRouter.get('/auth/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.getAtividade);
+taskRouter.put('/auth/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateAtividadeBody), atividade_controllers_1.updateAtividade);
+taskRouter.put('/auth/atividades/:atividadeId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.setAtividadePublicBody), atividade_controllers_1.setAtividadePublic);
+taskRouter.put('/auth/atividades/:atividadeId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.setAtividadeVisibilityBody), atividade_controllers_1.setAtividadeVisibility);
+taskRouter.put('/auth/atividades/:atividadeId/origem', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkAtividadeOrigemBody), atividade_controllers_1.linkAtividadeOrigem);
+taskRouter.delete('/auth/atividades/:atividadeId/origem', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.unlinkAtividadeOrigem);
+taskRouter.put('/auth/atividades/:atividadeId/produto-artesanal', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkAtividadeProdutoArtesanalBody), atividade_controllers_1.linkAtividadeProdutoArtesanal);
+taskRouter.delete('/auth/atividades/:atividadeId/produto-artesanal', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.unlinkAtividadeProdutoArtesanal);
+taskRouter.delete('/auth/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.removeAtividade);
+taskRouter.put('/auth/atividades/:atividadeId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.restoreAtividade);
+taskRouter.get('/auth/atividades/:atividadeId/derivadas', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeDerivadas);
+taskRouter.get('/auth/atividades/:atividadeId/derivadas/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listDeletedAtividadeDerivadas);
+// Imagens da atividade
+taskRouter.get('/auth/atividades/:atividadeId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeImagens);
+taskRouter.post('/auth/atividades/:atividadeId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addAtividadeImagemBody), atividade_controllers_1.addAtividadeImagem);
+taskRouter.put('/auth/atividades/:atividadeId/imagens/:atividadeImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeImagemParams), atividade_controllers_1.setAtividadeImagemPrincipal);
+taskRouter.delete('/auth/atividades/:atividadeId/imagens/:atividadeImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeImagemParams), atividade_controllers_1.removeAtividadeImagem);
+// Comentários da atividade
+taskRouter.get('/auth/atividades/:atividadeId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeComentarios);
+taskRouter.post('/auth/atividades/:atividadeId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addAtividadeComentarioBody), atividade_controllers_1.addAtividadeComentario);
+taskRouter.delete('/auth/atividades/:atividadeId/comentarios/:atividadeComentarioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeComentarioParams), atividade_controllers_1.removeAtividadeComentario);
+// Horas trabalhadas na atividade (fonte única: trabalho_registro; edição em /auth/gastos/horas/:registroId)
+taskRouter.get('/auth/atividades/:atividadeId/horas', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeHoras);
+taskRouter.post('/auth/atividades/:atividadeId/horas', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addAtividadeHorasBody), atividade_controllers_1.addAtividadeHoras);
+// ── Gastos (expenses) — owner-only, attached to an atividade/planta ──────────
 taskRouter.get('/auth/gastos/resumo', ...A, gasto_controllers_1.getGastosResumo);
 // A parte do próprio membro na lente de grupo — autorização por associação
 // (canView) no service; dados derivados só do token (dono-só por construção).
 taskRouter.get('/auth/gastos/resumo-minha-parte', ...A, gasto_controllers_1.getGastosResumoMinhaParte);
 // Soft-deleted gastos + atividades (recovery modal) and restore by id.
 taskRouter.get('/auth/gastos/excluidos', ...A, gasto_controllers_1.listGastosExcluidos);
-// Alvos a lançamento can attach to (plantios/colheitas/processamentos of a
-// species or produto artesanal) + inline creation of a bare processamento.
+// Alvos a lançamento can attach to (atividades of a species or produto
+// artesanal) + inline creation of a bare atividade.
 taskRouter.get('/auth/gastos/alvos', ...A, gasto_controllers_1.listGastoAlvos);
-taskRouter.post('/auth/gastos/alvos/processamentos', ...A, (0, validation_1.validateBody)(validationPerfil_1.gastoAlvoProcessamentoBody), gasto_controllers_1.createGastoAlvoProcessamento);
+taskRouter.post('/auth/gastos/alvos/atividades', ...A, (0, validation_1.validateBody)(validationPerfil_1.gastoAlvoAtividadeBody), gasto_controllers_1.createGastoAlvoAtividade);
 taskRouter.post('/auth/gastos/:gastoId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.gastoRestoreParams), gasto_controllers_1.restoreGasto);
+// Atividade avulsa (categoria do ledger): nasce no "+ atividade econômica",
+// renomeia num UPDATE só, exclui junto com os lançamentos dela.
+taskRouter.post('/auth/gastos/atividades-avulsas', ...A, (0, validation_1.validateBody)(validationPerfil_1.atividadeAvulsaBody), gasto_controllers_1.createAtividadeAvulsa);
+taskRouter.put('/auth/gastos/atividades-avulsas/:avulsaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), (0, validation_1.validateBody)(validationPerfil_1.atividadeAvulsaRenameBody), gasto_controllers_1.renameAtividadeAvulsa);
+taskRouter.delete('/auth/gastos/atividades-avulsas/:avulsaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), gasto_controllers_1.removeAtividadeAvulsa);
+taskRouter.post('/auth/gastos/atividades-avulsas/:avulsaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), gasto_controllers_1.addImagemAtividadeAvulsa);
+taskRouter.delete('/auth/gastos/atividades-avulsas/:avulsaId/imagens/:imagemLinkId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), gasto_controllers_1.removeImagemAtividadeAvulsa);
 // Manual finance entries ("+ Atividade" on Minhas finanças): standalone gasto/ganho rows.
 taskRouter.post('/auth/gastos/atividades', ...A, (0, validation_1.validateBody)(validationPerfil_1.addAtividadeFinanceiraBody), gasto_controllers_1.addAtividadeFinanceira);
 taskRouter.put('/auth/gastos/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), (0, validation_1.validateBody)(validationPerfil_1.updateAtividadeFinanceiraBody), gasto_controllers_1.updateAtividadeFinanceira);
@@ -906,18 +869,14 @@ taskRouter.post('/auth/gastos/atividades/:atividadeId/imagens', ...A, (0, valida
 taskRouter.delete('/auth/gastos/atividades/:atividadeId/imagens/:imagemLinkId', ...A, gasto_controllers_1.removeImagemAtividadeFinanceira);
 taskRouter.post('/auth/gastos/atividades/:atividadeId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), gasto_controllers_1.restoreAtividadeFinanceira);
 taskRouter.delete('/auth/gastos/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeFinanceiraParams), gasto_controllers_1.removeAtividadeFinanceira);
-taskRouter.get('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), gasto_controllers_1.listPlantioGastos);
-taskRouter.post('/auth/plantios/:plantioId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantioGasto);
-taskRouter.put('/auth/plantios/:plantioId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updatePlantioGasto);
-taskRouter.delete('/auth/plantios/:plantioId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantioGastoParams), gasto_controllers_1.removePlantioGasto);
-taskRouter.get('/auth/colheitas/:colheitaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), gasto_controllers_1.listColheitaGastos);
-taskRouter.post('/auth/colheitas/:colheitaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addColheitaGasto);
-taskRouter.put('/auth/colheitas/:colheitaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updateColheitaGasto);
-taskRouter.delete('/auth/colheitas/:colheitaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.colheitaGastoParams), gasto_controllers_1.removeColheitaGasto);
-taskRouter.get('/auth/processamentos/:processamentoId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), gasto_controllers_1.listProcessamentoGastos);
-taskRouter.post('/auth/processamentos/:processamentoId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addProcessamentoGasto);
-taskRouter.put('/auth/processamentos/:processamentoId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updateProcessamentoGasto);
-taskRouter.delete('/auth/processamentos/:processamentoId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.processamentoGastoParams), gasto_controllers_1.removeProcessamentoGasto);
+// Horas trabalhadas num produto ("+ hr trabalhada"): só tempo; o resumo deriva R$/h.
+taskRouter.post('/auth/gastos/horas', ...A, (0, validation_1.validateBody)(validationPerfil_1.addHorasTrabalhadasBody), gasto_controllers_1.addHorasTrabalhadas);
+taskRouter.put('/auth/gastos/horas/:registroId', ...A, (0, validation_1.validateParams)(validationPerfil_1.horasTrabalhadasParams), (0, validation_1.validateBody)(validationPerfil_1.updateHorasTrabalhadasBody), gasto_controllers_1.updateHorasTrabalhadas);
+taskRouter.delete('/auth/gastos/horas/:registroId', ...A, (0, validation_1.validateParams)(validationPerfil_1.horasTrabalhadasParams), gasto_controllers_1.removeHorasTrabalhadas);
+taskRouter.get('/auth/atividades/:atividadeId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), gasto_controllers_1.listAtividadeGastos);
+taskRouter.post('/auth/atividades/:atividadeId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addAtividadeGasto);
+taskRouter.put('/auth/atividades/:atividadeId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updateAtividadeGasto);
+taskRouter.delete('/auth/atividades/:atividadeId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), gasto_controllers_1.removeAtividadeGasto);
 taskRouter.get('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), gasto_controllers_1.listPlantaGastos);
 taskRouter.post('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantaGasto);
 taskRouter.put('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updatePlantaGasto);
@@ -973,11 +932,8 @@ taskRouter.get('/grupos/username/:username_slug', (0, validation_1.validateParam
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, usuarios_controllers_1.setMeuPerfilPublico);
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
-taskRouter.get('/admin/security/overview', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSystemOverview);
-taskRouter.get('/admin/security/risk-users', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTopRiskUsers);
-taskRouter.get('/admin/security/login-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getLoginTimeline);
-taskRouter.get('/admin/security/suspicious-timeline', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getSuspiciousTimeline);
-taskRouter.get('/admin/security/revoked-sessions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getRecentlyRevokedSessions);
+// (FE-09: a aba de visão geral saiu; overview/risk-users/timelines/revoked-sessions
+//  e afins foram removidos junto — sem consumidor, sem rota.)
 taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveLockouts);
 taskRouter.get('/admin/security/reembolsos-contestados', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getReembolsosContestados);
 taskRouter.get('/admin/security/comprovantes-recusados', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getComprovantesRecusados);
@@ -997,10 +953,8 @@ taskRouter.get('/admin/security/auto-action-logs/type-suggestions', sessionAuth_
 taskRouter.put('/admin/security/auto-action/:id/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityDashboard_controllers_1.reviewAutoAction);
 taskRouter.get('/admin/security/usuario/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserDetail);
 taskRouter.get('/admin/security/record/:tableName/:tableId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTableRecord);
-taskRouter.get('/admin/security/users/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserSecurityProfile);
 // ─── Security alerts routes (admin only) ──────────────────────────────────────
 taskRouter.get('/admin/security/alerts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityAlert_controller_1.getSecurityAlerts);
-taskRouter.get('/admin/security/alerts/statistics', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityAlert_controller_1.getAlertStatistics);
 taskRouter.post('/admin/security/alerts/:activityId/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityAlert_controller_1.markAsReviewed);
 taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityAlert_controller_1.extendIPBlock);
 // ─── Access grant routes (admin only) ─────────────────────────────────────────
@@ -1008,8 +962,6 @@ taskRouter.get('/admin/access/funcionalidades', sessionAuth_1.authenticateSessio
 taskRouter.get('/admin/access/acessos', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listAcessos);
 taskRouter.get('/admin/access/usuarios', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.listUsuarios);
 taskRouter.get('/admin/access/grants', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.getAllActiveGrants);
-taskRouter.get('/admin/access/grants/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.getUserGrants);
-taskRouter.get('/admin/access/history/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, accessGrant_controllers_1.getUserGrantHistory);
 taskRouter.post('/admin/access/grant', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.grantUserAccess);
 taskRouter.post('/admin/access/revoke', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.revokeUserAccess);
 taskRouter.post('/admin/access/set-one-time-password', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, accessGrant_controllers_1.setOneTimePassword);
@@ -1151,18 +1103,14 @@ taskRouter.get('/admin/security/ip-blocks', sessionAuth_1.authenticateSession, a
 taskRouter.post('/admin/security/ip-blocks', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, ipBlock_controller_1.blockIP);
 taskRouter.delete('/admin/security/ip-blocks/:ipAddress', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, ipBlock_controller_1.unblockIP);
 taskRouter.get('/admin/security/ip-blocks/history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getAllIPBlockHistory);
-taskRouter.get('/admin/security/ip-blocks/:ipAddress/history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getIPBlockHistory);
 // Use the taskRouter for paths starting with '/api'
 exports.app.use(taskRouter);
 const allowedOrigins = [
-    // Production
-    'https://feirinhadesementes.com',
-    'https://www.feirinhadesementes.com',
-    'https://feirinhadaesquina.com',
-    'https://www.feirinhadaesquina.com',
+    // Production — domínio definitivo: feirinhatop.com
+    'https://feirinhatop.com',
+    'https://www.feirinhatop.com',
     // Staging
-    'https://staging.feirinhadesementes.com',
-    'https://staging.feirinhadaesquina.com',
+    'https://staging.feirinhatop.com',
     // Development
     'http://localhost:5173',
     'http://localhost:3000' // If your dev server runs on different port
@@ -1221,9 +1169,8 @@ if (proxyDebugEnabled) {
         const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
         // Would this origin pass CORS?
         const PROD_ORIGINS = [
-            'https://feirinhadesementes.com', 'https://www.feirinhadesementes.com',
-            'https://staging.feirinhadesementes.com', 'https://feirinhadaesquina.com',
-            'https://www.feirinhadaesquina.com', 'https://staging.feirinhadaesquina.com',
+            'https://feirinhatop.com', 'https://www.feirinhatop.com',
+            'https://staging.feirinhatop.com',
         ];
         const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
         const DEV_EXPLICIT = ['http://localhost:5173', 'https://localhost:5173', 'http://localhost:3000', ...extraDev];

@@ -9,7 +9,7 @@ Table usuario [headercolor: #4B82B0] {
   genero varchar(20)
   data_de_nascimento date
   email varchar(100) [not null, unique]
-  email_validado boolean [default: false]
+  email_validado boolean [not null, default: false]
   website varchar(255)
   pix_key varchar(255)
   pix_key_type varchar(20)
@@ -33,9 +33,6 @@ Table usuario [headercolor: #4B82B0] {
   two_factor_used_backup_codes text
   two_factor_recovery_token varchar(64)
   two_factor_recovery_expires timestamp(3)
-  expert_verified boolean [default: false]
-  expert_verified_by uuid [ref: > usuario.id]
-  expert_verified_at timestamp(3)
   perfil_publico boolean [not null, default: false, note: 'Opt-in public storefront. When true, /u/<slug> is viewable by logged-out visitors.']
   horario_pedidos_inicio varchar(5) [note: 'HH:MM. With _fim/_dias, the window in which the seller accepts orders — listings only show in the feirinha inside it. All null = always visible.']
   horario_pedidos_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
@@ -77,12 +74,6 @@ Table usuario_bio [headercolor: #4B82B0] {
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table usuario_is_vendedor [headercolor: #4B82B0] {
-  usuario_id uuid [not null]
-  is_vendedor boolean [not null]
-  created_by uuid [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-}
 
 Table sessao [headercolor: #126E7A] {
   id uuid [pk]
@@ -93,11 +84,11 @@ Table sessao [headercolor: #126E7A] {
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   last_used_at timestamp(3)
   ip_address varchar(45)
-  ip_change_count int [default: 0]
-  trusted_device boolean [default: false]
+  ip_change_count int [not null, default: 0]
+  trusted_device boolean [not null, default: false]
   device_detail_id uuid [ref: > device_detail.id]
   device_type varchar(20)
-  revoked boolean [default: false]
+  revoked boolean [not null, default: false]
   revoked_by uuid [ref: > usuario.id]
   revoked_at timestamp(3)
   revoked_reason varchar(100)
@@ -114,13 +105,13 @@ Table grupo [headercolor: #9B59B6] {
   perfil_fiscal varchar(24) [not null, default: 'nao_contribuinte', note: 'DERIVADO: venda grupo-branded usa o perfil do grupo.']
   perfil_fiscal_em timestamp(3)
   created_by uuid [ref: > usuario.id]
-  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   pix_key varchar(255)
   pix_key_type varchar(20)
   efi_conta varchar(20) [note: 'Conta Efí do grupo — favorecido do split nativo Pix. NULL = repasse via ledger.']
   entrega_local_valor decimal(14,2) [note: 'Taxa fixa da entrega local do grupo (0 = grátis; NULL = não oferece). Sem default: nasce NULL.']
   envio_correios boolean [not null, default: false, note: 'Grupo aceita despachar pelos Correios.']
-  is_vendedor boolean [default: false]
+  is_vendedor boolean [not null, default: false]
   horario_pedidos_inicio varchar(5) [note: 'HH:MM. With _fim/_dias, the window in which the grupo accepts orders — its listings only show in the feirinha inside it. All null = always visible.']
   horario_pedidos_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
   horario_pedidos_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
@@ -164,11 +155,34 @@ Table assinatura [headercolor: #9B59B6, note: 'Mensalidade de quem VENDE (D35): 
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
+Table assinatura_comprovante [headercolor: #9B59B6, note: 'Comprovante do Pix da mensalidade enviado por quem vende (perfil / dados do grupo). pendente → confirmado (gera linha em assinatura) ou recusado. Arquivo = imagem no bucket privado.'] {
+  id uuid [pk]
+  usuario_id uuid [ref: > usuario.id, note: 'Exatamente um de usuario_id / grupo_id.']
+  grupo_id uuid [ref: > grupo.id]
+  plano varchar(20) [not null, note: 'O que a pessoa declarou.']
+  meses int [not null, default: 1]
+  valor_centavos int [not null, default: 0]
+  pix_e2e varchar(32)
+  observacao varchar(300)
+  imagem_id uuid [not null, ref: > imagem.id]
+  enviado_por uuid [not null, ref: > usuario.id]
+  status varchar(12) [not null, default: 'pendente', note: 'pendente | confirmado | recusado']
+  assinatura_id uuid [ref: > assinatura.id, note: 'A linha que a confirmação gerou.']
+  decidido_por uuid [ref: > usuario.id]
+  decidido_em timestamp(3)
+  motivo_recusa varchar(300)
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
 Table grupo_nome [headercolor: #9B59B6] {
   grupo_id uuid [not null, ref: > grupo.id]
   nome varchar(255) [not null]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (grupo_id, created_by, created_at) [pk]
+  }
 }
 
 Table grupo_bio [headercolor: #9B59B6] {
@@ -200,6 +214,10 @@ Table grupo_imagem [headercolor: #9B59B6] {
   deleted boolean [not null, default: false]
   deleted_at timestamp(3)
   deleted_by uuid [ref: > usuario.id]
+
+  indexes {
+    (grupo_id, imagem_id, created_at) [pk]
+  }
 }
 
 Table grupo_usuario_funcionalidade_acesso [headercolor: #9B59B6] {
@@ -219,13 +237,14 @@ Table grupo_usuario_funcionalidade_acesso [headercolor: #9B59B6] {
   }
 }
 
-Table grupo_ou_usuario_fornece [headercolor: #9B59B6] {
-  grupo_vendedor_id uuid [not null, ref: > grupo.id]
+Table grupo_ou_usuario_fornece [headercolor: #9B59B6, note: 'Quem fornece um anúncio (grupo ou usuário). Reformada 2026-08-30 para casar com o modelo Prisma.'] {
+  id uuid [pk]
   grupo_fornecedor_id uuid [ref: > grupo.id]
   usuario_fornecedor_id uuid [ref: > usuario.id]
-  modified_by uuid [not null, ref: > usuario.id]
+  produto_id uuid [not null, ref: > produto_venda.id]
   modification_type varchar(20) [not null]
-  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  modified_by uuid [ref: > usuario.id]
+  modified_at timestamp(3)
 }
 
 Table grupo_whatsapp [headercolor: #9B59B6] {
@@ -292,7 +311,6 @@ Table imagem [headercolor: #000000] {
   ai_confidence decimal(3,2)
   approved boolean [not null, default: false]
   deleted boolean [not null, default: false]
-  reason_disapproved varchar(100)
 }
 
 Table endereco [headercolor: #011B4E] {
@@ -324,7 +342,6 @@ Table endereco [headercolor: #011B4E] {
 //        solo_deteccao); user can override the suggestion with on-site observation.
 // clima_previsao_cache: short-range weather forecast (EMBRAPA ClimAPI) — ephemeral
 //        GFS data, kept as a time-bounded cache, not a classification.
-// clima_previsao_log: per-request log of ClimAPI calls (free-tier quota control).
 // =============================================================================
 
 Table clima [headercolor: #e84393, note: 'Köppen-Geiger climate classifications. Seeded reference table.'] {
@@ -414,27 +431,6 @@ Table clima_previsao_cache [headercolor: #e84393, note: 'Cache of EMBRAPA ClimAP
   }
 }
 
-Table clima_previsao_log [headercolor: #e84393, note: 'Request log for EMBRAPA ClimAPI; requisicoes_api tracks free-tier quota (1.000/month).'] {
-  id uuid [pk]
-  latitude decimal(10,8) [not null]
-  longitude decimal(11,8) [not null]
-  lat_rounded decimal(4,1) [not null]
-  lon_rounded decimal(5,1) [not null]
-  data_execucao date
-  variaveis jsonb [note: 'GFS variables requested, e.g. ["tmax2m","apcpsfc"]']
-  requisicoes_api integer [not null, default: 0, note: 'ClimAPI HTTP calls made (0 when from cache)']
-  from_cache boolean [not null, default: false]
-  status varchar(20) [not null, note: 'sucesso | parcial | erro | cache']
-  erro_mensagem text
-  http_status integer
-  source varchar(20) [not null, default: 'climapi']
-  requested_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-
-  indexes {
-    requested_at [name: 'idx_clima_previsao_log_requested_at']
-    (lat_rounded, lon_rounded) [name: 'idx_clima_previsao_log_lat_lon']
-  }
-}
 
 Table observacao_localizacao [headercolor: #16A085, note: 'Geographic context shared across all especie_* observation tables. One row per observation; clima/solo are derived from coords (Köppen + PronaSolos).'] {
   id uuid [pk]
@@ -519,9 +515,6 @@ Table especie [headercolor: #808080] {
   zarc_crop_code varchar(60) [note: 'Maps the espécie onto the official ZARC crop catalogue']
   unificada_para_id uuid [ref: > especie.id, note: 'Set = merged-away duplicate; merges chain, follow to the active canonical especie']
   localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Where the species was first registered']
-  banned boolean [not null, default: false]
-  banned_by uuid [ref: > usuario.id]
-  banned_at timestamp(3)
   created_by uuid [ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
@@ -701,9 +694,7 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   usuario_origem_id uuid [ref: > usuario.id]
   especie_id uuid [ref: > especie.id, note: 'Optional link to species']
   variedade_id uuid [ref: > variedade.id, note: 'Optional link to variety']
-  plantio_id uuid [ref: > plantio.id, note: 'Optional provenance: the planting these seeds came from. Linking promotes it to super_public so buyers can view it.']
-  colheita_id uuid [ref: > colheita.id, note: 'Optional provenance: the harvest these seeds came from. Linking promotes it to super_public so buyers can view it.']
-  processamento_id uuid [ref: > processamento.id, note: 'Optional provenance: the processing (beneficiamento) of these seeds. Linking promotes it to super_public so buyers can view it.']
+  atividade_id uuid [ref: > atividade.id, note: 'Proveniência: a atividade (plantio/colheita/fabricação) de onde o produto veio. Vincular promove a super_public.']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
@@ -720,7 +711,7 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   reprovado_por uuid [ref: > usuario.id, note: 'Lens approval flow: who turned this group-branded listing down']
   reprovado_em timestamp(3) [note: 'When it was turned down; NOT NULL removes it from the approval queue']
   reprovado_motivo varchar(500) [note: 'Optional reason, sent as the body of the notificacao to whoever submitted the anuncio']
-  vinculado_por uuid [ref: > usuario.id, note: 'Who last linked produção (plantio/colheita/processamento) to this listing — feeds the producao_vinculada history event']
+  vinculado_por uuid [ref: > usuario.id, note: 'Who last linked produção (atividade) to this listing — feeds the producao_vinculada history event']
   vinculado_em timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -815,6 +806,32 @@ Table usuario_vendedor_autorizacao [headercolor: #2ECC71, note: 'Fila de aprova�
   }
 }
 
+Table usuario_sementes_autorizacao_evento [headercolor: #2ECC71, note: 'Histórico append-only das decisões da fila de sementes: aprovada / rejeitada / revogada / reativada, com quem e por quê. A linha da autorização só guarda o estado atual.'] {
+  id uuid [pk]
+  autorizacao_id uuid [not null, ref: > usuario_sementes_autorizacao.id]
+  acao varchar(20) [not null, note: 'aprovada | rejeitada | revogada | reativada']
+  motivo text
+  por uuid [ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (autorizacao_id, created_at) [name: 'idx_usuario_sementes_autorizacao_evento_aut']
+  }
+}
+
+Table usuario_vendedor_autorizacao_evento [headercolor: #2ECC71, note: 'Histórico append-only das decisões da fila de vendedores: aprovada / rejeitada / revogada / reativada, com quem e por quê. A linha da autorização só guarda o estado atual.'] {
+  id uuid [pk]
+  autorizacao_id uuid [not null, ref: > usuario_vendedor_autorizacao.id]
+  acao varchar(20) [not null, note: 'aprovada | rejeitada | revogada | reativada']
+  motivo text
+  por uuid [ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (autorizacao_id, created_at) [name: 'idx_usuario_vendedor_autorizacao_evento_aut']
+  }
+}
+
 Table vendedor_documento_imagem [headercolor: #2ECC71, note: 'Documentos anexados à solicitação de aprovação de vendedor (CPF, comprovantes etc.). LGPD: revisar e apagar após a decisão.'] {
   id uuid [pk]
   autorizacao_id uuid [not null, ref: > usuario_vendedor_autorizacao.id]
@@ -827,13 +844,11 @@ Table vendedor_documento_imagem [headercolor: #2ECC71, note: 'Documentos anexado
   }
 }
 
-Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Replaces denuncia_produto + denuncia_usuario. Exactly one target FK set (exclusive arc): produto/usuario/plantio/colheita/processamento/planta. A target is "denounced" while it has a row with status pendente|procedente (derived — no inline column). mensagem_id/conversa_id optionally cite an offending chat message.'] {
+Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Replaces denuncia_produto + denuncia_usuario. Exactly one target FK set (exclusive arc): produto/usuario/atividade/planta. A target is "denounced" while it has a row with status pendente|procedente (derived — no inline column). mensagem_id/conversa_id optionally cite an offending chat message.'] {
   id uuid [pk]
   produto_id uuid [ref: > produto_venda.id]
   usuario_id uuid [ref: > usuario.id, note: 'Reported user']
-  plantio_id uuid [ref: > plantio.id]
-  colheita_id uuid [ref: > colheita.id]
-  processamento_id uuid [ref: > processamento.id]
+  atividade_id uuid [ref: > atividade.id]
   planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
   denunciante_id uuid [not null, ref: > usuario.id]
   mensagem_id uuid [ref: > mensagem.id, note: 'Optional cited chat message']
@@ -850,41 +865,6 @@ Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Replace
     (status, created_at) [name: 'idx_denuncia_status']
     (produto_id, denunciante_id) [unique, name: 'uq_denuncia_produto_user', note: 'partial WHERE produto_id IS NOT NULL']
     (usuario_id, denunciante_id) [unique, name: 'uq_denuncia_usuario_user', note: 'partial WHERE usuario_id IS NOT NULL']
-  }
-}
-
-Table plantio [headercolor: #e67e22, note: 'Planting records. public=FALSE by default — owner must opt in to share.'] {
-  id uuid [pk]
-  especie_id uuid [not null, ref: > especie.id]
-  variedade_id uuid [ref: > variedade.id]
-  grupo_id uuid [ref: > grupo.id]
-  planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Optional link to a specific plant instance']
-  localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Where the planting happened — optional geographic context']
-  data_plantio date
-  descricao text
-  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-
-  indexes {
-    created_at [name: 'idx_plantio_public_feed', note: 'WHERE super_public AND NOT deleted']
-    (planta_ou_semente_id, created_at) [name: 'idx_plantio_planta_active', note: 'WHERE NOT deleted']
-    (planta_ou_semente_id, deleted_at) [name: 'idx_plantio_planta_deleted', note: 'WHERE deleted']
-  }
-}
-
-Table plantio_public [headercolor: #e67e22, note: 'History of public visibility changes for planting records'] {
-  id uuid [pk]
-  plantio_id uuid [not null, ref: > plantio.id]
-  visibility varchar(20) [not null, note: 'private | public | super_public']
-  public_by uuid [not null, ref: > usuario.id]
-  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-
-  indexes {
-    (plantio_id, public_at) [name: 'idx_plantio_public_plantio_id', note: 'public_at DESC']
   }
 }
 
@@ -937,9 +917,7 @@ Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed direc
   valor decimal(14,4) [not null, note: 'Amount spent']
   descricao text
   data_gasto date [note: 'Optional date the expense refers to']
-  plantio_id uuid [ref: > plantio.id, note: 'Nullable — what it was spent on']
-  colheita_id uuid [ref: > colheita.id]
-  processamento_id uuid [ref: > processamento.id]
+  atividade_id uuid [ref: > atividade.id, note: 'Nullable — a atividade em que foi gasto']
   planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -948,9 +926,7 @@ Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed direc
   deleted_at timestamp(3)
 
   indexes {
-    plantio_id [name: 'idx_gasto_plantio_id']
-    colheita_id [name: 'idx_gasto_colheita_id']
-    processamento_id [name: 'idx_gasto_processamento_id']
+    atividade_id [name: 'idx_gasto_atividade_id']
     planta_ou_semente_id [name: 'idx_gasto_planta_ou_semente_id']
     created_by [name: 'idx_gasto_created_by']
   }
@@ -966,9 +942,7 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Manual finance entries 
   data_atividade date [note: 'Optional date the entry refers to']
   especie_id uuid [ref: > especie.id, note: 'Nullable — species attribution when added from a species row']
   produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Nullable — produto-artesanal attribution when added from its row']
-  plantio_id uuid [ref: > plantio.id, note: 'Nullable — concrete plantio the amount counts toward (at most one of the three processo links)']
-  colheita_id uuid [ref: > colheita.id, note: 'Nullable — concrete colheita the amount counts toward']
-  processamento_id uuid [ref: > processamento.id, note: 'Nullable — concrete processamento the amount counts toward']
+  atividade_id uuid [ref: > atividade.id, note: 'Nullable — atividade concreta em que o valor conta']
   grupo_id uuid [ref: > grupo.id, note: 'Nullable — lens: lançamento written while acting as the grupo (shared ledger); created_by still names the human']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -980,44 +954,7 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Manual finance entries 
     created_by [name: 'idx_atividade_financeira_created_by']
     especie_id [name: 'idx_atividade_financeira_especie_id']
     produto_artesanal_id [name: 'idx_atividade_financeira_produto_artesanal_id']
-    plantio_id [name: 'idx_atividade_financeira_plantio_id']
-    colheita_id [name: 'idx_atividade_financeira_colheita_id']
-    processamento_id [name: 'idx_atividade_financeira_processamento_id']
-  }
-}
-
-Table colheita [headercolor: #e67e22, note: 'Harvest records. public=FALSE by default — owner must opt in to share.'] {
-  id uuid [pk]
-  especie_id uuid [ref: > especie.id]
-  variedade_id uuid [ref: > variedade.id]
-  plantio_id uuid [ref: > plantio.id]
-  grupo_id uuid [ref: > grupo.id]
-  data_colheita date
-  quantidade_colhida decimal(14,4)
-  unidade_id uuid [ref: > unidade.id]
-  descricao text
-  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  colhido_por uuid [ref: > usuario.id]
-
-  indexes {
-    created_at [name: 'idx_colheita_public_feed', note: 'WHERE super_public AND NOT deleted']
-  }
-}
-
-Table colheita_public [headercolor: #e67e22, note: 'History of public visibility changes for harvest records'] {
-  id uuid [pk]
-  colheita_id uuid [not null, ref: > colheita.id]
-  visibility varchar(20) [not null, note: 'private | public | super_public']
-  public_by uuid [not null, ref: > usuario.id]
-  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-
-  indexes {
-    (colheita_id, public_at) [name: 'idx_colheita_public_colheita_id', note: 'public_at DESC']
+    atividade_id [name: 'idx_atividade_financeira_atividade_id']
   }
 }
 
@@ -1049,9 +986,79 @@ Table planta_imagem [headercolor: #000000, note: 'Images associated with plants'
   deleted_at timestamp(3)
 }
 
+// atividade — plantio, colheita e fabricação (ex-processamento) numa entidade só.
+// `tipo` distingue; campos por tipo são opcionais; origem_id encadeia
+// (colheita → plantio, fabricação → colheita). Horas ficam em trabalho_registro.
+Table atividade [headercolor: #e67e22, note: 'Plantio, colheita ou fabricação — uma entidade só, distinguida por tipo. origem_id encadeia (colheita→plantio, fabricação→colheita). visibility=private por padrão.'] {
+  id uuid [pk, default: `gen_random_uuid()`]
+  tipo varchar(20) [not null, note: 'plantio | colheita | fabricacao']
+  subtipo varchar(30) [note: 'Rótulo livre da fabricação (secagem, extracao, fermentacao…)']
+  especie_id uuid [ref: > especie.id]
+  variedade_id uuid [ref: > variedade.id]
+  grupo_id uuid [ref: > grupo.id, note: 'Lente: produção do grupo']
+  planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Herdado da origem ao criar']
+  produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Fabricação de produto artesanal (sem espécie)']
+  localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Plantio: contexto ZARC']
+  origem_id uuid [ref: > atividade.id, note: 'Atividade de que esta deriva']
+  data date
+  quantidade decimal(14,4) [note: 'Colheita']
+  unidade_id uuid [ref: > unidade.id]
+  lote varchar(120) [note: 'Fabricação']
+  taxa_germinacao decimal(5,2) [note: 'Fabricação (sementes)']
+  realizado_por uuid [ref: > usuario.id]
+  descricao text
+  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    created_by [name: 'idx_atividade_created_by']
+    origem_id [name: 'idx_atividade_origem_id']
+    (planta_ou_semente_id, data, created_at) [name: 'idx_atividade_planta_active', note: 'WHERE NOT deleted']
+    created_at [name: 'idx_atividade_public_feed', note: 'WHERE super_public AND NOT deleted']
+  }
+}
+
+Table atividade_public [headercolor: #e67e22, note: 'Histórico de mudanças de visibilidade da atividade'] {
+  id uuid [pk, default: `gen_random_uuid()`]
+  atividade_id uuid [not null, ref: > atividade.id]
+  visibility varchar(20) [not null]
+  public_by uuid [not null, ref: > usuario.id]
+  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table atividade_imagem [headercolor: #000000, note: 'Fotos/vídeos de uma atividade (linha do tempo por data_da_imagem).'] {
+  id uuid [pk, default: `gen_random_uuid()`]
+  atividade_id uuid [not null, ref: > atividade.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  ordem integer [not null, default: 0]
+  principal boolean [not null, default: false]
+  data_da_imagem date
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+}
+
+Table atividade_comentario [headercolor: #34495E, note: 'Anotações datadas numa atividade (diário de observações).'] {
+  id uuid [pk, default: `gen_random_uuid()`]
+  atividade_id uuid [not null, ref: > atividade.id]
+  comentario text [not null]
+  data_do_comentario date
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+}
+
 // PRODUTO ARTESANAL — handmade/processed products. Same core+history+image
-// pattern as planta_ou_semente, but with NO species and only processamentos.
-Table produto_artesanal [headercolor: #e67e22, note: 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species and only processamentos as children.'] {
+// pattern as planta_ou_semente, but with NO species — only fabricações (atividade).
+Table produto_artesanal [headercolor: #e67e22, note: 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species — only atividades (fabricações) hang off it.'] {
   id uuid [pk]
   visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
   created_by uuid [not null, ref: > usuario.id]
@@ -1100,146 +1107,6 @@ Table produto_artesanal_imagem [headercolor: #000000, note: 'Images associated w
   deleted_at timestamp(3)
 }
 
-Table plantio_imagem [headercolor: #000000, note: 'Images of a planting event (bare soil, sowing, seedlings going in). Distinct from planta_imagem, which documents the plant itself.'] {
-  id uuid [pk]
-  plantio_id uuid [not null, ref: > plantio.id]
-  imagem_id uuid [not null, ref: > imagem.id]
-  ordem int [not null, default: 0]
-  principal boolean [not null, default: false, note: 'Main image for this planting']
-  data_da_imagem date [note: 'Optional date the photo was taken (separate from upload time)']
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-
-  indexes {
-    plantio_id [name: 'idx_plantio_imagem_plantio_id']
-    (plantio_id, ordem) [name: 'idx_plantio_imagem_ordem']
-  }
-}
-
-Table colheita_imagem [headercolor: #000000, note: 'Images of a harvest event (yield evidence, provenance for marketplace listings).'] {
-  id uuid [pk]
-  colheita_id uuid [not null, ref: > colheita.id]
-  imagem_id uuid [not null, ref: > imagem.id]
-  ordem int [not null, default: 0]
-  principal boolean [not null, default: false, note: 'Main image for this harvest']
-  data_da_imagem date [note: 'Optional date the photo was taken (separate from upload time)']
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-
-  indexes {
-    colheita_id [name: 'idx_colheita_imagem_colheita_id']
-    (colheita_id, ordem) [name: 'idx_colheita_imagem_ordem']
-  }
-}
-
-Table plantio_comentario [headercolor: #34495E, note: 'Dated user comments on a planting (observation log). data_do_comentario is the date the comment refers to; multiple comments per plantio allowed.'] {
-  id uuid [pk]
-  plantio_id uuid [not null, ref: > plantio.id]
-  comentario text [not null]
-  data_do_comentario date [note: 'Optional date the comment refers to']
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-
-  indexes {
-    (plantio_id, data_do_comentario, created_at) [name: 'idx_plantio_comentario_plantio_id']
-  }
-}
-
-Table colheita_comentario [headercolor: #34495E, note: 'Dated user comments on a harvest (observation log).'] {
-  id uuid [pk]
-  colheita_id uuid [not null, ref: > colheita.id]
-  comentario text [not null]
-  data_do_comentario date [note: 'Optional date the comment refers to']
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-
-  indexes {
-    (colheita_id, data_do_comentario, created_at) [name: 'idx_colheita_comentario_colheita_id']
-  }
-}
-
-Table processamento [headercolor: #e67e22, note: 'Post-harvest seed processing (beneficiamento) linked to a colheita: extraction, fermentation, drying, cleaning, treatment, storage. taxa_germinacao + lote are the buyer-facing trust data for sementes crioulas. visibility=private by default.'] {
-  id uuid [pk]
-  colheita_id uuid [ref: > colheita.id, note: 'Parent harvest these seeds came from']
-  produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Parent artisanal product (alternative to colheita)']
-  especie_id uuid [ref: > especie.id]
-  variedade_id uuid [ref: > variedade.id]
-  grupo_id uuid [ref: > grupo.id]
-  tipo varchar(30) [note: 'Free-form label; UI suggests extracao | fermentacao | secagem | limpeza | tratamento | armazenamento | fabricacao | pintura | outro']
-  data_processamento date
-  taxa_germinacao "decimal(5,2)" [note: 'Germination-test result as a percentage (0-100)']
-  lote varchar(120)
-  descricao text
-  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-
-  indexes {
-    created_by [name: 'idx_processamento_created_by']
-    colheita_id [name: 'idx_processamento_colheita_id']
-    produto_artesanal_id [name: 'idx_processamento_produto_artesanal_id']
-    variedade_id [name: 'idx_processamento_variedade_id']
-  }
-}
-
-Table processamento_public [headercolor: #e67e22, note: 'History of visibility changes for processing records'] {
-  id uuid [pk]
-  processamento_id uuid [not null, ref: > processamento.id]
-  visibility varchar(20) [not null, note: 'private | public | super_public']
-  public_by uuid [not null, ref: > usuario.id]
-  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-}
-
-Table processamento_imagem [headercolor: #000000, note: 'Images of a processing event (drying racks, germination test, packaging/lote).'] {
-  id uuid [pk]
-  processamento_id uuid [not null, ref: > processamento.id]
-  imagem_id uuid [not null, ref: > imagem.id]
-  ordem int [not null, default: 0]
-  principal boolean [not null, default: false, note: 'Main image for this processing']
-  data_da_imagem date [note: 'Optional date the photo was taken (separate from upload time)']
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-
-  indexes {
-    processamento_id [name: 'idx_processamento_imagem_processamento_id']
-    (processamento_id, ordem) [name: 'idx_processamento_imagem_ordem']
-  }
-}
-
-Table processamento_comentario [headercolor: #34495E, note: 'Dated user comments on a processing (observation log).'] {
-  id uuid [pk]
-  processamento_id uuid [not null, ref: > processamento.id]
-  comentario text [not null]
-  data_do_comentario date [note: 'Optional date the comment refers to']
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-
-  indexes {
-    (processamento_id, data_do_comentario, created_at) [name: 'idx_processamento_comentario_processamento_id']
-  }
-}
-
 Table compra [headercolor: #c0392b, note: 'Customer orders. status is the current-state cache; full transition history (incl. reverts) lives in compra_status_evento.'] {
   id uuid [pk]
   usuario_comprador_id uuid [not null, ref: > usuario.id]
@@ -1248,7 +1115,7 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. status is the curren
   grupo_vendedor_id uuid [ref: > grupo.id]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   endereco_id uuid [ref: > endereco.id]
-  status varchar(50) [default: 'pending', note: 'Current state (cache of latest compra_status_evento): pending, pago, separado, conferido, entregue, devolucao_solicitada (CDC art. 49), cancelado, reembolsado']
+  status varchar(50) [not null, default: 'pending', note: 'Current state (cache of latest compra_status_evento): pending, pago, separado, conferido, entregue, devolucao_solicitada (CDC art. 49), cancelado, reembolsado']
   payment_method varchar(50)
   total_amount decimal(14,4)
   paid_at timestamp(3)
@@ -1331,6 +1198,10 @@ Table compra_produto [headercolor: #3498DB, note: 'Order line item — one row p
 Table compra_produto_imagem_snapshot [headercolor: #000000, note: 'Snapshot of product images at time of purchase'] {
   compra_produto_id uuid [not null, ref: > compra_produto.id]
   produto_imagem_id uuid [not null, ref: > produto_imagem.id]
+
+  indexes {
+    (compra_produto_id, produto_imagem_id) [pk]
+  }
 }
 
 Table pagamento_pix [headercolor: #E74C3C, note: 'PIX payment details with webhook integration and payment splits'] {
@@ -1446,13 +1317,6 @@ Table avaliacao_vendedor [headercolor: #2c3e50, note: 'Seller reviews and rating
   Note: 'CHECK (nota BETWEEN 1 AND 5)'
 }
 
-Table avaliacao_vendedor_comentario [headercolor: #2c3e50, note: 'Comments on seller reviews'] {
-  id uuid [pk]
-  avaliacao_vendedor_id uuid [not null, ref: > avaliacao_vendedor.id]
-  comentario text [not null]
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-}
 
 Table carrinho_item [headercolor: #3498DB, note: 'Persistent shopping cart — one row per (usuario, variant). Survives reloads and re-logins; checkout re-checks stock via the SKIP LOCKED claim in CompraService.createFromCart.'] {
   id uuid [pk]
@@ -1520,27 +1384,6 @@ Table mensagem [headercolor: #9b59b6, note: 'Single chat message inside a conver
   }
 }
 
-Table contributor_badge [headercolor: #4A90E2] {
-  id uuid [pk]
-  badge_name varchar(100) [not null, unique, note: 'First Contribution, 10 Confirmations, Expert Reviewer, etc.']
-  badge_description text [not null]
-  badge_icon varchar(100) [note: 'Icon identifier or emoji']
-  badge_level varchar(20) [not null, note: 'bronze, silver, gold, platinum']
-  requirements jsonb [not null, note: 'JSON defining what is needed to earn this badge']
-  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-}
-
-Table usuario_badge [headercolor: #4A90E2] {
-  id uuid [pk]
-  usuario_id uuid [not null, ref: > usuario.id]
-  badge_id uuid [not null, ref: > contributor_badge.id]
-  earned_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
-  
-  indexes {
-    (usuario_id, badge_id) [unique, name: 'uq_usuario_badge']
-    usuario_id [name: 'idx_usuario_badge_usuario']
-  }
-}
 
 Table device_detail [headercolor: #126E7A] {
   id uuid [pk]
@@ -1551,7 +1394,7 @@ Table device_detail [headercolor: #126E7A] {
   screen_resolution varchar(20)
   screen_color_depth int
   pixel_ratio decimal(3,2)
-  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table forbidden_device [headercolor: #126E7A] {
@@ -1572,8 +1415,8 @@ Table sessao_detail [headercolor: #126E7A] {
   logout_time timestamp(3)
   two_factor_attempt_id uuid
   login_attempt_id uuid
-  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
-  revoked boolean [default: false]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  revoked boolean [not null, default: false]
   revoked_by uuid [ref: > usuario.id]
   revoked_at timestamp(3)
   revoked_reason varchar(100)
@@ -1640,10 +1483,11 @@ Table suspicious_activity_log [headercolor: #16a085, note: 'Security threat dete
   risk_score integer [note: 'Risk severity: 3-10']
   reason varchar(255) [note: 'brute_force_attack, tor_network_access, credential_stuffing, etc.']
   auto_action_taken varchar(100) [note: 'session_revoked, device_blacklisted, account_locked, etc.']
+  details jsonb [note: 'Snapshot do detector: em concurrent_session_anomaly, as sessões simultâneas (IP, localidade, dispositivo, criada em, último uso).']
   reviewed_by uuid [ref: > usuario.id, note: 'Admin who reviewed this threat']
   reviewed_at timestamp(3) [note: 'When admin reviewed']
   review_note text [note: 'Admin review notes']
-  created_at timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   
   indexes {
     (created_at) [name: 'idx_suspicious_activity_created']
@@ -1729,10 +1573,10 @@ Table tabela_modificada [headercolor: #126E7A] {
 Table user_activity_log [headercolor: #16a085] {
   id uuid [pk]
   sessao_detail_id uuid
-  usuario_id uuid
+  usuario_id uuid [not null]
   device_detail_id uuid
   ip_address varchar(45) [note: 'IP address where action was performed']
-  timestamp timestamp(3) [default: `CURRENT_TIMESTAMP`]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   http_method varchar(10)
   endpoint varchar(255)
   status_code int
@@ -1875,7 +1719,7 @@ Table password_reset_token [headercolor: #126E7A] {
   token varchar(128) [not null, unique]
   expires_at timestamp(3) [not null]
   used_at timestamp(3)
-  revoked boolean [default: false]
+  revoked boolean [not null, default: false]
   revoked_by uuid [ref: > usuario.id]
   revoked_at timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -1919,6 +1763,10 @@ Table usuario_imagem [headercolor: #000000] {
   modified_by uuid [not null]
   timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   on_display boolean [default: false]
+
+  indexes {
+    (usuario_id, imagem_id, timestamp) [pk]
+  }
 }
 
 Table usuario_funcionalidade_acesso [headercolor: #4B82B0] {
@@ -1966,8 +1814,6 @@ Table usuario_block [headercolor: #4B82B0, note: 'User blocks. blocker_id has hi
   }
 }
 
-Ref: usuario_is_vendedor.usuario_id > usuario.id
-Ref: usuario_is_vendedor.created_by > usuario.id
 Ref: sessao.usuario_id > usuario.id
 Ref: usuario_commission.usuario_id > usuario.id
 Ref: usuario_commission.created_by > usuario.id
@@ -2022,3 +1868,17 @@ Ref: "usuario_funcionalidade_acesso"."funcionalidade_id" > "funcionalidade"."id"
 Ref: "usuario_funcionalidade_acesso"."acesso_id" > "acesso"."id" [color: #e84393]
 Ref: "usuario_funcionalidade_acesso"."granted_by" > "usuario"."id"
 Ref: "usuario_funcionalidade_acesso"."deleted_by" > "usuario"."id"
+
+// Horas trabalhadas — só tempo (o R$/h de Minhas finanças é derivado).
+Table trabalho_registro [headercolor: #2ECC71, note: 'Horas trabalhadas num produto/espécie, opcionalmente numa atividade concreta. Nunca entra nos totais em R$.'] {
+  id uuid [pk, default: `gen_random_uuid()`]
+  horas decimal(10,2) [not null]
+  nota varchar(255)
+  data_trabalho date
+  especie_id uuid [ref: > especie.id, note: 'Arco: espécie OU produto artesanal']
+  produto_artesanal_id uuid [ref: > produto_artesanal.id]
+  atividade_id uuid [ref: > atividade.id, note: 'Opcional — a atividade em que as horas foram gastas']
+  grupo_id uuid [ref: > grupo.id, note: 'Lente']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}

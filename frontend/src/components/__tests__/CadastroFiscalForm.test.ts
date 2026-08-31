@@ -32,7 +32,7 @@ const Host = defineComponent({
     template: '<n-message-provider><cadastro-fiscal-form ref="form" endpoint="/auth/perfil/cadastro-fiscal" :inicial="inicial" /></n-message-provider>',
 })
 
-async function mountForm(inicial: unknown = VAZIO) {
+async function mountForm(inicial: Record<string, unknown> = VAZIO) {
     const wrapper = mount(Host, { props: { inicial }, global: { plugins: [naive], stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
     await flushPromises()
     return wrapper
@@ -83,7 +83,7 @@ describe('CadastroFiscalForm', () => {
         await escolher(w, 'cnpj')
         await nextTick()
         const inputs = w.findAll('input.n-input__input-el')
-        await inputs[0].setValue('11222333000182')
+        await inputs[0]!.setValue('11222333000182')
         await nextTick()
         expect(w.text()).toContain('CNPJ inválido')
         const botao = w.findAll('button').find((b) => b.text().includes('cadastro fiscal'))!
@@ -97,8 +97,8 @@ describe('CadastroFiscalForm', () => {
         await escolher(w, 'mei')
         await nextTick()
         const inputs = w.findAll('input.n-input__input-el')
-        await inputs[0].setValue('11.222.333/0001-81')
-        await inputs[1].setValue('Maria MEI')
+        await inputs[0]!.setValue('11.222.333/0001-81')
+        await inputs[1]!.setValue('Maria MEI')
         await nextTick()
         const botao = w.findAll('button').find((b) => b.text().includes('cadastro fiscal'))!
         expect((botao.element as HTMLButtonElement).disabled).toBe(false)

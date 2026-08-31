@@ -163,6 +163,44 @@ class ImageService {
         });
     }
     /**
+     * Documento de IDENTIDADE / papelada de revisão — bucket privado, pasta
+     * documentos/. Igual ao createComprovante (moderação de conteúdo em imagem,
+     * PDF passa direto), mudando só a pasta: documento nunca ganha URL pública,
+     * só sai pelo proxy autenticado de quem pode ver.
+     */
+    static async createDocumento(data) {
+        const { file, userId } = data;
+        if (!file)
+            throw new errorHandler_1.ValidationError('Nenhum arquivo foi enviado');
+        if (!file.buffer || file.buffer.length === 0)
+            throw new errorHandler_1.ValidationError('Arquivo inválido ou vazio');
+        if (!spacesService_1.SpacesService.isConfigured()) {
+            throw new errorHandler_1.ValidationError('Serviço de armazenamento não está configurado. Contate o administrador.');
+        }
+        const isPdf = file.mimetype.toLowerCase() === 'application/pdf';
+        if (!isPdf) {
+            const moderationResult = await moderationService_1.ModerationService.moderateImage(file.buffer, file.mimetype);
+            if (!moderationResult.approved || moderationResult.flagged) {
+                throw new errorHandler_1.ValidationError(`Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`);
+            }
+        }
+        const fileName = this.generateSecureFilename(file.originalname || (isPdf ? 'documento.pdf' : 'documento.jpg'));
+        const spacesResult = await spacesService_1.SpacesService.uploadPrivateFile({
+            buffer: file.buffer,
+            filename: fileName,
+            mimetype: file.mimetype,
+            folder: 'documentos',
+        });
+        return prismaClient_1.prisma.imagem.create({
+            data: {
+                imagem_url: spacesResult.key,
+                uploaded_by: userId,
+                file_size: file.size,
+                mime_type: file.mimetype,
+            },
+        });
+    }
+    /**
      * Resolve uma linha de `imagem` PRIVADA (comprovantes) para os bytes que o
      * proxy autenticado vai servir. Entende as três gerações de dado:
      * key nua (bucket privado), URL completa (legado no bucket principal) e

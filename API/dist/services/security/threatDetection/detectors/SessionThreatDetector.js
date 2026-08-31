@@ -11,6 +11,16 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SessionThreatDetector = void 0;
 const prismaClient_1 = require("../../../../prismaClient");
+const GeographicThreatDetector_1 = require("./GeographicThreatDetector");
+/** Navegador + sistema, em uma linha, a partir do user-agent (sem biblioteca). */
+function resumoDispositivo(ua, tipo) {
+    const u = (ua ?? '').toLowerCase();
+    const nav = u.includes('edg/') ? 'Edge' : u.includes('samsungbrowser') ? 'Samsung Internet' : u.includes('firefox') ? 'Firefox'
+        : u.includes('chrome') ? 'Chrome' : u.includes('safari') ? 'Safari' : ua ? 'navegador' : '—';
+    const so = u.includes('android') ? 'Android' : u.includes('iphone') || u.includes('ipad') ? 'iOS' : u.includes('windows') ? 'Windows'
+        : u.includes('mac os') ? 'macOS' : u.includes('linux') ? 'Linux' : '';
+    return [tipo, nav, so].filter(Boolean).join(' · ');
+}
 class SessionThreatDetector {
     /**
      * Detect session-based threats
@@ -68,7 +78,12 @@ class SessionThreatDetector {
                 revoked: false,
                 expires_at: { gt: new Date() },
             },
-            select: { ip_address: true, device_detail_id: true },
+            select: {
+                id: true, ip_address: true, device_detail_id: true, device_type: true,
+                created_at: true, last_used_at: true, expires_at: true,
+                device_detail: { select: { user_agent: true, device_type: true } },
+            },
+            orderBy: { created_at: 'asc' },
         });
         if (activeSessions.length < 2) {
             return { detected: false };
@@ -83,6 +98,19 @@ class SessionThreatDetector {
                 detected: true,
                 activeSessions: activeSessions.length,
                 locations: Array.from(ipPrefixes),
+                sessoes: activeSessions.map((s) => {
+                    const loc = s.ip_address ? GeographicThreatDetector_1.GeographicThreatDetector.localidadeDoIP(s.ip_address) : null;
+                    return {
+                        id: s.id,
+                        atual: s.id === context.sessionId,
+                        ip: s.ip_address,
+                        localidade: loc ? [loc.city, loc.country].filter(Boolean).join(', ') : null,
+                        dispositivo: resumoDispositivo(s.device_detail?.user_agent, s.device_type ?? s.device_detail?.device_type),
+                        criada_em: s.created_at,
+                        ultimo_uso: s.last_used_at,
+                        expira_em: s.expires_at,
+                    };
+                }),
             };
         }
         return { detected: false };

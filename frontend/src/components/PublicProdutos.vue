@@ -20,7 +20,7 @@ interface Variante {
   rotulo: string | null; preco: number | null; disponivel: number; ativo: boolean;
 }
 interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
-interface ProvenanciaRef { id: string; especie_nome?: string | null; imagem_url?: string | null }
+interface AtividadeRef { id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null; especie_nome?: string | null; imagem_url?: string | null }
 interface PublicProduto {
   id: string
   titulo: string | null
@@ -40,9 +40,8 @@ interface PublicProduto {
   entrega_local_disponivel?: boolean | null
   entrega_retirada_disponivel?: boolean | null
   entrega_local_confirmada?: boolean | null
-  plantio?: ProvenanciaRef | null
-  colheita?: ProvenanciaRef | null
-  processamento?: ProvenanciaRef | null
+  atividade_id?: string | null
+  atividade?: AtividadeRef | null
 }
 
 const emit = defineEmits<{ comprar: [id: string] }>()
@@ -57,7 +56,7 @@ const erro = ref(false)
 // este componente remonta na volta — a lista voltava ao topo. Guarda o produto
 // de origem (sessionStorage: sobrevive ao teardown) e rola de volta até ele.
 const VOLTAR_KEY = 'feirinha-publica:voltarParaProduto'
-type ProvKind = 'plantio' | 'colheita' | 'processamento'
+type ProvKind = 'plantio' | 'colheita' | 'fabricacao'
 interface VoltarAlvo { id: string; kind?: ProvKind }
 function lembrar(produtoId: string, kind?: ProvKind) {
   try { sessionStorage.setItem(VOLTAR_KEY, JSON.stringify({ id: produtoId, kind })) } catch { /* sem storage — só não restaura */ }
@@ -76,17 +75,13 @@ const voltarAlvo: VoltarAlvo | null = (() => {
 
 /**
  * Slide inicial do card na volta: no card de origem, o slide de proveniência
- * que foi tocado (fotos primeiro, depois plantio/colheita/processamento — a
- * mesma ordem do ProdutoCard). Nos demais cards, a primeira foto.
+ * que foi tocado (fotos primeiro, depois a atividade vinculada — a mesma
+ * ordem do ProdutoCard). Nos demais cards, a primeira foto.
  */
 function slideInicialDe(p: PublicProduto): number {
   if (!voltarAlvo || voltarAlvo.id !== p.id || !voltarAlvo.kind) return 0
-  const provKinds: ProvKind[] = []
-  if (p.plantio) provKinds.push('plantio')
-  if (p.colheita) provKinds.push('colheita')
-  if (p.processamento) provKinds.push('processamento')
-  const idx = provKinds.indexOf(voltarAlvo.kind)
-  return idx === -1 ? 0 : (p.imagens?.length ?? 0) + idx
+  if (!p.atividade || p.atividade.tipo !== voltarAlvo.kind) return 0
+  return p.imagens?.length ?? 0
 }
 
 // A lista carrega async e as fotos reflowam o layout ao decodificar, então
@@ -127,9 +122,8 @@ function conversar() { message.info('Faça login para mandar mensagem') }
 // directly — same visual as the logged-in area, read-only.
 function verProvenancia(payload: { kind: ProvKind; id: string }, produtoId: string) {
   lembrar(produtoId, payload.kind)
-  if (payload.kind === 'plantio') router.push({ name: 'plantio-detail', params: { plantioId: payload.id } })
-  else if (payload.kind === 'colheita') router.push({ name: 'colheita-detail', params: { colheitaId: payload.id } })
-  else router.push({ name: 'processamento-detail', params: { processamentoId: payload.id } })
+  // Uma rota para os três tipos — /atividades/:id é pública (o vínculo promove a atividade).
+  router.push(`/atividades/${payload.id}`)
 }
 
 onMounted(async () => {

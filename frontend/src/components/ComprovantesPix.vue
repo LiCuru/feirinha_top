@@ -64,7 +64,7 @@ function formatData(s: string): string {
 const nome = computed(() => props.rotulo ?? 'Comprovante')
 const titulo = computed(() =>
   props.comprovantes.length === 1
-    ? `📎 ${nome.value} enviado ${formatData(props.comprovantes[0].enviado_em)}`
+    ? `📎 ${nome.value} enviado ${formatData(props.comprovantes[0]?.enviado_em ?? '')}`
     : `📎 ${nome.value}s (${props.comprovantes.length})`,
 )
 /** O comprovante que respaldou a baixa: o mais recente entre os conferidos. */

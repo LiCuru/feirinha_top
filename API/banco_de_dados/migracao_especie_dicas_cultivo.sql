@@ -1,3 +1,12 @@
+-- ============================================================================
+-- OBSOLETA — NÃO EXECUTAR.
+-- Referencia o catálogo `dado_botanico`, removido com o de-scope da coleção
+-- botânica (2026-07-14). A tabela `especie_dicas_cultivo` já está no schema
+-- canônico (criacao_das_tabelas.sql); para um banco vivo, use
+-- scripts/rebuild-db-from-schema.sh — nunca este arquivo. Mantido só como
+-- histórico da migração original.
+-- ============================================================================
+
 -- migracao_especie_dicas_cultivo.sql
 --
 -- Adds the "Dicas de cultivo" crowdsourced category: a YouTube video link and/or

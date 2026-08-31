@@ -218,6 +218,72 @@ mercadoria.
   comprador) encerra a etapa; reportar não-entrega é possível por N dias
   depois.
 
+### 6a. Entregador do grupo — risco de ação contra a plataforma (2026-08-23)
+
+**Pergunta de origem:** "posso ser processada por um entregador contratado
+por um grupo, sendo a dona do site?" Resposta honesta: posso ser
+**acionada**; se prospera depende de quem parece ser o patrão (trabalhista)
+e o fornecedor (consumidor/civil). Não sou advogada — isto é o mapa para a
+reunião de 2027, não a resposta.
+
+**Dois caminhos de ação:**
+
+1. **Entregador → plataforma (trabalhista).** Tese: vínculo (CLT arts. 2º e
+   3º) ou responsabilidade solidária/subsidiária por intermediar e organizar
+   o trabalho. O que o juiz olha, pela jurisprudência dos apps: quem
+   **escolhe** o entregador, quem **fixa o preço** da entrega, quem
+   **dirige** (atribui pedidos, cobra prazo, pune), quem **paga**.
+2. **Comprador ou terceiro (atropelado) → plataforma (CDC arts. 7º e 14;
+   CC arts. 932/933).** A cadeia de fornecimento responde solidariamente;
+   marketplaces já foram condenados quando aparecem como parte da venda. O
+   que protege é ser **visivelmente intermediária**, com direito de regresso
+   contra o grupo.
+
+**Como o desenho atual já ajuda (manter assim):**
+- O grupo decide quem tem o grant `entregar` (PERMISSOES_DE_GRUPO.md); a
+  plataforma não escala ninguém, não há exclusividade, meta, nem penalidade.
+- O frete `local` vai ao **grupo**, nunca ao entregador
+  (FRETE_E_POSTAGEM.md §3); o "a receber por entregador" do Histórico é
+  **informativo** — quem acerta com o entregador é o grupo. **Não mudar
+  isso**: a plataforma pagar o entregador direto é o que mais a aproxima de
+  "quem paga".
+- O valor da entrega local é campo do vendedor/grupo, não tarifa da
+  plataforma.
+- O registro de "quem entregou" (evento `entregar` com ator) é a prova do
+  papel de cada um.
+
+**Cláusulas a redigir:**
+- O entregador é **escolhido, dirigido e pago pelo grupo**; a plataforma só
+  registra a entrega e quem a fez. A plataforma não é transportadora nem
+  intermediária de trabalho.
+- A plataforma **não fixa** valor de entrega; o grupo define e o grupo recebe.
+- No termo de adesão do grupo: o grupo declara que o entregador é **membro do
+  grupo** ou está **formalizado** (MEI de entregas, CNAE 5320-2/02 ou
+  53.20-2/01) e que responde por ele perante comprador e terceiros; recomenda
+  seguro de acidentes pessoais quando formal.
+- Nunca prometer "entrega garantida" / "entregadores verificados" (§9).
+
+**Como "exigir formalização do entregador" funcionaria na prática** — a
+plataforma **não consegue fiscalizar** vínculo de ninguém, então a exigência
+é contratual e declaratória, com um mínimo de registro:
+- *Termo de adesão do grupo* (assinado por quem tem `perfil / gerenciar`):
+  cláusula de que todo entregador é membro ou MEI, e que o grupo responde.
+- *Declaração por entregador* na concessão do grant `entregar`: um aceite
+  ("entrego por conta do grupo X; não há vínculo com a plataforma") e,
+  opcional, o CNPJ do MEI — guardado como dado do grupo, não validado pela
+  plataforma (só formato). Produto pequeno: uma tela de aceite + um campo.
+- *O que NÃO fazer*: validar o MEI na Receita, pedir documento do veículo,
+  checar habilitação — cada conferência vira "a plataforma verificou", isto
+  é, responsabilidade. Registrar a declaração basta; verificar é do grupo.
+- *Limite honesto*: um MEI que entrega todo dia só para um grupo, com
+  horário e ordem do grupo, é empregado do grupo de qualquer jeito — a
+  formalização protege a plataforma (mostra quem contrata), não o grupo.
+  Dizer isso ao grupo é parte do trabalho relacional, não do ToS.
+
+**Decisão em aberto (levar ao advogado):** o "a receber por entregador" deve
+continuar no Histórico de entregas (informativo) ou sair, para nem parecer
+folha de pagamento? Hoje fica, porque é o grupo quem lê.
+
 ---
 
 ## 7. Assinatura da plataforma (grupo/artesão → plataforma) — único dinheiro que chega a mim
@@ -300,6 +366,10 @@ conta nova a cada mês.
    prévia) — não pode impedir ação, mas pode organizar.
 7. Chave Pix de terceiro: proibir nos Termos basta, ou precisa conferir
    titularidade (o que hoje não existe)?
+8. Entregador do grupo (§6a): a cláusula "escolhido, dirigido e pago pelo
+   grupo" + declaração de MEI/membro afasta a solidariedade trabalhista? O
+   "a receber por entregador" informativo atrapalha? Seguro obrigatório ou
+   recomendado?
 
 Documentos-fonte: PAGAMENTO_MANUAL.md · REEMBOLSO_CONTESTACAO.md ·
 COMPROVANTE_PIX_RECUSA.md · FRETE_E_POSTAGEM.md · MONETIZACAO.md ·

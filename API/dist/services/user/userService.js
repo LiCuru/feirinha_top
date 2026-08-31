@@ -211,11 +211,30 @@ class UserService {
         const existingUser = await prismaClient_1.prisma.usuario.findUnique({
             where: { email: userData.email }
         });
-        if (existingUser) {
+        if (existingUser && existingUser.email_validado) {
             throw new errorHandler_1.ConflictError('Email já está em uso.');
         }
         // Hash password
         const hashedPassword = await passwordService_1.PasswordService.hashPassword(userData.senha);
+        // E-mail cadastrado mas NUNCA verificado (link de 24 h perdido): quem
+        // está se cadastrando de novo vai provar a posse do e-mail pelo novo
+        // link, então a conta é dela — grava a senha nova (a antiga nunca foi
+        // usável) e devolve o usuário para o controller reenviar a verificação.
+        // Sem isso a pessoa fica presa: não loga (não verificado) e não
+        // cadastra ("já está em uso").
+        if (existingUser) {
+            await prismaClient_1.prisma.usuarioPassword.create({
+                data: { usuario_id: existingUser.id, senha_hash: hashedPassword, created_by: existingUser.id },
+            });
+            console.log(`[UserService] Recadastro de e-mail não verificado: ${existingUser.id}`);
+            return {
+                id: existingUser.id,
+                email: existingUser.email,
+                username_slug: existingUser.username_slug,
+                email_validado: false,
+                recadastro: true,
+            };
+        }
         // Create user and password in transaction
         const user = await prismaClient_1.prisma.$transaction(async (tx) => {
             // Create usuario
@@ -298,6 +317,17 @@ class UserService {
      * Login user with credentials
      * Records login attempts and links them to session details for audit trail
      */
+    /**
+     * Usuário para REENVIO da verificação de e-mail: só existe se o e-mail
+     * está cadastrado e ainda não verificado. null em qualquer outro caso —
+     * o controller responde igual nos dois (não revela se o e-mail existe).
+     */
+    static async findUnverifiedByEmail(email) {
+        const u = await prismaClient_1.prisma.usuario.findUnique({ where: { email }, select: { id: true, email: true, email_validado: true, deleted_at: true } });
+        if (!u || u.email_validado || u.deleted_at)
+            return null;
+        return { id: u.id, email: u.email };
+    }
     static async login(email, senha, deviceInfo) {
         // Get or create device detail using the canonical fingerprint function so
         // the hash matches what createSession will store on the resulting session.

@@ -2,6 +2,7 @@ import { Request } from 'express';
 import { ForbiddenError, NotFoundError } from './errorHandler';
 import { prisma } from '../prismaClient';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
+import { IdentidadeService } from '../services/user/identidadeService';
 
 /**
  * The "lens" model: a user never stops being themselves — the client only
@@ -29,6 +30,10 @@ export async function resolveGrupoContexto(
 
     const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
     if (!grupo) throw new NotFoundError('Grupo');
+    // Identidade primeiro: agir em nome do grupo exige documento aprovado
+    // (moderação) — o modal da lente no frontend explica e coleta; aqui é a
+    // trava de verdade. Vale para QUALQUER grant, criador incluso.
+    await IdentidadeService.exigirAprovada(usuarioId);
     if (!(await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, funcionalidade, acesso))) {
         throw new ForbiddenError(
             acesso === 'gerenciar'
@@ -67,6 +72,8 @@ export async function resolveGrupoContextoEntregas(
 
     const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
     if (!grupo) throw new NotFoundError('Grupo');
+    // Mesmo gate de identidade da variante principal — a lente é uma só.
+    await IdentidadeService.exigirAprovada(usuarioId);
     if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'produtos', 'gerenciar')) return grupoId;
     for (const f of ENTREGA_FUNCIONALIDADES) {
         if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, f, acesso)) return grupoId;

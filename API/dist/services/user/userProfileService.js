@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UserProfileService = void 0;
+const client_1 = require("@prisma/client");
 const prismaClient_1 = require("../../prismaClient");
 const fiscalService_1 = require("../fiscal/fiscalService");
 const errorHandler_1 = require("../../middleware/errorHandler");
@@ -182,6 +183,18 @@ class UserProfileService {
             if (digits && !(0, marketplaceUtils_1.isValidCpf)(digits)) {
                 throw new errorHandler_1.ValidationError('CPF inválido (confira os dígitos)');
             }
+            // Um CPF, uma conta: o mesmo documento não pode estar em dois
+            // perfis (o índice único parcial uq_usuario_cpf é a garantia no
+            // banco; aqui é a checagem que devolve um erro que se entende em
+            // vez de um 500). O catch do P2002 abaixo cobre a corrida.
+            if (digits) {
+                const dono = await prismaClient_1.prisma.usuario.findFirst({
+                    where: { cpf: digits, id: { not: usuarioId } },
+                    select: { id: true },
+                });
+                if (dono)
+                    throw new errorHandler_1.ValidationError('CPF já cadastrado em outra conta');
+            }
             data.cpf = digits || null;
         }
         if (input.pix_key !== undefined) {
@@ -210,11 +223,20 @@ class UserProfileService {
         if (Object.keys(data).length === 0) {
             throw new errorHandler_1.ValidationError('Ao menos um campo deve ser informado');
         }
-        return prismaClient_1.prisma.usuario.update({
-            where: { id: usuarioId },
-            data,
-            select: { cpf: true, pix_key: true, pix_key_type: true, efi_conta: true },
-        });
+        try {
+            return await prismaClient_1.prisma.usuario.update({
+                where: { id: usuarioId },
+                data,
+                select: { cpf: true, pix_key: true, pix_key_type: true, efi_conta: true },
+            });
+        }
+        catch (e) {
+            // Corrida entre a checagem acima e o UPDATE: o índice único fala.
+            if (e instanceof client_1.Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && /cpf/.test(String(e.meta?.target ?? ''))) {
+                throw new errorHandler_1.ValidationError('CPF já cadastrado em outra conta');
+            }
+            throw e;
+        }
     }
     /**
      * Configuração de entrega do vendedor: taxa fixa da entrega local

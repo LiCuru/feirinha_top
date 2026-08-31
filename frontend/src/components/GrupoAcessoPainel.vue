@@ -157,7 +157,7 @@ const titulo = computed(() =>
 )
 const descricaoSuperficie = computed(() =>
   props.funcionalidade === 'producao'
-    ? `Nossa Produção é onde ${nomeGrupo.value} registra plantas, plantios, colheitas e processamentos — a produção que aparece nos anúncios do grupo.`
+    ? `Nossa Produção é onde ${nomeGrupo.value} registra plantas e atividades (plantios, colheitas, fabricações) — a produção que aparece nos anúncios do grupo.`
     : props.funcionalidade === 'entregas-historico'
     ? `Histórico de entregas é o registro do que já saiu de ${nomeGrupo.value}: quem entregou cada pedido, quando, por qual tipo de entrega, e quanto de frete vira repasse a quem entregou. É a conta de quem coordena as entregas — a fila do dia fica em Nossas entregas.`
     : props.funcionalidade === 'compras'

@@ -1113,7 +1113,6 @@ export class SecurityDashboardService {
       especie:                        ['id'],
       produto_tipo:                   ['id'],
       unidade:                        ['id'],
-      flag_reason:                    ['id'],
       usuario_nome:                   ['nome'],
       usuario_social_profile:         ['social_profile'],
       usuario_whatsapp:               ['whatsapp_number'],

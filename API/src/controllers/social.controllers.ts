@@ -109,6 +109,6 @@ export const reviewDenunciaUsuario = async (req: Request, res: Response): Promis
         const userId = requireAuth(req, res);
         if (!userId) return;
         const b = req.body ?? {};
-        res.json(await DenunciaService.review(req.params.denunciaId, userId, b.status, b.action_taken ?? null));
+        res.json(await DenunciaService.review(req.params.denunciaId, userId, b.status, b.action_taken ?? null, b.nota ?? null));
     } catch (e) { handleServiceError(e, res); }
 };

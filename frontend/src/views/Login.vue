@@ -651,8 +651,10 @@ function startedInsideCarousel(el: Element | null): boolean {
 }
 
 function onSwipeStart(e: TouchEvent) {
-  swipeStartX = e.touches[0].clientX;
-  swipeStartY = e.touches[0].clientY;
+  const t = e.touches[0];
+  if (!t) return;
+  swipeStartX = t.clientX;
+  swipeStartY = t.clientY;
   const target = e.target as Element;
   swipeBlocked = hasHorizontalScroll(target)
     || startedInsideCarousel(target)
@@ -661,13 +663,15 @@ function onSwipeStart(e: TouchEvent) {
 
 function onSwipeEnd(e: TouchEvent) {
   if (swipeBlocked) return;
-  const dx = e.changedTouches[0].clientX - swipeStartX;
-  const dy = e.changedTouches[0].clientY - swipeStartY;
+  const t = e.changedTouches[0];
+  if (!t) return;
+  const dx = t.clientX - swipeStartX;
+  const dy = t.clientY - swipeStartY;
   if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
   const idx = LOGIN_TABS.indexOf(tab.value);
   if (idx === -1) return;
-  if (dx < 0 && idx < LOGIN_TABS.length - 1) tab.value = LOGIN_TABS[idx + 1];
-  else if (dx > 0 && idx > 0) tab.value = LOGIN_TABS[idx - 1];
+  const next = dx < 0 && idx < LOGIN_TABS.length - 1 ? LOGIN_TABS[idx + 1] : dx > 0 && idx > 0 ? LOGIN_TABS[idx - 1] : undefined;
+  if (next) tab.value = next;
 }
 // A logged-out visitor tapped "buy" on a public product → switch to the login
 // form and remember the destination, so after authenticating goAfterLogin sends
@@ -774,7 +778,7 @@ if (route.query.tab === 'entrar' || route.query.tab === 'produtos' || route.quer
 else if (route.query.redirect || route.query.forgot) tab.value = 'entrar';
 
 // Espelha a aba ativa na URL (replace — não empilha histórico): é o que faz o
-// botão Voltar do celular FECHAR um plantio/colheita/processamento aberto da
+// botão Voltar do celular FECHAR uma atividade (plantio/colheita/fabricação) aberta da
 // vitrine e devolver à MESMA aba (Feirinha/Usuários), em vez de aterrissar no
 // formulário de login. Sem isso a aba vivia só num ref local e o histórico só
 // conhecia /login.
@@ -1159,7 +1163,7 @@ async function handleRequestRecovery() {
   try { await recoveryFormRef.value.validate(); } catch { return; }
   recoveryLoading.value = true;
   recoveryError.value = null;
-  const result = await authStore.request2FARecovery(recoveryData.value.email);
+  await authStore.request2FARecovery(recoveryData.value.email);
   recoveryLoading.value = false;
   // Always show success (server returns success regardless to prevent enumeration)
   recoveryEmailSent.value = true;

@@ -311,7 +311,6 @@
                     placeholder="Selecione uma opção ou digite uma nova"
                     :options="opcoes[cat.key] ?? []"
                     :render-label="renderOpcaoLabel"
-                    @focus="loadOpcoes(cat.key)"
                   />
                 </template>
 
@@ -375,7 +374,6 @@
                     clearable
                     placeholder="Parte da planta (opcional)"
                     class="input-parte"
-                    @focus="loadOpcoes(cat.key)"
                   />
                 </template>
               </div>
@@ -448,17 +446,17 @@
                 @click="toggleDiscussao(cat.key)"
               >
                 💬 Discussão{{ discussao[cat.key]?.count
-                  ? ` (${discussao[cat.key].count})` : '' }}
+                  ? ` (${discussao[cat.key]?.count})` : '' }}
                 <span class="discussao-toggle-chev">{{ discussao[cat.key]?.open ? '▾' : '▸' }}</span>
               </n-button>
               <div v-if="discussao[cat.key]?.open" class="discussao-panel">
-                <n-spin v-if="discussao[cat.key].loading" size="small" />
-                <div v-else-if="discussao[cat.key].messages.length === 0" class="discussao-empty">
+                <n-spin v-if="discussao[cat.key]?.loading" size="small" />
+                <div v-else-if="discussao[cat.key]?.messages.length === 0" class="discussao-empty">
                   Nenhuma mensagem ainda — seja o primeiro a discutir.
                 </div>
                 <ul v-else class="discussao-list">
                   <li
-                    v-for="m in discussao[cat.key].tree"
+                    v-for="m in discussao[cat.key]?.tree ?? []"
                     :key="m.id"
                     class="discussao-msg"
                     :class="{ 'discussao-reply': m.depth > 0 }"
@@ -737,7 +735,8 @@ const router = useRouter()
 const message = useMessage()
 const dialog = useDialog()
 const authStore = useAuthStore()
-const currentUserId = computed(() => authStore.user?.id ?? null)
+// authStore.user.id is typed numeric while row creators carry uuid strings — compare as strings.
+const currentUserId = computed(() => authStore.user?.id != null ? String(authStore.user.id) : null)
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
@@ -795,7 +794,9 @@ const novaEspecieForm = ref({ nome_cientifico: '', nome_popular: '', familia: ''
 const showNovaVariedadeModal = ref(false)
 const novaVariedadeCreating = ref(false)
 const novaVariedadeForm = ref({ nome: '', is_crioula: false })
-/** Per-category add-form models, reference-option caches and submitting flags. */
+/** Per-category add-form models and submitting flags. `opcoes` fica vazio de
+ *  propósito: a rota de opções sumiu com a coleção botânica (de-scoped
+ *  2026-07-14) — o select vira "digite um valor novo" (tag). */
 const forms = reactive<Record<string, any>>({})
 const opcoes = reactive<Record<string, Opcao[]>>({})
 const submitting = reactive<Record<string, boolean>>({})
@@ -854,14 +855,6 @@ function blankForm() {
   }
 }
 
-/** Combined species label: popular name + scientific name when both exist. */
-function especieLabel(popular: string | null | undefined, cientifico: string | null | undefined): string {
-  const p = popular?.trim()
-  const c = cientifico?.trim()
-  if (p && c) return `${p} — ${c}`
-  return p || c || 'Espécie sem nome'
-}
-
 /** Human-readable text for one entry, by category shape. */
 function entryLabel(cat: Categoria, e: Entry): string {
   if (cat.shape === 'mes_evento') {
@@ -879,7 +872,7 @@ function entryLabel(cat: Categoria, e: Entry): string {
 function youtubeVideoId(url: string | null | undefined): string | null {
   if (!url) return null
   const m = url.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/)
-  return m ? m[1] : null
+  return m?.[1] ?? null
 }
 /** Privacy-friendly embed URL for a YouTube link, or null when it isn't one. */
 function youtubeEmbedUrl(url: string | null | undefined): string | null {
@@ -913,23 +906,6 @@ const OPT_PRIMARY_STYLE = 'font-weight: 600; line-height: 1.25;'
 const OPT_SECONDARY_STYLE
   = 'font-size: 0.8rem; color: rgba(255, 255, 255, 0.6);'
   + ' line-height: 1.4; white-space: normal;'
-
-/**
- * Espécie option renderer — matches the two-line layout used by Cadastrar
- * Planta: popular name in bold on top, scientific name italicised with
- * optional family in a dimmer second line.
- */
-function renderEspecieLabel(option: SelectOption) {
-  const o = option as Opcao
-  const primary = o.nome_popular?.trim() || o.nome_cientifico?.trim() || 'Sem nome'
-  const secondary: (string | ReturnType<typeof h>)[] = []
-  if (o.nome_cientifico) secondary.push(h('i', null, o.nome_cientifico))
-  if (o.familia) secondary.push(` · ${o.familia}`)
-  return h('div', { style: OPT_WRAP_STYLE }, [
-    h('div', { style: OPT_PRIMARY_STYLE }, primary),
-    secondary.length ? h('div', { style: OPT_SECONDARY_STYLE }, secondary) : null,
-  ])
-}
 
 /**
  * Reference-option renderer (polinização, habitat, etc.): the (often
@@ -1092,20 +1068,6 @@ async function loadProfile() {
     message.error('Erro de conexão')
   } finally {
     loading.value = false
-  }
-}
-
-async function loadOpcoes(key: string) {
-  if (opcoes[key]) return
-  try {
-    const res = await api.get(`/auth/especies/profile/${key}/opcoes`)
-    if (!res.ok) return
-    const data = await res.json()
-    opcoes[key] = (data ?? []).map((o: any) => ({
-      label: o.nome, value: o.id, descricao: o.descricao ?? null,
-    }))
-  } catch {
-    /* ignore */
   }
 }
 

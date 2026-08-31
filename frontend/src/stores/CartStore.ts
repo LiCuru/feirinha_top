@@ -82,7 +82,7 @@ export const useCartStore = defineStore('cart', () => {
      * to `[0, disponivel]`. 0 deletes; positive upserts. Server response is
      * the new canonical cart.
      */
-    async function setQuantity(produto: CartProduto, variante: CartVariante, v: number | null): Promise<{ ok: boolean; error?: string }> {
+    async function setQuantity(_produto: CartProduto, variante: CartVariante, v: number | null): Promise<{ ok: boolean; error?: string }> {
         const desired = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0
         const clamped = Math.max(0, Math.min(desired, variante.disponivel))
         syncing.value = true

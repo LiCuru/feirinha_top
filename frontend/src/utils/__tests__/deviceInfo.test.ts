@@ -1,18 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { collectDeviceInfo, type DeviceInfo } from '../deviceInfo';
 
 describe('collectDeviceInfo', () => {
-  // Store original values
-  let originalUserAgent: string;
-  let originalLanguage: string;
-  let originalPlatform: string;
-
   beforeEach(() => {
-    // Store originals
-    originalUserAgent = navigator.userAgent;
-    originalLanguage = navigator.language;
-    originalPlatform = navigator.platform;
-
     // Reset screen mock with all required properties
     Object.defineProperty(window, 'screen', {
       writable: true,

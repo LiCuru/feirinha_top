@@ -143,7 +143,7 @@ const reviewDenunciaUsuario = async (req, res) => {
         if (!userId)
             return;
         const b = req.body ?? {};
-        res.json(await denunciaService_1.DenunciaService.review(req.params.denunciaId, userId, b.status, b.action_taken ?? null));
+        res.json(await denunciaService_1.DenunciaService.review(req.params.denunciaId, userId, b.status, b.action_taken ?? null, b.nota ?? null));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

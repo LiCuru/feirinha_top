@@ -48,6 +48,9 @@
           <FotoLightbox />
           <!-- Convite de instalação do PWA (beforeinstallprompt / iOS manual). -->
           <ConviteInstalarApp />
+          <!-- Portão da lente: documento de identidade aprovado ou nada de
+               agir pelo grupo (o servidor trava; este modal explica e coleta). -->
+          <IdentidadeGate v-if="showShell" />
         </div>
       </n-dialog-provider>
     </n-message-provider>
@@ -61,6 +64,7 @@ import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
 import FotoLightbox from './components/FotoLightbox.vue'
 import ConviteInstalarApp from './components/ConviteInstalarApp.vue'
+import IdentidadeGate from './components/IdentidadeGate.vue'
 import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'

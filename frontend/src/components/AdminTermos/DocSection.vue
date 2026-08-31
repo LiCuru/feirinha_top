@@ -8,9 +8,13 @@
         type="textarea"
         :placeholder="`Texto completo da nova versão de ${docLabel.toLowerCase()}…`"
         :autosize="{ minRows: 8, maxRows: 18 }"
+        show-count
       />
       <p class="help">
         Ao publicar, a versão atual é automaticamente revogada com período de tolerância de 30 dias.
+        <span :class="{ 'help-curto': newText.trim().length < DOC_MIN_CHARS }" data-test="doc-min">
+          Mínimo {{ DOC_MIN_CHARS }} caracteres ({{ newText.trim().length }}).
+        </span>
       </p>
       <n-space justify="end" style="margin-top: 12px;">
         <n-button @click="newText = ''" :disabled="!newText.trim() || publishing">
@@ -18,7 +22,7 @@
         </n-button>
         <n-popconfirm @positive-click="handlePublish">
           <template #trigger>
-            <n-button type="primary" :loading="publishing" :disabled="!newText.trim()">
+            <n-button type="primary" :loading="publishing" :disabled="!newText.trim() || newText.trim().length < DOC_MIN_CHARS">
               Publicar
             </n-button>
           </template>
@@ -130,6 +134,8 @@ const history = ref<DocVersion[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
 
+/** Mesmo mínimo do backend (termsService.DOC_MIN_CHARS): um documento real tem parágrafos. */
+const DOC_MIN_CHARS = 200
 const newText = ref('')
 const publishing = ref(false)
 const publishError = ref<string | null>(null)
@@ -154,6 +160,10 @@ async function fetchHistory() {
 
 async function handlePublish() {
   if (!newText.value.trim()) return
+  if (newText.value.trim().length < DOC_MIN_CHARS) {
+    publishError.value = `Texto muito curto (mínimo ${DOC_MIN_CHARS} caracteres)`
+    return
+  }
   publishing.value = true
   publishError.value = null
   try {
@@ -256,4 +266,5 @@ onMounted(fetchHistory)
   margin: 0;
   padding: 8px 0;
 }
+.help-curto { color: #d9534f; }
 </style>

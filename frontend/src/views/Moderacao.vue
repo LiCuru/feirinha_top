@@ -36,10 +36,18 @@
         class="moderacao-subtabs"
       >
         <n-tab-pane name="vendedores"   :tab="vendedoresTabLabel" />
+        <n-tab-pane name="identidades"  :tab="identidadesTabLabel" />
         <n-tab-pane name="grupos"       :tab="gruposTabLabel" />
         <n-tab-pane name="autorizacoes" :tab="autorizacoesTabLabel" />
         <n-tab-pane name="denuncias"    :tab="denunciasTabLabel" />
+        <n-tab-pane name="usuarios"     :tab="usuariosTabLabel" />
       </n-tabs>
+      <!-- Exportação fiscal por período (grant moderacao/gerenciar, mesmo da aba). -->
+      <div class="csv-fiscal">
+        <span class="csv-fiscal-label">CSV fiscal</span>
+        <n-date-picker v-model:value="csvPeriodo" type="daterange" size="small" format="dd/MM/yyyy" clearable style="max-width: 280px;" />
+        <n-button size="small" tertiary :loading="csvBaixando" :disabled="!csvPeriodo" data-test="csv-fiscal" @click="baixarCsvFiscal">Exportar</n-button>
+      </div>
     </div>
 
     <!-- ══════════════ VENDEDORES (aprovação manual — Tier 0) ══════════════ -->
@@ -62,7 +70,7 @@
               <div>
                 <div class="item-titulo">
                   {{ a.usuario?.nome ?? a.usuario?.username_slug ?? 'Usuário' }}
-                  <span class="item-handle" v-if="a.usuario?.username_slug">@{{ a.usuario.username_slug }}</span>
+                  <router-link class="item-handle" v-if="a.usuario?.username_slug" :to="{ name: 'user-profile', params: { slug: a.usuario.username_slug } }" target="_blank" :title="'Abrir o perfil público de @' + a.usuario.username_slug">@{{ a.usuario.username_slug }}</router-link>
                 </div>
                 <div class="item-sub">{{ formatDate(a.submitted_at) }}</div>
               </div>
@@ -81,9 +89,9 @@
                   :key="d.id"
                   class="documento-thumb"
                   :title="d.descricao ?? ''"
-                  @click="abrirImagem(d.imagem_url, d.descricao)"
+                  @click="abrirImagem(d.imagem_url && d.imagem_url.startsWith('/auth') ? (privadasPdf[d.imagem_url] ? d.imagem_url : srcDoc(d.imagem_url)) : d.imagem_url, d.descricao)"
                 >
-                  <img v-if="d.imagem_url" :src="d.imagem_url" :alt="d.descricao ?? 'documento'" />
+                  <img v-if="srcDoc(d.imagem_url)" :src="srcDoc(d.imagem_url)!" :alt="d.descricao ?? 'documento'" />
                   <span v-else>📄</span>
                   <div v-if="d.descricao" class="documento-legenda">{{ d.descricao }}</div>
                 </div>
@@ -107,16 +115,68 @@
               <div v-if="a.rejection_reason" class="rejection">
                 <strong>Motivo:</strong> {{ a.rejection_reason }}
               </div>
+              <!-- Trilha de decisões (aprovada / revogada / reativada …): a
+                   linha só guarda a última; aqui se vê o caminho inteiro. -->
+              <div v-if="(a.historico?.length ?? 0) > 1" class="historico" data-test="vend-historico">
+                <div class="historico-label">Histórico</div>
+                <div v-for="h in a.historico" :key="h.id" class="historico-item">
+                  <n-tag size="tiny" :type="statusTagType(h.acao === 'reativada' ? 'aprovada' : h.acao)">{{ h.acao }}</n-tag>
+                  <span class="historico-meta">{{ formatDate(h.em) }} · {{ h.por?.nome ?? h.por?.username_slug ?? '—' }}</span>
+                  <span v-if="h.motivo" class="historico-motivo">— {{ h.motivo }}</span>
+                </div>
+              </div>
               <div class="acoes">
                 <n-button v-if="a.status === 'aprovada'" type="error" tertiary :loading="busy === a.id" @click="abrirRevogacaoVendedor(a)">
                   Revogar autorização
                 </n-button>
-                <!-- LGPD: após decidir, apagar os documentos; o veredito fica. -->
-                <n-button v-if="a.status !== 'pendente' && a.documentos.length > 0" tertiary :loading="busy === a.id" @click="purgarDocumentos(a.id)">
-                  Apagar documentos (LGPD)
+                <n-button v-if="a.status === 'revogada'" type="primary" tertiary :loading="busy === a.id" data-test="vend-reativar" @click="abrirReativacaoVendedor(a)">
+                  Reverter revogação
                 </n-button>
               </div>
             </template>
+          </n-card>
+        </div>
+      </div>
+    </template>
+
+    <!-- ══════════════ IDENTIDADES (documento p/ agir pela lente de grupo) ══ -->
+    <template v-if="aba === 'identidades'">
+      <div class="container">
+        <n-alert type="info" :show-icon="false" style="margin-bottom: 10px;">
+          Documento de identidade exigido de quem age em nome de um grupo
+          (qualquer permissão). Sem aprovação aqui, a lente do grupo fica
+          fechada para a pessoa. O arquivo mora em área privada.
+        </n-alert>
+        <n-spin v-if="loadingIdent" />
+        <n-empty
+          v-else-if="identidadesFiltradas.length === 0"
+          :description="modo === 'pendente' ? 'Nenhum documento aguardando revisão' : 'Nenhum histórico ainda'"
+        />
+        <div v-else class="lista">
+          <n-card v-for="i in identidadesFiltradas" :key="i.id" class="item-card" size="small" :bordered="true">
+            <div class="item-header">
+              <div>
+                <div class="item-titulo">
+                  {{ i.usuario?.nome ?? i.usuario?.username_slug ?? 'Usuário' }}
+                  <router-link class="item-handle" v-if="i.usuario?.username_slug" :to="{ name: 'user-profile', params: { slug: i.usuario.username_slug } }" target="_blank" :title="'Abrir o perfil público de @' + i.usuario.username_slug">@{{ i.usuario.username_slug }}</router-link>
+                </div>
+                <div class="item-sub">Enviado em {{ formatDate(i.enviado_em) }}</div>
+              </div>
+              <n-tag :type="i.status === 'pendente' ? 'warning' : i.status === 'aprovada' ? 'success' : 'error'">{{ i.status }}</n-tag>
+            </div>
+            <div v-if="i.rejection_reason" class="item-sub">Motivo: {{ i.rejection_reason }}</div>
+            <div class="documentos">
+              <div class="documentos-grid">
+                <div class="documento-thumb" title="documento de identidade" @click="abrirImagem(srcDoc(i.arquivo_url), 'Documento de identidade')">
+                  <img v-if="srcDoc(i.arquivo_url)" :src="srcDoc(i.arquivo_url)!" alt="documento de identidade" />
+                  <span v-else>📄</span>
+                </div>
+              </div>
+            </div>
+            <div v-if="i.status === 'pendente'" class="acoes">
+              <n-button type="primary" :loading="busy === i.id" @click="aprovarIdentidade(i.id)">Aprovar</n-button>
+              <n-button :loading="busy === i.id" @click="abrirRejeicaoIdentidade(i)">Rejeitar</n-button>
+            </div>
           </n-card>
         </div>
       </div>
@@ -144,7 +204,7 @@
               <div>
                 <div class="item-titulo">
                   {{ a.grupo?.nome ?? 'Grupo' }}
-                  <span class="item-handle" v-if="a.grupo?.username_slug">@{{ a.grupo.username_slug }}</span>
+                  <router-link class="item-handle" v-if="a.grupo?.username_slug" :to="{ name: 'grupo-publico', params: { slug: a.grupo.username_slug } }" target="_blank" :title="'Abrir a página pública de @' + a.grupo.username_slug">@{{ a.grupo.username_slug }}</router-link>
                 </div>
                 <div class="item-sub">
                   Solicitado por {{ a.solicitante?.nome ?? a.solicitante?.username_slug ?? '—' }}
@@ -175,9 +235,20 @@
               <div v-if="a.rejection_reason" class="rejection">
                 <strong>Motivo:</strong> {{ a.rejection_reason }}
               </div>
+              <div v-if="(a.historico?.length ?? 0) > 1" class="historico" data-test="grupo-historico">
+                <div class="historico-label">Histórico</div>
+                <div v-for="h in a.historico" :key="h.id" class="historico-item">
+                  <n-tag size="tiny" :type="statusTagType(h.acao === 'reativada' ? 'aprovada' : h.acao)">{{ h.acao }}</n-tag>
+                  <span class="historico-meta">{{ formatDate(h.em) }} · {{ h.por?.nome ?? h.por?.username_slug ?? '—' }}</span>
+                  <span v-if="h.motivo" class="historico-motivo">— {{ h.motivo }}</span>
+                </div>
+              </div>
               <div class="acoes">
                 <n-button v-if="a.status === 'aprovada'" type="error" tertiary :loading="busy === a.id" @click="abrirRevogacaoGrupo(a)">
                   Revogar autorização
+                </n-button>
+                <n-button v-if="a.status === 'revogada'" type="primary" tertiary :loading="busy === a.id" data-test="grupo-reativar" @click="abrirReativacaoGrupo(a)">
+                  Reverter revogação
                 </n-button>
               </div>
             </template>
@@ -206,7 +277,7 @@
               <div>
                 <div class="item-titulo">
                   {{ a.usuario?.nome ?? a.usuario?.username_slug ?? 'Usuário' }}
-                  <span class="item-handle" v-if="a.usuario?.username_slug">@{{ a.usuario.username_slug }}</span>
+                  <router-link class="item-handle" v-if="a.usuario?.username_slug" :to="{ name: 'user-profile', params: { slug: a.usuario.username_slug } }" target="_blank" :title="'Abrir o perfil público de @' + a.usuario.username_slug">@{{ a.usuario.username_slug }}</router-link>
                 </div>
                 <div class="item-sub">
                   {{ formatDate(a.submitted_at) }} · categoria:
@@ -230,9 +301,9 @@
                   :key="d.id"
                   class="documento-thumb"
                   :title="d.descricao ?? ''"
-                  @click="abrirImagem(d.imagem_url, d.descricao)"
+                  @click="abrirImagem(d.imagem_url && d.imagem_url.startsWith('/auth') ? (privadasPdf[d.imagem_url] ? d.imagem_url : srcDoc(d.imagem_url)) : d.imagem_url, d.descricao)"
                 >
-                  <img v-if="d.imagem_url" :src="d.imagem_url" :alt="d.descricao ?? 'documento'" />
+                  <img v-if="srcDoc(d.imagem_url)" :src="srcDoc(d.imagem_url)!" :alt="d.descricao ?? 'documento'" />
                   <span v-else>📄</span>
                   <div v-if="d.descricao" class="documento-legenda">{{ d.descricao }}</div>
                 </div>
@@ -258,9 +329,23 @@
               <div v-if="a.rejection_reason" class="rejection">
                 <strong>Motivo:</strong> {{ a.rejection_reason }}
               </div>
-              <div v-if="a.status === 'aprovada'" class="acoes">
-                <n-button type="error" tertiary :loading="busy === a.id" @click="abrirRevogacao(a)">
+              <!-- Trilha de decisões (aprovada / revogada / reativada …): a
+                   linha só guarda a última; só vale mostrar quando há mais
+                   de uma. -->
+              <div v-if="(a.historico?.length ?? 0) > 1" class="historico" data-test="sem-historico">
+                <div class="historico-label">Histórico</div>
+                <div v-for="h in a.historico" :key="h.id" class="historico-item">
+                  <n-tag size="tiny" :type="statusTagType(h.acao === 'reativada' ? 'aprovada' : h.acao)">{{ h.acao }}</n-tag>
+                  <span class="historico-meta">{{ formatDate(h.em) }} · {{ h.por?.nome ?? h.por?.username_slug ?? '—' }}</span>
+                  <span v-if="h.motivo" class="historico-motivo">— {{ h.motivo }}</span>
+                </div>
+              </div>
+              <div v-if="a.status === 'aprovada' || a.status === 'revogada'" class="acoes">
+                <n-button v-if="a.status === 'aprovada'" type="error" tertiary :loading="busy === a.id" @click="abrirRevogacao(a)">
                   Revogar autorização
+                </n-button>
+                <n-button v-if="a.status === 'revogada'" type="primary" tertiary :loading="busy === a.id" data-test="sem-reativar" @click="abrirReativacao(a)">
+                  Reverter revogação
                 </n-button>
               </div>
             </template>
@@ -292,6 +377,7 @@
                   <n-button text size="tiny" @click="abrirProduto(d.produto_id)">
                     ({{ d.produto_id.slice(0, 8) }}…)
                   </n-button>
+                  <n-tag v-if="d.produto && !d.produto.ativo" size="tiny" type="warning">anúncio inativo</n-tag>
                 </div>
                 <div class="item-sub">
                   {{ formatDate(d.created_at) }} · por
@@ -308,25 +394,16 @@
               <strong>Detalhamento:</strong> {{ d.detalhe }}
             </p>
 
+            <!-- Toda decisão passa pelo modal de motivo — o service executa a
+                 ação (remover/avisar) e a nota vira a notificação ao vendedor. -->
             <div v-if="modo === 'pendente' && d.status === 'pendente'" class="acoes">
-              <n-button
-                type="error"
-                :loading="busy === d.id"
-                @click="reviewDenuncia(d.id, 'procedente', 'remover_produto')"
-              >
+              <n-button type="error" :loading="busy === d.id" @click="abrirDecisaoDenuncia(d, 'procedente', 'remover_produto', 'produto')">
                 Procedente — Remover produto
               </n-button>
-              <n-button
-                type="warning"
-                :loading="busy === d.id"
-                @click="reviewDenuncia(d.id, 'procedente', 'avisar_vendedor')"
-              >
+              <n-button type="warning" :loading="busy === d.id" @click="abrirDecisaoDenuncia(d, 'procedente', 'avisar_vendedor', 'produto')">
                 Procedente — Avisar vendedor
               </n-button>
-              <n-button
-                :loading="busy === d.id"
-                @click="reviewDenuncia(d.id, 'improcedente', 'nenhuma')"
-              >
+              <n-button :loading="busy === d.id" @click="abrirDecisaoDenuncia(d, 'improcedente', 'nenhuma', 'produto')">
                 Improcedente
               </n-button>
             </div>
@@ -337,9 +414,90 @@
                 em {{ d.reviewed_at ? formatDate(d.reviewed_at) : '—' }}
                 <span v-if="d.action_taken">· ação: <strong>{{ actionLabel(d.action_taken) }}</strong></span>
               </div>
+              <div v-if="d.review_nota" class="rejection"><strong>Motivo:</strong> {{ d.review_nota }}</div>
             </template>
           </n-card>
         </div>
+      </div>
+    </template>
+
+    <!-- ══════════════ USUÁRIOS (denúncias contra pessoas + suspensões) ══════════════ -->
+    <template v-else-if="aba === 'usuarios'">
+      <div class="container">
+        <n-spin v-if="loadingDenUsu" />
+        <template v-else>
+          <n-empty
+            v-if="denunciasUsuariosFiltradas.length === 0 && (modo === 'pendente' || suspensos.length === 0)"
+            :description="modo === 'pendente' ? 'Nenhuma denúncia pendente contra usuários' : 'Nenhum histórico ainda'"
+          />
+          <div v-else class="lista">
+            <n-card v-for="d in denunciasUsuariosFiltradas" :key="d.id" class="item-card" size="small" :bordered="true" data-test="den-usuario">
+              <div class="item-header">
+                <div>
+                  <div class="item-titulo">
+                    Denúncia contra
+                    <strong>{{ d.usuario?.nome ?? d.usuario?.username_slug ?? (d.usuario_id ?? '').slice(0, 8) }}</strong>
+                    <n-tag v-if="d.usuario_suspenso" size="tiny" type="error">suspenso</n-tag>
+                  </div>
+                  <div class="item-sub">
+                    {{ formatDate(d.created_at) }} · por
+                    {{ d.denunciante?.nome ?? d.denunciante?.username_slug ?? '—' }}
+                    <span v-if="d.conversa_id"> · vinda de uma conversa</span>
+                  </div>
+                </div>
+                <div class="header-tags">
+                  <n-tag :type="motivoTagType(d.motivo)">{{ motivoLabel(d.motivo) }}</n-tag>
+                  <n-tag v-if="modo === 'historico'" :type="denunciaStatusTagType(d.status)">{{ d.status }}</n-tag>
+                </div>
+              </div>
+              <p v-if="d.detalhe" class="item-observacao"><strong>Detalhamento:</strong> {{ d.detalhe }}</p>
+
+              <div v-if="modo === 'pendente' && d.status === 'pendente'" class="acoes">
+                <n-button type="error" :loading="busy === d.id" :disabled="d.usuario_suspenso" @click="abrirDecisaoDenuncia(d, 'procedente', 'suspender_usuario', 'usuario')">
+                  Procedente — Suspender
+                </n-button>
+                <n-button type="warning" :loading="busy === d.id" @click="abrirDecisaoDenuncia(d, 'procedente', 'avisar_usuario', 'usuario')">
+                  Procedente — Avisar
+                </n-button>
+                <n-button :loading="busy === d.id" @click="abrirDecisaoDenuncia(d, 'improcedente', 'nenhuma', 'usuario')">
+                  Improcedente
+                </n-button>
+              </div>
+              <template v-else-if="modo === 'historico' && d.status !== 'pendente'">
+                <div v-if="d.reviewer" class="item-revisor">
+                  Revisada por
+                  <strong>{{ d.reviewer.nome ?? d.reviewer.username_slug ?? '—' }}</strong>
+                  em {{ d.reviewed_at ? formatDate(d.reviewed_at) : '—' }}
+                  <span v-if="d.action_taken">· ação: <strong>{{ actionLabel(d.action_taken) }}</strong></span>
+                </div>
+                <div v-if="d.review_nota" class="rejection"><strong>Motivo:</strong> {{ d.review_nota }}</div>
+              </template>
+            </n-card>
+
+            <!-- Suspensões vigentes — só no histórico; é daqui que se reverte. -->
+            <template v-if="modo === 'historico' && suspensos.length > 0">
+              <div class="historico-label" style="margin-top: 8px;">Contas suspensas ({{ suspensos.length }})</div>
+              <n-card v-for="u in suspensos" :key="u.usuario.id" class="item-card" size="small" :bordered="true" data-test="suspenso">
+                <div class="item-header">
+                  <div>
+                    <div class="item-titulo">{{ u.usuario.nome ?? u.usuario.username_slug ?? u.usuario.id.slice(0, 8) }}</div>
+                    <div class="item-sub">
+                      suspensa em {{ u.suspenso_em ? formatDate(u.suspenso_em) : '—' }}
+                      · por {{ u.suspenso_por?.nome ?? u.suspenso_por?.username_slug ?? '—' }}
+                    </div>
+                  </div>
+                  <n-tag type="error" size="small">suspensa</n-tag>
+                </div>
+                <div v-if="u.suspenso_motivo" class="rejection"><strong>Motivo:</strong> {{ u.suspenso_motivo }}</div>
+                <div class="acoes">
+                  <n-button type="primary" tertiary :loading="busy === u.usuario.id" data-test="usuario-reativar" @click="abrirReativacaoUsuario(u.usuario.id)">
+                    Reverter suspensão
+                  </n-button>
+                </div>
+              </n-card>
+            </template>
+          </div>
+        </template>
       </div>
     </template>
 
@@ -392,8 +550,8 @@
       />
       <n-space justify="end" style="margin-top: 16px;">
         <n-button @click="showReasonModal = false">Cancelar</n-button>
-        <n-button type="error" :loading="busy === reasonTarget?.id" :disabled="!reasonText.trim()" @click="confirmReason">
-          Confirmar
+        <n-button :type="reasonMode === 'reativar' ? 'primary' : 'error'" :loading="busy === reasonTarget?.id" :disabled="!reasonText.trim()" @click="confirmReason">
+          {{ reasonMode === 'reativar' ? 'Reverter revogação' : reasonMode === 'reativar_usuario' ? 'Reverter suspensão' : 'Confirmar' }}
         </n-button>
       </n-space>
     </n-modal>
@@ -454,7 +612,10 @@ interface Autorizacao {
   reviewer: UserRef | null
   rejection_reason: string | null
   documentos: DocumentoRef[]
+  historico?: HistoricoItem[]
 }
+/** Uma decisão da moderação sobre uma autorização (append-only) — mesmo shape nas três filas. */
+interface HistoricoItem { id: string; acao: 'aprovada' | 'rejeitada' | 'revogada' | 'reativada'; motivo: string | null; por: UserRef | null; em: string }
 // Vendedor (Tier 0) — mesmo shape da Autorizacao de sementes, sem categoria.
 interface VendedorAutorizacao {
   id: string
@@ -466,6 +627,7 @@ interface VendedorAutorizacao {
   reviewer: UserRef | null
   rejection_reason: string | null
   documentos: DocumentoRef[]
+  historico?: HistoricoItem[]
 }
 interface GrupoAutorizacao {
   id: string
@@ -477,25 +639,38 @@ interface GrupoAutorizacao {
   reviewed_at: string | null
   reviewer: UserRef | null
   rejection_reason: string | null
+  historico?: HistoricoItem[]
 }
 interface Denuncia {
   id: string
   produto_id: string
+  usuario_id: string | null
+  conversa_id?: string | null
+  produto?: { id: string; ativo: boolean } | null
+  usuario?: UserRef | null
+  usuario_suspenso?: boolean
   denunciante: UserRef | null
-  motivo: 'ofensivo' | 'sementes_ilegais' | 'outro'
+  motivo: 'ofensivo' | 'sementes_ilegais' | 'assedio' | 'spam' | 'golpe' | 'outro'
   detalhe: string | null
   created_at: string
   status: 'pendente' | 'procedente' | 'improcedente'
   reviewer: UserRef | null
   reviewed_at: string | null
   action_taken: string | null
+  review_nota?: string | null
+}
+interface Suspenso {
+  usuario: UserRef
+  suspenso_em: string | null
+  suspenso_motivo: string | null
+  suspenso_por: UserRef | null
 }
 
 const message = useMessage()
 const router = useRouter()
 
 // Top-level tab — which moderation queue.
-const aba = ref<'vendedores' | 'grupos' | 'autorizacoes' | 'denuncias'>('vendedores')
+const aba = ref<'vendedores' | 'identidades' | 'grupos' | 'autorizacoes' | 'denuncias' | 'usuarios'>('vendedores')
 // Bottom-bar mode — Aprovar (pending queue) vs. Ver histórico (decided rows).
 const modo = ref<'pendente' | 'historico'>('pendente')
 
@@ -503,6 +678,9 @@ const autorizacoes = ref<Autorizacao[]>([])
 const vendedores = ref<VendedorAutorizacao[]>([])
 const gruposAut = ref<GrupoAutorizacao[]>([])
 const denuncias = ref<Denuncia[]>([])
+const denunciasUsuarios = ref<Denuncia[]>([])
+const suspensos = ref<Suspenso[]>([])
+const loadingDenUsu = ref(false)
 const loadingAut = ref(false)
 const loadingVend = ref(false)
 const loadingGrupos = ref(false)
@@ -522,6 +700,17 @@ const denunciasFiltradas = computed(() =>
     ? denuncias.value.filter((d) => d.status === 'pendente')
     : denuncias.value.filter((d) => d.status !== 'pendente'),
 )
+const denunciasUsuariosFiltradas = computed(() =>
+  modo.value === 'pendente'
+    ? denunciasUsuarios.value.filter((d) => d.status === 'pendente')
+    : denunciasUsuarios.value.filter((d) => d.status !== 'pendente'),
+)
+const usuariosTabLabel = computed(() => {
+  const n = modo.value === 'pendente'
+    ? denunciasUsuarios.value.filter((d) => d.status === 'pendente').length
+    : denunciasUsuarios.value.filter((d) => d.status !== 'pendente').length + suspensos.value.length
+  return `Usuários (${n})`
+})
 const vendedoresFiltrados = computed(() =>
   modo.value === 'pendente'
     ? vendedores.value.filter((a) => a.status === 'pendente')
@@ -575,11 +764,87 @@ async function loadAutorizacoes() {
   finally { loadingAut.value = false }
 }
 
+interface Identidade {
+  id: string
+  usuario: UserRef | null
+  status: 'pendente' | 'aprovada' | 'rejeitada'
+  enviado_em: string
+  reviewed_at: string | null
+  rejection_reason: string | null
+  arquivo_url: string
+}
+const identidades = ref<Identidade[]>([])
+const loadingIdent = ref(false)
+const identidadesFiltradas = computed(() => identidades.value)
+const identidadesTabLabel = computed(() => `Identidades (${modo.value === 'pendente' ? identidades.value.filter((i) => i.status === 'pendente').length : identidades.value.filter((i) => i.status !== 'pendente').length})`)
+
+async function loadIdentidades() {
+  loadingIdent.value = true
+  try {
+    if (modo.value === 'pendente') {
+      const r = await api.get('/auth/moderacao/identidades?status=pendente')
+      identidades.value = r.ok ? await r.json() : []
+    } else {
+      const [a, j] = await Promise.all([
+        api.get('/auth/moderacao/identidades?status=aprovada'),
+        api.get('/auth/moderacao/identidades?status=rejeitada'),
+      ])
+      identidades.value = [...(a.ok ? await a.json() : []), ...(j.ok ? await j.json() : [])]
+    }
+    void resolverPrivadas(identidades.value.map((i) => i.arquivo_url))
+  } catch { message.error('Erro de conexão') }
+  finally { loadingIdent.value = false }
+}
+
+async function aprovarIdentidade(id: string) {
+  busy.value = id
+  try {
+    const r = await api.post(`/auth/moderacao/identidades/${id}/aprovar`)
+    if (r.ok) { message.success('Identidade aprovada — a pessoa foi avisada'); await loadIdentidades() }
+    else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha ao aprovar') }
+  } catch { message.error('Erro de conexão') }
+  finally { busy.value = null }
+}
+function abrirRejeicaoIdentidade(i: Identidade) {
+  reasonTarget.value = i as any
+  reasonMode.value = 'rejeitar'
+  reasonQueue.value = 'identidade'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
+
+// ── Arquivos PRIVADOS (bucket privado → proxy autenticado) ──────────────────
+// <img src> puro não manda Authorization; cada caminho /auth vira blob uma
+// vez (cache por URL). PDF não vira thumb — fica o 📄 e o clique abre o blob.
+const privadas = ref<Record<string, string>>({})
+function srcDoc(url: string | null): string | null {
+  if (!url) return null
+  if (!url.startsWith('/auth')) return url
+  const v = privadas.value[url]
+  return v && v !== 'pdf' ? v : null
+}
+async function resolverPrivadas(urls: Array<string | null>) {
+  for (const url of urls) {
+    if (!url || !url.startsWith('/auth') || privadas.value[url]) continue
+    try {
+      const r = await api.get(url)
+      if (!r.ok) continue
+      const blob = await r.blob()
+      privadas.value[url] = blob.type === 'application/pdf' ? 'pdf' : URL.createObjectURL(blob)
+      if (blob.type === 'application/pdf') privadasPdf.value[url] = URL.createObjectURL(blob)
+    } catch { /* thumb fica no 📄 */ }
+  }
+}
+const privadasPdf = ref<Record<string, string>>({})
+
 async function loadVendedores() {
   loadingVend.value = true
   try {
     const r = await api.get('/auth/vendedor/autorizacao')
-    if (r.ok) vendedores.value = await r.json()
+    if (r.ok) {
+      vendedores.value = await r.json()
+      void resolverPrivadas(vendedores.value.flatMap((a: any) => (a.documentos ?? []).map((d: any) => d.imagem_url)))
+    }
     else message.error('Falha ao carregar solicitações de vendedores')
   } catch { message.error('Erro de conexão') }
   finally { loadingVend.value = false }
@@ -621,18 +886,6 @@ async function aprovarVendedor(id: string) {
   finally { busy.value = null }
 }
 
-async function purgarDocumentos(id: string) {
-  busy.value = id
-  try {
-    const r = await api.post(`/auth/vendedor/autorizacao/${id}/purgar-documentos`)
-    if (r.ok) { message.success('Documentos apagados'); await loadVendedores() }
-    else {
-      const body = await r.json().catch(() => ({}))
-      message.error(body?.error ?? 'Falha ao apagar documentos')
-    }
-  } catch { message.error('Erro de conexão') }
-  finally { busy.value = null }
-}
 
 async function loadDenuncias() {
   loadingDen.value = true
@@ -642,6 +895,37 @@ async function loadDenuncias() {
     else message.error('Falha ao carregar denúncias')
   } catch { message.error('Erro de conexão') }
   finally { loadingDen.value = false }
+}
+
+async function loadDenunciasUsuarios() {
+  loadingDenUsu.value = true
+  try {
+    const [r, s] = await Promise.all([api.get('/auth/denuncias-usuarios'), api.get('/auth/moderacao/usuarios/suspensos')])
+    if (r.ok) denunciasUsuarios.value = await r.json()
+    else message.error('Falha ao carregar denúncias de usuários')
+    if (s.ok) suspensos.value = await s.json()
+  } catch { message.error('Erro de conexão') }
+  finally { loadingDenUsu.value = false }
+}
+
+// ── CSV fiscal por período (A5) ──
+const csvPeriodo = ref<[number, number] | null>(null)
+const csvBaixando = ref(false)
+function isoDia(ts: number): string { return new Date(ts).toISOString().slice(0, 10) }
+async function baixarCsvFiscal() {
+  if (!csvPeriodo.value) return
+  const [de, ate] = csvPeriodo.value
+  csvBaixando.value = true
+  try {
+    const r = await api.get(`/auth/admin/fiscal/operacoes.csv?de=${isoDia(de)}&ate=${isoDia(ate)}`)
+    if (!r.ok) { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha ao exportar'); return }
+    const blob = await r.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = `operacoes-fiscais-${isoDia(de)}-a-${isoDia(ate)}.csv`; a.click()
+    URL.revokeObjectURL(url)
+  } catch { message.error('Erro de conexão') }
+  finally { csvBaixando.value = false }
 }
 
 async function aprovar(id: string) {
@@ -662,12 +946,33 @@ async function aprovar(id: string) {
 // `reasonQueue` picks which endpoint family the confirm posts to.
 const showReasonModal = ref(false)
 const reasonText = ref('')
-const reasonTarget = ref<Autorizacao | VendedorAutorizacao | GrupoAutorizacao | null>(null)
-const reasonMode = ref<'rejeitar' | 'revogar'>('rejeitar')
-const reasonQueue = ref<'sementes' | 'vendedor' | 'grupo'>('sementes')
+const reasonTarget = ref<{ id: string } | null>(null)
+/** Decisão de denúncia aguardando o motivo no modal (A3). */
+const denunciaPendente = ref<{ status: 'procedente' | 'improcedente'; action: string; fila: 'produto' | 'usuario' } | null>(null)
+const reasonMode = ref<'rejeitar' | 'revogar' | 'reativar' | 'denuncia' | 'reativar_usuario'>('rejeitar')
+const reasonQueue = ref<'sementes' | 'vendedor' | 'grupo' | 'identidade'>('sementes')
 const reasonTitle = computed(() =>
-  reasonMode.value === 'rejeitar' ? 'Rejeitar solicitação' : 'Revogar autorização',
+  reasonMode.value === 'rejeitar' ? 'Rejeitar solicitação'
+    : reasonMode.value === 'reativar' ? 'Reverter revogação'
+    : reasonMode.value === 'reativar_usuario' ? 'Reverter suspensão'
+    : reasonMode.value === 'denuncia'
+      ? (denunciaPendente.value?.status === 'improcedente' ? 'Marcar como improcedente' : `Procedente — ${actionLabel(denunciaPendente.value?.action ?? '')}`)
+    : 'Revogar autorização',
 )
+/** Abre o modal de motivo para uma decisão de denúncia (produto ou usuário). */
+function abrirDecisaoDenuncia(d: Denuncia, status: 'procedente' | 'improcedente', action: string, fila: 'produto' | 'usuario') {
+  reasonTarget.value = d
+  denunciaPendente.value = { status, action, fila }
+  reasonMode.value = 'denuncia'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
+function abrirReativacaoUsuario(usuarioId: string) {
+  reasonTarget.value = { id: usuarioId }
+  reasonMode.value = 'reativar_usuario'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
 function abrirRejeicao(a: Autorizacao) {
   reasonTarget.value = a
   reasonMode.value = 'rejeitar'
@@ -678,6 +983,14 @@ function abrirRejeicao(a: Autorizacao) {
 function abrirRevogacao(a: Autorizacao) {
   reasonTarget.value = a
   reasonMode.value = 'revogar'
+  reasonQueue.value = 'sementes'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
+/** Revogada → aprovada de novo, na mesma linha (fila de sementes). */
+function abrirReativacao(a: Autorizacao) {
+  reasonTarget.value = a
+  reasonMode.value = 'reativar'
   reasonQueue.value = 'sementes'
   reasonText.value = ''
   showReasonModal.value = true
@@ -696,6 +1009,14 @@ function abrirRevogacaoVendedor(a: VendedorAutorizacao) {
   reasonText.value = ''
   showReasonModal.value = true
 }
+/** Revogada → aprovada de novo, na mesma linha (fila de vendedor). */
+function abrirReativacaoVendedor(a: VendedorAutorizacao) {
+  reasonTarget.value = a
+  reasonMode.value = 'reativar'
+  reasonQueue.value = 'vendedor'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
 function abrirRejeicaoGrupo(a: GrupoAutorizacao) {
   reasonTarget.value = a
   reasonMode.value = 'rejeitar'
@@ -710,10 +1031,52 @@ function abrirRevogacaoGrupo(a: GrupoAutorizacao) {
   reasonText.value = ''
   showReasonModal.value = true
 }
+function abrirReativacaoGrupo(a: GrupoAutorizacao) {
+  reasonTarget.value = a
+  reasonMode.value = 'reativar'
+  reasonQueue.value = 'grupo'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
 async function confirmReason() {
   if (!reasonTarget.value) return
   const id = reasonTarget.value.id
-  const path = reasonMode.value === 'rejeitar' ? 'rejeitar' : 'revogar'
+  const path = reasonMode.value === 'rejeitar' ? 'rejeitar' : reasonMode.value === 'reativar' ? 'reativar' : 'revogar'
+  if (reasonMode.value === 'denuncia' && denunciaPendente.value) {
+    const { status, action, fila } = denunciaPendente.value
+    busy.value = id
+    try {
+      const base = fila === 'usuario' ? '/auth/denuncias-usuarios' : '/auth/denuncias'
+      const r = await api.post(`${base}/${id}/review`, { status, action_taken: action, nota: reasonText.value.trim() })
+      if (r.ok) {
+        message.success(status === 'improcedente' ? 'Denúncia marcada como improcedente' : `Denúncia procedente — ${actionLabel(action).toLowerCase()}`)
+        showReasonModal.value = false
+        if (fila === 'usuario') await loadDenunciasUsuarios(); else await loadDenuncias()
+      } else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha ao revisar') }
+    } catch { message.error('Erro de conexão') }
+    finally { busy.value = null }
+    return
+  }
+  if (reasonMode.value === 'reativar_usuario') {
+    busy.value = id
+    try {
+      const r = await api.post(`/auth/moderacao/usuarios/${id}/reativar`, { motivo: reasonText.value.trim() })
+      if (r.ok) { message.success('Suspensão revertida — a pessoa volta a poder entrar'); showReasonModal.value = false; await loadDenunciasUsuarios() }
+      else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha na operação') }
+    } catch { message.error('Erro de conexão') }
+    finally { busy.value = null }
+    return
+  }
+  if (reasonQueue.value === 'identidade') {
+    busy.value = id
+    try {
+      const r = await api.post(`/auth/moderacao/identidades/${id}/rejeitar`, { motivo: reasonText.value.trim() })
+      if (r.ok) { message.success('Documento rejeitado — a pessoa foi avisada'); showReasonModal.value = false; await loadIdentidades() }
+      else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha na operação') }
+    } catch { message.error('Erro de conexão') }
+    finally { busy.value = null }
+    return
+  }
   const base = reasonQueue.value === 'vendedor'
     ? '/auth/vendedor/autorizacao'
     : reasonQueue.value === 'grupo'
@@ -723,7 +1086,7 @@ async function confirmReason() {
   try {
     const r = await api.post(`${base}/${id}/${path}`, { reason: reasonText.value.trim() })
     if (r.ok) {
-      message.success(reasonMode.value === 'rejeitar' ? 'Solicitação rejeitada' : 'Autorização revogada')
+      message.success(reasonMode.value === 'rejeitar' ? 'Solicitação rejeitada' : reasonMode.value === 'reativar' ? (reasonQueue.value === 'grupo' ? 'Revogação revertida — o grupo volta a poder anunciar' : reasonQueue.value === 'sementes' ? 'Revogação revertida — a pessoa volta a poder anunciar sementes' : 'Revogação revertida — a pessoa volta a poder anunciar') : 'Autorização revogada')
       showReasonModal.value = false
       if (reasonQueue.value === 'vendedor') await loadVendedores()
       else if (reasonQueue.value === 'grupo') await loadGrupos()
@@ -731,19 +1094,6 @@ async function confirmReason() {
     } else {
       const body = await r.json().catch(() => ({}))
       message.error(body?.error ?? 'Falha na operação')
-    }
-  } catch { message.error('Erro de conexão') }
-  finally { busy.value = null }
-}
-
-async function reviewDenuncia(id: string, status: 'procedente' | 'improcedente', action: string) {
-  busy.value = id
-  try {
-    const r = await api.post(`/auth/denuncias/${id}/review`, { status, action_taken: action })
-    if (r.ok) { message.success('Denúncia revisada'); await loadDenuncias() }
-    else {
-      const body = await r.json().catch(() => ({}))
-      message.error(body?.error ?? 'Falha ao revisar')
     }
   } catch { message.error('Erro de conexão') }
   finally { busy.value = null }
@@ -763,6 +1113,8 @@ const imgUrl = ref<string | null>(null)
 const imgCaption = ref<string | null>(null)
 function abrirImagem(url: string | null, caption: string | null) {
   if (!url) return
+  // Documento privado em PDF: o visor de imagem não renderiza — abre o blob.
+  if (privadasPdf.value[url]) { window.open(privadasPdf.value[url], '_blank'); return }
   imgUrl.value = url
   imgCaption.value = caption
   showImgModal.value = true
@@ -796,6 +1148,9 @@ function statusTagType(s: string): 'warning' | 'success' | 'error' | 'default' {
 function motivoLabel(m: string): string {
   if (m === 'ofensivo') return 'Ofensivo'
   if (m === 'sementes_ilegais') return 'Venda ilegal de sementes'
+  if (m === 'assedio') return 'Assédio'
+  if (m === 'spam') return 'Spam'
+  if (m === 'golpe') return 'Golpe'
   return 'Outro'
 }
 function motivoTagType(m: string): 'error' | 'warning' | 'default' {
@@ -811,19 +1166,24 @@ function denunciaStatusTagType(s: string): 'success' | 'error' | 'warning' | 'de
 }
 function actionLabel(a: string): string {
   if (a === 'remover_produto') return 'Produto removido'
-  if (a === 'banir_usuario') return 'Usuário banido'
+  if (a === 'banir_usuario' || a === 'suspender_usuario') return 'Usuário suspenso'
   if (a === 'avisar_vendedor') return 'Vendedor avisado'
+  if (a === 'avisar_usuario') return 'Usuário avisado'
   if (a === 'nenhuma') return 'Nenhuma'
   return a
 }
 
 watch(aba, () => { /* tab swap is local-only — no refetch */ })
 
+watch(modo, () => { void loadIdentidades() })
+
 onMounted(() => {
   loadVendedores()
+  loadIdentidades()
   loadGrupos()
   loadAutorizacoes()
   loadDenuncias()
+  loadDenunciasUsuarios()
 })
 
 // Phone/browser Back closes these modals instead of navigating away.
@@ -927,11 +1287,17 @@ $tablet: 640px
   font-weight: 600
   font-size: 0.95rem
 
+// O @slug é link para o perfil público (nova aba): quem modera confere o
+// que a pessoa/grupo mostra ao mundo sem sair da fila.
 .item-handle
   font-weight: normal
   font-size: 0.82rem
-  color: rgba(255, 255, 255, 0.6)
+  color: #70c0e8
   margin-left: 6px
+  text-decoration: none
+  &:hover, &:focus-visible
+    color: #8fd0f2
+    text-decoration: underline
 
 .item-sub
   font-size: 0.78rem
@@ -1010,6 +1376,45 @@ $tablet: 640px
   font-size: 0.82rem
   color: rgba(255, 100, 100, 0.85)
   margin-top: 8px
+
+// Histórico de decisões do card de vendedor — uma linha por evento.
+.csv-fiscal
+  display: flex
+  align-items: center
+  gap: 8px
+  justify-content: flex-end
+  padding: 6px 8px 0
+  flex-wrap: wrap
+
+.csv-fiscal-label
+  font-size: 0.8rem
+  opacity: 0.7
+
+.historico
+  margin-top: 10px
+  padding-top: 8px
+  border-top: 1px dashed rgba(255, 255, 255, 0.15)
+  display: flex
+  flex-direction: column
+  gap: 4px
+
+.historico-label
+  font-size: 0.78rem
+  font-weight: 600
+  opacity: 0.75
+
+.historico-item
+  display: flex
+  align-items: center
+  gap: 6px
+  flex-wrap: wrap
+  font-size: 0.8rem
+
+.historico-meta
+  color: rgba(255, 255, 255, 0.65)
+
+.historico-motivo
+  color: rgba(255, 255, 255, 0.85)
 
 // Spacer that pushes the last list item above the bottom bar so the bar
 // never overlays content. Sized for `.bottom-action-bar` height (64px) +

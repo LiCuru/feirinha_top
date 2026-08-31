@@ -28,25 +28,76 @@
            resolve. Cada item continua amarrado ao requisito real do
            /auth/vendedor/tier (✓ quando cumprido); o último é a solicitação
            de aprovação, cujo formulário é a seção de baixo do modal. -->
+      <!-- ── Checklist RESOLVÍVEL aqui mesmo ──
+           Cada requisito em aberto traz o próprio mini-formulário embaixo:
+           salvar chama o MESMO endpoint do perfil e recarrega o tier — o ✓
+           acende na hora, sem sair do modal. Quebra a barreira de entrada:
+           antes a lista só apontava para o perfil. O atalho para o perfil
+           continua no rodapé, para quem preferir o formulário completo. -->
       <div class="tier-bloco">
         <ul class="tier-lista">
           <li :class="{ ok: tier.anunciar.requisitos.cpf_valido }">
             Cadastrar o CPF
+            <div v-if="!tier.anunciar.requisitos.cpf_valido" class="passo-form">
+              <n-input v-model:value="cpfForm" size="small" inputmode="numeric" placeholder="000.000.000-00" :disabled="salvandoPasso === 'cpf'" style="max-width: 200px;" />
+              <n-button size="small" type="primary" :loading="salvandoPasso === 'cpf'" :disabled="!cpfForm.trim()" @click="salvarCpf">Salvar</n-button>
+              <span v-if="errosPasso.cpf" class="passo-erro">{{ errosPasso.cpf }}</span>
+            </div>
           </li>
           <li :class="{ ok: tier.anunciar.requisitos.endereco_definido }">
             Cadastrar endereço
+            <div v-if="!tier.anunciar.requisitos.endereco_definido" class="passo-form passo-form-col">
+              <p class="modal-sub">É ele que diz em qual município você entrega e aceita retirada — sem isso o anúncio não chega a nenhum comprador. Só o CEP basta.</p>
+              <div class="passo-form">
+                <n-input v-model:value="cepForm" size="small" inputmode="numeric" placeholder="CEP (00000-000)" :disabled="salvandoPasso === 'endereco'" style="max-width: 160px;" />
+                <n-input v-model:value="complementoForm" size="small" placeholder="Complemento (opcional)" :disabled="salvandoPasso === 'endereco'" style="max-width: 200px;" />
+                <n-button size="small" type="primary" :loading="salvandoPasso === 'endereco'" :disabled="!cepForm.trim()" @click="salvarEnderecoRapido">Salvar</n-button>
+              </div>
+              <span v-if="errosPasso.endereco" class="passo-erro">{{ errosPasso.endereco }}</span>
+            </div>
           </li>
           <li :class="{ ok: tier.anunciar.requisitos.whatsapp_cadastrado }">
             Cadastrar WhatsApp
+            <div v-if="!tier.anunciar.requisitos.whatsapp_cadastrado" class="passo-form passo-form-col">
+              <p class="modal-sub">É por ele que o comprador manda o comprovante do Pix e a moderação fala com você.</p>
+              <div class="passo-form">
+                <n-input v-model:value="whatsappForm" size="small" inputmode="tel" placeholder="(43) 99999-9999" :disabled="salvandoPasso === 'whatsapp'" style="max-width: 200px;" />
+                <n-button size="small" type="primary" :loading="salvandoPasso === 'whatsapp'" :disabled="!whatsappForm.trim()" @click="salvarWhatsapp">Salvar</n-button>
+              </div>
+              <span v-if="errosPasso.whatsapp" class="passo-erro">{{ errosPasso.whatsapp }}</span>
+            </div>
           </li>
           <li :class="{ ok: tier.receber.pix_configurado }">
             Cadastrar chave PIX
+            <div v-if="!tier.receber.pix_configurado" class="passo-form">
+              <n-select v-model:value="pixTipoForm" size="small" :options="PIX_TIPOS" placeholder="tipo" style="width: 120px;" :disabled="salvandoPasso === 'pix'" />
+              <n-input v-model:value="pixForm" size="small" placeholder="sua chave Pix" :disabled="salvandoPasso === 'pix'" style="max-width: 220px;" />
+              <n-button size="small" type="primary" :loading="salvandoPasso === 'pix'" :disabled="!pixForm.trim() || !pixTipoForm" @click="salvarPix">Salvar</n-button>
+              <span v-if="errosPasso.pix" class="passo-erro">{{ errosPasso.pix }}</span>
+            </div>
           </li>
           <li :class="{ ok: tier.anunciar.requisitos.entrega_configurada }">
             Escolher ao menos uma forma de entrega
+            <div v-if="!tier.anunciar.requisitos.entrega_configurada" class="passo-form passo-form-col">
+              <n-checkbox v-model:checked="entregaRetiradaForm" size="small">O comprador retira comigo</n-checkbox>
+              <div class="passo-form">
+                <n-checkbox v-model:checked="entregaLocalForm" size="small">Eu entrego na cidade</n-checkbox>
+                <n-input-number v-if="entregaLocalForm" v-model:value="entregaLocalValorForm" size="small" :min="0" :step="1" placeholder="taxa (R$)" style="width: 130px;" />
+              </div>
+              <p class="modal-sub">
+                📮 <strong>Enviar pelos Correios exige emitir nota fiscal</strong> — ou
+                seja, ter ao menos <strong>MEI</strong> (é o CNPJ mais simples; sai na
+                hora e de graça no site do governo). Quem vende só com CPF (informal)
+                entrega na cidade ou por retirada, sem Correios. Tendo MEI, declare-o
+                no cadastro fiscal abaixo e ligue os Correios no perfil.
+              </p>
+              <n-button size="small" type="primary" :loading="salvandoPasso === 'entrega'" :disabled="!entregaRetiradaForm && !entregaLocalForm" style="align-self: flex-start;" @click="salvarEntregaRapida">Salvar</n-button>
+              <span v-if="errosPasso.entrega" class="passo-erro">{{ errosPasso.entrega }}</span>
+            </div>
           </li>
           <li :class="{ ok: tier.anunciar.requisitos.cadastro_fiscal_respondido }">
-            Responder o cadastro fiscal ("qual destes você tem?")
+            Responder o cadastro fiscal ("qual destes você tem?" — logo abaixo).
+            <span class="modal-sub">Vender só com CPF vale; nota fiscal (MEI ou mais) só é obrigatória para enviar pelos Correios ou vender para empresa (CNPJ).</span>
           </li>
           <li :class="{ ok: tier.anunciar.requisitos.aprovado_como_vendedor }">
             Solicitar autorização para vender
@@ -55,21 +106,10 @@
             </n-tag>
           </li>
         </ul>
-        <!-- O endereço é o requisito que mais trava e o vendedor resolve na
-             hora: leva direto ao perfil em vez de só apontar o que falta. -->
-        <n-alert
-          v-if="!tier.anunciar.requisitos.endereco_definido"
-          type="warning"
-          :show-icon="false"
-          style="margin-top: 8px;"
-        >
-          Falta seu endereço. É ele que diz em qual município você entrega e
-          aceita retirada — sem isso o anúncio não chega a nenhum comprador.
-        </n-alert>
-        <!-- CPF, endereço, WhatsApp e chave Pix moram todos no perfil — um
-             atalho só cobre a lista inteira. -->
+        <!-- Para quem prefere o formulário completo (mais endereços, cidades
+             de entrega, Correios, privacidade dos contatos). -->
         <n-button size="tiny" secondary style="margin-top: 8px;" @click="irParaPerfil">
-          Cadastrar dados no perfil
+          Prefiro cadastrar pelo perfil completo
         </n-button>
       </div>
 
@@ -125,9 +165,10 @@
         <n-divider style="margin: 12px 0;" />
         <div class="campo-label">Solicitar aprovação como vendedor</div>
         <p class="modal-sub">
-          Anexe uma foto do seu CPF (ou documento com CPF) e o que mais ajudar a
-          moderação a confirmar quem você é. Após a revisão, os documentos são
-          apagados — fica apenas o resultado.
+          Anexe um <strong>documento de identificação com foto</strong> (RG ou
+          CNH) e o seu <strong>CPF</strong> (se não constar no documento, anexe
+          os dois). Os documentos ficam guardados em área privada — só a
+          moderação os vê — como registro de quem vende na plataforma.
         </p>
         <!--
           A moderação precisa falar com uma pessoa de verdade para concluir a
@@ -204,9 +245,8 @@ import { useRouter } from 'vue-router'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef, clearPersisted } from '../utils/persistState'
 import { useMessage } from 'naive-ui'
-import { api, getDeviceInfo } from '../utils/api'
-import { useAuthStore } from '../stores/AuthStore'
-import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import { api } from '../utils/api'
+import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 
 interface TierStatus {
@@ -234,7 +274,6 @@ const props = defineProps<{ show: boolean }>()
 const emit = defineEmits<{ (e: 'update:show', v: boolean): void; (e: 'liberado'): void }>()
 
 const message = useMessage()
-const authStore = useAuthStore()
 const router = useRouter()
 
 // Botão voltar (Android / gesto) fecha o modal em vez de sair da tela — o
@@ -267,10 +306,10 @@ const tier = ref<TierStatus | null>(null)
 // Ordem: vendedor sozinho primeiro — é a opção de quem chega sem grupo (a
 // maioria de quem abre este modal); as faixas de grupo vêm em seguida.
 const PRECO_PLANOS = [
-  { plano: 'Vendedor sozinho (artesão, produtor)', preco: 'R$ 25/mês', nota: null },
-  { plano: 'Grupo até 10 pessoas', preco: 'R$ 120/mês', nota: 'pago pelo grupo, num Pix só — dá uns R$ 10 por pessoa' },
-  { plano: 'Grupo até 25 pessoas', preco: 'R$ 200/mês', nota: null },
-  { plano: 'Grupo com mais de 25', preco: 'R$ 300/mês', nota: null },
+  { plano: 'Vendedor sozinho (artesão, produtor)', preco: 'R$ 75/mês', nota: null },
+  { plano: 'Grupo até 10 pessoas', preco: 'R$ 350/mês', nota: 'pago pelo grupo, num Pix só — dá R$ 35 por pessoa' },
+  { plano: 'Grupo até 25 pessoas', preco: 'R$ 600/mês', nota: null },
+  { plano: 'Grupo com mais de 25', preco: 'R$ 900/mês', nota: null },
 ] as const
 
 const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)
@@ -312,8 +351,8 @@ async function carregar() {
   finally { loading.value = false }
 }
 
-// Mesmo pipeline de upload que o Mercado usa para fotos de produto e a fila
-// de sementes usa para documentos (POST /imagens).
+// Upload PRIVADO de documento (pasta documentos/ do bucket privado) — ver
+// enviarDocumentoVendedor na API. Fotos de produto continuam no POST /imagens.
 async function onPickDocumento(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
@@ -327,25 +366,16 @@ async function onPickDocumento(e: Event) {
   try {
     const form = new FormData()
     form.append('file', file, file.name)
-    const di = getDeviceInfo()
-    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${authStore.sessionToken}`,
-        'x-device-info': JSON.stringify({
-          user_agent: di.user_agent, device_type: di.device_type,
-          screen_resolution: di.screen_resolution,
-          screen_color_depth: di.screen_color_depth, pixel_ratio: di.pixel_ratio,
-        }),
-      },
-      body: form,
-    })
+    // Documento de identificação vai para o BUCKET PRIVADO (só a moderação
+    // vê) — nunca pelo POST /imagens público. Preview local (object URL):
+    // o servidor não devolve URL nenhuma de propósito.
+    const res = await api.postForm('/auth/vendedor/autorizacao/documento', form)
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data?.imagem?.id) {
       message.error(data?.error ?? 'Falha ao enviar documento')
       return
     }
-    docs.value.push({ imagem_id: data.imagem.id, descricao: file.name, preview: data.imagem.imagem_url ?? '' })
+    docs.value.push({ imagem_id: data.imagem.id, descricao: file.name, preview: URL.createObjectURL(file) })
   } catch { message.error('Erro ao enviar documento') }
   finally { uploadingDoc.value = false; input.value = '' }
 }
@@ -375,10 +405,122 @@ async function enviarSolicitacao() {
   finally { enviando.value = false }
 }
 
-watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: false })
+// `immediate: true`: o chamador persiste o `show` (persistRef) — depois de um
+// reload o modal volta ABERTO, e sem o immediate o carregar() nunca rodava:
+// `tier` ficava nulo e o modal renderizava só o cabeçalho, vazio.
+// ── Mini-formulários do checklist — mesmos endpoints do perfil ──────────────
+// Salvou → recarrega o tier → o ✓ acende sem sair do modal. Erros aparecem
+// numa linha só (`erroPasso`), abaixo da lista.
+const salvandoPasso = ref<'cpf' | 'endereco' | 'whatsapp' | 'pix' | 'entrega' | null>(null)
+/** Erro POR PASSO, mostrado embaixo do próprio campo — inclui a recusa do
+ *  servidor (ex.: "CPF já cadastrado em outra conta") e a validação local. */
+const errosPasso = ref<Record<string, string | null>>({})
+const cpfForm = ref('')
+const cepForm = ref('')
+const complementoForm = ref('')
+const whatsappForm = ref('')
+const pixForm = ref('')
+const pixTipoForm = ref<string | null>(null)
+const PIX_TIPOS = [
+  { label: 'CPF', value: 'cpf' },
+  { label: 'Telefone', value: 'telefone' },
+  { label: 'E-mail', value: 'email' },
+  { label: 'Aleatória', value: 'aleatoria' },
+]
+const entregaRetiradaForm = ref(false)
+const entregaLocalForm = ref(false)
+const entregaLocalValorForm = ref<number | null>(null)
+
+async function passo(nome: NonNullable<typeof salvandoPasso.value>, fn: () => Promise<Response>, okMsg: string) {
+  salvandoPasso.value = nome
+  errosPasso.value[nome] = null
+  try {
+    const r = await fn()
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { errosPasso.value[nome] = data?.error ?? 'Não foi possível salvar'; return }
+    message.success(okMsg)
+    await carregar()
+  } catch { errosPasso.value[nome] = 'Erro de conexão' }
+  finally { salvandoPasso.value = null }
+}
+function salvarCpf() {
+  // Recusa local antes do POST: dígito verificador errado é o erro mais
+  // comum e merece resposta imediata, não uma viagem ao servidor.
+  if (!isValidCpf(somenteDigitos(cpfForm.value))) {
+    errosPasso.value.cpf = 'CPF inválido — confira os 11 dígitos'
+    return
+  }
+  void passo('cpf', () => api.put('/auth/profile/recebimento', { cpf: cpfForm.value.trim() }), 'CPF salvo')
+}
+const salvarEnderecoRapido = () => passo('endereco', () => api.post('/auth/profile/enderecos', {
+  cep: cepForm.value.replace(/\D/g, ''),
+  complemento: complementoForm.value.trim() || undefined,
+  publico: false,
+}), 'Endereço salvo')
+const salvarWhatsapp = () => passo('whatsapp', () => api.post('/auth/profile/whatsapp', {
+  whatsapp_number: whatsappForm.value.trim(),
+  publico: true,
+}), 'WhatsApp salvo')
+/** Recusa local da chave por tipo — formato, não titularidade. */
+function erroChavePix(tipo: string, chave: string): string | null {
+  if (tipo === 'cpf') {
+    return isValidCpf(somenteDigitos(chave)) ? null : 'Chave do tipo CPF precisa ser um CPF válido (11 dígitos)'
+  }
+  if (tipo === 'telefone') {
+    const d = somenteDigitos(chave)
+    return d.length >= 10 && d.length <= 13 ? null : 'Telefone inválido — use DDD + número (ex.: 43 99999-9999)'
+  }
+  if (tipo === 'email') {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(chave) ? null : 'E-mail inválido — confira o endereço'
+  }
+  // aleatória: UUID gerado pelo banco — 32 hex, com ou sem hífens.
+  return /^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/.test(chave)
+    ? null
+    : 'Chave aleatória inválida — copie a chave completa do app do banco'
+}
+function salvarPix() {
+  const tipo = pixTipoForm.value
+  if (!tipo) return
+  const erro = erroChavePix(tipo, pixForm.value.trim())
+  if (erro) { errosPasso.value.pix = erro; return }
+  void passo('pix', () => api.put('/auth/profile/recebimento', {
+    pix_key: pixForm.value.trim(),
+    pix_key_type: tipo,
+  }), 'Chave Pix salva')
+}
+const salvarEntregaRapida = () => passo('entrega', () => api.put('/auth/profile/entrega', {
+  retirada_local: entregaRetiradaForm.value,
+  // null = não faço entrega na cidade; 0 = faço de graça.
+  entrega_local_valor: entregaLocalForm.value ? (entregaLocalValorForm.value ?? 0) : null,
+}), 'Forma de entrega salva')
+
+watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: true })
 </script>
 
 <style scoped lang="sass">
+.passo-form
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  gap: 6px
+  margin: 6px 0 2px
+
+.passo-form-col
+  flex-direction: column
+  align-items: stretch
+
+  > .passo-form
+    margin: 0
+
+  .modal-sub
+    margin: 0
+
+.passo-erro
+  display: block
+  margin-top: 6px
+  font-size: 0.8rem
+  color: #e88080
+
 .modal-intro
   margin-bottom: 14px
   padding-bottom: 10px

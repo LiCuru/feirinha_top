@@ -448,7 +448,7 @@ class GrupoRepasseService {
     static async anexarComprovante(loteId, adminId, imagemId) {
         const lote = await prismaClient_1.prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
-            select: { id: true, grupo_id: true, produtor_id: true, confirmado_em: true },
+            select: { id: true, grupo_id: true, produtor_id: true, confirmado_em: true, valor: true, pago_em: true },
         });
         if (!lote)
             throw new errorHandler_1.NotFoundError('Repasse');
@@ -460,7 +460,28 @@ class GrupoRepasseService {
             throw new errorHandler_1.NotFoundError('Imagem');
         if (img.uploaded_by !== adminId)
             throw new errorHandler_1.ForbiddenError('A imagem não é um upload seu');
+        const primeiro = (await prismaClient_1.prisma.grupoRepasseComprovante.count({ where: { lote_id: loteId } })) === 0;
         await prismaClient_1.prisma.grupoRepasseComprovante.create({ data: { lote_id: loteId, imagem_id: imagemId } });
+        // Avisa o produtor que o comprovante chegou — EXCETO no fluxo
+        // "pagar + anexar num passo só" (primeiro comprovante logo após o
+        // pagamento), onde o aviso `repasse_pago` acabou de sair e um segundo
+        // sino no mesmo segundo seria ruído. Anexos posteriores (comprovante
+        // recusado → um novo, ou o admin que pagou antes e anexou depois)
+        // avisam sempre: é o que o produtor está esperando para conferir.
+        const logoAposPagar = primeiro && Date.now() - lote.pago_em.getTime() < 5 * 60 * 1000;
+        if (!logoAposPagar) {
+            const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)([lote.grupo_id]);
+            const valor = Number(lote.valor);
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: lote.produtor_id,
+                tipo: 'repasse_comprovante',
+                titulo: primeiro ? 'Comprovante do repasse anexado' : 'Novo comprovante do repasse',
+                corpo: `R$ ${valor.toFixed(2).replace('.', ',')} de ${grupos.get(lote.grupo_id)?.nome ?? 'seu grupo'} — o comprovante do Pix foi anexado. Confira sua conta e confirme o recebimento em Meus repasses.`,
+                refTipo: 'grupo_repasse_lote',
+                refId: loteId,
+                createdBy: adminId,
+            });
+        }
         return this.serializarLote(loteId, adminId);
     }
     /** Confirmação do produtor: só ele, uma vez — sela os comprovantes. */

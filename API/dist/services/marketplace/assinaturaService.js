@@ -1,0 +1,459 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.AssinaturaService = exports.PLANOS = void 0;
+/**
+ * AssinaturaService — a mensalidade de quem VENDE (D35; docs/SPRINT_COBRANCA.md).
+ *
+ *   • Quem paga: pessoa (plano `individual`) ou grupo (por TAMANHO: até 10
+ *     membros, até 25, acima). Quem só compra nunca paga.
+ *   • Como paga: Pix manual para a chave do CNPJ da plataforma; um operador
+ *     (grant financeiro/gerenciar) registra o pagamento aqui. Sem PSP, sem
+ *     split — mesmo modelo do comprovante do comprador: quem tem o dinheiro na
+ *     conta confirma.
+ *   • Append-only: cada pagamento ou cortesia é uma linha com período.
+ *     "Vencida" é DERIVADO (última linha com valido_ate < agora), nunca gravado.
+ *   • Um gate só: anunciar / publicar pelo grupo (`exigirAtiva`), atrás de
+ *     `COBRANCA_ATIVA=true`. Vencida = aviso + gate; anúncio no ar nunca cai.
+ *   • Plano por tamanho, nunca por volume. Membro = criador + grants ativos e
+ *     aceitos (distintos). A faixa é sugerida pelo sistema e confirmada pelo
+ *     operador ao registrar; vale até o vencimento (o grupo crescer no meio
+ *     do período não muda nada — ajusta-se na renovação).
+ */
+const prismaClient_1 = require("../../prismaClient");
+const errorHandler_1 = require("../../middleware/errorHandler");
+const notificacaoService_1 = require("./notificacaoService");
+const grupoAuthService_1 = require("../grupo/grupoAuthService");
+const marketplaceUtils_1 = require("./marketplaceUtils");
+const imageService_1 = require("../content/imageService");
+// Valores D40 (2026-08-23): avulso R$75; bandas nas proporções do D35
+// (×4,8 / ×8 / ×12). Ver MONETIZACAO.md e DECISION_LOG D40.
+exports.PLANOS = {
+    individual: { rotulo: 'Vendedor sozinho (artesão, produtor)', valor_centavos: 7500, membros_max: null },
+    grupo_ate_10: { rotulo: 'Grupo até 10 pessoas', valor_centavos: 35000, membros_max: 10 },
+    grupo_ate_25: { rotulo: 'Grupo até 25 pessoas', valor_centavos: 60000, membros_max: 25 },
+    grupo_acima: { rotulo: 'Grupo com mais de 25', valor_centavos: 90000, membros_max: null },
+};
+const DIA = 24 * 3600000;
+class AssinaturaService {
+    /** Gate ligado? Durante o piloto fica desligado (código existe, trava não). */
+    static cobrancaAtiva() {
+        return process.env.COBRANCA_ATIVA === 'true';
+    }
+    /** Chave Pix da plataforma (o que a tela mostra para pagar). */
+    static dadosPix() {
+        return { chave: process.env.COBRANCA_PIX_CHAVE?.trim() || null, nome: process.env.COBRANCA_PIX_NOME?.trim() || null };
+    }
+    static planoDoGrupo(membros) {
+        if (membros <= 10)
+            return 'grupo_ate_10';
+        if (membros <= 25)
+            return 'grupo_ate_25';
+        return 'grupo_acima';
+    }
+    /** Membros = criador + pessoas com grant ativo e aceito (distintas). */
+    static async contarMembros(grupoId) {
+        const g = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (!g)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        const rows = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: { grupo_id: grupoId, deleted_at: null, accepted_at: { not: null } },
+            select: { usuario_id: true }, distinct: ['usuario_id'],
+        });
+        const ids = new Set(rows.map((r) => r.usuario_id));
+        if (g.created_by)
+            ids.add(g.created_by);
+        return ids.size;
+    }
+    static assertAlvo(alvo) {
+        if (!!alvo.usuarioId === !!alvo.grupoId)
+            throw new errorHandler_1.ValidationError('Informe usuário OU grupo');
+        return { usuario_id: alvo.usuarioId ?? null, grupo_id: alvo.grupoId ?? null };
+    }
+    /** Última linha do alvo (a que decide a situação). */
+    static async ultima(alvo) {
+        const where = this.assertAlvo(alvo);
+        return prismaClient_1.prisma.assinatura.findFirst({
+            where: where.usuario_id ? { usuario_id: where.usuario_id } : { grupo_id: where.grupo_id },
+            orderBy: { valido_ate: 'desc' },
+        });
+    }
+    /** Situação derivada da última linha. */
+    static async statusDe(alvo) {
+        const u = await this.ultima(alvo);
+        const agora = new Date();
+        const situacao = !u ? 'nenhuma' : u.valido_ate < agora ? 'vencida' : u.tipo === 'cortesia' ? 'cortesia' : 'ativa';
+        const diasRestantes = u ? Math.ceil((u.valido_ate.getTime() - agora.getTime()) / DIA) : null;
+        return {
+            situacao,
+            plano: u?.plano ?? null,
+            plano_rotulo: u ? exports.PLANOS[u.plano]?.rotulo ?? u.plano : null,
+            tipo: u?.tipo ?? null,
+            valido_ate: u?.valido_ate ?? null,
+            dias_restantes: diasRestantes,
+            valor_centavos: u?.valor_centavos ?? null,
+            cobranca_ativa: this.cobrancaAtiva(),
+            pix: this.dadosPix(),
+        };
+    }
+    /** Situação da pessoa + plano sugerido (o que ela veria para pagar). */
+    static async resumoPessoa(usuarioId) {
+        return { ...(await this.statusDe({ usuarioId })), plano_sugerido: 'individual', valor_sugerido_centavos: exports.PLANOS.individual.valor_centavos };
+    }
+    /** Situação do grupo + faixa sugerida pelos membros de hoje. */
+    static async resumoGrupo(grupoId) {
+        const membros = await this.contarMembros(grupoId);
+        const plano = this.planoDoGrupo(membros);
+        return { ...(await this.statusDe({ grupoId })), membros, plano_sugerido: plano, valor_sugerido_centavos: exports.PLANOS[plano].valor_centavos };
+    }
+    /**
+     * O gate. No-op com COBRANCA_ATIVA ≠ true. Cortesia passa. Vencida/nenhuma
+     * lançam ValidationError com a frase certa — é o que o front mostra inline.
+     */
+    static async exigirAtiva(alvo) {
+        if (!this.cobrancaAtiva())
+            return;
+        const s = await this.statusDe(alvo);
+        if (s.situacao === 'ativa' || s.situacao === 'cortesia')
+            return;
+        const quem = alvo.grupoId ? 'Este grupo' : 'Você';
+        const pix = this.dadosPix();
+        const comoPagar = pix.chave ? ` Pague no Pix ${pix.chave}${pix.nome ? ` (${pix.nome})` : ''} e avise a plataforma.` : '';
+        if (s.situacao === 'vencida') {
+            const quando = s.valido_ate.toLocaleDateString('pt-BR');
+            throw new errorHandler_1.ValidationError(`${quem === 'Você' ? 'Sua' : 'A'} assinatura ${quem === 'Você' ? '' : 'deste grupo '}venceu em ${quando} — renove para publicar anúncios novos. Os anúncios no ar continuam.${comoPagar}`);
+        }
+        throw new errorHandler_1.ValidationError(`${quem} ainda não tem assinatura — é uma mensalidade fixa, sem comissão por venda.${comoPagar}`);
+    }
+    /**
+     * Registra pagamento ou cortesia (linha nova). `valido_de` = o maior entre
+     * agora e o fim da vigente — renovar antes não perde dias. Notifica o
+     * alvo: a pessoa, ou o criador + quem gerencia o grupo.
+     */
+    static async registrar(input) {
+        const where = this.assertAlvo(input.alvo);
+        if (!exports.PLANOS[input.plano])
+            throw new errorHandler_1.ValidationError('Plano inválido');
+        if (where.usuario_id && input.plano !== 'individual')
+            throw new errorHandler_1.ValidationError('Pessoa só tem o plano individual');
+        if (where.grupo_id && input.plano === 'individual')
+            throw new errorHandler_1.ValidationError('Grupo não usa o plano individual');
+        if (!Number.isInteger(input.meses) || input.meses < 1 || input.meses > 12)
+            throw new errorHandler_1.ValidationError('Meses: de 1 a 12');
+        if (where.usuario_id && !(await prismaClient_1.prisma.usuario.findUnique({ where: { id: where.usuario_id }, select: { id: true } })))
+            throw new errorHandler_1.NotFoundError('Usuário');
+        if (where.grupo_id && !(await prismaClient_1.prisma.grupo.findUnique({ where: { id: where.grupo_id }, select: { id: true } })))
+            throw new errorHandler_1.NotFoundError('Grupo');
+        const e2e = input.pixE2e?.trim().toUpperCase() || null;
+        if (e2e) {
+            if (!/^E[0-9A-Z]{31}$/.test(e2e))
+                throw new errorHandler_1.ValidationError('Identificador Pix (E2E) inválido — são 32 caracteres começando com E');
+            if (await prismaClient_1.prisma.assinatura.findFirst({ where: { pix_e2e: e2e }, select: { id: true } }))
+                throw new errorHandler_1.ValidationError('Este identificador Pix já foi usado em outra assinatura');
+        }
+        const agora = new Date();
+        const vigente = await this.ultima(input.alvo);
+        const validoDe = vigente && vigente.valido_ate > agora ? vigente.valido_ate : agora;
+        const validoAte = new Date(validoDe);
+        validoAte.setMonth(validoAte.getMonth() + input.meses);
+        // Valor: cortesia = 0; paga = informado (o operador pode registrar o
+        // "anual = 10× o mensal") ou o preço de tabela × meses.
+        const valor = input.tipo === 'cortesia' ? 0
+            : input.valorCentavos != null ? Math.max(0, Math.round(input.valorCentavos))
+                : exports.PLANOS[input.plano].valor_centavos * input.meses;
+        const membros = where.grupo_id ? await this.contarMembros(where.grupo_id) : null;
+        const row = await prismaClient_1.prisma.assinatura.create({
+            data: {
+                ...where, plano: input.plano, tipo: input.tipo, valor_centavos: valor,
+                valido_de: validoDe, valido_ate: validoAte, membros_na_data: membros,
+                pix_e2e: e2e, motivo: input.motivo?.trim().slice(0, 300) || null, marcado_por: input.atorId,
+            },
+        });
+        console.log(`[Assinatura] ${input.tipo} ${input.plano} ${where.usuario_id ? 'usuario=' + where.usuario_id : 'grupo=' + where.grupo_id} até ${validoAte.toISOString()} por=${input.atorId}`);
+        const ate = validoAte.toLocaleDateString('pt-BR');
+        const titulo = input.tipo === 'cortesia' ? 'Assinatura de cortesia registrada' : 'Pagamento da assinatura registrado';
+        const corpo = input.tipo === 'cortesia'
+            ? `Vocês podem vender na Feirinha sem pagar até ${ate}${input.motivo ? ` (${input.motivo.trim()})` : ''}.`
+            : `Recebemos o pagamento do plano "${exports.PLANOS[input.plano].rotulo}". A assinatura vale até ${ate}.`;
+        for (const alvoId of await this.destinatarios(where)) {
+            await notificacaoService_1.NotificacaoService.emit({ usuarioId: alvoId, tipo: 'assinatura_registrada', titulo, corpo, refTipo: where.grupo_id ? 'grupo' : 'usuario', refId: where.grupo_id ?? where.usuario_id, createdBy: input.atorId });
+        }
+        return row;
+    }
+    /** Quem recebe avisos de assinatura: a pessoa, ou criador + gestores do grupo. */
+    static async destinatarios(where) {
+        if (where.usuario_id)
+            return [where.usuario_id];
+        return grupoAuthService_1.GrupoAuthService.usuariosComGrant(where.grupo_id, 'perfil', 'gerenciar');
+    }
+    /** Histórico (todas as linhas) de um alvo. */
+    static async historico(alvo) {
+        const where = this.assertAlvo(alvo);
+        return prismaClient_1.prisma.assinatura.findMany({
+            where: where.usuario_id ? { usuario_id: where.usuario_id } : { grupo_id: where.grupo_id },
+            orderBy: { valido_ate: 'desc' },
+        });
+    }
+    /**
+     * Lista do operador: todo alvo que já teve assinatura + todo vendedor
+     * aprovado / grupo autorizado a vender (mesmo sem linha — são os que
+     * deveriam pagar), com situação derivada e faixa sugerida.
+     */
+    static async listar(filtro = {}) {
+        const [linhas, vendedores, grupos] = await Promise.all([
+            prismaClient_1.prisma.assinatura.findMany({ orderBy: { valido_ate: 'desc' } }),
+            prismaClient_1.prisma.usuarioVendedorAutorizacao.findMany({ where: { status: 'aprovada' }, select: { usuario_id: true }, distinct: ['usuario_id'] }),
+            prismaClient_1.prisma.grupoVendedorAutorizacao.findMany({ where: { status: 'aprovada' }, select: { grupo_id: true }, distinct: ['grupo_id'] }),
+        ]);
+        const ultimaPor = new Map();
+        for (const l of linhas) {
+            const k = l.usuario_id ? `u:${l.usuario_id}` : `g:${l.grupo_id}`;
+            if (!ultimaPor.has(k))
+                ultimaPor.set(k, l); // já vem ordenado por valido_ate desc
+        }
+        const chaves = new Set([...ultimaPor.keys(), ...vendedores.map((v) => `u:${v.usuario_id}`), ...grupos.map((g) => `g:${g.grupo_id}`)]);
+        const agora = new Date();
+        const ids = [...chaves].map((k) => k.split(':'));
+        const [perfis, refs] = await Promise.all([
+            (0, marketplaceUtils_1.fetchUserProfiles)(ids.filter(([t]) => t === 'u').map(([, id]) => id)),
+            (0, marketplaceUtils_1.fetchGrupoRefs)(ids.filter(([t]) => t === 'g').map(([, id]) => id)),
+        ]);
+        const out = [];
+        for (const k of chaves) {
+            const [tipoAlvo, id] = k.split(':');
+            const u = ultimaPor.get(k) ?? null;
+            const situacao = !u ? 'nenhuma' : u.valido_ate < agora ? 'vencida' : u.tipo === 'cortesia' ? 'cortesia' : 'ativa';
+            if (filtro.situacao && situacao !== filtro.situacao)
+                continue;
+            const membros = tipoAlvo === 'g' ? await this.contarMembros(id).catch(() => 0) : null;
+            const planoSugerido = tipoAlvo === 'g' ? this.planoDoGrupo(membros ?? 0) : 'individual';
+            out.push({
+                alvo: tipoAlvo === 'u'
+                    ? { tipo: 'usuario', id, nome: perfis.get(id)?.nome ?? null, slug: perfis.get(id)?.username_slug ?? null }
+                    : { tipo: 'grupo', id, nome: refs.get(id)?.nome ?? null, slug: refs.get(id)?.username_slug ?? null },
+                situacao, plano: u?.plano ?? null, tipo: u?.tipo ?? null, valido_ate: u?.valido_ate ?? null,
+                dias_restantes: u ? Math.ceil((u.valido_ate.getTime() - agora.getTime()) / DIA) : null,
+                membros, plano_sugerido: planoSugerido, valor_sugerido_centavos: exports.PLANOS[planoSugerido].valor_centavos,
+            });
+        }
+        // Quem vence primeiro no topo; sem assinatura por último.
+        out.sort((a, b) => (a.valido_ate?.getTime() ?? Infinity) - (b.valido_ate?.getTime() ?? Infinity));
+        return out;
+    }
+    // ── Comprovantes enviados por quem vende ─────────────────────────────────
+    //
+    // A pessoa (ou quem gerencia o grupo) paga o Pix e anexa o comprovante no
+    // perfil / dados do grupo. Fica "pendente" até o admin financeiro conferir
+    // o extrato: confirmar chama `registrar` (a linha em `assinatura` nasce
+    // ali, com os valores que o operador conferiu) e liga o comprovante a ela;
+    // recusar guarda o motivo e avisa quem enviou. Append-only: reenviar é uma
+    // linha nova.
+    /** Quem pode agir por um alvo: a própria pessoa, ou quem gerencia o grupo. */
+    static async assertPodeAgir(alvo, userId) {
+        const where = this.assertAlvo(alvo);
+        if (where.usuario_id) {
+            if (where.usuario_id !== userId)
+                throw new errorHandler_1.ForbiddenError('Você só pode enviar comprovante da sua própria assinatura');
+            return;
+        }
+        await grupoAuthService_1.GrupoAuthService.assertCanManage(userId, where.grupo_id);
+    }
+    static async enviarComprovante(input) {
+        await this.assertPodeAgir(input.alvo, input.atorId);
+        const where = this.assertAlvo(input.alvo);
+        if (!Number.isInteger(input.meses) || input.meses < 1 || input.meses > 12)
+            throw new errorHandler_1.ValidationError('Meses: de 1 a 12');
+        // Plano: pessoa é sempre individual; grupo usa a faixa de hoje se não vier.
+        const plano = where.usuario_id ? 'individual'
+            : (input.plano && exports.PLANOS[input.plano] && input.plano !== 'individual') ? input.plano
+                : this.planoDoGrupo(await this.contarMembros(where.grupo_id));
+        const e2e = input.pixE2e?.trim().toUpperCase() || null;
+        if (e2e && !/^E[0-9A-Z]{31}$/.test(e2e))
+            throw new errorHandler_1.ValidationError('Identificador Pix (E2E) inválido — são 32 caracteres começando com E');
+        const img = await prismaClient_1.prisma.imagem.findUnique({ where: { id: input.imagemId }, select: { id: true, uploaded_by: true } });
+        if (!img || img.uploaded_by !== input.atorId)
+            throw new errorHandler_1.NotFoundError('Arquivo do comprovante');
+        const row = await prismaClient_1.prisma.assinaturaComprovante.create({
+            data: {
+                ...where, plano, meses: input.meses, valor_centavos: exports.PLANOS[plano].valor_centavos * input.meses,
+                pix_e2e: e2e, observacao: input.observacao?.trim().slice(0, 300) || null,
+                imagem_id: input.imagemId, enviado_por: input.atorId,
+            },
+        });
+        console.log(`[Assinatura] comprovante enviado id=${row.id} ${where.usuario_id ? 'usuario=' + where.usuario_id : 'grupo=' + where.grupo_id} por=${input.atorId}`);
+        // Avisa quem confere o caixa (grant financeiro/gerenciar).
+        const quem = where.grupo_id
+            ? (await (0, marketplaceUtils_1.fetchGrupoRefs)([where.grupo_id])).get(where.grupo_id)?.nome ?? 'um grupo'
+            : (await (0, marketplaceUtils_1.fetchUserProfiles)([where.usuario_id])).get(where.usuario_id)?.nome ?? 'uma pessoa';
+        for (const opId of await this.operadoresFinanceiro()) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: opId, tipo: 'assinatura_comprovante_recebido',
+                titulo: 'Comprovante de mensalidade para conferir',
+                corpo: `${quem} enviou o comprovante do plano "${exports.PLANOS[plano].rotulo}" (${input.meses} ${input.meses === 1 ? 'mês' : 'meses'}). Confira no Financeiro.`,
+                refTipo: 'assinatura_comprovante', refId: row.id, createdBy: input.atorId,
+            });
+        }
+        return this.formatarComprovante(row);
+    }
+    /** Usuários com o grant global financeiro/gerenciar. */
+    static async operadoresFinanceiro() {
+        const [f, a] = await Promise.all([
+            prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'financeiro' }, select: { id: true } }),
+            prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+        ]);
+        if (!f || !a)
+            return [];
+        const rows = await prismaClient_1.prisma.usuarioFuncionalidadeAcesso.findMany({
+            where: { funcionalidade_id: f.id, acesso_id: a.id, deleted_at: null }, select: { usuario_id: true }, distinct: ['usuario_id'],
+        });
+        return rows.map((r) => r.usuario_id);
+    }
+    static formatarComprovante(r) {
+        return {
+            id: r.id, alvo_tipo: r.grupo_id ? 'grupo' : 'usuario', alvo_id: r.grupo_id ?? r.usuario_id,
+            plano: r.plano, plano_rotulo: exports.PLANOS[r.plano]?.rotulo ?? r.plano, meses: r.meses, valor_centavos: r.valor_centavos,
+            pix_e2e: r.pix_e2e, observacao: r.observacao, status: r.status, assinatura_id: r.assinatura_id,
+            decidido_em: r.decidido_em, motivo_recusa: r.motivo_recusa, enviado_em: r.created_at,
+            arquivo_url: `/auth/assinatura/comprovantes/${r.id}/arquivo`,
+        };
+    }
+    /** Os comprovantes de um alvo, do mais novo ao mais velho (quem envia vê os seus). */
+    static async meusComprovantes(alvo, userId) {
+        await this.assertPodeAgir(alvo, userId);
+        const where = this.assertAlvo(alvo);
+        const rows = await prismaClient_1.prisma.assinaturaComprovante.findMany({
+            where: where.usuario_id ? { usuario_id: where.usuario_id } : { grupo_id: where.grupo_id },
+            orderBy: { created_at: 'desc' }, take: 20,
+        });
+        return rows.map((r) => this.formatarComprovante(r));
+    }
+    /**
+     * Bytes do comprovante pelo proxy autenticado. Quem lê: a pessoa dona,
+     * quem gerencia o grupo, ou o operador (rota com grant — `operador`).
+     */
+    static async getComprovanteArquivo(id, userId, operador = false) {
+        const r = await prismaClient_1.prisma.assinaturaComprovante.findUnique({ where: { id }, select: { usuario_id: true, grupo_id: true, imagem_id: true } });
+        if (!r)
+            throw new errorHandler_1.NotFoundError('Comprovante');
+        if (!operador)
+            await this.assertPodeAgir({ usuarioId: r.usuario_id, grupoId: r.grupo_id }, userId);
+        console.log(`[Assinatura] comprovante servido id=${id} leitor=${userId}${operador ? ' (financeiro)' : ''}`);
+        return imageService_1.ImageService.resolveArquivoPrivado(r.imagem_id);
+    }
+    /** Lista do operador — pendentes primeiro (mais antigo no topo), com nome de quem paga. */
+    static async listarComprovantes(filtro = {}) {
+        const rows = await prismaClient_1.prisma.assinaturaComprovante.findMany({
+            where: filtro.status ? { status: filtro.status } : undefined,
+            orderBy: [{ created_at: 'desc' }], take: 200,
+        });
+        const [perfis, refs, imgs] = await Promise.all([
+            (0, marketplaceUtils_1.fetchUserProfiles)([...new Set(rows.flatMap((r) => [r.usuario_id, r.enviado_por, r.decidido_por].filter((v) => !!v)))]),
+            (0, marketplaceUtils_1.fetchGrupoRefs)([...new Set(rows.map((r) => r.grupo_id).filter((v) => !!v))]),
+            prismaClient_1.prisma.imagem.findMany({ where: { id: { in: rows.map((r) => r.imagem_id) } }, select: { id: true, mime_type: true } }),
+        ]);
+        const mime = new Map(imgs.map((i) => [i.id, (i.mime_type ?? '').toLowerCase()]));
+        const out = rows.map((r) => ({
+            ...this.formatarComprovante(r),
+            alvo: r.grupo_id
+                ? { tipo: 'grupo', id: r.grupo_id, nome: refs.get(r.grupo_id)?.nome ?? null, slug: refs.get(r.grupo_id)?.username_slug ?? null }
+                : { tipo: 'usuario', id: r.usuario_id, nome: perfis.get(r.usuario_id)?.nome ?? null, slug: perfis.get(r.usuario_id)?.username_slug ?? null },
+            enviado_por: perfis.get(r.enviado_por)?.nome ?? perfis.get(r.enviado_por)?.username_slug ?? null,
+            decidido_por: r.decidido_por ? (perfis.get(r.decidido_por)?.nome ?? perfis.get(r.decidido_por)?.username_slug ?? null) : null,
+            is_pdf: mime.get(r.imagem_id) === 'application/pdf',
+        }));
+        // Pendentes primeiro, e entre eles o mais antigo no topo (fila).
+        const peso = (s) => (s === 'pendente' ? 0 : 1);
+        out.sort((a, b) => peso(a.status) - peso(b.status) || (a.status === 'pendente'
+            ? a.enviado_em.getTime() - b.enviado_em.getTime()
+            : b.enviado_em.getTime() - a.enviado_em.getTime()));
+        return out;
+    }
+    /**
+     * O operador conferiu o extrato: registra a assinatura (com o que ele
+     * conferiu — pode ajustar plano/meses/valor/E2E) e liga o comprovante.
+     */
+    static async confirmarComprovante(id, operadorId, ajuste = {}) {
+        const r = await prismaClient_1.prisma.assinaturaComprovante.findUnique({ where: { id } });
+        if (!r)
+            throw new errorHandler_1.NotFoundError('Comprovante');
+        if (r.status !== 'pendente')
+            throw new errorHandler_1.ValidationError(`Este comprovante já foi ${r.status}`);
+        const assinatura = await this.registrar({
+            alvo: { usuarioId: r.usuario_id, grupoId: r.grupo_id },
+            plano: (ajuste.plano ?? r.plano), tipo: 'paga', meses: ajuste.meses ?? r.meses,
+            valorCentavos: ajuste.valorCentavos ?? r.valor_centavos, pixE2e: ajuste.pixE2e ?? r.pix_e2e,
+            motivo: ajuste.motivo ?? (r.observacao ? `comprovante: ${r.observacao}` : 'comprovante enviado pelo site'), atorId: operadorId,
+        });
+        const upd = await prismaClient_1.prisma.assinaturaComprovante.update({
+            where: { id },
+            data: { status: 'confirmado', assinatura_id: assinatura.id, decidido_por: operadorId, decidido_em: new Date() },
+        });
+        return { comprovante: this.formatarComprovante(upd), assinatura };
+    }
+    /** Não bateu com o extrato: recusa com motivo e avisa quem enviou. */
+    static async recusarComprovante(id, operadorId, motivo) {
+        const m = motivo?.trim();
+        if (!m)
+            throw new errorHandler_1.ValidationError('Diga o motivo da recusa — a pessoa vai ler');
+        const r = await prismaClient_1.prisma.assinaturaComprovante.findUnique({ where: { id } });
+        if (!r)
+            throw new errorHandler_1.NotFoundError('Comprovante');
+        if (r.status !== 'pendente')
+            throw new errorHandler_1.ValidationError(`Este comprovante já foi ${r.status}`);
+        const upd = await prismaClient_1.prisma.assinaturaComprovante.update({
+            where: { id }, data: { status: 'recusado', motivo_recusa: m.slice(0, 300), decidido_por: operadorId, decidido_em: new Date() },
+        });
+        const where = { usuario_id: r.usuario_id, grupo_id: r.grupo_id };
+        const destinos = new Set([r.enviado_por, ...(await this.destinatarios(where))]);
+        for (const alvoId of destinos) {
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: alvoId, tipo: 'assinatura_comprovante_recusado',
+                titulo: 'Comprovante da mensalidade não conferiu',
+                corpo: `O comprovante enviado não foi aceito: ${m}. Confira o pagamento e envie de novo.`,
+                refTipo: where.grupo_id ? 'grupo' : 'usuario', refId: where.grupo_id ?? where.usuario_id, createdBy: operadorId,
+            });
+        }
+        return this.formatarComprovante(upd);
+    }
+    /**
+     * Varredura diária: aviso 7 dias antes do vencimento e no dia — uma vez
+     * cada (dedupe pela tabela de notificação, tipo + ref nas últimas 20 h).
+     * Só com COBRANCA_ATIVA: sem gate, vencer não muda nada para ninguém.
+     */
+    static async avisarVencimentos() {
+        if (!this.cobrancaAtiva())
+            return 0;
+        const agora = new Date();
+        const linhas = await prismaClient_1.prisma.assinatura.findMany({
+            where: { valido_ate: { gte: new Date(agora.getTime() - DIA), lte: new Date(agora.getTime() + 8 * DIA) } },
+        });
+        let enviados = 0;
+        for (const l of linhas) {
+            const where = { usuario_id: l.usuario_id, grupo_id: l.grupo_id };
+            // Só a ÚLTIMA linha do alvo conta (renovou = não avisa).
+            const ultima = await this.ultima({ usuarioId: l.usuario_id, grupoId: l.grupo_id });
+            if (!ultima || ultima.id !== l.id)
+                continue;
+            const dias = Math.ceil((l.valido_ate.getTime() - agora.getTime()) / DIA);
+            const tipo = dias <= 0 ? 'assinatura_vencida' : dias <= 7 ? 'assinatura_vence' : null;
+            if (!tipo)
+                continue;
+            const refId = where.grupo_id ?? where.usuario_id;
+            const ja = await prismaClient_1.prisma.notificacao.findFirst({ where: { tipo, ref_id: refId, created_at: { gte: new Date(agora.getTime() - 20 * 3600000) } }, select: { id: true } });
+            if (ja)
+                continue;
+            const ate = l.valido_ate.toLocaleDateString('pt-BR');
+            const pix = this.dadosPix();
+            const comoPagar = pix.chave ? ` Pix: ${pix.chave}.` : '';
+            const [titulo, corpo] = tipo === 'assinatura_vencida'
+                ? ['Assinatura vencida', `A assinatura venceu em ${ate}. Os anúncios no ar continuam; para publicar novos, renove.${comoPagar}`]
+                : [`Assinatura vence em ${dias} dia${dias === 1 ? '' : 's'}`, `Vale até ${ate}. Renove para continuar publicando sem interrupção.${comoPagar}`];
+            for (const alvoId of await this.destinatarios(where)) {
+                await notificacaoService_1.NotificacaoService.emit({ usuarioId: alvoId, tipo, titulo, corpo, refTipo: where.grupo_id ? 'grupo' : 'usuario', refId });
+            }
+            enviados++;
+        }
+        return enviados;
+    }
+}
+exports.AssinaturaService = AssinaturaService;
+//# sourceMappingURL=assinaturaService.js.map

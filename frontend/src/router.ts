@@ -74,9 +74,12 @@ const routes: RouteRecordRaw[] = [
   // Públicas: proveniência linkada em anúncios (super_public). Deslogado, as
   // views buscam os endpoints públicos e o backend só abre o degrau
   // super_public — privado/public de amigos seguem exigindo login.
-  { path: '/plantios/:plantioId',  name: 'plantio-detail',  component: () => import('./views/PlantioDetail.vue') },
-  { path: '/colheitas/:colheitaId', name: 'colheita-detail', component: () => import('./views/ColheitaDetail.vue') },
-  { path: '/processamentos/:processamentoId', name: 'processamento-detail', component: () => import('./views/ProcessamentoDetail.vue') },
+  { path: '/atividades/:atividadeId', name: 'atividade-detail', component: () => import('./views/AtividadeDetail.vue') },
+  // Links antigos (plantio / colheita / processamento viraram `atividade`; os
+  // IDs foram preservados na migração) — redirecionam para a rota nova.
+  { path: '/plantios/:id',       redirect: (to) => ({ name: 'atividade-detail', params: { atividadeId: to.params.id } }) },
+  { path: '/colheitas/:id',      redirect: (to) => ({ name: 'atividade-detail', params: { atividadeId: to.params.id } }) },
+  { path: '/processamentos/:id', redirect: (to) => ({ name: 'atividade-detail', params: { atividadeId: to.params.id } }) },
   // Public: a seller storefront is viewable logged-out when its owner set it
   // public (the page itself enforces the private/public gate). Logged-in users
   // see the full experience.

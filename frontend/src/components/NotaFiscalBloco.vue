@@ -22,7 +22,12 @@
         <n-button size="tiny" quaternary @click="copiarChave">copiar</n-button>
         <span v-if="dto.modelo" class="nf-sub">· modelo {{ dto.modelo }}</span>
       </template>
-      <a v-if="dto.arquivo_url" class="nf-arquivo" :href="arquivoHref" target="_blank" rel="noopener">📎 ver arquivo</a>
+      <!-- Baixar o arquivo anexado (PDF/foto). Botão com fetch autenticado →
+           blob → save: um <a href> puro não carrega o Authorization e o
+           bucket é privado — o link antigo "ver arquivo" morria num 401. -->
+      <n-button v-if="dto.arquivo_url" size="tiny" quaternary :loading="baixandoArquivo" class="nf-arquivo" data-test="baixar-nota" @click="baixarArquivo">
+        📎 baixar nota
+      </n-button>
       <span v-if="dto.anexada_em" class="nf-sub">· {{ formatData(dto.anexada_em) }}</span>
     </p>
     <p v-else-if="dto.exigida" class="nf-linha nf-aviso">
@@ -35,8 +40,11 @@
       {{ dto.vendedor_perfil_fiscal === 'nao_contribuinte' ? 'Venda informal (só CPF): não há nota a emitir.' : 'Nota não exigida neste pedido.' }}
     </p>
 
-    <!-- Vendedor: anexar -->
-    <div v-if="papel === 'vendedor' && podeAnexar" class="nf-form">
+    <!-- Vendedor: anexar. O formulário (chave + PDF/foto + ajuda) abre pelo
+         checkbox "Nota fiscal" que mora NA FILEIRA do workflow do card
+         (Pago / Separado / … — prop `formAberto`, controlada pelo chamador);
+         o estado (pendente/aviso/anexada) acima é sempre visível. -->
+    <div v-if="papel === 'vendedor' && podeAnexar && formAberto" class="nf-form">
       <n-input
         :value="chaveInput"
         size="small"
@@ -60,8 +68,9 @@
       <details class="nf-ajuda">
         <summary>O que é a chave de acesso?</summary>
         Toda nota eletrônica sai com uma chave de 44 dígitos, impressa no DANFE/cupom e no PDF — é o
-        "número" da nota em versão longa. É pública, não é segredo. Emita a nota no seu sistema
-        (SEFAZ, app do MEI, sistema da cooperativa) e cole a chave aqui. O site nunca pede
+        "número" da nota em versão longa. É pública, não é segredo. Ao anexar o PDF ou uma foto da
+        nota, a chave é lida automaticamente (do texto, do código de barras ou do QR) sempre que
+        possível — cole aqui só se a leitura não der certo. O site nunca pede
         certificado digital nem senha da SEFAZ.
         <router-link :to="{ name: 'ajuda-nota-fiscal' }">Saiba mais</router-link>
       </details>
@@ -86,7 +95,7 @@ import { api } from '../utils/api'
 import { copyText } from '../utils/clipboard'
 import { enviarNotaFiscalArquivo, ehTimeout } from '../utils/comprovante'
 import { erroChaveNfe, formatarChaveNfe, somenteDigitosChave } from '../utils/chaveNfe'
-import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import { extrairChaveDaNota } from '../utils/chaveDaNota'
 
 export interface NotaFiscalDto {
   exigida: boolean
@@ -110,7 +119,9 @@ const props = withDefaults(defineProps<{
   papel: 'vendedor' | 'comprador'
   /** Pedido em estado que aceita anexar (pago/separado/conferido/entregue). */
   podeAnexar?: boolean
-}>(), { podeAnexar: true })
+  /** Vendedor: o form de anexar/trocar está aberto? (checkbox do chamador). */
+  formAberto?: boolean
+}>(), { podeAnexar: true, formAberto: false })
 
 const emit = defineEmits<{ (e: 'atualizado', compra: any): void }>()
 const message = useMessage()
@@ -130,7 +141,28 @@ const enviando = ref(false)
 const erroServidor = ref<string | null>(null)
 const inputId = computed(() => `nf-arquivo-${props.compraId}`)
 const erroChave = computed(() => erroChaveNfe(chaveInput.value))
-const arquivoHref = computed(() => props.dto.arquivo_url ? `${ENDERECO_DE_REDE_DA_API}${props.dto.arquivo_url}` : '#')
+/** Download autenticado do arquivo da nota (bucket privado — só via api). */
+const baixandoArquivo = ref(false)
+async function baixarArquivo() {
+  if (!props.dto.arquivo_url || baixandoArquivo.value) return
+  baixandoArquivo.value = true
+  try {
+    const r = await api.get(props.dto.arquivo_url)
+    if (!r.ok) { message.error('Não foi possível baixar a nota'); return }
+    const blob = await r.blob()
+    const ext = blob.type === 'application/pdf' ? 'pdf' : blob.type === 'image/png' ? 'png' : 'jpg'
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `nota-fiscal-${props.compraId}.${ext}`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    // Revoga depois de o navegador ter iniciado o download.
+    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  } catch { message.error('Erro de conexão') }
+  finally { baixandoArquivo.value = false }
+}
 
 function formatData(s: string) {
   const d = new Date(s)
@@ -165,11 +197,30 @@ async function onPick(e: Event) {
   enviando.value = true
   erroServidor.value = null
   try {
-    const r = await enviarNotaFiscalArquivo(props.compraId, file, chaveInput.value && !erroChave.value ? chaveInput.value : null)
-    const data = await r.json().catch(() => ({}))
+    // Chave: a que o vendedor digitou vence; senão, tenta LER do próprio
+    // arquivo (texto do PDF, código de barras/QR da foto) — ninguém deveria
+    // ter que digitar 44 dígitos que já estão no que acabou de anexar.
+    const digitada = chaveInput.value && !erroChave.value ? chaveInput.value : null
+    const lida = digitada ? null : await extrairChaveDaNota(file)
+    let r = await enviarNotaFiscalArquivo(props.compraId, file, digitada ?? lida)
+    let data = await r.json().catch(() => ({}))
+    // A chave LIDA foi recusada (emitente/UF/modelo…)? O anexo do arquivo não
+    // pode pagar por uma leitura ruim: reenvia só o arquivo e explica.
+    let avisoChaveLida: string | null = null
+    if (!r.ok && lida) {
+      avisoChaveLida = data?.error ?? 'a chave lida no arquivo não passou na validação'
+      r = await enviarNotaFiscalArquivo(props.compraId, file, null)
+      data = await r.json().catch(() => ({}))
+    }
     if (!r.ok) { erroServidor.value = data?.error ?? 'Não foi possível enviar a nota'; return }
     chaveInput.value = ''
-    message.success('Nota fiscal anexada — o comprador foi avisado')
+    if (avisoChaveLida) {
+      message.warning(`Nota anexada. A chave lida no arquivo foi recusada (${avisoChaveLida}) — confira e cole a chave manualmente.`, { duration: 8000 })
+    } else if (lida) {
+      message.success(`Nota fiscal anexada — chave ${formatarChaveNfe(lida)} lida do arquivo. O comprador foi avisado.`)
+    } else {
+      message.success('Nota fiscal anexada — o comprador foi avisado')
+    }
     emit('atualizado', data)
   } catch (err) {
     erroServidor.value = ehTimeout(err) ? 'O envio demorou demais — tente de novo' : 'Erro ao enviar a nota'

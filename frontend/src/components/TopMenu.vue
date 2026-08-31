@@ -469,8 +469,10 @@ function startedInsideCarousel(el: Element | null): boolean {
 }
 
 function onSwipeStart(e: TouchEvent) {
-  swipeStartX = e.touches[0].clientX
-  swipeStartY = e.touches[0].clientY
+  const t = e.touches[0]
+  if (!t) return
+  swipeStartX = t.clientX
+  swipeStartY = t.clientY
   const target = e.target as Element
   swipeBlocked = hasHorizontalScroll(target)
     || startedInsideCarousel(target)
@@ -507,8 +509,10 @@ const SUB_RIGHTMOST: Record<string, string> = {
 
 function onSwipeEnd(e: TouchEvent) {
   if (swipeBlocked) return
-  const dx = e.changedTouches[0].clientX - swipeStartX
-  const dy = e.changedTouches[0].clientY - swipeStartY
+  const t = e.changedTouches[0]
+  if (!t) return
+  const dx = t.clientX - swipeStartX
+  const dy = t.clientY - swipeStartY
   if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
   const tabs = visibleTabs.value
   const idx = tabs.indexOf(activeTab.value)
@@ -522,6 +526,7 @@ function onSwipeEnd(e: TouchEvent) {
     // rightmost sub (`SUB_RIGHTMOST` lookup). Tabs not in the map fall
     // back to the tab's own name (e.g. mercado, admin tabs).
     const prev = tabs[idx - 1]
+    if (!prev) return
     router.push({ name: SUB_RIGHTMOST[prev] ?? prev })
   }
 }

@@ -292,6 +292,8 @@ interface CompraCtx {
 }
 
 async function buildCompraCtx(rows: any[]): Promise<CompraCtx> {
+    // Snapshot do emitente ausente (vendas antigas) → perfil atual, gravado.
+    await FiscalService.preencherSnapshotEmitente(rows);
     const postIds = [...new Set(rows.flatMap((c) => ((c.itens ?? []) as any[]).map((i) => i.post_id)).filter(Boolean))];
     const posts = postIds.length
         ? await prisma.produtoVenda.findMany({ where: { id: { in: postIds } }, select: { id: true, usuario_vendedor_id: true, perecivel: true } })
@@ -323,6 +325,7 @@ async function buildCompraCtx(rows: any[]): Promise<CompraCtx> {
 }
 
 async function toCompra(c: any, ctx?: CompraCtx) {
+    if (!ctx) await FiscalService.preencherSnapshotEmitente([c]);
     const eventos: Array<{
         de_status: string | null; para_status: string; acao: string;
         ator_id: string | null; nota: string | null; criado_em: Date;
@@ -851,8 +854,8 @@ export class CompraService {
      * itens de VÁRIOS produtores do mesmo grupo (um pagamento só).
      *
      * Division of the subtotal (produtos, SEM frete):
-     *   plataforma : plataforma_comissao (admin financeiro; env
-     *                MARKETPLACE_COMMISSION_PCT como fallback)
+     *   plataforma : 0 — D40: a feirinha vive de mensalidade, não de
+     *                comissão (env MARKETPLACE_COMMISSION_PCT só em dev/teste)
      *   grupo      : latest grupo_commission.commission_percent — only for
      *                group-branded listings (grupoId set); the percent is set
      *                by the grupo's managers on the grupo profile
@@ -1522,12 +1525,14 @@ export class CompraService {
                 frete_metodo: true,
                 frete_valor: true,
                 frete_comprovante_imagem_id: true,
+                usuario_vendedor_id: true, grupo_vendedor_id: true,
                 vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true,
                 nota_fiscal_chave: true, nota_fiscal_modelo: true, nota_fiscal_imagem_id: true, nota_fiscal_anexada_em: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, bairro: true, localidade: true, uf: true, nome: true } },
                 _count: { select: { itens: true } },
             },
         });
+        await FiscalService.preencherSnapshotEmitente(rows);
         const perfis = await fetchUserProfiles(rows.map((r) => r.usuario_comprador_id));
         return rows.map((r) => ({
             id: r.id,
@@ -1779,12 +1784,14 @@ export class CompraService {
         const atual = await prisma.compra.findUnique({
             where: { id },
             select: {
+                id: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
                 frete_metodo: true, frete_rastreio: true, frete_custo_real: true, frete_comprovante_imagem_id: true,
                 vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true,
                 nota_fiscal_chave: true, nota_fiscal_imagem_id: true,
             },
         });
         if (!atual) throw new NotFoundError('Pedido');
+        await FiscalService.preencherSnapshotEmitente([atual]);
         // Nota fiscal: a trava segue a OBRIGAÇÃO (perfil do emitente na venda,
         // Correios, comprador CNPJ, pedido do comprador), não o canal — e
         // acontece neste clique (entregue/postado), nunca no pagamento.
@@ -1944,8 +1951,9 @@ export class CompraService {
     static async solicitarNotaFiscal(compraId: string, userId: string) {
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, status: true, usuario_comprador_id: true, grupo_comprador_id: true, usuario_vendedor_id: true, vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_chave: true, nota_fiscal_imagem_id: true, nota_fiscal_solicitada_em: true },
+            select: { id: true, status: true, usuario_comprador_id: true, grupo_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_chave: true, nota_fiscal_imagem_id: true, nota_fiscal_solicitada_em: true },
         });
+        if (c) await FiscalService.preencherSnapshotEmitente([c]);
         if (!c) throw new NotFoundError('Pedido');
         await this.assertPodeAtuarComoComprador(c, userId, 'gerenciar');
         if (c.nota_fiscal_solicitada_em) return this.getById(compraId, userId);
@@ -3262,6 +3270,12 @@ export class CompraService {
      * tabela de notificação (tipo `nota_lembrete`, ref = vendedor).
      */
     static async lembrarNotasPendentes(): Promise<number> {
+        // Vendas antigas sem snapshot ficariam fora do `not: 'nao_contribuinte'`
+        // (NULL não casa): preenche antes, com o perfil atual do emitente.
+        await FiscalService.preencherSnapshotEmitente(await prisma.compra.findMany({
+            where: { status: { in: ['pago', 'separado', 'conferido'] }, vendedor_perfil_fiscal: null },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, vendedor_perfil_fiscal: true },
+        }));
         const abertos = await prisma.compra.findMany({
             where: {
                 status: { in: ['pago', 'separado', 'conferido'] },

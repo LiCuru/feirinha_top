@@ -177,6 +177,10 @@ class GeographicThreatDetector {
     /**
      * Get location from IP address (simplified)
      */
+    /** Localidade aproximada por prefixo de IP (tabela interna; sem GeoIP de verdade). */
+    static localidadeDoIP(ip) {
+        return this.getLocationFromIP(ip);
+    }
     static getLocationFromIP(ip) {
         for (const [prefix, location] of Object.entries(IP_LOCATION_MAP)) {
             if (ip.startsWith(prefix)) {

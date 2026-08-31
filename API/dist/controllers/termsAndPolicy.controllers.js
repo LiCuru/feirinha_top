@@ -73,7 +73,7 @@ async function signTermos(req, res) {
             res.status(400).json({ error: 'termosId é obrigatório' });
             return;
         }
-        const record = await termsService_1.TermsService.signTermos(req.user.id, termosId);
+        const record = await termsService_1.TermsService.signTermos(req.user.id, termosId, { ip: (0, getClientIP_1.getClientIP)(req) ?? null, userAgent: req.get('user-agent') ?? null });
         await activityLogService_1.ActivityLogService.logActivity({
             usuarioId: req.user.id,
             deviceDetailId: req.deviceDetailId,
@@ -97,7 +97,7 @@ async function signPolitica(req, res) {
             res.status(400).json({ error: 'politicaId é obrigatório' });
             return;
         }
-        const record = await termsService_1.TermsService.signPolitica(req.user.id, politicaId);
+        const record = await termsService_1.TermsService.signPolitica(req.user.id, politicaId, { ip: (0, getClientIP_1.getClientIP)(req) ?? null, userAgent: req.get('user-agent') ?? null });
         await activityLogService_1.ActivityLogService.logActivity({
             usuarioId: req.user.id,
             deviceDetailId: req.deviceDetailId,
@@ -194,6 +194,10 @@ async function publishTermos(req, res) {
             res.status(400).json({ error: 'text é obrigatório' });
             return;
         }
+        if (text.trim().length < termsService_1.DOC_MIN_CHARS) {
+            res.status(400).json({ error: `Texto muito curto (mínimo ${termsService_1.DOC_MIN_CHARS} caracteres)` });
+            return;
+        }
         const termos = await termsService_1.TermsService.publishTermos(text.trim(), req.user.id);
         await activityLogService_1.ActivityLogService.logActivity({
             usuarioId: req.user.id,
@@ -216,6 +220,10 @@ async function publishPolitica(req, res) {
         const { text } = req.body;
         if (!text || text.trim().length === 0) {
             res.status(400).json({ error: 'text é obrigatório' });
+            return;
+        }
+        if (text.trim().length < termsService_1.DOC_MIN_CHARS) {
+            res.status(400).json({ error: `Texto muito curto (mínimo ${termsService_1.DOC_MIN_CHARS} caracteres)` });
             return;
         }
         const politica = await termsService_1.TermsService.publishPolitica(text.trim(), req.user.id);

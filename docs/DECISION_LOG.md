@@ -435,3 +435,36 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   (PERMISSOES_DE_GRUPO, 2026-08-17: `grupo_comprador_id` reservado, nunca
   escrito) → **construído** como grant `compras` com CNPJ obrigatório (D38),
   condicionado à reunião de agosto para continuar visível.
+
+- **D40 — Preço reancorado no avulso a R$75/mês (2026-08-23): grupo até 10
+  R$350/mês, até 25 R$600/mês, acima R$900/mês (anual = 10× o mensal); sem
+  plano gratuito; cadência mensal; grátis no piloto com preço publicado —
+  substitui os VALORES do D35, mantendo toda a estrutura (faixas por
+  tamanho, nunca por volume; grupo é o caixa; aviso de 3 meses; teto por
+  reputação nunca comprável).** Âncora dita pela fundadora: "R$75 por
+  usuário único; 20 usuários ≈ R$1.500/mês". Bandas = mesmas proporções do
+  D35 (avulso ×4,8/×8/×12, arredondado). Consequências aceitas com aviso:
+  (1) per-capita do grupo de 10 vira R$35 — acima da âncora "menos que uma
+  diária de banca" (~R$30), que SAI do discurso (recuo declarado: 1ª banda a
+  R$300 se a frase voltar a importar); (2) plano de grupo só ganha de contas
+  avulsas a partir de ~5 membros — recursos de grupo justificam abaixo
+  disso; (3) break-even cai para 1–2 grupos, e o risco muda de "quantidade
+  de grupos" para "disposição a pagar" — que o piloto mede (risco #2 de
+  ON_THE_ODDS continua o dono disso). Valores seguem provisórios até dado
+  real do piloto; a tabela do D35 (120/200/300 + 25) fica registrada como
+  piso de recuo. → MONETIZACAO.md, `assinaturaService.PLANOS`,
+  `VendedorOnboarding.PRECO_PLANOS`.
+
+- **D41 — Plantio, colheita e processamento viram UMA entidade `atividade`
+  (2026-08-30), com `tipo` (plantio | colheita | fabricacao), poucos campos
+  opcionais por tipo e `origem_id` encadeando (colheita → plantio, fabricação
+  → colheita). Horas trabalhadas ganham vínculo por atividade
+  (`trabalho_registro.atividade_id`) — e continuam sendo a fonte única do
+  R$/h de Minhas finanças (nada de coluna `horas` na atividade).** Por quê:
+  as três tabelas eram ~80 % iguais (12 modelos Prisma, três controllers
+  espelhados, três blocos de lista/modal em Minhas plantas); para quem usa,
+  é tudo "atividade" com um rótulo. IDs preservados na migração
+  (`migracao_atividade_unificada.sql` → `rebuild-db-from-schema.sh`), rotas
+  antigas do front redirecionam para `/atividades/:id`. Anúncio passa a ter
+  UM vínculo de proveniência (`produto_venda.atividade_id`, o elo mais à
+  jusante; a cadeia aparece pela origem). → docs/ATIVIDADE_UNIFICADA.md.

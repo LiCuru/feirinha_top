@@ -4,9 +4,7 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { TestSetup } from '../setup';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
-import { PlantioService } from '../../src/services/plantio/plantioService';
-import { ColheitaService } from '../../src/services/colheita/colheitaService';
-import { ProcessamentoService } from '../../src/services/processamento/processamentoService';
+import { AtividadeService } from '../../src/services/atividade/atividadeService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoService';
@@ -408,82 +406,92 @@ describe('ProdutoVendaService', () => {
     });
 });
 
-describe('Provenance links (plantio / colheita)', () => {
+describe('Provenance link (atividade)', () => {
     it('links a plantio on create and promotes it to super_public', async () => {
-        const plantio: any = await PlantioService.create(vendedor.id, {
-            especie_nome_cientifico: 'Zea mays', data_plantio: '2026-01-10',
-        } as any);
-        const p = await novoProduto({ plantio_id: plantio.id } as any);
-        expect((p as any).plantio_id).toBe(plantio.id);
-        expect((p as any).plantio?.id).toBe(plantio.id);
+        const plantio: any = await AtividadeService.create(vendedor.id, {
+            tipo: 'plantio', especie_nome_cientifico: 'Zea mays', data: '2026-01-10',
+        });
+        const p = await novoProduto({ atividade_id: plantio.id } as any);
+        expect((p as any).atividade_id).toBe(plantio.id);
+        expect((p as any).atividade?.id).toBe(plantio.id);
+        expect((p as any).atividade?.tipo).toBe('plantio');
         // Linking must make the record viewable to buyers (non-owners).
-        const after = await prisma.plantio.findUnique({ where: { id: plantio.id }, select: { visibility: true } });
+        const after = await prisma.atividade.findUnique({ where: { id: plantio.id }, select: { visibility: true } });
         expect(after?.visibility).toBe('super_public');
     });
 
-    it('rejects linking a plantio the seller does not own', async () => {
+    it('rejects linking an atividade the seller does not manage', async () => {
         const outro = await createUserWithPassword({ email: `outro-${randomUUID()}@example.com`, senha: 'Senha123!' });
         try {
-            const alheio: any = await PlantioService.create(outro.id, { especie_nome_cientifico: 'Phaseolus vulgaris' } as any);
-            await expect(novoProduto({ plantio_id: alheio.id } as any)).rejects.toThrow();
+            const alheio: any = await AtividadeService.create(outro.id, { tipo: 'plantio', especie_nome_cientifico: 'Phaseolus vulgaris' });
+            await expect(novoProduto({ atividade_id: alheio.id } as any)).rejects.toThrow();
         } finally {
             await prisma.usuario.deleteMany({ where: { id: outro.id } });
         }
     });
 
     it('update links and then unlinks a colheita', async () => {
-        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Cucurbita moschata' } as any);
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Cucurbita moschata' });
         const p = await novoProduto();
-        await ProdutoVendaService.update(p.id, vendedor.id, { colheita_id: colheita.id } as any);
+        await ProdutoVendaService.update(p.id, vendedor.id, { atividade_id: colheita.id } as any);
         let r: any = await ProdutoVendaService.getById(p.id);
-        expect(r.colheita_id).toBe(colheita.id);
-        expect(r.colheita?.id).toBe(colheita.id);
-        await ProdutoVendaService.update(p.id, vendedor.id, { colheita_id: null } as any);
+        expect(r.atividade_id).toBe(colheita.id);
+        expect(r.atividade?.rotulo).toBe('Colheita');
+        await ProdutoVendaService.update(p.id, vendedor.id, { atividade_id: null } as any);
         r = await ProdutoVendaService.getById(p.id);
-        expect(r.colheita_id).toBeNull();
+        expect(r.atividade_id).toBeNull();
     });
 
-    it('links a processamento on create and promotes it to super_public', async () => {
-        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Solanum lycopersicum' } as any);
-        const proc: any = await ProcessamentoService.create(vendedor.id, {
-            colheita_id: colheita.id, tipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
-        } as any);
-        const p = await novoProduto({ processamento_id: proc.id } as any);
-        expect((p as any).processamento_id).toBe(proc.id);
-        expect((p as any).processamento?.id).toBe(proc.id);
-        const after = await prisma.processamento.findUnique({ where: { id: proc.id }, select: { visibility: true } });
+    it('links a fabricação (with its origem chain) and exposes lote/taxa', async () => {
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Solanum lycopersicum' });
+        const proc: any = await AtividadeService.create(vendedor.id, {
+            tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
+        });
+        const p: any = await novoProduto({ atividade_id: proc.id } as any);
+        expect(p.atividade?.rotulo).toBe('Fabricação (fermentacao)');
+        expect(Number(p.atividade?.taxa_germinacao)).toBe(95);
+        expect(p.atividade?.lote).toBe('L1');
+        const after = await prisma.atividade.findUnique({ where: { id: proc.id }, select: { visibility: true, origem_id: true } });
         expect(after?.visibility).toBe('super_public');
+        expect(after?.origem_id).toBe(colheita.id);
     });
 });
 
-describe('ProcessamentoService', () => {
-    it('creates a processamento under a colheita and inherits its espécie', async () => {
-        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Zea mays' } as any);
-        const proc: any = await ProcessamentoService.create(vendedor.id, {
-            colheita_id: colheita.id, tipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
-        } as any);
-        expect(proc.colheita_id).toBe(colheita.id);
+describe('AtividadeService (fabricação)', () => {
+    it('creates a fabricação under a colheita and inherits its espécie', async () => {
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Zea mays' });
+        const proc: any = await AtividadeService.create(vendedor.id, {
+            tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
+        });
+        expect(proc.origem_id).toBe(colheita.id);
         expect(proc.especie_id).toBe(colheita.especie_id);
         expect(Number(proc.taxa_germinacao)).toBe(88);
         expect(proc.visibility).toBe('private');
+        expect(proc.rotulo).toBe('Fabricação (secagem)');
     });
 
-    it('lists processamentos by colheita and rejects an out-of-range germination rate', async () => {
-        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Phaseolus vulgaris' } as any);
-        const proc: any = await ProcessamentoService.create(vendedor.id, { colheita_id: colheita.id, tipo: 'limpeza' } as any);
-        const list = await ProcessamentoService.listByColheita(vendedor.id, colheita.id);
+    it('lists derivadas of a colheita and rejects an out-of-range germination rate', async () => {
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Phaseolus vulgaris' });
+        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'limpeza' });
+        const list = await AtividadeService.listDerivadas(vendedor.id, colheita.id);
         expect(list.some((x: any) => x.id === proc.id)).toBe(true);
-        await expect(ProcessamentoService.create(vendedor.id, {
-            colheita_id: colheita.id, taxa_germinacao: 150,
-        } as any)).rejects.toThrow();
+        await expect(AtividadeService.create(vendedor.id, {
+            tipo: 'fabricacao', origem_id: colheita.id, taxa_germinacao: 150,
+        })).rejects.toThrow();
+        await expect(AtividadeService.create(vendedor.id, { tipo: 'outro' as any })).rejects.toThrow();
     });
 
-    it('soft-deletes a processamento (drops it from listByColheita)', async () => {
-        const colheita: any = await ColheitaService.create(vendedor.id, { especie_nome_cientifico: 'Daucus carota' } as any);
-        const proc: any = await ProcessamentoService.create(vendedor.id, { colheita_id: colheita.id, tipo: 'tratamento' } as any);
-        await ProcessamentoService.remove(proc.id, vendedor.id);
-        const list = await ProcessamentoService.listByColheita(vendedor.id, colheita.id);
+    it('soft-deletes a fabricação (drops it from listDerivadas) and patches fields', async () => {
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Daucus carota' });
+        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'tratamento' });
+        const patched: any = await AtividadeService.update(proc.id, vendedor.id, { lote: 'B2', quantidade: '3.5' });
+        expect(patched.lote).toBe('B2');
+        expect(Number(patched.quantidade)).toBe(3.5);
+        await AtividadeService.remove(proc.id, vendedor.id);
+        const list = await AtividadeService.listDerivadas(vendedor.id, colheita.id);
         expect(list.some((x: any) => x.id === proc.id)).toBe(false);
+        await AtividadeService.restore(proc.id, vendedor.id);
+        expect((await AtividadeService.listDerivadas(vendedor.id, colheita.id)).some((x: any) => x.id === proc.id)).toBe(true);
     });
 });
 

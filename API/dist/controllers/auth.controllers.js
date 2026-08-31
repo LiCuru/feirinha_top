@@ -36,7 +36,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.register = void 0;
+exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.resendVerification = exports.register = void 0;
+const userProfileService_1 = require("../services/user/userProfileService");
 const userService_1 = require("../services/user/userService");
 const passwordService_1 = require("../services/auth/passwordService");
 const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
@@ -194,12 +195,11 @@ const register = async (req, res) => {
         }
         const user = await userService_1.UserService.createUser({ email, senha });
         // Generate verification token and send email
-        const token = (0, emailVerificationService_1.createEmailVerifyToken)(user.id);
-        const frontendBase = (process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com').replace(/\/+$/, '');
-        const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
-        await (0, emailService_1.sendVerificationEmail)(user.email, verifyUrl);
+        await enviarVerificacao(user.id, user.email);
         res.status(201).json({
-            message: 'Usuário registrado com sucesso. Verifique seu email para ativar sua conta.'
+            message: user.recadastro
+                ? 'Esse e-mail já tinha um cadastro sem verificação. Enviamos um link novo — confira a caixa de entrada (e o spam).'
+                : 'Usuário registrado com sucesso. Verifique seu email para ativar sua conta.',
         });
     }
     catch (error) {
@@ -207,6 +207,47 @@ const register = async (req, res) => {
     }
 };
 exports.register = register;
+/** Gera o token (24 h) e manda o e-mail de verificação. */
+async function enviarVerificacao(userId, email) {
+    const token = (0, emailVerificationService_1.createEmailVerifyToken)(userId);
+    const frontendBase = (process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com').replace(/\/+$/, '');
+    const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
+    await (0, emailService_1.sendVerificationEmail)(email, verifyUrl);
+}
+/**
+ * Reenvio do e-mail de verificação — a saída para quem perdeu o link de 24 h.
+ * POST /auth/resend-verification { email }
+ * Resposta sempre igual (200, mesma frase), exista ou não o e-mail, esteja ou
+ * não verificado: não revela cadastro. Só envia de fato quando há conta não
+ * verificada. Limitado por IP (3/h) e por e-mail (1 a cada 2 min).
+ */
+const ultimoReenvio = new Map();
+const resendVerification = async (req, res) => {
+    try {
+        const email = String(req.body?.email ?? '').trim().toLowerCase();
+        const resposta = { message: 'Se esse e-mail tiver um cadastro aguardando verificação, enviamos um link novo. Confira a caixa de entrada e o spam.' };
+        if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+            res.status(200).json(resposta);
+            return;
+        }
+        const agora = Date.now();
+        if ((ultimoReenvio.get(email) ?? 0) > agora - 2 * 60000) {
+            res.status(200).json(resposta);
+            return;
+        }
+        const user = await userService_1.UserService.findUnverifiedByEmail(email);
+        if (user) {
+            ultimoReenvio.set(email, agora);
+            await enviarVerificacao(user.id, user.email);
+            console.log(`[Auth] Verificação de e-mail reenviada: ${user.id}`);
+        }
+        res.status(200).json(resposta);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.resendVerification = resendVerification;
 /**
  * User login
  * POST /auth/login
@@ -300,7 +341,7 @@ const login = async (req, res) => {
                 requiresPasswordChange: result.requiresPasswordChange ?? false,
                 requiresTwoFactorSetup: result.requiresTwoFactorSetup ?? false,
                 sessionToken: result.sessionToken,
-                user: result.user,
+                user: { ...result.user, avatar_url: await userProfileService_1.UserProfileService.getCurrentAvatarUrl(String(result.user.id)).catch(() => null) },
                 isAdmin,
                 hasLegalAccess,
                 hasPlantaAdminAccess,
@@ -386,7 +427,9 @@ const getCurrentUser = async (req, res) => {
         }
         const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(req.user.id));
         const consentStatus = await termsService_1.TermsService.getUserConsentStatus(req.user.id);
-        res.status(200).json({ user: req.user, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus });
+        // Avatar atual (foto "on display") — o seletor de lente mostra a pessoa, não só a inicial.
+        const avatarUrl = await userProfileService_1.UserProfileService.getCurrentAvatarUrl(String(req.user.id)).catch(() => null);
+        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus });
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);

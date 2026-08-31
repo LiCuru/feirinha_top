@@ -1,10 +1,11 @@
 <template>
   <!--
-    Admin financeiro — comissão da plataforma. Rota gated por
-    requiresFinanceiro (grant financeiro/gerenciar); o backend revalida em
-    GET/PUT /auth/financeiro/comissao. Append-only: cada alteração vira uma
-    linha nova no histórico; vendas passadas nunca são reescritas (a divisão
-    é congelada em pagamento_pix.splits na compra).
+    Admin financeiro — caixa da plataforma. Rota gated por requiresFinanceiro
+    (grant financeiro/gerenciar); o backend revalida em /auth/financeiro/*.
+    D40 (2026-08-23): a feirinha NÃO retém comissão por venda — a receita é a
+    MENSALIDADE de quem vende (AdminAssinaturas). O que entra por venda vai
+    integralmente ao produtor (e ao grupo, na parte que o próprio grupo define
+    para si); esta tela só registra mensalidades e paga os repasses.
   -->
   <div class="financeiro-page">
     <Teleport to="#topmenu-actions-slot">
@@ -14,50 +15,19 @@
     </Teleport>
 
     <div class="container">
-      <n-card size="small" class="fin-card">
-        <h3 class="fin-subtitulo">Comissão da plataforma</h3>
+      <n-card size="small" class="fin-card fin-modelo">
+        <h3 class="fin-subtitulo">Como a plataforma se sustenta</h3>
         <p class="fin-explicacao">
-          Percentual que a plataforma retém de cada venda (sobre o subtotal dos
-          produtos — o frete fica fora e vai inteiro ao produtor). Numa venda
-          com marca de grupo, a comissão do grupo incide sobre o restante.
-          Alterações valem só para vendas novas.
+          A feirinha <strong>não cobra comissão sobre as vendas</strong>. Quem
+          vende paga uma <strong>mensalidade</strong> (Pix manual para a
+          plataforma), registrada logo abaixo. Numa venda, o valor dos produtos
+          vai inteiro ao produtor — numa venda com marca de grupo, o grupo
+          separa para si a parte que os próprios gestores do grupo definirem —
+          e o frete vai a quem organiza a entrega.
         </p>
-        <n-spin v-if="loading" />
-        <template v-else>
-          <n-space align="center" style="margin-bottom: 12px;">
-            <n-input-number
-              v-model:value="percentual"
-              :min="0"
-              :max="100"
-              :step="0.5"
-              :disabled="salvando"
-              style="width: 140px;"
-            >
-              <template #suffix>%</template>
-            </n-input-number>
-            <n-tag :type="fonte === 'tabela' ? 'success' : 'warning'" size="small">
-              {{ fonte === 'tabela' ? 'definido aqui' : 'fallback do servidor (env)' }}
-            </n-tag>
-            <n-button
-              type="primary"
-              :loading="salvando"
-              :disabled="percentual == null || percentual === atual"
-              @click="salvar"
-            >
-              Salvar
-            </n-button>
-          </n-space>
-
-          <h4 class="fin-subtitulo" v-if="historico.length">Histórico</h4>
-          <div v-for="(h, i) in historico" :key="i" class="fin-historico-linha">
-            <strong>{{ h.percentual_plataforma }}%</strong>
-            · {{ formatDate(h.alterado_em) }}
-            · por {{ h.alterado_por?.nome ?? h.alterado_por?.username_slug ?? '—' }}
-          </div>
-        </template>
       </n-card>
 
-      <!-- ══════════════ ASSINATURAS (D35) ══════════════ -->
+      <!-- ══════════════ ASSINATURAS (D35/D40) ══════════════ -->
       <AdminAssinaturas />
 
       <!-- ══════════════ REPASSES ══════════════ -->
@@ -65,8 +35,12 @@
         <h3 class="fin-subtitulo">
           Repasses aos vendedores
           <n-tag v-if="repSimulado" type="warning" size="tiny" style="margin-left: 6px;">modo simulado</n-tag>
+          <n-button size="tiny" tertiary style="margin-left: auto;" :loading="repLoading" data-test="rep-recarregar" @click="carregarRepasses">Recarregar</n-button>
         </h3>
         <p class="fin-explicacao">
+          O que o comprador pagou é repassado <strong>por inteiro</strong> —
+          produtos ao produtor, frete a quem entrega, e a parte do grupo (se o
+          grupo definiu uma) ao grupo; a plataforma não retém nada.
           Um pedido entra na fila quando está <strong>pago</strong>,
           <strong>entregue</strong> e a janela de arrependimento venceu
           (perecíveis liberam na entrega; pedidos com item não perecível
@@ -75,8 +49,18 @@
         </p>
         <n-spin v-if="repLoading" />
         <template v-else>
-          <n-empty v-if="repLiberados.length === 0" description="Nenhum repasse liberado no momento" style="margin-bottom: 10px;" />
-          <div v-for="r in repLiberados" :key="r.compra_id + r.favorecido_tipo + r.favorecido_id" class="rep-linha">
+          <!-- Totalizadores + filtro (B1): o admin vê o tamanho da fila antes da lista. -->
+          <div class="fin-totais" data-test="rep-totais">
+            <div class="fin-total"><span>Liberado</span><strong>{{ brl(totalLiberado) }}</strong><small>{{ repLiberados.length }} repasse(s)</small></div>
+            <div class="fin-total"><span>Aguardando CDC</span><strong>{{ brl(totalAguardando) }}</strong><small>{{ repAguardando.length }}</small></div>
+            <div class="fin-total"><span>Pago no período</span><strong>{{ brl(totalPagoPeriodo) }}</strong><small>{{ historicoFiltrado.length }}</small></div>
+          </div>
+          <div class="fin-filtros">
+            <n-input v-model:value="filtroTexto" size="small" clearable placeholder="Favorecido ou nº do pedido" style="max-width: 240px;" />
+            <n-date-picker v-model:value="filtroPeriodo" type="daterange" size="small" format="dd/MM/yyyy" clearable style="max-width: 280px;" />
+          </div>
+          <n-empty v-if="liberadosFiltrados.length === 0" description="Nenhum repasse liberado no momento" style="margin-bottom: 10px;" />
+          <div v-for="r in liberadosFiltrados" :key="r.compra_id + r.favorecido_tipo + r.favorecido_id" class="rep-linha">
             <div class="rep-info">
               <strong>{{ r.favorecido_nome ?? (r.favorecido_tipo === 'grupo' ? 'Grupo' : 'Produtor') }}</strong>
               <n-tag size="tiny" :type="r.favorecido_tipo === 'grupo' ? 'info' : 'default'">{{ r.favorecido_tipo }}</n-tag>
@@ -84,7 +68,8 @@
             </div>
             <div class="rep-meta">
               pedido {{ r.compra_id.slice(0, 8) }} · liberado {{ formatDate(String(r.liberado_em)) }}
-              · Pix: <code>{{ r.pix_key ?? 'sem chave!' }}</code>
+              · Pix: <code v-if="r.pix_key">{{ r.pix_key }}</code>
+              <n-tag v-else size="tiny" type="warning" data-test="sem-chave">favorecido sem chave Pix — só pagamento manual</n-tag>
             </div>
             <n-space size="small">
               <n-button
@@ -93,6 +78,7 @@
                 type="primary"
                 :loading="repPagando === r.compra_id + r.favorecido_tipo + r.favorecido_id"
                 :disabled="!r.pix_key"
+                :title="r.pix_key ? '' : 'Sem chave Pix cadastrada'"
                 @click="pagarRepasse(r, true)"
               >
                 💸 Pagar via Pix{{ repSimulado ? ' (simulado)' : '' }}
@@ -101,7 +87,8 @@
                 size="tiny"
                 tertiary
                 :loading="repPagando === r.compra_id + r.favorecido_tipo + r.favorecido_id"
-                @click="pagarRepasse(r, false)"
+                data-test="rep-manual"
+                @click="abrirPagamentoManual(r)"
               >
                 Marcar pago manualmente
               </n-button>
@@ -110,78 +97,49 @@
 
           <template v-if="repAguardando.length > 0">
             <h4 class="fin-subtitulo" style="margin-top: 12px;">Aguardando janela do CDC</h4>
-            <div v-for="r in repAguardando" :key="'w' + r.compra_id + r.favorecido_tipo + r.favorecido_id" class="fin-historico-linha">
+            <div v-for="r in aguardandoFiltrados" :key="'w' + r.compra_id + r.favorecido_tipo + r.favorecido_id" class="fin-historico-linha">
               {{ r.favorecido_nome ?? r.favorecido_tipo }} · {{ brl(r.valor) }}
               · libera {{ formatDate(String(r.liberado_em)) }}
             </div>
           </template>
 
-          <template v-if="repHistorico.length > 0">
+          <template v-if="historicoFiltrado.length > 0">
             <h4 class="fin-subtitulo" style="margin-top: 12px;">Repasses executados</h4>
-            <div v-for="h in repHistorico" :key="h.id" class="fin-historico-linha">
+            <div v-for="h in historicoFiltrado" :key="h.id" class="fin-historico-linha">
               {{ h.favorecido }} · {{ brl(h.valor ?? 0) }} · {{ metodoLabel(h.metodo) }}
               · {{ formatDate(String(h.pago_em)) }} · por {{ h.pago_por ?? '—' }}
+              <span v-if="h.e2e_id"> · E2E <code>{{ h.e2e_id }}</code></span>
             </div>
           </template>
         </template>
       </n-card>
+
+      <!-- Pagamento manual: E2E (opcional) + observação, para o histórico ter rastro. -->
+      <n-modal v-model:show="showManual" preset="card" title="Registrar repasse pago por fora" style="width: 92vw; max-width: 460px;">
+        <p class="fin-explicacao" v-if="manualAlvo">
+          {{ manualAlvo.favorecido_nome ?? manualAlvo.favorecido_tipo }} · {{ brl(manualAlvo.valor) }} · pedido {{ manualAlvo.compra_id.slice(0, 8) }}
+        </p>
+        <n-input v-model:value="manualE2e" placeholder="E2E do Pix (opcional, ex.: E1234…)" :maxlength="64" style="margin-bottom: 8px;" />
+        <n-input v-model:value="manualObs" type="textarea" :rows="3" :maxlength="500" show-count placeholder="Observação (como/quando foi pago)" />
+        <n-space justify="end" style="margin-top: 12px;">
+          <n-button @click="showManual = false">Cancelar</n-button>
+          <n-button type="primary" :loading="!!repPagando" data-test="rep-manual-confirmar" @click="confirmarPagamentoManual">Registrar como pago</n-button>
+        </n-space>
+      </n-modal>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import AdminAssinaturas from '../components/AdminAssinaturas.vue'
 
-interface HistoricoLinha {
-  percentual_plataforma: number
-  alterado_em: string
-  alterado_por: { nome: string | null; username_slug: string | null } | null
-}
-
 const message = useMessage()
-const loading = ref(true)
-const salvando = ref(false)
-const percentual = ref<number | null>(0)
-const atual = ref<number>(0)
-const fonte = ref<'tabela' | 'env'>('env')
-const historico = ref<HistoricoLinha[]>([])
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('pt-BR')
-}
-
-function aplicar(data: any) {
-  atual.value = Number(data.percentual_plataforma ?? 0)
-  percentual.value = atual.value
-  fonte.value = data.fonte === 'tabela' ? 'tabela' : 'env'
-  historico.value = Array.isArray(data.historico) ? data.historico : []
-}
-
-async function carregar() {
-  loading.value = true
-  try {
-    const r = await api.get('/auth/financeiro/comissao')
-    if (r.ok) aplicar(await r.json())
-    else if (r.status === 403) message.error('Você não tem acesso ao financeiro')
-    else message.error('Falha ao carregar a comissão')
-  } catch { message.error('Erro de conexão') }
-  finally { loading.value = false }
-}
-
-async function salvar() {
-  if (percentual.value == null) return
-  salvando.value = true
-  try {
-    const r = await api.put('/auth/financeiro/comissao', { percentual_plataforma: percentual.value })
-    const data = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(data?.error ?? 'Falha ao salvar'); return }
-    aplicar(data)
-    message.success('Comissão da plataforma atualizada')
-  } catch { message.error('Erro de conexão') }
-  finally { salvando.value = false }
 }
 
 // ── Repasses ────────────────────────────────────────────────────────────────
@@ -208,6 +166,41 @@ const repEnvioAutomatico = ref(false)
 const repSimulado = ref(false)
 const repPagando = ref<string | null>(null)
 
+// ── Filtros / totais (B1) ──
+const filtroTexto = ref('')
+const filtroPeriodo = ref<[number, number] | null>(null)
+function bate(texto: string, ...campos: Array<string | null | undefined>): boolean {
+  const q = texto.trim().toLowerCase()
+  if (!q) return true
+  return campos.some((c) => (c ?? '').toLowerCase().includes(q))
+}
+function noPeriodo(iso: string | null | undefined): boolean {
+  if (!filtroPeriodo.value || !iso) return true
+  const t = new Date(iso).getTime()
+  const [a, b] = filtroPeriodo.value
+  return t >= a && t <= b + 86_399_999
+}
+const liberadosFiltrados = computed(() => repLiberados.value.filter((r) => bate(filtroTexto.value, r.favorecido_nome, r.compra_id)))
+const aguardandoFiltrados = computed(() => repAguardando.value.filter((r) => bate(filtroTexto.value, r.favorecido_nome, r.compra_id)))
+const historicoFiltrado = computed(() => repHistorico.value.filter((h) => bate(filtroTexto.value, h.favorecido, h.compra_id) && noPeriodo(h.pago_em)))
+const totalLiberado = computed(() => repLiberados.value.reduce((s, r) => s + Number(r.valor), 0))
+const totalAguardando = computed(() => repAguardando.value.reduce((s, r) => s + Number(r.valor), 0))
+const totalPagoPeriodo = computed(() => historicoFiltrado.value.reduce((s, h) => s + Number(h.valor ?? 0), 0))
+
+// ── Pagamento manual com E2E/observação ──
+const showManual = ref(false)
+const manualAlvo = ref<RepItem | null>(null)
+const manualE2e = ref('')
+const manualObs = ref('')
+function abrirPagamentoManual(r: RepItem) {
+  manualAlvo.value = r; manualE2e.value = ''; manualObs.value = ''; showManual.value = true
+}
+async function confirmarPagamentoManual() {
+  if (!manualAlvo.value) return
+  const ok = await pagarRepasse(manualAlvo.value, false, { e2e_id: manualE2e.value.trim() || null, observacao: manualObs.value.trim() || null })
+  if (ok) showManual.value = false
+}
+
 function brl(v: number): string {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
@@ -228,12 +221,13 @@ async function carregarRepasses() {
       repHistorico.value = d.historico ?? []
       repEnvioAutomatico.value = d.envio_automatico === true
       repSimulado.value = d.simulado === true
-    } else if (r.status !== 403) message.error('Falha ao carregar repasses')
-  } catch { message.error('Erro de conexão') }
+    } else if (r.status === 403) message.error('Você não tem acesso ao financeiro')
+    else message.error('Falha ao carregar repasses')
+  } catch (e: any) { message.error(`Erro de conexão${e?.message ? ` — ${e.message}` : ''}`) }
   finally { repLoading.value = false }
 }
 
-async function pagarRepasse(r: RepItem, automatico: boolean) {
+async function pagarRepasse(r: RepItem, automatico: boolean, extra: { e2e_id?: string | null; observacao?: string | null } = {}): Promise<boolean> {
   repPagando.value = r.compra_id + r.favorecido_tipo + r.favorecido_id
   try {
     // favorecido_id desambigua o produtor numa compra de grupo com VÁRIOS
@@ -243,16 +237,22 @@ async function pagarRepasse(r: RepItem, automatico: boolean) {
       favorecido_tipo: r.favorecido_tipo,
       favorecido_id: r.favorecido_id,
       automatico,
+      ...extra,
     })
     const data = await resp.json().catch(() => ({}))
-    if (!resp.ok) { message.error(data?.error ?? 'Falha ao pagar repasse'); return }
+    if (!resp.ok) {
+      // O código (EFI_ENVIO_DISABLED, EFI_CERT_MISSING…) diz o que falta no ambiente.
+      message.error(data?.code ? `${data.error ?? 'Falha ao pagar repasse'} (${data.code})` : (data?.error ?? 'Falha ao pagar repasse'))
+      return false
+    }
     message.success(automatico ? `Pix de ${brl(r.valor)} enviado` : 'Repasse registrado como pago')
     await carregarRepasses()
-  } catch { message.error('Erro de conexão') }
+    return true
+  } catch { message.error('Erro de conexão'); return false }
   finally { repPagando.value = null }
 }
 
-onMounted(() => { void carregar(); void carregarRepasses() })
+onMounted(() => { void carregarRepasses() })
 </script>
 
 <style scoped lang="sass">
@@ -273,6 +273,36 @@ $desktop: 1024px
 
 .fin-subtitulo
   margin: 0 0 6px
+  display: flex
+  align-items: center
+  gap: 6px
+
+.fin-totais
+  display: grid
+  grid-template-columns: repeat(3, 1fr)
+  gap: 8px
+  margin-bottom: 10px
+
+.fin-total
+  display: flex
+  flex-direction: column
+  padding: 8px
+  border-radius: 8px
+  background: rgba(128, 128, 128, 0.08)
+  span
+    font-size: 0.75rem
+    opacity: 0.7
+  strong
+    font-size: 1rem
+  small
+    font-size: 0.72rem
+    opacity: 0.6
+
+.fin-filtros
+  display: flex
+  gap: 8px
+  flex-wrap: wrap
+  margin-bottom: 10px
 
 .fin-explicacao
   font-size: 0.88rem

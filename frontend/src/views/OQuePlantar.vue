@@ -59,6 +59,18 @@
           <div v-if="temLocal" class="campo-hint">
             lat {{ lat!.toFixed(4) }}, lon {{ lon!.toFixed(4) }}
           </div>
+          <div class="campo-hint" style="margin-top: 6px;">ou escolha o município:</div>
+          <n-select
+            v-model:value="municipioIbge"
+            filterable
+            remote
+            clearable
+            :loading="municipioLoading"
+            :options="municipioOptions"
+            placeholder="Digite o nome do município"
+            data-test="municipio-select"
+            @search="buscarMunicipios"
+          />
         </div>
 
         <div class="campo">
@@ -75,7 +87,7 @@
           size="large"
           block
           :loading="loading"
-          :disabled="!temLocal"
+          :disabled="!temLocal && !municipioIbge"
           @click="buscar"
         >
           <template #icon>
@@ -200,6 +212,25 @@ const themeVars = useThemeVars()
 const dataTs = ref<number>(Date.now())
 const lat = ref<number | null>(null)
 const lon = ref<number | null>(null)
+// Alternativa ao GPS: o município (código IBGE) — o backend aceita
+// `municipio=` em vez de lat/lon.
+const municipioIbge = ref<string | null>(null)
+const municipioLoading = ref(false)
+const municipioOptions = ref<Array<{ label: string; value: string }>>([])
+let municipioTimer: ReturnType<typeof setTimeout> | null = null
+function buscarMunicipios(q: string) {
+  if (municipioTimer) clearTimeout(municipioTimer)
+  if (q.trim().length < 2) { municipioOptions.value = []; return }
+  municipioTimer = setTimeout(async () => {
+    municipioLoading.value = true
+    try {
+      const res = await api.get(`/auth/zarc/municipios?q=${encodeURIComponent(q.trim())}`)
+      const rows: Array<{ geocodigo: string; nome: string; uf: string }> = res.ok ? await res.json() : []
+      municipioOptions.value = rows.map((m) => ({ label: `${m.nome}/${m.uf}`, value: m.geocodigo }))
+    } catch { municipioOptions.value = [] }
+    finally { municipioLoading.value = false }
+  }, 250)
+}
 const soloTipo = ref<number | null>(null)
 const manejo = ref<string | null>(null)
 const geoLoading = ref(false)
@@ -281,8 +312,8 @@ function detectarLocalizacao() {
 }
 
 async function buscar() {
-  if (!temLocal.value) {
-    message.warning('Defina sua localização primeiro')
+  if (!temLocal.value && !municipioIbge.value) {
+    message.warning('Use sua localização ou escolha o município')
     return
   }
   loading.value = true
@@ -291,11 +322,10 @@ async function buscar() {
     day: '2-digit', month: '2-digit', year: 'numeric',
   })
   try {
-    const params = new URLSearchParams({
-      data: isoDate.value,
-      lat: String(lat.value),
-      lon: String(lon.value),
-    })
+    const params = new URLSearchParams({ data: isoDate.value })
+    // GPS tem prioridade (é mais preciso); sem ele, vai o município.
+    if (temLocal.value) { params.set('lat', String(lat.value)); params.set('lon', String(lon.value)) }
+    else params.set('municipio', municipioIbge.value as string)
     if (soloTipo.value != null) params.set('solo_tipo', String(soloTipo.value))
     if (manejo.value) params.set('manejo', manejo.value)
 
@@ -316,8 +346,8 @@ async function buscar() {
 
 // After the first search, changing the date (or the soil/manejo filters)
 // re-fetches automatically — so the list always reflects the chosen day.
-watch([dataTs, soloTipo, manejo], () => {
-  if (resultado.value && temLocal.value && !loading.value) buscar()
+watch([dataTs, soloTipo, manejo, municipioIbge], () => {
+  if (resultado.value && (temLocal.value || municipioIbge.value) && !loading.value) buscar()
 })
 
 function goBack() {

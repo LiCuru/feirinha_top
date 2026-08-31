@@ -93,6 +93,23 @@ const semAcessoFinanceiro = computed(() => !!grupoContexto.value && permissoesPr
 
 const pendencias = ref<Pendencia[]>([])
 const lotes = ref<Lote[]>([])
+// ── Resumo do topo (lente do grupo) ─────────────────────────────────────────
+/** O que o grupo ainda deve no recorte: soma das pendências não pagas. */
+const valorPendente = computed(() => Math.round(pendencias.value.reduce((s, p) => s + p.total, 0) * 100) / 100)
+/** Um lote "tem comprovante" quando existe ao menos um não recusado. */
+function temComprovanteValido(l: Lote): boolean {
+  return l.comprovantes.some((c) => !c.rejeitado_em)
+}
+/** Membros ainda sem comprovante nas mãos: pendência não paga, ou lote pago
+ *  e não confirmado cujo(s) comprovante(s) faltam ou foram recusados. */
+const membrosAguardandoComprovante = computed(() => {
+  const ids = new Set<string>()
+  for (const p of pendencias.value) ids.add(p.produtor_id)
+  for (const l of lotes.value) {
+    if (!l.confirmado_em && !temComprovanteValido(l) && l.produtor?.id) ids.add(l.produtor.id)
+  }
+  return ids.size
+})
 const carregando = ref(false)
 const semAcesso = ref(false)
 const enviando = ref<string | null>(null)     // produtor_id (pendência) ou lote_id
@@ -113,9 +130,12 @@ function nomeComprador(c: { nome: string | null } | null): string {
 // Enviado ao servidor como epoch em ms, que é o que os seletores produzem —
 // assim o total e o Pix do lote saem do mesmo recorte que está na tela.
 type PeriodoPreset = '7' | '30' | 'all' | 'custom'
-const periodoPreset = ref<PeriodoPreset>('all')
-const periodoDe = ref<number | null>(null)
-const periodoAte = ref<number | null>(null)
+// Default: os últimos 7 dias já selecionados — 'Tudo' continua a um toque.
+const periodoPreset = ref<PeriodoPreset>('7')
+const _fim7 = new Date(); _fim7.setHours(0, 0, 0, 0)
+const _ini7 = new Date(); _ini7.setHours(0, 0, 0, 0); _ini7.setDate(_ini7.getDate() - 6)
+const periodoDe = ref<number | null>(_ini7.getTime())
+const periodoAte = ref<number | null>(_fim7.getTime())
 const DIA_MS = 24 * 60 * 60 * 1000
 
 function aplicarPeriodo(p: 7 | 30 | 'all') {
@@ -378,6 +398,16 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
               @update:value="onPeriodoManual"
             />
           </div>
+        </div>
+
+        <!-- Resumo do recorte, logo abaixo do filtro: quanto o grupo ainda
+             deve (pendências não pagas) e quantos membros seguem sem um
+             comprovante válido nas mãos (pendência sem pagamento, ou lote
+             pago sem comprovante / só com comprovante recusado). -->
+        <div v-if="!carregando && !semAcesso && !semAcessoFinanceiro" class="repasse-resumo-topo">
+          <span><strong>{{ formatBRL(valorPendente) }}</strong> pendente</span>
+          <span class="resumo-sep">·</span>
+          <span><strong>{{ membrosAguardandoComprovante }}</strong> membro{{ membrosAguardandoComprovante === 1 ? '' : 's' }} aguardando comprovante</span>
         </div>
 
         <n-spin v-if="carregando" size="small" />
@@ -653,7 +683,10 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 @media (min-width: 900px) { .container { width: 45rem; margin: auto; } }
 
 /* Filtro de período — mesmo idioma do histórico de entregas em Mercado. */
-.hist-filtro { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 18px; }
+.hist-filtro { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.repasse-resumo-topo { display: flex; justify-content: center; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 0.9rem; opacity: 0.9; margin: 0 0 14px; }
+.repasse-resumo-topo strong { font-size: 1.05rem; }
+.resumo-sep { opacity: 0.5; }
 .filtro-presets { display: flex; gap: 8px; justify-content: space-around; }
 .filtro-datas { display: flex; align-items: center; gap: 8px; }
 .filtro-sep { opacity: 0.6; }

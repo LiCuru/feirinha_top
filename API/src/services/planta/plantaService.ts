@@ -537,23 +537,24 @@ export class PlantaService {
                 creator: { select: userProfileSelect },
             },
         },
-        // Inline plantios for the list view. Capped at 10 to bound payload size.
-        // Most-recent first by data_plantio (falling back to created_at).
-        // Soft-deleted plantios are hidden here — the recovery view fetches them
-        // separately via /auth/plantas/:plantaId/plantios/deleted.
-        plantios: {
+        // Inline atividades (plantio/colheita/fabricação) for the list view.
+        // Capped at 10 to bound payload size; newest first by data. Soft-deleted
+        // ones are hidden — the recovery view uses /auth/plantas/:id/atividades/deleted.
+        atividades: {
             where: { deleted: false },
-            orderBy: [{ data_plantio: 'desc' as const }, { created_at: 'desc' as const }],
+            orderBy: [{ data: { sort: 'desc' as const, nulls: 'last' as const } }, { created_at: 'desc' as const }],
             take: 10,
             select: {
                 id: true,
-                data_plantio: true,
+                tipo: true,
+                subtipo: true,
+                data: true,
                 descricao: true,
                 visibility: true,
                 denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
                 created_at: true,
                 creator: { select: userProfileSelect },
-                plantio_imagens: {
+                imagens: {
                     where: { deleted: false },
                     orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
                     take: 1,
@@ -595,15 +596,17 @@ export class PlantaService {
             principal: pi.principal,
             creator:   toUserProfile(pi.creator),
         })).filter((i: any) => i.url),
-        plantios: (p.plantios ?? []).map((pl: any) => ({
+        atividades: (p.atividades ?? []).map((pl: any) => ({
             id: pl.id,
-            data_plantio: pl.data_plantio,
+            tipo: pl.tipo,
+            subtipo: pl.subtipo ?? null,
+            data: pl.data,
             descricao: pl.descricao,
             visibility: pl.visibility,
             public: pl.visibility === 'super_public', // back-compat
             denounced: (pl.denuncias?.length ?? 0) > 0,
             created_at: pl.created_at,
-            imagem_url: pl.plantio_imagens[0]?.imagem?.imagem_url ?? null,
+            imagem_url: pl.imagens[0]?.imagem?.imagem_url ?? null,
             creator: toUserProfile(pl.creator),
         })),
     });

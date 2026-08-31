@@ -33,11 +33,11 @@ const PENDENTE = { ...base, exigida: true, motivo: 'perfil', mensagem: 'Anexe a 
 const ANEXADA = { ...base, vendedor_perfil_fiscal: 'obrigado_sempre', exigida: true, anexada: true, chave: chaveValida(), modelo: '55', anexada_em: '2026-08-22T12:00:00Z' }
 const MEI_PODE_PEDIR = { ...base, vendedor_perfil_fiscal: 'mei_dispensado_pf', pode_solicitar: true }
 
-function mk(dto: any, papel: 'vendedor' | 'comprador') {
+function mk(dto: any, papel: 'vendedor' | 'comprador', formAberto = false) {
     const Host = defineComponent({
         components: { NMessageProvider, NotaFiscalBloco },
-        template: '<n-message-provider><nota-fiscal-bloco compra-id="c1" :dto="dto" :papel="papel" /></n-message-provider>',
-        data: () => ({ dto, papel }),
+        template: '<n-message-provider><nota-fiscal-bloco compra-id="c1" :dto="dto" :papel="papel" :form-aberto="formAberto" /></n-message-provider>',
+        data: () => ({ dto, papel, formAberto }),
     })
     return mount(Host, { global: { plugins: [naive], stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
 }
@@ -56,14 +56,20 @@ describe('chaveNfe (DV local)', () => {
 })
 
 describe('NotaFiscalBloco — vendedor', () => {
-    it('não exigida: tag + form de anexar (o vendedor pode anexar mesmo assim)', () => {
-        const w = mk(NAO_EXIGIDA, 'vendedor')
-        expect(w.text()).toContain('não exigida')
-        expect(w.text()).toContain('Anexar chave')
+    it('form atrás da prop formAberto (checkbox "Nota fiscal" mora na fileira do workflow do card)', () => {
+        // Fechado por padrão — inclusive quando exigida: o estado fica à vista,
+        // o form espera o checkbox do chamador.
+        expect(mk(NAO_EXIGIDA, 'vendedor').text()).not.toContain('Anexar chave')
+        const w2 = mk(PENDENTE, 'vendedor')
+        expect(w2.text()).toContain('pendente')
+        expect(w2.text()).not.toContain('Anexar chave')
+        // Aberto pela prop.
+        expect(mk(NAO_EXIGIDA, 'vendedor', true).text()).toContain('Anexar chave')
+        expect(mk(PENDENTE, 'vendedor', true).text()).toContain('Anexar chave')
     })
     it('pendente: aviso com a mensagem; chave inválida bloqueia; chave válida faz POST', async () => {
         apiMock.post.mockResolvedValue({ ok: true, json: async () => ({ id: 'c1', nota_fiscal: ANEXADA }) })
-        const w = mk(PENDENTE, 'vendedor')
+        const w = mk(PENDENTE, 'vendedor', true)
         expect(w.text()).toContain('pendente')
         expect(w.text()).toContain('antes de marcar como entregue')
         const input = w.find('input.n-input__input-el')
@@ -78,12 +84,13 @@ describe('NotaFiscalBloco — vendedor', () => {
         expect(apiMock.post).toHaveBeenCalledWith('/auth/compras/c1/nota-fiscal', { chave: chaveValida() })
         expect(w.emitted()).toBeTruthy()
     })
-    it('anexada: chave formatada em grupos, copiar, trocar', () => {
+    it('anexada: chave formatada em grupos, copiar; trocar só com o form aberto', () => {
         const w = mk(ANEXADA, 'vendedor')
         expect(w.text()).toContain('anexada')
         expect(w.text()).toContain(chaveValida().slice(0, 4) + ' ' + chaveValida().slice(4, 8))
         expect(w.text()).toContain('copiar')
-        expect(w.text()).toContain('Trocar chave')
+        expect(w.text()).not.toContain('Trocar chave')
+        expect(mk(ANEXADA, 'vendedor', true).text()).toContain('Trocar chave')
     })
 })
 
@@ -106,7 +113,25 @@ describe('NotaFiscalBloco — comprador', () => {
         expect(p.text()).toContain('pendente')
         expect(p.text()).not.toContain('Anexar chave')
         const a = mk({ ...ANEXADA, arquivo_url: '/auth/compras/c1/nota-fiscal/arquivo', tem_arquivo: true }, 'comprador')
-        expect(a.text()).toContain('ver arquivo')
+        expect(a.text()).toContain('baixar nota')
         expect(a.text()).not.toContain('Anexar chave')
+    })
+    it('baixar nota: fetch autenticado do arquivo → download via blob', async () => {
+        const criados: string[] = []
+        const origCreate = URL.createObjectURL
+        const origRevoke = URL.revokeObjectURL
+        URL.createObjectURL = ((b: Blob) => { criados.push(b.type); return 'blob:teste' }) as any
+        URL.revokeObjectURL = (() => undefined) as any
+        try {
+            apiMock.get.mockResolvedValue({ ok: true, blob: async () => new Blob(['%PDF'], { type: 'application/pdf' }) })
+            const w = mk({ ...ANEXADA, arquivo_url: '/auth/compras/c1/nota-fiscal/arquivo', tem_arquivo: true }, 'vendedor')
+            await w.find('[data-test="baixar-nota"]').trigger('click')
+            await flushPromises()
+            expect(apiMock.get).toHaveBeenCalledWith('/auth/compras/c1/nota-fiscal/arquivo')
+            expect(criados).toEqual(['application/pdf'])
+        } finally {
+            URL.createObjectURL = origCreate
+            URL.revokeObjectURL = origRevoke
+        }
     })
 })

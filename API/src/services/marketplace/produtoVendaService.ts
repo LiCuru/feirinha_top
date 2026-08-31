@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, fetchEntregaConfigs, resolveUnidadeId, decToNum, areaCobreDestino, municipioResolvivel, origemDoDono, LocalRef } from './marketplaceUtils';
@@ -7,9 +8,8 @@ import { AvaliacaoVendedorService } from './avaliacaoVendedorService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from './vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from './grupoVendedorAutorizacaoService';
-import { PlantioService } from '../plantio/plantioService';
-import { ColheitaService } from '../colheita/colheitaService';
-import { ProcessamentoService } from '../processamento/processamentoService';
+import { AtividadeService } from '../atividade/atividadeService';
+import { rotuloAtividade } from '../atividade/atividadeRotulo';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { NotificacaoService } from './notificacaoService';
@@ -58,13 +58,11 @@ interface CreateProdutoInput {
     /** ids of already-uploaded `imagem` rows to link, in display order. */
     imagem_ids?: string[] | null;
     /**
-     * Optional provenance links. Each must be a plantio/colheita/processamento
-     * created by the seller; linking promotes the record to super_public so
-     * buyers can open it.
+     * Optional provenance link: an atividade (plantio/colheita/fabricação) the
+     * seller manages; linking promotes the record to super_public so buyers
+     * can open it.
      */
-    plantio_id?: string | null;
-    colheita_id?: string | null;
-    processamento_id?: string | null;
+    atividade_id?: string | null;
 }
 
 interface UpdateProdutoInput {
@@ -98,9 +96,7 @@ interface UpdateProdutoInput {
      * Provenance links. `undefined` leaves the current link untouched; a string
      * links (and promotes the record to super_public); `null` clears the link.
      */
-    plantio_id?: string | null;
-    colheita_id?: string | null;
-    processamento_id?: string | null;
+    atividade_id?: string | null;
 }
 
 /**
@@ -171,36 +167,14 @@ const listingSelect = {
     comprimento_cm: true,
     denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_at: true,
-    // Provenance links — id + date + species name so the card can render a
-    // readable "Ver plantio/colheita" label without a second query.
-    plantio_id: true,
-    colheita_id: true,
-    processamento_id: true,
-    plantio: {
+    // Provenance link — id + tipo + date + species name so the card can render
+    // a readable "Ver plantio/colheita/fabricação" label without a second query.
+    atividade_id: true,
+    atividade: {
         select: {
-            id: true, data_plantio: true, especie: { select: { nome_cientifico: true } },
-            plantio_imagens: {
-                where: { deleted: false },
-                orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
-                take: 1, select: { imagem: { select: { imagem_url: true } } },
-            },
-        },
-    },
-    colheita: {
-        select: {
-            id: true, data_colheita: true, especie: { select: { nome_cientifico: true } },
-            colheita_imagens: {
-                where: { deleted: false },
-                orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
-                take: 1, select: { imagem: { select: { imagem_url: true } } },
-            },
-        },
-    },
-    processamento: {
-        select: {
-            id: true, tipo: true, data_processamento: true, taxa_germinacao: true, lote: true,
+            id: true, tipo: true, subtipo: true, data: true, taxa_germinacao: true, lote: true,
             especie: { select: { nome_cientifico: true } },
-            processamento_imagens: {
+            imagens: {
                 where: { deleted: false },
                 orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
                 take: 1, select: { imagem: { select: { imagem_url: true } } },
@@ -298,33 +272,19 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         denunciado: (p.denuncias?.length ?? 0) > 0,
         especie_id: p.especie_id,
         variedade_id: p.variedade_id,
-        // Provenance links for the produto card / detail page.
-        plantio_id: p.plantio_id,
-        colheita_id: p.colheita_id,
-        plantio: p.plantio
+        // Provenance link for the produto card / detail page.
+        atividade_id: p.atividade_id,
+        atividade: p.atividade
             ? {
-                id: p.plantio.id, data_plantio: p.plantio.data_plantio,
-                especie_nome: p.plantio.especie?.nome_cientifico ?? null,
-                imagem_url: p.plantio.plantio_imagens?.[0]?.imagem?.imagem_url ?? null,
-            }
-            : null,
-        colheita: p.colheita
-            ? {
-                id: p.colheita.id, data_colheita: p.colheita.data_colheita,
-                especie_nome: p.colheita.especie?.nome_cientifico ?? null,
-                imagem_url: p.colheita.colheita_imagens?.[0]?.imagem?.imagem_url ?? null,
-            }
-            : null,
-        processamento_id: p.processamento_id,
-        processamento: p.processamento
-            ? {
-                id: p.processamento.id,
-                tipo: p.processamento.tipo,
-                data_processamento: p.processamento.data_processamento,
-                taxa_germinacao: p.processamento.taxa_germinacao,
-                lote: p.processamento.lote,
-                especie_nome: p.processamento.especie?.nome_cientifico ?? null,
-                imagem_url: p.processamento.processamento_imagens?.[0]?.imagem?.imagem_url ?? null,
+                id: p.atividade.id,
+                tipo: p.atividade.tipo,
+                subtipo: p.atividade.subtipo,
+                rotulo: rotuloAtividade(p.atividade.tipo, p.atividade.subtipo),
+                data: p.atividade.data,
+                taxa_germinacao: p.atividade.taxa_germinacao,
+                lote: p.atividade.lote,
+                especie_nome: p.atividade.especie?.nome_cientifico ?? null,
+                imagem_url: p.atividade.imagens?.[0]?.imagem?.imagem_url ?? null,
             }
             : null,
         created_at: p.created_at,
@@ -545,10 +505,8 @@ export class ProdutoVendaService {
         // Validate ownership of any provenance links and promote those records
         // to super_public (so buyers can open them) *before* the transaction —
         // setVisibility runs its own transaction and asserts ownership.
-        const plantioId = input.plantio_id || null;
-        const colheitaId = input.colheita_id || null;
-        const processamentoId = input.processamento_id || null;
-        await this.linkProvenance(userId, plantioId, colheitaId, processamentoId);
+        const atividadeId = input.atividade_id || null;
+        await this.linkProvenance(userId, atividadeId);
 
         // Resolve each variant's unidade label to its id ahead of the
         // transaction so the tx body stays short.
@@ -565,9 +523,7 @@ export class ProdutoVendaService {
                     grupo_vendedor_id: grupoId,
                     especie_id: input.especie_id || null,
                     variedade_id: input.variedade_id || null,
-                    plantio_id: plantioId,
-                    colheita_id: colheitaId,
-                    processamento_id: processamentoId,
+                    atividade_id: atividadeId,
                     ativo: true,
                     destaque: false,
                     semente_crioula: isSementeCrioula,
@@ -582,9 +538,7 @@ export class ProdutoVendaService {
                     comprimento_cm: input.comprimento_cm ?? null,
                     // History: creating with produção already linked stamps
                     // the creator as the linker.
-                    ...(plantioId || colheitaId || processamentoId
-                        ? { vinculado_por: userId, vinculado_em: new Date() }
-                        : {}),
+                    ...(atividadeId ? { vinculado_por: userId, vinculado_em: new Date() } : {}),
                 },
                 select: { id: true },
             });
@@ -867,9 +821,8 @@ export class ProdutoVendaService {
                 aprovado_em: true,
                 vinculado_por: true,
                 vinculado_em: true,
-                plantio_id: true,
-                colheita_id: true,
-                processamento_id: true,
+                atividade_id: true,
+                atividade: { select: { tipo: true } },
                 created_at: true,
                 titulos: { orderBy: { created_at: 'asc' }, select: { titulo: true, created_by: true, created_at: true } },
                 descricoes: { orderBy: { created_at: 'asc' }, select: { created_by: true, created_at: true } },
@@ -947,14 +900,9 @@ export class ProdutoVendaService {
             }
         }
         if (p.vinculado_em) {
-            const kinds = [
-                p.plantio_id ? 'plantio' : null,
-                p.colheita_id ? 'colheita' : null,
-                p.processamento_id ? 'processamento' : null,
-            ].filter(Boolean);
             eventos.push({
                 tipo: 'producao_vinculada',
-                detalhe: kinds.length ? kinds.join(', ') : null,
+                detalhe: p.atividade?.tipo ?? null,
                 usuario_id: p.vinculado_por,
                 em: p.vinculado_em,
             });
@@ -1034,6 +982,8 @@ export class ProdutoVendaService {
             grupoId = g.id;
         }
 
+        // Vendedor suspenso pela moderação: os anúncios dele saem da vitrine.
+        const suspensos = await UsuarioSuspensaoService.bannedSellerIds();
         const rowsAll = await prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
@@ -1047,6 +997,7 @@ export class ProdutoVendaService {
                 // storefront after approval; personal listings need none.
                 OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }],
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
+                ...(suspensos.length ? { OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] } : {}),
                 ...(grupoId ? { grupo_vendedor_id: grupoId } : {}),
                 ...(args.especieId ? { especie_id: args.especieId } : {}),
                 ...(args.unidade
@@ -1227,22 +1178,15 @@ export class ProdutoVendaService {
     }
 
     /**
-     * Validate that the seller owns the linked plantio/colheita and promote each
-     * to super_public so buyers viewing the listing can open the record
+     * Validate that the seller manages the linked atividade and promote it to
+     * super_public so buyers viewing the listing can open the record
      * (ResourceAuthService.canView only grants non-owners access to super_public).
-     * Reuses the setVisibility services, which assert ownership (ForbiddenError
-     * if the record isn't the seller's), write the visibility audit row, and are
-     * idempotent when the record is already super_public.
+     * Reuses AtividadeService.setVisibility, which asserts ownership
+     * (ForbiddenError if the record isn't the seller's), writes the visibility
+     * audit row, and is idempotent when already super_public.
      */
-    private static async linkProvenance(
-        userId: string,
-        plantioId?: string | null,
-        colheitaId?: string | null,
-        processamentoId?: string | null,
-    ): Promise<void> {
-        if (plantioId) await PlantioService.setVisibility(plantioId, userId, 'super_public');
-        if (colheitaId) await ColheitaService.setVisibility(colheitaId, userId, 'super_public');
-        if (processamentoId) await ProcessamentoService.setVisibility(processamentoId, userId, 'super_public');
+    private static async linkProvenance(userId: string, atividadeId?: string | null): Promise<void> {
+        if (atividadeId) await AtividadeService.setVisibility(atividadeId, userId, 'super_public');
     }
 
     /**
@@ -1257,17 +1201,9 @@ export class ProdutoVendaService {
         // links (promoting the record to super_public), `null` clears it.
         // Validate + promote outside the transaction (setVisibility owns its own).
         const linkPatch: Record<string, unknown> = {};
-        if (input.plantio_id !== undefined) {
-            await this.linkProvenance(userId, input.plantio_id || null, null);
-            linkPatch.plantio_id = input.plantio_id || null;
-        }
-        if (input.colheita_id !== undefined) {
-            await this.linkProvenance(userId, null, input.colheita_id || null);
-            linkPatch.colheita_id = input.colheita_id || null;
-        }
-        if (input.processamento_id !== undefined) {
-            await this.linkProvenance(userId, null, null, input.processamento_id || null);
-            linkPatch.processamento_id = input.processamento_id || null;
+        if (input.atividade_id !== undefined) {
+            await this.linkProvenance(userId, input.atividade_id || null);
+            linkPatch.atividade_id = input.atividade_id || null;
         }
 
         // Pre-edit snapshot: in-place patches (ativo/destaque, variant fields,
@@ -1277,7 +1213,7 @@ export class ProdutoVendaService {
             where: { id },
             select: {
                 ativo: true, destaque: true, aprovado_em: true,
-                plantio_id: true, colheita_id: true, processamento_id: true,
+                atividade_id: true,
                 enviavel_correios: true, peso_gramas: true,
             },
         });
@@ -1335,16 +1271,17 @@ export class ProdutoVendaService {
             // Unlinking clears the id and never stamps vinculado_em, so it was
             // previously invisible; linking is covered by the stamp but is
             // recorded here too so the log reads consistently going forward.
-            for (const [campo, rotulo] of [
-                ['plantio_id', 'plantio'], ['colheita_id', 'colheita'], ['processamento_id', 'processamento'],
-            ] as const) {
-                if (!(campo in linkPatch) || !antes) continue;
-                const novo = linkPatch[campo] ?? null;
-                const velho = antes[campo] ?? null;
-                if (novo === velho) continue;
-                await this.registrarEvento(
-                    tx, id, novo ? 'producao_vinculada' : 'producao_desvinculada', userId, rotulo,
-                );
+            if ('atividade_id' in linkPatch && antes) {
+                const novo = (linkPatch.atividade_id as string | null) ?? null;
+                const velho = antes.atividade_id ?? null;
+                if (novo !== velho) {
+                    const tipoNovo = novo
+                        ? (await tx.atividade.findUnique({ where: { id: novo }, select: { tipo: true } }))?.tipo ?? null
+                        : null;
+                    await this.registrarEvento(
+                        tx, id, novo ? 'producao_vinculada' : 'producao_desvinculada', userId, tipoNovo,
+                    );
+                }
             }
             if (grupoVendedorId && antes?.aprovado_em) {
                 await this.registrarEvento(tx, id, 'enviado_para_aprovacao', userId);

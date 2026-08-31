@@ -2,8 +2,10 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.GrupoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
+const fiscalService_1 = require("../fiscal/fiscalService");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
+const assinaturaService_1 = require("../marketplace/assinaturaService");
 const slugValidation_1 = require("../../utils/slugValidation");
 const horarioComercial_1 = require("../../utils/horarioComercial");
 const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
@@ -129,19 +131,40 @@ class GrupoService {
                     take: 1,
                     select: { nome: true },
                 },
+                // Logo do grupo — o seletor de lente mostra a imagem, não só a inicial.
+                grupo_imagens: {
+                    where: { deleted: false, imagem: { deleted: false } },
+                    orderBy: { created_at: 'desc' },
+                    take: 1,
+                    select: { imagem: { select: { imagem_url: true } } },
+                },
             },
         });
-        return grupos.map((g) => ({
-            id: g.id,
-            username_slug: g.username_slug,
-            cnpj: g.cnpj,
-            created_by: g.created_by,
-            created_at: g.created_at,
-            pix_key: g.pix_key,
-            pix_key_type: g.pix_key_type,
-            is_vendedor: g.is_vendedor,
-            nome: g.grupo_nomes[0]?.nome ?? null,
-            is_creator: g.created_by === usuarioId,
+        // Nível em `compras` e se pode editar o perfil do grupo: o seletor
+        // "Comprar como" do checkout precisa saber, por grupo, se a pessoa
+        // pode fechar pedido em nome dele (compras/gerenciar), só ver
+        // (visualizar) ou nada — sem uma chamada por grupo. Poucos grupos por
+        // pessoa; duas consultas por grupo é barato.
+        return Promise.all(grupos.map(async (g) => {
+            const gerenciar = await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'gerenciar');
+            const visualizar = gerenciar || await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'visualizar');
+            return {
+                id: g.id,
+                username_slug: g.username_slug,
+                cnpj: g.cnpj,
+                created_by: g.created_by,
+                created_at: g.created_at,
+                pix_key: g.pix_key,
+                pix_key_type: g.pix_key_type,
+                is_vendedor: g.is_vendedor,
+                nome: g.grupo_nomes[0]?.nome ?? null,
+                logo_url: g.grupo_imagens[0]?.imagem?.imagem_url ?? null,
+                is_creator: g.created_by === usuarioId,
+                compras_acesso: (gerenciar ? 'gerenciar' : visualizar ? 'visualizar' : null),
+                perfil_gerenciar: await grupoAuthService_1.GrupoAuthService.canManage(usuarioId, g.id),
+                // Mensalidade do grupo (D35): situação derivada + faixa pelos membros.
+                assinatura: await assinaturaService_1.AssinaturaService.resumoGrupo(g.id),
+            };
         }));
     }
     static async getById(grupoId, viewerId) {
@@ -161,6 +184,8 @@ class GrupoService {
                 envio_correios: true,
                 retirada_local: true,
                 is_vendedor: true,
+                perfil_fiscal: true,
+                perfil_fiscal_em: true,
                 perfil_publico: true,
                 horario_pedidos_inicio: true,
                 horario_pedidos_fim: true,
@@ -423,6 +448,9 @@ class GrupoService {
         }
         if (input.pix_key !== undefined) {
             data.pix_key = input.pix_key === null ? null : this.normalizePixKey(input.pix_key);
+            // Receber em nome do grupo exige o cadastro fiscal do grupo respondido.
+            if (data.pix_key)
+                await fiscalService_1.FiscalService.exigirCadastro({ grupoId });
         }
         if (input.pix_key_type !== undefined) {
             data.pix_key_type = input.pix_key_type === null ? null : this.normalizePixType(input.pix_key_type);
@@ -449,6 +477,9 @@ class GrupoService {
             data.entrega_local_valor = input.entrega_local_valor;
         }
         if (input.envio_correios !== undefined) {
+            // Correios exige emitir nota: cadastro respondido e perfil ≠ nao_contribuinte.
+            if (input.envio_correios)
+                await fiscalService_1.FiscalService.exigirPerfilParaCorreios({ grupoId });
             data.envio_correios = input.envio_correios;
         }
         if (input.retirada_local !== undefined) {

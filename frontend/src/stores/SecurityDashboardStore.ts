@@ -4,31 +4,9 @@ import { api } from '../utils/api'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export interface SystemOverview {
-  range: { start: string; end: string }
-  accounts: { total: number; newInPeriod: number; banned: number; deleted: number; twoFactorEnabled: number; twoFactorEnabledPct: number }
-  sessions: { activeSessions: number; revokedInPeriod: number; revocationBreakdown: Record<string, number>; trustedDeviceSessions: number }
-  loginAttempts: { total: number; successful: number; failed: number; failureRate: number; failureBreakdown: Record<string, number> }
-  twoFactorAttempts: { total: number; successful: number; failed: number; failureRate: number; failureBreakdown: Record<string, number> }
-  passwordResets: { total: number; successful: number; failed: number; failureRate: number }
-  lockouts: { total: number; activeRightNow: number; uniqueUsers: number }
-  suspiciousActivity: { total: number; uniqueDevices: number; uniqueSessionsAffected: number }
-  forbiddenDevices: { totalActive: number; forbiddenInPeriod: number; unforbiddenInPeriod: number }
-}
 
-export interface RiskUser {
-  usuarioId: string; email: string; riskScore: number
-  failedLogins: number; lockouts: number; suspiciousDeviceEvents: number
-  revokedSessions: number; failedTwoFactor: number
-}
 
-export interface DailyLoginStats { date: string; successful: number; failed: number; total: number }
-export interface DailySuspiciousStats { date: string; count: number; uniqueDevices: number }
 
-export interface SecurityRevokedSession {
-  sessionId: string; usuarioId: string; email: string
-  revokedAt: string; revokedReason: string | null; ipAddress: string | null; deviceType: string | null
-}
 
 export interface ActiveLockout {
   lockoutId: string; usuarioId: string; email: string
@@ -96,17 +74,24 @@ export interface TwoFactorStatusRow {
   email_2fa_enabled:  boolean
 }
 
+// One row of GET /admin/access/two-factor-history (mapHistoryRows in the API).
 export interface TwoFactorHistoryEntry {
   id: string
   kind: 'enabled' | 'required'
+  method: 'mobile' | 'email'
   usuario_id: string
-  email: string
-  nome: string | null
+  usuario_email: string
+  usuario_nome: string | null
   value: boolean
-  modified_by: string
-  modified_by_email: string
-  modified_by_nome: string | null
-  modified_at: string
+  activated_by: string | null
+  activated_at: string | null
+  activated_by_email: string | null
+  activated_by_nome: string | null
+  cancelled_by: string | null
+  cancelled_at: string | null
+  cancelled_by_email: string | null
+  cancelled_by_nome: string | null
+  changed_at: string | null
 }
 
 export interface SecurityAlert {
@@ -150,24 +135,26 @@ export interface ActivityLog {
   tableId: string | null
 }
 
+// Shape the API formats in ipBlock.controller (camelCase), for both
+// /admin/security/ip-blocks and /admin/security/ip-blocks/history.
 export interface IPBlock {
   id: string
-  ip_address: string
-  blocked_at: string
-  expires_at: string
+  ipAddress: string
+  blockedAt: string
+  expiresAt: string
   reason: string
-  risk_score: number | null
-  blocked_by: string | null
-  blocked_by_email: string | null
-  blocked_by_nome: string | null
-  auto_action_log_id: string | null
-  unblocked_at: string | null
-  unblocked_by: string | null
-  unblocked_by_email: string | null
-  unblocked_by_nome: string | null
-  unblock_reason: string | null
-  created_at: string
-  updated_at: string
+  riskScore: number | null
+  blockedBy: string | null
+  blockedByEmail: string | null
+  blockedByNome: string | null
+  autoActionLogId: string | null
+  unblockedAt: string | null
+  unblockedBy: string | null
+  unblockedByEmail: string | null
+  unblockedByNome: string | null
+  unblockReason: string | null
+  createdAt: string
+  updatedAt: string
 }
 
 export interface ActiveSession {
@@ -397,14 +384,9 @@ export interface ActiveGrant {
 // ─── Store ────────────────────────────────────────────────────────────────────
 
 export const useSecurityDashboardStore = defineStore('securityDashboard', () => {
-  const days = ref(30)
+  const days = ref(7)
 
   // Security info
-  const overview           = ref<SystemOverview | null>(null)
-  const riskUsers          = ref<RiskUser[]>([])
-  const loginTimeline      = ref<DailyLoginStats[]>([])
-  const suspiciousTimeline = ref<DailySuspiciousStats[]>([])
-  const revokedSessions    = ref<SecurityRevokedSession[]>([])
   const activeLockouts     = ref<ActiveLockout[]>([])
   const blacklistedDevices = ref<ForbiddenDevice[]>([])
 
@@ -448,7 +430,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     endpoint: '',
     tableName: '',
   })
-  const activityLogsDays = ref(1)
+  const activityLogsDays = ref(7)
 
   // Suspicious activity logs
   const suspiciousActivityLogs = ref<any[]>([])
@@ -492,20 +474,25 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
 
   // Reembolsos contestados (só leitura)
   const comprovantesRecusados = ref<ComprovanteRecusado[]>([])
-  const comprovantesRecusadosDays = ref(90)
+  const comprovantesRecusadosDays = ref(7)
   const comprovantesRecusadosLoading = ref(false)
+  const comprovantesRecusadosError = ref<string | null>(null)
   async function fetchComprovantesRecusados() {
     comprovantesRecusadosLoading.value = true
+    comprovantesRecusadosError.value = null
     try {
       const res = await api.get(`/admin/security/comprovantes-recusados?days=${comprovantesRecusadosDays.value}`)
       if (!res.ok) throw new Error(String(res.status))
       comprovantesRecusados.value = await res.json()
-    } catch (e) { console.error('[SecurityDashboardStore] comprovantesRecusados', e) }
+    } catch (e: any) {
+      comprovantesRecusadosError.value = e?.message ?? 'Falha ao carregar'
+      console.error('[SecurityDashboardStore] comprovantesRecusados', e)
+    }
     finally { comprovantesRecusadosLoading.value = false }
   }
 
   const reembolsosContestados = ref<ReembolsoContestado[]>([])
-  const reembolsosContestadosDays = ref(90)
+  const reembolsosContestadosDays = ref(7)
   const reembolsosContestadosLoading = ref(false)
   async function fetchReembolsosContestados() {
     reembolsosContestadosLoading.value = true
@@ -572,46 +559,6 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const error     = ref<string | null>(null)
 
   // ─── Security info fetches ─────────────────────────────────────────────────
-
-  async function fetchOverview() {
-    try {
-      const res = await api.get(`/admin/security/overview?days=${days.value}`)
-      if (!res.ok) throw new Error(await res.text())
-      overview.value = await res.json()
-    } catch (e: any) { error.value = e.message }
-  }
-
-  async function fetchRiskUsers() {
-    try {
-      const res = await api.get(`/admin/security/risk-users?days=${days.value}&limit=20`)
-      if (!res.ok) throw new Error(await res.text())
-      riskUsers.value = await res.json()
-    } catch (e: any) { error.value = e.message }
-  }
-
-  async function fetchLoginTimeline() {
-    try {
-      const res = await api.get(`/admin/security/login-timeline?days=${days.value}`)
-      if (!res.ok) throw new Error(await res.text())
-      loginTimeline.value = await res.json()
-    } catch (e: any) { error.value = e.message }
-  }
-
-  async function fetchSuspiciousTimeline() {
-    try {
-      const res = await api.get(`/admin/security/suspicious-timeline?days=${days.value}`)
-      if (!res.ok) throw new Error(await res.text())
-      suspiciousTimeline.value = await res.json()
-    } catch (e: any) { error.value = e.message }
-  }
-
-  async function fetchRevokedSessions() {
-    try {
-      const res = await api.get(`/admin/security/revoked-sessions?days=${days.value}&limit=50`)
-      if (!res.ok) throw new Error(await res.text())
-      revokedSessions.value = await res.json()
-    } catch (e: any) { error.value = e.message }
-  }
 
   async function fetchActiveLockouts() {
     try {
@@ -832,9 +779,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   async function fetchAllSecurityData() {
     loading.value = true
     error.value = null
-    // FE-09: the overview/metrics tab was removed; its data (overview, riskUsers,
-    // login/suspicious timelines, revoked sessions) is no longer rendered, so we
-    // no longer fetch it here — five wasted round-trips per mount removed.
+    // FE-09: a aba de visão geral saiu; as rotas e fetchers dela foram
+    // removidos junto (overview/risk-users/timelines/revoked-sessions).
     await Promise.all([
       fetchActiveLockouts(),
       fetchBlacklistedDevices(),
@@ -1258,8 +1204,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
 
   return {
     days,
-    overview, riskUsers, loginTimeline, suspiciousTimeline,
-    revokedSessions, activeLockouts, blacklistedDevices,
+    activeLockouts, blacklistedDevices, fetchActiveLockouts, fetchBlacklistedDevices,
     deviceDetail, deviceDetailLoading, fetchDeviceDetail,
     twoFactorAttempts, suspiciousActivities,
     activityLogs, activityLogsFilter, activityLogsDays, fetchActivityLogs,
@@ -1270,7 +1215,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     fetchAutoActionTypeSuggestions,
     ipBlocks, ipBlocksFilter, fetchIPBlocks,
     reembolsosContestados, reembolsosContestadosDays, reembolsosContestadosLoading, fetchReembolsosContestados,
-    comprovantesRecusados, comprovantesRecusadosDays, comprovantesRecusadosLoading, fetchComprovantesRecusados,
+    comprovantesRecusados, comprovantesRecusadosDays, comprovantesRecusadosLoading, comprovantesRecusadosError, fetchComprovantesRecusados,
     ipBlockHistory, ipBlockHistoryTotal, fetchIPBlockHistory,
     deviceDetailView, deviceDetailViewLoading, deviceDetailViewError, deviceDetailViewSearchId, fetchDeviceDetailView,
     userDetail, userDetailLoading, fetchUserDetail,

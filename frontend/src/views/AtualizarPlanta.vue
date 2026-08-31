@@ -216,8 +216,8 @@
                                     </div>
                                     <div style="flex: 1; min-width: 160px;">
                                         <n-text strong>
-                                            {{ pl.data_plantio
-                                                ? new Date(pl.data_plantio).toLocaleDateString('pt-BR', { dateStyle: 'medium', timeZone: 'UTC' })
+                                            {{ pl.data
+                                                ? new Date(pl.data).toLocaleDateString('pt-BR', { dateStyle: 'medium', timeZone: 'UTC' })
                                                 : 'Data não informada' }}
                                         </n-text>
                                         <n-tag
@@ -300,7 +300,7 @@
                             @change="onPlantioFileSelected"
                         />
                         <div v-if="plantioFiles.length > 0" class="multi-photo-preview">
-                            <div v-for="(f, i) in plantioFiles" :key="i" class="multi-photo-thumb">
+                            <div v-for="(_f, i) in plantioFiles" :key="i" class="multi-photo-thumb">
                                 <img :src="plantioFilePreviews[i]" alt="Pré-visualização" />
                                 <n-button
                                     circle
@@ -690,9 +690,13 @@ function goBack() {
 }
 
 // ── Plantios (Stage 2) ──────────────────────────────────────────────────────
+// Plantios are `atividade` rows of tipo 'plantio' hanging off this planta
+// (GET /auth/plantas/:id/atividades?tipo=plantio). The other tipos (colheita,
+// fabricação) are managed from Minha produção.
 interface PlantioListItem {
   id: string
-  data_plantio: string | null
+  tipo?: 'plantio'
+  data: string | null
   descricao: string | null
   public: boolean
   denounced: boolean
@@ -715,7 +719,7 @@ const plantioFilePreviews    = ref<string[]>([])
 async function loadPlantios() {
   plantiosLoading.value = true
   try {
-    const res = await api.get(`/auth/plantas/${plantaId.value}/plantios`)
+    const res = await api.get(`/auth/plantas/${plantaId.value}/atividades?tipo=plantio`)
     if (res.ok) plantios.value = await res.json()
   } catch {
     /* silent */
@@ -734,6 +738,7 @@ function onPlantioFileSelected(e: Event) {
   if (!picked || picked.length === 0) return
   for (let i = 0; i < picked.length; i++) {
     const f = picked[i]
+    if (!f) continue
     if (f.size > 3 * 1024 * 1024) {
       message.warning(`"${f.name}" foi ignorada (máximo 3MB)`)
       continue
@@ -814,17 +819,17 @@ async function handleCreatePlantio() {
       return
     }
 
-    const body: Record<string, unknown> = { planta_ou_semente_id: plantaId.value }
+    const body: Record<string, unknown> = { tipo: 'plantio', planta_ou_semente_id: plantaId.value }
     if (plantioForm.value.data) {
       // n-date-picker yields an epoch at local midnight — build YYYY-MM-DD from
       // LOCAL components; toISOString() (UTC) can shift the calendar day.
       const d = new Date(plantioForm.value.data)
-      body.data_plantio = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      body.data = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     }
     if (plantioForm.value.descricao.trim()) body.descricao = plantioForm.value.descricao.trim()
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
 
-    const res = await api.post('/auth/plantios', body)
+    const res = await api.post('/auth/atividades', body)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
       message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar plantio')
@@ -860,7 +865,7 @@ async function togglePlantioPublic(p: PlantioListItem) {
 
   plantioPublicSavingId.value = p.id
   try {
-    const res = await api.put(`/auth/plantios/${p.id}/public`, { public: next })
+    const res = await api.put(`/auth/atividades/${p.id}/public`, { public: next })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
       message.error(data?.error ?? 'Erro ao alterar visibilidade')
@@ -892,7 +897,7 @@ async function confirmDeletePlantio(plantioId: string) {
 
   plantioDeletingId.value = plantioId
   try {
-    const res = await api.delete(`/auth/plantios/${plantioId}`)
+    const res = await api.delete(`/auth/atividades/${plantioId}`)
     if (!res.ok) {
       message.error('Erro ao excluir plantio')
       return

@@ -127,7 +127,6 @@ const message = useMessage()
 const dialog = useDialog()
 
 const rascunho = ref('')
-const threadEl = ref<HTMLElement | null>(null)
 
 // Sender can delete within 15 minutes of sending (server enforces this too).
 const DELETE_WINDOW_MS = 15 * 60 * 1000

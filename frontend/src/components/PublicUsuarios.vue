@@ -30,7 +30,7 @@ function initials(u: PublicUsuario): string {
   const name = u.nome ?? u.username_slug ?? ''
   if (!name) return '?'
   const parts = name.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?'
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '')).toUpperCase() || '?'
 }
 function verPerfil(u: PublicUsuario) {
   // `from` tells the profile page which logged-out tab to highlight, so the

@@ -28,7 +28,7 @@ export function isValidCnpj(cnpj: string | null | undefined): boolean {
   const dv = (len: number): number => {
     const pesos = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
     let sum = 0
-    for (let i = 0; i < len; i++) sum += Number(d[i]) * pesos[i]
+    for (let i = 0; i < len; i++) sum += Number(d[i]) * (pesos[i] ?? 0)
     const rest = sum % 11
     return rest < 2 ? 0 : 11 - rest
   }
@@ -64,7 +64,7 @@ export function isValidIE(uf: string | null | undefined, ie: string | null | und
     if (/^(\d)\1{9}$/.test(d)) return false
     const calc = (base: string, pesos: number[]): number => {
       let sum = 0
-      for (let i = 0; i < base.length; i++) sum += Number(base[i]) * pesos[i]
+      for (let i = 0; i < base.length; i++) sum += Number(base[i]) * (pesos[i] ?? 0)
       const rest = sum % 11
       return rest < 2 ? 0 : 11 - rest
     }

@@ -50,11 +50,21 @@ async function grant(targetUserId: string, funcionalidade: string, acesso: strin
     if (created.pending) await GrupoMemberService.acceptInvite(targetUserId, grupoId);
 }
 
+/** Identidade aprovada — pré-requisito da lente (gate testado na suíte própria). */
+async function aprovarIdentidade(uid: string) {
+    const img = await prisma.imagem.create({ data: { imagem_url: `doc-${uid}`, uploaded_by: uid }, select: { id: true } });
+    await prisma.usuarioIdentidade.create({ data: { usuario_id: uid, imagem_id: img.id, status: 'aprovada' } });
+}
+
 beforeAll(async () => {
     criadorId = await makeUser('criador');
     membroVisualizarId = await makeUser('membro-ver');
     membroGerenciarId = await makeUser('membro-ger');
     estranhoId = await makeUser('estranho');
+    // A lente agora exige identidade APROVADA (usuario_identidade) — o gate
+    // tem suíte própria (identidadeService.test.ts); aqui os quatro entram
+    // aprovados para a matriz de grants continuar sendo o assunto.
+    for (const uid of [criadorId, membroVisualizarId, membroGerenciarId, estranhoId]) await aprovarIdentidade(uid);
     const g = await GrupoService.create(criadorId, { nome: 'Associação Lente' });
     grupoId = g.id;
     // Anunciar exige endereço do dono da venda — no anúncio grupo-branded, o
@@ -139,6 +149,7 @@ describe('resolveGrupoContexto — authorization matrix', () => {
 
     it('a pending (unaccepted) invitation confers nothing', async () => {
         const pendenteId = await makeUser('pendente');
+        await aprovarIdentidade(pendenteId);
         try {
             const [f, a] = await Promise.all([
                 prisma.funcionalidade.findFirst({ where: { funcionalidade: 'financeiro' }, select: { id: true } }),
@@ -340,6 +351,7 @@ describe('lens entregas — hand-off por grant de método', () => {
         entregadorCorreiosId = await makeUser('entregador-correios');
         gerenteEntregasId = await makeUser('gerente-entregas');
         compradorId = await makeUser('comprador-entrega');
+        for (const uid of [entregadorLocalId, entregadorCorreiosId, gerenteEntregasId]) await aprovarIdentidade(uid);
         await grant(entregadorLocalId, 'entrega_local', 'entregar');
         await grant(entregadorCorreiosId, 'entrega_correios', 'entregar');
         await grant(gerenteEntregasId, 'entrega_retirada', 'gerenciar');

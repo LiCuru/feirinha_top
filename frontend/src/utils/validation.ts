@@ -1,5 +1,5 @@
 // Frontend Character Whitelists (matching backend)
-export const NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]*$/; // Letters, spaces, apostrophes, hyphens
+export const NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-]*$/; // Letters, numbers, spaces, apostrophes, hyphens
 export const POST_NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]*$/; // Letters, numbers, spaces, common punctuation
 export const PRECO_WHITELIST = /^[0-9]*[,.]?[0-9]*$/; // Numbers with optional decimal (comma or dot)
 
@@ -53,7 +53,7 @@ export const validateName = (name: string): { isValid: boolean; message: string 
     }
     
     if (!NOME_WHITELIST.test(name)) {
-        return { isValid: false, message: 'Nome deve conter apenas letras, espaços, hífens e apostrofes' };
+        return { isValid: false, message: 'Nome deve conter apenas letras, números, espaços, hífens e apostrofes' };
     }
     
     return { isValid: true, message: '' };

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
@@ -189,6 +190,17 @@ export class UserProfileService {
             if (digits && !isValidCpf(digits)) {
                 throw new ValidationError('CPF inválido (confira os dígitos)');
             }
+            // Um CPF, uma conta: o mesmo documento não pode estar em dois
+            // perfis (o índice único parcial uq_usuario_cpf é a garantia no
+            // banco; aqui é a checagem que devolve um erro que se entende em
+            // vez de um 500). O catch do P2002 abaixo cobre a corrida.
+            if (digits) {
+                const dono = await prisma.usuario.findFirst({
+                    where: { cpf: digits, id: { not: usuarioId } },
+                    select: { id: true },
+                });
+                if (dono) throw new ValidationError('CPF já cadastrado em outra conta');
+            }
             data.cpf = digits || null;
         }
         if (input.pix_key !== undefined) {
@@ -214,11 +226,19 @@ export class UserProfileService {
         if (Object.keys(data).length === 0) {
             throw new ValidationError('Ao menos um campo deve ser informado');
         }
-        return prisma.usuario.update({
-            where: { id: usuarioId },
-            data,
-            select: { cpf: true, pix_key: true, pix_key_type: true, efi_conta: true },
-        });
+        try {
+            return await prisma.usuario.update({
+                where: { id: usuarioId },
+                data,
+                select: { cpf: true, pix_key: true, pix_key_type: true, efi_conta: true },
+            });
+        } catch (e) {
+            // Corrida entre a checagem acima e o UPDATE: o índice único fala.
+            if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && /cpf/.test(String((e.meta as any)?.target ?? ''))) {
+                throw new ValidationError('CPF já cadastrado em outra conta');
+            }
+            throw e;
+        }
     }
 
     /**

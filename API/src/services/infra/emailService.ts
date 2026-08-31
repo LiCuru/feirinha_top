@@ -23,7 +23,7 @@ function getSmtpTransport(): nodemailer.Transporter | null {
 }
 
 function getFrom(): string {
-  return process.env.SMTP_FROM || 'Feirinha Top <noreply@feirinhadesementes.com>';
+  return process.env.SMTP_FROM || 'Feirinha Top <noreply@feirinhatop.com>';
 }
 
 /**

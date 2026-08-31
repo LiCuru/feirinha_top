@@ -121,6 +121,7 @@ export class ThreatDetectionService {
         riskScore: threat.riskScore,
         reason: threat.reason,
         autoActionTaken: action,
+        details: threat.details ?? null,
       },
       {
         executeAction: true,

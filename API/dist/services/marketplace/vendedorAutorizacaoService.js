@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.VendedorAutorizacaoService = void 0;
+const imageService_1 = require("../content/imageService");
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
@@ -8,6 +9,7 @@ const notificacaoService_1 = require("./notificacaoService");
 const sementesAutorizacaoService_1 = require("./sementesAutorizacaoService");
 const termsService_1 = require("../user/termsService");
 const fiscalService_1 = require("../fiscal/fiscalService");
+const assinaturaService_1 = require("./assinaturaService");
 /**
  * Fila de aprovação manual de VENDEDORES — o coração do onboarding em tiers
  * do marketplace MVP:
@@ -28,9 +30,11 @@ const fiscalService_1 = require("../fiscal/fiscalService");
  * Kill-switch para dev: MARKETPLACE_EXIGIR_VENDEDOR_APROVADO=false desliga o
  * gate de criação de anúncio (a fila continua existindo).
  *
- * LGPD (minimização): os documentos anexados servem só para a revisão. Após a
- * decisão o moderador pode purgá-los (`purgeDocumentos`); o veredito
- * (status + reviewed_by/reviewed_at) é o registro que fica.
+ * Retenção (2026-08-23): os documentos NÃO são mais descartados após a
+ * decisão — identificar quem vende é o propósito da coleta (CDC art. 13 III
+ * por analogia; Decreto 7.962; Marco Civil). Ficam no bucket privado, só a
+ * moderação os vê (proxy autenticado). LGPD segue pela minimização (só o que
+ * identifica) e pela base legal declarada, não pelo descarte.
  */
 const OBSERVACAO_MAX = 2000;
 const REJECTION_MAX = 2000;
@@ -44,6 +48,9 @@ async function hydrate(rows) {
         userIds.add(r.usuario_id);
         if (r.reviewed_by)
             userIds.add(r.reviewed_by);
+        for (const e of r.eventos ?? [])
+            if (e.por)
+                userIds.add(e.por);
     }
     const profiles = await (0, marketplaceUtils_1.fetchUserProfiles)([...userIds]);
     // Moderação vê o perfil fiscal + documentos MASCARADOS do solicitante.
@@ -60,10 +67,24 @@ async function hydrate(rows) {
         reviewed_at: r.reviewed_at,
         reviewer: r.reviewed_by ? profiles.get(r.reviewed_by) ?? null : null,
         rejection_reason: r.rejection_reason,
+        // Trilha completa de decisões (mais antiga primeiro) — o card da
+        // moderação lista; a linha só guarda a última.
+        historico: (r.eventos ?? []).map((e) => ({
+            id: e.id,
+            acao: e.acao,
+            motivo: e.motivo,
+            por: e.por ? profiles.get(e.por) ?? null : null,
+            em: e.created_at,
+        })),
         documentos: (r.documentos ?? []).map((d) => ({
             id: d.id,
             descricao: d.descricao,
-            imagem_url: d.imagem?.imagem_url ?? null,
+            // Documento novo mora no bucket PRIVADO (a coluna guarda a key,
+            // não uma URL) → sai pelo proxy autenticado da moderação. Legado
+            // (URL pública http/data) continua direto.
+            imagem_url: /^(https?:|data:)/.test(d.imagem?.imagem_url ?? '')
+                ? d.imagem.imagem_url
+                : d.imagem?.imagem_url ? `/auth/vendedor/autorizacao/${r.id}/documentos/${d.id}/arquivo` : null,
             uploaded_at: d.uploaded_at,
         })),
     }));
@@ -85,7 +106,17 @@ const fullSelect = {
             imagem: { select: { imagem_url: true } },
         },
     },
+    eventos: {
+        orderBy: { created_at: 'asc' },
+        select: { id: true, acao: true, motivo: true, por: true, created_at: true },
+    },
 };
+/** Uma linha no histórico da autorização. Append-only: nunca se edita. */
+async function registrarEvento(autorizacaoId, acao, por, motivo) {
+    await prismaClient_1.prisma.usuarioVendedorAutorizacaoEvento.create({
+        data: { autorizacao_id: autorizacaoId, acao, por, motivo },
+    });
+}
 class VendedorAutorizacaoService {
     /** O gate de anúncio pode ser desligado em dev (default: exigido). */
     static aprovacaoExigida() {
@@ -187,6 +218,20 @@ class VendedorAutorizacaoService {
         });
         return hydrate(rows);
     }
+    /**
+     * Arquivo de um documento anexado (bucket privado). A AUTORIZAÇÃO é da
+     * rota (requireGrant moderacao/gerenciar) — aqui só se resolve o vínculo
+     * doc → imagem, para o proxy nunca servir imagem fora da solicitação.
+     */
+    static async documentoArquivo(autorizacaoId, docId) {
+        const doc = await prismaClient_1.prisma.vendedorDocumentoImagem.findFirst({
+            where: { id: docId, autorizacao_id: autorizacaoId },
+            select: { imagem_id: true },
+        });
+        if (!doc)
+            throw new errorHandler_1.NotFoundError('Documento');
+        return imageService_1.ImageService.resolveArquivoPrivado(doc.imagem_id);
+    }
     /** Moderador aprova; o solicitante recebe uma notificação. */
     static async approve(id, moderatorId) {
         const existing = await prismaClient_1.prisma.usuarioVendedorAutorizacao.findUnique({
@@ -202,6 +247,7 @@ class VendedorAutorizacaoService {
             where: { id },
             data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date() },
         });
+        await registrarEvento(id, 'aprovada', moderatorId, null);
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'vendedor_autorizado',
@@ -238,6 +284,7 @@ class VendedorAutorizacaoService {
                 rejection_reason: trimmed,
             },
         });
+        await registrarEvento(id, 'rejeitada', moderatorId, trimmed);
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'vendedor_autorizado',
@@ -272,6 +319,7 @@ class VendedorAutorizacaoService {
                 rejection_reason: trimmed,
             },
         });
+        await registrarEvento(id, 'revogada', moderatorId, trimmed);
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: existing.usuario_id,
             tipo: 'vendedor_autorizado',
@@ -284,30 +332,56 @@ class VendedorAutorizacaoService {
         return this.getById(id, moderatorId, { allowOwner: true });
     }
     /**
-     * LGPD: apaga os documentos de uma solicitação já DECIDIDA (aprovada/
-     * rejeitada/revogada), mantendo o veredito. Remove os vínculos e as
-     * próprias linhas de `imagem` (soft-delete `deleted=true`, o mesmo flag que
-     * o pipeline de imagens já honra).
+     * Reverte uma revogação: revogada → aprovada de novo, na MESMA linha
+     * (a pessoa não precisa reenviar documentos — a moderação mudou de ideia
+     * ou a violação foi sanada). O motivo da revogação sai da linha, mas
+     * continua no histórico; a reativação entra lá com o motivo dela.
      */
-    static async purgeDocumentos(id, moderatorId) {
+    static async reactivate(id, moderatorId, reason) {
+        const trimmed = (reason ?? '').trim();
+        if (!trimmed)
+            throw new errorHandler_1.ValidationError('Motivo da reativação é obrigatório');
+        if (trimmed.length > REJECTION_MAX) {
+            throw new errorHandler_1.ValidationError(`Motivo muito longo (máximo ${REJECTION_MAX} caracteres)`);
+        }
         const existing = await prismaClient_1.prisma.usuarioVendedorAutorizacao.findUnique({
             where: { id },
-            select: { status: true, documentos: { select: { id: true, imagem_id: true } } },
+            select: { id: true, usuario_id: true, status: true },
         });
         if (!existing)
             throw new errorHandler_1.NotFoundError('Solicitação');
-        if (existing.status === 'pendente') {
-            throw new errorHandler_1.ValidationError('Revise a solicitação antes de apagar os documentos');
+        if (existing.status !== 'revogada') {
+            throw new errorHandler_1.ValidationError('Só uma autorização revogada pode ser reativada');
         }
-        const imagemIds = existing.documentos.map((d) => d.imagem_id);
-        await prismaClient_1.prisma.$transaction(async (tx) => {
-            await tx.vendedorDocumentoImagem.deleteMany({ where: { autorizacao_id: id } });
-            if (imagemIds.length) {
-                await tx.imagem.updateMany({ where: { id: { in: imagemIds } }, data: { deleted: true } });
-            }
+        // Se, depois da revogação, a pessoa abriu uma solicitação nova que já
+        // foi aprovada, reativar esta seria redundante e confundiria "última
+        // linha aprovada" — a fila resolve isso sozinha; o moderador age lá.
+        const maisNova = await prismaClient_1.prisma.usuarioVendedorAutorizacao.findFirst({
+            where: { usuario_id: existing.usuario_id, status: 'aprovada' },
+            select: { id: true },
         });
-        void moderatorId; // autor da purga já está no activity log HTTP
-        return { removidos: existing.documentos.length };
+        if (maisNova)
+            throw new errorHandler_1.ValidationError('Esta pessoa já tem outra autorização aprovada — nada a reverter');
+        await prismaClient_1.prisma.usuarioVendedorAutorizacao.update({
+            where: { id },
+            data: {
+                status: 'aprovada',
+                reviewed_by: moderatorId,
+                reviewed_at: new Date(),
+                rejection_reason: null,
+            },
+        });
+        await registrarEvento(id, 'reativada', moderatorId, trimmed);
+        await notificacaoService_1.NotificacaoService.emit({
+            usuarioId: existing.usuario_id,
+            tipo: 'vendedor_autorizado',
+            titulo: 'Sua autorização de vendedor foi restabelecida',
+            corpo: `A revogação foi revertida pela moderação: ${trimmed}. Você já pode publicar anúncios de novo.`,
+            refTipo: 'usuario_vendedor_autorizacao',
+            refId: id,
+            createdBy: moderatorId,
+        });
+        return this.getById(id, moderatorId, { allowOwner: true });
     }
     /** Tier 0: o usuário está atualmente aprovado como vendedor? */
     static async isApproved(userId) {
@@ -408,6 +482,8 @@ class VendedorAutorizacaoService {
             categorias: {
                 sementes_crioulas: sementes,
             },
+            // Mensalidade (D35): a situação DESTA pessoa + como pagar.
+            assinatura: await assinaturaService_1.AssinaturaService.resumoPessoa(userId),
         };
     }
 }

@@ -978,7 +978,7 @@
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
             v-model:value="store.reembolsosContestadosDays"
-            :options="[{ label: '30 dias', value: 30 }, { label: '90 dias', value: 90 }, { label: '365 dias', value: 365 }]"
+            :options="[{ label: '7 dias', value: 7 }, { label: '30 dias', value: 30 }, { label: '90 dias', value: 90 }, { label: '365 dias', value: 365 }]"
             style="width: 130px"
             @update:value="store.fetchReembolsosContestados()"
           />
@@ -1016,7 +1016,7 @@
         <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
           <n-select
             v-model:value="store.comprovantesRecusadosDays"
-            :options="[{ label: '30 dias', value: 30 }, { label: '90 dias', value: 90 }, { label: '365 dias', value: 365 }]"
+            :options="[{ label: '7 dias', value: 7 }, { label: '30 dias', value: 30 }, { label: '90 dias', value: 90 }, { label: '365 dias', value: 365 }]"
             style="width: 130px"
             @update:value="store.fetchComprovantesRecusados()"
           />
@@ -1024,6 +1024,7 @@
             Atualizar
           </n-button>
         </div>
+        <n-alert v-if="store.comprovantesRecusadosError" type="error" :title="store.comprovantesRecusadosError" closable style="margin-bottom: 8px;" @close="store.comprovantesRecusadosError = null" />
         <n-card class="section-card">
           <template #header>
             <n-text depth="3" style="font-size:0.9rem">
@@ -1814,7 +1815,7 @@
             :pagination="false"
             size="small"
             striped
-            :max-height="drawerTableHeight - 80"
+            :max-height="'calc(100vh - 180px)'"
             :scroll-x="760"
 
           />
@@ -2235,6 +2236,23 @@
       </n-descriptions>
 
       <!-- Metadata section -->
+      <!-- concurrent_session_anomaly: as sessões que estavam abertas ao mesmo
+           tempo, como o detector viu na hora (snapshot em details.sessoes). -->
+      <template v-if="selectedAlert.metadata?.details?.sessoes?.length">
+        <n-divider style="margin: 16px 0;">Sessões simultâneas ({{ selectedAlert.metadata.details.sessoes.length }})</n-divider>
+        <n-data-table
+          :columns="sessoesSimultaneasColumns"
+          :data="selectedAlert.metadata.details.sessoes"
+          size="small"
+          striped
+          :scroll-x="760"
+          data-testid="sessoes-simultaneas"
+        />
+        <p class="dim" style="margin: 6px 0 0; font-size: 0.8rem;">
+          Localidade é aproximada pelo prefixo do IP (sem GeoIP); "atual" é a sessão que disparou o alerta.
+          Faixas de rede diferentes: {{ (selectedAlert.metadata.details.locations ?? []).join(', ') }}.
+        </p>
+      </template>
       <n-divider v-if="selectedAlert.metadata" style="margin: 16px 0;">Metadados</n-divider>
       <n-descriptions v-if="selectedAlert.metadata" :column="1" bordered label-placement="left" size="small">
         <n-descriptions-item v-if="selectedAlert.metadata.riskScore !== undefined" label="Pontuação de Risco">
@@ -2371,12 +2389,11 @@
 import { ref, computed, onMounted, h } from 'vue'
 import type { Ref } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
-import TableTagsCell from '../components/TableTagsCell.vue'
 import {
   NTabs, NTabPane, NCard, NGrid, NGi, NStatistic, NText, NSpace, NTag,
   NDataTable, NButton, NSelect, NSpin, NEmpty, NForm, NFormItem,
   NAlert, NInput, NInputNumber, NDrawer, NDrawerContent, NModal, NDivider, NPagination,
-  NDialogProvider, createDiscreteApi, darkTheme, NDatePicker, NAutoComplete,
+  createDiscreteApi, darkTheme, NDatePicker, NAutoComplete,
   NPopover, NTime, NBadge, NDescriptions, NDescriptionsItem,
   type DataTableColumns, type AutoCompleteOption,
 } from 'naive-ui'
@@ -2394,12 +2411,6 @@ const { dialog, message } = createDiscreteApi(['dialog', 'message'], {
 
 const activeTab = ref('alerts')
 const activeDeviceViewTable = ref('sessions')
-
-const periodOptions = [
-  { label: 'Últimos 7 dias',  value: 7  },
-  { label: 'Últimos 30 dias', value: 30 },
-  { label: 'Últimos 90 dias', value: 90 },
-]
 
 const activityPeriodOptions = [
   { label: 'Últimas 24 horas', value: 1 },
@@ -2431,26 +2442,6 @@ const deviceViewPeriodOptions = [
   { label: 'Últimos 60 dias',  value: 60 },
   { label: 'Últimos 90 dias',  value: 90 },
 ]
-
-const deviceViewTableOptions = computed(() => {
-  if (!store.deviceDetailView?.data) return []
-  return [
-    { label: `Sessões (${store.deviceDetailView.data.sessions.length})`, value: 'sessions' },
-    { label: `Detalhes de Sessão (${store.deviceDetailView.data.sessionDetails.length})`, value: 'sessiondetails' },
-    { label: `Atividades Suspeitas (${store.deviceDetailView.data.suspiciousActivities.length})`, value: 'suspicious' },
-    { label: `Ações Automáticas (${store.deviceDetailView.data.autoActions.length})`, value: 'autoactions' },
-    { label: `Log de Atividades (${store.deviceDetailView.data.userActivities.length})`, value: 'activities' },
-    { label: `Tentativas de Login (${store.deviceDetailView.data.loginAttempts.length})`, value: 'logins' },
-    { label: `Bloqueios de Usuário (${store.deviceDetailView.data.lockouts.length})`, value: 'lockouts' },
-    { label: `Dispositivos Proibidos (${store.deviceDetailView.data.forbiddenDevices.length})`, value: 'forbidden' },
-    { label: `Dispositivos Confiáveis (${store.deviceDetailView.data.trustedDevices.length})`, value: 'trusted' },
-    { label: `Proibidos por Usuário (${store.deviceDetailView.data.userForbiddenDevices.length})`, value: 'userforbidden' },
-    { label: `Tentativas 2FA (${store.deviceDetailView.data.twoFactorAttempts.length})`, value: 'twofa' },
-    { label: `Reset de Senha Solicitante (${store.deviceDetailView.data.passwordResetAsking.length})`, value: 'pwdresetask' },
-    { label: `Reset de Senha Confirmação (${store.deviceDetailView.data.passwordResetConfirmation.length})`, value: 'pwdresetconfirm' },
-    { label: `Mudanças de Senha (${store.deviceDetailView.data.passwords.length})`, value: 'passwords' },
-  ]
-})
 
 const autoActionPeriodOptions = [
   { label: 'Últimas 24 horas', value: 1 },
@@ -2552,6 +2543,19 @@ onMounted(() => {
 
 const reviewingAlert = ref<string | null>(null)
 const extendingBlock = ref<string | null>(null)
+/** Colunas do snapshot de sessões simultâneas (modal do alerta). */
+const sessoesSimultaneasColumns = [
+  { title: 'Sessão', key: 'id', width: 120, render: (r: any) => h('span', { class: 'mono' }, [String(r.id).slice(0, 8), r.atual ? h(NTag, { size: 'tiny', type: 'warning', style: 'margin-left:6px' }, { default: () => 'atual' }) : null]) },
+  { title: 'IP', key: 'ip', width: 140, render: (r: any) => r.ip ?? '—' },
+  { title: 'Localidade', key: 'localidade', width: 150, render: (r: any) => r.localidade ?? '—' },
+  { title: 'Dispositivo', key: 'dispositivo', width: 200, render: (r: any) => r.dispositivo || '—' },
+  { title: 'Criada em', key: 'criada_em', width: 150, render: (r: any) => fmtDataHora(r.criada_em) },
+  { title: 'Último uso', key: 'ultimo_uso', width: 150, render: (r: any) => fmtDataHora(r.ultimo_uso) },
+]
+function fmtDataHora(v: string | null | undefined): string {
+  return v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+}
+
 const alertDetailModalOpen = ref(false)
 const selectedAlert = ref<any>(null)
 
@@ -2677,24 +2681,13 @@ function tableNavDrillDown(foreignTable: string, foreignId: string) {
 /** Jump back to any previous entry in the breadcrumb. */
 function tableNavGoTo(index: number) {
   const entry = tableNavStack.value[index]
+  if (!entry) return
   tableNavStack.value = tableNavStack.value.slice(0, index + 1)
   tableRecordModalTitle.value = entry.tableName
   store.fetchTableRecord(entry.tableName, entry.tableId)
 }
 
-// ─── Tabela(s) tag renderer ───────────────────────────────────────────────────
-function renderTableTags(tables: { tableName: string; tableId: string | null }[]) {
-  return h(TableTagsCell, {
-    tables,
-    onOpen: (tableName: string, tableId: string) => openTableRecordModal(tableName, tableId),
-  })
-}
-
 // Helpers for table-record modal display
-function isDateLike(val: unknown): boolean {
-  return val instanceof Date || (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val))
-}
-
 function fmtFieldValue(val: unknown): string {
   if (val === null || val === undefined) return '—'
   if (typeof val === 'boolean') return val ? 'Sim' : 'Não'
@@ -2749,7 +2742,7 @@ function onActivityLogsCustomDateChange(range: [number, number] | null) {
 
 function clearActivityLogsCustomDate() {
   activityLogsCustomDateRange.value = null
-  store.activityLogsDays = 1
+  store.activityLogsDays = 7
   store.fetchActivityLogs()
 }
 
@@ -3010,7 +3003,7 @@ function openBlockIPModal() {
         h('label', { style: 'display: block; margin-bottom: 4px; font-weight: 500;' }, 'Duração (horas)'),
         h(NInputNumber, {
           value: blockIPForm.value.durationHours,
-          'onUpdate:value': (val: number) => blockIPForm.value.durationHours = val,
+          'onUpdate:value': (val: number | null) => { if (val != null) blockIPForm.value.durationHours = val },
           min: 1,
           max: 8760,
           placeholder: '24',
@@ -3147,8 +3140,6 @@ const drawerOpen = ref<Record<DrawerKey, boolean>>({
   suspicious: false,
   blacklist:  false,
 })
-function openDrawer(key: DrawerKey) { drawerOpen.value[key] = true }
-
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function revokeTagType(reason: string) {
@@ -3171,7 +3162,8 @@ function formatTimestamp(iso: string) {
 }
 
 /** Adds _date / _time virtual fields for every ISO datetime field listed. */
-function splitDatetime<T extends Record<string, any>>(rows: T[], fields: string[]): T[] {
+type SplitDatetimeExtra = { [k: `${string}_date` | `${string}_time`]: string | undefined }
+function splitDatetime<T extends Record<string, any>>(rows: T[], fields: string[]): (T & SplitDatetimeExtra)[] {
   return rows.map(r => {
     const extra: Record<string, string> = {}
     for (const f of fields) {
@@ -3183,39 +3175,6 @@ function splitDatetime<T extends Record<string, any>>(rows: T[], fields: string[
     return { ...r, ...extra }
   })
 }
-
-// ─── Table columns — security ─────────────────────────────────────────────────
-
-const riskColumns: DataTableColumns = [
-  { title: 'Email',         key: 'email',                 ellipsis: true },
-  { title: 'Score',         key: 'riskScore',             width: 80, sorter: (a: any, b: any) => b.riskScore - a.riskScore },
-  { title: 'Login falhos',  key: 'failedLogins',          width: 110 },
-  { title: 'Bloqueios',     key: 'lockouts',              width: 100 },
-  { title: 'Suspeitos',     key: 'suspiciousDeviceEvents',width: 100 },
-  { title: 'Sessões rev.',  key: 'revokedSessions',       width: 110 },
-  { title: '2FA falhos',    key: 'failedTwoFactor',       width: 100 },
-]
-
-const lockoutColumns: DataTableColumns = [
-  { title: 'Email',     key: 'email',               ellipsis: true },
-  { title: 'Bloqueado', key: 'lockedAt',             render: (row: any) => fmtDate(row.lockedAt) },
-  { title: 'Até',       key: 'lockedUntil',          render: (row: any) => fmtDate(row.lockedUntil) },
-]
-
-const revokedColumns: DataTableColumns = [
-  { title: 'Email',    key: 'email',         ellipsis: true },
-  { title: 'Motivo',   key: 'revokedReason', render: (row: any) => h(NTag, { size: 'small', type: revokeTagType(row.revokedReason) }, { default: () => row.revokedReason ?? '—' }) },
-  { title: 'IP',       key: 'ipAddress',     render: (row: any) => row.ipAddress ?? '—' },
-  { title: 'Dispositivo', key: 'deviceType', render: (row: any) => row.deviceType ?? '—' },
-  { title: 'Revogada', key: 'revokedAt',     render: (row: any) => fmtDate(row.revokedAt) },
-]
-
-const blacklistColumns: DataTableColumns = [
-  { title: 'Email',       key: 'email',           ellipsis: true },
-  { title: 'User Agent',  key: 'userAgent',        ellipsis: true, render: (row: any) => row.userAgent ?? '—' },
-  { title: 'Fingerprint', key: 'fingerprintHash',  ellipsis: true, render: (row: any) => row.fingerprintHash ? row.fingerprintHash.slice(0, 12) + '…' : '—' },
-  { title: 'Adicionado',  key: 'forbiddenAt',    render: (row: any) => fmtDate(row.forbiddenAt) },
-]
 
 // ─── Per-drawer column filters (multi-column AND logic) ──────────────────────
 
@@ -3490,9 +3449,9 @@ async function handleSetOneTimePassword() {
 async function handleCopyId(id: string, label: string = 'ID') {
   try {
     await navigator.clipboard.writeText(id)
-    window.$message?.success(`${label} copiado para a área de transferência`)
+    message.success(`${label} copiado para a área de transferência`)
   } catch (e) {
-    window.$message?.error(`Erro ao copiar ${label}`)
+    message.error(`Erro ao copiar ${label}`)
   }
 }
 
@@ -3900,8 +3859,6 @@ async function handleRevoke(row: any) {
 
 // ─── Activity logs tab ────────────────────────────────────────────────────────
 
-const alFilters = ref<Record<string, string>>({})
-
 const hasActivityFilters = computed(() => 
   store.activityLogsFilter.usuarioId || 
   store.activityLogsFilter.deviceDetailId || 
@@ -4054,16 +4011,6 @@ function clearIPBlockFilters() {
   store.fetchIPBlocks()
 }
 
-function filterByUsuario(usuarioId: string) {
-  store.activityLogsFilter.usuarioId = usuarioId
-  store.fetchActivityLogs()
-}
-
-function filterByDevice(deviceDetailId: string) {
-  store.activityLogsFilter.deviceDetailId = deviceDetailId
-  store.fetchActivityLogs()
-}
-
 function handleTableClick(tableName: string, tableId: string | null) {
   console.log('[handleTableClick]', { tableName, tableId })
   
@@ -4170,11 +4117,11 @@ const enrichedActivityLogs = computed((): ActivityLogRow[] => {
         _groupKey:        key,
         id:               r.id,
         timestamp:        r.timestamp,
-        _date:            r._date,
-        _time:            r._time,
+        _date:            r.timestamp_date ?? '',
+        _time:            r.timestamp_time ?? '',
         // dateCol/timeCol read these prefixed keys from splitDatetime output
-        timestamp_date:   r.timestamp_date,
-        timestamp_time:   r.timestamp_time,
+        timestamp_date:   r.timestamp_date ?? '',
+        timestamp_time:   r.timestamp_time ?? '',
         usuarioId:        r.usuarioId,
         email:            r.email,
         deviceDetailId:   r.deviceDetailId,
@@ -5865,7 +5812,8 @@ const lockoutHistoryColumns = computed<DataTableColumns>(() => [
       { label: 'Expirado',       value: 'expired' },
     ]),
     render: (row: any) => {
-      let status, tagType
+      let status: string
+      let tagType: 'success' | 'default' | 'warning'
       if (row.unlocked_at) {
         status = 'Desbloqueado'
         tagType = 'success'

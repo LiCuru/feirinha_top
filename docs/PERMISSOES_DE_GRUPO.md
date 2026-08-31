@@ -124,33 +124,41 @@ serviço de compras.
   finanças, Meus repasses — de todo membro) não há etiqueta; nas faces do
   grupo (Nossas finanças, Repasses do grupo) ela diz o nível ou "sem
   acesso", junto do painel.
-- **Comprar em nome do grupo é um ato explícito, nunca a lente.** O
-  carrinho, o Pix e a feirinha continuam da pessoa; no checkout ela escolhe
-  *Eu* ou *um grupo* (`ComprarComoSeletor` — um item por grupo em que é
-  membro, cada um com a `AcessoTag` do nível em `compras`, vermelha quando
-  não tem). Escolher o grupo exige `compras / gerenciar` **naquele grupo**
-  (conferido com o id do BODY, não do header —
-  `CompraService.resolverGrupoComprador` → `hasGrupoGrant`), CNPJ no
-  cadastro fiscal do grupo, endereço do grupo (`FreteService.destinoDoComprador`
-  passa a aceitar `GrupoEndereco`), nenhum item do próprio grupo nem de
-  produtor que seja **membro** do grupo ("um grupo não pode comprar de si
-  mesmo"), e nenhum item de vendedor informal (`nao_contribuinte` não emite
-  nota — a recusa lista os itens pelo nome). `usuario_comprador_id` continua
-  sendo quem clicou; `grupo_comprador_id` + `comprador_documento` +
-  `comprador_razao_social` são o comprador de registro (snapshot — mudar o
-  CNPJ do grupo depois não muda o pedido). Com o grant, abre o
-  `ComprarComoGrupoModal` (texto do mandato, CNPJ ✓ ou ⚠ com link ao perfil
-  do grupo só para `perfil / gerenciar`, endereço do grupo com o principal
-  pré-selecionado, itens informais com *Remover e continuar* / *Comprar como
-  pessoa*; "Continuar como grupo" só habilita com CNPJ + endereço + sem
-  informais; erros 400/422 do servidor aparecem inline). Sem o grant, o
-  checkout mostra a porta trancada (`GrupoAcessoPainel funcionalidade=
-  "compras"`: o que é, sua situação, quem gerencia, *Pedir acesso*) no lugar
-  do botão; *Comprar como pessoa* volta ao seletor com o carrinho intacto.
-  **As compras do grupo só aparecem sob a lente** — aba **Compras do grupo**
-  na barra do lado Venda (ícone de loja, só na lente; adicionada no smoke de
-  2026-08-22 porque o rodapé "Comprar como eu" sai da lente e a lista não
-  tinha porta), `compras / visualizar`, painel trancado sem ele; fora da
+- **Em nome de quem se compra é a LENTE (2026-08-23).** Sem lente, a
+  pessoa compra em seu nome; sob a lente do grupo, a pessoa compra **em nome
+  do grupo** — o Mercado não pergunta "comprar como quem" (o
+  `ComprarComoSeletor` e o `ComprarComoGrupoModal` de 2026-08-22 foram
+  removidos). O carrinho continua sendo um só, da pessoa (servidor,
+  `/auth/carrinho`); o que muda no fechar é o comprador de registro. Fechar
+  em nome do grupo exige `compras / gerenciar` **naquele grupo** (o id do
+  grupo vai no BODY do checkout, conferido por
+  `CompraService.resolverGrupoComprador` → `hasGrupoGrant`; o header da
+  lente não basta), CNPJ no cadastro fiscal do grupo, endereço do grupo
+  (`FreteService.destinoDoComprador` aceita `GrupoEndereco`), nenhum item do
+  próprio grupo nem de produtor que seja **membro** do grupo ("um grupo não
+  pode comprar de si mesmo"), e nenhum item de vendedor informal
+  (`nao_contribuinte` não emite nota — a recusa lista os itens pelo nome).
+  `usuario_comprador_id` continua sendo quem clicou; `grupo_comprador_id` +
+  `comprador_documento` + `comprador_razao_social` são o comprador de
+  registro (snapshot — mudar o CNPJ do grupo depois não muda o pedido). Com
+  o grant, o carrinho mostra inline o `CompraPeloGrupoBloco` (texto do
+  mandato, "nota fiscal obrigatória", CNPJ ✓ ou ⚠ com link ao perfil do
+  grupo só para `perfil / gerenciar`, endereço do grupo com o principal
+  pré-selecionado, itens informais com *Remover do carrinho*; "Finalizar com
+  PIX" só habilita com CNPJ + endereço + sem informais; erros 400/422 do
+  servidor aparecem inline). Sem o grant, o carrinho mostra a porta trancada
+  (`GrupoAcessoPainel funcionalidade="compras"`) no lugar do endereço e dos
+  botões. Para comprar como pessoa, sai-se da lente.
+  **Nota fiscal obrigatória em compra de CNPJ, sempre**:
+  `FiscalService.motivoNota` devolve `comprador_cnpj` antes de qualquer
+  outra regra — inclusive antes do atalho do vendedor informal — e a baixa
+  (entregue/postado) trava até a NF-e (modelo 55) estar anexada.
+  **As abas são as mesmas com ou sem lente** (Feirinha / Compras; Anúncios
+  / Vendas / Entregas / Histórico, mais Aprovar na lente). Sob a lente a aba
+  **Compras** é a lista das compras em nome do grupo (`compras /
+  visualizar`, painel trancado sem ele; as ações do lado comprador — pagar,
+  cancelar, não recebi, reembolso, nota — só com `gerenciar`); a aba
+  "Compras do grupo" da barra Venda (2026-08-22) foi removida. Fora da
   lente, Minhas compras não as lista — nunca união. O servidor faz a mesma
   partição: `GET /auth/compras/minhas` sem header → `grupo_comprador_id IS
   NULL`; com `x-grupo-contexto` → `resolveGrupoContexto(…,'compras',
@@ -164,6 +172,27 @@ serviço de compras.
   com `compras / gerenciar` (inclui criador e `perfil / gerenciar`). O
   vendedor vê no card "🏢 Comprador: {razão social} (CNPJ …) — por {pessoa}"
   com *Copiar destinatário da nota*; o título do card é a razão social.
+- **Identidade aprovada é pré-requisito da LENTE (2026-08-23).** Qualquer
+  pessoa com qualquer grant (criador incluso) só age em nome do grupo com o
+  documento de identidade (RG/CNH — foto ou PDF) **aprovado pela moderação**
+  (grant plataforma `moderacao / gerenciar`, a mesma fila que modera a
+  entrada de vendedores — aba *Identidades* em /moderacao). Trava de verdade
+  no servidor (`resolveGrupoContexto*` → `IdentidadeService.exigirAprovada`,
+  403 antes até da checagem de grant; kill-switch dev `IDENTIDADE_EXIGIR=
+  false`); no app, o modal-portão `IdentidadeGate` abre sozinho sob a lente
+  (não fechável; saídas: enviar o documento ou sair da lente), mostra o
+  motivo de rejeição e reenvia, e fecha em tempo real quando a aprovação
+  chega (`identidade_aprovada` via SSE). O arquivo vive no **bucket privado**
+  (`documentos/`, tabela `usuario_identidade`, uma linha por usuário —
+  reenvio substitui) e só sai pelo proxy autenticado (dono ou moderador);
+  ele **fica** após a aprovação — identificar quem vendeu é o propósito
+  (CDC art. 13 III por analogia; Decreto 7.962; Marco Civil art. 15) —
+  mesma regra dos documentos da *solicitação* de vendedor, que desde
+  2026-08-23 também são RETIDOS após a decisão (a purga pós-revisão foi
+  removida — identificar quem vende é o propósito da coleta) e sobem para o
+  bucket privado, nunca mais o POST /imagens público. A base LGPD passa a
+  ser minimização + finalidade declarada, não descarte — item para o
+  mapeamento de 2027.
 - **Uma linha ativa por par** — índice único parcial `uq_grupo_grant_ativo`.
 - **`GET /grupos/:id/vendedor-autorizacao/status`** exige ser membro.
 - **Pedido de acesso fala a língua da tela.** A notificação ao gestor diz
@@ -171,7 +200,7 @@ serviço de compras.
   (`GrupoMemberService.rotuloFuncionalidade`); as etiquetas de permissão
   continuam `funcionalidade / acesso`, porque é o par que se concede.
 - **`GET /auth/grupos` traz `compras_acesso` e `perfil_gerenciar` por grupo**
-  — o seletor "Comprar como" precisa saber, sem uma chamada por grupo, se a
+  — o carrinho sob a lente precisa saber, sem uma chamada por grupo, se a
   pessoa pode fechar pedido em nome dele, só ver, ou nada.
 
 ## Fora das permissões, mas do mesmo teste: sessão e login (D33)

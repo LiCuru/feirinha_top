@@ -40,8 +40,15 @@ const PUSH_URLS: Record<string, (refId: string | null) => string> = {
     // produtor confirma/recusa em "Meus repasses"; o admin gerencia em
     // "Repasses do grupo" e é avisado da confirmação ou da recusa.
     repasse_pago: () => '/repasses',
+    // Comprovante do repasse anexado depois do pagamento (ou reenviado após
+    // recusa) — o produtor confere e confirma em Meus repasses.
+    repasse_comprovante: () => '/repasses',
     repasse_confirmado: () => '/repasses',
     repasse_comprovante_rejeitado: () => '/repasses',
+    // Chat: toda mensagem recebida vira push (quem vende não fica com o site
+    // aberto). O link abre a conversa direto — `conversaId` cobre chats de
+    // pedido e diretos.
+    nova_mensagem: (id) => (id ? `/mercado?conversaId=${id}` : '/mercado'),
 };
 
 export interface CreateNotificacaoInput {

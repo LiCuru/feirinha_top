@@ -19,10 +19,14 @@ export type TextType = 'general' | 'name' | 'description' | 'url' | 'identifier'
 const TEXT_PATTERNS: Record<TextType, RegExp> = {
     // Names: only letters, spaces, apostrophes, hyphens
     name: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]/g,
-    // General text: letters, numbers, spaces, common punctuation
-    general: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&]/g,
-    // Description: same as general but allows more punctuation for longer text
-    description: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-.()&,;:!?]/g,
+    // General text (títulos, notas, nomes de produto/atividade/planta): letras,
+    // números e a pontuação que aparece em texto de venda de verdade —
+    // "Geleia 500g", "Feira 12/08, R$ 5,50", "3 un. + frete", "50% off".
+    // XSS não depende desta lista: sanitizeHtml() já tirou tags, `javascript:`
+    // e `on*=` antes, e o Vue escapa na saída. `<` e `>` continuam fora.
+    general: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'"\-.()&,;:!?$%/+*#@ºª°\u2013\u2014]/g,
+    // Description: same set as general (longer free text).
+    description: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'"\-.()&,;:!?$%/+*#@ºª°\u2013\u2014]/g,
     // URLs: keep the RFC-3986 URL character set so links survive intact (the
     // 'general' whitelist would strip `:/?=&` and corrupt every URL). Still safe
     // because sanitizeHtml() above already removes tags, `javascript:` and
@@ -205,7 +209,7 @@ export const sanitizePhoneE164 = (input: string): string => {
 };
 
 // Character whitelists for Joi validation
-const NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ\s'-]+$/; // Letters, spaces, apostrophes, hyphens
+const NOME_WHITELIST = /^[a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'-]+$/; // Letters, numbers, spaces, apostrophes, hyphens
 
 // Validation schemas
 export const usuarioSchema = Joi.object({
@@ -219,7 +223,7 @@ export const usuarioSchema = Joi.object({
             'string.empty': 'Nome é obrigatório',
             'string.min': 'Nome deve ter pelo menos 2 caracteres',
             'string.max': 'Nome deve ter no máximo 100 caracteres',
-            'string.pattern.base': 'Nome deve conter apenas letras, espaços, hífens e apostrofes'
+            'string.pattern.base': 'Nome deve conter apenas letras, números, espaços, hífens e apostrofes'
         }),
     email: Joi.string()
         .email({ minDomainSegments: 2 })
@@ -265,7 +269,7 @@ export const usuarioUpdateSchema = Joi.object({
         .messages({
             'string.min': 'Nome deve ter pelo menos 2 caracteres',
             'string.max': 'Nome deve ter no máximo 100 caracteres',
-            'string.pattern.base': 'Nome deve conter apenas letras, espaços, hífens e apostrofes'
+            'string.pattern.base': 'Nome deve conter apenas letras, números, espaços, hífens e apostrofes'
         }),
     email: Joi.string()
         .email({ minDomainSegments: 2 })
@@ -539,8 +543,10 @@ export const validateParams = (schema: Joi.ObjectSchema) => {
 
 // Field-to-text-type mapping for consistent sanitization
 const FIELD_TEXT_TYPES: Record<string, TextType> = {
-    // Name fields use 'name' type (stricter - only letters, spaces, apostrophes, hyphens)
-    nome: 'name',
+    // `nome` NÃO usa 'name': no app quase todo `nome` é produto, planta,
+    // atividade ou grupo ("Geleia 500g", "Feira 12/08", "Lote 2 - R$ 5,50"),
+    // e o whitelist 'name' (só letras) engolia números e vírgulas em silêncio —
+    // o campo parecia "não aceitar número". Cai no 'general' como o resto.
 
     // Description fields use 'description' type (allows more punctuation)
     descricao: 'description',

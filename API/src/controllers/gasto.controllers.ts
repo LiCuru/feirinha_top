@@ -62,25 +62,13 @@ const makeHandlers = (tipo: GastoAlvoTipo, idParam: string, gastoParam: string) 
     },
 });
 
-const plantio = makeHandlers('plantio', 'plantioId', 'gastoId');
-const colheita = makeHandlers('colheita', 'colheitaId', 'gastoId');
-const processamento = makeHandlers('processamento', 'processamentoId', 'gastoId');
+const atividade = makeHandlers('atividade', 'atividadeId', 'gastoId');
 const planta = makeHandlers('planta', 'plantaId', 'gastoId');
 
-export const listPlantioGastos = plantio.list;
-export const addPlantioGasto = plantio.add;
-export const updatePlantioGasto = plantio.update;
-export const removePlantioGasto = plantio.remove;
-
-export const listColheitaGastos = colheita.list;
-export const addColheitaGasto = colheita.add;
-export const updateColheitaGasto = colheita.update;
-export const removeColheitaGasto = colheita.remove;
-
-export const listProcessamentoGastos = processamento.list;
-export const addProcessamentoGasto = processamento.add;
-export const updateProcessamentoGasto = processamento.update;
-export const removeProcessamentoGasto = processamento.remove;
+export const listAtividadeGastos = atividade.list;
+export const addAtividadeGasto = atividade.add;
+export const updateAtividadeGasto = atividade.update;
+export const removeAtividadeGasto = atividade.remove;
 
 export const listPlantaGastos = planta.list;
 export const addPlantaGasto = planta.add;
@@ -118,17 +106,18 @@ export const listGastoAlvos = async (req: Request, res: Response): Promise<void>
     } catch (e) { handleServiceError(e, res); }
 };
 
-/** Inline "add a new one" on the alvo dropdown — creates a bare processamento. */
-export const createGastoAlvoProcessamento = async (req: Request, res: Response): Promise<void> => {
+/** Inline "add a new one" on the alvo dropdown — creates a bare atividade. */
+export const createGastoAlvoAtividade = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { especie_id, produto_artesanal_id, titulo } = req.body ?? {};
+        const { especie_id, produto_artesanal_id, titulo, tipo } = req.body ?? {};
         const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
-        const created = await GastoService.createProcessamentoAlvo(userId, {
+        const created = await GastoService.createAtividadeAlvo(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             titulo: titulo ?? '',
+            tipo: typeof tipo === 'string' ? tipo : null,
         }, grupoId);
         res.status(201).json(created);
     } catch (e) { handleServiceError(e, res); }
@@ -139,7 +128,7 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { tipo, nome, valor, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, plantio_id, colheita_id, processamento_id, imagem_ids } = req.body ?? {};
+        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, atividade_id, imagem_ids } = req.body ?? {};
         // Lens: writing while in grupo context lands on the grupo's ledger
         // (requires a `financeiro / gerenciar` grant).
         const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
@@ -147,14 +136,14 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
             tipo,
             nome: nome ?? '',
             valor,
+            quantidade: quantidade ?? null,
+            valor_unitario: valor_unitario ?? null,
             data_atividade: typeof data_atividade === 'string' ? data_atividade : null,
             categoria: typeof categoria === 'string' ? categoria : null,
             processo_rotulo: typeof processo_rotulo === 'string' ? processo_rotulo : null,
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
-            plantio_id: typeof plantio_id === 'string' ? plantio_id : null,
-            colheita_id: typeof colheita_id === 'string' ? colheita_id : null,
-            processamento_id: typeof processamento_id === 'string' ? processamento_id : null,
+            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
             imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
         }, grupoId);
         res.status(201).json(created);
@@ -165,11 +154,13 @@ export const updateAtividadeFinanceira = async (req: Request, res: Response): Pr
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { tipo, nome, valor, data_atividade, categoria, processo_rotulo } = req.body ?? {};
-        const patch: { tipo?: unknown; nome?: string; valor?: unknown; data_atividade?: string | null; categoria?: string | null; processo_rotulo?: string | null } = {};
+        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo } = req.body ?? {};
+        const patch: { tipo?: unknown; nome?: string; valor?: unknown; quantidade?: unknown; valor_unitario?: unknown; data_atividade?: string | null; categoria?: string | null; processo_rotulo?: string | null } = {};
         if (tipo !== undefined) patch.tipo = tipo;
         if (nome !== undefined) patch.nome = nome;
         if (valor !== undefined) patch.valor = valor;
+        if (quantidade !== undefined) patch.quantidade = quantidade;
+        if (valor_unitario !== undefined) patch.valor_unitario = valor_unitario;
         if (data_atividade !== undefined) patch.data_atividade = typeof data_atividade === 'string' ? data_atividade : null;
         if (categoria !== undefined) patch.categoria = typeof categoria === 'string' ? categoria : null;
         if (processo_rotulo !== undefined) patch.processo_rotulo = typeof processo_rotulo === 'string' ? processo_rotulo : null;
@@ -207,6 +198,100 @@ export const removeAtividadeFinanceira = async (req: Request, res: Response): Pr
         const userId = requireAuth(req, res);
         if (!userId) return;
         await GastoService.removeAtividade(userId, req.params.atividadeId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Atividade avulsa (categoria do ledger com vida própria) ──────────────────
+/** "+ atividade econômica": cria a categoria como entidade na hora (find-or-create). */
+export const createAtividadeAvulsa = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const { nome, imagem_ids } = req.body ?? {};
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
+        res.status(201).json(await GastoService.createAtividadeAvulsa(userId, {
+            nome: nome ?? '',
+            imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
+        }, grupoId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** Renomeia a categoria — um UPDATE só; os lançamentos apontam por id. */
+export const renameAtividadeAvulsa = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const { nome } = req.body ?? {};
+        res.json(await GastoService.renameAtividadeAvulsa(userId, req.params.avulsaId, nome ?? ''));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** Exclui a categoria e move os lançamentos dela para os excluídos. */
+export const removeAtividadeAvulsa = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await GastoService.removeAtividadeAvulsa(userId, req.params.avulsaId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const addImagemAtividadeAvulsa = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const { imagem_id } = req.body ?? {};
+        if (typeof imagem_id !== 'string') { res.status(400).json({ error: 'imagem_id é obrigatório' }); return; }
+        res.status(201).json(await GastoService.addImagemAvulsa(userId, req.params.avulsaId, imagem_id));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const removeImagemAtividadeAvulsa = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        await GastoService.removeImagemAvulsa(userId, req.params.avulsaId, req.params.imagemLinkId);
+        res.status(204).end();
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Horas trabalhadas ("+ hr trabalhada" no card de Minhas finanças) ─────────
+export const addHorasTrabalhadas = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const { horas, nota, data_trabalho, especie_id, produto_artesanal_id, atividade_id } = req.body ?? {};
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
+        const created = await GastoService.addHoras(userId, {
+            horas,
+            nota: typeof nota === 'string' ? nota : null,
+            data_trabalho: typeof data_trabalho === 'string' ? data_trabalho : null,
+            especie_id: typeof especie_id === 'string' ? especie_id : null,
+            produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
+            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
+        }, grupoId);
+        res.status(201).json(created);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const updateHorasTrabalhadas = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const { horas, nota, data_trabalho, atividade_id } = req.body ?? {};
+        const patch: { horas?: unknown; nota?: string | null; data_trabalho?: string | null; atividade_id?: string | null } = {};
+        if (horas !== undefined) patch.horas = horas;
+        if (nota !== undefined) patch.nota = typeof nota === 'string' ? nota : null;
+        if (data_trabalho !== undefined) patch.data_trabalho = typeof data_trabalho === 'string' ? data_trabalho : null;
+        if (atividade_id !== undefined) patch.atividade_id = typeof atividade_id === 'string' ? atividade_id : null;
+        res.json(await GastoService.updateHoras(userId, req.params.registroId, patch));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const removeHorasTrabalhadas = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        await GastoService.removeHoras(userId, req.params.registroId);
         res.status(204).end();
     } catch (e) { handleServiceError(e, res); }
 };

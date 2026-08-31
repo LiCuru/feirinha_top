@@ -100,10 +100,17 @@ describe('UserService.createUser', () => {
     expect(row!.username_slug).toBeNull();
   });
 
-  it('rejects a duplicate email', async () => {
+  // Desde d3a2b8a, e-mail duplicado só rejeita quando VERIFICADO: quem perdeu
+  // o link de 24 h recadastra (prova a posse pelo novo link, senha nova vale).
+  it('rejects a duplicate email only when the first one is verified; unverified re-registers', async () => {
     const email = uniqueEmail('dup');
-    await track(UserService.createUser({ email, senha: 'TestPass123@' }));
+    const primeiro = await track(UserService.createUser({ email, senha: 'TestPass123@' }));
 
+    // Não verificado: recadastro — mesma conta, sem 409.
+    const recadastro = await UserService.createUser({ email, senha: 'OtherPass456@' });
+    expect(recadastro).toMatchObject({ id: primeiro.id, recadastro: true });
+
+    await prisma.usuario.update({ where: { id: primeiro.id }, data: { email_validado: true } });
     await expect(
       UserService.createUser({ email, senha: 'OtherPass456@' }),
     ).rejects.toThrow('Email já está em uso');
@@ -113,7 +120,11 @@ describe('UserService.createUser', () => {
     const email = uniqueEmail('dup-count');
     await track(UserService.createUser({ email, senha: 'TestPass123@' }));
 
-    await expect(UserService.createUser({ email, senha: 'OtherPass456@' })).rejects.toThrow();
+    // Recadastro (não verificado) reusa a linha; verificado rejeita — nos
+    // dois casos a tabela continua com UMA linha para o e-mail.
+    await UserService.createUser({ email, senha: 'OtherPass456@' });
+    await prisma.usuario.updateMany({ where: { email }, data: { email_validado: true } });
+    await expect(UserService.createUser({ email, senha: 'YetAnother789@' })).rejects.toThrow();
 
     const rows = await prisma.usuario.findMany({ where: { email } });
     expect(rows).toHaveLength(1);

@@ -5,8 +5,8 @@ import { SocialGraphService } from '../social/socialGraphService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 
 /**
- * Generic authorization for the owner-visibility resources (plantio, colheita,
- * processamento, planta_ou_semente). These four entities share the same
+ * Generic authorization for the owner-visibility resources (atividade —
+ * plantio/colheita/fabricação —, planta_ou_semente, produto artesanal). They share the same
  * authorization shape — a `created_by` owner, a `visibility` tier
  * (private / public / super_public) and an active-denúncia flag — so the policy
  * lives here once instead of being copy-pasted into four near-identical
@@ -25,7 +25,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
  * key, so user input never selects a Prisma model directly.
  */
 
-export type ResourceTipo = 'plantio' | 'colheita' | 'processamento' | 'planta' | 'produto_artesanal';
+export type ResourceTipo = 'atividade' | 'planta' | 'produto_artesanal';
 type Visibility = 'private' | 'public' | 'super_public';
 
 interface AuthRow {
@@ -57,23 +57,11 @@ interface ResourceAdapter {
 }
 
 const RESOURCES: Record<ResourceTipo, ResourceAdapter> = {
-    plantio: {
-        label: 'Plantio',
-        manageError: 'Você não tem permissão para gerenciar este plantio',
-        viewError: 'Você não tem acesso a este plantio',
-        fetch: (id) => prisma.plantio.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
-    },
-    colheita: {
-        label: 'Colheita',
-        manageError: 'Você não tem permissão para gerenciar esta colheita',
-        viewError: 'Você não tem acesso a esta colheita',
-        fetch: (id) => prisma.colheita.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
-    },
-    processamento: {
-        label: 'Processamento',
-        manageError: 'Você não tem permissão para gerenciar este processamento',
-        viewError: 'Você não tem acesso a este processamento',
-        fetch: (id) => prisma.processamento.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
+    atividade: {
+        label: 'Atividade',
+        manageError: 'Você não tem permissão para gerenciar esta atividade',
+        viewError: 'Você não tem acesso a esta atividade',
+        fetch: (id) => prisma.atividade.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
     },
     planta: {
         label: 'Planta',
@@ -125,7 +113,7 @@ export class ResourceAuthService {
      * `userId: null` = visitante deslogado (vitrine pública). Para ele só o
      * degrau super_public abre — sem dono, sem admin, sem grupo, sem amizade —
      * e conteúdo denunciado continua escondido. É o que permite os links de
-     * proveniência (plantio/colheita/processamento) dos anúncios, promovidos a
+     * proveniência (atividade) dos anúncios, promovidos a
      * super_public ao vincular, abrirem na área deslogada.
      */
     private static async canViewRow(userId: string | null, row: AuthRow): Promise<boolean> {

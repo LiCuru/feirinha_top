@@ -284,21 +284,3 @@ export async function getAllIPBlockHistory(req: Request, res: Response) {
   }
 }
 
-/**
- * GET /admin/security/ip-blocks/:ipAddress/history
- * Get block history for a specific IP
- */
-export async function getIPBlockHistory(req: Request, res: Response) {
-  try {
-    const { ipAddress } = req.params;
-
-    const history = await SuspiciousActivityAutoActionService.getIPBlockHistory(
-      decodeURIComponent(ipAddress)
-    );
-
-    res.json(history);
-  } catch (error: any) {
-    console.error('[getIPBlockHistory] Error:', error);
-    res.status(500).json({ error: 'Erro ao buscar histórico de bloqueios' });
-  }
-}

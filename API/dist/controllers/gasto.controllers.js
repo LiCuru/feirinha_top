@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getGastosResumoMinhaParte = exports.getGastosResumo = exports.removeAtividadeFinanceira = exports.restoreAtividadeFinanceira = exports.removeImagemAtividadeFinanceira = exports.addImagemAtividadeFinanceira = exports.updateAtividadeFinanceira = exports.addAtividadeFinanceira = exports.createGastoAlvoProcessamento = exports.listGastoAlvos = exports.listGastosExcluidos = exports.restoreGasto = exports.removePlantaGasto = exports.updatePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeProcessamentoGasto = exports.updateProcessamentoGasto = exports.addProcessamentoGasto = exports.listProcessamentoGastos = exports.removeColheitaGasto = exports.updateColheitaGasto = exports.addColheitaGasto = exports.listColheitaGastos = exports.removePlantioGasto = exports.updatePlantioGasto = exports.addPlantioGasto = exports.listPlantioGastos = void 0;
+exports.getGastosResumoMinhaParte = exports.getGastosResumo = exports.removeHorasTrabalhadas = exports.updateHorasTrabalhadas = exports.addHorasTrabalhadas = exports.removeImagemAtividadeAvulsa = exports.addImagemAtividadeAvulsa = exports.removeAtividadeAvulsa = exports.renameAtividadeAvulsa = exports.createAtividadeAvulsa = exports.removeAtividadeFinanceira = exports.restoreAtividadeFinanceira = exports.removeImagemAtividadeFinanceira = exports.addImagemAtividadeFinanceira = exports.updateAtividadeFinanceira = exports.addAtividadeFinanceira = exports.createGastoAlvoAtividade = exports.listGastoAlvos = exports.listGastosExcluidos = exports.restoreGasto = exports.removePlantaGasto = exports.updatePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeAtividadeGasto = exports.updateAtividadeGasto = exports.addAtividadeGasto = exports.listAtividadeGastos = void 0;
 const gastoService_1 = require("../services/gasto/gastoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoContexto_1 = require("../middleware/grupoContexto");
@@ -81,22 +81,12 @@ const makeHandlers = (tipo, idParam, gastoParam) => ({
         }
     },
 });
-const plantio = makeHandlers('plantio', 'plantioId', 'gastoId');
-const colheita = makeHandlers('colheita', 'colheitaId', 'gastoId');
-const processamento = makeHandlers('processamento', 'processamentoId', 'gastoId');
+const atividade = makeHandlers('atividade', 'atividadeId', 'gastoId');
 const planta = makeHandlers('planta', 'plantaId', 'gastoId');
-exports.listPlantioGastos = plantio.list;
-exports.addPlantioGasto = plantio.add;
-exports.updatePlantioGasto = plantio.update;
-exports.removePlantioGasto = plantio.remove;
-exports.listColheitaGastos = colheita.list;
-exports.addColheitaGasto = colheita.add;
-exports.updateColheitaGasto = colheita.update;
-exports.removeColheitaGasto = colheita.remove;
-exports.listProcessamentoGastos = processamento.list;
-exports.addProcessamentoGasto = processamento.add;
-exports.updateProcessamentoGasto = processamento.update;
-exports.removeProcessamentoGasto = processamento.remove;
+exports.listAtividadeGastos = atividade.list;
+exports.addAtividadeGasto = atividade.add;
+exports.updateAtividadeGasto = atividade.update;
+exports.removeAtividadeGasto = atividade.remove;
 exports.listPlantaGastos = planta.list;
 exports.addPlantaGasto = planta.add;
 exports.updatePlantaGasto = planta.update;
@@ -144,18 +134,19 @@ const listGastoAlvos = async (req, res) => {
     }
 };
 exports.listGastoAlvos = listGastoAlvos;
-/** Inline "add a new one" on the alvo dropdown — creates a bare processamento. */
-const createGastoAlvoProcessamento = async (req, res) => {
+/** Inline "add a new one" on the alvo dropdown — creates a bare atividade. */
+const createGastoAlvoAtividade = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { especie_id, produto_artesanal_id, titulo } = req.body ?? {};
+        const { especie_id, produto_artesanal_id, titulo, tipo } = req.body ?? {};
         const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'gerenciar');
-        const created = await gastoService_1.GastoService.createProcessamentoAlvo(userId, {
+        const created = await gastoService_1.GastoService.createAtividadeAlvo(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             titulo: titulo ?? '',
+            tipo: typeof tipo === 'string' ? tipo : null,
         }, grupoId);
         res.status(201).json(created);
     }
@@ -163,14 +154,14 @@ const createGastoAlvoProcessamento = async (req, res) => {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
-exports.createGastoAlvoProcessamento = createGastoAlvoProcessamento;
+exports.createGastoAlvoAtividade = createGastoAlvoAtividade;
 /** Manual finance entry ("+ Atividade" on Minhas finanças): a standalone gasto or ganho. */
 const addAtividadeFinanceira = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { tipo, nome, valor, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, plantio_id, colheita_id, processamento_id, imagem_ids } = req.body ?? {};
+        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, atividade_id, imagem_ids } = req.body ?? {};
         // Lens: writing while in grupo context lands on the grupo's ledger
         // (requires a `financeiro / gerenciar` grant).
         const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'gerenciar');
@@ -178,14 +169,14 @@ const addAtividadeFinanceira = async (req, res) => {
             tipo,
             nome: nome ?? '',
             valor,
+            quantidade: quantidade ?? null,
+            valor_unitario: valor_unitario ?? null,
             data_atividade: typeof data_atividade === 'string' ? data_atividade : null,
             categoria: typeof categoria === 'string' ? categoria : null,
             processo_rotulo: typeof processo_rotulo === 'string' ? processo_rotulo : null,
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
-            plantio_id: typeof plantio_id === 'string' ? plantio_id : null,
-            colheita_id: typeof colheita_id === 'string' ? colheita_id : null,
-            processamento_id: typeof processamento_id === 'string' ? processamento_id : null,
+            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
             imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
         }, grupoId);
         res.status(201).json(created);
@@ -200,7 +191,7 @@ const updateAtividadeFinanceira = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { tipo, nome, valor, data_atividade, categoria, processo_rotulo } = req.body ?? {};
+        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo } = req.body ?? {};
         const patch = {};
         if (tipo !== undefined)
             patch.tipo = tipo;
@@ -208,6 +199,10 @@ const updateAtividadeFinanceira = async (req, res) => {
             patch.nome = nome;
         if (valor !== undefined)
             patch.valor = valor;
+        if (quantidade !== undefined)
+            patch.quantidade = quantidade;
+        if (valor_unitario !== undefined)
+            patch.valor_unitario = valor_unitario;
         if (data_atividade !== undefined)
             patch.data_atividade = typeof data_atividade === 'string' ? data_atividade : null;
         if (categoria !== undefined)
@@ -276,6 +271,141 @@ const removeAtividadeFinanceira = async (req, res) => {
     }
 };
 exports.removeAtividadeFinanceira = removeAtividadeFinanceira;
+// ── Atividade avulsa (categoria do ledger com vida própria) ──────────────────
+/** "+ atividade econômica": cria a categoria como entidade na hora (find-or-create). */
+const createAtividadeAvulsa = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { nome, imagem_ids } = req.body ?? {};
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'gerenciar');
+        res.status(201).json(await gastoService_1.GastoService.createAtividadeAvulsa(userId, {
+            nome: nome ?? '',
+            imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
+        }, grupoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.createAtividadeAvulsa = createAtividadeAvulsa;
+/** Renomeia a categoria — um UPDATE só; os lançamentos apontam por id. */
+const renameAtividadeAvulsa = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { nome } = req.body ?? {};
+        res.json(await gastoService_1.GastoService.renameAtividadeAvulsa(userId, req.params.avulsaId, nome ?? ''));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.renameAtividadeAvulsa = renameAtividadeAvulsa;
+/** Exclui a categoria e move os lançamentos dela para os excluídos. */
+const removeAtividadeAvulsa = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await gastoService_1.GastoService.removeAtividadeAvulsa(userId, req.params.avulsaId);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.removeAtividadeAvulsa = removeAtividadeAvulsa;
+const addImagemAtividadeAvulsa = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { imagem_id } = req.body ?? {};
+        if (typeof imagem_id !== 'string') {
+            res.status(400).json({ error: 'imagem_id é obrigatório' });
+            return;
+        }
+        res.status(201).json(await gastoService_1.GastoService.addImagemAvulsa(userId, req.params.avulsaId, imagem_id));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.addImagemAtividadeAvulsa = addImagemAtividadeAvulsa;
+const removeImagemAtividadeAvulsa = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await gastoService_1.GastoService.removeImagemAvulsa(userId, req.params.avulsaId, req.params.imagemLinkId);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.removeImagemAtividadeAvulsa = removeImagemAtividadeAvulsa;
+// ── Horas trabalhadas ("+ hr trabalhada" no card de Minhas finanças) ─────────
+const addHorasTrabalhadas = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { horas, nota, data_trabalho, especie_id, produto_artesanal_id, atividade_id } = req.body ?? {};
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'gerenciar');
+        const created = await gastoService_1.GastoService.addHoras(userId, {
+            horas,
+            nota: typeof nota === 'string' ? nota : null,
+            data_trabalho: typeof data_trabalho === 'string' ? data_trabalho : null,
+            especie_id: typeof especie_id === 'string' ? especie_id : null,
+            produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
+            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
+        }, grupoId);
+        res.status(201).json(created);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.addHorasTrabalhadas = addHorasTrabalhadas;
+const updateHorasTrabalhadas = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const { horas, nota, data_trabalho, atividade_id } = req.body ?? {};
+        const patch = {};
+        if (horas !== undefined)
+            patch.horas = horas;
+        if (nota !== undefined)
+            patch.nota = typeof nota === 'string' ? nota : null;
+        if (data_trabalho !== undefined)
+            patch.data_trabalho = typeof data_trabalho === 'string' ? data_trabalho : null;
+        if (atividade_id !== undefined)
+            patch.atividade_id = typeof atividade_id === 'string' ? atividade_id : null;
+        res.json(await gastoService_1.GastoService.updateHoras(userId, req.params.registroId, patch));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.updateHorasTrabalhadas = updateHorasTrabalhadas;
+const removeHorasTrabalhadas = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        await gastoService_1.GastoService.removeHoras(userId, req.params.registroId);
+        res.status(204).end();
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.removeHorasTrabalhadas = removeHorasTrabalhadas;
 /** Cross-entity rollup for the "Gastos" sub-tab: totals per species + per process. */
 const getGastosResumo = async (req, res) => {
     try {

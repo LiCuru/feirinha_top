@@ -14,7 +14,6 @@ import { SementesAutorizacaoService } from '../services/marketplace/sementesAuto
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
 import { GrupoRepasseService } from '../services/marketplace/grupoRepasseService';
-import { PlataformaComissaoService } from '../services/marketplace/plataformaComissaoService';
 import { RepasseService } from '../services/marketplace/repasseService';
 import { FreteService } from '../services/marketplace/freteService';
 import { DenunciaService } from '../services/social/denunciaService';
@@ -87,9 +86,7 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       largura_cm: b.largura_cm ?? null,
       comprimento_cm: b.comprimento_cm ?? null,
       imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
-      plantio_id: b.plantio_id ?? null,
-      colheita_id: b.colheita_id ?? null,
-      processamento_id: b.processamento_id ?? null,
+      atividade_id: b.atividade_id ?? null,
       unidades_tipo,
     }, grupoId));
   } catch (e) { handleServiceError(e, res); }
@@ -330,25 +327,9 @@ export const pagarRepasse = async (req: Request, res: Response): Promise<void> =
       favorecido_tipo: b.favorecido_tipo,
       favorecido_id: typeof b.favorecido_id === 'string' ? b.favorecido_id : null,
       automatico: b.automatico === true,
+      e2e_id: typeof b.e2e_id === 'string' && b.e2e_id.trim() ? b.e2e_id.trim() : null,
       observacao: typeof b.observacao === 'string' ? b.observacao : null,
     }));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-// ── Comissão da plataforma (admin financeiro) ───────────────────────────────
-
-/** % vigente + histórico. Rota gated por requireGrant('financeiro','gerenciar'). */
-export const getPlataformaComissao = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await PlataformaComissaoService.get());
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const setPlataformaComissao = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await PlataformaComissaoService.set(userId, Number(req.body?.percentual_plataforma)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -1127,6 +1108,14 @@ export const revokeSementesAutorizacao = async (req: Request, res: Response): Pr
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** Moderador reverte uma revogação de sementes (revogada → aprovada), com motivo. */
+export const reactivateSementesAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await SementesAutorizacaoService.reactivate(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 // ── Vendedor — fila de aprovação manual (Tier 0 do onboarding) ─────────────
 
 /** Submete a solicitação de cadastro de vendedor com documentos anexados. */
@@ -1187,6 +1176,14 @@ export const revokeVendedorAutorizacao = async (req: Request, res: Response): Pr
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** Moderador reverte uma revogação (revogada → aprovada), com motivo. */
+export const reactivateVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorAutorizacaoService.reactivate(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 // ── Grupo vendedor — autorização de venda do GRUPO (dono solicita, admin
 // aprova). Mesmo ciclo da fila pessoal acima; as duas se compõem. ───────────
 
@@ -1237,17 +1234,14 @@ export const revokeGrupoVendedorAutorizacao = async (req: Request, res: Response
   } catch (e) { handleServiceError(e, res); }
 };
 
-/** LGPD: apaga os documentos de uma solicitação já decidida (mantém o veredito). */
-export const purgeVendedorAutorizacaoDocs = async (req: Request, res: Response): Promise<void> => {
+/** Admin reverte uma revogação do grupo (revogada → aprovada), com motivo. */
+export const reactivateGrupoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await VendedorAutorizacaoService.purgeDocumentos(req.params.autorizacaoId, userId));
+    res.json(await GrupoVendedorAutorizacaoService.reactivate(req.params.autorizacaoId, userId, req.body?.reason ?? ''));
   } catch (e) { handleServiceError(e, res); }
 };
 
-// ── Denúncias de produto ───────────────────────────────────────────────────
-
-/** Anyone signed in can file a denúncia (one per produto). */
 export const fileDenunciaProduto = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -1273,6 +1267,6 @@ export const listDenuncias = async (req: Request, res: Response): Promise<void> 
 export const reviewDenuncia = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await DenunciaService.review(req.params.denunciaId, userId, req.body?.status, req.body?.action_taken ?? null));
+    res.json(await DenunciaService.review(req.params.denunciaId, userId, req.body?.status, req.body?.action_taken ?? null, req.body?.nota ?? null));
   } catch (e) { handleServiceError(e, res); }
 };

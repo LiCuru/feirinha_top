@@ -16,6 +16,52 @@
       <n-tag size="tiny" :type="cobrancaAtiva ? 'success' : 'warning'">{{ cobrancaAtiva ? 'cobrança ligada' : 'cobrança desligada (piloto)' }}</n-tag>.
     </p>
 
+    <!-- ── Comprovantes enviados pelo site ──
+         Quem vende anexa o Pix no perfil / dados do grupo; entra aqui como
+         "pendente". Confirmar abre o mesmo modal de registro, pré-preenchido
+         com o que a pessoa declarou — o operador confere no extrato, ajusta
+         se preciso e registra (a linha em assinatura nasce e o comprovante é
+         ligado a ela). Recusar pede motivo, que a pessoa lê. -->
+    <div class="cp-bloco" data-testid="ass-comprovantes">
+      <div class="cp-cabeca">
+        <strong>Comprovantes enviados</strong>
+        <n-tag v-if="pendentes.length" size="tiny" type="warning" round>{{ pendentes.length }} para conferir</n-tag>
+        <n-select v-model:value="cpFiltro" :options="CP_FILTROS" size="tiny" style="width: 140px; margin-left: auto;" @update:value="carregarComprovantes" />
+      </div>
+      <n-spin v-if="cpLoading" size="small" />
+      <n-empty v-else-if="comprovantes.length === 0" description="Nenhum comprovante nesse recorte" size="small" />
+      <div v-else class="cp-lista">
+        <div v-for="c in comprovantes" :key="c.id" class="cp-item" :data-testid="'cp-' + c.id">
+          <div class="ass-item-cabeca">
+            <span>{{ c.alvo.tipo === 'grupo' ? '🏢' : '👤' }} <strong>{{ c.alvo.nome ?? c.alvo.slug ?? c.alvo.id.slice(0, 8) }}</strong></span>
+            <n-tag size="small" round :type="c.status === 'confirmado' ? 'success' : c.status === 'recusado' ? 'error' : 'warning'">{{ c.status }}</n-tag>
+          </div>
+          <div class="ass-item-sub">
+            {{ formatData(c.enviado_em) }} · declarou <strong>{{ PLANO_ROTULO[c.plano] ?? c.plano }}</strong> × {{ c.meses }} {{ c.meses === 1 ? 'mês' : 'meses' }} = {{ brl(c.valor_centavos) }}
+            <span v-if="c.pix_e2e"> · E2E <code>{{ c.pix_e2e }}</code></span>
+            <span v-if="c.observacao"> · “{{ c.observacao }}”</span>
+            <span v-if="c.enviado_por && c.alvo.tipo === 'grupo'"> · enviado por {{ c.enviado_por }}</span>
+            <span v-if="c.status !== 'pendente' && c.decidido_por"> · {{ c.status }} por {{ c.decidido_por }} em {{ formatData(c.decidido_em) }}</span>
+            <span v-if="c.motivo_recusa" class="ass-erro"> · {{ c.motivo_recusa }}</span>
+          </div>
+          <n-space size="small" align="center">
+            <n-button size="tiny" tertiary :loading="cpAbrindo === c.id" @click="verArquivo(c)">{{ c.is_pdf ? '📄 Baixar PDF' : '🖼 Ver comprovante' }}</n-button>
+            <template v-if="c.status === 'pendente'">
+              <n-button size="tiny" type="primary" @click="abrirConfirmacao(c)" :data-testid="'cp-confirmar-' + c.id">Confirmar</n-button>
+              <n-button size="tiny" type="error" secondary @click="abrirRecusa(c)">Recusar</n-button>
+            </template>
+          </n-space>
+          <div v-if="recusando?.id === c.id" class="cp-recusa">
+            <n-input v-model:value="motivoRecusa" size="small" maxlength="300" placeholder="Motivo (a pessoa vai ler): ex. valor não bateu com o extrato" />
+            <n-space size="small">
+              <n-button size="tiny" @click="recusando = null">Cancelar</n-button>
+              <n-button size="tiny" type="error" :loading="salvando" :disabled="motivoRecusa.trim().length < 3" @click="recusar(c)">Recusar</n-button>
+            </n-space>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <n-space align="center" style="margin-bottom: 10px;">
       <n-select v-model:value="filtro" :options="FILTROS" size="small" style="width: 180px;" @update:value="carregar" />
       <n-input v-model:value="busca" size="small" placeholder="nome ou @slug" clearable style="width: 200px;" />
@@ -50,15 +96,20 @@
     </div>
 
     <!-- Registro -->
-    <n-modal v-model:show="modalAberto" preset="card" title="Registrar assinatura" style="max-width: 460px;">
+    <n-modal v-model:show="modalAberto" preset="card" :title="confirmando ? 'Confirmar comprovante' : 'Registrar assinatura'" style="max-width: 460px;">
       <n-space vertical size="medium">
+        <n-alert v-if="confirmando" type="info" :show-icon="false">
+          Confira no extrato: a pessoa declarou <strong>{{ brl(confirmando.valor_centavos) }}</strong>
+          ({{ confirmando.meses }} {{ confirmando.meses === 1 ? 'mês' : 'meses' }}).
+          Ajuste abaixo se o Pix veio diferente — o que você registrar é o que vale.
+        </n-alert>
         <div v-if="!form.alvo">
           <div class="campo-label">Quem paga</div>
           <n-select v-model:value="form.alvoChave" :options="alvoOptions" filterable placeholder="escolha pessoa ou grupo" data-testid="ass-alvo" />
         </div>
         <div v-else class="ass-item-cabeca">
           <span>{{ form.alvo.tipo === 'grupo' ? '🏢' : '👤' }} <strong>{{ form.alvo.nome ?? form.alvo.slug }}</strong></span>
-          <span v-if="form.alvo.membros != null" class="fin-explicacao">{{ form.alvo.membros }} membros → {{ PLANO_ROTULO[form.alvo.plano_sugerido] }}</span>
+          <span v-if="form.alvo.membros != null" class="fin-explicacao">{{ form.alvo.membros }} membros → {{ PLANO_ROTULO[form.alvo.plano_sugerido ?? 'individual'] }}</span>
         </div>
         <div>
           <div class="campo-label">Plano</div>
@@ -105,6 +156,12 @@ import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 
 type Situacao = 'ativa' | 'cortesia' | 'vencida' | 'nenhuma'
+interface Comprovante {
+  id: string; status: 'pendente' | 'confirmado' | 'recusado'; plano: string; meses: number; valor_centavos: number
+  pix_e2e: string | null; observacao: string | null; enviado_em: string; decidido_em: string | null; motivo_recusa: string | null
+  alvo: { tipo: 'usuario' | 'grupo'; id: string; nome: string | null; slug: string | null }
+  enviado_por: string | null; decidido_por: string | null; is_pdf: boolean
+}
 interface Linha {
   alvo: { tipo: 'usuario' | 'grupo'; id: string; nome: string | null; slug: string | null }
   situacao: Situacao; plano: string | null; tipo: string | null; valido_ate: string | null; dias_restantes: number | null
@@ -114,7 +171,7 @@ interface Linha {
 const PLANO_ROTULO: Record<string, string> = {
   individual: 'Vendedor sozinho', grupo_ate_10: 'Grupo até 10', grupo_ate_25: 'Grupo até 25', grupo_acima: 'Grupo com mais de 25',
 }
-const PLANO_VALOR: Record<string, number> = { individual: 2500, grupo_ate_10: 12000, grupo_ate_25: 20000, grupo_acima: 30000 }
+const PLANO_VALOR: Record<string, number> = { individual: 7500, grupo_ate_10: 35000, grupo_ate_25: 60000, grupo_acima: 90000 } // D40 (2026-08-23)
 const FILTROS = [
   { label: 'Todos', value: 'todos' }, { label: 'Vencidas', value: 'vencida' }, { label: 'Sem assinatura', value: 'nenhuma' },
   { label: 'Ativas', value: 'ativa' }, { label: 'Cortesia', value: 'cortesia' },
@@ -130,6 +187,60 @@ const historicoDe = ref<string | null>(null)
 const historico = ref<any[]>([])
 
 const chave = (a: Linha) => `${a.alvo.tipo}:${a.alvo.id}`
+
+// ── comprovantes ──
+const CP_FILTROS = [{ label: 'Pendentes', value: 'pendente' }, { label: 'Todos', value: 'todos' }, { label: 'Confirmados', value: 'confirmado' }, { label: 'Recusados', value: 'recusado' }]
+const cpFiltro = ref('pendente')
+const cpLoading = ref(true)
+const comprovantes = ref<Comprovante[]>([])
+const pendentes = computed(() => comprovantes.value.filter((c) => c.status === 'pendente'))
+const cpAbrindo = ref<string | null>(null)
+const recusando = ref<Comprovante | null>(null)
+const motivoRecusa = ref('')
+/** O comprovante sendo confirmado — o modal de registro vira "confirmar". */
+const confirmando = ref<Comprovante | null>(null)
+
+async function carregarComprovantes() {
+  cpLoading.value = true
+  try {
+    const qs = cpFiltro.value === 'todos' ? '' : `?status=${cpFiltro.value}`
+    const r = await api.get(`/auth/financeiro/assinaturas/comprovantes${qs}`)
+    comprovantes.value = r.ok ? await r.json() : []
+  } finally { cpLoading.value = false }
+}
+/** O arquivo é privado: baixa pelo proxy autenticado e abre num blob. */
+async function verArquivo(c: Comprovante) {
+  cpAbrindo.value = c.id
+  try {
+    const r = await api.get(`/auth/financeiro/assinaturas/comprovantes/${c.id}/arquivo`)
+    if (!r.ok) { message.error('Não foi possível abrir o comprovante'); return }
+    const url = URL.createObjectURL(await r.blob())
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch { message.error('Sem conexão — tente de novo') }
+  finally { cpAbrindo.value = null }
+}
+function abrirRecusa(c: Comprovante) { recusando.value = c; motivoRecusa.value = '' }
+async function recusar(c: Comprovante) {
+  salvando.value = true
+  try {
+    const r = await api.post(`/auth/financeiro/assinaturas/comprovantes/${c.id}/recusar`, { motivo: motivoRecusa.value.trim() })
+    if (!r.ok) { const d = await r.json().catch(() => ({})); message.error(d.error ?? 'Não foi possível recusar'); return }
+    message.success('Comprovante recusado — a pessoa foi avisada')
+    recusando.value = null
+    await carregarComprovantes()
+  } catch { message.error('Sem conexão — tente de novo') }
+  finally { salvando.value = false }
+}
+function abrirConfirmacao(c: Comprovante) {
+  erro.value = null
+  confirmando.value = c
+  form.value = {
+    alvo: { ...c.alvo, membros: null, plano_sugerido: c.plano }, alvoChave: null,
+    plano: c.plano, tipo: 'paga', meses: c.meses, valorReais: c.valor_centavos / 100, pixE2e: c.pix_e2e ?? '', motivo: '',
+  }
+  modalAberto.value = true
+}
 const filtradas = computed(() => {
   const q = busca.value.trim().toLowerCase()
   return linhas.value.filter((a) => !q || (a.alvo.nome ?? '').toLowerCase().includes(q) || (a.alvo.slug ?? '').toLowerCase().includes(q))
@@ -160,16 +271,25 @@ const form = ref<{ alvo: Linha['alvo'] & { membros?: number | null; plano_sugeri
   alvo: null, alvoChave: null, plano: 'individual', tipo: 'paga', meses: 1, valorReais: 25, pixE2e: '', motivo: '',
 })
 const alvoOptions = computed(() => linhas.value.map((a) => ({ label: `${a.alvo.tipo === 'grupo' ? '🏢' : '👤'} ${a.alvo.nome ?? a.alvo.slug ?? a.alvo.id}`, value: chave(a) })))
-const alvoEscolhido = computed<Linha | null>(() => form.value.alvo ? (linhas.value.find((a) => chave(a) === `${form.value.alvo!.tipo}:${form.value.alvo!.id}`) ?? null) : (linhas.value.find((a) => chave(a) === form.value.alvoChave) ?? null))
+const alvoEscolhido = computed<Linha | null>(() => {
+  if (form.value.alvo) {
+    const a = linhas.value.find((l) => chave(l) === `${form.value.alvo!.tipo}:${form.value.alvo!.id}`)
+    if (a) return a
+    // Confirmando comprovante de alguém fora do recorte da lista: monta a linha mínima.
+    return { alvo: form.value.alvo, situacao: 'nenhuma', plano: null, tipo: null, valido_ate: null, dias_restantes: null, membros: form.value.alvo.membros ?? null, plano_sugerido: form.value.alvo.plano_sugerido ?? 'individual', valor_sugerido_centavos: PLANO_VALOR[form.value.alvo.plano_sugerido ?? 'individual'] ?? 0 }
+  }
+  return linhas.value.find((a) => chave(a) === form.value.alvoChave) ?? null
+})
 const planoOptions = computed(() => {
   const grupo = alvoEscolhido.value?.alvo.tipo === 'grupo'
-  return Object.keys(PLANO_ROTULO).filter((p) => grupo ? p !== 'individual' : p === 'individual').map((p) => ({ label: `${PLANO_ROTULO[p]} — R$ ${PLANO_VALOR[p] / 100}/mês`, value: p }))
+  return Object.keys(PLANO_ROTULO).filter((p) => grupo ? p !== 'individual' : p === 'individual').map((p) => ({ label: `${PLANO_ROTULO[p]} — R$ ${(PLANO_VALOR[p] ?? 0) / 100}/mês`, value: p }))
 })
 const valorTabela = computed(() => (PLANO_VALOR[form.value.plano] ?? 0) * form.value.meses)
 const podeSalvar = computed(() => !!alvoEscolhido.value && !!form.value.plano && form.value.meses >= 1 && (form.value.tipo === 'cortesia' || (form.value.valorReais ?? 0) >= 0))
 
 function abrirRegistro(a: Linha | null) {
   erro.value = null
+  confirmando.value = null
   const sugerido = a?.plano_sugerido ?? 'individual'
   form.value = {
     alvo: a ? { ...a.alvo, membros: a.membros, plano_sugerido: a.plano_sugerido } : null, alvoChave: null,
@@ -192,11 +312,16 @@ async function salvar() {
       valor_centavos: form.value.tipo === 'paga' ? Math.round((form.value.valorReais ?? 0) * 100) : null,
       pix_e2e: form.value.pixE2e.trim() || null, motivo: form.value.motivo.trim() || null,
     }
-    const r = await api.post('/auth/financeiro/assinaturas', body)
+    // Confirmando um comprovante: o endpoint registra E liga o comprovante à
+    // linha — com o que o operador conferiu (pode diferir do declarado).
+    const r = confirmando.value
+      ? await api.post(`/auth/financeiro/assinaturas/comprovantes/${confirmando.value.id}/confirmar`, { plano: body.plano, meses: body.meses, valor_centavos: body.valor_centavos, pix_e2e: body.pix_e2e, motivo: body.motivo })
+      : await api.post('/auth/financeiro/assinaturas', body)
     if (!r.ok) { const d = await r.json().catch(() => ({})); erro.value = d.error ?? 'Não foi possível registrar'; return }
-    message.success(form.value.tipo === 'cortesia' ? 'Cortesia registrada' : 'Pagamento registrado')
+    message.success(confirmando.value ? 'Comprovante confirmado — assinatura registrada' : form.value.tipo === 'cortesia' ? 'Cortesia registrada' : 'Pagamento registrado')
     modalAberto.value = false
-    await carregar()
+    confirmando.value = null
+    await Promise.all([carregar(), carregarComprovantes()])
   } catch { erro.value = 'Sem conexão — tente de novo' }
   finally { salvando.value = false }
 }
@@ -206,7 +331,7 @@ function formatData(iso: string | null) { return iso ? new Date(iso).toLocaleDat
 function rotuloSituacao(s: Situacao) { return { ativa: 'ativa', cortesia: 'cortesia', vencida: 'vencida', nenhuma: 'sem assinatura' }[s] }
 function tipoTag(s: Situacao) { return s === 'ativa' ? 'success' : s === 'cortesia' ? 'info' : s === 'vencida' ? 'error' : 'warning' }
 
-onMounted(() => { void carregar() })
+onMounted(() => { void carregar(); void carregarComprovantes() })
 defineExpose({ carregar })
 </script>
 
@@ -221,4 +346,10 @@ defineExpose({ carregar })
 .ass-historico { font-size: 0.8rem; opacity: 0.85; border-top: 1px dashed rgba(255, 255, 255, 0.15); padding-top: 4px; margin-top: 2px; }
 .ass-erro { color: #d03050; font-size: 0.85rem; }
 .campo-label { font-size: 0.82rem; font-weight: 600; margin-bottom: 4px; }
+.cp-bloco { border: 1px dashed rgba(255, 255, 255, 0.2); border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+.cp-cabeca { display: flex; align-items: center; gap: 8px; }
+.cp-lista { display: flex; flex-direction: column; gap: 6px; }
+.cp-item { border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.cp-item code { font-size: 0.75rem; }
+.cp-recusa { display: flex; flex-direction: column; gap: 4px; }
 </style>

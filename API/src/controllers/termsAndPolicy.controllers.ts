@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { TermsService } from '../services/user/termsService';
+import { TermsService, DOC_MIN_CHARS } from '../services/user/termsService';
 import { ActivityLogService } from '../services/security/activityLogService';
 import { getClientIP } from '../utils/getClientIP';
 import { SecureSessionService } from '../services/auth/sessionServiceSecure';
@@ -64,7 +64,7 @@ export async function signTermos(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const record = await TermsService.signTermos(req.user!.id, termosId);
+    const record = await TermsService.signTermos(req.user!.id, termosId, { ip: getClientIP(req) ?? null, userAgent: req.get('user-agent') ?? null });
 
     await ActivityLogService.logActivity({
       usuarioId: req.user!.id,
@@ -91,7 +91,7 @@ export async function signPolitica(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const record = await TermsService.signPolitica(req.user!.id, politicaId);
+    const record = await TermsService.signPolitica(req.user!.id, politicaId, { ip: getClientIP(req) ?? null, userAgent: req.get('user-agent') ?? null });
 
     await ActivityLogService.logActivity({
       usuarioId: req.user!.id,
@@ -201,6 +201,10 @@ export async function publishTermos(req: Request, res: Response): Promise<void> 
       res.status(400).json({ error: 'text é obrigatório' });
       return;
     }
+    if (text.trim().length < DOC_MIN_CHARS) {
+      res.status(400).json({ error: `Texto muito curto (mínimo ${DOC_MIN_CHARS} caracteres)` });
+      return;
+    }
 
     const termos = await TermsService.publishTermos(text.trim(), req.user!.id);
 
@@ -226,6 +230,10 @@ export async function publishPolitica(req: Request, res: Response): Promise<void
     const { text } = req.body as { text?: string };
     if (!text || text.trim().length === 0) {
       res.status(400).json({ error: 'text é obrigatório' });
+      return;
+    }
+    if (text.trim().length < DOC_MIN_CHARS) {
+      res.status(400).json({ error: `Texto muito curto (mínimo ${DOC_MIN_CHARS} caracteres)` });
       return;
     }
 

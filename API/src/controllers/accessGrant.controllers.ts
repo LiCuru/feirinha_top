@@ -112,26 +112,6 @@ export const revokeUserAccess = async (req: AuthenticatedRequest, res: Response)
   }
 };
 
-export const getUserGrants = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { usuarioId } = req.params;
-    const grants = await AccessGrantService.getUserGrants(usuarioId);
-    res.json(grants);
-  } catch (e) {
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-};
-
-export const getUserGrantHistory = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { usuarioId } = req.params;
-    const history = await AccessGrantService.getUserGrantHistory(usuarioId);
-    res.json(history);
-  } catch (e) {
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-};
-
 /** Set a one-time (temporary) password for a user */
 export const setOneTimePassword = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {

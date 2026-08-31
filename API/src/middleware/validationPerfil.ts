@@ -171,6 +171,21 @@ export const registrarAssinaturaBody = Joi.object({
     motivo: Joi.string().trim().max(300).allow('', null),
 }).xor('usuario_id', 'grupo_id');
 
+// Comprovante da mensalidade: o operador confirma (pode ajustar o que conferiu) ou recusa.
+export const confirmarComprovanteAssinaturaBody = Joi.object({
+    plano: Joi.string().valid('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima').allow(null),
+    meses: Joi.number().integer().min(1).max(12).allow(null),
+    valor_centavos: Joi.number().integer().min(0).max(10_000_000).allow(null),
+    pix_e2e: Joi.string().trim().max(32).allow('', null),
+    motivo: Joi.string().trim().max(300).allow('', null),
+});
+export const recusarComprovanteAssinaturaBody = Joi.object({
+    motivo: Joi.string().trim().min(3).max(300).required().messages({ 'any.required': 'Diga o motivo da recusa', 'string.min': 'Diga o motivo da recusa' }),
+});
+export const comprovanteAssinaturaIdParams = Joi.object({
+    id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+});
+
 // Nota fiscal no pedido: chave de acesso (44 dígitos, com ou sem pontuação).
 export const notaFiscalBody = Joi.object({
     chave: Joi.string().trim().max(60).allow('', null).optional(),
@@ -409,7 +424,6 @@ export const setPlantaVisibilityBody = Joi.object({
         }),
 });
 
-export const setPlantioVisibilityBody = setPlantaVisibilityBody;
 
 // ── Planta visibility-consent voting (LGPD / Marco Civil) ──────────────────
 export const proposePlantaVisibilityBody = Joi.object({
@@ -440,156 +454,115 @@ export const blockUserBody = Joi.object({
     reason: Joi.string().trim().max(5000).optional().allow('', null),
 });
 
-// ── Colheitas (Stage 3) ─────────────────────────────────────────────────────
-export const colheitaIdParams = Joi.object({
-    colheitaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+// ── Atividades (plantio / colheita / fabricação numa entidade só) ────────────
+const uuid = () => Joi.string().guid({ version: ['uuidv4'] });
+const isoDate = (field: string) => Joi.string().isoDate().optional().allow('', null).messages({
+    'string.isoDate': `${field} deve estar no formato ISO (YYYY-MM-DD)`,
+});
+const decimalField = (max?: number) => Joi.alternatives()
+    .try(max == null ? Joi.number().min(0) : Joi.number().min(0).max(max), Joi.string().pattern(/^\d+(\.\d+)?$/))
+    .optional()
+    .allow('', null);
+
+export const atividadeIdParams = Joi.object({
+    atividadeId: uuid().required(),
 }).unknown(true);
 
-export const colheitaImagemParams = Joi.object({
-    colheitaId:        Joi.string().guid({ version: ['uuidv4'] }).required(),
-    colheitaImagemId:  Joi.string().guid({ version: ['uuidv4'] }).required(),
+export const atividadeImagemParams = Joi.object({
+    atividadeId:       uuid().required(),
+    atividadeImagemId: uuid().required(),
 }).unknown(true);
 
-export const colheitaComentarioParams = Joi.object({
-    colheitaId:           Joi.string().guid({ version: ['uuidv4'] }).required(),
-    colheitaComentarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+export const atividadeComentarioParams = Joi.object({
+    atividadeId:           uuid().required(),
+    atividadeComentarioId: uuid().required(),
 }).unknown(true);
 
-export const createColheitaBody = Joi.object({
-    plantio_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
+export const createAtividadeBody = Joi.object({
+    tipo:                     Joi.string().valid('plantio', 'colheita', 'fabricacao').required().messages({
+        'any.only':     'tipo deve ser plantio, colheita ou fabricacao',
+        'any.required': 'tipo é obrigatório',
+    }),
+    subtipo:                  Joi.string().trim().max(30).optional().allow('', null).messages({
+        'string.max': 'subtipo muito longo (máximo 30 caracteres)',
+    }),
+    planta_ou_semente_id:     uuid().optional().allow(null),
+    produto_artesanal_id:     uuid().optional().allow(null),
+    origem_id:                uuid().optional().allow(null),
+    especie_id:               uuid().optional().allow(null),
     especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
-    grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    data_colheita:            Joi.string().isoDate().optional().allow('', null).messages({
-        'string.isoDate': 'data_colheita deve estar no formato ISO (YYYY-MM-DD)',
-    }),
-    quantidade_colhida:       Joi.alternatives()
-        .try(Joi.number().min(0), Joi.string().pattern(/^\d+(\.\d+)?$/))
-        .optional()
-        .allow('', null),
-    unidade_id:               Joi.string().guid({ version: ['uuidv4'] }).optional().allow('', null),
-    descricao:                Joi.string().trim().max(5000).optional().allow('', null),
-    imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    imagem_ids:               Joi.array()
-        .items(Joi.string().guid({ version: ['uuidv4'] }))
-        .max(20)
-        .optional(),
-});
-
-export const setColheitaPublicBody = Joi.object({
-    public: Joi.boolean().required(),
-});
-
-export const setColheitaVisibilityBody = Joi.object({
-    visibility: Joi.string().valid('private', 'public', 'super_public').required(),
-});
-
-export const setColheitaQuantidadeBody = Joi.object({
-    quantidade_colhida: Joi.alternatives()
-        .try(Joi.number().min(0), Joi.string().pattern(/^\d+(\.\d+)?$/))
-        .optional()
-        .allow('', null),
-});
-
-export const setColheitaUnidadeBody = Joi.object({
-    unidade_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow('', null),
-});
-
-export const addColheitaImagemBody = Joi.object({
-    imagem_id:      Joi.string().guid({ version: ['uuidv4'] }).required(),
-    principal:      Joi.boolean().optional(),
-    data_da_imagem: Joi.string().isoDate().optional().allow('', null),
-});
-
-export const addColheitaComentarioBody = Joi.object({
-    comentario:        Joi.string().trim().min(1).max(5000).required(),
-    data_do_comentario: Joi.string().isoDate().optional().allow('', null),
-});
-
-export const linkColheitaPlantioBody = Joi.object({
-    plantio_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
-});
-
-// ── Processamento (seed processing / beneficiamento) ────────────────────────
-// `tipo` is free-form (the UI offers suggestions like extracao/fermentacao/
-// fabricacao/pintura but users may type their own label). Only the length is
-// enforced here — the column is VARCHAR(30).
-
-export const processamentoIdParams = Joi.object({
-    processamentoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-export const processamentoImagemParams = Joi.object({
-    processamentoId:       Joi.string().guid({ version: ['uuidv4'] }).required(),
-    processamentoImagemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-export const processamentoComentarioParams = Joi.object({
-    processamentoId:           Joi.string().guid({ version: ['uuidv4'] }).required(),
-    processamentoComentarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-export const createProcessamentoBody = Joi.object({
-    colheita_id:              Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    produto_artesanal_id:     Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
-    grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    tipo:                     Joi.string().trim().max(30).optional().allow('', null).messages({
-        'string.max': 'tipo muito longo (máximo 30 caracteres)',
-    }),
-    data_processamento:       Joi.string().isoDate().optional().allow('', null).messages({
-        'string.isoDate': 'data_processamento deve estar no formato ISO (YYYY-MM-DD)',
-    }),
-    taxa_germinacao:          Joi.alternatives()
-        .try(Joi.number().min(0).max(100), Joi.string().pattern(/^\d+(\.\d+)?$/))
-        .optional()
-        .allow('', null),
+    grupo_id:                 uuid().optional().allow(null),
+    localizacao_id:           uuid().optional().allow(null),
+    data:                     isoDate('data'),
+    quantidade:               decimalField(),
+    unidade_id:               uuid().optional().allow('', null),
     lote:                     Joi.string().trim().max(120).optional().allow('', null),
-    descricao:                Joi.string().trim().max(5000).optional().allow('', null),
-    imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    imagem_ids:               Joi.array()
-        .items(Joi.string().guid({ version: ['uuidv4'] }))
-        .max(20)
-        .optional(),
+    taxa_germinacao:          decimalField(100),
+    descricao:                Joi.string().trim().max(5000).optional().allow('', null).messages({
+        'string.max': 'Descrição muito longa (máximo 5000 caracteres)',
+    }),
+    imagem_id:                uuid().optional(),
+    imagem_ids:               Joi.array().items(uuid()).max(20).optional()
+        .messages({ 'array.max': 'Máximo 20 imagens por atividade na criação' }),
+    horas:                    Joi.number().positive().less(1e6).optional().allow(null).messages({
+        'number.positive': 'Horas deve ser maior que zero',
+    }),
 });
 
-export const setProcessamentoPublicBody = Joi.object({
-    public: Joi.boolean().required(),
+export const updateAtividadeBody = Joi.object({
+    subtipo:         Joi.string().trim().max(30).optional().allow('', null),
+    data:            isoDate('data'),
+    quantidade:      decimalField(),
+    unidade_id:      uuid().optional().allow('', null),
+    lote:            Joi.string().trim().max(120).optional().allow('', null),
+    taxa_germinacao: decimalField(100),
+    descricao:       Joi.string().trim().max(5000).optional().allow('', null),
+    localizacao_id:  uuid().optional().allow(null),
+}).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
+
+export const setAtividadePublicBody = Joi.object({
+    public: Joi.boolean().required().messages({ 'any.required': 'public (boolean) é obrigatório' }),
 });
 
-export const setProcessamentoVisibilityBody = Joi.object({
+export const setAtividadeVisibilityBody = Joi.object({
     visibility: Joi.string().valid('private', 'public', 'super_public').required(),
 });
 
-export const setProcessamentoTaxaBody = Joi.object({
-    taxa_germinacao: Joi.alternatives()
-        .try(Joi.number().min(0).max(100), Joi.string().pattern(/^\d+(\.\d+)?$/))
-        .optional()
-        .allow('', null),
+export const linkAtividadeOrigemBody = Joi.object({
+    origem_id: uuid().required(),
 });
 
-export const setProcessamentoLoteBody = Joi.object({
-    lote: Joi.string().trim().max(120).optional().allow('', null),
+export const linkAtividadeProdutoArtesanalBody = Joi.object({
+    produto_artesanal_id: uuid().required(),
 });
 
-export const addProcessamentoImagemBody = Joi.object({
-    imagem_id:      Joi.string().guid({ version: ['uuidv4'] }).required(),
+export const addAtividadeImagemBody = Joi.object({
+    imagem_id:      uuid().required().messages({
+        'any.required': 'imagem_id é obrigatório',
+        'string.guid':  'imagem_id deve ser um UUID válido',
+    }),
     principal:      Joi.boolean().optional(),
-    data_da_imagem: Joi.string().isoDate().optional().allow('', null),
+    data_da_imagem: isoDate('data_da_imagem'),
 });
 
-export const addProcessamentoComentarioBody = Joi.object({
-    comentario:         Joi.string().trim().min(1).max(5000).required(),
-    data_do_comentario: Joi.string().isoDate().optional().allow('', null),
+export const addAtividadeComentarioBody = Joi.object({
+    comentario:         Joi.string().trim().min(1).max(5000).required().messages({
+        'string.empty':  'Comentário não pode ser vazio',
+        'string.max':    'Comentário muito longo (máximo 5000 caracteres)',
+        'any.required':  'Comentário é obrigatório',
+    }),
+    data_do_comentario: isoDate('data_do_comentario'),
 });
 
-export const linkProcessamentoColheitaBody = Joi.object({
-    colheita_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
-});
-
-export const linkProcessamentoProdutoArtesanalBody = Joi.object({
-    produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+export const addAtividadeHorasBody = Joi.object({
+    horas: Joi.number().positive().less(1e6).required().messages({
+        'number.base':     'Horas deve ser um número',
+        'number.positive': 'Horas deve ser maior que zero',
+        'number.less':     'Horas muito alto',
+        'any.required':    'Horas é obrigatório',
+    }),
+    nota: Joi.string().trim().max(255).optional().allow('', null),
+    data_trabalho: isoDate('data_trabalho'),
 });
 
 // ── Produto artesanal (handmade/processed products) ─────────────────────────
@@ -641,72 +614,7 @@ export const addPlantaImagemBody = Joi.object({
     principal: Joi.boolean().optional(),
 });
 
-// ── Plantios (Stage 2) ──────────────────────────────────────────────────────
-export const plantioIdParams = Joi.object({
-    plantioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-export const plantioImagemParams = Joi.object({
-    plantioId:        Joi.string().guid({ version: ['uuidv4'] }).required(),
-    plantioImagemId:  Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-export const createPlantioBody = Joi.object({
-    planta_ou_semente_id:     Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    especie_id:               Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
-    grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    // Optional geographic context — links to an observacao_localizacao.
-    localizacao_id:           Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    data_plantio:             Joi.string().isoDate().optional().allow('', null).messages({
-        'string.isoDate': 'data_plantio deve estar no formato ISO (YYYY-MM-DD)',
-    }),
-    descricao:                Joi.string().trim().max(5000).optional().allow('', null).messages({
-        'string.max': 'Descrição muito longa (máximo 5000 caracteres)',
-    }),
-    imagem_id:                Joi.string().guid({ version: ['uuidv4'] }).optional(),
-    imagem_ids:               Joi.array()
-        .items(Joi.string().guid({ version: ['uuidv4'] }))
-        .max(20)
-        .optional()
-        .messages({ 'array.max': 'Máximo 20 imagens por plantio na criação' }),
-});
-
-export const setPlantioPublicBody = Joi.object({
-    public: Joi.boolean().required().messages({
-        'any.required': 'public (boolean) é obrigatório',
-    }),
-});
-
-export const addPlantioImagemBody = Joi.object({
-    imagem_id:      Joi.string().guid({ version: ['uuidv4'] }).required().messages({
-        'any.required': 'imagem_id é obrigatório',
-        'string.guid':  'imagem_id deve ser um UUID válido',
-    }),
-    principal:      Joi.boolean().optional(),
-    data_da_imagem: Joi.string().isoDate().optional().allow('', null).messages({
-        'string.isoDate': 'data_da_imagem deve estar no formato ISO (YYYY-MM-DD)',
-    }),
-});
-
-// ── Plantio comentários ─────────────────────────────────────────────────────
-export const addPlantioComentarioBody = Joi.object({
-    comentario:        Joi.string().trim().min(1).max(5000).required().messages({
-        'string.empty':  'Comentário não pode ser vazio',
-        'string.max':    'Comentário muito longo (máximo 5000 caracteres)',
-        'any.required':  'Comentário é obrigatório',
-    }),
-    data_do_comentario: Joi.string().isoDate().optional().allow('', null).messages({
-        'string.isoDate': 'data_do_comentario deve estar no formato ISO (YYYY-MM-DD)',
-    }),
-});
-
-export const plantioComentarioParams = Joi.object({
-    plantioId:           Joi.string().guid({ version: ['uuidv4'] }).required(),
-    plantioComentarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-// ── Gastos (expenses on plantio / colheita / processamento / planta) ─────────
+// ── Gastos (expenses on atividade / planta) ──────────────────────────────────
 export const addGastoBody = Joi.object({
     nome:       Joi.string().trim().min(1).max(255).required().messages({
         'string.empty': 'Nome do gasto não pode ser vazio',
@@ -744,6 +652,16 @@ export const addAtividadeFinanceiraBody = Joi.object({
         'number.less':     'Valor muito alto',
         'any.required':    'Valor é obrigatório',
     }),
+    quantidade: Joi.number().positive().less(1e10).optional().allow(null).messages({
+        'number.base':     'Quantidade deve ser um número',
+        'number.positive': 'Quantidade deve ser maior que zero',
+        'number.less':     'Quantidade muito alta',
+    }),
+    valor_unitario: Joi.number().positive().less(1e10).optional().allow(null).messages({
+        'number.base':     'Preço deve ser um número',
+        'number.positive': 'Preço deve ser maior que zero',
+        'number.less':     'Preço muito alto',
+    }),
     data_atividade: Joi.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_atividade deve estar no formato ISO (YYYY-MM-DD)',
     }),
@@ -751,7 +669,7 @@ export const addAtividadeFinanceiraBody = Joi.object({
         'string.max': 'Categoria muito longa (máximo 255 caracteres)',
     }),
     processo_rotulo: Joi.string().trim().max(255).optional().allow('', null).messages({
-        'string.max': 'Processamento muito longo (máximo 255 caracteres)',
+        'string.max': 'Rótulo do processo muito longo (máximo 255 caracteres)',
     }),
     especie_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
         'string.guid': 'especie_id deve ser um UUID válido',
@@ -759,14 +677,8 @@ export const addAtividadeFinanceiraBody = Joi.object({
     produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
         'string.guid': 'produto_artesanal_id deve ser um UUID válido',
     }),
-    plantio_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
-        'string.guid': 'plantio_id deve ser um UUID válido',
-    }),
-    colheita_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
-        'string.guid': 'colheita_id deve ser um UUID válido',
-    }),
-    processamento_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
-        'string.guid': 'processamento_id deve ser um UUID válido',
+    atividade_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'atividade_id deve ser um UUID válido',
     }),
     // Photos-first create flow: pre-uploaded imagem rows to link to the entry.
     imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(12).optional().allow(null).messages({
@@ -774,10 +686,11 @@ export const addAtividadeFinanceiraBody = Joi.object({
     }),
 });
 
-// Inline "add a new one" on the alvo dropdown (bare processamento, title only).
-export const gastoAlvoProcessamentoBody = Joi.object({
+// Inline "add a new one" on the alvo dropdown (bare atividade, title only).
+export const gastoAlvoAtividadeBody = Joi.object({
+    tipo: Joi.string().valid('plantio', 'colheita', 'fabricacao').optional().default('fabricacao'),
     titulo: Joi.string().trim().min(1).max(30).required().messages({
-        'string.empty': 'Título do processamento não pode ser vazio',
+        'string.empty': 'Título da atividade não pode ser vazio',
         'string.max':   'Título muito longo (máximo 30 caracteres)',
         'any.required': 'Título é obrigatório',
     }),
@@ -791,6 +704,65 @@ export const gastoAlvoProcessamentoBody = Joi.object({
 
 export const atividadeFinanceiraParams = Joi.object({
     atividadeId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+// Atividade avulsa (categoria do ledger com vida própria) — nasce no
+// "+ atividade econômica", renomeia num UPDATE só, exclui junto com os
+// lançamentos.
+export const atividadeAvulsaBody = Joi.object({
+    nome: Joi.string().trim().min(1).max(255).required().messages({
+        'string.empty': 'Nome da atividade não pode ser vazio',
+        'string.max':   'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome da atividade é obrigatório',
+    }),
+    imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(12).optional().allow(null).messages({
+        'array.max': 'Máximo de 12 fotos por atividade',
+    }),
+});
+export const atividadeAvulsaRenameBody = Joi.object({
+    nome: Joi.string().trim().min(1).max(255).required().messages({
+        'string.empty': 'Nome da atividade não pode ser vazio',
+        'string.max':   'Nome muito longo (máximo 255 caracteres)',
+        'any.required': 'Nome da atividade é obrigatório',
+    }),
+});
+export const atividadeAvulsaParams = Joi.object({
+    avulsaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+// Horas trabalhadas ("+ hr trabalhada") — só tempo, sem valor.
+const horasField = Joi.number().positive().less(1e6).messages({
+    'number.base':     'Horas deve ser um número',
+    'number.positive': 'Horas deve ser maior que zero',
+    'number.less':     'Horas muito alto',
+});
+export const addHorasTrabalhadasBody = Joi.object({
+    horas: horasField.required().messages({ 'any.required': 'Horas é obrigatório' }),
+    nota: Joi.string().trim().max(255).optional().allow('', null).messages({
+        'string.max': 'Nota muito longa (máximo 255 caracteres)',
+    }),
+    data_trabalho: Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_trabalho deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+    especie_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    // Com atividade_id, espécie/produto são derivados da atividade.
+    atividade_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+}).or('especie_id', 'produto_artesanal_id', 'atividade_id').messages({
+    'object.missing': 'Informe um alvo: especie_id, produto_artesanal_id ou atividade_id',
+});
+export const updateHorasTrabalhadasBody = Joi.object({
+    horas: horasField.optional(),
+    atividade_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    nota: Joi.string().trim().max(255).optional().allow('', null).messages({
+        'string.max': 'Nota muito longa (máximo 255 caracteres)',
+    }),
+    data_trabalho: Joi.string().isoDate().optional().allow('', null).messages({
+        'string.isoDate': 'data_trabalho deve estar no formato ISO (YYYY-MM-DD)',
+    }),
+}).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
+export const horasTrabalhadasParams = Joi.object({
+    registroId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
 // Partial updates: every field optional, but at least one must be present.
@@ -825,6 +797,16 @@ export const updateAtividadeFinanceiraBody = Joi.object({
         'number.positive': 'Valor deve ser maior que zero',
         'number.less':     'Valor muito alto',
     }),
+    quantidade: Joi.number().positive().less(1e10).optional().allow(null).messages({
+        'number.base':     'Quantidade deve ser um número',
+        'number.positive': 'Quantidade deve ser maior que zero',
+        'number.less':     'Quantidade muito alta',
+    }),
+    valor_unitario: Joi.number().positive().less(1e10).optional().allow(null).messages({
+        'number.base':     'Preço deve ser um número',
+        'number.positive': 'Preço deve ser maior que zero',
+        'number.less':     'Preço muito alto',
+    }),
     data_atividade: Joi.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_atividade deve estar no formato ISO (YYYY-MM-DD)',
     }),
@@ -832,7 +814,7 @@ export const updateAtividadeFinanceiraBody = Joi.object({
         'string.max': 'Categoria muito longa (máximo 255 caracteres)',
     }),
     processo_rotulo: Joi.string().trim().max(255).optional().allow('', null).messages({
-        'string.max': 'Processamento muito longo (máximo 255 caracteres)',
+        'string.max': 'Rótulo do processo muito longo (máximo 255 caracteres)',
     }),
 }).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
 
@@ -841,19 +823,9 @@ export const gastoRestoreParams = Joi.object({
     gastoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
-export const plantioGastoParams = Joi.object({
-    plantioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-    gastoId:   Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-export const colheitaGastoParams = Joi.object({
-    colheitaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-    gastoId:    Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-export const processamentoGastoParams = Joi.object({
-    processamentoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-    gastoId:         Joi.string().guid({ version: ['uuidv4'] }).required(),
+export const atividadeGastoParams = Joi.object({
+    atividadeId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+    gastoId:     Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
 export const plantaGastoParams = Joi.object({
@@ -988,9 +960,7 @@ export const createProdutoBody = Joi.object({
     comprimento_cm:        Joi.number().integer().min(1).max(150).allow(null),
     imagem_ids:            Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(10),
     // Optional provenance links to the seller's plantio/colheita/processamento.
-    plantio_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
-    colheita_id:           Joi.string().guid({ version: ['uuidv4'] }).allow(null),
-    processamento_id:      Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    atividade_id:          Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 }).or('unidades_tipo', 'preco');
 
 export const updateProdutoBody = Joi.object({
@@ -1021,9 +991,7 @@ export const updateProdutoBody = Joi.object({
         ativo:                  Joi.boolean().optional().allow(null),
     })).max(50).optional(),
     // Provenance links — null clears, a uuid links (and publishes the record).
-    plantio_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
-    colheita_id:           Joi.string().guid({ version: ['uuidv4'] }).allow(null),
-    processamento_id:      Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    atividade_id:          Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 }).min(1);
 
 export const createCompraBody = Joi.object({
@@ -1087,15 +1055,8 @@ export const pagarRepasseBody = Joi.object({
     favorecido_tipo: Joi.string().valid('produtor', 'grupo').required(),
     automatico: Joi.boolean(),
     observacao: Joi.string().trim().max(500).allow('', null),
-});
-
-// Admin financeiro: % da plataforma em cada venda.
-export const setPlataformaComissaoBody = Joi.object({
-    percentual_plataforma: Joi.number().min(0).max(100).required().messages({
-        'any.required': 'percentual_plataforma é obrigatório',
-        'number.min':   'Percentual da plataforma deve estar entre 0 e 100',
-        'number.max':   'Percentual da plataforma deve estar entre 0 e 100',
-    }),
+    // E2E do Pix feito por fora (pagamento manual) — fica no histórico.
+    e2e_id: Joi.string().trim().max(64).allow('', null),
 });
 
 // Configuração de entrega do vendedor (perfil pessoal). null em
@@ -1156,4 +1117,5 @@ export const denunciaUsuarioIdParams = Joi.object({
 export const reviewDenunciaUsuarioBody = Joi.object({
     status:       Joi.string().valid('procedente', 'improcedente').required(),
     action_taken: Joi.string().trim().max(40).allow('', null),
+    nota:         Joi.string().trim().min(1).max(2000).required(),
 });

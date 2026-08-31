@@ -61,7 +61,7 @@ function initialsMembro(m: MembroPerfil): string {
   const name = m.nome ?? m.username_slug ?? m.email
   if (!name) return '?'
   const parts = name.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?'
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '')).toUpperCase() || '?'
 }
 function verMembro(m: MembroPerfil) {
   if (m.username_slug) router.push({ name: 'user-profile', params: { slug: m.username_slug } })

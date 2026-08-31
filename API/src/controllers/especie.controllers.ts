@@ -88,7 +88,9 @@ export const listEspecieUnificacoes = async (req: Request, res: Response): Promi
   try {
     const userId = requireAuth(req, res);
     if (!userId) return;
-    res.json(await EspecieUnificacaoService.listHistory());
+    const limit = Number(req.query.limit) || 50;
+    const offset = Number(req.query.offset) || 0;
+    res.json(await EspecieUnificacaoService.listHistory(limit, offset));
   } catch (e) { handleServiceError(e, res); }
 };
 

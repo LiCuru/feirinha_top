@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.TermsService = void 0;
+exports.TermsService = exports.DOC_MIN_CHARS = void 0;
+const crypto_1 = require("crypto");
 const prismaClient_1 = require("../../prismaClient");
 const REVOKE_GRACE_PERIOD_DAYS = 30;
 function eventTimestamp(row) {
@@ -14,6 +15,11 @@ function flattenUserRef(u) {
 function flattenUserRefs(row) {
     return { ...row, creator: flattenUserRef(row.creator), revoker: flattenUserRef(row.revoker) };
 }
+function sha256(text) {
+    return (0, crypto_1.createHash)('sha256').update(text, 'utf8').digest('hex');
+}
+/** Tamanho mínimo de um documento publicável — um ToS/política real tem parágrafos, não uma linha. */
+exports.DOC_MIN_CHARS = 200;
 class TermsService {
     static async getLatestTermos() {
         return prismaClient_1.prisma.termosDeUso.findFirst({
@@ -85,7 +91,13 @@ class TermsService {
         };
     }
     // ── Append-only sign / revoke events ────────────────────────────────────────
-    static async signTermos(usuarioId, termosId) {
+    /**
+     * Evidência do aceite (LGPD art. 8º §1º — o ônus da prova é do controlador):
+     * IP, user-agent e o SHA-256 do texto exato que a pessoa viu. `evidencia`
+     * é opcional para não quebrar chamadas internas/testes antigos.
+     */
+    static async signTermos(usuarioId, termosId, evidencia) {
+        const doc = await prismaClient_1.prisma.termosDeUso.findUnique({ where: { id: termosId }, select: { text: true } });
         return prismaClient_1.prisma.usuarioTermosDeUso.create({
             data: {
                 termos_de_uso_id: termosId,
@@ -93,10 +105,14 @@ class TermsService {
                 signed: true,
                 signed_at: new Date(),
                 revoked: false,
+                signed_ip: evidencia?.ip?.slice(0, 45) ?? null,
+                signed_user_agent: evidencia?.userAgent?.slice(0, 255) ?? null,
+                signed_text_sha256: doc ? sha256(doc.text) : null,
             },
         });
     }
-    static async signPolitica(usuarioId, politicaId) {
+    static async signPolitica(usuarioId, politicaId, evidencia) {
+        const doc = await prismaClient_1.prisma.politicaDePrivacidade.findUnique({ where: { id: politicaId }, select: { text: true } });
         return prismaClient_1.prisma.usuarioPoliticaDePrivacidade.create({
             data: {
                 politica_de_privacidade_id: politicaId,
@@ -104,6 +120,9 @@ class TermsService {
                 signed: true,
                 signed_at: new Date(),
                 revoked: false,
+                signed_ip: evidencia?.ip?.slice(0, 45) ?? null,
+                signed_user_agent: evidencia?.userAgent?.slice(0, 255) ?? null,
+                signed_text_sha256: doc ? sha256(doc.text) : null,
             },
         });
     }
@@ -131,6 +150,8 @@ class TermsService {
     }
     // ── Admin: publish auto-retires previous version with 30-day grace ──────────
     static async publishTermos(text, createdBy) {
+        if (text.trim().length < exports.DOC_MIN_CHARS)
+            throw new Error(`Texto muito curto (mínimo ${exports.DOC_MIN_CHARS} caracteres)`);
         return prismaClient_1.prisma.$transaction(async (tx) => {
             const previous = await tx.termosDeUso.findFirst({
                 where: { revoked: false },
@@ -148,6 +169,8 @@ class TermsService {
         });
     }
     static async publishPolitica(text, createdBy) {
+        if (text.trim().length < exports.DOC_MIN_CHARS)
+            throw new Error(`Texto muito curto (mínimo ${exports.DOC_MIN_CHARS} caracteres)`);
         return prismaClient_1.prisma.$transaction(async (tx) => {
             const previous = await tx.politicaDePrivacidade.findFirst({
                 where: { revoked: false },

@@ -128,6 +128,7 @@ class ThreatDetectionService {
             riskScore: threat.riskScore,
             reason: threat.reason,
             autoActionTaken: action,
+            details: threat.details ?? null,
         }, {
             executeAction: true,
             ipAddress: context.ipAddress || undefined,

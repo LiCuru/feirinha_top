@@ -16,6 +16,7 @@ exports.getClientIP = getClientIP;
 exports.isCloudflareRequest = isCloudflareRequest;
 exports.getCloudflareMetadata = getCloudflareMetadata;
 exports.isTrustedProxy = isTrustedProxy;
+exports.captureSocketIP = captureSocketIP;
 exports.detectIPSpoofing = detectIPSpoofing;
 function getClientIP(req) {
     // Guard: ensure headers exist (for test mocks)
@@ -167,10 +168,28 @@ function isTrustedProxy(ip) {
     }
     return false;
 }
+/**
+ * IP do socket capturado no INÍCIO da requisição (ver
+ * `captureSocketIP`). `req.socket.remoteAddress` fica undefined depois que a
+ * conexão fecha — e a checagem de spoofing também roda de forma assíncrona
+ * na validação de sessão, às vezes já sem socket. Sem isso, um acesso pelo
+ * túnel de dev (cloudflared → localhost) virava "Client from unknown".
+ */
+function captureSocketIP(req) {
+    const r = req;
+    if (!r.__socketIP)
+        r.__socketIP = req.socket?.remoteAddress || undefined;
+}
 function detectIPSpoofing(req, socketIPOverride) {
-    const socketIP = socketIPOverride || req.socket?.remoteAddress || 'unknown';
+    const captured = req.__socketIP;
+    const socketIP = socketIPOverride || req.socket?.remoteAddress || captured || 'unknown';
     const spoofedHeaders = [];
     let attemptedIP;
+    // Sem socket para comparar não há como acusar: "unknown" não é evidência
+    // de nada (e só acontece quando a conexão já fechou).
+    if (socketIP === 'unknown') {
+        return { spoofingDetected: false, socketIP, spoofedHeaders: [], reason: 'socket indisponível' };
+    }
     // Check if socket IP is trusted
     const isTrusted = isTrustedProxy(socketIP);
     // If from trusted proxy, no spoofing is happening (legitimate proxy)

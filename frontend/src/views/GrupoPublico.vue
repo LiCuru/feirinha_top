@@ -209,7 +209,7 @@ function initialsMembro(m: MembroPublico): string {
   const nome = m.nome ?? m.username_slug ?? ''
   if (!nome) return '?'
   const partes = nome.trim().split(/\s+/).filter(Boolean)
-  return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? partes[partes.length - 1][0] : '')).toUpperCase() || '?'
+  return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? '') : '')).toUpperCase() || '?'
 }
 function verMembro(m: MembroPublico) {
   if (m.username_slug) router.push({ name: 'user-profile', params: { slug: m.username_slug } })

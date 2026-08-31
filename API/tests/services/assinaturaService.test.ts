@@ -51,6 +51,9 @@ afterAll(async () => {
     const ids = [vendedor.id, operador.id, criador.id, membro1.id, membro2.id];
     await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: vendedor.id } });
     await prisma.produtoUnidade.deleteMany({ where: { created_by: vendedor.id } });
+    await prisma.assinaturaComprovante.deleteMany({ where: { OR: [{ usuario_id: { in: ids } }, { grupo_id: grupoId }] } });
+    await prisma.imagem.deleteMany({ where: { uploaded_by: { in: ids } } });
+    await prisma.usuarioFuncionalidadeAcesso.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.assinatura.deleteMany({ where: { OR: [{ usuario_id: { in: ids } }, { grupo_id: grupoId }] } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.grupo.deleteMany({ where: { id: grupoId } });
@@ -60,6 +63,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+    await prisma.assinaturaComprovante.deleteMany({ where: { OR: [{ usuario_id: vendedor.id }, { grupo_id: grupoId }] } });
     await prisma.assinatura.deleteMany({ where: { OR: [{ usuario_id: vendedor.id }, { grupo_id: grupoId }] } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [vendedor.id, criador.id] } } });
 });
@@ -71,7 +75,7 @@ describe('planos e membros', () => {
         expect(AssinaturaService.planoDoGrupo(11)).toBe('grupo_ate_25');
         expect(AssinaturaService.planoDoGrupo(25)).toBe('grupo_ate_25');
         expect(AssinaturaService.planoDoGrupo(26)).toBe('grupo_acima');
-        expect(PLANOS.individual.valor_centavos).toBe(2500);
+        expect(PLANOS.individual.valor_centavos).toBe(7500);
     });
 
     it('contarMembros = criador + grants ativos aceitos, distintos', async () => {
@@ -89,7 +93,7 @@ describe('planos e membros', () => {
 describe('registrar e status', () => {
     it('pessoa: paga 1 mês → ativa; renovar antes soma a partir do fim; cortesia zera valor', async () => {
         const a = await AssinaturaService.registrar({ alvo: { usuarioId: vendedor.id }, plano: 'individual', tipo: 'paga', meses: 1, atorId: operador.id });
-        expect(a.valor_centavos).toBe(2500);
+        expect(a.valor_centavos).toBe(7500);
         let s = await AssinaturaService.statusDe({ usuarioId: vendedor.id });
         expect(s.situacao).toBe('ativa');
         expect(s.dias_restantes).toBeGreaterThan(25);
@@ -111,7 +115,7 @@ describe('registrar e status', () => {
         await expect(AssinaturaService.registrar({ alvo: { usuarioId: vendedor.id }, plano: 'grupo_ate_10', tipo: 'paga', meses: 1, atorId: operador.id })).rejects.toThrow(/individual/);
         const r = await AssinaturaService.registrar({ alvo: { grupoId }, plano: 'grupo_ate_10', tipo: 'paga', meses: 1, pixE2e: 'E' + 'A'.repeat(31), atorId: operador.id });
         expect(r.membros_na_data).toBe(3);
-        expect(r.valor_centavos).toBe(12000);
+        expect(r.valor_centavos).toBe(35000);
         await expect(AssinaturaService.registrar({ alvo: { grupoId }, plano: 'grupo_ate_10', tipo: 'paga', meses: 1, pixE2e: 'E' + 'A'.repeat(31), atorId: operador.id })).rejects.toThrow(/já foi usado/);
         await expect(AssinaturaService.registrar({ alvo: { grupoId }, plano: 'grupo_ate_10', tipo: 'paga', meses: 1, pixE2e: 'xyz', atorId: operador.id })).rejects.toThrow(/E2E/);
         const n = await prisma.notificacao.findMany({ where: { usuario_id: criador.id, tipo: 'assinatura_registrada' } });
@@ -169,11 +173,94 @@ describe('varredura e lista', () => {
         await AssinaturaService.registrar({ alvo: { grupoId }, plano: 'grupo_ate_10', tipo: 'cortesia', meses: 2, atorId: operador.id });
         const todos = await AssinaturaService.listar();
         const g = todos.find((x) => x.alvo.tipo === 'grupo' && x.alvo.id === grupoId);
-        expect(g).toMatchObject({ situacao: 'cortesia', membros: 3, plano_sugerido: 'grupo_ate_10', valor_sugerido_centavos: 12000 });
+        expect(g).toMatchObject({ situacao: 'cortesia', membros: 3, plano_sugerido: 'grupo_ate_10', valor_sugerido_centavos: 35000 });
         const soCortesia = await AssinaturaService.listar({ situacao: 'cortesia' });
         expect(soCortesia.every((x) => x.situacao === 'cortesia')).toBe(true);
         expect(soCortesia.some((x) => x.alvo.id === grupoId)).toBe(true);
         const hist = await AssinaturaService.historico({ grupoId });
         expect(hist.length).toBeGreaterThanOrEqual(1);
+    });
+});
+
+// ── Comprovante enviado pelo site ────────────────────────────────────────────
+// A pessoa (ou gestor do grupo) anexa o Pix; fica pendente; o operador
+// confirma (nasce a linha em assinatura, ligada) ou recusa com motivo.
+describe('comprovante da mensalidade', () => {
+    async function imagemDe(userId: string): Promise<string> {
+        const img = await prisma.imagem.create({
+            data: { imagem_url: 'data:image/png;base64,iVBORw0KGgo=', mime_type: 'image/png', uploaded_by: userId },
+            select: { id: true },
+        });
+        return img.id;
+    }
+    async function grantFinanceiro(userId: string) {
+        const [f, a] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'financeiro' }, select: { id: true } }),
+            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+        ]);
+        await prisma.usuarioFuncionalidadeAcesso.create({ data: { usuario_id: userId, funcionalidade_id: f!.id, acesso_id: a!.id, granted_by: userId } });
+    }
+
+    it('pessoa envia → pendente (operador avisado); confirmar registra a assinatura e liga o comprovante', async () => {
+        await grantFinanceiro(operador.id);
+        await prisma.notificacao.deleteMany({ where: { usuario_id: operador.id } });
+        const c = await AssinaturaService.enviarComprovante({
+            alvo: { usuarioId: vendedor.id }, atorId: vendedor.id, imagemId: await imagemDe(vendedor.id), meses: 2, pixE2e: 'e' + 'b'.repeat(31), observacao: 'Pix de hoje',
+        });
+        expect(c.status).toBe('pendente');
+        expect(c.plano).toBe('individual');
+        expect(c.valor_centavos).toBe(15000);
+        expect(c.pix_e2e).toBe('E' + 'B'.repeat(31));
+        expect((await AssinaturaService.statusDe({ usuarioId: vendedor.id })).situacao).toBe('nenhuma');
+        expect((await prisma.notificacao.findMany({ where: { usuario_id: operador.id, tipo: 'assinatura_comprovante_recebido' } })).length).toBe(1);
+
+        // A pessoa vê o dela; a lista do operador tem o pendente com nome.
+        expect((await AssinaturaService.meusComprovantes({ usuarioId: vendedor.id }, vendedor.id)).map((x) => x.id)).toContain(c.id);
+        const fila = await AssinaturaService.listarComprovantes({ status: 'pendente' });
+        expect(fila.find((x) => x.id === c.id)?.alvo.tipo).toBe('usuario');
+
+        // Confirmar com ajuste: o operador viu R$140 no extrato.
+        const out = await AssinaturaService.confirmarComprovante(c.id, operador.id, { valorCentavos: 14000 });
+        expect(out.comprovante.status).toBe('confirmado');
+        expect(out.comprovante.assinatura_id).toBe(out.assinatura.id);
+        expect(out.assinatura.valor_centavos).toBe(14000);
+        expect(out.assinatura.pix_e2e).toBe('E' + 'B'.repeat(31));
+        expect(out.assinatura.motivo).toContain('Pix de hoje');
+        const s = await AssinaturaService.statusDe({ usuarioId: vendedor.id });
+        expect(s.situacao).toBe('ativa');
+        expect(s.dias_restantes).toBeGreaterThan(55);
+        // Duas vezes não.
+        await expect(AssinaturaService.confirmarComprovante(c.id, operador.id)).rejects.toThrow(/já foi confirmado/);
+        await expect(AssinaturaService.recusarComprovante(c.id, operador.id, 'tarde')).rejects.toThrow(/já foi confirmado/);
+    });
+
+    it('recusar guarda o motivo e avisa quem enviou; motivo vazio → 400', async () => {
+        const c = await AssinaturaService.enviarComprovante({ alvo: { usuarioId: vendedor.id }, atorId: vendedor.id, imagemId: await imagemDe(vendedor.id), meses: 1 });
+        await expect(AssinaturaService.recusarComprovante(c.id, operador.id, '   ')).rejects.toThrow(/motivo/);
+        const r = await AssinaturaService.recusarComprovante(c.id, operador.id, 'valor não bateu com o extrato');
+        expect(r.status).toBe('recusado');
+        expect(r.motivo_recusa).toBe('valor não bateu com o extrato');
+        expect((await AssinaturaService.statusDe({ usuarioId: vendedor.id })).situacao).toBe('nenhuma');
+        const n = await prisma.notificacao.findMany({ where: { usuario_id: vendedor.id, tipo: 'assinatura_comprovante_recusado' } });
+        expect(n.length).toBe(1);
+        expect(n[0].corpo).toContain('valor não bateu');
+    });
+
+    it('permissões: só a própria pessoa; grupo só quem gerencia; imagem tem de ser de quem envia; E2E/meses validados', async () => {
+        await expect(AssinaturaService.enviarComprovante({ alvo: { usuarioId: vendedor.id }, atorId: membro1.id, imagemId: await imagemDe(membro1.id), meses: 1 })).rejects.toThrow(/própria/);
+        await expect(AssinaturaService.enviarComprovante({ alvo: { grupoId }, atorId: membro1.id, imagemId: await imagemDe(membro1.id), meses: 1 })).rejects.toThrow();
+        await expect(AssinaturaService.enviarComprovante({ alvo: { usuarioId: vendedor.id }, atorId: vendedor.id, imagemId: await imagemDe(membro1.id), meses: 1 })).rejects.toThrow(/Arquivo/);
+        await expect(AssinaturaService.enviarComprovante({ alvo: { usuarioId: vendedor.id }, atorId: vendedor.id, imagemId: await imagemDe(vendedor.id), meses: 13 })).rejects.toThrow(/Meses/);
+        await expect(AssinaturaService.enviarComprovante({ alvo: { usuarioId: vendedor.id }, atorId: vendedor.id, imagemId: await imagemDe(vendedor.id), meses: 1, pixE2e: 'abc' })).rejects.toThrow(/E2E/);
+        // Criador do grupo envia pelo grupo: plano = faixa de hoje, mesmo se declarar "individual".
+        const g = await AssinaturaService.enviarComprovante({ alvo: { grupoId }, atorId: criador.id, imagemId: await imagemDe(criador.id), meses: 1, plano: 'individual' });
+        expect(g.plano).toBe('grupo_ate_10');
+        expect(g.alvo_tipo).toBe('grupo');
+        // Membro comum não lê o arquivo do grupo; o criador sim; o operador pela rota com grant.
+        await expect(AssinaturaService.getComprovanteArquivo(g.id, membro1.id)).rejects.toThrow();
+        expect((await AssinaturaService.getComprovanteArquivo(g.id, criador.id)).contentType).toBe('image/png');
+        expect((await AssinaturaService.getComprovanteArquivo(g.id, operador.id, true)).contentType).toBe('image/png');
+        // Membro comum também não lista os do grupo.
+        await expect(AssinaturaService.meusComprovantes({ grupoId }, membro1.id)).rejects.toThrow();
     });
 });

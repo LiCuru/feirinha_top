@@ -110,9 +110,9 @@ async function onNotif(n: Notificacao) {
     const evento = n.tipo.startsWith('pedido_') || n.tipo === 'reembolso_comprovante' ? n.tipo : undefined
     router.push({ name: 'mercado', query: { compra: n.ref_id, ...(evento ? { evento } : {}) } })
   } else if (n.ref_tipo === 'conversa' && n.ref_id) {
-    const compraId = (n.dados as any)?.compra_id
-    if (compraId) router.push({ name: 'mercado', query: { conversa: compraId } })
-    else router.push({ name: 'mercado' })
+    // `conversaId` abre a conversa direto (pedido ou chat direto) — mesmo
+    // link do push. `compra_id` continua no `dados` para quem precisar.
+    router.push({ name: 'mercado', query: { conversaId: n.ref_id } })
   } else if (n.ref_tipo === 'grupo_convite') {
     // Invitation → Perfil → Meus grupos, where the Convites section lives.
     router.push({ name: 'grupos' })

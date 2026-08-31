@@ -93,12 +93,17 @@ class FiscalService {
      */
     static motivoNota(args) {
         const perfil = isPerfilFiscal(args.vendedorPerfil) ? args.vendedorPerfil : 'nao_contribuinte';
+        // Comprador CNPJ: a nota é obrigatória SEMPRE, antes de qualquer outra
+        // regra — inclusive do atalho do informal. O checkout já recusa item
+        // de vendedor informal em compra de grupo; se um pedido assim existir
+        // (snapshot trocado, dado antigo), a baixa trava até a NF-e, nunca
+        // "entrega sem nota" a uma empresa.
+        if (args.compradorCnpj)
+            return 'comprador_cnpj';
         if (perfil === 'nao_contribuinte')
             return null; // não tem como emitir; Correios já é barrado no cadastro
         if (args.freteMetodo === 'correios')
             return 'correios';
-        if (args.compradorCnpj)
-            return 'comprador_cnpj';
         if (perfil === 'obrigado_sempre')
             return 'perfil';
         if (perfil === 'produtor_ie' && !this.produtorIeDispensadoPf())
@@ -317,6 +322,40 @@ class FiscalService {
             return { vendedor_perfil_fiscal: u?.perfil_fiscal ?? 'nao_contribuinte', vendedor_documento: (0, documentos_1.somenteDigitos)(u?.cnpj) || (0, documentos_1.somenteDigitos)(u?.cpf) || null, vendedor_uf: uf };
         }
         return { vendedor_perfil_fiscal: 'nao_contribuinte', vendedor_documento: null, vendedor_uf: uf };
+    }
+    /**
+     * Pedidos SEM snapshot do emitente (`vendedor_perfil_fiscal IS NULL` —
+     * vendas anteriores ao sprint fiscal, ou criadas por caminho que não
+     * gravou): NULL não é "informal", é "desconhecido na venda". Tratar como
+     * informal deixava um grupo `obrigado_sempre` entregar sem nota. Aqui o
+     * snapshot é preenchido com o perfil ATUAL do emitente (grupo se
+     * grupo-branded, senão produtor), gravado no pedido (uma vez — daí em
+     * diante vale o snapshot, como nos demais) e devolvido em memória.
+     * Idempotente; pedidos já com snapshot passam intocados.
+     */
+    static async preencherSnapshotEmitente(rows) {
+        const semSnapshot = rows.filter((r) => r.vendedor_perfil_fiscal == null);
+        if (semSnapshot.length === 0)
+            return rows;
+        const cache = new Map();
+        for (const r of semSnapshot) {
+            const key = r.grupo_vendedor_id ? `g:${r.grupo_vendedor_id}` : `u:${r.usuario_vendedor_id ?? ''}`;
+            let snap = cache.get(key);
+            if (!snap) {
+                snap = await this.snapshotEmitente(r.grupo_vendedor_id ? null : r.usuario_vendedor_id, r.grupo_vendedor_id);
+                cache.set(key, snap);
+            }
+            r.vendedor_perfil_fiscal = snap.vendedor_perfil_fiscal;
+            if ('vendedor_documento' in r)
+                r.vendedor_documento = snap.vendedor_documento;
+            if ('vendedor_uf' in r)
+                r.vendedor_uf = snap.vendedor_uf;
+            await prismaClient_1.prisma.compra.updateMany({
+                where: { id: r.id, vendedor_perfil_fiscal: null },
+                data: snap,
+            }).catch((e) => console.error(`[FiscalService] snapshot do emitente não gravado compra=${r.id}:`, e));
+        }
+        return rows;
     }
     /** Documento e perfil MASCARADOS de um usuário — fila de moderação. */
     static async resumoModeracao(userId) {

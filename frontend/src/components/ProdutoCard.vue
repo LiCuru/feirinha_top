@@ -21,7 +21,12 @@ interface ProdutoVariante {
   id: string; unidade: string | null; quantidade_por_unidade: number | null;
   rotulo: string | null; preco: number | null; disponivel: number; ativo: boolean;
 }
-interface ProvenanciaRef { id: string; especie_nome?: string | null; imagem_url?: string | null }
+/** Atividade (plantio/colheita/fabricação) de que o produto veio — a cadeia
+ *  (colheita ← plantio) aparece pela `origem` na página da atividade. */
+interface AtividadeRef {
+  id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null;
+  especie_nome?: string | null; imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
+}
 /** Public identity of the grupo a listing was published under. */
 interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
 interface Produto {
@@ -49,9 +54,11 @@ interface Produto {
    *  não, os dois métodos presenciais não puderam ser conferidos contra a
    *  área atendida e o selo diz "a confirmar". */
   entrega_local_confirmada?: boolean | null;
-  plantio?: ProvenanciaRef | null; colheita?: ProvenanciaRef | null; processamento?: ProvenanciaRef | null;
+  atividade_id?: string | null;
+  atividade?: AtividadeRef | null;
 }
-interface ProvSlide { kind: 'plantio' | 'colheita' | 'processamento'; id: string; imagem_url: string | null; label: string }
+/** `kind` = tipo da atividade; a navegação vai sempre para /atividades/:id. */
+interface ProvSlide { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string; imagem_url: string | null; label: string }
 interface AvalComentario { id: string; comentario: string; autor: UserRef | null }
 interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
 interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem[] }
@@ -76,7 +83,7 @@ const props = withDefaults(defineProps<{
   clickable?: boolean
   // Slide the carousel opens on (0-based, photos first, then provenance
   // slides). Used by the storefront's return-to-card restore so coming back
-  // from a plantio/colheita/processamento shows the slide that was tapped.
+  // from an atividade (plantio/colheita/fabricação) shows the slide that was tapped.
   initialSlide?: number
 }>(), {
   comprou: false,
@@ -153,13 +160,11 @@ onMounted(() => {
 
 // Provenance entries rendered as extra carousel slides (each previews the linked
 // record's first photo under a shaded overlay).
+const ROTULO_ATIVIDADE: Record<ProvSlide['kind'], string> = { plantio: 'Ver plantio', colheita: 'Ver colheita', fabricacao: 'Ver fabricação' }
 const provSlides = computed<ProvSlide[]>(() => {
-  const p = props.produto
-  const out: ProvSlide[] = []
-  if (p.plantio) out.push({ kind: 'plantio', id: p.plantio.id, imagem_url: p.plantio.imagem_url ?? null, label: 'Ver plantio' })
-  if (p.colheita) out.push({ kind: 'colheita', id: p.colheita.id, imagem_url: p.colheita.imagem_url ?? null, label: 'Ver colheita' })
-  if (p.processamento) out.push({ kind: 'processamento', id: p.processamento.id, imagem_url: p.processamento.imagem_url ?? null, label: 'Ver processamento' })
-  return out
+  const a = props.produto.atividade
+  if (!a) return []
+  return [{ kind: a.tipo, id: a.id, imagem_url: a.imagem_url ?? null, label: ROTULO_ATIVIDADE[a.tipo] ?? 'Ver atividade' }]
 })
 
 const podeFalar = computed(() =>

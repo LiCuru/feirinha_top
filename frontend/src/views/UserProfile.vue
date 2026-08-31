@@ -246,11 +246,11 @@ interface Produto {
   imagens: ProdutoImg[]
   avaliacao_media: number | null
   avaliacao_count: number
-  // Provenance links to the plantio/colheita/processamento this seed came from.
-  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null
-  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null; processamento: ProvenanciaRef | null
+  // Provenance: the atividade (plantio/colheita/fabricação) this product came from.
+  atividade_id: string | null
+  atividade: AtividadeRef | null
 }
-interface ProvenanciaRef { id: string; data_plantio?: string | null; data_colheita?: string | null; data_processamento?: string | null; especie_nome: string | null }
+interface AtividadeRef { id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null; especie_nome: string | null; imagem_url?: string | null }
 
 const route = useRoute()
 const router = useRouter()
@@ -425,7 +425,8 @@ async function carregarPerfil() {
 }
 
 /** Public grupo storefront (/g/:slug). No slug → nothing to navigate to. */
-function goToGrupo(g: GrupoRef) {
+function goToGrupo(g: GrupoRef | null) {
+  if (!g) return
   if (!g.username_slug) return
   router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
 }
@@ -481,8 +482,10 @@ function startedInsideCarousel(el: Element | null): boolean {
 }
 
 function onSwipeStart(e: TouchEvent) {
-  swipeStartX = e.touches[0].clientX
-  swipeStartY = e.touches[0].clientY
+  const t = e.touches[0]
+  if (!t) return
+  swipeStartX = t.clientX
+  swipeStartY = t.clientY
   const target = e.target as Element
   swipeBlocked = hasHorizontalScroll(target)
     || startedInsideCarousel(target)
@@ -492,13 +495,15 @@ function onSwipeStart(e: TouchEvent) {
 function onSwipeEnd(e: TouchEvent) {
   // Authenticated viewers get TopMenu's own swipe navigation; don't double-handle.
   if (authStore.isAuthenticated || swipeBlocked) return
-  const dx = e.changedTouches[0].clientX - swipeStartX
-  const dy = e.changedTouches[0].clientY - swipeStartY
+  const t = e.changedTouches[0]
+  if (!t) return
+  const dx = t.clientX - swipeStartX
+  const dy = t.clientY - swipeStartY
   if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
   const idx = NAV_TABS.indexOf(navTab.value)
   if (idx === -1) return
-  if (dx < 0 && idx < NAV_TABS.length - 1) onNavTab(NAV_TABS[idx + 1])
-  else if (dx > 0 && idx > 0) onNavTab(NAV_TABS[idx - 1])
+  const next = dx < 0 && idx < NAV_TABS.length - 1 ? NAV_TABS[idx + 1] : dx > 0 && idx > 0 ? NAV_TABS[idx - 1] : undefined
+  if (next !== undefined) onNavTab(next)
 }
 
 // Owner bottom-navbar: jump to the settings view (the original AtualizarPerfil).
@@ -506,15 +511,9 @@ function irConfiguracoes() {
   router.push({ name: 'perfil' })
 }
 
-function verPlantio(id: string) { router.push({ name: 'plantio-detail', params: { plantioId: id } }) }
-function verColheita(id: string) { router.push({ name: 'colheita-detail', params: { colheitaId: id } }) }
-function verProcessamento(id: string) { router.push({ name: 'processamento-detail', params: { processamentoId: id } }) }
-
-// Maps the card's provenance-slide click to the right detail route.
-function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'processamento'; id: string }) {
-  if (payload.kind === 'plantio') verPlantio(payload.id)
-  else if (payload.kind === 'colheita') verColheita(payload.id)
-  else verProcessamento(payload.id)
+// The card's provenance slide opens the atividade page (one route for every tipo).
+function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
+  router.push(`/atividades/${payload.id}`)
 }
 
 // A non-owner profile is nested under Mercado's "Sementes & Produtos" sub-tab;
@@ -530,7 +529,7 @@ onMounted(() => {
   measureMenu()
   if (!headerRef.value) return
   headerObserver = new IntersectionObserver(
-    ([entry]) => { showStickyStrip.value = !entry.isIntersecting },
+    ([entry]) => { if (entry) showStickyStrip.value = !entry.isIntersecting },
     // Scrolling now happens inside #app-scroll (App.vue flex shell), so observe
     // relative to it. TopMenu sits above that container, so no top rootMargin.
     { root: document.getElementById('app-scroll'), threshold: 0 },

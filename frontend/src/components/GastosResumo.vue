@@ -141,7 +141,7 @@
                                 </div>
                                 <div class="bar-linha">
                                     <span class="bar-rotulo">Saldo</span>
-                                    <div class="bar-track"><div class="bar-fill" :class="p.saldo < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pctMinha(Math.abs(p.saldo)) + '%', opacity: 0.55 }" /></div>
+                                    <div class="bar-track"><div class="bar-fill bar-saldo" :class="p.saldo < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pctMinha(Math.abs(p.saldo)) + '%' }" /></div>
                                 </div>
                             </div>
 
@@ -240,7 +240,7 @@
             <n-empty
                 v-if="!data || (data.por_especie.length === 0 && atividadeCategorias.length === 0)"
                 :description="preset === 'all'
-                    ? 'Você ainda não registrou nenhum gasto. Abra um plantio, colheita ou processamento e use o botão “+ gasto”, ou registre uma atividade avulsa com o botão “+ Atividade” abaixo.'
+                    ? 'Você ainda não registrou nenhum gasto. Abra uma atividade (plantio, colheita ou fabricação) e use o botão “+ gasto”, ou cadastre uma planta, um produto artesanal ou uma atividade avulsa com o botão “+ Atividade econômica” abaixo.'
                     : 'Nenhum gasto neste período.'"
                 style="margin-top: 30px;"
             />
@@ -275,6 +275,7 @@
                         <strong class="val-earn">{{ brl(data.total_earned) }}</strong>
                     </span>
                 </div>
+
 
                 <!--
                   Frete — card PRÓPRIO, fora dos totais acima: os totais são
@@ -354,6 +355,19 @@
                     </n-button>
                 </div>
 
+                <!-- Rankear pelo R$/h derivado (saldo ÷ horas trabalhadas) —
+                     linha própria abaixo de Gastos/Saldo/Ganhos. Linhas sem
+                     horas registradas não têm R$/h e vão pro fim da lista. -->
+                <div class="ordenar-valor-hora">
+                    <n-button
+                        size="small"
+                        :type="ordenarPor === 'valor_hora' ? 'primary' : 'default'"
+                        @click="alternarOrdenacao('valor_hora')"
+                    >
+                        Valor da hora (R$/h)<template v-if="ordenarPor === 'valor_hora'"> {{ ordemAsc ? '↑' : '↓' }}</template>
+                    </n-button>
+                </div>
+
                 <!-- Uma lista única, ordenada: espécies/produtos artesanais e
                      atividades avulsas intercalados pelo mesmo critério de
                      ordenação. Cada linha re-entra sua variável original
@@ -366,7 +380,32 @@
                              Produto-artesanal rows carry the product name as título
                              and identify themselves in the subtitle slot. -->
                         <div class="especie-nome">
-                            <div class="especie-titulo">{{ e.especie_nome_popular || e.especie_nome || 'outros produtos' }}</div>
+                            <!-- Produto artesanal: o nome edita NO LUGAR — o
+                                 lápis troca o título por um input; Enter/Salvar
+                                 grava em PUT /produtos-artesanais/:id/nome. -->
+                            <div v-if="e.produto_artesanal_id && renomearPa.id === e.produto_artesanal_id" class="pa-renomear">
+                                <n-input
+                                    v-model:value="renomearPa.nome"
+                                    size="small"
+                                    maxlength="255"
+                                    :disabled="renomearPa.salvando"
+                                    data-test="pa-renomear-input"
+                                    @keyup.enter="salvarRenomearPa"
+                                    @keyup.esc="cancelarRenomearPa"
+                                />
+                                <n-button size="small" type="primary" :loading="renomearPa.salvando" :disabled="renomearPa.nome.trim().length < 2" data-test="pa-renomear-salvar" @click="salvarRenomearPa">Salvar</n-button>
+                                <n-button size="small" :disabled="renomearPa.salvando" @click="cancelarRenomearPa">Cancelar</n-button>
+                            </div>
+                            <div v-else class="categoria-titulo-row">
+                                <div class="especie-titulo">{{ e.especie_nome_popular || e.especie_nome || 'outros produtos' }}</div>
+                                <span v-if="e.produto_artesanal_id && podeGerenciar('financeiro')" class="categoria-acoes">
+                                    <n-button text size="tiny" class="inline-edit-pencil" title="Renomear produto" data-test="pa-renomear" @click="abrirRenomearPa(e)">
+                                        <template #icon>
+                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </span>
+                            </div>
                             <div v-if="e.produto_artesanal_id" class="especie-sci">produto artesanal</div>
                             <div v-else-if="e.produto_row_id" class="especie-sci">produto do mercado</div>
                             <div v-else-if="e.especie_nome_popular && e.especie_nome" class="especie-sci">{{ e.especie_nome }}</div>
@@ -398,7 +437,7 @@
                             </div>
                             <div class="bar-linha">
                                 <span class="bar-rotulo">Saldo</span>
-                                <div class="bar-track"><div class="bar-fill" :class="e.earned - e.total < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pct(Math.abs(e.earned - e.total)) + '%', opacity: 0.55 }" /></div>
+                                <div class="bar-track"><div class="bar-fill" :class="e.earned - e.total < 0 ? 'bar-gasto bar-saldo' : 'bar-earn bar-saldo'" :style="{ width: pct(Math.abs(e.earned - e.total)) + '%' }" /></div>
                             </div>
                             <div class="bar-linha">
                                 <span class="bar-rotulo">Ganho</span>
@@ -426,6 +465,16 @@
                             </span>
                         </div>
 
+                        <!-- Horas trabalhadas ("+ hr trabalhada"): só tempo. O R$/h
+                             é derivado — saldo do produto ÷ horas — e responde
+                             "quanto rende a hora nesse produto". Fica FORA das
+                             barras e dos totais. -->
+                        <div v-if="e.horas" class="especie-horas" data-test="especie-horas">
+                            <span>⏱ {{ fmtHoras(e.horas) }} trabalhadas</span>
+                            <span class="especie-horas-sep">·</span>
+                            <strong :class="(e.valor_hora ?? 0) < 0 ? 'val-gasto' : 'val-earn'">{{ brl(e.valor_hora ?? 0) }}/h</strong>
+                        </div>
+
                         <!-- Processos (gastos) + vendas (ganhos) + lançamentos manuais —
                              grupo colapsável. Always rendered (even with zero
                              records) so the "+ Gasto"/"+ Ganho" buttons inside
@@ -446,9 +495,17 @@
                                     >
                                         <template #header>
                                             <div class="proc-header">
-                                                <span class="proc-badge" :class="'proc-' + p.tipo">{{ rotuloTipo(p.tipo) }}</span>
+                                                <span class="proc-badge" :class="'proc-' + (p.atividade_tipo ?? p.tipo)">{{ rotuloTipo(p.atividade_tipo ?? p.tipo) }}</span>
                                                 <span class="proc-rotulo">{{ p.rotulo }}</span>
                                                 <span v-if="p.data" class="proc-data">{{ fmtDate(p.data) }}</span>
+                                                <!-- Atividade real (plantio/colheita/fabricação): abre o detalhe. -->
+                                                <router-link
+                                                    v-if="p.tipo === 'atividade'"
+                                                    :to="`/atividades/${p.alvo_id}`"
+                                                    class="proc-link"
+                                                    data-test="proc-link"
+                                                    @click.stop
+                                                >ver</router-link>
                                             </div>
                                         </template>
                                         <template #header-extra>
@@ -524,7 +581,8 @@
                                     >
                                         <template #header>
                                             <div class="proc-header">
-                                                <span class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.processo_rotulo || 'Valor adicionado' }}</span>
+                                                <span v-if="a.quantidade" class="proc-badge proc-venda">venda</span>
+                                                <span v-else class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.processo_rotulo || 'Valor adicionado' }}</span>
                                                 <span class="proc-rotulo">{{ a.nome }}</span>
                                                 <span v-if="a.data_atividade" class="proc-data">{{ fmtDate(a.data_atividade) }}</span>
                                             </div>
@@ -534,7 +592,14 @@
                                         </template>
                                         <div class="proc-itens">
                                             <div class="proc-item">
-                                                <div class="proc-item-main">
+                                                <!-- Venda manual: mesmas linhas do drawer de vendas da plataforma. -->
+                                                <div v-if="a.quantidade && a.valor_unitario" class="proc-item-main">
+                                                    <div class="venda-line"><span>Unidades vendidas</span><span class="val-earn">{{ a.quantidade }}</span></div>
+                                                    <div class="venda-line"><span>Preço por unidade</span><span class="val-earn">{{ brl(a.valor_unitario) }}</span></div>
+                                                    <div class="venda-line"><span>Total recebido</span><span class="val-earn">{{ brl(a.valor) }}</span></div>
+                                                    <span class="proc-item-nome">registrada manualmente{{ a.data_atividade ? ' · ' + fmtDate(a.data_atividade) : '' }}</span>
+                                                </div>
+                                                <div v-else class="proc-item-main">
                                                     <span class="proc-item-nome">adicionado manualmente</span>
                                                     <div class="proc-item-line">
                                                         <span v-if="a.data_atividade" class="proc-item-data">{{ fmtDate(a.data_atividade) }}</span>
@@ -557,15 +622,64 @@
                                         </div>
                                     </n-collapse-item>
                                 </n-collapse>
+                                <!-- Linha semeada pela produção (planta/produto
+                                     cadastrado em Minha produção) sem nada
+                                     lançado ainda — diz o que fazer em vez de
+                                     abrir um drawer vazio. -->
+                                <div v-else class="especie-sem-lancamento">
+                                    Nada registrado ainda para {{ e.especie_nome_popular || e.especie_nome || 'este produto' }} — use “+ Gasto” ou “+ Ganho” abaixo.
+                                </div>
 
-                                <!-- Add a manual gasto (red) or ganho (green) to this
-                                     species or produto artesanal -->
+                                <!-- Registros de horas: um por linha, com lápis e ✕. -->
+                                <div v-if="e.registros_horas?.length" class="horas-lista" data-test="horas-lista">
+                                    <div v-for="h in e.registros_horas" :key="h.id" class="horas-item">
+                                        <span class="horas-item-main">
+                                            <span class="horas-item-horas">⏱ {{ fmtHoras(h.horas) }}</span>
+                                            <span v-if="h.nota" class="horas-item-nota">{{ h.nota }}</span>
+                                            <!-- Atividade a que as horas pertencem ("Colheita · 12/08") — link para o detalhe. -->
+                                            <router-link
+                                                v-if="h.atividade"
+                                                :to="`/atividades/${h.atividade.id}`"
+                                                class="horas-item-atividade"
+                                                data-test="horas-atividade"
+                                            >{{ rotuloAtividade(h.atividade) }}</router-link>
+                                            <span v-if="h.data_trabalho" class="proc-item-data">{{ fmtDate(h.data_trabalho) }}</span>
+                                        </span>
+                                        <span v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
+                                            <n-button text size="tiny" class="inline-edit-pencil" title="Editar horas" @click="abrirEditarHoras(e, h)">
+                                                <template #icon>
+                                                    <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                                </template>
+                                            </n-button>
+                                            <n-button text size="small" type="error" title="Apagar este registro de horas" @click="abrirConfirmRemoverHoras(h.id)">
+                                                <template #icon>
+                                                    <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                                </template>
+                                            </n-button>
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- Add a manual gasto (red), ganho (green) or hours
+                                     (neutral) to this species or produto artesanal -->
                                 <div v-if="e.especie_id || e.produto_artesanal_id" class="atv-add-row">
-                                    <n-button size="small" type="error" secondary @click="abrirLancamentoGrupo(e, 'gasto')">
-                                        + Gasto
+                                    <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'gasto')">
+                                        <span class="atv-add-btn-inner">
+                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
+                                            <span>+ gasto</span>
+                                        </span>
                                     </n-button>
-                                    <n-button size="small" secondary color="#63e2b7" @click="abrirLancamentoGrupo(e, 'ganho')">
-                                        + Ganho
+                                    <n-button size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
+                                        <span class="atv-add-btn-inner">
+                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
+                                            <span>+ hr trabalhada</span>
+                                        </span>
+                                    </n-button>
+                                    <n-button size="small" secondary color="#63e2b7" class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'ganho')">
+                                        <span class="atv-add-btn-inner">
+                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z"/></svg></n-icon>
+                                            <span>+ ganho</span>
+                                        </span>
                                     </n-button>
                                 </div>
                             </n-collapse-item>
@@ -618,7 +732,7 @@
                             </div>
                             <div class="bar-linha">
                                 <span class="bar-rotulo">Saldo</span>
-                                <div class="bar-track"><div class="bar-fill" :class="c.ganho - c.gasto < 0 ? 'bar-gasto' : 'bar-earn'" :style="{ width: pct(Math.abs(c.ganho - c.gasto)) + '%', opacity: 0.55 }" /></div>
+                                <div class="bar-track"><div class="bar-fill" :class="c.ganho - c.gasto < 0 ? 'bar-gasto bar-saldo' : 'bar-earn bar-saldo'" :style="{ width: pct(Math.abs(c.ganho - c.gasto)) + '%' }" /></div>
                             </div>
                             <div class="bar-linha">
                                 <span class="bar-rotulo">Ganho</span>
@@ -657,7 +771,8 @@
                                     >
                                         <template #header>
                                             <div class="proc-header">
-                                                <span class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.processo_rotulo || 'Valor adicionado' }}</span>
+                                                <span v-if="a.quantidade" class="proc-badge proc-venda">venda</span>
+                                                <span v-else class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.processo_rotulo || 'Valor adicionado' }}</span>
                                                 <span class="proc-rotulo">{{ a.nome }}</span>
                                                 <span v-if="a.data_atividade" class="proc-data">{{ fmtDate(a.data_atividade) }}</span>
                                             </div>
@@ -667,7 +782,14 @@
                                         </template>
                                         <div class="proc-itens">
                                             <div class="proc-item">
-                                                <div class="proc-item-main">
+                                                <!-- Venda manual: mesmas linhas do drawer de vendas da plataforma. -->
+                                                <div v-if="a.quantidade && a.valor_unitario" class="proc-item-main">
+                                                    <div class="venda-line"><span>Unidades vendidas</span><span class="val-earn">{{ a.quantidade }}</span></div>
+                                                    <div class="venda-line"><span>Preço por unidade</span><span class="val-earn">{{ brl(a.valor_unitario) }}</span></div>
+                                                    <div class="venda-line"><span>Total recebido</span><span class="val-earn">{{ brl(a.valor) }}</span></div>
+                                                    <span class="proc-item-nome">registrada manualmente{{ a.data_atividade ? ' · ' + fmtDate(a.data_atividade) : '' }}</span>
+                                                </div>
+                                                <div v-else class="proc-item-main">
                                                     <span class="proc-item-nome">adicionado manualmente</span>
                                                     <div class="proc-item-line">
                                                         <span v-if="a.data_atividade" class="proc-item-data">{{ fmtDate(a.data_atividade) }}</span>
@@ -693,11 +815,17 @@
 
                                 <!-- Add a manual gasto (red) or ganho (green) to this category -->
                                 <div class="atv-add-row">
-                                    <n-button size="small" type="error" secondary @click="abrirLancamentoCategoria(c, 'gasto')">
-                                        + Gasto
+                                    <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoCategoria(c, 'gasto')">
+                                        <span class="atv-add-btn-inner">
+                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
+                                            <span>+ gasto</span>
+                                        </span>
                                     </n-button>
-                                    <n-button size="small" secondary color="#63e2b7" @click="abrirLancamentoCategoria(c, 'ganho')">
-                                        + Ganho
+                                    <n-button size="small" secondary color="#63e2b7" class="atv-add-btn" @click="abrirLancamentoCategoria(c, 'ganho')">
+                                        <span class="atv-add-btn-inner">
+                                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z"/></svg></n-icon>
+                                            <span>+ ganho</span>
+                                        </span>
                                     </n-button>
                                 </div>
                             </n-collapse-item>
@@ -715,7 +843,7 @@
                  403s. Same rule as the edit/remove pencils on each row. -->
             <div v-if="podeGerenciar('financeiro')" class="atividade-add">
                 <n-button type="primary" style="width: max-content; display: block; margin: 0 auto;" @click="abrirNovaAtividade">
-                    <n-icon :size="18" style="vertical-align: middle; margin-right: 6px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></n-icon><span style="font-weight: bold;">+ Atividade</span>
+                    <span style="font-weight: bold;">+ Atividade econômica</span>
                 </n-button>
             </div>
 
@@ -820,13 +948,23 @@
         <n-modal
             v-model:show="showNovaAtividade"
             preset="card"
-            title="Nova atividade"
+            title="Nova atividade econômica"
+            :closable="false"
             style="width: 92vw; max-width: 420px;"
         >
+            <!-- ✕ igual ao dos outros modais (+ gasto etc.): grande, no canto
+                 superior direito, no lugar do closable pequeno do preset. -->
+            <template #header-extra>
+                <n-button text :disabled="criandoProducao || novaAtividadeEnviandoFoto" @click="showNovaAtividade = false">
+                    <span style="font-size: 2rem; line-height: 1; font-weight: 300; color: #fff;">✕</span>
+                </n-button>
+            </template>
             <div class="atividade-form">
-                <!-- Photos first — same shape as Mercado's anúncio modal. The
-                     files upload immediately; their imagem_ids ride along when
-                     the category's first lançamento persists it. -->
+                <!-- Fotos — compartilhadas pelos três tipos, em cima do seletor.
+                     Sobem na hora (linhas de imagem avulsas); os imagem_ids vão
+                     no POST da planta / do produto artesanal (mesmo campo que
+                     Minha produção manda) ou, na atividade avulsa, esperam o
+                     primeiro lançamento da categoria. -->
                 <n-carousel
                     v-if="novaAtividadeFotos.length > 0"
                     :show-dots="novaAtividadeFotos.length > 1"
@@ -836,26 +974,114 @@
                 >
                     <div v-for="(f, i) in novaAtividadeFotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
                         <img :src="f.url" alt="Pré-visualização" />
-                        <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="novaAtividadeEnviandoFoto" @click="removerFotoNovaAtividade(i)">×</button>
+                        <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="novaAtividadeEnviandoFoto || criandoProducao" @click="removerFotoNovaAtividade(i)">×</button>
                     </div>
                 </n-carousel>
                 <div style="display: flex; justify-content: center;">
                     <label class="foto-add-atividade">
-                        <input type="file" accept="image/*" multiple hidden :disabled="novaAtividadeEnviandoFoto" @change="onFotoNovaAtividade" />
+                        <input type="file" accept="image/*" multiple hidden :disabled="novaAtividadeEnviandoFoto || criandoProducao" @change="onFotoNovaAtividade" />
                         <span>{{ novaAtividadeEnviandoFoto ? '…' : '+ foto' }}</span>
                     </label>
                 </div>
 
+                <!-- O que se está cadastrando: uma planta ou um produto artesanal
+                     (vão para Minha produção e viram linha aqui, pelo mesmo
+                     endpoint daquela aba) ou uma atividade avulsa (categoria
+                     só deste ledger). Sob a lente de grupo, planta exige
+                     `producao / gerenciar`; produto artesanal não tem eixo de
+                     grupo, então fica só na lente pessoal. -->
+                <!-- Seletor no desenho dos botões do menu inferior de Minha
+                     produção, na mesma ordem (+ produto artesanal, + espécie
+                     cultivada); a atividade avulsa (+ atividade econômica)
+                     vem numa linha abaixo. -->
+                <div class="nova-atividade-tipos">
+                    <n-button v-if="!grupoContexto" size="small" :type="novaAtividadeTipo === 'produto' ? 'primary' : 'default'" :secondary="novaAtividadeTipo !== 'produto'" class="atv-add-btn" @click="novaAtividadeTipo = 'produto'">
+                        <span class="atv-add-btn-inner">
+                            <n-icon :size="22"><span class="produto-artesanal-icon" /></n-icon>
+                            <span>+ produto artesanal</span>
+                        </span>
+                    </n-button>
+                    <n-button v-if="!grupoContexto || podeGerenciar('producao')" size="small" :type="novaAtividadeTipo === 'planta' ? 'primary' : 'default'" :secondary="novaAtividadeTipo !== 'planta'" class="atv-add-btn" @click="novaAtividadeTipo = 'planta'">
+                        <span class="atv-add-btn-inner">
+                            <n-icon :size="22"><span class="planta-solo-icon" /></n-icon>
+                            <span>+ espécie cultivada</span>
+                        </span>
+                    </n-button>
+                </div>
+                <div class="nova-atividade-tipos">
+                    <n-button size="small" :type="novaAtividadeTipo === 'avulsa' ? 'primary' : 'default'" :secondary="novaAtividadeTipo !== 'avulsa'" class="atv-add-btn" @click="novaAtividadeTipo = 'avulsa'">
+                        <span class="atv-add-btn-inner">
+                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></n-icon>
+                            <span>+ atividade econômica</span>
+                        </span>
+                    </n-button>
+                </div>
+
+                <!-- ── Planta: espécie (busca no catálogo) + apelido opcional ── -->
+                <template v-if="novaAtividadeTipo === 'planta'">
+                    <n-select
+                        v-model:value="novaPlantaEspecieId"
+                        filterable
+                        remote
+                        clearable
+                        :options="especieOpcoes"
+                        :loading="especieBuscando"
+                        placeholder="Buscar espécie (ex.: tomate, mandioca)"
+                        @search="buscarEspecie"
+                    />
+                    <n-input
+                        v-model:value="novaPlantaNome"
+                        placeholder="Apelido da planta (opcional)"
+                        maxlength="255"
+                        @keyup.enter="criarPlanta"
+                    />
+                    <div class="nova-producao-dica">
+                        Espécie nova, variedade ou fotos: cadastre em
+                        <a href="#" @click.prevent="irParaProducao">{{ grupoContexto ? 'Nossa produção' : 'Minha produção' }}</a>.
+                    </div>
+                    <n-space justify="space-around" class="modal-acoes">
+                        <n-button :disabled="criandoProducao" @click="showNovaAtividade = false">Cancelar</n-button>
+                        <n-button type="primary" :loading="criandoProducao" :disabled="!novaPlantaEspecieId || novaAtividadeEnviandoFoto" @click="criarPlanta">Cadastrar espécie cultivada</n-button>
+                    </n-space>
+                </template>
+
+                <!-- ── Produto artesanal: nome + descrição opcional ── -->
+                <template v-else-if="novaAtividadeTipo === 'produto'">
+                    <n-input
+                        v-model:value="novoProdutoNome"
+                        placeholder="Nome do produto (ex.: geleia de amora, sabão)"
+                        maxlength="255"
+                        @keyup.enter="criarProdutoArtesanal"
+                    />
+                    <n-input
+                        v-model:value="novoProdutoDescricao"
+                        type="textarea"
+                        placeholder="Descrição (opcional)"
+                        :autosize="{ minRows: 2, maxRows: 4 }"
+                        maxlength="2000"
+                    />
+                    <div class="nova-producao-dica">
+                        Fotos e atividades: em <a href="#" @click.prevent="irParaProducao">Minha produção</a>.
+                    </div>
+                    <n-space justify="space-around" class="modal-acoes">
+                        <n-button :disabled="criandoProducao" @click="showNovaAtividade = false">Cancelar</n-button>
+                        <n-button type="primary" :loading="criandoProducao" :disabled="novoProdutoNome.trim().length < 2 || novaAtividadeEnviandoFoto" @click="criarProdutoArtesanal">Cadastrar produto</n-button>
+                    </n-space>
+                </template>
+
+                <!-- ── Atividade avulsa (categoria só deste ledger) ── -->
+                <template v-else>
                 <n-input
                     v-model:value="novaAtividadeNome"
                     placeholder="Nome da atividade (ex.: feira, insumos, transporte)"
                     maxlength="255"
                     @keyup.enter="criarAtividade"
                 />
-                <n-space justify="end">
+                <n-space justify="space-around" class="modal-acoes">
                     <n-button @click="showNovaAtividade = false">Cancelar</n-button>
                     <n-button type="primary" :disabled="!novaAtividadeNome?.trim()" @click="criarAtividade">Criar</n-button>
                 </n-space>
+                </template>
             </div>
         </n-modal>
 
@@ -897,15 +1123,38 @@
                     :placeholder="atividadeForm.tipo === 'gasto' ? 'Nome (ex.: adubo, ferramenta)' : 'Nome (ex.: venda direta)'"
                     maxlength="255"
                 />
-                <n-input-number
+                <!-- Venda manual: edita unidades × preço; o valor é derivado. -->
+                <template v-if="editandoVenda">
+                    <div class="venda-form-linha">
+                        <label class="campo">
+                            <span class="campo-rotulo">Quantidade</span>
+                            <InputDecimalMascara :value="atividadeForm.quantidade" :min="0.01" placeholder="0,00" @update:value="(v) => vendaCampo(atividadeForm, 'quantidade', v)">
+                                <template #suffix>un.</template>
+                            </InputDecimalMascara>
+                        </label>
+                        <label class="campo campo-largo">
+                            <span class="campo-rotulo">Preço por unidade</span>
+                            <InputDecimalMascara :value="atividadeForm.valorUnitario" :min="0.01" placeholder="0,00" @update:value="(v) => vendaCampo(atividadeForm, 'valorUnitario', v)">
+                                <template #prefix>R$</template>
+                            </InputDecimalMascara>
+                        </label>
+                    </div>
+                    <label class="campo">
+                        <span class="campo-rotulo">Total recebido</span>
+                        <InputDecimalMascara :value="atividadeForm.valor" :min="0.01" placeholder="0,00" @update:value="(v) => vendaCampo(atividadeForm, 'valor', v)">
+                            <template #prefix>R$</template>
+                        </InputDecimalMascara>
+                    </label>
+                </template>
+                <InputDecimalMascara
+                    v-else
                     v-model:value="atividadeForm.valor"
                     :min="0.01"
-                    :precision="2"
-                    placeholder="Valor"
+                    placeholder="0,00"
                     style="width: 100%;"
                 >
                     <template #prefix>R$</template>
-                </n-input-number>
+                </InputDecimalMascara>
                 <n-date-picker
                     v-model:value="atividadeForm.data"
                     type="date"
@@ -915,12 +1164,12 @@
                     placeholder="Data"
                     style="width: 100%;"
                 />
-                <n-space justify="end">
+                <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoAtividade" @click="showAtividadeModal = false">Cancelar</n-button>
                     <n-button
                         type="primary"
                         :loading="salvandoAtividade"
-                        :disabled="!atividadeForm.nome?.trim() || !atividadeForm.valor"
+                        :disabled="!atividadeForm.nome?.trim() || (editandoVenda ? !editVendaTotal : !atividadeForm.valor)"
                         @click="salvarAtividade"
                     >
                         Salvar
@@ -930,40 +1179,122 @@
         </n-modal>
 
         <!-- Modal: novo GASTO — vincula (opcionalmente) a um processo real
-             (linha de espécie/produto) ou a um "processamento" da atividade
+             (linha de espécie/produto) ou a um rótulo livre ("processo") da atividade
              avulsa (rótulo livre), com título e data próprios. -->
+        <!-- Modal: horas trabalhadas. Só tempo — nada de valor da hora: o card
+             deriva R$/h do saldo do produto. -->
+        <n-modal
+            v-model:show="showHoras"
+            preset="card"
+            :closable="false"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <!-- Título no desenho do botão que abre o modal: ícone grande em
+                 cima, dizeres menores embaixo; ✕ no canto superior direito. -->
+            <template #header>
+                <div class="modal-titulo-menu">
+                    <n-icon :size="34"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
+                    <span class="modal-titulo-menu-texto">{{ horasForm.editId ? 'editar horas' : '+ hr trabalhada' }}</span>
+                    <span v-if="horasAlvoNome" class="modal-titulo-menu-alvo">{{ horasAlvoNome }}</span>
+                </div>
+            </template>
+            <template #header-extra>
+                <n-button text :disabled="salvandoHoras" @click="showHoras = false">
+                    <span style="font-size: 2rem; line-height: 1; font-weight: 300; color: #fff;">✕</span>
+                </n-button>
+            </template>
+            <div class="atividade-form">
+                <InputHorasMinutos v-model:value="horasForm.horas" />
+                <n-date-picker
+                    v-model:value="horasForm.data"
+                    type="date"
+                    format="dd/MM/yyyy"
+                    input-readonly
+                    clearable
+                    placeholder="Data"
+                    style="width: 100%;"
+                />
+                <n-input
+                    v-model:value="horasForm.nota"
+                    placeholder="O que fez (opcional — ex.: capina, embalar)"
+                    maxlength="255"
+                />
+                <!-- Vínculo opcional com uma atividade (plantio/colheita/fabricação)
+                     da mesma espécie/produto: as horas aparecem também no detalhe dela. -->
+                <n-select
+                    v-model:value="horasForm.atividadeId"
+                    v-model:show="horasAtividadeDropdownAberto"
+                    clearable
+                    filterable
+                    :options="horasAtividadeOptions"
+                    :loading="horasAtividadesLoading"
+                    placeholder="Atividade (opcional — ex.: Colheita · 12/08)"
+                    data-test="horas-atividade-select"
+                />
+                <div class="horas-dica">
+                    O app calcula quanto rende a hora: (ganhos − gastos) ÷ horas. Não entra nos totais.
+                </div>
+                <n-space justify="space-around" class="modal-acoes">
+                    <n-button :disabled="salvandoHoras" @click="showHoras = false">Cancelar</n-button>
+                    <n-button
+                        type="primary"
+                        :loading="salvandoHoras"
+                        :disabled="!horasForm.horas || horasForm.horas <= 0"
+                        data-test="horas-salvar"
+                        @click="salvarHoras"
+                    >
+                        {{ horasForm.editId ? 'Salvar' : 'Registrar horas' }}
+                    </n-button>
+                </n-space>
+            </div>
+        </n-modal>
+
         <n-modal
             v-model:show="showNovoGasto"
             preset="card"
-            :title="lancAlvoNome ? `Novo gasto — ${lancAlvoNome}` : 'Novo gasto'"
+            :closable="false"
             style="width: 92vw; max-width: 420px;"
         >
+            <!-- Título no desenho do botão que abre o modal: ícone grande em
+                 cima, dizeres menores embaixo; ✕ no canto superior direito. -->
+            <template #header>
+                <div class="modal-titulo-menu modal-titulo-gasto">
+                    <n-icon :size="34"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
+                    <span class="modal-titulo-menu-texto">+ gasto</span>
+                    <span v-if="lancAlvoNome" class="modal-titulo-menu-alvo">{{ lancAlvoNome }}</span>
+                </div>
+            </template>
+            <template #header-extra>
+                <n-button text :disabled="salvandoLanc" @click="showNovoGasto = false">
+                    <span style="font-size: 2rem; line-height: 1; font-weight: 300; color: #ff7a7a;">✕</span>
+                </n-button>
+            </template>
             <div class="atividade-form">
                 <n-select
                     v-model:value="lancForm.alvo"
+                    v-model:show="alvoDropdownAberto"
                     filterable
                     tag
                     clearable
                     :options="alvoOptions"
                     :loading="alvosLoading"
                     :placeholder="lancForm.contexto === 'grupo'
-                        ? 'Plantio/colheita/processamento (escolha ou digite um novo)'
-                        : 'Processamento (escolha ou digite um novo)'"
+                        ? 'Atividade — plantio/colheita/fabricação (escolha ou digite uma nova)'
+                        : 'Fabricação (escolha ou digite uma nova)'"
                 />
                 <n-input
                     v-model:value="lancForm.titulo"
                     placeholder="Título do gasto (ex.: adubo, ferramenta, frete)"
                     maxlength="255"
                 />
-                <n-input-number
+                <InputDecimalMascara
                     v-model:value="lancForm.valor"
                     :min="0.01"
-                    :precision="2"
-                    placeholder="Valor"
+                    placeholder="0,00"
                     style="width: 100%;"
                 >
                     <template #prefix>R$</template>
-                </n-input-number>
+                </InputDecimalMascara>
                 <n-date-picker
                     v-model:value="lancForm.data"
                     type="date"
@@ -973,7 +1304,7 @@
                     placeholder="Data"
                     style="width: 100%;"
                 />
-                <n-space justify="end">
+                <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoLanc" @click="showNovoGasto = false">Cancelar</n-button>
                     <n-button
                         type="error"
@@ -987,14 +1318,100 @@
             </div>
         </n-modal>
 
-        <!-- Modal: novo GANHO — mesma estrutura do Novo gasto, lado verde. -->
+        <!-- Modal: novo GANHO. No card de produto/planta é uma VENDA — entra
+             como uma venda da plataforma: quantidade × preço unitário, data e
+             título opcional. Na atividade avulsa segue o ganho livre. -->
         <n-modal
             v-model:show="showNovoGanho"
             preset="card"
-            :title="lancAlvoNome ? `Novo ganho — ${lancAlvoNome}` : 'Novo ganho'"
+            :closable="false"
             style="width: 92vw; max-width: 420px;"
         >
-            <div class="atividade-form">
+            <!-- Título no desenho do botão que abre o modal: ícone grande em
+                 cima, dizeres menores embaixo; ✕ no canto superior direito. -->
+            <template #header>
+                <div class="modal-titulo-menu modal-titulo-ganho">
+                    <n-icon :size="34"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z"/></svg></n-icon>
+                    <span class="modal-titulo-menu-texto">{{ ehVenda ? '+ venda' : '+ ganho' }}</span>
+                    <span v-if="lancAlvoNome" class="modal-titulo-menu-alvo">{{ lancAlvoNome }}</span>
+                </div>
+            </template>
+            <template #header-extra>
+                <n-button text :disabled="salvandoLanc" @click="showNovoGanho = false">
+                    <span style="font-size: 2rem; line-height: 1; font-weight: 300; color: #63e2b7;">✕</span>
+                </n-button>
+            </template>
+            <div v-if="ehVenda" class="atividade-form">
+                <!-- Preencha o preço por unidade OU o total — o outro é calculado.
+                     inputmode=decimal: mobile opens the number pad, not the letter keyboard. -->
+                <div class="venda-form-linha">
+                    <label class="campo">
+                        <span class="campo-rotulo">Quantidade</span>
+                        <InputDecimalMascara
+                            :value="lancForm.quantidade"
+                            :min="0.01"
+                            placeholder="0,00"
+                            @update:value="(v) => vendaCampo(lancForm, 'quantidade', v)"
+                        >
+                            <template #suffix>un.</template>
+                        </InputDecimalMascara>
+                    </label>
+                    <label class="campo campo-largo">
+                        <span class="campo-rotulo">Preço por unidade</span>
+                        <InputDecimalMascara
+                            :value="lancForm.valorUnitario"
+                            :min="0.01"
+                            placeholder="0,00"
+                            @update:value="(v) => vendaCampo(lancForm, 'valorUnitario', v)"
+                        >
+                            <template #prefix>R$</template>
+                        </InputDecimalMascara>
+                    </label>
+                </div>
+                <label class="campo">
+                    <span class="campo-rotulo">Total recebido</span>
+                    <InputDecimalMascara
+                        :value="lancForm.valor"
+                        :min="0.01"
+                        placeholder="0,00"
+                        @update:value="(v) => vendaCampo(lancForm, 'valor', v)"
+                    >
+                        <template #prefix>R$</template>
+                    </InputDecimalMascara>
+                </label>
+                <label class="campo">
+                    <span class="campo-rotulo">Data da venda</span>
+                    <n-date-picker
+                        v-model:value="lancForm.data"
+                        type="date"
+                        format="dd/MM/yyyy"
+                        input-readonly
+                        clearable
+                        placeholder="Hoje"
+                        style="width: 100%;"
+                    />
+                </label>
+                <label class="campo">
+                    <span class="campo-rotulo">Título (opcional)</span>
+                    <n-input
+                        v-model:value="lancForm.titulo"
+                        placeholder="ex.: feira de sábado, encomenda"
+                        maxlength="255"
+                    />
+                </label>
+                <n-space justify="space-around" class="modal-acoes">
+                    <n-button :disabled="salvandoLanc" @click="showNovoGanho = false">Cancelar</n-button>
+                    <n-button
+                        type="primary"
+                        :loading="salvandoLanc"
+                        :disabled="!vendaTotal"
+                        @click="salvarLancamento"
+                    >
+                        Adicionar venda
+                    </n-button>
+                </n-space>
+            </div>
+            <div v-else class="atividade-form">
                 <n-select
                     v-model:value="lancForm.alvo"
                     filterable
@@ -1003,23 +1420,22 @@
                     :options="alvoOptions"
                     :loading="alvosLoading"
                     :placeholder="lancForm.contexto === 'grupo'
-                        ? 'Plantio/colheita/processamento (escolha ou digite um novo)'
-                        : 'Processamento (escolha ou digite um novo)'"
+                        ? 'Atividade — plantio/colheita/fabricação (escolha ou digite uma nova)'
+                        : 'Fabricação (escolha ou digite uma nova)'"
                 />
                 <n-input
                     v-model:value="lancForm.titulo"
                     placeholder="Título do ganho (ex.: venda direta, encomenda)"
                     maxlength="255"
                 />
-                <n-input-number
+                <InputDecimalMascara
                     v-model:value="lancForm.valor"
                     :min="0.01"
-                    :precision="2"
-                    placeholder="Valor"
+                    placeholder="0,00"
                     style="width: 100%;"
                 >
                     <template #prefix>R$</template>
-                </n-input-number>
+                </InputDecimalMascara>
                 <n-date-picker
                     v-model:value="lancForm.data"
                     type="date"
@@ -1029,7 +1445,7 @@
                     placeholder="Data"
                     style="width: 100%;"
                 />
-                <n-space justify="end">
+                <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoLanc" @click="showNovoGanho = false">Cancelar</n-button>
                     <n-button
                         type="primary"
@@ -1056,15 +1472,14 @@
                     placeholder="Em que foi gasto (ex.: sementes, adubo, frete)"
                     maxlength="255"
                 />
-                <n-input-number
+                <InputDecimalMascara
                     v-model:value="gastoForm.valor"
                     :min="0.01"
-                    :precision="2"
-                    placeholder="Valor"
+                    placeholder="0,00"
                     style="width: 100%;"
                 >
                     <template #prefix>R$</template>
-                </n-input-number>
+                </InputDecimalMascara>
                 <n-date-picker
                     v-model:value="gastoForm.data"
                     type="date"
@@ -1081,7 +1496,7 @@
                     :autosize="{ minRows: 2, maxRows: 4 }"
                     maxlength="2000"
                 />
-                <n-space justify="end">
+                <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoGasto" @click="showGastoModal = false">Cancelar</n-button>
                     <n-button
                         type="primary"
@@ -1131,7 +1546,7 @@
                     maxlength="255"
                     @keyup.enter="salvarRenomearCategoria"
                 />
-                <n-space justify="end">
+                <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="renomeando" @click="showRenomearCategoria = false">Cancelar</n-button>
                     <n-button type="primary" :loading="renomeando" :disabled="!renomearForm.nome?.trim()" @click="salvarRenomearCategoria">Salvar</n-button>
                 </n-space>
@@ -1192,7 +1607,7 @@
             v-model:show="showConfirmRemover"
             preset="dialog"
             type="warning"
-            :title="removerAlvo?.kind === 'categoria' ? 'Excluir atividade' : 'Remover lançamento'"
+            :title="removerAlvo?.kind === 'categoria' ? 'Excluir atividade' : removerAlvo?.kind === 'horas' ? 'Apagar horas' : 'Remover lançamento'"
             :content="removerTexto"
             positive-text="Remover"
             negative-text="Cancelar"
@@ -1214,12 +1629,16 @@ import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/G
 import AcessoTag from './AcessoTag.vue'
 import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import TituloSticky from './TituloSticky.vue'
+import InputDecimalMascara from './InputDecimalMascara.vue'
+import InputHorasMinutos from './InputHorasMinutos.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
 interface GastoItem { id: string; nome: string; valor: number; descricao: string | null; data_gasto: string | null }
 interface PorProcesso {
-    tipo: 'plantio' | 'colheita' | 'processamento' | 'planta'
+    /** 'atividade' (plantio/colheita/fabricação — ver atividade_tipo) ou 'planta'. */
+    tipo: 'atividade' | 'planta'
     alvo_id: string
+    atividade_tipo?: AtividadeTipo | null
     especie_id: string | null
     especie_nome: string | null
     data: string | null
@@ -1249,14 +1668,32 @@ interface PorEspecie {
     vendas: VendaItem[]
     /** Manual lançamentos attributed to this species (added from its drawer). */
     atividades: AtividadeManual[]
+    /** Horas trabalhadas no período ("+ hr trabalhada") — fora dos totais. */
+    horas?: number
+    /** R$/h derivado pelo servidor: (ganhos − gastos) ÷ horas; null sem horas. */
+    valor_hora?: number | null
+    registros_horas?: HorasRegistro[]
+}
+type AtividadeTipo = 'plantio' | 'colheita' | 'fabricacao'
+/** Resumo da atividade a que um registro de horas está ligado. */
+interface HorasAtividade { id: string; tipo: AtividadeTipo; subtipo: string | null; data: string | null }
+interface HorasRegistro {
+    id: string
+    horas: number
+    nota: string | null
+    data_trabalho: string | null
+    atividade_id?: string | null
+    atividade?: HorasAtividade | null
 }
 interface AtividadeManual {
     id: string
     tipo: 'gasto' | 'ganho'
     /** The lançamento's own title. Legacy rows double it as the category. */
     nome: string
-    /** Atividade avulsa this entry belongs to (null → group by nome). */
+    /** Nome da atividade avulsa dona (derivado da entidade; null → agrupa por nome). */
     categoria: string | null
+    /** Id da entidade atividade_avulsa (null em lançamentos de espécie/produto). */
+    atividade_avulsa_id?: string | null
     /** Sub-group label: stored free text or derived from a linked processo. */
     processo_rotulo: string | null
     /** Photos on this entry ({link id, url}) — cards aggregate the urls;
@@ -1265,6 +1702,10 @@ interface AtividadeManual {
     processo_data: string | null
     valor: number
     data_atividade: string | null
+    /** Venda manual (registrada pelo "+ Ganho" do card): unidades e preço
+     *  unitário — valor = quantidade × valor_unitario. Nulos nos demais. */
+    quantidade?: number | null
+    valor_unitario?: number | null
 }
 /** Frete das vendas — card próprio, FORA de total_geral/total_earned (os
  *  totais são de produção e produto; frete é repasse de custo de envio). */
@@ -1275,10 +1716,16 @@ interface FretePedidoItem { titulo: string; quantidade: number; valor_unitario: 
 interface FreteEntregador { nome: string | null; username_slug: string | null }
 interface FretePedido { compra_id: string; data: string; status: string; metodo: string; total: number; frete_recebido: number; frete_pago: number | null; frete_pago_entregador?: number | null; entregador?: FreteEntregador | null; itens: FretePedidoItem[] }
 interface ResumoFrete { recebido_correios: number; recebido_local: number; pago_correios: number; pago_entregador?: number; extrato?: FreteMovimento[]; pedidos?: FretePedido[] }
-interface Resumo { total_geral: number; total_earned: number; frete?: ResumoFrete | null; from: string | null; to: string | null; por_especie: PorEspecie[]; atividades: AtividadeManual[] }
+/** Categoria do ledger (entidade) — vem do resumo mesmo vazia, com as fotos próprias. */
+interface AtividadeAvulsaResumo { id: string; nome: string; imagens: { id: string; url: string }[] }
+interface Resumo { total_geral: number; total_earned: number; frete?: ResumoFrete | null; from: string | null; to: string | null; por_especie: PorEspecie[]; atividades: AtividadeManual[]; atividades_avulsas?: AtividadeAvulsaResumo[] }
 
 const message = useMessage()
 const router = useRouter()
+// Planta / produto artesanal cadastrados pelo "+ Atividade econômica" também
+// vivem na aba Minha produção — o pai (MinhasPlantas) recarrega a lista ao
+// receber isto, para a nova linha já estar lá quando o usuário trocar de aba.
+const emit = defineEmits<{ (e: 'producao-criada', tipo: 'planta' | 'produto'): void }>()
 const loading = ref(true)
 const data = ref<Resumo | null>(null)
 const atividades = computed(() => data.value?.atividades ?? [])
@@ -1370,11 +1817,17 @@ function statusPedidoLabel(p: FretePedido): string {
 // Manual atividades grouped by category (the atividade name, case-insensitive).
 // Each category carries its gasto/ganho totals — same shape the species rows
 // feed their bar graphs with.
-interface AtividadeCategoria { nome: string; gasto: number; ganho: number; entries: AtividadeManual[]; imagens: string[] }
-// Categories created via "+ Atividade" that have no lançamento yet. The backend
-// only stores individual lançamentos, so these live client-side (session only)
-// until the first "+ Gasto"/"+ Ganho" saved from the row's drawer persists them.
-const categoriasPendentes = ref<string[]>([])
+interface AtividadeCategoria {
+    nome: string
+    /** Id da entidade atividade_avulsa — renomear/excluir/fotos operam por ele. */
+    avulsaId: string | null
+    gasto: number
+    ganho: number
+    entries: AtividadeManual[]
+    imagens: string[]
+    /** Fotos da PRÓPRIA entidade ({link id, url}) — o modal de editar remove pelo id. */
+    imagensEntidade: { id: string; url: string }[]
+}
 /** Photos for a species/PA card: the backend's planta/produto photos plus any
  *  photos on the row's own lançamentos (added via the edit modal). */
 function fotosDaLinha(e: PorEspecie): string[] {
@@ -1389,32 +1842,30 @@ function fotosDaLinha(e: PorEspecie): string[] {
 
 const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
     const map = new Map<string, AtividadeCategoria>()
+    // Semente: as ENTIDADES do ledger (atividades_avulsas) — o backend persiste
+    // a categoria na criação, então uma recém-criada (mesmo vazia) sobrevive ao
+    // reload; as fotos da entidade entram no carrossel do card.
+    for (const av of data.value?.atividades_avulsas ?? []) {
+        const key = av.nome.trim().toLocaleLowerCase('pt-BR')
+        map.set(key, {
+            nome: av.nome, avulsaId: av.id, gasto: 0, ganho: 0, entries: [],
+            imagens: av.imagens.map((f) => f.url).slice(0, 8),
+            imagensEntidade: [...av.imagens],
+        })
+    }
     for (const a of atividades.value) {
         // Grouping key: the explicit categoria; legacy entries (categoria null)
         // group by nome, which then doubles as title and category.
         const catNome = (a.categoria ?? a.nome).trim()
         const key = catNome.toLocaleLowerCase('pt-BR')
         let c = map.get(key)
-        if (!c) { c = { nome: catNome, gasto: 0, ganho: 0, entries: [], imagens: [] }; map.set(key, c) }
+        if (!c) { c = { nome: catNome, avulsaId: a.atividade_avulsa_id ?? null, gasto: 0, ganho: 0, entries: [], imagens: [], imagensEntidade: [] }; map.set(key, c) }
         if (a.tipo === 'gasto') c.gasto += a.valor
         else c.ganho += a.valor
         for (const foto of a.imagens ?? []) {
             if (foto.url && c.imagens.length < 8 && !c.imagens.includes(foto.url)) c.imagens.push(foto.url)
         }
         c.entries.push(a)
-    }
-    for (const nome of categoriasPendentes.value) {
-        const key = nome.toLocaleLowerCase('pt-BR')
-        if (!map.has(key)) map.set(key, { nome, gasto: 0, ganho: 0, entries: [], imagens: [] })
-    }
-    // Photos picked at "+ Atividade" time, not yet persisted with a lançamento —
-    // shown right away so the card doesn't look like it dropped them.
-    for (const [key, fotos] of Object.entries(fotosPendentesPorCategoria.value)) {
-        const c = map.get(key)
-        if (!c) continue
-        for (const foto of fotos) {
-            if (foto.url && c.imagens.length < 8 && !c.imagens.includes(foto.url)) c.imagens.push(foto.url)
-        }
     }
     // Same ordering rule as por_especie: overall financial footprint.
     return [...map.values()].sort((x, y) => (y.gasto + y.ganho) - (x.gasto + x.ganho))
@@ -1424,9 +1875,12 @@ const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
 // date pickers (Início / Fim). Two single pickers sidestep the daterange panel's
 // fragile selecting-state machine that collapsed both ends onto one date.
 type Preset = '7' | '30' | 'all' | 'custom'
-const preset = ref<Preset>('all')
-const fromDate = ref<number | null>(null)
-const toDate = ref<number | null>(null)
+// Default: os últimos 30 dias já selecionados — 'Tudo' continua a um toque.
+const preset = ref<Preset>('30')
+const _fim30 = new Date(); _fim30.setHours(0, 0, 0, 0)
+const _ini30 = new Date(); _ini30.setHours(0, 0, 0, 0); _ini30.setDate(_ini30.getDate() - 29)
+const fromDate = ref<number | null>(_ini30.getTime())
+const toDate = ref<number | null>(_fim30.getTime())
 
 function localISO(ms: number): string {
     const d = new Date(ms)
@@ -1465,18 +1919,21 @@ function fmtDate(d: string): string {
 // ISO date string → epoch ms of that DAY in local time. Date.parse would read
 // "YYYY-MM-DD..." as UTC midnight, which shows the previous day in UTC-3.
 function dateMs(d: string): number {
-    const [y, m, day] = d.slice(0, 10).split('-').map(Number)
+    const [y = 0, m = 1, day = 1] = d.slice(0, 10).split('-').map(Number)
     return new Date(y, m - 1, day).getTime()
 }
 // Route segment for each gasto target type (edit/remove of processo items).
 const SEGMENT: Record<string, string> = {
-    plantio: 'plantios',
-    colheita: 'colheitas',
-    processamento: 'processamentos',
+    atividade: 'atividades',
     planta: 'plantas',
 }
 function rotuloTipo(t: string): string {
-    return { plantio: 'Plantio', colheita: 'Colheita', processamento: 'Processamento', planta: 'Planta' }[t] ?? t
+    return { plantio: 'Plantio', colheita: 'Colheita', fabricacao: 'Fabricação', atividade: 'Atividade', planta: 'Planta' }[t] ?? t
+}
+/** "Colheita · 12/08/26" / "Fabricação (secagem) · 03/09/26" — como o back rotula. */
+function rotuloAtividade(a: { tipo: string; subtipo?: string | null; data?: string | null }): string {
+    const base = a.subtipo ? `${rotuloTipo(a.tipo)} (${a.subtipo})` : rotuloTipo(a.tipo)
+    return a.data ? `${base} · ${fmtDate(a.data)}` : base
 }
 
 // Widest value across BOTH gastos and ganhos — species and atividade
@@ -1485,7 +1942,7 @@ function rotuloTipo(t: string): string {
 // ── Ordenação da lista por espécie ───────────────────────────────────────────
 // Clicking the active field flips direction; a new field starts descending
 // (the "who moves the most money" view people usually want first).
-type CampoOrdenacao = 'saldo' | 'gasto' | 'ganho'
+type CampoOrdenacao = 'saldo' | 'gasto' | 'ganho' | 'valor_hora'
 // Gastos | Saldo | Ganhos — same left/middle/right order as the bars and the
 // totals row on every card.
 const ORDENACOES: { campo: CampoOrdenacao; rotulo: string }[] = [
@@ -1499,18 +1956,29 @@ function alternarOrdenacao(campo: CampoOrdenacao) {
     if (ordenarPor.value === campo) ordemAsc.value = !ordemAsc.value
     else { ordenarPor.value = campo; ordemAsc.value = false }
 }
-function valorDe(e: { total: number; earned: number }, campo: CampoOrdenacao): number {
+function valorDe(e: { total: number; earned: number }, campo: Exclude<CampoOrdenacao, 'valor_hora'>): number {
     return campo === 'saldo' ? e.earned - e.total : campo === 'gasto' ? e.total : e.earned
 }
 /** Shared comparator: chosen field/direction, then footprint desc, then name —
  *  the tie-breaks keep rows with equal values (lots of zeros) deterministic
  *  instead of appearing to ignore the sort. */
 function compararLinhas(
-    a: { total: number; earned: number; nome: string },
-    b: { total: number; earned: number; nome: string },
+    a: { total: number; earned: number; nome: string; valorHora?: number | null },
+    b: { total: number; earned: number; nome: string; valorHora?: number | null },
 ): number {
     const dir = ordemAsc.value ? 1 : -1
-    const porCampo = dir * (valorDe(a, ordenarPor.value) - valorDe(b, ordenarPor.value))
+    let porCampo: number
+    if (ordenarPor.value === 'valor_hora') {
+        // Sem horas registradas não há R$/h — essas linhas ficam por último nas
+        // duas direções (null nunca "vence" um valor real), e se ordenam entre
+        // si pelos tie-breaks de sempre.
+        const av = a.valorHora ?? null
+        const bv = b.valorHora ?? null
+        if (av == null || bv == null) porCampo = av == null && bv == null ? 0 : av == null ? 1 : -1
+        else porCampo = dir * (av - bv)
+    } else {
+        porCampo = dir * (valorDe(a, ordenarPor.value) - valorDe(b, ordenarPor.value))
+    }
     if (porCampo !== 0) return porCampo
     const porFootprint = (b.total + b.earned) - (a.total + a.earned)
     if (porFootprint !== 0) return porFootprint
@@ -1526,6 +1994,8 @@ interface LinhaOrdenada {
     total: number
     earned: number
     nome: string
+    /** R$/h do servidor (saldo ÷ horas); null sem horas — atividades avulsas não têm. */
+    valorHora: number | null
 }
 const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
     const linhas: LinhaOrdenada[] = [
@@ -1535,6 +2005,7 @@ const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
             total: e.total,
             earned: e.earned,
             nome: e.especie_nome_popular ?? e.especie_nome ?? '',
+            valorHora: e.valor_hora ?? null,
         })),
         ...atividadeCategorias.value.map((c) => ({
             chave: 'atv-' + c.nome,
@@ -1542,6 +2013,7 @@ const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
             total: c.gasto,
             earned: c.ganho,
             nome: c.nome,
+            valorHora: null,
         })),
     ]
     return linhas.sort(compararLinhas)
@@ -1642,10 +2114,106 @@ function pctMinha(v: number): number {
     return Math.max(2, Math.round((v / maxMinha.value) * 100))
 }
 
-// ── "+ Atividade": create a new category (name only) ────────────────────────
+// ── "+ Atividade econômica" ──────────────────────────────────────────────────
+// Um botão, três cadastros: planta ou produto artesanal (os mesmos POSTs da
+// aba Minha produção — a linha aparece aqui porque o resumo semeia toda a
+// produção) ou uma atividade avulsa (categoria só deste ledger).
 const showNovaAtividade = ref(false)
 const novaAtividadeNome = ref<string | null>(null)
 useBackButtonClose(showNovaAtividade)
+type NovaAtividadeTipo = 'planta' | 'produto' | 'avulsa'
+const novaAtividadeTipo = ref<NovaAtividadeTipo>('planta')
+const criandoProducao = ref(false)
+
+// Planta: busca de espécie no catálogo compartilhado (mesmo endpoint do picker
+// de Minha produção; espécie nova / variedade / GBIF ficam lá).
+interface EspecieBusca { id: string; nome_cientifico: string | null; nomes_populares: string[] }
+const novaPlantaEspecieId = ref<string | null>(null)
+const novaPlantaNome = ref('')
+const especieOpcoes = ref<{ label: string; value: string; especie: EspecieBusca }[]>([])
+const especieBuscando = ref(false)
+let especieBuscaTimer: ReturnType<typeof setTimeout> | null = null
+function buscarEspecie(q: string) {
+    if (especieBuscaTimer) clearTimeout(especieBuscaTimer)
+    const termo = q.trim()
+    if (termo.length < 2) { especieOpcoes.value = []; return }
+    especieBuscaTimer = setTimeout(async () => {
+        especieBuscando.value = true
+        try {
+            const res = await api.get(`/auth/especies/search?q=${encodeURIComponent(termo)}`)
+            const lista: EspecieBusca[] = res.ok ? await res.json() : []
+            especieOpcoes.value = lista.map((e) => ({
+                value: e.id,
+                especie: e,
+                label: e.nomes_populares?.[0]
+                    ? `${e.nomes_populares[0]}${e.nome_cientifico ? ` (${e.nome_cientifico})` : ''}`
+                    : (e.nome_cientifico ?? e.id),
+            }))
+        } catch { especieOpcoes.value = [] }
+        finally { especieBuscando.value = false }
+    }, 250)
+}
+async function criarPlanta() {
+    const opt = especieOpcoes.value.find((o) => o.value === novaPlantaEspecieId.value)
+    if (!opt) return
+    criandoProducao.value = true
+    try {
+        // Mesmo fallback de nome que Minha produção: apelido em branco → nome
+        // popular → científico (o backend exige nome ≥ 2).
+        const nome = novaPlantaNome.value.trim()
+            || opt.especie.nomes_populares?.[0]
+            || opt.especie.nome_cientifico
+            || 'Minha planta'
+        const body: Record<string, unknown> = { nome, especie_id: opt.value }
+        if (novaAtividadeFotos.value.length) body.imagem_ids = novaAtividadeFotos.value.map((f) => f.id)
+        const res = await api.post('/auth/plantas', body)
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar planta'); return }
+        showNovaAtividade.value = false
+        novaPlantaEspecieId.value = null
+        novaPlantaNome.value = ''
+        novaAtividadeFotos.value = []
+        message.success('Planta cadastrada — ela já aparece aqui e em Minha produção.')
+        emit('producao-criada', 'planta')
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        criandoProducao.value = false
+    }
+}
+
+// Produto artesanal: nome (≥ 2) + descrição opcional.
+const novoProdutoNome = ref('')
+const novoProdutoDescricao = ref('')
+async function criarProdutoArtesanal() {
+    const nome = novoProdutoNome.value.trim()
+    if (nome.length < 2) return
+    criandoProducao.value = true
+    try {
+        const body: Record<string, unknown> = { nome }
+        if (novoProdutoDescricao.value.trim()) body.descricao = novoProdutoDescricao.value.trim()
+        if (novaAtividadeFotos.value.length) body.imagem_ids = novaAtividadeFotos.value.map((f) => f.id)
+        const res = await api.post('/auth/produtos-artesanais', body)
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produto artesanal'); return }
+        showNovaAtividade.value = false
+        novoProdutoNome.value = ''
+        novoProdutoDescricao.value = ''
+        novaAtividadeFotos.value = []
+        message.success('Produto artesanal cadastrado — ele já aparece aqui e em Minha produção.')
+        emit('producao-criada', 'produto')
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        criandoProducao.value = false
+    }
+}
+function irParaProducao() {
+    showNovaAtividade.value = false
+    router.push({ name: 'plantas' })
+}
 
 // ── Fotos da nova atividade ─────────────────────────────────────────────────
 // A category has no server row until its first lançamento, so photos picked in
@@ -1655,7 +2223,6 @@ useBackButtonClose(showNovaAtividade)
 interface FotoPendente { id: string; url: string }
 const novaAtividadeFotos = ref<FotoPendente[]>([])
 const novaAtividadeEnviandoFoto = ref(false)
-const fotosPendentesPorCategoria = ref<Record<string, FotoPendente[]>>({})
 
 async function uploadFotoAtividade(file: File): Promise<FotoPendente> {
     // Resolved lazily (not at setup): the component tests mount without pinia,
@@ -1699,35 +2266,54 @@ function removerFotoNovaAtividade(i: number) { novaAtividadeFotos.value.splice(i
 function abrirNovaAtividade() {
     novaAtividadeNome.value = null
     novaAtividadeFotos.value = []
+    novaPlantaEspecieId.value = null
+    novaPlantaNome.value = ''
+    especieOpcoes.value = []
+    novoProdutoNome.value = ''
+    novoProdutoDescricao.value = ''
+    // Default: planta — salvo na lente de grupo sem `producao / gerenciar`,
+    // onde só a atividade avulsa está disponível.
+    novaAtividadeTipo.value = (!grupoContexto.value || podeGerenciar('producao')) ? 'planta' : 'avulsa'
     showNovaAtividade.value = true
 }
 
-function criarAtividade() {
+async function criarAtividade() {
     const nome = novaAtividadeNome.value?.trim()
     if (!nome) return
     const key = nome.toLocaleLowerCase('pt-BR')
     const jaExiste = atividadeCategorias.value.some((c) => c.nome.toLocaleLowerCase('pt-BR') === key)
-    if (!jaExiste) categoriasPendentes.value.push(nome)
-    if (novaAtividadeFotos.value.length) {
-        fotosPendentesPorCategoria.value[key] = [
-            ...(fotosPendentesPorCategoria.value[key] ?? []),
-            ...novaAtividadeFotos.value,
-        ]
+    // A categoria nasce como ENTIDADE no backend (find-or-create) — nada de
+    // estado pendente no cliente; as fotos do modal colam direto nela.
+    criandoProducao.value = true
+    try {
+        const res = await api.post('/auth/gastos/atividades-avulsas', {
+            nome,
+            imagem_ids: novaAtividadeFotos.value.length ? novaAtividadeFotos.value.map((f) => f.id) : undefined,
+        })
+        if (!(await respostaOk(res))) return
+        novaAtividadeFotos.value = []
+        showNovaAtividade.value = false
+        message.success(jaExiste
+            ? 'Essa atividade já existe — use “+ Gasto” ou “+ Ganho” no card dela.'
+            : 'Atividade criada — abra “Detalhes” nela para registrar um gasto ou ganho.')
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        criandoProducao.value = false
     }
-    novaAtividadeFotos.value = []
-    showNovaAtividade.value = false
-    message.success(jaExiste
-        ? 'Essa atividade já existe — use “+ Gasto” ou “+ Ganho” no card dela.'
-        : 'Atividade criada — abra “Detalhes” nela para registrar um gasto ou ganho.')
 }
 
 // ── Edit modal for manual lançamentos (add flows live in Novo gasto/ganho) ──
 const showAtividadeModal = ref(false)
 const salvandoAtividade = ref(false)
 useBackButtonClose(showAtividadeModal)
-const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null; fotos: { id: string; url: string }[] }>(
-    { tipo: 'gasto', nome: null, valor: null, data: null, editId: null, fotos: [] },
+const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null; fotos: { id: string; url: string }[]; quantidade: number | null; valorUnitario: number | null }>(
+    { tipo: 'gasto', nome: null, valor: null, data: null, editId: null, fotos: [], quantidade: null, valorUnitario: null },
 )
+/** Editing a venda manual: the form edits units × price, valor is derived. */
+const editandoVenda = computed(() => atividadeForm.value.tipo === 'ganho' && atividadeForm.value.quantidade != null)
+const editVendaTotal = computed(() => (editandoVenda.value && atividadeForm.value.valor) || 0)
 
 // "✎ editar" on a manual lançamento — prefilled, submit PUTs.
 function abrirEditarAtividade(a: AtividadeManual) {
@@ -1738,6 +2324,8 @@ function abrirEditarAtividade(a: AtividadeManual) {
         data: a.data_atividade ? dateMs(a.data_atividade) : null,
         editId: a.id,
         fotos: [...(a.imagens ?? [])],
+        quantidade: a.quantidade ?? null,
+        valorUnitario: a.valor_unitario ?? null,
     }
     showAtividadeModal.value = true
 }
@@ -1792,14 +2380,23 @@ async function removerFotoEdicao(i: number) {
 
 // ── "Novo gasto" / "Novo ganho" — one dedicated modal per side ──────────────
 // Opened from a species/produto row ("grupo": lançamento can attach to a real
-// plantio/colheita/processamento, picked or created inline) or from an
-// atividade avulsa ("categoria": free-text "processamento" sub-label, picked
+// atividade — plantio/colheita/fabricação, picked or created inline) or from an
+// atividade avulsa ("categoria": free-text sub-label, picked
 // from the category's existing labels or typed new).
 interface AlvoOption { tipo: string; id: string; rotulo: string; data: string | null }
 const showNovoGasto = ref(false)
 const showNovoGanho = ref(false)
 useBackButtonClose(showNovoGasto)
 useBackButtonClose(showNovoGanho)
+// Dropdown do alvo no modal '+ gasto', controlado: aberto, ele entra na pilha
+// do Voltar acima do modal — no celular o Voltar fecha SÓ a lista (o modal fica;
+// o próximo Voltar fecha o modal). O clique fora continua sendo o n-select quem
+// fecha, emitindo update:show=false, que também tira a lista da pilha.
+const alvoDropdownAberto = ref(false)
+useBackButtonClose(alvoDropdownAberto)
+// Modal fechado com a lista aberta (Cancelar, salvar) — solta a lista da pilha
+// pra o próximo Voltar não ser consumido por um dropdown que nem existe mais.
+watch(showNovoGasto, (aberto) => { if (!aberto) alvoDropdownAberto.value = false })
 const salvandoLanc = ref(false)
 const lancForm = ref<{
     tipo: 'gasto' | 'ganho'
@@ -1807,12 +2404,36 @@ const lancForm = ref<{
     especieId: string | null
     produtoArtesanalId: string | null
     categoria: string | null
-    /** 'plantio:<id>' etc. for real targets; free label in categoria context. */
+    /** 'atividade:<id>' | 'planta:<id>' for real targets; free label in categoria context. */
     alvo: string | null
     titulo: string | null
     valor: number | null
     data: number | null
-}>({ tipo: 'gasto', contexto: 'categoria', especieId: null, produtoArtesanalId: null, categoria: null, alvo: null, titulo: null, valor: null, data: null })
+    /** Venda (ganho no card de produto/planta): unidades × preço unitário. */
+    quantidade: number | null
+    valorUnitario: number | null
+}>({ tipo: 'gasto', contexto: 'categoria', especieId: null, produtoArtesanalId: null, categoria: null, alvo: null, titulo: null, valor: null, data: null, quantidade: null, valorUnitario: null })
+/** Whether the open ganho modal is the venda form (product/plant card). */
+const ehVenda = computed(() => lancForm.value.contexto === 'grupo' && lancForm.value.tipo === 'ganho')
+/** Total of the venda form — lives in lancForm.valor, kept in sync by vendaCampo. */
+const vendaTotal = computed(() => (ehVenda.value && lancForm.value.valor) || 0)
+/** Quantidade × preço unitário = total: whichever field the person edits,
+ *  the dependent one follows — typing the total derives the unit price,
+ *  typing the unit price derives the total, changing the quantity keeps
+ *  the unit price and recomputes the total. */
+function vendaCampo(
+    f: { quantidade: number | null; valorUnitario: number | null; valor: number | null },
+    campo: 'quantidade' | 'valorUnitario' | 'valor',
+    v: number | null,
+) {
+    f[campo] = v
+    const r2 = (n: number) => Math.round(n * 100) / 100
+    if (campo === 'valor') {
+        f.valorUnitario = f.quantidade && v ? r2(v / f.quantidade) : null
+    } else {
+        f.valor = f.quantidade && f.valorUnitario ? r2(f.quantidade * f.valorUnitario) : null
+    }
+}
 const lancAlvoNome = ref<string | null>(null)
 const alvoOptions = ref<{ label: string; value: string }[]>([])
 const alvosLoading = ref(false)
@@ -1823,10 +2444,105 @@ function abrirLancamentoGrupo(e: PorEspecie, tipo: 'gasto' | 'ganho') {
         tipo, contexto: 'grupo',
         especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id,
         categoria: null, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
+        quantidade: tipo === 'ganho' ? 1 : null, valorUnitario: null,
     }
     lancAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
     ;(tipo === 'gasto' ? showNovoGasto : showNovoGanho).value = true
     carregarAlvos()
+}
+
+// ── Horas trabalhadas ("+ hr trabalhada" no card) ───────────────────────────
+// Só tempo. O R$/h vem do servidor (saldo ÷ horas) — nunca é pedido aqui.
+const showHoras = ref(false)
+useBackButtonClose(showHoras)
+// Dropdown da atividade no modal '+ hr trabalhada', controlado — mesma receita
+// do select de alvo do '+ gasto': aberto, entra na pilha do Voltar acima do
+// modal (Voltar fecha SÓ a lista); o clique fora continua sendo o n-select quem
+// fecha, emitindo update:show=false, que também tira a lista da pilha.
+const horasAtividadeDropdownAberto = ref(false)
+useBackButtonClose(horasAtividadeDropdownAberto)
+// Modal fechado com a lista aberta — solta a lista da pilha pra o próximo
+// Voltar não ser consumido por um dropdown que nem existe mais.
+watch(showHoras, (aberto) => { if (!aberto) horasAtividadeDropdownAberto.value = false })
+const salvandoHoras = ref(false)
+const horasAlvoNome = ref<string | null>(null)
+const horasForm = ref<{ editId: string | null; especieId: string | null; produtoArtesanalId: string | null; horas: number | null; data: number | null; nota: string | null; atividadeId: string | null }>(
+    { editId: null, especieId: null, produtoArtesanalId: null, horas: null, data: null, nota: null, atividadeId: null },
+)
+/** Atividades (plantio/colheita/fabricação) da espécie/produto da linha, para
+ *  o seletor opcional do formulário de horas. Mesma fonte dos alvos de gasto,
+ *  filtrada a tipo 'atividade' (plantas não recebem horas). */
+const horasAtividadeOptions = ref<{ label: string; value: string }[]>([])
+const horasAtividadesLoading = ref(false)
+async function carregarAtividadesHoras() {
+    const f = horasForm.value
+    horasAtividadeOptions.value = []
+    if (!f.especieId && !f.produtoArtesanalId) return
+    horasAtividadesLoading.value = true
+    try {
+        const params = new URLSearchParams()
+        if (f.especieId) params.set('especie_id', f.especieId)
+        else if (f.produtoArtesanalId) params.set('produto_artesanal_id', f.produtoArtesanalId)
+        const res = await api.get(`/auth/gastos/alvos?${params}`)
+        if (res.ok) {
+            const alvos: AlvoOption[] = await res.json()
+            horasAtividadeOptions.value = alvos
+                .filter((a) => a.tipo === 'atividade')
+                .map((a) => ({ label: a.data ? `${a.rotulo} · ${fmtDate(a.data)}` : a.rotulo, value: a.id }))
+        }
+    } catch {
+        /* silent — o seletor fica vazio; o vínculo é opcional */
+    } finally {
+        horasAtividadesLoading.value = false
+    }
+}
+function fmtHoras(h: number): string {
+    const n = Math.round(h * 100) / 100
+    return `${n.toLocaleString('pt-BR')} h`
+}
+function abrirNovoHoras(e: PorEspecie) {
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+    horasForm.value = { editId: null, especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id, horas: null, data: hoje.getTime(), nota: null, atividadeId: null }
+    horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    showHoras.value = true
+    carregarAtividadesHoras()
+}
+function abrirEditarHoras(e: PorEspecie, h: HorasRegistro) {
+    horasForm.value = {
+        editId: h.id, especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id,
+        horas: h.horas, data: h.data_trabalho ? dateMs(h.data_trabalho) : null, nota: h.nota,
+        atividadeId: h.atividade_id ?? h.atividade?.id ?? null,
+    }
+    horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    showHoras.value = true
+    carregarAtividadesHoras()
+}
+async function salvarHoras() {
+    const f = horasForm.value
+    if (!f.horas || f.horas <= 0) return
+    salvandoHoras.value = true
+    try {
+        const body = { horas: f.horas, nota: f.nota?.trim() || null, data_trabalho: f.data ? localISO(f.data) : null }
+        const res = f.editId
+            // Na edição, atividade_id vai sempre: null desvincula.
+            ? await api.put(`/auth/gastos/horas/${f.editId}`, { ...body, atividade_id: f.atividadeId })
+            // Só o alvo preenchido: o schema é xor(especie_id, produto_artesanal_id)
+            // e o Joi conta chave com null como presente → 'Dados de entrada inválidos'.
+            // atividade_id só quando escolhida (o back deriva espécie/produto dela).
+            : await api.post('/auth/gastos/horas', {
+                ...body,
+                ...(f.especieId ? { especie_id: f.especieId } : { produto_artesanal_id: f.produtoArtesanalId }),
+                ...(f.atividadeId ? { atividade_id: f.atividadeId } : {}),
+            })
+        if (!(await respostaOk(res))) return
+        message.success(f.editId ? 'Horas atualizadas' : 'Horas registradas')
+        showHoras.value = false
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        salvandoHoras.value = false
+    }
 }
 
 function abrirLancamentoCategoria(c: AtividadeCategoria, tipo: 'gasto' | 'ganho') {
@@ -1835,6 +2551,7 @@ function abrirLancamentoCategoria(c: AtividadeCategoria, tipo: 'gasto' | 'ganho'
         tipo, contexto: 'categoria',
         especieId: null, produtoArtesanalId: null,
         categoria: c.nome, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
+        quantidade: null, valorUnitario: null,
     }
     lancAlvoNome.value = c.nome
     // Options: sub-labels already used in this category.
@@ -1877,13 +2594,25 @@ async function respostaOk(res: Response): Promise<boolean> {
 async function salvarLancamento() {
     const f = lancForm.value
     const titulo = f.titulo?.trim()
-    if (!titulo || !f.valor) return
+    const venda = ehVenda.value
+    if (venda ? !vendaTotal.value : (!titulo || !f.valor)) return
     salvandoLanc.value = true
     try {
         let ok: boolean
-        if (f.contexto === 'categoria') {
-            const chaveCat = (f.categoria ?? '').toLocaleLowerCase('pt-BR')
-            const fotosPendentes = fotosPendentesPorCategoria.value[chaveCat] ?? []
+        if (venda) {
+            // Venda manual no card: mesmo lançamento manual (ganho), mas com
+            // quantidade e preço unitário — o resumo mostra como uma venda.
+            ok = await respostaOk(await api.post('/auth/gastos/atividades', {
+                tipo: 'ganho',
+                nome: titulo || 'Venda',
+                valor: vendaTotal.value,
+                quantidade: f.quantidade,
+                valor_unitario: f.valorUnitario,
+                data_atividade: f.data ? localISO(f.data) : null,
+                especie_id: f.especieId,
+                produto_artesanal_id: f.produtoArtesanalId,
+            }))
+        } else if (f.contexto === 'categoria') {
             ok = await respostaOk(await api.post('/auth/gastos/atividades', {
                 tipo: f.tipo,
                 nome: titulo,
@@ -1891,30 +2620,26 @@ async function salvarLancamento() {
                 processo_rotulo: f.alvo?.trim() || null,
                 valor: f.valor,
                 data_atividade: f.data ? localISO(f.data) : null,
-                // Photos picked in the "+ Atividade" modal ride with the
-                // category's first lançamento (see fotosPendentesPorCategoria).
-                imagem_ids: fotosPendentes.length ? fotosPendentes.map((foto) => foto.id) : undefined,
             }))
-            if (ok && fotosPendentes.length) delete fotosPendentesPorCategoria.value[chaveCat]
         } else {
             // Resolve the alvo: an existing 'tipo:id' option, a typed-new
-            // processamento title, or none at all.
+            // fabricação title (creates a bare atividade), or none at all.
             let alvoTipo: string | null = null
             let alvoId: string | null = null
             const alvo = f.alvo?.trim() || null
             if (alvo) {
-                const m = alvo.match(/^(plantio|colheita|processamento):(.+)$/)
+                const m = alvo.match(/^(atividade|planta):(.+)$/)
                 if (m && alvoOptions.value.some((o) => o.value === alvo)) {
-                    alvoTipo = m[1]; alvoId = m[2]
+                    alvoTipo = m[1] ?? null; alvoId = m[2] ?? null
                 } else {
-                    const res = await api.post('/auth/gastos/alvos/processamentos', {
+                    const res = await api.post('/auth/gastos/alvos/atividades', {
                         titulo: alvo,
                         especie_id: f.especieId,
                         produto_artesanal_id: f.produtoArtesanalId,
                     })
                     if (!(await respostaOk(res))) return
                     const novo = await res.json()
-                    alvoTipo = 'processamento'; alvoId = novo.id
+                    alvoTipo = 'atividade'; alvoId = novo.id
                 }
             }
             if (alvoTipo && alvoId && f.tipo === 'gasto') {
@@ -1939,7 +2664,7 @@ async function salvarLancamento() {
             }
         }
         if (!ok) return
-        message.success(f.tipo === 'gasto' ? 'Gasto adicionado' : 'Ganho adicionado')
+        message.success(venda ? 'Venda adicionada' : f.tipo === 'gasto' ? 'Gasto adicionado' : 'Ganho adicionado')
         showNovoGasto.value = false
         showNovoGanho.value = false
         await load()
@@ -1963,13 +2688,18 @@ function detalheLabel(e: PorEspecie): string {
 async function salvarAtividade() {
     const f = atividadeForm.value
     const nome = f.nome?.trim()
-    if (!nome || !f.valor || !f.editId) return
+    const venda = editandoVenda.value
+    if (!nome || !f.editId || (venda ? !editVendaTotal.value : !f.valor)) return
     salvandoAtividade.value = true
     try {
         const res = await api.put(`/auth/gastos/atividades/${f.editId}`, {
             tipo: f.tipo,
             nome,
-            valor: f.valor,
+            valor: venda ? editVendaTotal.value : f.valor,
+            // Venda → keep the pair in sync; anything else → clear it (a venda
+            // switched to gasto sheds its units/price).
+            quantidade: venda ? f.quantidade : null,
+            valor_unitario: venda ? f.valorUnitario : null,
             data_atividade: f.data ? localISO(f.data) : null,
         })
         if (!(await respostaOk(res))) return
@@ -1988,7 +2718,7 @@ const showGastoModal = ref(false)
 const salvandoGasto = ref(false)
 useBackButtonClose(showGastoModal)
 const gastoForm = ref<{ tipo: string; alvoId: string; id: string; nome: string | null; valor: number | null; data: number | null; descricao: string | null }>(
-    { tipo: 'plantio', alvoId: '', id: '', nome: null, valor: null, data: null, descricao: null },
+    { tipo: 'atividade', alvoId: '', id: '', nome: null, valor: null, data: null, descricao: null },
 )
 
 function abrirEditarGasto(p: PorProcesso, it: GastoItem) {
@@ -2031,43 +2761,63 @@ async function salvarGasto() {
     }
 }
 
-// ── Rename an atividade avulsa (renames every lançamento in the category) ────
+// ── Rename a produto artesanal in place (pencil on its row title) ────────────
+const renomearPa = ref<{ id: string | null; nome: string; salvando: boolean }>({ id: null, nome: '', salvando: false })
+function abrirRenomearPa(e: PorEspecie) {
+    renomearPa.value = { id: e.produto_artesanal_id, nome: e.especie_nome_popular || e.especie_nome || '', salvando: false }
+}
+function cancelarRenomearPa() {
+    renomearPa.value = { id: null, nome: '', salvando: false }
+}
+async function salvarRenomearPa() {
+    const { id, nome } = renomearPa.value
+    const novo = nome.trim()
+    if (!id || novo.length < 2 || renomearPa.value.salvando) return
+    renomearPa.value.salvando = true
+    try {
+        const res = await api.put(`/auth/produtos-artesanais/${id}/nome`, { nome: novo })
+        if (!(await respostaOk(res))) return
+        message.success('Produto renomeado')
+        cancelarRenomearPa()
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        renomearPa.value.salvando = false
+    }
+}
+
+// ── Rename an atividade avulsa (a entidade renomeia num UPDATE só) ───────────
 const showRenomearCategoria = ref(false)
 const renomeando = ref(false)
 useBackButtonClose(showRenomearCategoria)
-const renomearForm = ref<{ antigo: string; nome: string | null }>({ antigo: '', nome: null })
+const renomearForm = ref<{ antigo: string; nome: string | null; avulsaId: string | null }>({ antigo: '', nome: null, avulsaId: null })
 
-// Photos added from THIS modal session — each entry remembers where it landed
-// (a lançamento link, or the pending set) so the × can undo it.
+// Photos shown in THIS modal — each entry remembers where it lives (the
+// entity itself, or a lançamento of the category) so the × can undo it.
 type FotoRenomear = { id: string; url: string; lancamentoId: string | null }
 const renomearFotos = ref<FotoRenomear[]>([])
 const renomearFotoOcupada = ref(false)
 
 function abrirRenomearCategoria(c: AtividadeCategoria) {
-    renomearForm.value = { antigo: c.nome, nome: c.nome }
+    renomearForm.value = { antigo: c.nome, nome: c.nome, avulsaId: c.avulsaId }
     // Seed with the atividade's CURRENT photos — the same thing Mercado's
-    // edit-anúncio modal does (`editImagens = [...(p.imagens ?? [])]`). Opening
-    // empty made this an add-only box: the photos already on the card were
-    // invisible here, so there was no way to review or remove them.
-    //
-    // Both sources the card itself draws from, each tagged so the × knows how
-    // to undo it — a photo linked to a lançamento carries that id and is
-    // detached server-side, a pending one has none and is dropped locally
-    // (see removerFotoRenomear, which already handles both).
+    // edit-anúncio modal does. Both sources the card draws from, tagged so the
+    // × knows how to undo: entity photos (lancamentoId null) detach on the
+    // avulsa endpoint; lançamento photos detach on the lançamento's.
     const vistos = new Set<string>()
     const fotos: FotoRenomear[] = []
+    for (const img of c.imagensEntidade) {
+        if (!img.url || vistos.has(img.id)) continue
+        vistos.add(img.id)
+        fotos.push({ id: img.id, url: img.url, lancamentoId: null })
+    }
     for (const e of c.entries) {
         for (const img of e.imagens ?? []) {
             if (!img.url || vistos.has(img.id)) continue
             vistos.add(img.id)
             fotos.push({ id: img.id, url: img.url, lancamentoId: e.id })
         }
-    }
-    const chaveCat = c.nome.toLocaleLowerCase('pt-BR')
-    for (const f of fotosPendentesPorCategoria.value[chaveCat] ?? []) {
-        if (!f.url || vistos.has(f.id)) continue
-        vistos.add(f.id)
-        fotos.push({ id: f.id, url: f.url, lancamentoId: null })
     }
     renomearFotos.value = fotos
     showRenomearCategoria.value = true
@@ -2078,30 +2828,18 @@ async function onFotoRenomear(e: Event) {
     const files = Array.from(input.files ?? [])
     input.value = ''
     if (!files.length) return
-    const c = atividadeCategorias.value.find((x) => x.nome === renomearForm.value.antigo)
-    // Attach to the category's most recent persisted lançamento; a category
-    // with none (pending) keeps photos client-side like the create flow.
-    const alvo = c?.entries?.[0] ?? null
-    const chaveCat = renomearForm.value.antigo.toLocaleLowerCase('pt-BR')
+    // Fotos novas colam na ENTIDADE — são da categoria, não de um lançamento.
+    const avulsaId = renomearForm.value.avulsaId
+    if (!avulsaId) { message.error('Recarregue a tela e tente de novo'); return }
     renomearFotoOcupada.value = true
     try {
         for (const f of files) {
             try {
                 const enviada = await uploadFotoAtividade(f)
-                if (alvo) {
-                    const res = await api.post(`/auth/gastos/atividades/${alvo.id}/imagens`, { imagem_id: enviada.id })
-                    const link = await res.json().catch(() => ({}))
-                    if (!res.ok) { message.error(link?.error ?? 'Falha ao anexar foto'); continue }
-                    const foto = { id: link.id as string, url: (link.url as string) ?? enviada.url }
-                    alvo.imagens = [...(alvo.imagens ?? []), foto]
-                    renomearFotos.value.push({ ...foto, lancamentoId: alvo.id })
-                } else {
-                    fotosPendentesPorCategoria.value[chaveCat] = [
-                        ...(fotosPendentesPorCategoria.value[chaveCat] ?? []),
-                        enviada,
-                    ]
-                    renomearFotos.value.push({ ...enviada, lancamentoId: null })
-                }
+                const res = await api.post(`/auth/gastos/atividades-avulsas/${avulsaId}/imagens`, { imagem_id: enviada.id })
+                const link = await res.json().catch(() => ({}))
+                if (!res.ok) { message.error(link?.error ?? 'Falha ao anexar foto'); continue }
+                renomearFotos.value.push({ id: link.id as string, url: (link.url as string) ?? enviada.url, lancamentoId: null })
             } catch (err) { message.error((err as Error).message) }
         }
     } finally { renomearFotoOcupada.value = false }
@@ -2118,9 +2856,10 @@ async function removerFotoRenomear(i: number) {
             const alvo = atividades.value.find((a) => a.id === foto.lancamentoId)
             if (alvo) alvo.imagens = (alvo.imagens ?? []).filter((f) => f.id !== foto.id)
         } else {
-            const chaveCat = renomearForm.value.antigo.toLocaleLowerCase('pt-BR')
-            fotosPendentesPorCategoria.value[chaveCat] =
-                (fotosPendentesPorCategoria.value[chaveCat] ?? []).filter((f) => f.id !== foto.id)
+            const avulsaId = renomearForm.value.avulsaId
+            if (!avulsaId) { message.error('Recarregue a tela e tente de novo'); return }
+            const res = await api.delete(`/auth/gastos/atividades-avulsas/${avulsaId}/imagens/${foto.id}`)
+            if (!res.ok && res.status !== 204) { message.error('Falha ao remover foto'); return }
         }
         renomearFotos.value.splice(i, 1)
     } catch { message.error('Erro de conexão') }
@@ -2131,22 +2870,13 @@ async function salvarRenomearCategoria() {
     const antigo = renomearForm.value.antigo
     const novo = renomearForm.value.nome?.trim()
     if (!novo || novo === antigo) { showRenomearCategoria.value = false; return }
+    const avulsaId = renomearForm.value.avulsaId
+    if (!avulsaId) { message.error('Recarregue a tela e tente de novo'); return }
     renomeando.value = true
     try {
-        const c = atividadeCategorias.value.find((x) => x.nome === antigo)
-        for (const entry of c?.entries ?? []) {
-            // New-style entries carry the category in `categoria`; legacy ones
-            // group by `nome`, so renaming touches whichever field groups them.
-            const res = await api.put(
-                `/auth/gastos/atividades/${entry.id}`,
-                entry.categoria ? { categoria: novo } : { nome: novo },
-            )
-            if (!res.ok) { message.error('Erro ao renomear a atividade'); return }
-        }
-        const keyAntigo = antigo.toLocaleLowerCase('pt-BR')
-        categoriasPendentes.value = categoriasPendentes.value.map((n) =>
-            n.toLocaleLowerCase('pt-BR') === keyAntigo ? novo : n,
-        )
+        // Um UPDATE só na entidade — os lançamentos apontam por id.
+        const res = await api.put(`/auth/gastos/atividades-avulsas/${avulsaId}`, { nome: novo })
+        if (!(await respostaOk(res))) return
         message.success('Atividade renomeada')
         showRenomearCategoria.value = false
         await load()
@@ -2164,7 +2894,8 @@ async function salvarRenomearCategoria() {
 type RemoverAlvo =
     | { kind: 'atividade'; id: string }
     | { kind: 'gasto'; id: string; tipo: string; alvoId: string }
-    | { kind: 'categoria'; nome: string }
+    | { kind: 'categoria'; nome: string; avulsaId: string | null }
+    | { kind: 'horas'; id: string }
 const showConfirmRemover = ref(false)
 const removendoAtividade = ref(false)
 const removerAlvo = ref<RemoverAlvo | null>(null)
@@ -2179,6 +2910,7 @@ const removerTexto = computed(() => {
             ? `A atividade “${alvo.nome}” e ${n === 1 ? 'seu 1 lançamento serão movidos' : `seus ${n} lançamentos serão movidos`} para os excluídos.`
             : `A atividade “${alvo.nome}” será removida.`
     }
+    if (alvo?.kind === 'horas') return 'O registro de horas será apagado de vez — horas não passam pelos excluídos.'
     return 'O lançamento vai para os excluídos — dá para recuperá-lo em “ver excluídos”.'
 })
 
@@ -2192,8 +2924,13 @@ function abrirConfirmRemoverGasto(p: PorProcesso, it: GastoItem) {
     showConfirmRemover.value = true
 }
 
+function abrirConfirmRemoverHoras(id: string) {
+    removerAlvo.value = { kind: 'horas', id }
+    showConfirmRemover.value = true
+}
+
 function abrirConfirmRemoverCategoria(c: AtividadeCategoria) {
-    removerAlvo.value = { kind: 'categoria', nome: c.nome }
+    removerAlvo.value = { kind: 'categoria', nome: c.nome, avulsaId: c.avulsaId }
     showConfirmRemover.value = true
 }
 
@@ -2212,14 +2949,16 @@ async function confirmarRemover(): Promise<boolean | void> {
             const res = await api.delete(`/auth/${SEGMENT[alvo.tipo]}/${alvo.alvoId}/gastos/${alvo.id}`)
             if (!res.ok) { message.error('Erro ao remover o gasto'); return false }
             message.success('Gasto removido')
+        } else if (alvo.kind === 'horas') {
+            const res = await api.delete(`/auth/gastos/horas/${alvo.id}`)
+            if (!res.ok) { message.error('Erro ao apagar o registro de horas'); return false }
+            message.success('Registro de horas apagado')
         } else {
-            const c = atividadeCategorias.value.find((x) => x.nome === alvo.nome)
-            for (const entry of c?.entries ?? []) {
-                const res = await api.delete(`/auth/gastos/atividades/${entry.id}`)
-                if (!res.ok) { message.error('Erro ao remover a atividade'); return false }
-            }
-            const key = alvo.nome.toLocaleLowerCase('pt-BR')
-            categoriasPendentes.value = categoriasPendentes.value.filter((n) => n.toLocaleLowerCase('pt-BR') !== key)
+            // Uma chamada só: o backend exclui a entidade e move os
+            // lançamentos dela para os excluídos, em transação.
+            if (!alvo.avulsaId) { message.error('Recarregue a tela e tente de novo'); return false }
+            const res = await api.delete(`/auth/gastos/atividades-avulsas/${alvo.avulsaId}`)
+            if (!res.ok && res.status !== 204) { message.error('Erro ao remover a atividade'); return false }
             message.success('Atividade removida')
         }
         showConfirmRemover.value = false
@@ -2279,6 +3018,14 @@ onMounted(load)
 </script>
 
 <style scoped>
+.pa-renomear {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.pa-renomear .n-input { flex: 1 1 160px; }
+
 .gastos-resumo {
     display: block;
     box-sizing: border-box;
@@ -2656,6 +3403,9 @@ onMounted(load)
     color: rgba(255, 255, 255, 0.75);
     font-size: 0.85rem;
     cursor: pointer;
+    /* 40px acima e 60px abaixo do "+ foto" — separa o bloco de fotos do resto do form. */
+    margin-top: 40px;
+    margin-bottom: 60px;
 }
 /* Same photo carousel as the MinhasPlantas planta/produto cards. The frame
    takes each photo's own aspect ratio (see the `.carousel-fit*` rules in
@@ -2730,18 +3480,43 @@ onMounted(load)
        told to take the remaining width. */
     flex: 1;
     min-width: 0;
-    height: 8px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.06);
+    height: 10px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.1);
     overflow: hidden;
 }
 .bar-fill {
     height: 100%;
-    border-radius: 4px;
+    border-radius: 5px;
     transition: width 0.3s ease;
+    /* Cores fixas: o force-dark do Chrome e o "economia de tinta" de alguns
+       navegadores não devem reescrever o gradiente. */
+    color-scheme: dark;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
 }
-.bar-gasto { background: linear-gradient(90deg, #b34040, #ff7a7a); }
-.bar-earn { background: linear-gradient(90deg, #36ad6a, #63e2b7); }
+/* Barras em tom CLARO de ponta a ponta — o gradiente antigo saía de um tom
+   escuro (#b34040 / #36ad6a) e, em celular com tela menos brilhante, a barra
+   praticamente sumia no fundo. O mesmo #ff7a7a / #63e2b7 dos valores, com um
+   leve brilho na ponta. */
+.bar-gasto { background: linear-gradient(90deg, #ff7a7a, #ffa3a3); }
+.bar-earn { background: linear-gradient(90deg, #63e2b7, #9df0d3); }
+/* Saldo: mesma cor cheia (nada de opacity, que era o que a apagava) — o que a
+   distingue das barras de gasto/ganho é a listra diagonal. */
+.bar-saldo {
+    background-image: repeating-linear-gradient(
+        135deg,
+        rgba(0, 0, 0, 0.22) 0 4px,
+        transparent 4px 8px
+    ), linear-gradient(90deg, #63e2b7, #9df0d3);
+}
+.bar-saldo.bar-gasto {
+    background-image: repeating-linear-gradient(
+        135deg,
+        rgba(0, 0, 0, 0.22) 0 4px,
+        transparent 4px 8px
+    ), linear-gradient(90deg, #ff7a7a, #ffa3a3);
+}
 .especie-nome {
     display: flex;
     flex-direction: column;
@@ -2754,6 +3529,12 @@ onMounted(load)
     gap: 8px;
     justify-content: space-around;
     margin: 14px 0 20px;
+}
+/* Botão "Valor da hora" — linha própria com 30px de respiro acima e abaixo. */
+.ordenar-valor-hora {
+    display: flex;
+    justify-content: center;
+    margin: 30px 0;
 }
 .especie-titulo {
     font-size: 1.05rem;
@@ -2826,7 +3607,12 @@ onMounted(load)
 }
 .proc-plantio { background: rgba(54, 173, 106, 0.25); }
 .proc-colheita { background: rgba(230, 126, 34, 0.25); }
-.proc-processamento { background: rgba(91, 141, 239, 0.25); }
+.proc-fabricacao { background: rgba(91, 141, 239, 0.25); }
+.proc-atividade { background: rgba(91, 141, 239, 0.25); }
+.proc-link { font-size: 0.78rem; color: #63e2b7; text-decoration: none; margin-left: 2px; }
+.proc-link:hover { text-decoration: underline; }
+.horas-item-atividade { font-size: 0.8rem; color: #63e2b7; text-decoration: none; }
+.horas-item-atividade:hover { text-decoration: underline; }
 .proc-venda { background: rgba(99, 226, 183, 0.3); }
 .proc-rotulo { font-weight: 600; }
 .proc-especie { font-style: italic; opacity: 0.75; font-size: 0.88em; }
@@ -2834,6 +3620,65 @@ onMounted(load)
 .proc-total {
     font-variant-numeric: tabular-nums;
 }
+.venda-form-linha { display: flex; gap: 8px; }
+.venda-form-linha .campo { flex: 1; min-width: 0; }
+.venda-form-linha .campo-largo { flex: 1.4; }
+/* Título dos modais no desenho dos botões que os abrem (+ gasto / + hr
+   trabalhada / + ganho): ícone grande em cima, dizeres menores embaixo,
+   centralizados; o alvo (espécie/produto) vira uma linha discreta. Mesmo
+   desenho do .modal-titulo-menu dos modais de cadastro em MinhasPlantas. */
+.modal-titulo-menu {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+}
+.modal-titulo-menu-texto {
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+.modal-titulo-menu-alvo {
+    font-size: 0.75rem;
+    font-weight: 400;
+    opacity: 0.6;
+    /* O nome do produto/planta fica neutro (branco esmaecido) mesmo quando o
+       título ao redor carrega a cor de gasto/ganho. */
+    color: #fff;
+}
+/* Mesmo código de cores dos botões e dos valores da tela: gasto vermelho,
+   ganho verde (val-gasto/val-earn); horas fica neutro. */
+.modal-titulo-gasto { color: #ff7a7a; }
+.modal-titulo-ganho { color: #63e2b7; }
+/* Botões "+ gasto / + hr trabalhada / + ganho" no mesmo desenho do título dos
+   modais que abrem: ícone em cima, dizeres menores embaixo. O n-button small
+   tem altura fixa — libera pra coluna caber. */
+.atv-add-btn {
+    height: auto;
+    padding: 6px 10px;
+}
+.atv-add-btn-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.72rem;
+}
+/* Rodapé de ações dos modais (Cancelar + salvar/criar): 30px de respiro acima
+   da linha e rótulos em negrito. */
+.modal-acoes {
+    margin-top: 30px;
+}
+.modal-acoes :deep(.n-button) {
+    font-weight: bold;
+}
+/* Label above the box, outside it. <label> wraps so a tap on the text focuses the input. */
+.campo { display: flex; flex-direction: column; gap: 4px; }
+/* 30px acima do rótulo — separa o campo do input anterior no modal
+   (soma ao gap do .atividade-form). */
+.campo-rotulo { font-size: 0.82em; opacity: 0.75; margin-top: 30px; }
+.campo :deep(.n-input-number), .campo :deep(.n-input) { width: 100%; }
+
 .venda-line {
     display: flex;
     justify-content: space-between;
@@ -2936,6 +3781,84 @@ onMounted(load)
     font-size: 0.85em;
 }
 /* Red "+ Gasto" / green "+ Ganho" pair inside the details drawers. */
+.nova-atividade-tipos {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+.nova-atividade-tipos .n-button { flex: 1 1 auto; }
+/* Ícones em máscara dos botões do menu inferior de MinhasPlantas — mesmos
+   assets públicos, replicados aqui porque as classes de lá são scoped. */
+.planta-solo-icon {
+    display: inline-block;
+    width: 100%;
+    height: 100%;
+    background-color: currentColor;
+    -webkit-mask: url('/planta_solo.svg') no-repeat center / contain;
+    mask: url('/planta_solo.svg') no-repeat center / contain;
+}
+.produto-artesanal-icon {
+    display: inline-block;
+    width: 100%;
+    height: 100%;
+    background-color: currentColor;
+    -webkit-mask: url('/handmade.png') no-repeat center / contain;
+    mask: url('/handmade.png') no-repeat center / contain;
+}
+.nova-producao-dica {
+    font-size: 0.82em;
+    opacity: 0.7;
+    text-align: center;
+}
+.nova-producao-dica a { color: #63e2b7; }
+.especie-sem-lancamento {
+    font-size: 0.85em;
+    opacity: 0.65;
+    font-style: italic;
+    padding: 4px 2px 6px;
+}
+.especie-horas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    text-align: center;
+    gap: 4px 8px;
+    margin: 20px 0;
+    font-size: 0.9em;
+    opacity: 0.9;
+}
+.especie-horas-sep { opacity: 0.5; }
+.horas-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 4px;
+}
+.horas-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(127, 127, 127, 0.08);
+    font-size: 0.9em;
+}
+.horas-item-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    min-width: 0;
+}
+.horas-item-horas { font-weight: 600; }
+.horas-item-nota { opacity: 0.85; }
+.horas-dica {
+    font-size: 0.82em;
+    opacity: 0.7;
+}
 .atv-add-row {
     display: flex;
     justify-content: space-around;

@@ -10,8 +10,12 @@ export default defineConfig({
     setupFiles: ['./src/utils/__tests__/setup.ts'],
   },
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
+    alias: [
+      { find: '@', replacement: path.resolve(__dirname, './src') },
+      // pdf.js: o build padrão não roda no Node ("use the legacy build") — só
+      // nos testes o import de 'pdfjs-dist' cai no legacy; o browser (Vite
+      // dev/build) segue no padrão.
+      { find: /^pdfjs-dist$/, replacement: 'pdfjs-dist/legacy/build/pdf.mjs' },
+    ],
   },
 });

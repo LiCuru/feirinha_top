@@ -27,7 +27,7 @@
                                     </n-tag>
                                     <br/>
                                     <n-text depth="3" style="font-size: 0.85rem;">
-                                        {{ g.username_slug ? `feirinhadesementes.com/g/${g.username_slug}` : 'Sem slug' }}
+                                        {{ g.username_slug ? `feirinhatop.com/g/${g.username_slug}` : 'Sem slug' }}
                                     </n-text>
                                 </div>
                                 <n-space size="small" align="center">
@@ -283,7 +283,7 @@ async function handleCreate() {
  * mesmo motivo do seletor de contexto no TopMenu: toda view remonta buscando
  * pela nova lente e o tema troca de uma vez, sem estado meio-trocado.
  */
-function acessarGrupo(g: Grupo) {
+function acessarGrupo(g: GrupoListItem) {
   setGrupoContexto({ id: g.id, nome: g.nome ?? 'Grupo' })
   window.location.href = router.resolve({
     name: 'atualizar-grupo',

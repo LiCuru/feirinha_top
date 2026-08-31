@@ -9,7 +9,8 @@
 
     Opt-outs: slides marked `data-sem-lightbox`, and the produto card's
     provenance slides (`.produto-prov-slide`) — those are labelled "Ver
-    plantio/colheita" CTAs whose click must keep navigating.
+    atividade" (plantio / colheita / fabricação) CTAs whose click must keep
+    navigating.
   -->
   <Teleport to="body">
     <div v-if="aberto" class="lightbox" role="dialog" aria-modal="true" @click="fechar">

@@ -118,13 +118,16 @@ cai para o split ledger e registra os valores para repasse manual.
 Checklist do usuário: `GET /auth/vendedor/tier` (a tela "Quero vender" no
 Mercado consome isso).
 
-## 6. Comissão da plataforma (admin financeiro)
+## 6. Comissão da plataforma — não existe (D40)
 
-O % que a plataforma retém sai da tela **/financeiro** (grant
-`financeiro/gerenciar` — mesma mecânica do grant de moderação). Histórico
-append-only em `plataforma_comissao`; a env `MARKETPLACE_COMMISSION_PCT` vale
-só enquanto a tabela está vazia. A comissão incide **sobre o subtotal dos
-produtos** — o frete fica fora e vai inteiro ao produtor.
+A feirinha **não retém comissão por venda**: a receita é a mensalidade de quem
+vende, registrada na tela **/financeiro** (grant `financeiro/gerenciar`), card
+"Assinaturas". No split de cada compra a parte da plataforma é 0; só o
+quinhão do grupo (definido pelos gestores do grupo) e o frete são separados.
+A env `MARKETPLACE_COMMISSION_PCT` sobrevive apenas como botão de dev/teste
+para exercitar a matemática do split — em produção fica ausente/0. A tabela
+`plataforma_comissao` ficou como histórico; as rotas GET/PUT
+`/auth/financeiro/comissao` foram removidas.
 
 ## 7. Frete (entrega local × Correios)
 

@@ -9,7 +9,6 @@ exports.getIPBlocks = getIPBlocks;
 exports.blockIP = blockIP;
 exports.unblockIP = unblockIP;
 exports.getAllIPBlockHistory = getAllIPBlockHistory;
-exports.getIPBlockHistory = getIPBlockHistory;
 const prismaClient_1 = require("../prismaClient");
 const suspiciousActivityAutoActionService_1 = require("../services/security/suspiciousActivityAutoActionService");
 const adminActionLogService_1 = require("../services/security/adminActionLogService");
@@ -252,21 +251,6 @@ async function getAllIPBlockHistory(req, res) {
     }
     catch (error) {
         console.error('[getAllIPBlockHistory] Error:', error);
-        res.status(500).json({ error: 'Erro ao buscar histórico de bloqueios' });
-    }
-}
-/**
- * GET /admin/security/ip-blocks/:ipAddress/history
- * Get block history for a specific IP
- */
-async function getIPBlockHistory(req, res) {
-    try {
-        const { ipAddress } = req.params;
-        const history = await suspiciousActivityAutoActionService_1.SuspiciousActivityAutoActionService.getIPBlockHistory(decodeURIComponent(ipAddress));
-        res.json(history);
-    }
-    catch (error) {
-        console.error('[getIPBlockHistory] Error:', error);
         res.status(500).json({ error: 'Erro ao buscar histórico de bloqueios' });
     }
 }

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
-import { AssinaturaService, Plano, TipoAssinatura, Situacao } from '../services/marketplace/assinaturaService';
+import { AssinaturaService, Plano, TipoAssinatura, Situacao, StatusComprovante } from '../services/marketplace/assinaturaService';
+import { ImageService } from '../services/content/imageService';
 import { GrupoService } from '../services/grupo/grupoService';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
 import { handleServiceError } from '../middleware/errorHandler';
@@ -55,5 +56,103 @@ export const registrarAssinatura = async (req: Request, res: Response): Promise<
             reason: b.motivo ?? null, metadata: { plano: b.plano, tipo: b.tipo, meses: b.meses, valor_centavos: row.valor_centavos, valido_ate: row.valido_ate }, ipAddress: getClientIP(req) ?? null,
         });
         res.status(201).json(row);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Comprovantes da mensalidade ──────────────────────────────────────────────
+
+/** POST /auth/assinatura/comprovante/arquivo (multipart: file + grupo_id?, meses, plano?, pix_e2e?, observacao?) */
+export const enviarComprovanteAssinatura = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+        const b = req.body ?? {};
+        const grupoId = typeof b.grupo_id === 'string' && b.grupo_id.trim() ? b.grupo_id.trim() : null;
+        const imagem = await ImageService.createComprovante({ file: req.file, userId });
+        const row = await AssinaturaService.enviarComprovante({
+            alvo: grupoId ? { grupoId } : { usuarioId: userId }, atorId: userId, imagemId: imagem.id,
+            meses: Number(b.meses ?? 1), plano: typeof b.plano === 'string' && b.plano ? (b.plano as Plano) : null,
+            pixE2e: typeof b.pix_e2e === 'string' ? b.pix_e2e : null, observacao: typeof b.observacao === 'string' ? b.observacao : null,
+        });
+        res.status(201).json(row);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/assinatura/comprovantes?grupo_id= — os meus (ou do grupo que gerencio). */
+export const listMeusComprovantesAssinatura = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const grupoId = typeof req.query.grupo_id === 'string' && req.query.grupo_id ? req.query.grupo_id : null;
+        res.json(await AssinaturaService.meusComprovantes(grupoId ? { grupoId } : { usuarioId: userId }, userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+function servirArquivo(res: Response, arquivo: Awaited<ReturnType<typeof AssinaturaService.getComprovanteArquivo>>, nome: string) {
+    res.setHeader('Content-Type', arquivo.contentType);
+    if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+    res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="${nome}${arquivo.isPdf ? '.pdf' : ''}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (arquivo.buffer) { res.end(arquivo.buffer); return; }
+    arquivo.body!.on('error', (err: Error) => {
+        console.error('[comprovanteAssinatura] stream error:', err.message);
+        if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o comprovante do armazenamento' });
+        else res.destroy(err);
+    });
+    arquivo.body!.pipe(res);
+}
+
+/** GET /auth/assinatura/comprovantes/:id/arquivo — dono / gestor do grupo. */
+export const baixarComprovanteAssinatura = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        servirArquivo(res, await AssinaturaService.getComprovanteArquivo(req.params.id, userId, false), 'comprovante-mensalidade');
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/financeiro/assinaturas/comprovantes/:id/arquivo — operador (grant na rota). */
+export const baixarComprovanteAssinaturaFinanceiro = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        servirArquivo(res, await AssinaturaService.getComprovanteArquivo(req.params.id, userId, true), 'comprovante-mensalidade');
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/financeiro/assinaturas/comprovantes?status= */
+export const listComprovantesAssinatura = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const s = typeof req.query.status === 'string' && req.query.status ? (req.query.status as StatusComprovante) : null;
+        res.json(await AssinaturaService.listarComprovantes({ status: s }));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** POST /auth/financeiro/assinaturas/comprovantes/:id/confirmar */
+export const confirmarComprovanteAssinatura = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const b = req.body ?? {};
+        const out = await AssinaturaService.confirmarComprovante(req.params.id, userId, {
+            plano: (b.plano as Plano) ?? null, meses: b.meses != null ? Number(b.meses) : null,
+            valorCentavos: b.valor_centavos ?? null, pixE2e: b.pix_e2e ?? null, motivo: b.motivo ?? null,
+        });
+        await AdminActionLogService.record({
+            adminId: userId, action: 'assinatura_comprovante_confirmar', targetType: out.comprovante.alvo_tipo, targetId: out.comprovante.alvo_id,
+            reason: b.motivo ?? null, metadata: { comprovante_id: req.params.id, assinatura_id: out.assinatura.id, valor_centavos: out.assinatura.valor_centavos, valido_ate: out.assinatura.valido_ate }, ipAddress: getClientIP(req) ?? null,
+        });
+        res.json(out);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** POST /auth/financeiro/assinaturas/comprovantes/:id/recusar */
+export const recusarComprovanteAssinatura = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const motivo = String(req.body?.motivo ?? '');
+        const out = await AssinaturaService.recusarComprovante(req.params.id, userId, motivo);
+        await AdminActionLogService.record({
+            adminId: userId, action: 'assinatura_comprovante_recusar', targetType: out.alvo_tipo, targetId: out.alvo_id,
+            reason: motivo, metadata: { comprovante_id: req.params.id }, ipAddress: getClientIP(req) ?? null,
+        });
+        res.json(out);
     } catch (e) { handleServiceError(e, res); }
 };

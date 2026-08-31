@@ -212,6 +212,43 @@ export class ImageService {
   }
 
   /**
+   * Documento de IDENTIDADE / papelada de revisão — bucket privado, pasta
+   * documentos/. Igual ao createComprovante (moderação de conteúdo em imagem,
+   * PDF passa direto), mudando só a pasta: documento nunca ganha URL pública,
+   * só sai pelo proxy autenticado de quem pode ver.
+   */
+  static async createDocumento(data: CreateImageData): Promise<ImageData> {
+    const { file, userId } = data;
+    if (!file) throw new ValidationError('Nenhum arquivo foi enviado');
+    if (!file.buffer || file.buffer.length === 0) throw new ValidationError('Arquivo inválido ou vazio');
+    if (!SpacesService.isConfigured()) {
+      throw new ValidationError('Serviço de armazenamento não está configurado. Contate o administrador.');
+    }
+    const isPdf = file.mimetype.toLowerCase() === 'application/pdf';
+    if (!isPdf) {
+      const moderationResult = await ModerationService.moderateImage(file.buffer, file.mimetype);
+      if (!moderationResult.approved || moderationResult.flagged) {
+        throw new ValidationError(`Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`);
+      }
+    }
+    const fileName = this.generateSecureFilename(file.originalname || (isPdf ? 'documento.pdf' : 'documento.jpg'));
+    const spacesResult = await SpacesService.uploadPrivateFile({
+      buffer: file.buffer,
+      filename: fileName,
+      mimetype: file.mimetype,
+      folder: 'documentos',
+    });
+    return prisma.imagem.create({
+      data: {
+        imagem_url: spacesResult.key,
+        uploaded_by: userId,
+        file_size: file.size,
+        mime_type: file.mimetype,
+      },
+    });
+  }
+
+  /**
    * Resolve uma linha de `imagem` PRIVADA (comprovantes) para os bytes que o
    * proxy autenticado vai servir. Entende as três gerações de dado:
    * key nua (bucket privado), URL completa (legado no bucket principal) e

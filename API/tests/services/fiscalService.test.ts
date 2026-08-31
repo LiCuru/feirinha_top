@@ -94,16 +94,24 @@ describe('FiscalService.motivoNota — matriz perfil × frete × comprador × pe
     const m = (vendedorPerfil: string, freteMetodo: string | null, compradorCnpj = false, solicitada = false) =>
         FiscalService.motivoNota({ vendedorPerfil, freteMetodo, compradorCnpj, solicitada });
 
-    it('informal nunca; perfil desconhecido trata como informal', () => {
+    it('informal nunca (salvo comprador CNPJ); perfil desconhecido trata como informal', () => {
         expect(m('nao_contribuinte', 'local')).toBeNull();
-        expect(m('nao_contribuinte', 'correios', true, true)).toBeNull();
-        expect(m('qualquer', 'correios', true, true)).toBeNull();
+        expect(m('nao_contribuinte', 'correios', false, true)).toBeNull();
+        expect(m('qualquer', 'correios', false, true)).toBeNull();
+    });
+
+    it('comprador CNPJ: nota obrigatória sempre, vença o que vencer (até o atalho do informal)', () => {
+        expect(m('nao_contribuinte', 'local', true)).toBe('comprador_cnpj');
+        expect(m('qualquer', 'correios', true, true)).toBe('comprador_cnpj');
+        expect(m('mei_dispensado_pf', 'correios', true)).toBe('comprador_cnpj');
+        expect(m('obrigado_sempre', 'correios', true)).toBe('comprador_cnpj');
     });
 
     it('obrigado_sempre: sempre, com o motivo mais específico primeiro', () => {
         expect(m('obrigado_sempre', 'local')).toBe('perfil');
         expect(m('obrigado_sempre', 'correios')).toBe('correios');
         expect(m('obrigado_sempre', 'local', true)).toBe('comprador_cnpj');
+        expect(m('obrigado_sempre', 'correios', true)).toBe('comprador_cnpj');
     });
 
     it('MEI: só Correios, comprador CNPJ ou pedido do comprador', () => {

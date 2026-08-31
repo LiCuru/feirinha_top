@@ -55,7 +55,7 @@ describe('selectOnFocus on a quantity stepper', () => {
         // field is a genuine focus — this guards that assumption.
         const wrapper = mountStepper(0)
         const buttons = wrapper.findAll('button')
-        const add = buttons[buttons.length - 1]
+        const add = buttons[buttons.length - 1]!
         await add.trigger('click')
         await add.trigger('click')
 

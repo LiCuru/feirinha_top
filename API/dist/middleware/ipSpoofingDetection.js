@@ -63,6 +63,9 @@ const detectAndLogIPSpoofing = async (req, res, next) => {
         const socketIPOverride = process.env.NODE_ENV === 'test'
             ? req.headers['x-test-socket-ip']
             : undefined;
+        // Guarda o IP do socket enquanto a conexão existe — as checagens
+        // assíncronas (sessão) o reutilizam.
+        (0, getClientIP_1.captureSocketIP)(req);
         // Detect spoofing attempt
         const detection = (0, getClientIP_1.detectIPSpoofing)(req, socketIPOverride);
         if (detection.spoofingDetected) {

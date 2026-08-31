@@ -182,20 +182,35 @@ describe('VendedorAutorizacaoService — fila de aprovação (Tier 0)', () => {
         expect(await VendedorAutorizacaoService.isApproved(vendedor.id)).toBe(false);
     });
 
-    it('purgeDocumentos removes the docs of a decided request (LGPD) and keeps the verdict', async () => {
+    it('reactivate reverte a revogação e o histórico guarda cada decisão', async () => {
         const doc = await novaImagem(vendedor.id);
         const req = await VendedorAutorizacaoService.request(vendedor.id, { documentos: [{ imagem_id: doc }] });
-        // Cannot purge while pending.
-        await expect(VendedorAutorizacaoService.purgeDocumentos(req.id, comprador.id))
-            .rejects.toThrow(/antes de apagar/i);
+        // Só revogada pode ser reativada.
+        await expect(VendedorAutorizacaoService.reactivate(req.id, comprador.id, 'x')).rejects.toThrow(/revogada/i);
         await VendedorAutorizacaoService.approve(req.id, comprador.id);
-        const { removidos } = await VendedorAutorizacaoService.purgeDocumentos(req.id, comprador.id);
-        expect(removidos).toBe(1);
-        const after = await VendedorAutorizacaoService.getById(req.id, comprador.id, { allowOwner: true });
-        expect(after.status).toBe('aprovada'); // verdict survives
-        expect(after.documentos).toHaveLength(0);
-        const img = await prisma.imagem.findUnique({ where: { id: doc }, select: { deleted: true } });
-        expect(img?.deleted).toBe(true);
+        await VendedorAutorizacaoService.revoke(req.id, comprador.id, 'Violação dos termos');
+        await expect(VendedorAutorizacaoService.reactivate(req.id, comprador.id, '')).rejects.toThrow(/obrigatório/i);
+
+        const back = await VendedorAutorizacaoService.reactivate(req.id, comprador.id, 'Violação sanada');
+        expect(back.status).toBe('aprovada');
+        expect(back.rejection_reason).toBeNull();
+        expect(await VendedorAutorizacaoService.isApproved(vendedor.id)).toBe(true);
+        expect(back.historico.map((h: any) => h.acao)).toEqual(['aprovada', 'revogada', 'reativada']);
+        expect(back.historico[1].motivo).toBe('Violação dos termos');
+        expect(back.historico[2].motivo).toBe('Violação sanada');
+        expect(back.historico[2].por?.id).toBe(comprador.id);
+    });
+
+    it('documentos são RETIDOS após a decisão (não há mais purga — registro de quem vende)', async () => {
+        const doc = await novaImagem(vendedor.id);
+        const req: any = await VendedorAutorizacaoService.request(vendedor.id, { documentos: [{ imagem_id: doc, descricao: 'RG' }] });
+        await VendedorAutorizacaoService.approve(req.id, comprador.id);
+        // A máquina de purga saiu — reter é a política (registro de quem vende).
+        expect((VendedorAutorizacaoService as any).purgeDocumentos).toBeUndefined();
+        const docs = await prisma.vendedorDocumentoImagem.findMany({ where: { autorizacao_id: req.id } });
+        expect(docs).toHaveLength(1);
+        const img = await prisma.imagem.findUnique({ where: { id: docs[0].imagem_id }, select: { deleted: true } });
+        expect(img?.deleted).toBe(false);
     });
 
     it('gates listing creation when MARKETPLACE_EXIGIR_VENDEDOR_APROVADO=true', async () => {

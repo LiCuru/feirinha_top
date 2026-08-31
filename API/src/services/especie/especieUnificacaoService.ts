@@ -10,8 +10,7 @@ import { ValidationError, NotFoundError, ConflictError } from '../../middleware/
 const ESPECIE_CHILD_MODELS: Record<string, string> = {
     variedade:                        'variedade',
     planta_ou_semente:                'plantaOuSemente',
-    plantio:                          'plantio',
-    colheita:                         'colheita',
+    atividade:                        'atividade',
     produto_venda:                    'produtoVenda',
     especie_nome_popular:             'especieNomePopular',
     // The July-2026 de-scope removed the 11-category botanical-data collection
@@ -218,10 +217,11 @@ export class EspecieUnificacaoService {
     }
 
     /** Most-recent species-merge operations, with the admins involved. */
-    static async listHistory(limit = 100) {
+    static async listHistory(limit = 100, offset = 0) {
         return prisma.especieUnificacao.findMany({
             orderBy: { unified_at: 'desc' },
             take: Math.min(Math.max(limit, 1), 200),
+            skip: Math.max(offset, 0),
             include: {
                 unifier: { select: { id: true, email: true } },
                 desfazedor: { select: { id: true, email: true } },

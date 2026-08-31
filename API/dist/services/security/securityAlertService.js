@@ -46,6 +46,7 @@ class SecurityAlertService {
                 id: true,
                 risk_score: true,
                 reason: true,
+                details: true,
                 created_at: true,
                 device_detail_id: true,
                 sessao: {
@@ -81,6 +82,8 @@ class SecurityAlertService {
                     ipAddress: ip_address,
                     usuarioId: usuario_id,
                     usuarioNome: usuario_nome,
+                    // Snapshot do detector (sessões simultâneas etc.) — o modal desenha.
+                    details: activity.details ?? null,
                 },
             };
         });

@@ -36,16 +36,17 @@ interface Produto {
   grupo_vendedor?: { id: string; username_slug: string | null; nome: string | null } | null;
   avaliacao_media: number | null; avaliacao_count: number;
   vendedor_avaliacao_media: number | null; vendedor_avaliacao_count: number;
-  plantio_id: string | null; colheita_id: string | null; processamento_id: string | null;
-  plantio: ProvenanciaRef | null; colheita: ProvenanciaRef | null; processamento: ProvenanciaRef | null;
+  atividade_id: string | null;
+  atividade: AtividadeRef | null;
   // Disponibilidade agora (getById): fora do horário de pedidos do vendedor /
   // anúncio de grupo ainda sem aprovação.
   fora_da_janela?: boolean;
   aprovacao_pendente?: boolean;
 }
-interface ProvenanciaRef {
-  id: string; especie_nome: string | null; imagem_url?: string | null;
-  data_plantio?: string | null; data_colheita?: string | null; data_processamento?: string | null
+/** Proveniência: a atividade (plantio/colheita/fabricação) de que o produto veio. */
+interface AtividadeRef {
+  id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null;
+  especie_nome: string | null; imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
 }
 interface PixInfo { status: string; copia_cola: string | null; valor: number | null }
 interface Endereco { id: string; cep: string; logradouro: string | null; bairro: string | null; localidade: string | null; uf: string | null }
@@ -96,13 +97,9 @@ function goToGrupo(g: { username_slug?: string | null } | null) {
   if (!g?.username_slug) return
   router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
 }
-function verPlantio(id: string) { router.push({ name: 'plantio-detail', params: { plantioId: id } }) }
-function verColheita(id: string) { router.push({ name: 'colheita-detail', params: { colheitaId: id } }) }
-function verProcessamento(id: string) { router.push({ name: 'processamento-detail', params: { processamentoId: id } }) }
-function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'processamento'; id: string }) {
-  if (payload.kind === 'plantio') verPlantio(payload.id)
-  else if (payload.kind === 'colheita') verColheita(payload.id)
-  else verProcessamento(payload.id)
+// Uma rota para qualquer tipo de atividade (pública — o vínculo a promoveu).
+function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
+  router.push(`/atividades/${payload.id}`)
 }
 async function conversar(p: { vendedor?: { id: string } | null }) {
   if (!p.vendedor?.id) return
@@ -179,8 +176,9 @@ async function loadEnderecos() {
     if (r.ok) enderecos.value = await r.json()
     // Endereço padrão = o primeiro do comprador — o frete configurado pelo
     // vendedor/grupo entra no Pix por default; retirada é escolha explícita.
-    if (enderecoSel.value == null && enderecos.value.length > 0) {
-      enderecoSel.value = enderecos.value[0].id
+    const primeiro = enderecos.value[0]
+    if (enderecoSel.value == null && primeiro) {
+      enderecoSel.value = primeiro.id
     }
   } catch { /* sem endereços — só retirada */ }
 }

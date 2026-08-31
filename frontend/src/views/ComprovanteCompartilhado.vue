@@ -95,7 +95,7 @@ async function renderizarPdf(file: File) {
     if (!canvas) return
     canvas.width = vp.width
     canvas.height = vp.height
-    await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise
+    await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport: vp }).promise
     pdfPreviewOk.value = true
   } catch {
     pdfPreviewOk.value = false

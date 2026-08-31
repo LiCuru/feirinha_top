@@ -40,6 +40,8 @@ export interface SuspiciousActivityInput {
   riskScore?: number | null;
   reason?: string | null;
   autoActionTaken?: string | null;
+  /** Snapshot do detector (ex.: sessões simultâneas) — vai para o modal do alerta. */
+  details?: unknown;
   reviewedBy?: string | null;
   reviewedAt?: Date | null;
 }
@@ -227,6 +229,7 @@ export class DeviceSecurityService {
         risk_score:                      input.riskScore ?? null,
         reason:                          input.reason ?? null,
         auto_action_taken:               input.autoActionTaken ?? null,
+        details:                         (input.details ?? undefined) as any,
         reviewed_by:                     input.reviewedBy ?? null,
         reviewed_at:                     input.reviewedAt ?? null,
       },

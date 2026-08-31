@@ -85,6 +85,35 @@ export function enviarComprovanteFreteArquivo(compraId: string, file: File): Pro
   })
 }
 
+/** Comprovante do Pix da MENSALIDADE de quem vende (perfil / dados do grupo).
+ *  Vai com o que a pessoa declarou (meses, E2E opcional, observação); fica
+ *  "pendente" até o admin financeiro conferir o extrato. Bucket privado. */
+export function enviarComprovanteAssinaturaArquivo(file: File, dados: { grupoId?: string | null; meses: number; pixE2e?: string | null; observacao?: string | null }): Promise<Response> {
+  const auth = useAuthStore()
+  const form = new FormData()
+  form.append('file', file, file.name)
+  form.append('meses', String(dados.meses))
+  if (dados.grupoId) form.append('grupo_id', dados.grupoId)
+  if (dados.pixE2e?.trim()) form.append('pix_e2e', dados.pixE2e.trim())
+  if (dados.observacao?.trim()) form.append('observacao', dados.observacao.trim())
+  const di = getDeviceInfo()
+  return fetch(`${ENDERECO_DE_REDE_DA_API}/auth/assinatura/comprovante/arquivo`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.sessionToken}`,
+      'x-device-info': JSON.stringify({
+        user_agent: di.user_agent,
+        device_type: di.device_type,
+        screen_resolution: di.screen_resolution,
+        screen_color_depth: di.screen_color_depth,
+        pixel_ratio: di.pixel_ratio,
+      }),
+    },
+    body: form,
+    signal: AbortSignal.timeout(60_000),
+  })
+}
+
 /** Erro de timeout do fetch acima — a UI diferencia "demorou demais" de outros erros. */
 export function ehTimeout(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'TimeoutError'

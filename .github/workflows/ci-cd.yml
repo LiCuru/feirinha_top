@@ -236,7 +236,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: production
-      url: https://feirinhadesementes.com.br
+      url: https://feirinhatop.com
 
     steps:
       - name: Checkout code

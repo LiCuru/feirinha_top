@@ -47,8 +47,8 @@ function toValue(c: EntregaCidade): string {
 }
 function fromValue(v: string): EntregaCidade | null {
   const [rotulo, ibge] = v.split('|')
-  const m = rotulo.match(/^(.{2,})\/([A-Za-z]{2})$/)
-  if (!m) return null
+  const m = rotulo?.match(/^(.{2,})\/([A-Za-z]{2})$/)
+  if (!m || m[1] === undefined || m[2] === undefined) return null
   return { cidade: m[1].trim(), uf: m[2].toUpperCase(), ibge_code: ibge || null }
 }
 

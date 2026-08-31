@@ -347,12 +347,23 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
     }
     const barra = () => document.querySelector('#app-bottom-slot .bottom-action-bar')
 
-    it('has no bottom bar in the personal lens', async () => {
-        await mountResumo()
-        expect(barra()).toBeNull()
+    it('personal lens: bottom bar carries the three add buttons and each opens the modal in its tipo', async () => {
+        const { state } = await mountResumo()
+        const bar = barra()!
+        expect(bar).not.toBeNull()
+        expect(bar.classList.contains('lens-grupo')).toBe(false)
+        const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
+        expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ produto', '+ atividade', '+ espécie cultivada'])
+        ;(botoes[1] as HTMLElement).click()
+        await nextTick()
+        expect(state.showNovaAtividade).toBe(true)
+        expect(state.novaAtividadeTipo).toBe('avulsa')
+        ;(botoes[0] as HTMLElement).click()
+        await nextTick()
+        expect(state.novaAtividadeTipo).toBe('produto')
     })
 
-    it('grupo lens shows the two-option bar, amber accent, Nossas Finanças active', async () => {
+    it('grupo lens: toggle pair + the lens-permitted add buttons, Nossas Finanças active', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             await mountResumo()
@@ -360,7 +371,10 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             expect(bar).not.toBeNull()
             expect(bar.classList.contains('lens-grupo')).toBe(true)
             const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
-            expect(botoes.map((b) => b.textContent!.trim())).toEqual(['Nossas finanças', 'Minhas finanças'])
+            // Gestor (can_manage): além da alternância, os cadastros que a lente
+            // permite — sem '+ produto' (produto não tem eixo de grupo).
+            expect(botoes.map((b) => b.textContent!.trim()))
+                .toEqual(['Nossas finanças', 'Minhas finanças', '+ atividade', '+ espécie cultivada'])
             expect(botoes[0]!.classList.contains('active')).toBe(true)
             expect(botoes[1]!.classList.contains('active')).toBe(false)
         } finally {
@@ -1028,6 +1042,12 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         const { wrapper, state } = await mountResumo()
         await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
         await nextTick()
+        // As horas agora são um TÓPICO colapsável como gastos/vendas — abre o
+        // drawer pelo header com a badge "horas".
+        const horasHeader = wrapper.findAll('.proc-header').find((h) => h.find('.proc-horas').exists())!
+        expect(horasHeader.text()).toContain('Horas trabalhadas')
+        await horasHeader.trigger('click')
+        await nextTick()
         const itens = wrapper.findAll('.horas-item')
         expect(itens).toHaveLength(2)
         expect(itens[0]!.text()).toContain('5 h')
@@ -1044,6 +1064,9 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         comResumo(COM_HORAS)
         const { wrapper } = await mountResumo()
         await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
+        await nextTick()
+        const horasHeader = wrapper.findAll('.proc-header').find((h) => h.find('.proc-horas').exists())!
+        await horasHeader.trigger('click')
         await nextTick()
         const itens = wrapper.findAll('.horas-item')
         const link = itens[0]!.find('[data-test="horas-atividade"]')

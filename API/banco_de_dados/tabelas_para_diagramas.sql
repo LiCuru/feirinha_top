@@ -911,14 +911,10 @@ Table planta_visibility_vote [headercolor: #e67e22, note: 'One yes/no vote per c
   voted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
-Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed directly to a planting, harvest, processing step and/or plant (at least one). Replaces the old gasto + gasto_aplicado junction.'] {
+Table atividade_avulsa [headercolor: #f1c40f, note: 'Categoria do ledger de Minhas finanças com vida própria: nasce no "+ atividade econômica" (pode estar vazia), renomeia num UPDATE, carrega as próprias fotos. Escopo = partição do ledger: pessoal (created_by, grupo_id NULL) ou o ledger do grupo. Nome único case-insensitive por escopo (índices parciais uq_atividade_avulsa_nome_*).'] {
   id uuid [pk]
   nome varchar(255) [not null]
-  valor decimal(14,4) [not null, note: 'Amount spent']
-  descricao text
-  data_gasto date [note: 'Optional date the expense refers to']
-  atividade_id uuid [ref: > atividade.id, note: 'Nullable — a atividade em que foi gasto']
-  planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
+  grupo_id uuid [ref: > grupo.id, note: 'Nullable — lente: categoria do ledger compartilhado do grupo']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [not null, default: false]
@@ -926,23 +922,42 @@ Table gasto [headercolor: #f1c40f, note: 'Expense records, each attributed direc
   deleted_at timestamp(3)
 
   indexes {
-    atividade_id [name: 'idx_gasto_atividade_id']
-    planta_ou_semente_id [name: 'idx_gasto_planta_ou_semente_id']
-    created_by [name: 'idx_gasto_created_by']
+    created_by [name: 'idx_atividade_avulsa_created_by']
+    grupo_id [name: 'idx_atividade_avulsa_grupo_id']
   }
 }
 
-Table atividade_financeira [headercolor: #f1c40f, note: 'Manual finance entries (gasto or ganho) added from the Minhas finanças screen, unattached to any production record.'] {
+Table atividade_avulsa_imagem [headercolor: #16A085, note: 'Fotos da categoria (atividade avulsa) — espelha atividade_financeira_imagem.'] {
   id uuid [pk]
-  tipo varchar(10) [not null, note: 'gasto (expense) or ganho (income)']
+  atividade_avulsa_id uuid [not null, ref: > atividade_avulsa.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  principal boolean [not null, default: false]
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted boolean [not null, default: false]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    atividade_avulsa_id [name: 'idx_atividade_avulsa_imagem_avulsa_id']
+  }
+}
+
+Table atividade_financeira [headercolor: #f1c40f, note: 'Ledger unificado: TODO movimento de dinheiro registrado à mão. Duas formas (service-enforced): gasto de PRODUÇÃO (a antiga tabela gasto — atividade_id/planta_ou_semente_id set, nenhuma atribuição manual) e lançamento MANUAL (exatamente um de especie_id / produto_artesanal_id / atividade_avulsa_id). Ver migracao_ledger_unificado.sql.'] {
+  id uuid [pk]
+  tipo varchar(10) [not null, note: 'gasto (expense) or ganho (income); linhas de produção são sempre gasto']
   nome varchar(255) [not null]
-  categoria varchar(255) [note: 'Nullable — grouping key of the atividade avulsa; legacy rows group by nome']
   processo_rotulo varchar(255) [note: 'Nullable — free-text sub-group ("processamento") label inside an atividade avulsa']
   valor decimal(14,4) [not null]
-  data_atividade date [note: 'Optional date the entry refers to']
+  quantidade decimal(14,4) [note: 'Venda manual: unidades vendidas (com valor_unitario; valor = quantidade × valor_unitario)']
+  valor_unitario decimal(14,4) [note: 'Venda manual: preço unitário']
+  descricao text [note: 'Detalhe livre — linhas de produção (era gasto.descricao)']
+  data_atividade date [note: 'Optional date the entry refers to (era gasto.data_gasto nas linhas de produção)']
   especie_id uuid [ref: > especie.id, note: 'Nullable — species attribution when added from a species row']
   produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Nullable — produto-artesanal attribution when added from its row']
-  atividade_id uuid [ref: > atividade.id, note: 'Nullable — atividade concreta em que o valor conta']
+  atividade_avulsa_id uuid [ref: > atividade_avulsa.id, note: 'Nullable — categoria do ledger do lançamento manual avulso']
+  atividade_id uuid [ref: > atividade.id, note: 'Produção: a atividade em que foi gasto. Manual: vínculo opcional "conta para este processo"']
+  planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Só linhas de produção (era gasto.planta_ou_semente_id)']
   grupo_id uuid [ref: > grupo.id, note: 'Nullable — lens: lançamento written while acting as the grupo (shared ledger); created_by still names the human']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -954,7 +969,10 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Manual finance entries 
     created_by [name: 'idx_atividade_financeira_created_by']
     especie_id [name: 'idx_atividade_financeira_especie_id']
     produto_artesanal_id [name: 'idx_atividade_financeira_produto_artesanal_id']
+    atividade_avulsa_id [name: 'idx_atividade_financeira_atividade_avulsa_id']
     atividade_id [name: 'idx_atividade_financeira_atividade_id']
+    planta_ou_semente_id [name: 'idx_atividade_financeira_planta_ou_semente_id']
+    grupo_id [name: 'idx_atividade_financeira_grupo_id']
   }
 }
 
@@ -1266,10 +1284,12 @@ Table repasse [headercolor: #E74C3C, note: 'Ledger append-only dos repasses EXEC
   pago_por uuid [not null, ref: > usuario.id]
   pago_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   papel varchar(20) [not null, default: 'produtor', note: 'produtor | entrega — a que título recebe. Entra na UNIQUE (compra × favorecido × papel) porque a mesma pessoa pode ter produzido E entregado a mesma compra.']
+  lote_id uuid [ref: > grupo_repasse_lote.id, note: 'Nullable — repasse pago dentro de um lote do grupo']
 
   indexes {
     compra_id [name: 'idx_repasse_compra']
     pago_em [name: 'idx_repasse_pago_em']
+    lote_id [name: 'idx_repasse_lote']
   }
 }
 
@@ -1881,4 +1901,112 @@ Table trabalho_registro [headercolor: #2ECC71, note: 'Horas trabalhadas num prod
   grupo_id uuid [ref: > grupo.id, note: 'Lente']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+// Entrega local por cidade — área atendida além do município do vendedor.
+Table entrega_local_cidade [headercolor: #2ECC71, note: 'Cidades onde o vendedor (ou grupo) faz entrega LOCAL além do próprio município. Exatamente um de usuario_id/grupo_id (CHECK). FreteService casa o destino por ibge_code, senão por (cidade, uf).'] {
+  id uuid [pk]
+  usuario_id uuid [ref: > usuario.id, note: 'XOR com grupo_id']
+  grupo_id uuid [ref: > grupo.id]
+  cidade varchar(120) [not null]
+  uf varchar(2) [not null]
+  ibge_code varchar(10)
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    usuario_id [name: 'idx_entrega_local_cidade_usuario']
+    grupo_id [name: 'idx_entrega_local_cidade_grupo']
+  }
+}
+
+// Repasse em lote do grupo ao favorecido (produtor ou entregador).
+Table grupo_repasse_lote [headercolor: #E74C3C, note: 'Pagamento em LOTE do grupo a um favorecido: soma vários repasses (repasse.lote_id aponta para cá). papel=entrega → o favorecido é quem entregou. Guarda auditoria do Pix (copia-e-cola + KEY do QR no bucket privado).'] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  produtor_id uuid [not null, ref: > usuario.id, note: 'Favorecido (nome histórico; com papel=entrega é o entregador)']
+  valor decimal(14,2) [not null]
+  observacao text
+  pago_por uuid [not null, ref: > usuario.id]
+  pago_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  confirmado_em timestamp(3) [note: 'Quando o favorecido confirmou o recebimento']
+  papel varchar(20) [not null, default: 'produtor', note: 'produtor | entrega']
+  qr_code_text text [note: 'Pix copia-e-cola gerado no ato (nullable — best-effort)']
+  qr_code_key varchar(500) [note: 'KEY do PNG do QR no bucket privado qrcodes/repasses/']
+}
+
+Table grupo_repasse_comprovante [headercolor: #E74C3C, note: 'Comprovante (imagem) enviado pelo pagador do lote; o favorecido pode rejeitar com motivo — histórico append-only por lote.'] {
+  id uuid [pk]
+  lote_id uuid [not null, ref: > grupo_repasse_lote.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  enviado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  rejeitado_em timestamp(3)
+  rejeitado_por uuid [ref: > usuario.id]
+  motivo varchar(500)
+
+  indexes {
+    (lote_id, enviado_em) [name: 'idx_grupo_repasse_comprovante_lote']
+  }
+}
+
+// Autorização de venda em nome do grupo (Tier 0 coletivo) + histórico.
+Table grupo_vendedor_autorizacao [headercolor: #2ECC71, note: 'Fila de aprovação para o GRUPO anunciar no mercado — espelha usuario_vendedor_autorizacao. A linha guarda só o estado atual; decisões vivem no _evento.'] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  requested_by uuid [not null, ref: > usuario.id]
+  status varchar(20) [not null, default: 'pendente', note: 'pendente | aprovada | rejeitada | revogada']
+  observacao text
+  submitted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  reviewed_by uuid [ref: > usuario.id]
+  reviewed_at timestamp(3)
+  rejection_reason text
+}
+
+Table grupo_vendedor_autorizacao_evento [headercolor: #2ECC71, note: 'Histórico append-only das decisões da fila do grupo: aprovada / rejeitada / revogada / reativada, com quem e por quê.'] {
+  id uuid [pk]
+  autorizacao_id uuid [not null, ref: > grupo_vendedor_autorizacao.id]
+  acao varchar(20) [not null, note: 'aprovada | rejeitada | revogada | reativada']
+  motivo text
+  por uuid [ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+// Trilha de auditoria dos anúncios.
+Table produto_evento [headercolor: #2ECC71, note: 'Append-only audit trail of listing edits (titulo_alterado / aprovado / enviado_para_aprovacao ...). detalhe é texto de exibição, não parseado.'] {
+  id uuid [pk]
+  produto_id uuid [not null, ref: > produto_venda.id]
+  tipo varchar(60) [not null]
+  detalhe text
+  created_by uuid [ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (produto_id, created_at) [name: 'idx_produto_evento_produto_id']
+  }
+}
+
+// Web push (o sino no app não depende disto).
+Table push_subscription [headercolor: #9b59b6, note: 'Inscrições Web Push do navegador (endpoint + chaves VAPID do cliente). Uma por endpoint; usuário pode ter várias (dispositivos).'] {
+  id uuid [pk]
+  usuario_id uuid [not null, ref: > usuario.id]
+  endpoint varchar(500) [not null, unique]
+  p256dh varchar(255) [not null]
+  auth varchar(255) [not null]
+  user_agent varchar(255)
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    usuario_id [name: 'idx_push_subscription_usuario']
+  }
+}
+
+// Identidade aprovada — pré-requisito da lente de grupo.
+Table usuario_identidade [headercolor: #4B82B0, note: 'Documento de identidade (imagem em bucket privado) enviado para moderação. pendente → aprovada | rejeitada (reenvio volta a pendente). Lente de grupo exige status=aprovada (IdentidadeGate).'] {
+  id uuid [pk]
+  usuario_id uuid [not null, unique, ref: > usuario.id]
+  imagem_id uuid [not null, ref: > imagem.id]
+  status varchar(20) [not null, default: 'pendente', note: 'pendente | aprovada | rejeitada']
+  enviado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  reviewed_by uuid [ref: > usuario.id]
+  reviewed_at timestamp(3)
+  rejection_reason varchar(500)
 }

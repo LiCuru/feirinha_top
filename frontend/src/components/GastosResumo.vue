@@ -240,7 +240,7 @@
             <n-empty
                 v-if="!data || (data.por_especie.length === 0 && atividadeCategorias.length === 0)"
                 :description="preset === 'all'
-                    ? 'Você ainda não registrou nenhum gasto. Abra uma atividade (plantio, colheita ou fabricação) e use o botão “+ gasto”, ou cadastre uma planta, um produto artesanal ou uma atividade avulsa com o botão “+ Atividade econômica” abaixo.'
+                    ? 'Você ainda não registrou nenhum gasto. Abra uma atividade (plantio, colheita ou fabricação) e use o botão “+ gasto”, ou cadastre uma planta, um produto ou uma atividade avulsa com o botão “+ Atividade econômica” abaixo.'
                     : 'Nenhum gasto neste período.'"
                 style="margin-top: 30px;"
             />
@@ -406,7 +406,7 @@
                                     </n-button>
                                 </span>
                             </div>
-                            <div v-if="e.produto_artesanal_id" class="especie-sci">produto artesanal</div>
+                            <div v-if="e.produto_artesanal_id" class="especie-sci">produto</div>
                             <div v-else-if="e.produto_row_id" class="especie-sci">produto do mercado</div>
                             <div v-else-if="e.especie_nome_popular && e.especie_nome" class="especie-sci">{{ e.especie_nome }}</div>
                         </div>
@@ -486,7 +486,7 @@
                                         Detalhes{{ detalheLabel(e) ? ` (${detalheLabel(e)})` : '' }}
                                     </span>
                                 </template>
-                                <n-collapse v-if="e.processos.length || e.vendas.length || e.atividades?.length" class="especie-processos">
+                                <n-collapse v-if="e.processos.length || e.vendas.length || e.atividades?.length || e.registros_horas?.length" class="especie-processos">
                                     <!-- Drawers de gastos -->
                                     <n-collapse-item
                                         v-for="p in e.processos"
@@ -621,6 +621,52 @@
                                             </div>
                                         </div>
                                     </n-collapse-item>
+                                    <!-- Drawer de horas trabalhadas — mesmo padrão dos
+                                         drawers de gasto/venda: badge + rótulo no header,
+                                         total no header-extra, registros no corpo. -->
+                                    <n-collapse-item
+                                        v-if="e.registros_horas?.length"
+                                        key="horas"
+                                        name="horas"
+                                    >
+                                        <template #header>
+                                            <div class="proc-header">
+                                                <span class="proc-badge proc-horas">horas</span>
+                                                <span class="proc-rotulo">Horas trabalhadas</span>
+                                            </div>
+                                        </template>
+                                        <template #header-extra>
+                                            <strong class="proc-total">⏱ {{ fmtHoras(e.horas ?? 0) }}</strong>
+                                        </template>
+                                        <div class="proc-itens horas-lista" data-test="horas-lista">
+                                            <div v-for="h in e.registros_horas" :key="h.id" class="horas-item">
+                                                <span class="horas-item-main">
+                                                    <span class="horas-item-horas">⏱ {{ fmtHoras(h.horas) }}</span>
+                                                    <span v-if="h.nota" class="horas-item-nota">{{ h.nota }}</span>
+                                                    <!-- Atividade a que as horas pertencem ("Colheita · 12/08") — link para o detalhe. -->
+                                                    <router-link
+                                                        v-if="h.atividade"
+                                                        :to="`/atividades/${h.atividade.id}`"
+                                                        class="horas-item-atividade"
+                                                        data-test="horas-atividade"
+                                                    >{{ rotuloAtividade(h.atividade) }}</router-link>
+                                                    <span v-if="h.data_trabalho" class="proc-item-data">{{ fmtDate(h.data_trabalho) }}</span>
+                                                </span>
+                                                <span v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
+                                                    <n-button text size="tiny" class="inline-edit-pencil" title="Editar horas" @click="abrirEditarHoras(e, h)">
+                                                        <template #icon>
+                                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                                        </template>
+                                                    </n-button>
+                                                    <n-button text size="small" type="error" title="Apagar este registro de horas" @click="abrirConfirmRemoverHoras(h.id)">
+                                                        <template #icon>
+                                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                                        </template>
+                                                    </n-button>
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </n-collapse-item>
                                 </n-collapse>
                                 <!-- Linha semeada pela produção (planta/produto
                                      cadastrado em Minha produção) sem nada
@@ -628,36 +674,6 @@
                                      abrir um drawer vazio. -->
                                 <div v-else class="especie-sem-lancamento">
                                     Nada registrado ainda para {{ e.especie_nome_popular || e.especie_nome || 'este produto' }} — use “+ Gasto” ou “+ Ganho” abaixo.
-                                </div>
-
-                                <!-- Registros de horas: um por linha, com lápis e ✕. -->
-                                <div v-if="e.registros_horas?.length" class="horas-lista" data-test="horas-lista">
-                                    <div v-for="h in e.registros_horas" :key="h.id" class="horas-item">
-                                        <span class="horas-item-main">
-                                            <span class="horas-item-horas">⏱ {{ fmtHoras(h.horas) }}</span>
-                                            <span v-if="h.nota" class="horas-item-nota">{{ h.nota }}</span>
-                                            <!-- Atividade a que as horas pertencem ("Colheita · 12/08") — link para o detalhe. -->
-                                            <router-link
-                                                v-if="h.atividade"
-                                                :to="`/atividades/${h.atividade.id}`"
-                                                class="horas-item-atividade"
-                                                data-test="horas-atividade"
-                                            >{{ rotuloAtividade(h.atividade) }}</router-link>
-                                            <span v-if="h.data_trabalho" class="proc-item-data">{{ fmtDate(h.data_trabalho) }}</span>
-                                        </span>
-                                        <span v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
-                                            <n-button text size="tiny" class="inline-edit-pencil" title="Editar horas" @click="abrirEditarHoras(e, h)">
-                                                <template #icon>
-                                                    <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                                </template>
-                                            </n-button>
-                                            <n-button text size="small" type="error" title="Apagar este registro de horas" @click="abrirConfirmRemoverHoras(h.id)">
-                                                <template #icon>
-                                                    <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
-                                                </template>
-                                            </n-button>
-                                        </span>
-                                    </div>
                                 </div>
 
                                 <!-- Add a manual gasto (red), ganho (green) or hours
@@ -835,18 +851,6 @@
                 </div>
             </template>
 
-            <!-- "+ Atividade" — always available at the bottom of the screen,
-                 even before any finance data exists. Creates just the atividade
-                 (category); gastos/ganhos are added from the row's drawer.
-                 Under a grupo lens it needs `financeiro / gerenciar` — a
-                 visualizar-only member reads the ledger, never a button that
-                 403s. Same rule as the edit/remove pencils on each row. -->
-            <div v-if="podeGerenciar('financeiro')" class="atividade-add">
-                <n-button type="primary" style="width: max-content; display: block; margin: 0 auto;" @click="abrirNovaAtividade">
-                    <span style="font-weight: bold;">+ Atividade econômica</span>
-                </n-button>
-            </div>
-
             <!-- Trash: recover soft-deleted gastos e lançamentos. -->
             <div v-if="podeGerenciar('financeiro')" class="excluidos-link">
                 <n-button text size="small" @click="abrirExcluidos">
@@ -857,24 +861,56 @@
         </template>
         </template>
 
-        <!-- Menu inferior (só na lente de grupo) — alterna entre o ledger do
-             grupo e a parte do próprio membro, mesmo idioma do RepassesGrupo. -->
-        <Teleport v-if="grupoContexto" to="#app-bottom-slot">
+        <!-- Menu inferior. Lente pessoal: os três cadastros do antigo botão
+             "+ Atividade econômica" — cada um abre o MESMO modal, já no tipo.
+             Lente de grupo: a alternância Nossas/Minhas (idioma do
+             RepassesGrupo) + os cadastros que a lente permite (produto não tem
+             eixo de grupo; espécie exige producao/gerenciar; ambos exigem o
+             financeiro/gerenciar que o botão antigo exigia). -->
+        <Teleport v-if="grupoContexto || podeGerenciar('financeiro')" to="#app-bottom-slot">
             <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
-                <!-- Door visible for every member; without financeiro the group
-                     face shows the locked-door panel in place. -->
-                <button class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
-                    <n-icon :size="20">
-                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
-                    </n-icon>
-                    <span>Nossas finanças</span>
-                </button>
-                <button class="bottom-action-btn" :class="{ active: modo === 'minhas' }" @click="setModo('minhas')">
-                    <n-icon :size="20">
-                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4Z"/></svg>
-                    </n-icon>
-                    <span>Minhas finanças</span>
-                </button>
+                <template v-if="grupoContexto">
+                    <!-- Door visible for every member; without financeiro the group
+                         face shows the locked-door panel in place. -->
+                    <button class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
+                        <n-icon :size="20">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
+                        </n-icon>
+                        <span>Nossas finanças</span>
+                    </button>
+                    <button class="bottom-action-btn" :class="{ active: modo === 'minhas' }" @click="setModo('minhas')">
+                        <n-icon :size="20">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4Z"/></svg>
+                        </n-icon>
+                        <span>Minhas finanças</span>
+                    </button>
+                    <button v-if="modo === 'grupo' && podeGerenciar('financeiro')" class="bottom-action-btn" @click="abrirNovaAtividade('avulsa')">
+                        <n-icon :size="20">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+                        </n-icon>
+                        <span>+ atividade</span>
+                    </button>
+                    <button v-if="modo === 'grupo' && podeGerenciar('financeiro') && podeGerenciar('producao')" class="bottom-action-btn" @click="abrirNovaAtividade('planta')">
+                        <n-icon :size="20"><span class="planta-solo-icon" /></n-icon>
+                        <span>+ espécie cultivada</span>
+                    </button>
+                </template>
+                <template v-else>
+                    <button class="bottom-action-btn" @click="abrirNovaAtividade('produto')">
+                        <n-icon :size="20"><span class="produto-artesanal-icon" /></n-icon>
+                        <span>+ produto</span>
+                    </button>
+                    <button class="bottom-action-btn" @click="abrirNovaAtividade('avulsa')">
+                        <n-icon :size="20">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+                        </n-icon>
+                        <span>+ atividade</span>
+                    </button>
+                    <button class="bottom-action-btn" @click="abrirNovaAtividade('planta')">
+                        <n-icon :size="20"><span class="planta-solo-icon" /></n-icon>
+                        <span>+ espécie cultivada</span>
+                    </button>
+                </template>
             </div>
         </Teleport>
 
@@ -948,10 +984,21 @@
         <n-modal
             v-model:show="showNovaAtividade"
             preset="card"
-            title="Nova atividade econômica"
             :closable="false"
             style="width: 92vw; max-width: 420px;"
         >
+            <!-- Título no desenho do botão do menu inferior que abriu o modal:
+                 o tipo agora é escolhido LÁ, não num seletor interno. -->
+            <template #header>
+                <div class="modal-titulo-menu">
+                    <n-icon :size="34">
+                        <span v-if="novaAtividadeTipo === 'produto'" class="produto-artesanal-icon" />
+                        <span v-else-if="novaAtividadeTipo === 'planta'" class="planta-solo-icon" />
+                        <svg v-else viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+                    </n-icon>
+                    <span class="modal-titulo-menu-texto">{{ novaAtividadeTipo === 'produto' ? '+ produto' : novaAtividadeTipo === 'planta' ? '+ espécie cultivada' : '+ atividade' }}</span>
+                </div>
+            </template>
             <!-- ✕ igual ao dos outros modais (+ gasto etc.): grande, no canto
                  superior direito, no lugar do closable pequeno do preset. -->
             <template #header-extra>
@@ -984,38 +1031,11 @@
                     </label>
                 </div>
 
-                <!-- O que se está cadastrando: uma planta ou um produto artesanal
-                     (vão para Minha produção e viram linha aqui, pelo mesmo
-                     endpoint daquela aba) ou uma atividade avulsa (categoria
-                     só deste ledger). Sob a lente de grupo, planta exige
-                     `producao / gerenciar`; produto artesanal não tem eixo de
-                     grupo, então fica só na lente pessoal. -->
-                <!-- Seletor no desenho dos botões do menu inferior de Minha
-                     produção, na mesma ordem (+ produto artesanal, + espécie
-                     cultivada); a atividade avulsa (+ atividade econômica)
-                     vem numa linha abaixo. -->
-                <div class="nova-atividade-tipos">
-                    <n-button v-if="!grupoContexto" size="small" :type="novaAtividadeTipo === 'produto' ? 'primary' : 'default'" :secondary="novaAtividadeTipo !== 'produto'" class="atv-add-btn" @click="novaAtividadeTipo = 'produto'">
-                        <span class="atv-add-btn-inner">
-                            <n-icon :size="22"><span class="produto-artesanal-icon" /></n-icon>
-                            <span>+ produto artesanal</span>
-                        </span>
-                    </n-button>
-                    <n-button v-if="!grupoContexto || podeGerenciar('producao')" size="small" :type="novaAtividadeTipo === 'planta' ? 'primary' : 'default'" :secondary="novaAtividadeTipo !== 'planta'" class="atv-add-btn" @click="novaAtividadeTipo = 'planta'">
-                        <span class="atv-add-btn-inner">
-                            <n-icon :size="22"><span class="planta-solo-icon" /></n-icon>
-                            <span>+ espécie cultivada</span>
-                        </span>
-                    </n-button>
-                </div>
-                <div class="nova-atividade-tipos">
-                    <n-button size="small" :type="novaAtividadeTipo === 'avulsa' ? 'primary' : 'default'" :secondary="novaAtividadeTipo !== 'avulsa'" class="atv-add-btn" @click="novaAtividadeTipo = 'avulsa'">
-                        <span class="atv-add-btn-inner">
-                            <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg></n-icon>
-                            <span>+ atividade econômica</span>
-                        </span>
-                    </n-button>
-                </div>
+                <!-- O tipo (planta / produto / atividade avulsa) é escolhido no
+                     menu inferior — cada botão abre este modal já na cara certa.
+                     Os gates de lente vivem nos botões da barra: planta exige
+                     `producao / gerenciar` no grupo; produto não tem eixo de
+                     grupo, então só existe na lente pessoal. -->
 
                 <!-- ── Planta: espécie (busca no catálogo) + apelido opcional ── -->
                 <template v-if="novaAtividadeTipo === 'planta'">
@@ -2196,12 +2216,12 @@ async function criarProdutoArtesanal() {
         if (novaAtividadeFotos.value.length) body.imagem_ids = novaAtividadeFotos.value.map((f) => f.id)
         const res = await api.post('/auth/produtos-artesanais', body)
         const data = await res.json().catch(() => ({}))
-        if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produto artesanal'); return }
+        if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produto'); return }
         showNovaAtividade.value = false
         novoProdutoNome.value = ''
         novoProdutoDescricao.value = ''
         novaAtividadeFotos.value = []
-        message.success('Produto artesanal cadastrado — ele já aparece aqui e em Minha produção.')
+        message.success('Produto cadastrado — ele já aparece aqui e em Minha produção.')
         emit('producao-criada', 'produto')
         await load()
     } catch {
@@ -2263,7 +2283,7 @@ async function onFotoNovaAtividade(e: Event) {
 }
 function removerFotoNovaAtividade(i: number) { novaAtividadeFotos.value.splice(i, 1) }
 
-function abrirNovaAtividade() {
+function abrirNovaAtividade(tipo?: NovaAtividadeTipo) {
     novaAtividadeNome.value = null
     novaAtividadeFotos.value = []
     novaPlantaEspecieId.value = null
@@ -2271,9 +2291,10 @@ function abrirNovaAtividade() {
     especieOpcoes.value = []
     novoProdutoNome.value = ''
     novoProdutoDescricao.value = ''
-    // Default: planta — salvo na lente de grupo sem `producao / gerenciar`,
-    // onde só a atividade avulsa está disponível.
-    novaAtividadeTipo.value = (!grupoContexto.value || podeGerenciar('producao')) ? 'planta' : 'avulsa'
+    // O tipo vem do botão do menu inferior que abriu o modal. Sem argumento
+    // (chamada legada/testes): planta — salvo na lente de grupo sem
+    // `producao / gerenciar`, onde só a atividade avulsa está disponível.
+    novaAtividadeTipo.value = tipo ?? ((!grupoContexto.value || podeGerenciar('producao')) ? 'planta' : 'avulsa')
     showNovaAtividade.value = true
 }
 
@@ -2675,13 +2696,15 @@ async function salvarLancamento() {
     }
 }
 
-/** Header label for a species drawer: "2 processos · 1 venda · 3 lançamentos". */
+/** Header label for a species drawer: "2 processos · 1 venda · 3 lançamentos · 2 horas". */
 function detalheLabel(e: PorEspecie): string {
     const parts: string[] = []
     if (e.processos.length) parts.push(`${e.processos.length} ${e.processos.length === 1 ? 'processo' : 'processos'}`)
     if (e.vendas.length) parts.push(`${e.vendas.length} ${e.vendas.length === 1 ? 'venda' : 'vendas'}`)
     const n = e.atividades?.length ?? 0
     if (n) parts.push(`${n} ${n === 1 ? 'lançamento' : 'lançamentos'}`)
+    const h = e.registros_horas?.length ?? 0
+    if (h) parts.push(`${h} ${h === 1 ? 'registro de horas' : 'registros de horas'}`)
     return parts.join(' · ')
 }
 
@@ -3439,18 +3462,13 @@ onMounted(load)
 .especie-processos-wrap :deep(.n-collapse-item .n-collapse-item) {
     margin-left: 0;
 }
-/* Thread line down the left side of an expanded "Detalhes" drawer, tying its
-   contents to the row that owns them. Only the outer drawer gets it — the
-   nested rule below unsets it on the inner lançamento/processo drawers. */
-.especie-processos-wrap :deep(.n-collapse-item__content-inner) {
-    border-left: 2px solid rgba(255, 255, 255, 0.16);
-    padding-left: 12px;
-    margin-left: 3px;
-}
-.especie-processos-wrap :deep(.n-collapse-item .n-collapse-item .n-collapse-item__content-inner) {
-    border-left: none;
-    padding-left: 0;
-    margin-left: 0;
+/* Divisória fechando a lista de detalhes — o último drawer ganha a mesma
+   linha horizontal que separa os irmãos acima dele, antes dos botões de
+   adicionar. */
+.especie-processos :deep(.n-collapse-item:last-child) {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    /* Respiro entre o fim do último drawer e a linha que fecha a lista. */
+    padding-bottom: 25px;
 }
 .especie-bars {
     display: flex;
@@ -3522,6 +3540,8 @@ onMounted(load)
     flex-direction: column;
     gap: 1px;
     word-break: break-word;
+    /* Título e subtítulo centralizados no card. */
+    text-align: center;
 }
 /* Same row recipe as .filtro-presets (7 dias / 30 dias / Tudo). */
 .ordenar-linha {
@@ -3614,6 +3634,8 @@ onMounted(load)
 .horas-item-atividade { font-size: 0.8rem; color: #63e2b7; text-decoration: none; }
 .horas-item-atividade:hover { text-decoration: underline; }
 .proc-venda { background: rgba(99, 226, 183, 0.3); }
+/* Horas trabalhadas: neutro — tempo, não dinheiro. */
+.proc-horas { background: rgba(255, 255, 255, 0.18); }
 .proc-rotulo { font-weight: 600; }
 .proc-especie { font-style: italic; opacity: 0.75; font-size: 0.88em; }
 .proc-data { opacity: 0.55; font-size: 0.82em; }
@@ -3737,6 +3759,8 @@ onMounted(load)
     display: flex;
     align-items: center;
     gap: 8px;
+    /* Título centralizado; lápis/lixeira ficam colados a ele. */
+    justify-content: center;
 }
 .categoria-acoes {
     display: flex;
@@ -3780,14 +3804,6 @@ onMounted(load)
     align-items: baseline;
     font-size: 0.85em;
 }
-/* Red "+ Gasto" / green "+ Ganho" pair inside the details drawers. */
-.nova-atividade-tipos {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
-}
-.nova-atividade-tipos .n-button { flex: 1 1 auto; }
 /* Ícones em máscara dos botões do menu inferior de MinhasPlantas — mesmos
    assets públicos, replicados aqui porque as classes de lá são scoped. */
 .planta-solo-icon {
@@ -3862,10 +3878,8 @@ onMounted(load)
 .atv-add-row {
     display: flex;
     justify-content: space-around;
-    margin-top: 10px;
-}
-.atividade-add {
-    margin-top: 26px;
+    /* Respiro entre a divisória que fecha os detalhes e os botões de adicionar. */
+    margin-top: 24px;
 }
 .atividade-form {
     display: flex;

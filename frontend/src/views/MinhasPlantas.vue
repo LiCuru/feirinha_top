@@ -478,7 +478,7 @@
                         v-if="plantas.length === 0 && !semAcessoPlantas"
                         :description="!podeEditar
                             ? 'O grupo ainda não cadastrou nenhuma planta'
-                            : 'Você ainda não cadastrou nenhuma planta — use os botões abaixo para adicionar uma espécie cultivada ou um produto artesanal'"
+                            : 'Você ainda não cadastrou nenhuma planta — use os botões abaixo para adicionar uma espécie cultivada ou um produto'"
                         style="margin-bottom: 16px;"
                     />
                     <n-empty
@@ -1195,7 +1195,7 @@
                 <template #header>
                     <div class="modal-titulo-menu">
                         <n-icon :size="34"><span class="produto-artesanal-icon" /></n-icon>
-                        <span class="modal-titulo-menu-texto">+ produto artesanal</span>
+                        <span class="modal-titulo-menu-texto">+ produto</span>
                     </div>
                 </template>
                 <template #header-extra>
@@ -1428,7 +1428,7 @@
                 <n-icon :size="20">
                     <span class="produto-artesanal-icon" />
                 </n-icon>
-                <span>+ produto artesanal</span>
+                <span>+ produto</span>
             </button>
             <button class="bottom-action-btn" @click="openCreateModal">
                 <n-icon :size="20">
@@ -3460,10 +3460,10 @@ async function handleCreateProduto() {
     const res = await api.post('/auth/produtos-artesanais', body)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
-      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produto artesanal')
+      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produto')
       return
     }
-    message.success('Produto artesanal cadastrado!')
+    message.success('Produto cadastrado!')
     cancelProdutoCreate()
     await loadProdutos()
   } catch {
@@ -3674,7 +3674,7 @@ async function confirmDeleteProduto(pr: ProdutoArtesanalListItem) {
   const nome = pr.nome ?? 'este produto'
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
-      title:        'Excluir produto artesanal?',
+      title:        'Excluir produto?',
       content:      `“${nome}” será excluído. Você pode recuperá-lo depois.`,
       positiveText: 'Excluir',
       negativeText: 'Cancelar',

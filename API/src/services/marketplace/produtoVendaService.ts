@@ -59,7 +59,7 @@ interface CreateProdutoInput {
     imagem_ids?: string[] | null;
     /**
      * Optional provenance link: an atividade (plantio/colheita/fabricação) the
-     * seller manages; linking promotes the record to super_public so buyers
+     * seller manages; linking promotes the record to public so buyers
      * can open it.
      */
     atividade_id?: string | null;
@@ -94,7 +94,7 @@ interface UpdateProdutoInput {
     }>;
     /**
      * Provenance links. `undefined` leaves the current link untouched; a string
-     * links (and promotes the record to super_public); `null` clears the link.
+     * links (and promotes the record to public); `null` clears the link.
      */
     atividade_id?: string | null;
 }
@@ -503,7 +503,7 @@ export class ProdutoVendaService {
         const complianceAttestedAt = isSementeCrioula && input.compliance_attested === true ? new Date() : null;
 
         // Validate ownership of any provenance links and promote those records
-        // to super_public (so buyers can open them) *before* the transaction —
+        // to public (so buyers can open them) *before* the transaction —
         // setVisibility runs its own transaction and asserts ownership.
         const atividadeId = input.atividade_id || null;
         await this.linkProvenance(userId, atividadeId);
@@ -1179,14 +1179,14 @@ export class ProdutoVendaService {
 
     /**
      * Validate that the seller manages the linked atividade and promote it to
-     * super_public so buyers viewing the listing can open the record
-     * (ResourceAuthService.canView only grants non-owners access to super_public).
+     * public so buyers viewing the listing can open the record
+     * (ResourceAuthService.canView only grants non-owners access to public).
      * Reuses AtividadeService.setVisibility, which asserts ownership
      * (ForbiddenError if the record isn't the seller's), writes the visibility
-     * audit row, and is idempotent when already super_public.
+     * audit row, and is idempotent when already public.
      */
     private static async linkProvenance(userId: string, atividadeId?: string | null): Promise<void> {
-        if (atividadeId) await AtividadeService.setVisibility(atividadeId, userId, 'super_public');
+        if (atividadeId) await AtividadeService.setVisibility(atividadeId, userId, 'public');
     }
 
     /**
@@ -1198,7 +1198,7 @@ export class ProdutoVendaService {
         const { grupoVendedorId } = await this.assertCanManage(id, userId);
 
         // Provenance links — `undefined` leaves the link untouched, a string
-        // links (promoting the record to super_public), `null` clears it.
+        // links (promoting the record to public), `null` clears it.
         // Validate + promote outside the transaction (setVisibility owns its own).
         const linkPatch: Record<string, unknown> = {};
         if (input.atividade_id !== undefined) {

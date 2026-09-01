@@ -84,12 +84,14 @@ export const restoreGasto = async (req: Request, res: Response): Promise<void> =
     } catch (e) { handleServiceError(e, res); }
 };
 
-/** The user's soft-deleted gastos + atividades, for the recovery modal. */
+/** Soft-deleted gastos + atividades, for the recovery modal. Lente: com
+ *  x-grupo-contexto lista os excluídos do grupo (partição do resumo). */
 export const listGastosExcluidos = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        res.json(await GastoService.listExcluidos(userId));
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
+        res.json(await GastoService.listExcluidos(userId, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 

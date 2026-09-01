@@ -262,7 +262,11 @@
                             -->
                             <div class="planta-card-top-actions">
                                 <div v-if="editingProdutoNomeForId !== pr.id" class="produto-seller titulo-topo">
-                                    <n-avatar round :size="28" class="seller-avatar produto-avatar">🧺</n-avatar>
+                                    <n-avatar round :size="36" class="seller-avatar produto-avatar">
+                                        <n-icon :size="32">
+                                            <span class="produto-artesanal-icon" />
+                                        </n-icon>
+                                    </n-avatar>
                                     <div class="titulo-texto">
                                         <div class="titulo-linha">
                                             <span class="produto-seller-nome titulo-nome">{{ pr.nome ?? '(sem nome)' }}</span>
@@ -323,7 +327,6 @@
                                         <template #icon>
                                             <n-icon :size="16">
                                                 <svg v-if="pr.visibility === 'private'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg>
-                                                <svg v-else-if="pr.visibility === 'public'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
                                                 <svg v-else viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
                                             </n-icon>
                                         </template>
@@ -502,9 +505,9 @@
                                     title="Ver perfil da espécie (dados colaborativos)"
                                     @click="goToEspecieProfile(p.especie_id)"
                                 >
-                                    <n-avatar round :size="28" class="seller-avatar especie-avatar">
-                                        <n-icon :size="18">
-                                            <svg viewBox="0 0 512 512" fill="currentColor"><path fill-rule="evenodd" d="M1 0L31 2L32 3L39 3L40 4L47 4L48 5L65 7L66 8L70 8L71 9L75 9L80 11L97 14L101 16L104 16L130 24L133 26L148 31L155 35L157 35L181 48L203 64L220 81L229 93L237 107L245 129L247 144L248 145L248 158L249 159L248 179L247 180L245 197L240 214L250 230L260 250L268 270L270 278L272 281L276 297L278 301L280 300L284 292L295 276L312 257L312 252L310 247L309 234L308 233L308 211L309 210L309 204L311 199L311 195L315 184L325 166L345 145L354 138L372 127L391 118L416 109L462 98L481 96L482 95L489 95L490 94L510 93L510 104L509 105L509 114L508 115L508 123L507 124L505 143L504 144L502 158L497 178L492 191L492 194L486 207L485 212L475 232L459 255L445 269L434 277L421 284L410 288L397 290L396 291L375 292L378 271L388 244L402 219L410 207L423 191L421 190L412 197L388 220L367 245L339 286L324 314L318 323L307 346L305 354L303 357L303 360L299 370L294 391L295 393L295 403L296 404L296 414L297 415L297 429L298 430L299 494L296 501L290 507L281 511L269 510L261 505L256 498L254 490L254 448L253 447L253 432L252 431L252 416L251 415L250 396L249 395L248 379L247 378L247 372L246 371L243 348L241 343L238 325L233 310L232 303L220 271L217 266L211 250L200 229L200 227L182 194L155 151L133 121L132 123L137 132L137 134L144 149L156 185L163 215L164 226L165 227L166 250L167 252L140 251L135 249L127 248L121 245L116 244L100 236L91 230L71 212L58 196L46 177L34 153L24 127L24 124L15 96L15 92L11 79L9 64L7 58L6 46L4 39L3 23L2 22L1 0Z"/></svg>
+                                    <n-avatar round :size="36" class="seller-avatar especie-avatar">
+                                        <n-icon :size="32">
+                                            <span class="planta-solo-icon" />
                                         </n-icon>
                                     </n-avatar>
                                     <div class="titulo-texto">
@@ -567,7 +570,6 @@
                                         <template #icon>
                                             <n-icon :size="16">
                                                 <svg v-if="p.visibility === 'private'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg>
-                                                <svg v-else-if="p.visibility === 'public'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
                                                 <svg v-else viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
                                             </n-icon>
                                         </template>
@@ -1498,19 +1500,18 @@ function localISO(ms: number): string {
 }
 
 const VIS_PATHS: Record<Visibility, string> = {
-  private:      'M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z',
-  public:       'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.89 1.97 2.45 1.97 4.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
-  super_public: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z',
+  private: 'M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z',
+  // Globo — público é qualquer pessoa (autoriza a proveniência no Mercado).
+  public:  'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z',
 }
 
 // Masculine forms (planta is feminine).
 const VIS_LABELS_M: Record<Visibility, string> = {
-  private:      'Privado',
-  public:       'Amigos',
-  super_public: 'Público',
+  private: 'Privado',
+  public:  'Público',
 }
 
-type Visibility = 'private' | 'public' | 'super_public'
+type Visibility = 'private' | 'public'
 
 interface PlantaImagemItem {
   id: string
@@ -1576,15 +1577,13 @@ interface ProdutoArtesanalListItem {
 }
 
 const VIS_LABELS: Record<Visibility, string> = {
-  private:      'Privada',
-  public:       'Amigos',
-  super_public: 'Pública',
+  private: 'Privada',
+  public:  'Pública',
 }
 
 const VIS_DESCRIPTIONS: Record<Visibility, string> = {
-  private:      'Apenas você vê esta planta.',
-  public:       'Visível para amigos (seguidores mútuos).',
-  super_public: 'Visível para qualquer usuário do app.',
+  private: 'Apenas você (e o grupo, sob a lente) vê esta planta.',
+  public:  'Visível para qualquer pessoa, inclusive sem login.',
 }
 
 const router    = useRouter()
@@ -2793,7 +2792,7 @@ function goToEspecieProfile(especieId: string | null | undefined) {
  * level is shown but disabled so the user knows what's active.
  */
 function visibilityMenuOptions(current: Visibility, canShare: boolean = true) {
-  const opts: Visibility[] = ['private', 'public', 'super_public']
+  const opts: Visibility[] = ['private', 'public']
   return opts.map((level) => {
     const blockedByLgpd = !canShare && level !== 'private'
     const text = blockedByLgpd ? `${VIS_LABELS[level]} 🔒 LGPD` : VIS_LABELS[level]
@@ -2815,9 +2814,7 @@ async function changeVisibility(p: PlantaListItem, next: Visibility) {
   if (next === p.visibility) return
 
   // Multi-contributor plants need a vote; route through the proposal flow.
-  const sharingMore =
-    (p.visibility === 'private' && (next === 'public' || next === 'super_public')) ||
-    (p.visibility === 'public'  && next === 'super_public')
+  const sharingMore = p.visibility === 'private' && next === 'public'
   if (sharingMore && !p.can_share) {
     return openVisibilityProposal(p, next)
   }
@@ -2848,7 +2845,7 @@ async function changeVisibility(p: PlantaListItem, next: Visibility) {
       return
     }
     p.visibility = data.visibility ?? next
-    p.public     = p.visibility === 'super_public'
+    p.public     = p.visibility === 'public'
     message.success(`Planta agora é ${VIS_LABELS[p.visibility].toLowerCase()}`)
   } catch {
     message.error('Erro de conexão')
@@ -2897,7 +2894,7 @@ async function loadVisibilityProposal(plantaId: string) {
 }
 
 async function openVisibilityProposal(p: PlantaListItem, next: Visibility) {
-  if (next !== 'public' && next !== 'super_public') return
+  if (next !== 'public') return
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
       title:   `Abrir votação para tornar a planta "${VIS_LABELS[next]}"?`,
@@ -3479,9 +3476,7 @@ async function changeProdutoVisibility(pr: ProdutoArtesanalListItem, next: Visib
   if (next === pr.visibility) return
 
   // Confirmation only when sharing more (private → friends, anything → super).
-  const sharingMore =
-    (pr.visibility === 'private' && (next === 'public' || next === 'super_public')) ||
-    (pr.visibility === 'public'  && next === 'super_public')
+  const sharingMore = pr.visibility === 'private' && next === 'public'
   if (sharingMore) {
     const ok = await new Promise<boolean>((resolve) => {
       dialog.warning({
@@ -3506,7 +3501,7 @@ async function changeProdutoVisibility(pr: ProdutoArtesanalListItem, next: Visib
       return
     }
     pr.visibility = data.visibility ?? next
-    pr.public     = pr.visibility === 'super_public'
+    pr.public     = pr.visibility === 'public'
     message.success(`Produto agora é ${VIS_LABELS_M[pr.visibility].toLowerCase()}`)
   } catch {
     message.error('Erro de conexão')
@@ -4048,10 +4043,11 @@ h1
     background-color: rgba(127, 231, 196, 0.15)
     color: #7fe7c4
 
-// Generic handmade-product avatar (produto artesanal cards).
+// Generic handmade-product avatar (produto artesanal cards) — same mask
+// icon as the bottom bar's "+ produto" button, tinted via currentColor.
 .produto-avatar
     background-color: rgba(255, 255, 255, 0.08)
-    font-size: 0.95rem
+    color: rgba(255, 255, 255, 0.85)
 
 .inline-edit-pencil
     margin-left: 6px

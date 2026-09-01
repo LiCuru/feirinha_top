@@ -8,16 +8,15 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
  * Generic authorization for the owner-visibility resources (atividade —
  * plantio/colheita/fabricação —, planta_ou_semente, produto artesanal). They share the same
  * authorization shape — a `created_by` owner, a `visibility` tier
- * (private / public / super_public) and an active-denúncia flag — so the policy
+ * (private / public) and an active-denúncia flag — so the policy
  * lives here once instead of being copy-pasted into four near-identical
  * per-entity auth services.
  *
  *   canManage:  owner (or root admin) only — gates edits, deletes, and private
  *               data such as gastos.
  *   canView:    visibility-aware (LGPD-aligned, privacy by default):
- *                 - private      → owner only
- *                 - public       → owner + mutual friends
- *                 - super_public → anyone (except blocked)
+ *                 - private → owner only (grupo da lente e admin inclusos)
+ *                 - public  → anyone (except blocked), visitante deslogado incluso
  *               Denounced content and blocked relationships hide it from non-owners.
  *
  * Each resource contributes only a tiny adapter (how to read its row + its
@@ -26,7 +25,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
  */
 
 export type ResourceTipo = 'atividade' | 'planta' | 'produto_artesanal';
-type Visibility = 'private' | 'public' | 'super_public';
+type Visibility = 'private' | 'public';
 
 interface AuthRow {
     created_by: string;
@@ -111,10 +110,10 @@ export class ResourceAuthService {
 
     /**
      * `userId: null` = visitante deslogado (vitrine pública). Para ele só o
-     * degrau super_public abre — sem dono, sem admin, sem grupo, sem amizade —
-     * e conteúdo denunciado continua escondido. É o que permite os links de
-     * proveniência (atividade) dos anúncios, promovidos a
-     * super_public ao vincular, abrirem na área deslogada.
+     * degrau public abre — sem dono, sem admin, sem grupo — e conteúdo
+     * denunciado continua escondido. É o que permite os links de proveniência
+     * (atividade) dos anúncios, promovidos a public ao vincular, abrirem na
+     * área deslogada.
      */
     private static async canViewRow(userId: string | null, row: AuthRow): Promise<boolean> {
         if (userId) {
@@ -125,9 +124,7 @@ export class ResourceAuthService {
         }
         if (row.denouncedCount > 0) return false; // denounced — hidden from non-owners
         if (userId && await SocialGraphService.isBlocked(userId, row.created_by)) return false;
-        if (row.visibility === 'super_public') return true;
-        if (row.visibility === 'public') return userId ? SocialGraphService.isFriend(userId, row.created_by) : false;
-        return false; // private
+        return row.visibility === 'public'; // private → só as portas acima
     }
 
     static async canManage(userId: string, tipo: ResourceTipo, id: string): Promise<boolean> {

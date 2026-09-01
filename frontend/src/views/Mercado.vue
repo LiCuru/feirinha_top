@@ -52,11 +52,7 @@
                   <!-- Icon version of /favicon.png — same brand mark as the
                        Mercado top-tab and the bottom "Compra" button. -->
                   <svg viewBox="0 0 24 24">
-                    <mask id="fav-thumb-mercado-produtos">
-                      <rect width="24" height="24" fill="white" />
-                      <path transform="translate(4.8,5.4) scale(0.6)" fill="black" d="M23,10C23,8.89 22.1,8 21,8H14.68L15.64,3.43C15.66,3.33 15.67,3.22 15.67,3.11C15.67,2.7 15.5,2.32 15.23,2.05L14.17,1L7.59,7.58C7.22,7.95 7,8.45 7,9V19A2,2 0 0,0 9,21H18C18.83,21 19.54,20.5 19.84,19.78L22.86,12.73C22.95,12.5 23,12.26 23,12V10M1,21H5V9H1V21Z" />
-                    </mask>
-                    <circle cx="12" cy="12" r="11" fill="currentColor" mask="url(#fav-thumb-mercado-produtos)" />
+                    <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
                   </svg>
                 </n-icon>
               </template>
@@ -439,14 +435,9 @@
                        side's "Feirinha" tab uses. The two live in different
                        strips (Comprar vs Vender) and never render at the same
                        time, so sharing the mark reads as "the shelf" on both
-                       sides rather than as a collision. Mask id must stay
-                       unique per instance or the first one wins for both. -->
+                       sides rather than as a collision. -->
                   <svg viewBox="0 0 24 24">
-                    <mask id="fav-thumb-mercado-anuncios">
-                      <rect width="24" height="24" fill="white" />
-                      <path transform="translate(4.8,5.4) scale(0.6)" fill="black" d="M23,10C23,8.89 22.1,8 21,8H14.68L15.64,3.43C15.66,3.33 15.67,3.22 15.67,3.11C15.67,2.7 15.5,2.32 15.23,2.05L14.17,1L7.59,7.58C7.22,7.95 7,8.45 7,9V19A2,2 0 0,0 9,21H18C18.83,21 19.54,20.5 19.84,19.78L22.86,12.73C22.95,12.5 23,12.26 23,12V10M1,21H5V9H1V21Z" />
-                    </mask>
-                    <circle cx="12" cy="12" r="11" fill="currentColor" mask="url(#fav-thumb-mercado-anuncios)" />
+                    <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
                   </svg>
                 </n-icon>
               </template>
@@ -4069,9 +4060,11 @@ const unidadeOptions = ['kg', 'g', 'unidade', 'dúzia', 'maço', 'l', 'ml', 'cai
 // The seller can tie a listing to ONE atividade — the plantio, colheita or
 // fabricação the product came from (the chain colheita ← plantio shows on the
 // atividade page via `origem`). The list is the seller's own records
-// (GET /auth/atividades), loaded when the create/edit modal opens. Linking
-// promotes the chosen record to super_public server-side so buyers can open
-// it — the modal copy makes that explicit.
+// (GET /auth/atividades), loaded when the create/edit modal opens — under the
+// grupo lens that lists ONLY the grupo's records, so a group listing can't
+// point at personal production. Linking promotes the chosen record to
+// `public` server-side so buyers can open it — the modal copy makes that
+// explicit.
 const meusAtividades = ref<ProvenanciaOpcao[]>([])
 const provenanciaCarregada = ref(false)
 const ROTULO_TIPO: Record<AtividadeTipo, string> = { plantio: 'Plantio', colheita: 'Colheita', fabricacao: 'Fabricação' }
@@ -4565,6 +4558,21 @@ async function irMinhasVendas() {
   loadingPedidos.value = true
   try { const r = await api.get('/auth/compras/vendas'); vendas.value = r.ok ? await r.json() : [] }
   finally { loadingPedidos.value = false }
+  // O recorte default (7 dias) nunca pode esconder a lista inteira: quem tem
+  // vendas, mas nenhuma na última semana, abriria a aba num vazio que parece
+  // bug, não filtro. Enquanto o usuário não mexeu no período, se a janela
+  // default não contém nada — ou não contém o pedido que um deep-link de
+  // notificação mandou abrir expandido — o recorte cai para "Tudo".
+  if (!vendasFiltroTocado && vendas.value.length > 0) {
+    const visiveis = vendasPeriodo.value
+    const deepLinkEscondido = Object.keys(vendasExpandidas.value).some((id) =>
+      vendasExpandidas.value[id] && vendas.value.some((c) => c.id === id) && !visiveis.some((c) => c.id === id))
+    if (visiveis.length === 0 || deepLinkEscondido) {
+      vendasPreset.value = 'all'
+      vendasFromDate.value = null
+      vendasToDate.value = null
+    }
+  }
 }
 
 // ── Convite de web push (avisos de comprovante) ─────────────────────────────
@@ -5031,7 +5039,11 @@ const _vendasFim7 = new Date(); _vendasFim7.setHours(0, 0, 0, 0)
 const _vendasIni7 = new Date(); _vendasIni7.setHours(0, 0, 0, 0); _vendasIni7.setDate(_vendasIni7.getDate() - 6)
 const vendasFromDate = ref<number | null>(_vendasIni7.getTime())
 const vendasToDate = ref<number | null>(_vendasFim7.getTime())
+// Vira true no primeiro gesto do usuário sobre o período — a partir daí o
+// fallback automático de irMinhasVendas não mexe mais no recorte escolhido.
+let vendasFiltroTocado = false
 function aplicarVendasPreset(p: 7 | 30 | 'all') {
+  vendasFiltroTocado = true
   if (p === 'all') {
     vendasPreset.value = 'all'
     vendasFromDate.value = null
@@ -5045,6 +5057,7 @@ function aplicarVendasPreset(p: 7 | 30 | 'all') {
   }
 }
 function onVendasDateChange() {
+  vendasFiltroTocado = true
   vendasPreset.value = (vendasFromDate.value || vendasToDate.value) ? 'custom' : 'all'
 }
 // Período primeiro: os chips de status contam sobre este recorte. A data
@@ -5477,8 +5490,12 @@ const histFromDate = ref<number | null>(_histIni7.getTime())
 const histToDate = ref<number | null>(_histFim7.getTime())
 const histMetodoFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
 const histEntregadorFiltro = ref<string | null>(null)
+// Vira true no primeiro gesto do usuário sobre o período — a partir daí o
+// fallback automático de loadHistoricoEntregas não mexe mais no recorte.
+let histFiltroTocado = false
 
 function aplicarHistPreset(p: 7 | 30 | 'all') {
+  histFiltroTocado = true
   if (p === 'all') {
     histPreset.value = 'all'
     histFromDate.value = null
@@ -5492,6 +5509,7 @@ function aplicarHistPreset(p: 7 | 30 | 'all') {
   }
 }
 function onHistDateChange() {
+  histFiltroTocado = true
   histPreset.value = (histFromDate.value || histToDate.value) ? 'custom' : 'all'
 }
 
@@ -5602,6 +5620,13 @@ async function loadHistoricoEntregas() {
     if (r.ok) {
       const data = await r.json()
       entregasHistorico.value = Array.isArray(data?.entregas) ? data.entregas : []
+      // Mesma regra de Vendas feitas: o recorte default de 7 dias não pode
+      // abrir a aba num vazio quando o histórico existe mas é mais antigo.
+      if (!histFiltroTocado && entregasHistorico.value.length > 0 && historicoPeriodo.value.length === 0) {
+        histPreset.value = 'all'
+        histFromDate.value = null
+        histToDate.value = null
+      }
     } else {
       entregasHistorico.value = []
       const body = await r.json().catch(() => ({}))
@@ -6029,7 +6054,7 @@ async function criarProduto() {
       largura_cm: f.enviavel_correios ? f.largura_cm : null,
       comprimento_cm: f.enviavel_correios ? f.comprimento_cm : null,
       imagem_ids: novoImagemIds.value,
-      // Optional provenance link. Linking promotes the atividade to super_public
+      // Optional provenance link. Linking promotes the atividade to public
       // server-side so buyers can open it from the produto card.
       atividade_id: f.atividade_id,
     })

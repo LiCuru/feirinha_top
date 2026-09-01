@@ -405,6 +405,20 @@
                                         </template>
                                     </n-button>
                                 </span>
+                                <!-- Lixeira no canto superior direito do card
+                                     (posição absoluta em .especie-row). -->
+                                <n-button
+                                    v-if="e.produto_artesanal_id && podeGerenciar('financeiro')"
+                                    text size="small" type="error"
+                                    class="pa-excluir-topo"
+                                    title="Excluir produto"
+                                    data-test="pa-excluir"
+                                    @click="abrirConfirmRemoverProduto(e)"
+                                >
+                                    <template #icon>
+                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                    </template>
+                                </n-button>
                             </div>
                             <div v-if="e.produto_artesanal_id" class="especie-sci">produto</div>
                             <div v-else-if="e.produto_row_id" class="especie-sci">produto do mercado</div>
@@ -1627,7 +1641,7 @@
             v-model:show="showConfirmRemover"
             preset="dialog"
             type="warning"
-            :title="removerAlvo?.kind === 'categoria' ? 'Excluir atividade' : removerAlvo?.kind === 'horas' ? 'Apagar horas' : 'Remover lançamento'"
+            :title="removerAlvo?.kind === 'categoria' ? 'Excluir atividade' : removerAlvo?.kind === 'produto' ? 'Excluir produto' : removerAlvo?.kind === 'horas' ? 'Apagar horas' : 'Remover lançamento'"
             :content="removerTexto"
             positive-text="Remover"
             negative-text="Cancelar"
@@ -1934,7 +1948,13 @@ function onDateChange() {
 const brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 function brl(n: number): string { return brlFmt.format(Number(n) || 0) }
 function fmtDate(d: string): string {
-    return new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
+    // Calendar dates (@db.Date) arrive as "YYYY-MM-DD" or UTC midnight
+    // ("…T00:00:00.000Z"); new Date(d) would shift them to the previous day
+    // in UTC-3, so read the day straight from the string via dateMs. Real
+    // timestamps (pedido/frete) keep the local-time conversion.
+    const calendarOnly = /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(d)
+    return (calendarOnly ? new Date(dateMs(d)) : new Date(d))
+        .toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
 }
 // ISO date string → epoch ms of that DAY in local time. Date.parse would read
 // "YYYY-MM-DD..." as UTC midnight, which shows the previous day in UTC-3.
@@ -2919,6 +2939,7 @@ type RemoverAlvo =
     | { kind: 'gasto'; id: string; tipo: string; alvoId: string }
     | { kind: 'categoria'; nome: string; avulsaId: string | null }
     | { kind: 'horas'; id: string }
+    | { kind: 'produto'; id: string; nome: string }
 const showConfirmRemover = ref(false)
 const removendoAtividade = ref(false)
 const removerAlvo = ref<RemoverAlvo | null>(null)
@@ -2934,6 +2955,7 @@ const removerTexto = computed(() => {
             : `A atividade “${alvo.nome}” será removida.`
     }
     if (alvo?.kind === 'horas') return 'O registro de horas será apagado de vez — horas não passam pelos excluídos.'
+    if (alvo?.kind === 'produto') return `“${alvo.nome}” será excluído — some daqui e de Minha produção. Você pode recuperá-lo depois.`
     return 'O lançamento vai para os excluídos — dá para recuperá-lo em “ver excluídos”.'
 })
 
@@ -2957,6 +2979,12 @@ function abrirConfirmRemoverCategoria(c: AtividadeCategoria) {
     showConfirmRemover.value = true
 }
 
+function abrirConfirmRemoverProduto(e: PorEspecie) {
+    if (!e.produto_artesanal_id) return
+    removerAlvo.value = { kind: 'produto', id: e.produto_artesanal_id, nome: e.especie_nome_popular || e.especie_nome || 'este produto' }
+    showConfirmRemover.value = true
+}
+
 // Returning false keeps the dialog open (Naive UI contract) so a failed
 // request can be retried without reopening it.
 async function confirmarRemover(): Promise<boolean | void> {
@@ -2976,6 +3004,13 @@ async function confirmarRemover(): Promise<boolean | void> {
             const res = await api.delete(`/auth/gastos/horas/${alvo.id}`)
             if (!res.ok) { message.error('Erro ao apagar o registro de horas'); return false }
             message.success('Registro de horas apagado')
+        } else if (alvo.kind === 'produto') {
+            // Mesmo soft-delete do card em Minha produção; o pai escuta
+            // producao-criada para recarregar a lista de produtos de lá.
+            const res = await api.delete(`/auth/produtos-artesanais/${alvo.id}`)
+            if (!res.ok) { message.error('Erro ao excluir o produto'); return false }
+            message.success('Produto excluído')
+            emit('producao-criada', 'produto')
         } else {
             // Uma chamada só: o backend exclui a entidade e move os
             // lançamentos dela para os excluídos, em transação.
@@ -3377,6 +3412,14 @@ onMounted(load)
     border-radius: 8px;
     padding: 12px 16px;
     margin-bottom: 88px;
+    /* Âncora da lixeira do produto (.pa-excluir-topo). */
+    position: relative;
+}
+/* Excluir produto — canto superior direito do card. */
+.pa-excluir-topo {
+    position: absolute;
+    top: 10px;
+    right: 12px;
 }
 @media (max-width: 640px) {
     .especie-row {
@@ -3871,6 +3914,8 @@ onMounted(load)
 }
 .horas-item-horas { font-weight: 600; }
 .horas-item-nota { opacity: 0.85; }
+/* Data do registro sempre na linha de baixo (o main tem flex-wrap). */
+.horas-item-main > .proc-item-data { flex-basis: 100%; }
 .horas-dica {
     font-size: 0.82em;
     opacity: 0.7;

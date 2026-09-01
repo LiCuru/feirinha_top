@@ -1366,7 +1366,7 @@ model ProdutoVenda {
   variedade_id           String?   @db.Uuid
   // Proveniência: a atividade (plantio/colheita/fabricação) de onde o produto
   // veio. Um vínculo; a cadeia aparece por atividade.origem. Compradores só
-  // abrem quando super_public — o vínculo promove. SET NULL ao apagar.
+  // abrem quando public — o vínculo promove. SET NULL ao apagar.
   atividade_id           String?   @db.Uuid
   ativo                  Boolean   @default(true)
   destaque               Boolean   @default(false)
@@ -2663,7 +2663,7 @@ model PlantaVisibilityVote {
 // COLHEITAS — Stage 3: harvest records (mirrors plantio shape)
 // =============================================================================
 // Same private-by-default + moderation + soft-delete + visibility (private |
-// public | super_public) pattern as plantio. Optionally linked to a plantio.
+// public) pattern as plantio. Optionally linked to a plantio.
 // =============================================================================
 
 // =============================================================================

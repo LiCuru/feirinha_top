@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.VALID_VISIBILITIES = exports.SocialGraphService = void 0;
 exports.isValidVisibility = isValidVisibility;
+exports.normalizeVisibility = normalizeVisibility;
 exports.visibilityFromBoolean = visibilityFromBoolean;
 const prismaClient_1 = require("../../prismaClient");
 /**
@@ -51,12 +52,16 @@ class SocialGraphService {
     }
 }
 exports.SocialGraphService = SocialGraphService;
-exports.VALID_VISIBILITIES = ['private', 'public', 'super_public'];
+exports.VALID_VISIBILITIES = ['private', 'public'];
 function isValidVisibility(v) {
     return typeof v === 'string' && exports.VALID_VISIBILITIES.includes(v);
 }
+/** Clientes antigos ainda mandam 'super_public' — hoje é sinônimo de 'public'. */
+function normalizeVisibility(v) {
+    return v === 'super_public' ? 'public' : v;
+}
 /** Boolean → visibility translation for the legacy setPublic API path. */
 function visibilityFromBoolean(isPublic) {
-    return isPublic ? 'super_public' : 'private';
+    return isPublic ? 'public' : 'private';
 }
 //# sourceMappingURL=socialGraphService.js.map

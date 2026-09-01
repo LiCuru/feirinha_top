@@ -111,9 +111,10 @@ class PlantaVisibilityProposalService {
      * Any pre-existing pending proposal is superseded.
      * The proposer's `yes` vote is recorded automatically.
      */
-    static async propose(userId, plantaId, visibility) {
+    static async propose(userId, plantaId, visibilityInput) {
+        const visibility = (0, socialGraphService_1.normalizeVisibility)(visibilityInput);
         if (!(0, socialGraphService_1.isValidVisibility)(visibility)) {
-            throw new errorHandler_1.ValidationError('Visibilidade inválida (private | public | super_public)');
+            throw new errorHandler_1.ValidationError('Visibilidade inválida (private | public)');
         }
         if (visibility === 'private') {
             throw new errorHandler_1.ValidationError('Use a alteração direta de visibilidade para tornar a planta privada (não há nada a votar).');

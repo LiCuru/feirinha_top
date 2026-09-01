@@ -71,9 +71,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/produto/:id',       name: 'produto',           component: () => import('./views/ProdutoDetalhe.vue'),   meta: { requiresAuth: true } },
   { path: '/o-que-plantar',     name: 'o-que-plantar',     component: () => import('./views/OQuePlantar.vue'),      meta: { requiresAuth: true } },
   { path: '/risco-zarc-especie', name: 'risco-zarc-especie', component: () => import('./views/RiscoZarcEspecie.vue'), meta: { requiresAuth: true } },
-  // Públicas: proveniência linkada em anúncios (super_public). Deslogado, as
-  // views buscam os endpoints públicos e o backend só abre o degrau
-  // super_public — privado/public de amigos seguem exigindo login.
+  // Públicas: proveniência linkada em anúncios (visibility public). Deslogado,
+  // as views buscam os endpoints públicos e o backend só abre o degrau
+  // public — privado segue exigindo login.
   { path: '/atividades/:atividadeId', name: 'atividade-detail', component: () => import('./views/AtividadeDetail.vue') },
   // Links antigos (plantio / colheita / processamento viraram `atividade`; os
   // IDs foram preservados na migração) — redirecionam para a rota nova.

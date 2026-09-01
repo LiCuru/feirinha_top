@@ -6,7 +6,7 @@
 // horas e derivadas, e — quando `editable` — traz os controles do dono
 // (visibilidade, fotos/vídeo, campos, anotações, horas, origem, excluir).
 // Deslogado (vitrine pública) usa os endpoints públicos GET /atividades/:id…,
-// que o backend só abre para registros super_public.
+// que o backend só abre para registros public.
 //
 // O pai só precisa reagir a `changed` (recarregar listas) e a
 // `open-atividade` (navegar para origem/derivada). Finanças entram pelo slot
@@ -103,8 +103,7 @@ const authStore = useAuthStore()
 
 const VIS_DESCRIPTIONS: Record<Visibility, string> = {
   private: 'Só você (e o grupo, sob a lente) vê este registro.',
-  public: 'Amigos e contatos passam a ver este registro.',
-  super_public: 'Qualquer pessoa com o link passa a ver este registro.',
+  public: 'Qualquer pessoa com o link passa a ver este registro.',
 }
 
 // ── Carregamento ─────────────────────────────────────────────────────────────
@@ -221,7 +220,7 @@ async function share() {
 const visSaving = ref(false)
 const visibilityMenuOptions = computed(() => {
   const current = atividade.value?.visibility
-  return (['private', 'public', 'super_public'] as Visibility[]).map((level) => ({
+  return (['private', 'public'] as Visibility[]).map((level) => ({
     key: level,
     disabled: level === current,
     label: () => h('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 16px;' }, [
@@ -244,7 +243,7 @@ async function changeVisibility(next: Visibility) {
   const a = atividade.value
   if (!a || next === a.visibility) return
   const current = a.visibility
-  const abreMais = (current === 'private' && next !== 'private') || (current === 'public' && next === 'super_public')
+  const abreMais = current === 'private' && next === 'public'
   if (abreMais) {
     const ok = await confirmar(
       `Mudar visibilidade para "${VIS_LABELS[next]}"?`,

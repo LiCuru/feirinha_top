@@ -117,7 +117,7 @@ function verGrupo(g: GrupoRef | null, produtoId: string) {
 }
 // Chat requires an account — same message the logged-out public profile shows.
 function conversar() { message.info('Faça login para mandar mensagem') }
-// Provenance detail pages are public for super_public records (everything
+// Provenance detail pages are public for `public` records (everything
 // linked to a listing is promoted on link), so the tap opens the record
 // directly — same visual as the logged-in area, read-only.
 function verProvenancia(payload: { kind: ProvKind; id: string }, produtoId: string) {

@@ -416,10 +416,10 @@ describe('PlantaService', () => {
   });
 
   describe('listPublic', () => {
-    it('returns super_public plantas from other users', async () => {
+    it('returns public plantas from other users', async () => {
       const other = await makeUser('listpublic-other');
       const planta = await createPlanta(other, { nome: 'Pública' });
-      await PlantaService.setVisibility(planta.id, other, 'super_public');
+      await PlantaService.setVisibility(planta.id, other, 'public');
 
       const list = await PlantaService.listPublic(owner);
       expect(list.map((p) => p.id)).toContain(planta.id);
@@ -435,7 +435,7 @@ describe('PlantaService', () => {
 
     it('excludes the viewer\'s own plantas', async () => {
       const mine = await createPlanta(owner, { nome: 'Minha Pública' });
-      await PlantaService.setVisibility(mine.id, owner, 'super_public');
+      await PlantaService.setVisibility(mine.id, owner, 'public');
 
       const list = await PlantaService.listPublic(owner);
       expect(list.map((p) => p.id)).not.toContain(mine.id);
@@ -457,10 +457,10 @@ describe('PlantaService', () => {
       await expect(PlantaService.getById(planta.id, stranger)).rejects.toThrow();
     });
 
-    it('returns a super_public planta to a non-owner with is_owner false', async () => {
+    it('returns a public planta to a non-owner with is_owner false', async () => {
       const stranger = await makeUser('getbyid-viewer');
       const planta = await createPlanta(owner, { nome: 'Compartilhada' });
-      await PlantaService.setVisibility(planta.id, owner, 'super_public');
+      await PlantaService.setVisibility(planta.id, owner, 'public');
 
       const fetched = await PlantaService.getById(planta.id, stranger);
       expect(fetched.id).toBe(planta.id);
@@ -476,24 +476,24 @@ describe('PlantaService', () => {
 
   // ── UPDATE ──────────────────────────────────────────────────────────────────
   describe('setVisibility', () => {
-    it('changes private → super_public and records a history row', async () => {
+    it('changes private → public and records a history row', async () => {
       const planta = await createPlanta(owner, { nome: 'Planta' });
-      const res = await PlantaService.setVisibility(planta.id, owner, 'super_public');
-      expect(res.visibility).toBe('super_public');
+      const res = await PlantaService.setVisibility(planta.id, owner, 'public');
+      expect(res.visibility).toBe('public');
       expect(res.public).toBe(true);
 
       const history = await prisma.plantaOuSementePublic.findMany({
         where: { planta_ou_semente_id: planta.id },
       });
       expect(history).toHaveLength(1);
-      expect(history[0].visibility).toBe('super_public');
+      expect(history[0].visibility).toBe('public');
     });
 
-    it('supports the intermediate "public" (friends) tier', async () => {
+    it('normaliza o legado "super_public" para "public" (cliente antigo)', async () => {
       const planta = await createPlanta(owner, { nome: 'Planta' });
-      const res = await PlantaService.setVisibility(planta.id, owner, 'public');
+      const res = await PlantaService.setVisibility(planta.id, owner, 'super_public');
       expect(res.visibility).toBe('public');
-      expect(res.public).toBe(false);
+      expect(res.public).toBe(true);
     });
 
     it('rejects an invalid visibility value', async () => {
@@ -507,7 +507,7 @@ describe('PlantaService', () => {
       const stranger = await makeUser('setvis-stranger');
       const planta = await createPlanta(owner, { nome: 'Planta' });
       await expect(
-        PlantaService.setVisibility(planta.id, stranger, 'super_public'),
+        PlantaService.setVisibility(planta.id, stranger, 'public'),
       ).rejects.toThrow();
     });
 
@@ -522,9 +522,9 @@ describe('PlantaService', () => {
   });
 
   describe('setPublic', () => {
-    it('maps true → super_public and false → private', async () => {
+    it('maps true → public and false → private', async () => {
       const planta = await createPlanta(owner, { nome: 'Planta' });
-      expect((await PlantaService.setPublic(planta.id, owner, true)).visibility).toBe('super_public');
+      expect((await PlantaService.setPublic(planta.id, owner, true)).visibility).toBe('public');
       expect((await PlantaService.setPublic(planta.id, owner, false)).visibility).toBe('private');
     });
   });

@@ -96,17 +96,14 @@
                 <n-icon :size="20" title="Mercado" style="vertical-align: middle;">
                   <!--
                     Icon version of /favicon.png (the app's thumbs-up-in-a-
-                    circle brand mark): a currentColor-filled circle with the
-                    thumb knocked out via an SVG mask, so the active/inactive
-                    tab colors keep working. Replaces the previous storefront
-                    glyph — same mark Mercado's bottom "Compra" button uses.
+                    circle brand mark): one evenodd path — circle subpath +
+                    thumb subpath as a hole — so active/inactive tab colors
+                    keep working. NOT an SVG <mask>: aggressive mobile
+                    force-dark (Samsung Internet) rewrites the mask's
+                    black fill and the mark collapses into a solid circle.
                   -->
                   <svg viewBox="0 0 24 24">
-                    <mask id="fav-thumb-topmenu">
-                      <rect width="24" height="24" fill="white" />
-                      <path transform="translate(4.8,5.4) scale(0.6)" fill="black" d="M23,10C23,8.89 22.1,8 21,8H14.68L15.64,3.43C15.66,3.33 15.67,3.22 15.67,3.11C15.67,2.7 15.5,2.32 15.23,2.05L14.17,1L7.59,7.58C7.22,7.95 7,8.45 7,9V19A2,2 0 0,0 9,21H18C18.83,21 19.54,20.5 19.84,19.78L22.86,12.73C22.95,12.5 23,12.26 23,12V10M1,21H5V9H1V21Z" />
-                    </mask>
-                    <circle cx="12" cy="12" r="11" fill="currentColor" mask="url(#fav-thumb-topmenu)" />
+                    <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
                   </svg>
                 </n-icon>
               </template>

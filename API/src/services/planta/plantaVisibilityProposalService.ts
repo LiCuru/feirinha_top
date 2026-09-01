@@ -2,7 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
 import { PlantaService } from './plantaService';
-import { Visibility, isValidVisibility } from '../social/socialGraphService';
+import { Visibility, isValidVisibility, normalizeVisibility } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 type Vote = 'yes' | 'no';
@@ -114,9 +114,10 @@ export class PlantaVisibilityProposalService {
      * Any pre-existing pending proposal is superseded.
      * The proposer's `yes` vote is recorded automatically.
      */
-    static async propose(userId: string, plantaId: string, visibility: Visibility) {
+    static async propose(userId: string, plantaId: string, visibilityInput: unknown) {
+        const visibility = normalizeVisibility(visibilityInput);
         if (!isValidVisibility(visibility)) {
-            throw new ValidationError('Visibilidade inválida (private | public | super_public)');
+            throw new ValidationError('Visibilidade inválida (private | public)');
         }
         if (visibility === 'private') {
             throw new ValidationError('Use a alteração direta de visibilidade para tornar a planta privada (não há nada a votar).');

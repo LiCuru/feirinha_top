@@ -25,6 +25,10 @@ export const createAtividade = async (req: Request, res: Response): Promise<void
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
+        // Lente: o pertencimento (grupo_id) vem SÓ do header x-grupo-contexto,
+        // autorizado aqui — nunca do body, que deixava qualquer um carimbar um
+        // grupo alheio. O serviço confere que o pai está na mesma lente.
+        const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
         const b = req.body ?? {};
         const atividade = await AtividadeService.create(userId, {
             tipo: b.tipo,
@@ -34,8 +38,6 @@ export const createAtividade = async (req: Request, res: Response): Promise<void
             origem_id: str(b.origem_id) ?? null,
             especie_id: str(b.especie_id) ?? null,
             especie_nome_cientifico: str(b.especie_nome_cientifico) ?? null,
-            // undefined = herda da origem; null = pessoal explícito.
-            grupo_id: b.grupo_id === undefined ? undefined : (str(b.grupo_id) ?? null),
             localizacao_id: str(b.localizacao_id) ?? null,
             data: strOrNull(b.data),
             quantidade: b.quantidade ?? null,
@@ -46,7 +48,7 @@ export const createAtividade = async (req: Request, res: Response): Promise<void
             imagem_id: str(b.imagem_id),
             imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : undefined,
             horas: b.horas ?? null,
-        });
+        }, grupoId);
         res.status(201).json({ message: 'Atividade criada com sucesso', atividade });
     } catch (e) { handleServiceError(e, res); }
 };
@@ -56,7 +58,7 @@ export const listMyAtividades = async (req: Request, res: Response): Promise<voi
         const userId = requireAuth(req, res);
         if (!userId) return;
         // Lente: pessoal = só fora de grupo; com x-grupo-contexto (grant
-        // producao) = as do grupo + as pessoais (ponte da vinculação).
+        // producao) = só as do grupo — partição estrita, como nas finanças.
         const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'visualizar');
         res.json(await AtividadeService.listMine(userId, grupoId, tipoQuery(req)));
     } catch (e) { handleServiceError(e, res); }
@@ -312,7 +314,7 @@ export const addAtividadeHoras = async (req: Request, res: Response): Promise<vo
 
 // ── Vitrine deslogada ────────────────────────────────────────────────────────
 // Leitura SEM autenticação dos registros de proveniência linkados em anúncios
-// (promovidos a super_public ao vincular). viewer null → só o degrau super_public.
+// (promovidos a public ao vincular). viewer null → só o degrau public.
 
 export const getAtividadePublic = async (req: Request, res: Response): Promise<void> => {
     try { res.json(await AtividadeService.getById(req.params.atividadeId, null)); }

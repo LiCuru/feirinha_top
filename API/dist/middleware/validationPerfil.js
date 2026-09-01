@@ -376,20 +376,22 @@ exports.setPlantaPublicBody = joi_1.default.object({
         'any.required': 'public (boolean) é obrigatório',
     }),
 });
+// 'super_public' segue aceito por compatibilidade — o serviço normaliza para
+// 'public' (o degrau intermediário "amigos" foi colapsado).
 exports.setPlantaVisibilityBody = joi_1.default.object({
     visibility: joi_1.default.string()
         .valid('private', 'public', 'super_public')
         .required()
         .messages({
         'any.required': 'visibility é obrigatório',
-        'any.only': 'visibility deve ser private | public | super_public',
+        'any.only': 'visibility deve ser private | public',
     }),
 });
 // ── Planta visibility-consent voting (LGPD / Marco Civil) ──────────────────
 exports.proposePlantaVisibilityBody = joi_1.default.object({
     visibility: joi_1.default.string().valid('public', 'super_public').required().messages({
         'any.required': 'visibility é obrigatório',
-        'any.only': 'visibility deve ser public | super_public (privada não precisa de proposta)',
+        'any.only': 'visibility deve ser public (privada não precisa de proposta)',
     }),
 });
 exports.plantaVisibilityProposalParams = joi_1.default.object({

@@ -414,13 +414,15 @@ export const setPlantaPublicBody = Joi.object({
     }),
 });
 
+// 'super_public' segue aceito por compatibilidade — o serviço normaliza para
+// 'public' (o degrau intermediário "amigos" foi colapsado).
 export const setPlantaVisibilityBody = Joi.object({
     visibility: Joi.string()
         .valid('private', 'public', 'super_public')
         .required()
         .messages({
             'any.required':  'visibility é obrigatório',
-            'any.only':      'visibility deve ser private | public | super_public',
+            'any.only':      'visibility deve ser private | public',
         }),
 });
 
@@ -429,7 +431,7 @@ export const setPlantaVisibilityBody = Joi.object({
 export const proposePlantaVisibilityBody = Joi.object({
     visibility: Joi.string().valid('public', 'super_public').required().messages({
         'any.required': 'visibility é obrigatório',
-        'any.only':     'visibility deve ser public | super_public (privada não precisa de proposta)',
+        'any.only':     'visibility deve ser public (privada não precisa de proposta)',
     }),
 });
 

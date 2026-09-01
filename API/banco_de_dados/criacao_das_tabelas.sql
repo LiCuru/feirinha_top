@@ -1158,7 +1158,7 @@ CREATE TABLE produto_venda (
     variedade_id UUID,
     -- Proveniência: a atividade (plantio/colheita/fabricação) de onde o
     -- produto veio. Um vínculo só — a cadeia aparece por atividade.origem_id.
-    -- Compradores só abrem o registro quando super_public (o vínculo promove).
+    -- Compradores só abrem o registro quando public (o vínculo promove).
     atividade_id UUID,
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
@@ -1711,7 +1711,7 @@ CREATE UNIQUE INDEX uq_denuncia_planta_user        ON denuncia (planta_ou_sement
 
 COMMENT ON TABLE denuncia IS 'Generic moderation reports. Exactly one target FK set; per-entity denounced state derives from rows with status pendente|procedente.';
 
--- Visibility: 'private' (só o dono) | 'public' (amigos) | 'super_public' (todos).
+-- Visibility: 'private' (só o dono/grupo da lente) | 'public' (todos).
 -- Moderation state ("denounced") is derived from the `denuncia` table.
 --
 -- atividade — UMA entidade para plantio, colheita e fabricação (ex-processamento).
@@ -1742,7 +1742,7 @@ CREATE TABLE atividade (
     realizado_por UUID,
     descricao TEXT,
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
-        CHECK (visibility IN ('private', 'public', 'super_public')),
+        CHECK (visibility IN ('private', 'public')),
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_by UUID,
     deleted_at TIMESTAMP(3),
@@ -1758,7 +1758,7 @@ CREATE TABLE atividade_public (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     atividade_id UUID NOT NULL,
     visibility VARCHAR(20) NOT NULL
-        CHECK (visibility IN ('private', 'public', 'super_public')),
+        CHECK (visibility IN ('private', 'public')),
     public_by UUID NOT NULL,
     public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1795,16 +1795,15 @@ CREATE TABLE atividade_comentario (
 
 -- planta_ou_semente (individual plant or seed instances)
 -- visibility levels:
---   'private'      → only the creator can view
---   'public'       → friends (mutual followers) can view
---   'super_public' → anyone can view (subject to blocks)
+--   'private' → only the creator (and the grupo lens, via grants) can view
+--   'public'  → anyone can view (subject to blocks)
 CREATE TABLE planta_ou_semente (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     especie_id UUID NOT NULL,
     variedade_id UUID,
     grupo_id UUID,
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
-        CHECK (visibility IN ('private', 'public', 'super_public')),
+        CHECK (visibility IN ('private', 'public')),
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP(3),
@@ -1813,14 +1812,14 @@ CREATE TABLE planta_ou_semente (
 
 COMMENT ON TABLE planta_ou_semente IS 'Individual plant or seed instances';
 COMMENT ON COLUMN planta_ou_semente.deleted_at IS 'Soft-delete marker — when set, the plant card is hidden but recoverable; NULL = active.';
-COMMENT ON COLUMN planta_ou_semente.visibility IS 'private | public | super_public — see usuario_follow + usuario_block for enforcement.';
+COMMENT ON COLUMN planta_ou_semente.visibility IS 'private | public — see usuario_block for enforcement.';
 
 -- planta_ou_semente_public (visibility-change history)
 CREATE TABLE planta_ou_semente_public (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     planta_ou_semente_id UUID NOT NULL,
     visibility VARCHAR(20) NOT NULL
-        CHECK (visibility IN ('private', 'public', 'super_public')),
+        CHECK (visibility IN ('private', 'public')),
     public_by UUID NOT NULL,
     public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1851,7 +1850,7 @@ CREATE TABLE planta_visibility_proposal (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     planta_ou_semente_id UUID NOT NULL,
     proposed_visibility VARCHAR(20) NOT NULL
-        CHECK (proposed_visibility IN ('public', 'super_public')),
+        CHECK (proposed_visibility IN ('public')),
     proposed_by UUID NOT NULL,
     proposed_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     -- pending  : awaiting votes
@@ -1869,7 +1868,7 @@ CREATE INDEX idx_planta_visibility_proposal_planta_status
     ON planta_visibility_proposal (planta_ou_semente_id, status);
 
 COMMENT ON TABLE planta_visibility_proposal IS 'Multi-contributor visibility-consent proposals — see LGPD/Marco Civil note above.';
-COMMENT ON COLUMN planta_visibility_proposal.proposed_visibility IS 'Target level (only public or super_public — going back to private never needs consent).';
+COMMENT ON COLUMN planta_visibility_proposal.proposed_visibility IS 'Target level (only public — going back to private never needs consent).';
 COMMENT ON COLUMN planta_visibility_proposal.status IS 'Lifecycle state — only one row per planta_ou_semente_id should be pending at a time.';
 
 -- planta_visibility_vote (one row per contributor per proposal)
@@ -2075,7 +2074,7 @@ COMMENT ON TABLE planta_imagem IS 'Images associated with plants';
 CREATE TABLE produto_artesanal (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
-        CHECK (visibility IN ('private', 'public', 'super_public')),
+        CHECK (visibility IN ('private', 'public')),
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP(3),
@@ -2090,7 +2089,7 @@ CREATE TABLE produto_artesanal_public (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     produto_artesanal_id UUID NOT NULL,
     visibility VARCHAR(20) NOT NULL
-        CHECK (visibility IN ('private', 'public', 'super_public')),
+        CHECK (visibility IN ('private', 'public')),
     public_by UUID NOT NULL,
     public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -2989,7 +2988,7 @@ CREATE TABLE usuario_imagem (
 --
 -- usuario_block is asymmetric: blocker_id has chosen to block blocked_id,
 -- meaning the blocked user cannot view the blocker's content. Blocks override
--- friendships and super_public — a blocked user sees nothing from the blocker.
+-- friendships and public visibility — a blocked user sees nothing from the blocker.
 -- =============================================================================
 
 CREATE TABLE usuario_follow (
@@ -4956,19 +4955,17 @@ CREATE INDEX IF NOT EXISTS idx_atividade_produto_artesanal_id ON atividade(produ
 CREATE INDEX IF NOT EXISTS idx_atividade_localizacao_id ON atividade(localizacao_id) WHERE localizacao_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_atividade_planta_active ON atividade(planta_ou_semente_id, data DESC, created_at DESC) WHERE deleted = FALSE;
 CREATE INDEX IF NOT EXISTS idx_atividade_planta_deleted ON atividade(planta_ou_semente_id, deleted_at DESC) WHERE deleted = TRUE;
-CREATE INDEX IF NOT EXISTS idx_atividade_public_feed ON atividade(created_at DESC) WHERE visibility = 'super_public' AND deleted = FALSE;
+CREATE INDEX IF NOT EXISTS idx_atividade_public_feed ON atividade(created_at DESC) WHERE visibility = 'public' AND deleted = FALSE;
 CREATE INDEX IF NOT EXISTS idx_atividade_public_atividade_id ON atividade_public(atividade_id, public_at DESC);
 CREATE INDEX IF NOT EXISTS idx_atividade_imagem_atividade_id ON atividade_imagem(atividade_id);
 CREATE INDEX IF NOT EXISTS idx_atividade_imagem_ordem ON atividade_imagem(atividade_id, ordem);
 CREATE INDEX IF NOT EXISTS idx_atividade_comentario_atividade_id ON atividade_comentario(atividade_id, data_do_comentario DESC NULLS LAST, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_trabalho_registro_atividade_id ON trabalho_registro(atividade_id) WHERE atividade_id IS NOT NULL;
 
--- Public-feed indexes: support "show me super-public plantings/harvests, newest first"
+-- Public-feed indexes: support "show me public plantings/harvests, newest first"
 -- queries. Partial indexes keep them small. The "not denounced" condition is no
 -- longer a column (moderation state derives from the `denuncia` table), so it's
 -- applied in the query, not the index predicate.
--- Note: 'public' (friends-only) content does NOT live in these indexes — that
--- query path is per-friend and goes through the application's friend lookup.
 
 -- Soft-delete filter indexes: fast "active plantios for this plant".
 

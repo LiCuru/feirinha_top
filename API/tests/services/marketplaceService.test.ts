@@ -407,7 +407,7 @@ describe('ProdutoVendaService', () => {
 });
 
 describe('Provenance link (atividade)', () => {
-    it('links a plantio on create and promotes it to super_public', async () => {
+    it('links a plantio on create and promotes it to public', async () => {
         const plantio: any = await AtividadeService.create(vendedor.id, {
             tipo: 'plantio', especie_nome_cientifico: 'Zea mays', data: '2026-01-10',
         });
@@ -417,7 +417,7 @@ describe('Provenance link (atividade)', () => {
         expect((p as any).atividade?.tipo).toBe('plantio');
         // Linking must make the record viewable to buyers (non-owners).
         const after = await prisma.atividade.findUnique({ where: { id: plantio.id }, select: { visibility: true } });
-        expect(after?.visibility).toBe('super_public');
+        expect(after?.visibility).toBe('public');
     });
 
     it('rejects linking an atividade the seller does not manage', async () => {
@@ -452,7 +452,7 @@ describe('Provenance link (atividade)', () => {
         expect(Number(p.atividade?.taxa_germinacao)).toBe(95);
         expect(p.atividade?.lote).toBe('L1');
         const after = await prisma.atividade.findUnique({ where: { id: proc.id }, select: { visibility: true, origem_id: true } });
-        expect(after?.visibility).toBe('super_public');
+        expect(after?.visibility).toBe('public');
         expect(after?.origem_id).toBe(colheita.id);
     });
 });

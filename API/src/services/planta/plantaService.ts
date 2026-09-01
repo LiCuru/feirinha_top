@@ -1,7 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
-import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
+import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 
@@ -247,7 +247,7 @@ export class PlantaService {
     static async listPublic(viewerId: string, limit = 50) {
         const plantas = await prisma.plantaOuSemente.findMany({
             where: {
-                visibility: 'super_public',
+                visibility: 'public',
                 denuncias: { none: DENUNCIA_ATIVA },
                 created_by: { not: viewerId },
                 deleted_at: null,
@@ -291,7 +291,7 @@ export class PlantaService {
             denounced: (denuncias?.length ?? 0) > 0,
             // Back-compat: also expose a boolean `public` derived from visibility,
             // so the existing frontend (which still reads `p.public`) keeps working.
-            public: rest.visibility === 'super_public',
+            public: rest.visibility === 'public',
             nome: planta_nomes[0]?.nome ?? null,
             descricao: planta_descricoes[0]?.descricao ?? null,
             is_owner: isOwner,
@@ -414,10 +414,11 @@ export class PlantaService {
     static async setVisibility(
         plantaId: string,
         userId: string,
-        visibility: Visibility,
+        visibilityInput: unknown,
     ) {
+        const visibility = normalizeVisibility(visibilityInput);
         if (!isValidVisibility(visibility)) {
-            throw new ValidationError('Visibilidade inválida (private | public | super_public)');
+            throw new ValidationError('Visibilidade inválida (private | public)');
         }
         await ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
 
@@ -427,7 +428,7 @@ export class PlantaService {
         });
         if (!current) throw new NotFoundError('Planta');
         if (current.visibility === visibility) {
-            return { visibility, public: visibility === 'super_public' };
+            return { visibility, public: visibility === 'public' };
         }
 
         // LGPD/Marco Civil gate: refuse to broaden visibility beyond `private`
@@ -450,11 +451,10 @@ export class PlantaService {
             }),
         ]);
         // Back-compat: also expose `public` boolean for existing frontends.
-        return { visibility, public: visibility === 'super_public' };
+        return { visibility, public: visibility === 'public' };
     }
 
-    /** Legacy boolean toggle. Translates: false→private, true→super_public.
-     *  The 3-way "public for friends" tier requires setVisibility. */
+    /** Legacy boolean toggle. Translates: false→private, true→public. */
     static async setPublic(plantaId: string, userId: string, isPublic: boolean) {
         return this.setVisibility(plantaId, userId, visibilityFromBoolean(isPublic));
     }
@@ -481,11 +481,15 @@ export class PlantaService {
         });
     }
 
-    /** Soft-deleted plants the user owns — the recovery list. Lente pessoal:
-     *  plantas de grupo não aparecem aqui (mesma partição do listMine). */
-    static async listDeleted(usuarioId: string) {
+    /** Soft-deleted plants — the recovery list, na mesma partição do
+     *  listMine/listForGrupo: lente pessoal = as do usuário fora de grupo;
+     *  lente de grupo (grant `producao/gerenciar` no controller) = as do
+     *  grupo, de qualquer membro. */
+    static async listDeleted(usuarioId: string, grupoId: string | null = null) {
         const plantas = await prisma.plantaOuSemente.findMany({
-            where: { created_by: usuarioId, grupo_id: null, deleted_at: { not: null } },
+            where: grupoId
+                ? { grupo_id: grupoId, deleted_at: { not: null } }
+                : { created_by: usuarioId, grupo_id: null, deleted_at: { not: null } },
             orderBy: { deleted_at: 'desc' },
             select: this.summarySelect,
         });
@@ -570,7 +574,7 @@ export class PlantaService {
         grupo_id: p.grupo_id,
         visibility: p.visibility,
         // Back-compat boolean for existing frontends still reading p.public.
-        public: p.visibility === 'super_public',
+        public: p.visibility === 'public',
         denounced: (p.denuncias?.length ?? 0) > 0,
         created_by: p.created_by,
         created_at: p.created_at,
@@ -603,7 +607,7 @@ export class PlantaService {
             data: pl.data,
             descricao: pl.descricao,
             visibility: pl.visibility,
-            public: pl.visibility === 'super_public', // back-compat
+            public: pl.visibility === 'public', // back-compat
             denounced: (pl.denuncias?.length ?? 0) > 0,
             created_at: pl.created_at,
             imagem_url: pl.imagens[0]?.imagem?.imagem_url ?? null,

@@ -1,0 +1,20 @@
+# deploy/vps/Caddyfile — TLS automático + proxy reverso dos dois domínios.
+# Os {$VARS} vêm do environment do serviço caddy (compose.yaml ← /srv/feirinha/.env).
+#
+# Atrás do Cloudflare (nuvem laranja, SSL "Full (strict)"): o Caddy emite o
+# certificado via HTTP-01, que passa pelo proxy da Cloudflare. Se a emissão
+# falhar no primeiro boot, cinza-nuvem os DNS temporariamente, suba, e volte
+# a laranja (detalhes em docs/DEPLOY_VPS.md).
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy frontend:5173
+}
+
+{$API_DOMAIN} {
+	reverse_proxy api:3000
+}

@@ -185,15 +185,40 @@ class GastoService {
         return this.serialize(row);
     }
     /**
-     * The user's soft-deleted finance entries (gastos + atividades), newest
-     * deletions first — feeds the recovery ("excluídos") modal. Capped at 100
-     * each; older deletions stay recoverable once newer ones are restored.
-     * One table now — the two lists are the two shapes of the unified ledger.
+     * Soft-deleted finance entries (gastos + atividades), newest deletions
+     * first — feeds the recovery ("excluídos") modal. Capped at 100 each;
+     * older deletions stay recoverable once newer ones are restored. One table
+     * now — the two lists are the two shapes of the unified ledger.
+     *
+     * Mesma partição do {@link resumo}: lente pessoal = só o que é do usuário
+     * e fora de grupo (gasto pendurado em processo do grupo é contabilidade do
+     * grupo, mesmo excluído); lente de grupo = o que pertence ao grupo, de
+     * qualquer membro.
      */
-    static async listExcluidos(userId) {
+    static async listExcluidos(userId, grupoId = null) {
+        const gastoWhere = grupoId
+            ? {
+                deleted: true, ...this.GASTO_PRODUCAO_WHERE,
+                OR: [
+                    { atividade: { grupo_id: grupoId } },
+                    { planta_ou_semente: { grupo_id: grupoId } },
+                ],
+            }
+            : {
+                created_by: userId, deleted: true, ...this.GASTO_PRODUCAO_WHERE,
+                NOT: {
+                    OR: [
+                        { atividade: { grupo_id: { not: null } } },
+                        { planta_ou_semente: { grupo_id: { not: null } } },
+                    ],
+                },
+            };
+        const manualWhere = grupoId
+            ? { grupo_id: grupoId, deleted: true, ...this.LANCAMENTO_MANUAL_WHERE }
+            : { created_by: userId, grupo_id: null, deleted: true, ...this.LANCAMENTO_MANUAL_WHERE };
         const [gastos, atividades] = await Promise.all([
             prismaClient_1.prisma.atividadeFinanceira.findMany({
-                where: { created_by: userId, deleted: true, ...this.GASTO_PRODUCAO_WHERE },
+                where: gastoWhere,
                 orderBy: { deleted_at: 'desc' },
                 take: 100,
                 select: {
@@ -202,7 +227,7 @@ class GastoService {
                 },
             }),
             prismaClient_1.prisma.atividadeFinanceira.findMany({
-                where: { created_by: userId, deleted: true, ...this.LANCAMENTO_MANUAL_WHERE },
+                where: manualWhere,
                 orderBy: { deleted_at: 'desc' },
                 take: 100,
                 select: { id: true, tipo: true, nome: true, valor: true, data_atividade: true, deleted_at: true },

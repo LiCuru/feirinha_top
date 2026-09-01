@@ -859,8 +859,8 @@ taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,               
 // screen. Buying still requires login (the client routes the buy through auth).
 taskRouter.get   ('/produtos',                       searchProdutosPublic);
 // Proveniência dos anúncios na vitrine deslogada — leitura sem auth dos
-// registros super_public (promovidos ao serem vinculados a um anúncio). O
-// ResourceAuthService trata viewer null: privado/public/denunciado seguem 403.
+// registros public (promovidos ao serem vinculados a um anúncio). O
+// ResourceAuthService trata viewer null: privado/denunciado seguem 403.
 taskRouter.get   ('/atividades/:atividadeId',                validateParams(atividadeIdParams),      getAtividadePublic);
 taskRouter.get   ('/atividades/:atividadeId/imagens',        validateParams(atividadeIdParams),      listAtividadeImagensPublic);
 taskRouter.get   ('/atividades/:atividadeId/comentarios',    validateParams(atividadeIdParams),      listAtividadeComentariosPublic);

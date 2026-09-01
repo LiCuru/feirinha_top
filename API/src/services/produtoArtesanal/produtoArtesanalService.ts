@@ -1,7 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
-import { Visibility, isValidVisibility, visibilityFromBoolean } from '../social/socialGraphService';
+import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 
 interface CreateProdutoArtesanalInput {
@@ -18,7 +18,7 @@ interface CreateProdutoArtesanalInput {
  * Produto artesanal (handmade/processed product) CRUD. Same core+history+image
  * pattern as {@link PlantaService}, but with no species/variedade and no
  * plantio/colheita stages — only processamentos hang off it. Privacy-first per
- * LGPD: created `private`; owner opts into public/super_public via setVisibility.
+ * LGPD: created `private`; owner opts into `public` via setVisibility.
  *
  * Produtos are single-owner (no cross-user contribution flow), so there is no
  * "external contributions" visibility lock here — the owner can always share.
@@ -108,10 +108,10 @@ export class ProdutoArtesanalService {
         return produtos.map((p) => this.toSummary(p, true));
     }
 
-    /** Public feed of produtos from other users (super_public only). */
+    /** Public feed of produtos from other users (public only). */
     static async listPublic(viewerId: string, limit = 50) {
         const produtos = await prisma.produtoArtesanal.findMany({
-            where: { visibility: 'super_public', created_by: { not: viewerId }, deleted_at: null },
+            where: { visibility: 'public', created_by: { not: viewerId }, deleted_at: null },
             orderBy: { created_at: 'desc' },
             take: Math.min(Math.max(limit, 1), 100),
             select: this.summarySelect,
@@ -140,7 +140,7 @@ export class ProdutoArtesanalService {
         return {
             ...rest,
             denounced: false,
-            public: rest.visibility === 'super_public',
+            public: rest.visibility === 'public',
             nome: produto_nomes[0]?.nome ?? null,
             descricao: produto_descricoes[0]?.descricao ?? null,
             is_owner: isOwner,
@@ -149,9 +149,10 @@ export class ProdutoArtesanalService {
     }
 
     /** Set visibility level. Records the change in produto_artesanal_public. */
-    static async setVisibility(produtoId: string, userId: string, visibility: Visibility) {
+    static async setVisibility(produtoId: string, userId: string, visibilityInput: unknown) {
+        const visibility = normalizeVisibility(visibilityInput);
         if (!isValidVisibility(visibility)) {
-            throw new ValidationError('Visibilidade inválida (private | public | super_public)');
+            throw new ValidationError('Visibilidade inválida (private | public)');
         }
         await ResourceAuthService.assertCanManage(userId, 'produto_artesanal', produtoId);
 
@@ -161,7 +162,7 @@ export class ProdutoArtesanalService {
         });
         if (!current) throw new NotFoundError('Produto artesanal');
         if (current.visibility === visibility) {
-            return { visibility, public: visibility === 'super_public' };
+            return { visibility, public: visibility === 'public' };
         }
 
         await prisma.$transaction([
@@ -170,7 +171,7 @@ export class ProdutoArtesanalService {
                 data: { produto_artesanal_id: produtoId, visibility, public_by: userId },
             }),
         ]);
-        return { visibility, public: visibility === 'super_public' };
+        return { visibility, public: visibility === 'public' };
     }
 
     static async setPublic(produtoId: string, userId: string, isPublic: boolean) {
@@ -237,7 +238,7 @@ export class ProdutoArtesanalService {
     private static toSummary = (p: any, canShare: boolean = true) => ({
         id: p.id,
         visibility: p.visibility,
-        public: p.visibility === 'super_public',
+        public: p.visibility === 'public',
         denounced: false,
         created_by: p.created_by,
         created_at: p.created_at,

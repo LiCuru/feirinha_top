@@ -13,8 +13,9 @@ const gastoService_1 = require("../gasto/gastoService");
  * Atividade — plantio, colheita e fabricação numa entidade só.
  *
  * As três tabelas antigas (plantio / colheita / processamento) eram ~80 %
- * iguais: espécie, grupo (lente), data, descrição, visibilidade em três
- * degraus, soft-delete, imagens, comentários, denúncia, gastos. Aqui `tipo`
+ * iguais: espécie, grupo (lente), data, descrição, visibilidade em dois
+ * degraus (private | public), soft-delete, imagens, comentários, denúncia,
+ * gastos. Aqui `tipo`
  * distingue e os poucos campos por tipo são opcionais (quantidade + unidade na
  * colheita; subtipo/lote/taxa de germinação na fabricação; localização no
  * plantio). `origem_id` encadeia — colheita vem de um plantio, fabricação de
@@ -133,14 +134,29 @@ class AtividadeService {
     /**
      * Resolve os "pais" da atividade nova. Prioridade: origem → planta →
      * produto artesanal → espécie (id ou nome, search-or-create) → nada.
+     *
+     * Pertencimento (lente): a atividade herda o grupo do pai (origem ou
+     * planta) — nunca do body. O pai precisa estar na MESMA lente da
+     * requisição (`grupoLenteId`, do header x-grupo-contexto já autorizado no
+     * controller); registrar produção do grupo fora da lente dele — ou
+     * produção pessoal dentro dela — misturaria os ledgers, então é recusado
+     * com a orientação de trocar de lente. Sem pai nenhum, a atividade nasce
+     * na lente ativa.
      */
-    static async resolveParents(creatorId, input) {
+    static async resolveParents(creatorId, input, grupoLenteId) {
         const out = {
             especie_id: null,
             planta_ou_semente_id: input.planta_ou_semente_id ?? null,
             produto_artesanal_id: input.produto_artesanal_id ?? null,
             origem_id: input.origem_id ?? null,
-            grupo_id: input.grupo_id === undefined ? null : input.grupo_id,
+            grupo_id: grupoLenteId,
+        };
+        const exigirMesmaLente = (grupoDoPai, rotulo) => {
+            if ((grupoDoPai ?? null) === (grupoLenteId ?? null))
+                return;
+            throw new errorHandler_1.ValidationError(grupoDoPai
+                ? `${rotulo} é do grupo — registre a atividade na lente do grupo`
+                : `${rotulo} é pessoal — registre a atividade fora da lente do grupo`);
         };
         if (out.origem_id) {
             await resourceAuthService_1.ResourceAuthService.assertCanManage(creatorId, 'atividade', out.origem_id);
@@ -150,24 +166,30 @@ class AtividadeService {
             });
             if (!origem || origem.deleted)
                 throw new errorHandler_1.NotFoundError('Atividade de origem');
+            exigirMesmaLente(origem.grupo_id, 'A atividade de origem');
             out.especie_id = origem.especie_id;
             out.planta_ou_semente_id = out.planta_ou_semente_id ?? origem.planta_ou_semente_id;
             out.produto_artesanal_id = out.produto_artesanal_id ?? origem.produto_artesanal_id;
-            if (input.grupo_id === undefined)
-                out.grupo_id = origem.grupo_id;
+            out.grupo_id = origem.grupo_id;
         }
         if (out.planta_ou_semente_id) {
             await resourceAuthService_1.ResourceAuthService.assertCanManage(creatorId, 'planta', out.planta_ou_semente_id);
             const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
                 where: { id: out.planta_ou_semente_id },
-                select: { especie_id: true },
+                select: { especie_id: true, grupo_id: true },
             });
             if (!planta)
                 throw new errorHandler_1.NotFoundError('Planta');
+            exigirMesmaLente(planta.grupo_id, 'Esta planta');
             out.especie_id = out.especie_id ?? planta.especie_id;
+            out.grupo_id = planta.grupo_id;
         }
         if (out.produto_artesanal_id) {
             await resourceAuthService_1.ResourceAuthService.assertCanManage(creatorId, 'produto_artesanal', out.produto_artesanal_id);
+            // Produto artesanal não tem grupo — fabricação dele é sempre pessoal.
+            if (grupoLenteId && !out.origem_id && !out.planta_ou_semente_id) {
+                throw new errorHandler_1.ValidationError('Produto artesanal é pessoal — registre a fabricação fora da lente do grupo');
+            }
         }
         if (out.especie_id)
             return out;
@@ -193,11 +215,13 @@ class AtividadeService {
         return out;
     }
     // ── CRUD ──────────────────────────────────────────────────────────────────
-    static async create(creatorId, input) {
+    /** `grupoLenteId` = lente ativa (header x-grupo-contexto), já autorizada
+     *  pelo controller via resolveGrupoContexto — nunca vem do body. */
+    static async create(creatorId, input, grupoLenteId = null) {
         if (!(0, atividadeRotulo_1.isAtividadeTipo)(input.tipo))
             throw new errorHandler_1.ValidationError('tipo deve ser plantio, colheita ou fabricacao');
         const imagemIds = await this.ownImagemIds(creatorId, input);
-        const parents = await this.resolveParents(creatorId, input);
+        const parents = await this.resolveParents(creatorId, input, grupoLenteId);
         const data = this.parseDate(input.data);
         const descricao = this.normalizeDescricao(input.descricao);
         const subtipo = this.parseSubtipo(input.subtipo);
@@ -244,14 +268,16 @@ class AtividadeService {
         }
         return this.getById(atividadeId, creatorId);
     }
-    /** Lente: pessoal = só as do usuário fora de grupo; grupo = as do grupo
-     *  (qualquer membro) + as pessoais do usuário (ponte da vinculação). */
+    /** Lente: pessoal = só as do usuário fora de grupo; grupo = SÓ as do grupo
+     *  (qualquer membro). Partição estrita, igual à das finanças — a antiga
+     *  "ponte" (pessoais aparecendo na lente do grupo) misturava as produções
+     *  e deixava anúncio do grupo apontar proveniência pessoal. */
     static async listMine(usuarioId, grupoId = null, tipo = null) {
         const rows = await prismaClient_1.prisma.atividade.findMany({
             where: {
                 ...(tipo ? { tipo } : {}),
                 ...(grupoId
-                    ? { deleted: false, OR: [{ grupo_id: grupoId }, { created_by: usuarioId, grupo_id: null }] }
+                    ? { grupo_id: grupoId, deleted: false }
                     : { created_by: usuarioId, grupo_id: null, deleted: false }),
             },
             orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
@@ -261,25 +287,32 @@ class AtividadeService {
     }
     /**
      * Atividades de uma planta: as penduradas nela (qualquer tipo; herdado pela
-     * cadeia de origem ao criar) e, para o dono, as avulsas da mesma espécie
-     * sem planta (colheita extrativista, fabricação solta). Não-donos só veem
-     * o degrau super_public não denunciado.
+     * cadeia de origem ao criar) e, para quem gere, as avulsas da mesma espécie
+     * sem planta (colheita extrativista, fabricação solta). Quem não gere só vê
+     * o degrau public não denunciado. "Gerir" é o canManage do
+     * ResourceAuthService — dono OU membro com grant `producao` do grupo da
+     * planta, para a lente do grupo enxergar a produção completa dela.
      */
     static async listByPlanta(viewerId, plantaId, tipo = null) {
         await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
         const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
             where: { id: plantaId },
-            select: { especie_id: true, created_by: true },
+            select: { especie_id: true, created_by: true, grupo_id: true },
         });
         if (!planta)
             throw new errorHandler_1.NotFoundError('Planta');
-        const isOwner = planta.created_by === viewerId;
+        const isOwner = await resourceAuthService_1.ResourceAuthService.canManage(viewerId, 'planta', plantaId);
         const orClauses = [{
                 planta_ou_semente_id: plantaId,
-                ...(isOwner ? {} : { visibility: 'super_public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } }),
+                ...(isOwner ? {} : { visibility: 'public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } }),
             }];
+        // Avulsas da mesma espécie: seguem o ledger da planta — planta pessoal
+        // agrega as pessoais do próprio usuário; planta do grupo agrega as do
+        // grupo (de qualquer membro). Nunca cruzam de lente.
         if (isOwner) {
-            orClauses.push({ planta_ou_semente_id: null, especie_id: planta.especie_id, created_by: viewerId });
+            orClauses.push(planta.grupo_id
+                ? { planta_ou_semente_id: null, grupo_id: planta.grupo_id, especie_id: planta.especie_id }
+                : { planta_ou_semente_id: null, grupo_id: null, especie_id: planta.especie_id, created_by: viewerId });
         }
         const rows = await prismaClient_1.prisma.atividade.findMany({
             where: { deleted: false, ...(tipo ? { tipo } : {}), OR: orClauses },
@@ -312,7 +345,7 @@ class AtividadeService {
         const rows = await prismaClient_1.prisma.atividade.findMany({
             where: {
                 produto_artesanal_id: produtoId, deleted: false,
-                OR: [{ created_by: viewerId }, { visibility: 'super_public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } }],
+                OR: [{ created_by: viewerId }, { visibility: 'public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } }],
             },
             orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
             select: this.summarySelect,
@@ -329,7 +362,7 @@ class AtividadeService {
         return rows.map(this.toSummary);
     }
     /** Filhas de uma atividade (as colheitas de um plantio, as fabricações de
-     *  uma colheita). Visitante deslogado (viewerId null) só vê super_public. */
+     *  uma colheita). Visitante deslogado (viewerId null) só vê public. */
     static async listDerivadas(viewerId, origemId) {
         await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'atividade', origemId);
         const rows = await prismaClient_1.prisma.atividade.findMany({
@@ -337,7 +370,7 @@ class AtividadeService {
                 origem_id: origemId, deleted: false,
                 OR: [
                     ...(viewerId ? [{ created_by: viewerId }] : []),
-                    { visibility: 'super_public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } },
+                    { visibility: 'public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } },
                 ],
             },
             orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
@@ -354,12 +387,12 @@ class AtividadeService {
         });
         return rows.map(this.toSummary);
     }
-    /** Feed público — só super_public; sem as próprias, denunciadas ou apagadas. */
+    /** Feed público — só public; sem as próprias, denunciadas ou apagadas. */
     static async listPublic(viewerId, limit = 50, tipo = null) {
         const rows = await prismaClient_1.prisma.atividade.findMany({
             where: {
                 ...(tipo ? { tipo } : {}),
-                visibility: 'super_public',
+                visibility: 'public',
                 denuncias: { none: denunciaService_1.DENUNCIA_ATIVA },
                 deleted: false,
                 created_by: { not: viewerId },
@@ -470,10 +503,17 @@ class AtividadeService {
         await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'atividade', origemId);
         const origem = await prismaClient_1.prisma.atividade.findUnique({
             where: { id: origemId },
-            select: { especie_id: true, planta_ou_semente_id: true, produto_artesanal_id: true, origem_id: true },
+            select: { especie_id: true, planta_ou_semente_id: true, produto_artesanal_id: true, origem_id: true, grupo_id: true },
         });
         if (!origem)
             throw new errorHandler_1.NotFoundError('Atividade de origem');
+        // Mesma lente dos dois lados: cadeia não cruza ledger pessoal ↔ grupo.
+        const alvo = await prismaClient_1.prisma.atividade.findUnique({ where: { id: atividadeId }, select: { grupo_id: true } });
+        if ((alvo?.grupo_id ?? null) !== (origem.grupo_id ?? null)) {
+            throw new errorHandler_1.ValidationError(origem.grupo_id
+                ? 'A atividade de origem é do grupo — a cadeia não cruza para a produção pessoal'
+                : 'A atividade de origem é pessoal — a cadeia não cruza para a produção do grupo');
+        }
         // Sem ciclos: a origem não pode descender desta.
         let cursor = origem.origem_id;
         for (let depth = 0; cursor && depth < 50; depth++) {
@@ -506,21 +546,22 @@ class AtividadeService {
         await prismaClient_1.prisma.atividade.update({ where: { id: atividadeId }, data: { produto_artesanal_id: null } });
     }
     /** Muda o degrau de visibilidade e registra em atividade_public. */
-    static async setVisibility(atividadeId, userId, visibility) {
+    static async setVisibility(atividadeId, userId, visibilityInput) {
+        const visibility = (0, socialGraphService_1.normalizeVisibility)(visibilityInput);
         if (!(0, socialGraphService_1.isValidVisibility)(visibility)) {
-            throw new errorHandler_1.ValidationError('Visibilidade inválida (private | public | super_public)');
+            throw new errorHandler_1.ValidationError('Visibilidade inválida (private | public)');
         }
         await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
         const current = await prismaClient_1.prisma.atividade.findUnique({ where: { id: atividadeId }, select: { visibility: true } });
         if (!current)
             throw new errorHandler_1.NotFoundError('Atividade');
         if (current.visibility === visibility)
-            return { visibility, public: visibility === 'super_public' };
+            return { visibility, public: visibility === 'public' };
         await prismaClient_1.prisma.$transaction([
             prismaClient_1.prisma.atividade.update({ where: { id: atividadeId }, data: { visibility } }),
             prismaClient_1.prisma.atividadePublic.create({ data: { atividade_id: atividadeId, visibility, public_by: userId } }),
         ]);
-        return { visibility, public: visibility === 'super_public' };
+        return { visibility, public: visibility === 'public' };
     }
     static async setPublic(atividadeId, userId, isPublic) {
         return this.setVisibility(atividadeId, userId, (0, socialGraphService_1.visibilityFromBoolean)(isPublic));
@@ -618,7 +659,7 @@ AtividadeService.toSummary = (a) => ({
     taxa_germinacao: a.taxa_germinacao,
     descricao: a.descricao,
     visibility: a.visibility,
-    public: a.visibility === 'super_public',
+    public: a.visibility === 'public',
     denounced: (a.denuncias?.length ?? 0) > 0,
     created_by: a.created_by,
     created_at: a.created_at,

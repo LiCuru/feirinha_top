@@ -46,16 +46,28 @@ export class SocialGraphService {
     }
 }
 
-/** Allowed visibility levels for plantas, plantios, and colheitas. */
-export type Visibility = 'private' | 'public' | 'super_public';
+/**
+ * Allowed visibility levels for plantas, atividades e produtos artesanais.
+ * Dois degraus só: `private` (dono + grupo da lente + admin) e `public`
+ * (qualquer um, deslogado incluso — é o degrau que autoriza a proveniência
+ * dos anúncios do Mercado). O antigo degrau intermediário "amigos" e o
+ * `super_public` foram colapsados: amigos nunca teve uso real e `public`
+ * que não abre para o comprador não autoriza venda nenhuma.
+ */
+export type Visibility = 'private' | 'public';
 
-export const VALID_VISIBILITIES: readonly Visibility[] = ['private', 'public', 'super_public'] as const;
+export const VALID_VISIBILITIES: readonly Visibility[] = ['private', 'public'] as const;
 
 export function isValidVisibility(v: unknown): v is Visibility {
     return typeof v === 'string' && (VALID_VISIBILITIES as readonly string[]).includes(v);
 }
 
+/** Clientes antigos ainda mandam 'super_public' — hoje é sinônimo de 'public'. */
+export function normalizeVisibility(v: unknown): unknown {
+    return v === 'super_public' ? 'public' : v;
+}
+
 /** Boolean → visibility translation for the legacy setPublic API path. */
 export function visibilityFromBoolean(isPublic: boolean): Visibility {
-    return isPublic ? 'super_public' : 'private';
+    return isPublic ? 'public' : 'private';
 }

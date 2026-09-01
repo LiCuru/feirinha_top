@@ -114,13 +114,10 @@ export class EspecieProfileService {
 
     /**
      * Up to 7 random pictures contributed to this species' publicly-visible
-     * (`super_public`) plant cards — used as a recognition aid on the profile
-     * page. Skips deleted/denounced plants and deleted images. Friends-only
-     * (`public`) plants are intentionally excluded — the profile page is
-     * reachable by any authenticated user, so showing them would broaden
-     * exposure beyond the owner's chosen audience. Private plants (including
-     * the requesting user's own) are also excluded by design: only data the
-     * owner explicitly made public appears here.
+     * (`public`) plant cards — used as a recognition aid on the profile
+     * page. Skips deleted/denounced plants and deleted images. Private plants
+     * (including the requesting user's own) are excluded by design: only data
+     * the owner explicitly made public appears here.
      */
     static async getFotos(especieId: string): Promise<string[]> {
         // Kept as raw SQL: `ORDER BY random() LIMIT 7` (DB-side random sampling)
@@ -132,7 +129,7 @@ export class EspecieProfileService {
              JOIN planta_ou_semente p ON p.id = pi.planta_ou_semente_id
              JOIN imagem i ON i.id = pi.imagem_id
              WHERE p.especie_id = $1::uuid
-               AND p.visibility = 'super_public'
+               AND p.visibility = 'public'
                AND p.deleted_at IS NULL
                AND p.denounced = FALSE
                AND pi.deleted = FALSE

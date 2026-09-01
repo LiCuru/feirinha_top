@@ -694,7 +694,7 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   usuario_origem_id uuid [ref: > usuario.id]
   especie_id uuid [ref: > especie.id, note: 'Optional link to species']
   variedade_id uuid [ref: > variedade.id, note: 'Optional link to variety']
-  atividade_id uuid [ref: > atividade.id, note: 'Proveniência: a atividade (plantio/colheita/fabricação) de onde o produto veio. Vincular promove a super_public.']
+  atividade_id uuid [ref: > atividade.id, note: 'Proveniência: a atividade (plantio/colheita/fabricação) de onde o produto veio. Vincular promove a public.']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
@@ -873,7 +873,7 @@ Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed i
   especie_id uuid [not null, ref: > especie.id]
   variedade_id uuid [ref: > variedade.id]
   grupo_id uuid [ref: > grupo.id]
-  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
+  visibility varchar(20) [not null, default: 'private', note: 'private | public']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_at timestamp(3) [note: 'Set = soft-deleted (hidden but recoverable); null = active']
@@ -883,7 +883,7 @@ Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed i
 Table planta_ou_semente_public [headercolor: #e67e22, note: 'History of public visibility changes for plant/seed instances'] {
   id uuid [pk]
   planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
-  visibility varchar(20) [not null, note: 'private | public | super_public']
+  visibility varchar(20) [not null, note: 'private | public']
   public_by uuid [not null, ref: > usuario.id]
   public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
@@ -895,7 +895,7 @@ Table planta_ou_semente_public [headercolor: #e67e22, note: 'History of public v
 Table planta_visibility_proposal [headercolor: #e67e22, note: 'Multi-contributor visibility-consent proposals (LGPD / Marco Civil).'] {
   id uuid [pk]
   planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
-  proposed_visibility varchar(20) [not null, note: 'public | super_public']
+  proposed_visibility varchar(20) [not null, note: 'public']
   proposed_by uuid [not null, ref: > usuario.id]
   proposed_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   status varchar(20) [not null, default: 'pending', note: 'pending | approved | rejected | cancelled | superseded']
@@ -1025,7 +1025,7 @@ Table atividade [headercolor: #e67e22, note: 'Plantio, colheita ou fabricação 
   taxa_germinacao decimal(5,2) [note: 'Fabricação (sementes)']
   realizado_por uuid [ref: > usuario.id]
   descricao text
-  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
+  visibility varchar(20) [not null, default: 'private', note: 'private | public']
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
@@ -1036,7 +1036,7 @@ Table atividade [headercolor: #e67e22, note: 'Plantio, colheita ou fabricação 
     created_by [name: 'idx_atividade_created_by']
     origem_id [name: 'idx_atividade_origem_id']
     (planta_ou_semente_id, data, created_at) [name: 'idx_atividade_planta_active', note: 'WHERE NOT deleted']
-    created_at [name: 'idx_atividade_public_feed', note: 'WHERE super_public AND NOT deleted']
+    created_at [name: 'idx_atividade_public_feed', note: 'WHERE public AND NOT deleted']
   }
 }
 
@@ -1078,7 +1078,7 @@ Table atividade_comentario [headercolor: #34495E, note: 'Anotações datadas num
 // pattern as planta_ou_semente, but with NO species — only fabricações (atividade).
 Table produto_artesanal [headercolor: #e67e22, note: 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species — only atividades (fabricações) hang off it.'] {
   id uuid [pk]
-  visibility varchar(20) [not null, default: 'private', note: 'private | public | super_public']
+  visibility varchar(20) [not null, default: 'private', note: 'private | public']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_at timestamp(3) [note: 'Set = soft-deleted (hidden but recoverable); null = active']
@@ -1092,7 +1092,7 @@ Table produto_artesanal [headercolor: #e67e22, note: 'Handmade/artisanal product
 Table produto_artesanal_public [headercolor: #e67e22, note: 'History of visibility changes for artisanal products'] {
   id uuid [pk]
   produto_artesanal_id uuid [not null, ref: > produto_artesanal.id]
-  visibility varchar(20) [not null, note: 'private | public | super_public']
+  visibility varchar(20) [not null, note: 'private | public']
   public_by uuid [not null, ref: > usuario.id]
   public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }

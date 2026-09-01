@@ -1,0 +1,102 @@
+# deploy/vps/compose.yaml — o stack do VPS (piloto), conforme docs/PLANO_DEPLOY_VPS.md.
+#
+# Mora em /srv/feirinha/compose.yaml no servidor (o workflow deploy-vps.yml copia
+# este arquivo a cada deploy — a cópia do repo é a canônica, não edite no servidor).
+#
+# Diferenças em relação ao plano de 2026-08-17: o Postgres roda NA MESMA máquina
+# (KVM 1 da Hostinger, 4 GB — cabe com folga; banco dev ≈ 2,2 GB) em vez de
+# gerenciado, com dump diário para o R2 via backup.sh. Nada além do Caddy publica
+# porta: api, frontend e banco só existem na rede interna do compose.
+#
+# Interpolação (${...}) vem do /srv/feirinha/.env — o mesmo arquivo é o env_file
+# da API. Chaves esperadas: ver docs/DEPLOY_VPS.md.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - APP_DOMAIN=${APP_DOMAIN}
+      - API_DOMAIN=${API_DOMAIN}
+      - ACME_EMAIL=${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+      - frontend
+    logging: *logging
+
+  api:
+    image: ghcr.io/licuru/feirinha-api:${IMAGE_TAG:-latest}
+    container_name: api
+    restart: unless-stopped
+    env_file:
+      - .env
+    secrets:
+      - db-password
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "require('http').get('http://localhost:3000/health', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    logging: *logging
+
+  frontend:
+    image: ghcr.io/licuru/feirinha-frontend:${IMAGE_TAG:-latest}
+    container_name: frontend
+    restart: unless-stopped
+    logging: *logging
+
+  database:
+    image: postgres:18
+    container_name: database
+    restart: unless-stopped
+    user: postgres
+    secrets:
+      - db-password
+    environment:
+      - POSTGRES_USER=ecde_user
+      - POSTGRES_DB=ecde_db
+      - POSTGRES_PASSWORD_FILE=/run/secrets/db-password
+      - POSTGRES_HOST_AUTH_METHOD=md5
+      - POSTGRES_INITDB_ARGS=--auth-host=md5 --auth-local=md5
+    volumes:
+      - db-data:/var/lib/postgresql
+      # Só roda quando o volume está vazio (primeiro boot). Com dados reais
+      # dentro, mudança de schema chega por migração aditiva — NUNCA rebuild
+      # (ver memória do projeto e docs/DEPLOY_VPS.md).
+      - ./init/criacao_das_tabelas.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecde_user -d ecde_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:
+
+secrets:
+  db-password:
+    file: ./secrets/db-password.txt

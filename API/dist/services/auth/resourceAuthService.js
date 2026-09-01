@@ -67,10 +67,10 @@ class ResourceAuthService {
     }
     /**
      * `userId: null` = visitante deslogado (vitrine pública). Para ele só o
-     * degrau super_public abre — sem dono, sem admin, sem grupo, sem amizade —
-     * e conteúdo denunciado continua escondido. É o que permite os links de
-     * proveniência (atividade) dos anúncios, promovidos a
-     * super_public ao vincular, abrirem na área deslogada.
+     * degrau public abre — sem dono, sem admin, sem grupo — e conteúdo
+     * denunciado continua escondido. É o que permite os links de proveniência
+     * (atividade) dos anúncios, promovidos a public ao vincular, abrirem na
+     * área deslogada.
      */
     static async canViewRow(userId, row) {
         if (userId) {
@@ -86,11 +86,7 @@ class ResourceAuthService {
             return false; // denounced — hidden from non-owners
         if (userId && await socialGraphService_1.SocialGraphService.isBlocked(userId, row.created_by))
             return false;
-        if (row.visibility === 'super_public')
-            return true;
-        if (row.visibility === 'public')
-            return userId ? socialGraphService_1.SocialGraphService.isFriend(userId, row.created_by) : false;
-        return false; // private
+        return row.visibility === 'public'; // private → só as portas acima
     }
     static async canManage(userId, tipo, id) {
         const row = await RESOURCES[tipo].fetch(id);

@@ -196,10 +196,15 @@ export class AtividadeService {
         }
         if (out.produto_artesanal_id) {
             await ResourceAuthService.assertCanManage(creatorId, 'produto_artesanal', out.produto_artesanal_id);
-            // Produto artesanal não tem grupo — fabricação dele é sempre pessoal.
-            if (grupoLenteId && !out.origem_id && !out.planta_ou_semente_id) {
-                throw new ValidationError('Produto artesanal é pessoal — registre a fabricação fora da lente do grupo');
-            }
+            // Produto artesanal particiona como planta: a fabricação herda o
+            // grupo dele e exige a lente correspondente.
+            const produto = await prisma.produtoArtesanal.findUnique({
+                where: { id: out.produto_artesanal_id },
+                select: { grupo_id: true },
+            });
+            if (!produto) throw new NotFoundError('Produto artesanal');
+            exigirMesmaLente(produto.grupo_id, 'Este produto');
+            out.grupo_id = produto.grupo_id;
         }
         if (out.especie_id) return out;
 
@@ -269,7 +274,8 @@ export class AtividadeService {
         });
 
         // Horas fora da transação: GastoService valida e grava na lente certa.
-        if (horas != null) {
+        // Sob a lente do grupo as horas são ignoradas (D42: sem horas no grupo).
+        if (horas != null && !parents.grupo_id) {
             await GastoService.addHoras(creatorId, {
                 horas, atividade_id: atividadeId,
                 data_trabalho: input.data ?? null,
@@ -351,12 +357,15 @@ export class AtividadeService {
         return rows.map(this.toSummary);
     }
 
+    /** Fabricações de um produto. Quem gere (dono OU membro com grant `producao`
+     *  do grupo do produto) vê todas; quem não gere, só o degrau public. */
     static async listByProdutoArtesanal(viewerId: string, produtoId: string) {
         await ResourceAuthService.assertCanView(viewerId, 'produto_artesanal', produtoId);
+        const gere = await ResourceAuthService.canManage(viewerId, 'produto_artesanal', produtoId);
         const rows = await prisma.atividade.findMany({
             where: {
                 produto_artesanal_id: produtoId, deleted: false,
-                OR: [{ created_by: viewerId }, { visibility: 'public', denuncias: { none: DENUNCIA_ATIVA } }],
+                ...(gere ? {} : { OR: [{ created_by: viewerId }, { visibility: 'public', denuncias: { none: DENUNCIA_ATIVA } }] }),
             },
             orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
             select: this.summarySelect,

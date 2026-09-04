@@ -155,6 +155,10 @@
                                         <n-tag v-else-if="m.pending" type="warning" size="small">
                                             Convite pendente
                                         </n-tag>
+                                        <!-- D42: pessoa do grupo sem conta — está no quadro, não tem login. -->
+                                        <n-tag v-else-if="m.sem_conta" type="warning" size="small" data-test="membro-sem-conta">
+                                            Sem conta
+                                        </n-tag>
                                     </div>
                                     <n-space v-if="m.grants.length > 0" size="small" style="flex-wrap: wrap;">
                                         <n-tag
@@ -173,6 +177,10 @@
                                 </n-space>
                             </n-card>
                         </n-space>
+
+                        <!-- D42: pessoas sem conta — gestora cadastra pelo nome; vincula conta depois. -->
+                        <div class="grupo-campo-titulo">Pessoas sem conta</div>
+                        <GrupoPessoasPainel :grupo-id="grupoId" :can-manage="!!grupo.can_manage" @changed="loadMembers" />
 
                         <template v-if="grupo.can_manage">
                             <div class="grupo-campo-titulo">Conceder acesso a um usuário</div>
@@ -539,6 +547,7 @@ import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
 import AcessoTag from '../components/AcessoTag.vue'
+import GrupoPessoasPainel from '../components/GrupoPessoasPainel.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
@@ -584,6 +593,8 @@ interface Member {
   avatar_url: string | null
   is_creator: boolean
   pending?: boolean
+  /** D42: pessoa do grupo sem conta (id = grupo_pessoa.id). */
+  sem_conta?: boolean
   grants: MemberGrant[]
 }
 

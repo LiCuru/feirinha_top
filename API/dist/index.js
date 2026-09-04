@@ -69,6 +69,7 @@ const plantaVisibilityProposal_controllers_1 = require("./controllers/plantaVisi
 const atividade_controllers_1 = require("./controllers/atividade.controllers");
 const gasto_controllers_1 = require("./controllers/gasto.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
+const grupoPessoa_controllers_1 = require("./controllers/grupoPessoa.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
 // Import image controllers
@@ -372,6 +373,7 @@ const logoutAllLimiter = (0, validation_1.createUserRateLimiter)(5 * 60 * 1000, 
 const revokeSessionLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 revogações de sessão por minuto');
 // Hybrid limiters for sensitive operations (both IP and user limits)
 const deleteAccountLimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 2, 5, 'Máximo 2 tentativas de exclusão de conta por usuário a cada hora', 'Máximo 5 tentativas de exclusão de conta por IP a cada hora');
+const exportDataLimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 3, 10, 'Máximo 3 cópias dos seus dados por hora', 'Máximo 10 cópias de dados por IP a cada hora');
 const setup2FALimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 5, 10, 'Máximo 5 configurações de 2FA por usuário a cada hora', 'Máximo 10 configurações de 2FA por IP a cada hora');
 const verify2FASetupLimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 10, 20, 'Máximo 10 verificações de 2FA por usuário a cada hora', 'Máximo 20 verificações de 2FA por IP a cada hora');
 const disable2FALimiter = (0, validation_1.createHybridRateLimiter)(60 * 60 * 1000, 3, 10, 'Máximo 3 desativações de 2FA por usuário a cada hora', 'Máximo 10 desativações de 2FA por IP a cada hora');
@@ -481,6 +483,14 @@ taskRouter.get('/auth/grupos/:grupoId/members', ...A, (0, validation_1.validateP
 taskRouter.get('/auth/grupos/:grupoId/members/search', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.grantAccessBody), grupoMember_controllers_1.grantGrupoMemberAccess);
 taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoGrantParams), grupoMember_controllers_1.revokeGrupoMemberAccess);
+// Pessoas do grupo (D42): quem produz/vende pelo grupo, com ou sem conta.
+// Listar = qualquer membro; gerir = canManage (quadro de membros).
+taskRouter.get('/auth/grupos/:grupoId/pessoas', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoPessoa_controllers_1.listGrupoPessoas);
+taskRouter.post('/auth/grupos/:grupoId/pessoas', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.grupoPessoaBody), grupoPessoa_controllers_1.createGrupoPessoa);
+taskRouter.put('/auth/grupos/:grupoId/pessoas/:pessoaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoPessoaParams), (0, validation_1.validateBody)(validationPerfil_1.grupoPessoaUpdateBody), grupoPessoa_controllers_1.updateGrupoPessoa);
+taskRouter.delete('/auth/grupos/:grupoId/pessoas/:pessoaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoPessoaParams), grupoPessoa_controllers_1.deleteGrupoPessoa);
+taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/vincular', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoPessoaParams), (0, validation_1.validateBody)(validationPerfil_1.grupoPessoaVincularBody), grupoPessoa_controllers_1.vincularGrupoPessoa);
+taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/desvincular', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoPessoaParams), grupoPessoa_controllers_1.desvincularGrupoPessoa);
 // ── Plantas (Stage 1) ────────────────────────────────────────────────────────
 // LGPD-aligned: plants default to private; only owner sees them until they
 // explicitly opt in via PUT /:plantaId/public.
@@ -491,12 +501,18 @@ taskRouter.get('/auth/plantas/deleted', ...A, planta_controllers_1.listDeletedPl
 taskRouter.get('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.getPlanta);
 taskRouter.put('/auth/plantas/:plantaId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaPublicBody), planta_controllers_1.setPlantaPublic);
 taskRouter.put('/auth/plantas/:plantaId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.setPlantaVisibilityBody), planta_controllers_1.setPlantaVisibility);
+// D42: "de quem é" a planta (pessoa do grupo) — lente do grupo dono, producao/gerenciar.
+taskRouter.put('/auth/plantas/:plantaId/responsavel', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.responsavelBody), planta_controllers_1.setPlantaResponsavel);
 taskRouter.get('/auth/plantas/:plantaId/visibility-proposal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), plantaVisibilityProposal_controllers_1.getPlantaVisibilityProposal);
 taskRouter.post('/auth/plantas/:plantaId/visibility-proposal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.proposePlantaVisibilityBody), plantaVisibilityProposal_controllers_1.proposePlantaVisibility);
 taskRouter.post('/auth/plantas/:plantaId/visibility-proposal/:proposalId/vote', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaVisibilityProposalParams), (0, validation_1.validateBody)(validationPerfil_1.plantaVisibilityVoteBody), plantaVisibilityProposal_controllers_1.votePlantaVisibility);
 taskRouter.delete('/auth/plantas/:plantaId/visibility-proposal/:proposalId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaVisibilityProposalParams), plantaVisibilityProposal_controllers_1.cancelPlantaVisibilityProposal);
 taskRouter.delete('/auth/plantas/:plantaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.removePlanta);
 taskRouter.post('/auth/plantas/:plantaId/restaurar', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.restorePlanta);
+// Compartilhar com o grupo (header x-grupo-contexto = grupo alvo, grant
+// producao/gerenciar) / devolver para a conta pessoal. Só quem cadastrou.
+taskRouter.put('/auth/plantas/:plantaId/grupo', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.compartilharPlantaComGrupo);
+taskRouter.delete('/auth/plantas/:plantaId/grupo', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), planta_controllers_1.devolverPlantaDoGrupo);
 taskRouter.put('/auth/plantas/:plantaId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaNomeBody), planta_controllers_1.updatePlantaNome);
 taskRouter.put('/auth/plantas/:plantaId/descricao', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaDescricaoBody), planta_controllers_1.updatePlantaDescricao);
 taskRouter.put('/auth/plantas/:plantaId/especie', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.updatePlantaEspecieBody), planta_controllers_1.updatePlantaEspecie);
@@ -517,8 +533,11 @@ taskRouter.get('/auth/produtos-artesanais/deleted', ...A, produtoArtesanal_contr
 taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.getProdutoArtesanal);
 taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProdutoArtesanalPublicBody), produtoArtesanal_controllers_1.setProdutoArtesanalPublic);
 taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.setProdutoArtesanalVisibilityBody), produtoArtesanal_controllers_1.setProdutoArtesanalVisibility);
+taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/responsavel', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.responsavelBody), produtoArtesanal_controllers_1.setProdutoArtesanalResponsavel);
 taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.removeProdutoArtesanal);
 taskRouter.post('/auth/produtos-artesanais/:produtoArtesanalId/restaurar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.restoreProdutoArtesanal);
+taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/grupo', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.compartilharProdutoArtesanalComGrupo);
+taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId/grupo', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.devolverProdutoArtesanalDoGrupo);
 taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateProdutoArtesanalNomeBody), produtoArtesanal_controllers_1.updateProdutoArtesanalNome);
 taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/descricao', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateProdutoArtesanalDescricaoBody), produtoArtesanal_controllers_1.updateProdutoArtesanalDescricao);
 taskRouter.get('/auth/produtos-artesanais/:produtoArtesanalId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), produtoArtesanal_controllers_1.listProdutoArtesanalImagens);
@@ -666,6 +685,8 @@ taskRouter.get('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A, market
 // congelados; lote pago pelo admin financeiro; comprovante privado (proxy);
 // confirmação exclusiva do produtor. Grants checados no service.
 taskRouter.get('/auth/grupos/:grupoId/repasses/pendencias', ...A, marketplace_controllers_1.getGrupoRepassePendencias);
+// D42: "Repasses por pessoa" — por favorecido (pessoa do grupo, com ou sem conta).
+taskRouter.get('/auth/grupos/:grupoId/repasses/por-pessoa', ...A, marketplace_controllers_1.getGrupoRepassesPorPessoa);
 taskRouter.get('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.listGrupoRepasses);
 taskRouter.post('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.pagarGrupoRepasse);
 taskRouter.post('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteRepasse);
@@ -884,6 +905,10 @@ taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validatio
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
+// Cópia dos dados pessoais (LGPD art. 18 — acesso/portabilidade). Mesma guarda
+// do apagamento: sessão + dispositivo verificado + limite, porque a resposta
+// concentra tudo que sabemos sobre a pessoa.
+taskRouter.get('/auth/me/dados', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, exportDataLimiter, auth_controllers_1.exportMyData);
 // Two-Factor Authentication routes
 // Setup 2FA (requires authentication)
 taskRouter.post('/auth/2fa/setup', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, setup2FALimiter, auth_controllers_1.setup2FA);
@@ -1017,7 +1042,11 @@ taskRouter.post('/imagens', sessionAuth_1.authenticateSession, threatDetection_1
 // Create an image row from a YouTube link (no file upload). Returns the same
 // { imagem } shape so callers reuse the existing attach-by-imagem_id flow.
 taskRouter.post('/imagens/video', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, uploadImageLimiter, imagens_controllers_1.createVideoImagem);
-taskRouter.get('/imagens/user/:userId', (0, validation_1.validateParams)(validation_1.userIdSchema), threatDetection_1.monitorThreats, imagens_controllers_1.getImagensByUserId);
+// Só o próprio dono lista as próprias imagens: o controller compara o :userId
+// com o do token. Sem authenticateSession esta rota devolvia, sem login, as
+// keys de bucket privado (comprovantes de Pix, documentos de identidade) de
+// qualquer usuário — ver docs/SCAN_SEGURANCA_PRE_GRUPO.md (A2).
+taskRouter.get('/imagens/user/:userId', sessionAuth_1.authenticateSession, (0, validation_1.validateParams)(validation_1.userIdSchema), threatDetection_1.monitorThreats, imagens_controllers_1.getImagensByUserId);
 taskRouter.delete('/imagens/:id', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, deleteImageLimiter, (0, validation_1.validateParams)(validation_1.uuidSchema), imagens_controllers_1.deleteImagem);
 /* DISABLED - CEP routes need to be refactored for new Endereco schema
 // CEP became 'endereco' in database with new structure:

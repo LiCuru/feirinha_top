@@ -646,6 +646,7 @@ class CompraService {
                         aprovado_em: true,
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
+                        responsavel_pessoa_id: true,
                         enviavel_correios: true,
                         peso_gramas: true,
                         altura_cm: true,
@@ -700,7 +701,7 @@ class CompraService {
         }
         const destino = await freteService_1.FreteService.destinoDoComprador(userId, input.endereco_id);
         const frete = await freteService_1.FreteService.resolverEscolha(tipo.produto.usuario_vendedor_id, tipo.produto.grupo_vendedor_id, [freteService_1.FreteService.itemAvaliado({ id: tipo.id, quantidade, titulo, produto: tipo.produto })], destino, metodo);
-        const split = await this.computeSplit([{ sellerId: tipo.produto.usuario_vendedor_id, subtotal }], tipo.produto.grupo_vendedor_id, frete?.valor ?? 0);
+        const split = await this.computeSplit([{ sellerId: tipo.produto.usuario_vendedor_id, pessoaId: tipo.produto.responsavel_pessoa_id, subtotal }], tipo.produto.grupo_vendedor_id, frete?.valor ?? 0);
         const { charge, psp, pix_key } = await this.criarCobrancaPix(split, tipo.produto.grupo_vendedor_id, `Feirinha: ${titulo}`);
         // Snapshot do emitente esperado (perfil/documento/UF da venda).
         const emitente = await fiscalService_1.FiscalService.snapshotEmitente(tipo.produto.usuario_vendedor_id, tipo.produto.grupo_vendedor_id);
@@ -812,18 +813,39 @@ class CompraService {
      * Callers try to attach it to the charge and fall back to 'ledger'.
      */
     static async computeSplit(produtoresInput, grupoId = null, freteValor = 0) {
-        // Merge de entradas do mesmo produtor (dois itens dele na mesma compra).
+        // D42: o quinhão é da PESSOA responsável do anúncio quando há uma
+        // (com ou sem conta); sem responsável vale quem publicou. Merge por
+        // favorecido (dois itens da mesma pessoa na mesma compra).
         const porProdutor = new Map();
         for (const p of produtoresInput) {
-            porProdutor.set(p.sellerId, (porProdutor.get(p.sellerId) ?? 0) + p.subtotal);
+            const pessoaId = grupoId ? (p.pessoaId ?? null) : null;
+            const key = pessoaId ? `p:${pessoaId}` : `u:${p.sellerId ?? ''}`;
+            const cur = porProdutor.get(key) ?? { sellerId: p.sellerId, pessoaId, subtotal: 0 };
+            cur.subtotal += p.subtotal;
+            porProdutor.set(key, cur);
         }
-        const entradas = [...porProdutor.entries()].map(([sellerId, sub]) => ({
-            sellerId,
-            subtotal: Math.round(sub * 100) / 100,
-        }));
+        const pessoaIds = [...porProdutor.values()].map((e) => e.pessoaId).filter((x) => !!x);
+        const pessoas = pessoaIds.length
+            ? await prismaClient_1.prisma.grupoPessoa.findMany({
+                where: { id: { in: pessoaIds } },
+                select: { id: true, nome: true, pix_key: true, usuario_id: true, usuario: { select: { pix_key: true, efi_conta: true, cpf: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } } },
+            })
+            : [];
+        const pessoaById = new Map(pessoas.map((p) => [p.id, p]));
+        const entradas = [...porProdutor.values()].map((e) => {
+            const pessoa = e.pessoaId ? pessoaById.get(e.pessoaId) ?? null : null;
+            return {
+                // Com pessoa, o "id" (conta) é a conta VINCULADA à pessoa — nunca
+                // quem publicou; sem conta fica null e o repasse é por pessoa_id.
+                sellerId: pessoa ? pessoa.usuario_id : e.sellerId,
+                pessoaId: pessoa ? pessoa.id : null,
+                pessoa,
+                subtotal: Math.round(e.subtotal * 100) / 100,
+            };
+        });
         const subtotal = Math.round(entradas.reduce((s, e) => s + e.subtotal, 0) * 100) / 100;
-        const [vendedores, grupo] = await Promise.all([
-            Promise.all(entradas.map((e) => e.sellerId
+        const [vendedoresConta, grupo] = await Promise.all([
+            Promise.all(entradas.map((e) => e.sellerId && !e.pessoa
                 ? prismaClient_1.prisma.usuario.findUnique({
                     where: { id: e.sellerId },
                     select: { pix_key: true, efi_conta: true, cpf: true },
@@ -845,9 +867,21 @@ class CompraService {
                 })
                 : Promise.resolve(null),
         ]);
+        // Chave/conta de cada favorecido: da pessoa (a própria chave, senão a
+        // da conta vinculada) ou da conta de quem publicou.
+        const vendedores = entradas.map((e, i) => e.pessoa
+            ? {
+                pix_key: e.pessoa.pix_key ?? e.pessoa.usuario?.pix_key ?? null,
+                efi_conta: e.pessoa.usuario?.efi_conta ?? null,
+                cpf: e.pessoa.usuario?.cpf ?? null,
+            }
+            : vendedoresConta[i]);
         const exigirPix = process.env.MARKETPLACE_EXIGIR_PIX_VENDEDOR !== 'false';
+        // Venda do GRUPO: o dinheiro entra na conta do grupo e o repasse ao
+        // produtor é interno (D42) — a chave dele não bloqueia a venda. Venda
+        // pessoal: quem vende precisa de onde receber.
         for (let i = 0; i < entradas.length; i++) {
-            if (exigirPix && entradas[i].sellerId && !vendedores[i]?.pix_key) {
+            if (exigirPix && !grupoId && entradas[i].sellerId && !vendedores[i]?.pix_key) {
                 throw new errorHandler_1.ValidationError('Um dos vendedores ainda não configurou o recebimento (chave Pix). Avise-o para completar o cadastro.');
             }
         }
@@ -930,6 +964,10 @@ class CompraService {
                     : null,
                 produtores: entradas.map((e, i) => ({
                     id: e.sellerId,
+                    // D42: pessoa do grupo favorecida (com ou sem conta) + nome
+                    // congelado, para o repasse saber a quem pagar mesmo sem conta.
+                    pessoa_id: e.pessoaId,
+                    nome: e.pessoa ? (e.pessoa.usuario?.usuario_nomes?.[0]?.nome ?? e.pessoa.nome) : null,
                     pix_key: vendedores[i]?.pix_key ?? null,
                     subtotal: e.subtotal,
                     amount: produtor_amounts[i],
@@ -1051,6 +1089,7 @@ class CompraService {
                         aprovado_em: true,
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
+                        responsavel_pessoa_id: true,
                         enviavel_correios: true,
                         peso_gramas: true,
                         altura_cm: true,
@@ -1124,6 +1163,7 @@ class CompraService {
             // compra de grupo pode haver vários; em compra pessoal, um só.
             const produtores = itens.map((i) => ({
                 sellerId: i.tipo.produto.usuario_vendedor_id,
+                pessoaId: i.tipo.produto.responsavel_pessoa_id,
                 subtotal: Math.round(i.preco * i.quantidade * 100) / 100,
             }));
             // usuario_vendedor_id da compra: o produtor quando é um só; NULL
@@ -1862,8 +1902,10 @@ class CompraService {
             for (const id of await grupoAuthService_1.GrupoAuthService.usuariosComGrant(c.grupo_comprador_id, 'compras', 'gerenciar'))
                 alvos.add(id);
         }
+        // Compra em nome de grupo: o aviso é sobre a compra do grupo — rotula
+        // todos os destinatários (inclusive quem clicou) com o grupo.
         for (const alvo of alvos)
-            await this.notify(alvo, actorId, tipo, titulo, corpo, compraId);
+            await this.notify(alvo, actorId, tipo, titulo, corpo, compraId, c.grupo_comprador_id ?? null);
     }
     /**
      * Linhas do CSV fiscal do operador (plano B.5): uma por pedido pago no
@@ -2274,7 +2316,7 @@ class CompraService {
         const notaLimpa = nota?.trim() || null;
         const rotulo = motivo ? CANCELAMENTO_ROTULO[motivo] : null;
         const notaEvento = [rotulo, notaLimpa].filter(Boolean).join(' — ') || null;
-        const c = await prismaClient_1.prisma.compra.findUnique({ where: { id }, select: { usuario_comprador_id: true, usuario_vendedor_id: true } });
+        const c = await prismaClient_1.prisma.compra.findUnique({ where: { id }, select: { usuario_comprador_id: true, usuario_vendedor_id: true, grupo_comprador_id: true } });
         if (!c)
             throw new errorHandler_1.NotFoundError('Pedido');
         await prismaClient_1.prisma.$transaction(async (tx) => {
@@ -2302,7 +2344,7 @@ class CompraService {
             await notificacaoService_1.NotificacaoService.emit({
                 usuarioId: c.usuario_comprador_id, tipo: 'pedido_cancelado', titulo: 'Pedido cancelado',
                 corpo: `Pedido cancelado automaticamente.${porque} Se ainda quiser, faça um pedido novo.`,
-                refTipo: 'compra', refId: id, createdBy: null,
+                refTipo: 'compra', refId: id, createdBy: null, grupoId: c.grupo_comprador_id ?? null,
             });
             await this.notifySellers(id, c.usuario_vendedor_id, c.usuario_comprador_id, 'pedido_cancelado', 'Pedido cancelado', `Pedido cancelado automaticamente.${porque}`);
         }
@@ -2777,11 +2819,11 @@ class CompraService {
         });
         return this.refund(compraId, userId, imagemId);
     }
-    static async notify(recipientId, actorId, tipo, titulo, corpo, compraId) {
+    static async notify(recipientId, actorId, tipo, titulo, corpo, compraId, grupoId = null) {
         if (!recipientId)
             return;
         await notificacaoService_1.NotificacaoService.emit({
-            usuarioId: recipientId, tipo, titulo, corpo, refTipo: 'compra', refId: compraId, createdBy: actorId,
+            usuarioId: recipientId, tipo, titulo, corpo, refTipo: 'compra', refId: compraId, createdBy: actorId, grupoId,
         });
     }
     /**
@@ -2875,9 +2917,13 @@ class CompraService {
     /** Notifica o(s) vendedor(es) do pedido — o vendedor de registro, ou todos
      *  os produtores dos itens numa compra de grupo multi-produtor. */
     static async notifySellers(compraId, vendedorId, actorId, tipo, titulo, corpo) {
+        // Venda grupo-branded (grupo_vendedor_id set): o aviso é sobre a venda
+        // do grupo — rotula os destinatários com o grupo. Venda pessoal = null.
+        const c = await prismaClient_1.prisma.compra.findUnique({ where: { id: compraId }, select: { grupo_vendedor_id: true } });
+        const grupoId = c?.grupo_vendedor_id ?? null;
         const alvos = vendedorId ? [vendedorId] : await this.produtoresDaCompra(compraId);
         for (const alvo of alvos) {
-            await this.notify(alvo, actorId, tipo, titulo, corpo, compraId);
+            await this.notify(alvo, actorId, tipo, titulo, corpo, compraId, grupoId);
         }
     }
     /**
@@ -2976,7 +3022,12 @@ class CompraService {
         const valor = compraTotais?.total_amount != null
             ? `R$ ${Number(compraTotais.total_amount).toFixed(2).replace('.', ',')}`
             : 'Pagamento';
-        await this.notifySellers(compraId, c.usuario_vendedor_id, userId, 'comprovante_recebido', 'Comprovante recebido', `${valor} de ${quem} — comprovante anexado. Confira o extrato e confirme em Vendas feitas.`);
+        await this.notifySellers(compraId, c.usuario_vendedor_id, userId, 
+        // Mesmo rótulo do chip de status em Vendas feitas ("Comprovante
+        // enviado"): o aviso diz o que ACONTECEU — o comprador mandou o
+        // comprovante — e nunca cobra nota fiscal (quem não tem CNPJ não
+        // emite; a nota, quando exigida, aparece no próprio pedido).
+        'comprovante_recebido', 'Comprovante enviado', `${valor} de ${quem} — comprovante anexado. Confira o extrato e confirme em Vendas feitas.`);
         return this.getById(compraId, userId);
     }
     /**
@@ -3001,7 +3052,7 @@ class CompraService {
                 },
             },
             select: {
-                id: true, usuario_vendedor_id: true,
+                id: true, usuario_vendedor_id: true, grupo_vendedor_id: true,
                 pagamento: { select: { comprovantes: { select: { rejeitado_em: true }, orderBy: { enviado_em: 'desc' }, take: 1 } } },
             },
         });
@@ -3030,6 +3081,7 @@ class CompraService {
                     corpo: 'Há um comprovante esperando conferência — confira o extrato e dê a baixa em Vendas feitas.',
                     refTipo: 'compra',
                     refId: c.id,
+                    grupoId: c.grupo_vendedor_id ?? null,
                 });
             }
             enviados++;
@@ -3277,7 +3329,7 @@ class CompraService {
             return false;
         const compra = await prismaClient_1.prisma.compra.findUnique({
             where: { id: compraId },
-            select: { usuario_vendedor_id: true, usuario_comprador_id: true },
+            select: { usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true },
         });
         const compradorId = compra?.usuario_comprador_id ?? '';
         // Dois avisos, um por lado, com TIPOS distintos — o tipo decide o
@@ -3287,7 +3339,11 @@ class CompraService {
         // Antes o aviso do vendedor saía como 'pedido_pago', e quando a mesma
         // pessoa compra e vende (ou é produtora num pedido de grupo) ela lia
         // "você recebeu um pagamento" no lugar de "seu pagamento foi confirmado".
-        await this.notifySellers(compraId, compra?.usuario_vendedor_id, compradorId, 'pagamento_recebido', 'Pagamento recebido', 'Você recebeu um pagamento PIX de um pedido.');
+        // Baixa MANUAL: o ator é quem conferiu o comprovante — e essa pessoa
+        // não recebe "Pagamento recebido" sobre o próprio toque (create()
+        // descarta auto-notificação); os demais produtores do pedido recebem.
+        // Webhook: ator = comprador, para o aviso chegar a todo vendedor.
+        await this.notifySellers(compraId, compra?.usuario_vendedor_id, atorId ?? compradorId, 'pagamento_recebido', 'Pagamento recebido', 'Você recebeu um pagamento PIX de um pedido.');
         // Webhook/simulado: ator é o SISTEMA (createdBy null) — passar o próprio
         // comprador como autor faria o create() descartar o aviso como
         // auto-notificação.
@@ -3297,7 +3353,7 @@ class CompraService {
                 corpo: atorId
                     ? 'O vendedor confirmou o recebimento do seu Pix — pedido em andamento.'
                     : 'Seu pagamento Pix foi confirmado — pedido em andamento.',
-                refTipo: 'compra', refId: compraId, createdBy: atorId,
+                refTipo: 'compra', refId: compraId, createdBy: atorId, grupoId: compra?.grupo_comprador_id ?? null,
             });
         }
         return true;

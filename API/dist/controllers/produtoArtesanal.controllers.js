@@ -1,11 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removeProdutoArtesanalImagem = exports.setProdutoArtesanalImagemPrincipal = exports.addProdutoArtesanalImagem = exports.listProdutoArtesanalImagens = exports.updateProdutoArtesanalDescricao = exports.updateProdutoArtesanalNome = exports.restoreProdutoArtesanal = exports.removeProdutoArtesanal = exports.setProdutoArtesanalVisibility = exports.setProdutoArtesanalPublic = exports.getProdutoArtesanal = exports.listDeletedProdutosArtesanais = exports.listPublicProdutosArtesanais = exports.listMyProdutosArtesanais = exports.createProdutoArtesanal = void 0;
+exports.removeProdutoArtesanalImagem = exports.setProdutoArtesanalImagemPrincipal = exports.addProdutoArtesanalImagem = exports.listProdutoArtesanalImagens = exports.updateProdutoArtesanalDescricao = exports.updateProdutoArtesanalNome = exports.setProdutoArtesanalResponsavel = exports.restoreProdutoArtesanal = exports.removeProdutoArtesanal = exports.setProdutoArtesanalVisibility = exports.setProdutoArtesanalPublic = exports.getProdutoArtesanal = exports.listDeletedProdutosArtesanais = exports.listPublicProdutosArtesanais = exports.devolverProdutoArtesanalDoGrupo = exports.compartilharProdutoArtesanalComGrupo = exports.listMyProdutosArtesanais = exports.createProdutoArtesanal = void 0;
 const produtoArtesanalService_1 = require("../services/produtoArtesanal/produtoArtesanalService");
 const produtoArtesanalNomeService_1 = require("../services/produtoArtesanal/produtoArtesanalNomeService");
 const produtoArtesanalDescricaoService_1 = require("../services/produtoArtesanal/produtoArtesanalDescricaoService");
 const produtoArtesanalImagemService_1 = require("../services/produtoArtesanal/produtoArtesanalImagemService");
 const errorHandler_1 = require("../middleware/errorHandler");
+const grupoContexto_1 = require("../middleware/grupoContexto");
+const grupoPessoaService_1 = require("../services/grupo/grupoPessoaService");
+const producaoGrupoService_1 = require("../services/producao/producaoGrupoService");
 require("../middleware/sessionAuth");
 const requireAuth = (req, res) => {
     if (!req.user) {
@@ -21,7 +24,12 @@ const createProdutoArtesanal = async (req, res) => {
         if (!userId)
             return;
         const { nome, descricao, imagem_id, imagem_ids } = req.body ?? {};
+        // Lente: sob o grupo o produto nasce do grupo (grant producao/gerenciar);
+        // o pertencimento vem SÓ do header autorizado, nunca do body.
+        const contextoGrupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'gerenciar');
         const produto = await produtoArtesanalService_1.ProdutoArtesanalService.create(userId, {
+            grupo_id: contextoGrupoId,
+            responsavel_pessoa_id: await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(contextoGrupoId, req.body?.responsavel_pessoa_id),
             nome,
             descricao: typeof descricao === 'string' ? descricao : null,
             imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
@@ -34,18 +42,50 @@ const createProdutoArtesanal = async (req, res) => {
     }
 };
 exports.createProdutoArtesanal = createProdutoArtesanal;
+// Lente: com x-grupo-contexto lista os produtos do grupo (grant `producao`);
+// sem, só os pessoais — partição estrita, igual às plantas.
 const listMyProdutosArtesanais = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await produtoArtesanalService_1.ProdutoArtesanalService.listMine(userId));
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'visualizar');
+        res.json(grupoId ? await produtoArtesanalService_1.ProdutoArtesanalService.listForGrupo(grupoId) : await produtoArtesanalService_1.ProdutoArtesanalService.listMine(userId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
 exports.listMyProdutosArtesanais = listMyProdutosArtesanais;
+const compartilharProdutoArtesanalComGrupo = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'gerenciar');
+        if (!grupoId) {
+            res.status(400).json({ error: 'Escolha o grupo com que compartilhar' });
+            return;
+        }
+        res.json(await producaoGrupoService_1.ProducaoGrupoService.compartilhar('produto_artesanal', req.params.produtoArtesanalId, userId, grupoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.compartilharProdutoArtesanalComGrupo = compartilharProdutoArtesanalComGrupo;
+const devolverProdutoArtesanalDoGrupo = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await producaoGrupoService_1.ProducaoGrupoService.devolver('produto_artesanal', req.params.produtoArtesanalId, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.devolverProdutoArtesanalDoGrupo = devolverProdutoArtesanalDoGrupo;
 const listPublicProdutosArtesanais = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -63,7 +103,8 @@ const listDeletedProdutosArtesanais = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        res.json(await produtoArtesanalService_1.ProdutoArtesanalService.listDeleted(userId));
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'gerenciar');
+        res.json(await produtoArtesanalService_1.ProdutoArtesanalService.listDeleted(userId, grupoId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -133,6 +174,20 @@ const restoreProdutoArtesanal = async (req, res) => {
 };
 exports.restoreProdutoArtesanal = restoreProdutoArtesanal;
 // ── Sub-resources ────────────────────────────────────────────────────────────
+/** D42: PUT /produtos-artesanais/:id/responsavel — troca "de quem é" (lente do grupo dono). */
+const setProdutoArtesanalResponsavel = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const grupoLente = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'gerenciar');
+        res.json(await produtoArtesanalService_1.ProdutoArtesanalService.setResponsavel(req.params.produtoArtesanalId, userId, grupoLente, req.body?.responsavel_pessoa_id ?? null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.setProdutoArtesanalResponsavel = setProdutoArtesanalResponsavel;
 const updateProdutoArtesanalNome = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

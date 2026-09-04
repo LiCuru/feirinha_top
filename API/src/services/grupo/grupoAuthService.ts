@@ -15,7 +15,7 @@ import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
  */
 export class GrupoAuthService {
     /** Resolve a funcionalidade+acesso name pair to their row ids. */
-    private static async resolvePair(
+    static async resolvePair(
         funcionalidade: string,
         acesso: string,
     ): Promise<{ funcionalidadeId: string; acessoId: string } | null> {

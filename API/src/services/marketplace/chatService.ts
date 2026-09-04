@@ -235,7 +235,20 @@ export class ChatService {
             return m;
         });
 
-        const recipientId = conv.usuario_comprador_id === userId ? conv.usuario_vendedor_id : conv.usuario_comprador_id;
+        const recipientEhComprador = conv.usuario_comprador_id !== userId;
+        const recipientId = recipientEhComprador ? conv.usuario_comprador_id : conv.usuario_vendedor_id;
+
+        // Lente de quem recebe: num chat de pedido, o lado do destinatário pode
+        // ser um grupo (compra em nome de grupo / venda grupo-branded). Carimba
+        // o grupo desse lado para o sino rotular e o toque abrir na lente certa.
+        let grupoId: string | null = null;
+        if (conv.compra_id) {
+            const c = await prisma.compra.findUnique({
+                where: { id: conv.compra_id },
+                select: { grupo_comprador_id: true, grupo_vendedor_id: true },
+            });
+            grupoId = (recipientEhComprador ? c?.grupo_comprador_id : c?.grupo_vendedor_id) ?? null;
+        }
 
         // Offline durability — also emits realtime 'notificacao' to bump the bell.
         await NotificacaoService.emit({
@@ -247,6 +260,7 @@ export class ChatService {
             refId: conv.id,
             dados: { compra_id: conv.compra_id },
             createdBy: userId,
+            grupoId,
         });
 
         // Live chat update. Wrapped because bus errors must not break the send.

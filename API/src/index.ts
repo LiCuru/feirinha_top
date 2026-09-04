@@ -25,7 +25,7 @@ import {
 } from './controllers/usuarios.controllers';
 
 // Import authentication controllers
-import { register, login, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
+import { register, login, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
 import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, updateRecebimento, updateEntrega, setAvatar } from './controllers/userProfile.controllers';
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
@@ -50,6 +50,7 @@ import {
     avaliarFreteBody, updateEntregaBody, pagarRepasseBody, confirmarComprovanteAssinaturaBody, recusarComprovanteAssinaturaBody, comprovanteAssinaturaIdParams,
     solicitarDevolucaoBody,
     grupoGrantParams, grantAccessBody,
+    grupoPessoaParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody,
     plantaIdParams, plantaImagemParams,
     createPlantaBody, updatePlantaNomeBody, updatePlantaDescricaoBody,
     updatePlantaEspecieBody, updatePlantaVariedadeBody,
@@ -81,14 +82,16 @@ import {
     createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
     setPlantaPublic, setPlantaVisibility, removePlanta,
     listDeletedPlantas, restorePlanta,
-    updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie, updatePlantaVariedade,
+    compartilharPlantaComGrupo, devolverPlantaDoGrupo,
+    updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie, updatePlantaVariedade, setPlantaResponsavel,
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
 import {
     createProdutoArtesanal, listMyProdutosArtesanais, listPublicProdutosArtesanais,
     listDeletedProdutosArtesanais, getProdutoArtesanal,
     setProdutoArtesanalPublic, setProdutoArtesanalVisibility, removeProdutoArtesanal, restoreProdutoArtesanal,
-    updateProdutoArtesanalNome, updateProdutoArtesanalDescricao,
+    compartilharProdutoArtesanalComGrupo, devolverProdutoArtesanalDoGrupo,
+    updateProdutoArtesanalNome, updateProdutoArtesanalDescricao, setProdutoArtesanalResponsavel,
     listProdutoArtesanalImagens, addProdutoArtesanalImagem, setProdutoArtesanalImagemPrincipal, removeProdutoArtesanalImagem,
 } from './controllers/produtoArtesanal.controllers';
 import {
@@ -122,7 +125,7 @@ import {
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao, reactivateGrupoVendedorAutorizacao,
-    getGrupoRepassePendencias, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
+    getGrupoRepassePendencias, getGrupoRepassesPorPessoa, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
     confirmarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao,
     avaliarFrete,
@@ -169,6 +172,10 @@ import {
     listMyGrupoConvites, acceptGrupoConvite, declineGrupoConvite, leaveGrupo, getGrupoPermissoesCatalogo,
     pedirAcessoGrupo, listPedidosAcessoGrupo,
 } from './controllers/grupoMember.controllers';
+import {
+    listGrupoPessoas, createGrupoPessoa, updateGrupoPessoa, deleteGrupoPessoa,
+    vincularGrupoPessoa, desvincularGrupoPessoa,
+} from './controllers/grupoPessoa.controllers';
 
 // Import 2FA specific controllers
 import { request2FARecovery, verify2FARecovery, get2FARecoveryStatus } from './controllers/twoFactor.controllers';
@@ -572,6 +579,7 @@ const revokeSessionLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 re
 
 // Hybrid limiters for sensitive operations (both IP and user limits)
 const deleteAccountLimiter = createHybridRateLimiter(60 * 60 * 1000, 2, 5, 'Máximo 2 tentativas de exclusão de conta por usuário a cada hora', 'Máximo 5 tentativas de exclusão de conta por IP a cada hora');
+const exportDataLimiter = createHybridRateLimiter(60 * 60 * 1000, 3, 10, 'Máximo 3 cópias dos seus dados por hora', 'Máximo 10 cópias de dados por IP a cada hora');
 const setup2FALimiter = createHybridRateLimiter(60 * 60 * 1000, 5, 10, 'Máximo 5 configurações de 2FA por usuário a cada hora', 'Máximo 10 configurações de 2FA por IP a cada hora');
 const verify2FASetupLimiter = createHybridRateLimiter(60 * 60 * 1000, 10, 20, 'Máximo 10 verificações de 2FA por usuário a cada hora', 'Máximo 20 verificações de 2FA por IP a cada hora');
 const disable2FALimiter = createHybridRateLimiter(60 * 60 * 1000, 3, 10, 'Máximo 3 desativações de 2FA por usuário a cada hora', 'Máximo 10 desativações de 2FA por IP a cada hora');
@@ -741,6 +749,14 @@ taskRouter.get('/auth/grupos/:grupoId/members',                             ...A
 taskRouter.get('/auth/grupos/:grupoId/members/search',                      ...A, validateParams(grupoIdParams),    searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);
 taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId',                  ...A, validateParams(grupoGrantParams), revokeGrupoMemberAccess);
+// Pessoas do grupo (D42): quem produz/vende pelo grupo, com ou sem conta.
+// Listar = qualquer membro; gerir = canManage (quadro de membros).
+taskRouter.get('/auth/grupos/:grupoId/pessoas',                             ...A, validateParams(grupoIdParams),    listGrupoPessoas);
+taskRouter.post('/auth/grupos/:grupoId/pessoas',                            ...A, validateParams(grupoIdParams),    validateBody(grupoPessoaBody), createGrupoPessoa);
+taskRouter.put('/auth/grupos/:grupoId/pessoas/:pessoaId',                   ...A, validateParams(grupoPessoaParams), validateBody(grupoPessoaUpdateBody), updateGrupoPessoa);
+taskRouter.delete('/auth/grupos/:grupoId/pessoas/:pessoaId',                ...A, validateParams(grupoPessoaParams), deleteGrupoPessoa);
+taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/vincular',         ...A, validateParams(grupoPessoaParams), validateBody(grupoPessoaVincularBody), vincularGrupoPessoa);
+taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/desvincular',      ...A, validateParams(grupoPessoaParams), desvincularGrupoPessoa);
 
 // ── Plantas (Stage 1) ────────────────────────────────────────────────────────
 // LGPD-aligned: plants default to private; only owner sees them until they
@@ -752,12 +768,18 @@ taskRouter.get   ('/auth/plantas/deleted',                      ...A,           
 taskRouter.get   ('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     getPlanta);
 taskRouter.put   ('/auth/plantas/:plantaId/public',             ...A, validateParams(plantaIdParams),     validateBody(setPlantaPublicBody),    setPlantaPublic);
 taskRouter.put   ('/auth/plantas/:plantaId/visibility',         ...A, validateParams(plantaIdParams),     validateBody(setPlantaVisibilityBody), setPlantaVisibility);
+// D42: "de quem é" a planta (pessoa do grupo) — lente do grupo dono, producao/gerenciar.
+taskRouter.put   ('/auth/plantas/:plantaId/responsavel',        ...A, validateParams(plantaIdParams),     validateBody(responsavelBody),         setPlantaResponsavel);
 taskRouter.get   ('/auth/plantas/:plantaId/visibility-proposal', ...A, validateParams(plantaIdParams),                                              getPlantaVisibilityProposal);
 taskRouter.post  ('/auth/plantas/:plantaId/visibility-proposal', ...A, validateParams(plantaIdParams),     validateBody(proposePlantaVisibilityBody), proposePlantaVisibility);
 taskRouter.post  ('/auth/plantas/:plantaId/visibility-proposal/:proposalId/vote', ...A, validateParams(plantaVisibilityProposalParams), validateBody(plantaVisibilityVoteBody), votePlantaVisibility);
 taskRouter.delete('/auth/plantas/:plantaId/visibility-proposal/:proposalId',      ...A, validateParams(plantaVisibilityProposalParams),                                       cancelPlantaVisibilityProposal);
 taskRouter.delete('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     removePlanta);
 taskRouter.post  ('/auth/plantas/:plantaId/restaurar',          ...A, validateParams(plantaIdParams),                                     restorePlanta);
+// Compartilhar com o grupo (header x-grupo-contexto = grupo alvo, grant
+// producao/gerenciar) / devolver para a conta pessoal. Só quem cadastrou.
+taskRouter.put   ('/auth/plantas/:plantaId/grupo',              ...A, validateParams(plantaIdParams),                                     compartilharPlantaComGrupo);
+taskRouter.delete('/auth/plantas/:plantaId/grupo',              ...A, validateParams(plantaIdParams),                                     devolverPlantaDoGrupo);
 
 taskRouter.put   ('/auth/plantas/:plantaId/nome',               ...A, validateParams(plantaIdParams),     validateBody(updatePlantaNomeBody),      updatePlantaNome);
 taskRouter.put   ('/auth/plantas/:plantaId/descricao',          ...A, validateParams(plantaIdParams),     validateBody(updatePlantaDescricaoBody), updatePlantaDescricao);
@@ -782,8 +804,11 @@ taskRouter.get   ('/auth/produtos-artesanais/deleted',                  ...A,   
 taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId',      ...A, validateParams(produtoArtesanalIdParams),                                       getProdutoArtesanal);
 taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/public',     ...A, validateParams(produtoArtesanalIdParams), validateBody(setProdutoArtesanalPublicBody),     setProdutoArtesanalPublic);
 taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/visibility', ...A, validateParams(produtoArtesanalIdParams), validateBody(setProdutoArtesanalVisibilityBody), setProdutoArtesanalVisibility);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/responsavel', ...A, validateParams(produtoArtesanalIdParams), validateBody(responsavelBody),                  setProdutoArtesanalResponsavel);
 taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId',      ...A, validateParams(produtoArtesanalIdParams),                                       removeProdutoArtesanal);
 taskRouter.post  ('/auth/produtos-artesanais/:produtoArtesanalId/restaurar',  ...A, validateParams(produtoArtesanalIdParams),                                 restoreProdutoArtesanal);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/grupo',      ...A, validateParams(produtoArtesanalIdParams),                                 compartilharProdutoArtesanalComGrupo);
+taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId/grupo',      ...A, validateParams(produtoArtesanalIdParams),                                 devolverProdutoArtesanalDoGrupo);
 taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/nome',       ...A, validateParams(produtoArtesanalIdParams), validateBody(updateProdutoArtesanalNomeBody),      updateProdutoArtesanalNome);
 taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/descricao',  ...A, validateParams(produtoArtesanalIdParams), validateBody(updateProdutoArtesanalDescricaoBody), updateProdutoArtesanalDescricao);
 taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId/imagens',                              ...A, validateParams(produtoArtesanalIdParams),                                    listProdutoArtesanalImagens);
@@ -944,6 +969,8 @@ taskRouter.get   ('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A,    
 // congelados; lote pago pelo admin financeiro; comprovante privado (proxy);
 // confirmação exclusiva do produtor. Grants checados no service.
 taskRouter.get   ('/auth/grupos/:grupoId/repasses/pendencias', ...A,                                     getGrupoRepassePendencias);
+// D42: "Repasses por pessoa" — por favorecido (pessoa do grupo, com ou sem conta).
+taskRouter.get   ('/auth/grupos/:grupoId/repasses/por-pessoa', ...A,                                     getGrupoRepassesPorPessoa);
 taskRouter.get   ('/auth/grupos/:grupoId/repasses',            ...A,                                     listGrupoRepasses);
 taskRouter.post  ('/auth/grupos/:grupoId/repasses',            ...A,                                     pagarGrupoRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarComprovanteRepasse);
@@ -1198,6 +1225,16 @@ taskRouter.delete('/auth/me',
     detectThreats,
     deleteAccountLimiter,
     deleteMyAccount
+);
+// Cópia dos dados pessoais (LGPD art. 18 — acesso/portabilidade). Mesma guarda
+// do apagamento: sessão + dispositivo verificado + limite, porque a resposta
+// concentra tudo que sabemos sobre a pessoa.
+taskRouter.get('/auth/me/dados',
+    authenticateSession,
+    verifyDevice,
+    detectThreats,
+    exportDataLimiter,
+    exportMyData
 );
 
 // Two-Factor Authentication routes
@@ -1467,7 +1504,12 @@ taskRouter.post('/imagens/video',
     uploadImageLimiter,
     createVideoImagem
 );
+// Só o próprio dono lista as próprias imagens: o controller compara o :userId
+// com o do token. Sem authenticateSession esta rota devolvia, sem login, as
+// keys de bucket privado (comprovantes de Pix, documentos de identidade) de
+// qualquer usuário — ver docs/SCAN_SEGURANCA_PRE_GRUPO.md (A2).
 taskRouter.get('/imagens/user/:userId',
+    authenticateSession,
     validateParams(userIdSchema),
     monitorThreats,
     getImagensByUserId

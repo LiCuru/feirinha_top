@@ -29,7 +29,8 @@ describe('Chat → push a cada mensagem', () => {
         await new Promise((r) => setTimeout(r, 50));
         const chamadas = push.mock.calls.filter((c) => c[0] === b.id && (c[1] as any).tipo === 'nova_mensagem');
         expect(chamadas).toHaveLength(1);
-        expect((chamadas[0][1] as any).url).toBe(`/mercado?conversaId=${conv.id}`);
+        // Chat direto (sem pedido) é pessoal → o deep-link carimba a lente pessoal.
+        expect((chamadas[0][1] as any).url).toBe(`/mercado?conversaId=${conv.id}&lente=eu`);
         expect((chamadas[0][1] as any).corpo).toBe('Oi, ainda tem tomate?');
         expect(push.mock.calls.some((c) => c[0] === a.id)).toBe(false);
         // O sino também recebeu (durabilidade offline).

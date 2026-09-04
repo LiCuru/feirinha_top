@@ -4,6 +4,7 @@ import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { getDeviceInfo, clearDeviceInfoCache, api } from '../utils/api'
 import { setGrupoContexto } from './GrupoContexto'
 import { identifyUser, resetUser } from '../posthog'
+import { renovarPushSeAtivo } from '../utils/push'
 
 export interface User {
   id: number;
@@ -202,6 +203,12 @@ export const useAuthStore = defineStore('auth', () => {
         requiresPasswordChange.value = false;
         localStorage.setItem('sessionToken', data.sessionToken);
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
+        // Push já autorizado neste aparelho: a assinatura passa a seguir a
+        // conta que acabou de entrar. Sem isto, num celular compartilhado
+        // (ou ao trocar de conta) o endpoint ficava com o dono anterior e o
+        // push do usuário atual ia para um endpoint velho — o App só
+        // renova no boot, não no login. Melhor esforço, sem pedir permissão.
+        void renovarPushSeAtivo();
         return { success: true, requiresPasswordChange: false };
       }
 
@@ -632,6 +639,8 @@ export const useAuthStore = defineStore('auth', () => {
     hasRevisorBotanicoAccess.value = pendingHasRevisorBotanicoAccess.value;
     hasFinanceiroAccess.value = pendingHasFinanceiroAccess.value;
     localStorage.setItem('sessionToken', pendingSessionToken.value);
+    // Mesmo motivo do login direto: a assinatura de push segue a conta atual.
+    void renovarPushSeAtivo();
     pendingSessionToken.value = null;
     pendingUser.value = null;
     pendingIsAdmin.value = false;

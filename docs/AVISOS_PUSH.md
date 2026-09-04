@@ -18,10 +18,36 @@ propósito — só o que pede ação com o app fechado:
 | `pedido_pago` | comprador | o pedido em Compras feitas (`/mercado?compra=<id>`) |
 | `baixa_lembrete` | vendedor | Vendas feitas (`/mercado?aba=vendas`) |
 
-Adicionar um tipo ao push = uma linha no mapa `PUSH_URLS` do
-`notificacaoService.ts`. O critério para entrar lá: *a notificação muda o
-que a pessoa faz agora?* Engajamento não entra — dia parado soa parado, e é
-isso que mantém o som confiável.
+Adicionar um tipo ao push = uma linha na whitelist `PUSH_TIPOS` do
+`notificacaoService.ts` (o destino do toque vem de `urlDe`, o mesmo do sino
+— ver "Lente e destino" abaixo). O critério para entrar lá: *a notificação
+muda o que a pessoa faz agora?* Engajamento não entra — dia parado soa
+parado, e é isso que mantém o som confiável.
+
+## Lente e destino (sino e push abrem a mesma tela, no mesmo contexto)
+
+A lente (você mesmo × um grupo) decide o header `x-grupo-contexto` de TODA
+requisição — um pedido do grupo "não existe" na lente pessoal, e vice-versa.
+Por isso o toque não pode abrir o link na lente em que o aparelho estava.
+Desde 2026-09-02, a API resolve para **cada** notificação (`destinosDe` em
+`notificacaoService.ts`):
+
+- `lente`: `eu` ou o id do grupo em cuja lente o destino existe. Vem de
+  `dados.grupo` quando o emissor passou `grupoId`; quando não passou (avisos
+  anteriores ao carimbo), é deduzida pela referência — pedido → grupo do
+  LADO de quem recebe (comprador ou vendedor), conversa → pelo pedido dela,
+  anúncio → grupo vendedor, lote de repasse/autorização → grupo da linha.
+  Exceção: convite de grupo é para a pessoa (ainda não está no grupo) e fica
+  na lente pessoal.
+- `url`: a rota que o clique abre, sem a lente. Para pedidos, o LADO decide
+  a aba — o mesmo `pedido_cancelado` abre Compras feitas para o comprador e
+  Vendas feitas para o vendedor.
+
+O sino (`NotificacoesIcon.vue`) só faz `abrirNaLente(url, lente)`: mesma
+lente → `router.push`; outra → navega com `?lente=` e recarrega. O push
+recebe `url` já com `?lente=` carimbado. Nos dois casos é o `router.ts` que
+aplica a lente ANTES de montar a tela (`aplicarLente`) e remove o parâmetro
+da URL, para um F5 ou link copiado não forçarem a lente para sempre.
 
 ## As regras de desenho (as que não são código)
 
@@ -60,7 +86,7 @@ isso que mantém o som confiável.
    silêncio (endpoints rotacionam).
 2. **Emissão** — TODA notificação já passa por `NotificacaoService.create`
    (sino + SSE). O push é a terceira perna do mesmo funil: se o tipo está
-   no `PUSH_URLS`, o `PushService` envia para todos os aparelhos do
+   em `PUSH_TIPOS`, o `PushService` envia para todos os aparelhos do
    destinatário. Melhor esforço por construção: falha de push é logada e
    NUNCA quebra o fluxo que a disparou (o upload do comprovante não pode
    falhar porque o FCM espirrou).

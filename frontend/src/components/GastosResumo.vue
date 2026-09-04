@@ -358,7 +358,7 @@
                 <!-- Rankear pelo R$/h derivado (saldo ÷ horas trabalhadas) —
                      linha própria abaixo de Gastos/Saldo/Ganhos. Linhas sem
                      horas registradas não têm R$/h e vão pro fim da lista. -->
-                <div class="ordenar-valor-hora">
+                <div v-if="!grupoContexto" class="ordenar-valor-hora">
                     <n-button
                         size="small"
                         :type="ordenarPor === 'valor_hora' ? 'primary' : 'default'"
@@ -483,7 +483,7 @@
                              é derivado — saldo do produto ÷ horas — e responde
                              "quanto rende a hora nesse produto". Fica FORA das
                              barras e dos totais. -->
-                        <div v-if="e.horas" class="especie-horas" data-test="especie-horas">
+                        <div v-if="!grupoContexto && e.horas" class="especie-horas" data-test="especie-horas">
                             <span>⏱ {{ fmtHoras(e.horas) }} trabalhadas</span>
                             <span class="especie-horas-sep">·</span>
                             <strong :class="(e.valor_hora ?? 0) < 0 ? 'val-gasto' : 'val-earn'">{{ brl(e.valor_hora ?? 0) }}/h</strong>
@@ -535,6 +535,14 @@
                                                     </div>
                                                 </div>
                                                 <div v-if="it.descricao" class="proc-item-descricao">{{ it.descricao }}</div>
+                                                <div v-if="grupoContexto && it.creator" class="cadastrado-por" data-test="cadastrado-por">
+                                                    <span>Cadastrado por</span>
+                                                    <UserChip :user="it.creator" />
+                                                    <span v-if="it.created_at">· {{ fmtDateTime(it.created_at) }}</span>
+                                                </div>
+                                                <div v-if="grupoContexto && it.responsavel" class="cadastrado-por" data-test="responsavel-tag">
+                                                    <span>De</span><strong>{{ it.responsavel.nome }}</strong>
+                                                </div>
                                                 <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar este gasto" @click="abrirEditarGasto(p, it)">
                                                         <template #icon>
@@ -620,6 +628,14 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
+                                                <div v-if="grupoContexto && a.creator" class="cadastrado-por" data-test="cadastrado-por">
+                                                    <span>Cadastrado por</span>
+                                                    <UserChip :user="a.creator" />
+                                                    <span v-if="a.created_at">· {{ fmtDateTime(a.created_at) }}</span>
+                                                </div>
+                                                <div v-if="grupoContexto && a.responsavel" class="cadastrado-por" data-test="responsavel-tag">
+                                                    <span>De</span><strong>{{ a.responsavel.nome }}</strong>
+                                                </div>
                                                 <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar este lançamento" @click="abrirEditarAtividade(a)">
                                                         <template #icon>
@@ -639,7 +655,7 @@
                                          drawers de gasto/venda: badge + rótulo no header,
                                          total no header-extra, registros no corpo. -->
                                     <n-collapse-item
-                                        v-if="e.registros_horas?.length"
+                                        v-if="!grupoContexto && e.registros_horas?.length"
                                         key="horas"
                                         name="horas"
                                     >
@@ -665,6 +681,11 @@
                                                         data-test="horas-atividade"
                                                     >{{ rotuloAtividade(h.atividade) }}</router-link>
                                                     <span v-if="h.data_trabalho" class="proc-item-data">{{ fmtDate(h.data_trabalho) }}</span>
+                                                    <span v-if="grupoContexto && h.creator" class="cadastrado-por" data-test="cadastrado-por">
+                                                        <span>Registradas por</span>
+                                                        <UserChip :user="h.creator" />
+                                                        <span v-if="h.created_at">· {{ fmtDateTime(h.created_at) }}</span>
+                                                    </span>
                                                 </span>
                                                 <span v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar horas" @click="abrirEditarHoras(e, h)">
@@ -699,7 +720,7 @@
                                             <span>+ gasto</span>
                                         </span>
                                     </n-button>
-                                    <n-button size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
+                                    <n-button v-if="!grupoContexto" size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
                                             <span>+ hr trabalhada</span>
@@ -826,6 +847,14 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
+                                                <div v-if="grupoContexto && a.creator" class="cadastrado-por" data-test="cadastrado-por">
+                                                    <span>Cadastrado por</span>
+                                                    <UserChip :user="a.creator" />
+                                                    <span v-if="a.created_at">· {{ fmtDateTime(a.created_at) }}</span>
+                                                </div>
+                                                <div v-if="grupoContexto && a.responsavel" class="cadastrado-por" data-test="responsavel-tag">
+                                                    <span>De</span><strong>{{ a.responsavel.nome }}</strong>
+                                                </div>
                                                 <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar este lançamento" @click="abrirEditarAtividade(a)">
                                                         <template #icon>
@@ -878,9 +907,9 @@
         <!-- Menu inferior. Lente pessoal: os três cadastros do antigo botão
              "+ Atividade econômica" — cada um abre o MESMO modal, já no tipo.
              Lente de grupo: a alternância Nossas/Minhas (idioma do
-             RepassesGrupo) + os cadastros que a lente permite (produto não tem
-             eixo de grupo; espécie exige producao/gerenciar; ambos exigem o
-             financeiro/gerenciar que o botão antigo exigia). -->
+             RepassesGrupo) + os cadastros que a lente permite (produto e
+             espécie nascem do grupo e exigem producao/gerenciar; todos exigem
+             o financeiro/gerenciar que o botão antigo exigia). -->
         <Teleport v-if="grupoContexto || podeGerenciar('financeiro')" to="#app-bottom-slot">
             <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
                 <template v-if="grupoContexto">
@@ -897,6 +926,10 @@
                             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4Z"/></svg>
                         </n-icon>
                         <span>Minhas finanças</span>
+                    </button>
+                    <button v-if="modo === 'grupo' && podeGerenciar('financeiro') && podeGerenciar('producao')" class="bottom-action-btn" @click="abrirNovaAtividade('produto')">
+                        <n-icon :size="20"><span class="produto-artesanal-icon" /></n-icon>
+                        <span>+ produto</span>
                     </button>
                     <button v-if="modo === 'grupo' && podeGerenciar('financeiro')" class="bottom-action-btn" @click="abrirNovaAtividade('avulsa')">
                         <n-icon :size="20">
@@ -1047,9 +1080,9 @@
 
                 <!-- O tipo (planta / produto / atividade avulsa) é escolhido no
                      menu inferior — cada botão abre este modal já na cara certa.
-                     Os gates de lente vivem nos botões da barra: planta exige
-                     `producao / gerenciar` no grupo; produto não tem eixo de
-                     grupo, então só existe na lente pessoal. -->
+                     Os gates de lente vivem nos botões da barra: planta e
+                     produto exigem `producao / gerenciar` no grupo (o
+                     pertencimento vem do header da lente, nunca do body). -->
 
                 <!-- ── Planta: espécie (busca no catálogo) + apelido opcional ── -->
                 <template v-if="novaAtividadeTipo === 'planta'">
@@ -1095,7 +1128,7 @@
                         maxlength="2000"
                     />
                     <div class="nova-producao-dica">
-                        Fotos e atividades: em <a href="#" @click.prevent="irParaProducao">Minha produção</a>.
+                        Fotos e atividades: em <a href="#" @click.prevent="irParaProducao">{{ grupoContexto ? 'Nossa produção' : 'Minha produção' }}</a>.
                     </div>
                     <n-space justify="space-around" class="modal-acoes">
                         <n-button :disabled="criandoProducao" @click="showNovaAtividade = false">Cancelar</n-button>
@@ -1198,6 +1231,7 @@
                     placeholder="Data"
                     style="width: 100%;"
                 />
+                <ResponsavelSelect v-model="atividadeForm.responsavelPessoaId" :disabled="salvandoAtividade" />
                 <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoAtividade" @click="showAtividadeModal = false">Cancelar</n-button>
                     <n-button
@@ -1316,6 +1350,7 @@
                         ? 'Atividade — plantio/colheita/fabricação (escolha ou digite uma nova)'
                         : 'Fabricação (escolha ou digite uma nova)'"
                 />
+                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc" />
                 <n-input
                     v-model:value="lancForm.titulo"
                     placeholder="Título do gasto (ex.: adubo, ferramenta, frete)"
@@ -1433,6 +1468,7 @@
                         maxlength="255"
                     />
                 </label>
+                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc" />
                 <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoLanc" @click="showNovoGanho = false">Cancelar</n-button>
                     <n-button
@@ -1479,6 +1515,7 @@
                     placeholder="Data"
                     style="width: 100%;"
                 />
+                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc" />
                 <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoLanc" @click="showNovoGanho = false">Cancelar</n-button>
                     <n-button
@@ -1661,13 +1698,18 @@ import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import AcessoTag from './AcessoTag.vue'
+import UserChip from './UserChip.vue'
+import ResponsavelSelect from './ResponsavelSelect.vue'
 import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import TituloSticky from './TituloSticky.vue'
 import InputDecimalMascara from './InputDecimalMascara.vue'
 import InputHorasMinutos from './InputHorasMinutos.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
-interface GastoItem { id: string; nome: string; valor: number; descricao: string | null; data_gasto: string | null }
+/** Quem cadastrou — a lente de grupo mostra a tag "Cadastrado por" em cada item. */
+interface CadastroPor { id: string; username_slug: string | null; nome: string | null }
+interface ResponsavelRef { id: string; nome: string; sem_conta: boolean }
+interface GastoItem { id: string; nome: string; valor: number; descricao: string | null; data_gasto: string | null; created_at?: string; creator?: CadastroPor | null; responsavel?: ResponsavelRef | null }
 interface PorProcesso {
     /** 'atividade' (plantio/colheita/fabricação — ver atividade_tipo) ou 'planta'. */
     tipo: 'atividade' | 'planta'
@@ -1693,7 +1735,7 @@ interface PorEspecie {
     produto_row_id?: string | null
     /** Row thumbnail: the produto's photo, or a planta of the species. */
     imagem_url?: string | null
-    /** Row photos (produto's, or across the viewer's plantas of the species). */
+    /** Row photos: production (plantas of the species / produto artesanal) followed by the sold listings' photos. */
     imagens?: string[]
     total: number
     count: number
@@ -1718,6 +1760,8 @@ interface HorasRegistro {
     data_trabalho: string | null
     atividade_id?: string | null
     atividade?: HorasAtividade | null
+    created_at?: string
+    creator?: CadastroPor | null
 }
 interface AtividadeManual {
     id: string
@@ -1736,6 +1780,9 @@ interface AtividadeManual {
     processo_data: string | null
     valor: number
     data_atividade: string | null
+    created_at?: string
+    creator?: CadastroPor | null
+    responsavel?: ResponsavelRef | null
     /** Venda manual (registrada pelo "+ Ganho" do card): unidades e preço
      *  unitário — valor = quantidade × valor_unitario. Nulos nos demais. */
     quantidade?: number | null
@@ -1947,6 +1994,10 @@ function onDateChange() {
 
 const brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 function brl(n: number): string { return brlFmt.format(Number(n) || 0) }
+/** Timestamp real (created_at) → "dd/mm/aa hh:mm" no fuso local. */
+function fmtDateTime(d: string): string {
+    return new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
 function fmtDate(d: string): string {
     // Calendar dates (@db.Date) arrive as "YYYY-MM-DD" or UTC midnight
     // ("…T00:00:00.000Z"); new Date(d) would shift them to the previous day
@@ -2213,7 +2264,7 @@ async function criarPlanta() {
         novaPlantaEspecieId.value = null
         novaPlantaNome.value = ''
         novaAtividadeFotos.value = []
-        message.success('Planta cadastrada — ela já aparece aqui e em Minha produção.')
+        message.success(`Planta cadastrada — ela já aparece aqui e em ${grupoContexto.value ? 'Nossa' : 'Minha'} produção.`)
         emit('producao-criada', 'planta')
         await load()
     } catch {
@@ -2241,7 +2292,7 @@ async function criarProdutoArtesanal() {
         novoProdutoNome.value = ''
         novoProdutoDescricao.value = ''
         novaAtividadeFotos.value = []
-        message.success('Produto cadastrado — ele já aparece aqui e em Minha produção.')
+        message.success(`Produto cadastrado — ele já aparece aqui e em ${grupoContexto.value ? 'Nossa' : 'Minha'} produção.`)
         emit('producao-criada', 'produto')
         await load()
     } catch {
@@ -2349,8 +2400,8 @@ async function criarAtividade() {
 const showAtividadeModal = ref(false)
 const salvandoAtividade = ref(false)
 useBackButtonClose(showAtividadeModal)
-const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null; fotos: { id: string; url: string }[]; quantidade: number | null; valorUnitario: number | null }>(
-    { tipo: 'gasto', nome: null, valor: null, data: null, editId: null, fotos: [], quantidade: null, valorUnitario: null },
+const atividadeForm = ref<{ tipo: 'gasto' | 'ganho'; nome: string | null; valor: number | null; data: number | null; editId: string | null; fotos: { id: string; url: string }[]; quantidade: number | null; valorUnitario: number | null; responsavelPessoaId?: string | null }>(
+    { tipo: 'gasto', nome: null, valor: null, data: null, editId: null, fotos: [], quantidade: null, valorUnitario: null, responsavelPessoaId: null },
 )
 /** Editing a venda manual: the form edits units × price, valor is derived. */
 const editandoVenda = computed(() => atividadeForm.value.tipo === 'ganho' && atividadeForm.value.quantidade != null)
@@ -2367,6 +2418,7 @@ function abrirEditarAtividade(a: AtividadeManual) {
         fotos: [...(a.imagens ?? [])],
         quantidade: a.quantidade ?? null,
         valorUnitario: a.valor_unitario ?? null,
+        responsavelPessoaId: a.responsavel?.id ?? null,
     }
     showAtividadeModal.value = true
 }
@@ -2453,7 +2505,9 @@ const lancForm = ref<{
     /** Venda (ganho no card de produto/planta): unidades × preço unitário. */
     quantidade: number | null
     valorUnitario: number | null
-}>({ tipo: 'gasto', contexto: 'categoria', especieId: null, produtoArtesanalId: null, categoria: null, alvo: null, titulo: null, valor: null, data: null, quantidade: null, valorUnitario: null })
+    /** D42: de quem é o lançamento (pessoa do grupo); só sob a lente. */
+    responsavelPessoaId?: string | null
+}>({ tipo: 'gasto', contexto: 'categoria', especieId: null, produtoArtesanalId: null, categoria: null, alvo: null, titulo: null, valor: null, data: null, quantidade: null, valorUnitario: null, responsavelPessoaId: null })
 /** Whether the open ganho modal is the venda form (product/plant card). */
 const ehVenda = computed(() => lancForm.value.contexto === 'grupo' && lancForm.value.tipo === 'ganho')
 /** Total of the venda form — lives in lancForm.valor, kept in sync by vendaCampo. */
@@ -2486,6 +2540,7 @@ function abrirLancamentoGrupo(e: PorEspecie, tipo: 'gasto' | 'ganho') {
         especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id,
         categoria: null, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
         quantidade: tipo === 'ganho' ? 1 : null, valorUnitario: null,
+        responsavelPessoaId: null,
     }
     lancAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
     ;(tipo === 'gasto' ? showNovoGasto : showNovoGanho).value = true
@@ -2638,6 +2693,8 @@ async function salvarLancamento() {
     const venda = ehVenda.value
     if (venda ? !vendaTotal.value : (!titulo || !f.valor)) return
     salvandoLanc.value = true
+    // D42: "de quem é" só existe sob a lente; fora dela o campo nem vai.
+    const resp = grupoContexto.value ? { responsavel_pessoa_id: f.responsavelPessoaId ?? null } : {}
     try {
         let ok: boolean
         if (venda) {
@@ -2652,6 +2709,7 @@ async function salvarLancamento() {
                 data_atividade: f.data ? localISO(f.data) : null,
                 especie_id: f.especieId,
                 produto_artesanal_id: f.produtoArtesanalId,
+                ...resp,
             }))
         } else if (f.contexto === 'categoria') {
             ok = await respostaOk(await api.post('/auth/gastos/atividades', {
@@ -2661,6 +2719,7 @@ async function salvarLancamento() {
                 processo_rotulo: f.alvo?.trim() || null,
                 valor: f.valor,
                 data_atividade: f.data ? localISO(f.data) : null,
+                ...resp,
             }))
         } else {
             // Resolve the alvo: an existing 'tipo:id' option, a typed-new
@@ -2690,6 +2749,7 @@ async function salvarLancamento() {
                     nome: titulo,
                     valor: f.valor,
                     data_gasto: f.data ? localISO(f.data) : null,
+                    ...resp,
                 }))
             } else {
                 const body: Record<string, unknown> = {
@@ -2699,6 +2759,7 @@ async function salvarLancamento() {
                     data_atividade: f.data ? localISO(f.data) : null,
                     especie_id: f.especieId,
                     produto_artesanal_id: f.produtoArtesanalId,
+                    ...resp,
                 }
                 if (alvoTipo && alvoId) body[`${alvoTipo}_id`] = alvoId
                 ok = await respostaOk(await api.post('/auth/gastos/atividades', body))
@@ -2723,7 +2784,8 @@ function detalheLabel(e: PorEspecie): string {
     if (e.vendas.length) parts.push(`${e.vendas.length} ${e.vendas.length === 1 ? 'venda' : 'vendas'}`)
     const n = e.atividades?.length ?? 0
     if (n) parts.push(`${n} ${n === 1 ? 'lançamento' : 'lançamentos'}`)
-    const h = e.registros_horas?.length ?? 0
+    // Lente de grupo: sem horas (D42).
+    const h = grupoContexto.value ? 0 : (e.registros_horas?.length ?? 0)
     if (h) parts.push(`${h} ${h === 1 ? 'registro de horas' : 'registros de horas'}`)
     return parts.join(' · ')
 }
@@ -2744,6 +2806,8 @@ async function salvarAtividade() {
             quantidade: venda ? f.quantidade : null,
             valor_unitario: venda ? f.valorUnitario : null,
             data_atividade: f.data ? localISO(f.data) : null,
+            // D42: null limpa (volta a 'do grupo'); só sob a lente.
+            ...(grupoContexto.value ? { responsavel_pessoa_id: f.responsavelPessoaId ?? null } : {}),
         })
         if (!(await respostaOk(res))) return
         message.success('Lançamento atualizado')
@@ -3311,6 +3375,9 @@ onMounted(load)
 .bottom-action-btn:active { background-color: rgba(255, 255, 255, 0.1); }
 .bottom-action-btn.active { color: #7fe7c4; }
 .bottom-action-btn.active::before { background-color: #7fe7c4; }
+/* Lente de grupo: cinco botões com rótulos de duas linhas — 20px a mais
+   para o texto não encostar no ícone. */
+.bottom-action-bar.lens-grupo { height: 84px; }
 .bottom-action-bar.lens-grupo .bottom-action-btn.active { color: #e8a24a; }
 .bottom-action-bar.lens-grupo .bottom-action-btn.active::before { background-color: #e8a24a; }
 .frete-nota {
@@ -3749,6 +3816,18 @@ onMounted(load)
     justify-content: space-between;
     gap: 12px;
     padding: 1px 0;
+}
+/* Lente de grupo: quem cadastrou o item e quando — a mesma tag dos cards
+   de planta/produto em Nossa produção. */
+.cadastrado-por {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    opacity: 0.85;
+    margin: 2px 0;
 }
 .proc-itens {
     display: flex;

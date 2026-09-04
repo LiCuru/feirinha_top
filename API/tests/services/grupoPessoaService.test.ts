@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { prisma } from '../../src/prismaClient';
+import { GrupoService } from '../../src/services/grupo/grupoService';
+import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
+import { GrupoPessoaService } from '../../src/services/grupo/grupoPessoaService';
+
+/**
+ * Pessoas do grupo (D42): a gestora cadastra quem produz/vende pelo grupo
+ * pelo nome; conta é opcional. Membros com conta ganham linha vinculada ao
+ * listar. Nada aqui confere permissão.
+ */
+const EMAIL = (label: string) => `test-pessoa-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
+
+async function makeUser(label: string, nome: string): Promise<string> {
+    const u = await prisma.usuario.create({ data: { email: EMAIL(label), email_validado: true } });
+    await prisma.usuarioNome.create({ data: { usuario_id: u.id, nome } });
+    return u.id;
+}
+
+async function grant(granterId: string, grupoId: string, targetUserId: string, funcionalidade: string, acesso: string) {
+    const [f, a] = await Promise.all([
+        prisma.funcionalidade.findFirst({ where: { funcionalidade }, select: { id: true } }),
+        prisma.acesso.findFirst({ where: { acesso }, select: { id: true } }),
+    ]);
+    const created = await GrupoMemberService.grantAccess({ granterId, grupoId, targetUserId, funcionalidadeId: f!.id, acessoId: a!.id });
+    if (created.pending) await GrupoMemberService.acceptInvite(targetUserId, grupoId);
+}
+
+describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
+    let gestoraId: string;
+    let membroId: string;
+    let estranhoId: string;
+    let semGrupoId: string;
+    let grupoId: string;
+    let outroGrupoId: string;
+
+    beforeAll(async () => {
+        gestoraId = await makeUser('gestora', 'Maria Gestora');
+        membroId = await makeUser('membro', 'Joana Membro');
+        estranhoId = await makeUser('estranho', 'Estevão');
+        semGrupoId = await makeUser('semgrupo', 'Cida Sem Conta Ainda');
+        grupoId = (await GrupoService.create(gestoraId, { nome: 'Associação Pessoas' })).id;
+        outroGrupoId = (await GrupoService.create(estranhoId, { nome: 'Outro Grupo' })).id;
+        await grant(gestoraId, grupoId, membroId, 'producao', 'visualizar');
+    });
+
+    afterAll(async () => {
+        const ids = [gestoraId, membroId, estranhoId, semGrupoId];
+        await prisma.grupoPessoa.deleteMany({ where: { grupo_id: { in: [grupoId, outroGrupoId] } } }).catch(() => {});
+        await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } }).catch(() => {});
+        await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: { in: [grupoId, outroGrupoId] } } }).catch(() => {});
+        await prisma.grupoNome.deleteMany({ where: { grupo_id: { in: [grupoId, outroGrupoId] } } }).catch(() => {});
+        await prisma.grupo.deleteMany({ where: { id: { in: [grupoId, outroGrupoId] } } }).catch(() => {});
+        await prisma.usuarioNome.deleteMany({ where: { usuario_id: { in: ids } } }).catch(() => {});
+        await prisma.usuario.deleteMany({ where: { id: { in: ids } } }).catch(() => {});
+    });
+
+    it('listar cria (uma vez) a linha vinculada do criador e de cada membro aceito', async () => {
+        const antes = await GrupoPessoaService.listar(grupoId, membroId);
+        const comConta = antes.filter((p) => !p.sem_conta);
+        expect(comConta.map((p) => p.usuario_id).sort()).toEqual([gestoraId, membroId].sort());
+        expect(comConta.find((p) => p.usuario_id === gestoraId)?.nome).toBe('Maria Gestora');
+        // Idempotente.
+        const depois = await GrupoPessoaService.listar(grupoId, gestoraId);
+        expect(depois.filter((p) => !p.sem_conta).length).toBe(2);
+        // pix_key só para quem gerencia/financeiro: membro sem financeiro não vê a chave.
+        expect('pix_key' in antes[0]!).toBe(false);
+        expect('pix_key' in depois[0]!).toBe(true);
+    });
+
+    it('estranho não lista', async () => {
+        await expect(GrupoPessoaService.listar(grupoId, estranhoId)).rejects.toThrow();
+    });
+
+    it('gestora cria pessoa sem conta; membro comum não', async () => {
+        const cida = await GrupoPessoaService.criar(grupoId, gestoraId, { nome: '  Dona Cida ', pix_key: 'cida@pix' });
+        expect(cida.sem_conta).toBe(true);
+        expect(cida.nome).toBe('Dona Cida');
+        expect(cida.pix_key).toBe('cida@pix');
+        await expect(GrupoPessoaService.criar(grupoId, membroId, { nome: 'Fulana' })).rejects.toThrow();
+        await expect(GrupoPessoaService.criar(grupoId, gestoraId, { nome: 'X' })).rejects.toThrow(/Nome/);
+    });
+
+    it('roster (listMembers) mostra a pessoa sem conta para todo membro, sem e-mail; página pública não', async () => {
+        const roster = await GrupoMemberService.listMembers(membroId, grupoId);
+        const cida = roster.find((m) => m.sem_conta);
+        expect(cida).toBeDefined();
+        expect(cida!.nome).toBe('Dona Cida');
+        expect(cida!.email).toBe('');
+        expect(cida!.grants).toEqual([]);
+        expect(cida!.username_slug).toBeNull();
+        const publicos = await (GrupoService as any).membrosPublicos(grupoId);
+        expect(publicos.some((m: any) => m.nome === 'Dona Cida')).toBe(false);
+    });
+
+    it('atualizar e remover; remover exige pessoa sem conta', async () => {
+        const lista = await GrupoPessoaService.listar(grupoId, gestoraId);
+        const cida = lista.find((p) => p.sem_conta)!;
+        const up = await GrupoPessoaService.atualizar(grupoId, gestoraId, cida.id, { nome: 'Cida Silva', pix_key: '' });
+        expect(up.nome).toBe('Cida Silva');
+        expect(up.pix_key).toBeNull();
+        const daGestora = lista.find((p) => p.usuario_id === gestoraId)!;
+        await expect(GrupoPessoaService.remover(grupoId, gestoraId, daGestora.id)).rejects.toThrow(/conta vinculada/);
+        // Pessoa de outro grupo não é alcançável por este.
+        const outra = await GrupoPessoaService.criar(outroGrupoId, estranhoId, { nome: 'Pessoa do Outro' });
+        await expect(GrupoPessoaService.atualizar(grupoId, gestoraId, outra.id, { nome: 'Sequestro' })).rejects.toThrow();
+    });
+
+    it('vincular conta: abre convite quando não é membro; unicidade conta-por-grupo; desvincular preserva o nome', async () => {
+        const lista = await GrupoPessoaService.listar(grupoId, gestoraId);
+        const cida = lista.find((p) => p.sem_conta)!;
+        // Conta já pessoa do grupo (membro) não pode ser vinculada de novo.
+        await expect(GrupoPessoaService.vincular(grupoId, gestoraId, cida.id, membroId)).rejects.toThrow(/já é uma pessoa/);
+        const vinc = await GrupoPessoaService.vincular(grupoId, gestoraId, cida.id, semGrupoId);
+        expect(vinc.sem_conta).toBe(false);
+        expect(vinc.usuario_id).toBe(semGrupoId);
+        // Nome exibido passa a ser o da conta.
+        expect(vinc.nome).toBe('Cida Sem Conta Ainda');
+        // Convite producao/visualizar pendente para a conta.
+        const convites = await GrupoMemberService.listMyInvites(semGrupoId);
+        expect(convites.some((c) => c.grupo_id === grupoId)).toBe(true);
+        // Vinculada, some do roster como sem-conta.
+        const roster = await GrupoMemberService.listMembers(gestoraId, grupoId);
+        expect(roster.some((m) => m.sem_conta)).toBe(false);
+        const des = await GrupoPessoaService.desvincular(grupoId, gestoraId, cida.id);
+        expect(des.sem_conta).toBe(true);
+        expect(des.nome).toBe('Cida Sem Conta Ainda');
+    });
+
+    it('helpers de responsável: pessoa do grupo passa; de outro grupo, removida ou sem lente falham', async () => {
+        const lista = await GrupoPessoaService.listar(grupoId, gestoraId);
+        const cida = lista.find((p) => p.sem_conta)!;
+        await expect(GrupoPessoaService.resolverResponsavel(grupoId, cida.id)).resolves.toBe(cida.id);
+        await expect(GrupoPessoaService.resolverResponsavel(grupoId, null)).resolves.toBeNull();
+        await expect(GrupoPessoaService.resolverResponsavel(grupoId, undefined)).resolves.toBeNull();
+        await expect(GrupoPessoaService.resolverResponsavel(null, cida.id)).rejects.toThrow(/lente do grupo/);
+        await expect(GrupoPessoaService.resolverResponsavel(outroGrupoId, cida.id)).rejects.toThrow(/pessoa deste grupo/);
+        await GrupoPessoaService.remover(grupoId, gestoraId, cida.id);
+        await expect(GrupoPessoaService.resolverResponsavel(grupoId, cida.id)).rejects.toThrow(/pessoa deste grupo/);
+        expect((await GrupoPessoaService.listar(grupoId, gestoraId)).some((p) => p.id === cida.id)).toBe(false);
+        expect(await GrupoPessoaService.pessoaIdsDoUsuario(grupoId, gestoraId)).toHaveLength(1);
+    });
+});

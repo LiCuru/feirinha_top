@@ -141,7 +141,7 @@
 
         <!-- Search bar — sticky at the top of the tab so users can find a plant
              quickly without scrolling through the whole list. -->
-        <div v-if="!loading && plantas.length > 0" class="container search-container">
+        <div v-if="!loading && (plantas.length > 0 || produtos.length > 0)" class="container search-container">
             <n-input
                 v-model:value="searchQuery"
                 size="large"
@@ -149,6 +149,36 @@
                 clearable
                 class="search-input"
             />
+            <!-- Lente do grupo: tudo aqui é do grupo, mas cada planta/produto
+                 guarda quem cadastrou — o filtro responde "o que é de cada um"
+                 sem misturar partições (a lente pessoal nunca mostra grupo). -->
+            <n-select
+                v-if="grupoContexto && autoresOptions.length > 1"
+                v-model:value="autorFiltro"
+                :options="autoresOptions"
+                clearable
+                size="large"
+                placeholder="Quem cadastrou"
+                class="autor-filtro"
+            />
+            <!-- D42: "de quem é" (responsável), distinto de quem cadastrou. -->
+            <n-select
+                v-if="grupoContexto && responsaveisOptions.length > 1"
+                v-model:value="responsavelFiltro"
+                :options="responsaveisOptions"
+                clearable
+                size="large"
+                placeholder="De quem é"
+                class="autor-filtro"
+                data-test="filtro-responsavel"
+            />
+            <n-modal v-model:show="showTrocarResp" preset="card" title="De quem é" style="width: 92vw; max-width: 380px;">
+                <ResponsavelSelect v-model="trocarResp.value" :label="null" :disabled="trocarResp.salvando" />
+                <n-space justify="space-around" style="margin-top: 12px;">
+                    <n-button :disabled="trocarResp.salvando" @click="showTrocarResp = false">Cancelar</n-button>
+                    <n-button type="primary" :loading="trocarResp.salvando" data-test="trocar-responsavel-salvar" @click="salvarTrocarResponsavel">Salvar</n-button>
+                </n-space>
+            </n-modal>
         </div>
 
         <div class="container">
@@ -169,18 +199,21 @@
                         <n-icon :size="20" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
                         </n-icon>
-                        <span>Plantas excluídas</span>
+                        <span>Espécie cultivada ou produto excluído</span>
                     </span>
                 </template>
                 <n-spin v-if="deletedLoading" />
-                <n-empty v-else-if="deletedPlantas.length === 0" description="Nenhuma planta excluída" />
+                <n-empty v-else-if="deletedPlantas.length === 0 && deletedProdutos.length === 0" description="Nenhuma espécie cultivada ou produto excluído" />
                 <n-space v-else vertical size="small">
+                    <!-- Espécies cultivadas e produtos artesanais na mesma lixeira:
+                         cada linha leva um rótulo pequeno dizendo qual é qual. -->
                     <div
                         v-for="p in deletedPlantas"
-                        :key="p.id"
+                        :key="'planta-' + p.id"
                         style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; background-color: rgba(255,255,255,0.04); border-radius: 6px;"
                     >
                         <div style="display: flex; flex-direction: column; min-width: 0;">
+                            <span style="font-size: 0.72rem; opacity: 0.55; text-transform: uppercase; letter-spacing: 0.04em;">Espécie cultivada</span>
                             <span style="font-weight: 600; font-size: 0.9rem;">
                                 {{ p.nome ?? p.especie?.nome_cientifico ?? 'Planta sem nome' }}
                             </span>
@@ -195,6 +228,31 @@
                             tertiary
                             :loading="plantaRestoringId === p.id"
                             @click="restorePlantaCard(p)"
+                        >
+                            Recuperar
+                        </n-button>
+                    </div>
+                    <div
+                        v-for="pr in deletedProdutos"
+                        :key="'produto-' + pr.id"
+                        style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; background-color: rgba(255,255,255,0.04); border-radius: 6px;"
+                    >
+                        <div style="display: flex; flex-direction: column; min-width: 0;">
+                            <span style="font-size: 0.72rem; opacity: 0.55; text-transform: uppercase; letter-spacing: 0.04em;">Produto</span>
+                            <span style="font-weight: 600; font-size: 0.9rem;">
+                                {{ pr.nome ?? 'Produto sem nome' }}
+                            </span>
+                            <span
+                                v-if="pr.descricao"
+                                style="font-size: 0.78rem; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                            >{{ pr.descricao }}</span>
+                        </div>
+                        <n-button v-if="podeEditar"
+                            size="small"
+                            type="primary"
+                            tertiary
+                            :loading="produtoRestoringId === pr.id"
+                            @click="restoreProdutoCard(pr)"
                         >
                             Recuperar
                         </n-button>
@@ -252,8 +310,8 @@
                     <!-- ── Produtos artesanais — handmade-product cards. Same card
                          chrome as a planta, but without espécie: only photos, name,
                          description, visibility + atividades (fabricações). -->
-                    <n-space v-if="produtos.length > 0" vertical :size="88" style="margin-bottom: 88px;">
-                        <n-card v-for="pr in produtos" :key="pr.id" class="planta-card" size="small" :bordered="true">
+                    <n-space v-if="filteredProdutos.length > 0" vertical :size="88" style="margin-bottom: 88px;">
+                        <n-card v-for="pr in filteredProdutos" :key="pr.id" class="planta-card" size="small" :bordered="true">
                             <!--
                               Top row: main title at the left corner (name), on the same line as the
                               visibility / delete icons at the right. Produtos artesanais have no
@@ -332,6 +390,17 @@
                                         </template>
                                     </n-button>
                                 </n-dropdown>
+                                <n-button v-if="podeMoverParaGrupo(pr)"
+                                    text
+                                    size="small"
+                                    :loading="movendoId === pr.id"
+                                    :title="grupoContexto ? 'Devolver para minha conta' : 'Compartilhar com grupo'"
+                                    @click="grupoContexto ? devolverDoGrupo('produto_artesanal', pr) : abrirCompartilhar('produto_artesanal', pr)"
+                                >
+                                    <template #icon>
+                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></n-icon>
+                                    </template>
+                                </n-button>
                                 <n-button v-if="podeEditar"
                                     text
                                     size="small"
@@ -347,6 +416,15 @@
                                     </template>
                                 </n-button>
                                 </div>
+                            </div>
+                            <div v-if="grupoContexto && pr.creator" class="cadastrado-por">
+                                <span>Cadastrado por</span>
+                                <UserChip :user="pr.creator" />
+                            </div>
+                            <div v-if="grupoContexto" class="cadastrado-por responsavel-tag" data-test="responsavel-tag">
+                                <span>De</span>
+                                <strong>{{ pr.responsavel?.nome ?? 'do grupo' }}</strong>
+                                <n-button v-if="podeEditar" text size="tiny" title="Trocar de quem é" @click="abrirTrocarResponsavel('produto_artesanal', pr.id, pr.responsavel?.id ?? null)">trocar</n-button>
                             </div>
                             <div v-if="pr.visibility_creator ?? pr.creator" style="display: flex; justify-content: flex-end; margin-top: -4px; margin-bottom: 4px;">
                                 <span class="visibility-creator-chip" title="Quem definiu a visibilidade atual">
@@ -478,14 +556,16 @@
                          visualizar-only member of an empty grupo (no buttons to
                          point at), and the personal/gerenciar case that can act. -->
                     <n-empty
-                        v-if="plantas.length === 0 && !semAcessoPlantas"
-                        :description="!podeEditar
-                            ? 'O grupo ainda não cadastrou nenhuma planta'
+                        v-if="plantas.length === 0 && produtos.length === 0 && !semAcessoPlantas"
+                        :description="grupoContexto
+                            ? (podeEditar
+                                ? 'O grupo ainda não tem plantas nem produtos — cadastre aqui, ou compartilhe uma planta ou produto seu pela lente pessoal (ícone de grupo no card)'
+                                : 'O grupo ainda não cadastrou nenhuma planta ou produto')
                             : 'Você ainda não cadastrou nenhuma planta — use os botões abaixo para adicionar uma espécie cultivada ou um produto'"
                         style="margin-bottom: 16px;"
                     />
                     <n-empty
-                        v-else-if="filteredPlantas.length === 0"
+                        v-else-if="plantas.length > 0 && filteredPlantas.length === 0"
                         :description="`Nenhuma planta encontrada para “${searchQuery}”`"
                         style="margin-bottom: 16px;"
                     />
@@ -575,6 +655,17 @@
                                         </template>
                                     </n-button>
                                 </n-dropdown>
+                                <n-button v-if="podeMoverParaGrupo(p)"
+                                    text
+                                    size="small"
+                                    :loading="movendoId === p.id"
+                                    :title="grupoContexto ? 'Devolver para minha conta' : 'Compartilhar com grupo'"
+                                    @click="grupoContexto ? devolverDoGrupo('planta', p) : abrirCompartilhar('planta', p)"
+                                >
+                                    <template #icon>
+                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></n-icon>
+                                    </template>
+                                </n-button>
                                 <n-button v-if="podeEditar"
                                     text
                                     size="small"
@@ -590,6 +681,15 @@
                                     </template>
                                 </n-button>
                                 </div>
+                            </div>
+                            <div v-if="grupoContexto && p.creator" class="cadastrado-por">
+                                <span>Cadastrada por</span>
+                                <UserChip :user="p.creator" />
+                            </div>
+                            <div v-if="grupoContexto" class="cadastrado-por responsavel-tag" data-test="responsavel-tag">
+                                <span>De</span>
+                                <strong>{{ p.responsavel?.nome ?? 'do grupo' }}</strong>
+                                <n-button v-if="podeEditar" text size="tiny" title="Trocar de quem é" @click="abrirTrocarResponsavel('planta', p.id, p.responsavel?.id ?? null)">trocar</n-button>
                             </div>
                             <div v-if="p.visibility_creator ?? p.creator" style="display: flex; justify-content: flex-end; margin-top: -4px; margin-bottom: 4px;">
                                 <span class="visibility-creator-chip" title="Quem definiu a visibilidade atual">
@@ -854,7 +954,7 @@
 
                     <div style="display: flex; justify-content: center; margin-top: 50px;">
                         <n-button v-if="podeEditar" text size="small" @click="openDeletedModal">
-                            🗑 Plantas excluídas
+                            🗑 Espécie cultivada ou produto excluído
                         </n-button>
                     </div>
                 </template>
@@ -946,8 +1046,11 @@
                         </div>
                     </template>
 
-                    <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Tempo trabalhado (opcional)</n-text>
-                    <InputHorasMinutos v-model:value="ativForm.horas" :disabled="atividadeCreating" />
+                    <!-- Horas só na lente pessoal (D42: o grupo não registra horas). -->
+                    <template v-if="!grupoContexto">
+                        <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Tempo trabalhado (opcional)</n-text>
+                        <InputHorasMinutos v-model:value="ativForm.horas" :disabled="atividadeCreating" />
+                    </template>
 
                     <!-- Fabricação: lote e taxa de germinação (semente — não para produto artesanal) -->
                     <template v-if="ativForm.tipo === 'fabricacao'">
@@ -1157,6 +1260,7 @@
                         </div>
                     </div>
 
+                    <ResponsavelSelect v-model="form.responsavel_pessoa_id" :disabled="creating" />
                     <n-input
                         v-model:value="form.nome"
                         placeholder="Apelido da sua planta (opcional, ex: Tomatinha do canto)"
@@ -1187,6 +1291,42 @@
                     </n-space>
                 </n-space>
             </n-card>
+        </n-modal>
+
+        <!-- ── Compartilhar com grupo — escolha do grupo ─────────────────────
+             "Compartilhar" MOVE a planta/produto (e o histórico) para a
+             partição do grupo, mantendo quem cadastrou. Não é união de listas:
+             o card some daqui e aparece na lente do grupo. Só grupos onde a
+             pessoa tem `producao / gerenciar` são oferecidos. -->
+        <n-modal
+            v-model:show="showCompartilharModal"
+            preset="card"
+            title="Compartilhar com grupo"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <p class="compartilhar-explica">
+                {{ compartilharAlvo?.tipo === 'planta' ? 'A planta' : 'O produto' }} passa para a produção do grupo,
+                com o histórico (atividades, gastos e horas). Quem gerencia a produção do grupo poderá editar e
+                registrar {{ compartilharAlvo?.tipo === 'planta' ? 'nela' : 'nele' }}. Você continua como quem
+                cadastrou e pode devolver para a sua conta depois.
+            </p>
+            <n-spin v-if="gruposCarregando" />
+            <n-empty
+                v-else-if="gruposParaCompartilhar.length === 0"
+                description="Você não gerencia a produção de nenhum grupo — peça ao grupo a permissão Produção · gerenciar"
+            />
+            <n-space v-else vertical size="small">
+                <n-button
+                    v-for="g in gruposParaCompartilhar"
+                    :key="g.id"
+                    block
+                    :loading="movendoId === compartilharAlvo?.item.id && grupoEscolhidoId === g.id"
+                    :disabled="!!movendoId"
+                    @click="compartilharCom(g)"
+                >
+                    {{ g.nome ?? 'Grupo' }}
+                </n-button>
+            </n-space>
         </n-modal>
 
         <!-- ── Cadastrar produto artesanal modal ─────────────────────────── -->
@@ -1228,6 +1368,7 @@
                         </label>
                     </div>
 
+                    <ResponsavelSelect v-model="produtoForm.responsavel_pessoa_id" :disabled="produtoCreating" />
                     <n-input
                         v-model:value="produtoForm.nome"
                         placeholder="Nome do produto (ex: Geleia de pitanga)"
@@ -1470,6 +1611,8 @@ import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import UserChip from '../components/UserChip.vue'
+import ResponsavelSelect from '../components/ResponsavelSelect.vue'
+import { carregarPessoas } from '../stores/GrupoPessoas'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
 import AtividadesLista from '../components/AtividadesLista.vue'
 import InputHorasMinutos from '../components/InputHorasMinutos.vue'
@@ -1522,6 +1665,10 @@ interface PlantaImagemItem {
 
 interface PlantaListItem {
   id: string
+  /** Lente: null = pessoal; id do grupo quando é (ou foi compartilhada com) o grupo. */
+  grupo_id: string | null
+  /** Quem cadastrou — preservado ao compartilhar; só essa pessoa move a planta entre lentes. */
+  created_by: string
   nome: string | null
   /** Whoever set the current popular name (most-recent planta_nomes row). */
   nome_creator: { id: string; username_slug: string | null; nome: string | null } | null
@@ -1540,6 +1687,8 @@ interface PlantaListItem {
   creator: { id: string; username_slug: string | null; nome: string | null } | null
   /** Whoever last changed visibility — falls back to plant creator on the backend. */
   visibility_creator: { id: string; username_slug: string | null; nome: string | null } | null
+  responsavel?: { id: string; nome: string; sem_conta: boolean; removida?: boolean } | null
+  responsavel_pessoa_id?: string | null
   /**
    * False when other users have contributed to this plant's data — in that case
    * sharing it publicly would expose third-party data without consent (LGPD /
@@ -1556,6 +1705,8 @@ interface PlantaListItem {
  */
 interface ProdutoArtesanalListItem {
   id: string
+  grupo_id: string | null
+  created_by: string
   nome: string | null
   /** Whoever set the current name. */
   nome_creator: { id: string; username_slug: string | null; nome: string | null } | null
@@ -1572,6 +1723,8 @@ interface ProdutoArtesanalListItem {
   creator: { id: string; username_slug: string | null; nome: string | null } | null
   /** Whoever last changed visibility — falls back to product creator on the backend. */
   visibility_creator: { id: string; username_slug: string | null; nome: string | null } | null
+  responsavel?: { id: string; nome: string; sem_conta: boolean; removida?: boolean } | null
+  responsavel_pessoa_id?: string | null
   /** Locks visibility to `private` when other users have contributed (LGPD). */
   can_share: boolean
 }
@@ -1718,6 +1871,8 @@ const deletedPlantas      = ref<PlantaListItem[]>([])
 const deletedModalVisible = ref(false)
 const deletedLoading      = ref(false)
 const plantaRestoringId   = ref<string | null>(null)
+const deletedProdutos     = ref<ProdutoArtesanalListItem[]>([])
+const produtoRestoringId  = ref<string | null>(null)
 const showCreate     = ref(false)
 const creating       = ref(false)
 const publicSavingId = ref<string | null>(null)
@@ -1771,16 +1926,75 @@ function setPlantaPhotoInputRef(plantaId: string, el: HTMLInputElement | null) {
 }
 const searchQuery    = ref('')
 
+// Lente do grupo: filtro por quem cadastrou (created_by). Só faz sentido lá —
+// na lente pessoal tudo é da própria pessoa.
+const autorFiltro = ref<string | null>(null)
+const autoresOptions = computed(() => {
+  const m = new Map<string, string>()
+  for (const x of [...plantas.value, ...produtos.value]) {
+    if (x.creator) m.set(x.creator.id, x.creator.nome ?? x.creator.username_slug ?? 'Sem nome')
+  }
+  return [...m].map(([value, label]) => ({ value, label }))
+})
+const passaAutor = (x: { creator: { id: string } | null }) =>
+  !grupoContexto.value || !autorFiltro.value || x.creator?.id === autorFiltro.value
+
+// D42: filtro "de quem é" (responsável). '__grupo__' = sem responsável.
+const SEM_RESPONSAVEL = '__grupo__'
+const responsavelFiltro = ref<string | null>(null)
+const responsaveisOptions = computed(() => {
+  const m = new Map<string, string>()
+  let temDoGrupo = false
+  for (const x of [...plantas.value, ...produtos.value]) {
+    if (x.responsavel) m.set(x.responsavel.id, x.responsavel.nome)
+    else temDoGrupo = true
+  }
+  const opts = [...m].map(([value, label]) => ({ value, label }))
+  if (temDoGrupo && opts.length) opts.push({ value: SEM_RESPONSAVEL, label: 'Do grupo (sem responsável)' })
+  return opts
+})
+const passaResponsavel = (x: { responsavel?: { id: string } | null }) =>
+  !grupoContexto.value || !responsavelFiltro.value
+  || (responsavelFiltro.value === SEM_RESPONSAVEL ? !x.responsavel : x.responsavel?.id === responsavelFiltro.value)
+
+// ── Trocar "de quem é" num card (planta / produto artesanal) ──
+const showTrocarResp = ref(false)
+const trocarResp = ref<{ kind: 'planta' | 'produto_artesanal'; id: string; value: string | null; salvando: boolean }>({ kind: 'planta', id: '', value: null, salvando: false })
+function abrirTrocarResponsavel(kind: 'planta' | 'produto_artesanal', id: string, atual: string | null) {
+  trocarResp.value = { kind, id, value: atual, salvando: false }
+  void carregarPessoas()
+  showTrocarResp.value = true
+}
+async function salvarTrocarResponsavel() {
+  const t = trocarResp.value
+  t.salvando = true
+  try {
+    const seg = t.kind === 'planta' ? 'plantas' : 'produtos-artesanais'
+    const res = await api.put(`/auth/${seg}/${t.id}/responsavel`, { responsavel_pessoa_id: t.value })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Não foi possível trocar'); return }
+    const alvo = t.kind === 'planta'
+      ? plantas.value.find((p) => p.id === t.id)
+      : produtos.value.find((p) => p.id === t.id)
+    if (alvo) { alvo.responsavel = data.responsavel ?? null; alvo.responsavel_pessoa_id = data.responsavel?.id ?? null }
+    showTrocarResp.value = false
+    message.success('Responsável atualizado')
+  } catch { message.error('Erro de conexão') }
+  finally { t.salvando = false }
+}
+
 const filteredPlantas = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return plantas.value
-  return plantas.value.filter((p) => {
+  const base = plantas.value.filter(passaAutor).filter(passaResponsavel)
+  if (!q) return base
+  return base.filter((p) => {
     const popular     = (p.nome ?? '').toLowerCase()
     const cientifico  = (p.especie?.nome_cientifico ?? '').toLowerCase()
     return popular.includes(q) || cientifico.includes(q)
   })
 })
-const form        = ref({ nome: '', descricao: '' })
+const filteredProdutos = computed(() => produtos.value.filter(passaAutor).filter(passaResponsavel))
+const form        = ref<{ nome: string; descricao: string; responsavel_pessoa_id: string | null }>({ nome: '', descricao: '', responsavel_pessoa_id: null })
 
 // File state for the optional initial photos (multi).
 const files        = ref<File[]>([])
@@ -1952,7 +2166,7 @@ function clearFile() {
 
 function openCreateModal() {
   closingDetailModalViaBack = false
-  form.value = { nome: '', descricao: '' }
+  form.value = { nome: '', descricao: '', responsavel_pessoa_id: null }
   selectedEspecie.value = null
   selectedVariedade.value = null
   especieSearch.value = ''
@@ -1970,7 +2184,7 @@ function openCreateModal() {
 
 function cancelCreate() {
   showCreate.value = false
-  form.value = { nome: '', descricao: '' }
+  form.value = { nome: '', descricao: '', responsavel_pessoa_id: null }
   selectedEspecie.value = null
   selectedVariedade.value = null
   especieSearch.value = ''
@@ -2168,6 +2382,8 @@ async function handleCreate() {
     if (selectedVariedade.value) body.variedade_id = selectedVariedade.value.id
     if (form.value.descricao.trim()) body.descricao = form.value.descricao.trim()
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
+    // D42: "de quem é" — só sob a lente (o servidor recusa fora dela).
+    if (grupoContexto.value && form.value.responsavel_pessoa_id) body.responsavel_pessoa_id = form.value.responsavel_pessoa_id
 
     const res = await api.post('/auth/plantas', body)
     const data = await res.json().catch(() => ({}))
@@ -2763,7 +2979,7 @@ async function handleCreateAtividade() {
       if (t && pai.kind === 'planta') body.taxa_germinacao = t
     }
     if (f.descricao.trim()) body.descricao = f.descricao.trim()
-    if (f.horas) body.horas = f.horas
+    if (f.horas && !grupoContexto.value) body.horas = f.horas
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
 
     const res = await api.post('/auth/atividades', body)
@@ -2851,6 +3067,109 @@ async function changeVisibility(p: PlantaListItem, next: Visibility) {
     message.error('Erro de conexão')
   } finally {
     publicSavingId.value = null
+  }
+}
+
+// ── Compartilhar com o grupo / devolver (2026-09-01) ───────────────────────
+// Modelo: a planta/produto está SEMPRE em uma partição só (pessoal ou de um
+// grupo). Compartilhar = mover para a do grupo, com o histórico, mantendo
+// created_by; devolver = caminho inverso. Só quem cadastrou move. Sob a
+// lente, gestores editam e registram — o motivo do compartilhamento: quem
+// cadastra nem sempre é quem mantém o app em dia.
+type ProducaoTipo = 'planta' | 'produto_artesanal'
+interface GrupoParaCompartilhar { id: string; nome: string | null; producao_acesso: 'gerenciar' | 'visualizar' | null }
+const showCompartilharModal = ref(false)
+const compartilharAlvo = ref<{ tipo: ProducaoTipo; item: PlantaListItem | ProdutoArtesanalListItem } | null>(null)
+const gruposParaCompartilhar = ref<GrupoParaCompartilhar[]>([])
+const gruposCarregando = ref(false)
+let gruposCarregados = false
+const movendoId = ref<string | null>(null)
+const grupoEscolhidoId = ref<string | null>(null)
+
+/** Lente pessoal: tudo é meu, sempre posso compartilhar. Lente do grupo: só quem cadastrou devolve. */
+function podeMoverParaGrupo(item: { created_by: string }): boolean {
+  if (!grupoContexto.value) return true
+  return !!authStore.user && String(item.created_by) === String(authStore.user.id)
+}
+
+const baseDe = (tipo: ProducaoTipo) => tipo === 'planta' ? '/auth/plantas' : '/auth/produtos-artesanais'
+
+function removerDaLista(tipo: ProducaoTipo, id: string) {
+  if (tipo === 'planta') plantas.value = plantas.value.filter((p) => p.id !== id)
+  else produtos.value = produtos.value.filter((p) => p.id !== id)
+}
+
+async function abrirCompartilhar(tipo: ProducaoTipo, item: PlantaListItem | ProdutoArtesanalListItem) {
+  compartilharAlvo.value = { tipo, item }
+  showCompartilharModal.value = true
+  if (gruposCarregados) return
+  gruposCarregando.value = true
+  try {
+    const res = await api.get('/auth/grupos')
+    if (res.ok) {
+      const lista = await res.json()
+      gruposParaCompartilhar.value = (Array.isArray(lista) ? lista : [])
+        .filter((g: GrupoParaCompartilhar) => g.producao_acesso === 'gerenciar')
+      gruposCarregados = true
+    }
+  } catch { /* lista vazia já explica */ } finally {
+    gruposCarregando.value = false
+  }
+}
+
+async function compartilharCom(g: GrupoParaCompartilhar) {
+  const alvo = compartilharAlvo.value
+  if (!alvo || movendoId.value) return
+  movendoId.value = alvo.item.id
+  grupoEscolhidoId.value = g.id
+  try {
+    // O grupo alvo vai no header da lente — o mesmo canal que autoriza tudo o
+    // mais (grant producao/gerenciar + identidade), por requisição.
+    const res  = await api.put(`${baseDe(alvo.tipo)}/${alvo.item.id}/grupo`, undefined, { headers: { 'x-grupo-contexto': g.id } })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao compartilhar com o grupo')
+      return
+    }
+    removerDaLista(alvo.tipo, alvo.item.id)
+    showCompartilharModal.value = false
+    message.success(`Agora está na produção de ${g.nome ?? 'grupo'} — troque para a lente do grupo para ver`)
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    movendoId.value = null
+    grupoEscolhidoId.value = null
+  }
+}
+
+async function devolverDoGrupo(tipo: ProducaoTipo, item: PlantaListItem | ProdutoArtesanalListItem) {
+  if (movendoId.value) return
+  const ok = await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title:        'Devolver para a sua conta?',
+      content:      'Sai da produção do grupo e volta para a sua lente pessoal, com o histórico (atividades, gastos e horas). Os outros membros deixam de editar e registrar aqui.',
+      positiveText: 'Devolver',
+      negativeText: 'Cancelar',
+      onPositiveClick: () => resolve(true),
+      onNegativeClick: () => resolve(false),
+      onClose:         () => resolve(false),
+    })
+  })
+  if (!ok) return
+  movendoId.value = item.id
+  try {
+    const res  = await api.delete(`${baseDe(tipo)}/${item.id}/grupo`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      message.error(data?.error ?? 'Erro ao devolver')
+      return
+    }
+    removerDaLista(tipo, item.id)
+    message.success('Voltou para a sua conta — saia da lente do grupo para ver')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    movendoId.value = null
   }
 }
 
@@ -3282,7 +3601,7 @@ async function confirmDeletePlanta(p: PlantaListItem) {
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
       title:        'Excluir planta?',
-      content:      `“${nome}” será movida para as plantas excluídas. Você pode recuperá-la depois.`,
+      content:      `“${nome}” será movida para “Espécie cultivada ou produto excluído”. Você pode recuperá-la depois.`,
       positiveText: 'Excluir',
       negativeText: 'Cancelar',
       onPositiveClick: () => resolve(true),
@@ -3299,7 +3618,7 @@ async function confirmDeletePlanta(p: PlantaListItem) {
       message.error('Erro ao excluir planta')
       return
     }
-    message.success('Planta excluída — recuperável em “Plantas excluídas”')
+    message.success('Espécie excluída — recuperável em “Espécie cultivada ou produto excluído”')
     await loadPlantas()
   } catch {
     message.error('Erro de conexão')
@@ -3309,24 +3628,41 @@ async function confirmDeletePlanta(p: PlantaListItem) {
 }
 
 async function loadDeletedPlantas() {
-  deletedLoading.value = true
   try {
     const res = await api.get('/auth/plantas/deleted')
     if (!res.ok) {
-      message.error('Erro ao carregar plantas excluídas')
+      message.error('Erro ao carregar espécies excluídas')
       return
     }
     deletedPlantas.value = await res.json()
   } catch {
     message.error('Erro de conexão')
-  } finally {
-    deletedLoading.value = false
   }
+}
+
+async function loadDeletedProdutos() {
+  try {
+    const res = await api.get('/auth/produtos-artesanais/deleted')
+    if (!res.ok) {
+      message.error('Erro ao carregar produtos excluídos')
+      return
+    }
+    deletedProdutos.value = await res.json()
+  } catch {
+    message.error('Erro de conexão')
+  }
+}
+
+/** A lixeira é uma só: espécies cultivadas e produtos artesanais juntos. */
+async function loadDeleted() {
+  deletedLoading.value = true
+  try { await Promise.all([loadDeletedPlantas(), loadDeletedProdutos()]) }
+  finally { deletedLoading.value = false }
 }
 
 function openDeletedModal() {
   deletedModalVisible.value = true
-  loadDeletedPlantas()
+  void loadDeleted()
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -3341,7 +3677,7 @@ const produtoPublicSavingId  = ref<string | null>(null)
 // Create modal
 const showProdutoCreate      = ref(false)
 const produtoCreating        = ref(false)
-const produtoForm            = ref({ nome: '', descricao: '' })
+const produtoForm            = ref<{ nome: string; descricao: string; responsavel_pessoa_id: string | null }>({ nome: '', descricao: '', responsavel_pessoa_id: null })
 const produtoFiles           = ref<File[]>([])
 const produtoFilePreviews    = ref<string[]>([])
 
@@ -3416,7 +3752,7 @@ function clearProdutoFile() {
 
 function openProdutoCreateModal() {
   closingDetailModalViaBack = false
-  produtoForm.value = { nome: '', descricao: '' }
+  produtoForm.value = { nome: '', descricao: '', responsavel_pessoa_id: null }
   clearProdutoFile()
   showProdutoCreate.value = true
   history.pushState({ ...history.state, modal: 'produto-create' }, '')
@@ -3424,7 +3760,7 @@ function openProdutoCreateModal() {
 
 function cancelProdutoCreate() {
   showProdutoCreate.value = false
-  produtoForm.value = { nome: '', descricao: '' }
+  produtoForm.value = { nome: '', descricao: '', responsavel_pessoa_id: null }
   clearProdutoFile()
   if (closingDetailModalViaBack) closingDetailModalViaBack = false
   else history.back()
@@ -3453,6 +3789,7 @@ async function handleCreateProduto() {
     const body: Record<string, unknown> = { nome }
     if (produtoForm.value.descricao.trim()) body.descricao = produtoForm.value.descricao.trim()
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
+    if (grupoContexto.value && produtoForm.value.responsavel_pessoa_id) body.responsavel_pessoa_id = produtoForm.value.responsavel_pessoa_id
 
     const res = await api.post('/auth/produtos-artesanais', body)
     const data = await res.json().catch(() => ({}))
@@ -3670,7 +4007,7 @@ async function confirmDeleteProduto(pr: ProdutoArtesanalListItem) {
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
       title:        'Excluir produto?',
-      content:      `“${nome}” será excluído. Você pode recuperá-lo depois.`,
+      content:      `“${nome}” será movido para “Espécie cultivada ou produto excluído”. Você pode recuperá-lo depois.`,
       positiveText: 'Excluir',
       negativeText: 'Cancelar',
       onPositiveClick: () => resolve(true),
@@ -3687,7 +4024,7 @@ async function confirmDeleteProduto(pr: ProdutoArtesanalListItem) {
       message.error('Erro ao excluir produto')
       return
     }
-    message.success('Produto excluído')
+    message.success('Produto excluído — recuperável em “Espécie cultivada ou produto excluído”')
     await loadProdutos()
   } catch {
     message.error('Erro de conexão')
@@ -3704,12 +4041,29 @@ async function restorePlantaCard(p: PlantaListItem) {
       message.error('Erro ao recuperar planta')
       return
     }
-    message.success('Planta recuperada')
+    message.success('Espécie cultivada recuperada')
     await Promise.all([loadDeletedPlantas(), loadPlantas()])
   } catch {
     message.error('Erro de conexão')
   } finally {
     plantaRestoringId.value = null
+  }
+}
+
+async function restoreProdutoCard(pr: ProdutoArtesanalListItem) {
+  produtoRestoringId.value = pr.id
+  try {
+    const res = await api.post(`/auth/produtos-artesanais/${pr.id}/restaurar`, {})
+    if (!res.ok) {
+      message.error('Erro ao recuperar produto')
+      return
+    }
+    message.success('Produto recuperado')
+    await Promise.all([loadDeletedProdutos(), loadProdutos()])
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    produtoRestoringId.value = null
   }
 }
 
@@ -3790,6 +4144,7 @@ onMounted(() => {
 useBackButtonClose(variedadeDropdownOpen)
 useBackButtonClose(showCreate)
 useBackButtonClose(showProdutoCreate)
+useBackButtonClose(showCompartilharModal)
 useBackButtonClose(showNovaEspecieModal)
 useBackButtonClose(showNovaVariedadeModal)
 useBackButtonClose(showPlantaNovaVariedadeModal)
@@ -4120,6 +4475,23 @@ h1
 .plantio-row-body
     flex: 1
     min-width: 0
+
+.cadastrado-por
+  display: flex
+  align-items: center
+  justify-content: flex-end
+  gap: 6px
+  font-size: 12px
+  opacity: 0.85
+  margin: -2px 0 2px
+
+.compartilhar-explica
+  margin: 0 0 12px
+  font-size: 13px
+  line-height: 1.45
+
+.autor-filtro
+  margin-top: 8px
 
 .visibility-creator-chip
     display: inline-flex

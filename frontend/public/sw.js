@@ -64,7 +64,11 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(titulo, {
     body: dados.corpo || '',
     icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    // O badge (ícone pequeno da barra de status no Android) é renderizado
+    // como silhueta branca a partir SÓ do canal alfa. O icon-192 é um círculo
+    // opaco, então virava uma bolinha; este é o joinha branco em fundo
+    // transparente, feito para isso.
+    badge: '/icons/badge-96.png',
     tag: dados.tipo ? `feirinha-${dados.tipo}` : undefined,
     renotify: true,
     silent: !!dados.silencioso,
@@ -82,8 +86,15 @@ self.addEventListener('notificationclick', (event) => {
     for (const c of janelas) {
       if ('focus' in c) {
         await c.focus()
-        if ('navigate' in c) await c.navigate(url).catch(() => undefined)
-        return
+        // `navigate` recusa janela que este SW não controla (aba aberta antes
+        // de o SW assumir, recarga forçada). Se falhar, abre uma janela nova
+        // em vez de só focar a antiga — senão o toque "não fazia nada" e a
+        // pessoa ficava na lente em que estava.
+        if ('navigate' in c) {
+          const ok = await c.navigate(url).then(() => true).catch(() => false)
+          if (ok) return
+        }
+        break
       }
     }
     await self.clients.openWindow(url)

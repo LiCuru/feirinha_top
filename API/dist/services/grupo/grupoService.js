@@ -148,6 +148,10 @@ class GrupoService {
         return Promise.all(grupos.map(async (g) => {
             const gerenciar = await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'gerenciar');
             const visualizar = gerenciar || await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'visualizar');
+            // Nível em `producao`: o "Compartilhar com grupo" da planta/produto
+            // só oferece grupos onde a pessoa pode gerenciar a produção.
+            const producaoGerenciar = await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'producao', 'gerenciar');
+            const producaoVisualizar = producaoGerenciar || await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'producao', 'visualizar');
             return {
                 id: g.id,
                 username_slug: g.username_slug,
@@ -161,6 +165,7 @@ class GrupoService {
                 logo_url: g.grupo_imagens[0]?.imagem?.imagem_url ?? null,
                 is_creator: g.created_by === usuarioId,
                 compras_acesso: (gerenciar ? 'gerenciar' : visualizar ? 'visualizar' : null),
+                producao_acesso: (producaoGerenciar ? 'gerenciar' : producaoVisualizar ? 'visualizar' : null),
                 perfil_gerenciar: await grupoAuthService_1.GrupoAuthService.canManage(usuarioId, g.id),
                 // Mensalidade do grupo (D35): situação derivada + faixa pelos membros.
                 assinatura: await assinaturaService_1.AssinaturaService.resumoGrupo(g.id),

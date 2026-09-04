@@ -4,6 +4,9 @@ import { ProdutoArtesanalNomeService } from '../services/produtoArtesanal/produt
 import { ProdutoArtesanalDescricaoService } from '../services/produtoArtesanal/produtoArtesanalDescricaoService';
 import { ProdutoArtesanalImagemService } from '../services/produtoArtesanal/produtoArtesanalImagemService';
 import { handleServiceError } from '../middleware/errorHandler';
+import { resolveGrupoContexto } from '../middleware/grupoContexto';
+import { GrupoPessoaService } from '../services/grupo/grupoPessoaService';
+import { ProducaoGrupoService } from '../services/producao/producaoGrupoService';
 import '../middleware/sessionAuth';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -21,7 +24,12 @@ export const createProdutoArtesanal = async (req: Request, res: Response): Promi
         const userId = requireAuth(req, res);
         if (!userId) return;
         const { nome, descricao, imagem_id, imagem_ids } = req.body ?? {};
+        // Lente: sob o grupo o produto nasce do grupo (grant producao/gerenciar);
+        // o pertencimento vem SÓ do header autorizado, nunca do body.
+        const contextoGrupoId = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
         const produto = await ProdutoArtesanalService.create(userId, {
+            grupo_id: contextoGrupoId,
+            responsavel_pessoa_id: await GrupoPessoaService.resolverResponsavel(contextoGrupoId, req.body?.responsavel_pessoa_id),
             nome,
             descricao: typeof descricao === 'string' ? descricao : null,
             imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
@@ -31,11 +39,32 @@ export const createProdutoArtesanal = async (req: Request, res: Response): Promi
     } catch (e) { handleServiceError(e, res); }
 };
 
+// Lente: com x-grupo-contexto lista os produtos do grupo (grant `producao`);
+// sem, só os pessoais — partição estrita, igual às plantas.
 export const listMyProdutosArtesanais = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        res.json(await ProdutoArtesanalService.listMine(userId));
+        const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'visualizar');
+        res.json(grupoId ? await ProdutoArtesanalService.listForGrupo(grupoId) : await ProdutoArtesanalService.listMine(userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const compartilharProdutoArtesanalComGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
+        if (!grupoId) { res.status(400).json({ error: 'Escolha o grupo com que compartilhar' }); return; }
+        res.json(await ProducaoGrupoService.compartilhar('produto_artesanal', req.params.produtoArtesanalId, userId, grupoId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const devolverProdutoArtesanalDoGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await ProducaoGrupoService.devolver('produto_artesanal', req.params.produtoArtesanalId, userId));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -51,7 +80,8 @@ export const listDeletedProdutosArtesanais = async (req: Request, res: Response)
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        res.json(await ProdutoArtesanalService.listDeleted(userId));
+        const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
+        res.json(await ProdutoArtesanalService.listDeleted(userId, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -98,6 +128,16 @@ export const restoreProdutoArtesanal = async (req: Request, res: Response): Prom
 };
 
 // ── Sub-resources ────────────────────────────────────────────────────────────
+
+/** D42: PUT /produtos-artesanais/:id/responsavel — troca "de quem é" (lente do grupo dono). */
+export const setProdutoArtesanalResponsavel = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoLente = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
+        res.json(await ProdutoArtesanalService.setResponsavel(req.params.produtoArtesanalId, userId, grupoLente, req.body?.responsavel_pessoa_id ?? null));
+    } catch (e) { handleServiceError(e, res); }
+};
 
 export const updateProdutoArtesanalNome = async (req: Request, res: Response): Promise<void> => {
     try {

@@ -1,0 +1,107 @@
+import { describe, it, expect, beforeAll, afterAll, jest } from '@jest/globals';
+import { randomUUID } from 'crypto';
+import { prisma } from '../../src/prismaClient';
+import { createUserWithPassword } from '../helpers/testHelpers';
+import { GrupoService } from '../../src/services/grupo/grupoService';
+import { NotificacaoService, destinosDe } from '../../src/services/marketplace/notificacaoService';
+import { PushService } from '../../src/services/infra/pushService';
+
+// Cada notificação sai da API com a LENTE em que o destino existe e a URL que
+// o clique abre — resolvidas pela referência (pedido, conversa, anúncio…)
+// quando o emissor não carimbou `dados.grupo` (avisos antigos), e pelo lado
+// de quem recebe (comprador × vendedor) para o mesmo tipo abrir a aba certa.
+
+let comprador: any; let vendedor: any; let admin: any;
+let grupoId: string;
+let compraId: string;
+
+beforeAll(async () => {
+    const tag = randomUUID();
+    comprador = await createUserWithPassword({ email: `nd-comprador-${tag}@example.com`, senha: 'Senha123!' });
+    vendedor = await createUserWithPassword({ email: `nd-vendedor-${tag}@example.com`, senha: 'Senha123!' });
+    admin = await createUserWithPassword({ email: `nd-admin-${tag}@example.com`, senha: 'Senha123!' });
+    grupoId = (await GrupoService.create(admin.id, { nome: 'Grupo Destino' })).id;
+    compraId = (await prisma.compra.create({
+        data: {
+            usuario_comprador_id: comprador.id,
+            usuario_vendedor_id: vendedor.id,
+            grupo_vendedor_id: grupoId,
+            status: 'pago',
+            payment_method: 'pix',
+            total_amount: 10,
+        },
+        select: { id: true },
+    })).id;
+});
+
+afterAll(async () => {
+    const ids = [comprador.id, vendedor.id, admin.id];
+    await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } }).catch(() => {});
+    await prisma.compra.deleteMany({ where: { id: compraId } }).catch(() => {});
+    await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: grupoId } }).catch(() => {});
+    await prisma.grupo.deleteMany({ where: { id: grupoId } }).catch(() => {});
+    await prisma.usuario.deleteMany({ where: { id: { in: ids } } }).catch(() => {});
+});
+
+describe('destinosDe — lente e URL de cada notificação', () => {
+    it('aviso antigo de pedido (sem dados.grupo): vendedor da venda do grupo → lente do grupo, Vendas feitas', async () => {
+        const [d] = await destinosDe([{ usuario_id: vendedor.id, tipo: 'pedido_cancelado', ref_tipo: 'compra', ref_id: compraId, dados: null }]);
+        expect(d.lente).toBe(grupoId);
+        expect(d.url).toBe(`/mercado?venda=${compraId}`);
+        expect(d.grupo).toEqual({ id: grupoId, nome: 'Grupo Destino' });
+    });
+
+    it('mesmo tipo, lado do comprador (pessoa física) → lente pessoal, Compras feitas com o evento', async () => {
+        const [d] = await destinosDe([{ usuario_id: comprador.id, tipo: 'pedido_cancelado', ref_tipo: 'compra', ref_id: compraId, dados: null }]);
+        expect(d.lente).toBe('eu');
+        expect(d.url).toBe(`/mercado?compra=${compraId}&evento=pedido_cancelado`);
+        expect(d.grupo).toBeNull();
+    });
+
+    it('convite é para a pessoa: lente pessoal mesmo com dados.grupo carimbado', async () => {
+        const [d] = await destinosDe([{
+            usuario_id: comprador.id, tipo: 'grupo_convite', ref_tipo: 'grupo_convite', ref_id: grupoId,
+            dados: { grupo: { id: grupoId, nome: 'Grupo Destino' } },
+        }]);
+        expect(d.lente).toBe('eu');
+        expect(d.url).toBe('/grupos');
+    });
+
+    it('dados.grupo carimbado pelo emissor vale como lente; repasse abre /repasses', async () => {
+        const [d] = await destinosDe([{
+            usuario_id: vendedor.id, tipo: 'repasse_pago', ref_tipo: 'grupo_repasse_lote', ref_id: randomUUID(),
+            dados: { grupo: { id: grupoId, nome: 'Nome Carimbado' } },
+        }]);
+        expect(d.lente).toBe(grupoId);
+        expect(d.url).toBe('/repasses');
+        expect(d.grupo).toEqual({ id: grupoId, nome: 'Nome Carimbado' });
+    });
+
+    it('aviso sem tela própria: url null', async () => {
+        const [d] = await destinosDe([{ usuario_id: vendedor.id, tipo: 'identidade_aprovada', ref_tipo: 'usuario_identidade', ref_id: randomUUID(), dados: null }]);
+        expect(d.lente).toBe('eu');
+        expect(d.url).toBeNull();
+    });
+});
+
+describe('create + list — push e sino abrem a mesma tela na mesma lente', () => {
+    it('push carimba a lente deduzida do pedido; a lista devolve lente/url/dados.grupo', async () => {
+        const push = jest.spyOn(PushService, 'sendToUser').mockResolvedValue(undefined as any);
+        // Emissor NÃO passa grupoId — a lente ainda sai certa, pelo pedido.
+        const criada = await NotificacaoService.create({
+            usuarioId: vendedor.id, tipo: 'comprovante_recebido', titulo: 'Comprovante enviado',
+            refTipo: 'compra', refId: compraId, createdBy: comprador.id,
+        });
+        expect(criada).not.toBeNull();
+        const chamada = push.mock.calls.find((c) => c[0] === vendedor.id && (c[1] as any).tipo === 'comprovante_recebido');
+        expect(chamada).toBeDefined();
+        expect((chamada![1] as any).url).toBe(`/mercado?venda=${compraId}&lente=${grupoId}`);
+
+        const lista = await NotificacaoService.list(vendedor.id, {});
+        const n = lista.find((x) => x.id === criada!.id)!;
+        expect(n.lente).toBe(grupoId);
+        expect(n.url).toBe(`/mercado?venda=${compraId}`);
+        expect(n.dados?.grupo).toEqual({ id: grupoId, nome: 'Grupo Destino' });
+        push.mockRestore();
+    });
+});

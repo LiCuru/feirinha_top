@@ -54,7 +54,9 @@ class RepasseService {
                     ? [{ ...sp.produtor, id: sp.produtor.id ?? c.usuario_vendedor_id }]
                     : [];
             for (const p of produtoresSp) {
-                const favorecidoId = p.id ?? c.usuario_vendedor_id;
+                // D42: entrada com pessoa_id sem conta vinculada não tem conta
+                // para a plataforma pagar — é repasse interno do grupo.
+                const favorecidoId = p.id ?? (p.pessoa_id ? null : c.usuario_vendedor_id);
                 const amount = Number(p.amount ?? 0);
                 if (!favorecidoId || amount <= 0)
                     continue;

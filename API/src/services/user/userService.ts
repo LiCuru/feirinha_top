@@ -7,6 +7,7 @@ import { LoginAttemptService } from '../auth/loginAttemptService';
 import { DeviceDetailService, DeviceInfo } from '../security/deviceDetailService';
 import { getTwoFactorEnabled, getTwoFactorRequired, getMobileEnabled, getMobileRequired, getEmailTwoFactorEnabled } from '../auth/twoFactorHistoryService';
 import { ThreatDetectionService } from '../security/threatDetection/ThreatDetectionService';
+import { SpacesService } from '../infra/spacesService';
 import { userProfileSelect, toUserProfile } from './userProfileSelect';
 
 export interface CreateUserData {
@@ -46,7 +47,9 @@ export class UserService {
             select: {
                 id: true,
                 username_slug: true,
-                email: true,
+                // NÃO selecionar `email` aqui: esta consulta alimenta rotas
+                // públicas (sem login), e e-mail é dado pessoal. Vazava o
+                // e-mail de qualquer usuário — A1 no scan de segurança.
                 email_validado: true,
                 website: true,
                 created_at: true,
@@ -80,7 +83,9 @@ export class UserService {
             select: {
                 id: true,
                 username_slug: true,
-                email: true,
+                // NÃO selecionar `email`: rota pública (sem login) da vitrine.
+                // E-mail é dado pessoal e vazava para qualquer visitante com o
+                // slug — A1 no scan de segurança.
                 email_validado: true,
                 website: true,
                 // Drives whether logged-out visitors may view this storefront.
@@ -810,23 +815,273 @@ export class UserService {
     }
 
     /**
-     * Soft delete user
+     * Apagamento de conta a pedido do titular (LGPD, direito à eliminação).
+     *
+     * Implementado por ANONIMIZAÇÃO (LGPD art. 12): a linha `usuario` é mantida
+     * como casca anônima — assim registros de contrapartes (uma venda de outra
+     * pessoa que cite este usuário) e as dezenas de FKs `onDelete: Restrict` não
+     * quebram — mas TODO identificador pessoal direto, credencial, contato e
+     * documento enviado é removido de fato. Logs de segurança/acesso são
+     * retidos sob legítimo interesse, exatamente como a Política de Privacidade
+     * declara. Ver docs/TERMOS_E_PRIVACIDADE.md.
      */
     static async deleteUser(userId: string) {
-        const user = await prisma.usuario.update({
-            where: { id: userId },
-            data: {
-                deleted_at: new Date()
-            },
-            select: {
-                id: true,
-                email: true,
-                username_slug: true,
-                deleted_at: true
-            }
+        const anonEmail = `removido+${crypto.randomBytes(8).toString('hex')}@feirinha.invalido`;
+
+        // Chave do arquivo de identidade ANTES de apagar a linha — o objeto no
+        // bucket é removido depois do commit, em melhor-esforço.
+        const identidade = await prisma.usuarioIdentidade.findUnique({
+            where: { usuario_id: userId },
+            select: { imagem: { select: { id: true, imagem_url: true } } },
         });
 
-        return user;
+        await prisma.$transaction(async (tx) => {
+            // 1. Contatos e credenciais — apagados de vez (dados só pessoais).
+            await tx.usuarioWhatsapp.deleteMany({ where: { usuario_id: userId } });
+            await tx.usuarioSocialProfile.deleteMany({ where: { usuario_id: userId } });
+            await tx.usuarioEndereco.deleteMany({ where: { usuario_id: userId } });
+            await tx.usuarioPassword.deleteMany({ where: { usuario_id: userId } });
+            await tx.pushSubscription.deleteMany({ where: { usuario_id: userId } });
+            await tx.twoFactorAttempt.deleteMany({ where: { usuario_id: userId } });
+            await tx.twoFactorEmailOtp.deleteMany({ where: { usuario_id: userId } });
+            await tx.twoFactorRecovery.deleteMany({ where: { usuario_id: userId } });
+
+            // 2. Bio e nome: apaga o histórico e deixa um rótulo neutro, para
+            //    que telas que resolvem "nome do usuário" (chat, pedidos de
+            //    contrapartes) mostrem "Conta removida" em vez de vazio/erro.
+            await tx.usuarioBio.deleteMany({ where: { usuario_id: userId } });
+            await tx.usuarioNome.deleteMany({ where: { usuario_id: userId } });
+            await tx.usuarioNome.create({ data: { usuario_id: userId, nome: 'Conta removida' } });
+
+            // 3. Documento de identidade: linha + imagem (arquivo após o commit).
+            if (identidade?.imagem) {
+                await tx.usuarioIdentidade.deleteMany({ where: { usuario_id: userId } });
+                await tx.imagem.deleteMany({ where: { id: identidade.imagem.id } });
+            }
+
+            // 4. Aceites: remove IP e navegador (PII), preserva a prova do
+            //    consentimento em si (o hash do texto e a data continuam).
+            await tx.usuarioTermosDeUso.updateMany({
+                where: { usuario_id: userId },
+                data: { signed_ip: null, signed_user_agent: null },
+            });
+            await tx.usuarioPoliticaDePrivacidade.updateMany({
+                where: { usuario_id: userId },
+                data: { signed_ip: null, signed_user_agent: null },
+            });
+
+            // 5. Finanças PESSOAIS: soft-delete (a lente de grupo fica intocada —
+            //    ledger de grupo não é dado pessoal só deste titular).
+            const del = { deleted: true, deleted_by: userId, deleted_at: new Date() };
+            await tx.atividadeFinanceira.updateMany({ where: { created_by: userId, grupo_id: null, deleted: false }, data: del });
+            await tx.atividadeAvulsa.updateMany({ where: { created_by: userId, grupo_id: null, deleted: false }, data: del });
+
+            // 6. Anonimiza a conta e marca como excluída.
+            await tx.usuario.update({
+                where: { id: userId },
+                data: {
+                    email: anonEmail,
+                    username_slug: null,
+                    website: null,
+                    genero: null,
+                    data_de_nascimento: null,
+                    cpf: null, cnpj: null, razao_social: null, mei: null,
+                    inscricao_estadual: null, inscricao_estadual_uf: null,
+                    pix_key: null, pix_key_type: null, efi_conta: null,
+                    two_factor_secret: null, two_factor_backup_codes: null,
+                    two_factor_used_backup_codes: null, two_factor_recovery_token: null,
+                    two_factor_recovery_expires: null,
+                    perfil_publico: false,
+                    deleted: true, deleted_by: userId, deleted_at: new Date(),
+                },
+                select: { id: true },
+            });
+        });
+
+        // 7. Arquivo do documento no bucket — melhor-esforço, fora da transação:
+        //    uma falha de storage não pode desfazer o apagamento no banco.
+        if (identidade?.imagem?.imagem_url) {
+            try {
+                await SpacesService.deleteFile(identidade.imagem.imagem_url);
+            } catch (e) {
+                console.error('[deleteUser] falha ao apagar arquivo de identidade (best-effort):', e);
+            }
+        }
+
+        return { id: userId, deleted_at: new Date() };
+    }
+
+    /**
+     * Cópia dos dados pessoais do titular (LGPD art. 18, II e V — acesso e
+     * portabilidade). Devolve um objeto JSON com tudo que o sistema guarda
+     * SOBRE a pessoa e o que ela mesma produziu: conta, contatos, endereços,
+     * aceites, cadastro fiscal, grupos de que participa, conteúdo criado,
+     * compras/vendas/anúncios, mensagens enviadas, notificações e o rastro de
+     * segurança (sessões, tentativas de login, acessos).
+     *
+     * O que fica de fora, de propósito:
+     *  - segredos e credenciais (hash de senha, segredo/códigos de 2FA, tokens
+     *    de sessão, chaves da push subscription) — não são "dados pessoais"
+     *    no sentido de portabilidade e expô-los só cria risco;
+     *  - dados de TERCEIROS (mensagens recebidas, nomes de contrapartes,
+     *    denúncias recebidas com quem denunciou) — o direito é sobre os dados
+     *    do titular, não sobre os dos outros;
+     *  - o ledger financeiro de GRUPO (só o pessoal, grupo_id null — a lente de
+     *    grupo é dado do grupo, não do titular);
+     *  - o arquivo do documento de identidade (bucket privado) — informamos
+     *    que existe e o status, não o binário.
+     * Logs de acesso: só os últimos N (o resto é rastro operacional retido por
+     * legítimo interesse; o total vai como contagem).
+     */
+    static async exportUserData(userId: string) {
+        const LOG_LIMIT = 2000;
+
+        const usuario = await prisma.usuario.findFirst({
+            where: { id: userId, deleted: false },
+            select: {
+                id: true, email: true, email_validado: true, username_slug: true,
+                cpf: true, genero: true, data_de_nascimento: true, website: true,
+                pix_key: true, pix_key_type: true, efi_conta: true,
+                cnpj: true, razao_social: true, mei: true,
+                inscricao_estadual: true, inscricao_estadual_uf: true,
+                perfil_fiscal: true, perfil_fiscal_em: true,
+                entrega_local_valor: true, envio_correios: true, retirada_local: true,
+                perfil_publico: true,
+                horario_pedidos_inicio: true, horario_pedidos_fim: true, horario_pedidos_dias: true,
+                horario_entregas_inicio: true, horario_entregas_fim: true, horario_entregas_dias: true,
+                banned: true, banned_at: true, banned_motivo: true,
+                created_at: true,
+            },
+        });
+        if (!usuario) throw new NotFoundError('Usuário não encontrado');
+
+        const own = { usuario_id: userId };
+        const mine = { created_by: userId };
+
+        const [
+            nomes, bios, whatsapps, socialProfiles, enderecos, imagensPerfil, identidade,
+            aceitesTermos, aceitesPolitica, cadastroFiscalHistorico,
+            grupos, autorizacoesSementes, autorizacoesVendedor,
+            plantas, produtosArtesanais, atividades, trabalhoRegistros,
+            atividadesFinanceiras, atividadesAvulsas,
+            anuncios, compras, vendas, assinaturas,
+            conversas, mensagensEnviadas, notificacoes,
+            seguindo, bloqueios, denunciasFeitas,
+            sessoes, tentativasLogin, dispositivosConfiaveis, pushSubscriptions,
+            totalAcessos, acessos,
+        ] = await Promise.all([
+            prisma.usuarioNome.findMany({ where: own, orderBy: { timestamp: 'asc' }, select: { nome: true, timestamp: true } }),
+            prisma.usuarioBio.findMany({ where: own, orderBy: { created_at: 'asc' }, select: { bio: true, created_at: true } }),
+            prisma.usuarioWhatsapp.findMany({ where: own, select: { whatsapp_number: true, on_display: true, publico: true, added_at: true, deleted_at: true } }),
+            prisma.usuarioSocialProfile.findMany({ where: own, select: { social_profile: true, on_display: true, publico: true, added_at: true, deleted_at: true } }),
+            prisma.usuarioEndereco.findMany({
+                where: own, orderBy: { timestamp: 'asc' },
+                select: {
+                    modification_type: true, publico: true, timestamp: true,
+                    endereco: { select: { cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, estado: true, nome: true, horario: true, latitude: true, longitude: true } },
+                },
+            }),
+            prisma.usuarioImagem.findMany({
+                where: own, orderBy: { timestamp: 'asc' },
+                select: { on_display: true, timestamp: true, imagem: { select: { imagem_url: true, mime_type: true, uploaded_at: true, deleted: true } } },
+            }),
+            prisma.usuarioIdentidade.findUnique({ where: own, select: { status: true, enviado_em: true, reviewed_at: true, rejection_reason: true } }),
+            prisma.usuarioTermosDeUso.findMany({ where: own, orderBy: { signed_at: 'asc' }, select: { termos_de_uso_id: true, signed: true, signed_at: true, revoked: true, revoked_at: true, signed_ip: true, signed_user_agent: true, signed_text_sha256: true } }),
+            prisma.usuarioPoliticaDePrivacidade.findMany({ where: own, orderBy: { signed_at: 'asc' }, select: { politica_de_privacidade_id: true, signed: true, signed_at: true, revoked: true, revoked_at: true, signed_ip: true, signed_user_agent: true, signed_text_sha256: true } }),
+            prisma.cadastroFiscalHistorico.findMany({ where: own, orderBy: { criado_em: 'asc' }, select: { de_perfil: true, para_perfil: true, snapshot: true, ip: true, criado_em: true } }),
+            prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                where: own,
+                select: {
+                    grupo_id: true, granted_at: true, accepted_at: true, deleted_at: true,
+                    funcionalidade: { select: { funcionalidade: true } },
+                    acesso: { select: { acesso: true } },
+                    grupo: { select: { username_slug: true, grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+                },
+            }),
+            prisma.usuarioSementesAutorizacao.findMany({ where: own, select: { categoria: true, status: true, observacao: true, submitted_at: true, reviewed_at: true, rejection_reason: true } }),
+            prisma.usuarioVendedorAutorizacao.findMany({ where: own, select: { status: true, observacao: true, submitted_at: true, reviewed_at: true, rejection_reason: true } }),
+            prisma.plantaOuSemente.findMany({ where: mine, select: { id: true, especie_id: true, variedade_id: true, grupo_id: true, visibility: true, created_at: true, deleted_at: true } }),
+            prisma.produtoArtesanal.findMany({ where: mine, select: { id: true, grupo_id: true, visibility: true, created_at: true, deleted_at: true } }),
+            prisma.atividade.findMany({ where: mine, select: { id: true, tipo: true, subtipo: true, grupo_id: true, planta_ou_semente_id: true, produto_artesanal_id: true, data: true, quantidade: true, lote: true, taxa_germinacao: true, descricao: true, visibility: true, created_at: true, deleted: true } }),
+            prisma.trabalhoRegistro.findMany({ where: mine, select: { horas: true, nota: true, data_trabalho: true, atividade_id: true, produto_artesanal_id: true, grupo_id: true, created_at: true } }),
+            prisma.atividadeFinanceira.findMany({ where: { ...mine, grupo_id: null }, select: { id: true, tipo: true, nome: true, processo_rotulo: true, valor: true, quantidade: true, valor_unitario: true, descricao: true, data_atividade: true, atividade_id: true, atividade_avulsa_id: true, produto_artesanal_id: true, planta_ou_semente_id: true, created_at: true, deleted: true } }),
+            prisma.atividadeAvulsa.findMany({ where: { ...mine, grupo_id: null }, select: { id: true, nome: true, created_at: true, deleted: true } }),
+            prisma.produtoVenda.findMany({ where: { usuario_vendedor_id: userId }, select: { id: true, especie_id: true, variedade_id: true, atividade_id: true, ativo: true, semente_crioula: true, is_doacao: true, enviavel_correios: true, perecivel: true, peso_gramas: true, created_at: true } }),
+            prisma.compra.findMany({
+                where: { usuario_comprador_id: userId, grupo_comprador_id: null },
+                orderBy: { timestamp: 'asc' },
+                select: {
+                    id: true, timestamp: true, status: true, payment_method: true, total_amount: true, paid_at: true,
+                    frete_metodo: true, frete_valor: true, frete_servico: true, frete_prazo_dias: true, frete_rastreio: true,
+                    nota_fiscal_chave: true, nota_fiscal_anexada_em: true,
+                    endereco: { select: { cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true } },
+                    itens: { select: { titulo_snapshot: true, quantidade: true, preco_unitario_snapshot: true, quantidade_por_unidade_snapshot: true, unidade_snapshot: true, nao_entregue: true } },
+                },
+            }),
+            prisma.compra.findMany({
+                where: { usuario_vendedor_id: userId },
+                orderBy: { timestamp: 'asc' },
+                select: {
+                    id: true, timestamp: true, status: true, payment_method: true, total_amount: true, paid_at: true,
+                    frete_metodo: true, frete_valor: true, frete_custo_real: true, frete_rastreio: true,
+                    vendedor_perfil_fiscal: true, vendedor_documento: true, vendedor_uf: true,
+                    nota_fiscal_chave: true, nota_fiscal_modelo: true, nota_fiscal_anexada_em: true,
+                    itens: { select: { titulo_snapshot: true, quantidade: true, preco_unitario_snapshot: true, unidade_snapshot: true, nao_entregue: true } },
+                },
+            }),
+            prisma.assinatura.findMany({ where: own, orderBy: { valido_de: 'asc' }, select: { plano: true, tipo: true, valor_centavos: true, valido_de: true, valido_ate: true, motivo: true, created_at: true } }),
+            prisma.conversa.findMany({ where: { OR: [{ usuario_comprador_id: userId }, { usuario_vendedor_id: userId }] }, select: { id: true, compra_id: true, created_at: true, last_message_at: true } }),
+            prisma.mensagem.findMany({ where: { remetente_id: userId }, orderBy: { created_at: 'asc' }, select: { conversa_id: true, corpo: true, created_at: true, lida_at: true, deleted: true } }),
+            prisma.notificacao.findMany({ where: own, orderBy: { created_at: 'asc' }, select: { tipo: true, titulo: true, corpo: true, lida: true, lida_at: true, created_at: true } }),
+            prisma.usuarioFollow.findMany({ where: { follower_id: userId }, select: { followed_id: true, created_at: true } }),
+            prisma.usuarioBlock.findMany({ where: { blocker_id: userId }, select: { blocked_id: true, reason: true, created_at: true } }),
+            prisma.denuncia.findMany({ where: { denunciante_id: userId }, select: { motivo: true, detalhe: true, status: true, action_taken: true, created_at: true, reviewed_at: true } }),
+            prisma.sessao.findMany({ where: own, orderBy: { created_at: 'desc' }, take: LOG_LIMIT, select: { created_at: true, last_used_at: true, expires_at: true, ip_address: true, device_type: true, trusted_device: true, revoked: true, revoked_at: true, revoked_reason: true } }),
+            prisma.loginAttempt.findMany({ where: own, orderBy: { attempt_time: 'desc' }, take: LOG_LIMIT, select: { attempt_time: true, success: true, failure_reason: true } }),
+            prisma.usuarioTrustedDevice.findMany({ where: own, select: { timestamp: true, trusted: true, untrusted_at: true } }),
+            prisma.pushSubscription.findMany({ where: own, select: { endpoint: true, user_agent: true, created_at: true } }),
+            prisma.userActivityLog.count({ where: own }),
+            prisma.userActivityLog.findMany({ where: own, orderBy: { timestamp: 'desc' }, take: LOG_LIMIT, select: { timestamp: true, ip_address: true, http_method: true, endpoint: true, status_code: true } }),
+        ]);
+
+        return {
+            exportado_em: new Date(),
+            formato: 'feirinha-da-esquina/dados-pessoais/v1',
+            observacoes: [
+                'Cópia dos dados pessoais do titular (LGPD, art. 18). Senhas, segredos de 2FA e tokens de sessão não são exportados.',
+                'Dados de outras pessoas (mensagens recebidas, nomes de contrapartes) não fazem parte desta cópia.',
+                'Registros financeiros feitos em nome de um grupo pertencem ao grupo e ficam de fora; só o ledger pessoal está aqui.',
+                `Rastro de segurança limitado aos ${LOG_LIMIT} registros mais recentes de cada tipo; o total de acessos registrados está em seguranca.total_acessos.`,
+            ],
+            conta: usuario,
+            perfil: {
+                nomes, bios, whatsapps, redes_sociais: socialProfiles, enderecos,
+                fotos: imagensPerfil,
+                documento_identidade: identidade ? { enviado: true, ...identidade } : { enviado: false },
+            },
+            aceites: { termos_de_uso: aceitesTermos, politica_de_privacidade: aceitesPolitica },
+            cadastro_fiscal_historico: cadastroFiscalHistorico,
+            grupos: grupos.map((g) => ({
+                grupo_id: g.grupo_id,
+                grupo_slug: g.grupo.username_slug,
+                grupo_nome: g.grupo.grupo_nomes[0]?.nome ?? null,
+                funcionalidade: g.funcionalidade.funcionalidade,
+                acesso: g.acesso.acesso,
+                granted_at: g.granted_at, accepted_at: g.accepted_at, deleted_at: g.deleted_at,
+            })),
+            autorizacoes: { sementes: autorizacoesSementes, vendedor: autorizacoesVendedor },
+            producao: { plantas_ou_sementes: plantas, produtos_artesanais: produtosArtesanais, atividades, horas_de_trabalho: trabalhoRegistros },
+            financas_pessoais: { atividades_financeiras: atividadesFinanceiras, atividades_avulsas: atividadesAvulsas },
+            marketplace: { anuncios, compras, vendas, assinaturas },
+            conversas: { conversas, mensagens_enviadas: mensagensEnviadas },
+            notificacoes,
+            relacoes: { seguindo, bloqueios, denuncias_feitas: denunciasFeitas },
+            seguranca: {
+                sessoes, tentativas_de_login: tentativasLogin, dispositivos_confiaveis: dispositivosConfiaveis,
+                notificacoes_push: pushSubscriptions,
+                total_acessos: totalAcessos, acessos,
+            },
+        };
     }
 
     /**

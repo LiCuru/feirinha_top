@@ -213,8 +213,11 @@ describe('Image Management Endpoints', () => {
         }
       });
 
+      // A2 do scan: só logado, e só as próprias imagens.
       const response = await request(app)
         .get(`/imagens/user/${userId}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       expect(Array.isArray(response.body)).toBe(true);
@@ -225,24 +228,36 @@ describe('Image Management Endpoints', () => {
 
     it('should return empty array for user with no images', async () => {
       const userId: string = testData.users[1].id;
+      const tokenDele = await TestSetup.createTestSession(userId);
 
       const response = await request(app)
         .get(`/imagens/user/${userId}`)
+        .set('Authorization', `Bearer ${tokenDele}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
       expect(Array.isArray(response.body)).toBe(true);
       expect(response.body.length).toBe(0);
     });
 
-    it('should handle non-existent user ID', async () => {
+    it('requires login and refuses listing another user (A2 do scan de segurança)', async () => {
       const nonExistentUserId = 'a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d'; // Valid UUID but non-existent
 
-      const response = await request(app)
-        .get(`/imagens/user/${nonExistentUserId}`)
-        .expect(200);
+      await request(app)
+        .get(`/imagens/user/${testData.users[0].id}`)
+        .expect(401);
 
-      expect(Array.isArray(response.body)).toBe(true);
-      expect(response.body.length).toBe(0);
+      // Logado como users[0], qualquer outro :userId (existente ou não) é 403.
+      await request(app)
+        .get(`/imagens/user/${nonExistentUserId}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(403);
+      await request(app)
+        .get(`/imagens/user/${testData.users[1].id}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(403);
     });
   });
 

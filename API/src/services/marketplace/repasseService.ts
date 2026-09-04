@@ -82,14 +82,16 @@ export class RepasseService {
             // Compras novas gravam `produtores` (um por produtor — compras de
             // grupo multi-produtor rendem VÁRIOS repasses de produtor);
             // compras antigas só têm o `produtor` único.
-            const produtoresSp: Array<{ id: string | null; pix_key: string | null; amount: number }> =
+            const produtoresSp: Array<{ id: string | null; pessoa_id?: string | null; pix_key: string | null; amount: number }> =
                 Array.isArray(sp.produtores) && sp.produtores.length > 0
                     ? sp.produtores
                     : sp.produtor
                     ? [{ ...sp.produtor, id: sp.produtor.id ?? c.usuario_vendedor_id }]
                     : [];
             for (const p of produtoresSp) {
-                const favorecidoId = p.id ?? c.usuario_vendedor_id;
+                // D42: entrada com pessoa_id sem conta vinculada não tem conta
+                // para a plataforma pagar — é repasse interno do grupo.
+                const favorecidoId = p.id ?? (p.pessoa_id ? null : c.usuario_vendedor_id);
                 const amount = Number(p.amount ?? 0);
                 if (!favorecidoId || amount <= 0) continue;
                 if (c.repasses.some((r) => r.usuario_id === favorecidoId)) continue;
@@ -205,7 +207,7 @@ export class RepasseService {
         let valor: number;
         let pixKey: string | null;
         if (ehProdutor) {
-            const produtoresSp: Array<{ id: string | null; pix_key: string | null; amount: number }> =
+            const produtoresSp: Array<{ id: string | null; pessoa_id?: string | null; pix_key: string | null; amount: number }> =
                 Array.isArray(sp.produtores) && sp.produtores.length > 0
                     ? sp.produtores
                     : sp.produtor

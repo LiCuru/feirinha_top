@@ -1,8 +1,10 @@
 import { prisma } from '../../prismaClient';
-import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
+import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
 import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
+import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
+import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 
 interface CreatePlantaInput {
@@ -15,6 +17,8 @@ interface CreatePlantaInput {
      *  most users don't know scientific names). */
     especie_nome_cientifico?: string;
     grupo_id?: string | null;
+    /** D42: pessoa do grupo de quem é a planta (já validada contra a lente). */
+    responsavel_pessoa_id?: string | null;
     nome: string;
     descricao?: string | null;
     /** Optional (single): imagem_id of an already-uploaded image. */
@@ -142,6 +146,7 @@ export class PlantaService {
                     especie_id: especieId,
                     variedade_id: variedadeId,
                     grupo_id: input.grupo_id ?? null,
+                    responsavel_pessoa_id: input.responsavel_pessoa_id ?? null,
                     visibility: 'private',
                     created_by: creatorId,
                 },
@@ -261,6 +266,21 @@ export class PlantaService {
         return plantas.map((p) => this.toSummary(p, false));
     }
 
+    /**
+     * D42: troca "de quem é" a planta. Só produção do grupo tem responsável, e
+     * só pela lente do grupo dono (producao/gerenciar já checado no controller).
+     */
+    static async setResponsavel(plantaId: string, userId: string, grupoLenteId: string | null, pessoaId: unknown) {
+        await ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
+        const planta = await prisma.plantaOuSemente.findUnique({ where: { id: plantaId }, select: { grupo_id: true, deleted_at: true } });
+        if (!planta || planta.deleted_at) throw new NotFoundError('Planta');
+        if (!planta.grupo_id) throw new ValidationError('Só produção do grupo tem responsável');
+        if (grupoLenteId !== planta.grupo_id) throw new ForbiddenError('Troque o responsável pela lente do grupo dono da planta');
+        const responsavel = await GrupoPessoaService.resolverResponsavel(planta.grupo_id, pessoaId);
+        await prisma.plantaOuSemente.update({ where: { id: plantaId }, data: { responsavel_pessoa_id: responsavel } });
+        return this.getById(plantaId, userId);
+    }
+
     static async getById(plantaId: string, viewerId: string) {
         await ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
 
@@ -272,6 +292,8 @@ export class PlantaService {
                 grupo_id: true,
                 visibility: true,
                 denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
+                responsavel_pessoa_id: true,
+                responsavel: { select: responsavelEmbedSelect },
                 created_by: true,
                 created_at: true,
                 especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true } },
@@ -282,12 +304,13 @@ export class PlantaService {
         if (!planta) throw new NotFoundError('Planta');
 
         const isOwner = planta.created_by === viewerId;
-        const { planta_nomes, planta_descricoes, denuncias, ...rest } = planta;
+        const { planta_nomes, planta_descricoes, denuncias, responsavel, ...rest } = planta;
         const canShare = isOwner
             ? !(await this.hasExternalContributions(plantaId, planta.created_by))
             : false;
         return {
             ...rest,
+            responsavel: toResponsavelEmbed(responsavel),
             denounced: (denuncias?.length ?? 0) > 0,
             // Back-compat: also expose a boolean `public` derived from visibility,
             // so the existing frontend (which still reads `p.public`) keeps working.
@@ -513,6 +536,8 @@ export class PlantaService {
         // The plant's chosen variedade (if any) — flattened into especie.variedade
         // by toSummary so it shows alongside the scientific name on the card.
         variedade: { select: { id: true, nome: true, is_crioula: true } },
+        responsavel_pessoa_id: true,
+        responsavel: { select: responsavelEmbedSelect },
         creator: { select: userProfileSelect },
         // For the popular name we want the most-recent name's setter as the
         // attribution, so keep the join alongside the value itself.
@@ -583,6 +608,8 @@ export class PlantaService {
         // frontend's PlantaListItem expects a flat string here.
         especie: p.especie ? { ...p.especie, variedade: p.variedade?.nome ?? null } : null,
         variedade_id: p.variedade?.id ?? null,
+        responsavel_pessoa_id: p.responsavel_pessoa_id ?? null,
+        responsavel: toResponsavelEmbed(p.responsavel),
         creator: toUserProfile(p.creator),
         can_share: canShare,
         nome: p.planta_nomes[0]?.nome ?? null,

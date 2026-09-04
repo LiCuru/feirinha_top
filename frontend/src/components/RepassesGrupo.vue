@@ -27,8 +27,13 @@ interface PendenciaCompra {
   liberado_em?: string | null
 }
 interface Pendencia {
-  produtor: { id: string; nome: string | null } | null
-  produtor_id: string
+  produtor: { id: string | null; nome: string | null } | null
+  /** Conta favorecida — nula quando a pessoa do grupo não tem conta (D42). */
+  produtor_id: string | null
+  /** D42: favorecido pessoa do grupo (com ou sem conta). */
+  pessoa_id?: string | null
+  sem_conta?: boolean
+  nome?: string | null
   /**
    * A que título o grupo deve: o quinhão do que a pessoa produziu, ou o frete
    * das entregas na cidade que ela fez. Quem faz as duas coisas aparece duas
@@ -71,6 +76,9 @@ interface Lote {
   id: string
   grupo: { id: string; nome: string | null } | null
   produtor: { id: string; nome: string | null } | null
+  /** D42: pessoa favorecida (com ou sem conta) e o nome de quem recebe. */
+  pessoa?: { id: string; nome: string | null; sem_conta: boolean } | null
+  favorecido_nome?: string | null
   valor: number
   pago_por: { id: string; nome: string | null } | null
   pago_em: string
@@ -83,6 +91,16 @@ interface Lote {
 
 type Modo = 'grupo' | 'meus'
 
+/** D42 — "Repasses por pessoa": uma linha por favorecido no recorte. */
+interface PorPessoaLinha {
+  favorecido: { pessoa_id: string | null; usuario_id: string | null; nome: string | null; username_slug: string | null; sem_conta: boolean }
+  vendido: number
+  quinhao: number
+  repassado: number
+  pendente: number
+  compras: number
+}
+
 const message = useMessage()
 const podeVerLenteGrupo = computed(() => !!grupoContexto.value?.id)
 const modo = ref<Modo>(podeVerLenteGrupo.value ? 'grupo' : 'meus')
@@ -93,6 +111,14 @@ const semAcessoFinanceiro = computed(() => !!grupoContexto.value && permissoesPr
 
 const pendencias = ref<Pendencia[]>([])
 const lotes = ref<Lote[]>([])
+const porPessoa = ref<PorPessoaLinha[]>([])
+/** Nome do favorecido de uma pendência/lote: pessoa (com ou sem conta) ou conta. */
+function nomeFavorecido(x: { nome?: string | null; produtor?: { nome: string | null } | null; papel?: string }): string {
+  return x.nome ?? x.produtor?.nome ?? (x.papel === 'entrega' ? 'Entregador' : 'Produtor')
+}
+function nomeLote(l: Lote): string {
+  return l.favorecido_nome ?? l.pessoa?.nome ?? l.produtor?.nome ?? 'Produtor'
+}
 // ── Resumo do topo (lente do grupo) ─────────────────────────────────────────
 /** O que o grupo ainda deve no recorte: soma das pendências não pagas. */
 const valorPendente = computed(() => Math.round(pendencias.value.reduce((s, p) => s + p.total, 0) * 100) / 100)
@@ -104,10 +130,12 @@ function temComprovanteValido(l: Lote): boolean {
  *  e não confirmado cujo(s) comprovante(s) faltam ou foram recusados. */
 const membrosAguardandoComprovante = computed(() => {
   const ids = new Set<string>()
-  for (const p of pendencias.value) ids.add(p.produtor_id)
+  for (const p of pendencias.value) ids.add(p.pessoa_id ?? p.produtor_id ?? '')
   for (const l of lotes.value) {
-    if (!l.confirmado_em && !temComprovanteValido(l) && l.produtor?.id) ids.add(l.produtor.id)
+    const id = l.pessoa?.id ?? l.produtor?.id
+    if (!l.confirmado_em && !temComprovanteValido(l) && id) ids.add(id)
   }
+  ids.delete('')
   return ids.size
 })
 const carregando = ref(false)
@@ -171,13 +199,16 @@ async function carregar() {
   try {
     if (modo.value === 'grupo' && grupoContexto.value?.id) {
       const gid = grupoContexto.value.id
-      const [rp, rl] = await Promise.all([
+      const [rp, rl, rpp] = await Promise.all([
         api.get(`/auth/grupos/${gid}/repasses/pendencias${queryPeriodo()}`),
         api.get(`/auth/grupos/${gid}/repasses`),
+        // D42: resumo por pessoa no MESMO recorte das pendências.
+        api.get(`/auth/grupos/${gid}/repasses/por-pessoa${queryPeriodo()}`),
       ])
-      if (rp.status === 403) { semAcesso.value = true; pendencias.value = []; lotes.value = []; return }
+      if (rp.status === 403) { semAcesso.value = true; pendencias.value = []; lotes.value = []; porPessoa.value = []; return }
       pendencias.value = rp.ok ? await rp.json() : []
       lotes.value = rl.ok ? await rl.json() : []
+      porPessoa.value = rpp.ok ? await rpp.json() : []
     } else {
       pendencias.value = []
       const r = await api.get('/auth/repasses-lote/meus')
@@ -215,7 +246,7 @@ function abrirSeletor(id: string) {
 // anexar o comprovante num passo só. Substitui o antigo "Registrar pagamento".
 /** Uma pessoa pode ter duas pendências (produção e entrega) — a chave é o par. */
 function chavePendencia(p: Pendencia): string {
-  return `${p.produtor_id}:${p.papel}`
+  return `${p.pessoa_id ?? p.produtor_id}:${p.papel}`
 }
 
 async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
@@ -225,8 +256,10 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
   if (!file || !grupoContexto.value?.id) return
   enviando.value = chavePendencia(p)
   try {
+    // D42: favorecido pessoa do grupo vai por pessoa_id (com ou sem conta);
+    // o legado (quem publicou) e a entrega vão pela conta.
     const resp = await api.post(`/auth/grupos/${grupoContexto.value.id}/repasses`, {
-      produtor_id: p.produtor_id,
+      ...(p.pessoa_id && p.papel !== 'entrega' ? { pessoa_id: p.pessoa_id } : { produtor_id: p.produtor_id }),
       papel: p.papel,
       compra_ids: p.compras.map((c) => c.compra_id),
     })
@@ -241,7 +274,9 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
       const body = await up.json().catch(() => ({}))
       message.error(body.error ?? 'Pagamento registrado, mas falhou anexar o comprovante — anexe pela lista de lotes abaixo.')
     } else {
-      message.success('Pagamento registrado e comprovante enviado — o produtor foi avisado.')
+      message.success(p.sem_conta
+        ? 'Pagamento registrado e comprovante enviado — pessoa sem conta, sem aviso nem confirmação.'
+        : 'Pagamento registrado e comprovante enviado — o produtor foi avisado.')
     }
     await carregar()
   } catch {
@@ -410,6 +445,28 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
           <span><strong>{{ membrosAguardandoComprovante }}</strong> membro{{ membrosAguardandoComprovante === 1 ? '' : 's' }} aguardando comprovante</span>
         </div>
 
+        <!-- D42: "Repasses por pessoa" — a gestora vê, por favorecido (pessoa
+             com ou sem conta, ou quem publicou no legado), o que vendeu, o
+             quinhão, o que já foi repassado e o que ainda falta, no recorte. -->
+        <div v-if="!carregando && !semAcesso && !semAcessoFinanceiro && porPessoa.length" class="por-pessoa" data-test="por-pessoa">
+          <div class="por-pessoa-titulo">Por pessoa</div>
+          <div class="por-pessoa-tabela">
+            <div class="por-pessoa-cab">
+              <span>Pessoa</span><span>Vendido</span><span>Quinhão</span><span>Repassado</span><span>Pendente</span>
+            </div>
+            <div v-for="l in porPessoa" :key="l.favorecido.pessoa_id ?? l.favorecido.usuario_id ?? ''" class="por-pessoa-linha" data-test="por-pessoa-linha">
+              <span class="por-pessoa-nome">
+                {{ l.favorecido.nome ?? 'Produtor' }}
+                <n-tag v-if="l.favorecido.sem_conta" size="tiny" round type="warning">sem conta</n-tag>
+              </span>
+              <span>{{ formatBRL(l.vendido) }}</span>
+              <span>{{ formatBRL(l.quinhao) }}</span>
+              <span>{{ formatBRL(l.repassado) }}</span>
+              <span :class="{ 'por-pessoa-pendente': l.pendente > 0 }">{{ formatBRL(l.pendente) }}</span>
+            </div>
+          </div>
+        </div>
+
         <n-spin v-if="carregando" size="small" />
         <template v-else-if="semAcesso || semAcessoFinanceiro">
           <GrupoAcessoPainel funcionalidade="financeiro" titulo="Repasses do grupo" />
@@ -424,11 +481,12 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
           />
 
           <!-- Pendências por favorecido: quem produziu e quem entregou. -->
-          <div v-for="p in pendencias" :key="`${p.produtor_id}-${p.papel}`" class="repasse-card">
+          <div v-for="p in pendencias" :key="chavePendencia(p)" class="repasse-card" data-test="pendencia">
             <div class="repasse-linha">
               <strong>
-                {{ p.produtor?.nome ?? (p.papel === 'entrega' ? 'Entregador' : 'Produtor') }}
+                {{ nomeFavorecido(p) }}
                 <n-tag v-if="p.papel === 'entrega'" size="tiny" round type="info">🛵 entrega</n-tag>
+                <n-tag v-if="p.sem_conta" size="tiny" round type="warning">sem conta</n-tag>
               </strong>
               <span class="repasse-valor">{{ formatBRL(p.total) }}</span>
             </div>
@@ -468,7 +526,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 type="file"
                 accept="image/*,application/pdf"
                 style="display: none;"
-                :id="`pend-file-${p.produtor_id}-${p.papel}`"
+                :id="`pend-file-${chavePendencia(p)}`"
                 @change="enviarComprovantePendencia(p, $event)"
               />
               <n-button
@@ -477,7 +535,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 type="primary"
                 :loading="enviando === chavePendencia(p)"
                 style="margin-top: 8px;"
-                @click="abrirSeletor(`pend-file-${p.produtor_id}-${p.papel}`)"
+                @click="abrirSeletor(`pend-file-${chavePendencia(p)}`)"
               >
                 📎 Enviar comprovante e registrar pagamento
               </n-button>
@@ -485,15 +543,20 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
           </div>
 
           <!-- Lotes já pagos do grupo -->
-          <div v-for="l in lotes" :key="l.id" class="repasse-card">
+          <div v-for="l in lotes" :key="l.id" class="repasse-card" data-test="lote">
             <div class="repasse-linha">
-              <strong>{{ l.produtor?.nome ?? 'Produtor' }}</strong>
+              <strong>
+                {{ nomeLote(l) }}
+                <n-tag v-if="l.pessoa?.sem_conta" size="tiny" round type="warning">sem conta</n-tag>
+              </strong>
               <span class="repasse-valor">{{ formatBRL(l.valor) }}</span>
             </div>
             <div class="repasse-sub">
               Pago {{ formatData(l.pago_em) }} por {{ l.pago_por?.nome ?? '—' }} ·
               {{ l.compras.length }} venda{{ l.compras.length > 1 ? 's' : '' }}
               <n-tag v-if="l.confirmado_em" size="tiny" type="success" round>recebimento confirmado {{ formatData(l.confirmado_em) }}</n-tag>
+              <!-- Pessoa sem conta não confirma no app: o comprovante anexado é o registro. -->
+              <n-tag v-else-if="l.pessoa?.sem_conta" size="tiny" type="info" round>pago — sem confirmação no app (pessoa sem conta)</n-tag>
               <n-tag v-else size="tiny" type="warning" round>aguardando confirmação do produtor</n-tag>
             </div>
 
@@ -692,6 +755,15 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 .filtro-sep { opacity: 0.6; }
 
 .repasse-card { border-radius: 10px; padding: 12px; margin-bottom: 10px; background: rgba(127, 127, 127, 0.08); }
+/* D42: tabela "Por pessoa" — grade de 5 colunas, nome com largura livre. */
+.por-pessoa { margin: 0 0 14px; }
+.por-pessoa-titulo { font-weight: 700; margin-bottom: 6px; }
+.por-pessoa-tabela { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.por-pessoa-cab, .por-pessoa-linha { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr 1fr; gap: 6px; align-items: center; }
+.por-pessoa-cab { opacity: 0.7; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
+.por-pessoa-linha { padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.por-pessoa-nome { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-weight: 600; }
+.por-pessoa-pendente { font-weight: 700; }
 .repasse-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .repasse-valor { font-weight: 700; }
 .repasse-sub { font-size: 12px; opacity: 0.75; margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

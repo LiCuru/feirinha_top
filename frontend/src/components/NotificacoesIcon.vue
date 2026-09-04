@@ -2,9 +2,10 @@
   <!--
     Notification bell for the top menu (Phase 11a/c). Unread badge + popover
     list driven by NotificacoesStore. Clicking a notification marks it read
-    and deep-links via its ref_tipo/ref_id (compra → mercado?compra=, conversa
-    → mercado?conversa=). Realtime SSE wiring lives in TopMenu — this is a
-    pure render component.
+    and opens its `url` in its `lente` — both resolved by the API (the same
+    destination the push opens), so the bell never guesses which context a
+    notification belongs to. Realtime SSE wiring lives in TopMenu — this is
+    a pure render component.
   -->
   <n-popover v-model:show="popoverOpen" trigger="click" placement="bottom" :show-arrow="false" :width="340">
     <template #trigger>
@@ -73,6 +74,13 @@
             <strong>{{ n.titulo }}</strong>
             <span class="ts">{{ formatTime(n.created_at) }}</span>
           </div>
+          <!-- De quem é o aviso: rótulo do grupo quando a notificação é sobre
+               um grupo (dados.grupo), senão marca como pessoal. Sem isso os
+               avisos de grupo e os do seu perfil se misturam sem distinção. -->
+          <div class="row-ctx">
+            <span v-if="grupoDaNotif(n)" class="ctx-chip ctx-grupo">🏢 {{ grupoDaNotif(n)!.nome }}</span>
+            <span v-else class="ctx-chip ctx-pessoal">👤 Seu perfil</span>
+          </div>
           <div v-if="n.corpo" class="row-sub">{{ n.corpo }}</div>
         </div>
       </div>
@@ -86,6 +94,7 @@ import { useRouter } from 'vue-router'
 import { useNotificacoesStore, type Notificacao } from '../stores/NotificacoesStore'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { formatRelativeTime } from '../utils/formatTime'
+import { abrirNaLente } from '../utils/lente'
 
 const router = useRouter()
 const notif = useNotificacoesStore()
@@ -99,37 +108,23 @@ watch(popoverOpen, (isOpen) => {
 
 async function onNotif(n: Notificacao) {
   if (!n.lida) await notif.markRead(n.id)
-  // Deep-link by ref_tipo/ref_id — same contract as the original bell.
-  if (n.ref_tipo === 'compra' && n.ref_id && ['comprovante_recebido', 'pagamento_recebido', 'reembolso_confirmado'].includes(n.tipo)) {
-    // Avisos que só o VENDEDOR recebe → Vendas feitas com o pedido aberto
-    // (mesmo deep-link do push).
-    router.push({ name: 'mercado', query: { venda: n.ref_id } })
-  } else if (n.ref_tipo === 'compra' && n.ref_id) {
-    // Mudanças de status do pedido levam o tipo junto: o Mercado abre o
-    // pedido e explica num modal o que aconteceu (mesmo link do push).
-    const evento = n.tipo.startsWith('pedido_') || n.tipo === 'reembolso_comprovante' ? n.tipo : undefined
-    router.push({ name: 'mercado', query: { compra: n.ref_id, ...(evento ? { evento } : {}) } })
-  } else if (n.ref_tipo === 'conversa' && n.ref_id) {
-    // `conversaId` abre a conversa direto (pedido ou chat direto) — mesmo
-    // link do push. `compra_id` continua no `dados` para quem precisar.
-    router.push({ name: 'mercado', query: { conversaId: n.ref_id } })
-  } else if (n.ref_tipo === 'grupo_convite') {
-    // Invitation → Perfil → Meus grupos, where the Convites section lives.
-    router.push({ name: 'grupos' })
-  } else if (n.ref_tipo === 'grupo' && n.ref_id) {
-    // Grant/revoke/membership events → the grupo's own page (it switches the
-    // lens on arrival if needed).
-    router.push({ name: 'atualizar-grupo', params: { grupoId: n.ref_id } })
-  } else if (n.ref_tipo === 'produto_venda' && n.ref_id) {
-    // Anúncio aguardando aprovação / aprovado / reprovado → Mercado (Vender).
-    router.push({ name: 'mercado', query: { anuncio: n.ref_id } })
-  }
+  // Destino e lente vêm resolvidos da API (mesmo link do push). Sem destino
+  // (aviso informativo) o clique só marca como lido.
+  if (!n.url) return
+  abrirNaLente(router, n.url, n.lente)
 }
 
 // `formatTime` is the template-level alias for the shared util, so the
 // template stays the same shape `formatTime(...)` while the implementation
 // lives in one place.
 const formatTime = formatRelativeTime
+
+// De qual grupo é a notificação — o backend grava `dados.grupo = { id, nome }`
+// quando o aviso é sobre um grupo. Ausente = aviso pessoal.
+function grupoDaNotif(n: Notificacao): { id: string; nome: string } | null {
+  const g = n.dados?.grupo
+  return g && typeof g.nome === 'string' ? g : null
+}
 </script>
 
 <style scoped>
@@ -145,13 +140,26 @@ const formatTime = formatRelativeTime
 .row:hover { background: rgba(255, 255, 255, 0.06); }
 .row.unread { background: rgba(98, 159, 255, 0.08); }
 .row-main { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.row-ctx { margin-top: 3px; }
+.ctx-chip {
+  display: inline-block;
+  font-size: 0.72em;
+  line-height: 1.4;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.ctx-grupo { background: rgba(98, 159, 255, 0.16); color: #7fb0ff; }
+.ctx-pessoal { background: rgba(255, 255, 255, 0.08); color: #999; }
 .row-sub {
   font-size: 0.85em;
   color: #aaa;
   margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Deixa a mensagem inteira visível: quebra em linhas em vez de cortar com
+     reticências numa única linha (a caixa é o motivo de não dar pra ler o
+     aviso completo). overflow-wrap trata palavras/links longos sem estourar. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .ts { font-size: 0.75em; color: #888; }
 </style>

@@ -600,9 +600,11 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
 };
 
 /**
- * Delete current user's account (soft delete)
- * DELETE /auth/me
- * Requires authentication
+ * Apaga a conta do próprio titular (LGPD, direito à eliminação).
+ * DELETE /auth/me — exige autenticação.
+ * Anonimiza a conta e apaga os dados pessoais diretos, contatos, credenciais e
+ * documentos; retém logs de segurança sob legítimo interesse. Ver
+ * UserService.deleteUser e docs/TERMOS_E_PRIVACIDADE.md.
  */
 export const deleteMyAccount = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -617,9 +619,36 @@ export const deleteMyAccount = async (req: Request, res: Response): Promise<void
         await SecureSessionService.deleteAllUserSessions(String(req.user!.id));
 
         res.status(200).json({
-            message: 'Sua conta foi desativada com sucesso',
+            message: 'Sua conta e seus dados pessoais foram apagados',
             usuario
         });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/**
+ * Cópia dos dados pessoais do titular (LGPD art. 18 — acesso e portabilidade).
+ * GET /auth/me/dados — exige autenticação. Devolve um JSON como download
+ * (Content-Disposition: attachment). BigInt (tamanho de arquivo) vira string
+ * porque JSON.stringify não serializa BigInt. Ver UserService.exportUserData.
+ */
+export const exportMyData = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+
+        const dados = await UserService.exportUserData(String(req.user.id));
+        const dia = new Date().toISOString().slice(0, 10);
+        const json = JSON.stringify(dados, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
+
+        res.status(200)
+            .setHeader('Content-Type', 'application/json; charset=utf-8')
+            .setHeader('Content-Disposition', `attachment; filename="meus-dados-feirinha-${dia}.json"`)
+            .setHeader('Cache-Control', 'no-store')
+            .send(json);
     } catch (error) {
         handleServiceError(error, res);
     }

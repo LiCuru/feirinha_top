@@ -8,8 +8,9 @@ import { on as onRealtime } from '../utils/realtime';
  * the realtime singleton — handlers are wired once when the store is first used
  * (`init()`); the bell component calls this on mount.
  *
- * Each notification carries `ref_tipo`/`ref_id` so the UI can deep-link to the
- * source entity (compra, conversa, …).
+ * Each notification comes with `url` (the screen the click opens) and `lente`
+ * (`'eu'` or a grupo id — the context that screen must be read in), both
+ * resolved by the API. The bell opens `url` in `lente`; it deduces nothing.
  */
 
 export interface Notificacao {
@@ -20,6 +21,10 @@ export interface Notificacao {
     ref_tipo: string | null;
     ref_id: string | null;
     dados: any;
+    /** `'eu'` ou id do grupo: a lente em que o destino existe. */
+    lente: string;
+    /** Rota que o clique abre (sem a lente); `null` = sem destino. */
+    url: string | null;
     lida: boolean;
     lida_at?: string | null;
     created_at: string;

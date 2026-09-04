@@ -1,10 +1,16 @@
 import { prisma } from '../../prismaClient';
-import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
+import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
 import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
+import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
+import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 
 interface CreateProdutoArtesanalInput {
+    /** Lens: grupo the produto belongs to (from the authorized x-grupo-contexto header only). */
+    grupo_id?: string | null;
+    /** D42: pessoa do grupo de quem é o produto (já validada contra a lente). */
+    responsavel_pessoa_id?: string | null;
     nome: string;
     descricao?: string | null;
     /** Optional (single): imagem_id of an already-uploaded image. */
@@ -22,6 +28,11 @@ interface CreateProdutoArtesanalInput {
  *
  * Produtos are single-owner (no cross-user contribution flow), so there is no
  * "external contributions" visibility lock here — the owner can always share.
+ *
+ * Lente (2026-09-01): `grupo_id` particiona igual a planta_ou_semente —
+ * pessoal (NULL) × do grupo. Um produto pessoal pode ser compartilhado com um
+ * grupo depois (ProducaoGrupoService); sob a lente, qualquer membro com
+ * producao/gerenciar edita e registra fabricação nele.
  */
 export class ProdutoArtesanalService {
     private static validateNome(nome: string | null | undefined): string {
@@ -67,7 +78,7 @@ export class ProdutoArtesanalService {
 
         const produtoId = await prisma.$transaction(async (tx) => {
             const created = await tx.produtoArtesanal.create({
-                data: { visibility: 'private', created_by: creatorId },
+                data: { visibility: 'private', created_by: creatorId, grupo_id: input.grupo_id ?? null, responsavel_pessoa_id: input.responsavel_pessoa_id ?? null },
                 select: { id: true },
             });
 
@@ -98,10 +109,22 @@ export class ProdutoArtesanalService {
         return this.getById(produtoId, creatorId);
     }
 
-    /** Produtos the user owns. Soft-deleted ones live in {@link listDeleted}. */
+    /** Produtos the user owns — lente pessoal: só os fora de grupo (partição
+     *  estrita, igual a PlantaService.listMine). Soft-deleted ones live in
+     *  {@link listDeleted}. */
     static async listMine(usuarioId: string) {
         const produtos = await prisma.produtoArtesanal.findMany({
-            where: { created_by: usuarioId, deleted_at: null },
+            where: { created_by: usuarioId, grupo_id: null, deleted_at: null },
+            orderBy: { created_at: 'desc' },
+            select: this.summarySelect,
+        });
+        return produtos.map((p) => this.toSummary(p, true));
+    }
+
+    /** Lente do grupo: todo produto do grupo, de qualquer membro (grant no controller). */
+    static async listForGrupo(grupoId: string) {
+        const produtos = await prisma.produtoArtesanal.findMany({
+            where: { grupo_id: grupoId, deleted_at: null },
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });
@@ -119,6 +142,18 @@ export class ProdutoArtesanalService {
         return produtos.map((p) => this.toSummary(p, false));
     }
 
+    /** D42: troca "de quem é" o produto — só produto do grupo, só pela lente do grupo dono. */
+    static async setResponsavel(produtoId: string, userId: string, grupoLenteId: string | null, pessoaId: unknown) {
+        await ResourceAuthService.assertCanManage(userId, 'produto_artesanal', produtoId);
+        const pa = await prisma.produtoArtesanal.findUnique({ where: { id: produtoId }, select: { grupo_id: true, deleted_at: true } });
+        if (!pa || pa.deleted_at) throw new NotFoundError('Produto artesanal');
+        if (!pa.grupo_id) throw new ValidationError('Só produção do grupo tem responsável');
+        if (grupoLenteId !== pa.grupo_id) throw new ForbiddenError('Troque o responsável pela lente do grupo dono do produto');
+        const responsavel = await GrupoPessoaService.resolverResponsavel(pa.grupo_id, pessoaId);
+        await prisma.produtoArtesanal.update({ where: { id: produtoId }, data: { responsavel_pessoa_id: responsavel } });
+        return this.getById(produtoId, userId);
+    }
+
     static async getById(produtoId: string, viewerId: string) {
         await ResourceAuthService.assertCanView(viewerId, 'produto_artesanal', produtoId);
 
@@ -126,9 +161,12 @@ export class ProdutoArtesanalService {
             where: { id: produtoId },
             select: {
                 id: true,
+                grupo_id: true,
                 visibility: true,
                 created_by: true,
                 created_at: true,
+                responsavel_pessoa_id: true,
+                responsavel: { select: responsavelEmbedSelect },
                 produto_nomes:      { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
                 produto_descricoes: { orderBy: { created_at: 'desc' }, take: 1, select: { descricao: true } },
             },
@@ -136,9 +174,10 @@ export class ProdutoArtesanalService {
         if (!produto) throw new NotFoundError('Produto artesanal');
 
         const isOwner = produto.created_by === viewerId;
-        const { produto_nomes, produto_descricoes, ...rest } = produto;
+        const { produto_nomes, produto_descricoes, responsavel, ...rest } = produto;
         return {
             ...rest,
+            responsavel: toResponsavelEmbed(responsavel),
             denounced: false,
             public: rest.visibility === 'public',
             nome: produto_nomes[0]?.nome ?? null,
@@ -194,9 +233,12 @@ export class ProdutoArtesanalService {
         });
     }
 
-    static async listDeleted(usuarioId: string) {
+    /** Excluídos, na mesma partição de listMine/listForGrupo. */
+    static async listDeleted(usuarioId: string, grupoId: string | null = null) {
         const produtos = await prisma.produtoArtesanal.findMany({
-            where: { created_by: usuarioId, deleted_at: { not: null } },
+            where: grupoId
+                ? { grupo_id: grupoId, deleted_at: { not: null } }
+                : { created_by: usuarioId, grupo_id: null, deleted_at: { not: null } },
             orderBy: { deleted_at: 'desc' },
             select: this.summarySelect,
         });
@@ -206,10 +248,13 @@ export class ProdutoArtesanalService {
     // ── shared select shape for list views ─────────────────────────────────────
     private static summarySelect = {
         id: true,
+        grupo_id: true,
         visibility: true,
         created_by: true,
         created_at: true,
         deleted_at: true,
+        responsavel_pessoa_id: true,
+        responsavel: { select: responsavelEmbedSelect },
         creator: { select: userProfileSelect },
         produto_nomes: {
             orderBy: { created_at: 'desc' as const },
@@ -237,6 +282,7 @@ export class ProdutoArtesanalService {
 
     private static toSummary = (p: any, canShare: boolean = true) => ({
         id: p.id,
+        grupo_id: p.grupo_id ?? null,
         visibility: p.visibility,
         public: p.visibility === 'public',
         denounced: false,
@@ -244,6 +290,8 @@ export class ProdutoArtesanalService {
         created_at: p.created_at,
         deleted_at: p.deleted_at ?? null,
         creator: toUserProfile(p.creator),
+        responsavel_pessoa_id: p.responsavel_pessoa_id ?? null,
+        responsavel: toResponsavelEmbed(p.responsavel),
         can_share: canShare,
         nome: p.produto_nomes[0]?.nome ?? null,
         nome_creator: toUserProfile(p.produto_nomes[0]?.creator),

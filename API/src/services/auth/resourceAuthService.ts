@@ -69,16 +69,17 @@ const RESOURCES: Record<ResourceTipo, ResourceAdapter> = {
         fetch: (id) => prisma.plantaOuSemente.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
     },
     // Produtos artesanais have no denúncia relation, so we synthesise an AuthRow
-    // with denouncedCount 0 (they are never denounce-able for now).
+    // with denouncedCount 0 (they are never denounce-able for now). grupo_id is
+    // real since 2026-09-01: produtos do grupo são co-geridos como plantas.
     produto_artesanal: {
         label: 'Produto artesanal',
         manageError: 'Você não tem permissão para gerenciar este produto artesanal',
         viewError: 'Você não tem acesso a este produto artesanal',
         fetch: (id) =>
             prisma.produtoArtesanal
-                .findUnique({ where: { id }, select: { created_by: true, visibility: true } })
+                .findUnique({ where: { id }, select: { created_by: true, visibility: true, grupo_id: true } })
                 .then((r) =>
-                    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, grupo_id: null, denouncedCount: 0 } : null,
+                    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, grupo_id: r.grupo_id, denouncedCount: 0 } : null,
                 ),
     },
 };

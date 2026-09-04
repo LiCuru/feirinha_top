@@ -237,6 +237,24 @@ Table grupo_usuario_funcionalidade_acesso [headercolor: #9B59B6] {
   }
 }
 
+Table grupo_pessoa [headercolor: #9B59B6, note: 'D42 (2026-09-03): pessoa que produz/vende pelo grupo. Gestora cadastra pelo nome; conta opcional (usuario_id), vinculável depois. NÃO confere permissão. Alvo de responsavel_pessoa_id e favorecido de repasse. Membros com conta ganham linha vinculada ao serem listados.'] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  usuario_id uuid [ref: > usuario.id, note: 'Conta vinculada (opcional). NULL = pessoa sem conta']
+  nome varchar(120) [not null]
+  pix_key varchar(255) [note: 'Chave Pix de quem não tem conta (dado mínimo, LGPD)']
+  created_by uuid [not null, ref: > usuario.id]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  deleted_by uuid [ref: > usuario.id]
+  deleted_at timestamp(3)
+
+  indexes {
+    (grupo_id, usuario_id) [unique, name: 'uq_grupo_pessoa_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL AND deleted_at IS NULL — uma conta é uma pessoa por grupo']
+    (grupo_id) [name: 'idx_grupo_pessoa_grupo', note: 'Parcial: WHERE deleted_at IS NULL']
+  }
+}
+
 Table grupo_ou_usuario_fornece [headercolor: #9B59B6, note: 'Quem fornece um anúncio (grupo ou usuário). Reformada 2026-08-30 para casar com o modelo Prisma.'] {
   id uuid [pk]
   grupo_fornecedor_id uuid [ref: > grupo.id]
@@ -716,6 +734,8 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
+  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by/usuario_vendedor_id']
+
   indexes {
     grupo_vendedor_id [name: 'idx_produto_grupo_vendedor_id']
     usuario_vendedor_id [name: 'idx_produto_usuario_vendedor_id']
@@ -877,7 +897,7 @@ Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed i
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_at timestamp(3) [note: 'Set = soft-deleted (hidden but recoverable); null = active']
-  deleted_by uuid [ref: > usuario.id]
+  deleted_by uuid [ref: > usuario.id]  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by/usuario_vendedor_id']
 }
 
 Table planta_ou_semente_public [headercolor: #e67e22, note: 'History of public visibility changes for plant/seed instances'] {
@@ -964,6 +984,8 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Ledger unificado: TODO 
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
+
+  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by/usuario_vendedor_id']
 
   indexes {
     created_by [name: 'idx_atividade_financeira_created_by']
@@ -1078,14 +1100,18 @@ Table atividade_comentario [headercolor: #34495E, note: 'Anotações datadas num
 // pattern as planta_ou_semente, but with NO species — only fabricações (atividade).
 Table produto_artesanal [headercolor: #e67e22, note: 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species — only atividades (fabricações) hang off it.'] {
   id uuid [pk]
+  grupo_id uuid [ref: > grupo.id, note: 'Lente: null = pessoal; grupo dono quando compartilhado/criado sob a lente']
   visibility varchar(20) [not null, default: 'private', note: 'private | public']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_at timestamp(3) [note: 'Set = soft-deleted (hidden but recoverable); null = active']
   deleted_by uuid [ref: > usuario.id]
 
+  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by/usuario_vendedor_id']
+
   indexes {
     created_by [name: 'idx_produto_artesanal_created_by']
+    grupo_id [name: 'idx_produto_artesanal_grupo_id']
   }
 }
 
@@ -1285,6 +1311,8 @@ Table repasse [headercolor: #E74C3C, note: 'Ledger append-only dos repasses EXEC
   pago_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   papel varchar(20) [not null, default: 'produtor', note: 'produtor | entrega — a que título recebe. Entra na UNIQUE (compra × favorecido × papel) porque a mesma pessoa pode ter produzido E entregado a mesma compra.']
   lote_id uuid [ref: > grupo_repasse_lote.id, note: 'Nullable — repasse pago dentro de um lote do grupo']
+
+  pessoa_id uuid [ref: > grupo_pessoa.id, note: 'D42: favorecido pessoa do grupo (com ou sem conta). ck_repasse_favorecido: grupo sozinho OU (usuario e/ou pessoa); pessoa_id entra na UNIQUE']
 
   indexes {
     compra_id [name: 'idx_repasse_compra']
@@ -1931,7 +1959,7 @@ Table grupo_repasse_lote [headercolor: #E74C3C, note: 'Pagamento em LOTE do grup
   confirmado_em timestamp(3) [note: 'Quando o favorecido confirmou o recebimento']
   papel varchar(20) [not null, default: 'produtor', note: 'produtor | entrega']
   qr_code_text text [note: 'Pix copia-e-cola gerado no ato (nullable — best-effort)']
-  qr_code_key varchar(500) [note: 'KEY do PNG do QR no bucket privado qrcodes/repasses/']
+  qr_code_key varchar(500) [note: 'KEY do PNG do QR no bucket privado qrcodes/repasses/']  pessoa_id uuid [ref: > grupo_pessoa.id, note: 'D42: favorecido pessoa do grupo; produtor_id passou a ser nullable — CHECK (produtor_id OR pessoa_id)']
 }
 
 Table grupo_repasse_comprovante [headercolor: #E74C3C, note: 'Comprovante (imagem) enviado pelo pagador do lote; o favorecido pode rejeitar com motivo — histórico append-only por lote.'] {

@@ -552,6 +552,8 @@
                    affordance as the inline-edit pencil on the MinhasPlantas card). -->
               <template #title-action>
                 <div class="anuncio-title-acoes">
+                  <!-- D42: de quem é o anúncio (pessoa do grupo). -->
+                  <span v-if="grupoContexto && p.responsavel" class="anuncio-responsavel" data-test="anuncio-responsavel">De: {{ p.responsavel.nome }}</span>
                   <n-button text title="Histórico do anúncio" @click="abrirHistorico(p)">
                     <template #icon>
                       <n-icon :size="22">
@@ -634,6 +636,8 @@
             >
               <template #title-action>
                 <div class="anuncio-title-acoes">
+                  <!-- D42: de quem é o anúncio (pessoa do grupo). -->
+                  <span v-if="grupoContexto && p.responsavel" class="anuncio-responsavel" data-test="anuncio-responsavel">De: {{ p.responsavel.nome }}</span>
                   <n-button text title="Histórico do anúncio" @click="abrirHistorico(p)">
                     <template #icon>
                       <n-icon :size="22">
@@ -1212,13 +1216,16 @@
                 -->
                 <div v-if="!['cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)" class="workflow-row" @click.stop>
                   <template v-for="step in workflowSteps" :key="step.key">
-                    <!-- Nota fiscal, na MESMA fileira dos passos e ANTES de
-                         Entregue (é a ordem real: sem nota, quando exigida, a
-                         entrega nem registra): marcada quando anexada; o toque
-                         abre/fecha o form de anexar (ou trocar) no bloco 🧾
-                         logo abaixo. Nunca "desanexa" — desmarcar só fecha. -->
+                    <!-- Nota fiscal, na MESMA fileira dos passos, logo DEPOIS
+                         de Pago e ANTES de Separado — em sequência: enquanto a
+                         nota for exigida (critério legal) e não anexada,
+                         "Separado" fica travado (`notaTravaSeparar`). Quem não
+                         emite nota (nao_contribuinte) não vê o passo. Marcada
+                         quando anexada; o toque abre/fecha o form de anexar
+                         (ou trocar) no bloco 🧾 logo abaixo. Nunca "desanexa"
+                         — desmarcar só fecha. -->
                     <n-checkbox
-                      v-if="step.key === 'entregue' && mostraNotaFiscalVendedor(c)"
+                      v-if="step.key === 'separado' && mostraNotaFiscalVendedor(c)"
                       :checked="c.nota_fiscal!.anexada || !!notaVendaAberta[c.id]"
                       @update:checked="() => (notaVendaAberta[c.id] = !notaVendaAberta[c.id])"
                     >
@@ -1227,6 +1234,7 @@
                     <n-checkbox
                       :checked="isStepDone(c, step.key)"
                       :disabled="!(isStepActionable(c, step.key) || isStepUndoable(c, step.key)) || acaoVendaPendente === c.id"
+                      :title="step.key === 'separado' && notaTravaSeparar(c) ? 'Anexe a nota fiscal antes de separar' : undefined"
                       @update:checked="(v: boolean) => v ? (step.key === 'entregue' ? abrirIrEntregasModal(c) : pedirAvanco(c, step)) : pedirDesfazer(c)"
                     >
                       {{ step.label }}
@@ -1769,6 +1777,7 @@
           button, and the same public-visibility hint. Linking promotes the
           chosen record to public.
         -->
+        <ResponsavelSelect v-model="novoForm.responsavel_pessoa_id" vazio-label="Automático (herda da produção vinculada ou do grupo)" placeholder="Automático" />
         <div class="vincular-secao-titulo">Vincular produção</div>
         <div class="campo">
           <label class="campo-label">Atividade</label>
@@ -1909,6 +1918,7 @@
           </div>
         </div>
 
+        <ResponsavelSelect v-model="editForm.responsavel_pessoa_id" />
         <div class="vincular-secao-titulo">Vincular produção</div>
         <div class="campo">
           <label class="campo-label">Atividade</label>
@@ -3131,6 +3141,7 @@ import { useAuthStore } from '../stores/AuthStore'
 import { useChatStore } from '../stores/ChatStore'
 import ChatModal from '../components/ChatModal.vue'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import ResponsavelSelect from '../components/ResponsavelSelect.vue'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
@@ -3174,6 +3185,9 @@ interface ProdutoVariante {
 }
 interface Produto {
   id: string; titulo: string | null; descricao: string | null;
+  /** D42: de quem é o anúncio (pessoa do grupo); null = do grupo. */
+  responsavel?: { id: string; nome: string; sem_conta: boolean } | null;
+  responsavel_pessoa_id?: string | null;
   variantes: ProdutoVariante[];
   preco_min: number | null;      // cheapest variant price (drives card display)
   preco_max: number | null;
@@ -4030,6 +4044,8 @@ const novoForm = ref<{
   perecivel: boolean | null;
   peso_gramas: number | null; altura_cm: number | null; largura_cm: number | null; comprimento_cm: number | null;
   atividade_id: string | null;
+  /** D42: null = automático (herda da produção vinculada / do grupo). */
+  responsavel_pessoa_id: string | null;
 }>({
   titulo: '', descricao: '',
   unidades_tipo: [blankVariante()],
@@ -4042,6 +4058,7 @@ const novoForm = ref<{
   peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
   // Optional provenance link (the atividade this product came from).
   atividade_id: null,
+  responsavel_pessoa_id: null,
 })
 
 function addVariante() {
@@ -4154,6 +4171,8 @@ async function salvarVinculo() {
   try {
     const res = await api.put(`/auth/produtos/${vincularProduto.value.id}`, {
       atividade_id: vincularForm.value.atividade_id,
+      // D42: null limpa (volta a 'do grupo'); só sob a lente.
+      ...(grupoContexto.value ? { responsavel_pessoa_id: editForm.value.responsavel_pessoa_id } : {}),
     })
     if (res.ok) {
       message.success('Vínculos atualizados!')
@@ -4668,6 +4687,14 @@ function mostraNotaFiscalVendedor(c: Compra): boolean {
   return !!c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status)
     && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.vendedor_perfil_fiscal !== 'nao_contribuinte')
 }
+/** A nota vem ANTES de "Separado" na fileira e trava o passo enquanto for
+ *  EXIGIDA (critério legal do servidor: Correios, comprador CNPJ, perfil
+ *  obrigado, pedido do comprador) e não anexada. Quando não é exigida (MEI
+ *  em venda local para pessoa física), a box fica como opcional e o passo
+ *  segue livre — a etiqueta "não exigida" e a trava dizem a mesma coisa. */
+function notaTravaSeparar(c: Compra): boolean {
+  return mostraNotaFiscalVendedor(c) && !!c.nota_fiscal?.exigida && !c.nota_fiscal?.anexada
+}
 
 function temNaoEntregue(c: Compra): boolean {
   return (c.itens ?? []).some((i) => i.nao_entregue)
@@ -4735,6 +4762,9 @@ function isStepDone(c: Compra, step: WorkflowKey): boolean {
 /** never actionable (the PIX webhook owns it). */
 function isStepActionable(c: Compra, step: WorkflowKey): boolean {
   if (step === 'pago') return false
+  // Sequência: a nota fiscal (quando exigida) precisa estar anexada antes
+  // de "Separado" — o checkbox dela fica logo antes na fileira.
+  if (step === 'separado' && notaTravaSeparar(c)) return false
   const curr = statusOrder[c.status] ?? 0
   const want = statusOrder[step] ?? 0
   return want === curr + 1
@@ -5022,6 +5052,12 @@ const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string | null
   { label: 'Cancelado',             value: 'cancelado' },
   { label: 'Aguardando comprovante', value: 'pending' },
 ]
+/** O chip de status em que esta venda cai hoje (inverso de `vendaNoFiltro`
+ *  para os baldes por status; a nota é transversal e não entra). */
+function chipDaVenda(c: Compra): string | null {
+  const valor = c.status === 'pending' ? (c.pix?.comprovante ? 'comprovante' : 'pending') : c.status
+  return VENDAS_STATUS_OPTIONS.some((o) => o.value === valor) ? valor : null
+}
 function vendaNoFiltro(c: Compra, valor: string): boolean {
   // Vendas que JÁ têm a nota anexada (chave e/ou arquivo), em qualquer etapa.
   if (valor === 'com_nota') return !!c.nota_fiscal?.anexada
@@ -5868,6 +5904,7 @@ async function abrirNovoProduto() {
     perecivel: null,
     peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
     atividade_id: null,
+    responsavel_pessoa_id: null,
   }
   provenanciaCarregada.value = false
   void carregarProvenancia()
@@ -6057,6 +6094,8 @@ async function criarProduto() {
       // Optional provenance link. Linking promotes the atividade to public
       // server-side so buyers can open it from the produto card.
       atividade_id: f.atividade_id,
+      // D42: só quando escolhido; ausente = herda da produção vinculada.
+      ...(grupoContexto.value && f.responsavel_pessoa_id ? { responsavel_pessoa_id: f.responsavel_pessoa_id } : {}),
     })
     if (res.ok) { message.success('Anúncio publicado!'); showNovoModal.value = false; irMeusAnuncios() }
     else {
@@ -6132,7 +6171,8 @@ const editForm = ref<{
   titulo: string; descricao: string;
   unidades_tipo: EditVariante[];
   atividade_id: string | null;
-}>({ titulo: '', descricao: '', unidades_tipo: [], atividade_id: null })
+  responsavel_pessoa_id: string | null;
+}>({ titulo: '', descricao: '', unidades_tipo: [], atividade_id: null, responsavel_pessoa_id: null })
 const editVariantesRemovidas = ref<string[]>([])
 const editImagens = ref<ProdutoImg[]>([])
 const editUploadingImg = ref(false)
@@ -6151,6 +6191,7 @@ function abrirEditar(p: Produto) {
       estoque: v.disponivel,
     })),
     atividade_id: p.atividade_id ?? null,
+    responsavel_pessoa_id: p.responsavel?.id ?? p.responsavel_pessoa_id ?? null,
   }
   editVariantesRemovidas.value = []
   editImagens.value = [...(p.imagens ?? [])]
@@ -6696,6 +6737,12 @@ async function handleDeepLink() {
     modo.value = 'vender'
     vendasExpandidas.value[vendaId] = true
     await irMinhasVendas()
+    // O chip de status correspondente já selecionado: a notificação é sobre
+    // "este pedido nesta etapa", então a lista abre filtrada nela — e o chip
+    // vem do estado ATUAL do pedido (não do tipo do aviso), para o card
+    // nunca sumir atrás de um filtro de etapa que ele já deixou.
+    const venda = vendas.value.find((c) => c.id === vendaId)
+    vendasStatusFiltro.value = venda ? chipDaVenda(venda) : null
     router.replace({ query: { ...route.query, venda: undefined } })
   } else if (produtoId) {
     // Deep-link to a single product → its dedicated, shareable page.
@@ -7348,6 +7395,13 @@ $tablet: 640px
   color: rgba(255, 255, 255, 0.85)
 
 // Edit + delete icons next to the anúncio title — never squeezed by a long title.
+// D42: "De: <pessoa>" no cabeçalho do card em Nossos Anúncios.
+.anuncio-responsavel
+  font-size: 0.78rem
+  opacity: 0.85
+  align-self: center
+  margin-right: 4px
+  white-space: nowrap
 .anuncio-title-acoes
   display: flex
   align-items: center

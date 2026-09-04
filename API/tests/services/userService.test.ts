@@ -164,7 +164,8 @@ describe('UserService — read / update / delete', () => {
 
       const fetched = await UserService.getUsuarioById(user.id);
       expect(fetched.id).toBe(user.id);
-      expect(fetched.email).toBe(user.email);
+      // Consulta pública: sem e-mail (A1 do scan de segurança).
+      expect(fetched).not.toHaveProperty('email');
       expect(fetched.nome).toBe('Atual');
     });
 

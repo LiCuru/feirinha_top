@@ -29,12 +29,13 @@ const makeHandlers = (tipo: GastoAlvoTipo, idParam: string, gastoParam: string) 
         try {
             const userId = requireAuth(req, res);
             if (!userId) return;
-            const { nome, valor, descricao, data_gasto } = req.body ?? {};
+            const { nome, valor, descricao, data_gasto, responsavel_pessoa_id } = req.body ?? {};
             const created = await GastoService.add(userId, tipo, req.params[idParam], {
                 nome: nome ?? '',
                 valor,
                 descricao: typeof descricao === 'string' ? descricao : null,
                 data_gasto: typeof data_gasto === 'string' ? data_gasto : null,
+                responsavel_pessoa_id,
             });
             res.status(201).json(created);
         } catch (e) { handleServiceError(e, res); }
@@ -130,12 +131,13 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, atividade_id, imagem_ids } = req.body ?? {};
+        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, atividade_id, imagem_ids, responsavel_pessoa_id } = req.body ?? {};
         // Lens: writing while in grupo context lands on the grupo's ledger
         // (requires a `financeiro / gerenciar` grant).
         const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
         const created = await GastoService.addAtividade(userId, {
             tipo,
+            responsavel_pessoa_id,
             nome: nome ?? '',
             valor,
             quantidade: quantidade ?? null,
@@ -156,8 +158,9 @@ export const updateAtividadeFinanceira = async (req: Request, res: Response): Pr
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo } = req.body ?? {};
-        const patch: { tipo?: unknown; nome?: string; valor?: unknown; quantidade?: unknown; valor_unitario?: unknown; data_atividade?: string | null; categoria?: string | null; processo_rotulo?: string | null } = {};
+        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, responsavel_pessoa_id } = req.body ?? {};
+        const patch: { tipo?: unknown; nome?: string; valor?: unknown; quantidade?: unknown; valor_unitario?: unknown; data_atividade?: string | null; categoria?: string | null; processo_rotulo?: string | null; responsavel_pessoa_id?: unknown } = {};
+        if (responsavel_pessoa_id !== undefined) patch.responsavel_pessoa_id = responsavel_pessoa_id;
         if (tipo !== undefined) patch.tipo = tipo;
         if (nome !== undefined) patch.nome = nome;
         if (valor !== undefined) patch.valor = valor;

@@ -157,7 +157,8 @@ describe('User Management Endpoints', () => {
 
       expect(response.body).toHaveProperty('id', userId);
       expect(response.body).toHaveProperty('nome', testData.users[0].nome);
-      expect(response.body).toHaveProperty('email', testData.users[0].email);
+      // Rota pública: e-mail é dado pessoal e não sai (A1 do scan de segurança).
+      expect(response.body).not.toHaveProperty('email');
       expect(response.body).not.toHaveProperty('senha');
     });
 

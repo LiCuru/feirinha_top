@@ -291,6 +291,12 @@ class ImageService {
         if (!imageId || typeof imageId !== 'string') {
             throw new errorHandler_1.ValidationError('ID inválido');
         }
+        // O dono é obrigatório e a checagem falha fechado: antes ela era condicional
+        // a `userId !== undefined`, e o controller chamava sem id, então o guard
+        // era pulado e qualquer logado apagava imagem alheia (A3 no scan).
+        if (!userId || typeof userId !== 'string') {
+            throw new errorHandler_1.UnauthorizedError('Autenticação obrigatória para deletar imagem');
+        }
         // First get the image from database
         const imagem = await prismaClient_1.prisma.imagem.findUnique({
             where: { id: imageId },
@@ -302,9 +308,7 @@ class ImageService {
         if (!imagem) {
             throw new errorHandler_1.NotFoundError('Imagem');
         }
-        // TODO: Implement new ownership verification design
-        // For now, basic check on uploaded_by field
-        if (userId !== undefined && imagem.uploaded_by !== userId) {
+        if (imagem.uploaded_by !== userId) {
             throw new errorHandler_1.UnauthorizedError('Você não tem permissão para deletar esta imagem');
         }
         // Extract Spaces key from URL and delete from Spaces

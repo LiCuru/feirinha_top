@@ -20,6 +20,7 @@ import AdicionarVideoDoYoutube from './AdicionarVideoDoYoutube.vue'
 import InputHorasMinutos from './InputHorasMinutos.vue'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
+import { grupoContexto } from '../stores/GrupoContexto'
 import API_BASE from '../environment/environment'
 import { copyText, canWebShare } from '../utils/clipboard'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -767,7 +768,7 @@ const mostraTaxa = computed(() => {
             <span class="atividade-detail-value">{{ atividade.lote }}</span>
           </div>
         </template>
-        <div v-if="atividade.horas != null && Number(atividade.horas) > 0" class="modal-date-stamp" style="justify-content: flex-start;">
+        <div v-if="!grupoContexto && atividade.horas != null && Number(atividade.horas) > 0" class="modal-date-stamp" style="justify-content: flex-start;">
           <span class="modal-date-stamp-label">Horas trabalhadas:</span>
           <span class="atividade-detail-value">{{ atividade.horas }} h</span>
         </div>
@@ -820,7 +821,8 @@ const mostraTaxa = computed(() => {
         <n-button size="small" type="primary" @click="showAnotacaoModal = true">+ anotação</n-button>
       </div>
 
-      <!-- Horas trabalhadas -->
+      <!-- Horas trabalhadas — só na lente pessoal (D42: o grupo não registra horas). -->
+      <template v-if="!grupoContexto">
       <div class="atividade-section-header">
         <span>
           <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg>
@@ -853,6 +855,7 @@ const mostraTaxa = computed(() => {
       <div v-else-if="podeEditar" style="display: flex; justify-content: center; margin-top: 8px;">
         <n-button size="small" type="primary" @click="abrirHoras()">+ horas</n-button>
       </div>
+      </template>
 
       <!-- Finanças — só o modal fornece; a página compartilhável não. -->
       <slot name="gastos" :atividade="atividade" :pode-editar="podeEditar" />

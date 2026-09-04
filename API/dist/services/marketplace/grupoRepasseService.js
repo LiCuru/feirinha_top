@@ -9,6 +9,30 @@ const notificacaoService_1 = require("./notificacaoService");
 const pixManualService_1 = require("./pixManualService");
 const pixQrArquivoService_1 = require("./pixQrArquivoService");
 const imageService_1 = require("../content/imageService");
+function produtoresDoSplit(sp, usuarioVendedorId) {
+    if (!sp)
+        return [];
+    if (Array.isArray(sp.produtores) && sp.produtores.length > 0)
+        return sp.produtores;
+    if (sp.produtor)
+        return [{ ...sp.produtor, id: sp.produtor.id ?? usuarioVendedorId }];
+    return [];
+}
+/** Quem é o favorecido de uma entrada do split (pessoa primeiro; senão a conta). */
+function favorecidoDe(p, usuarioVendedorId) {
+    if (p.pessoa_id) {
+        return { key: `p:${p.pessoa_id}`, usuario_id: p.id ?? null, pessoa_id: p.pessoa_id, nome: p.nome ?? null, pix_key: p.pix_key ?? null };
+    }
+    const uid = p.id ?? usuarioVendedorId;
+    if (!uid)
+        return null;
+    return { key: `u:${uid}`, usuario_id: uid, pessoa_id: null, nome: null, pix_key: p.pix_key ?? null };
+}
+/** Já existe repasse deste favorecido nesta compra (papel produtor)? */
+function jaRepassadoA(repasses, f) {
+    return repasses.some((r) => (r.papel === undefined || r.papel === 'produtor')
+        && (f.pessoa_id ? r.pessoa_id === f.pessoa_id : (r.pessoa_id === null && r.usuario_id === f.usuario_id)));
+}
 class GrupoRepasseService {
     static async exigirGrant(grupoId, userId, acesso) {
         const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
@@ -46,7 +70,7 @@ class GrupoRepasseService {
                 usuario_vendedor_id: true,
                 liberacao_prevista: true,
                 pagamento: { select: { splits: true } },
-                repasses: { select: { usuario_id: true } },
+                repasses: { where: { papel: 'produtor' }, select: { usuario_id: true, pessoa_id: true } },
                 eventos: {
                     where: { para_status: 'entregue' },
                     orderBy: { criado_em: 'desc' },
@@ -55,25 +79,21 @@ class GrupoRepasseService {
                 },
             },
         });
-        const porProdutor = new Map();
+        const porFavorecido = new Map();
         for (const c of compras) {
             const sp = c.pagamento?.splits ?? null;
             if (!sp)
                 continue;
-            const produtoresSp = Array.isArray(sp.produtores) && sp.produtores.length > 0
-                ? sp.produtores
-                : sp.produtor
-                    ? [{ ...sp.produtor, id: sp.produtor.id ?? c.usuario_vendedor_id }]
-                    : [];
-            for (const p of produtoresSp) {
-                const produtorId = p.id ?? c.usuario_vendedor_id;
+            for (const p of produtoresDoSplit(sp, c.usuario_vendedor_id)) {
+                const f = favorecidoDe(p, c.usuario_vendedor_id);
                 const valor = Number(p.amount ?? 0);
-                if (!produtorId || valor <= 0)
+                if (!f || valor <= 0)
                     continue;
-                if (c.repasses.some((r) => r.usuario_id === produtorId))
+                if (jaRepassadoA(c.repasses, f))
                     continue;
-                const entry = porProdutor.get(produtorId) ?? { pix_key: null, total: 0, compras: [] };
-                entry.pix_key = p.pix_key ?? entry.pix_key;
+                const entry = porFavorecido.get(f.key) ?? { ...f, total: 0, compras: [] };
+                entry.pix_key = f.pix_key ?? entry.pix_key;
+                entry.nome = f.nome ?? entry.nome;
                 entry.total += valor;
                 entry.compras.push({
                     compra_id: c.id,
@@ -81,10 +101,20 @@ class GrupoRepasseService {
                     entregue_em: c.eventos[0]?.criado_em ?? null,
                     liberado_em: c.liberacao_prevista,
                 });
-                porProdutor.set(produtorId, entry);
+                porFavorecido.set(f.key, entry);
             }
         }
-        return porProdutor;
+        return porFavorecido;
+    }
+    /** Nome/sem_conta atual das pessoas (o split congela o nome do dia). */
+    static async pessoasPorId(ids) {
+        if (!ids.length)
+            return new Map();
+        const rows = await prismaClient_1.prisma.grupoPessoa.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, nome: true, usuario_id: true, usuario: { select: { usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } } },
+        });
+        return new Map(rows.map((r) => [r.id, { id: r.id, nome: r.usuario?.usuario_nomes[0]?.nome ?? r.nome, usuario_id: r.usuario_id }]));
     }
     /**
      * O mesmo, para quem ENTREGOU: cada compra do grupo entregue na cidade
@@ -178,41 +208,122 @@ class GrupoRepasseService {
             this.coletarPendencias(grupoId, periodo),
             this.coletarPendenciasEntrega(grupoId, periodo),
         ]);
-        // Uma lista só, cada linha dizendo a que título se paga. Quem produz e
-        // entrega aparece duas vezes — são duas dívidas diferentes do grupo com
-        // a mesma pessoa, e pagá-las juntas esconderia uma das duas.
         const entradas = [
-            ...[...porProdutor.entries()].map(([id, e]) => [id, e, 'produtor']),
-            ...[...porEntregador.entries()].map(([id, e]) => [id, e, 'entrega']),
+            ...[...porProdutor.values()].map((e) => ({ f: e, total: e.total, compras: e.compras, papel: 'produtor' })),
+            ...[...porEntregador.entries()].map(([id, e]) => ({
+                f: { key: `u:${id}`, usuario_id: id, pessoa_id: null, nome: null, pix_key: e.pix_key },
+                total: e.total, compras: e.compras, papel: 'entrega',
+            })),
         ];
-        const perfis = await (0, marketplaceUtils_1.fetchUserProfiles)(entradas.map(([id]) => id));
-        const itens = await Promise.all(entradas.map(async ([produtorId, e, papel]) => {
-            const total = Math.round(e.total * 100) / 100;
-            // Copia-e-cola do total, direto para a chave do produtor — o admin
+        const [perfis, pessoas] = await Promise.all([
+            (0, marketplaceUtils_1.fetchUserProfiles)(entradas.map((e) => e.f.usuario_id).filter((x) => !!x)),
+            this.pessoasPorId(entradas.map((e) => e.f.pessoa_id).filter((x) => !!x)),
+        ]);
+        const itens = await Promise.all(entradas.map(async ({ f, total: bruto, compras, papel }) => {
+            const total = Math.round(bruto * 100) / 100;
+            const pessoa = f.pessoa_id ? pessoas.get(f.pessoa_id) ?? null : null;
+            const perfil = f.usuario_id ? perfis.get(f.usuario_id) ?? null : null;
+            const nome = pessoa?.nome ?? perfil?.nome ?? f.nome ?? null;
+            // Copia-e-cola do total, direto para a chave do favorecido — o admin
             // não digita valor nem chave (é onde nascem os erros).
-            const copia_cola = e.pix_key
-                ? pixManualService_1.PixManualService.montarCopiaCola({
-                    chave: e.pix_key,
-                    valor: total,
-                    nome: perfis.get(produtorId)?.nome ?? null,
-                })
+            const copia_cola = f.pix_key
+                ? pixManualService_1.PixManualService.montarCopiaCola({ chave: f.pix_key, valor: total, nome })
                 : null;
             // QR escaneável do mesmo copia-e-cola, para pagar sem copiar/colar.
             const qr_code_base64 = copia_cola
                 ? await pixManualService_1.PixManualService.montarQrCodeBase64(copia_cola)
                 : null;
             return {
-                produtor: perfis.get(produtorId) ?? { id: produtorId, nome: null },
-                produtor_id: produtorId,
+                produtor: perfil ?? { id: f.usuario_id, nome },
+                produtor_id: f.usuario_id,
+                // D42: favorecido pessoa do grupo (com ou sem conta).
+                pessoa_id: f.pessoa_id,
+                sem_conta: !!f.pessoa_id && !f.usuario_id,
+                nome,
                 papel,
-                pix_key: e.pix_key,
+                pix_key: f.pix_key,
                 total,
-                compras: e.compras,
+                compras,
                 copia_cola,
                 qr_code_base64,
             };
         }));
         return itens.sort((a, b) => b.total - a.total);
+    }
+    /**
+     * D42 — "Repasses por pessoa": para quem gerencia/vê o financeiro, o
+     * resumo por favorecido no período: vendido (bruto dos itens dela),
+     * quinhão (congelado nos splits), repassado (ledger) e pendente
+     * (liberado e ainda não pago). Compras nos status que geram ganho.
+     */
+    static async porPessoa(grupoId, viewerId, periodo) {
+        await this.exigirGrant(grupoId, viewerId, 'visualizar');
+        const EARNING = ['pago', 'separado', 'conferido', 'entregue'];
+        const compras = await prismaClient_1.prisma.compra.findMany({
+            where: {
+                grupo_vendedor_id: grupoId,
+                status: { in: EARNING },
+                pagamento: { pix_status: 'paid' },
+                ...(periodo?.desde || periodo?.ate
+                    ? { paid_at: { ...(periodo?.desde ? { gte: periodo.desde } : {}), ...(periodo?.ate ? { lte: periodo.ate } : {}) } }
+                    : {}),
+            },
+            select: {
+                id: true, usuario_vendedor_id: true,
+                pagamento: { select: { splits: true } },
+                repasses: { where: { papel: 'produtor' }, select: { usuario_id: true, pessoa_id: true, valor: true } },
+            },
+        });
+        const pendentes = await this.coletarPendencias(grupoId, periodo);
+        const linhas = new Map();
+        const linha = (f) => {
+            const l = linhas.get(f.key) ?? { ...f, vendido: 0, quinhao: 0, repassado: 0, pendente: 0, compras: 0 };
+            linhas.set(f.key, l);
+            return l;
+        };
+        for (const c of compras) {
+            const sp = c.pagamento?.splits ?? null;
+            for (const p of produtoresDoSplit(sp, c.usuario_vendedor_id)) {
+                const f = favorecidoDe(p, c.usuario_vendedor_id);
+                if (!f)
+                    continue;
+                const l = linha(f);
+                l.nome = f.nome ?? l.nome;
+                l.vendido += Number(p.subtotal ?? 0);
+                l.quinhao += Number(p.amount ?? 0);
+                l.compras += 1;
+                l.repassado += c.repasses
+                    .filter((r) => (f.pessoa_id ? r.pessoa_id === f.pessoa_id : (r.pessoa_id === null && r.usuario_id === f.usuario_id)))
+                    .reduce((s, r) => s + ((0, marketplaceUtils_1.decToNum)(r.valor) ?? 0), 0);
+            }
+        }
+        for (const p of pendentes.values())
+            linha(p).pendente += p.total;
+        const [perfis, pessoas] = await Promise.all([
+            (0, marketplaceUtils_1.fetchUserProfiles)([...linhas.values()].map((l) => l.usuario_id).filter((x) => !!x)),
+            this.pessoasPorId([...linhas.values()].map((l) => l.pessoa_id).filter((x) => !!x)),
+        ]);
+        const r2 = (n) => Math.round(n * 100) / 100;
+        return [...linhas.values()]
+            .map((l) => {
+            const pessoa = l.pessoa_id ? pessoas.get(l.pessoa_id) ?? null : null;
+            const perfil = l.usuario_id ? perfis.get(l.usuario_id) ?? null : null;
+            return {
+                favorecido: {
+                    pessoa_id: l.pessoa_id,
+                    usuario_id: l.usuario_id,
+                    nome: pessoa?.nome ?? perfil?.nome ?? l.nome ?? null,
+                    username_slug: perfil?.username_slug ?? null,
+                    sem_conta: !!l.pessoa_id && !l.usuario_id,
+                },
+                vendido: r2(l.vendido),
+                quinhao: r2(l.quinhao),
+                repassado: r2(l.repassado),
+                pendente: r2(l.pendente),
+                compras: l.compras,
+            };
+        })
+            .sort((a, b) => b.vendido - a.vendido);
     }
     /**
      * Lembrete semanal de repasses a fazer, para quem cuida do dinheiro do
@@ -288,6 +399,7 @@ class GrupoRepasseService {
                     corpo: `R$ ${total.toFixed(2).replace('.', ',')} a repassar para ${quantos} produtor${quantos > 1 ? 'es' : ''} de ${nome} — veja em Repasses do grupo.`,
                     refTipo: 'grupo',
                     refId: grupoId,
+                    grupoId: grupoId,
                 });
             }
             lembrados++;
@@ -303,11 +415,29 @@ class GrupoRepasseService {
      */
     static async pagar(grupoId, adminId, input) {
         await this.exigirGrant(grupoId, adminId, 'gerenciar');
-        const { produtor_id: produtorId, compra_ids: compraIds } = input;
+        const { compra_ids: compraIds } = input;
         const papel = input.papel === 'entrega' ? 'entrega' : 'produtor';
-        if (!produtorId || !Array.isArray(compraIds) || compraIds.length === 0) {
+        // D42: favorecido = pessoa do grupo (com ou sem conta) ou, no legado, a
+        // conta. Com pessoa, a conta do lote é a VINCULADA a ela (pode ser nula).
+        const pessoaId = typeof input.pessoa_id === 'string' && input.pessoa_id ? input.pessoa_id : null;
+        let produtorId = typeof input.produtor_id === 'string' && input.produtor_id ? input.produtor_id : null;
+        let pessoaNome = null;
+        if (pessoaId) {
+            if (papel === 'entrega')
+                throw new errorHandler_1.ValidationError('Repasse de entrega é para quem entregou — uma conta, não uma pessoa sem conta');
+            const pessoa = await prismaClient_1.prisma.grupoPessoa.findFirst({
+                where: { id: pessoaId, grupo_id: grupoId },
+                select: { id: true, nome: true, usuario_id: true, usuario: { select: { usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } } },
+            });
+            if (!pessoa)
+                throw new errorHandler_1.ValidationError('Pessoa não é deste grupo');
+            produtorId = pessoa.usuario_id;
+            pessoaNome = pessoa.usuario?.usuario_nomes[0]?.nome ?? pessoa.nome;
+        }
+        if ((!produtorId && !pessoaId) || !Array.isArray(compraIds) || compraIds.length === 0) {
             throw new errorHandler_1.ValidationError('Informe o favorecido e ao menos uma compra');
         }
+        const favorecido = { key: pessoaId ? `p:${pessoaId}` : `u:${produtorId}`, usuario_id: produtorId, pessoa_id: pessoaId, nome: pessoaNome, pix_key: null };
         const agora = new Date();
         const compras = await prismaClient_1.prisma.compra.findMany({
             where: { id: { in: compraIds }, grupo_vendedor_id: grupoId },
@@ -315,7 +445,7 @@ class GrupoRepasseService {
                 id: true, status: true, usuario_vendedor_id: true, liberacao_prevista: true,
                 frete_metodo: true, frete_valor: true,
                 pagamento: { select: { pix_status: true, splits: true } },
-                repasses: { select: { usuario_id: true, papel: true } },
+                repasses: { select: { usuario_id: true, pessoa_id: true, papel: true } },
                 eventos: {
                     where: { acao: 'entregar' },
                     orderBy: { criado_em: 'desc' },
@@ -329,7 +459,7 @@ class GrupoRepasseService {
         const linhas = [];
         // A chave do entregador vem do perfil (o produtor tem a dele congelada
         // no split da venda; a entrega não tem onde guardar).
-        const pixDoEntregador = papel === 'entrega'
+        const pixDoEntregador = papel === 'entrega' && produtorId
             ? (await prismaClient_1.prisma.usuario.findUnique({ where: { id: produtorId }, select: { pix_key: true } }))?.pix_key ?? null
             : null;
         for (const c of compras) {
@@ -348,7 +478,7 @@ class GrupoRepasseService {
             // garante o mesmo no banco.
             const jaRepassado = papel === 'entrega'
                 ? c.repasses.some((r) => r.papel === 'entrega')
-                : c.repasses.some((r) => r.usuario_id === produtorId && r.papel === papel);
+                : jaRepassadoA(c.repasses, favorecido);
             if (jaRepassado) {
                 throw new errorHandler_1.ValidationError(papel === 'entrega'
                     ? `Compra ${c.id.slice(0, 8)} já tem repasse de entrega`
@@ -368,12 +498,7 @@ class GrupoRepasseService {
                 continue;
             }
             const sp = c.pagamento?.splits ?? {};
-            const produtoresSp = Array.isArray(sp.produtores) && sp.produtores.length > 0
-                ? sp.produtores
-                : sp.produtor
-                    ? [{ ...sp.produtor, id: sp.produtor.id ?? c.usuario_vendedor_id }]
-                    : [];
-            const alvo = produtoresSp.find((p) => (p.id ?? c.usuario_vendedor_id) === produtorId);
+            const alvo = produtoresDoSplit(sp, c.usuario_vendedor_id).find((p) => favorecidoDe(p, c.usuario_vendedor_id)?.key === favorecido.key);
             const valor = Number(alvo?.amount ?? 0);
             if (!alvo || valor <= 0)
                 throw new errorHandler_1.ValidationError(`Compra ${c.id.slice(0, 8)} não tem quinhão deste produtor`);
@@ -389,7 +514,7 @@ class GrupoRepasseService {
             ? pixManualService_1.PixManualService.montarCopiaCola({
                 chave: pixKeyLote,
                 valor: total,
-                nome: (await (0, marketplaceUtils_1.fetchUserProfiles)([produtorId])).get(produtorId)?.nome ?? null,
+                nome: pessoaNome ?? (produtorId ? (await (0, marketplaceUtils_1.fetchUserProfiles)([produtorId])).get(produtorId)?.nome ?? null : null),
             })
             : null;
         const lote = await prismaClient_1.prisma.$transaction(async (tx) => {
@@ -397,6 +522,7 @@ class GrupoRepasseService {
                 data: {
                     grupo_id: grupoId,
                     produtor_id: produtorId,
+                    pessoa_id: pessoaId,
                     valor: total,
                     observacao: input.observacao ?? null,
                     pago_por: adminId,
@@ -409,6 +535,7 @@ class GrupoRepasseService {
                     data: {
                         compra_id: l.compra_id,
                         usuario_id: produtorId,
+                        pessoa_id: pessoaId,
                         valor: l.valor,
                         pix_key: l.pix_key,
                         metodo: 'grupo_pix_manual',
@@ -431,17 +558,20 @@ class GrupoRepasseService {
             }
         }
         const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)([grupoId]);
-        await notificacaoService_1.NotificacaoService.emit({
-            usuarioId: produtorId,
-            tipo: 'repasse_pago',
-            titulo: 'Repasse do grupo a caminho',
-            corpo: papel === 'entrega'
-                ? `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} pelo frete de ${linhas.length} entrega${linhas.length > 1 ? 's' : ''} — confira sua conta e confirme o recebimento em Finanças.`
-                : `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} (${linhas.length} venda${linhas.length > 1 ? 's' : ''}) — confira sua conta e confirme o recebimento em Finanças.`,
-            refTipo: 'grupo_repasse_lote',
-            refId: lote.id,
-            createdBy: adminId,
-        });
+        // Pessoa sem conta: ninguém para avisar — a gestora anexa o comprovante.
+        if (produtorId)
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: produtorId,
+                tipo: 'repasse_pago',
+                titulo: 'Repasse do grupo a caminho',
+                corpo: papel === 'entrega'
+                    ? `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} pelo frete de ${linhas.length} entrega${linhas.length > 1 ? 's' : ''} — confira sua conta e confirme o recebimento em Finanças.`
+                    : `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} (${linhas.length} venda${linhas.length > 1 ? 's' : ''}) — confira sua conta e confirme o recebimento em Finanças.`,
+                refTipo: 'grupo_repasse_lote',
+                refId: lote.id,
+                grupoId: grupoId,
+                createdBy: adminId,
+            });
         return this.serializarLote(lote.id, adminId);
     }
     /** Anexa comprovante ao lote — append-only, só até a confirmação selar. */
@@ -469,7 +599,8 @@ class GrupoRepasseService {
         // recusado → um novo, ou o admin que pagou antes e anexou depois)
         // avisam sempre: é o que o produtor está esperando para conferir.
         const logoAposPagar = primeiro && Date.now() - lote.pago_em.getTime() < 5 * 60 * 1000;
-        if (!logoAposPagar) {
+        // Pessoa sem conta (D42) não tem para quem avisar.
+        if (!logoAposPagar && lote.produtor_id) {
             const grupos = await (0, marketplaceUtils_1.fetchGrupoRefs)([lote.grupo_id]);
             const valor = Number(lote.valor);
             await notificacaoService_1.NotificacaoService.emit({
@@ -479,20 +610,25 @@ class GrupoRepasseService {
                 corpo: `R$ ${valor.toFixed(2).replace('.', ',')} de ${grupos.get(lote.grupo_id)?.nome ?? 'seu grupo'} — o comprovante do Pix foi anexado. Confira sua conta e confirme o recebimento em Meus repasses.`,
                 refTipo: 'grupo_repasse_lote',
                 refId: loteId,
+                grupoId: lote.grupo_id,
                 createdBy: adminId,
             });
         }
         return this.serializarLote(loteId, adminId);
     }
     /** Confirmação do produtor: só ele, uma vez — sela os comprovantes. */
+    /** D42: a conta favorecida do lote — a do lote ou a vinculada à pessoa. */
+    static ehFavorecido(lote, userId) {
+        return lote.produtor_id === userId || lote.pessoa?.usuario_id === userId;
+    }
     static async confirmar(loteId, produtorId) {
         const lote = await prismaClient_1.prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
-            select: { id: true, grupo_id: true, produtor_id: true, confirmado_em: true, pago_por: true, valor: true },
+            select: { id: true, grupo_id: true, produtor_id: true, confirmado_em: true, pago_por: true, valor: true, pessoa: { select: { usuario_id: true } } },
         });
         if (!lote)
             throw new errorHandler_1.NotFoundError('Repasse');
-        if (lote.produtor_id !== produtorId)
+        if (!this.ehFavorecido(lote, produtorId))
             throw new errorHandler_1.ForbiddenError('Só o produtor favorecido confirma o recebimento');
         if (lote.confirmado_em)
             throw new errorHandler_1.ValidationError('Repasse já confirmado');
@@ -516,6 +652,7 @@ class GrupoRepasseService {
             corpo: `${perfis.get(produtorId)?.nome ?? 'O produtor'} confirmou o recebimento de R$ ${((0, marketplaceUtils_1.decToNum)(lote.valor) ?? 0).toFixed(2).replace('.', ',')}.`,
             refTipo: 'grupo_repasse_lote',
             refId: loteId,
+            grupoId: lote.grupo_id,
             createdBy: produtorId,
         });
         return this.serializarLote(loteId, produtorId);
@@ -530,11 +667,11 @@ class GrupoRepasseService {
     static async rejeitarComprovante(loteId, comprovanteId, produtorId, motivo) {
         const lote = await prismaClient_1.prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
-            select: { id: true, produtor_id: true, confirmado_em: true, pago_por: true },
+            select: { id: true, produtor_id: true, confirmado_em: true, pago_por: true, grupo_id: true, pessoa: { select: { usuario_id: true } } },
         });
         if (!lote)
             throw new errorHandler_1.NotFoundError('Repasse');
-        if (lote.produtor_id !== produtorId)
+        if (!this.ehFavorecido(lote, produtorId))
             throw new errorHandler_1.ForbiddenError('Só o produtor favorecido pode marcar um comprovante como inválido');
         if (lote.confirmado_em)
             throw new errorHandler_1.ValidationError('Repasse já confirmado — os comprovantes estão selados');
@@ -563,6 +700,7 @@ class GrupoRepasseService {
             refTipo: 'grupo_repasse_lote',
             refId: loteId,
             createdBy: produtorId,
+            grupoId: lote.grupo_id,
         });
         return this.serializarLote(loteId, produtorId);
     }
@@ -585,7 +723,8 @@ class GrupoRepasseService {
         if (!grupoId)
             return [];
         const lotes = await prismaClient_1.prisma.grupoRepasseLote.findMany({
-            where: { produtor_id: produtorId, grupo_id: grupoId },
+            // D42: lotes da conta OU da pessoa vinculada à conta.
+            where: { grupo_id: grupoId, OR: [{ produtor_id: produtorId }, { pessoa: { usuario_id: produtorId } }] },
             orderBy: { pago_em: 'desc' },
             take: 60,
             select: { id: true },
@@ -600,11 +739,11 @@ class GrupoRepasseService {
     static async comprovanteArquivo(loteId, imagemId, viewerId) {
         const lote = await prismaClient_1.prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
-            select: { id: true, grupo_id: true, produtor_id: true },
+            select: { id: true, grupo_id: true, produtor_id: true, pessoa: { select: { usuario_id: true } } },
         });
         if (!lote)
             throw new errorHandler_1.NotFoundError('Repasse');
-        if (lote.produtor_id !== viewerId) {
+        if (!this.ehFavorecido(lote, viewerId)) {
             if (!(await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(viewerId, lote.grupo_id, 'financeiro', 'visualizar'))) {
                 throw new errorHandler_1.ForbiddenError('Você não tem acesso a este comprovante');
             }
@@ -627,11 +766,11 @@ class GrupoRepasseService {
     static async qrCodeArquivo(loteId, viewerId) {
         const lote = await prismaClient_1.prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
-            select: { id: true, grupo_id: true, produtor_id: true, qr_code_key: true },
+            select: { id: true, grupo_id: true, produtor_id: true, qr_code_key: true, pessoa: { select: { usuario_id: true } } },
         });
         if (!lote)
             throw new errorHandler_1.NotFoundError('Repasse');
-        if (lote.produtor_id !== viewerId) {
+        if (!this.ehFavorecido(lote, viewerId)) {
             if (!(await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(viewerId, lote.grupo_id, 'financeiro', 'visualizar'))) {
                 throw new errorHandler_1.ForbiddenError('Você não tem acesso a este repasse');
             }
@@ -645,9 +784,10 @@ class GrupoRepasseService {
         const l = await prismaClient_1.prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
             select: {
-                id: true, grupo_id: true, produtor_id: true, valor: true, observacao: true,
+                id: true, grupo_id: true, produtor_id: true, pessoa_id: true, valor: true, observacao: true,
                 pago_por: true, pago_em: true, confirmado_em: true, papel: true,
                 qr_code_text: true, qr_code_key: true,
+                pessoa: { select: { id: true, nome: true, usuario_id: true, usuario: { select: { usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } } } },
                 comprovantes: { orderBy: { enviado_em: 'desc' }, select: { id: true, imagem_id: true, enviado_em: true, rejeitado_em: true, motivo: true } },
                 repasses: { select: { compra_id: true, valor: true } },
             },
@@ -675,7 +815,7 @@ class GrupoRepasseService {
                             select: {
                                 titulo_snapshot: true, rotulo_snapshot: true, unidade_snapshot: true,
                                 quantidade: true, preco_unitario_snapshot: true,
-                                tipo: { select: { produto: { select: { usuario_vendedor_id: true } } } },
+                                tipo: { select: { produto: { select: { usuario_vendedor_id: true, responsavel_pessoa_id: true } } } },
                             },
                         },
                     },
@@ -683,15 +823,20 @@ class GrupoRepasseService {
                 : Promise.resolve([]),
         ]);
         const perfis = await (0, marketplaceUtils_1.fetchUserProfiles)([
-            l.produtor_id, l.pago_por, ...comprasRows.map((c) => c.usuario_comprador_id),
+            ...(l.produtor_id ? [l.produtor_id] : []), l.pago_por, ...comprasRows.map((c) => c.usuario_comprador_id),
         ]);
+        const pessoaNome = l.pessoa ? (l.pessoa.usuario?.usuario_nomes[0]?.nome ?? l.pessoa.nome) : null;
         const mimeById = new Map(imgs.map((i) => [i.id, i.mime_type ?? '']));
         const urlById = new Map(imgs.map((i) => [i.id, i.imagem_url ?? '']));
         const compraById = new Map(comprasRows.map((c) => [c.id, c]));
         return {
             id: l.id,
             grupo: grupos.get(l.grupo_id) ?? null,
-            produtor: perfis.get(l.produtor_id) ?? null,
+            produtor: l.produtor_id ? perfis.get(l.produtor_id) ?? null : null,
+            // D42: pessoa favorecida (com ou sem conta) — o nome de quem recebe
+            // mesmo quando não há conta para linkar.
+            pessoa: l.pessoa ? { id: l.pessoa.id, nome: pessoaNome, sem_conta: l.pessoa.usuario_id === null } : null,
+            favorecido_nome: pessoaNome ?? (l.produtor_id ? perfis.get(l.produtor_id)?.nome ?? null : null),
             valor: (0, marketplaceUtils_1.decToNum)(l.valor),
             observacao: l.observacao,
             pago_por: perfis.get(l.pago_por) ?? null,
@@ -717,7 +862,9 @@ class GrupoRepasseService {
                         unidade: i.unidade_snapshot,
                         quantidade: i.quantidade,
                         preco_unitario: (0, marketplaceUtils_1.decToNum)(i.preco_unitario_snapshot),
-                        meu: i.tipo?.produto?.usuario_vendedor_id === l.produtor_id,
+                        meu: l.pessoa_id
+                            ? i.tipo?.produto?.responsavel_pessoa_id === l.pessoa_id
+                            : (i.tipo?.produto?.responsavel_pessoa_id == null && i.tipo?.produto?.usuario_vendedor_id === l.produtor_id),
                     })),
                 };
             }),

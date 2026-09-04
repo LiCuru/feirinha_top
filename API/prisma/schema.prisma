@@ -191,6 +191,9 @@ model Usuario {
   notificacoes                          Notificacao[]                      @relation("NotificacaoUsuario")
   push_subscriptions                    PushSubscription[]                 @relation("PushSubscriptionUsuario")
   grupo_repasse_lotes                   GrupoRepasseLote[]                 @relation("GrupoRepasseLoteProdutor")
+  grupo_pessoas                         GrupoPessoa[]                      @relation("GrupoPessoaUsuario")
+  grupo_pessoas_criadas                 GrupoPessoa[]                      @relation("GrupoPessoaCreator")
+  grupo_pessoas_removidas               GrupoPessoa[]                      @relation("GrupoPessoaDeleter")
   // Seed-seller authorization queue (Lei 10.711/2003)
   sementes_autorizacoes_requested       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
   sementes_autorizacoes_reviewed        UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
@@ -868,6 +871,7 @@ model Grupo {
   grupo_nomes               GrupoNome[]
   vendedor_autorizacoes     GrupoVendedorAutorizacao[]
   repasse_lotes             GrupoRepasseLote[]                 @relation("GrupoRepasseLoteGrupo")
+  pessoas                   GrupoPessoa[]                      @relation("GrupoPessoaGrupo")
   grupo_bios                GrupoBio[]
   grupo_enderecos           GrupoEndereco[]
   grupo_imagens             GrupoImagem[]
@@ -877,6 +881,7 @@ model Grupo {
   grupo_funcionalidades     GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGrupo")
   fornece                   GrupoOuUsuarioFornece[]            @relation("ForneceGrupo")
   plantas_ou_sementes       PlantaOuSemente[]
+  produtos_artesanais       ProdutoArtesanal[]
   atividades                Atividade[]
   atividades_financeiras    AtividadeFinanceira[]
   atividades_avulsas        AtividadeAvulsa[]
@@ -1303,7 +1308,6 @@ model PostUnidade {
   @@map("unidade")
 }
 
-
 // =============================================================================
 // MEDIA & IMAGE TABLES
 // =============================================================================
@@ -1360,6 +1364,9 @@ model ProdutoVenda {
   id                     String    @id @default(uuid()) @db.Uuid
   grupo_vendedor_id      String?   @db.Uuid
   usuario_vendedor_id    String?   @db.Uuid
+  // D42: de quem é o anúncio (pessoa do grupo); NULL = do grupo. Decide o
+  // quinhão do split. Distinto de usuario_vendedor_id (quem publicou).
+  responsavel_pessoa_id  String?   @db.Uuid
   grupo_origem_id        String?   @db.Uuid
   usuario_origem_id      String?   @db.Uuid
   especie_id             String?   @db.Uuid
@@ -1421,7 +1428,10 @@ model ProdutoVenda {
   denuncias     Denuncia[]              @relation("DenunciaProdutoAlvo")
   eventos       ProdutoEvento[]
 
+  responsavel GrupoPessoa? @relation("ProdutoVendaResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
+
   @@index([usuario_vendedor_id])
+  @@index([responsavel_pessoa_id])
   @@index([especie_id])
   @@index([ativo])
   @@index([atividade_id])
@@ -2087,6 +2097,8 @@ model Repasse {
   compra_id  String   @db.Uuid
   usuario_id String?  @db.Uuid
   grupo_id   String?  @db.Uuid
+  // D42: favorecido pessoa do grupo (com ou sem conta). Ver ck_repasse_favorecido.
+  pessoa_id  String?  @db.Uuid
   valor      Decimal  @db.Decimal(14, 2)
   // Snapshot da chave no momento do repasse.
   pix_key    String?  @db.VarChar(255)
@@ -2106,8 +2118,9 @@ model Repasse {
 
   compra Compra            @relation(fields: [compra_id], references: [id], onDelete: Cascade)
   lote   GrupoRepasseLote? @relation(fields: [lote_id], references: [id], onDelete: SetNull)
+  pessoa GrupoPessoa?      @relation("RepassePessoa", fields: [pessoa_id], references: [id], onDelete: Restrict)
 
-  @@unique([compra_id, usuario_id, grupo_id, papel])
+  @@unique([compra_id, usuario_id, grupo_id, pessoa_id, papel])
   @@index([compra_id])
   @@index([pago_em(sort: Desc)])
   @@index([lote_id])
@@ -2121,7 +2134,9 @@ model Repasse {
 model GrupoRepasseLote {
   id            String    @id @default(uuid()) @db.Uuid
   grupo_id      String    @db.Uuid
-  produtor_id   String    @db.Uuid
+  // Nullable desde D42: pessoa sem conta recebe por pessoa_id (CHECK no banco).
+  produtor_id   String?   @db.Uuid
+  pessoa_id     String?   @db.Uuid
   valor         Decimal   @db.Decimal(14, 2)
   observacao    String?   @db.Text
   pago_por      String    @db.Uuid
@@ -2136,15 +2151,52 @@ model GrupoRepasseLote {
   qr_code_text  String?   @db.Text
   qr_code_key   String?   @db.VarChar(500)
 
-  grupo    Grupo   @relation("GrupoRepasseLoteGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
-  produtor Usuario @relation("GrupoRepasseLoteProdutor", fields: [produtor_id], references: [id], onDelete: Cascade)
+  grupo    Grupo        @relation("GrupoRepasseLoteGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
+  produtor Usuario?     @relation("GrupoRepasseLoteProdutor", fields: [produtor_id], references: [id], onDelete: Cascade)
+  pessoa   GrupoPessoa? @relation("GrupoRepasseLotePessoa", fields: [pessoa_id], references: [id], onDelete: Restrict)
 
   repasses     Repasse[]
   comprovantes GrupoRepasseComprovante[]
 
   @@index([grupo_id, pago_em(sort: Desc)])
   @@index([produtor_id, confirmado_em])
+  @@index([pessoa_id, confirmado_em])
   @@map("grupo_repasse_lote")
+}
+
+// D42 (2026-09-03): pessoa que produz/vende pelo grupo. Gestora cadastra pelo
+// nome; a conta é opcional e vinculável depois. Não confere permissão — grants
+// continuam sendo de Usuario. Alvo de responsavel_pessoa_id e favorecido de
+// repasse. Membros com conta ganham uma linha vinculada ao serem listados.
+model GrupoPessoa {
+  id         String    @id @default(uuid()) @db.Uuid
+  grupo_id   String    @db.Uuid
+  usuario_id String?   @db.Uuid
+  nome       String    @db.VarChar(120)
+  pix_key    String?   @db.VarChar(255)
+  created_by String    @db.Uuid
+  created_at DateTime  @default(now()) @db.Timestamp(3)
+  updated_at DateTime  @default(now()) @db.Timestamp(3)
+  deleted_by String?   @db.Uuid
+  deleted_at DateTime? @db.Timestamp(3)
+
+  grupo   Grupo    @relation("GrupoPessoaGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
+  usuario Usuario? @relation("GrupoPessoaUsuario", fields: [usuario_id], references: [id], onDelete: SetNull)
+  criador Usuario  @relation("GrupoPessoaCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter Usuario? @relation("GrupoPessoaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+
+  plantas             PlantaOuSemente[]     @relation("PlantaOuSementeResponsavel")
+  produtos_artesanais ProdutoArtesanal[]    @relation("ProdutoArtesanalResponsavel")
+  anuncios            ProdutoVenda[]        @relation("ProdutoVendaResponsavel")
+  lancamentos         AtividadeFinanceira[] @relation("AtividadeFinanceiraResponsavel")
+  repasses            Repasse[]             @relation("RepassePessoa")
+  repasse_lotes       GrupoRepasseLote[]    @relation("GrupoRepasseLotePessoa")
+
+  // uq_grupo_pessoa_usuario é parcial (WHERE usuario_id IS NOT NULL AND
+  // deleted_at IS NULL) — só no banco; o serviço trata P2002.
+  @@index([grupo_id])
+  @@index([usuario_id])
+  @@map("grupo_pessoa")
 }
 
 // Histórico APPEND-ONLY dos comprovantes de um lote — mesma semântica do
@@ -2316,32 +2368,36 @@ model Mensagem {
 // =============================================================================
 
 model PlantaOuSemente {
-  id           String    @id @default(uuid()) @db.Uuid
-  especie_id   String    @db.Uuid
-  variedade_id String?   @db.Uuid
-  grupo_id     String?   @db.Uuid
-  visibility   String    @default("private") @db.VarChar(20)
-  created_by   String    @db.Uuid
-  created_at   DateTime  @default(now()) @db.Timestamp(3)
+  id                    String    @id @default(uuid()) @db.Uuid
+  especie_id            String    @db.Uuid
+  variedade_id          String?   @db.Uuid
+  grupo_id              String?   @db.Uuid
+  visibility            String    @default("private") @db.VarChar(20)
+  created_by            String    @db.Uuid
+  // D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by.
+  responsavel_pessoa_id String?   @db.Uuid
+  created_at            DateTime  @default(now()) @db.Timestamp(3)
   // Soft-delete: when set, the plant card is hidden from listings but recoverable.
-  deleted_at   DateTime? @db.Timestamp(3)
-  deleted_by   String?   @db.Uuid
+  deleted_at            DateTime? @db.Timestamp(3)
+  deleted_by            String?   @db.Uuid
 
   // Relations
-  especie              Especie                    @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  variedade            Variedade?                 @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  grupo                Grupo?                     @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  creator              Usuario                    @relation("PlantaOuSementeCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  denuncias            Denuncia[]                 @relation("DenunciaPlantaAlvo")
-  planta_nomes         PlantaNome[]
-  planta_descricoes    PlantaDescricao[]
-  planta_imagens       PlantaImagem[]
-  public_changes       PlantaOuSementePublic[]
-  visibility_proposals PlantaVisibilityProposal[]
-  atividades           Atividade[]
+  especie                Especie                    @relation(fields: [especie_id], references: [id], onDelete: Cascade)
+  variedade              Variedade?                 @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  grupo                  Grupo?                     @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  creator                Usuario                    @relation("PlantaOuSementeCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  responsavel            GrupoPessoa?               @relation("PlantaOuSementeResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
+  denuncias              Denuncia[]                 @relation("DenunciaPlantaAlvo")
+  planta_nomes           PlantaNome[]
+  planta_descricoes      PlantaDescricao[]
+  planta_imagens         PlantaImagem[]
+  public_changes         PlantaOuSementePublic[]
+  visibility_proposals   PlantaVisibilityProposal[]
+  atividades             Atividade[]
   atividades_financeiras AtividadeFinanceira[]
 
   @@index([created_by])
+  @@index([responsavel_pessoa_id])
   @@index([especie_id])
   @@index([variedade_id])
   @@map("planta_ou_semente")
@@ -2531,15 +2587,22 @@ model AtividadePublic {
 }
 
 model ProdutoArtesanal {
-  id         String    @id @default(uuid()) @db.Uuid
-  visibility String    @default("private") @db.VarChar(20)
-  created_by String    @db.Uuid
-  created_at DateTime  @default(now()) @db.Timestamp(3)
+  id                    String    @id @default(uuid()) @db.Uuid
+  // Lens: null = pessoal; set = produto do grupo (co-managed by producao/gerenciar).
+  // A personal produto can be shared with a grupo later (ledger moves with it).
+  grupo_id              String?   @db.Uuid
+  visibility            String    @default("private") @db.VarChar(20)
+  created_by            String    @db.Uuid
+  // D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by.
+  responsavel_pessoa_id String?   @db.Uuid
+  created_at            DateTime  @default(now()) @db.Timestamp(3)
   // Soft-delete: when set, the card is hidden from listings but recoverable.
-  deleted_at DateTime? @db.Timestamp(3)
-  deleted_by String?   @db.Uuid
+  deleted_at            DateTime? @db.Timestamp(3)
+  deleted_by            String?   @db.Uuid
 
   creator                Usuario                     @relation("ProdutoArtesanalCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  responsavel            GrupoPessoa?                @relation("ProdutoArtesanalResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
+  grupo                  Grupo?                      @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   produto_nomes          ProdutoArtesanalNome[]
   produto_descricoes     ProdutoArtesanalDescricao[]
   produto_imagens        ProdutoArtesanalImagem[]
@@ -2549,6 +2612,8 @@ model ProdutoArtesanal {
   trabalho_registros     TrabalhoRegistro[]
 
   @@index([created_by])
+  @@index([responsavel_pessoa_id])
+  @@index([grupo_id])
   @@map("produto_artesanal")
 }
 
@@ -2686,9 +2751,9 @@ model AtividadeAvulsa {
   deleted_by String?   @db.Uuid
   deleted_at DateTime? @db.Timestamp(3)
 
-  grupo       Grupo?                 @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  creator     Usuario                @relation("AtividadeAvulsaCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter     Usuario?               @relation("AtividadeAvulsaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  grupo       Grupo?                  @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  creator     Usuario                 @relation("AtividadeAvulsaCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter     Usuario?                @relation("AtividadeAvulsaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
   lancamentos AtividadeFinanceira[]
   imagens     AtividadeAvulsaImagem[]
 
@@ -2733,41 +2798,43 @@ model AtividadeAvulsaImagem {
 //                       then only the optional "counts toward" link.
 // =============================================================================
 model AtividadeFinanceira {
-  id                   String    @id @default(uuid()) @db.Uuid
-  tipo                 String    @db.VarChar(10)
-  nome                 String    @db.VarChar(255)
+  id                    String    @id @default(uuid()) @db.Uuid
+  tipo                  String    @db.VarChar(10)
+  nome                  String    @db.VarChar(255)
   // Free-text sub-group ("processamento") label inside an atividade avulsa —
   // picked from the category's existing labels or typed new. Display-only.
-  processo_rotulo      String?   @db.VarChar(255)
-  valor                Decimal   @db.Decimal(14, 4)
+  processo_rotulo       String?   @db.VarChar(255)
+  valor                 Decimal   @db.Decimal(14, 4)
   // Venda manual (added from a produto/planta card's "+ Ganho"): units and
   // unit price, valor = quantidade × valor_unitario. Both null on plain entries.
-  quantidade           Decimal?  @db.Decimal(14, 4)
-  valor_unitario       Decimal?  @db.Decimal(14, 4)
+  quantidade            Decimal?  @db.Decimal(14, 4)
+  valor_unitario        Decimal?  @db.Decimal(14, 4)
   // Free-text detail — production-expense rows (formerly gasto.descricao).
-  descricao            String?   @db.Text
-  data_atividade       DateTime? @db.Date
+  descricao             String?   @db.Text
+  data_atividade        DateTime? @db.Date
   // Optional attribution — set when the entry was added from a species or
   // produto-artesanal row's details drawer; both null for standalone
   // category entries. At most one of the two is set (service-enforced).
-  especie_id           String?   @db.Uuid
-  produto_artesanal_id String?   @db.Uuid
+  especie_id            String?   @db.Uuid
+  produto_artesanal_id  String?   @db.Uuid
   // Ledger category (atividade avulsa) of a standalone manual entry.
-  atividade_avulsa_id  String?   @db.Uuid
+  atividade_avulsa_id   String?   @db.Uuid
   // Production rows: the atividade the expense hangs on. Manual rows: optional
   // link to a concrete atividade the amount counts toward.
-  atividade_id         String?   @db.Uuid
+  atividade_id          String?   @db.Uuid
   // Production rows only: the planta the expense hangs on.
-  planta_ou_semente_id String?   @db.Uuid
+  planta_ou_semente_id  String?   @db.Uuid
   // Lens: set when the lançamento was written while acting as a grupo — it
   // belongs to the grupo's shared ledger, not the member's personal one.
   // created_by still names the human (audit trail).
-  grupo_id             String?   @db.Uuid
-  created_by           String    @db.Uuid
-  created_at           DateTime  @default(now()) @db.Timestamp(3)
-  deleted              Boolean   @default(false)
-  deleted_by           String?   @db.Uuid
-  deleted_at           DateTime? @db.Timestamp(3)
+  grupo_id              String?   @db.Uuid
+  created_by            String    @db.Uuid
+  // D42: de quem é o lançamento (pessoa do grupo); NULL = do grupo.
+  responsavel_pessoa_id String?   @db.Uuid
+  created_at            DateTime  @default(now()) @db.Timestamp(3)
+  deleted               Boolean   @default(false)
+  deleted_by            String?   @db.Uuid
+  deleted_at            DateTime? @db.Timestamp(3)
 
   especie           Especie?                    @relation(fields: [especie_id], references: [id], onDelete: SetNull)
   produto_artesanal ProdutoArtesanal?           @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
@@ -2777,9 +2844,11 @@ model AtividadeFinanceira {
   grupo             Grupo?                      @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   creator           Usuario                     @relation("AtividadeFinanceiraCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter           Usuario?                    @relation("AtividadeFinanceiraDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  responsavel       GrupoPessoa?                @relation("AtividadeFinanceiraResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
   imagens           AtividadeFinanceiraImagem[]
 
   @@index([created_by])
+  @@index([responsavel_pessoa_id])
   @@index([especie_id])
   @@index([produto_artesanal_id])
   @@index([atividade_avulsa_id])

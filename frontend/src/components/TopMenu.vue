@@ -336,9 +336,17 @@ function trocarContexto(g: GrupoResumo | null) {
     return
   }
   setGrupoContexto(g ? { id: g.id, nome: g.nome ?? 'Grupo', logo_url: g.logo_url ?? null } : null)
-  // Full reload: every mounted view refetches through the new lens and the
-  // theme tint flips atomically — no half-switched state.
-  window.location.reload()
+  // A rota atual pertence a UM grupo específico (grupoScoped: a página do
+  // grupo). Recarregar NELA faz o onMounted daquela página forçar a lente de
+  // volta para o grupo dela — anulando a troca (era o bug de "clico no meu
+  // nome e volto pro grupo"). Nesses casos, navega para o espaço pessoal.
+  // Em qualquer outra rota, o reload no lugar basta: cada view refaz o fetch
+  // pela nova lente e o tema troca de forma atômica.
+  if (route.meta.grupoScoped) {
+    window.location.assign(router.resolve({ name: 'mercado', query: { aba: 'produtos' } }).href)
+  } else {
+    window.location.reload()
+  }
 }
 
 // Realtime lifecycle (Phase 11c) — owned by TopMenu now that the bell + chat

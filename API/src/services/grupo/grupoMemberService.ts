@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ConflictError, ForbiddenError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
+import { GrupoPessoaService } from './grupoPessoaService';
 import { NotificacaoService } from '../marketplace/notificacaoService';
 
 interface GrantInput {
@@ -229,6 +230,9 @@ export class GrupoMemberService {
             is_creator: boolean;
             /** True while the user has ONLY pending grants (invite not answered). */
             pending: boolean;
+            /** D42: pessoa do grupo sem conta — `id` é o id da pessoa, não de usuario. */
+            sem_conta: boolean;
+            pessoa_id: string | null;
             grants: Array<{
                 id: string;
                 funcionalidade: { id: string; funcionalidade: string };
@@ -249,6 +253,8 @@ export class GrupoMemberService {
                 bio: grupo.criador.usuario_bios[0]?.bio ?? null,
                 is_creator: true,
                 pending: false,
+                sem_conta: false,
+                pessoa_id: null,
                 grants: [],
             });
         }
@@ -265,6 +271,8 @@ export class GrupoMemberService {
                 bio: u.usuario_bios[0]?.bio ?? null,
                 is_creator: u.id === grupo.created_by,
                 pending: true,
+                sem_conta: false,
+                pessoa_id: null,
                 grants: [],
             };
             entry.grants.push({
@@ -280,8 +288,24 @@ export class GrupoMemberService {
             byUserId.set(u.id, entry);
         }
 
+        // D42: pessoas sem conta entram no quadro para todo membro (governança
+        // e produção são coletivas), sem e-mail nem perfil — não há conta.
+        const semConta = (await GrupoPessoaService.listarSemConta(grupoId)).map((p) => ({
+            id: p.id,
+            email: '',
+            nome: p.nome,
+            username_slug: null as string | null,
+            avatar_url: null as string | null,
+            bio: null as string | null,
+            is_creator: false,
+            pending: false,
+            sem_conta: true,
+            pessoa_id: p.id,
+            grants: [] as Array<{ id: string; funcionalidade: { id: string; funcionalidade: string }; acesso: { id: string; acesso: string }; granted_at: Date; granted_by: string; pending: boolean }>,
+        }));
+
         // Accepted members first (creator on top by construction), then invites.
-        const lista = Array.from(byUserId.values()).sort((a, b) => Number(a.pending) - Number(b.pending));
+        const lista = [...Array.from(byUserId.values()).sort((a, b) => Number(a.pending) - Number(b.pending)), ...semConta];
         if (gerente) return lista;
         return lista
             .filter((m) => !m.pending)
@@ -454,6 +478,7 @@ export class GrupoMemberService {
                 corpo: `Você agora tem "${par}" no grupo ${nome}.`,
                 refTipo: 'grupo',
                 refId: grupoId,
+                grupoId: grupoId,
                 createdBy: granterId,
             });
         } else if (!hadPending) {
@@ -464,6 +489,7 @@ export class GrupoMemberService {
                 corpo: `Você foi convidado(a) para participar de ${nome} com "${par}". Aceite ou recuse em Perfil → Meus grupos.`,
                 refTipo: 'grupo_convite',
                 refId: grupoId,
+                grupoId: grupoId,
                 createdBy: granterId,
             });
         }
@@ -565,6 +591,7 @@ export class GrupoMemberService {
                 corpo: `${quem} aceitou o convite para o grupo ${nome}.`,
                 refTipo: 'grupo',
                 refId: grupoId,
+                grupoId: grupoId,
                 createdBy: userId,
             });
         }
@@ -588,6 +615,7 @@ export class GrupoMemberService {
                 corpo: `${quem} não aceitou o convite para o grupo ${nome}.`,
                 refTipo: 'grupo',
                 refId: grupoId,
+                grupoId: grupoId,
                 createdBy: userId,
             });
         }
@@ -620,6 +648,7 @@ export class GrupoMemberService {
                 corpo: `${quem} deixou o grupo ${nome}.`,
                 refTipo: 'grupo',
                 refId: grupoId,
+                grupoId: grupoId,
                 createdBy: userId,
             });
         }
@@ -692,6 +721,7 @@ export class GrupoMemberService {
                 corpo,
                 refTipo: 'grupo',
                 refId: grupoId,
+                grupoId: grupoId,
                 dados: { funcionalidade, solicitante_id: userId },
                 createdBy: userId,
             });
@@ -751,6 +781,7 @@ export class GrupoMemberService {
                 corpo: `Sua permissão "${this.rotulo(grant.funcionalidade.funcionalidade, grant.acesso.acesso)}" no grupo ${nome} foi removida.`,
                 refTipo: 'grupo',
                 refId: grupoId,
+                grupoId: grupoId,
                 createdBy: revokerId,
             });
         }

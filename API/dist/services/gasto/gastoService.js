@@ -2,6 +2,9 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.GastoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
+const userProfileSelect_1 = require("../user/userProfileSelect");
+const responsavelEmbed_1 = require("../grupo/responsavelEmbed");
+const grupoPessoaService_1 = require("../grupo/grupoPessoaService");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const resourceAuthService_1 = require("../auth/resourceAuthService");
 const grupoAuthService_1 = require("../grupo/grupoAuthService");
@@ -58,6 +61,8 @@ class GastoService {
     // ── CRUD (gastos de produção — /atividades/:id/gastos, /plantas/:id/gastos) ─
     static async add(userId, tipo, alvoId, input) {
         await this.assertCanManage(userId, tipo, alvoId);
+        // D42: responsável só quando o alvo é do grupo (o gasto herda a lente do alvo).
+        const responsavelId = await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(await this.grupoDoAlvo(tipo, alvoId), input.responsavel_pessoa_id);
         const nome = (input.nome ?? '').trim();
         if (!nome)
             throw new errorHandler_1.ValidationError('Nome do gasto não pode ser vazio');
@@ -77,10 +82,18 @@ class GastoService {
                 descricao,
                 data_atividade: this.parseDate(input.data_gasto),
                 created_by: userId,
+                responsavel_pessoa_id: responsavelId,
             },
             select: this.gastoSelect,
         });
         return this.serialize(row);
+    }
+    /** Grupo dono do alvo do gasto de produção (atividade ou planta). */
+    static async grupoDoAlvo(tipo, alvoId) {
+        if (tipo === 'atividade') {
+            return (await prismaClient_1.prisma.atividade.findUnique({ where: { id: alvoId }, select: { grupo_id: true } }))?.grupo_id ?? null;
+        }
+        return (await prismaClient_1.prisma.plantaOuSemente.findUnique({ where: { id: alvoId }, select: { grupo_id: true } }))?.grupo_id ?? null;
     }
     static async list(userId, tipo, alvoId) {
         await this.assertCanManage(userId, tipo, alvoId);
@@ -318,6 +331,7 @@ class GastoService {
                 atividade_id: atividadeId,
                 grupo_id: grupoId,
                 created_by: userId,
+                responsavel_pessoa_id: await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(grupoId, input.responsavel_pessoa_id),
             },
             select: this.atividadeSelect,
         });
@@ -455,13 +469,14 @@ class GastoService {
     }
     /** `categoria` continua no payload — derivada do nome da atividade avulsa. */
     static serializeAtividade(row) {
-        const { atividade_avulsa, ...rest } = row;
+        const { atividade_avulsa, responsavel, ...rest } = row;
         return {
             ...rest,
             valor: Number(row.valor),
             quantidade: row.quantidade == null ? null : Number(row.quantidade),
             valor_unitario: row.valor_unitario == null ? null : Number(row.valor_unitario),
             categoria: atividade_avulsa?.nome ?? null,
+            responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(responsavel ?? null),
         };
     }
     /**
@@ -496,6 +511,11 @@ class GastoService {
     static async updateAtividade(userId, atividadeId, input) {
         await this.assertPodeGerirAtividade(userId, atividadeId);
         const data = {};
+        if (input.responsavel_pessoa_id !== undefined) {
+            // D42: só lançamento do grupo tem responsável; pessoa do grupo do lançamento.
+            const dono = await prismaClient_1.prisma.atividadeFinanceira.findUniqueOrThrow({ where: { id: atividadeId }, select: { grupo_id: true } });
+            data.responsavel_pessoa_id = await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(dono.grupo_id, input.responsavel_pessoa_id);
+        }
         if (input.quantidade !== undefined || input.valor_unitario !== undefined) {
             // Venda fields are validated against the resulting row, so pull
             // whatever the patch doesn't carry from the stored one.
@@ -843,6 +863,10 @@ class GastoService {
     static async addHoras(userId, input, 
     /** Lens: pre-authorized grupo context (financeiro / gerenciar). */
     grupoId = null) {
+        // Modelo gestora-cêntrico (D42): a lente do grupo não registra horas —
+        // as produtoras não vão manter diário; horas ficam na lente pessoal.
+        if (grupoId)
+            throw new errorHandler_1.ValidationError('Horas trabalhadas ficam na lente pessoal — a lente do grupo não registra horas.');
         const horas = this.parseHoras(input.horas);
         const { atividadeId, especieId, produtoArtesanalId } = await this.resolveHorasAlvo(userId, input, grupoId);
         const row = await prismaClient_1.prisma.trabalhoRegistro.create({
@@ -950,6 +974,10 @@ class GastoService {
                 created_at: true,
                 atividade_id: true,
                 planta_ou_semente_id: true,
+                // Quem lançou + quando — a lente de grupo mostra a tag
+                // "Cadastrado por" em cada item, como a produção faz.
+                creator: { select: userProfileSelect_1.userProfileSelect },
+                responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
                 atividade: { select: { tipo: true, subtipo: true, especie_id: true, data: true, descricao: true, produto_artesanal_id: true, produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } }, especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } } } },
                 planta_ou_semente: {
                     select: {
@@ -1094,6 +1122,7 @@ class GastoService {
             pAgg.total += valor;
             pAgg.itens.push({
                 id: g.id, nome: g.nome, valor, descricao: g.descricao, data_gasto: g.data_atividade,
+                created_at: g.created_at, creator: (0, userProfileSelect_1.toUserProfile)(g.creator), responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(g.responsavel),
             });
             eAgg.processos.set(pkey, pAgg);
         }
@@ -1355,6 +1384,8 @@ class GastoService {
                 },
                 atividade_id: true,
                 atividade: { select: { tipo: true, subtipo: true, data: true } },
+                creator: { select: userProfileSelect_1.userProfileSelect },
+                responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
             },
         });
         const atividades = [];
@@ -1379,6 +1410,7 @@ class GastoService {
                 imagens: a.imagens
                     .map((i) => ({ id: i.id, url: i.imagem?.imagem_url ?? '' }))
                     .filter((i) => !!i.url),
+                created_at: a.created_at, creator: (0, userProfileSelect_1.toUserProfile)(a.creator), responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(a.responsavel),
             };
             if (a.especie_id) {
                 const eAgg = ensureEsp(a.especie_id, a.especie_id, a.especie?.nome_cientifico ?? null, a.especie?.nomes_populares[0]?.nome_popular ?? null);
@@ -1408,33 +1440,38 @@ class GastoService {
         // Mesma partição do ledger; filtradas pelo período por data_trabalho
         // (ou created_at). Só tempo: o card mostra "N h · R$ X/h", onde X é
         // (ganhos − gastos) ÷ horas — derivado, nunca pedido.
-        const horasRows = await prismaClient_1.prisma.trabalhoRegistro.findMany({
-            where: grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null },
-            orderBy: [{ data_trabalho: 'desc' }, { created_at: 'desc' }],
-            select: {
-                id: true, horas: true, nota: true, data_trabalho: true, created_at: true,
-                especie_id: true, produto_artesanal_id: true, atividade_id: true,
-                especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
-                produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
-                atividade: { select: { id: true, tipo: true, subtipo: true, data: true } },
-            },
-        });
-        for (const h of horasRows) {
-            if (!inRange({ data_gasto: h.data_trabalho, created_at: h.created_at }))
-                continue;
-            const eAgg = h.especie_id
-                ? ensureEsp(h.especie_id, h.especie_id, h.especie?.nome_cientifico ?? null, h.especie?.nomes_populares[0]?.nome_popular ?? null)
-                : h.produto_artesanal_id
-                    ? ensureEsp(`pa:${h.produto_artesanal_id}`, null, null, h.produto_artesanal?.produto_nomes[0]?.nome ?? 'Produto artesanal', h.produto_artesanal_id)
-                    : null;
-            if (!eAgg)
-                continue;
-            const horas = Number(h.horas);
-            eAgg.horas += horas;
-            eAgg.registros_horas.push({
-                id: h.id, horas, nota: h.nota, data_trabalho: h.data_trabalho, atividade_id: h.atividade_id,
-                atividade: h.atividade ? { ...h.atividade, rotulo: (0, atividadeRotulo_1.rotuloAtividade)(h.atividade.tipo, h.atividade.subtipo) } : null,
+        // Lente de grupo: sem horas (D42) — linhas saem com horas 0 e sem registros.
+        if (!grupoId) {
+            const horasRows = await prismaClient_1.prisma.trabalhoRegistro.findMany({
+                where: grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null },
+                orderBy: [{ data_trabalho: 'desc' }, { created_at: 'desc' }],
+                select: {
+                    id: true, horas: true, nota: true, data_trabalho: true, created_at: true,
+                    especie_id: true, produto_artesanal_id: true, atividade_id: true,
+                    especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
+                    produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+                    atividade: { select: { id: true, tipo: true, subtipo: true, data: true } },
+                    creator: { select: userProfileSelect_1.userProfileSelect },
+                },
             });
+            for (const h of horasRows) {
+                if (!inRange({ data_gasto: h.data_trabalho, created_at: h.created_at }))
+                    continue;
+                const eAgg = h.especie_id
+                    ? ensureEsp(h.especie_id, h.especie_id, h.especie?.nome_cientifico ?? null, h.especie?.nomes_populares[0]?.nome_popular ?? null)
+                    : h.produto_artesanal_id
+                        ? ensureEsp(`pa:${h.produto_artesanal_id}`, null, null, h.produto_artesanal?.produto_nomes[0]?.nome ?? 'Produto artesanal', h.produto_artesanal_id)
+                        : null;
+                if (!eAgg)
+                    continue;
+                const horas = Number(h.horas);
+                eAgg.horas += horas;
+                eAgg.registros_horas.push({
+                    id: h.id, horas, nota: h.nota, data_trabalho: h.data_trabalho, atividade_id: h.atividade_id,
+                    atividade: h.atividade ? { ...h.atividade, rotulo: (0, atividadeRotulo_1.rotuloAtividade)(h.atividade.tipo, h.atividade.subtipo) } : null,
+                    created_at: h.created_at, creator: (0, userProfileSelect_1.toUserProfile)(h.creator),
+                });
+            }
         }
         const por_especie = [...porEspecie.values()]
             .map((e) => ({
@@ -1519,18 +1556,14 @@ class GastoService {
                     fotosPorPa.set(pa.id, lista);
             }
         }
-        // Fallback: linha SEM foto de produção (plantas da espécie / produto
-        // artesanal) usa as fotos do ANÚNCIO vendido nela — cobre tanto a
-        // espécie cujas plantas não têm foto quanto as linhas por-produto
-        // (produto_row_id), que nunca têm produção fotografável.
+        // Fotos dos ANÚNCIOS vendidos na linha entram no carrossel DEPOIS das
+        // fotos de produção (plantas da espécie / produto artesanal): a farinha
+        // vendida sob a mandioca aparece no card da mandioca, não só a planta.
+        // Para a linha sem produção fotografável (plantas sem foto, ou linha
+        // por-produto — produto_row_id) elas são as únicas fotos.
+        const MAX_FOTOS_COM_ANUNCIOS = 12;
         const fotosPorProduto = new Map();
-        const linhasSemFotoProducao = por_especie.filter((e) => {
-            const producao = e.produto_artesanal_id
-                ? (fotosPorPa.get(e.produto_artesanal_id) ?? []).length
-                : e.especie_id ? (fotosPorEspecie.get(e.especie_id) ?? []).length : 0;
-            return !producao && e.vendas.length > 0;
-        });
-        const produtoIdsFoto = [...new Set(linhasSemFotoProducao.flatMap((e) => e.vendas.map((v) => v.produto_id)))];
+        const produtoIdsFoto = [...new Set(por_especie.flatMap((e) => e.vendas.map((v) => v.produto_id)))];
         if (produtoIdsFoto.length) {
             const prods = await prismaClient_1.prisma.produtoVenda.findMany({
                 where: { id: { in: produtoIdsFoto } },
@@ -1551,16 +1584,14 @@ class GastoService {
             }
         }
         const por_especie_com_foto = por_especie.map((e) => {
-            let imagens = e.produto_artesanal_id
+            const producao = e.produto_artesanal_id
                 ? fotosPorPa.get(e.produto_artesanal_id) ?? []
                 : e.especie_id ? fotosPorEspecie.get(e.especie_id) ?? [] : [];
-            if (!imagens.length) {
-                imagens = [];
-                for (const v of e.vendas) {
-                    for (const url of fotosPorProduto.get(v.produto_id) ?? []) {
-                        if (imagens.length < MAX_FOTOS_POR_LINHA && !imagens.includes(url))
-                            imagens.push(url);
-                    }
+            const imagens = [...producao];
+            for (const v of e.vendas) {
+                for (const url of fotosPorProduto.get(v.produto_id) ?? []) {
+                    if (imagens.length < MAX_FOTOS_COM_ANUNCIOS && !imagens.includes(url))
+                        imagens.push(url);
                 }
             }
             return { ...e, imagens, imagem_url: imagens[0] ?? null };
@@ -1611,8 +1642,17 @@ class GastoService {
         // ── Minhas vendas sob o grupo ────────────────────────────────────
         // CompraProduto.post_id é scalar (snapshot) — a ponte item→dono passa
         // pelos MEUS anúncios no grupo, como o listSales faz.
+        // D42: "meus" anúncios = os de que sou responsável (pessoa vinculada à
+        // minha conta) OU, sem responsável, os que eu publiquei (regra antiga).
+        const minhasPessoas = await grupoPessoaService_1.GrupoPessoaService.pessoaIdsDoUsuario(grupoId, userId);
         const meusPosts = await prismaClient_1.prisma.produtoVenda.findMany({
-            where: { grupo_vendedor_id: grupoId, usuario_vendedor_id: userId },
+            where: {
+                grupo_vendedor_id: grupoId,
+                OR: [
+                    ...(minhasPessoas.length ? [{ responsavel_pessoa_id: { in: minhasPessoas } }] : []),
+                    { responsavel_pessoa_id: null, usuario_vendedor_id: userId },
+                ],
+            },
             select: { id: true },
         });
         const meusPostIds = new Set(meusPosts.map((p) => p.id));
@@ -1669,7 +1709,7 @@ class GastoService {
                 // mostra só o bruto, sem inventar divisão.
                 const sp = c.pagamento?.splits ?? null;
                 const spProdutores = Array.isArray(sp?.produtores) ? sp.produtores : sp?.produtor ? [sp.produtor] : [];
-                const meuSplit = spProdutores.find((p) => p?.id === userId);
+                const meuSplit = spProdutores.find((p) => p?.pessoa_id ? minhasPessoas.includes(p.pessoa_id) : p?.id === userId);
                 const temShape = sp != null && sp.subtotal_produtos != null;
                 const grupoCompra = temShape ? round(vendidoCompra * ((Number(sp.grupo_commission_pct ?? 0) || 0) / 100)) : null;
                 const platCompra = temShape ? round(vendidoCompra * ((Number(sp.commission_pct ?? 0) || 0) / 100)) : null;
@@ -1905,6 +1945,8 @@ GastoService.atividadeSelect = {
     atividade_id: true,
     grupo_id: true,
     created_at: true,
+    responsavel_pessoa_id: true,
+    responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
 };
 GastoService.avulsaSelect = {
     id: true, nome: true, grupo_id: true, created_at: true,

@@ -269,6 +269,27 @@ describe('comprovante anexado à compra', () => {
         expect(r.pix.comprovantes[0].conferido).toBe(true);
     });
 
+    it('avisos da baixa manual: comprovante chega como "Comprovante enviado"; quem confirma não recebe "Pagamento recebido" do próprio toque', async () => {
+        const p = await novoProdutoComum();
+        const c: any = await CompraService.create(comprador.id, {
+            produto_unidade_tipo_id: p.default_tipo_id,
+            quantidade: 1,
+            endereco_id: endereco.id,
+        });
+        const img = await imagemDe(comprador.id);
+        await CompraService.anexarComprovante(c.id, comprador.id, img.id);
+        const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: vendedor.id, tipo: 'comprovante_recebido', ref_id: c.id } });
+        // Mesmo rótulo do chip de Vendas feitas; nunca cobra nota fiscal.
+        expect(aviso?.titulo).toBe('Comprovante enviado');
+        expect(aviso?.titulo).not.toMatch(/nota/i);
+
+        await CompraService.confirmarPagamento(c.id, vendedor.id);
+        // O vendedor acabou de conferir o comprovante — avisá-lo de que
+        // "recebeu um pagamento" é redundante. O comprador continua avisado.
+        expect(await prisma.notificacao.count({ where: { usuario_id: vendedor.id, tipo: 'pagamento_recebido', ref_id: c.id } })).toBe(0);
+        expect(await prisma.notificacao.count({ where: { usuario_id: comprador.id, tipo: 'pedido_pago', ref_id: c.id } })).toBe(1);
+    });
+
     it('pedido cancelado não recebe comprovante', async () => {
         const p = await novoProdutoComum();
         const c: any = await CompraService.create(comprador.id, {

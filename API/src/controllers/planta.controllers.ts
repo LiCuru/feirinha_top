@@ -1,10 +1,12 @@
 import { Request, Response } from 'express';
 import { PlantaService } from '../services/planta/plantaService';
+import { GrupoPessoaService } from '../services/grupo/grupoPessoaService';
 import { PlantaNomeService } from '../services/planta/plantaNomeService';
 import { PlantaDescricaoService } from '../services/planta/plantaDescricaoService';
 import { PlantaImagemService } from '../services/planta/plantaImagemService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { resolveGrupoContexto } from '../middleware/grupoContexto';
+import { ProducaoGrupoService } from '../services/producao/producaoGrupoService';
 import '../middleware/sessionAuth';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -32,6 +34,8 @@ export const createPlanta = async (req: Request, res: Response): Promise<void> =
             variedade_id: typeof variedade_id === 'string' ? variedade_id : undefined,
             especie_nome_cientifico: typeof especie_nome_cientifico === 'string' ? especie_nome_cientifico : undefined,
             grupo_id: contextoGrupoId,
+            // D42: "de quem é" — só com lente, só pessoa do grupo do header.
+            responsavel_pessoa_id: await GrupoPessoaService.resolverResponsavel(contextoGrupoId, req.body?.responsavel_pessoa_id),
             nome,
             descricao: typeof descricao === 'string' ? descricao : null,
             imagem_id: typeof imagem_id === 'string' ? imagem_id : undefined,
@@ -105,6 +109,28 @@ export const listDeletedPlantas = async (req: Request, res: Response): Promise<v
     } catch (e) { handleServiceError(e, res); }
 };
 
+// Compartilhar com o grupo: move a planta pessoal (e o histórico dela) para a
+// partição do grupo do header — que precisa vir e ser autorizado com
+// `producao / gerenciar`. Só quem cadastrou move (regra no serviço).
+export const compartilharPlantaComGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
+        if (!grupoId) { res.status(400).json({ error: 'Escolha o grupo com que compartilhar' }); return; }
+        res.json(await ProducaoGrupoService.compartilhar('planta', req.params.plantaId, userId, grupoId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// Devolver para a conta pessoal de quem cadastrou (caminho inverso, mesmo cascateamento).
+export const devolverPlantaDoGrupo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        res.json(await ProducaoGrupoService.devolver('planta', req.params.plantaId, userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
 // Restore a soft-deleted plant back into the owner's listing.
 export const restorePlanta = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -116,6 +142,16 @@ export const restorePlanta = async (req: Request, res: Response): Promise<void> 
 };
 
 // ── Sub-resources ────────────────────────────────────────────────────────────
+
+/** D42: PUT /plantas/:id/responsavel — troca "de quem é" (lente do grupo dono). */
+export const setPlantaResponsavel = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoLente = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
+        res.json(await PlantaService.setResponsavel(req.params.plantaId, userId, grupoLente, req.body?.responsavel_pessoa_id ?? null));
+    } catch (e) { handleServiceError(e, res); }
+};
 
 export const updatePlantaNome = async (req: Request, res: Response): Promise<void> => {
     try {

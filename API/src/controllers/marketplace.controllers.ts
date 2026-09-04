@@ -87,6 +87,7 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       comprimento_cm: b.comprimento_cm ?? null,
       imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
       atividade_id: b.atividade_id ?? null,
+      responsavel_pessoa_id: b.responsavel_pessoa_id,
       unidades_tipo,
     }, grupoId));
   } catch (e) { handleServiceError(e, res); }
@@ -578,6 +579,17 @@ export const getGrupoRepassePendencias = async (req: Request, res: Response): Pr
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await GrupoRepasseService.pendencias(req.params.grupoId, userId, {
+      desde: instante(req.query.desde),
+      ate: instante(req.query.ate),
+    }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** D42: resumo por favorecido (pessoa/conta) — vendido, quinhão, repassado, pendente. */
+export const getGrupoRepassesPorPessoa = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.porPessoa(req.params.grupoId, userId, {
       desde: instante(req.query.desde),
       ate: instante(req.query.ate),
     }));

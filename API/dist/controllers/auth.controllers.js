@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.resendVerification = exports.register = void 0;
+exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.exportMyData = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.resendVerification = exports.register = void 0;
 const userProfileService_1 = require("../services/user/userProfileService");
 const userService_1 = require("../services/user/userService");
 const passwordService_1 = require("../services/auth/passwordService");
@@ -590,9 +590,11 @@ const resetPassword = async (req, res) => {
 };
 exports.resetPassword = resetPassword;
 /**
- * Delete current user's account (soft delete)
- * DELETE /auth/me
- * Requires authentication
+ * Apaga a conta do próprio titular (LGPD, direito à eliminação).
+ * DELETE /auth/me — exige autenticação.
+ * Anonimiza a conta e apaga os dados pessoais diretos, contatos, credenciais e
+ * documentos; retém logs de segurança sob legítimo interesse. Ver
+ * UserService.deleteUser e docs/TERMOS_E_PRIVACIDADE.md.
  */
 const deleteMyAccount = async (req, res) => {
     try {
@@ -604,7 +606,7 @@ const deleteMyAccount = async (req, res) => {
         // Invalidate all user sessions after account deletion
         await sessionServiceSecure_1.SecureSessionService.deleteAllUserSessions(String(req.user.id));
         res.status(200).json({
-            message: 'Sua conta foi desativada com sucesso',
+            message: 'Sua conta e seus dados pessoais foram apagados',
             usuario
         });
     }
@@ -613,6 +615,32 @@ const deleteMyAccount = async (req, res) => {
     }
 };
 exports.deleteMyAccount = deleteMyAccount;
+/**
+ * Cópia dos dados pessoais do titular (LGPD art. 18 — acesso e portabilidade).
+ * GET /auth/me/dados — exige autenticação. Devolve um JSON como download
+ * (Content-Disposition: attachment). BigInt (tamanho de arquivo) vira string
+ * porque JSON.stringify não serializa BigInt. Ver UserService.exportUserData.
+ */
+const exportMyData = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const dados = await userService_1.UserService.exportUserData(String(req.user.id));
+        const dia = new Date().toISOString().slice(0, 10);
+        const json = JSON.stringify(dados, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
+        res.status(200)
+            .setHeader('Content-Type', 'application/json; charset=utf-8')
+            .setHeader('Content-Disposition', `attachment; filename="meus-dados-feirinha-${dia}.json"`)
+            .setHeader('Cache-Control', 'no-store')
+            .send(json);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.exportMyData = exportMyData;
 // ============================================================================
 // TWO-FACTOR AUTHENTICATION CONTROLLERS
 // ============================================================================

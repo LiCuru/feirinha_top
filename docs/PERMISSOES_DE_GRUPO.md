@@ -23,7 +23,7 @@ oferece — só pares que significam algo).
 
 | funcionalidade | acessos válidos | superfície |
 |---|---|---|
-| `producao` | visualizar, gerenciar | Nossa produção (plantas, plantios, colheitas, processamentos). *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
+| `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais**, plantios, colheitas, processamentos, fabricações). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
 | `produtos` | visualizar, gerenciar, **aprovar** | Mercado lado vendedor; `aprovar` = fila de anúncios do grupo |
 | `financeiro` | visualizar, gerenciar | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
 | `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
@@ -203,6 +203,34 @@ serviço de compras.
   — o carrinho sob a lente precisa saber, sem uma chamada por grupo, se a
   pessoa pode fechar pedido em nome dele, só ver, ou nada.
 
+- **Compartilhar planta/produto com o grupo (2026-09-01).** Uma planta ou
+  produto artesanal está SEMPRE em uma partição só: pessoal (`grupo_id NULL`)
+  ou de um grupo. “Compartilhar” **move** o registro para a partição do grupo
+  mantendo `created_by`; “devolver” faz o inverso. Não é união de listas: a
+  lente pessoal nunca mostra o que é do grupo e vice-versa (regra de
+  2026-08-31 mantida). Motivo: quem cadastra nem sempre é quem mantém o app em
+  dia — sob a lente, qualquer membro com `producao / gerenciar` edita e
+  registra atividade no que foi compartilhado (`ResourceAuthService` já
+  co-gere por `grupo_id`). Regras: (1) **o histórico acompanha** — atividades
+  (e a cadeia derivada por `origem_id`), lançamentos financeiros e horas
+  presos ao registro trocam de ledger junto, porque a atividade herda a lente
+  do pai; (2) **só quem cadastrou move**, nos dois sentidos (gestor edita, mas
+  não decide onde a produção alheia mora); excluir continua pela regra
+  genérica (dono ou `producao / gerenciar`); (3) **anúncio apontando
+  proveniência bloqueia** mover — a proveniência mostrada a compradores não
+  troca de dono; desvincular primeiro. Entrada no app: ícone de grupo no card
+  (lente pessoal → “Compartilhar com grupo”, escolhe entre grupos onde tem
+  `producao / gerenciar`; lente do grupo, só para quem cadastrou → “Devolver
+  para minha conta”). Sob a lente cada card mostra “Cadastrada por” e há
+  filtro “Quem cadastrou”. Produto artesanal ganhou `grupo_id` e particiona
+  igual a planta (nasce do grupo sob a lente; fabricação exige a lente).
+  Rotas: `PUT/DELETE /auth/plantas/:id/grupo` e
+  `/auth/produtos-artesanais/:id/grupo` (o grupo alvo vai no header
+  `x-grupo-contexto`); `GET /auth/grupos` devolve `producao_acesso`.
+  Serviço: `ProducaoGrupoService`. Testes: `grupoLens.test.ts`, suíte
+  “compartilhar planta/produto com o grupo”. Grupos coletivos (a planta nasce
+  do grupo sob a lente) seguem como antes.
+
 ## Fora das permissões, mas do mesmo teste: sessão e login (D33)
 
 Duas fontes de "não consigo entrar / me deslogou" que apareceriam no piloto,
@@ -224,6 +252,57 @@ verificadas e fechadas em 2026-08-16:
 
 Detalhes: `CLOUDFLARE_IP_DETECTION.md`, `DEBUG_FINGERPRINT_ISSUE.md`,
 `DECISION_LOG.md` (D33).
+
+## Pessoas do grupo e responsável (D42, 2026-09-03)
+
+**Premissa:** grupos de baixa maturidade digital funcionam com UMA gestora
+operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
+
+- **Pessoa do grupo** (`grupo_pessoa`): quem produz ou vende pelo grupo.
+  A gestora cadastra pelo nome (+ chave Pix opcional, para o repasse);
+  a conta é opcional (`usuario_id`) e vinculável depois
+  (`POST /grupos/:id/pessoas/:pessoaId/vincular` — abre convite
+  `producao / visualizar` se a conta ainda não é membro). **Não confere
+  permissão nenhuma**: grants continuam sendo de `usuario`. Todo membro com
+  conta (criador + grant aceito) ganha uma linha vinculada ao ser listado
+  (`GET /grupos/:id/pessoas`, idempotente); uma conta é no máximo uma pessoa
+  por grupo (`uq_grupo_pessoa_usuario`). Gerir pessoas = `canManage` (é
+  quadro de membros). Remover só pessoa sem conta; a linha de quem tem conta
+  segue a filiação. Pessoas sem conta aparecem no quadro de membros
+  (`sem_conta: true`, sem e-mail nem perfil) para todo membro, **não** na
+  página pública do grupo.
+- **Responsável** (`responsavel_pessoa_id`, "de quem é"): em
+  `planta_ou_semente`, `produto_artesanal`, `produto_venda` e
+  `atividade_financeira`. `NULL` = do grupo. **Distinto de `created_by`**,
+  que continua sendo o humano que digitou (a tag "Cadastrado por" mostra a
+  autoria; a tag "De:" mostra a responsável). Só existe com lente ativa e só
+  aceita pessoa do grupo do header (`GrupoPessoaService.resolverResponsavel`);
+  fora da lente, valor no body é `ValidationError`. Troca em planta/produto:
+  `PUT …/responsavel`, pela lente do grupo dono, `producao / gerenciar`.
+  Anúncio sem valor no body herda o responsável da produção vinculada.
+- **Quinhão por pessoa:** `computeSplit` congela em `splits.produtores[]`
+  `pessoa_id` + `nome` + chave da pessoa (a própria, senão a da conta
+  vinculada); o `id` (conta) é o da conta VINCULADA à pessoa — nunca quem
+  publicou. Sem responsável vale a regra antiga (quem publicou). Venda do
+  grupo **não exige Pix do produtor** (o dinheiro entra na conta do grupo; o
+  repasse é interno); venda pessoal continua exigindo. Pessoa sem conta →
+  split `ledger`/`manual`, nunca PSP.
+- **Repasses:** pendências e "Repasses por pessoa"
+  (`GET /grupos/:id/repasses/por-pessoa`) agrupam por favorecido
+  (`pessoa:<id>` | `usuario:<id>`); `pagar` aceita `{ pessoa_id }` ou
+  `{ produtor_id }`; lote e linhas gravam `pessoa_id` (+ a conta vinculada
+  quando houver). Pessoa sem conta: sem aviso e sem confirmação no app — o
+  comprovante anexado pela gestora é o registro. `meus`, `confirmar`,
+  `rejeitar` e os arquivos valem para a conta do lote OU a conta vinculada à
+  pessoa. Entrega continua por conta (quem entregou fez login).
+- **Minhas finanças (lente):** "meus" anúncios = os de que sou responsável
+  (pessoa vinculada à minha conta) OU, sem responsável, os que eu publiquei.
+- **Horas trabalhadas ficam na lente pessoal:** sob a lente do grupo a API
+  recusa `addHoras` e ignora `horas` na criação de atividade; o resumo do
+  grupo sai sem horas e o front esconde toda superfície de horas.
+- **Fora, de propósito:** pessoas sem conta não contam no plano (D40) e não
+  vão para a página pública; nome/Pix de pessoa sem conta entram no
+  mapeamento LGPD de 2027 (dado mínimo; a gestora responde por ele).
 
 ## Aplicar no banco vivo (pendente em staging/produção)
 

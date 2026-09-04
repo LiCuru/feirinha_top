@@ -440,6 +440,33 @@ CREATE UNIQUE INDEX uq_grupo_grant_ativo
     ON grupo_usuario_funcionalidade_acesso (grupo_id, usuario_id, funcionalidade_id, acesso_id)
     WHERE deleted_at IS NULL;
 
+-- Pessoa do grupo (D42, modelo gestora-cêntrico, 2026-09-03): quem produz ou
+-- vende pelo grupo. A gestora cadastra pelo nome; a conta (usuario_id) é
+-- opcional e pode ser vinculada depois. NÃO confere permissão nenhuma — grants
+-- continuam sendo de usuario. Serve de alvo para `responsavel_pessoa_id`
+-- (planta, produto, anúncio, lançamento) e de favorecido de repasse.
+-- Membros com conta ganham uma linha vinculada automaticamente ao serem
+-- listados (idempotente), para que "responsável" seja sempre uma pessoa daqui.
+CREATE TABLE grupo_pessoa (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    -- Conta vinculada (opcional). Uma conta só pode ser uma pessoa por grupo.
+    usuario_id UUID,
+    nome VARCHAR(120) NOT NULL,
+    -- Chave Pix para o repasse de quem não tem conta (dado mínimo, LGPD).
+    pix_key VARCHAR(255),
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_by UUID,
+    deleted_at TIMESTAMP(3)
+);
+CREATE UNIQUE INDEX uq_grupo_pessoa_usuario
+    ON grupo_pessoa (grupo_id, usuario_id)
+    WHERE usuario_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX idx_grupo_pessoa_grupo ON grupo_pessoa (grupo_id) WHERE deleted_at IS NULL;
+COMMENT ON COLUMN grupo_pessoa.usuario_id IS 'Conta vinculada à pessoa (opcional). NULL = pessoa sem conta, gerida pela gestora.';
+
 -- grupo_ou_usuario_fornece — quem fornece um anúncio (grupo ou usuário).
 -- Reformada (2026-08-30) para casar com o modelo Prisma: produto_id no lugar
 -- do antigo grupo_vendedor_id, PK própria e modified_at livre.
@@ -1216,6 +1243,10 @@ CREATE TABLE produto_venda (
     -- listing and when — feeds the "producao_vinculada" history event.
     vinculado_por UUID,
     vinculado_em TIMESTAMP(3),
+    -- De quem é o anúncio (pessoa do grupo); NULL = do grupo. Distinto de
+    -- usuario_vendedor_id (quem publicou, vendedor de registro). Decide o
+    -- quinhão no split da venda (D42).
+    responsavel_pessoa_id UUID,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1805,6 +1836,8 @@ CREATE TABLE planta_ou_semente (
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
         CHECK (visibility IN ('private', 'public')),
     created_by UUID NOT NULL,
+    -- De quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by (D42).
+    responsavel_pessoa_id UUID,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP(3),
     deleted_by UUID
@@ -1959,6 +1992,9 @@ CREATE TABLE atividade_financeira (
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    -- De quem é o lançamento (pessoa do grupo); NULL = do grupo. Distinto de
+    -- created_by, que segue sendo o humano que digitou (D42).
+    responsavel_pessoa_id UUID,
     deleted_by UUID,
     deleted_at TIMESTAMP(3),
     CONSTRAINT chk_atividade_financeira_tipo CHECK (tipo IN ('gasto', 'ganho'))
@@ -2073,9 +2109,15 @@ COMMENT ON TABLE planta_imagem IS 'Images associated with plants';
 -- =============================================================================
 CREATE TABLE produto_artesanal (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Lente: NULL = produto pessoal; preenchido = produto do grupo (gerido
+    -- coletivamente por quem tem producao/gerenciar). Um produto pessoal pode
+    -- ser compartilhado com um grupo depois de criado (move o ledger junto).
+    grupo_id UUID,
     visibility VARCHAR(20) NOT NULL DEFAULT 'private'
         CHECK (visibility IN ('private', 'public')),
     created_by UUID NOT NULL,
+    -- De quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by (D42).
+    responsavel_pessoa_id UUID,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP(3),
     deleted_by UUID
@@ -2083,6 +2125,7 @@ CREATE TABLE produto_artesanal (
 
 COMMENT ON TABLE produto_artesanal IS 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species — only atividades (fabricações) hang off it.';
 COMMENT ON COLUMN produto_artesanal.deleted_at IS 'Soft-delete marker — when set, the card is hidden but recoverable; NULL = active.';
+COMMENT ON COLUMN produto_artesanal.grupo_id IS 'Lente: NULL = pessoal; grupo dono quando compartilhado/criado sob a lente. Mesma partição de planta_ou_semente.grupo_id.';
 
 -- produto_artesanal_public (visibility-change history)
 CREATE TABLE produto_artesanal_public (
@@ -2376,9 +2419,11 @@ COMMENT ON COLUMN pagamento_pix_comprovante.e2e_id IS 'Identificador Pix (E2E) d
 CREATE TABLE repasse (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     compra_id UUID NOT NULL,
-    -- Exatamente um dos dois: o favorecido é o produtor OU o grupo.
+    -- Favorecido: o grupo sozinho, OU uma pessoa (usuario_id = conta, e/ou
+    -- pessoa_id = pessoa do grupo, com ou sem conta — D42).
     usuario_id UUID,
     grupo_id UUID,
+    pessoa_id UUID,
     valor DECIMAL(14,2) NOT NULL,
     -- Snapshot da chave no momento do repasse (a do perfil pode mudar depois).
     pix_key VARCHAR(255),
@@ -2397,10 +2442,10 @@ CREATE TABLE repasse (
     -- colunas é sempre NULL, e sem isso o Postgres trata cada NULL como único
     -- e a restrição nunca dispara (era o caso antes desta linha existir).
     CONSTRAINT uq_repasse_compra_favorecido_papel
-        UNIQUE NULLS NOT DISTINCT (compra_id, usuario_id, grupo_id, papel),
+        UNIQUE NULLS NOT DISTINCT (compra_id, usuario_id, grupo_id, pessoa_id, papel),
     CONSTRAINT ck_repasse_favorecido CHECK (
-        (usuario_id IS NOT NULL AND grupo_id IS NULL) OR
-        (usuario_id IS NULL AND grupo_id IS NOT NULL)
+        (grupo_id IS NOT NULL AND usuario_id IS NULL AND pessoa_id IS NULL) OR
+        (grupo_id IS NULL AND (usuario_id IS NOT NULL OR pessoa_id IS NOT NULL))
     )
 );
 
@@ -4231,6 +4276,9 @@ ALTER TABLE produto_artesanal
 ADD CONSTRAINT fk_produto_artesanal_created_by
     FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 ALTER TABLE produto_artesanal
+ADD CONSTRAINT fk_produto_artesanal_grupo_id
+    FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE SET NULL;
+ALTER TABLE produto_artesanal
 ADD CONSTRAINT fk_produto_artesanal_deleted_by
     FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
@@ -4924,6 +4972,7 @@ CREATE INDEX IF NOT EXISTS idx_especie_dicas_cultivo_variedade_id            ON 
 
 -- produto_artesanal indexes
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_created_by ON produto_artesanal(created_by);
+CREATE INDEX IF NOT EXISTS idx_produto_artesanal_grupo_id ON produto_artesanal(grupo_id) WHERE grupo_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_nome_pid ON produto_artesanal_nome(produto_artesanal_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_descricao_pid ON produto_artesanal_descricao(produto_artesanal_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_imagem_pid ON produto_artesanal_imagem(produto_artesanal_id);
@@ -5126,7 +5175,9 @@ CREATE TABLE grupo_repasse_lote (
     grupo_id UUID NOT NULL,
     -- Favorecido do lote. Chama-se produtor_id por origem histórica; com
     -- `papel = 'entrega'` o favorecido é quem entregou, não quem produziu.
-    produtor_id UUID NOT NULL,
+    -- Nullable desde D42: pessoa sem conta recebe por pessoa_id.
+    produtor_id UUID,
+    pessoa_id UUID,
     valor DECIMAL(14,2) NOT NULL,
     observacao TEXT,
     pago_por UUID NOT NULL,
@@ -5138,7 +5189,8 @@ CREATE TABLE grupo_repasse_lote (
     -- KEY do PNG do QR no bucket privado (qrcodes/repasses/). Nulos quando o
     -- favorecido não tinha chave Pix ou o upload falhou (best-effort).
     qr_code_text TEXT,
-    qr_code_key VARCHAR(500)
+    qr_code_key VARCHAR(500),
+    CONSTRAINT ck_grupo_repasse_lote_favorecido CHECK (produtor_id IS NOT NULL OR pessoa_id IS NOT NULL)
 );
 
 COMMENT ON COLUMN grupo_repasse_lote.qr_code_text IS 'Copia-e-cola Pix gerado para este lote no ato do pagamento (auditoria).';
@@ -5170,6 +5222,41 @@ ALTER TABLE grupo_repasse_comprovante
     ADD CONSTRAINT fk_grupo_repasse_comprovante_lote FOREIGN KEY (lote_id) REFERENCES grupo_repasse_lote (id) ON DELETE CASCADE;
 ALTER TABLE repasse
     ADD CONSTRAINT fk_repasse_lote FOREIGN KEY (lote_id) REFERENCES grupo_repasse_lote (id) ON DELETE SET NULL;
+
+-- ── Pessoas do grupo e responsável (D42, 2026-09-03) ────────────────────────
+ALTER TABLE grupo_pessoa
+    ADD CONSTRAINT fk_grupo_pessoa_grupo FOREIGN KEY (grupo_id) REFERENCES grupo (id) ON DELETE CASCADE;
+ALTER TABLE grupo_pessoa
+    ADD CONSTRAINT fk_grupo_pessoa_usuario FOREIGN KEY (usuario_id) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE grupo_pessoa
+    ADD CONSTRAINT fk_grupo_pessoa_created_by FOREIGN KEY (created_by) REFERENCES usuario (id) ON DELETE CASCADE;
+ALTER TABLE grupo_pessoa
+    ADD CONSTRAINT fk_grupo_pessoa_deleted_by FOREIGN KEY (deleted_by) REFERENCES usuario (id) ON DELETE SET NULL;
+
+ALTER TABLE planta_ou_semente
+    ADD CONSTRAINT fk_planta_ou_semente_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
+ALTER TABLE produto_artesanal
+    ADD CONSTRAINT fk_produto_artesanal_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
+ALTER TABLE produto_venda
+    ADD CONSTRAINT fk_produto_venda_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
+ALTER TABLE atividade_financeira
+    ADD CONSTRAINT fk_atividade_financeira_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
+CREATE INDEX idx_planta_ou_semente_responsavel ON planta_ou_semente (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
+CREATE INDEX idx_produto_artesanal_responsavel ON produto_artesanal (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
+CREATE INDEX idx_produto_venda_responsavel ON produto_venda (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
+CREATE INDEX idx_atividade_financeira_responsavel ON atividade_financeira (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
+COMMENT ON COLUMN produto_venda.responsavel_pessoa_id IS 'De quem é o anúncio (grupo_pessoa); NULL = do grupo. Decide o quinhão do split. Distinto de usuario_vendedor_id (quem publicou).';
+COMMENT ON COLUMN planta_ou_semente.responsavel_pessoa_id IS 'De quem é a planta (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
+COMMENT ON COLUMN produto_artesanal.responsavel_pessoa_id IS 'De quem é o produto (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
+COMMENT ON COLUMN atividade_financeira.responsavel_pessoa_id IS 'De quem é o lançamento (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
+
+-- Repasse a pessoa do grupo (com ou sem conta). RESTRICT: pessoa some por
+-- soft delete; o ledger nunca perde o favorecido.
+ALTER TABLE repasse
+    ADD CONSTRAINT fk_repasse_pessoa FOREIGN KEY (pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE RESTRICT;
+ALTER TABLE grupo_repasse_lote
+    ADD CONSTRAINT fk_grupo_repasse_lote_pessoa FOREIGN KEY (pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE RESTRICT;
+CREATE INDEX idx_grupo_repasse_lote_pessoa ON grupo_repasse_lote (pessoa_id, confirmado_em) WHERE pessoa_id IS NOT NULL;
 
 -- ── Privileged operator action audit (BE-04 / BE-14) ──────────────────────────
 -- Also shipped as banco_de_dados/migracao_admin_action_log.sql for existing DBs.

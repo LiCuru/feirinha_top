@@ -345,16 +345,22 @@ export class ImageService {
   /**
    * Delete an image from DigitalOcean Spaces
    */
-  static async deleteImage(imageId: string, userId?: string): Promise<void> {
+  static async deleteImage(imageId: string, userId: string): Promise<void> {
     // Validate ID
     if (!imageId || typeof imageId !== 'string') {
       throw new ValidationError('ID inválido');
+    }
+    // O dono é obrigatório e a checagem falha fechado: antes ela era condicional
+    // a `userId !== undefined`, e o controller chamava sem id, então o guard
+    // era pulado e qualquer logado apagava imagem alheia (A3 no scan).
+    if (!userId || typeof userId !== 'string') {
+      throw new UnauthorizedError('Autenticação obrigatória para deletar imagem');
     }
 
     // First get the image from database
     const imagem = await prisma.imagem.findUnique({
       where: { id: imageId },
-      select: { 
+      select: {
         imagem_url: true,
         uploaded_by: true
       }
@@ -364,9 +370,7 @@ export class ImageService {
       throw new NotFoundError('Imagem');
     }
 
-    // TODO: Implement new ownership verification design
-    // For now, basic check on uploaded_by field
-    if (userId !== undefined && imagem.uploaded_by !== userId) {
+    if (imagem.uploaded_by !== userId) {
       throw new UnauthorizedError('Você não tem permissão para deletar esta imagem');
     }
 

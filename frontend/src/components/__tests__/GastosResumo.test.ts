@@ -372,9 +372,9 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             expect(bar.classList.contains('lens-grupo')).toBe(true)
             const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
             // Gestor (can_manage): além da alternância, os cadastros que a lente
-            // permite — sem '+ produto' (produto não tem eixo de grupo).
+            // permite — produto e espécie nascem do grupo (producao/gerenciar).
             expect(botoes.map((b) => b.textContent!.trim()))
-                .toEqual(['Nossas finanças', 'Minhas finanças', '+ atividade', '+ espécie cultivada'])
+                .toEqual(['Nossas finanças', 'Minhas finanças', '+ produto', '+ atividade', '+ espécie cultivada'])
             expect(botoes[0]!.classList.contains('active')).toBe(true)
             expect(botoes[1]!.classList.contains('active')).toBe(false)
         } finally {
@@ -468,7 +468,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         } finally {
             setGrupoContexto(null)
         }
-    })
+    }, 20000)
 })
 
 describe('GastosResumo — card de frete: saldo e extrato', () => {
@@ -988,6 +988,23 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         }],
     }
 
+    it('na lente de grupo nenhuma superfície de horas aparece, mesmo com registros no payload (D42)', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            comResumo(COM_HORAS)
+            const { wrapper } = await mountResumo()
+            expect(wrapper.find('[data-test="especie-horas"]').exists()).toBe(false)
+            expect(wrapper.find('.ordenar-valor-hora').exists()).toBe(false)
+            await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
+            await nextTick()
+            expect(wrapper.find('[data-test="btn-horas"]').exists()).toBe(false)
+            expect(wrapper.text()).not.toContain('Horas trabalhadas')
+            expect(wrapper.text()).not.toContain('registro de horas')
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
     it('sem horas, o card não mostra a linha de horas nem o R$/h', async () => {
         const { wrapper } = await mountResumo()
         expect(wrapper.find('[data-test="especie-horas"]').exists()).toBe(false)
@@ -1225,4 +1242,137 @@ describe('GastosResumo — remover e recuperar', () => {
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades/xa1/restore')
         expect(state.excluidos.atividades).toHaveLength(0)
     })
+})
+
+describe('GastosResumo — lente de grupo: tag "Cadastrado por" nos itens', () => {
+    const ANA = { id: 'u-ana', username_slug: 'ana-vendedora', nome: 'Ana' }
+    const COM_AUTORES = {
+        por_especie: [{
+            ...RESUMO.por_especie[0],
+            processos: [{ ...PROCESSO, itens: [{ ...PROCESSO.itens[0], created_at: '2026-01-07T12:00:00.000Z', creator: ANA }] }],
+            atividades: [{ ...LANC_ESPECIE, created_at: '2026-02-03T12:00:00.000Z', creator: ANA }],
+            horas: 5, valor_hora: 14,
+            registros_horas: [{ id: 'h1', horas: 5, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: null, atividade: null, created_at: '2026-02-04T12:00:00.000Z', creator: ANA }],
+        }],
+    }
+    function comResumo(extra: Record<string, unknown>) {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, ...extra })
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+    }
+    async function abrirTudo(wrapper: VueWrapper) {
+        await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
+        await nextTick()
+        // Só os drawers INTERNOS (gastos / lançamentos / horas) — o "Detalhes"
+        // externo já abriu pelo toggle; clicar de novo o fecharia.
+        for (const h of wrapper.findAll('.especie-processos .n-collapse-item__header-main')) await h.trigger('click')
+        await nextTick()
+        await nextTick()
+    }
+
+    it('sob a lente, gasto, lançamento e horas mostram quem cadastrou e quando', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            comResumo(COM_AUTORES)
+            const { wrapper } = await mountResumo()
+            await abrirTudo(wrapper)
+            const tags = wrapper.findAll('[data-test="cadastrado-por"]')
+            // Gasto + lançamento. Horas não aparecem na lente de grupo (D42),
+            // então a tag "Registradas por" não existe aqui.
+            expect(tags.length).toBe(2)
+            const textos = tags.map((t) => t.text())
+            expect(textos.filter((t) => t.startsWith('Cadastrado por')).length).toBe(2)
+            for (const t of textos) expect(t).toContain('@ana-vendedora')
+            // Data E hora do cadastro, no fuso local — o teste usa o mesmo
+            // toLocaleString do componente para não depender do fuso da máquina.
+            const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+            expect(textos.some((t) => t.includes(quando('2026-01-07T12:00:00.000Z')))).toBe(true)
+            expect(textos.some((t) => t.includes(quando('2026-02-03T12:00:00.000Z')))).toBe(true)
+            expect(quando('2026-01-07T12:00:00.000Z')).toMatch(/\d{2}\/\d{2}\/\d{2},? \d{2}:\d{2}/)
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('na lente pessoal a tag não aparece, mesmo com creator no payload', async () => {
+        comResumo(COM_AUTORES)
+        const { wrapper } = await mountResumo()
+        await abrirTudo(wrapper)
+        expect(wrapper.findAll('[data-test="cadastrado-por"]').length).toBe(0)
+    }, 20000)
+})
+
+describe('GastosResumo — lente de grupo: responsável ("de quem é", D42)', () => {
+    const CIDA = { id: 'p-cida', nome: 'Dona Cida', sem_conta: true }
+    const COM_RESPONSAVEL = {
+        por_especie: [{
+            ...RESUMO.por_especie[0],
+            processos: [{ ...PROCESSO, itens: [{ ...PROCESSO.itens[0], responsavel: CIDA }] }],
+            atividades: [{ ...LANC_ESPECIE, responsavel: null }],
+        }],
+    }
+    function comResumo(extra: Record<string, unknown>) {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+            if (url === '/auth/grupos/g1/pessoas') return ok([{ id: 'p-cida', nome: 'Dona Cida', sem_conta: true, usuario_id: null, usuario: null }])
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, ...extra })
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+    }
+
+    it('sob a lente, o item com responsável mostra "De Dona Cida"; sem responsável, nada', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            comResumo(COM_RESPONSAVEL)
+            const { wrapper } = await mountResumo()
+            await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
+            await nextTick()
+            for (const h of wrapper.findAll('.especie-processos .n-collapse-item__header-main')) await h.trigger('click')
+            await nextTick(); await nextTick()
+            const tags = wrapper.findAll('[data-test="responsavel-tag"]')
+            expect(tags.length).toBe(1)
+            expect(tags[0]!.text()).toBe('DeDona Cida')
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('sob a lente, + Gasto envia responsavel_pessoa_id; na lente pessoal o campo nem vai', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            comResumo({})
+            const { state } = await mountResumo()
+            state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
+            await flushPromises()
+            state.lancForm.alvo = 'atividade:pl1'
+            state.lancForm.titulo = 'lenha'
+            state.lancForm.valor = 9
+            state.lancForm.responsavelPessoaId = 'p-cida'
+            await state.salvarLancamento()
+            expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades/pl1/gastos', {
+                nome: 'lenha', valor: 9, data_gasto: todayISO(), responsavel_pessoa_id: 'p-cida',
+            })
+        } finally {
+            setGrupoContexto(null)
+        }
+        // Lente pessoal: sem o campo.
+        const { state } = await mountResumo()
+        state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
+        await flushPromises()
+        state.lancForm.alvo = 'atividade:pl1'
+        state.lancForm.titulo = 'adubo'
+        state.lancForm.valor = 15
+        await state.salvarLancamento()
+        expect(apiMock.post).toHaveBeenLastCalledWith('/auth/atividades/pl1/gastos', {
+            nome: 'adubo', valor: 15, data_gasto: todayISO(),
+        })
+    }, 20000)
 })

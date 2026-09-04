@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ProdutoVendaService = void 0;
+const responsavelEmbed_1 = require("../grupo/responsavelEmbed");
+const grupoPessoaService_1 = require("../grupo/grupoPessoaService");
 const usuarioSuspensaoService_1 = require("../user/usuarioSuspensaoService");
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
@@ -66,6 +68,9 @@ const listingSelect = {
     id: true,
     usuario_vendedor_id: true,
     grupo_vendedor_id: true,
+    // D42: de quem é o anúncio (pessoa do grupo).
+    responsavel_pessoa_id: true,
+    responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
     aprovado_por: true,
     aprovado_em: true,
     especie_id: true,
@@ -160,6 +165,8 @@ function summarize(p, vendedores, counts, grupos = new Map()) {
     const defaultVariant = variantes[0];
     return {
         id: p.id,
+        responsavel_pessoa_id: p.responsavel_pessoa_id ?? null,
+        responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(p.responsavel),
         titulo: p.titulos?.[0]?.titulo ?? null,
         descricao: p.descricoes?.[0]?.descricao ?? null,
         variantes,
@@ -396,6 +403,11 @@ class ProdutoVendaService {
         // setVisibility runs its own transaction and asserts ownership.
         const atividadeId = input.atividade_id || null;
         await this.linkProvenance(userId, atividadeId);
+        // D42: "de quem é" — explícito no body (validado contra a lente) ou
+        // herdado da planta/produto da produção vinculada.
+        const responsavelId = input.responsavel_pessoa_id !== undefined
+            ? await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(grupoId, input.responsavel_pessoa_id)
+            : await this.responsavelHerdado(grupoId, atividadeId);
         // Resolve each variant's unidade label to its id ahead of the
         // transaction so the tx body stays short.
         const unidadeIds = await Promise.all(variants.map((v) => (0, marketplaceUtils_1.resolveUnidadeId)(v.unidade)));
@@ -408,6 +420,7 @@ class ProdutoVendaService {
                     // the grupo's earnings); the human lister stays the seller
                     // of record for order handling and audit.
                     grupo_vendedor_id: grupoId,
+                    responsavel_pessoa_id: responsavelId,
                     especie_id: input.especie_id || null,
                     variedade_id: input.variedade_id || null,
                     atividade_id: atividadeId,
@@ -508,6 +521,7 @@ class ProdutoVendaService {
                         corpo: `“${titulo}” foi enviado e espera a aprovação do grupo.`,
                         refTipo: 'produto_venda',
                         refId: created.id,
+                        grupoId: grupoId,
                         createdBy: userId,
                     });
                 }
@@ -600,6 +614,7 @@ class ProdutoVendaService {
                 corpo: `“${titulo}” já está na feirinha.`,
                 refTipo: 'produto_venda',
                 refId: produtoId,
+                grupoId: grupoId,
                 createdBy: userId,
             });
         }
@@ -665,6 +680,7 @@ class ProdutoVendaService {
                     : `“${titulo}” não foi aprovado. Edite o anúncio para enviá-lo de novo.`,
                 refTipo: 'produto_venda',
                 refId: produtoId,
+                grupoId: grupoId,
                 createdBy: userId,
             });
         }
@@ -1028,12 +1044,37 @@ class ProdutoVendaService {
             await atividadeService_1.AtividadeService.setVisibility(atividadeId, userId, 'public');
     }
     /**
+     * D42: responsável herdado da cadeia de proveniência (atividade → planta ou
+     * produto artesanal; um degrau de origem). Só faz sentido sob a lente.
+     */
+    static async responsavelHerdado(grupoId, atividadeId) {
+        if (!grupoId || !atividadeId)
+            return null;
+        const sel = { planta_ou_semente: { select: { responsavel_pessoa_id: true } }, produto_artesanal: { select: { responsavel_pessoa_id: true } } };
+        const a = await prismaClient_1.prisma.atividade.findUnique({
+            where: { id: atividadeId },
+            select: { grupo_id: true, ...sel, origem: { select: { ...sel, origem: { select: sel } } } },
+        });
+        if (!a || a.grupo_id !== grupoId)
+            return null;
+        const de = (x) => x?.planta_ou_semente?.responsavel_pessoa_id ?? x?.produto_artesanal?.responsavel_pessoa_id ?? null;
+        const id = de(a) ?? de(a.origem) ?? de(a.origem?.origem);
+        if (!id)
+            return null;
+        const ativa = await prismaClient_1.prisma.grupoPessoa.findFirst({ where: { id, grupo_id: grupoId, deleted_at: null }, select: { id: true } });
+        return ativa ? id : null;
+    }
+    /**
      * Update a listing — title/desc append history rows; ativo/destaque patch
      * in place; variants are mutated through `unidades_tipo_patch` (each entry
      * is one variant to create/update by id).
      */
     static async update(id, userId, input) {
         const { grupoVendedorId } = await this.assertCanManage(id, userId);
+        // D42: responsável só em anúncio do grupo; pessoa do grupo do anúncio.
+        const responsavelPatch = input.responsavel_pessoa_id !== undefined
+            ? await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(grupoVendedorId ?? null, input.responsavel_pessoa_id)
+            : undefined;
         // Provenance links — `undefined` leaves the link untouched, a string
         // links (promoting the record to public), `null` clears it.
         // Validate + promote outside the transaction (setVisibility owns its own).
@@ -1086,6 +1127,8 @@ class ProdutoVendaService {
                 patch.ativo = input.ativo;
             if (input.destaque != null)
                 patch.destaque = input.destaque;
+            if (responsavelPatch !== undefined)
+                patch.responsavel_pessoa_id = responsavelPatch;
             // Frete — undefined deixa como está; null limpa peso/dimensões.
             if (input.enviavel_correios != null)
                 patch.enviavel_correios = input.enviavel_correios;

@@ -8,6 +8,7 @@ import {
   atividadeRotulo, fmtDataAtividade as fmtDate,
 } from '../utils/atividade'
 import UserChip from './UserChip.vue'
+import { grupoContexto } from '../stores/GrupoContexto'
 
 withDefaults(defineProps<{
   atividades: AtividadeResumo[]
@@ -64,7 +65,7 @@ const emit = defineEmits<{
             <span class="plantio-row-date">{{ fmtDate(a.data, 'Data não informada') }}</span>
             <span v-if="a.tipo === 'colheita' && a.quantidade != null" class="atividade-qty">{{ a.quantidade }}{{ a.unidade ? ` ${a.unidade.unidade}` : '' }}</span>
             <span v-if="a.tipo === 'fabricacao' && a.lote" class="atividade-qty">lote {{ a.lote }}</span>
-            <span v-if="a.horas" class="atividade-qty" title="Horas trabalhadas">{{ a.horas }} h</span>
+            <span v-if="!grupoContexto && a.horas" class="atividade-qty" title="Horas trabalhadas">{{ a.horas }} h</span>
             <UserChip v-if="a.creator" :user="a.creator" />
           </div>
           <div v-if="a.descricao" class="plantio-row-desc">{{ a.descricao }}</div>

@@ -182,7 +182,7 @@ export class AssinaturaService {
             ? `Vocês podem vender na Feirinha sem pagar até ${ate}${input.motivo ? ` (${input.motivo.trim()})` : ''}.`
             : `Recebemos o pagamento do plano "${PLANOS[input.plano].rotulo}". A assinatura vale até ${ate}.`;
         for (const alvoId of await this.destinatarios(where)) {
-            await NotificacaoService.emit({ usuarioId: alvoId, tipo: 'assinatura_registrada', titulo, corpo, refTipo: where.grupo_id ? 'grupo' : 'usuario', refId: where.grupo_id ?? where.usuario_id!, createdBy: input.atorId });
+            await NotificacaoService.emit({ usuarioId: alvoId, tipo: 'assinatura_registrada', titulo, corpo, refTipo: where.grupo_id ? 'grupo' : 'usuario', refId: where.grupo_id ?? where.usuario_id!, grupoId: where.grupo_id, createdBy: input.atorId });
         }
         return row;
     }
@@ -300,7 +300,7 @@ export class AssinaturaService {
                 usuarioId: opId, tipo: 'assinatura_comprovante_recebido',
                 titulo: 'Comprovante de mensalidade para conferir',
                 corpo: `${quem} enviou o comprovante do plano "${PLANOS[plano].rotulo}" (${input.meses} ${input.meses === 1 ? 'mês' : 'meses'}). Confira no Financeiro.`,
-                refTipo: 'assinatura_comprovante', refId: row.id, createdBy: input.atorId,
+                refTipo: 'assinatura_comprovante', refId: row.id, grupoId: where.grupo_id, createdBy: input.atorId,
             });
         }
         return this.formatarComprovante(row);
@@ -425,7 +425,7 @@ export class AssinaturaService {
                 usuarioId: alvoId, tipo: 'assinatura_comprovante_recusado',
                 titulo: 'Comprovante da mensalidade não conferiu',
                 corpo: `O comprovante enviado não foi aceito: ${m}. Confira o pagamento e envie de novo.`,
-                refTipo: where.grupo_id ? 'grupo' : 'usuario', refId: where.grupo_id ?? where.usuario_id!, createdBy: operadorId,
+                refTipo: where.grupo_id ? 'grupo' : 'usuario', refId: where.grupo_id ?? where.usuario_id!, grupoId: where.grupo_id, createdBy: operadorId,
             });
         }
         return this.formatarComprovante(upd);
@@ -461,7 +461,7 @@ export class AssinaturaService {
                 ? ['Assinatura vencida', `A assinatura venceu em ${ate}. Os anúncios no ar continuam; para publicar novos, renove.${comoPagar}`]
                 : [`Assinatura vence em ${dias} dia${dias === 1 ? '' : 's'}`, `Vale até ${ate}. Renove para continuar publicando sem interrupção.${comoPagar}`];
             for (const alvoId of await this.destinatarios(where)) {
-                await NotificacaoService.emit({ usuarioId: alvoId, tipo, titulo, corpo, refTipo: where.grupo_id ? 'grupo' : 'usuario', refId });
+                await NotificacaoService.emit({ usuarioId: alvoId, tipo, titulo, corpo, refTipo: where.grupo_id ? 'grupo' : 'usuario', refId, grupoId: where.grupo_id });
             }
             enviados++;
         }

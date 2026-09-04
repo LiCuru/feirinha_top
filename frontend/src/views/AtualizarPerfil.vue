@@ -827,6 +827,79 @@
             </n-card>
         </div>
 
+        <!-- ── Meus dados: cópia dos dados pessoais (LGPD art. 18) ── -->
+        <div class='container'>
+            <h2 class="subtitulo">Baixar meus dados</h2>
+        </div>
+        <div class='container'>
+            <n-card class="perfil-card" size="small">
+                <p style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.6;">
+                    Gera um arquivo com uma cópia dos seus dados pessoais guardados
+                    aqui — conta, contatos, endereços, aceites, grupos, produção,
+                    finanças pessoais, compras, vendas, mensagens que você enviou e
+                    o histórico de acessos. É o seu direito de acesso e portabilidade
+                    previsto na LGPD. Senhas e códigos de segurança não vão no arquivo.
+                </p>
+                <n-space justify="center">
+                    <n-button :loading="baixandoDados" @click="baixarMeusDados">
+                        Baixar meus dados
+                    </n-button>
+                </n-space>
+            </n-card>
+        </div>
+
+        <!-- ── Zona de perigo: apagar a própria conta (LGPD) ── -->
+        <div class='container'>
+            <h2 class="subtitulo">Apagar minha conta</h2>
+        </div>
+        <div class='container'>
+            <n-card class="perfil-card" size="small">
+                <p style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.6;">
+                    Apaga seus dados pessoais — nome, e-mail, contatos, endereços,
+                    documentos enviados, chave Pix e dados fiscais — e encerra a conta
+                    em todos os dispositivos. Registros de segurança são mantidos por
+                    tempo limitado, conforme a Política de Privacidade. Esta ação
+                    <strong>não pode ser desfeita</strong>.
+                </p>
+                <n-space justify="center">
+                    <n-button type="error" :loading="apagandoConta" @click="showApagarConta = true">
+                        Apagar minha conta
+                    </n-button>
+                </n-space>
+            </n-card>
+        </div>
+
+        <!-- Confirmação de apagamento — digitar APAGAR evita toque acidental. -->
+        <n-modal
+            v-model:show="showApagarConta"
+            preset="card"
+            title="Apagar minha conta"
+            :mask-closable="!apagandoConta"
+            :closable="!apagandoConta"
+            style="max-width: 440px;"
+        >
+            <n-alert type="error" :show-icon="false" style="margin-bottom: 12px;">
+                Isto apaga seus dados pessoais e encerra sua conta. Não dá para desfazer.
+            </n-alert>
+            <p style="margin: 0 0 8px 0; font-size: 13px;">
+                Para confirmar, digite <strong>APAGAR</strong> abaixo.
+            </p>
+            <n-input v-model:value="confirmacaoApagar" placeholder="APAGAR" :disabled="apagandoConta" />
+            <template #footer>
+                <n-space justify="end">
+                    <n-button :disabled="apagandoConta" @click="showApagarConta = false">Cancelar</n-button>
+                    <n-button
+                        type="error"
+                        :loading="apagandoConta"
+                        :disabled="confirmacaoApagar.trim().toUpperCase() !== 'APAGAR'"
+                        @click="apagarMinhaConta"
+                    >
+                        Apagar definitivamente
+                    </n-button>
+                </n-space>
+            </template>
+        </n-modal>
+
         <!-- ── Post-revoke explanation modal ── -->
         <n-modal
             v-model:show="showRevokeNotice"
@@ -907,6 +980,68 @@ const authStore = useAuthStore()
 const message = useMessage()
 const router = useRouter()
 const route = useRoute()
+
+// ── Baixar os próprios dados (LGPD art. 18 — acesso/portabilidade) ─────────
+// GET /auth/me/dados responde um JSON como anexo; a rota é autenticada (cookie
+// + x-device-info), então o download tem que passar pelo `api` e virar blob —
+// um <a href> direto para a API não levaria os cabeçalhos.
+const baixandoDados = ref(false)
+async function baixarMeusDados() {
+  if (baixandoDados.value) return
+  baixandoDados.value = true
+  try {
+    const r = await api.get('/auth/me/dados')
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível gerar a cópia dos seus dados')
+      return
+    }
+    const blob = await r.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `meus-dados-feirinha-${new Date().toISOString().slice(0, 10)}.json`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    // Revoga depois de o navegador ter iniciado o download.
+    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+    message.success('Cópia dos seus dados gerada')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    baixandoDados.value = false
+  }
+}
+
+// ── Apagar a própria conta (LGPD) ──────────────────────────────────────────
+// DELETE /auth/me apaga os dados pessoais e anonimiza a conta no servidor; aqui
+// só confirmamos, disparamos e deslogamos. Exige digitar "APAGAR" (guarda no
+// template) para não apagar por toque acidental.
+const showApagarConta = ref(false)
+const confirmacaoApagar = ref('')
+const apagandoConta = ref(false)
+async function apagarMinhaConta() {
+  if (confirmacaoApagar.value.trim().toUpperCase() !== 'APAGAR') return
+  apagandoConta.value = true
+  try {
+    const r = await api.delete('/auth/me')
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível apagar a conta')
+      return
+    }
+    message.success('Sua conta e seus dados pessoais foram apagados')
+    showApagarConta.value = false
+    // A sessão já foi invalidada no servidor; limpa o estado local e vai ao login.
+    await authStore.logout()
+    router.replace('/login')
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    apagandoConta.value = false
+  }
+}
 
 // Bottom navbar — "Meu perfil" jumps to the owner's public storefront. Uses the
 // *saved* slug (originalSlug); if none is set yet, nudge the user to set one.

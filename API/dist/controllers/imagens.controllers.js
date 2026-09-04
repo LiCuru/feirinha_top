@@ -179,8 +179,18 @@ exports.createVideoImagem = createVideoImagem;
  */
 const getImagensByUserId = async (req, res) => {
     try {
-        const userId = req.params.userId; // Already a string (UUID)
-        const imagens = await imageService_1.ImageService.getImagesByUserId(userId);
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado', details: ['É necessário estar logado'] });
+            return;
+        }
+        // Só as próprias imagens: o :userId da rota tem de ser o do token. Isto
+        // impede que um logado liste os uploads (inclusive as keys de comprovante
+        // e documento privados) de outra pessoa. Ver A2 no scan de segurança.
+        if (req.params.userId !== String(req.user.id)) {
+            res.status(403).json({ error: 'Acesso negado', details: ['Você só pode listar as próprias imagens'] });
+            return;
+        }
+        const imagens = await imageService_1.ImageService.getImagesByUserId(String(req.user.id));
         res.status(200).json((0, jsonSerializer_1.serializeForJson)(imagens));
     }
     catch (error) {
@@ -198,8 +208,15 @@ exports.getImagensByProdutoId = exports.getImagensByUserId;
  */
 const deleteImagem = async (req, res) => {
     try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado', details: ['É necessário estar logado'] });
+            return;
+        }
         const id = req.params.id; // Already a string (UUID)
-        await imageService_1.ImageService.deleteImage(id);
+        // Passar o dono do token é obrigatório: sem ele o guard de propriedade no
+        // serviço era pulado e qualquer logado apagava imagem de qualquer um
+        // (A3 no scan de segurança).
+        await imageService_1.ImageService.deleteImage(id, String(req.user.id));
         res.status(200).json({ message: 'Imagem deletada com sucesso' });
     }
     catch (error) {

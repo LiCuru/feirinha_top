@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecord
 import { useAuthStore } from './stores/AuthStore'
 import { api } from './utils/api'
 import { setGrupoContexto } from './stores/GrupoContexto'
+import { aplicarLente } from './utils/lente'
 
 // All route components are lazy-loaded: each `() => import('./views/X.vue')`
 // becomes its own chunk that Vite fetches only when the route is first visited,
@@ -125,6 +126,14 @@ router.beforeEach(async (to) => {
     // Preserve where they were headed so the login flow can return them there
     // (e.g. a /produto/:id link opened while logged out).
     return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  // `?lente=eu|<grupoId>` vem do push e do sino: troca o contexto ANTES de a
+  // tela montar (cada view busca pela lente no onMounted) e some da URL, para
+  // um F5 ou um link copiado não ficarem forçando a lente para sempre.
+  if (typeof to.query.lente === 'string' && authStore.isAuthenticated) {
+    await aplicarLente(to.query.lente)
+    const { lente: _lente, ...query } = to.query
+    return { path: to.path, query, hash: to.hash, replace: true }
   }
   if (to.meta.requiresAdmin && !authStore.isAdmin) {
     return { name: 'perfil' }

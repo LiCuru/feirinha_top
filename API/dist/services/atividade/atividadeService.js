@@ -186,10 +186,16 @@ class AtividadeService {
         }
         if (out.produto_artesanal_id) {
             await resourceAuthService_1.ResourceAuthService.assertCanManage(creatorId, 'produto_artesanal', out.produto_artesanal_id);
-            // Produto artesanal não tem grupo — fabricação dele é sempre pessoal.
-            if (grupoLenteId && !out.origem_id && !out.planta_ou_semente_id) {
-                throw new errorHandler_1.ValidationError('Produto artesanal é pessoal — registre a fabricação fora da lente do grupo');
-            }
+            // Produto artesanal particiona como planta: a fabricação herda o
+            // grupo dele e exige a lente correspondente.
+            const produto = await prismaClient_1.prisma.produtoArtesanal.findUnique({
+                where: { id: out.produto_artesanal_id },
+                select: { grupo_id: true },
+            });
+            if (!produto)
+                throw new errorHandler_1.NotFoundError('Produto artesanal');
+            exigirMesmaLente(produto.grupo_id, 'Este produto');
+            out.grupo_id = produto.grupo_id;
         }
         if (out.especie_id)
             return out;
@@ -260,7 +266,8 @@ class AtividadeService {
             return created.id;
         });
         // Horas fora da transação: GastoService valida e grava na lente certa.
-        if (horas != null) {
+        // Sob a lente do grupo as horas são ignoradas (D42: sem horas no grupo).
+        if (horas != null && !parents.grupo_id) {
             await gastoService_1.GastoService.addHoras(creatorId, {
                 horas, atividade_id: atividadeId,
                 data_trabalho: input.data ?? null,
@@ -340,12 +347,15 @@ class AtividadeService {
         });
         return rows.map(this.toSummary);
     }
+    /** Fabricações de um produto. Quem gere (dono OU membro com grant `producao`
+     *  do grupo do produto) vê todas; quem não gere, só o degrau public. */
     static async listByProdutoArtesanal(viewerId, produtoId) {
         await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'produto_artesanal', produtoId);
+        const gere = await resourceAuthService_1.ResourceAuthService.canManage(viewerId, 'produto_artesanal', produtoId);
         const rows = await prismaClient_1.prisma.atividade.findMany({
             where: {
                 produto_artesanal_id: produtoId, deleted: false,
-                OR: [{ created_by: viewerId }, { visibility: 'public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } }],
+                ...(gere ? {} : { OR: [{ created_by: viewerId }, { visibility: 'public', denuncias: { none: denunciaService_1.DENUNCIA_ATIVA } }] }),
             },
             orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
             select: this.summarySelect,

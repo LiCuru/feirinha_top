@@ -211,6 +211,7 @@ export class GrupoVendedorAutorizacaoService {
             corpo: 'O grupo já pode publicar anúncios na feirinha. Configure a chave Pix do grupo para receber pagamentos.',
             refTipo: 'grupo_vendedor_autorizacao',
             refId: id,
+            grupoId: existing.grupo_id,
             createdBy: moderatorId,
         });
         return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
@@ -238,6 +239,7 @@ export class GrupoVendedorAutorizacaoService {
             corpo: trimmed,
             refTipo: 'grupo_vendedor_autorizacao',
             refId: id,
+            grupoId: existing.grupo_id,
             createdBy: moderatorId,
         });
         return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
@@ -263,6 +265,7 @@ export class GrupoVendedorAutorizacaoService {
             corpo: trimmed,
             refTipo: 'grupo_vendedor_autorizacao',
             refId: id,
+            grupoId: existing.grupo_id,
             createdBy: moderatorId,
         });
         return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];
@@ -302,6 +305,7 @@ export class GrupoVendedorAutorizacaoService {
             corpo: `A revogação foi revertida pela moderação: ${trimmed}. O grupo já pode publicar anúncios de novo.`,
             refTipo: 'grupo_vendedor_autorizacao',
             refId: id,
+            grupoId: existing.grupo_id,
             createdBy: moderatorId,
         });
         return (await hydrate([await prisma.grupoVendedorAutorizacao.findUnique({ where: { id }, select: fullSelect })]))[0];

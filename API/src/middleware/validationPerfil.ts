@@ -248,6 +248,38 @@ export const setGrupoComissaoBody = Joi.object({
     }),
 });
 
+// ── Pessoas do grupo (D42) ──────────────────────────────────────────────────
+/** PUT …/responsavel — troca "de quem é" (planta / produto artesanal). */
+export const responsavelBody = Joi.object({
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null).required(),
+});
+
+export const grupoPessoaParams = Joi.object({
+    grupoId:  Joi.string().guid({ version: ['uuidv4'] }).required(),
+    pessoaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const grupoPessoaBody = Joi.object({
+    nome:    Joi.string().trim().min(2).max(120).required().messages({
+        'any.required': 'nome é obrigatório',
+        'string.min':   'nome deve ter pelo menos 2 caracteres',
+        'string.max':   'nome deve ter no máximo 120 caracteres',
+    }),
+    pix_key: Joi.string().trim().max(255).allow('', null).optional(),
+});
+
+export const grupoPessoaUpdateBody = Joi.object({
+    nome:    Joi.string().trim().min(2).max(120).optional(),
+    pix_key: Joi.string().trim().max(255).allow('', null).optional(),
+}).min(1);
+
+export const grupoPessoaVincularBody = Joi.object({
+    usuario_id: Joi.string().guid({ version: ['uuidv4'] }).required().messages({
+        'any.required': 'usuario_id é obrigatório',
+        'string.guid':  'usuario_id deve ser um UUID válido',
+    }),
+});
+
 // ── Grupo member access ─────────────────────────────────────────────────────
 export const grupoGrantParams = Joi.object({
     grupoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
@@ -284,6 +316,8 @@ export const createPlantaBody = Joi.object({
     variedade_id:             Joi.string().guid({ version: ['uuidv4'] }).optional(),
     especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id:                 Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    // D42: de quem é (pessoa do grupo) — só vale com lente; validado no serviço.
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     nome:                     Joi.string().trim().min(2).max(255).required().messages({
         'string.min': 'Nome deve ter ao menos 2 caracteres',
         'string.max': 'Nome muito longo (máximo 255 caracteres)',
@@ -579,6 +613,7 @@ export const produtoArtesanalImagemParams = Joi.object({
 
 export const createProdutoArtesanalBody = Joi.object({
     nome:       Joi.string().trim().min(2).max(255).required(),
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     descricao:  Joi.string().trim().max(5000).optional().allow('', null),
     imagem_id:  Joi.string().guid({ version: ['uuidv4'] }).optional(),
     imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(20).optional(),
@@ -635,6 +670,7 @@ export const addGastoBody = Joi.object({
     data_gasto: Joi.string().isoDate().optional().allow('', null).messages({
         'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
     }),
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
 });
 
 // Manual finance entry ("+ Atividade" on Minhas finanças): gasto or ganho.
@@ -686,6 +722,7 @@ export const addAtividadeFinanceiraBody = Joi.object({
     imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(12).optional().allow(null).messages({
         'array.max': 'Máximo de 12 fotos por lançamento',
     }),
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
 });
 
 // Inline "add a new one" on the alvo dropdown (bare atividade, title only).
@@ -818,6 +855,7 @@ export const updateAtividadeFinanceiraBody = Joi.object({
     processo_rotulo: Joi.string().trim().max(255).optional().allow('', null).messages({
         'string.max': 'Rótulo do processo muito longo (máximo 255 caracteres)',
     }),
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
 }).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
 
 // Restore route carries only the gasto id (no target segment).
@@ -963,6 +1001,8 @@ export const createProdutoBody = Joi.object({
     imagem_ids:            Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(10),
     // Optional provenance links to the seller's plantio/colheita/processamento.
     atividade_id:          Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    // D42: de quem é o anúncio (pessoa do grupo); ausente → herda da produção vinculada.
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
 }).or('unidades_tipo', 'preco');
 
 export const updateProdutoBody = Joi.object({
@@ -994,6 +1034,7 @@ export const updateProdutoBody = Joi.object({
     })).max(50).optional(),
     // Provenance links — null clears, a uuid links (and publishes the record).
     atividade_id:          Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
 }).min(1);
 
 export const createCompraBody = Joi.object({

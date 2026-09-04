@@ -6,6 +6,8 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const resourceAuthService_1 = require("../auth/resourceAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
+const responsavelEmbed_1 = require("../grupo/responsavelEmbed");
+const grupoPessoaService_1 = require("../grupo/grupoPessoaService");
 const denunciaService_1 = require("../social/denunciaService");
 /**
  * Plant CRUD. Privacy-first per LGPD:
@@ -122,6 +124,7 @@ class PlantaService {
                     especie_id: especieId,
                     variedade_id: variedadeId,
                     grupo_id: input.grupo_id ?? null,
+                    responsavel_pessoa_id: input.responsavel_pessoa_id ?? null,
                     visibility: 'private',
                     created_by: creatorId,
                 },
@@ -232,6 +235,23 @@ class PlantaService {
         // perspective (they can't change visibility anyway).
         return plantas.map((p) => this.toSummary(p, false));
     }
+    /**
+     * D42: troca "de quem é" a planta. Só produção do grupo tem responsável, e
+     * só pela lente do grupo dono (producao/gerenciar já checado no controller).
+     */
+    static async setResponsavel(plantaId, userId, grupoLenteId, pessoaId) {
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'planta', plantaId);
+        const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({ where: { id: plantaId }, select: { grupo_id: true, deleted_at: true } });
+        if (!planta || planta.deleted_at)
+            throw new errorHandler_1.NotFoundError('Planta');
+        if (!planta.grupo_id)
+            throw new errorHandler_1.ValidationError('Só produção do grupo tem responsável');
+        if (grupoLenteId !== planta.grupo_id)
+            throw new errorHandler_1.ForbiddenError('Troque o responsável pela lente do grupo dono da planta');
+        const responsavel = await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(planta.grupo_id, pessoaId);
+        await prismaClient_1.prisma.plantaOuSemente.update({ where: { id: plantaId }, data: { responsavel_pessoa_id: responsavel } });
+        return this.getById(plantaId, userId);
+    }
     static async getById(plantaId, viewerId) {
         await resourceAuthService_1.ResourceAuthService.assertCanView(viewerId, 'planta', plantaId);
         const planta = await prismaClient_1.prisma.plantaOuSemente.findUnique({
@@ -242,6 +262,8 @@ class PlantaService {
                 grupo_id: true,
                 visibility: true,
                 denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
+                responsavel_pessoa_id: true,
+                responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
                 created_by: true,
                 created_at: true,
                 especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true } },
@@ -252,12 +274,13 @@ class PlantaService {
         if (!planta)
             throw new errorHandler_1.NotFoundError('Planta');
         const isOwner = planta.created_by === viewerId;
-        const { planta_nomes, planta_descricoes, denuncias, ...rest } = planta;
+        const { planta_nomes, planta_descricoes, denuncias, responsavel, ...rest } = planta;
         const canShare = isOwner
             ? !(await this.hasExternalContributions(plantaId, planta.created_by))
             : false;
         return {
             ...rest,
+            responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(responsavel),
             denounced: (denuncias?.length ?? 0) > 0,
             // Back-compat: also expose a boolean `public` derived from visibility,
             // so the existing frontend (which still reads `p.public`) keeps working.
@@ -462,6 +485,8 @@ PlantaService.summarySelect = {
     // The plant's chosen variedade (if any) — flattened into especie.variedade
     // by toSummary so it shows alongside the scientific name on the card.
     variedade: { select: { id: true, nome: true, is_crioula: true } },
+    responsavel_pessoa_id: true,
+    responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
     creator: { select: userProfileSelect_1.userProfileSelect },
     // For the popular name we want the most-recent name's setter as the
     // attribution, so keep the join alongside the value itself.
@@ -531,6 +556,8 @@ PlantaService.toSummary = (p, canShare = true) => ({
     // frontend's PlantaListItem expects a flat string here.
     especie: p.especie ? { ...p.especie, variedade: p.variedade?.nome ?? null } : null,
     variedade_id: p.variedade?.id ?? null,
+    responsavel_pessoa_id: p.responsavel_pessoa_id ?? null,
+    responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(p.responsavel),
     creator: (0, userProfileSelect_1.toUserProfile)(p.creator),
     can_share: canShare,
     nome: p.planta_nomes[0]?.nome ?? null,

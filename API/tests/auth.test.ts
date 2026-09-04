@@ -374,6 +374,41 @@ describe('Authentication Endpoints', () => {
     });
   });
 
+  describe('GET /auth/me/dados — cópia dos dados pessoais (LGPD art. 18)', () => {
+    it('devolve um JSON como anexo com a conta e as seções esperadas, sem segredos', async () => {
+      const user = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(user.id);
+
+      const response = await request(app)
+        .get('/auth/me/dados')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      expect(response.headers['content-type']).toMatch(/application\/json/);
+      expect(response.headers['content-disposition']).toMatch(/^attachment; filename="meus-dados-feirinha-\d{4}-\d{2}-\d{2}\.json"$/);
+
+      const body = typeof response.body === 'object' && Object.keys(response.body).length
+        ? response.body
+        : JSON.parse(response.text);
+      expect(body.formato).toBe('feirinha-da-esquina/dados-pessoais/v1');
+      expect(body.conta.id).toBe(user.id);
+      expect(body.conta.email).toBe(user.email);
+      for (const k of ['perfil', 'aceites', 'grupos', 'producao', 'financas_pessoais', 'marketplace', 'conversas', 'seguranca']) {
+        expect(body).toHaveProperty(k);
+      }
+      // A sessão criada no teste aparece no rastro; o token, nunca.
+      expect(body.seguranca.sessoes.length).toBeGreaterThanOrEqual(1);
+      const texto = response.text;
+      expect(texto).not.toContain(sessionToken);
+      expect(texto).not.toMatch(/senha_hash|two_factor_secret|p256dh/);
+    });
+
+    it('exige sessão', async () => {
+      await request(app).get('/auth/me/dados').expect(401);
+    });
+  });
+
   describe('POST /auth/logout', () => {
     it('should logout successfully with valid session', async () => {
       const sessionToken = await TestSetup.createTestSession(testData.users[0].id);
@@ -684,7 +719,8 @@ describe('Authentication Endpoints', () => {
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
-      expect(response.body).toHaveProperty('message', 'Sua conta foi desativada com sucesso');
+      // LGPD (2026-09-01): a conta é anonimizada e os dados pessoais apagados.
+      expect(response.body).toHaveProperty('message', 'Sua conta e seus dados pessoais foram apagados');
       expect(response.body).toHaveProperty('usuario');
 
       // Verify user is marked as deleted in the database

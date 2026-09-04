@@ -468,3 +468,23 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   antigas do front redirecionam para `/atividades/:id`. Anúncio passa a ter
   UM vínculo de proveniência (`produto_venda.atividade_id`, o elo mais à
   jusante; a cadeia aparece pela origem). → docs/ATIVIDADE_UNIFICADA.md.
+
+- **D42 — Modelo gestora-cêntrico (2026-09-03): a lente de grupo é a
+  ferramenta de UMA gestora operando em nome de todas. Nasce `grupo_pessoa`
+  (quem produz/vende pelo grupo, com conta opcional e vinculável depois),
+  `responsavel_pessoa_id` ("de quem é") em planta, produto artesanal, anúncio
+  e lançamento — distinto de `created_by`, que segue sendo o humano que
+  digitou —, o quinhão do split passa a ser da pessoa responsável do anúncio
+  (sem responsável, vale quem publicou) e o repasse do grupo aceita pessoa
+  sem conta como favorecida. Horas trabalhadas saem da lente de grupo.**
+  Por quê: grupos de baixa maturidade digital não vão ter cada produtora
+  cadastrando o próprio produto nem registrando horas; sem responsável
+  separada de autoria, todo quinhão caía na gestora. Regras: pessoa NÃO
+  confere permissão (grants continuam de `usuario`); membro com conta ganha
+  linha vinculada ao ser listado; uma conta é uma pessoa por grupo; venda do
+  grupo não exige Pix do produtor (o dinheiro entra no grupo; repasse é
+  interno); pessoa sem conta → split `ledger`/`manual`, lote sem
+  confirmação no app (a gestora anexa o comprovante); página pública e
+  contagem do plano (D40) não incluem pessoas sem conta — pendência
+  declarada. → docs/SPRINT_GESTORA_PESSOAS_E_RESPONSAVEL.md,
+  PERMISSOES_DE_GRUPO.md ("Pessoas do grupo e responsável").

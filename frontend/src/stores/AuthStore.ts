@@ -105,25 +105,30 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => !!sessionToken.value && !!user.value)
 
   // Actions
-  const login = async (email: string, senha: string, captchaToken?: string): Promise<LoginResponse> => {
+  /** Login por senha (POST /auth/login). */
+  const login = (email: string, senha: string, captchaToken?: string): Promise<LoginResponse> =>
+    autenticar('/auth/login', { email, senha, captchaToken }, email);
+
+  /** Entrar com Google (POST /auth/google) — o ID token vem do botão do Google. */
+  const loginComGoogle = (credential: string): Promise<LoginResponse> =>
+    autenticar('/auth/google', { credential }, null);
+
+  /**
+   * Caminho comum dos dois logins: a resposta tem o mesmo formato (sessão,
+   * flags, 2FA pendente, troca de senha, consentimento). `emailParaReenvio`
+   * alimenta o "reenviar verificação" do login por senha.
+   */
+  const autenticar = async (endpoint: string, requestBody: Record<string, unknown>, emailParaReenvio: string | null): Promise<LoginResponse> => {
     isLoading.value = true;
     error.value = null;
-    
-    console.log('🟢 [AuthStore.login] Called with:');
-    console.log('  email:', email ? 'SET' : 'MISSING');
-    console.log('  senha:', senha ? 'SET' : 'MISSING');
-    console.log('  captchaToken:', captchaToken ? `SET (${captchaToken.substring(0, 20)}...)` : 'MISSING/UNDEFINED');
-    
+
     try {
       // Pre-warm the cache so login and all subsequent requests share the same fingerprint.
       clearDeviceInfoCache();
       const deviceInfo = getDeviceInfo();
+      console.log('🟢 [AuthStore.autenticar] Sending to:', `${ENDERECO_DE_REDE_DA_API}${endpoint}`);
 
-      const requestBody = { email, senha, captchaToken };
-      console.log('🟢 [AuthStore.login] Request body:', JSON.stringify(requestBody).substring(0, 100) + '...');
-      console.log('🟢 [AuthStore.login] Sending to:', `${ENDERECO_DE_REDE_DA_API}/auth/login`);
-
-      const response = await fetch(`${ENDERECO_DE_REDE_DA_API}/auth/login`, {
+      const response = await fetch(`${ENDERECO_DE_REDE_DA_API}${endpoint}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -138,7 +143,7 @@ export const useAuthStore = defineStore('auth', () => {
         body: JSON.stringify(requestBody),
       });
       
-      console.log('🟢 [AuthStore.login] Response status:', response.status);
+      console.log('🟢 [AuthStore.autenticar] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
   let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
@@ -220,7 +225,7 @@ export const useAuthStore = defineStore('auth', () => {
           error.value = 'Endpoint de login não encontrado (404)';
         } else if (response.status === 403) {
           error.value = data.error || 'Email não verificado. Verifique seu email.';
-          if (data.code === 'EMAIL_NOT_VERIFIED') emailNaoVerificado.value = email;
+          if (data.code === 'EMAIL_NOT_VERIFIED' && emailParaReenvio) emailNaoVerificado.value = emailParaReenvio;
         } else if (response.status >= 500) {
           error.value = 'Erro no servidor (tente novamente)';
         } else if (response.status === 401) {
@@ -740,6 +745,7 @@ export const useAuthStore = defineStore('auth', () => {
     
     // Actions
     login,
+    loginComGoogle,
     register,
     logout,
     checkAuth,

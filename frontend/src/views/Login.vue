@@ -92,6 +92,12 @@
           <n-button text size="small" @click="showForgot = true">Esqueceu sua senha?</n-button>
         </n-space>
 
+        <!-- Entrar com Google (só aparece com VITE_GOOGLE_CLIENT_ID). Cria a
+             conta se não existir; e-mail já chega verificado. -->
+        <n-form-item>
+          <GoogleLoginButton :disabled="authStore.isLoading" @credential="handleGoogle" />
+        </n-form-item>
+
         <n-divider>ou</n-divider>
 
         <n-form-item>
@@ -123,6 +129,12 @@
           </template>
         </n-alert>
       </n-form>
+      <!-- Páginas públicas (sem login) — exigidas pela LGPD e pela tela de consentimento do Google. -->
+      <div class="legal-links">
+        <router-link :to="{ name: 'privacidade' }">Política de privacidade</router-link>
+        <span>·</span>
+        <router-link :to="{ name: 'termos-de-uso' }">Termos de uso</router-link>
+      </div>
     </n-card>
     </div>
 
@@ -208,6 +220,10 @@
             </n-button>
           </n-space>
         </n-form>
+        <!-- Criar conta com o Google: mesmo botão do login — a conta nasce já
+             com o e-mail verificado, sem senha nem link de 24 h. -->
+        <n-divider>ou</n-divider>
+        <GoogleLoginButton texto="signup_with" :disabled="authStore.isLoading" @credential="handleGoogleCadastro" />
       </n-card>
     </n-modal>
 
@@ -576,6 +592,7 @@ import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
 import PublicProdutos from '../components/PublicProdutos.vue'
 import PublicUsuarios from '../components/PublicUsuarios.vue'
+import GoogleLoginButton from '../components/GoogleLoginButton.vue'
 
 // Cloudflare Turnstile type declaration
 declare global {
@@ -895,6 +912,63 @@ const registerRules: FormRules = {
   ]
 };
 
+/**
+ * O que fazer com a resposta do login — comum à senha e ao Google: 2FA
+ * pendente, configuração forçada de 2FA, troca de senha ou entrar.
+ */
+async function tratarResultadoLogin(result: Awaited<ReturnType<typeof authStore.login>>, senha: string) {
+    if (result.requiresTwoFactor) {
+      twoFactorData.value.token = '';
+      emailOtpError.value = null;
+      const methods = authStore.pendingTwoFactorMethods;
+      if (methods.length > 1) {
+        // Both methods available — let user pick; OTP sent only when they choose email
+        twoFactorStep.value = 'pick';
+        showTwoFactor.value = true;
+      } else if (methods[0] === 'email') {
+        // Email is the only method — send OTP immediately, then show code entry
+        twoFactorMethod.value = 'email';
+        twoFactorStep.value = 'code';
+        showTwoFactor.value = true;
+        emailOtpSending.value = true;
+        const otpResult = await authStore.requestEmailOtp();
+        emailOtpSending.value = false;
+        if (!otpResult.ok) {
+          emailOtpError.value = otpResult.error ?? 'Erro ao enviar código por email';
+        }
+      } else {
+        // Mobile (TOTP) only
+        twoFactorMethod.value = 'mobile';
+        twoFactorStep.value = 'code';
+        showTwoFactor.value = true;
+      }
+    } else if (result.requiresTwoFactorSetup) {
+      forcedSetupPassword = senha;
+      await startForcedSetup();
+    } else if (result.requiresPasswordChange) {
+      showForceChange.value = true;
+    } else {
+      message.success('Login realizado com sucesso!');
+      goAfterLogin();
+    }
+}
+
+/** Criar conta pelo modal de cadastro: é o mesmo login — a API cria se não existir. */
+async function handleGoogleCadastro(credential: string) {
+  showRegister.value = false;
+  await handleGoogle(credential);
+}
+
+/** Entrar com Google: o botão devolveu o ID token; a API faz o resto. */
+async function handleGoogle(credential: string) {
+  const result = await authStore.loginComGoogle(credential);
+  if (result.success) {
+    await tratarResultadoLogin(result, '');
+  } else {
+    message.error(result.error || 'Não foi possível entrar com o Google');
+  }
+}
+
 const handleLogin = async () => {
   if (!formRef.value) return;
   
@@ -923,41 +997,7 @@ const handleLogin = async () => {
     console.log('🔵 [handleLogin] Login result:', result.success ? 'SUCCESS' : 'FAILED');
     
     if (result.success) {
-      if (result.requiresTwoFactor) {
-        twoFactorData.value.token = '';
-        emailOtpError.value = null;
-        const methods = authStore.pendingTwoFactorMethods;
-        if (methods.length > 1) {
-          // Both methods available — let user pick; OTP sent only when they choose email
-          twoFactorStep.value = 'pick';
-          showTwoFactor.value = true;
-        } else if (methods[0] === 'email') {
-          // Email is the only method — send OTP immediately, then show code entry
-          twoFactorMethod.value = 'email';
-          twoFactorStep.value = 'code';
-          showTwoFactor.value = true;
-          emailOtpSending.value = true;
-          const otpResult = await authStore.requestEmailOtp();
-          emailOtpSending.value = false;
-          if (!otpResult.ok) {
-            emailOtpError.value = otpResult.error ?? 'Erro ao enviar código por email';
-          }
-        } else {
-          // Mobile (TOTP) only
-          twoFactorMethod.value = 'mobile';
-          twoFactorStep.value = 'code';
-          showTwoFactor.value = true;
-        }
-      } else if (result.requiresTwoFactorSetup) {
-        forcedSetupPassword = formData.value.senha;
-        await startForcedSetup();
-      } else if (result.requiresPasswordChange) {
-        showForceChange.value = true;
-      } else {
-        message.success('Login realizado com sucesso!');
-        goAfterLogin();
-      }
-
+      await tratarResultadoLogin(result, formData.value.senha);
       // Reset captcha for next attempt
       resetCaptcha();
     } else {
@@ -1516,4 +1556,13 @@ useBackButtonClose(showTwoFactor)
   .captcha-container
     padding: 0
     margin: 0 auto
+
+// Links públicos (política / termos) no rodapé do card de login.
+.legal-links
+  display: flex
+  justify-content: center
+  gap: 8px
+  margin-top: 10px
+  font-size: 0.8rem
+  opacity: 0.8
 </style>

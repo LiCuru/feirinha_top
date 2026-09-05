@@ -2,6 +2,7 @@
 import { Request, Response } from 'express';
 import { UserProfileService } from '../services/user/userProfileService';
 import { UserService } from '../services/user/userService';
+import { GoogleAuthService } from '../services/auth/googleAuthService';
 import { PasswordService } from '../services/auth/passwordService';
 import { SecureSessionService, computeDeviceFingerprint } from '../services/auth/sessionServiceSecure';
 import { DeviceDetailService, DeviceInfo } from '../services/security/deviceDetailService';
@@ -226,6 +227,104 @@ export const resendVerification = async (req: Request, res: Response): Promise<v
     }
 };
 
+/** Device info do login: body.deviceInfo, senão o header x-device-info, senão só o UA. */
+function deviceInfoDoLogin(req: Request) {
+    // Extract device info — prefer body.deviceInfo, then x-device-info header, then UA-only fallback.
+    let clientDeviceInfo: Record<string, unknown> = req.body.deviceInfo || {};
+    if (!req.body.deviceInfo) {
+        const headerRaw = req.headers['x-device-info'];
+        if (headerRaw) {
+            try { clientDeviceInfo = JSON.parse(headerRaw as string); } catch { /* ignore */ }
+        }
+    }
+    const deviceInfo = {
+        ip: getClientIP(req),
+        userAgent:        (clientDeviceInfo.user_agent as string | undefined) || req.headers['user-agent'],
+        deviceType:       clientDeviceInfo.device_type        as string | undefined,
+        screenResolution: clientDeviceInfo.screen_resolution  as string | undefined,
+        screenColorDepth: clientDeviceInfo.screen_color_depth as number | undefined,
+        pixelRatio:       clientDeviceInfo.pixel_ratio        as number | undefined,
+        macAddress:       (clientDeviceInfo.MAC_address || clientDeviceInfo.mac_address) as string | undefined,
+    };
+    return deviceInfo;
+}
+
+/**
+ * Resposta do login (senha ou Google): cookie de sessão, flags de acesso,
+ * alerta de login, status de consentimento — ou o pedido de 2FA.
+ */
+async function responderLogin(
+    req: Request,
+    res: Response,
+    result: Awaited<ReturnType<typeof UserService.login>>,
+    email: string,
+    deviceInfo: ReturnType<typeof deviceInfoDoLogin>,
+): Promise<void> {
+
+    if (result.requiresTwoFactor) {
+        res.status(200).json({
+            message: 'Login requer verificação em duas etapas',
+            requiresTwoFactor: true,
+            email: result.email,
+            twoFactorMethods: (result as any).twoFactorMethods ?? ['mobile'],
+        });
+        return;
+    }
+
+    // Check if result has sessionToken (login successful)
+    if ('sessionToken' in result && result.sessionToken) {
+        // Set secure HTTP-only cookie with session token
+        const isProduction = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+        res.cookie('session', result.sessionToken, {
+            httpOnly: true,      // Prevents JavaScript access (XSS protection)
+            secure: isProduction, // HTTPS only in production
+            sameSite: 'strict',  // CSRF protection
+            maxAge: 24 * 60 * 60 * 1000, // 24 hours
+            path: '/'
+        });
+
+        // Resolve admin/legal/planta-admin/moderation status so the frontend can show tabs immediately.
+        let isAdmin = false;
+        let hasLegalAccess = false;
+        let hasPlantaAdminAccess = false;
+        let hasModerationAccess = false;
+        let hasRevisorBotanicoAccess = false;
+        let hasFinanceiroAccess = false;
+        if (result.user?.id) {
+            ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(result.user.id)));
+        }
+
+        logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
+
+        sendLoginAlertEmail(email, {
+            ip: getClientIP(req) ?? null,
+            userAgent: deviceInfo.userAgent || null,
+            timestamp: new Date(),
+        }).catch(() => { /* non-fatal */ });
+
+        const consentStatus = await TermsService.getUserConsentStatus(String(result.user!.id));
+
+        res.status(200).json({
+            message: 'Login realizado com sucesso',
+            requiresTwoFactor: false,
+            requiresPasswordChange: (result as any).requiresPasswordChange ?? false,
+            requiresTwoFactorSetup: (result as any).requiresTwoFactorSetup ?? false,
+            sessionToken: result.sessionToken,
+            user: { ...result.user, avatar_url: await UserProfileService.getCurrentAvatarUrl(String(result.user.id)).catch(() => null) },
+            isAdmin,
+            hasLegalAccess,
+            hasPlantaAdminAccess,
+            hasModerationAccess,
+            hasRevisorBotanicoAccess,
+            hasFinanceiroAccess,
+            consentStatus,
+        });
+    } else {
+        // 2FA required
+        res.status(200).json(result);
+    }
+}
+
 /**
  * User login
  * POST /auth/login
@@ -263,88 +362,27 @@ export const login = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        // Extract device info — prefer body.deviceInfo, then x-device-info header, then UA-only fallback.
-        let clientDeviceInfo: Record<string, unknown> = req.body.deviceInfo || {};
-        if (!req.body.deviceInfo) {
-            const headerRaw = req.headers['x-device-info'];
-            if (headerRaw) {
-                try { clientDeviceInfo = JSON.parse(headerRaw as string); } catch { /* ignore */ }
-            }
-        }
-        const deviceInfo = {
-            ip: getClientIP(req),
-            userAgent:        (clientDeviceInfo.user_agent as string | undefined) || req.headers['user-agent'],
-            deviceType:       clientDeviceInfo.device_type        as string | undefined,
-            screenResolution: clientDeviceInfo.screen_resolution  as string | undefined,
-            screenColorDepth: clientDeviceInfo.screen_color_depth as number | undefined,
-            pixelRatio:       clientDeviceInfo.pixel_ratio        as number | undefined,
-            macAddress:       (clientDeviceInfo.MAC_address || clientDeviceInfo.mac_address) as string | undefined,
-        };
-
+        const deviceInfo = deviceInfoDoLogin(req);
         const result = await UserService.login(email, senha, deviceInfo);
+        await responderLogin(req, res, result, email, deviceInfo);
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
 
-        if (result.requiresTwoFactor) {
-            res.status(200).json({
-                message: 'Login requer verificação em duas etapas',
-                requiresTwoFactor: true,
-                email: result.email,
-                twoFactorMethods: (result as any).twoFactorMethods ?? ['mobile'],
-            });
-            return;
-        }
-
-        // Check if result has sessionToken (login successful)
-        if ('sessionToken' in result && result.sessionToken) {
-            // Set secure HTTP-only cookie with session token
-            const isProduction = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
-            res.cookie('session', result.sessionToken, {
-                httpOnly: true,      // Prevents JavaScript access (XSS protection)
-                secure: isProduction, // HTTPS only in production
-                sameSite: 'strict',  // CSRF protection
-                maxAge: 24 * 60 * 60 * 1000, // 24 hours
-                path: '/'
-            });
-
-            // Resolve admin/legal/planta-admin/moderation status so the frontend can show tabs immediately.
-            let isAdmin = false;
-            let hasLegalAccess = false;
-            let hasPlantaAdminAccess = false;
-            let hasModerationAccess = false;
-            let hasRevisorBotanicoAccess = false;
-            let hasFinanceiroAccess = false;
-            if (result.user?.id) {
-                ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(result.user.id)));
-            }
-
-            logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
-
-            sendLoginAlertEmail(email, {
-                ip: getClientIP(req) ?? null,
-                userAgent: deviceInfo.userAgent || null,
-                timestamp: new Date(),
-            }).catch(() => { /* non-fatal */ });
-
-            const consentStatus = await TermsService.getUserConsentStatus(String(result.user!.id));
-
-            res.status(200).json({
-                message: 'Login realizado com sucesso',
-                requiresTwoFactor: false,
-                requiresPasswordChange: (result as any).requiresPasswordChange ?? false,
-                requiresTwoFactorSetup: (result as any).requiresTwoFactorSetup ?? false,
-                sessionToken: result.sessionToken,
-                user: { ...result.user, avatar_url: await UserProfileService.getCurrentAvatarUrl(String(result.user.id)).catch(() => null) },
-                isAdmin,
-                hasLegalAccess,
-                hasPlantaAdminAccess,
-                hasModerationAccess,
-                hasRevisorBotanicoAccess,
-                hasFinanceiroAccess,
-                consentStatus,
-            });
-        } else {
-            // 2FA required
-            res.status(200).json(result);
-        }
+/**
+ * Entrar com Google — POST /auth/google { credential }
+ * Verifica o ID token, resolve/cria a conta pelo e-mail verificado e segue o
+ * MESMO caminho do login por senha (sessão, aparelho, 2FA, consentimento).
+ */
+export const googleLogin = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const identidade = await GoogleAuthService.verificar(req.body?.credential);
+        const { usuarioId, criado } = await GoogleAuthService.encontrarOuCriarUsuario(identidade);
+        const deviceInfo = deviceInfoDoLogin(req);
+        const result = await UserService.loginComProvedor(usuarioId, deviceInfo);
+        if (criado) res.setHeader('x-conta-criada', '1');
+        await responderLogin(req, res, result, identidade.email, deviceInfo);
     } catch (error) {
         handleServiceError(error, res);
     }

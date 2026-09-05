@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
+exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.googleLoginSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
 const joi_1 = __importDefault(require("joi"));
 const validator_1 = __importDefault(require("validator"));
 const getClientIP_1 = require("../utils/getClientIP");
@@ -424,6 +424,13 @@ exports.passwordResetSchema = joi_1.default.object({
         'string.max': 'Nova senha deve ter no máximo 128 caracteres',
         'string.pattern.base': 'Nova senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
     })
+});
+/** Entrar com Google: só o ID token do Google Identity Services. */
+exports.googleLoginSchema = joi_1.default.object({
+    credential: joi_1.default.string().trim().min(20).max(4096).required().messages({
+        'string.empty': 'Credencial do Google é obrigatória',
+        'any.required': 'Credencial do Google é obrigatória',
+    }),
 });
 exports.registerSchema = joi_1.default.object({
     email: joi_1.default.string()

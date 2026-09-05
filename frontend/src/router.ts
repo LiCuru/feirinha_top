@@ -38,6 +38,9 @@ const HOME: RouteLocationRaw = { name: 'mercado', query: { aba: 'produtos' } }
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: HOME },
   { path: '/login',           name: 'login',           component: () => import('./views/Login.vue'),            meta: { requiresGuest: true } },
+  // Públicas (sem login): política e termos — LGPD + tela de consentimento do Google.
+  { path: '/privacidade',     name: 'privacidade',     component: () => import('./views/Privacidade.vue') },
+  { path: '/termos-de-uso',   name: 'termos-de-uso',   component: () => import('./views/Privacidade.vue') },
   { path: '/perfil',          name: 'perfil',          component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
   // `grupos` is now a sub-tab inside AtualizarPerfil. Same host component
   // serves both routes; AtualizarPerfil inspects `route.name` to pick the

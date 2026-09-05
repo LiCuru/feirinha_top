@@ -462,6 +462,14 @@ export const passwordResetSchema = Joi.object({
         })
 });
 
+/** Entrar com Google: só o ID token do Google Identity Services. */
+export const googleLoginSchema = Joi.object({
+    credential: Joi.string().trim().min(20).max(4096).required().messages({
+        'string.empty': 'Credencial do Google é obrigatória',
+        'any.required': 'Credencial do Google é obrigatória',
+    }),
+});
+
 export const registerSchema = Joi.object({
     email: Joi.string()
         .email({ minDomainSegments: 2 })

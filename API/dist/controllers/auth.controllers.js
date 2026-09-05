@@ -36,9 +36,10 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.exportMyData = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.login = exports.resendVerification = exports.register = void 0;
+exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.exportMyData = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.googleLogin = exports.login = exports.resendVerification = exports.register = void 0;
 const userProfileService_1 = require("../services/user/userProfileService");
 const userService_1 = require("../services/user/userService");
+const googleAuthService_1 = require("../services/auth/googleAuthService");
 const passwordService_1 = require("../services/auth/passwordService");
 const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const deviceDetailService_1 = require("../services/security/deviceDetailService");
@@ -248,6 +249,93 @@ const resendVerification = async (req, res) => {
     }
 };
 exports.resendVerification = resendVerification;
+/** Device info do login: body.deviceInfo, senão o header x-device-info, senão só o UA. */
+function deviceInfoDoLogin(req) {
+    // Extract device info — prefer body.deviceInfo, then x-device-info header, then UA-only fallback.
+    let clientDeviceInfo = req.body.deviceInfo || {};
+    if (!req.body.deviceInfo) {
+        const headerRaw = req.headers['x-device-info'];
+        if (headerRaw) {
+            try {
+                clientDeviceInfo = JSON.parse(headerRaw);
+            }
+            catch { /* ignore */ }
+        }
+    }
+    const deviceInfo = {
+        ip: (0, getClientIP_1.getClientIP)(req),
+        userAgent: clientDeviceInfo.user_agent || req.headers['user-agent'],
+        deviceType: clientDeviceInfo.device_type,
+        screenResolution: clientDeviceInfo.screen_resolution,
+        screenColorDepth: clientDeviceInfo.screen_color_depth,
+        pixelRatio: clientDeviceInfo.pixel_ratio,
+        macAddress: (clientDeviceInfo.MAC_address || clientDeviceInfo.mac_address),
+    };
+    return deviceInfo;
+}
+/**
+ * Resposta do login (senha ou Google): cookie de sessão, flags de acesso,
+ * alerta de login, status de consentimento — ou o pedido de 2FA.
+ */
+async function responderLogin(req, res, result, email, deviceInfo) {
+    if (result.requiresTwoFactor) {
+        res.status(200).json({
+            message: 'Login requer verificação em duas etapas',
+            requiresTwoFactor: true,
+            email: result.email,
+            twoFactorMethods: result.twoFactorMethods ?? ['mobile'],
+        });
+        return;
+    }
+    // Check if result has sessionToken (login successful)
+    if ('sessionToken' in result && result.sessionToken) {
+        // Set secure HTTP-only cookie with session token
+        const isProduction = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+        res.cookie('session', result.sessionToken, {
+            httpOnly: true, // Prevents JavaScript access (XSS protection)
+            secure: isProduction, // HTTPS only in production
+            sameSite: 'strict', // CSRF protection
+            maxAge: 24 * 60 * 60 * 1000, // 24 hours
+            path: '/'
+        });
+        // Resolve admin/legal/planta-admin/moderation status so the frontend can show tabs immediately.
+        let isAdmin = false;
+        let hasLegalAccess = false;
+        let hasPlantaAdminAccess = false;
+        let hasModerationAccess = false;
+        let hasRevisorBotanicoAccess = false;
+        let hasFinanceiroAccess = false;
+        if (result.user?.id) {
+            ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(result.user.id)));
+        }
+        (0, activityLogger_1.logAuthenticatedAction)(String(result.user.id), req, 200, { deviceDetailId: result.deviceDetailId ?? null }).catch(() => { });
+        (0, emailService_1.sendLoginAlertEmail)(email, {
+            ip: (0, getClientIP_1.getClientIP)(req) ?? null,
+            userAgent: deviceInfo.userAgent || null,
+            timestamp: new Date(),
+        }).catch(() => { });
+        const consentStatus = await termsService_1.TermsService.getUserConsentStatus(String(result.user.id));
+        res.status(200).json({
+            message: 'Login realizado com sucesso',
+            requiresTwoFactor: false,
+            requiresPasswordChange: result.requiresPasswordChange ?? false,
+            requiresTwoFactorSetup: result.requiresTwoFactorSetup ?? false,
+            sessionToken: result.sessionToken,
+            user: { ...result.user, avatar_url: await userProfileService_1.UserProfileService.getCurrentAvatarUrl(String(result.user.id)).catch(() => null) },
+            isAdmin,
+            hasLegalAccess,
+            hasPlantaAdminAccess,
+            hasModerationAccess,
+            hasRevisorBotanicoAccess,
+            hasFinanceiroAccess,
+            consentStatus,
+        });
+    }
+    else {
+        // 2FA required
+        res.status(200).json(result);
+    }
+}
 /**
  * User login
  * POST /auth/login
@@ -277,90 +365,35 @@ const login = async (req, res) => {
             });
             return;
         }
-        // Extract device info — prefer body.deviceInfo, then x-device-info header, then UA-only fallback.
-        let clientDeviceInfo = req.body.deviceInfo || {};
-        if (!req.body.deviceInfo) {
-            const headerRaw = req.headers['x-device-info'];
-            if (headerRaw) {
-                try {
-                    clientDeviceInfo = JSON.parse(headerRaw);
-                }
-                catch { /* ignore */ }
-            }
-        }
-        const deviceInfo = {
-            ip: (0, getClientIP_1.getClientIP)(req),
-            userAgent: clientDeviceInfo.user_agent || req.headers['user-agent'],
-            deviceType: clientDeviceInfo.device_type,
-            screenResolution: clientDeviceInfo.screen_resolution,
-            screenColorDepth: clientDeviceInfo.screen_color_depth,
-            pixelRatio: clientDeviceInfo.pixel_ratio,
-            macAddress: (clientDeviceInfo.MAC_address || clientDeviceInfo.mac_address),
-        };
+        const deviceInfo = deviceInfoDoLogin(req);
         const result = await userService_1.UserService.login(email, senha, deviceInfo);
-        if (result.requiresTwoFactor) {
-            res.status(200).json({
-                message: 'Login requer verificação em duas etapas',
-                requiresTwoFactor: true,
-                email: result.email,
-                twoFactorMethods: result.twoFactorMethods ?? ['mobile'],
-            });
-            return;
-        }
-        // Check if result has sessionToken (login successful)
-        if ('sessionToken' in result && result.sessionToken) {
-            // Set secure HTTP-only cookie with session token
-            const isProduction = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
-            res.cookie('session', result.sessionToken, {
-                httpOnly: true, // Prevents JavaScript access (XSS protection)
-                secure: isProduction, // HTTPS only in production
-                sameSite: 'strict', // CSRF protection
-                maxAge: 24 * 60 * 60 * 1000, // 24 hours
-                path: '/'
-            });
-            // Resolve admin/legal/planta-admin/moderation status so the frontend can show tabs immediately.
-            let isAdmin = false;
-            let hasLegalAccess = false;
-            let hasPlantaAdminAccess = false;
-            let hasModerationAccess = false;
-            let hasRevisorBotanicoAccess = false;
-            let hasFinanceiroAccess = false;
-            if (result.user?.id) {
-                ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(result.user.id)));
-            }
-            (0, activityLogger_1.logAuthenticatedAction)(String(result.user.id), req, 200, { deviceDetailId: result.deviceDetailId ?? null }).catch(() => { });
-            (0, emailService_1.sendLoginAlertEmail)(email, {
-                ip: (0, getClientIP_1.getClientIP)(req) ?? null,
-                userAgent: deviceInfo.userAgent || null,
-                timestamp: new Date(),
-            }).catch(() => { });
-            const consentStatus = await termsService_1.TermsService.getUserConsentStatus(String(result.user.id));
-            res.status(200).json({
-                message: 'Login realizado com sucesso',
-                requiresTwoFactor: false,
-                requiresPasswordChange: result.requiresPasswordChange ?? false,
-                requiresTwoFactorSetup: result.requiresTwoFactorSetup ?? false,
-                sessionToken: result.sessionToken,
-                user: { ...result.user, avatar_url: await userProfileService_1.UserProfileService.getCurrentAvatarUrl(String(result.user.id)).catch(() => null) },
-                isAdmin,
-                hasLegalAccess,
-                hasPlantaAdminAccess,
-                hasModerationAccess,
-                hasRevisorBotanicoAccess,
-                hasFinanceiroAccess,
-                consentStatus,
-            });
-        }
-        else {
-            // 2FA required
-            res.status(200).json(result);
-        }
+        await responderLogin(req, res, result, email, deviceInfo);
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);
     }
 };
 exports.login = login;
+/**
+ * Entrar com Google — POST /auth/google { credential }
+ * Verifica o ID token, resolve/cria a conta pelo e-mail verificado e segue o
+ * MESMO caminho do login por senha (sessão, aparelho, 2FA, consentimento).
+ */
+const googleLogin = async (req, res) => {
+    try {
+        const identidade = await googleAuthService_1.GoogleAuthService.verificar(req.body?.credential);
+        const { usuarioId, criado } = await googleAuthService_1.GoogleAuthService.encontrarOuCriarUsuario(identidade);
+        const deviceInfo = deviceInfoDoLogin(req);
+        const result = await userService_1.UserService.loginComProvedor(usuarioId, deviceInfo);
+        if (criado)
+            res.setHeader('x-conta-criada', '1');
+        await responderLogin(req, res, result, identidade.email, deviceInfo);
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.googleLogin = googleLogin;
 /**
  * Logout current session
  * POST /auth/logout

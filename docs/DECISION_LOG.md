@@ -488,3 +488,16 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   contagem do plano (D40) não incluem pessoas sem conta — pendência
   declarada. → docs/SPRINT_GESTORA_PESSOAS_E_RESPONSAVEL.md,
   PERMISSOES_DE_GRUPO.md ("Pessoas do grupo e responsável").
+
+- **D43 — Entrar com Google (2026-09-04).** Botão oficial do Google Identity
+  Services na tela de login; `POST /auth/google` verifica o ID token e resolve
+  a conta pelo e-mail **verificado** (existente → entra; cadastro por senha
+  nunca confirmado → valida e entra; inexistente → cria já validada, sem
+  senha). O restante do login é o mesmo da senha (sessão, aparelho,
+  limitador, 2FA, aceite dos termos). Por quê: quase todo Android já tem
+  conta Google; tira senha e link de verificação do caminho de quem tem baixa
+  maturidade digital. Junto: páginas públicas `/privacidade` e
+  `/termos-de-uso` (exigidas pela LGPD e pela tela de consentimento do
+  Google; mostram a versão publicada em /admin/termos). Ligar = criar o ID
+  do cliente no Google Cloud e preencher `GOOGLE_CLIENT_ID` (API) e
+  `VITE_GOOGLE_CLIENT_ID` (front). → docs/LOGIN_COM_GOOGLE.md.

@@ -25,7 +25,7 @@ import {
 } from './controllers/usuarios.controllers';
 
 // Import authentication controllers
-import { register, login, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
+import { register, login, googleLogin, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
 import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, updateRecebimento, updateEntrega, setAvatar } from './controllers/userProfile.controllers';
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
@@ -233,6 +233,7 @@ import {
     usuarioSchema,
     usuarioUpdateSchema,
     loginSchema,
+    googleLoginSchema,
     registerSchema,
     changePasswordSchema,
     passwordResetRequestSchema,
@@ -610,6 +611,13 @@ taskRouter.post('/auth/login',
     loginLimiter,
     validateBody(loginSchema),
     login
+);
+// Entrar com Google — mesmo limitador e mesmas restrições do login por senha.
+taskRouter.post('/auth/google',
+    checkSecurityRestrictions,
+    loginLimiter,
+    validateBody(googleLoginSchema),
+    googleLogin
 );
 // Email verification
 taskRouter.get('/auth/verify-email', verifyEmail);

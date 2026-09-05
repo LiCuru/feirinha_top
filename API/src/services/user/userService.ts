@@ -560,6 +560,21 @@ export class UserService {
             throw new EmailNotVerifiedError();
         }
 
+        return this.concluirLogin(user, email, deviceInfo, deviceDetailId, password.is_one_time);
+    }
+
+    /**
+     * Segunda metade do login, comum à senha e ao provedor externo (Google):
+     * 2FA obrigatório sem configurar → forçar configuração; 2FA ativo → pedir
+     * o código; senão cria a sessão com trilha de auditoria.
+     */
+    private static async concluirLogin(
+        user: { id: string; email: string; username_slug: string | null; email_validado: boolean },
+        email: string,
+        deviceInfo: (DeviceInfo & { ip?: string }) | undefined,
+        deviceDetailId: string | null,
+        requiresPasswordChange: boolean,
+    ) {
         // Fetch all 2FA flags in one round-trip.
         const [mobileEnabled, mobileRequired, emailEnabled] = await Promise.all([
             getMobileEnabled(user.id),
@@ -591,7 +606,7 @@ export class UserService {
 
             return {
                 requiresTwoFactor: false,
-                requiresPasswordChange: password.is_one_time,
+                requiresPasswordChange,
                 requiresTwoFactorSetup: true,
                 sessionToken,
                 deviceDetailId,
@@ -660,7 +675,7 @@ export class UserService {
 
         return {
             requiresTwoFactor: false,
-            requiresPasswordChange: password.is_one_time,
+            requiresPasswordChange,
             sessionToken,
             deviceDetailId,
             user: {
@@ -670,6 +685,46 @@ export class UserService {
                 email_validado: user.email_validado
             }
         };
+    }
+
+    /**
+     * Login sem senha, para quem entrou por um provedor externo (Google) que
+     * já provou a posse do e-mail. Mesmos bloqueios, mesma trilha, mesmo 2FA
+     * e mesma sessão do login por senha — só a senha não é conferida.
+     */
+    static async loginComProvedor(usuarioId: string, deviceInfo?: DeviceInfo & { ip?: string }) {
+        let deviceDetailId: string | null = null;
+        if (deviceInfo?.userAgent) {
+            const fingerprintHash =
+                computeDeviceFingerprint(deviceInfo) ??
+                (deviceInfo.ip
+                    ? crypto.createHash('sha256').update(`ip:${deviceInfo.ip}`).digest('hex')
+                    : crypto.createHash('sha256').update('unknown-device').digest('hex'));
+            const deviceDetail = await DeviceDetailService.findOrCreate(fingerprintHash, deviceInfo);
+            deviceDetailId = deviceDetail.id;
+        }
+        const user = await prisma.usuario.findUnique({
+            where: { id: usuarioId },
+            select: { id: true, email: true, username_slug: true, email_validado: true, deleted_at: true },
+        });
+        if (!user || user.deleted_at) throw new UnauthorizedError('Conta desativada ou deletada.');
+        const blockCheck = await ThreatDetectionService.shouldBlockAccess({
+            email: user.email,
+            deviceDetailId,
+            ipAddress: deviceInfo?.ip,
+        });
+        if (blockCheck.blocked) {
+            throw new UnauthorizedError(blockCheck.reason || 'Acesso bloqueado temporariamente.');
+        }
+        const lockoutStatus = await LoginAttemptService.checkLockoutStatus(user.id);
+        if (lockoutStatus.isLocked) {
+            throw new TooManyRequestsError(
+                'Conta temporariamente bloqueada por excesso de tentativas. Tente novamente mais tarde.',
+                LoginAttemptService.secondsUntil(lockoutStatus.lockoutUntil!),
+            );
+        }
+        if (!user.email_validado) throw new EmailNotVerifiedError();
+        return this.concluirLogin(user, user.email, deviceInfo, deviceDetailId, false);
     }
 
     /**

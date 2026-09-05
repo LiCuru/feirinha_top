@@ -390,6 +390,8 @@ taskRouter.use(activityLogger_1.activityLogger);
 taskRouter.post('/register', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, registerLimiter, (0, validation_1.validateBody)(validation_1.registerSchema), auth_controllers_1.register);
 // Authentication routes (no authentication required)
 taskRouter.post('/auth/login', securityCheck_1.checkSecurityRestrictions, loginLimiter, (0, validation_1.validateBody)(validation_1.loginSchema), auth_controllers_1.login);
+// Entrar com Google — mesmo limitador e mesmas restrições do login por senha.
+taskRouter.post('/auth/google', securityCheck_1.checkSecurityRestrictions, loginLimiter, (0, validation_1.validateBody)(validation_1.googleLoginSchema), auth_controllers_1.googleLogin);
 // Email verification
 taskRouter.get('/auth/verify-email', auth_controllers_1.verifyEmail);
 // Reenvio do link de verificação (24 h) — saída para quem perdeu o prazo.

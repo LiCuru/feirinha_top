@@ -10,10 +10,23 @@ import multer from 'multer';
 // Set up Multer storage with enhanced security
 const storage = multer.memoryStorage();
 
+/**
+ * Rejeição do fileFilter como 400 com o motivo no campo `error`: o handler
+ * final de erros honra `status` e só expõe `err.message` quando não é 500.
+ * Sem isto a rejeição virava "Erro interno do servidor" para quem envia.
+ */
+function rejeitarUpload(mensagem: string): Error {
+  const err = new Error(mensagem) as Error & { status: number };
+  err.status = 400;
+  return err;
+}
+
 export const upload = multer({ 
   storage: storage,
   limits: {
-    fileSize: 3 * 1024 * 1024, // 3MB limit
+    // 10 MB: teto de segurança para o ORIGINAL em trânsito. O que fica guardado
+    // é a versão normalizada pelo ImageService (1600 px, JPEG 80), bem menor.
+    fileSize: 10 * 1024 * 1024,
     files: 1, // Only allow 1 file at a time
     fieldNameSize: 50, // Limit field name size
     fieldSize: 1024 * 1024, // 1MB limit for field values
@@ -31,7 +44,7 @@ export const upload = multer({
     
     // Check MIME type
     if (!allowedMimeTypes.includes(file.mimetype.toLowerCase())) {
-      return cb(new Error('Tipo de arquivo inválido. Apenas imagens são permitidas (JPEG, JPG, PNG, GIF, WebP)'));
+      return cb(rejeitarUpload('Tipo de arquivo inválido. Apenas imagens são permitidas (JPEG, JPG, PNG, GIF, WebP)'));
     }
     
     // Sanitize and validate original filename
@@ -39,7 +52,7 @@ export const upload = multer({
     const sanitizedName = originalName.replace(/[^a-zA-Z0-9.\-_]/g, '');
     
     if (!sanitizedName || sanitizedName.length === 0) {
-      return cb(new Error('Nome de arquivo inválido'));
+      return cb(rejeitarUpload('Nome de arquivo inválido'));
     }
     
     // Check file extension
@@ -47,7 +60,7 @@ export const upload = multer({
     const allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
     
     if (!fileExtension || !allowedExtensions.includes(fileExtension)) {
-      return cb(new Error('Extensão de arquivo inválida. Use: jpg, jpeg, png, gif, webp'));
+      return cb(rejeitarUpload('Extensão de arquivo inválida. Use: jpg, jpeg, png, gif, webp'));
     }
     
     // Additional security: check for suspicious patterns in filename
@@ -58,7 +71,7 @@ export const upload = multer({
     ];
     
     if (suspiciousPatterns.some(pattern => pattern.test(originalName))) {
-      return cb(new Error('Tipo de arquivo não permitido por motivos de segurança'));
+      return cb(rejeitarUpload('Tipo de arquivo não permitido por motivos de segurança'));
     }
     
     cb(null, true);
@@ -85,20 +98,20 @@ export const uploadComprovante = multer({
       'application/pdf',
     ];
     if (!allowedMimeTypes.includes(file.mimetype.toLowerCase())) {
-      return cb(new Error('Tipo de arquivo inválido. Envie uma imagem (JPEG, PNG, GIF, WebP) ou PDF'));
+      return cb(rejeitarUpload('Tipo de arquivo inválido. Envie uma imagem (JPEG, PNG, GIF, WebP) ou PDF'));
     }
     const sanitizedName = (file.originalname || '').replace(/[^a-zA-Z0-9.\-_]/g, '');
-    if (!sanitizedName) return cb(new Error('Nome de arquivo inválido'));
+    if (!sanitizedName) return cb(rejeitarUpload('Nome de arquivo inválido'));
     const fileExtension = sanitizedName.split('.').pop()?.toLowerCase();
     if (!fileExtension || !['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf'].includes(fileExtension)) {
-      return cb(new Error('Extensão de arquivo inválida. Use: jpg, jpeg, png, gif, webp, pdf'));
+      return cb(rejeitarUpload('Extensão de arquivo inválida. Use: jpg, jpeg, png, gif, webp, pdf'));
     }
     const suspiciousPatterns = [
       /\.php$/i, /\.asp$/i, /\.jsp$/i, /\.js$/i, /\.html$/i, /\.htm$/i,
       /\.exe$/i, /\.bat$/i, /\.cmd$/i, /\.scr$/i, /\.com$/i, /\.pif$/i, /\.svg$/i,
     ];
     if (suspiciousPatterns.some((pattern) => pattern.test(file.originalname || ''))) {
-      return cb(new Error('Tipo de arquivo não permitido por motivos de segurança'));
+      return cb(rejeitarUpload('Tipo de arquivo não permitido por motivos de segurança'));
     }
     cb(null, true);
   },

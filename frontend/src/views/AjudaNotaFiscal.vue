@@ -23,7 +23,7 @@
       <h2>Quando o site pede a nota</h2>
       <p>A nota não entra no checkout (o comprador paga antes de você saber da venda). Entra <strong>depois</strong>, no clique que corresponde ao momento legal da nota:</p>
       <ul>
-        <li>entrega local / retirada → você não consegue marcar <strong>"entregue"</strong> sem anexar a nota;</li>
+        <li>entrega / retirada → você não consegue marcar <strong>"entregue"</strong> sem anexar a nota;</li>
         <li>Correios → não consegue marcar <strong>"postado"</strong> (a nota viaja no pacote).</li>
       </ul>
       <p>Nunca trava a entrega física nem o pagamento; trava o clique administrativo que vem depois.</p>

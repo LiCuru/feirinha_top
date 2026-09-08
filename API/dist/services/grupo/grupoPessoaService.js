@@ -1,12 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GrupoPessoaService = void 0;
+exports.GrupoPessoaService = exports.MOTIVO_PESSOA_REMOVIDA = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
 const grupoMemberService_1 = require("./grupoMemberService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 const responsavelEmbed_1 = require("./responsavelEmbed");
+/** Motivo gravado quando os anúncios caem junto com a pessoa. */
+exports.MOTIVO_PESSOA_REMOVIDA = 'pessoa_removida';
 const NOME_MIN = 2;
 const NOME_MAX = 120;
 class GrupoPessoaService {
@@ -107,22 +109,34 @@ class GrupoPessoaService {
             .map((r) => this.toPessoa(r, { comPix }))
             .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     }
-    /** Só as pessoas sem conta (para o roster de membros). */
-    static async listarSemConta(grupoId) {
+    /** Só as pessoas sem conta (para o roster de membros). `comPix` = quem gerencia/financeiro. */
+    static async listarSemConta(grupoId, opts = { comPix: false }) {
         const rows = await prismaClient_1.prisma.grupoPessoa.findMany({
             where: { grupo_id: grupoId, deleted_at: null, usuario_id: null },
             select: this.select,
             orderBy: { nome: 'asc' },
         });
-        return rows.map((r) => this.toPessoa(r));
+        return rows.map((r) => this.toPessoa(r, opts));
+    }
+    /** Quem gerencia ou vê o financeiro enxerga chave Pix e o histórico dela. */
+    static async podeVerPix(viewerId, grupoId) {
+        return (await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId))
+            || (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'));
     }
     static async criar(grupoId, adminId, input) {
         await grupoAuthService_1.GrupoAuthService.assertCanManage(adminId, grupoId);
         const nome = this.parseNome(input.nome);
         const pix_key = this.parsePix(input.pix_key);
-        const row = await prismaClient_1.prisma.grupoPessoa.create({
-            data: { grupo_id: grupoId, nome, pix_key, created_by: adminId },
-            select: this.select,
+        const row = await prismaClient_1.prisma.$transaction(async (tx) => {
+            const created = await tx.grupoPessoa.create({
+                data: { grupo_id: grupoId, nome, pix_key, created_by: adminId },
+                select: this.select,
+            });
+            // Primeira chave já entra no histórico: é a prova de quem a cadastrou.
+            if (pix_key) {
+                await tx.grupoPessoaPixHistorico.create({ data: { pessoa_id: created.id, pix_key, registrado_por: adminId } });
+            }
+            return created;
         });
         return this.toPessoa(row, { comPix: true });
     }
@@ -137,27 +151,110 @@ class GrupoPessoaService {
     }
     static async atualizar(grupoId, adminId, pessoaId, input) {
         await grupoAuthService_1.GrupoAuthService.assertCanManage(adminId, grupoId);
-        await this.pessoaAtiva(grupoId, pessoaId);
+        const atual = await this.pessoaAtiva(grupoId, pessoaId);
         const data = { updated_at: new Date() };
         if (input.nome !== undefined)
             data.nome = this.parseNome(input.nome);
         if (input.pix_key !== undefined)
             data.pix_key = this.parsePix(input.pix_key);
-        const row = await prismaClient_1.prisma.grupoPessoa.update({ where: { id: pessoaId }, data, select: this.select });
+        const row = await prismaClient_1.prisma.$transaction(async (tx) => {
+            const updated = await tx.grupoPessoa.update({ where: { id: pessoaId }, data, select: this.select });
+            // Só uma troca de verdade vira histórico (salvar o mesmo valor não é troca).
+            if (data.pix_key !== undefined && data.pix_key !== atual.pix_key) {
+                await tx.grupoPessoaPixHistorico.create({ data: { pessoa_id: pessoaId, pix_key: data.pix_key, registrado_por: adminId } });
+            }
+            return updated;
+        });
         return this.toPessoa(row, { comPix: true });
     }
-    /** Soft delete. Só pessoa sem conta — a linha de quem tem conta segue a filiação. */
+    /** Histórico da chave Pix, mais recente primeiro. Gerência ou financeiro/visualizar. */
+    static async pixHistorico(grupoId, viewerId, pessoaId) {
+        await grupoAuthService_1.GrupoAuthService.assertCanView(viewerId, grupoId);
+        if (!(await this.podeVerPix(viewerId, grupoId))) {
+            throw new errorHandler_1.ForbiddenError('Só quem gerencia o grupo ou vê o financeiro consulta o histórico da chave Pix');
+        }
+        // Pessoa removida ainda tem histórico consultável: é auditoria.
+        const pessoa = await prismaClient_1.prisma.grupoPessoa.findFirst({ where: { id: pessoaId, grupo_id: grupoId }, select: { id: true } });
+        if (!pessoa)
+            throw new errorHandler_1.NotFoundError('Pessoa do grupo');
+        const rows = await prismaClient_1.prisma.grupoPessoaPixHistorico.findMany({
+            where: { pessoa_id: pessoaId },
+            orderBy: { registrado_em: 'desc' },
+            select: { id: true, pix_key: true, registrado_em: true, registrador: { select: userProfileSelect_1.userProfileSelect } },
+        });
+        return rows.map((r) => ({ id: r.id, pix_key: r.pix_key, registrado_em: r.registrado_em, registrado_por: (0, userProfileSelect_1.toUserProfile)(r.registrador) }));
+    }
+    /**
+     * Soft delete. Só pessoa sem conta — a linha de quem tem conta segue a
+     * filiação. Os anúncios de que ela é responsável saem junto (excluídos,
+     * não apagados: `listarAnunciosExcluidos` mostra para auditoria); plantas
+     * e produtos artesanais ficam "do grupo".
+     */
     static async remover(grupoId, adminId, pessoaId) {
         await grupoAuthService_1.GrupoAuthService.assertCanManage(adminId, grupoId);
         const row = await this.pessoaAtiva(grupoId, pessoaId);
         if (row.usuario_id) {
             throw new errorHandler_1.ConflictError('Esta pessoa tem conta vinculada — desvincule antes, ou remova o acesso dela pelo quadro de membros');
         }
-        await prismaClient_1.prisma.grupoPessoa.update({
-            where: { id: pessoaId },
-            data: { deleted_at: new Date(), deleted_by: adminId },
+        const agora = new Date();
+        const anunciosExcluidos = await prismaClient_1.prisma.$transaction(async (tx) => {
+            await tx.grupoPessoa.update({
+                where: { id: pessoaId },
+                data: { deleted_at: agora, deleted_by: adminId },
+            });
+            const alvos = await tx.produtoVenda.findMany({
+                where: { responsavel_pessoa_id: pessoaId, grupo_vendedor_id: grupoId, excluido_em: null },
+                select: { id: true },
+            });
+            if (!alvos.length)
+                return 0;
+            const ids = alvos.map((a) => a.id);
+            await tx.produtoVenda.updateMany({
+                where: { id: { in: ids } },
+                // ativo=false cobre todo filtro público que já existe (vitrine,
+                // carrinho, busca); excluido_em é o que separa "excluído" de "pausado".
+                data: { ativo: false, excluido_em: agora, excluido_por: adminId, excluido_motivo: exports.MOTIVO_PESSOA_REMOVIDA, updated_at: agora },
+            });
+            await tx.produtoEvento.createMany({
+                data: ids.map((id) => ({ produto_id: id, tipo: 'excluido', detalhe: `${exports.MOTIVO_PESSOA_REMOVIDA}: ${row.nome}`, created_by: adminId })),
+            });
+            return ids.length;
         });
-        return { removed: true };
+        return { removed: true, anuncios_excluidos: anunciosExcluidos };
+    }
+    /**
+     * Anúncios excluídos do grupo (auditoria), mais recente primeiro. Gerência
+     * do grupo — é o mesmo quadro de quem removeu a pessoa.
+     */
+    static async listarAnunciosExcluidos(grupoId, viewerId) {
+        await grupoAuthService_1.GrupoAuthService.assertCanManage(viewerId, grupoId);
+        const rows = await prismaClient_1.prisma.produtoVenda.findMany({
+            where: { grupo_vendedor_id: grupoId, excluido_em: { not: null } },
+            orderBy: { excluido_em: 'desc' },
+            select: {
+                id: true, created_at: true, excluido_em: true, excluido_motivo: true, usuario_vendedor_id: true,
+                titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
+                imagens: { where: { deleted: false }, orderBy: [{ principal: 'desc' }, { ordem: 'asc' }], take: 1, select: { imagem: { select: { imagem_url: true } } } },
+                responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
+                excluidor: { select: userProfileSelect_1.userProfileSelect },
+            },
+        });
+        const vendedorIds = [...new Set(rows.map((r) => r.usuario_vendedor_id).filter((x) => !!x))];
+        const vendedores = vendedorIds.length
+            ? await prismaClient_1.prisma.usuario.findMany({ where: { id: { in: vendedorIds } }, select: userProfileSelect_1.userProfileSelect })
+            : [];
+        const porId = new Map(vendedores.map((u) => [u.id, (0, userProfileSelect_1.toUserProfile)(u)]));
+        return rows.map((r) => ({
+            id: r.id,
+            titulo: r.titulos[0]?.titulo ?? null,
+            imagem_url: r.imagens[0]?.imagem?.imagem_url ?? null,
+            responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(r.responsavel),
+            publicado_por: r.usuario_vendedor_id ? (porId.get(r.usuario_vendedor_id) ?? null) : null,
+            excluido_por: (0, userProfileSelect_1.toUserProfile)(r.excluidor),
+            excluido_em: r.excluido_em,
+            excluido_motivo: r.excluido_motivo,
+            created_at: r.created_at,
+        }));
     }
     /**
      * Vincula uma conta a uma pessoa sem conta. Se a conta ainda não é membro,

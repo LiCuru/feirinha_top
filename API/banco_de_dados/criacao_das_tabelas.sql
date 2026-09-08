@@ -467,6 +467,22 @@ CREATE UNIQUE INDEX uq_grupo_pessoa_usuario
 CREATE INDEX idx_grupo_pessoa_grupo ON grupo_pessoa (grupo_id) WHERE deleted_at IS NULL;
 COMMENT ON COLUMN grupo_pessoa.usuario_id IS 'Conta vinculada à pessoa (opcional). NULL = pessoa sem conta, gerida pela gestora.';
 
+-- grupo_pessoa_pix_historico — histórico da chave Pix de uma pessoa do grupo
+-- (2026-09-06). Cada troca da chave (inclusive a primeira e a remoção,
+-- pix_key NULL) vira uma linha: quem registrou e quando. A chave vigente
+-- continua em grupo_pessoa.pix_key; aqui é só trilha de auditoria — o
+-- repasse pago para uma chave antiga precisa de prova de quem a cadastrou.
+CREATE TABLE grupo_pessoa_pix_historico (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    pessoa_id UUID NOT NULL,
+    -- NULL = a chave foi removida nesta troca.
+    pix_key VARCHAR(255),
+    registrado_por UUID,
+    registrado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_grupo_pessoa_pix_historico_pessoa ON grupo_pessoa_pix_historico (pessoa_id, registrado_em DESC);
+COMMENT ON TABLE grupo_pessoa_pix_historico IS 'Trilha de auditoria da chave Pix de uma pessoa do grupo: cada troca, quem registrou e quando.';
+
 -- grupo_ou_usuario_fornece — quem fornece um anúncio (grupo ou usuário).
 -- Reformada (2026-08-30) para casar com o modelo Prisma: produto_id no lugar
 -- do antigo grupo_vendedor_id, PK própria e modified_at livre.
@@ -1183,10 +1199,8 @@ CREATE TABLE produto_venda (
     usuario_origem_id UUID,
     especie_id UUID,
     variedade_id UUID,
-    -- Proveniência: a atividade (plantio/colheita/fabricação) de onde o
-    -- produto veio. Um vínculo só — a cadeia aparece por atividade.origem_id.
-    -- Compradores só abrem o registro quando public (o vínculo promove).
-    atividade_id UUID,
+    -- Proveniência mora em produto_venda_atividade (N:N, 2026-09-06): um
+    -- anúncio pode apontar plantio + colheita + fabricação ao mesmo tempo.
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
     destaque BOOLEAN NOT NULL DEFAULT FALSE,
     -- Seed-listing flags. `semente_crioula` is the buyer-facing tick from
@@ -1239,19 +1253,23 @@ CREATE TABLE produto_venda (
     reprovado_por UUID,
     reprovado_em TIMESTAMP(3),
     reprovado_motivo VARCHAR(500),
-    -- Who last linked produção (plantio/colheita/processamento) to this
-    -- listing and when — feeds the "producao_vinculada" history event.
-    vinculado_por UUID,
-    vinculado_em TIMESTAMP(3),
     -- De quem é o anúncio (pessoa do grupo); NULL = do grupo. Distinto de
     -- usuario_vendedor_id (quem publicou, vendedor de registro). Decide o
     -- quinhão no split da venda (D42).
     responsavel_pessoa_id UUID,
+    -- Exclusão do anúncio (2026-09-06). Diferente de ativo=FALSE (pausa,
+    -- reversível pelo vendedor): excluído some das prateleiras e das filas,
+    -- mas a linha fica para auditoria — quem excluiu, quando e por quê
+    -- (ex.: 'pessoa_removida' quando a pessoa responsável sai do grupo).
+    excluido_em TIMESTAMP(3),
+    excluido_por UUID,
+    excluido_motivo VARCHAR(200),
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON TABLE produto_venda IS 'Product listings from sellers';
+COMMENT ON COLUMN produto_venda.excluido_em IS 'Anúncio excluído (some das prateleiras; linha fica para auditoria). NULL = não excluído. Distinto de ativo=FALSE (pausa).';
 COMMENT ON COLUMN produto_venda.destaque IS 'Featured/highlighted product';
 COMMENT ON COLUMN produto_venda.semente_crioula IS 'Seller declared this listing is a semente crioula (traditional/landrace seed — Lei 11.326/2006 + Decreto 10.586/2020 family-farmer exemption from RENASEM). Gated by usuario_sementes_autorizacao.';
 COMMENT ON COLUMN produto_venda.is_doacao IS 'Listing is a donation (no PIX); typically combined with semente_crioula for seed exchanges between farmers.';
@@ -1393,6 +1411,47 @@ CREATE TABLE produto_evento (
 );
 
 COMMENT ON TABLE produto_evento IS 'Append-only audit trail of listing edits';
+
+-- produto_venda_responsavel_historico — histórico do "de quem é" de um anúncio
+-- do grupo (2026-09-06). Cada definição do responsável (na criação —
+-- explícita ou herdada da produção vinculada — e cada troca na edição,
+-- inclusive voltar a "do grupo", responsavel_pessoa_id NULL) vira uma linha:
+-- pessoa, nome na época, quem registrou e quando. O vigente segue em
+-- produto_venda.responsavel_pessoa_id; aqui é trilha de auditoria — o quinhão
+-- do split de uma venda antiga precisa de prova de quem era a dona do anúncio.
+CREATE TABLE produto_venda_responsavel_historico (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_id UUID NOT NULL,
+    -- NULL = o anúncio passou a ser do grupo (sem responsável).
+    responsavel_pessoa_id UUID,
+    -- Nome da pessoa na hora do registro: legível mesmo se a pessoa for
+    -- renomeada ou a linha dela sumir.
+    pessoa_nome VARCHAR(120),
+    -- 'criacao' (informado no anúncio novo) | 'herdado' (da produção
+    -- vinculada, no anúncio novo) | 'edicao' (troca depois de publicado).
+    origem VARCHAR(20) NOT NULL,
+    registrado_por UUID,
+    registrado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_produto_venda_responsavel_historico_produto ON produto_venda_responsavel_historico (produto_id, registrado_em DESC);
+CREATE INDEX idx_produto_venda_responsavel_historico_pessoa ON produto_venda_responsavel_historico (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
+COMMENT ON TABLE produto_venda_responsavel_historico IS 'Trilha de auditoria do responsável ("de quem é") de um anúncio do grupo: cada definição/troca, nome na época, quem registrou e quando.';
+
+-- produto_venda_atividade — proveniência do anúncio (N:N, 2026-09-06). Antes
+-- era `produto_venda.atividade_id` (um vínculo só); agora o anúncio pode
+-- apontar mais de uma atividade (o plantio, a colheita e a fabricação de onde
+-- o produto veio). Vincular promove a atividade a public (compradores abrem).
+-- Guarda quem vinculou e quando — alimenta o evento producao_vinculada.
+CREATE TABLE produto_venda_atividade (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    produto_id UUID NOT NULL,
+    atividade_id UUID NOT NULL,
+    vinculado_por UUID,
+    vinculado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_produto_venda_atividade UNIQUE (produto_id, atividade_id)
+);
+CREATE INDEX idx_produto_venda_atividade_atividade ON produto_venda_atividade (atividade_id);
+COMMENT ON TABLE produto_venda_atividade IS 'Proveniência N:N do anúncio: cada atividade (plantio/colheita/fabricação) vinculada, quem vinculou e quando.';
 
 -- atividade_financeira_imagem (photos on manual finance entries)
 -- Mirrors planta_imagem: lets an atividade avulsa carry photos, which the
@@ -3709,10 +3768,13 @@ ALTER TABLE produto_venda
 ADD CONSTRAINT fk_produto_variedade_id
     FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 
--- Proveniência — apagar a atividade só desvincula o anúncio.
-ALTER TABLE produto_venda
-ADD CONSTRAINT fk_produto_atividade_id
-    FOREIGN KEY (atividade_id) REFERENCES atividade(id) ON DELETE SET NULL;
+-- Proveniência (N:N, 2026-09-06) — apagar a atividade só desvincula o anúncio.
+ALTER TABLE produto_venda_atividade
+    ADD CONSTRAINT fk_produto_venda_atividade_produto FOREIGN KEY (produto_id) REFERENCES produto_venda (id) ON DELETE CASCADE;
+ALTER TABLE produto_venda_atividade
+    ADD CONSTRAINT fk_produto_venda_atividade_atividade FOREIGN KEY (atividade_id) REFERENCES atividade (id) ON DELETE CASCADE;
+ALTER TABLE produto_venda_atividade
+    ADD CONSTRAINT fk_produto_venda_atividade_vinculado_por FOREIGN KEY (vinculado_por) REFERENCES usuario (id) ON DELETE SET NULL;
 
 -- unidade_id moved to produto_unidade_tipo — no FK on produto_venda for it.
 
@@ -5232,6 +5294,13 @@ ALTER TABLE grupo_pessoa
     ADD CONSTRAINT fk_grupo_pessoa_created_by FOREIGN KEY (created_by) REFERENCES usuario (id) ON DELETE CASCADE;
 ALTER TABLE grupo_pessoa
     ADD CONSTRAINT fk_grupo_pessoa_deleted_by FOREIGN KEY (deleted_by) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE grupo_pessoa_pix_historico
+    ADD CONSTRAINT fk_grupo_pessoa_pix_historico_pessoa FOREIGN KEY (pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE CASCADE;
+ALTER TABLE grupo_pessoa_pix_historico
+    ADD CONSTRAINT fk_grupo_pessoa_pix_historico_registrado_por FOREIGN KEY (registrado_por) REFERENCES usuario (id) ON DELETE SET NULL;
+ALTER TABLE produto_venda
+    ADD CONSTRAINT fk_produto_venda_excluido_por FOREIGN KEY (excluido_por) REFERENCES usuario (id) ON DELETE SET NULL;
+CREATE INDEX idx_produto_venda_excluido ON produto_venda (grupo_vendedor_id, excluido_em DESC) WHERE excluido_em IS NOT NULL;
 
 ALTER TABLE planta_ou_semente
     ADD CONSTRAINT fk_planta_ou_semente_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
@@ -5249,6 +5318,13 @@ COMMENT ON COLUMN produto_venda.responsavel_pessoa_id IS 'De quem é o anúncio 
 COMMENT ON COLUMN planta_ou_semente.responsavel_pessoa_id IS 'De quem é a planta (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
 COMMENT ON COLUMN produto_artesanal.responsavel_pessoa_id IS 'De quem é o produto (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
 COMMENT ON COLUMN atividade_financeira.responsavel_pessoa_id IS 'De quem é o lançamento (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
+
+ALTER TABLE produto_venda_responsavel_historico
+    ADD CONSTRAINT fk_pv_responsavel_historico_produto FOREIGN KEY (produto_id) REFERENCES produto_venda (id) ON DELETE CASCADE;
+ALTER TABLE produto_venda_responsavel_historico
+    ADD CONSTRAINT fk_pv_responsavel_historico_pessoa FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
+ALTER TABLE produto_venda_responsavel_historico
+    ADD CONSTRAINT fk_pv_responsavel_historico_registrado_por FOREIGN KEY (registrado_por) REFERENCES usuario (id) ON DELETE SET NULL;
 
 -- Repasse a pessoa do grupo (com ou sem conta). RESTRICT: pessoa some por
 -- soft delete; o ledger nunca perde o favorecido.

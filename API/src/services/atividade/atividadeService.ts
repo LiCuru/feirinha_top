@@ -437,8 +437,13 @@ export class AtividadeService {
                 localizacao_id: true,
                 realizado_por: true,
                 especie: { select: { id: true, nome_cientifico: true, genero: true, familia: true, nomes_populares: { orderBy: { created_at: 'asc' as const }, take: 1, select: { nome_popular: true } } } },
+                variedade: { select: { id: true, nome: true } },
                 planta_ou_semente: {
-                    select: { id: true, planta_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } },
+                    select: {
+                        id: true,
+                        planta_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } },
+                        variedade: { select: { id: true, nome: true } },
+                    },
                 },
                 origem: {
                     select: {
@@ -472,13 +477,15 @@ export class AtividadeService {
             })
             : null;
 
-        const { planta_ou_semente, public_changes, trabalho_registros, origem, ...rest } = a;
+        const { planta_ou_semente, public_changes, trabalho_registros, origem, variedade, ...rest } = a;
         const summary = this.toSummary({ ...rest, origem, trabalho_registros });
         return {
             ...summary,
             localizacao_id: a.localizacao_id,
             realizado_por: a.realizado_por,
             especie: a.especie,
+            // Variedade da atividade; se não marcada, a da planta-mãe (título do compartilhamento).
+            variedade: variedade ?? planta_ou_semente?.variedade ?? null,
             zarc,
             visibility_creator: toUserProfile(public_changes[0]?.public_changer ?? null),
             planta: planta_ou_semente
@@ -647,6 +654,9 @@ export class AtividadeService {
         especie: { select: { id: true, nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' as const }, take: 1, select: { nome_popular: true } } } },
         // Nome mais recente do produto artesanal (histórico append-only).
         produto_artesanal: { select: { id: true, produto_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } },
+        // Nome que a pessoa deu à planta (histórico append-only) — é o que ela
+        // reconhece ao vincular produção, antes da espécie.
+        planta_ou_semente: { select: { id: true, planta_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } },
         origem: { select: { id: true, tipo: true, subtipo: true, data: true, descricao: true } },
         unidade: { select: { id: true, unidade: true } },
         creator: { select: userProfileSelect },
@@ -685,6 +695,9 @@ export class AtividadeService {
         especie: a.especie ?? null,
         produto_artesanal: a.produto_artesanal
             ? { id: a.produto_artesanal.id, nome: a.produto_artesanal.produto_nomes?.[0]?.nome ?? null }
+            : null,
+        planta: a.planta_ou_semente
+            ? { id: a.planta_ou_semente.id, nome: a.planta_ou_semente.planta_nomes?.[0]?.nome ?? null }
             : null,
         origem: a.origem
             ? { id: a.origem.id, tipo: a.origem.tipo, subtipo: a.origem.subtipo ?? null, rotulo: rotuloAtividade(a.origem.tipo, a.origem.subtipo), data: a.origem.data, descricao: a.origem.descricao }

@@ -489,6 +489,65 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   declarada. → docs/SPRINT_GESTORA_PESSOAS_E_RESPONSAVEL.md,
   PERMISSOES_DE_GRUPO.md ("Pessoas do grupo e responsável").
 
+- **D42 (adendo 2026-09-06) — A pessoa sem conta mora no quadro de membros;
+  removê-la exclui os anúncios em nome dela, com auditoria.** O cartão do
+  membro sem conta ganha a chave Pix editável (com histórico: chave, quem
+  registrou, quando — `grupo_pessoa_pix_historico`), "vincular conta" e a
+  lixeira; o painel "Pessoas sem conta" vira só formulário de cadastro.
+  Excluir a pessoa marca `produto_venda.excluido_em` nos anúncios de que
+  ela é responsável (somem das prateleiras; a linha fica) e
+  `GET /grupos/:id/anuncios-excluidos` mostra para conferência. Por quê:
+  a mesma pessoa aparecia duas vezes na tela (quadro + painel); o repasse
+  pago para uma chave antiga precisa de prova de quem a cadastrou; e um
+  anúncio em nome de quem saiu do grupo não pode continuar à venda, mas
+  também não pode sumir sem rastro. → PERMISSOES_DE_GRUPO.md ("Pessoas do
+  grupo e responsável").
+
+- **D42 (adendo 2026-09-06) — O "de quem é" do anúncio tem histórico.**
+  `produto_venda_responsavel_historico` guarda cada definição do
+  responsável (na criação, explícita ou herdada da produção) e cada troca na
+  edição, com o nome da pessoa na época, quem registrou e quando; eventos
+  correspondentes entram no histórico geral do anúncio e a trilha aparece no
+  modal de edição sob "De quem é". Por quê: o quinhão do split de uma venda
+  segue o responsável vigente; sem trilha, uma troca depois da venda apaga a
+  prova de quem era a dona quando o dinheiro entrou. Junto: o modal
+  "Vincular produção" ganhou o seletor de responsável (antes enviava o valor
+  de outro formulário e podia limpar o campo sem ninguém pedir).
+  → PERMISSOES_DE_GRUPO.md ("Pessoas do grupo e responsável").
+
+- **D44 — Proveniência do anúncio é N:N (2026-09-06).** Um anúncio pode
+  apontar mais de uma atividade ao mesmo tempo (o plantio, a colheita e a
+  fabricação de onde o produto veio). `produto_venda.atividade_id` (+
+  `vinculado_por/em`) morre; nasce `produto_venda_atividade` (produto,
+  atividade, quem vinculou, quando; único por par). API: `atividade_ids[]` é o
+  conjunto completo (`atividade_id`, um só, segue aceito); a resposta traz
+  `atividades[]` + `atividade_ids[]`. Vincular promove cada atividade a
+  public; cada vínculo vira um slide no card do produto; a edição grava um
+  evento por vínculo adicionado/removido. Responsável herdado (D42) vale a
+  primeira atividade escolhida que tenha dona; Minhas finanças atribui a
+  venda à primeira atividade com espécie e soma os gastos de todas as cadeias.
+  Por quê: a fabricação (farinha) não conta a história inteira sem o plantio
+  e a colheita, e a cadeia por `origem` só existe quando quem cadastrou
+  encadeou — vincular os três é o caminho que a agricultora entende. Dado
+  existente migra por `migracao_produto_venda_atividades.sql` ANTES do rebuild
+  (mesmo ritual do D41). → PERMISSOES_DE_GRUPO.md, ATIVIDADE_UNIFICADA.md.
+
+- **D45 — Foto é normalizada no servidor antes de guardar (2026-09-06).**
+  `ImageService.createImage` passa toda foto pelo `sharp`: gira pelo EXIF,
+  reduz o lado maior a **1600 px**, reencoda em **JPEG 80**, descarta
+  metadados, fundo branco onde havia transparência. Só essa versão vai para
+  o R2, para o SightEngine e para `imagem.file_size/mime_type`. O teto do
+  multer sobe de 3 MB para 10 MB (segurança do original em trânsito); as
+  paredes de 3 MB do front sobem junto. A redução no navegador
+  (`comprimirParaUpload`, agora compartilhada por Mercado e plantas) segue
+  como economia de dados, não como regra. Comprovantes ficam fora (PDF,
+  legibilidade). Por quê: foto de feira é vista em card de celular; 3 MB por
+  foto era 10× o armazenamento e o tráfego necessários, e a regra de tamanho
+  só no cliente não é garantia — qualquer cliente gravava o original. Fotos
+  antigas não mudam (reprocessar o acervo fica como rotina futura, se valer).
+  Junto: o handler de erro do multer estava registrado antes do router e
+  nunca rodava — "arquivo grande" virava 500 sem motivo.
+
 - **D43 — Entrar com Google (2026-09-04).** Botão oficial do Google Identity
   Services na tela de login; `POST /auth/google` verifica o ID token e resolve
   a conta pelo e-mail **verificado** (existente → entra; cadastro por senha

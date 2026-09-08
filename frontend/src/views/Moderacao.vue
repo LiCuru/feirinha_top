@@ -41,6 +41,7 @@
         <n-tab-pane name="autorizacoes" :tab="autorizacoesTabLabel" />
         <n-tab-pane name="denuncias"    :tab="denunciasTabLabel" />
         <n-tab-pane name="usuarios"     :tab="usuariosTabLabel" />
+        <n-tab-pane name="repasses"     :tab="repassesTabLabel" />
       </n-tabs>
       <!-- Exportação fiscal por período (grant moderacao/gerenciar, mesmo da aba). -->
       <div class="csv-fiscal">
@@ -355,6 +356,44 @@
     </template>
 
     <!-- ══════════════ DENÚNCIAS ══════════════ -->
+    <!-- Repasses atrasados: grupos há mais de um mês sem repassar o quinhão a
+         quem produziu. A fila é derivada (nada a aprovar aqui) — a moderação
+         vê quem deve, quanto e a quem, e o grupo já está sem anunciar. -->
+    <template v-else-if="aba === 'repasses'">
+      <div class="container">
+        <n-spin v-if="loadingAtrasos" />
+        <n-empty v-else-if="atrasos.length === 0" description="Nenhum grupo com repasse atrasado" />
+        <div v-else class="lista">
+          <n-card v-for="a in atrasos" :key="a.grupo.id" class="item-card" size="small" :bordered="true" data-test="repasse-atrasado">
+            <div class="item-header">
+              <div>
+                <div class="item-titulo">
+                  {{ a.grupo.nome ?? 'Grupo' }}
+                  <router-link class="item-handle" v-if="a.grupo.username_slug" :to="{ name: 'grupo-publico', params: { slug: a.grupo.username_slug } }" target="_blank" :title="'Abrir a página pública de @' + a.grupo.username_slug">@{{ a.grupo.username_slug }}</router-link>
+                </div>
+                <div class="item-sub">
+                  {{ formatBRL(a.total_atrasado) }} atrasados a {{ a.favorecidos.length }} pessoa{{ a.favorecidos.length === 1 ? '' : 's' }}
+                  <span v-if="a.total > a.total_atrasado">({{ formatBRL(a.total) }} devidos no total)</span>
+                  · sem anunciar até pagar
+                  <span v-if="a.ultimo_aviso_em">· grupo avisado em {{ formatDate(a.ultimo_aviso_em) }}</span>
+                </div>
+              </div>
+              <n-tag type="error">{{ a.dias }} dias</n-tag>
+            </div>
+            <div class="atraso-favorecidos">
+              <div v-for="(f, i) in a.favorecidos" :key="f.pessoa_id ?? f.usuario_id ?? i" class="atraso-favorecido">
+                <span>
+                  {{ f.nome ?? 'Produtor' }}
+                  <n-tag v-if="f.sem_conta" size="tiny" round type="warning">sem conta</n-tag>
+                </span>
+                <span>{{ formatBRL(f.atrasado) }} há {{ f.dias }} dias<template v-if="f.total > f.atrasado"> · deve {{ formatBRL(f.total) }}</template></span>
+              </div>
+            </div>
+          </n-card>
+        </div>
+      </div>
+    </template>
+
     <template v-else-if="aba === 'denuncias'">
       <div class="container">
         <n-spin v-if="loadingDen" />
@@ -596,7 +635,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { api } from '../utils/api'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
@@ -659,6 +698,15 @@ interface Denuncia {
   action_taken: string | null
   review_nota?: string | null
 }
+/** Grupo há mais de um mês sem repassar o quinhão (GET /auth/moderacao/repasses-atrasados). */
+interface AtrasoGrupo {
+  grupo: { id: string; nome: string | null; username_slug?: string | null }
+  dias: number
+  total: number
+  total_atrasado: number
+  favorecidos: Array<{ pessoa_id: string | null; usuario_id: string | null; nome: string | null; sem_conta: boolean; total: number; atrasado: number; dias: number }>
+  ultimo_aviso_em: string | null
+}
 interface Suspenso {
   usuario: UserRef
   suspenso_em: string | null
@@ -670,7 +718,12 @@ const message = useMessage()
 const router = useRouter()
 
 // Top-level tab — which moderation queue.
-const aba = ref<'vendedores' | 'identidades' | 'grupos' | 'autorizacoes' | 'denuncias' | 'usuarios'>('vendedores')
+type Aba = 'vendedores' | 'identidades' | 'grupos' | 'autorizacoes' | 'denuncias' | 'usuarios' | 'repasses'
+const ABAS: Aba[] = ['vendedores', 'identidades', 'grupos', 'autorizacoes', 'denuncias', 'usuarios', 'repasses']
+const route = useRoute()
+// `?aba=` abre a fila certa a partir de uma notificação (ex.: repasse atrasado).
+const abaInicial = ABAS.find((a) => a === String(route.query.aba ?? '')) ?? 'vendedores'
+const aba = ref<Aba>(abaInicial)
 // Bottom-bar mode — Aprovar (pending queue) vs. Ver histórico (decided rows).
 const modo = ref<'pendente' | 'historico'>('pendente')
 
@@ -678,6 +731,12 @@ const autorizacoes = ref<Autorizacao[]>([])
 const vendedores = ref<VendedorAutorizacao[]>([])
 const gruposAut = ref<GrupoAutorizacao[]>([])
 const denuncias = ref<Denuncia[]>([])
+const atrasos = ref<AtrasoGrupo[]>([])
+const loadingAtrasos = ref(false)
+const repassesTabLabel = computed(() => `Repasses (${atrasos.value.length})`)
+function formatBRL(v: number): string {
+  return (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+}
 const denunciasUsuarios = ref<Denuncia[]>([])
 const suspensos = ref<Suspenso[]>([])
 const loadingDenUsu = ref(false)
@@ -895,6 +954,16 @@ async function loadDenuncias() {
     else message.error('Falha ao carregar denúncias')
   } catch { message.error('Erro de conexão') }
   finally { loadingDen.value = false }
+}
+
+async function loadAtrasos() {
+  loadingAtrasos.value = true
+  try {
+    const r = await api.get('/auth/moderacao/repasses-atrasados')
+    if (r.ok) atrasos.value = await r.json()
+    else message.error('Falha ao carregar repasses atrasados')
+  } catch { message.error('Erro de conexão') }
+  finally { loadingAtrasos.value = false }
 }
 
 async function loadDenunciasUsuarios() {
@@ -1184,6 +1253,7 @@ onMounted(() => {
   loadAutorizacoes()
   loadDenuncias()
   loadDenunciasUsuarios()
+  loadAtrasos()
 })
 
 // Phone/browser Back closes these modals instead of navigating away.
@@ -1298,6 +1368,21 @@ $tablet: 640px
   &:hover, &:focus-visible
     color: #8fd0f2
     text-decoration: underline
+
+// Fila de repasses atrasados: uma linha por pessoa a quem o grupo deve.
+.atraso-favorecidos
+  display: flex
+  flex-direction: column
+  gap: 4px
+  margin-top: 6px
+  font-size: 0.85rem
+
+.atraso-favorecido
+  display: flex
+  justify-content: space-between
+  gap: 12px
+  padding: 3px 0
+  border-top: 1px solid rgba(255, 255, 255, 0.08)
 
 .item-sub
   font-size: 0.78rem

@@ -279,7 +279,22 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   aceita pessoa do grupo do header (`GrupoPessoaService.resolverResponsavel`);
   fora da lente, valor no body é `ValidationError`. Troca em planta/produto:
   `PUT …/responsavel`, pela lente do grupo dono, `producao / gerenciar`.
-  Anúncio sem valor no body herda o responsável da produção vinculada.
+  Anúncio sem valor no body herda o responsável da produção vinculada
+  (D44: com várias atividades vinculadas, vale a primeira, na ordem
+  escolhida, que tenha dona).
+- **Histórico do responsável do anúncio** (2026-09-06,
+  `produto_venda_responsavel_historico`): todo anúncio criado sob a lente
+  abre a trilha (origem `criacao` se veio do formulário, `herdado` se veio
+  da produção vinculada ou ficou "do grupo"); cada troca na edição grava
+  `edicao` (inclusive voltar a `NULL` = do grupo). A linha guarda a pessoa,
+  o **nome na época**, quem registrou e quando — o quinhão de uma venda
+  antiga precisa de prova de quem era a dona do anúncio. Eventos
+  `responsavel_definido` / `responsavel_herdado` / `responsavel_alterado`
+  também entram no histórico geral do anúncio. Leitura:
+  `GET /auth/produtos/:id/responsavel-historico`, mesma porta do histórico
+  (quem publicou, ou lente com `produtos / visualizar` no grupo do anúncio);
+  aparece no modal de edição do anúncio, sob o seletor "De quem é". O
+  seletor existe também nos modais "Anunciar produto" e "Vincular produção".
 - **Quinhão por pessoa:** `computeSplit` congela em `splits.produtores[]`
   `pessoa_id` + `nome` + chave da pessoa (a própria, senão a da conta
   vinculada); o `id` (conta) é o da conta VINCULADA à pessoa — nunca quem
@@ -295,14 +310,63 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   comprovante anexado pela gestora é o registro. `meus`, `confirmar`,
   `rejeitar` e os arquivos valem para a conta do lote OU a conta vinculada à
   pessoa. Entrega continua por conta (quem entregou fez login).
+- **Pago = confirmado por quem recebeu (2026-09-07):** em "Repasses por
+  pessoa" o ledger (`repassado`) se abre em `confirmado` (o favorecido
+  confirmou o lote — o feedback de quem viu o dinheiro na conta) e
+  `aguardando_confirmacao` (Pix registrado pela gestora, sem confirmação;
+  pessoa sem conta fica aqui para sempre — vale o comprovante). Cada linha
+  traz `atraso_dias` / `atrasado`.
+- **Atraso de repasse (> 30 dias, `ATRASO_DIAS`):** quinhão LIBERADO (janela
+  do CDC vencida) e sem repasse há mais de um mês. `GET
+  /grupos/:id/repasses/atraso` (financeiro/visualizar) → faixa vermelha na
+  tela, com `total_atrasado` (a parcela vencida, o mínimo que destrava) e
+  `total` (tudo o que se deve a quem está em atraso). Relógio diário às 9h
+  (`RepasseLembreteService`) → `alertarRepassesAtrasados`: notificação
+  `repasse_atrasado` (push) a quem gerencia o financeiro + criador do grupo, e
+  `repasse_atraso_moderacao` a todo grant de plataforma `moderacao/gerenciar`
+  (aba **Repasses** do /moderacao, `GET /auth/moderacao/repasses-atrasados`).
+  Dedupe por grupo a cada 6 dias. **A obrigação:** enquanto houver atraso,
+  `ProdutoVendaService.create` pelo grupo é recusado
+  (`exigirSemAtraso`) — anúncios no ar e vendas em andamento seguem; pagar
+  a parcela vencida destrava na hora. O lembrete de sexta continua sendo só
+  ritmo; a trava só existe depois do mês.
 - **Minhas finanças (lente):** "meus" anúncios = os de que sou responsável
   (pessoa vinculada à minha conta) OU, sem responsável, os que eu publiquei.
 - **Horas trabalhadas ficam na lente pessoal:** sob a lente do grupo a API
   recusa `addHoras` e ignora `horas` na criação de atividade; o resumo do
   grupo sai sem horas e o front esconde toda superfície de horas.
+- **Quadro de membros é a casa da pessoa sem conta (2026-09-06):** o
+  cartão dela em Configurações do grupo mostra a chave Pix (editável em
+  linha, só para `canManage` ou `financeiro / visualizar`), o botão
+  "vincular conta" e a lixeira; o painel "Pessoas sem conta" ficou só com o
+  formulário de cadastro. Toda troca de chave (inclusive a primeira e a
+  remoção) vira linha em `grupo_pessoa_pix_historico` com quem registrou e
+  quando — `GET /grupos/:id/pessoas/:pessoaId/pix-historico` (mesma regra
+  de quem vê a chave; consultável mesmo depois de a pessoa ser removida).
+- **Excluir a pessoa exclui os anúncios em nome dela (2026-09-06):**
+  `DELETE …/pessoas/:pessoaId` marca `produto_venda.excluido_em/_por/
+  _motivo = pessoa_removida` (+ `ativo = false` + evento `excluido`) em todo
+  anúncio do grupo de que ela é responsável. Excluído ≠ pausado: some da
+  prateleira (`listMine`), da fila de aprovação e de tudo que já filtrava
+  `ativo`; a linha fica, com a responsável gravada, e
+  `GET /grupos/:id/anuncios-excluidos` (`canManage`) lista para auditoria —
+  botão "Anúncios excluídos" no quadro de membros. Não há "restaurar" por
+  aqui, de propósito: o anúncio era da pessoa que saiu. Plantas e produtos
+  artesanais dela ficam "do grupo", como antes.
+- **Excluir pelo Mercado é o mesmo carimbo (2026-09-07):** `DELETE
+  /produtos/:id` (`produtos / gerenciar`) grava `excluido_em/_por/_motivo =
+  removido` + `ativo = false` + evento `excluido` — antes só pausava. A
+  lixeira de Meus/Nossos anúncios é `GET /produtos/excluidos` (mesma lente e
+  grant de leitura de `/meus`; na lente do grupo lista os do grupo, aprovados
+  ou não) — botão "🗑 Anúncios excluídos" abaixo da grade, como em Minhas
+  plantas. `POST /produtos/:id/restaurar` (`gerenciar`) limpa o carimbo e o
+  anúncio volta PAUSADO (quem recupera decide quando reativa); se a
+  responsável tinha sido removida do grupo, volta "do grupo" (linha no
+  histórico do responsável). Evento `restaurado` no histórico do anúncio.
 - **Fora, de propósito:** pessoas sem conta não contam no plano (D40) e não
   vão para a página pública; nome/Pix de pessoa sem conta entram no
-  mapeamento LGPD de 2027 (dado mínimo; a gestora responde por ele).
+  mapeamento LGPD de 2027 (dado mínimo; a gestora responde por ele — e o
+  histórico de chaves Pix é dado a mais nesse mapeamento).
 
 ## Aplicar no banco vivo (pendente em staging/produção)
 

@@ -561,8 +561,8 @@ async function onFileSelected(e: Event) {
   const target = e.target as HTMLInputElement
   const file = target.files?.[0]
   if (!file) return
-  if (file.size > 3 * 1024 * 1024) {
-    message.error('Imagem muito grande (máximo 3MB)')
+  if (file.size > 10 * 1024 * 1024) {
+    message.error('Imagem muito grande (máximo 10MB)')
     target.value = ''
     return
   }
@@ -739,8 +739,8 @@ function onPlantioFileSelected(e: Event) {
   for (let i = 0; i < picked.length; i++) {
     const f = picked[i]
     if (!f) continue
-    if (f.size > 3 * 1024 * 1024) {
-      message.warning(`"${f.name}" foi ignorada (máximo 3MB)`)
+    if (f.size > 10 * 1024 * 1024) {
+      message.warning(`"${f.name}" foi ignorada (máximo 10MB)`)
       continue
     }
     plantioFiles.value.push(f)

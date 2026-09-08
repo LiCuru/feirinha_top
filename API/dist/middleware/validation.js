@@ -122,8 +122,8 @@ const validateImageFile = (file) => {
         return { isValid: false, errors };
     }
     // Validate file size
-    if (file.size > 3 * 1024 * 1024) {
-        errors.push('Arquivo muito grande. Tamanho máximo: 3MB');
+    if (file.size > 10 * 1024 * 1024) {
+        errors.push('Arquivo muito grande. Tamanho máximo: 10MB');
     }
     if (file.size < 100) {
         errors.push('Arquivo muito pequeno ou corrompido');

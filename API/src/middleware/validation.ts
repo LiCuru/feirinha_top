@@ -137,8 +137,8 @@ export const validateImageFile = (file: any): { isValid: boolean; errors: string
     }
     
     // Validate file size
-    if (file.size > 3 * 1024 * 1024) {
-        errors.push('Arquivo muito grande. Tamanho máximo: 3MB');
+    if (file.size > 10 * 1024 * 1024) {
+        errors.push('Arquivo muito grande. Tamanho máximo: 10MB');
     }
     
     if (file.size < 100) {

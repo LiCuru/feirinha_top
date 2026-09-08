@@ -900,6 +900,8 @@ exports.createProdutoBody = joi_1.default.object({
     comprimento_cm: joi_1.default.number().integer().min(1).max(150).allow(null),
     imagem_ids: joi_1.default.array().items(joi_1.default.string().guid({ version: ['uuidv4'] })).max(10),
     // Optional provenance links to the seller's plantio/colheita/processamento.
+    // Proveniência N:N (2026-09-06): lista completa; `atividade_id` (um só) segue aceito por compatibilidade.
+    atividade_ids: joi_1.default.array().items(joi_1.default.string().guid({ version: ['uuidv4'] })).max(10).allow(null),
     atividade_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
     // D42: de quem é o anúncio (pessoa do grupo); ausente → herda da produção vinculada.
     responsavel_pessoa_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
@@ -932,6 +934,8 @@ exports.updateProdutoBody = joi_1.default.object({
         ativo: joi_1.default.boolean().optional().allow(null),
     })).max(50).optional(),
     // Provenance links — null clears, a uuid links (and publishes the record).
+    // Proveniência N:N (2026-09-06): lista completa; `atividade_id` (um só) segue aceito por compatibilidade.
+    atividade_ids: joi_1.default.array().items(joi_1.default.string().guid({ version: ['uuidv4'] })).max(10).allow(null),
     atividade_id: joi_1.default.string().guid({ version: ['uuidv4'] }).allow(null),
     responsavel_pessoa_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
 }).min(1);

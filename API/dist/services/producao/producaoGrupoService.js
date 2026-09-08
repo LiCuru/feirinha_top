@@ -63,7 +63,7 @@ class ProducaoGrupoService {
     static async mover(tipo, id, grupoId) {
         const ativIds = await this.atividadeIds(tipo, id);
         if (ativIds.length > 0) {
-            const anuncios = await prismaClient_1.prisma.produtoVenda.count({ where: { atividade_id: { in: ativIds } } });
+            const anuncios = await prismaClient_1.prisma.produtoVendaAtividade.count({ where: { atividade_id: { in: ativIds } } });
             if (anuncios > 0) {
                 throw new errorHandler_1.ValidationError(tipo === 'planta'
                     ? 'Há anúncio do Mercado apontando a produção desta planta como proveniência — desvincule antes de mover'

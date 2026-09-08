@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
-import { GrupoPessoaService } from '../../src/services/grupo/grupoPessoaService';
+import { GrupoPessoaService, MOTIVO_PESSOA_REMOVIDA } from '../../src/services/grupo/grupoPessoaService';
+import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 
 /**
  * Pessoas do grupo (D42): a gestora cadastra quem produz/vende pelo grupo
@@ -46,6 +47,7 @@ describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
 
     afterAll(async () => {
         const ids = [gestoraId, membroId, estranhoId, semGrupoId];
+        await prisma.produtoVenda.deleteMany({ where: { grupo_vendedor_id: { in: [grupoId, outroGrupoId] } } }).catch(() => {});
         await prisma.grupoPessoa.deleteMany({ where: { grupo_id: { in: [grupoId, outroGrupoId] } } }).catch(() => {});
         await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } }).catch(() => {});
         await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: { in: [grupoId, outroGrupoId] } } }).catch(() => {});
@@ -89,6 +91,10 @@ describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
         expect(cida!.email).toBe('');
         expect(cida!.grants).toEqual([]);
         expect(cida!.username_slug).toBeNull();
+        // Chave Pix só para quem gerencia/financeiro (2026-09-06): membro comum não a vê no quadro.
+        expect('pix_key' in cida!).toBe(false);
+        const rosterGestora = await GrupoMemberService.listMembers(gestoraId, grupoId);
+        expect(rosterGestora.find((m) => m.sem_conta)!.pix_key).toBe('cida@pix');
         const publicos = await (GrupoService as any).membrosPublicos(grupoId);
         expect(publicos.some((m: any) => m.nome === 'Dona Cida')).toBe(false);
     });
@@ -99,6 +105,16 @@ describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
         const up = await GrupoPessoaService.atualizar(grupoId, gestoraId, cida.id, { nome: 'Cida Silva', pix_key: '' });
         expect(up.nome).toBe('Cida Silva');
         expect(up.pix_key).toBeNull();
+        // Histórico da chave (2026-09-06): a primeira (no criar) e a remoção
+        // (pix_key NULL), com quem registrou; salvar a mesma chave não gera linha.
+        await GrupoPessoaService.atualizar(grupoId, gestoraId, cida.id, { pix_key: '' });
+        const hist = await GrupoPessoaService.pixHistorico(grupoId, gestoraId, cida.id);
+        expect(hist.map((h) => h.pix_key)).toEqual([null, 'cida@pix']);
+        expect(hist.every((h) => h.registrado_por?.id === gestoraId)).toBe(true);
+        expect(hist[0]!.registrado_em.getTime()).toBeGreaterThanOrEqual(hist[1]!.registrado_em.getTime());
+        // Membro sem financeiro não consulta o histórico; estranho tampouco.
+        await expect(GrupoPessoaService.pixHistorico(grupoId, membroId, cida.id)).rejects.toThrow(/histórico/);
+        await expect(GrupoPessoaService.pixHistorico(grupoId, estranhoId, cida.id)).rejects.toThrow();
         const daGestora = lista.find((p) => p.usuario_id === gestoraId)!;
         await expect(GrupoPessoaService.remover(grupoId, gestoraId, daGestora.id)).rejects.toThrow(/conta vinculada/);
         // Pessoa de outro grupo não é alcançável por este.
@@ -135,9 +151,47 @@ describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
         await expect(GrupoPessoaService.resolverResponsavel(grupoId, undefined)).resolves.toBeNull();
         await expect(GrupoPessoaService.resolverResponsavel(null, cida.id)).rejects.toThrow(/lente do grupo/);
         await expect(GrupoPessoaService.resolverResponsavel(outroGrupoId, cida.id)).rejects.toThrow(/pessoa deste grupo/);
-        await GrupoPessoaService.remover(grupoId, gestoraId, cida.id);
+        // Dois anúncios do grupo: um de que Cida é responsável, outro do grupo.
+        const mk = async (titulo: string, responsavel: string | null) => (await prisma.produtoVenda.create({
+            data: {
+                grupo_vendedor_id: grupoId, usuario_vendedor_id: gestoraId, responsavel_pessoa_id: responsavel,
+                ativo: true, aprovado_por: gestoraId, aprovado_em: new Date(),
+                titulos: { create: { titulo, created_by: gestoraId } },
+            },
+            select: { id: true },
+        })).id;
+        const daCida = await mk('Queijo da Cida', cida.id);
+        const doGrupo = await mk('Mel do grupo', null);
+
+        const r = await GrupoPessoaService.remover(grupoId, gestoraId, cida.id);
+        expect(r.anuncios_excluidos).toBe(1);
         await expect(GrupoPessoaService.resolverResponsavel(grupoId, cida.id)).rejects.toThrow(/pessoa deste grupo/);
         expect((await GrupoPessoaService.listar(grupoId, gestoraId)).some((p) => p.id === cida.id)).toBe(false);
         expect(await GrupoPessoaService.pessoaIdsDoUsuario(grupoId, gestoraId)).toHaveLength(1);
+
+        // O anúncio dela saiu da prateleira (excluído, inativo); o do grupo ficou.
+        const prateleira = await ProdutoVendaService.listMine(gestoraId, grupoId);
+        expect(prateleira.map((p: any) => p.id)).toEqual([doGrupo]);
+        const linha = await prisma.produtoVenda.findUnique({ where: { id: daCida }, select: { ativo: true, excluido_em: true, excluido_por: true, excluido_motivo: true, responsavel_pessoa_id: true } });
+        expect(linha!.ativo).toBe(false);
+        expect(linha!.excluido_em).not.toBeNull();
+        expect(linha!.excluido_por).toBe(gestoraId);
+        expect(linha!.excluido_motivo).toBe(MOTIVO_PESSOA_REMOVIDA);
+        // A responsável fica gravada: é a auditoria.
+        expect(linha!.responsavel_pessoa_id).toBe(cida.id);
+
+        // Auditoria: só gerência lista; a pessoa removida aparece como removida.
+        const excluidos = await GrupoPessoaService.listarAnunciosExcluidos(grupoId, gestoraId);
+        expect(excluidos.map((a) => a.id)).toEqual([daCida]);
+        expect(excluidos[0]!.titulo).toBe('Queijo da Cida');
+        expect(excluidos[0]!.responsavel?.removida).toBe(true);
+        expect(excluidos[0]!.excluido_por?.id).toBe(gestoraId);
+        expect(excluidos[0]!.excluido_motivo).toBe(MOTIVO_PESSOA_REMOVIDA);
+        await expect(GrupoPessoaService.listarAnunciosExcluidos(grupoId, membroId)).rejects.toThrow();
+        // Evento no histórico do anúncio.
+        const ev = await prisma.produtoEvento.findFirst({ where: { produto_id: daCida, tipo: 'excluido' } });
+        expect(ev?.created_by).toBe(gestoraId);
+        // Remover de novo ninguém: histórico do Pix continua consultável (pessoa removida).
+        expect((await GrupoPessoaService.pixHistorico(grupoId, gestoraId, cida.id)).length).toBeGreaterThan(0);
     });
 });

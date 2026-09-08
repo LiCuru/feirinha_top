@@ -4,12 +4,13 @@
          under the TopMenu; tapping it returns to the top. -->
     <transition name="sticky-fade">
       <div
-        v-if="showStickyStrip && vendedor"
+        v-if="showStickyStrip"
         class="sticky-seller"
         :style="{ top: menuHeight + 'px' }"
         @click="scrollTop"
       >
-        <n-avatar v-if="vendedor.avatar_url" round :size="24" :src="vendedor.avatar_url" object-fit="cover" />
+        <n-avatar v-if="avatarUrl" round :size="24" :src="avatarUrl" object-fit="cover" />
+        <n-avatar v-else-if="perfilPrivado" round :size="24"><svg viewBox="0 0 24 24" style="width: 14px; height: 14px;"><path fill="currentColor" :d="LOCK_PATH" /></svg></n-avatar>
         <n-avatar v-else round :size="24">{{ initials }}</n-avatar>
         <span class="sticky-seller-nome">{{ nome }}</span>
       </div>
@@ -77,13 +78,21 @@
           (which would always show the initials).
         -->
         <n-avatar
-          v-if="vendedor?.avatar_url"
+          v-if="avatarUrl"
           round
           :size="48"
           class="seller-avatar"
-          :src="vendedor.avatar_url"
+          :src="avatarUrl"
           object-fit="cover"
         />
+        <!-- Perfil privado: a foto fica escondida; um cadeado no lugar. -->
+        <n-avatar
+          v-else-if="perfilPrivado"
+          round
+          :size="48"
+          class="seller-avatar"
+          title="Perfil privado"
+        ><svg viewBox="0 0 24 24" style="width: 24px; height: 24px;"><path fill="currentColor" :d="LOCK_PATH" /></svg></n-avatar>
         <n-avatar
           v-else
           round
@@ -242,9 +251,9 @@ interface Produto {
   imagens: ProdutoImg[]
   avaliacao_media: number | null
   avaliacao_count: number
-  // Provenance: the atividade (plantio/colheita/fabricação) this product came from.
-  atividade_id: string | null
-  atividade: AtividadeRef | null
+  // Provenance (N:N): the atividades (plantio/colheita/fabricação) this product came from.
+  atividade_ids: string[]
+  atividades: AtividadeRef[]
 }
 interface AtividadeRef { id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null; especie_nome: string | null; imagem_url?: string | null }
 
@@ -270,6 +279,7 @@ async function conversar(produto: { vendedor?: { id: string } | null }) {
 // from the public by-slug endpoint). Logged-out visitors only see the storefront
 // when it's public.
 const perfilPublico = ref<boolean | null>(null)
+const perfil = ref<{ nome: string | null; avatar_url: string | null } | null>(null)
 const bio = ref<string | null>(null)
 // Owner check is synchronous (compares the route slug to the viewer's own slug
 // from /auth/me), matching TopMenu's `ehDonoDoPerfil`.
@@ -359,9 +369,23 @@ function scrollTop() {
   else window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-const nome = computed(() => vendedor.value?.nome ?? slug.value)
+// Identidade do cabeçalho. O endpoint por slug devolve nome + avatar só
+// quando o perfil é público; privado → o @ fica, o nome vira "Perfil Privado"
+// e a foto some (o dono continua vendo a própria identidade, via /auth/me).
+const perfilPrivado = computed(() => perfilPublico.value === false && !isOwner.value)
+const nome = computed(() => {
+  if (perfilPrivado.value) return 'Perfil Privado'
+  if (isOwner.value && authStore.user?.nome) return authStore.user.nome
+  return perfil.value?.nome ?? vendedor.value?.nome ?? slug.value
+})
+const avatarUrl = computed<string | null>(() => {
+  if (perfilPrivado.value) return null
+  if (isOwner.value && authStore.user?.avatar_url) return authStore.user.avatar_url
+  return perfil.value?.avatar_url ?? vendedor.value?.avatar_url ?? null
+})
+const LOCK_PATH = 'M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z'
 const initials = computed(() => {
-  const name = vendedor.value?.nome ?? slug.value ?? ''
+  const name = nome.value ?? ''
   if (!name) return '?'
   const parts = name.trim().split(/\s+/).filter(Boolean)
   const first  = parts[0]?.[0] ?? ''
@@ -396,6 +420,7 @@ async function loadProdutos() {
 // Public by-slug lookup → the profile's opt-in flag + id (to detect the owner).
 async function carregarPerfil() {
   perfilPublico.value = null
+  perfil.value = null
   bio.value = null
   grupos.value = []
   whatsapps.value = []
@@ -407,6 +432,7 @@ async function carregarPerfil() {
     if (r.ok) {
       const u = await r.json()
       perfilPublico.value = !!u.perfil_publico
+      perfil.value = { nome: u.nome ?? null, avatar_url: u.avatar_url ?? null }
       bio.value = u.bio ?? null
       grupos.value = Array.isArray(u.grupos) ? u.grupos : []
       whatsapps.value = Array.isArray(u.whatsapps) ? u.whatsapps : []

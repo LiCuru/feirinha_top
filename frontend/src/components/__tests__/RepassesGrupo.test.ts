@@ -33,19 +33,26 @@ const PEND_ENTREGA = {
     papel: 'entrega', pix_key: null, total: 5, compras: [{ compra_id: 'c2', valor: 5 }], copia_cola: null, qr_code_base64: null,
 }
 const POR_PESSOA = [
-    { favorecido: { pessoa_id: 'p-cida', usuario_id: null, nome: 'Dona Cida', username_slug: null, sem_conta: true }, vendido: 10, quinhao: 10, repassado: 0, pendente: 10, compras: 1 },
-    { favorecido: { pessoa_id: 'p-joana', usuario_id: 'u-joana', nome: 'Joana', username_slug: 'joana', sem_conta: false }, vendido: 20, quinhao: 20, repassado: 20, pendente: 0, compras: 1 },
+    { favorecido: { pessoa_id: 'p-cida', usuario_id: null, nome: 'Dona Cida', username_slug: null, sem_conta: true }, vendido: 10, quinhao: 10, repassado: 0, confirmado: 0, aguardando_confirmacao: 0, pendente: 10, compras: 1, atraso_dias: 3, atrasado: false },
+    // Joana: R$ 20 no ledger, mas só R$ 12 confirmados por ela — R$ 8 aguardam a confirmação.
+    { favorecido: { pessoa_id: 'p-joana', usuario_id: 'u-joana', nome: 'Joana', username_slug: 'joana', sem_conta: false }, vendido: 20, quinhao: 20, repassado: 20, confirmado: 12, aguardando_confirmacao: 8, pendente: 0, compras: 1, atraso_dias: 0, atrasado: false },
 ]
+const SEM_ATRASO = { atrasado: false, limite_dias: 30, dias: 3, total: 0, total_atrasado: 0, favorecidos: [] }
+const COM_ATRASO = {
+    atrasado: true, limite_dias: 30, dias: 41, total: 10, total_atrasado: 10,
+    favorecidos: [{ pessoa_id: 'p-cida', usuario_id: null, nome: 'Dona Cida', sem_conta: true, total: 10, atrasado: 10, dias: 41 }],
+}
 const LOTE_CIDA = {
     id: 'l1', grupo: { id: 'g1', nome: 'Associação' }, produtor: null, pessoa: { id: 'p-cida', nome: 'Dona Cida', sem_conta: true }, favorecido_nome: 'Dona Cida',
     valor: 10, pago_por: { id: 'u-maria', nome: 'Maria' }, pago_em: '2026-09-02T12:00:00.000Z', confirmado_em: null, papel: 'produtor', compras: [], comprovantes: [],
 }
 
-function mockApi(pendencias: unknown[] = [PEND_CIDA, PEND_JOANA, PEND_ENTREGA], lotes: unknown[] = [], porPessoa: unknown[] = POR_PESSOA) {
+function mockApi(pendencias: unknown[] = [PEND_CIDA, PEND_JOANA, PEND_ENTREGA], lotes: unknown[] = [], porPessoa: unknown[] = POR_PESSOA, atraso: unknown = SEM_ATRASO) {
     apiMock.get.mockImplementation(async (url: string) => {
         if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
         if (url.includes('/repasses/pendencias')) return ok(pendencias)
         if (url.includes('/repasses/por-pessoa')) return ok(porPessoa)
+        if (url.includes('/repasses/atraso')) return ok(atraso)
         if (url.endsWith('/repasses')) return ok(lotes)
         return ok([])
     })
@@ -94,6 +101,34 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         const cards = wrapper.findAll('[data-test="pendencia"]')
         expect(cards.length).toBe(3)
         expect(cards[0]!.text()).toContain('sem conta')
+        setGrupoContexto(null)
+    })
+
+    it('"Por pessoa" separa o que quem recebeu CONFIRMOU do que só a gestora registrou', async () => {
+        const { wrapper } = await mountRepasses()
+        const linhas = wrapper.findAll('[data-test="por-pessoa-linha"]')
+        const joana = linhas[1]!
+        expect(joana.find('[data-test="por-pessoa-confirmado"]').text()).toBe('R$ 12,00')
+        expect(joana.find('[data-test="por-pessoa-aguardando"]').text()).toBe('R$ 8,00')
+        expect(joana.find('[data-test="por-pessoa-atraso"]').exists()).toBe(false)
+        // Sem atraso, nada de faixa vermelha.
+        expect(wrapper.find('[data-test="repasse-atraso"]').exists()).toBe(false)
+        setGrupoContexto(null)
+    })
+
+    it('atraso (> 30 dias sem repassar o quinhão): faixa vermelha com quem espera e a trava de anunciar', async () => {
+        mockApi(undefined, undefined, [{ ...POR_PESSOA[0], atraso_dias: 41, atrasado: true }], COM_ATRASO)
+        setGrupoContexto(null)
+        setGrupoContexto({ id: 'g1', nome: 'Associação' })
+        const { wrapper } = await mountRepasses()
+        await nextTick()
+        expect(apiMock.get.mock.calls.some(([u]) => String(u) === '/auth/grupos/g1/repasses/atraso')).toBe(true)
+        const faixa = wrapper.find('[data-test="repasse-atraso"]')
+        expect(faixa.exists()).toBe(true)
+        expect(faixa.text()).toContain('41 dias')
+        expect(faixa.text()).toContain('Dona Cida')
+        expect(faixa.text()).toContain('não publica anúncio novo')
+        expect(wrapper.find('[data-test="por-pessoa-atraso"]').text()).toContain('41 dias')
         setGrupoContexto(null)
     })
 

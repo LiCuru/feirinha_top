@@ -4,8 +4,10 @@ import { mount, flushPromises } from '@vue/test-utils'
 import naive, { NMessageProvider } from 'naive-ui'
 import GrupoPessoasPainel from '../GrupoPessoasPainel.vue'
 
-// Pessoas sem conta (D42): a gestora cadastra pelo nome, remove e vincula
-// uma conta; a lista só mostra quem NÃO tem conta (quem tem está no quadro).
+// Pessoas sem conta (D42): a gestora cadastra pelo nome. Desde 2026-09-06 o
+// painel NÃO lista ninguém — quem já existe vive no quadro de membros de
+// AtualizarGrupo (com Pix, vincular e excluir); aqui ficam só o formulário
+// de entrada e o modal de vincular, aberto pelo quadro via abrirVincular.
 
 const { apiMock } = vi.hoisted(() => ({
     apiMock: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -13,10 +15,7 @@ const { apiMock } = vi.hoisted(() => ({
 vi.mock('../../utils/api', () => ({ api: apiMock }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
-const PESSOAS = [
-    { id: 'p-cida', nome: 'Dona Cida', sem_conta: true, usuario_id: null, usuario: null, pix_key: 'cida@pix' },
-    { id: 'p-maria', nome: 'Maria Gestora', sem_conta: false, usuario_id: 'u1', usuario: null, pix_key: null },
-]
+const CIDA = { id: 'p-cida', nome: 'Dona Cida' }
 
 const Host = defineComponent({
     components: { NMessageProvider, GrupoPessoasPainel },
@@ -31,31 +30,27 @@ function mountPainel(canManage = true) {
 describe('GrupoPessoasPainel', () => {
     beforeEach(() => {
         vi.clearAllMocks()
-        apiMock.get.mockImplementation(async (url: string) => (url === '/auth/grupos/g1/pessoas' ? ok(PESSOAS) : ok([])))
+        apiMock.get.mockResolvedValue(ok([]))
         apiMock.post.mockResolvedValue(ok({ pessoa: {} }))
-        apiMock.delete.mockResolvedValue(ok({ removed: true }))
     })
 
-    it('lista só as pessoas sem conta, com a tag e a chave Pix', async () => {
+    it('não lista pessoas nem busca nada ao montar — o quadro de membros é quem lista', async () => {
         const w = mountPainel()
         await flushPromises()
-        const linhas = w.findAll('[data-test="pessoa-sem-conta"]')
-        expect(linhas.length).toBe(1)
-        expect(linhas[0]!.text()).toContain('Dona Cida')
-        expect(linhas[0]!.text()).toContain('Sem conta')
-        expect(linhas[0]!.text()).toContain('cida@pix')
-        expect(w.text()).not.toContain('Maria Gestora')
+        expect(apiMock.get).not.toHaveBeenCalled()
+        expect(w.find('[data-test="pessoa-sem-conta"]').exists()).toBe(false)
+        expect(w.find('[data-test="pessoa-remover"]').exists()).toBe(false)
+        expect(w.find('[data-test="pessoa-nome"]').exists()).toBe(true)
     })
 
-    it('sem can_manage não há formulário nem ações', async () => {
+    it('sem can_manage não há formulário', async () => {
         const w = mountPainel(false)
         await flushPromises()
         expect(w.find('[data-test="pessoa-nome"]').exists()).toBe(false)
-        expect(w.find('[data-test="pessoa-remover"]').exists()).toBe(false)
-        expect(w.find('[data-test="pessoa-vincular"]').exists()).toBe(false)
+        expect(w.find('[data-test="pessoa-adicionar"]').exists()).toBe(false)
     })
 
-    it('adicionar POSTa nome (+ pix quando houver) e recarrega', async () => {
+    it('adicionar POSTa nome (+ pix quando houver) e avisa o quadro', async () => {
         const w = mountPainel()
         await flushPromises()
         const painel = w.findComponent(GrupoPessoasPainel)
@@ -64,7 +59,6 @@ describe('GrupoPessoasPainel', () => {
         vm.novo.pix_key = ''
         await vm.adicionar()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/grupos/g1/pessoas', { nome: 'Marlene' })
-        expect(apiMock.get).toHaveBeenCalledTimes(2)
         expect(painel.emitted('changed')).toBeTruthy()
         vm.novo.nome = 'Zefa'
         vm.novo.pix_key = 'zefa@pix'
@@ -72,17 +66,28 @@ describe('GrupoPessoasPainel', () => {
         expect(apiMock.post).toHaveBeenLastCalledWith('/auth/grupos/g1/pessoas', { nome: 'Zefa', pix_key: 'zefa@pix' })
     })
 
-    it('remover chama DELETE na pessoa; vincular POSTa o usuario_id escolhido', async () => {
+    it('abrirVincular (exposto ao quadro) abre o modal; confirmar POSTa o usuario_id escolhido', async () => {
         const w = mountPainel()
         await flushPromises()
         const painel = w.findComponent(GrupoPessoasPainel)
         const vm = painel.vm as any
-        await vm.remover(PESSOAS[0])
-        expect(apiMock.delete).toHaveBeenCalledWith('/auth/grupos/g1/pessoas/p-cida')
-        vm.abrirVincular(PESSOAS[0])
+        vm.abrirVincular(CIDA)
+        expect(vm.vincular.aberto).toBe(true)
+        expect(vm.vincular.pessoa).toEqual(CIDA)
+        // O autocomplete dispara @select e DEPOIS update:value com o rótulo
+        // inteiro; o segundo não pode apagar o id escolhido.
+        const label = 'Vilma (vilma@x.com)'
+        vm.vincular.opcoes = [{ label, value: label, userId: 'u-cida' }]
+        vm.onBuscaSelect(label)
+        vm.onBuscaInput(label)
+        expect(vm.vincular.usuarioId).toBe('u-cida')
+        // Editar o texto de novo solta a escolha.
+        vm.onBuscaInput('Vil')
+        expect(vm.vincular.usuarioId).toBeNull()
         vm.vincular.usuarioId = 'u-cida'
         await vm.confirmarVincular()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/grupos/g1/pessoas/p-cida/vincular', { usuario_id: 'u-cida' })
         expect(vm.vincular.aberto).toBe(false)
+        expect(painel.emitted('changed')).toBeTruthy()
     })
 })

@@ -40,8 +40,8 @@ interface PublicProduto {
   entrega_local_disponivel?: boolean | null
   entrega_retirada_disponivel?: boolean | null
   entrega_local_confirmada?: boolean | null
-  atividade_id?: string | null
-  atividade?: AtividadeRef | null
+  atividade_ids?: string[]
+  atividades?: AtividadeRef[]
 }
 
 const emit = defineEmits<{ comprar: [id: string] }>()
@@ -80,8 +80,10 @@ const voltarAlvo: VoltarAlvo | null = (() => {
  */
 function slideInicialDe(p: PublicProduto): number {
   if (!voltarAlvo || voltarAlvo.id !== p.id || !voltarAlvo.kind) return 0
-  if (!p.atividade || p.atividade.tipo !== voltarAlvo.kind) return 0
-  return p.imagens?.length ?? 0
+  // N:N: o slide é o da atividade tocada (mesma ordem do ProdutoCard: fotos, depois cada vínculo).
+  const idx = (p.atividades ?? []).findIndex((a) => a.tipo === voltarAlvo!.kind)
+  if (idx < 0) return 0
+  return (p.imagens?.length ?? 0) + idx
 }
 
 // A lista carrega async e as fotos reflowam o layout ao decodificar, então

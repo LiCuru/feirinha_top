@@ -404,6 +404,33 @@ describe('ProdutoVendaService', () => {
         await ProdutoVendaService.remove(p.id, vendedor.id);
         expect((await ProdutoVendaService.getById(p.id)).ativo).toBe(false);
     });
+
+    it('excluir tira de Meus anúncios, aparece em "excluídos" e recuperar traz de volta PAUSADO', async () => {
+        const p = await novoProduto();
+        await ProdutoVendaService.remove(p.id, vendedor.id);
+        // Sumiu da prateleira, está na lixeira com quem/quando/por quê.
+        expect((await ProdutoVendaService.listMine(vendedor.id)).some((x: any) => x.id === p.id)).toBe(false);
+        const lixeira = await ProdutoVendaService.listExcluidos(vendedor.id);
+        const na = lixeira.find((x: any) => x.id === p.id);
+        expect(na).toBeTruthy();
+        expect(na!.excluido_motivo).toBe('removido');
+        expect(na!.excluido_por?.id).toBe(vendedor.id);
+        expect(na!.excluido_em).toBeTruthy();
+        // Excluir de novo é erro; só quem gerencia recupera.
+        await expect(ProdutoVendaService.remove(p.id, vendedor.id)).rejects.toThrow(/já está excluído/);
+        await expect(ProdutoVendaService.restaurar(p.id, comprador.id)).rejects.toThrow();
+        // Recuperar: volta para a lista, pausado, e some da lixeira.
+        const volta = await ProdutoVendaService.restaurar(p.id, vendedor.id);
+        expect(volta.ativo).toBe(false);
+        expect((await ProdutoVendaService.listMine(vendedor.id)).some((x: any) => x.id === p.id)).toBe(true);
+        expect((await ProdutoVendaService.listExcluidos(vendedor.id)).some((x: any) => x.id === p.id)).toBe(false);
+        await expect(ProdutoVendaService.restaurar(p.id, vendedor.id)).rejects.toThrow(/não está excluído/);
+        // Histórico do anúncio registra os dois passos.
+        const hist = await ProdutoVendaService.historico(vendedor.id, p.id, null);
+        const tipos = hist.map((e: any) => e.tipo);
+        expect(tipos).toContain('excluido');
+        expect(tipos).toContain('restaurado');
+    });
 });
 
 describe('Provenance link (atividade)', () => {
@@ -411,10 +438,10 @@ describe('Provenance link (atividade)', () => {
         const plantio: any = await AtividadeService.create(vendedor.id, {
             tipo: 'plantio', especie_nome_cientifico: 'Zea mays', data: '2026-01-10',
         });
-        const p = await novoProduto({ atividade_id: plantio.id } as any);
-        expect((p as any).atividade_id).toBe(plantio.id);
-        expect((p as any).atividade?.id).toBe(plantio.id);
-        expect((p as any).atividade?.tipo).toBe('plantio');
+        const p = await novoProduto({ atividade_ids: [plantio.id] } as any);
+        expect((p as any).atividade_ids).toEqual([plantio.id]);
+        expect((p as any).atividades?.[0]?.id).toBe(plantio.id);
+        expect((p as any).atividades?.[0]?.tipo).toBe('plantio');
         // Linking must make the record viewable to buyers (non-owners).
         const after = await prisma.atividade.findUnique({ where: { id: plantio.id }, select: { visibility: true } });
         expect(after?.visibility).toBe('public');
@@ -424,22 +451,58 @@ describe('Provenance link (atividade)', () => {
         const outro = await createUserWithPassword({ email: `outro-${randomUUID()}@example.com`, senha: 'Senha123!' });
         try {
             const alheio: any = await AtividadeService.create(outro.id, { tipo: 'plantio', especie_nome_cientifico: 'Phaseolus vulgaris' });
-            await expect(novoProduto({ atividade_id: alheio.id } as any)).rejects.toThrow();
+            await expect(novoProduto({ atividade_ids: [alheio.id] } as any)).rejects.toThrow();
         } finally {
             await prisma.usuario.deleteMany({ where: { id: outro.id } });
         }
     });
 
-    it('update links and then unlinks a colheita', async () => {
+    it('update links and then unlinks a colheita (legacy single `atividade_id` still accepted)', async () => {
         const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Cucurbita moschata' });
         const p = await novoProduto();
         await ProdutoVendaService.update(p.id, vendedor.id, { atividade_id: colheita.id } as any);
         let r: any = await ProdutoVendaService.getById(p.id);
-        expect(r.atividade_id).toBe(colheita.id);
-        expect(r.atividade?.rotulo).toBe('Colheita');
+        expect(r.atividade_ids).toEqual([colheita.id]);
+        expect(r.atividades?.[0]?.rotulo).toBe('Colheita');
         await ProdutoVendaService.update(p.id, vendedor.id, { atividade_id: null } as any);
         r = await ProdutoVendaService.getById(p.id);
-        expect(r.atividade_id).toBeNull();
+        expect(r.atividade_ids).toEqual([]);
+        expect(r.atividades).toEqual([]);
+    });
+
+    it('links more than one atividade (plantio + colheita + fabricação), diffs on update and logs each change', async () => {
+        const plantio: any = await AtividadeService.create(vendedor.id, { tipo: 'plantio', especie_nome_cientifico: 'Manihot esculenta', data: '2026-02-01' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', origem_id: plantio.id });
+        const fab: any = await AtividadeService.create(vendedor.id, { tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'farinha' });
+        const p: any = await novoProduto({ atividade_ids: [plantio.id, colheita.id] } as any);
+        expect(p.atividade_ids).toEqual([plantio.id, colheita.id]);
+        expect(p.atividades.map((a: any) => a.tipo)).toEqual(['plantio', 'colheita']);
+        // Both promoted to public.
+        const vis = await prisma.atividade.findMany({ where: { id: { in: [plantio.id, colheita.id] } }, select: { visibility: true } });
+        expect(vis.every((v) => v.visibility === 'public')).toBe(true);
+        // Rows carry who linked.
+        const rows = await prisma.produtoVendaAtividade.findMany({ where: { produto_id: p.id } });
+        expect(rows).toHaveLength(2);
+        expect(rows.every((r) => r.vinculado_por === vendedor.id)).toBe(true);
+
+        // Replace the set: drop plantio, keep colheita, add fabricação.
+        await ProdutoVendaService.update(p.id, vendedor.id, { atividade_ids: [colheita.id, fab.id] } as any);
+        const r: any = await ProdutoVendaService.getById(p.id);
+        expect(new Set(r.atividade_ids)).toEqual(new Set([colheita.id, fab.id]));
+        expect((await prisma.atividade.findUnique({ where: { id: fab.id }, select: { visibility: true } }))?.visibility).toBe('public');
+        // Same set again → nothing happens.
+        await ProdutoVendaService.update(p.id, vendedor.id, { atividade_ids: [fab.id, colheita.id] } as any);
+        expect(await prisma.produtoVendaAtividade.count({ where: { produto_id: p.id } })).toBe(2);
+        // Duplicates in the body collapse.
+        await ProdutoVendaService.update(p.id, vendedor.id, { atividade_ids: [fab.id, fab.id, colheita.id] } as any);
+        expect(await prisma.produtoVendaAtividade.count({ where: { produto_id: p.id } })).toBe(2);
+
+        const hist = await ProdutoVendaService.historico(vendedor.id, p.id, null);
+        const vinc = hist.filter((e) => e.tipo === 'producao_vinculada').map((e) => e.detalhe).sort();
+        const desv = hist.filter((e) => e.tipo === 'producao_desvinculada').map((e) => e.detalhe);
+        // 2 from creation (row stamps) + 1 from the update (fabricação).
+        expect(vinc).toEqual(['colheita', 'fabricacao', 'plantio']);
+        expect(desv).toEqual(['plantio']);
     });
 
     it('links a fabricação (with its origem chain) and exposes lote/taxa', async () => {
@@ -447,10 +510,10 @@ describe('Provenance link (atividade)', () => {
         const proc: any = await AtividadeService.create(vendedor.id, {
             tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
         });
-        const p: any = await novoProduto({ atividade_id: proc.id } as any);
-        expect(p.atividade?.rotulo).toBe('Fabricação (fermentacao)');
-        expect(Number(p.atividade?.taxa_germinacao)).toBe(95);
-        expect(p.atividade?.lote).toBe('L1');
+        const p: any = await novoProduto({ atividade_ids: [proc.id] } as any);
+        expect(p.atividades?.[0]?.rotulo).toBe('Fabricação (fermentacao)');
+        expect(Number(p.atividades?.[0]?.taxa_germinacao)).toBe(95);
+        expect(p.atividades?.[0]?.lote).toBe('L1');
         const after = await prisma.atividade.findUnique({ where: { id: proc.id }, select: { visibility: true, origem_id: true } });
         expect(after?.visibility).toBe('public');
         expect(after?.origem_id).toBe(colheita.id);

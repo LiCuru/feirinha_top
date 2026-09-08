@@ -54,7 +54,8 @@ export interface AtividadeFull extends AtividadeResumo {
   origem?: AtividadeRef | null
   planta?: { id: string; nome: string | null } | null
   produto_artesanal?: { id: string; nome: string } | null
-  especie?: { id: string; nome_cientifico: string | null } | null
+  especie?: { id: string; nome_cientifico: string | null; nomes_populares?: { nome_popular: string }[] } | null
+  variedade?: { id: string; nome: string | null } | null
   registros_horas?: RegistroHoras[]
 }
 interface ImagemShape {
@@ -128,7 +129,29 @@ const podeEditar = computed(() => props.editable && atividade.value?.is_owner !=
 const tipo = computed<AtividadeTipo>(() => atividade.value?.tipo ?? 'plantio')
 const rotulo = computed(() => atividade.value ? atividadeRotulo(atividade.value) : 'Atividade')
 const ehArtesanal = computed(() => !!atividade.value?.produto_artesanal_id)
-const paiLabel = computed(() => atividade.value?.planta?.nome ?? atividade.value?.produto_artesanal?.nome ?? null)
+/** Primeira letra maiúscula ("milho da horta" → "Milho da horta"). */
+const capitalizar = (s: string | null | undefined): string | null =>
+  s ? s.charAt(0).toLocaleUpperCase('pt-BR') + s.slice(1) : null
+
+// Subtítulo do cabeçalho: nome da planta + variedade ("Milho da horta · Sol da Manhã")
+// ou o nome do produto artesanal.
+const paiLabel = computed(() => {
+  const a = atividade.value
+  if (!a) return null
+  if (a.produto_artesanal?.nome) return capitalizar(a.produto_artesanal.nome)
+  return [capitalizar(a.planta?.nome), a.variedade?.nome].filter(Boolean).join(' · ') || null
+})
+// Título do compartilhamento: "Plantio — Milho Crioulo Sol da Manhã" (nome
+// popular da espécie + variedade; produto artesanal usa o nome do produto).
+const tituloCompartilhar = computed(() => {
+  const a = atividade.value
+  if (!a) return rotulo.value
+  const partes = ehArtesanal.value
+    ? [capitalizar(a.produto_artesanal?.nome)]
+    : [capitalizar(a.especie?.nomes_populares?.[0]?.nome_popular ?? a.planta?.nome), a.variedade?.nome]
+  const nome = partes.filter(Boolean).join(' ')
+  return nome ? `${rotulo.value} — ${nome}` : rotulo.value
+})
 const registrosHoras = computed(() => atividade.value?.registros_horas ?? [])
 const totalHoras = computed(() => registrosHoras.value.reduce((s, r) => s + Number(r.horas || 0), 0))
 
@@ -209,12 +232,14 @@ async function share() {
   const url = window.location.origin + router.resolve({
     name: 'atividade-detail', params: { atividadeId: atividade.value.id },
   }).href
+  const titulo = tituloCompartilhar.value
   if (canWebShare()) {
-    try { await navigator.share({ title: rotulo.value, url }); return }
+    try { await navigator.share({ title: titulo, text: titulo, url }); return }
     catch (err) { if ((err as Error)?.name === 'AbortError') return }
   }
-  if (await copyText(url)) message.success('Link copiado!')
-  else message.info(url, { duration: 10000 })
+  const texto = `${titulo}\n${url}`
+  if (await copyText(texto)) message.success('Link copiado!')
+  else message.info(texto, { duration: 10000 })
 }
 
 // ── Visibilidade ─────────────────────────────────────────────────────────────
@@ -633,14 +658,8 @@ const mostraTaxa = computed(() => {
     </n-empty>
 
     <n-space v-else vertical size="medium">
-      <!-- Compartilhar (esq.) + visibilidade (dir.) -->
+      <!-- Visibilidade (dir.) — o Compartilhar fica logo abaixo da foto. -->
       <div class="visibility-share-row">
-        <n-button text size="small" title="Compartilhar esta atividade" @click="share">
-          <template #icon>
-            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></n-icon>
-          </template>
-          Compartilhar
-        </n-button>
         <n-dropdown v-if="podeEditar" trigger="click" :options="visibilityMenuOptions" @select="(l: string) => changeVisibility(l as Visibility)">
           <n-button text size="small" :loading="visSaving" :title="VIS_LABELS[atividade.visibility]">
             <template #icon>
@@ -704,6 +723,16 @@ const mostraTaxa = computed(() => {
           {{ tipo === 'plantio' ? '🌱' : tipo === 'colheita' ? '🌾' : '🧪' }} Nenhuma foto ainda
         </div>
       </template>
+
+      <!-- Compartilhar — logo abaixo da foto, à direita. -->
+      <div class="share-row">
+        <n-button text size="small" title="Compartilhar esta atividade" @click="share">
+          <template #icon>
+            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg></n-icon>
+          </template>
+          Compartilhar
+        </n-button>
+      </div>
 
       <!-- + foto / + vídeo (dono) -->
       <template v-if="podeEditar">
@@ -981,32 +1010,43 @@ const mostraTaxa = computed(() => {
   @media (max-width: 640px)
     padding: 8px 10px
 
+// Cabeçalho centralizado: tipo da atividade e nome da planta/produto, ambos
+// como títulos em negrito.
 .modal-title-header
   display: flex
   flex-direction: column
-  align-items: flex-start
+  align-items: center
+  text-align: center
+  width: 100%
   gap: 2px
 
 .modal-title-text
-  font-size: 16px
-  font-weight: 600
+  font-size: 1.25rem
+  font-weight: 700
+  justify-content: center
 
 .modal-title-sub
-  font-size: 0.8rem
-  font-weight: 400
-  color: rgba(255, 255, 255, 0.55)
+  font-size: 1.1rem
+  font-weight: 700
+  color: rgba(255, 255, 255, 0.85)
 
 .modal-creator-chip
   display: flex
-  justify-content: flex-start
+  justify-content: center
   align-items: baseline
+  margin-top: 4px
 
 .visibility-share-row
   display: flex
-  justify-content: space-between
+  justify-content: flex-end
   align-items: center
   gap: 8px
   flex-wrap: wrap
+
+.share-row
+  display: flex
+  justify-content: flex-end
+  margin-top: -6px
 
 .visibility-creator-chip
   display: inline-flex

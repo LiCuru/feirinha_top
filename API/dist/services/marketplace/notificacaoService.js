@@ -26,6 +26,8 @@ const PUSH_TIPOS = new Set([
     'reembolso_comprovante', 'reembolso_confirmado', 'reembolso_contestado',
     'baixa_lembrete',
     'repasse_pago', 'repasse_comprovante', 'repasse_confirmado', 'repasse_comprovante_rejeitado',
+    // Atraso (> 1 mês sem repassar o quinhão): cobrança à gestora e aviso à moderação.
+    'repasse_atrasado', 'repasse_atraso_moderacao',
     'nova_mensagem',
 ]);
 /** Tipos cujo evento o Mercado explica num modal ao abrir o pedido (`&evento=`). */
@@ -44,6 +46,9 @@ const URL_POR_TIPO = {
     repasse_confirmado: () => '/repasses',
     repasse_comprovante_rejeitado: () => '/repasses',
     repasse_lembrete: () => '/repasses',
+    repasse_atrasado: () => '/repasses',
+    // Moderação: fila de grupos com repasse atrasado (aviso de plataforma, sem lente).
+    repasse_atraso_moderacao: () => '/moderacao?aba=repasses',
     // Lembretes sem pedido específico → Vendas feitas.
     nota_lembrete: () => '/mercado?aba=vendas',
     // Avaliação de um anúncio → a página do produto, onde as notas aparecem.

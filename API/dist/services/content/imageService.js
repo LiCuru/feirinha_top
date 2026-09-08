@@ -1,12 +1,25 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ImageService = void 0;
+exports.ImageService = exports.FOTO_JPEG_QUALIDADE = exports.FOTO_LADO_MAX_PX = void 0;
 // src/services/content/imageService.ts
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const spacesService_1 = require("../infra/spacesService");
 const moderationService_1 = require("./moderationService");
 const youtube_1 = require("../../utils/youtube");
+const sharp_1 = __importDefault(require("sharp"));
+/**
+ * Foto normalizada ANTES de guardar (2026-09-06, D45): lado maior 1600 px,
+ * JPEG qualidade 80, girada pelo EXIF, sem metadados, fundo branco onde havia
+ * transparência. É o que vai para o R2, para a moderação e para o banco
+ * (file_size/mime_type refletem a versão guardada). A redução no navegador
+ * continua existindo, mas como economia de banda — a regra de tamanho mora aqui.
+ */
+exports.FOTO_LADO_MAX_PX = 1600;
+exports.FOTO_JPEG_QUALIDADE = 80;
 // File signature validation - Magic numbers for image files
 const imageSignatures = {
     'image/jpeg': [
@@ -59,6 +72,28 @@ class ImageService {
         return `img_${timestamp}_${randomNumber}_${randomString}${fileExtension}`;
     }
     /**
+     * Normaliza uma foto para o formato guardado (ver FOTO_LADO_MAX_PX /
+     * FOTO_JPEG_QUALIDADE). Imagem menor que o teto não é ampliada, mas ainda
+     * é reencodada em JPEG 80 — o custo é um único formato no acervo. Arquivo
+     * que o decodificador não lê (corrompido, ou "imagem" que não é imagem)
+     * vira ValidationError em vez de 500.
+     */
+    static async normalizarFoto(buffer) {
+        try {
+            const out = await (0, sharp_1.default)(buffer, { failOn: 'none', animated: false })
+                .rotate()
+                .resize({ width: exports.FOTO_LADO_MAX_PX, height: exports.FOTO_LADO_MAX_PX, fit: 'inside', withoutEnlargement: true })
+                .flatten({ background: '#ffffff' })
+                .jpeg({ quality: exports.FOTO_JPEG_QUALIDADE, mozjpeg: true })
+                .toBuffer({ resolveWithObject: true });
+            return { buffer: out.data, width: out.info.width, height: out.info.height };
+        }
+        catch (e) {
+            console.warn('[ImageService] Falha ao normalizar imagem:', e.message);
+            throw new errorHandler_1.ValidationError('Não foi possível ler a imagem enviada. Envie uma foto em JPEG, PNG, GIF ou WebP.');
+        }
+    }
+    /**
      * Create/upload an image to DigitalOcean Spaces
      */
     static async createImage(data) {
@@ -83,22 +118,26 @@ class ImageService {
         //     'O arquivo enviado não corresponde ao tipo declarado. Possível tentativa de upload de arquivo malicioso.'
         //   );
         // }
+        // D45: normaliza antes de tudo — moderação e armazenamento veem a
+        // versão que fica (menos bytes para o SightEngine, um formato só no R2).
+        const foto = await this.normalizarFoto(file.buffer);
+        console.log(`[ImageService] Normalizada: ${file.size} B (${file.mimetype}) → ${foto.buffer.length} B (image/jpeg ${foto.width}x${foto.height})`);
         // Moderate image content using SightEngine
         console.log('[ImageService] Moderating image content...');
-        const moderationResult = await moderationService_1.ModerationService.moderateImage(file.buffer, file.mimetype);
+        const moderationResult = await moderationService_1.ModerationService.moderateImage(foto.buffer, 'image/jpeg');
         console.log('[ImageService] Moderation result:', moderationResult);
         // If moderation rejected the image, throw error
         if (!moderationResult.approved || moderationResult.flagged) {
             throw new errorHandler_1.ValidationError(`Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`);
         }
-        // Generate secure filename
-        const fileName = this.generateSecureFilename(file.originalname || 'image.jpg');
+        // Generate secure filename — sempre .jpg: é o que foi guardado.
+        const fileName = this.generateSecureFilename('foto.jpg');
         // Upload to DigitalOcean Spaces
         console.log('[ImageService] Uploading to DigitalOcean Spaces...');
         const spacesResult = await spacesService_1.SpacesService.uploadFile({
-            buffer: file.buffer,
+            buffer: foto.buffer,
             filename: fileName,
-            mimetype: file.mimetype,
+            mimetype: 'image/jpeg',
             isPublic: true,
             folder: 'imagens',
         });
@@ -110,8 +149,9 @@ class ImageService {
             data: {
                 imagem_url: imageUrl,
                 uploaded_by: userId,
-                file_size: file.size,
-                mime_type: file.mimetype,
+                // Da versão GUARDADA, não do arquivo que chegou.
+                file_size: foto.buffer.length,
+                mime_type: 'image/jpeg',
                 ai_confidence: moderationResult.confidence,
             }
         });

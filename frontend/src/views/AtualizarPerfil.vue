@@ -1350,8 +1350,8 @@ const avatarFileInput = ref<HTMLInputElement | null>(null)
 // The header's pencil owns the file picker now; picking the file is still
 // the save action (upload + `/auth/profile/avatar` PUT kick off immediately).
 function onTrocarAvatar(file: File) {
-  if (file.size > 3 * 1024 * 1024) {
-    message.error('Imagem muito grande (máximo 3MB)')
+  if (file.size > 10 * 1024 * 1024) {
+    message.error('Imagem muito grande (máximo 10MB)')
     return
   }
   avatarFile.value = file

@@ -1488,10 +1488,14 @@ export class GastoService {
             };
             const prods = await prisma.produtoVenda.findMany({
                 where: { id: { in: postIds } },
-                select: { id: true, atividade: atividadeSel },
+                select: { id: true, atividades: { orderBy: { vinculado_em: 'asc' as const }, select: { atividade: atividadeSel } } },
             });
             for (const p of prods) {
-                const src = p.atividade ?? null;
+                // Proveniência N:N: a espécie vem da primeira atividade que a
+                // tenha (a fabricação de produto artesanal não tem); sem
+                // nenhuma com espécie, vale a primeira vinculada.
+                const ats = p.atividades.map((v) => v.atividade);
+                const src = ats.find((a) => a.especie_id) ?? ats[0] ?? null;
                 prodEspecie.set(p.id, {
                     especie_id: src?.especie_id ?? null,
                     nome: src?.especie?.nome_cientifico ?? null,
@@ -1940,9 +1944,9 @@ export class GastoService {
                 where: { id: { in: produtos.map((p) => p.post_id) } },
                 select: {
                     id: true,
-                    // Cadeia de proveniência: atividade → origem → origem da origem
-                    // (fabricação → colheita → plantio).
-                    atividade: { select: { id: true, grupo_id: true, origem: { select: { id: true, grupo_id: true, origem: { select: { id: true, grupo_id: true } } } } } },
+                    // Cadeia de proveniência, por atividade vinculada (N:N):
+                    // atividade → origem → origem da origem (fabricação → colheita → plantio).
+                    atividades: { select: { atividade: { select: { id: true, grupo_id: true, origem: { select: { id: true, grupo_id: true, origem: { select: { id: true, grupo_id: true } } } } } } } },
                     // Fotos do anúncio — o card do produto na face "minhas"
                     // é o produto à venda, então a foto é a dele.
                     imagens: {
@@ -1973,9 +1977,11 @@ export class GastoService {
                 alvoParaPosts.set(proc.id, lista);
             };
             for (const post of posts) {
-                addAlvo(post.atividade, post.id);
-                addAlvo(post.atividade?.origem, post.id);
-                addAlvo(post.atividade?.origem?.origem, post.id);
+                for (const { atividade } of post.atividades) {
+                    addAlvo(atividade, post.id);
+                    addAlvo(atividade.origem, post.id);
+                    addAlvo(atividade.origem?.origem, post.id);
+                }
             }
             if (alvoParaPosts.size) {
                 const gastosRows = await prisma.atividadeFinanceira.findMany({

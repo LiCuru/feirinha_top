@@ -15,6 +15,12 @@ const grupoRepasseService_1 = require("./grupoRepasseService");
  */
 const DIA_DO_LEMBRETE = 'sex'; // sexta-feira, em pt-BR abreviado
 const HORA_DO_LEMBRETE = 8;
+/**
+ * O ALERTA DE ATRASO (quinhão liberado há mais de um mês sem repasse) é
+ * diário, às 9h: moderação + quem cuida do dinheiro do grupo. O dedupe por
+ * grupo (6 dias) mora no serviço; aqui só o relógio.
+ */
+const HORA_DO_ALERTA_DE_ATRASO = 9;
 class RepasseLembreteService {
     constructor() {
         this.timer = null;
@@ -23,7 +29,7 @@ class RepasseLembreteService {
         if (this.timer)
             return;
         this.timer = setInterval(() => { void this.tick(); }, 3600000);
-        console.log('✅ Repasse reminder service running (Fridays at 08:00 America/Sao_Paulo)');
+        console.log('✅ Repasse reminder service running (Fridays at 08:00; overdue alert daily at 09:00 America/Sao_Paulo)');
     }
     stop() {
         if (this.timer)
@@ -34,6 +40,17 @@ class RepasseLembreteService {
         const agora = new Date();
         const hora = Number(new Intl.DateTimeFormat('pt-BR', { hour: 'numeric', hour12: false, timeZone: 'America/Sao_Paulo' })
             .format(agora));
+        if (hora === HORA_DO_ALERTA_DE_ATRASO) {
+            try {
+                const n = await grupoRepasseService_1.GrupoRepasseService.alertarRepassesAtrasados();
+                if (n > 0)
+                    console.log(`[RepasseLembrete] ${n} grupo(s) com repasse ATRASADO alertado(s)`);
+            }
+            catch (e) {
+                console.error('[RepasseLembrete] alerta de atraso falhou:', e);
+            }
+            return;
+        }
         if (hora !== HORA_DO_LEMBRETE)
             return;
         const diaSemana = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', timeZone: 'America/Sao_Paulo' })

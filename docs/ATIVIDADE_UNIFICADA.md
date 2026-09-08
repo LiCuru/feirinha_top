@@ -26,9 +26,11 @@ Filhas: `atividade_imagem`, `atividade_comentario`, `atividade_public`.
 
 FKs que apontavam para as três (`plantio_id/colheita_id/processamento_id`)
 viraram **uma** coluna `atividade_id`: `denuncia`, `gasto`,
-`atividade_financeira`, `produto_venda` (proveniência do anúncio — um vínculo
-só, o elo mais à jusante; a cadeia aparece por `origem`) e, novo,
-`trabalho_registro`.
+`atividade_financeira` e, novo, `trabalho_registro`. A proveniência do
+anúncio começou assim (`produto_venda.atividade_id`, um vínculo só) e virou
+N:N em 2026-09-06 (D44): tabela `produto_venda_atividade`, um anúncio pode
+apontar plantio + colheita + fabricação; dado antigo migra por
+`migracao_produto_venda_atividades.sql` antes do rebuild.
 
 Rótulos: `rotuloAtividade(tipo, subtipo)` em
 `API/src/services/atividade/atividadeRotulo.ts` → "Plantio", "Colheita",

@@ -30,7 +30,7 @@
         <n-button v-if="trocando && loc.temPin" text size="tiny" @click="trocando = false">cancelar</n-button>
       </div>
       <p class="convite-texto">
-        Entrega local e retirada no local dependem da região: cada vendedor
+        Entrega e retirada no local dependem da região: cada vendedor
         atende as cidades que declarou. Defina sua cidade para ver os produtos
         que realmente chegam até você.
       </p>

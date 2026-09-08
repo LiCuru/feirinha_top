@@ -45,9 +45,9 @@ export default defineComponent({
         const validateImageFile = (file: File): { isValid: boolean; errors: string[] } => {
             const errors: string[] = [];
             
-            // Check file size (3MB limit)
+            // Check file size (10MB limit — o servidor reduz a foto ao guardar)
             if (file.size > 3 * 1024 * 1024) {
-                errors.push('Arquivo muito grande. Tamanho máximo: 3MB');
+                errors.push('Arquivo muito grande. Tamanho máximo: 10MB');
             }
             
             // Check minimum file size

@@ -57,3 +57,19 @@ export const desvincularGrupoPessoa = async (req: Request, res: Response): Promi
         res.json({ message: 'Conta desvinculada da pessoa', pessoa });
     } catch (error) { handleServiceError(error, res); }
 };
+
+/** Histórico da chave Pix da pessoa (auditoria): quem registrou cada chave e quando. */
+export const listGrupoPessoaPixHistorico = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoPessoaService.pixHistorico(req.params.grupoId, req.user!.id, req.params.pessoaId));
+    } catch (error) { handleServiceError(error, res); }
+};
+
+/** Anúncios excluídos do grupo (auditoria) — ex.: os que caíram com uma pessoa removida. */
+export const listGrupoAnunciosExcluidos = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoPessoaService.listarAnunciosExcluidos(req.params.grupoId, req.user!.id));
+    } catch (error) { handleServiceError(error, res); }
+};

@@ -99,6 +99,26 @@ interface Periodo {
  */
 export type PapelRepasse = 'produtor' | 'entrega';
 
+/**
+ * A partir de quantos dias de quinhão liberado sem repasse o grupo está em
+ * ATRASO: um mês. Abaixo disso é ritmo (lembrete de sexta); acima, é dívida
+ * com quem produziu — alerta à moderação e trava de anunciar até pagar.
+ */
+export const ATRASO_DIAS = 30;
+
+const diasDesde = (d: Date | string | null | undefined): number =>
+    d ? Math.floor((Date.now() - new Date(d).getTime()) / (24 * 3600_000)) : 0;
+
+/** A liberação mais antiga entre as compras pendentes (é dela que se conta o atraso). */
+function maisAntiga(compras: PendenciaCompra[]): Date | null {
+    let m: Date | null = null;
+    for (const c of compras) {
+        const d = new Date(c.liberado_em);
+        if (!m || d < m) m = d;
+    }
+    return m;
+}
+
 export class GrupoRepasseService {
     private static async exigirGrant(grupoId: string, userId: string, acesso: 'visualizar' | 'gerenciar') {
         const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
@@ -342,14 +362,23 @@ export class GrupoRepasseService {
             select: {
                 id: true, usuario_vendedor_id: true,
                 pagamento: { select: { splits: true } },
-                repasses: { where: { papel: 'produtor' }, select: { usuario_id: true, pessoa_id: true, valor: true } },
+                repasses: {
+                    where: { papel: 'produtor' },
+                    select: { usuario_id: true, pessoa_id: true, valor: true, lote: { select: { confirmado_em: true } } },
+                },
             },
         });
         const pendentes = await this.coletarPendencias(grupoId, periodo);
-        type Linha = Favorecido & { vendido: number; quinhao: number; repassado: number; pendente: number; compras: number };
+        type Linha = Favorecido & {
+            vendido: number; quinhao: number; repassado: number; confirmado: number; aguardando_confirmacao: number;
+            pendente: number; compras: number; mais_antiga_liberada_em: Date | null;
+        };
         const linhas = new Map<string, Linha>();
         const linha = (f: Favorecido) => {
-            const l = linhas.get(f.key) ?? { ...f, vendido: 0, quinhao: 0, repassado: 0, pendente: 0, compras: 0 };
+            const l = linhas.get(f.key) ?? {
+                ...f, vendido: 0, quinhao: 0, repassado: 0, confirmado: 0, aguardando_confirmacao: 0,
+                pendente: 0, compras: 0, mais_antiga_liberada_em: null,
+            };
             linhas.set(f.key, l);
             return l;
         };
@@ -363,12 +392,26 @@ export class GrupoRepasseService {
                 l.vendido += Number(p.subtotal ?? 0);
                 l.quinhao += Number(p.amount ?? 0);
                 l.compras += 1;
-                l.repassado += c.repasses
-                    .filter((r) => (f.pessoa_id ? r.pessoa_id === f.pessoa_id : (r.pessoa_id === null && r.usuario_id === f.usuario_id)))
-                    .reduce((s, r) => s + (decToNum(r.valor) ?? 0), 0);
+                // "Pago" só vira PAGO quando quem recebeu diz que recebeu: a
+                // linha do ledger nasce no ato do Pix da gestora, mas o que
+                // conta como quitado é a confirmação do favorecido no lote
+                // (feedback de quem vê o dinheiro na própria conta). Sem
+                // confirmação, o valor fica em "aguardando confirmação".
+                for (const r of c.repasses) {
+                    const dele = f.pessoa_id ? r.pessoa_id === f.pessoa_id : (r.pessoa_id === null && r.usuario_id === f.usuario_id);
+                    if (!dele) continue;
+                    const v = decToNum(r.valor) ?? 0;
+                    l.repassado += v;
+                    if (r.lote?.confirmado_em) l.confirmado += v;
+                    else l.aguardando_confirmacao += v;
+                }
             }
         }
-        for (const p of pendentes.values()) linha(p).pendente += p.total;
+        for (const p of pendentes.values()) {
+            const l = linha(p);
+            l.pendente += p.total;
+            l.mais_antiga_liberada_em = maisAntiga(p.compras);
+        }
         const [perfis, pessoas] = await Promise.all([
             fetchUserProfiles([...linhas.values()].map((l) => l.usuario_id).filter((x): x is string => !!x)),
             this.pessoasPorId([...linhas.values()].map((l) => l.pessoa_id).filter((x): x is string => !!x)),
@@ -388,12 +431,217 @@ export class GrupoRepasseService {
                     },
                     vendido: r2(l.vendido),
                     quinhao: r2(l.quinhao),
+                    // Ledger (Pix registrado pela gestora) = confirmado + aguardando.
                     repassado: r2(l.repassado),
+                    // Pago DE VERDADE: o favorecido confirmou no lote. Pessoa sem
+                    // conta não tem como confirmar — fica em aguardando, e a tela
+                    // avisa que ali a única prova é o comprovante.
+                    confirmado: r2(l.confirmado),
+                    aguardando_confirmacao: r2(l.aguardando_confirmacao),
                     pendente: r2(l.pendente),
                     compras: l.compras,
+                    mais_antiga_liberada_em: l.mais_antiga_liberada_em,
+                    atraso_dias: diasDesde(l.mais_antiga_liberada_em),
+                    atrasado: diasDesde(l.mais_antiga_liberada_em) > ATRASO_DIAS,
                 };
             })
             .sort((a, b) => b.vendido - a.vendido);
+    }
+
+    /**
+     * Atraso de repasse do grupo: quinhão LIBERADO (janela do CDC vencida) e
+     * ainda sem repasse há mais de ATRASO_DIAS. É o que o lembrete semanal
+     * não cobre: ele dá ritmo; isto marca o ponto em que "ainda não paguei"
+     * vira dívida com o membro. Sem período — atraso é sobre tudo o que se
+     * deve, não sobre um recorte.
+     */
+    static async atrasoDoGrupo(grupoId: string) {
+        const porFavorecido = await this.coletarPendencias(grupoId);
+        const corte = new Date(Date.now() - ATRASO_DIAS * 24 * 3600_000);
+        const linhas = [...porFavorecido.values()]
+            .map((e) => ({
+                f: e,
+                total: e.total,
+                // Só a parcela liberada há mais de ATRASO_DIAS está em atraso; o
+                // resto ainda é ritmo. O grupo precisa pagar ao menos esta para
+                // destravar — e deve o total.
+                atrasado: e.compras.filter((c) => new Date(c.liberado_em) < corte).reduce((s, c) => s + c.valor, 0),
+                mais_antiga: maisAntiga(e.compras),
+            }))
+            .filter((x) => x.atrasado > 0);
+        const [perfis, pessoas] = await Promise.all([
+            fetchUserProfiles(linhas.map((x) => x.f.usuario_id).filter((x): x is string => !!x)),
+            this.pessoasPorId(linhas.map((x) => x.f.pessoa_id).filter((x): x is string => !!x)),
+        ]);
+        const favorecidos = linhas
+            .map(({ f, total, atrasado, mais_antiga }) => {
+                const pessoa = f.pessoa_id ? pessoas.get(f.pessoa_id) ?? null : null;
+                const perfil = f.usuario_id ? perfis.get(f.usuario_id) ?? null : null;
+                return {
+                    pessoa_id: f.pessoa_id,
+                    usuario_id: f.usuario_id,
+                    nome: pessoa?.nome ?? perfil?.nome ?? f.nome ?? null,
+                    sem_conta: !!f.pessoa_id && !f.usuario_id,
+                    /** Tudo o que o grupo deve a esta pessoa (liberado, sem repasse). */
+                    total: Math.round(total * 100) / 100,
+                    /** A parcela liberada há mais de ATRASO_DIAS. */
+                    atrasado: Math.round(atrasado * 100) / 100,
+                    mais_antiga_liberada_em: mais_antiga,
+                    dias: diasDesde(mais_antiga),
+                };
+            })
+            .sort((a, b) => b.dias - a.dias);
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        return {
+            atrasado: favorecidos.length > 0,
+            limite_dias: ATRASO_DIAS,
+            dias: favorecidos[0]?.dias ?? 0,
+            /** Dívida total com quem está em atraso. */
+            total: r2(favorecidos.reduce((s, x) => s + x.total, 0)),
+            /** Só a parcela atrasada — o mínimo que destrava o grupo. */
+            total_atrasado: r2(favorecidos.reduce((s, x) => s + x.atrasado, 0)),
+            favorecidos,
+        };
+    }
+
+    /** Atraso do grupo para quem vê o financeiro (faixa vermelha na tela). */
+    static async atraso(grupoId: string, viewerId: string) {
+        await this.exigirGrant(grupoId, viewerId, 'visualizar');
+        return this.atrasoDoGrupo(grupoId);
+    }
+
+    /**
+     * A obrigação: grupo com quinhão atrasado não publica anúncio novo até
+     * pagar. Não mexe no que está no ar nem em venda em andamento (o
+     * comprador não paga pelo atraso da gestora); trava só o que o grupo
+     * ganharia de novo enquanto deve a quem já produziu.
+     */
+    static async exigirSemAtraso(grupoId: string): Promise<void> {
+        const a = await this.atrasoDoGrupo(grupoId);
+        if (!a.atrasado) return;
+        const n = a.favorecidos.length;
+        throw new ValidationError(
+            `Este grupo tem repasse atrasado há ${a.dias} dias: R$ ${a.total_atrasado.toFixed(2).replace('.', ',')} `
+            + `para ${n} pessoa${n > 1 ? 's' : ''} do grupo (R$ ${a.total.toFixed(2).replace('.', ',')} devidos no total). `
+            + 'Pague em Repasses do grupo para voltar a anunciar. Os anúncios no ar continuam.',
+        );
+    }
+
+    /** Grupos com atraso — a fila da moderação. */
+    static async listarAtrasos() {
+        const candidatos = await prisma.compra.groupBy({
+            by: ['grupo_vendedor_id'],
+            where: {
+                grupo_vendedor_id: { not: null },
+                status: 'entregue',
+                liberacao_prevista: { not: null, lte: new Date(Date.now() - ATRASO_DIAS * 24 * 3600_000) },
+                pagamento: { pix_status: 'paid' },
+            },
+        });
+        const ids = candidatos.map((c) => c.grupo_vendedor_id).filter((x): x is string => !!x);
+        const atrasos = await Promise.all(ids.map(async (grupoId) => ({ grupoId, ...(await this.atrasoDoGrupo(grupoId)) })));
+        const comAtraso = atrasos.filter((a) => a.atrasado);
+        if (comAtraso.length === 0) return [];
+        const [grupos, ultimos] = await Promise.all([
+            fetchGrupoRefs(comAtraso.map((a) => a.grupoId)),
+            prisma.notificacao.findMany({
+                where: { tipo: 'repasse_atrasado', ref_id: { in: comAtraso.map((a) => a.grupoId) } },
+                orderBy: { created_at: 'desc' },
+                distinct: ['ref_id'],
+                select: { ref_id: true, created_at: true },
+            }),
+        ]);
+        const ultimoAviso = new Map(ultimos.map((u) => [u.ref_id, u.created_at]));
+        return comAtraso
+            .map((a) => ({
+                grupo: grupos.get(a.grupoId) ?? { id: a.grupoId, nome: null },
+                dias: a.dias,
+                total: a.total,
+                total_atrasado: a.total_atrasado,
+                favorecidos: a.favorecidos,
+                ultimo_aviso_em: ultimoAviso.get(a.grupoId) ?? null,
+            }))
+            .sort((a, b) => b.dias - a.dias);
+    }
+
+    /**
+     * Alerta diário de ATRASO — dois destinatários, dois pesos:
+     *  • moderação (grant moderacao/gerenciar): sabe que aquele grupo deve a
+     *    quem produziu há mais de um mês, e pode intervir;
+     *  • quem cuida do dinheiro do grupo (+ quem criou): recebe a cobrança
+     *    com o nome de quem espera e o aviso de que o grupo está sem
+     *    anunciar até pagar.
+     * Dedupe por grupo a cada 6 dias (o lembrete semanal já bate na sexta;
+     * este não precisa bater todo dia para obrigar — a trava faz isso).
+     * Devolve quantos grupos foram alertados.
+     */
+    static async alertarRepassesAtrasados(): Promise<number> {
+        const atrasos = await this.listarAtrasos();
+        if (atrasos.length === 0) return 0;
+        const moderadores = await this.moderadores();
+        let alertados = 0;
+        for (const a of atrasos) {
+            const grupoId = a.grupo.id;
+            const ja = await prisma.notificacao.findFirst({
+                where: { tipo: 'repasse_atrasado', ref_id: grupoId, created_at: { gte: new Date(Date.now() - 6 * 24 * 3600_000) } },
+                select: { id: true },
+            });
+            if (ja) continue;
+            const nome = a.grupo.nome ?? 'um grupo';
+            const brl = (n: number) => `R$ ${n.toFixed(2).replace('.', ',')}`;
+            const valor = brl(a.total_atrasado);
+            const noTotal = a.total > a.total_atrasado ? ` (${brl(a.total)} devidos no total)` : '';
+            const quantos = a.favorecidos.length;
+            const quem = a.favorecidos.slice(0, 3).map((f) => f.nome ?? 'produtor').join(', ') + (quantos > 3 ? ` e mais ${quantos - 3}` : '');
+
+            const [grupo, grants] = await Promise.all([
+                prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } }),
+                prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                    where: {
+                        grupo_id: grupoId, deleted_at: null, accepted_at: { not: null },
+                        funcionalidade: { funcionalidade: 'financeiro' }, acesso: { acesso: 'gerenciar' },
+                    },
+                    select: { usuario_id: true },
+                }),
+            ]);
+            const gestoras = new Set<string>(grants.map((g) => g.usuario_id));
+            if (grupo?.created_by) gestoras.add(grupo.created_by);
+            for (const alvo of gestoras) {
+                await NotificacaoService.emit({
+                    usuarioId: alvo,
+                    tipo: 'repasse_atrasado',
+                    titulo: 'Repasse atrasado — o grupo precisa pagar',
+                    corpo: `${nome} deve ${valor} a ${quem} há ${a.dias} dias (mais de ${ATRASO_DIAS})${noTotal}. `
+                        + 'Enquanto não pagar, o grupo não publica anúncio novo. Pague em Repasses do grupo — quem recebeu confirma por lá.',
+                    refTipo: 'grupo', refId: grupoId, grupoId,
+                });
+            }
+            for (const mod of moderadores) {
+                await NotificacaoService.emit({
+                    usuarioId: mod,
+                    tipo: 'repasse_atraso_moderacao',
+                    titulo: 'Grupo com repasse atrasado',
+                    corpo: `${nome} está há ${a.dias} dias sem repassar ${valor} do quinhão a ${quantos} pessoa${quantos > 1 ? 's' : ''} (${quem})${noTotal}. Veja em Moderação → Repasses.`,
+                    refTipo: 'grupo', refId: grupoId,
+                });
+            }
+            alertados++;
+        }
+        return alertados;
+    }
+
+    /** Contas com grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */
+    private static async moderadores(): Promise<string[]> {
+        const [f, a] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' }, select: { id: true } }),
+            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+        ]);
+        if (!f || !a) return [];
+        const rows = await prisma.usuarioFuncionalidadeAcesso.findMany({
+            where: { funcionalidade_id: f.id, acesso_id: a.id, deleted_at: null },
+            select: { usuario_id: true },
+        });
+        return [...new Set(rows.map((r) => r.usuario_id))];
     }
 
     /**

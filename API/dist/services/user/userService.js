@@ -67,12 +67,20 @@ class UserService {
                 created_at: true,
                 // Latest bio row (append-only history) for the public profile.
                 usuario_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
+                // Nome + avatar em exibição — o cabeçalho de /u/<slug> antes
+                // dependia do primeiro anúncio, e sumia sem anúncios.
+                usuario_nomes: userProfileSelect_1.userProfileSelect.usuario_nomes,
+                usuario_imagens: userProfileSelect_1.userProfileSelect.usuario_imagens,
             }
         });
         if (!usuario) {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         }
-        const { usuario_bios, ...rest } = usuario;
+        const { usuario_bios, usuario_nomes, usuario_imagens, ...rest } = usuario;
+        // Perfil privado: só o @ sai; nome e foto ficam para dentro.
+        const identidade = usuario.perfil_publico
+            ? (0, userProfileSelect_1.toUserProfile)({ ...usuario, usuario_nomes, usuario_imagens })
+            : null;
         // Every grupo this person belongs to, shown on their public profile.
         //
         // NOTE — this publishes MEMBERSHIP. Until now the list was derived only
@@ -193,6 +201,8 @@ class UserService {
             .map((ev) => ev.endereco);
         return {
             ...rest,
+            nome: identidade?.nome ?? null,
+            avatar_url: identidade?.avatar_url ?? null,
             bio: usuario_bios[0]?.bio ?? null,
             grupos,
             whatsapps,
@@ -908,7 +918,7 @@ class UserService {
             prismaClient_1.prisma.trabalhoRegistro.findMany({ where: mine, select: { horas: true, nota: true, data_trabalho: true, atividade_id: true, produto_artesanal_id: true, grupo_id: true, created_at: true } }),
             prismaClient_1.prisma.atividadeFinanceira.findMany({ where: { ...mine, grupo_id: null }, select: { id: true, tipo: true, nome: true, processo_rotulo: true, valor: true, quantidade: true, valor_unitario: true, descricao: true, data_atividade: true, atividade_id: true, atividade_avulsa_id: true, produto_artesanal_id: true, planta_ou_semente_id: true, created_at: true, deleted: true } }),
             prismaClient_1.prisma.atividadeAvulsa.findMany({ where: { ...mine, grupo_id: null }, select: { id: true, nome: true, created_at: true, deleted: true } }),
-            prismaClient_1.prisma.produtoVenda.findMany({ where: { usuario_vendedor_id: userId }, select: { id: true, especie_id: true, variedade_id: true, atividade_id: true, ativo: true, semente_crioula: true, is_doacao: true, enviavel_correios: true, perecivel: true, peso_gramas: true, created_at: true } }),
+            prismaClient_1.prisma.produtoVenda.findMany({ where: { usuario_vendedor_id: userId }, select: { id: true, especie_id: true, variedade_id: true, atividades: { select: { atividade_id: true } }, ativo: true, semente_crioula: true, is_doacao: true, enviavel_correios: true, perecivel: true, peso_gramas: true, created_at: true } }),
             prismaClient_1.prisma.compra.findMany({
                 where: { usuario_comprador_id: userId, grupo_comprador_id: null },
                 orderBy: { timestamp: 'asc' },

@@ -247,7 +247,10 @@ class GrupoMemberService {
         }
         // D42: pessoas sem conta entram no quadro para todo membro (governança
         // e produção são coletivas), sem e-mail nem perfil — não há conta.
-        const semConta = (await grupoPessoaService_1.GrupoPessoaService.listarSemConta(grupoId)).map((p) => ({
+        // A chave Pix acompanha a linha para quem gerencia ou vê o financeiro
+        // (mesma regra de GET …/pessoas): é dado de repasse, não de quadro.
+        const comPix = gerente || (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'));
+        const semConta = (await grupoPessoaService_1.GrupoPessoaService.listarSemConta(grupoId, { comPix })).map((p) => ({
             id: p.id,
             email: '',
             nome: p.nome,
@@ -258,6 +261,7 @@ class GrupoMemberService {
             pending: false,
             sem_conta: true,
             pessoa_id: p.id,
+            ...(comPix ? { pix_key: p.pix_key ?? null } : {}),
             grants: [],
         }));
         // Accepted members first (creator on top by construction), then invites.

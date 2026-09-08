@@ -255,6 +255,18 @@ Table grupo_pessoa [headercolor: #9B59B6, note: 'D42 (2026-09-03): pessoa que pr
   }
 }
 
+Table grupo_pessoa_pix_historico [headercolor: #9B59B6, note: '2026-09-06: trilha de auditoria da chave Pix de uma pessoa do grupo — cada troca (inclusive remoção, pix_key NULL), quem registrou e quando. A chave vigente segue em grupo_pessoa.pix_key.'] {
+  id uuid [pk]
+  pessoa_id uuid [not null, ref: > grupo_pessoa.id]
+  pix_key varchar(255) [note: 'NULL = chave removida nesta troca']
+  registrado_por uuid [ref: > usuario.id]
+  registrado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (pessoa_id, registrado_em) [name: 'idx_grupo_pessoa_pix_historico_pessoa']
+  }
+}
+
 Table grupo_ou_usuario_fornece [headercolor: #9B59B6, note: 'Quem fornece um anúncio (grupo ou usuário). Reformada 2026-08-30 para casar com o modelo Prisma.'] {
   id uuid [pk]
   grupo_fornecedor_id uuid [ref: > grupo.id]
@@ -712,7 +724,6 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   usuario_origem_id uuid [ref: > usuario.id]
   especie_id uuid [ref: > especie.id, note: 'Optional link to species']
   variedade_id uuid [ref: > variedade.id, note: 'Optional link to variety']
-  atividade_id uuid [ref: > atividade.id, note: 'Proveniência: a atividade (plantio/colheita/fabricação) de onde o produto veio. Vincular promove a public.']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured product']
   semente_crioula boolean [not null, default: false, note: 'Listing is a semente crioula (Lei 11.326/2006 family-farmer exemption; gated by usuario_sementes_autorizacao)']
@@ -729,12 +740,13 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
   reprovado_por uuid [ref: > usuario.id, note: 'Lens approval flow: who turned this group-branded listing down']
   reprovado_em timestamp(3) [note: 'When it was turned down; NOT NULL removes it from the approval queue']
   reprovado_motivo varchar(500) [note: 'Optional reason, sent as the body of the notificacao to whoever submitted the anuncio']
-  vinculado_por uuid [ref: > usuario.id, note: 'Who last linked produção (atividade) to this listing — feeds the producao_vinculada history event']
-  vinculado_em timestamp(3)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 
   responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by/usuario_vendedor_id']
+  excluido_em timestamp(3) [note: '2026-09-06: anúncio excluído (some das prateleiras; linha fica para auditoria). Distinto de ativo=false (pausa)']
+  excluido_por uuid [ref: > usuario.id]
+  excluido_motivo varchar(200) [note: 'ex.: pessoa_removida']
 
   indexes {
     grupo_vendedor_id [name: 'idx_produto_grupo_vendedor_id']
@@ -743,6 +755,7 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers.
     ativo [name: 'idx_produto_ativo']
     (destaque, created_at) [name: 'idx_produto_destaque']
     created_at [name: 'idx_produto_created_at']
+    (grupo_vendedor_id, excluido_em) [name: 'idx_produto_venda_excluido', note: 'Parcial: WHERE excluido_em IS NOT NULL']
   }
 }
 
@@ -2009,6 +2022,33 @@ Table produto_evento [headercolor: #2ECC71, note: 'Append-only audit trail of li
 
   indexes {
     (produto_id, created_at) [name: 'idx_produto_evento_produto_id']
+  }
+}
+
+Table produto_venda_responsavel_historico [headercolor: #2ECC71, note: '2026-09-06: trilha de auditoria do responsável ("de quem é") de um anúncio do grupo — cada definição (criação explícita ou herdada da produção) e cada troca na edição (inclusive voltar a "do grupo", responsavel_pessoa_id NULL), nome da pessoa na época, quem registrou e quando. O vigente segue em produto_venda.responsavel_pessoa_id.'] {
+  id uuid [pk]
+  produto_id uuid [not null, ref: > produto_venda.id]
+  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'NULL = passou a ser do grupo']
+  pessoa_nome varchar(120) [note: 'nome na hora do registro']
+  origem varchar(20) [not null, note: 'criacao | herdado | edicao']
+  registrado_por uuid [ref: > usuario.id]
+  registrado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (produto_id, registrado_em) [name: 'idx_produto_venda_responsavel_historico_produto']
+  }
+}
+
+Table produto_venda_atividade [headercolor: #2ECC71, note: '2026-09-06: proveniência N:N do anúncio (antes produto_venda.atividade_id, um só). Cada atividade (plantio/colheita/fabricação) vinculada, quem vinculou e quando. Vincular promove a atividade a public.'] {
+  id uuid [pk]
+  produto_id uuid [not null, ref: > produto_venda.id]
+  atividade_id uuid [not null, ref: > atividade.id]
+  vinculado_por uuid [ref: > usuario.id]
+  vinculado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (produto_id, atividade_id) [unique, name: 'uq_produto_venda_atividade']
+    atividade_id [name: 'idx_produto_venda_atividade_atividade']
   }
 }
 

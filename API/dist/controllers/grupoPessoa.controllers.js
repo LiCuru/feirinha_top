@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.desvincularGrupoPessoa = exports.vincularGrupoPessoa = exports.deleteGrupoPessoa = exports.updateGrupoPessoa = exports.createGrupoPessoa = exports.listGrupoPessoas = void 0;
+exports.listGrupoAnunciosExcluidos = exports.listGrupoPessoaPixHistorico = exports.desvincularGrupoPessoa = exports.vincularGrupoPessoa = exports.deleteGrupoPessoa = exports.updateGrupoPessoa = exports.createGrupoPessoa = exports.listGrupoPessoas = void 0;
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoPessoaService_1 = require("../services/grupo/grupoPessoaService");
 require("../middleware/sessionAuth");
@@ -82,4 +82,28 @@ const desvincularGrupoPessoa = async (req, res) => {
     }
 };
 exports.desvincularGrupoPessoa = desvincularGrupoPessoa;
+/** Histórico da chave Pix da pessoa (auditoria): quem registrou cada chave e quando. */
+const listGrupoPessoaPixHistorico = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoPessoaService_1.GrupoPessoaService.pixHistorico(req.params.grupoId, req.user.id, req.params.pessoaId));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.listGrupoPessoaPixHistorico = listGrupoPessoaPixHistorico;
+/** Anúncios excluídos do grupo (auditoria) — ex.: os que caíram com uma pessoa removida. */
+const listGrupoAnunciosExcluidos = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoPessoaService_1.GrupoPessoaService.listarAnunciosExcluidos(req.params.grupoId, req.user.id));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.listGrupoAnunciosExcluidos = listGrupoAnunciosExcluidos;
 //# sourceMappingURL=grupoPessoa.controllers.js.map

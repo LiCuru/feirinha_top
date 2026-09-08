@@ -477,7 +477,7 @@ class GrupoService {
         }
         if (input.entrega_local_valor !== undefined) {
             if (input.entrega_local_valor != null && (!Number.isFinite(input.entrega_local_valor) || input.entrega_local_valor < 0)) {
-                throw new errorHandler_1.ValidationError('Valor de entrega local inválido');
+                throw new errorHandler_1.ValidationError('Valor de entrega inválido');
             }
             data.entrega_local_valor = input.entrega_local_valor;
         }

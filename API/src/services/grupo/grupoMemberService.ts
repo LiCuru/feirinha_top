@@ -233,6 +233,8 @@ export class GrupoMemberService {
             /** D42: pessoa do grupo sem conta — `id` é o id da pessoa, não de usuario. */
             sem_conta: boolean;
             pessoa_id: string | null;
+            /** Chave Pix da pessoa sem conta — só para quem gerencia ou vê o financeiro. */
+            pix_key?: string | null;
             grants: Array<{
                 id: string;
                 funcionalidade: { id: string; funcionalidade: string };
@@ -290,7 +292,10 @@ export class GrupoMemberService {
 
         // D42: pessoas sem conta entram no quadro para todo membro (governança
         // e produção são coletivas), sem e-mail nem perfil — não há conta.
-        const semConta = (await GrupoPessoaService.listarSemConta(grupoId)).map((p) => ({
+        // A chave Pix acompanha a linha para quem gerencia ou vê o financeiro
+        // (mesma regra de GET …/pessoas): é dado de repasse, não de quadro.
+        const comPix = gerente || (await GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'));
+        const semConta = (await GrupoPessoaService.listarSemConta(grupoId, { comPix })).map((p) => ({
             id: p.id,
             email: '',
             nome: p.nome,
@@ -301,6 +306,7 @@ export class GrupoMemberService {
             pending: false,
             sem_conta: true,
             pessoa_id: p.id,
+            ...(comPix ? { pix_key: p.pix_key ?? null } : {}),
             grants: [] as Array<{ id: string; funcionalidade: { id: string; funcionalidade: string }; acesso: { id: string; acesso: string }; granted_at: Date; granted_by: string; pending: boolean }>,
         }));
 

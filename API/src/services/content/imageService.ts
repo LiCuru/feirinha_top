@@ -9,6 +9,17 @@ import {
 import { SpacesService } from '../infra/spacesService';
 import { ModerationService } from './moderationService';
 import { youtubeVideoId, youtubeWatchUrl, youtubeThumbnailUrl } from '../../utils/youtube';
+import sharp from 'sharp';
+
+/**
+ * Foto normalizada ANTES de guardar (2026-09-06, D45): lado maior 1600 px,
+ * JPEG qualidade 80, girada pelo EXIF, sem metadados, fundo branco onde havia
+ * transparência. É o que vai para o R2, para a moderação e para o banco
+ * (file_size/mime_type refletem a versão guardada). A redução no navegador
+ * continua existindo, mas como economia de banda — a regra de tamanho mora aqui.
+ */
+export const FOTO_LADO_MAX_PX = 1600;
+export const FOTO_JPEG_QUALIDADE = 80;
 
 // Types for image data
 export interface CreateImageData {
@@ -84,6 +95,28 @@ export class ImageService {
   }
 
   /**
+   * Normaliza uma foto para o formato guardado (ver FOTO_LADO_MAX_PX /
+   * FOTO_JPEG_QUALIDADE). Imagem menor que o teto não é ampliada, mas ainda
+   * é reencodada em JPEG 80 — o custo é um único formato no acervo. Arquivo
+   * que o decodificador não lê (corrompido, ou "imagem" que não é imagem)
+   * vira ValidationError em vez de 500.
+   */
+  static async normalizarFoto(buffer: Buffer): Promise<{ buffer: Buffer; width: number; height: number }> {
+    try {
+      const out = await sharp(buffer, { failOn: 'none', animated: false })
+        .rotate()
+        .resize({ width: FOTO_LADO_MAX_PX, height: FOTO_LADO_MAX_PX, fit: 'inside', withoutEnlargement: true })
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: FOTO_JPEG_QUALIDADE, mozjpeg: true })
+        .toBuffer({ resolveWithObject: true });
+      return { buffer: out.data, width: out.info.width, height: out.info.height };
+    } catch (e) {
+      console.warn('[ImageService] Falha ao normalizar imagem:', (e as Error).message);
+      throw new ValidationError('Não foi possível ler a imagem enviada. Envie uma foto em JPEG, PNG, GIF ou WebP.');
+    }
+  }
+
+  /**
    * Create/upload an image to DigitalOcean Spaces
    */
   static async createImage(data: CreateImageData): Promise<ImageData> {
@@ -113,11 +146,16 @@ export class ImageService {
     //   );
     // }
 
+    // D45: normaliza antes de tudo — moderação e armazenamento veem a
+    // versão que fica (menos bytes para o SightEngine, um formato só no R2).
+    const foto = await this.normalizarFoto(file.buffer);
+    console.log(`[ImageService] Normalizada: ${file.size} B (${file.mimetype}) → ${foto.buffer.length} B (image/jpeg ${foto.width}x${foto.height})`);
+
     // Moderate image content using SightEngine
     console.log('[ImageService] Moderating image content...');
     const moderationResult = await ModerationService.moderateImage(
-      file.buffer,
-      file.mimetype
+      foto.buffer,
+      'image/jpeg'
     );
 
     console.log('[ImageService] Moderation result:', moderationResult);
@@ -129,16 +167,16 @@ export class ImageService {
       );
     }
 
-    // Generate secure filename
-    const fileName = this.generateSecureFilename(file.originalname || 'image.jpg');
+    // Generate secure filename — sempre .jpg: é o que foi guardado.
+    const fileName = this.generateSecureFilename('foto.jpg');
     
     // Upload to DigitalOcean Spaces
     console.log('[ImageService] Uploading to DigitalOcean Spaces...');
     
     const spacesResult = await SpacesService.uploadFile({
-      buffer: file.buffer,
+      buffer: foto.buffer,
       filename: fileName,
-      mimetype: file.mimetype,
+      mimetype: 'image/jpeg',
       isPublic: true,
       folder: 'imagens',
     });
@@ -153,8 +191,9 @@ export class ImageService {
       data: {
         imagem_url: imageUrl,
         uploaded_by: userId,
-        file_size: file.size,
-        mime_type: file.mimetype,
+        // Da versão GUARDADA, não do arquivo que chegou.
+        file_size: foto.buffer.length,
+        mime_type: 'image/jpeg',
         ai_confidence: moderationResult.confidence,
       }
     });

@@ -300,7 +300,7 @@ export class FreteService {
                     titulo: i.titulo,
                     motivo: i.enviavel_correios
                         ? 'Vendedor não entrega na sua região'
-                        : 'Produto perecível — só entrega local, e o vendedor não entrega na sua região',
+                        : 'Produto perecível — só entrega pelo vendedor, e ele não entrega na sua região',
                 });
             }
         }

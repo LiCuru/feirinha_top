@@ -194,6 +194,10 @@ model Usuario {
   grupo_pessoas                         GrupoPessoa[]                      @relation("GrupoPessoaUsuario")
   grupo_pessoas_criadas                 GrupoPessoa[]                      @relation("GrupoPessoaCreator")
   grupo_pessoas_removidas               GrupoPessoa[]                      @relation("GrupoPessoaDeleter")
+  grupo_pessoa_pix_registros            GrupoPessoaPixHistorico[]          @relation("GrupoPessoaPixRegistrador")
+  anuncio_responsavel_registros         ProdutoVendaResponsavelHistorico[] @relation("ProdutoVendaResponsavelRegistrador")
+  anuncio_atividades_vinculadas         ProdutoVendaAtividade[]            @relation("ProdutoVendaAtividadeVinculador")
+  anuncios_excluidos                    ProdutoVenda[]                     @relation("ProdutoVendaExcluidor")
   // Seed-seller authorization queue (Lei 10.711/2003)
   sementes_autorizacoes_requested       UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoRequester")
   sementes_autorizacoes_reviewed        UsuarioSementesAutorizacao[]       @relation("SementesAutorizacaoReviewer")
@@ -1371,10 +1375,7 @@ model ProdutoVenda {
   usuario_origem_id      String?   @db.Uuid
   especie_id             String?   @db.Uuid
   variedade_id           String?   @db.Uuid
-  // Proveniência: a atividade (plantio/colheita/fabricação) de onde o produto
-  // veio. Um vínculo; a cadeia aparece por atividade.origem. Compradores só
-  // abrem quando public — o vínculo promove. SET NULL ao apagar.
-  atividade_id           String?   @db.Uuid
+  // Proveniência mora em `atividades` (ProdutoVendaAtividade, N:N, 2026-09-06).
   ativo                  Boolean   @default(true)
   destaque               Boolean   @default(false)
   // Semente-crioula flag — narrows the listing to the family-farmer exemption
@@ -1410,23 +1411,27 @@ model ProdutoVenda {
   reprovado_por          String?   @db.Uuid
   reprovado_em           DateTime? @db.Timestamp(3)
   reprovado_motivo       String?   @db.VarChar(500)
-  // Who last linked produção (atividade) to this listing
-  // and when — feeds the "producao_vinculada" event in the history log.
-  vinculado_por          String?   @db.Uuid
-  vinculado_em           DateTime? @db.Timestamp(3)
+  // Exclusão (2026-09-06): distinta de ativo=false (pausa). Excluído some das
+  // prateleiras e filas; a linha fica para auditoria (quem, quando, por quê —
+  // ex.: 'pessoa_removida').
+  excluido_em            DateTime? @db.Timestamp(3)
+  excluido_por           String?   @db.Uuid
+  excluido_motivo        String?   @db.VarChar(200)
   created_at             DateTime  @default(now()) @db.Timestamp(3)
   updated_at             DateTime  @default(now()) @db.Timestamp(3)
 
-  atividade Atividade? @relation(fields: [atividade_id], references: [id], onDelete: SetNull)
+  excluidor Usuario? @relation("ProdutoVendaExcluidor", fields: [excluido_por], references: [id], onDelete: SetNull)
 
-  unidades_tipo ProdutoUnidadeTipo[]
-  titulos       ProdutoTitulo[]
-  descricoes    ProdutoDescricao[]
-  imagens       ProdutoImagem[]
-  avaliacoes    AvaliacaoProduto[]
-  fornece       GrupoOuUsuarioFornece[]
-  denuncias     Denuncia[]              @relation("DenunciaProdutoAlvo")
-  eventos       ProdutoEvento[]
+  unidades_tipo         ProdutoUnidadeTipo[]
+  titulos               ProdutoTitulo[]
+  descricoes            ProdutoDescricao[]
+  imagens               ProdutoImagem[]
+  avaliacoes            AvaliacaoProduto[]
+  fornece               GrupoOuUsuarioFornece[]
+  denuncias             Denuncia[]                         @relation("DenunciaProdutoAlvo")
+  eventos               ProdutoEvento[]
+  responsavel_historico ProdutoVendaResponsavelHistorico[]
+  atividades            ProdutoVendaAtividade[]
 
   responsavel GrupoPessoa? @relation("ProdutoVendaResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
 
@@ -1434,7 +1439,6 @@ model ProdutoVenda {
   @@index([responsavel_pessoa_id])
   @@index([especie_id])
   @@index([ativo])
-  @@index([atividade_id])
   @@map("produto_venda")
 }
 
@@ -1852,6 +1856,47 @@ model ProdutoEvento {
   @@map("produto_evento")
 }
 
+// Histórico do responsável ("de quem é") de um anúncio do grupo (2026-09-06):
+// cada definição (criação explícita/herdada) e cada troca na edição, com o
+// nome da pessoa na época, quem registrou e quando. Trilha de auditoria; o
+// vigente segue em ProdutoVenda.responsavel_pessoa_id.
+model ProdutoVendaResponsavelHistorico {
+  id                    String   @id @default(uuid()) @db.Uuid
+  produto_id            String   @db.Uuid
+  responsavel_pessoa_id String?  @db.Uuid
+  pessoa_nome           String?  @db.VarChar(120)
+  origem                String   @db.VarChar(20)
+  registrado_por        String?  @db.Uuid
+  registrado_em         DateTime @default(now()) @db.Timestamp(3)
+
+  produto     ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  pessoa      GrupoPessoa? @relation("ProdutoVendaResponsavelHistoricoPessoa", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
+  registrador Usuario?     @relation("ProdutoVendaResponsavelRegistrador", fields: [registrado_por], references: [id], onDelete: SetNull)
+
+  @@index([produto_id, registrado_em])
+  @@index([responsavel_pessoa_id])
+  @@map("produto_venda_responsavel_historico")
+}
+
+// Proveniência N:N do anúncio (2026-09-06): cada atividade (plantio/colheita/
+// fabricação) vinculada, quem vinculou e quando. Substitui o antigo
+// produto_venda.atividade_id (um só). Vincular promove a atividade a public.
+model ProdutoVendaAtividade {
+  id            String   @id @default(uuid()) @db.Uuid
+  produto_id    String   @db.Uuid
+  atividade_id  String   @db.Uuid
+  vinculado_por String?  @db.Uuid
+  vinculado_em  DateTime @default(now()) @db.Timestamp(3)
+
+  produto    ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  atividade  Atividade    @relation(fields: [atividade_id], references: [id], onDelete: Cascade)
+  vinculador Usuario?     @relation("ProdutoVendaAtividadeVinculador", fields: [vinculado_por], references: [id], onDelete: SetNull)
+
+  @@unique([produto_id, atividade_id], map: "uq_produto_venda_atividade")
+  @@index([atividade_id])
+  @@map("produto_venda_atividade")
+}
+
 model Compra {
   id                              String    @id @default(uuid()) @db.Uuid
   usuario_comprador_id            String    @db.Uuid
@@ -2185,18 +2230,36 @@ model GrupoPessoa {
   criador Usuario  @relation("GrupoPessoaCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter Usuario? @relation("GrupoPessoaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
-  plantas             PlantaOuSemente[]     @relation("PlantaOuSementeResponsavel")
-  produtos_artesanais ProdutoArtesanal[]    @relation("ProdutoArtesanalResponsavel")
-  anuncios            ProdutoVenda[]        @relation("ProdutoVendaResponsavel")
-  lancamentos         AtividadeFinanceira[] @relation("AtividadeFinanceiraResponsavel")
-  repasses            Repasse[]             @relation("RepassePessoa")
-  repasse_lotes       GrupoRepasseLote[]    @relation("GrupoRepasseLotePessoa")
+  plantas             PlantaOuSemente[]                  @relation("PlantaOuSementeResponsavel")
+  produtos_artesanais ProdutoArtesanal[]                 @relation("ProdutoArtesanalResponsavel")
+  anuncios            ProdutoVenda[]                     @relation("ProdutoVendaResponsavel")
+  lancamentos         AtividadeFinanceira[]              @relation("AtividadeFinanceiraResponsavel")
+  repasses            Repasse[]                          @relation("RepassePessoa")
+  repasse_lotes       GrupoRepasseLote[]                 @relation("GrupoRepasseLotePessoa")
+  pix_historico       GrupoPessoaPixHistorico[]
+  anuncios_historico  ProdutoVendaResponsavelHistorico[] @relation("ProdutoVendaResponsavelHistoricoPessoa")
 
   // uq_grupo_pessoa_usuario é parcial (WHERE usuario_id IS NOT NULL AND
   // deleted_at IS NULL) — só no banco; o serviço trata P2002.
   @@index([grupo_id])
   @@index([usuario_id])
   @@map("grupo_pessoa")
+}
+
+// Histórico da chave Pix de uma pessoa do grupo (2026-09-06): cada troca,
+// quem registrou e quando. Trilha de auditoria; a vigente segue em pix_key.
+model GrupoPessoaPixHistorico {
+  id             String   @id @default(uuid()) @db.Uuid
+  pessoa_id      String   @db.Uuid
+  pix_key        String?  @db.VarChar(255)
+  registrado_por String?  @db.Uuid
+  registrado_em  DateTime @default(now()) @db.Timestamp(3)
+
+  pessoa      GrupoPessoa @relation(fields: [pessoa_id], references: [id], onDelete: Cascade)
+  registrador Usuario?    @relation("GrupoPessoaPixRegistrador", fields: [registrado_por], references: [id], onDelete: SetNull)
+
+  @@index([pessoa_id, registrado_em])
+  @@map("grupo_pessoa_pix_historico")
 }
 
 // Histórico APPEND-ONLY dos comprovantes de um lote — mesma semântica do
@@ -2499,23 +2562,23 @@ model Atividade {
   created_by           String    @db.Uuid
   created_at           DateTime  @default(now()) @db.Timestamp(3)
 
-  especie                Especie?               @relation(fields: [especie_id], references: [id], onDelete: SetNull)
-  variedade              Variedade?             @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  grupo                  Grupo?                 @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  planta_ou_semente      PlantaOuSemente?       @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
-  produto_artesanal      ProdutoArtesanal?      @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
-  localizacao            ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
-  origem                 Atividade?             @relation("AtividadeOrigem", fields: [origem_id], references: [id], onDelete: SetNull)
-  derivadas              Atividade[]            @relation("AtividadeOrigem")
-  unidade                PostUnidade?           @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
-  creator                Usuario                @relation("AtividadeCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter                Usuario?               @relation("AtividadeDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
-  realizador             Usuario?               @relation("AtividadeRealizador", fields: [realizado_por], references: [id], onDelete: SetNull)
-  denuncias              Denuncia[]             @relation("DenunciaAtividadeAlvo")
+  especie                Especie?                @relation(fields: [especie_id], references: [id], onDelete: SetNull)
+  variedade              Variedade?              @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
+  grupo                  Grupo?                  @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
+  planta_ou_semente      PlantaOuSemente?        @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
+  produto_artesanal      ProdutoArtesanal?       @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
+  localizacao            ObservacaoLocalizacao?  @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
+  origem                 Atividade?              @relation("AtividadeOrigem", fields: [origem_id], references: [id], onDelete: SetNull)
+  derivadas              Atividade[]             @relation("AtividadeOrigem")
+  unidade                PostUnidade?            @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
+  creator                Usuario                 @relation("AtividadeCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  deleter                Usuario?                @relation("AtividadeDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  realizador             Usuario?                @relation("AtividadeRealizador", fields: [realizado_por], references: [id], onDelete: SetNull)
+  denuncias              Denuncia[]              @relation("DenunciaAtividadeAlvo")
   imagens                AtividadeImagem[]
   comentarios            AtividadeComentario[]
   public_changes         AtividadePublic[]
-  produtos_vinculados    ProdutoVenda[]
+  produtos_vinculados    ProdutoVendaAtividade[]
   atividades_financeiras AtividadeFinanceira[]
   trabalho_registros     TrabalhoRegistro[]
 

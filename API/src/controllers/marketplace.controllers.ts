@@ -86,7 +86,8 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
       largura_cm: b.largura_cm ?? null,
       comprimento_cm: b.comprimento_cm ?? null,
       imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : null,
-      atividade_id: b.atividade_id ?? null,
+      atividade_ids: Array.isArray(b.atividade_ids) ? b.atividade_ids : undefined,
+      atividade_id: b.atividade_id,
       responsavel_pessoa_id: b.responsavel_pessoa_id,
       unidades_tipo,
     }, grupoId));
@@ -160,6 +161,22 @@ export const updateProduto = async (req: Request, res: Response): Promise<void> 
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await ProdutoVendaService.update(req.params.produtoId, userId, req.body ?? {}));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Lixeira de Meus/Nossos anúncios — mesma lente e mesmo grant de leitura de `listMeusProdutos`. */
+export const listProdutosExcluidos = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+    res.json(await ProdutoVendaService.listExcluidos(userId, grupoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const restaurarProduto = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ProdutoVendaService.restaurar(req.params.produtoId, userId));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -471,6 +488,15 @@ export const getProdutoHistorico = async (req: Request, res: Response): Promise<
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** D42: trilha do "de quem é" de um anúncio do grupo (pessoa, origem, quem, quando). */
+export const getProdutoResponsavelHistorico = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+    res.json(await ProdutoVendaService.responsavelHistorico(userId, req.params.produtoId, grupoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const separarCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -593,6 +619,21 @@ export const getGrupoRepassesPorPessoa = async (req: Request, res: Response): Pr
       desde: instante(req.query.desde),
       ate: instante(req.query.ate),
     }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Atraso do grupo (quinhão liberado há mais de um mês sem repasse) — faixa da tela. */
+export const getGrupoRepasseAtraso = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.atraso(req.params.grupoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Moderação: grupos com repasse atrasado (grant moderacao/gerenciar na rota). */
+export const listRepassesAtrasadosModeracao = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    res.json(await GrupoRepasseService.listarAtrasos());
   } catch (e) { handleServiceError(e, res); }
 };
 

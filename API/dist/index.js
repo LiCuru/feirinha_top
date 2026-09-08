@@ -493,6 +493,10 @@ taskRouter.put('/auth/grupos/:grupoId/pessoas/:pessoaId', ...A, (0, validation_1
 taskRouter.delete('/auth/grupos/:grupoId/pessoas/:pessoaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoPessoaParams), grupoPessoa_controllers_1.deleteGrupoPessoa);
 taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/vincular', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoPessoaParams), (0, validation_1.validateBody)(validationPerfil_1.grupoPessoaVincularBody), grupoPessoa_controllers_1.vincularGrupoPessoa);
 taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/desvincular', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoPessoaParams), grupoPessoa_controllers_1.desvincularGrupoPessoa);
+// Auditoria (2026-09-06): histórico da chave Pix (gerência ou financeiro/visualizar)
+// e anúncios excluídos do grupo (gerência) — os que caíram com uma pessoa removida.
+taskRouter.get('/auth/grupos/:grupoId/pessoas/:pessoaId/pix-historico', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoPessoaParams), grupoPessoa_controllers_1.listGrupoPessoaPixHistorico);
+taskRouter.get('/auth/grupos/:grupoId/anuncios-excluidos', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoPessoa_controllers_1.listGrupoAnunciosExcluidos);
 // ── Plantas (Stage 1) ────────────────────────────────────────────────────────
 // LGPD-aligned: plants default to private; only owner sees them until they
 // explicitly opt in via PUT /:plantaId/public.
@@ -615,6 +619,9 @@ taskRouter.get('/atividades/:atividadeId/comentarios', (0, validation_1.validate
 taskRouter.get('/atividades/:atividadeId/derivadas', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeDerivadasPublic);
 taskRouter.get('/auth/produtos', ...A, marketplace_controllers_1.searchProdutos);
 taskRouter.get('/auth/produtos/meus', ...A, marketplace_controllers_1.listMeusProdutos);
+// Lixeira de Meus/Nossos anúncios (excluídos, recuperáveis) — antes de /:produtoId.
+taskRouter.get('/auth/produtos/excluidos', ...A, marketplace_controllers_1.listProdutosExcluidos);
+taskRouter.post('/auth/produtos/:produtoId/restaurar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.restaurarProduto);
 // Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
 taskRouter.get('/auth/produtos/aprovacao', ...A, marketplace_controllers_1.listProdutosPendentesAprovacao);
 taskRouter.post('/auth/produtos/:produtoId/aprovar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.aprovarProduto);
@@ -622,6 +629,7 @@ taskRouter.post('/auth/produtos/:produtoId/aprovar', ...A, (0, validation_1.vali
 // the controller; the optional `motivo` becomes the submitter's notificacao.
 taskRouter.post('/auth/produtos/:produtoId/reprovar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.reprovarProdutoBody), marketplace_controllers_1.reprovarProduto);
 taskRouter.get('/auth/produtos/:produtoId/historico', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProdutoHistorico);
+taskRouter.get('/auth/produtos/:produtoId/responsavel-historico', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProdutoResponsavelHistorico);
 taskRouter.post('/auth/produtos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProdutoBody), marketplace_controllers_1.createProduto);
 taskRouter.get('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProduto);
 taskRouter.put('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateProdutoBody), marketplace_controllers_1.updateProduto);
@@ -689,6 +697,9 @@ taskRouter.get('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A, market
 taskRouter.get('/auth/grupos/:grupoId/repasses/pendencias', ...A, marketplace_controllers_1.getGrupoRepassePendencias);
 // D42: "Repasses por pessoa" — por favorecido (pessoa do grupo, com ou sem conta).
 taskRouter.get('/auth/grupos/:grupoId/repasses/por-pessoa', ...A, marketplace_controllers_1.getGrupoRepassesPorPessoa);
+taskRouter.get('/auth/grupos/:grupoId/repasses/atraso', ...A, marketplace_controllers_1.getGrupoRepasseAtraso);
+// Moderação: grupos há mais de um mês sem repassar o quinhão (aba Repasses).
+taskRouter.get('/auth/moderacao/repasses-atrasados', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listRepassesAtrasadosModeracao);
 taskRouter.get('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.listGrupoRepasses);
 taskRouter.post('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.pagarGrupoRepasse);
 taskRouter.post('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteRepasse);
@@ -1095,14 +1106,28 @@ taskRouter.get('/me/ceps',
     getMyCeps
 );
 */
-// Error handling middleware for multer
+// ═══════════════════════════════════════════════════════════════════════════
+// IP BLOCK MANAGEMENT ROUTES (Admin)
+// ═══════════════════════════════════════════════════════════════════════════
+taskRouter.get('/admin/security/ip-blocks', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getIPBlocks);
+taskRouter.post('/admin/security/ip-blocks', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, ipBlock_controller_1.blockIP);
+taskRouter.delete('/admin/security/ip-blocks/:ipAddress', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, ipBlock_controller_1.unblockIP);
+taskRouter.get('/admin/security/ip-blocks/history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getAllIPBlockHistory);
+// Use the taskRouter for paths starting with '/api'
+exports.app.use(taskRouter);
+// Error handling middleware for multer. Precisa vir DEPOIS de app.use(taskRouter):
+// o Express só entrega o erro a handlers registrados após a rota que o lançou —
+// registrado antes, este bloco nunca rodava, e "arquivo muito grande" / "tipo
+// inválido" caíam no handler final como 500 "Erro interno do servidor", sem
+// campo `error` (2026-09-06: era isso que o front mostrava como "Falha ao
+// enviar imagem" ao anexar foto de celular acima do limite).
 exports.app.use((error, req, res, next) => {
     if (error instanceof multer_1.default.MulterError) {
         if (error.code === 'LIMIT_FILE_SIZE') {
             return res.status(400).json({
                 code: 400,
-                message: 'Arquivo muito grande! Tamanho máximo permitido: 3MB',
-                error: 'Arquivo muito grande! Tamanho máximo: 3MB'
+                message: 'Arquivo muito grande! Tamanho máximo permitido: 10MB',
+                error: 'Arquivo muito grande! Tamanho máximo: 10MB'
             });
         }
         if (error.code === 'LIMIT_FILE_COUNT') {
@@ -1127,15 +1152,6 @@ exports.app.use((error, req, res, next) => {
     }
     next(error);
 });
-// ═══════════════════════════════════════════════════════════════════════════
-// IP BLOCK MANAGEMENT ROUTES (Admin)
-// ═══════════════════════════════════════════════════════════════════════════
-taskRouter.get('/admin/security/ip-blocks', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getIPBlocks);
-taskRouter.post('/admin/security/ip-blocks', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, ipBlock_controller_1.blockIP);
-taskRouter.delete('/admin/security/ip-blocks/:ipAddress', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, ipBlock_controller_1.unblockIP);
-taskRouter.get('/admin/security/ip-blocks/history', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.monitorThreats, ipBlock_controller_1.getAllIPBlockHistory);
-// Use the taskRouter for paths starting with '/api'
-exports.app.use(taskRouter);
 const allowedOrigins = [
     // Production — domínio definitivo: feirinhatop.com
     'https://feirinhatop.com',

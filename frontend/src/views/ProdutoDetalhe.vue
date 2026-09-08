@@ -36,14 +36,14 @@ interface Produto {
   grupo_vendedor?: { id: string; username_slug: string | null; nome: string | null } | null;
   avaliacao_media: number | null; avaliacao_count: number;
   vendedor_avaliacao_media: number | null; vendedor_avaliacao_count: number;
-  atividade_id: string | null;
-  atividade: AtividadeRef | null;
+  atividade_ids: string[];
+  atividades: AtividadeRef[];
   // Disponibilidade agora (getById): fora do horário de pedidos do vendedor /
   // anúncio de grupo ainda sem aprovação.
   fora_da_janela?: boolean;
   aprovacao_pendente?: boolean;
 }
-/** Proveniência: a atividade (plantio/colheita/fabricação) de que o produto veio. */
+/** Proveniência: as atividades (plantio/colheita/fabricação) de que o produto veio (N:N). */
 interface AtividadeRef {
   id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null;
   especie_nome: string | null; imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
@@ -392,7 +392,7 @@ useBackButtonClose(showChat)
               <n-space vertical :size="4">
                 <n-radio v-for="op in freteGrupo.opcoes" :key="op.metodo" :value="op.metodo">
                   <template v-if="op.metodo === 'local'">
-                    <strong>Entrega local pelo vendedor</strong>
+                    <strong>Entrega pelo vendedor</strong>
                     — {{ op.valor === 0 ? 'grátis' : formatBRL(op.valor) }}
                   </template>
                   <!-- Retirada: sem frete; o comprador busca no endereço abaixo. -->

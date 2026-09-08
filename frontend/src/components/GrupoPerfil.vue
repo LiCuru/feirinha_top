@@ -130,7 +130,7 @@ async function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | '
 }
 
 async function handleTrocarLogo(file: File) {
-  if (file.size > 3 * 1024 * 1024) { message.error('Imagem muito grande (máximo 3MB)'); return }
+  if (file.size > 10 * 1024 * 1024) { message.error('Imagem muito grande (máximo 10MB)'); return }
   identidadeSalvandoCampo.value = true
   try {
     const formData = new FormData()

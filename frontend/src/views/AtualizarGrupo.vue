@@ -174,13 +174,86 @@
                                     <n-text v-else-if="m.is_creator && m.grants.length === 0" depth="3" style="font-size: 0.85rem;">
                                         Acesso total como criador
                                     </n-text>
+
+                                    <!--
+                                      2026-09-06: pessoa sem conta vive no próprio
+                                      cartão do membro — chave Pix (editável, com
+                                      histórico de quem cadastrou e quando),
+                                      "vincular conta" e excluir. A chave só vem
+                                      para quem gerencia ou vê o financeiro.
+                                    -->
+                                    <template v-if="m.sem_conta && m.pessoa_id">
+                                        <div v-if="m.pix_key !== undefined" class="pessoa-pix-linha" data-test="pessoa-pix">
+                                            <template v-if="pixEdit.pessoaId === m.pessoa_id">
+                                                <n-input
+                                                    v-model:value="pixEdit.valor"
+                                                    size="small"
+                                                    maxlength="255"
+                                                    placeholder="Chave Pix (vazio = remover)"
+                                                    data-test="pessoa-pix-input"
+                                                    @keyup.enter="salvarPix(m)"
+                                                />
+                                                <n-button size="small" type="primary" :loading="pixEdit.salvando" data-test="pessoa-pix-salvar" @click="salvarPix(m)">Salvar</n-button>
+                                                <n-button size="small" quaternary :disabled="pixEdit.salvando" @click="pixEdit.pessoaId = null">Cancelar</n-button>
+                                            </template>
+                                            <template v-else>
+                                                <span class="pessoa-pix-rotulo">Pix:</span>
+                                                <span class="pessoa-pix-valor" :class="{ vazio: !m.pix_key }">{{ m.pix_key || 'sem chave' }}</span>
+                                                <n-button v-if="grupo.can_manage" text size="tiny" title="Editar chave Pix" data-test="pessoa-pix-editar" @click="editarPix(m)">
+                                                    <template #icon>
+                                                        <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/></svg></n-icon>
+                                                    </template>
+                                                </n-button>
+                                                <n-button text size="tiny" title="Histórico de chaves cadastradas" data-test="pessoa-pix-historico" @click="abrirPixHistorico(m)">histórico</n-button>
+                                            </template>
+                                        </div>
+                                        <div v-if="grupo.can_manage" class="pessoa-acoes">
+                                            <n-button
+                                                size="small"
+                                                class="btn-vincular"
+                                                title="Vincular a uma conta"
+                                                data-test="pessoa-vincular"
+                                                @click="pessoasPainel?.abrirVincular({ id: m.pessoa_id, nome: m.nome ?? '' })"
+                                            >
+                                                vincular conta
+                                            </n-button>
+                                            <!-- Mesmo ícone de lixeira do "Excluir planta" em Minhas plantas. -->
+                                            <n-popconfirm @positive-click="excluirPessoa(m)">
+                                                <template #trigger>
+                                                    <n-button
+                                                        text
+                                                        size="small"
+                                                        type="error"
+                                                        :loading="pessoaExcluindoId === m.pessoa_id"
+                                                        title="Excluir pessoa"
+                                                        data-test="pessoa-remover"
+                                                    >
+                                                        <template #icon>
+                                                            <n-icon :size="16">
+                                                                <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                                                            </n-icon>
+                                                        </template>
+                                                    </n-button>
+                                                </template>
+                                                Excluir {{ m.nome }} do grupo? Os anúncios em nome dela são excluídos
+                                                (ficam só em "Anúncios excluídos", para auditoria); plantas e produtos ficam "do grupo".
+                                            </n-popconfirm>
+                                        </div>
+                                    </template>
                                 </n-space>
                             </n-card>
                         </n-space>
 
+                        <!-- Auditoria: os anúncios que caíram junto com uma pessoa removida. -->
+                        <div v-if="grupo.can_manage" class="auditoria-linha">
+                            <n-button text size="small" data-test="anuncios-excluidos-abrir" @click="abrirAnunciosExcluidos">
+                                Anúncios excluídos
+                            </n-button>
+                        </div>
+
                         <!-- D42: pessoas sem conta — gestora cadastra pelo nome; vincula conta depois. -->
                         <div class="grupo-campo-titulo">Pessoas sem conta</div>
-                        <GrupoPessoasPainel :grupo-id="grupoId" :can-manage="!!grupo.can_manage" @changed="loadMembers" />
+                        <GrupoPessoasPainel ref="pessoasPainel" :grupo-id="grupoId" :can-manage="!!grupo.can_manage" @changed="loadMembers" />
 
                         <template v-if="grupo.can_manage">
                             <div class="grupo-campo-titulo">Conceder acesso a um usuário</div>
@@ -232,6 +305,50 @@
                     </template>
                 </n-card>
             </div>
+
+            <!-- Histórico da chave Pix de uma pessoa sem conta: cada troca, quem registrou, quando. -->
+            <n-modal v-model:show="pixHist.aberto" preset="card" :title="`Chaves Pix de ${pixHist.nome}`" style="width: 92vw; max-width: 460px;">
+                <n-spin v-if="pixHist.carregando" size="small" />
+                <n-empty v-else-if="pixHist.itens.length === 0" description="Nenhuma chave cadastrada até agora" size="small" />
+                <n-space v-else vertical size="small" data-test="pix-historico-lista">
+                    <div v-for="(h, i) in pixHist.itens" :key="h.id" class="pix-hist-item">
+                        <div class="pix-hist-topo">
+                            <span class="pessoa-pix-valor" :class="{ vazio: !h.pix_key }">{{ h.pix_key || 'chave removida' }}</span>
+                            <n-tag v-if="i === 0" size="tiny" round type="success">atual</n-tag>
+                        </div>
+                        <span class="pix-hist-meta">
+                            por {{ h.registrado_por?.nome ?? 'conta apagada' }} · {{ fmtDataHora(h.registrado_em) }}
+                        </span>
+                    </div>
+                </n-space>
+            </n-modal>
+
+            <!-- Anúncios excluídos do grupo (auditoria): quem era a responsável, quem excluiu, quando e por quê. -->
+            <n-modal v-model:show="anunciosExcluidos.aberto" preset="card" title="Anúncios excluídos" style="width: 92vw; max-width: 520px;">
+                <n-text depth="3" style="display: block; margin-bottom: 10px; font-size: 0.85rem;">
+                    Anúncios que saíram da prateleira do grupo mas ficam guardados para conferência.
+                    Não voltam à venda por aqui.
+                </n-text>
+                <n-spin v-if="anunciosExcluidos.carregando" size="small" />
+                <n-empty v-else-if="anunciosExcluidos.itens.length === 0" description="Nenhum anúncio excluído" size="small" />
+                <n-space v-else vertical size="small" data-test="anuncios-excluidos-lista">
+                    <div v-for="a in anunciosExcluidos.itens" :key="a.id" class="anuncio-exc-item">
+                        <img v-if="a.imagem_url" :src="a.imagem_url" class="anuncio-exc-foto" alt="" />
+                        <div v-else class="anuncio-exc-foto vazio" />
+                        <div class="anuncio-exc-textos">
+                            <span class="anuncio-exc-titulo">{{ a.titulo ?? '(sem título)' }}</span>
+                            <span class="pix-hist-meta">
+                                De: {{ a.responsavel?.nome ?? 'do grupo' }}<template v-if="a.responsavel?.removida"> (removida do grupo)</template>
+                                · publicado por {{ a.publicado_por?.nome ?? '—' }}
+                            </span>
+                            <span class="pix-hist-meta">
+                                Excluído por {{ a.excluido_por?.nome ?? 'conta apagada' }} · {{ fmtDataHora(a.excluido_em) }}
+                                · {{ rotuloMotivoExclusao(a.excluido_motivo) }}
+                            </span>
+                        </div>
+                    </div>
+                </n-space>
+            </n-modal>
             <!--
               ── Entregas e/ou retiradas ──
               Os três meios pelos quais o produto chega ao comprador — regras
@@ -542,6 +659,7 @@ import { persistRef } from '../utils/persistState'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, rotuloGrant, rotuloFuncionalidade } from '../stores/GrupoPermissoes'
+import { invalidarPessoas } from '../stores/GrupoPessoas'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
 import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
@@ -595,7 +713,29 @@ interface Member {
   pending?: boolean
   /** D42: pessoa do grupo sem conta (id = grupo_pessoa.id). */
   sem_conta?: boolean
+  pessoa_id?: string | null
+  /** Só vem para quem gerencia ou vê o financeiro; ausente = sem permissão de ver. */
+  pix_key?: string | null
   grants: MemberGrant[]
+}
+
+/** GET …/pessoas/:id/pix-historico */
+interface PixHistoricoItem {
+  id: string
+  pix_key: string | null
+  registrado_por: { id: string; nome: string | null } | null
+  registrado_em: string
+}
+/** GET …/anuncios-excluidos */
+interface AnuncioExcluido {
+  id: string
+  titulo: string | null
+  imagem_url: string | null
+  responsavel: { id: string; nome: string; sem_conta: boolean; removida: boolean } | null
+  publicado_por: { id: string; nome: string | null } | null
+  excluido_por: { id: string; nome: string | null } | null
+  excluido_em: string
+  excluido_motivo: string | null
 }
 
 const route     = useRoute()
@@ -1001,7 +1141,7 @@ async function handleSaveBasic() {
 // Picking the file IS the save action (same one-click flow AtualizarPerfil's
 // avatar uses) — the header's pencil opens the picker, this uploads and links.
 async function handleTrocarLogo(file: File) {
-  if (file.size > 3 * 1024 * 1024) { message.error('Imagem muito grande (máximo 3MB)'); return }
+  if (file.size > 10 * 1024 * 1024) { message.error('Imagem muito grande (máximo 10MB)'); return }
   logoSaving.value = true
   try {
     const formData = new FormData()
@@ -1068,6 +1208,82 @@ function iniciaisMembro(m: Member): string {
 function irPerfilMembro(m: Member) {
   if (!m.username_slug) return
   router.push({ name: 'user-profile', params: { slug: m.username_slug } })
+}
+
+// ── Pessoa sem conta no quadro (2026-09-06): Pix, histórico, vincular, excluir ──
+const pessoasPainel = ref<InstanceType<typeof GrupoPessoasPainel> | null>(null)
+
+function fmtDataHora(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+}
+
+/** Chave Pix editada em linha; vazio remove (vira linha "chave removida" no histórico). */
+const pixEdit = ref<{ pessoaId: string | null; valor: string; salvando: boolean }>({ pessoaId: null, valor: '', salvando: false })
+function editarPix(m: Member) {
+  pixEdit.value = { pessoaId: m.pessoa_id ?? null, valor: m.pix_key ?? '', salvando: false }
+}
+async function salvarPix(m: Member) {
+  if (!m.pessoa_id || pixEdit.value.salvando) return
+  pixEdit.value.salvando = true
+  try {
+    const res = await api.put(`/auth/grupos/${grupoId.value}/pessoas/${m.pessoa_id}`, { pix_key: pixEdit.value.valor.trim() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Não foi possível salvar a chave'); return }
+    message.success(pixEdit.value.valor.trim() ? 'Chave Pix salva' : 'Chave Pix removida')
+    pixEdit.value.pessoaId = null
+    invalidarPessoas()
+    await loadMembers()
+  } catch { message.error('Erro de conexão') }
+  finally { pixEdit.value.salvando = false }
+}
+
+const pixHist = ref<{ aberto: boolean; nome: string; carregando: boolean; itens: PixHistoricoItem[] }>({ aberto: false, nome: '', carregando: false, itens: [] })
+async function abrirPixHistorico(m: Member) {
+  if (!m.pessoa_id) return
+  pixHist.value = { aberto: true, nome: m.nome ?? '', carregando: true, itens: [] }
+  try {
+    const res = await api.get(`/auth/grupos/${grupoId.value}/pessoas/${m.pessoa_id}/pix-historico`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Não foi possível carregar o histórico'); pixHist.value.aberto = false; return }
+    pixHist.value.itens = Array.isArray(data) ? data : []
+  } catch { message.error('Erro de conexão'); pixHist.value.aberto = false }
+  finally { pixHist.value.carregando = false }
+}
+
+/** Excluir a pessoa: a API exclui junto os anúncios de que ela é responsável (ficam na auditoria). */
+const pessoaExcluindoId = ref<string | null>(null)
+async function excluirPessoa(m: Member) {
+  if (!m.pessoa_id) return
+  pessoaExcluindoId.value = m.pessoa_id
+  try {
+    const res = await api.delete(`/auth/grupos/${grupoId.value}/pessoas/${m.pessoa_id}`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Não foi possível excluir'); return }
+    const n = Number(data?.anuncios_excluidos ?? 0)
+    message.success(n > 0
+      ? `${m.nome} excluída; ${n} anúncio${n === 1 ? '' : 's'} em nome dela ${n === 1 ? 'foi excluído' : 'foram excluídos'}`
+      : `${m.nome} excluída do grupo`)
+    invalidarPessoas()
+    await loadMembers()
+  } catch { message.error('Erro de conexão') }
+  finally { pessoaExcluindoId.value = null }
+}
+
+const anunciosExcluidos = ref<{ aberto: boolean; carregando: boolean; itens: AnuncioExcluido[] }>({ aberto: false, carregando: false, itens: [] })
+async function abrirAnunciosExcluidos() {
+  anunciosExcluidos.value = { aberto: true, carregando: true, itens: [] }
+  try {
+    const res = await api.get(`/auth/grupos/${grupoId.value}/anuncios-excluidos`)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Não foi possível carregar'); anunciosExcluidos.value.aberto = false; return }
+    anunciosExcluidos.value.itens = Array.isArray(data) ? data : []
+  } catch { message.error('Erro de conexão'); anunciosExcluidos.value.aberto = false }
+  finally { anunciosExcluidos.value.carregando = false }
+}
+function rotuloMotivoExclusao(m: string | null): string {
+  if (m === 'pessoa_removida') return 'pessoa removida do grupo'
+  return m ?? 'sem motivo registrado'
 }
 
 function onUserSearchInput(value: string) {
@@ -1360,6 +1576,90 @@ h1
     white-space: nowrap
     overflow: hidden
     text-overflow: ellipsis
+
+// Pessoa sem conta no quadro (2026-09-06): chave Pix e ações no próprio cartão.
+.pessoa-pix-linha
+    display: flex
+    align-items: center
+    gap: 6px
+    flex-wrap: wrap
+    font-size: 0.85rem
+
+.pessoa-pix-rotulo
+    color: rgba(255, 255, 255, 0.55)
+
+.pessoa-pix-valor
+    font-family: monospace
+    word-break: break-all
+
+    &.vazio
+        font-family: inherit
+        font-style: italic
+        opacity: 0.6
+
+// "vincular conta" à esquerda, lixeira encostada à direita (ação destrutiva
+// longe da principal, como nos cartões de planta).
+.pessoa-acoes
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: 12px
+
+// "vincular conta": largura do próprio texto e negrito — é a ação principal da linha.
+.btn-vincular
+    width: min-content
+    font-weight: 700
+    white-space: nowrap
+
+.auditoria-linha
+    display: flex
+    justify-content: flex-end
+    margin-bottom: 4px
+
+.pix-hist-item
+    display: flex
+    flex-direction: column
+    gap: 2px
+    padding: 6px 0
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08)
+
+.pix-hist-topo
+    display: flex
+    align-items: center
+    gap: 8px
+
+.pix-hist-meta
+    font-size: 0.8rem
+    color: rgba(255, 255, 255, 0.6)
+
+.anuncio-exc-item
+    display: flex
+    align-items: center
+    gap: 10px
+    padding: 6px 0
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08)
+
+.anuncio-exc-foto
+    width: 44px
+    height: 44px
+    border-radius: 6px
+    object-fit: cover
+    flex: none
+
+    &.vazio
+        background: rgba(255, 255, 255, 0.08)
+
+.anuncio-exc-textos
+    display: flex
+    flex-direction: column
+    min-width: 0
+    gap: 2px
+
+.anuncio-exc-titulo
+    font-weight: 600
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
 
 // Comissão: o campo e as duas fatias resultantes espalhados na linha, para a
 // soma ler como uma divisão e não como três controles enfileirados.

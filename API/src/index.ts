@@ -109,8 +109,8 @@ import {
     searchZarcMunicipios, searchZarcCulturas, getZarcRiscoAnual, getMunicipioPorCoordenada,
 } from './controllers/geo.controllers';
 import {
-    createProduto, listMeusProdutos, searchProdutos, searchProdutosPublic, getProduto, updateProduto, deleteProduto,
-    listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico,
+    createProduto, listMeusProdutos, listProdutosExcluidos, restaurarProduto, searchProdutos, searchProdutosPublic, getProduto, updateProduto, deleteProduto,
+    listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
     separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
@@ -125,7 +125,7 @@ import {
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao, reactivateGrupoVendedorAutorizacao,
-    getGrupoRepassePendencias, getGrupoRepassesPorPessoa, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
+    getGrupoRepassePendencias, getGrupoRepassesPorPessoa, getGrupoRepasseAtraso, listRepassesAtrasadosModeracao, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
     confirmarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao,
     avaliarFrete,
@@ -175,6 +175,7 @@ import {
 import {
     listGrupoPessoas, createGrupoPessoa, updateGrupoPessoa, deleteGrupoPessoa,
     vincularGrupoPessoa, desvincularGrupoPessoa,
+    listGrupoPessoaPixHistorico, listGrupoAnunciosExcluidos,
 } from './controllers/grupoPessoa.controllers';
 
 // Import 2FA specific controllers
@@ -765,6 +766,10 @@ taskRouter.put('/auth/grupos/:grupoId/pessoas/:pessoaId',                   ...A
 taskRouter.delete('/auth/grupos/:grupoId/pessoas/:pessoaId',                ...A, validateParams(grupoPessoaParams), deleteGrupoPessoa);
 taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/vincular',         ...A, validateParams(grupoPessoaParams), validateBody(grupoPessoaVincularBody), vincularGrupoPessoa);
 taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/desvincular',      ...A, validateParams(grupoPessoaParams), desvincularGrupoPessoa);
+// Auditoria (2026-09-06): histórico da chave Pix (gerência ou financeiro/visualizar)
+// e anúncios excluídos do grupo (gerência) — os que caíram com uma pessoa removida.
+taskRouter.get('/auth/grupos/:grupoId/pessoas/:pessoaId/pix-historico',     ...A, validateParams(grupoPessoaParams), listGrupoPessoaPixHistorico);
+taskRouter.get('/auth/grupos/:grupoId/anuncios-excluidos',                  ...A, validateParams(grupoIdParams),    listGrupoAnunciosExcluidos);
 
 // ── Plantas (Stage 1) ────────────────────────────────────────────────────────
 // LGPD-aligned: plants default to private; only owner sees them until they
@@ -900,6 +905,9 @@ taskRouter.get   ('/atividades/:atividadeId/comentarios',    validateParams(ativ
 taskRouter.get   ('/atividades/:atividadeId/derivadas',      validateParams(atividadeIdParams),      listAtividadeDerivadasPublic);
 taskRouter.get   ('/auth/produtos',                  ...A,                                                        searchProdutos);
 taskRouter.get   ('/auth/produtos/meus',             ...A,                                                        listMeusProdutos);
+// Lixeira de Meus/Nossos anúncios (excluídos, recuperáveis) — antes de /:produtoId.
+taskRouter.get   ('/auth/produtos/excluidos',        ...A,                                                        listProdutosExcluidos);
+taskRouter.post  ('/auth/produtos/:produtoId/restaurar', ...A, validateParams(produtoIdParams),                   restaurarProduto);
 // Lens approval flow — fila de aprovação + stamp (grupo `produtos/aprovar`).
 taskRouter.get   ('/auth/produtos/aprovacao',        ...A,                                                        listProdutosPendentesAprovacao);
 taskRouter.post  ('/auth/produtos/:produtoId/aprovar', ...A, validateParams(produtoIdParams),                     aprovarProduto);
@@ -907,6 +915,7 @@ taskRouter.post  ('/auth/produtos/:produtoId/aprovar', ...A, validateParams(prod
 // the controller; the optional `motivo` becomes the submitter's notificacao.
 taskRouter.post  ('/auth/produtos/:produtoId/reprovar', ...A, validateParams(produtoIdParams), validateBody(reprovarProdutoBody), reprovarProduto);
 taskRouter.get   ('/auth/produtos/:produtoId/historico', ...A, validateParams(produtoIdParams),                   getProdutoHistorico);
+taskRouter.get   ('/auth/produtos/:produtoId/responsavel-historico', ...A, validateParams(produtoIdParams),       getProdutoResponsavelHistorico);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
 taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);
 taskRouter.put   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams), validateBody(updateProdutoBody), updateProduto);
@@ -979,6 +988,9 @@ taskRouter.get   ('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A,    
 taskRouter.get   ('/auth/grupos/:grupoId/repasses/pendencias', ...A,                                     getGrupoRepassePendencias);
 // D42: "Repasses por pessoa" — por favorecido (pessoa do grupo, com ou sem conta).
 taskRouter.get   ('/auth/grupos/:grupoId/repasses/por-pessoa', ...A,                                     getGrupoRepassesPorPessoa);
+taskRouter.get   ('/auth/grupos/:grupoId/repasses/atraso',     ...A,                                     getGrupoRepasseAtraso);
+// Moderação: grupos há mais de um mês sem repassar o quinhão (aba Repasses).
+taskRouter.get   ('/auth/moderacao/repasses-atrasados',        ...A, requireGrant('moderacao', 'gerenciar'), listRepassesAtrasadosModeracao);
 taskRouter.get   ('/auth/grupos/:grupoId/repasses',            ...A,                                     listGrupoRepasses);
 taskRouter.post  ('/auth/grupos/:grupoId/repasses',            ...A,                                     pagarGrupoRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarComprovanteRepasse);
@@ -1576,38 +1588,6 @@ taskRouter.get('/me/ceps',
 );
 */
 
-// Error handling middleware for multer
-app.use((error: any, req: any, res: any, next: any) => {
-    if (error instanceof multer.MulterError) {
-        if (error.code === 'LIMIT_FILE_SIZE') {
-            return res.status(400).json({
-                code: 400,
-                message: 'Arquivo muito grande! Tamanho máximo permitido: 3MB',
-                error: 'Arquivo muito grande! Tamanho máximo: 3MB'
-            });
-        }
-        if (error.code === 'LIMIT_FILE_COUNT') {
-            return res.status(400).json({
-                code: 400,
-                message: 'Muitos arquivos! Máximo permitido: 1 arquivo por vez',
-                error: 'Muitos arquivos! Máximo: 1 arquivo por vez'
-            });
-        }
-        return res.status(400).json({
-            code: 400,
-            message: 'Erro no upload do arquivo',
-            error: 'Erro no upload: ' + error.message
-        });
-    }
-    if (error.message === 'Apenas arquivos de imagem são permitidos!') {
-        return res.status(400).json({
-            code: 400,
-            message: 'Apenas arquivos de imagem são permitidos!',
-            error: 'Apenas arquivos de imagem são permitidos!'
-        });
-    }
-    next(error);
-});
 
 // ═══════════════════════════════════════════════════════════════════════════
 // IP BLOCK MANAGEMENT ROUTES (Admin)
@@ -1644,6 +1624,44 @@ taskRouter.get('/admin/security/ip-blocks/history',
 
 // Use the taskRouter for paths starting with '/api'
 app.use(taskRouter);
+
+// Error handling middleware for multer. Precisa vir DEPOIS de app.use(taskRouter):
+// o Express só entrega o erro a handlers registrados após a rota que o lançou —
+// registrado antes, este bloco nunca rodava, e "arquivo muito grande" / "tipo
+// inválido" caíam no handler final como 500 "Erro interno do servidor", sem
+// campo `error` (2026-09-06: era isso que o front mostrava como "Falha ao
+// enviar imagem" ao anexar foto de celular acima do limite).
+app.use((error: any, req: any, res: any, next: any) => {
+    if (error instanceof multer.MulterError) {
+        if (error.code === 'LIMIT_FILE_SIZE') {
+            return res.status(400).json({
+                code: 400,
+                message: 'Arquivo muito grande! Tamanho máximo permitido: 10MB',
+                error: 'Arquivo muito grande! Tamanho máximo: 10MB'
+            });
+        }
+        if (error.code === 'LIMIT_FILE_COUNT') {
+            return res.status(400).json({
+                code: 400,
+                message: 'Muitos arquivos! Máximo permitido: 1 arquivo por vez',
+                error: 'Muitos arquivos! Máximo: 1 arquivo por vez'
+            });
+        }
+        return res.status(400).json({
+            code: 400,
+            message: 'Erro no upload do arquivo',
+            error: 'Erro no upload: ' + error.message
+        });
+    }
+    if (error.message === 'Apenas arquivos de imagem são permitidos!') {
+        return res.status(400).json({
+            code: 400,
+            message: 'Apenas arquivos de imagem são permitidos!',
+            error: 'Apenas arquivos de imagem são permitidos!'
+        });
+    }
+    next(error);
+});
 
 const allowedOrigins = [
     // Production — domínio definitivo: feirinhatop.com

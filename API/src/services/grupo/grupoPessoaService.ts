@@ -1,5 +1,5 @@
 import { prisma } from '../../prismaClient';
-import { ValidationError, ConflictError, NotFoundError } from '../../middleware/errorHandler';
+import { ValidationError, ConflictError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
 import { GrupoMemberService } from './grupoMemberService';
 import { userProfileSelect, toUserProfile, type PublicUserProfile } from '../user/userProfileSelect';
@@ -24,6 +24,13 @@ import { responsavelEmbedSelect, toResponsavelEmbed } from './responsavelEmbed';
  *    membros, e o quadro vive em `perfil / gerenciar`.
  *  - Remover só pessoa SEM conta; a linha de quem tem conta acompanha a
  *    filiação (é recriada ao listar enquanto a pessoa for membro).
+ *  - (2026-09-06) Remover a pessoa EXCLUI os anúncios de que ela é responsável
+ *    (`produto_venda.excluido_em`): somem das prateleiras e filas, mas a linha
+ *    fica e `listarAnunciosExcluidos` mostra para auditoria. Plantas e
+ *    produtos artesanais dela ficam "do grupo".
+ *  - (2026-09-06) Toda troca da chave Pix vira linha em
+ *    `grupo_pessoa_pix_historico` (quem registrou, quando) — quem gerencia ou
+ *    vê o financeiro consulta.
  */
 export interface PessoaDoGrupo {
     id: string;
@@ -36,6 +43,31 @@ export interface PessoaDoGrupo {
     pix_key?: string | null;
     created_at: Date;
 }
+
+/** Uma troca da chave Pix de uma pessoa do grupo (auditoria). */
+export interface PixHistoricoItem {
+    id: string;
+    /** NULL = chave removida nesta troca. */
+    pix_key: string | null;
+    registrado_por: PublicUserProfile | null;
+    registrado_em: Date;
+}
+
+/** Anúncio excluído do grupo, resumido para a tela de auditoria. */
+export interface AnuncioExcluido {
+    id: string;
+    titulo: string | null;
+    imagem_url: string | null;
+    responsavel: ReturnType<typeof toResponsavelEmbed>;
+    publicado_por: PublicUserProfile | null;
+    excluido_por: PublicUserProfile | null;
+    excluido_em: Date;
+    excluido_motivo: string | null;
+    created_at: Date;
+}
+
+/** Motivo gravado quando os anúncios caem junto com a pessoa. */
+export const MOTIVO_PESSOA_REMOVIDA = 'pessoa_removida';
 
 const NOME_MIN = 2;
 const NOME_MAX = 120;
@@ -140,23 +172,36 @@ export class GrupoPessoaService {
             .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     }
 
-    /** Só as pessoas sem conta (para o roster de membros). */
-    static async listarSemConta(grupoId: string) {
+    /** Só as pessoas sem conta (para o roster de membros). `comPix` = quem gerencia/financeiro. */
+    static async listarSemConta(grupoId: string, opts: { comPix: boolean } = { comPix: false }) {
         const rows = await prisma.grupoPessoa.findMany({
             where: { grupo_id: grupoId, deleted_at: null, usuario_id: null },
             select: this.select,
             orderBy: { nome: 'asc' },
         });
-        return rows.map((r) => this.toPessoa(r));
+        return rows.map((r) => this.toPessoa(r, opts));
+    }
+
+    /** Quem gerencia ou vê o financeiro enxerga chave Pix e o histórico dela. */
+    private static async podeVerPix(viewerId: string, grupoId: string): Promise<boolean> {
+        return (await GrupoAuthService.canManage(viewerId, grupoId))
+            || (await GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'));
     }
 
     static async criar(grupoId: string, adminId: string, input: { nome?: unknown; pix_key?: unknown }): Promise<PessoaDoGrupo> {
         await GrupoAuthService.assertCanManage(adminId, grupoId);
         const nome = this.parseNome(input.nome);
         const pix_key = this.parsePix(input.pix_key);
-        const row = await prisma.grupoPessoa.create({
-            data: { grupo_id: grupoId, nome, pix_key, created_by: adminId },
-            select: this.select,
+        const row = await prisma.$transaction(async (tx) => {
+            const created = await tx.grupoPessoa.create({
+                data: { grupo_id: grupoId, nome, pix_key, created_by: adminId },
+                select: this.select,
+            });
+            // Primeira chave já entra no histórico: é a prova de quem a cadastrou.
+            if (pix_key) {
+                await tx.grupoPessoaPixHistorico.create({ data: { pessoa_id: created.id, pix_key, registrado_por: adminId } });
+            }
+            return created;
         });
         return this.toPessoa(row, { comPix: true });
     }
@@ -172,26 +217,109 @@ export class GrupoPessoaService {
 
     static async atualizar(grupoId: string, adminId: string, pessoaId: string, input: { nome?: unknown; pix_key?: unknown }): Promise<PessoaDoGrupo> {
         await GrupoAuthService.assertCanManage(adminId, grupoId);
-        await this.pessoaAtiva(grupoId, pessoaId);
+        const atual = await this.pessoaAtiva(grupoId, pessoaId);
         const data: { nome?: string; pix_key?: string | null; updated_at: Date } = { updated_at: new Date() };
         if (input.nome !== undefined) data.nome = this.parseNome(input.nome);
         if (input.pix_key !== undefined) data.pix_key = this.parsePix(input.pix_key);
-        const row = await prisma.grupoPessoa.update({ where: { id: pessoaId }, data, select: this.select });
+        const row = await prisma.$transaction(async (tx) => {
+            const updated = await tx.grupoPessoa.update({ where: { id: pessoaId }, data, select: this.select });
+            // Só uma troca de verdade vira histórico (salvar o mesmo valor não é troca).
+            if (data.pix_key !== undefined && data.pix_key !== atual.pix_key) {
+                await tx.grupoPessoaPixHistorico.create({ data: { pessoa_id: pessoaId, pix_key: data.pix_key, registrado_por: adminId } });
+            }
+            return updated;
+        });
         return this.toPessoa(row, { comPix: true });
     }
 
-    /** Soft delete. Só pessoa sem conta — a linha de quem tem conta segue a filiação. */
-    static async remover(grupoId: string, adminId: string, pessoaId: string): Promise<{ removed: true }> {
+    /** Histórico da chave Pix, mais recente primeiro. Gerência ou financeiro/visualizar. */
+    static async pixHistorico(grupoId: string, viewerId: string, pessoaId: string): Promise<PixHistoricoItem[]> {
+        await GrupoAuthService.assertCanView(viewerId, grupoId);
+        if (!(await this.podeVerPix(viewerId, grupoId))) {
+            throw new ForbiddenError('Só quem gerencia o grupo ou vê o financeiro consulta o histórico da chave Pix');
+        }
+        // Pessoa removida ainda tem histórico consultável: é auditoria.
+        const pessoa = await prisma.grupoPessoa.findFirst({ where: { id: pessoaId, grupo_id: grupoId }, select: { id: true } });
+        if (!pessoa) throw new NotFoundError('Pessoa do grupo');
+        const rows = await prisma.grupoPessoaPixHistorico.findMany({
+            where: { pessoa_id: pessoaId },
+            orderBy: { registrado_em: 'desc' },
+            select: { id: true, pix_key: true, registrado_em: true, registrador: { select: userProfileSelect } },
+        });
+        return rows.map((r) => ({ id: r.id, pix_key: r.pix_key, registrado_em: r.registrado_em, registrado_por: toUserProfile(r.registrador) }));
+    }
+
+    /**
+     * Soft delete. Só pessoa sem conta — a linha de quem tem conta segue a
+     * filiação. Os anúncios de que ela é responsável saem junto (excluídos,
+     * não apagados: `listarAnunciosExcluidos` mostra para auditoria); plantas
+     * e produtos artesanais ficam "do grupo".
+     */
+    static async remover(grupoId: string, adminId: string, pessoaId: string): Promise<{ removed: true; anuncios_excluidos: number }> {
         await GrupoAuthService.assertCanManage(adminId, grupoId);
         const row = await this.pessoaAtiva(grupoId, pessoaId);
         if (row.usuario_id) {
             throw new ConflictError('Esta pessoa tem conta vinculada — desvincule antes, ou remova o acesso dela pelo quadro de membros');
         }
-        await prisma.grupoPessoa.update({
-            where: { id: pessoaId },
-            data: { deleted_at: new Date(), deleted_by: adminId },
+        const agora = new Date();
+        const anunciosExcluidos = await prisma.$transaction(async (tx) => {
+            await tx.grupoPessoa.update({
+                where: { id: pessoaId },
+                data: { deleted_at: agora, deleted_by: adminId },
+            });
+            const alvos = await tx.produtoVenda.findMany({
+                where: { responsavel_pessoa_id: pessoaId, grupo_vendedor_id: grupoId, excluido_em: null },
+                select: { id: true },
+            });
+            if (!alvos.length) return 0;
+            const ids = alvos.map((a) => a.id);
+            await tx.produtoVenda.updateMany({
+                where: { id: { in: ids } },
+                // ativo=false cobre todo filtro público que já existe (vitrine,
+                // carrinho, busca); excluido_em é o que separa "excluído" de "pausado".
+                data: { ativo: false, excluido_em: agora, excluido_por: adminId, excluido_motivo: MOTIVO_PESSOA_REMOVIDA, updated_at: agora },
+            });
+            await tx.produtoEvento.createMany({
+                data: ids.map((id) => ({ produto_id: id, tipo: 'excluido', detalhe: `${MOTIVO_PESSOA_REMOVIDA}: ${row.nome}`, created_by: adminId })),
+            });
+            return ids.length;
         });
-        return { removed: true };
+        return { removed: true, anuncios_excluidos: anunciosExcluidos };
+    }
+
+    /**
+     * Anúncios excluídos do grupo (auditoria), mais recente primeiro. Gerência
+     * do grupo — é o mesmo quadro de quem removeu a pessoa.
+     */
+    static async listarAnunciosExcluidos(grupoId: string, viewerId: string): Promise<AnuncioExcluido[]> {
+        await GrupoAuthService.assertCanManage(viewerId, grupoId);
+        const rows = await prisma.produtoVenda.findMany({
+            where: { grupo_vendedor_id: grupoId, excluido_em: { not: null } },
+            orderBy: { excluido_em: 'desc' },
+            select: {
+                id: true, created_at: true, excluido_em: true, excluido_motivo: true, usuario_vendedor_id: true,
+                titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
+                imagens: { where: { deleted: false }, orderBy: [{ principal: 'desc' }, { ordem: 'asc' }], take: 1, select: { imagem: { select: { imagem_url: true } } } },
+                responsavel: { select: responsavelEmbedSelect },
+                excluidor: { select: userProfileSelect },
+            },
+        });
+        const vendedorIds = [...new Set(rows.map((r) => r.usuario_vendedor_id).filter((x): x is string => !!x))];
+        const vendedores = vendedorIds.length
+            ? await prisma.usuario.findMany({ where: { id: { in: vendedorIds } }, select: userProfileSelect })
+            : [];
+        const porId = new Map(vendedores.map((u) => [u.id, toUserProfile(u)]));
+        return rows.map((r) => ({
+            id: r.id,
+            titulo: r.titulos[0]?.titulo ?? null,
+            imagem_url: r.imagens[0]?.imagem?.imagem_url ?? null,
+            responsavel: toResponsavelEmbed(r.responsavel),
+            publicado_por: r.usuario_vendedor_id ? (porId.get(r.usuario_vendedor_id) ?? null) : null,
+            excluido_por: toUserProfile(r.excluidor),
+            excluido_em: r.excluido_em!,
+            excluido_motivo: r.excluido_motivo,
+            created_at: r.created_at,
+        }));
     }
 
     /**

@@ -54,8 +54,9 @@ interface Produto {
    *  não, os dois métodos presenciais não puderam ser conferidos contra a
    *  área atendida e o selo diz "a confirmar". */
   entrega_local_confirmada?: boolean | null;
-  atividade_id?: string | null;
-  atividade?: AtividadeRef | null;
+  /** Proveniência N:N (2026-09-06): várias atividades por anúncio. */
+  atividade_ids?: string[];
+  atividades?: AtividadeRef[];
 }
 /** `kind` = tipo da atividade; a navegação vai sempre para /atividades/:id. */
 interface ProvSlide { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string; imagem_url: string | null; label: string }
@@ -161,11 +162,9 @@ onMounted(() => {
 // Provenance entries rendered as extra carousel slides (each previews the linked
 // record's first photo under a shaded overlay).
 const ROTULO_ATIVIDADE: Record<ProvSlide['kind'], string> = { plantio: 'Ver plantio', colheita: 'Ver colheita', fabricacao: 'Ver fabricação' }
-const provSlides = computed<ProvSlide[]>(() => {
-  const a = props.produto.atividade
-  if (!a) return []
-  return [{ kind: a.tipo, id: a.id, imagem_url: a.imagem_url ?? null, label: ROTULO_ATIVIDADE[a.tipo] ?? 'Ver atividade' }]
-})
+const provSlides = computed<ProvSlide[]>(() =>
+  (props.produto.atividades ?? []).map((a) => ({ kind: a.tipo, id: a.id, imagem_url: a.imagem_url ?? null, label: ROTULO_ATIVIDADE[a.tipo] ?? 'Ver atividade' })),
+)
 
 const podeFalar = computed(() =>
   // vendedor.id is a uuid string while authStore.user.id is numeric, so compare
@@ -212,7 +211,7 @@ const entregaLocalConfirmada = computed(() => props.produto.entrega_local_confir
 const entregaLabel = computed(() => {
   const partes: string[] = []
   if (entregaCorreios.value) partes.push('Envio pelos Correios')
-  if (entregaLocal.value) partes.push(partes.length ? 'entrega local' : 'Entrega local')
+  if (entregaLocal.value) partes.push(partes.length ? 'entrega' : 'Entrega')
   if (entregaRetirada.value) partes.push(partes.length ? 'retirada no local' : 'Retirada no local')
   // Sem nenhum método: "a combinar" só é honesto enquanto NÃO se sabe a cidade
   // do comprador. Sabendo, e nada cobrindo, é porque o vendedor não atende a
@@ -436,6 +435,12 @@ async function confirmarAvaliacao() {
         </n-icon>
       </template>
     </n-button>
+    <!-- Canto superior direito para quem gerencia o anúncio (Meus/Nossos
+         anúncios): status + histórico/editar/excluir. Mesmo lugar do
+         "denunciar" da vitrine — os dois nunca aparecem juntos. -->
+    <div v-if="$slots.corner" class="produto-corner">
+      <slot name="corner" />
+    </div>
 
     <!-- Seller header — avatar + name, clickable to the seller's profile. -->
     <div
@@ -840,6 +845,11 @@ async function confirmarAvaliacao() {
     &:hover
       background-color: rgba(255, 255, 255, 0.06)
 
+// O avatar nunca encolhe: num card estreito (ou com o canto de ações
+// ocupando a direita) o flex espremia a foto na horizontal.
+.seller-avatar
+  flex-shrink: 0
+
 .produto-seller-textos
   display: flex
   flex-direction: column
@@ -1163,6 +1173,15 @@ async function confirmarAvaliacao() {
   top: 10px
   right: 10px
   z-index: 2
+
+.produto-corner
+  position: absolute
+  top: 4px
+  right: 8px
+  z-index: 2
+  display: flex
+  align-items: center
+  gap: 6px
 
 // Avaliar modal layout.
 .avaliar-modal-row

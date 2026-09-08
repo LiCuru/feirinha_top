@@ -96,9 +96,28 @@ interface PorPessoaLinha {
   favorecido: { pessoa_id: string | null; usuario_id: string | null; nome: string | null; username_slug: string | null; sem_conta: boolean }
   vendido: number
   quinhao: number
+  /** Ledger (Pix registrado pela gestora) = confirmado + aguardando_confirmacao. */
   repassado: number
+  /** Pago de verdade: quem recebeu confirmou no lote. */
+  confirmado?: number
+  /** Lote pago sem a confirmação do favorecido (pessoa sem conta nunca confirma). */
+  aguardando_confirmacao?: number
   pendente: number
   compras: number
+  atraso_dias?: number
+  atrasado?: boolean
+}
+
+/** Atraso do grupo: quinhão liberado há mais de `limite_dias` sem repasse. */
+interface Atraso {
+  atrasado: boolean
+  limite_dias: number
+  dias: number
+  /** Dívida total com quem está em atraso. */
+  total: number
+  /** Só a parcela liberada há mais de `limite_dias` — o mínimo que destrava. */
+  total_atrasado: number
+  favorecidos: Array<{ pessoa_id: string | null; usuario_id: string | null; nome: string | null; sem_conta: boolean; total: number; atrasado: number; dias: number }>
 }
 
 const message = useMessage()
@@ -112,6 +131,7 @@ const semAcessoFinanceiro = computed(() => !!grupoContexto.value && permissoesPr
 const pendencias = ref<Pendencia[]>([])
 const lotes = ref<Lote[]>([])
 const porPessoa = ref<PorPessoaLinha[]>([])
+const atraso = ref<Atraso | null>(null)
 /** Nome do favorecido de uma pendência/lote: pessoa (com ou sem conta) ou conta. */
 function nomeFavorecido(x: { nome?: string | null; produtor?: { nome: string | null } | null; papel?: string }): string {
   return x.nome ?? x.produtor?.nome ?? (x.papel === 'entrega' ? 'Entregador' : 'Produtor')
@@ -199,16 +219,20 @@ async function carregar() {
   try {
     if (modo.value === 'grupo' && grupoContexto.value?.id) {
       const gid = grupoContexto.value.id
-      const [rp, rl, rpp] = await Promise.all([
+      const [rp, rl, rpp, ra] = await Promise.all([
         api.get(`/auth/grupos/${gid}/repasses/pendencias${queryPeriodo()}`),
         api.get(`/auth/grupos/${gid}/repasses`),
         // D42: resumo por pessoa no MESMO recorte das pendências.
         api.get(`/auth/grupos/${gid}/repasses/por-pessoa${queryPeriodo()}`),
+        // Atraso é sobre TUDO o que se deve, fora do recorte.
+        api.get(`/auth/grupos/${gid}/repasses/atraso`),
       ])
-      if (rp.status === 403) { semAcesso.value = true; pendencias.value = []; lotes.value = []; porPessoa.value = []; return }
+      if (rp.status === 403) { semAcesso.value = true; pendencias.value = []; lotes.value = []; porPessoa.value = []; atraso.value = null; return }
       pendencias.value = rp.ok ? await rp.json() : []
       lotes.value = rl.ok ? await rl.json() : []
       porPessoa.value = rpp.ok ? await rpp.json() : []
+      const a = ra.ok ? await ra.json() : null
+      atraso.value = a && typeof a === 'object' && Array.isArray(a.favorecidos) ? a : null
     } else {
       pendencias.value = []
       const r = await api.get('/auth/repasses-lote/meus')
@@ -435,6 +459,24 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
           </div>
         </div>
 
+        <!-- ATRASO: quinhão liberado há mais de um mês sem repasse. Não é
+             lembrete — é a dívida do grupo com quem produziu, e enquanto
+             existir o grupo não publica anúncio novo. -->
+        <n-alert
+          v-if="!carregando && !semAcesso && !semAcessoFinanceiro && atraso?.atrasado"
+          type="error"
+          class="repasse-atraso"
+          data-test="repasse-atraso"
+          :title="`Repasse atrasado há ${atraso.dias} dias — o grupo precisa pagar`"
+        >
+          O grupo está há mais de {{ atraso.limite_dias }} dias sem repassar <strong>{{ formatBRL(atraso.total_atrasado) }}</strong> a
+          {{ atraso.favorecidos.length }} pessoa{{ atraso.favorecidos.length === 1 ? '' : 's' }}<template v-if="atraso.total > atraso.total_atrasado"> ({{ formatBRL(atraso.total) }} devidos no total)</template>:
+          <span v-for="(f, i) in atraso.favorecidos" :key="f.pessoa_id ?? f.usuario_id ?? i">
+            <strong>{{ f.nome ?? 'Produtor' }}</strong> ({{ formatBRL(f.atrasado) }} há {{ f.dias }} dias){{ i < atraso.favorecidos.length - 1 ? ', ' : '.' }}
+          </span>
+          Enquanto não pagar, o grupo não publica anúncio novo. Pague pelas pendências abaixo — quem recebeu confirma por aqui, e a moderação foi avisada.
+        </n-alert>
+
         <!-- Resumo do recorte, logo abaixo do filtro: quanto o grupo ainda
              deve (pendências não pagas) e quantos membros seguem sem um
              comprovante válido nas mãos (pendência sem pagamento, ou lote
@@ -452,18 +494,31 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
           <div class="por-pessoa-titulo">Por pessoa</div>
           <div class="por-pessoa-tabela">
             <div class="por-pessoa-cab">
-              <span>Pessoa</span><span>Vendido</span><span>Quinhão</span><span>Repassado</span><span>Pendente</span>
+              <span>Pessoa</span><span>Vendido</span><span>Quinhão</span>
+              <span title="Quem recebeu confirmou o recebimento do lote">Confirmado</span>
+              <span title="Lote pago pela gestora, ainda sem a confirmação de quem recebe">Aguardando</span>
+              <span>Pendente</span>
             </div>
-            <div v-for="l in porPessoa" :key="l.favorecido.pessoa_id ?? l.favorecido.usuario_id ?? ''" class="por-pessoa-linha" data-test="por-pessoa-linha">
+            <div v-for="l in porPessoa" :key="l.favorecido.pessoa_id ?? l.favorecido.usuario_id ?? ''" class="por-pessoa-linha" :class="{ 'por-pessoa-atrasada': l.atrasado }" data-test="por-pessoa-linha">
               <span class="por-pessoa-nome">
                 {{ l.favorecido.nome ?? 'Produtor' }}
                 <n-tag v-if="l.favorecido.sem_conta" size="tiny" round type="warning">sem conta</n-tag>
+                <n-tag v-if="l.atrasado" size="tiny" round type="error" data-test="por-pessoa-atraso">{{ l.atraso_dias }} dias</n-tag>
               </span>
               <span>{{ formatBRL(l.vendido) }}</span>
               <span>{{ formatBRL(l.quinhao) }}</span>
-              <span>{{ formatBRL(l.repassado) }}</span>
+              <span data-test="por-pessoa-confirmado">{{ formatBRL(l.confirmado ?? 0) }}</span>
+              <span
+                :class="{ 'por-pessoa-aguardando': (l.aguardando_confirmacao ?? 0) > 0 }"
+                :title="l.favorecido.sem_conta && (l.aguardando_confirmacao ?? 0) > 0 ? 'Pessoa sem conta não confirma pelo app — a prova é o comprovante do lote' : undefined"
+                data-test="por-pessoa-aguardando"
+              >{{ formatBRL(l.aguardando_confirmacao ?? 0) }}</span>
               <span :class="{ 'por-pessoa-pendente': l.pendente > 0 }">{{ formatBRL(l.pendente) }}</span>
             </div>
+          </div>
+          <div class="por-pessoa-nota">
+            Confirmado = quem recebeu disse que recebeu. Aguardando = a gestora registrou o Pix, mas a pessoa ainda não confirmou
+            (quem não tem conta não confirma — vale o comprovante). Pendente = liberado e ainda sem repasse.
           </div>
         </div>
 
@@ -759,11 +814,15 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 .por-pessoa { margin: 0 0 14px; }
 .por-pessoa-titulo { font-weight: 700; margin-bottom: 6px; }
 .por-pessoa-tabela { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
-.por-pessoa-cab, .por-pessoa-linha { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr 1fr; gap: 6px; align-items: center; }
+.por-pessoa-cab, .por-pessoa-linha { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr 1fr 1fr; gap: 6px; align-items: center; }
 .por-pessoa-cab { opacity: 0.7; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
 .por-pessoa-linha { padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .por-pessoa-nome { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-weight: 600; }
 .por-pessoa-pendente { font-weight: 700; }
+.por-pessoa-aguardando { opacity: 0.85; font-style: italic; }
+.por-pessoa-atrasada { background: rgba(224, 80, 80, 0.10); border-radius: 4px; }
+.por-pessoa-nota { font-size: 11px; opacity: 0.6; margin-top: 6px; line-height: 1.35; }
+.repasse-atraso { margin: 0 0 14px; text-align: left; }
 .repasse-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .repasse-valor { font-weight: 700; }
 .repasse-sub { font-size: 12px; opacity: 0.75; margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

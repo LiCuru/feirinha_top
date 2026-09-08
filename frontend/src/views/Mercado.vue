@@ -548,23 +548,20 @@
               @go-vendedor="goToVendedor"
               @go-grupo="goToGrupo"
             >
-              <!-- Edit pencil + delete, aligned to the right of the title (same
-                   affordance as the inline-edit pencil on the MinhasPlantas card). -->
-              <template #title-action>
-                <div class="anuncio-title-acoes">
-                  <!-- D42: de quem é o anúncio (pessoa do grupo). -->
-                  <span v-if="grupoContexto && p.responsavel" class="anuncio-responsavel" data-test="anuncio-responsavel">De: {{ p.responsavel.nome }}</span>
+              <!-- D42: de quem é o anúncio (pessoa do grupo), à direita do título. -->
+              <template v-if="grupoContexto && p.responsavel" #title-action>
+                <span class="anuncio-responsavel" data-test="anuncio-responsavel">De: {{ p.responsavel.nome }}</span>
+              </template>
+              <!-- Canto superior direito do card: a tag de status (clicável
+                   para pausar/reativar) + histórico, editar e excluir. -->
+              <template #corner>
+                <div class="anuncio-canto-col">
+                <!-- Linha de cima: histórico e excluir. -->
+                <div class="anuncio-canto">
                   <n-button text title="Histórico do anúncio" @click="abrirHistorico(p)">
                     <template #icon>
                       <n-icon :size="22">
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z"/></svg>
-                      </n-icon>
-                    </template>
-                  </n-button>
-                  <n-button v-if="podeGerenciar('produtos')" text title="Editar anúncio" @click="abrirEditar(p)">
-                    <template #icon>
-                      <n-icon :size="24">
-                        <svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
                       </n-icon>
                     </template>
                   </n-button>
@@ -576,26 +573,101 @@
                     </template>
                   </n-button>
                 </div>
-              </template>
-              <template #footer>
-                <div class="anuncio-status">
-                  <n-tag size="small" :type="p.ativo ? 'success' : 'default'" round>{{ p.ativo ? 'ativo' : 'inativo' }}</n-tag>
-                  <span class="anuncio-estoque">{{ p.quantidade_disponivel }} em estoque</span>
-                </div>
-                <div v-if="podeGerenciar('produtos')" class="anuncio-acoes">
-                  <n-button size="tiny" tertiary @click="p.ativo ? confirmarPausar(p) : alternarAtivo(p)">
+                <!-- Linha de baixo, alinhada à direita: editar e vincular produção;
+                     a linha de baixo é o status (pausar/reativar). -->
+                <div v-if="podeGerenciar('produtos')" class="anuncio-canto anuncio-canto-vincular">
+                  <n-button text title="Editar anúncio" @click="abrirEditar(p)">
                     <template #icon>
-                      <n-icon>
+                      <n-icon :size="24">
+                        <svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                      </n-icon>
+                    </template>
+                  </n-button>
+                  <n-button text title="Vincular produção" data-test="anuncio-vincular" @click="abrirVincular(p)">
+                    <template #icon>
+                      <n-icon :size="24">
+                        <svg viewBox="0 0 24 24"><path fill="#FFC107" d="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z"/></svg>
+                      </n-icon>
+                    </template>
+                  </n-button>
+                </div>
+                <div class="anuncio-canto anuncio-canto-status">
+                  <n-tag
+                    size="small"
+                    :type="p.ativo ? 'success' : 'error'"
+                    round
+                    :class="{ 'anuncio-status-tag': true, clicavel: podeGerenciar('produtos') }"
+                    :title="podeGerenciar('produtos') ? (p.ativo ? 'Pausar venda' : 'Reativar venda') : undefined"
+                    data-test="anuncio-status-tag"
+                    @click="podeGerenciar('produtos') && (p.ativo ? confirmarPausar(p) : confirmarReativar(p))"
+                  >
+                    <template #icon>
+                      <n-icon :size="14">
+                        <!-- Ativo mostra "pausar" (o que o clique faz); pausado mostra "play". -->
                         <svg viewBox="0 0 24 24"><path fill="currentColor" :d="p.ativo ? 'M14,19H18V5H14M6,19H10V5H6V19Z' : 'M8,5.14V19.14L19,12.14L8,5.14Z'"/></svg>
                       </n-icon>
                     </template>
-                    {{ p.ativo ? 'Pausar venda' : 'Reativar' }}
-                  </n-button>
-                  <n-button size="tiny" tertiary @click="abrirVincular(p)">Vincular produção</n-button>
+                    {{ p.ativo ? 'ativo' : 'pausado' }}
+                  </n-tag>
+                </div>
+                </div>
+              </template>
+              <template #footer>
+                <div class="anuncio-status">
+                  <span class="anuncio-estoque">{{ p.quantidade_disponivel }} em estoque</span>
                 </div>
               </template>
             </ProdutoCard>
           </div>
+
+          <!-- Lixeira (mesmo gesto de "Espécie cultivada ou produto excluído"
+               em Minhas plantas): excluído sai da prateleira, mas fica aqui e
+               pode ser recuperado — volta pausado. -->
+          <div v-if="!loadingAnuncios && !semAcessoProdutos" style="display: flex; justify-content: center; margin-top: 40px;">
+            <n-button text size="small" data-test="anuncios-excluidos-abrir" @click="abrirAnunciosExcluidos">
+              🗑 Anúncios excluídos
+            </n-button>
+          </div>
+          <n-modal v-model:show="anunciosExcluidosVisivel" preset="card" style="width: 92vw; max-width: 460px;">
+            <template #header>
+              <span style="display: inline-flex; align-items: center; gap: 6px;">
+                <n-icon :size="20" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
+                </n-icon>
+                <span>Anúncios excluídos</span>
+              </span>
+            </template>
+            <n-spin v-if="anunciosExcluidosLoading" />
+            <n-empty v-else-if="anunciosExcluidos.length === 0" description="Nenhum anúncio excluído" />
+            <n-space v-else vertical size="small" data-test="anuncios-excluidos-lista">
+              <div
+                v-for="a in anunciosExcluidos"
+                :key="a.id"
+                data-test="anuncio-excluido"
+                style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; background-color: rgba(255,255,255,0.04); border-radius: 6px;"
+              >
+                <div style="display: flex; flex-direction: column; min-width: 0;">
+                  <span style="font-weight: 600; font-size: 0.9rem;">{{ a.titulo ?? 'Anúncio sem título' }}</span>
+                  <span v-if="grupoContexto && a.responsavel" style="font-size: 0.78rem; opacity: 0.6;">De: {{ a.responsavel.nome }}</span>
+                  <span style="font-size: 0.75rem; opacity: 0.55;">
+                    Excluído por {{ a.excluido_por?.nome ?? 'conta apagada' }} · {{ fmtDataExclusao(a.excluido_em) }}
+                    <template v-if="a.excluido_motivo === 'pessoa_removida'"> · pessoa removida do grupo</template>
+                  </span>
+                </div>
+                <n-button
+                  v-if="podeGerenciar('produtos')"
+                  size="small"
+                  type="primary"
+                  tertiary
+                  :loading="anuncioRestaurandoId === a.id"
+                  data-test="anuncio-recuperar"
+                  @click="recuperarAnuncio(a)"
+                >
+                  Recuperar
+                </n-button>
+              </div>
+            </n-space>
+          </n-modal>
         </div>
 
         <!-- Lens: fila de aprovação — anúncios dos membros aguardando o
@@ -1781,9 +1853,14 @@
         <div class="vincular-secao-titulo">Vincular produção</div>
         <div class="campo">
           <label class="campo-label">Atividade</label>
-          <div class="vincular-row">
-            <n-select v-model:value="novoForm.atividade_id" :options="atividadeOptions" placeholder="Selecione um plantio, colheita ou fabricação seu" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!novoForm.atividade_id" title="Ver esta atividade antes de vincular" @click="previewProvenancia(novoForm.atividade_id)">👁 Ver</n-button>
+          <!-- N:N (2026-09-06): mais de uma atividade por anúncio — plantio +
+               colheita + fabricação juntos. Cada escolhida ganha o 👁 Ver. -->
+          <n-select v-model:value="novoForm.atividade_ids" :options="atividadeOptions" multiple placeholder="Selecione plantios, colheitas ou fabricações seus" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" :render-tag="renderProvTag" style="width: 100%;" />
+          <div v-if="novoForm.atividade_ids.length" class="prov-escolhidas" data-test="prov-escolhidas">
+            <div v-for="id in novoForm.atividade_ids" :key="id" class="vincular-row prov-escolhida">
+              <span class="prov-escolhida-rotulo">{{ rotuloProvenanciaPorId(id) }}</span>
+              <n-button quaternary size="small" title="Ver esta atividade antes de vincular" @click="previewProvenancia(id)">👁 Ver</n-button>
+            </div>
           </div>
         </div>
         <p class="provenancia-hint" style="margin: 20px 0;">
@@ -1919,14 +1996,23 @@
         </div>
 
         <ResponsavelSelect v-model="editForm.responsavel_pessoa_id" />
-        <div class="vincular-secao-titulo">Vincular produção</div>
-        <div class="campo">
-          <label class="campo-label">Atividade</label>
-          <div class="vincular-row">
-            <n-select v-model:value="editForm.atividade_id" :options="atividadeOptions" placeholder="Selecione um plantio, colheita ou fabricação seu" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!editForm.atividade_id" title="Ver esta atividade antes de vincular" @click="previewProvenancia(editForm.atividade_id)">👁 Ver</n-button>
+        <!-- D42: trilha do "de quem é" deste anúncio — cada definição/troca,
+             quem registrou e quando. Só sob a lente (é onde o campo existe). -->
+        <div v-if="grupoContexto && (responsavelHistorico.length > 0 || loadingResponsavelHistorico)" class="responsavel-historico" data-test="responsavel-historico">
+          <div class="responsavel-historico-titulo">Histórico de quem é</div>
+          <n-spin v-if="loadingResponsavelHistorico" size="small" />
+          <div v-for="h in responsavelHistorico" :key="h.id" class="responsavel-historico-linha">
+            <span class="responsavel-historico-nome">{{ h.responsavel?.nome ?? h.pessoa_nome ?? 'Do grupo' }}</span>
+            <span class="responsavel-historico-meta">
+              {{ RESPONSAVEL_ORIGEM[h.origem] ?? h.origem }}
+              · por <strong>{{ h.registrado_por?.nome || h.registrado_por?.username_slug || 'sistema' }}</strong>
+              · {{ formatDataHora(h.registrado_em) }}
+            </span>
           </div>
         </div>
+        <!-- Vincular produção saiu daqui (2026-09-07): uma porta só, o ícone
+             de vínculo no canto do card — editar é título, preço, variantes,
+             fotos e responsável. -->
         <p class="provenancia-hint" style="margin: 20px 0;">
           Vincular um registro o torna <strong>público</strong> para que compradores
           possam vê-lo. Limpar o campo desfaz o vínculo (a visibilidade do registro
@@ -1938,11 +2024,17 @@
 
       <!-- ══════════════ VINCULAR PLANTIO / COLHEITA (edit existing) ══════════════ -->
       <n-modal v-model:show="showVincularModal" preset="card" title="Vincular produção" style="width: 92vw; max-width: 460px;">
+        <ResponsavelSelect v-model="vincularForm.responsavel_pessoa_id" />
         <div class="campo">
           <label class="campo-label">Atividade</label>
-          <div class="vincular-row">
-            <n-select v-model:value="vincularForm.atividade_id" :options="atividadeOptions" placeholder="Selecione um plantio, colheita ou fabricação seu" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" style="flex: 1;" />
-            <n-button quaternary :disabled="!vincularForm.atividade_id" title="Ver esta atividade antes de vincular" @click="previewProvenancia(vincularForm.atividade_id)">👁 Ver</n-button>
+          <!-- N:N (2026-09-06): mais de uma atividade por anúncio — plantio +
+               colheita + fabricação juntos. Cada escolhida ganha o 👁 Ver. -->
+          <n-select v-model:value="vincularForm.atividade_ids" v-model:show="vincularSelectAberto" :options="atividadeOptions" multiple placeholder="Selecione plantios, colheitas ou fabricações seus" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" :render-tag="renderProvTag" style="width: 100%;" />
+          <div v-if="vincularForm.atividade_ids.length" class="prov-escolhidas" data-test="prov-escolhidas">
+            <div v-for="id in vincularForm.atividade_ids" :key="id" class="vincular-row prov-escolhida">
+              <span class="prov-escolhida-rotulo">{{ rotuloProvenanciaPorId(id) }}</span>
+              <n-button quaternary size="small" title="Ver esta atividade antes de vincular" @click="previewProvenancia(id)">👁 Ver</n-button>
+            </div>
           </div>
         </div>
         <p class="provenancia-hint" style="margin: 20px 0;">
@@ -1993,7 +2085,7 @@
             <n-space vertical>
               <n-radio v-for="op in g.opcoes" :key="op.metodo" :value="op.metodo">
                 <template v-if="op.metodo === 'local'">
-                  <strong>Entrega local pelo vendedor</strong>
+                  <strong>Entrega pelo vendedor</strong>
                   — {{ op.valor === 0 ? 'grátis' : `R$ ${op.valor.toFixed(2)}` }}
                 </template>
                 <!-- Retirada: sem frete; o comprador busca no endereço abaixo. -->
@@ -2627,14 +2719,30 @@
         @mask-click="anuncioToPause = null"
       />
 
+      <!-- Confirm reactivating a paused listing (tag "pausado" → play). -->
+      <n-modal
+        :show="anuncioToReactivate !== null"
+        preset="dialog"
+        type="success"
+        title="Reativar venda?"
+        :content="`Reativar “${anuncioToReactivate?.titulo ?? 'este anúncio'}”? Ele volta a aparecer para compradores no mercado.`"
+        positive-text="Reativar"
+        negative-text="Cancelar"
+        :positive-button-props="{ type: 'primary' }"
+        @positive-click="doReativarConfirmed"
+        @negative-click="anuncioToReactivate = null"
+        @close="anuncioToReactivate = null"
+        @mask-click="anuncioToReactivate = null"
+      />
+
       <!-- Confirm removing a listing (Anúncios → trash). -->
       <n-modal
         :show="anuncioToRemove !== null"
         preset="dialog"
         type="warning"
-        title="Remover anúncio?"
-        :content="`Remover “${anuncioToRemove?.titulo ?? 'este anúncio'}” definitivamente? Esta ação não pode ser desfeita.`"
-        positive-text="Remover"
+        title="Excluir anúncio?"
+        :content="`Excluir “${anuncioToRemove?.titulo ?? 'este anúncio'}”? Ele sai do mercado e vai para “Anúncios excluídos”, de onde pode ser recuperado (volta pausado).`"
+        positive-text="Excluir"
         negative-text="Cancelar"
         :positive-button-props="{ type: 'error' }"
         @positive-click="doRemoverConfirmed"
@@ -3133,9 +3241,10 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
-import { useMessage } from 'naive-ui'
+import { useMessage, NTag } from 'naive-ui'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
+import { comprimirParaUpload } from '../utils/imageCompression'
 import { ativarPush, pushPermissao } from '../utils/push'
 import { useAuthStore } from '../stores/AuthStore'
 import { useChatStore } from '../stores/ChatStore'
@@ -3204,9 +3313,10 @@ interface Produto {
   // Viewer's own rating, if any. Backend attaches this per request (server
   // side: `ProdutoVendaService.attachMinhaNota`). Null = not rated yet.
   minha_nota: number | null;
-  // Provenance: the seller's atividade (plantio/colheita/fabricação) this product came from.
-  atividade_id: string | null;
-  atividade: AtividadeRef | null;
+  // Provenance (N:N, 2026-09-06): the seller's atividades (plantio, colheita,
+  // fabricação) this product came from — more than one at once.
+  atividade_ids: string[];
+  atividades: AtividadeRef[];
 }
 // Lightweight provenance record surfaced on a listing.
 interface AtividadeRef {
@@ -3218,7 +3328,14 @@ type AtividadeTipo = 'plantio' | 'colheita' | 'fabricacao'
 // One provenance "slide" appended to a product card's gallery (kind = tipo da atividade).
 interface ProvSlide { kind: AtividadeTipo; id: string; imagem_url: string | null; label: string }
 // One selectable record in the link picker (from GET /auth/atividades).
-interface ProvenanciaOpcao { id: string; tipo: AtividadeTipo; subtipo: string | null; especie_nome: string | null; data: string | null; visibility: string }
+interface ProvenanciaOpcao {
+  id: string; tipo: AtividadeTipo; subtipo: string | null
+  /** Nome que a pessoa deu à planta ou ao produto artesanal (o que ela reconhece). */
+  nome: string | null
+  /** Espécie (nome popular ou científico) — complemento quando a planta tem nome próprio. */
+  especie_nome: string | null
+  data: string | null; visibility: string
+}
 interface PixInfo {
   status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null
   // Modo manual (PAGAMENTO_MANUAL no servidor): o comprador paga direto na
@@ -4043,7 +4160,7 @@ const novoForm = ref<{
   enviavel_correios: boolean;
   perecivel: boolean | null;
   peso_gramas: number | null; altura_cm: number | null; largura_cm: number | null; comprimento_cm: number | null;
-  atividade_id: string | null;
+  atividade_ids: string[];
   /** D42: null = automático (herda da produção vinculada / do grupo). */
   responsavel_pessoa_id: string | null;
 }>({
@@ -4056,8 +4173,8 @@ const novoForm = ref<{
   // Perecível: pergunta obrigatória (sem default — o vendedor responde).
   perecivel: null,
   peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
-  // Optional provenance link (the atividade this product came from).
-  atividade_id: null,
+  // Optional provenance links (the atividades this product came from).
+  atividade_ids: [],
   responsavel_pessoa_id: null,
 })
 
@@ -4074,9 +4191,9 @@ const uploadingImg = ref(false)
 const unidadeOptions = ['kg', 'g', 'unidade', 'dúzia', 'maço', 'l', 'ml', 'caixa', 'pacote', 'envelope', 'vaso'].map((u) => ({ label: u, value: u }))
 
 // ── Provenance link (atividade) ─────────────────────────────────────────────
-// The seller can tie a listing to ONE atividade — the plantio, colheita or
-// fabricação the product came from (the chain colheita ← plantio shows on the
-// atividade page via `origem`). The list is the seller's own records
+// The seller can tie a listing to one OR MORE atividades (2026-09-06) — the
+// plantio, colheita and/or fabricação the product came from (the chain
+// colheita ← plantio also shows on each atividade page via `origem`). The list is the seller's own records
 // (GET /auth/atividades), loaded when the create/edit modal opens — under the
 // grupo lens that lists ONLY the grupo's records, so a group listing can't
 // point at personal production. Linking promotes the chosen record to
@@ -4090,10 +4207,21 @@ function rotuloTipoAtividade(tipo: AtividadeTipo, subtipo: string | null | undef
   const base = ROTULO_TIPO[tipo] ?? tipo
   return subtipo ? `${base} (${subtipo})` : base
 }
+/**
+ * Primeiro o que a pessoa reconhece — o nome da planta ou do produto — e
+ * depois o tipo da produção. Planta sem nome próprio cai na espécie; com
+ * nome próprio, a espécie vai entre parênteses para desempatar homônimas.
+ */
+function nomeProvenancia(a: ProvenanciaOpcao): string {
+  const proprio = a.nome?.trim() || ''
+  const especie = a.especie_nome?.trim() || ''
+  if (proprio && especie && proprio.toLowerCase() !== especie.toLowerCase()) return `${proprio} (${especie})`
+  return proprio || especie || 'Sem nome'
+}
 function rotuloProvenancia(a: ProvenanciaOpcao): string {
-  const nome = a.especie_nome?.trim() || 'Espécie não informada'
+  const nome = nomeProvenancia(a)
   const tipo = rotuloTipoAtividade(a.tipo, a.subtipo)
-  return a.data ? `${tipo} · ${formatData(a.data)} — ${nome}` : `${tipo} — ${nome}`
+  return a.data ? `${nome} — ${tipo} · ${formatData(a.data)}` : `${nome} — ${tipo}`
 }
 async function carregarProvenancia() {
   if (provenanciaCarregada.value) return
@@ -4103,8 +4231,10 @@ async function carregarProvenancia() {
       const rows = await r.json()
       meusAtividades.value = (Array.isArray(rows) ? rows : []).map((a: any) => ({
         id: a.id, tipo: a.tipo, subtipo: a.subtipo ?? null,
-        // Fabricações de produto artesanal não têm espécie — o rótulo vem do nome do produto.
-        especie_nome: a.especie?.nomes_populares?.[0]?.nome_popular ?? a.especie?.nome_cientifico ?? a.produto_artesanal?.nome ?? null,
+        // O nome próprio: da planta cadastrada ou do produto artesanal.
+        nome: a.planta?.nome ?? a.produto_artesanal?.nome ?? null,
+        // Fabricações de produto artesanal não têm espécie.
+        especie_nome: a.especie?.nomes_populares?.[0]?.nome_popular ?? a.especie?.nome_cientifico ?? null,
         data: a.data ?? null, visibility: a.visibility,
       }))
     }
@@ -4112,20 +4242,28 @@ async function carregarProvenancia() {
   finally { provenanciaCarregada.value = true }
 }
 // Each option carries `nome` + `data` separately so `renderProvOption` can show
-// "Tipo — espécie" (bold) on the first line and the date beneath it. `label` is
+// "Nome — tipo" (bold) on the first line and the date beneath it. `label` is
 // the combined string kept for the value/accessibility/filter fallback.
 function provOption(a: ProvenanciaOpcao) {
-  const nome = a.especie_nome?.trim() || 'Espécie não informada'
   return {
     label: rotuloProvenancia(a),
     value: a.id,
-    nome: `${rotuloTipoAtividade(a.tipo, a.subtipo)} — ${nome}`,
+    nome: `${nomeProvenancia(a)} — ${rotuloTipoAtividade(a.tipo, a.subtipo)}`,
     data: a.data ? formatData(a.data) : null,
   }
 }
 const atividadeOptions = computed(() => meusAtividades.value.map(provOption))
+/** Rótulo de uma atividade escolhida (lista sob o seletor múltiplo). */
+function rotuloProvenanciaPorId(id: string): string {
+  const a = meusAtividades.value.find((x) => x.id === id)
+  return a ? rotuloProvenancia(a) : 'Atividade'
+}
+// Tag compacta no seletor múltiplo: só "Nome — tipo" (a data fica na lista de baixo).
+function renderProvTag({ option, handleClose }: { option: { nome?: string; label?: string }; handleClose: () => void }) {
+  return h(NTag, { closable: true, size: 'small', round: true, onClose: (e: MouseEvent) => { e.stopPropagation(); handleClose() } }, { default: () => option.nome ?? option.label ?? '' })
+}
 
-// Two-line option: bold "tipo — espécie", date underneath. Used as :render-label
+// Two-line option: bold "nome — tipo", date underneath. Used as :render-label
 // on the Vincular selects (applies to both the menu options and the trigger).
 function renderProvOption(option: { nome?: string; data?: string | null; label?: string }) {
   if (option.nome == null) return option.label ?? ''
@@ -4140,10 +4278,19 @@ function renderProvOption(option: { nome?: string; data?: string | null; label?:
 // (or cleared) links and refreshes the list.
 const showVincularModal = ref(false)
 const vincularProduto = ref<Produto | null>(null)
-const vincularForm = ref<{ atividade_id: string | null }>({ atividade_id: null })
+// D42: o responsável viaja junto com o vínculo (sob a lente). Campo PRÓPRIO
+// do modal — antes lia editForm, que podia estar vazio ou de outro anúncio e
+// limpava o "de quem é" sem ninguém pedir.
+const vincularForm = ref<{ atividade_ids: string[]; responsavel_pessoa_id: string | null }>({ atividade_ids: [], responsavel_pessoa_id: null })
 const salvandoVinculo = ref(false)
 // Browser/system back closes the Vincular modal instead of leaving Mercado.
 useBackButtonClose(showVincularModal)
+// O dropdown de produção dentro do modal também entra na pilha do Back: no
+// celular, voltar fecha primeiro a lista aberta, e só o segundo Back fecha
+// o modal — em vez de fechar o modal com a lista ainda na tela.
+const vincularSelectAberto = ref(false)
+useBackButtonClose(vincularSelectAberto)
+watch(showVincularModal, (aberto) => { if (!aberto) vincularSelectAberto.value = false })
 
 // ── Survive a page reload (sessionStorage) ──────────────────────────────────
 // Keep the "+ Anunciar produto" and "Vincular produção" modals (and everything
@@ -4160,7 +4307,7 @@ persistRef('mercado:prov:atividades', meusAtividades)
 
 function abrirVincular(p: Produto) {
   vincularProduto.value = p
-  vincularForm.value = { atividade_id: p.atividade_id ?? null }
+  vincularForm.value = { atividade_ids: [...(p.atividade_ids ?? [])], responsavel_pessoa_id: p.responsavel?.id ?? p.responsavel_pessoa_id ?? null }
   provenanciaCarregada.value = false
   void carregarProvenancia()
   showVincularModal.value = true
@@ -4170,9 +4317,9 @@ async function salvarVinculo() {
   salvandoVinculo.value = true
   try {
     const res = await api.put(`/auth/produtos/${vincularProduto.value.id}`, {
-      atividade_id: vincularForm.value.atividade_id,
+      atividade_ids: vincularForm.value.atividade_ids,
       // D42: null limpa (volta a 'do grupo'); só sob a lente.
-      ...(grupoContexto.value ? { responsavel_pessoa_id: editForm.value.responsavel_pessoa_id } : {}),
+      ...(grupoContexto.value ? { responsavel_pessoa_id: vincularForm.value.responsavel_pessoa_id } : {}),
     })
     if (res.ok) {
       message.success('Vínculos atualizados!')
@@ -4192,6 +4339,9 @@ async function salvarVinculo() {
 // selection intact). Origem/derivada clicked inside swaps the same modal.
 const showProvPreview = ref(false)
 const provPreviewId = ref<string | null>(null)
+// Abre por cima do modal de vincular: no celular, Back fecha o preview e
+// devolve o modal de baixo com a seleção intacta (a pilha cuida da ordem).
+useBackButtonClose(showProvPreview)
 function previewProvenancia(id: string | null) {
   if (!id) return
   provPreviewId.value = id
@@ -4284,7 +4434,7 @@ function freteResumo(c: Compra): string {
     const servico = f.servico && f.servico !== 'estimado' ? ` (${f.servico})` : ''
     return `📦 Correios${servico} · ${formatBRL(f.valor)}`
   }
-  return `🛵 Entrega local · ${f.valor === 0 ? 'grátis' : formatBRL(f.valor)}`
+  return `🛵 Entrega · ${f.valor === 0 ? 'grátis' : formatBRL(f.valor)}`
 }
 // Cada item de "Compras/Vendas feitas" linka para a página do produto — que
 // mostra o status quando o anúncio saiu do ar (pausado/aprovação/horário).
@@ -4848,10 +4998,15 @@ const conferirFotoPreview = ref<string | null>(null)
 const conferirFotoUploading = ref(false)
 async function onPickConferirFoto(e: Event) {
   const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
+  const original = input.files?.[0]
+  if (!original) return
   conferirFotoUploading.value = true
   try {
+    // Reduz no navegador antes de enviar: economiza dados do celular. O
+    // servidor aceita até 10 MB e guarda a foto normalizada (1600 px, JPEG 80).
+    let file: File
+    try { file = await comprimirParaUpload(original) }
+    catch (e) { message.error(`Não deu para preparar a imagem: ${e instanceof Error ? e.message : 'erro desconhecido'}`); return }
     const form = new FormData()
     form.append('file', file, file.name)
     const di = getDeviceInfo()
@@ -5831,11 +5986,17 @@ const HISTORICO_LABELS: Record<string, string> = {
   desativado: 'Anúncio desativado',
   destacado: 'Anúncio destacado',
   destaque_removido: 'Destaque removido',
+  excluido: 'Anúncio excluído',
+  restaurado: 'Anúncio recuperado',
   producao_vinculada: 'Produção vinculada',
   producao_desvinculada: 'Produção desvinculada',
   enviado_para_aprovacao: 'Enviado para aprovação (editado)',
   aprovado: 'Anúncio aprovado',
   reprovado: 'Anúncio reprovado',
+  // D42: "de quem é" (pessoa do grupo). detalhe = nome da pessoa.
+  responsavel_definido: 'Responsável definida',
+  responsavel_herdado: 'Responsável herdada da produção',
+  responsavel_alterado: 'Responsável alterada',
 }
 
 async function abrirHistorico(p: Produto) {
@@ -5903,7 +6064,7 @@ async function abrirNovoProduto() {
     enviavel_correios: false,
     perecivel: null,
     peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
-    atividade_id: null,
+    atividade_ids: [],
     responsavel_pessoa_id: null,
   }
   provenanciaCarregada.value = false
@@ -5920,10 +6081,14 @@ async function abrirNovoProduto() {
 }
 async function onPickImagem(e: Event) {
   const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
+  const original = input.files?.[0]
+  if (!original) return
   uploadingImg.value = true
   try {
+    // Reduz no navegador antes de enviar (economia de dados; HEIC vira JPEG). O servidor normaliza ao guardar.
+    let file: File
+    try { file = await comprimirParaUpload(original) }
+    catch (e) { message.error(`Não deu para preparar a imagem: ${e instanceof Error ? e.message : 'erro desconhecido'}`); return }
     const form = new FormData()
     form.append('file', file, file.name)
     const di = getDeviceInfo()
@@ -5939,7 +6104,7 @@ async function onPickImagem(e: Event) {
       body: form,
     })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok || !data?.imagem?.id) { message.error(data?.error ?? 'Falha ao enviar imagem'); return }
+    if (!res.ok || !data?.imagem?.id) { message.error(data?.error ?? data?.message ?? 'Falha ao enviar imagem'); return }
     novoImagemIds.value.push(data.imagem.id)
     novoImagemPreviews.value.push(data.imagem.imagem_url ?? '')
   } catch { message.error('Erro ao enviar imagem') } finally { uploadingImg.value = false; input.value = '' }
@@ -6091,9 +6256,9 @@ async function criarProduto() {
       largura_cm: f.enviavel_correios ? f.largura_cm : null,
       comprimento_cm: f.enviavel_correios ? f.comprimento_cm : null,
       imagem_ids: novoImagemIds.value,
-      // Optional provenance link. Linking promotes the atividade to public
-      // server-side so buyers can open it from the produto card.
-      atividade_id: f.atividade_id,
+      // Optional provenance links (N:N). Linking promotes each atividade to
+      // public server-side so buyers can open it from the produto card.
+      atividade_ids: f.atividade_ids,
       // D42: só quando escolhido; ausente = herda da produção vinculada.
       ...(grupoContexto.value && f.responsavel_pessoa_id ? { responsavel_pessoa_id: f.responsavel_pessoa_id } : {}),
     })
@@ -6113,7 +6278,52 @@ async function alternarAtivo(p: Produto) {
 }
 async function removerAnuncio(p: Produto) {
   const r = await api.delete(`/auth/produtos/${p.id}`)
-  if (r.ok) { message.success('Anúncio removido'); irMeusAnuncios() }
+  if (r.ok) { message.success('Anúncio excluído (pode ser recuperado em “Anúncios excluídos”)'); irMeusAnuncios() }
+}
+
+// ── Anúncios excluídos (lixeira de Meus/Nossos anúncios) ────────────────────
+// GET /auth/produtos/excluidos segue a mesma lente de /meus; POST
+// …/:id/restaurar exige `produtos / gerenciar` (o mesmo de excluir).
+interface AnuncioExcluido extends Produto {
+  excluido_em: string
+  excluido_motivo: string | null
+  excluido_por: { id: string; nome: string | null; username_slug: string | null } | null
+}
+const anunciosExcluidos = ref<AnuncioExcluido[]>([])
+const anunciosExcluidosVisivel = ref(false)
+const anunciosExcluidosLoading = ref(false)
+const anuncioRestaurandoId = ref<string | null>(null)
+useBackButtonClose(anunciosExcluidosVisivel)
+function fmtDataExclusao(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('pt-BR')
+}
+async function carregarAnunciosExcluidos() {
+  anunciosExcluidosLoading.value = true
+  try {
+    const r = await api.get('/auth/produtos/excluidos')
+    if (r.ok) anunciosExcluidos.value = await r.json()
+    else { anunciosExcluidos.value = []; message.error('Erro ao carregar anúncios excluídos') }
+  } catch { message.error('Erro de conexão') }
+  finally { anunciosExcluidosLoading.value = false }
+}
+function abrirAnunciosExcluidos() {
+  anunciosExcluidosVisivel.value = true
+  void carregarAnunciosExcluidos()
+}
+async function recuperarAnuncio(a: AnuncioExcluido) {
+  anuncioRestaurandoId.value = a.id
+  try {
+    const r = await api.post(`/auth/produtos/${a.id}/restaurar`, {})
+    if (!r.ok) {
+      const body = await r.json().catch(() => null)
+      message.error(body?.error ?? 'Erro ao recuperar anúncio')
+      return
+    }
+    message.success('Anúncio recuperado — está pausado; reative quando quiser')
+    await Promise.all([carregarAnunciosExcluidos(), recarregarAnuncios()])
+  } catch { message.error('Erro de conexão') }
+  finally { anuncioRestaurandoId.value = null }
 }
 
 // ── Confirm pausing / removing a listing ────────────────────────────────────
@@ -6135,6 +6345,20 @@ const anuncioRemoveOpen = computed<boolean>({
 useBackButtonClose(anuncioPauseOpen)
 useBackButtonClose(anuncioRemoveOpen)
 function confirmarPausar(p: Produto) { anuncioToPause.value = p }
+// Reativar também confirma: a tag no canto do card é pequena e um toque
+// errado colocaria o anúncio de volta no mercado sem ninguém querer.
+const anuncioToReactivate = ref<Produto | null>(null)
+const anuncioReactivateOpen = computed<boolean>({
+  get: () => anuncioToReactivate.value !== null,
+  set: (v) => { if (!v) anuncioToReactivate.value = null },
+})
+useBackButtonClose(anuncioReactivateOpen)
+function confirmarReativar(p: Produto) { anuncioToReactivate.value = p }
+async function doReativarConfirmed() {
+  const p = anuncioToReactivate.value
+  anuncioToReactivate.value = null
+  if (p) await alternarAtivo(p)
+}
 function confirmarRemover(p: Produto) { anuncioToRemove.value = p }
 async function doPausarConfirmed() {
   const p = anuncioToPause.value
@@ -6170,15 +6394,42 @@ const editandoProdutoId = ref<string | null>(null)
 const editForm = ref<{
   titulo: string; descricao: string;
   unidades_tipo: EditVariante[];
-  atividade_id: string | null;
   responsavel_pessoa_id: string | null;
-}>({ titulo: '', descricao: '', unidades_tipo: [], atividade_id: null, responsavel_pessoa_id: null })
+}>({ titulo: '', descricao: '', unidades_tipo: [], responsavel_pessoa_id: null })
 const editVariantesRemovidas = ref<string[]>([])
 const editImagens = ref<ProdutoImg[]>([])
 const editUploadingImg = ref(false)
 
+// D42: trilha do "de quem é" (GET /auth/produtos/:id/responsavel-historico),
+// mostrada no modal de edição sob a lente. Falha em silêncio: é leitura extra.
+interface ResponsavelHistoricoLinha {
+  id: string
+  origem: 'criacao' | 'herdado' | 'edicao'
+  registrado_em: string
+  pessoa_nome: string | null
+  responsavel: { id: string; nome: string } | null
+  registrado_por: { nome?: string | null; username_slug?: string | null } | null
+}
+const RESPONSAVEL_ORIGEM: Record<string, string> = {
+  criacao: 'no anúncio',
+  herdado: 'herdada da produção',
+  edicao: 'alterada',
+}
+const responsavelHistorico = ref<ResponsavelHistoricoLinha[]>([])
+const loadingResponsavelHistorico = ref(false)
+async function carregarResponsavelHistorico(produtoId: string) {
+  responsavelHistorico.value = []
+  if (!grupoContexto.value) return
+  loadingResponsavelHistorico.value = true
+  try {
+    const r = await api.get(`/auth/produtos/${produtoId}/responsavel-historico`)
+    if (r.ok) responsavelHistorico.value = await r.json()
+  } catch { /* trilha é leitura extra; o formulário segue */ } finally { loadingResponsavelHistorico.value = false }
+}
+
 function abrirEditar(p: Produto) {
   editandoProdutoId.value = p.id
+  void carregarResponsavelHistorico(p.id)
   editForm.value = {
     titulo: p.titulo ?? '',
     descricao: p.descricao ?? '',
@@ -6190,7 +6441,6 @@ function abrirEditar(p: Produto) {
       preco: v.preco,
       estoque: v.disponivel,
     })),
-    atividade_id: p.atividade_id ?? null,
     responsavel_pessoa_id: p.responsavel?.id ?? p.responsavel_pessoa_id ?? null,
   }
   editVariantesRemovidas.value = []
@@ -6211,10 +6461,14 @@ function removeEditVariante(i: number) {
 
 async function onPickEditImagem(e: Event) {
   const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file || !editandoProdutoId.value) return
+  const original = input.files?.[0]
+  if (!original || !editandoProdutoId.value) return
   editUploadingImg.value = true
   try {
+    // Reduz no navegador antes de enviar (economia de dados; HEIC vira JPEG). O servidor normaliza ao guardar.
+    let file: File
+    try { file = await comprimirParaUpload(original) }
+    catch (e) { message.error(`Não deu para preparar a imagem: ${e instanceof Error ? e.message : 'erro desconhecido'}`); return }
     const form = new FormData()
     form.append('file', file, file.name)
     const di = getDeviceInfo()
@@ -6231,7 +6485,7 @@ async function onPickEditImagem(e: Event) {
       body: form,
     })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok || !data?.imagem?.id) { message.error(data?.error ?? 'Falha ao enviar imagem'); return }
+    if (!res.ok || !data?.imagem?.id) { message.error(data?.error ?? data?.message ?? 'Falha ao enviar imagem'); return }
     // Attach to the listing right away so a cancelled edit still keeps the photo.
     const r2 = await api.post(`/auth/produtos/${editandoProdutoId.value}/imagens`, { imagem_id: data.imagem.id })
     if (!r2.ok) { message.error('Falha ao adicionar foto ao anúncio'); return }
@@ -6309,7 +6563,7 @@ async function salvarEdicao() {
       titulo: f.titulo.trim(),
       descricao: f.descricao.trim(),
       unidades_tipo_patch: patch,
-      atividade_id: f.atividade_id,
+      // Vínculos de produção não passam por aqui (modal próprio, pelo ícone do card).
     })
     if (res.ok) { message.success('Anúncio atualizado!'); showEditarModal.value = false; irMeusAnuncios() }
     else {
@@ -7408,6 +7662,42 @@ $tablet: 640px
   gap: 20px
   flex-shrink: 0
 
+// Canto superior direito do card em Meus/Nossos anúncios: uma coluna
+// alinhada à direita — status + ícones em cima, o vínculo de produção
+// logo abaixo, debaixo da lixeira.
+.anuncio-canto-col
+  display: flex
+  flex-direction: column
+  align-items: flex-end
+  gap: 2px
+
+.anuncio-canto
+  display: flex
+  align-items: center
+  gap: 10px
+  padding: 2px 4px
+  // Cada ícone e a tag ganham 5px de respiro em volta (área de toque maior).
+  > *
+    padding: 5px
+
+.anuncio-canto-vincular
+  padding: 2px 6px
+
+// A tag de status é o botão de pausar/reativar (antes ficava no rodapé).
+.anuncio-status-tag.clicavel
+  cursor: pointer
+  &:hover
+    filter: brightness(1.15)
+
+// O cabeçalho do vendedor não pode correr por baixo do canto.
+// O cabeçalho do vendedor cresce para caber as três linhas do canto
+// (histórico/lixeira, editar/vincular, ativo/pausado) — nada do canto
+// avança sobre a foto do produto.
+.anuncios-grid :deep(.produto-seller)
+  min-height: 116px
+  box-sizing: border-box
+  padding-right: 122px
+
 // Mobile: breathing room below each anúncio card so the bottom action bar
 // doesn't crowd the last card.
 .anuncios-grid
@@ -7434,6 +7724,52 @@ $tablet: 640px
   color: rgba(255, 255, 255, 0.9)
   margin-top: 20px
   margin-bottom: 12px
+
+// Atividades escolhidas no seletor múltiplo de proveniência (N:N).
+.prov-escolhidas
+  margin-top: 6px
+  display: flex
+  flex-direction: column
+  gap: 2px
+
+.prov-escolhida
+  justify-content: space-between
+  font-size: 0.8rem
+
+.prov-escolhida-rotulo
+  color: rgba(255, 255, 255, 0.8)
+  flex: 1
+  min-width: 0
+  overflow: hidden
+  text-overflow: ellipsis
+  white-space: nowrap
+
+// D42: trilha do "de quem é" no modal de edição.
+.responsavel-historico
+  margin-top: 8px
+  padding: 8px 10px
+  border-radius: 8px
+  background: rgba(255, 255, 255, 0.04)
+
+.responsavel-historico-titulo
+  font-size: 0.78rem
+  font-weight: 600
+  color: rgba(255, 255, 255, 0.7)
+  margin-bottom: 4px
+
+.responsavel-historico-linha
+  display: flex
+  flex-wrap: wrap
+  gap: 2px 8px
+  padding: 3px 0
+  font-size: 0.78rem
+
+.responsavel-historico-nome
+  font-weight: 500
+  color: rgba(255, 255, 255, 0.9)
+
+.responsavel-historico-meta
+  color: rgba(255, 255, 255, 0.55)
 
 // "Compras feitas" batch card — same surface as .pedido-row, but the header is
 // a tap-target that toggles the item listing below it.

@@ -123,11 +123,43 @@ export class GrupoService {
                     created_by: creatorId,
                 },
             });
+            // Histórico do @ (auditoria): o @ que nasce com o grupo é a primeira linha.
+            if (slug) {
+                await tx.grupoUsernameSlug.create({
+                    data: { grupo_id: created.id, username_slug: slug, origem: 'criacao', registrado_por: creatorId },
+                });
+            }
 
             return created.id;
         });
 
         return this.getById(grupoId, creatorId);
+    }
+
+    /**
+     * Histórico do @ de um grupo, mais recente primeiro (auditoria). Uma linha
+     * por valor assumido; re-salvar o mesmo @ não gera linha; grupo anterior à
+     * tabela ganha o @ antigo como 'backfill' na primeira troca.
+     */
+    static async slugHistorico(grupoId: string) {
+        return prisma.grupoUsernameSlug.findMany({
+            where: { grupo_id: grupoId },
+            orderBy: { timestamp: 'desc' },
+            select: { id: true, username_slug: true, timestamp: true, origem: true, registrado_por: true },
+        });
+    }
+
+    /** Grava a troca de @ no histórico (chamado por `update` DEPOIS de persistir). */
+    private static async registrarTrocaDeSlug(grupoId: string, anterior: string | null, novo: string | null, atorId: string) {
+        if (anterior === novo || !novo) return;
+        if (anterior && (await prisma.grupoUsernameSlug.count({ where: { grupo_id: grupoId } })) === 0) {
+            await prisma.grupoUsernameSlug.create({
+                data: { grupo_id: grupoId, username_slug: anterior, origem: 'backfill', registrado_por: atorId },
+            });
+        }
+        await prisma.grupoUsernameSlug.create({
+            data: { grupo_id: grupoId, username_slug: novo, origem: 'alteracao', registrado_por: atorId },
+        });
     }
 
     /**
@@ -545,7 +577,12 @@ export class GrupoService {
         }
 
         if (Object.keys(data).length > 0) {
+            // O @ anterior é lido ANTES de gravar, para o histórico registrar a troca.
+            const anterior = input.slug !== undefined
+                ? (await prisma.grupo.findUnique({ where: { id: grupoId }, select: { username_slug: true } }))?.username_slug ?? null
+                : null;
             await prisma.grupo.update({ where: { id: grupoId }, data });
+            if (input.slug !== undefined) await this.registrarTrocaDeSlug(grupoId, anterior, (data.username_slug as string | null) ?? null, userId);
         }
 
         return this.getById(grupoId, userId);

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reviewAutoAction = exports.reviewSuspiciousActivity = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getComprovantesRecusados = exports.getReembolsosContestados = exports.getActiveLockouts = void 0;
+exports.reviewAutoAction = exports.reviewSuspiciousActivity = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getGrupoSlugHistorico = exports.findUsersBySlug = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getComprovantesRecusados = exports.getReembolsosContestados = exports.getActiveLockouts = void 0;
 const securityDashboardService_1 = require("../services/security/securityDashboardService");
 // ─── Query-param sanitisers (BE-10) ───────────────────────────────────────────
 // Cap and validate numeric query params so `?limit=1000000` can't exhaust memory
@@ -134,6 +134,34 @@ const getUserDetail = async (req, res) => {
     }
 };
 exports.getUserDetail = getUserDetail;
+/** Auditoria: quem já usou um @ (histórico do username_slug + dono atual). */
+const findUsersBySlug = async (req, res) => {
+    try {
+        const slug = typeof req.query.slug === 'string' ? req.query.slug.slice(0, 100) : '';
+        res.json(await securityDashboardService_1.SecurityDashboardService.findBySlug(slug));
+    }
+    catch (e) {
+        console.error('[securityDashboard] findUsersBySlug:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.findUsersBySlug = findUsersBySlug;
+/** Auditoria: histórico do @ de um grupo. */
+const getGrupoSlugHistorico = async (req, res) => {
+    try {
+        const data = await securityDashboardService_1.SecurityDashboardService.getGrupoSlugHistorico(req.params.grupoId);
+        if (!data) {
+            res.status(404).json({ error: 'Grupo não encontrado' });
+            return;
+        }
+        res.json(data);
+    }
+    catch (e) {
+        console.error('[securityDashboard] getGrupoSlugHistorico:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getGrupoSlugHistorico = getGrupoSlugHistorico;
 const getTableRecord = async (req, res) => {
     try {
         const { tableName, tableId } = req.params;

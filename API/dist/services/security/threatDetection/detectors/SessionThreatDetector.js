@@ -10,8 +10,8 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SessionThreatDetector = void 0;
+const ipLocalidadeService_1 = require("../../ipLocalidadeService");
 const prismaClient_1 = require("../../../../prismaClient");
-const GeographicThreatDetector_1 = require("./GeographicThreatDetector");
 /** Navegador + sistema, em uma linha, a partir do user-agent (sem biblioteca). */
 function resumoDispositivo(ua, tipo) {
     const u = (ua ?? '').toLowerCase();
@@ -98,19 +98,21 @@ class SessionThreatDetector {
                 detected: true,
                 activeSessions: activeSessions.length,
                 locations: Array.from(ipPrefixes),
-                sessoes: activeSessions.map((s) => {
-                    const loc = s.ip_address ? GeographicThreatDetector_1.GeographicThreatDetector.localidadeDoIP(s.ip_address) : null;
+                // Localidade: privado/LAN sem rede; público via consulta env-gated
+                // (IpLocalidadeService), com cache — o snapshot fica gravado no alerta.
+                sessoes: await Promise.all(activeSessions.map(async (s) => {
+                    const localidade = await ipLocalidadeService_1.IpLocalidadeService.localidadeDoIP(s.ip_address);
                     return {
                         id: s.id,
                         atual: s.id === context.sessionId,
                         ip: s.ip_address,
-                        localidade: loc ? [loc.city, loc.country].filter(Boolean).join(', ') : null,
+                        localidade,
                         dispositivo: resumoDispositivo(s.device_detail?.user_agent, s.device_type ?? s.device_detail?.device_type),
                         criada_em: s.created_at,
                         ultimo_uso: s.last_used_at,
                         expira_em: s.expires_at,
                     };
-                }),
+                })),
             };
         }
         return { detected: false };

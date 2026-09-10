@@ -19,6 +19,7 @@ describe('UserProfileService', () => {
     await prisma.usuarioImagem.deleteMany({ where: { usuario_id: testUserId } });
     await prisma.imagem.deleteMany({ where: { uploaded_by: testUserId } });
     await prisma.usuarioNome.deleteMany({ where: { usuario_id: testUserId } });
+    await prisma.usuarioUsernameSlug.deleteMany({ where: { usuario_id: testUserId } });
     await prisma.usuario.delete({ where: { id: testUserId } }).catch(() => {});
   });
 
@@ -62,6 +63,25 @@ describe('UserProfileService', () => {
 
       const u = await prisma.usuario.findUnique({ where: { id: testUserId } });
       expect(u?.username_slug).toBe('feirinha-da-casa');
+    });
+
+    it('grava o histórico do @ para auditoria: uma linha por valor, re-salvar não duplica, backfill do @ anterior', async () => {
+      await prisma.usuarioUsernameSlug.deleteMany({ where: { usuario_id: testUserId } });
+      // Conta com @ definido ANTES da tabela existir (sem histórico) troca de @:
+      // o antigo entra como 'backfill' e o novo como 'alteracao'.
+      await prisma.usuario.update({ where: { id: testUserId }, data: { username_slug: 'slug-antigo' } });
+      await UserProfileService.updateSlug(testUserId, 'slug-novo');
+      let hist = await UserProfileService.slugHistorico(testUserId);
+      expect(hist.map((h) => [h.username_slug, h.origem])).toEqual([['slug-novo', 'alteracao'], ['slug-antigo', 'backfill']]);
+      expect(hist[0]!.registrado_por).toBe(testUserId);
+      // Re-salvar o mesmo @ não gera linha.
+      await UserProfileService.updateSlug(testUserId, 'slug-novo');
+      expect((await UserProfileService.slugHistorico(testUserId)).length).toBe(2);
+      // Outra troca: mais uma linha, mais recente primeiro.
+      await UserProfileService.updateSlug(testUserId, 'slug-terceiro');
+      hist = await UserProfileService.slugHistorico(testUserId);
+      expect(hist.map((h) => h.username_slug)).toEqual(['slug-terceiro', 'slug-novo', 'slug-antigo']);
+      expect(hist[0]!.timestamp.getTime()).toBeGreaterThanOrEqual(hist[1]!.timestamp.getTime());
     });
 
     it('allows the same user to re-set their own slug', async () => {

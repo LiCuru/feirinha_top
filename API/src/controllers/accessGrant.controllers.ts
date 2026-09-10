@@ -2,7 +2,8 @@ import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/sessionAuth';
 import { prisma } from '../prismaClient';
 import { requestContext } from '../requestContext';
-import AccessGrantService, { AccessDeniedError, AlreadyGrantedError, ProtectedPermissionError } from '../services/security/accessGrantService';
+import AccessGrantService, { AccessDeniedError, AlreadyGrantedError, ProtectedPermissionError, ForaDoEscopoError, PLATAFORMA_FUNCIONALIDADES, PLATAFORMA_GRANT_MATRIX,
+} from '../services/security/accessGrantService';
 import { PasswordService } from '../services/auth/passwordService';
 import SecureSessionService from '../services/auth/sessionServiceSecure';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
@@ -18,11 +19,18 @@ import {
 
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
 
-/** List all funcionalidades */
+/**
+ * Funcionalidades concedíveis NA PLATAFORMA (administração do site), cada uma
+ * com os níveis válidos — o painel monta o seletor de nível a partir disso.
+ * As de grupo ficam de fora: concedem-se pelo quadro de membros do grupo.
+ */
 export const listFuncionalidades = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const rows = await prisma.funcionalidade.findMany({ orderBy: { funcionalidade: 'asc' } });
-    res.json(rows);
+    const rows = await prisma.funcionalidade.findMany({
+      where: { funcionalidade: { in: [...PLATAFORMA_FUNCIONALIDADES] } },
+      orderBy: { funcionalidade: 'asc' },
+    });
+    res.json(rows.map((r) => ({ ...r, acessos: PLATAFORMA_GRANT_MATRIX[r.funcionalidade] ?? [] })));
   } catch (e) {
     res.status(500).json({ error: 'Erro interno do servidor' });
   }
@@ -81,6 +89,7 @@ export const grantUserAccess = async (req: AuthenticatedRequest, res: Response):
     });
     res.status(201).json(grant);
   } catch (e) {
+    if (e instanceof ForaDoEscopoError)        { res.status(400).json({ error: e.message }); return; }
     if (e instanceof ProtectedPermissionError) { res.status(403).json({ error: e.message }); return; }
     if (e instanceof AccessDeniedError)        { res.status(403).json({ error: e.message }); return; }
     if (e instanceof AlreadyGrantedError)      { res.status(409).json({ error: e.message }); return; }

@@ -174,6 +174,16 @@ Table assinatura_comprovante [headercolor: #9B59B6, note: 'Comprovante do Pix da
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
+// Histórico append-only do @ do grupo (auditoria).
+Table grupo_username_slug [headercolor: #9B59B6] {
+  id uuid [pk]
+  grupo_id uuid [not null, ref: > grupo.id]
+  username_slug varchar(100) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  origem varchar(20) [not null, default: 'alteracao', note: 'criacao | alteracao | backfill']
+  registrado_por uuid [ref: > usuario.id]
+}
+
 Table grupo_nome [headercolor: #9B59B6] {
   grupo_id uuid [not null, ref: > grupo.id]
   nome varchar(255) [not null]
@@ -1653,6 +1663,16 @@ Table usuario_nome [headercolor: #4B82B0] {
   nome varchar(255) [not null]
 }
 
+// Histórico append-only do @username (auditoria).
+Table usuario_username_slug [headercolor: #4B82B0] {
+  id uuid [pk]
+  usuario_id uuid [not null]
+  username_slug varchar(100) [not null]
+  timestamp timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  origem varchar(20) [not null, default: 'alteracao', note: 'alteracao | backfill']
+  registrado_por uuid
+}
+
 Table login_attempt [headercolor: #126E7A] {
   id uuid [pk]
   usuario_id uuid
@@ -1889,6 +1909,8 @@ Ref: user_activity_log.sessao_detail_id > sessao_detail.id
 Ref: user_activity_log.usuario_id > usuario.id
 Ref: user_activity_log.device_detail_id > device_detail.id
 Ref: usuario_nome.usuario_id > usuario.id
+Ref: usuario_username_slug.usuario_id > usuario.id
+Ref: usuario_username_slug.registrado_por > usuario.id
 Ref: login_attempt.usuario_id > usuario.id
 Ref: login_attempt.device_detail_id > device_detail.id
 Ref: usuario_lockout.usuario_id > usuario.id

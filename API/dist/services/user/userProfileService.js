@@ -45,11 +45,40 @@ class UserProfileService {
      */
     static async updateSlug(usuarioId, slug) {
         const normalized = await (0, slugValidation_1.assertSlugAvailable)(slug, { excludeUserId: usuarioId });
-        await prismaClient_1.prisma.usuario.update({
-            where: { id: usuarioId },
-            data: { username_slug: normalized },
+        await prismaClient_1.prisma.$transaction(async (tx) => {
+            const atual = await tx.usuario.findUnique({ where: { id: usuarioId }, select: { username_slug: true } });
+            await tx.usuario.update({
+                where: { id: usuarioId },
+                data: { username_slug: normalized },
+            });
+            // Histórico append-only do @ (auditoria): uma linha por valor
+            // assumido. Re-salvar o mesmo @ não gera linha. Conta que ainda
+            // não tem histórico (anterior à tabela) ganha o @ antigo como
+            // 'backfill' antes da troca, para a trilha não começar no meio.
+            if (atual?.username_slug !== normalized) {
+                if (atual?.username_slug) {
+                    const tem = await tx.usuarioUsernameSlug.count({ where: { usuario_id: usuarioId } });
+                    if (tem === 0) {
+                        await tx.usuarioUsernameSlug.create({
+                            data: { usuario_id: usuarioId, username_slug: atual.username_slug, origem: 'backfill', registrado_por: usuarioId },
+                        });
+                    }
+                }
+                await tx.usuarioUsernameSlug.create({
+                    data: { usuario_id: usuarioId, username_slug: normalized, origem: 'alteracao', registrado_por: usuarioId },
+                });
+            }
         });
         return { username_slug: normalized };
+    }
+    /** Histórico do @ de uma conta, mais recente primeiro (auditoria). */
+    static async slugHistorico(usuarioId) {
+        const rows = await prismaClient_1.prisma.usuarioUsernameSlug.findMany({
+            where: { usuario_id: usuarioId },
+            orderBy: { timestamp: 'desc' },
+            select: { id: true, username_slug: true, timestamp: true, origem: true, registrado_por: true },
+        });
+        return rows;
     }
     /**
      * Mark an existing image (which the user has uploaded) as their on-display

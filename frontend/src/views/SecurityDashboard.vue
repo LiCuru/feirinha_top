@@ -1049,6 +1049,48 @@
       <!-- ══════════════════════════════════════════════════════════════════════
            TAB 7 — VISUALIZAÇÃO DE DISPOSITIVO POR ID
       ═══════════════════════════════════════════════════════════════════════ -->
+      <!-- Auditoria do @: quem já usou um @ (usuários e grupos), com data e origem. -->
+      <n-tab-pane name="slugs" tab="🔎 Busca de @">
+        <div class="slug-busca">
+          <n-input v-model:value="slugBuscaTermo" placeholder="@username ou @grupo" clearable style="max-width: 320px;" @keyup.enter="buscarSlug" />
+          <n-button type="primary" :loading="store.slugBuscaLoading" @click="buscarSlug">Buscar</n-button>
+        </div>
+        <p class="slug-busca-ajuda">
+          Responde "quem era @x em tal data": lista todas as contas e grupos que já usaram o @, com a data em que assumiram.
+          Um @ liberado pode ser assumido por outra conta — o histórico é append-only.
+        </p>
+        <template v-if="store.slugBusca">
+          <h3 class="slug-busca-titulo">Usuários ({{ store.slugBusca.usuarios.length }})</h3>
+          <n-empty v-if="store.slugBusca.usuarios.length === 0" description="Nenhum usuário usou este @" size="small" />
+          <n-table v-else size="small" :single-line="false">
+            <thead><tr><th>Usuário</th><th>Email</th><th>Assumiu em</th><th>Origem</th><th>Atual</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="u in store.slugBusca.usuarios" :key="u.usuario_id + (u.timestamp ?? '')">
+                <td>{{ u.nome ?? '—' }}<br /><span class="mono small">{{ u.usuario_id }}</span></td>
+                <td>{{ u.email }}</td>
+                <td>{{ u.timestamp ? fmtDate(u.timestamp) : 'antes do histórico' }}</td>
+                <td>{{ u.origem ?? '—' }}</td>
+                <td><n-tag size="small" :type="u.atual ? 'success' : 'default'">{{ u.atual ? 'sim' : 'não' }}</n-tag></td>
+                <td><n-button size="tiny" tertiary @click="openUserDetail(u.usuario_id)">Detalhes</n-button></td>
+              </tr>
+            </tbody>
+          </n-table>
+          <h3 class="slug-busca-titulo">Grupos ({{ store.slugBusca.grupos.length }})</h3>
+          <n-empty v-if="store.slugBusca.grupos.length === 0" description="Nenhum grupo usou este @" size="small" />
+          <n-table v-else size="small" :single-line="false">
+            <thead><tr><th>Grupo</th><th>Assumiu em</th><th>Origem</th><th>Atual</th></tr></thead>
+            <tbody>
+              <tr v-for="g in store.slugBusca.grupos" :key="g.grupo_id + (g.timestamp ?? '')">
+                <td>{{ g.nome ?? '—' }}<br /><span class="mono small">{{ g.grupo_id }}</span></td>
+                <td>{{ g.timestamp ? fmtDate(g.timestamp) : 'antes do histórico' }}</td>
+                <td>{{ g.origem ?? '—' }}</td>
+                <td><n-tag size="small" :type="g.atual ? 'success' : 'default'">{{ g.atual ? 'sim' : 'não' }}</n-tag></td>
+              </tr>
+            </tbody>
+          </n-table>
+        </template>
+      </n-tab-pane>
+
       <n-tab-pane name="deviceview" tab="📱 Visualização de Dispositivo">
         
         <!-- Search Input -->
@@ -2176,6 +2218,19 @@
           <n-descriptions-item label="Nome">{{ store.userDetail.nome ?? '—' }}</n-descriptions-item>
           <n-descriptions-item label="Email">{{ store.userDetail.email }}</n-descriptions-item>
           <n-descriptions-item label="Username">{{ store.userDetail.username_slug ?? '—' }}</n-descriptions-item>
+          <!-- Auditoria: por quais @ a conta passou e quando (append-only). -->
+          <n-descriptions-item label="Histórico de @" :span="2">
+            <template v-if="store.userDetail.username_slugs?.length">
+              <div v-for="h in store.userDetail.username_slugs" :key="h.username_slug + h.timestamp" class="slug-hist-linha">
+                <span class="mono">@{{ h.username_slug }}</span>
+                <span class="slug-hist-meta">
+                  {{ fmtDate(h.timestamp) }}
+                  <template v-if="h.origem === 'backfill'"> · registro inicial (data real da definição desconhecida)</template>
+                </span>
+              </div>
+            </template>
+            <span v-else>— (nenhuma troca registrada)</span>
+          </n-descriptions-item>
           <n-descriptions-item label="Email validado">
             <n-tag :type="store.userDetail.email_validado ? 'success' : 'warning'" size="small">
               {{ store.userDetail.email_validado ? 'Sim' : 'Não' }}
@@ -2249,7 +2304,8 @@
           data-testid="sessoes-simultaneas"
         />
         <p class="dim" style="margin: 6px 0 0; font-size: 0.8rem;">
-          Localidade é aproximada pelo prefixo do IP (sem GeoIP); "atual" é a sessão que disparou o alerta.
+          Localidade: IP privado (LAN/Docker) é reconhecido localmente; IP público vem da consulta de geolocalização
+          (se ligada no servidor) ou de um prefixo aproximado. "atual" é a sessão que disparou o alerta.
           Faixas de rede diferentes: {{ (selectedAlert.metadata.details.locations ?? []).join(', ') }}.
         </p>
       </template>
@@ -2386,7 +2442,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, h } from 'vue'
+import { ref, computed, onMounted, watch, h } from 'vue'
 import type { Ref } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import {
@@ -2655,6 +2711,21 @@ const userModalOpen = ref(false)
 
 function openUserModal(usuarioId: string) {
   openTableRecordModal('usuario', usuarioId)
+}
+
+// "Detalhes do usuário" (nome, email, 2FA, histórico de @) — a porta da
+// busca de @; o modal já existia, mas nada o abria.
+function openUserDetail(usuarioId: string) {
+  userModalOpen.value = true
+  void store.fetchUserDetail(usuarioId)
+}
+
+// ─── Busca de @ (auditoria) ───────────────────────────────────────────────────
+const slugBuscaTermo = ref('')
+function buscarSlug() {
+  const termo = slugBuscaTermo.value.trim()
+  if (!termo) return
+  void store.fetchSlugBusca(termo)
 }
 
 // ─── Table record modal with FK navigation stack ─────────────────────────────
@@ -3393,9 +3464,18 @@ const userOptions = computed(() =>
 const funcOptions = computed(() =>
   store.funcionalidades.map(f => ({ label: f.funcionalidade, value: f.id }))
 )
-const acessoOptions = computed(() =>
-  store.acessos.map(a => ({ label: a.acesso, value: a.id }))
-)
+// Níveis válidos para a funcionalidade escolhida (matriz da plataforma); sem
+// escolha, todos. Trocar a funcionalidade limpa um nível que não vale mais.
+const acessoOptions = computed(() => {
+  const f = store.funcionalidades.find((x) => x.id === grantForm.value.funcionalidadeId)
+  const permitidos = f?.acessos
+  return store.acessos
+    .filter((a) => !permitidos || permitidos.includes(a.acesso))
+    .map(a => ({ label: a.acesso, value: a.id }))
+})
+watch(() => grantForm.value.funcionalidadeId, () => {
+  if (grantForm.value.acessoId && !acessoOptions.value.some((o) => o.value === grantForm.value.acessoId)) grantForm.value.acessoId = null
+})
 
 async function handleGrant() {
   if (!grantForm.value.targetUserId || !grantForm.value.funcionalidadeId || !grantForm.value.acessoId) return
@@ -5155,8 +5235,18 @@ const grantsColumns: DataTableColumns = [
     title: 'Usuário', key: 'usuario', width: 200, ellipsis: true,
     render: (row: any) => userCell(row.usuario_id, row.usuario.usuario_nomes?.[0]?.nome ?? null, row.usuario.email),
   },
-  { title: 'Funcionalidade', key: 'funcionalidade', width: 150,
-    render: (row: any) => h(NTag, { size: 'small' }, { default: () => row.funcionalidade.funcionalidade }) },
+  // Grant antigo de funcionalidade de GRUPO concedido como plataforma: não dá
+  // poder em grupo nenhum (as lentes leem outra tabela), mas é ruído — marcado
+  // para revogar. A lista de plataforma vem do servidor (matriz).
+  { title: 'Funcionalidade', key: 'funcionalidade', width: 190,
+    render: (row: any) => {
+      const nome = row.funcionalidade.funcionalidade
+      const daPlataforma = store.funcionalidades.length === 0 || store.funcionalidades.some((f) => f.funcionalidade === nome)
+      return h('span', { style: 'display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap' }, [
+        h(NTag, { size: 'small', type: daPlataforma ? 'default' : 'warning' }, { default: () => nome }),
+        daPlataforma ? null : h(NTag, { size: 'tiny', type: 'warning', bordered: false, title: 'Permissão de grupo concedida como plataforma — sem efeito; revogue.' }, { default: () => 'fora do escopo' }),
+      ])
+    } },
   { title: 'Acesso', key: 'acesso', width: 120,
     render: (row: any) => h(NTag, { size: 'small', type: 'info' }, { default: () => row.acesso.acesso }) },
   {
@@ -6449,6 +6539,33 @@ useBackButtonClose(ipBlockHistoryDrawerOpen)
     opacity: 0.75
 
 // ── Device modal helpers ─────────────────────────────────────────────────────
+// Busca de @ (auditoria).
+.slug-busca
+  display: flex
+  gap: 8px
+  align-items: center
+  margin: 8px 0
+.slug-busca-ajuda
+  font-size: 0.85rem
+  opacity: 0.75
+  margin: 0 0 12px
+.slug-busca-titulo
+  font-size: 0.95rem
+  margin: 14px 0 6px
+.small
+  font-size: 0.75rem
+  opacity: 0.7
+
+// Histórico de @ no detalhe do usuário (auditoria).
+.slug-hist-linha
+  display: flex
+  gap: 10px
+  align-items: baseline
+  flex-wrap: wrap
+.slug-hist-meta
+  font-size: 0.8rem
+  opacity: 0.7
+
 .mono
   font-family: monospace
   font-size: 0.8rem

@@ -187,7 +187,7 @@ import { createImagem, createVideoImagem, deleteImagem, upload, uploadComprovant
 // Import security dashboard controllers
 import {
   getActiveLockouts, getReembolsosContestados, getComprovantesRecusados, getActiveBlacklistedDevices as getActiveForbiddenDevices,
-  getDeviceDetail, getUserDetail, getTableRecord,
+  getDeviceDetail, getUserDetail, findUsersBySlug, getGrupoSlugHistorico, getTableRecord,
   getTwoFactorAttempts, getSuspiciousActivities,
   getActivityLogs, getActivityLogUserSuggestions, getActivityLogTableSuggestions,
   getSuspiciousActivityLogs, getSuspiciousActivityReasonSuggestions, reviewSuspiciousActivity,
@@ -1437,6 +1437,9 @@ taskRouter.get('/admin/security/auto-action-logs',                authenticateSe
 taskRouter.get('/admin/security/auto-action-logs/type-suggestions', authenticateSession, requireSecurityRead, monitorThreats, getAutoActionTypeSuggestions);
 taskRouter.put('/admin/security/auto-action/:id/review',          authenticateSession, requireAdmin, detectThreats, reviewAutoAction);
 taskRouter.get('/admin/security/usuario/:usuarioId',         authenticateSession, requireSecurityRead, monitorThreats, getUserDetail);
+// Auditoria do @username: quem já usou um @ e quando (histórico append-only).
+taskRouter.get('/admin/security/slugs',                       authenticateSession, requireSecurityRead, monitorThreats, findUsersBySlug);
+taskRouter.get('/admin/security/grupo/:grupoId/slugs',        authenticateSession, requireSecurityRead, monitorThreats, getGrupoSlugHistorico);
 taskRouter.get('/admin/security/record/:tableName/:tableId', authenticateSession, requireSecurityRead, monitorThreats, getTableRecord);
 
 // ─── Security alerts routes (admin only) ──────────────────────────────────────

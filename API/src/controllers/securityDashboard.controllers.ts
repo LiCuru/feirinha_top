@@ -120,6 +120,29 @@ export const getUserDetail = async (req: AuthenticatedRequest, res: Response): P
   }
 };
 
+/** Auditoria: quem já usou um @ (histórico do username_slug + dono atual). */
+export const findUsersBySlug = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const slug = typeof req.query.slug === 'string' ? req.query.slug.slice(0, 100) : '';
+    res.json(await SecurityDashboardService.findBySlug(slug));
+  } catch (e) {
+    console.error('[securityDashboard] findUsersBySlug:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+/** Auditoria: histórico do @ de um grupo. */
+export const getGrupoSlugHistorico = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const data = await SecurityDashboardService.getGrupoSlugHistorico(req.params.grupoId);
+    if (!data) { res.status(404).json({ error: 'Grupo não encontrado' }); return; }
+    res.json(data);
+  } catch (e) {
+    console.error('[securityDashboard] getGrupoSlugHistorico:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
 export const getTableRecord = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { tableName, tableId } = req.params;

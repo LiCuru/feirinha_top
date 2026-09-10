@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
 import * as bcrypt from 'bcrypt';
+import argon2 from 'argon2';
 import { createPasswordResetToken as generateResetToken } from './passwordResetService';
 import { DeviceDetailService, DeviceInfo } from '../security/deviceDetailService';
 import { ActivityLogService } from '../security/activityLogService';
@@ -12,22 +13,82 @@ export interface UpdatePasswordData {
     novaSenha: string;
 }
 
+/**
+ * Formatos de `usuario_password.senha_hash` (2026-09-10):
+ *   `a2p$<argon2id>` — Argon2id sobre HMAC-SHA256(PASSWORD_PEPPER, senha). O
+ *                      pepper mora só no ambiente: um dump do banco sem ele
+ *                      não permite nem tentar quebrar as senhas. O HMAC em hex
+ *                      (64 chars) também elimina o limite de 72 bytes do bcrypt.
+ *   `a2$<argon2id>`  — Argon2id sem pepper (ambiente sem PASSWORD_PEPPER).
+ *   `$2a$/$2b$...`   — bcrypt legado (custo 10, sem pepper). Continua sendo
+ *                      verificado; no primeiro login válido a linha é
+ *                      re-hasheada no formato novo, sem mexer no histórico.
+ * O prefixo diz como verificar; sem ele não haveria como saber se um hash
+ * Argon2 foi feito com ou sem pepper.
+ */
+const PREFIXO_ARGON_PEPPER = 'a2p$';
+const PREFIXO_ARGON = 'a2$';
+// Parâmetros OWASP-compatíveis (64 MiB, 3 iterações) — os mesmos dos tokens de
+// sessão, para o custo de um login ser previsível na máquina do piloto.
+const ARGON2_OPCOES = { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 4 } as const;
+
+function pepperDeSenha(): string {
+    return (process.env.PASSWORD_PEPPER ?? '').trim();
+}
+function aplicarPepper(senha: string, pepper: string): string {
+    return crypto.createHmac('sha256', pepper).update(senha, 'utf8').digest('hex');
+}
+
 export class PasswordService {
-    private static SALT_ROUNDS = 10;
     private static PASSWORD_HISTORY_COUNT = 5;
 
-    /**
-     * Hash a password
-     */
+    /** Hash no formato atual: Argon2id, com pepper quando o ambiente tem um. */
     static async hashPassword(password: string): Promise<string> {
-        return bcrypt.hash(password, this.SALT_ROUNDS);
+        const pepper = pepperDeSenha();
+        if (pepper) return PREFIXO_ARGON_PEPPER + await argon2.hash(aplicarPepper(password, pepper), ARGON2_OPCOES);
+        return PREFIXO_ARGON + await argon2.hash(password, ARGON2_OPCOES);
+    }
+
+    /** Verifica em qualquer formato gravado (ver tabela acima). Nunca lança. */
+    static async verifyPassword(password: string, hash: string): Promise<boolean> {
+        try {
+            if (hash.startsWith(PREFIXO_ARGON_PEPPER)) {
+                const pepper = pepperDeSenha();
+                if (!pepper) {
+                    console.error('[PasswordService] hash com pepper mas PASSWORD_PEPPER não está no ambiente — login impossível até restaurar o segredo');
+                    return false;
+                }
+                return await argon2.verify(hash.slice(PREFIXO_ARGON_PEPPER.length), aplicarPepper(password, pepper));
+            }
+            if (hash.startsWith(PREFIXO_ARGON)) {
+                return await argon2.verify(hash.slice(PREFIXO_ARGON.length), password);
+            }
+            // Legado bcrypt.
+            return await bcrypt.compare(password, hash);
+        } catch {
+            return false;
+        }
+    }
+
+    /** O hash já está no formato atual (Argon2id + pepper, quando há pepper)? */
+    static hashAtualizado(hash: string): boolean {
+        return pepperDeSenha() ? hash.startsWith(PREFIXO_ARGON_PEPPER) : hash.startsWith(PREFIXO_ARGON);
     }
 
     /**
-     * Verify a password against a hash
+     * Re-hash transparente: a senha acabou de ser confirmada, então dá para
+     * regravar a MESMA linha no formato atual (bcrypt → Argon2id, ou Argon2id
+     * sem pepper → com pepper). Em lugar, sem linha nova: o histórico de
+     * "últimas 5" não é consumido por uma troca de formato. Best-effort.
      */
-    static async verifyPassword(password: string, hash: string): Promise<boolean> {
-        return bcrypt.compare(password, hash);
+    static async atualizarFormatoSeNecessario(passwordRowId: string, password: string, hashAtual: string): Promise<void> {
+        if (this.hashAtualizado(hashAtual)) return;
+        try {
+            const novo = await this.hashPassword(password);
+            await prisma.usuarioPassword.update({ where: { id: passwordRowId }, data: { senha_hash: novo } });
+        } catch (e: any) {
+            console.error(`[PasswordService] re-hash falhou (linha ${passwordRowId}): ${e?.message}`);
+        }
     }
 
     /**
@@ -137,6 +198,10 @@ export class PasswordService {
         if (!valid) {
             return null;
         }
+
+        // Login válido é o único momento em que a senha em claro está à mão:
+        // migra o hash legado para o formato atual sem pedir nada à pessoa.
+        await this.atualizarFormatoSeNecessario(password.id, senha, password.senha_hash);
 
         return {
             id: user.id,

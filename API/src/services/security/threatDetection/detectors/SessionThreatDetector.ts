@@ -8,6 +8,7 @@
  * - 2FA bypass attempts
  */
 
+import { IpLocalidadeService } from '../../ipLocalidadeService';
 import { ThreatDetectionContext, ThreatDetectionResult } from '../types';
 import { prisma } from '../../../../prismaClient';
 import { GeographicThreatDetector } from './GeographicThreatDetector';
@@ -119,19 +120,21 @@ export class SessionThreatDetector {
         detected: true,
         activeSessions: activeSessions.length,
         locations: Array.from(ipPrefixes),
-        sessoes: activeSessions.map((s) => {
-          const loc = s.ip_address ? GeographicThreatDetector.localidadeDoIP(s.ip_address) : null;
+        // Localidade: privado/LAN sem rede; público via consulta env-gated
+        // (IpLocalidadeService), com cache — o snapshot fica gravado no alerta.
+        sessoes: await Promise.all(activeSessions.map(async (s) => {
+          const localidade = await IpLocalidadeService.localidadeDoIP(s.ip_address);
           return {
             id: s.id,
             atual: s.id === context.sessionId,
             ip: s.ip_address,
-            localidade: loc ? [loc.city, loc.country].filter(Boolean).join(', ') : null,
+            localidade,
             dispositivo: resumoDispositivo(s.device_detail?.user_agent, s.device_type ?? s.device_detail?.device_type),
             criada_em: s.created_at,
             ultimo_uso: s.last_used_at,
             expira_em: s.expires_at,
           };
-        }),
+        })),
       };
     }
 

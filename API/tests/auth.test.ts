@@ -1,5 +1,6 @@
 // tests/auth.test.ts
 import request from 'supertest';
+import { PasswordService } from '../src/services/auth/passwordService';
 import { app } from './test-app';
 import { TestSetup } from './setup';
 import { prisma } from '../src/prismaClient';
@@ -493,8 +494,8 @@ describe('Authentication Endpoints', () => {
       expect(latestPassword).not.toBeNull();
       
       // The password should be the new one
-      const bcrypt = require('bcrypt');
-      const passwordValid = await bcrypt.compare('NewPass456@', latestPassword!.senha_hash);
+      // Formato do hash é assunto do PasswordService (Argon2id+pepper / bcrypt legado).
+      const passwordValid = await PasswordService.verifyPassword('NewPass456@', latestPassword!.senha_hash);
       expect(passwordValid).toBe(true);
     });
 
@@ -1590,8 +1591,7 @@ describe('One-time password feature', () => {
       expect(latest!.is_one_time).toBe(true);
       expect(latest!.created_by).toBe(adminId);
 
-      const bcrypt = require('bcrypt');
-      expect(await bcrypt.compare(temporaryPassword, latest!.senha_hash)).toBe(true);
+      expect(await PasswordService.verifyPassword(temporaryPassword, latest!.senha_hash)).toBe(true);
     });
   });
 
@@ -1707,8 +1707,7 @@ describe('One-time password feature', () => {
       expect(latest!.is_one_time).toBe(false);
       expect(latest!.created_by).toBe(targetId);
 
-      const bcrypt = require('bcrypt');
-      expect(await bcrypt.compare('NewReal123@', latest!.senha_hash)).toBe(true);
+      expect(await PasswordService.verifyPassword('NewReal123@', latest!.senha_hash)).toBe(true);
     });
 
     it('after force-change, login no longer returns requiresPasswordChange = true', async () => {

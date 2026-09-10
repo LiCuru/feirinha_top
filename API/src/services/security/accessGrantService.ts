@@ -34,6 +34,56 @@ export interface RevokeGrupoAccessInput {
 
 // ─── Errors ───────────────────────────────────────────────────────────────────
 
+/**
+ * Matriz de concessão da PLATAFORMA — o espelho da GRUPO_GRANT_MATRIX
+ * (grupoMemberService). As tabelas `funcionalidade` e `acesso` são catálogos
+ * únicos, compartilhados pelos dois escopos; quem decide o que pode ser
+ * concedido ONDE é a matriz de cada lado. Aqui só administração do site, e
+ * só os níveis que alguma rota realmente checa (`requireGrant`,
+ * requireSecurityRead/requireAdmin): `aprovar` e `entregar` são de grupo.
+ */
+export const PLATAFORMA_GRANT_MATRIX: Readonly<Record<string, readonly string[]>> = {
+  seguranca:        ['visualizar', 'gerenciar'],
+  moderacao:        ['gerenciar'],
+  compliance:       ['gerenciar'],
+  planta_admin:     ['gerenciar'],
+  revisor_botanico: ['gerenciar'],
+};
+export const PLATAFORMA_FUNCIONALIDADES = Object.keys(PLATAFORMA_GRANT_MATRIX) as readonly string[];
+
+/** Funcionalidades de GRUPO — nunca como grant de plataforma (lista espelho da GRUPO_GRANT_MATRIX). */
+const FUNCIONALIDADES_DE_GRUPO: ReadonlySet<string> = new Set([
+  'producao', 'pessoas', 'produtos', 'financeiro', 'perfil',
+  'entrega_local', 'entrega_correios', 'entrega_retirada', 'compras',
+]);
+
+export class ForaDoEscopoError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ForaDoEscopoError';
+  }
+}
+
+/**
+ * Recusa o que não é permissão de plataforma. Funcionalidade desconhecida do
+ * catálogo (ex.: as `test-func-*` das suítes) passa — a régua vale para o
+ * que o site conhece, não para o que ainda não existe.
+ */
+export function assertGrantableNaPlataforma(funcionalidadeNome: string, acessoNome: string): void {
+  if (FUNCIONALIDADES_DE_GRUPO.has(funcionalidadeNome)) {
+    throw new ForaDoEscopoError(
+      `"${funcionalidadeNome}" é uma permissão de GRUPO — concede-se pelo quadro de membros do grupo, não aqui. `
+      + `Permissões de plataforma: ${PLATAFORMA_FUNCIONALIDADES.join(', ')}.`,
+    );
+  }
+  const niveis = PLATAFORMA_GRANT_MATRIX[funcionalidadeNome];
+  if (niveis && !niveis.includes(acessoNome)) {
+    throw new ForaDoEscopoError(
+      `"${funcionalidadeNome} / ${acessoNome}" não existe na plataforma. Para "${funcionalidadeNome}" os níveis possíveis são: ${niveis.join(', ')}.`,
+    );
+  }
+}
+
 export class AccessDeniedError extends Error {
   constructor(message: string) {
     super(message);
@@ -160,6 +210,9 @@ export class AccessGrantService {
     const funcNome   = funcionalidade?.funcionalidade ?? funcionalidadeId;
     const acessoNome = acesso?.acesso ?? acessoId;
     const targetNome = targetUser?.usuario_nomes[0]?.nome ?? targetUser?.email ?? targetUserId;
+
+    // Escopo: só permissão de plataforma sai daqui (grupo tem o quadro de membros).
+    assertGrantableNaPlataforma(funcNome, acessoNome);
 
     // Root admins bypass the ceiling check; everyone else must hold the permission.
     if (!granterIsRoot) {

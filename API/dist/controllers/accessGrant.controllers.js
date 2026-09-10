@@ -47,11 +47,18 @@ const emailService_1 = require("../services/infra/emailService");
 const getClientIP_1 = require("../utils/getClientIP");
 const twoFactorHistoryService_1 = require("../services/auth/twoFactorHistoryService");
 // ─── Lookup helpers ───────────────────────────────────────────────────────────
-/** List all funcionalidades */
+/**
+ * Funcionalidades concedíveis NA PLATAFORMA (administração do site), cada uma
+ * com os níveis válidos — o painel monta o seletor de nível a partir disso.
+ * As de grupo ficam de fora: concedem-se pelo quadro de membros do grupo.
+ */
 const listFuncionalidades = async (_req, res) => {
     try {
-        const rows = await prismaClient_1.prisma.funcionalidade.findMany({ orderBy: { funcionalidade: 'asc' } });
-        res.json(rows);
+        const rows = await prismaClient_1.prisma.funcionalidade.findMany({
+            where: { funcionalidade: { in: [...accessGrantService_1.PLATAFORMA_FUNCIONALIDADES] } },
+            orderBy: { funcionalidade: 'asc' },
+        });
+        res.json(rows.map((r) => ({ ...r, acessos: accessGrantService_1.PLATAFORMA_GRANT_MATRIX[r.funcionalidade] ?? [] })));
     }
     catch (e) {
         res.status(500).json({ error: 'Erro interno do servidor' });
@@ -113,6 +120,10 @@ const grantUserAccess = async (req, res) => {
         res.status(201).json(grant);
     }
     catch (e) {
+        if (e instanceof accessGrantService_1.ForaDoEscopoError) {
+            res.status(400).json({ error: e.message });
+            return;
+        }
         if (e instanceof accessGrantService_1.ProtectedPermissionError) {
             res.status(403).json({ error: e.message });
             return;

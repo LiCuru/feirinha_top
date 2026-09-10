@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SecurityAlertService = void 0;
+const ipLocalidadeService_1 = require("./ipLocalidadeService");
 const prismaClient_1 = require("../../prismaClient");
 class SecurityAlertService {
     /**
@@ -34,6 +35,43 @@ class SecurityAlertService {
         const summary = this.calculateSummary(alerts);
         return { alerts, summary };
     }
+    /** O detalhe da ameaça `reason` dentro do JSON gravado (ou o próprio JSON, no formato antigo). */
+    static async detalheDaAmeaca(details, reason) {
+        const d = details;
+        if (!d || typeof d !== 'object')
+            return null;
+        let det = null;
+        if (Array.isArray(d.threats)) {
+            const t = d.threats.find((x) => x?.reason === reason || x?.type === reason) ?? d.threats[0];
+            det = t?.details ?? null;
+        }
+        else if (d.sessoes || d.detected !== undefined) {
+            det = d;
+        }
+        if (!det)
+            return null;
+        if (Array.isArray(det.sessoes)) {
+            const sessoes = await Promise.all(det.sessoes.map(async (sx) => ({
+                ...sx,
+                localidade: sx.localidade ?? await ipLocalidadeService_1.IpLocalidadeService.localidadeDoIP(sx.ip),
+            })));
+            det = { ...det, sessoes };
+        }
+        return det;
+    }
+    /**
+     * Descrição legível. Para sessões simultâneas, o IP e a localidade de CADA
+     * sessão aberta vão no texto — é o que o operador precisa para julgar sem
+     * abrir mais nada.
+     */
+    static descreverAtividade(reason, usuarioNome, ip, detalhe) {
+        const quem = usuarioNome || 'Usuário desconhecido';
+        if (reason === 'concurrent_session_anomaly' && Array.isArray(detalhe?.sessoes) && detalhe.sessoes.length) {
+            const partes = detalhe.sessoes.map((sx) => `${sx.ip ?? 'IP desconhecido'} (${sx.localidade ?? 'localidade desconhecida'}${sx.dispositivo ? ` · ${sx.dispositivo}` : ''}${sx.atual ? ' · atual' : ''})`);
+            return `Sessões simultâneas de ${quem} — ${detalhe.sessoes.length} abertas: ${partes.join('; ')}`;
+        }
+        return `${reason || 'Atividade suspeita'} de ${quem} (IP: ${ip || 'N/A'})`;
+    }
     /**
      * Get critical unreviewed suspicious activities
      */
@@ -62,17 +100,22 @@ class SecurityAlertService {
                 },
             },
         });
-        return rows.map(activity => {
+        return Promise.all(rows.map(async (activity) => {
             const ip_address = activity.sessao?.ip_address ?? null;
             const usuario_id = activity.sessao?.usuario?.id ?? null;
             const usuario_nome = activity.sessao?.usuario?.usuario_nomes[0]?.nome ?? null;
             const riskScore = activity.risk_score ?? 0;
+            // `details` no banco é { count, threats: [{ reason, details }] }; o
+            // modal lê o detalhe da AMEAÇA (sessoes, locations). Localidade que o
+            // detector não resolveu na hora é completada agora (cache/privado).
+            const detalhe = await this.detalheDaAmeaca(activity.details, activity.reason);
+            const descricao = this.descreverAtividade(activity.reason, usuario_nome, ip_address, detalhe);
             return {
                 id: activity.id,
                 type: 'critical_unreviewed',
                 severity: riskScore >= 9 ? 'critical' : 'warning',
                 title: `Atividade suspeita não revisada (Risco: ${riskScore})`,
-                description: `${activity.reason || 'Atividade suspeita'} de ${usuario_nome || 'Usuário desconhecido'} (IP: ${ip_address || 'N/A'})`,
+                description: descricao,
                 timestamp: new Date(activity.created_at),
                 relatedId: activity.id,
                 relatedTable: 'suspicious_activity_log',
@@ -83,10 +126,10 @@ class SecurityAlertService {
                     usuarioId: usuario_id,
                     usuarioNome: usuario_nome,
                     // Snapshot do detector (sessões simultâneas etc.) — o modal desenha.
-                    details: activity.details ?? null,
+                    details: detalhe ?? activity.details ?? null,
                 },
             };
-        });
+        }));
     }
     /**
      * Get failed auto-actions

@@ -57,7 +57,8 @@ export interface SuspiciousActivity {
   deviceType: string | null; userAgent: string | null; createdAt: string
 }
 
-export interface Funcionalidade { id: string; funcionalidade: string }
+/** Só as de plataforma; `acessos` = níveis válidos para cada uma (matriz do servidor). */
+export interface Funcionalidade { id: string; funcionalidade: string; acessos?: string[] }
 export interface Acesso { id: string; acesso: string }
 export interface UsuarioOption { id: string; email: string; nome: string | null }
 
@@ -65,6 +66,15 @@ export interface UserDetail {
   id: string; email: string; username_slug: string | null
   banned: boolean; email_validado: boolean; two_factor_enabled: boolean
   created_at: string; deleted_at: string | null; nome: string | null
+  /** Histórico do @ (auditoria), mais recente primeiro. */
+  username_slugs?: Array<{ username_slug: string; timestamp: string; origem: 'alteracao' | 'backfill' | string }>
+}
+
+/** GET /admin/security/slugs?slug= — quem já usou um @ (usuários e grupos). */
+export interface SlugBusca {
+  slug: string
+  usuarios: Array<{ usuario_id: string; email: string; nome: string | null; atual: boolean; username_slug: string; timestamp: string | null; origem: string | null }>
+  grupos: Array<{ grupo_id: string; nome: string | null; atual: boolean; username_slug: string; timestamp: string | null; origem: string | null }>
 }
 
 export interface TwoFactorStatusRow {
@@ -593,6 +603,18 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       if (!res.ok) throw new Error(await res.text())
       suspiciousActivities.value = await res.json()
     } catch (e: any) { error.value = e.message }
+  }
+
+  const slugBusca        = ref<SlugBusca | null>(null)
+  const slugBuscaLoading = ref(false)
+  async function fetchSlugBusca(slug: string) {
+    slugBuscaLoading.value = true
+    try {
+      const res = await api.get(`/admin/security/slugs?slug=${encodeURIComponent(slug)}`)
+      if (!res.ok) throw new Error(await res.text())
+      slugBusca.value = await res.json()
+    } catch (e: any) { error.value = e.message }
+    finally { slugBuscaLoading.value = false }
   }
 
   async function fetchUserDetail(usuarioId: string) {
@@ -1219,6 +1241,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     ipBlockHistory, ipBlockHistoryTotal, fetchIPBlockHistory,
     deviceDetailView, deviceDetailViewLoading, deviceDetailViewError, deviceDetailViewSearchId, fetchDeviceDetailView,
     userDetail, userDetailLoading, fetchUserDetail,
+    slugBusca, slugBuscaLoading, fetchSlugBusca,
     tableRecord, tableRecordLoading, fetchTableRecord,
     funcionalidades, acessos, usuarios, activeGrants, activeSessions, devicesForBlacklist, allDevices,
     activeLockoutsAdmin, lockoutHistory, lockoutLoading, lockoutError,

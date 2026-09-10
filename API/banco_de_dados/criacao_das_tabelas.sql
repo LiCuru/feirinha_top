@@ -352,6 +352,26 @@ CREATE TABLE grupo_nome (
     PRIMARY KEY (grupo_id, created_by, created_at)
 );
 
+-- grupo_username_slug — histórico append-only do @ do grupo (2026-09-08), o
+-- par de usuario_username_slug: vitrine, recibos e denúncias apontam para o @,
+-- e um @ liberado pode ser assumido por outro grupo. `origem`: 'criacao' (veio
+-- com o grupo) | 'alteracao' (trocado depois) | 'backfill' (linha inicial
+-- quando a tabela nasceu — instante real desconhecido).
+CREATE TABLE grupo_username_slug (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    grupo_id UUID NOT NULL,
+    username_slug VARCHAR(100) NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    origem VARCHAR(20) NOT NULL DEFAULT 'alteracao'
+        CHECK (origem IN ('criacao', 'alteracao', 'backfill')),
+    registrado_por UUID
+);
+
+COMMENT ON TABLE grupo_username_slug IS 'Histórico append-only do @ do grupo (auditoria: quem era @x em tal data; por quais @ o grupo passou).';
+
+CREATE INDEX idx_grupo_username_slug_grupo ON grupo_username_slug (grupo_id, timestamp DESC);
+CREATE INDEX idx_grupo_username_slug_slug ON grupo_username_slug (username_slug, timestamp DESC);
+
 -- grupo_bio
 -- Renamed from `grupo_descricao` + reshaped. Column `descricao` → `bio`.
 -- Also append-only (no soft-delete columns): replacing the bio appends a new
@@ -2895,6 +2915,28 @@ CREATE TABLE usuario_nome (
     nome VARCHAR(255) NOT NULL
 );
 
+-- usuario_username_slug — histórico append-only do @username (2026-09-08).
+-- O slug é o que aparece em links, recibos, conversas e denúncias; quando a
+-- pessoa troca, a auditoria precisa responder "quem era @fulano em tal data"
+-- e "por quais @ esta conta já passou". Uma linha por valor assumido;
+-- `usuario.username_slug` segue sendo o atual. `origem`: 'alteracao' (a
+-- pessoa trocou) | 'backfill' (linha inicial gravada quando a tabela nasceu —
+-- o instante real em que o slug foi definido é desconhecido).
+CREATE TABLE usuario_username_slug (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    username_slug VARCHAR(100) NOT NULL,
+    timestamp TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    origem VARCHAR(20) NOT NULL DEFAULT 'alteracao'
+        CHECK (origem IN ('alteracao', 'backfill')),
+    registrado_por UUID
+);
+
+COMMENT ON TABLE usuario_username_slug IS 'Histórico append-only do @username do usuário (auditoria: quem era @x em tal data; por quais @ a conta passou).';
+
+CREATE INDEX idx_usuario_username_slug_usuario ON usuario_username_slug (usuario_id, timestamp DESC);
+CREATE INDEX idx_usuario_username_slug_slug ON usuario_username_slug (username_slug, timestamp DESC);
+
 -- login_attempt
 CREATE TABLE login_attempt (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -3203,6 +3245,18 @@ ADD CONSTRAINT fk_grupo_nome_grupo_id
     FOREIGN KEY (grupo_id)
     REFERENCES grupo(id)
     ON DELETE CASCADE;
+
+-- grupo_username_slug: some com o grupo; quem registrou vira NULL se a conta for apagada.
+ALTER TABLE grupo_username_slug
+ADD CONSTRAINT fk_grupo_username_slug_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+ALTER TABLE grupo_username_slug
+ADD CONSTRAINT fk_grupo_username_slug_registrado_por
+    FOREIGN KEY (registrado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE grupo_nome
 ADD CONSTRAINT fk_grupo_nome_created_by
@@ -4646,6 +4700,19 @@ ADD CONSTRAINT fk_usuario_nome_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
+
+-- usuario_username_slug: some com a conta (apagamento LGPD leva o histórico);
+-- quem registrou vira NULL se a conta do ator for apagada.
+ALTER TABLE usuario_username_slug
+ADD CONSTRAINT fk_usuario_username_slug_usuario_id
+    FOREIGN KEY (usuario_id)
+    REFERENCES usuario(id)
+    ON DELETE CASCADE;
+ALTER TABLE usuario_username_slug
+ADD CONSTRAINT fk_usuario_username_slug_registrado_por
+    FOREIGN KEY (registrado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
 
 ALTER TABLE usuario_social_profile
 ADD CONSTRAINT fk_usuario_social_profile_usuario_id

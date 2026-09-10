@@ -47,7 +47,7 @@ describe('PasswordService.setOneTimePassword', () => {
     expect(latest).not.toBeNull();
     expect(latest!.is_one_time).toBe(true);
 
-    const valid = await bcrypt.compare(temporaryPassword, latest!.senha_hash);
+    const valid = await PasswordService.verifyPassword(temporaryPassword, latest!.senha_hash);
     expect(valid).toBe(true);
   });
 

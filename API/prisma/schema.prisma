@@ -84,6 +84,9 @@ model Usuario {
   sessoes                               Sessao[]                           @relation("UserSessions")
   revoked_sessions                      Sessao[]                           @relation("RevokedSessions")
   usuario_nomes                         UsuarioNome[]
+  username_slugs                        UsuarioUsernameSlug[] @relation("UsuarioUsernameSlugUsuario")
+  username_slugs_registrados            UsuarioUsernameSlug[] @relation("UsuarioUsernameSlugRegistrador")
+  grupo_username_slugs_registrados      GrupoUsernameSlug[]   @relation("GrupoUsernameSlugRegistrador")
   usuario_enderecos                     UsuarioEndereco[]
   usuario_imagens                       UsuarioImagem[]
   usuario_commissions                   UsuarioCommission[]
@@ -253,6 +256,24 @@ model UsuarioNome {
 
   @@index([usuario_id, timestamp(sort: Desc)])
   @@map("usuario_nome")
+}
+
+// Histórico append-only do @username (2026-09-08) — ver comentário no SQL.
+model UsuarioUsernameSlug {
+  id             String   @id @default(uuid()) @db.Uuid
+  usuario_id     String   @db.Uuid
+  username_slug  String   @db.VarChar(100)
+  timestamp      DateTime @default(now()) @db.Timestamp(3)
+  /// 'alteracao' | 'backfill'
+  origem         String   @default("alteracao") @db.VarChar(20)
+  registrado_por String?  @db.Uuid
+
+  usuario     Usuario  @relation("UsuarioUsernameSlugUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  registrador Usuario? @relation("UsuarioUsernameSlugRegistrador", fields: [registrado_por], references: [id], onDelete: SetNull)
+
+  @@index([usuario_id, timestamp(sort: Desc)])
+  @@index([username_slug, timestamp(sort: Desc)])
+  @@map("usuario_username_slug")
 }
 
 model UsuarioSocialProfile {
@@ -873,6 +894,7 @@ model Grupo {
   criador                   Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
   cadastro_fiscal_historico CadastroFiscalHistorico[]          @relation("CadastroFiscalGrupo")
   grupo_nomes               GrupoNome[]
+  username_slugs            GrupoUsernameSlug[]
   vendedor_autorizacoes     GrupoVendedorAutorizacao[]
   repasse_lotes             GrupoRepasseLote[]                 @relation("GrupoRepasseLoteGrupo")
   pessoas                   GrupoPessoa[]                      @relation("GrupoPessoaGrupo")
@@ -909,6 +931,24 @@ model GrupoNome {
   @@id([grupo_id, created_by, created_at])
   @@index([grupo_id, created_at])
   @@map("grupo_nome")
+}
+
+// Histórico append-only do @ do grupo (2026-09-08) — ver comentário no SQL.
+model GrupoUsernameSlug {
+  id             String   @id @default(uuid()) @db.Uuid
+  grupo_id       String   @db.Uuid
+  username_slug  String   @db.VarChar(100)
+  timestamp      DateTime @default(now()) @db.Timestamp(3)
+  /// 'criacao' | 'alteracao' | 'backfill'
+  origem         String   @default("alteracao") @db.VarChar(20)
+  registrado_por String?  @db.Uuid
+
+  grupo       Grupo    @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  registrador Usuario? @relation("GrupoUsernameSlugRegistrador", fields: [registrado_por], references: [id], onDelete: SetNull)
+
+  @@index([grupo_id, timestamp(sort: Desc)])
+  @@index([username_slug, timestamp(sort: Desc)])
+  @@map("grupo_username_slug")
 }
 
 // Renamed from `grupo_descricao`. `descricao` → `bio`. Append-only history

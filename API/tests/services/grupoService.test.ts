@@ -18,6 +18,7 @@ async function cleanupUser(userId: string) {
   const myGrupos = await prisma.grupo.findMany({ where: { created_by: userId }, select: { id: true } });
   for (const g of myGrupos) {
     await prisma.grupoNome.deleteMany({ where: { grupo_id: g.id } });
+    await prisma.grupoUsernameSlug.deleteMany({ where: { grupo_id: g.id } });
   }
   await prisma.grupo.deleteMany({ where: { created_by: userId } });
   await prisma.usuario.delete({ where: { id: userId } }).catch(() => {});
@@ -66,6 +67,23 @@ describe('GrupoService', () => {
 
     it('rejects an invalid slug pattern', async () => {
       await expect(GrupoService.create(creatorId, { nome: 'TestG', slug: 'has spaces' })).rejects.toThrow();
+    });
+
+    it('histórico do @ para auditoria: criação, troca, re-salvar não duplica, backfill do @ anterior', async () => {
+      const g = await GrupoService.create(creatorId, { nome: 'Slug Hist', slug: 'grupo-hist-a' });
+      let hist = await GrupoService.slugHistorico(g.id);
+      expect(hist.map((h) => [h.username_slug, h.origem])).toEqual([['grupo-hist-a', 'criacao']]);
+      await GrupoService.update(g.id, creatorId, { slug: 'grupo-hist-b' });
+      await GrupoService.update(g.id, creatorId, { slug: 'grupo-hist-b' });
+      hist = await GrupoService.slugHistorico(g.id);
+      expect(hist.map((h) => h.username_slug)).toEqual(['grupo-hist-b', 'grupo-hist-a']);
+      expect(hist[0]!.origem).toBe('alteracao');
+      expect(hist[0]!.registrado_por).toBe(creatorId);
+      // Grupo anterior à tabela (sem histórico) troca de @: o antigo entra como backfill.
+      await prisma.grupoUsernameSlug.deleteMany({ where: { grupo_id: g.id } });
+      await GrupoService.update(g.id, creatorId, { slug: 'grupo-hist-c' });
+      hist = await GrupoService.slugHistorico(g.id);
+      expect(hist.map((h) => [h.username_slug, h.origem])).toEqual([['grupo-hist-c', 'alteracao'], ['grupo-hist-b', 'backfill']]);
     });
 
     it('rejects a slug already in use by another grupo', async () => {

@@ -271,10 +271,10 @@
 
                     <!-- ── Filtro de período das atividades — mesmo desenho do
                          filtro de Minhas finanças (GastosResumo): presets rápidos
-                         + intervalo personalizado. Recorta, no cliente, as listas
-                         de atividades de TODOS os cards (plantas e produtos);
+                         + intervalo personalizado. Recorta, no cliente, os CARDS
+                         (plantas e produtos) pela última data de atividade de cada um;
                          abre nos últimos 30 dias — 'Tudo' fica a um toque. -->
-                    <div v-if="produtos.length > 0 || filteredPlantas.length > 0" class="atividades-filtro">
+                    <div v-if="plantas.length > 0 || produtos.length > 0" class="atividades-filtro">
                         <div class="filtro-presets">
                             <n-button size="small" :type="ativFiltroPreset === '7' ? 'primary' : 'default'" @click="applyAtivFiltroPreset(7)">7 dias</n-button>
                             <n-button size="small" :type="ativFiltroPreset === '30' ? 'primary' : 'default'" @click="applyAtivFiltroPreset(30)">30 dias</n-button>
@@ -311,7 +311,7 @@
                          chrome as a planta, but without espécie: only photos, name,
                          description, visibility + atividades (fabricações). -->
                     <n-space v-if="filteredProdutos.length > 0" vertical :size="88" style="margin-bottom: 88px;">
-                        <n-card v-for="pr in filteredProdutos" :key="pr.id" class="planta-card" size="small" :bordered="true">
+                        <n-card v-for="pr in filteredProdutos" :key="pr.id" :id="`produto-card-${pr.id}`" class="planta-card" size="small" :bordered="true">
                             <!--
                               Top row: main title at the left corner (name), on the same line as the
                               visibility / delete icons at the right. Produtos artesanais have no
@@ -533,8 +533,8 @@
                             <!-- Atividades (fabricações) do produto — mesma lista da planta,
                                  uma entidade só: `atividade` com `tipo`. -->
                             <AtividadesLista
-                                :atividades="filtrarAtividadesPeriodo(atividadesPor[pr.id])"
-                                :excluidas="filtrarAtividadesPeriodo(atividadesExcluidasPor[pr.id])"
+                                :atividades="atividadesPor[pr.id] ?? []"
+                                :excluidas="atividadesExcluidasPor[pr.id] ?? []"
                                 :vendo-excluidas="vendoExcluidasDe.includes(pr.id)"
                                 :loading="atividadesLoading.includes(pr.id)"
                                 :excluidas-loading="atividadesExcluidasLoading.includes(pr.id)"
@@ -566,7 +566,9 @@
                     />
                     <n-empty
                         v-else-if="plantas.length > 0 && filteredPlantas.length === 0"
-                        :description="`Nenhuma planta encontrada para “${searchQuery}”`"
+                        :description="searchQuery.trim()
+                            ? `Nenhuma planta encontrada para “${searchQuery}”`
+                            : 'Nenhuma planta com atividade no período — toque em “Tudo” para ver todas'"
                         style="margin-bottom: 16px;"
                     />
                     <n-space v-else-if="filteredPlantas.length > 0" vertical :size="88" style="margin-bottom: 16px;">
@@ -873,8 +875,8 @@
                                  excluídas; sempre renderizada para "Ver excluídas" ficar
                                  alcançável. Um só "+ atividade" com seletor de tipo. -->
                             <AtividadesLista
-                                :atividades="filtrarAtividadesPeriodo(atividadesPor[p.id])"
-                                :excluidas="filtrarAtividadesPeriodo(atividadesExcluidasPor[p.id])"
+                                :atividades="atividadesPor[p.id] ?? []"
+                                :excluidas="atividadesExcluidasPor[p.id] ?? []"
                                 :vendo-excluidas="vendoExcluidasDe.includes(p.id)"
                                 :loading="atividadesLoading.includes(p.id)"
                                 :excluidas-loading="atividadesExcluidasLoading.includes(p.id)"
@@ -1831,9 +1833,16 @@ const CHAIN_REFS: import('vue').Ref<boolean>[] = []
 // WITHOUT cascade-closing the modal underneath — e.g. creating a species closes
 // the nova-espécie modal but keeps "Cadastrar planta" open.
 let suppressPopstateClose = false
-function handleDetailModalPopstate() {
+function handleDetailModalPopstate(e: PopStateEvent) {
     if (suppressPopstateClose) {
         suppressPopstateClose = false
+        // Este popstate é o history.back() programático de "espécie criada":
+        // consome a entrada da nova-espécie e NADA mais. Sem esta marca, o
+        // handler de useBackButtonClose (registrado depois deste, no mesmo
+        // componente) via "Cadastrar planta" no topo da pilha e o fechava —
+        // no celular a pessoa cadastrava a espécie e o modal da planta sumia
+        // sem o cadastro acontecer (seis espécies criadas, planta nenhuma).
+        ;(e as PopStateEvent & { __backCloseHandled?: boolean }).__backCloseHandled = true
         return
     }
     // A stack-tracked overlay (anotação/gasto modals, the photo lightbox, the
@@ -1986,7 +1995,7 @@ async function salvarTrocarResponsavel() {
 
 const filteredPlantas = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  const base = plantas.value.filter(passaAutor).filter(passaResponsavel)
+  const base = plantas.value.filter(passaAutor).filter(passaResponsavel).filter((p) => passaPeriodo(p.id))
   if (!q) return base
   return base.filter((p) => {
     const popular     = (p.nome ?? '').toLowerCase()
@@ -1994,7 +2003,7 @@ const filteredPlantas = computed(() => {
     return popular.includes(q) || cientifico.includes(q)
   })
 })
-const filteredProdutos = computed(() => produtos.value.filter(passaAutor).filter(passaResponsavel))
+const filteredProdutos = computed(() => produtos.value.filter(passaAutor).filter(passaResponsavel).filter((pr) => passaPeriodo(pr.id)))
 const form        = ref<{ nome: string; descricao: string; responsavel_pessoa_id: string | null }>({ nome: '', descricao: '', responsavel_pessoa_id: null })
 
 // File state for the optional initial photos (multi).
@@ -2295,11 +2304,40 @@ async function handleCreate() {
     }
     message.success('Planta cadastrada!')
     cancelCreate()
+    // O card novo entra na hora (a resposta do POST já é a planta pronta) e a
+    // lista é recarregada por trás; depois a tela rola até ele com um
+    // destaque breve — sem isso ele nascia fora da tela, no topo da seção,
+    // e parecia que não tinha sido cadastrado.
+    // O POST responde { message, planta } — é a planta que entra na lista.
+    const nova = data?.planta ?? null
+    if (nova?.id && !plantas.value.some((x) => x.id === nova.id)) plantas.value = [nova, ...plantas.value]
     await loadPlantas()
+    await destacarCardNovo(`planta-card-${nova?.id ?? ''}`)
   } catch {
     message.error('Erro de conexão')
   } finally {
     creating.value = false
+  }
+}
+
+/**
+ * Rola até um card recém-criado e o acende por um instante. Espera a lista
+ * re-renderizar (o load troca a lista por um spinner) antes de procurar o
+ * elemento — o mesmo poll curto de `restaurarScrollDaLista`.
+ */
+async function destacarCardNovo(elementId: string) {
+  if (!elementId.endsWith('-')) {
+    for (let tentativa = 0; tentativa < 20; tentativa++) {
+      await nextTick()
+      const el = document.getElementById(elementId)
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        el.classList.add('card-novo')
+        setTimeout(() => el.classList.remove('card-novo'), 2500)
+        return
+      }
+      await new Promise((r) => setTimeout(r, 50))
+    }
   }
 }
 
@@ -2612,16 +2650,31 @@ function ativDataMs(d: string): number {
   const [y = 0, m = 1, day = 1] = d.slice(0, 10).split('-').map(Number)
   return new Date(y, m - 1, day).getTime()
 }
-function filtrarAtividadesPeriodo(lista: AtividadeResumo[] | undefined): AtividadeResumo[] {
+/**
+ * A "data" de uma planta/produto para o filtro de período é a ÚLTIMA data
+ * registrada em qualquer atividade dela (a data informada; sem data, o dia
+ * do registro). O filtro decide quais CARDS aparecem; dentro do card a
+ * história inteira fica visível — antes o recorte era por atividade e um
+ * plantio de seis meses atrás "sumia" do card sem que nada dissesse por quê.
+ */
+function ultimaDataDe(paiId: string): number | null {
+  let max: number | null = null
+  for (const a of atividadesPor.value[paiId] ?? []) {
+    const iso = a.data ?? a.created_at ?? null
+    if (!iso) continue
+    const ms = ativDataMs(iso)
+    if (max == null || ms > max) max = ms
+  }
+  return max
+}
+/** Card sem atividade nenhuma não tem como se situar no período: fica sempre visível. */
+function passaPeriodo(paiId: string): boolean {
   const from = ativFiltroFrom.value
   const to = ativFiltroTo.value
-  if (!lista) return []
-  if (from == null && to == null) return lista
-  return lista.filter((a) => {
-    if (!a.data) return false // sem data não dá pra situar no período
-    const ms = ativDataMs(a.data)
-    return (from == null || ms >= from) && (to == null || ms <= to)
-  })
+  if (from == null && to == null) return true
+  const ms = ultimaDataDe(paiId)
+  if (ms == null) return true
+  return (from == null || ms >= from) && (to == null || ms <= to)
 }
 
 function ativBase(pai: AtivPai) {
@@ -2630,14 +2683,35 @@ function ativBase(pai: AtivPai) {
 function paiPlanta(p: PlantaListItem): AtivPai { return { kind: 'planta', id: p.id, nome: p.nome } }
 function paiProduto(pr: ProdutoArtesanalListItem): AtivPai { return { kind: 'produto', id: pr.id, nome: pr.nome } }
 
+// Sequência por card: um load novo sempre dispara (antes, um load em voo
+// fazia o seguinte ser DESCARTADO — cadastrar uma atividade logo depois de
+// abrir o modal, que também carrega a lista, deixava a nova fora da tela até
+// um F5). Só a resposta mais recente é aplicada, então dois em voo nunca
+// trocam de ordem.
+const atividadesSeq: Record<string, number> = {}
 async function loadAtividadesDe(pai: AtivPai) {
-  if (atividadesLoading.value.includes(pai.id)) return
-  atividadesLoading.value = [...atividadesLoading.value, pai.id]
+  const seq = (atividadesSeq[pai.id] = (atividadesSeq[pai.id] ?? 0) + 1)
+  if (!atividadesLoading.value.includes(pai.id)) atividadesLoading.value = [...atividadesLoading.value, pai.id]
   try {
     const res = await api.get(ativBase(pai))
-    if (res.ok) atividadesPor.value = { ...atividadesPor.value, [pai.id]: ordenarAtividades(await res.json()) }
+    if (res.ok && atividadesSeq[pai.id] === seq) {
+      atividadesPor.value = { ...atividadesPor.value, [pai.id]: ordenarAtividades(await res.json()) }
+    }
   } catch { /* silencioso */ }
-  finally { atividadesLoading.value = atividadesLoading.value.filter((id) => id !== pai.id) }
+  finally {
+    if (atividadesSeq[pai.id] === seq) atividadesLoading.value = atividadesLoading.value.filter((id) => id !== pai.id)
+  }
+}
+
+/**
+ * Garante que o card de uma atividade recém-cadastrada continue na tela: se
+ * a última data da planta/produto (já com a nova) cai fora do período
+ * filtrado, o card sumiria — amplia para "Tudo" e avisa.
+ */
+function garantirCardVisivel(paiId: string) {
+  if (passaPeriodo(paiId)) return
+  applyAtivFiltroPreset('all')
+  message.info('A última atividade fica fora do período filtrado — mostrando "Tudo" para o card aparecer')
 }
 async function loadAtividadesExcluidasDe(pai: AtivPai): Promise<boolean> {
   atividadesExcluidasLoading.value = [...atividadesExcluidasLoading.value, pai.id]
@@ -2893,6 +2967,7 @@ async function handleCreateAtividade() {
     message.success(`${TIPO_LABELS[f.tipo]} cadastrada!`)
     showAtividadeCreate.value = false
     await refreshAtividadesDe(pai)
+    garantirCardVisivel(pai.id)
   } catch { message.error('Erro de conexão') }
   finally { atividadeCreating.value = false }
 }
@@ -3036,6 +3111,8 @@ async function compartilharCom(g: GrupoParaCompartilhar) {
     removerDaLista(alvo.tipo, alvo.item.id)
     showCompartilharModal.value = false
     message.success(`Agora está na produção de ${g.nome ?? 'grupo'} — troque para a lente do grupo para ver`)
+    // Mesmo gesto do devolver: a lista pessoal é refeita do servidor.
+    await loadPlantas()
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -3068,6 +3145,10 @@ async function devolverDoGrupo(tipo: ProducaoTipo, item: PlantaListItem | Produt
     }
     removerDaLista(tipo, item.id)
     message.success('Voltou para a sua conta — saia da lente do grupo para ver')
+    // O card some na hora (acima) e a lista é refeita do servidor: "Nossa
+    // Produção" passa a ser exatamente o que o grupo ainda tem, sem depender
+    // do estado local (contagens, filtros de autor/responsável, atividades).
+    await loadPlantas()
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -3701,7 +3782,12 @@ async function handleCreateProduto() {
     }
     message.success('Produto cadastrado!')
     cancelProdutoCreate()
+    // Mesmo gesto do cadastro de planta: entra na hora, recarrega e rola até ele.
+    // O POST responde { message, produto }.
+    const novo = data?.produto ?? null
+    if (novo?.id && !produtos.value.some((x) => x.id === novo.id)) produtos.value = [novo, ...produtos.value]
     await loadProdutos()
+    await destacarCardNovo(`produto-card-${novo?.id ?? ''}`)
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -4207,6 +4293,11 @@ h1
     padding: 3px 8px
     border-radius: 4px
     z-index: 1
+
+// Card recém-cadastrado: acende e apaga (ver destacarCardNovo).
+.planta-card.card-novo
+    box-shadow: 0 0 0 2px #7fe7c4
+    transition: box-shadow 1.2s ease
 
 .planta-card-top-actions
     display: flex

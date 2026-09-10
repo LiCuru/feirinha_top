@@ -990,6 +990,9 @@ taskRouter.get('/admin/security/auto-action-logs', sessionAuth_1.authenticateSes
 taskRouter.get('/admin/security/auto-action-logs/type-suggestions', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getAutoActionTypeSuggestions);
 taskRouter.put('/admin/security/auto-action/:id/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityDashboard_controllers_1.reviewAutoAction);
 taskRouter.get('/admin/security/usuario/:usuarioId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getUserDetail);
+// Auditoria do @username: quem já usou um @ e quando (histórico append-only).
+taskRouter.get('/admin/security/slugs', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.findUsersBySlug);
+taskRouter.get('/admin/security/grupo/:grupoId/slugs', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getGrupoSlugHistorico);
 taskRouter.get('/admin/security/record/:tableName/:tableId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTableRecord);
 // ─── Security alerts routes (admin only) ──────────────────────────────────────
 taskRouter.get('/admin/security/alerts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityAlert_controller_1.getSecurityAlerts);

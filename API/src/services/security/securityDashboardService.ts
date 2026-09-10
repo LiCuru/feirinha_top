@@ -922,6 +922,8 @@ export class SecurityDashboardService {
     banned: boolean; email_validado: boolean; two_factor_enabled: boolean
     created_at: Date; deleted_at: Date | null
     nome: string | null
+    /** Histórico do @ (auditoria), mais recente primeiro. */
+    username_slugs: Array<{ username_slug: string; timestamp: Date; origem: string }>
   } | null> {
     const row = await prisma.usuario.findUnique({
       where: { id: usuarioId },
@@ -930,6 +932,7 @@ export class SecurityDashboardService {
         banned: true, email_validado: true,
         created_at: true, deleted_at: true,
         usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } },
+        username_slugs: { orderBy: { timestamp: 'desc' }, select: { username_slug: true, timestamp: true, origem: true } },
       },
     });
     if (!row) return null;
@@ -944,7 +947,101 @@ export class SecurityDashboardService {
       created_at:         row.created_at,
       deleted_at:         row.deleted_at,
       nome:               row.usuario_nomes[0]?.nome ?? null,
+      username_slugs:     row.username_slugs,
     };
+  }
+
+  /**
+   * Auditoria: quem já usou um @ (histórico + o dono atual). Responde "quem
+   * era @fulano em tal data" — um @ liberado pode ser assumido por outra
+   * conta, e o recibo/denúncia antigo aponta para o @, não para o id.
+   */
+  static async findUsersBySlug(slug: string): Promise<Array<{
+    usuario_id: string; email: string; nome: string | null; atual: boolean
+    username_slug: string; timestamp: Date | null; origem: string | null
+  }>> {
+    const q = slug.trim().toLowerCase().replace(/^@/, '');
+    if (!q) return [];
+    return this.usuariosPorSlug(q);
+  }
+
+  /** Auditoria: @ de usuário E de grupo numa consulta só. */
+  static async findBySlug(slug: string) {
+    const q = slug.trim().toLowerCase().replace(/^@/, '');
+    if (!q) return { slug: q, usuarios: [], grupos: [] };
+    const [usuarios, grupos] = await Promise.all([this.usuariosPorSlug(q), this.gruposPorSlug(q)]);
+    return { slug: q, usuarios, grupos };
+  }
+
+  /** Histórico do @ de um grupo (auditoria), mais recente primeiro. */
+  static async getGrupoSlugHistorico(grupoId: string) {
+    const g = await prisma.grupo.findUnique({
+      where: { id: grupoId },
+      select: {
+        id: true, username_slug: true,
+        grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+        username_slugs: { orderBy: { timestamp: 'desc' }, select: { username_slug: true, timestamp: true, origem: true, registrado_por: true } },
+      },
+    });
+    if (!g) return null;
+    return { id: g.id, nome: g.grupo_nomes[0]?.nome ?? null, username_slug: g.username_slug, username_slugs: g.username_slugs };
+  }
+
+  private static async gruposPorSlug(q: string) {
+    type Linha = { grupo_id: string; nome: string | null; atual: boolean; username_slug: string; timestamp: Date | null; origem: string | null };
+    const [historico, atuais] = await Promise.all([
+      prisma.grupoUsernameSlug.findMany({
+        where: { username_slug: q },
+        orderBy: { timestamp: 'desc' },
+        select: {
+          username_slug: true, timestamp: true, origem: true,
+          grupo: { select: { id: true, username_slug: true, grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+        },
+      }),
+      prisma.grupo.findMany({
+        where: { username_slug: q },
+        select: { id: true, username_slug: true, grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } },
+      }),
+    ]);
+    const out: Linha[] = historico.map((h) => ({
+      grupo_id: h.grupo.id, nome: h.grupo.grupo_nomes[0]?.nome ?? null,
+      atual: h.grupo.username_slug === q, username_slug: h.username_slug, timestamp: h.timestamp, origem: h.origem,
+    }));
+    for (const g of atuais) {
+      if (!out.some((o) => o.grupo_id === g.id)) {
+        out.push({ grupo_id: g.id, nome: g.grupo_nomes[0]?.nome ?? null, atual: true, username_slug: q, timestamp: null, origem: null });
+      }
+    }
+    return out;
+  }
+
+  private static async usuariosPorSlug(q: string) {
+    const [historico, atuais] = await Promise.all([
+      prisma.usuarioUsernameSlug.findMany({
+        where: { username_slug: q },
+        orderBy: { timestamp: 'desc' },
+        select: {
+          username_slug: true, timestamp: true, origem: true,
+          usuario: { select: { id: true, email: true, username_slug: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
+        },
+      }),
+      prisma.usuario.findMany({
+        where: { username_slug: q },
+        select: { id: true, email: true, username_slug: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } },
+      }),
+    ]);
+    type Linha = { usuario_id: string; email: string; nome: string | null; atual: boolean; username_slug: string; timestamp: Date | null; origem: string | null };
+    const out: Linha[] = historico.map((h) => ({
+      usuario_id: h.usuario.id, email: h.usuario.email, nome: h.usuario.usuario_nomes[0]?.nome ?? null,
+      atual: h.usuario.username_slug === q, username_slug: h.username_slug, timestamp: h.timestamp, origem: h.origem,
+    }));
+    // Dono atual sem linha de histórico (conta anterior à tabela, sem troca desde então).
+    for (const u of atuais) {
+      if (!out.some((o) => o.usuario_id === u.id)) {
+        out.push({ usuario_id: u.id, email: u.email, nome: u.usuario_nomes[0]?.nome ?? null, atual: true, username_slug: q, timestamp: null, origem: null });
+      }
+    }
+    return out;
   }
 
   /**

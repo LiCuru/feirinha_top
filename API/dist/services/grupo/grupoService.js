@@ -94,9 +94,40 @@ class GrupoService {
                     created_by: creatorId,
                 },
             });
+            // Histórico do @ (auditoria): o @ que nasce com o grupo é a primeira linha.
+            if (slug) {
+                await tx.grupoUsernameSlug.create({
+                    data: { grupo_id: created.id, username_slug: slug, origem: 'criacao', registrado_por: creatorId },
+                });
+            }
             return created.id;
         });
         return this.getById(grupoId, creatorId);
+    }
+    /**
+     * Histórico do @ de um grupo, mais recente primeiro (auditoria). Uma linha
+     * por valor assumido; re-salvar o mesmo @ não gera linha; grupo anterior à
+     * tabela ganha o @ antigo como 'backfill' na primeira troca.
+     */
+    static async slugHistorico(grupoId) {
+        return prismaClient_1.prisma.grupoUsernameSlug.findMany({
+            where: { grupo_id: grupoId },
+            orderBy: { timestamp: 'desc' },
+            select: { id: true, username_slug: true, timestamp: true, origem: true, registrado_por: true },
+        });
+    }
+    /** Grava a troca de @ no histórico (chamado por `update` DEPOIS de persistir). */
+    static async registrarTrocaDeSlug(grupoId, anterior, novo, atorId) {
+        if (anterior === novo || !novo)
+            return;
+        if (anterior && (await prismaClient_1.prisma.grupoUsernameSlug.count({ where: { grupo_id: grupoId } })) === 0) {
+            await prismaClient_1.prisma.grupoUsernameSlug.create({
+                data: { grupo_id: grupoId, username_slug: anterior, origem: 'backfill', registrado_por: atorId },
+            });
+        }
+        await prismaClient_1.prisma.grupoUsernameSlug.create({
+            data: { grupo_id: grupoId, username_slug: novo, origem: 'alteracao', registrado_por: atorId },
+        });
     }
     /**
      * List grupos the user can see — they're the creator or hold any active
@@ -494,7 +525,13 @@ class GrupoService {
             await (0, marketplaceUtils_1.replaceEntregaCidades)({ grupoId }, (0, marketplaceUtils_1.parseEntregaCidades)(input.entrega_cidades));
         }
         if (Object.keys(data).length > 0) {
+            // O @ anterior é lido ANTES de gravar, para o histórico registrar a troca.
+            const anterior = input.slug !== undefined
+                ? (await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { username_slug: true } }))?.username_slug ?? null
+                : null;
             await prismaClient_1.prisma.grupo.update({ where: { id: grupoId }, data });
+            if (input.slug !== undefined)
+                await this.registrarTrocaDeSlug(grupoId, anterior, data.username_slug ?? null, userId);
         }
         return this.getById(grupoId, userId);
     }

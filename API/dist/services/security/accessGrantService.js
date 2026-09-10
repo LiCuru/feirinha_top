@@ -1,8 +1,52 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.AccessGrantService = exports.ProtectedPermissionError = exports.AlreadyGrantedError = exports.AccessDeniedError = void 0;
+exports.AccessGrantService = exports.ProtectedPermissionError = exports.AlreadyGrantedError = exports.AccessDeniedError = exports.ForaDoEscopoError = exports.PLATAFORMA_FUNCIONALIDADES = exports.PLATAFORMA_GRANT_MATRIX = void 0;
+exports.assertGrantableNaPlataforma = assertGrantableNaPlataforma;
 const prismaClient_1 = require("../../prismaClient");
 // ─── Errors ───────────────────────────────────────────────────────────────────
+/**
+ * Matriz de concessão da PLATAFORMA — o espelho da GRUPO_GRANT_MATRIX
+ * (grupoMemberService). As tabelas `funcionalidade` e `acesso` são catálogos
+ * únicos, compartilhados pelos dois escopos; quem decide o que pode ser
+ * concedido ONDE é a matriz de cada lado. Aqui só administração do site, e
+ * só os níveis que alguma rota realmente checa (`requireGrant`,
+ * requireSecurityRead/requireAdmin): `aprovar` e `entregar` são de grupo.
+ */
+exports.PLATAFORMA_GRANT_MATRIX = {
+    seguranca: ['visualizar', 'gerenciar'],
+    moderacao: ['gerenciar'],
+    compliance: ['gerenciar'],
+    planta_admin: ['gerenciar'],
+    revisor_botanico: ['gerenciar'],
+};
+exports.PLATAFORMA_FUNCIONALIDADES = Object.keys(exports.PLATAFORMA_GRANT_MATRIX);
+/** Funcionalidades de GRUPO — nunca como grant de plataforma (lista espelho da GRUPO_GRANT_MATRIX). */
+const FUNCIONALIDADES_DE_GRUPO = new Set([
+    'producao', 'pessoas', 'produtos', 'financeiro', 'perfil',
+    'entrega_local', 'entrega_correios', 'entrega_retirada', 'compras',
+]);
+class ForaDoEscopoError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'ForaDoEscopoError';
+    }
+}
+exports.ForaDoEscopoError = ForaDoEscopoError;
+/**
+ * Recusa o que não é permissão de plataforma. Funcionalidade desconhecida do
+ * catálogo (ex.: as `test-func-*` das suítes) passa — a régua vale para o
+ * que o site conhece, não para o que ainda não existe.
+ */
+function assertGrantableNaPlataforma(funcionalidadeNome, acessoNome) {
+    if (FUNCIONALIDADES_DE_GRUPO.has(funcionalidadeNome)) {
+        throw new ForaDoEscopoError(`"${funcionalidadeNome}" é uma permissão de GRUPO — concede-se pelo quadro de membros do grupo, não aqui. `
+            + `Permissões de plataforma: ${exports.PLATAFORMA_FUNCIONALIDADES.join(', ')}.`);
+    }
+    const niveis = exports.PLATAFORMA_GRANT_MATRIX[funcionalidadeNome];
+    if (niveis && !niveis.includes(acessoNome)) {
+        throw new ForaDoEscopoError(`"${funcionalidadeNome} / ${acessoNome}" não existe na plataforma. Para "${funcionalidadeNome}" os níveis possíveis são: ${niveis.join(', ')}.`);
+    }
+}
 class AccessDeniedError extends Error {
     constructor(message) {
         super(message);
@@ -108,6 +152,8 @@ class AccessGrantService {
         const funcNome = funcionalidade?.funcionalidade ?? funcionalidadeId;
         const acessoNome = acesso?.acesso ?? acessoId;
         const targetNome = targetUser?.usuario_nomes[0]?.nome ?? targetUser?.email ?? targetUserId;
+        // Escopo: só permissão de plataforma sai daqui (grupo tem o quadro de membros).
+        assertGrantableNaPlataforma(funcNome, acessoNome);
         // Root admins bypass the ceiling check; everyone else must hold the permission.
         if (!granterIsRoot) {
             const granterGrant = await findActiveUserGrant(granterId, funcionalidadeId, acessoId);

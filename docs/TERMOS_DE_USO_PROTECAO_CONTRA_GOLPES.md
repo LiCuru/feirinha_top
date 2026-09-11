@@ -1,5 +1,7 @@
 # Termos de Uso — o que precisa estar escrito para me proteger de golpes em TODOS os pagamentos
 
+> HISTÓRICO (revisado 2026-09-11): este documento descreve o inventário de cláusulas anti-golpe para a revisão com advogado (2027) e o mecanismo de sistema atrás de cada uma; já feito: recusa de comprovante (D37), contestação de reembolso com E2E único (`REEMBOLSO_CONFIRMACAO_DIAS`), lotes de repasse com comprovante e rejeição, cadastro fiscal com histórico e snapshot no pedido, nota fiscal anexada pelo vendedor, documento de identidade aprovado pela moderação (lente de grupo), denúncia com motivo `golpe` + suspensão registrada (`usuario.banned` + `admin_action_log`), assinatura por Pix manual ao CNPJ da plataforma com comprovante (atrás de `COBRANCA_ATIVA`), rascunho de Termos/Política de fase de teste em `docs/TERMOS_E_PRIVACIDADE.md`; pendente: as cláusulas deste inventário ainda NÃO estão no rascunho (ele cobre só a fase de teste sem vendas reais), declaração do entregador, canal de atendimento com registro, prazo de retenção de comprovantes/E2E (não há poda; logs de segurança podam em 90 dias), reunião com advogado.
+
 Notas de trabalho (2026-08-21) para a lista ToS/LGPD de 2027 (D17: consulta
 com advogado antes do piloto). Não é texto final de contrato — é o inventário
 do que o contrato **tem que dizer**, por que, e em qual mecanismo do sistema
@@ -315,6 +317,7 @@ conta nova a cada mês.
   disponibilizar às partes os registros de cada pedido (eventos, comprovantes,
   recusas, contestações, fotos) pelo prazo X. Isso é o que eu **ofereço** no
   lugar de garantia — e é o que protege o usuário honesto.
+- [Revisão 2026-09-11: existe hoje: denúncia (`denuncia`, motivo `golpe`) → fila da moderação → `UsuarioSuspensaoService` (suspensão manual com motivo, reversível; bloqueia login e esconde anúncios). Sem gatilho automático.]
 - **Suspensão por indício.** A plataforma pode suspender (não excluir) conta
   com padrão de comprovantes recusados, contestações ou denúncias, mediante
   aviso e com direito a resposta. Critérios gerais nos Termos; números
@@ -332,6 +335,7 @@ conta nova a cada mês.
 - **Reputação é ganha, não comprada (D-monetização).** Deixar claro que
   badges/teto de preço derivam de histórico e não são vendidos — fecha a
   porta a "pagar para parecer confiável".
+- [Revisão 2026-09-11: identificação hoje = cadastro fiscal obrigatório para vender (`FiscalService.exigirCadastro`: CPF/CNPJ/IE com dígito verificador) + documento de identidade aprovado para a lente de grupo. Titularidade da chave Pix continua não conferida.]
 - **Conta única por pessoa; identificação do vendedor.** Vendedor fornece
   nome, CPF/CNPJ e chave Pix própria (favorecido = vendedor). Chave Pix de
   terceiro é violação — corta o golpe do "laranja".

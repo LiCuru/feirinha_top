@@ -1,5 +1,7 @@
 # ZARC Import Guide — Loading the Current Crop Coverage
 
+> Revisado em 2026-09-10: cron do `refresh-zarc.sh` não está instalado no host dev (rodar à mão); acrescentados os passos `map-especie-zarc.ts` e `import-municipios.ts` que completam a carga.
+
 How to use `scripts/import-zarc.ts` to populate `zarc_recomendacao` (and seed
 `municipio`) with the crops MAPA has zoned **from this last year onward** — the
 safras that reflect the current and upcoming planting catalogue.
@@ -246,8 +248,14 @@ feature.
 
 - Re-running any file is **safe** — the importer replaces that safra's rows.
 - For ongoing maintenance, `scripts/refresh-zarc.sh` (current + next + perene)
-  runs quarterly via host cron. The import in this guide only needs to be done
-  once; after that, `refresh-zarc.sh` keeps recent safras current.
+  is designed to run quarterly via host cron (no crontab entry is installed on
+  the dev host today — run it by hand). The import in this guide only needs to
+  be done once; after that, `refresh-zarc.sh` keeps recent safras current.
+- After importing, run `npx ts-node scripts/map-especie-zarc.ts` so each
+  `especie` gets its `zarc_crop_code` (without it every species reports
+  `no_crop_code`). `scripts/import-municipios.ts` (IBGE) fills any município
+  the CSV did not seed — the same `municipio` table also powers the Mercado's
+  city pickers.
 - No `prisma generate` or container restart is needed — this only loads **data**,
   not schema.
 

@@ -1,5 +1,7 @@
 # Controllers Documentation - Overview
 
+> HISTÓRICO (revisado 2026-09-11): este documento descreve os 4 controllers e o modelo `post` de fev/nov 2025; os arquivos `AUTH_CONTROLLER.md` etc. que ele referencia não existem mais. O padrão "controller fino → service → Prisma" continua valendo, mas a lista atual de controllers (33), middlewares e famílias de rotas está em `docs/ARCHITECTURE.md`.
+
 **Last Updated:** February 2025  
 **Feirinha de Sementes API Version:** 2.0 (Refactored)
 

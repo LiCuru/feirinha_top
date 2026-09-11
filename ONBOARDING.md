@@ -1,5 +1,7 @@
 # Onboarding
 
+> Revisado em 2026-09-11: corrigidos o template de env da API (`exemplo.env.docker`, não `.env.example`), as variáveis realmente lidas (`PASSWORD_PEPPER`, `EMAIL_VERIFY_SECRET`…; `SESSION_SECRET` não existe), o nome do serviço Postgres no compose (`db`) e a configuração do front por `VITE_API_URL`.
+
 How to bring a fresh checkout of this repo up to a working state. The
 project uses **pnpm** (pinned via Corepack), with three supply-chain
 hardenings baked into `.npmrc`:
@@ -53,22 +55,30 @@ A few more bits before things actually run:
 
 ### Backend (`API/`)
 
-- A `.env` file. `cp .env.example .env` if available, otherwise copy values
-  from a teammate. Required entries: `DATABASE_URL`, `SESSION_SECRET`,
-  `EFI_PIX_*` (only if you exercise PIX), `SPACES_*` (only if you upload
-  images), etc.
-- A reachable Postgres at `DATABASE_URL`. Locally, `docker-compose up
-  database` (or whatever your convention is).
+- A `.env` file. There is no `.env.example`; start from `API/exemplo.env.docker`
+  (used as `.env.docker` by `compose.yaml`) and `API/exemplo.env.test`
+  (→ `.env.test`, used by Jest). Entries that matter: `DATABASE_URL`,
+  `EMAIL_VERIFY_SECRET` (the API throws without it), `PASSWORD_PEPPER` and
+  `SESSION_TOKEN_PEPPER` (Argon2id peppers — never rotate on a live DB),
+  `FRONTEND_BASE_URL`, `SMTP_*`/`RESEND_API_KEY` (e-mail), `SPACES_*` (R2/S3,
+  only if you upload images), `TURNSTILE_SECRET_KEY`, `GOOGLE_CLIENT_ID`,
+  `PAGAMENTO_MANUAL=true` or `EFI_*` (Pix), `VAPID_*` (push).
+- A reachable Postgres at `DATABASE_URL`. Locally, `docker compose up db`
+  (service `db`, container `database`, port 5432; password from
+  `API/secrets/db-password.txt`).
 - Apply the schema: `psql "$DATABASE_URL" -f banco_de_dados/criacao_das_tabelas.sql`
-  from `API/`.
+  from `API/` (fresh DB), or `scripts/rebuild-db-from-schema.sh` with the
+  containers up (keeps data). Never `prisma db push`; a DB with real data
+  gets the additive `banco_de_dados/migracao_*.sql` files instead.
 - Optionally seed: `pnpm --filter ./API run seed:especies` and/or
   `seed:marketplace`.
 - Start the dev server: `pnpm --filter ./API run dev`.
 
 ### Frontend (`frontend/`)
 
-- Edit `src/environment/environment.ts` and set the API URL to your local
-  backend (default is fine if backend is on `localhost:3000`).
+- `cp .env.development.template .env.development` and set `VITE_API_URL`
+  (default `http://localhost:3000`); `src/environment/environment.ts` reads
+  it at build time (see `frontend/SETUP_DEV_ENV.md`).
 - Start the dev server: `pnpm --filter ./frontend run dev`.
 
 ## Updating deps later

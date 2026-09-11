@@ -1,5 +1,7 @@
 # Rodando o marketplace com Pix Efí em sandbox
 
+> Revisado em 2026-09-11: acrescentado o modo Pix MANUAL (o modo real do piloto) à tabela de modos; frete ganhou a retirada no local, a área de cidades declaradas e as exigências da baixa nos Correios; onboarding ganhou cadastro fiscal e assinatura; repasses grupo→produtor agora são lotes com comprovante (`grupo_repasse_lote`).
+
 O MVP de pagamentos funciona em três modos, do mais simples ao mais completo:
 
 | Modo | O que acontece | Precisa de |
@@ -8,10 +10,12 @@ O MVP de pagamentos funciona em três modos, do mais simples ao mais completo:
 | **Sem Efí** (default) | Anúncios, carrinho e fila de aprovação funcionam; o checkout devolve `503 EFI_NOT_CONFIGURED` | nada |
 | **Sandbox Efí** | Cobrança Pix real de homologação (QR code + copia-e-cola + webhook), sem dinheiro de verdade | conta Efí gratuita |
 | **Sandbox + split nativo** | A cobrança já nasce dividida entre plataforma/grupo/produtor dentro da Efí | contas Efí para os favorecidos |
+| **Manual** (`PAGAMENTO_MANUAL=true`) — **o modo do piloto e a arquitetura permanente (D40)** | BR Code Pix estático direto para a chave do vendedor/grupo; comprador anexa comprovante; vendedor confirma ou recusa ("não confere"); a plataforma nunca toca no dinheiro — ver `docs/PAGAMENTO_MANUAL.md` | chave Pix do vendedor/grupo |
 
 Em qualquer modo, a **divisão é sempre calculada e congelada** em
 `pagamento_pix.splits` no momento da compra (`split_mode = 'ledger'` quando o
-repasse é manual, `'psp'` quando o split nativo foi vinculado à cobrança).
+repasse é manual, `'psp'` quando o split nativo foi vinculado à cobrança,
+`'manual'` no modo Pix manual).
 
 ## 0. Pagamento simulado (sem conta na Efí)
 
@@ -111,7 +115,16 @@ cai para o split ledger e registra os valores para repasse manual.
   Após decidir, o moderador pode **apagar os documentos** (LGPD) — o veredito
   fica.
 - **Tier 1 — receber**: chave Pix no perfil; sem ela o comprador não fecha
-  pedido (`MARKETPLACE_EXIGIR_PIX_VENDEDOR`).
+  pedido (`MARKETPLACE_EXIGIR_PIX_VENDEDOR`). Numa venda **do grupo** a chave
+  exigida é a do grupo — a do produtor não bloqueia (o repasse a ele é interno).
+- **Gates que vieram depois** (na criação do anúncio, nesta ordem):
+  **cadastro fiscal** respondido (`FiscalService.exigirCadastro`,
+  `FISCAL_EXIGIR_CADASTRO`/`FISCAL_GRACE_ATE`, ver `docs/NOTA_FISCAL.md`),
+  **assinatura** ativa/cortesia (`AssinaturaService.exigirAtiva`, só com
+  `COBRANCA_ATIVA=true`, ver `docs/MONETIZACAO.md`) e, para grupo, **sem
+  repasse atrasado** (`GrupoRepasseService.exigirSemAtraso`, > 30 dias).
+  Anúncio de grupo ainda passa pela fila de aprovação do próprio grupo
+  (`aprovado_em`) antes de ir à prateleira.
 - **Tier 2 — categorias restritas**: fila específica de sementes crioulas
   (inalterada).
 
@@ -129,21 +142,28 @@ para exercitar a matemática do split — em produção fica ausente/0. A tabela
 `plataforma_comissao` ficou como histórico; as rotas GET/PUT
 `/auth/financeiro/comissao` foram removidas.
 
-## 7. Frete (entrega local × Correios)
+## 7. Frete (entrega × retirada × Correios)
 
-- Cada **vendedor/grupo** configura no perfil: taxa fixa de **entrega local**
-  (null = não oferece; 0 = grátis) e opt-in de **Correios**.
-- Cada **produto** marca `enviavel_correios` (default FALSE = perecível) +
-  peso/dimensões para a cotação.
-- **Entrega local** só aparece quando comprador e vendedor estão no mesmo
-  município (ibge_code do endereço; fallback localidade+UF).
+- Cada **vendedor/grupo** configura no perfil: taxa fixa de **entrega**
+  (`entrega_local_valor`; null = não oferece; 0 = grátis; na UI o método
+  `local` aparece como "Entrega"/"Entrega na cidade"), opt-in de **retirada no
+  local** (`retirada_local`, frete 0) e opt-in de **Correios** (`envio_correios`).
+- Cada **produto** marca `enviavel_correios` (default FALSE) e, separadamente,
+  `perecivel` (default TRUE — decide a janela do CDC) + peso/dimensões para a cotação.
+- **Entrega e retirada** só aparecem quando o comprador está no município do
+  vendedor (ibge_code do endereço; fallback localidade+UF) **ou** numa das
+  cidades que ele declarou atender (`entrega_local_cidade`).
+- **Correios** exige que o vendedor emita nota (perfil fiscal ≠ informal —
+  `FiscalService.exigirPerfilParaCorreios`) e a baixa ("postado") só fecha com
+  código de rastreio + valor pago no balcão + recibo anexado. Detalhes em
+  `docs/FRETE_E_POSTAGEM.md`.
 - **Cotação Correios**: com `CORREIOS_USUARIO`/`CORREIOS_CODIGO_ACESSO`/
   `CORREIOS_CONTRATO` cota PAC real (a API atual dos Correios exige contrato);
   sem credenciais o app usa uma estimativa por faixa de CEP × peso, exibida
   como "estimado".
 - No checkout, `POST /auth/compras/frete` avalia o carrinho; itens perecíveis
   sem entrega local viram `itens_sem_entrega` → o front avisa num modal e os
-  remove. A escolha (local × correios) vai no checkout e o servidor recalcula
+  remove. A escolha (local × retirada × correios) vai no checkout e o servidor recalcula
   o valor.
 - **Destino do frete**: venda com marca de GRUPO → o frete vai para o grupo
   (é ele quem organiza a entrega); venda pessoal → produtor. Nos dois casos o
@@ -172,6 +192,14 @@ Execução: **"Marcar pago manualmente"** (você fez o Pix por fora) sempre
 existe; **"Pagar via Pix"** dispara o Envio Pix da Efí quando
 `EFI_ENVIO_ENABLED=true` (exige o escopo `pix.send` na aplicação e saldo na
 conta) — e no modo `EFI_FAKE` o botão funciona simulado.
+
+No modo **manual** (o do piloto) o `/financeiro` da plataforma não repassa
+nada: o dinheiro já caiu na conta do vendedor ou do grupo. O que existe é o
+repasse **grupo → produtor/entregador**: a gestora paga em lote
+(`grupo_repasse_lote`, `POST /auth/grupos/:grupoId/repasses`), anexa o
+comprovante e o favorecido confirma ou rejeita; "Repasses por pessoa" separa
+confirmado de aguardando, e quinhão liberado há mais de 30 dias sem repasse
+avisa moderação e gestoras e trava anúncio novo do grupo até pagar.
 
 **Arrependimento do comprador** (mesma janela): em *Compras feitas*, um pedido
 entregue com item não perecível mostra **"↩️ Quero devolver"** até o fim dos 7

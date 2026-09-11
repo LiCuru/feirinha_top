@@ -1,12 +1,14 @@
 # IP Spoofing Detection - Implementation Summary
 
+> Revisado em 2026-09-11: o risco registrado é 8 (escala 0–10; era 80), `isTrustedProxy` também confia em faixas privadas RFC-1918 (LAN/Docker/túnel) além de localhost e Cloudflare, e a suíte tem 25 testes.
+
 ## Overview
 
 A comprehensive IP spoofing detection system that identifies and logs attempts by clients to fake their IP address using proxy headers when those requests don't come from trusted sources.
 
 **Status:** ✅ Fully Implemented and Tested  
 **Date:** April 26, 2026  
-**Risk Score:** 80 (High) for spoofing attempts
+**Risk Score:** 8 (High, 0–10 scale) for spoofing attempts
 
 ---
 
@@ -17,7 +19,7 @@ A comprehensive IP spoofing detection system that identifies and logs attempts b
 **File:** `API/src/utils/getClientIP.ts`
 
 **New Functions:**
-- `isTrustedProxy(ip)` - Checks if IP is in Cloudflare ranges or localhost
+- `isTrustedProxy(ip)` - Checks if IP is localhost, an RFC-1918 private range (`PRIVATE_IP_RANGES`) or a Cloudflare range
 - `detectIPSpoofing(req)` - Detects spoofing attempts by comparing socket IP with proxy headers
 - `isIPInCIDR(ip, cidr)` - CIDR range matching for IP validation
 - `ipToInt(ip)` - Converts IPv4 addresses to integers for comparison
@@ -27,7 +29,7 @@ A comprehensive IP spoofing detection system that identifies and logs attempts b
 
 **Detection Logic:**
 ```typescript
-// If request socket IP is NOT trusted (not Cloudflare or localhost)
+// If request socket IP is NOT trusted (not Cloudflare, private range or localhost)
 // AND request has proxy headers (X-Forwarded-For, X-Real-IP, CF-Connecting-IP)
 // THEN it's a spoofing attempt
 ```
@@ -46,7 +48,7 @@ A comprehensive IP spoofing detection system that identifies and logs attempts b
 - ✅ Logs to `suspicious_activity_log` table
 - ✅ Logs device details if available
 - ✅ Logs session ID if authenticated
-- ✅ Sets risk_score = 80
+- ✅ Sets risk_score = 8
 
 ### 3. Database Schema Updates
 
@@ -101,7 +103,7 @@ Request → CORS → Body Parsing → detectAndLogIPSpoofing → activityLogger 
 **File:** `API/tests/ipSpoofingDetection.test.ts`
 
 **Test Coverage:**
-- ✅ 24 unit tests (all passing)
+- ✅ 25 unit tests (all passing)
 - ✅ Trust proxy validation (localhost, Cloudflare IPs)
 - ✅ CIDR range matching accuracy
 - ✅ Detection of spoofed headers from untrusted IPs
@@ -141,7 +143,7 @@ Request → CORS → Body Parsing → detectAndLogIPSpoofing → activityLogger 
               └──────────────────────────┘
                             │
                             ├─→ Extract socket IP: 203.0.113.99
-                            ├─→ Is it trusted? (Cloudflare/localhost)
+                            ├─→ Is it trusted? (Cloudflare/private/localhost)
                             │   NO → Continue checking
                             │
                             ├─→ Check for proxy headers:
@@ -169,7 +171,7 @@ Request → CORS → Body Parsing → detectAndLogIPSpoofing → activityLogger 
                             │   ) VALUES (
                             │     NULL,  -- or device ID if found
                             │     NULL,  -- or session ID if authenticated
-                            │     80,    -- High risk
+                            │     8,     -- High risk
                             │     'IP spoofing: Client from 203.0.113.99 
                             │      attempted to spoof IP using headers:
                             │      X-Forwarded-For (claiming to be 8.8.8.8)',
@@ -278,7 +280,7 @@ IPv6:
 - ✅ Socket IP (real IP, cannot be faked)
 - ✅ Attempted spoofed IP
 - ✅ Spoofed header names
-- ✅ Risk score (80)
+- ✅ Risk score (8)
 - ✅ Timestamp
 
 **Data NOT Logged:**
@@ -309,7 +311,7 @@ device_detail_id UUID  -- Now optional
 **Existing Indexes Still Work:**
 ```sql
 idx_suspicious_activity_device_created  -- Works with NULL device_detail_id
-idx_suspicious_activity_risk_score      -- WHERE risk_score >= 80
+idx_suspicious_activity_risk_score      -- (risk_score DESC) WHERE risk_score IS NOT NULL
 idx_suspicious_activity_created         -- For recent logs
 ```
 
@@ -395,7 +397,7 @@ npm test -- ipSpoofingDetection.test.ts
 ```
 
 **Results:**
-- ✅ 24 tests passing
+- ✅ 25 tests passing
 - ✅ 100% coverage of detection logic
 - ✅ All edge cases tested
 - ⏱️ Runs in ~4 seconds
@@ -541,6 +543,7 @@ WHERE reason LIKE '%IP spoofing%'
 
 **Causes:**
 - Request is from localhost (trusted)
+- Request is from a private/LAN/Docker IP (trusted — `PRIVATE_IP_RANGES`)
 - Request is from Cloudflare (trusted)
 - No proxy headers present
 - Device not found and required (unlikely after schema change)
@@ -555,7 +558,7 @@ WHERE reason LIKE '%IP spoofing%'
 ```typescript
 const trustedProxies = [
   ...CLOUDFLARE_IP_RANGES,
-  '10.0.0.0/8',  // Corporate network
+  '198.51.100.0/24',  // public corporate proxy (10/8, 172.16/12, 192.168/16 are already in PRIVATE_IP_RANGES)
 ];
 ```
 

@@ -1,5 +1,7 @@
 # ZARC — Planting-Risk Zoning
 
+> Revisado em 2026-09-11: `plantio` virou `atividade` (tipo plantio) em ago/2026, o cron do `refresh-zarc.sh` não está instalado no host dev, e foram acrescentados os endpoints/telas que surgiram depois (`/auth/zarc/municipios`, `/culturas`, `/risco-anual`, `/auth/geo/municipio`; views *O que plantar* e *Risco ZARC × tempo*) e os scripts `map-especie-zarc.ts` / `import-municipios.ts`.
+
 **Status:** implemented and live — schema applied, official open data loaded.
 Reverse geocoding needs a LocationIQ key (see *Configuration*).
 **Area:** geographic-context services (`API/src/services/geo/`)
@@ -141,8 +143,10 @@ error, and the planting is saved and shown normally.
   `soja` or `milho-1a-safra`). Empty for species ZARC doesn't cover.
 - **`solo.zarc_solo_tipo`** — labels each soil as ZARC class **1 (sandy)**,
   **2 (medium)** or **3 (clayey)**. Pre-seeded for the 13 standard SiBCS orders.
-- **`plantio.localizacao_id`** — links a planting to *where it happened*, the
-  geographic context a ZARC assessment needs.
+- **`atividade.localizacao_id`** — links a planting (an `atividade` of tipo
+  `plantio`; the old `plantio` table was merged into `atividade` in Aug 2026)
+  to *where it happened*, the geographic context a ZARC assessment needs.
+  `especie.localizacao_id` and `variedade.localizacao_id` exist too.
 
 > **Note on soil codes:** ZARC uses a 3-class soil scheme for some crops and a
 > finer 6-class scheme (codes 11–16) for others (soja, feijão, trigo). The app
@@ -182,14 +186,21 @@ DATABASE_URL="postgresql://..." npx ts-node scripts/import-zarc.ts ./tabua-risco
 The importer is idempotent per safra (it replaces, never duplicates).
 
 **Full refresh + schedule.** `scripts/refresh-zarc.sh` imports the current safra,
-the next safra, and the Perene/Olerícola file in one run. It is wired to **cron**
-(`crontab -l`) to run **quarterly** — 04:00 on the 1st of Jan/Apr/Jul/Oct —
-logging to `~/zarc-refresh.log`. ZARC is published progressively through the
-year, so periodic re-imports pick up newly-released crops and each new safra.
-Run it by hand any time with `bash scripts/refresh-zarc.sh`.
+the next safra, and the Perene/Olerícola file in one run. It was designed to run
+**quarterly** via host cron, but **no crontab entry is installed on the dev host
+today** — run it by hand with `bash scripts/refresh-zarc.sh`. ZARC is published
+progressively through the year, so periodic re-imports pick up newly-released
+crops and each new safra.
 
-> The cron runs on the host, so the machine must be on at the scheduled time.
-> For a production (k8s) deployment, port `refresh-zarc.sh` to a `CronJob`.
+> When the first remote environment exists (VPS + compose today; k8s only at
+> scale), schedule `refresh-zarc.sh` there (host cron or a `CronJob`).
+
+**Two companion scripts complete the load** (see `ZARC_IMPORT_GUIDE.md` §8):
+`scripts/map-especie-zarc.ts` fills `especie.zarc_crop_code` by slugifying each
+species' names against the imported crop catalogue (without it every species
+reports `no_crop_code`), and `scripts/import-municipios.ts` (IBGE localidades
+API) fills any município the CSV did not seed — the same `municipio` table also
+powers the Mercado's city pickers.
 
 ---
 
@@ -254,10 +265,37 @@ The inverse — given a place and date, the crops whose window is open.
 Lists every ZARC window registered for a coordinate's município. Parameters:
 `lat`, `lon`, optional `crop`, optional `safra`.
 
+### `GET /auth/zarc/risco-anual` — the risk curve over the year
+
+For one crop (`crop=<zarc_crop_code>` or `especie_id`) in one place (`municipio`
+IBGE code or `lat`/`lon`, optional `safra`), returns 36 points (one per decêndio)
+per soil-texture × management combo — the lowest recommended risk at which the
+crop may be planted in each decêndio — plus `safras_disponiveis`. Powers the
+*Risco ZARC × tempo* chart.
+
+### Pickers — `GET /auth/zarc/municipios`, `GET /auth/zarc/culturas`, `GET /auth/geo/municipio`
+
+`municipios?q=` searches the `municipio` table (also used by the Mercado's city
+pickers); `culturas?q=` searches the distinct ZARC crop names actually imported;
+`geo/municipio?lat=&lon=` resolves a device coordinate to a município (the
+Mercado's buyer "pin", same cache as ZARC).
+
+### Frontend screens
+
+The *Risco ZARC* sub-tab of *Minhas plantas* (`/zarc`) links to two views:
+`OQuePlantar.vue` (`/o-que-plantar` — GPS or município + date, optional soil and
+manejo → `o-que-plantar`) and `RiscoZarcEspecie.vue` (`/risco-zarc-especie` —
+crop + place + safra → `risco-anual` chart, one line per soil × manejo combo).
+
 ### Planting detail view
 
-Opening a single plantio returns a `zarc` field — the automatic assessment from
-its species, location, soil and date. (List views skip it, to stay fast.)
+Opening a single atividade of tipo `plantio` returns a `zarc` field — the
+automatic assessment (`ZarcService.assessAtividade`) from its species, its
+linked `localizacao` (coordinate + soil class) and its `data`; the detail view
+shows a ✅/⚠️ banner for `ok` / `out_of_window`. (List views skip it, to stay
+fast.) Note: the frontend does not yet attach a `localizacao_id` to an
+atividade (nothing calls `POST /auth/localizacoes`), so in practice this
+verdict degrades to `no_municipio` until that door is built.
 
 ---
 

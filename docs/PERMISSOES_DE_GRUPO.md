@@ -1,5 +1,7 @@
 # Permissões de grupo — o modelo, fechado
 
+> Revisado em 2026-09-11: registrada a matriz própria de grants de plataforma (2026-09-09), o vocabulário de `atividade` (D41) no lugar de plantio/colheita/processamento, o fim da tabela `gasto` e o fato de não existir staging/produção (a seção de aplicação vira liturgia para o primeiro ambiente remoto, com as três migrações de dados que antecedem o rebuild).
+
 > Estado em 2026-08-22. Consolida o que estava espalhado no diário
 > (2026-07-17, 07-19, 07-31) e nos comentários do código, registra o passe
 > de "fechar o controle de acesso do grupo" (2026-08-16; D32: é o que o
@@ -23,7 +25,7 @@ oferece — só pares que significam algo).
 
 | funcionalidade | acessos válidos | superfície |
 |---|---|---|
-| `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais**, plantios, colheitas, processamentos, fabricações). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
+| `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais** e as **atividades** — plantio, colheita, fabricação — numa tabela só, `atividade`, desde D41 2026-08-30). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
 | `produtos` | visualizar, gerenciar, **aprovar** | Mercado lado vendedor; `aprovar` = fila de anúncios do grupo |
 | `financeiro` | visualizar, gerenciar | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
 | `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
@@ -32,7 +34,13 @@ oferece — só pares que significam algo).
 
 `pessoas` existe no catálogo de funcionalidades mas **não é concedível em
 grupo** (nada lê; membros vivem em `perfil`). `seguranca`, `compliance`,
-`moderacao`, `planta_admin`, `revisor_botanico` são de plataforma.
+`moderacao`, `planta_admin`, `revisor_botanico` são de plataforma e, desde
+2026-09-09, têm matriz própria — `PLATAFORMA_GRANT_MATRIX` em
+`services/security/accessGrantService.ts` (`seguranca` visualizar/gerenciar;
+as demais só `gerenciar`). O painel de segurança (aba "Gerenciar Acessos")
+só concede pares dessa matriz e recusa qualquer funcionalidade de grupo; as
+tabelas `funcionalidade`/`acesso` continuam sendo um catálogo único, quem
+decide o que se concede ONDE é a matriz de cada lado.
 
 ### Implicações (`GrupoAuthService.hasGrupoGrant`)
 
@@ -112,7 +120,7 @@ serviço de compras.
 - **Nenhum botão que dá 403.** Mercado (anunciar/editar/remover/pausar/
   vincular), Nossas finanças (+ Atividade, lápis, lixeira, face "Nossas")
   e Nossa produção inteira (inclusive o lápis do nome, as lixeiras de
-  plantio/colheita/processamento e o detalhe do processamento) renderizam
+  atividade e o detalhe da atividade) renderizam
   contra `podeGerenciar(f)` / `podeVer(f)`
   (`frontend/src/stores/GrupoPermissoes.ts`): no contexto pessoal sempre; na
   lente, o grant. Estados vazios explicam qual permissão pedir.
@@ -368,7 +376,15 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   mapeamento LGPD de 2027 (dado mínimo; a gestora responde por ele — e o
   histórico de chaves Pix é dado a mais nesse mapeamento).
 
-## Aplicar no banco vivo (pendente em staging/produção)
+## Aplicar no banco vivo (quando nascer o primeiro ambiente remoto)
+
+> Em 2026-09-11 não existe staging nem produção: o único banco é o de dev
+> (e o acesso das primeiras usuárias reais é por túnel sobre ele). O que
+> segue é a liturgia para o primeiro ambiente remoto. Três transformações de
+> dados são exceção ao "só rebuild" e precisam rodar ANTES dele, nesta ordem:
+> `migracao_atividade_unificada.sql` (D41), `migracao_ledger_unificado.sql`
+> (ledger) e `migracao_produto_venda_atividades.sql` (D44) — o rebuild
+> restaura dados por nome de tabela, e essas três renomeiam/fundem tabelas.
 
 Desde 2026-08-22 não se escrevem mais arquivos `migracao_*.sql`: o fluxo é
 editar o DDL canônico (`criacao_das_tabelas.sql` + `schema.prisma`) e rodar o
@@ -425,9 +441,12 @@ está em `SMOKE_TEST_FISCAL_E_COMPRA_POR_GRUPO.md` (C2).
   real pedir, é um `if` no `grantAccess`.
 - **Transferir a criação / excluir grupo.** Não pedido; root admin resolve
   enquanto isso.
-- **`gasto` (o lançamento preso a plantio/colheita)** segue por
-  `ResourceAuthService` linha a linha; só a lixeira (`listExcluidos`) é
-  por autor. Fora do caminho do dia a dia do grupo.
-- Duas álgebras de grant sobre o mesmo catálogo (`hasGrupoGrant` implica,
-  `requireGrant` de plataforma não). Nada as liga; anotado para não ligar por
-  engano.
+- **O gasto de produção (lançamento preso a uma atividade/planta)** — desde o
+  ledger unificado (2026-08-30) a tabela `gasto` não existe mais; ele é uma
+  linha de `atividade_financeira` com `tipo='gasto'` e `atividade_id` ou
+  `planta_ou_semente_id`. Segue por `ResourceAuthService` linha a linha; só a
+  lixeira (`listExcluidos`) é por autor. Fora do caminho do dia a dia do grupo.
+- Duas álgebras de grant sobre o mesmo catálogo de tabelas (`hasGrupoGrant`
+  implica, `requireGrant` de plataforma não), agora com matrizes separadas
+  (`GRUPO_GRANT_MATRIX` × `PLATAFORMA_GRANT_MATRIX`, 2026-09-09). Nada as
+  liga; anotado para não ligar por engano.

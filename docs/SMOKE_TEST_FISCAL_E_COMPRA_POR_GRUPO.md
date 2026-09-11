@@ -1,5 +1,7 @@
 # Smoke test — sprint fiscal + compra em nome do grupo
 
+> HISTÓRICO (revisado 2026-09-11): este documento descreve o roteiro de smoke test da sprint fiscal, rodado em 2026-08-22 (achados no fim do arquivo); o estado atual está em `docs/NOTA_FISCAL.md`.
+
 Escrito 2026-08-22, depois da etapa 12 de `SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md`.
 Três camadas, da mais automática à mais manual:
 

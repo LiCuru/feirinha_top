@@ -1,5 +1,7 @@
 # Feirinha de Sementes - System Functionalities
 
+> HISTÓRICO (revisado 2026-09-11): este documento descreve o esquema e a proposta de MVP de inícios de 2026 — as tabelas botânicas crowdsourced (`especie_luz`, `especie_mes_evento`, badges, `referencia`…), `plantio`/`colheita`/`gasto`, `produto`, `usuario.expert_verified` e `cooperativa` não existem no DDL atual (hoje: `atividade` + `atividade_financeira` unificadas, `produto_venda`, `especie_dicas_cultivo` + `botanical_discussao` + `variedade`, `grupo_pessoa`); o estado atual está em `API/banco_de_dados/criacao_das_tabelas.sql` e em `docs/ARCHITECTURE.md`.
+
 ## Overview
 
 Feirinha de Sementes is a comprehensive platform that combines a **collaborative botanical knowledge base** with a **local marketplace for agricultural products**. The system enables crowdsourced botanical data collection while facilitating the exchange of plants, seeds, and produce between local producers and consumers.

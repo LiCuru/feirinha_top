@@ -1,5 +1,7 @@
 # Nota Fiscal — who issues, what the platform does, what it never does
 
+> Revisado em 2026-09-11: a "versão enxuta" (cadastro fiscal por documento, nota anexada ao pedido com trava em entregue/postado, gate dos Correios, "quero nota", CSV) está CONSTRUÍDA desde 2026-08-22 — a linha do tempo e o "how to wire it" abaixo descreviam o plano; o gate fica atrás de `FISCAL_EXIGIR_CADASTRO` (default ligado) e `FISCAL_GRACE_ATE`.
+
 *Written 2026-08-15, ahead of the design-partner meetings. Decision recorded as
 D30 in [DECISION_LOG.md](DECISION_LOG.md). Everything here is a map for the
 conversation with a contador, not final tax advice — Brazilian tax law is in the
@@ -79,7 +81,14 @@ opt-in flag; the conferir photo):
    protects sellers from seizure, and protects the platform under the
    platform-liability rules.
 
-Roughly a week of work total — and steps 1–3 double as the answer when a coop
+**Built 2026-08-22** (see the checklist at the end): `FiscalService` derives one of
+four profiles from the documents (`nao_contribuinte` · `mei_dispensado_pf` ·
+`produtor_ie` · `obrigado_sempre`), the order stores a snapshot of the expected
+issuer, the seller attaches the 44-digit chave and/or the file
+(`POST /auth/compras/:id/nota-fiscal`), the buyer can request one
+(`/solicitar-nota`), `marcarEntregue` refuses "entregue"/"postado" when a nota is
+owed and missing, Correios opt-in is refused to informal sellers, and the operator
+exports `GET /auth/admin/fiscal/operacoes.csv`. Steps 1–3 double as the answer when a coop
 or the IDR asks "e a nota fiscal?": *"cada vendedor emite a sua, a plataforma
 registra e só libera envio interestadual para quem emite."*
 
@@ -180,12 +189,17 @@ nem desligo.
 
 ### Linha do tempo
 
-- **Agora:** nada muda. Piloto gratuito, sem CNPJ, vendedores informais.
-- **2027 (formalização):** CNPJ + contador + NFS-e (item 1); cadastro
-  "qual documento você tem?" e gate da nota em entregue/enviado (itens 2 e
-  3). Detalhe técnico em `PLANO_REDUCAO_EXPOSICAO_LEGAL.md` itens 2 e 6.
-- **Quando o regulamento sair:** exportação (item 4); eventual identificador
-  no QR, se o Bacen pedir.
+- **Já construído (2026-08-22):** itens 2, 3 e 4 — cadastro "qual documento
+  você tem?" (perfil e grupo, com histórico), gate da nota em
+  entregue/postado, "quero nota" do comprador, lembrete ao vendedor e CSV do
+  operador. O gate do cadastro é exigido por padrão (`FISCAL_EXIGIR_CADASTRO`,
+  com período de tolerância `FISCAL_GRACE_ATE`); vendedor informal responde
+  "nenhum" e segue vendendo no anel local.
+- **Agora:** piloto gratuito, sem CNPJ; vendedores informais no anel local.
+- **2027 (formalização):** CNPJ + contador + NFS-e (item 1) e texto nos
+  Termos (item 5).
+- **Quando o regulamento sair:** ajustar o layout da exportação ao que for
+  pedido; eventual identificador no QR, se o Bacen pedir.
 
 **Em uma frase:** cuido do meu imposto (assinatura), obrigo quem deve emitir
 nota a emitir, anoto tudo, e não encosto no imposto de mais ninguém.

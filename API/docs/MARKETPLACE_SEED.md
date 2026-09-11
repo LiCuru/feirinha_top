@@ -1,7 +1,10 @@
 # Marketplace seed
 
+> Revisado em 2026-09-11: o seed hoje cria 8 usuários (3 vendedores, 2 compradores, 3 entregadores), ~16 anúncios, dois grupos na região de Londrina/PR, roda no modo Pix MANUAL por padrão e cobre entregas, repasses e comprovantes; as contagens da seção "Data summary" são da versão antiga (5 usuários/12 anúncios/22 pedidos) e ficaram como registro.
+
 Reference for `scripts/seed-marketplace.ts`. Run it to populate the test
-database with five users, twelve listings, and orders across every reachable
+database with eight users (3 sellers, 2 buyers, 3 entregadores), ~16 listings,
+two grupos (Londrina e Tamarana/PR) with delivery areas, and orders across every reachable
 status, so the full marketplace flow can be exercised in the UI without
 clicking through PIX, checkout and seller workflows by hand.
 
@@ -13,16 +16,23 @@ unset DATABASE_URL                                  # if it's pointing somewhere
 npm run seed:marketplace                            # idempotent re-run
 npx ts-node scripts/seed-marketplace.ts --reset     # wipe seeded users and reseed
 npx ts-node scripts/seed-marketplace.ts --env prod  # against .env instead of .env.test
+npm run seed:marketplace:docker                     # --env docker: against .env.docker (the compose DB)
 npx ts-node scripts/seed-marketplace.ts --with-efi  # use real EfiPixService (needs EFI_* env vars)
 ```
 
-EFI PIX is stubbed in-process by default — no real credentials needed. The
-PIX `txid` / `qr_code_text` produced by the stubs are recognisable by their
-`seedtx…` / `BRPIX<centavos>` prefixes.
+The seed runs in the pilot's **manual Pix mode** by default (`PAGAMENTO_MANUAL=true`
+is forced by the script unless `--with-efi`): every payment confirmation is the
+seller's own baixa (with an actor in the audit log), and extra orders cover each
+state of a Pix with a buyer-attached comprovante (awaiting baixa, paid, delivered,
+refunded) plus one already-expired pending charge. With `--with-efi`, EFI PIX is
+stubbed in-process — no real credentials needed; stub `txid` / `qr_code_text`
+are recognisable by their `seedtx…` / `BRPIX<centavos>` prefixes.
+`MARKETPLACE_COMMISSION_PCT` defaults to 10 inside the script (dev/test only —
+in production the platform takes no commission, D40).
 
 ## Login
 
-All five users share the password **`Senha123!`**, are created with
+All eight users share the password **`Senha123!`**, are created with
 `email_validado: true`, and have both `usuario_nome` and `username_slug`
 populated so the API surfaces them in seller/buyer listings.
 
@@ -33,6 +43,9 @@ populated so the API surfaces them in seller/buyer listings.
 | seller | `ana.seller@example.com`   | Ana Vendedora   | ana-vendedora   |
 | buyer  | `pedro.buyer@example.com`  | Pedro Comprador | pedro-comprador |
 | buyer  | `lia.buyer@example.com`    | Lia Compradora  | lia-compradora  |
+| entregador | `carlos.entregador@example.com` | Carlos Entregador | carlos-entregador |
+| entregador | `duda.entregadora@example.com`  | Duda Entregadora  | duda-entregadora  |
+| entregador | `rafa.entregador@example.com`   | Rafa Entregador   | rafa-entregador   |
 
 ## What each user sees on first login
 

@@ -1,5 +1,7 @@
 # Suspicious Device Activity Catalog
 
+> Revisado em 2026-09-11: acrescentada a seção "Implementation status" com os limiares, razões e ações reais do código (detectors/*.ts, AutoActionStrategy.ts, sessionServiceSecure.ts); o catálogo abaixo continua sendo a referência de desenho e várias categorias ainda não têm detector.
+
 Complete reference of all detectable suspicious activities, their triggers, and mitigation strategies.
 
 ## Activity Categories Overview
@@ -24,6 +26,35 @@ Complete reference of all detectable suspicious activities, their triggers, and 
 | 16 | VPN/Proxy Detection | 5-6 | ⚠️ Monitor | Optional |
 | 17 | Device Fingerprint Mismatch | 8-9 | ✅ Yes | Always |
 | 18 | 2FA Recovery Abuse | 9-10 | ✅ Yes | Always |
+
+---
+
+## Implementation status (code, 2026-09-11)
+
+Detectors live in `src/services/security/threatDetection/detectors/`; the auto-action is chosen by `AutoActionStrategy` from risk tier + threat type (see `AUTO_ACTION_IMPLEMENTATION.md`). Scale is 0–10 everywhere. Where the code differs from the catalog below, the code wins:
+
+| # | Category | Detector today | Real trigger / risk / reason |
+|---|----------|----------------|------------------------------|
+| 1 | Brute force | AttackPatternDetector | failed logins from the device in the last 15 min: 5+ → `brute_force_pattern_detected` (6), 10+ → `brute_force_attack` (8), 15+ → `brute_force_critical` (10) |
+| 2 | Tor | NetworkThreatDetector | static `TOR_EXIT_NODES` list → `tor_network_access` (7); static `MALICIOUS_IP_RANGES` → risk 9 (logged under reason `brute_force_attack`) |
+| 3 | Credential stuffing | AttackPatternDetector | 10+ failed attempts with 5+ distinct emails → `credential_stuffing` (9) |
+| 4 | 2FA bypass | SessionThreatDetector | failed 2FA in 15 min: 5+ → `2fa_bypass_attempt` (7), 10+ → `2fa_backup_code_brute_force` (9) |
+| 5 | Password reset abuse | — | reason declared in `types.ts`, no detector |
+| 6 | Session hijacking / IP rotation | `SecureSessionService.validateSession()` | not a detector: per-session IP-change log (`sessao_ip_log`; `IP_ROTATION_*` env, defaults warn at 2 / forbid at 4 distinct IPs in 10 min, 30 lifetime) → device auto-forbidden for the user; fingerprint mismatch → session revoked (`revoked_reason = fingerprint_mismatch`) |
+| 7 | Account enumeration | AttackPatternDetector | 5+ `user_not_found` probes from the device in 30 min → `account_enumeration` (4) |
+| 8 | API abuse / rate limiting | — | declared only; HTTP rate limits are enforced by the express-rate-limit middlewares and are not logged here |
+| 9 | Geolocation anomaly | GeographicThreatDetector | country differs from the user's logins of the last 24 h (static `IP_LOCATION_MAP`) → `geolocation_anomaly` (6) |
+| 10 | Impossible travel | GeographicThreatDetector | > 1000 km in < 60 min (or > 5000 km in < 6 h) → `impossible_travel` (8) |
+| 11 | Bot / automation | BehaviorThreatDetector | `BOT_PATTERNS` in User-Agent → `bot_detected` (6); `SUSPICIOUS_UA_PATTERNS` → 5 |
+| 12 | Password spray | AttackPatternDetector | 5+ distinct users and 10+ attempts → `password_spray_attack` (8) |
+| 13 | Unusual access time | BehaviorThreatDetector | 02:00–05:00 server time → `unusual_access_time` (4) |
+| 14 | Concurrent session anomaly | SessionThreatDetector | 3+ active sessions from different IP prefixes → `concurrent_session_anomaly` (7); the dashboard alert lists IP + localidade of each open session |
+| 15 | Account takeover indicator | SessionThreatDetector | 2+ indicators within 5 min of login → `account_takeover_indicator` (9) |
+| 16 | VPN/proxy | NetworkThreatDetector | static `VPN_PROXY_RANGES` → `vpn_proxy_detected` (5) |
+| 17 | Device fingerprint mismatch | `SecureSessionService.validateSession()` | session revoked with `fingerprint_mismatch`; not written to `suspicious_activity_log` under this reason |
+| 18 | 2FA recovery abuse | SessionThreatDetector | 3+ failed recovery attempts → `2fa_recovery_abuse` (9) |
+
+Extra source not in the catalog: the `ipSpoofingDetection` middleware logs forged proxy headers as `suspicious_activity_log` rows with risk 8 (`docs/IP_SPOOFING_DETECTION_IMPLEMENTATION.md`). Rows are pruned by `securityLogCleanupService` after `SECURITY_LOG_RETENTION_DAYS` (default 90).
 
 ---
 

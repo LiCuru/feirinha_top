@@ -1,5 +1,7 @@
 # Relatório — experiência de uso por tipo de acesso (grupo)
 
+> HISTÓRICO (revisado 2026-09-11): este documento descreve o teste de acessos de 2026-08-16 (13 logins, um por grant) e as capturas daquela sessão; o estado atual está em `docs/PERMISSOES_DE_GRUPO.md`. O que mudou desde então: a funcionalidade `compras` (2026-08-22 — um grupo PODE comprar em nome próprio, sob a lente, com `compras / gerenciar` e CNPJ; a frase "um grupo não compra" e a coluna `grupo_comprador_id` "reservada" ficaram para trás), a lente passou a exigir identidade aprovada (2026-08-23), plantio/colheita/processamento viraram `atividade` (D41, 2026-08-30) e entraram as pessoas do grupo sem conta com responsável por item (D42, 2026-09-03). A tabela de acessos e os códigos HTTP dos grants listados continuam válidos.
+
 > Gerado em 2026-08-16 a partir de 13 usuários de teste na **Associação Feirinha da Esquina** (dev), um por permissão. Versão visual (com as mesmas capturas embutidas): artefato “Guia dos Acessos do Grupo”. Regras: `docs/PERMISSOES_DE_GRUPO.md`.
 
 ## Como ler

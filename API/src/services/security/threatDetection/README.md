@@ -1,5 +1,7 @@
 # Threat Detection System
 
+> Revisado em 2026-09-11: corrigidos o caminho do módulo (services/security/threatDetection), o limiar do detectThreats (registra risco ≥ 8, bloqueia só ≥ 9), a tabela de ações automáticas (decidida por faixa de risco E tipo de ameaça, com duração do bloqueio de IP por risco), a lista de tipos declarados sem detector e a nota de que o painel administrativo já existe.
+
 Comprehensive security threat detection system for detecting and responding to various attack patterns and suspicious behaviors.
 
 ## Architecture
@@ -53,12 +55,15 @@ Detects session-based threats:
 - **2FA Abuse** (Risk: 7-9) - Multiple failed 2FA attempts
 - **2FA Recovery Abuse** (Risk: 9) - Failed recovery attempts
 
+### Declared but not emitted by a detector
+`ThreatType` (`types.ts`) also declares `ip_rotation`, `session_hijacking_detected`, `device_fingerprint_mismatch`, `password_reset_abuse`, `rate_limit_exceeded` and `unauthorized_access_attempt`. None of the five detectors emits them today: IP rotation and fingerprint mismatch are handled directly by `SecureSessionService.validateSession()` (session revoked with `fingerprint_mismatch` / device auto-forbidden after `IP_ROTATION_*` thresholds), and the others are reserved names. The `ipSpoofingDetection` middleware writes its own `suspicious_activity_log` rows (risk 8) outside this pipeline.
+
 ## Usage
 
 ### Basic Usage
 
 ```typescript
-import { ThreatDetectionService } from './services/threatDetection/ThreatDetectionService';
+import { ThreatDetectionService } from './services/security/threatDetection/ThreatDetectionService';
 
 // Detect threats
 const threat = await ThreatDetectionService.detectThreats({
@@ -84,10 +89,10 @@ if (threat.threatDetected) {
 ```typescript
 import { detectThreats, monitorThreats } from '../middleware/threatDetection';
 
-// For sensitive endpoints (blocks high-risk threats)
+// For sensitive endpoints: records threats with risk >= 8 and blocks (403) only when risk >= 9
 router.post('/auth/reset-password', detectThreats, resetPasswordController);
 
-// For monitoring only (doesn't block)
+// For monitoring only: never blocks the current request, but still records the threat and runs its auto-action
 router.get('/api/data', monitorThreats, dataController);
 ```
 
@@ -100,16 +105,17 @@ The system is automatically integrated into:
 
 ## Auto-Actions
 
-Based on risk score, the system automatically responds:
+`AutoActionStrategy.decideAction()` picks the action from the risk **tier** and the **threat type** (see `AutoActionStrategy.ts`; full mapping in `API/AUTO_ACTION_IMPLEMENTATION.md`):
 
-| Risk Score | Action | Description |
-|------------|--------|-------------|
-| 3-4 | `captcha_required` | Present CAPTCHA challenge |
-| 5-6 | `rate_limited` | Temporary rate limiting |
-| 6-7 | `additional_verification_required` | Request additional verification |
-| 7-8 | `temporary_ip_block` | Block IP for 1 hour |
-| 8-9 | `session_revoked` | Revoke active sessions |
-| 9-10 | `device_blacklisted` / `account_locked` | Full device/account block |
+| Risk tier | Typical actions |
+|-----------|-----------------|
+| 9-10 (critical) | `account_locked` (brute_force_critical, 2FA abuse), `device_blacklisted` (credential_stuffing, default), `session_revoked` or `account_locked` (account_takeover_indicator, concurrent_session_anomaly) |
+| 7-8 (high) | `temporary_ip_block` (brute_force_attack, password_spray_attack), `session_revoked` (impossible_travel with session), `additional_verification_required` (tor/vpn), `captcha_required` (bot), `rate_limited` (default) |
+| 5-6 (medium) | `rate_limited` (brute_force_pattern_detected), `captcha_required` (bot), `additional_verification_required` (default) |
+| 3-4 (low) | `captcha_required` (account_enumeration, default), `additional_verification_required` (unusual_access_time) |
+| 0-2 | `none` |
+
+Only `rate_limited` (device, 15 min, looked up in `auto_action_log`) and `temporary_ip_block` (row in `ip_block`; duration by risk: 24 h for 9-10, 4 h for 7-8, 1 h for 5-6, 15 min below) are enforced on later requests, by `checkSecurityRestrictions` on the authentication routes only. `session_revoked`, `device_blacklisted` and `account_locked` take effect immediately; `captcha_required`, `additional_verification_required` and `request_blocked` are only logged.
 
 ## Integration Points
 
@@ -187,4 +193,4 @@ console.log(result.riskScore); // 0-10
 2. **Real-time IP Intelligence** - Integrate with IP reputation APIs
 3. **User Behavior Profiling** - Build per-user baseline models
 4. **Rate Limiting Service** - Centralized rate limit management
-5. **Dashboard** - Admin UI for reviewing threats and tuning rules
+5. **Rule tuning UI** - the admin dashboard (`frontend/src/views/SecurityDashboard.vue`: tabs Alertas de Segurança, Logs de Atividades Suspeitas, Log de ação automática, Bloqueio de IPs) already reviews threats; tuning thresholds still means editing the detector code

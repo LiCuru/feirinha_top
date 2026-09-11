@@ -1,5 +1,7 @@
 # IP Detection and Trust Proxy Security
 
+> Revisado em 2026-09-11: escala de risco 0–10 (não 0–100), estratégia de ações por faixa+tipo, duração do bloqueio de IP por risco (15 min–24 h, sem contador de reincidência), nomes reais dos índices de `ip_block` e observação de que `isTrustedProxy` também confia em faixas privadas.
+
 ## Table of Contents
 1. [Where IP Data Comes From](#where-ip-data-comes-from)
 2. [How Express Gets IP Addresses](#how-express-gets-ip-addresses)
@@ -438,9 +440,9 @@ CREATE TABLE IF NOT EXISTS ip_block (
     updated_at TIMESTAMP(3) NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_ip_block_address ON ip_block(ip_address);
-CREATE INDEX idx_ip_block_expires ON ip_block(expires_at);
-CREATE INDEX idx_ip_block_active ON ip_block(ip_address, expires_at, unblocked_at);
+CREATE INDEX idx_ip_block_active ON ip_block(ip_address, expires_at) WHERE unblocked_at IS NULL;
+CREATE INDEX idx_ip_block_lookup ON ip_block(ip_address, blocked_at);
+CREATE INDEX idx_ip_block_auto_action ON ip_block(auto_action_log_id);
 ```
 
 **Key Fields:**
@@ -449,7 +451,7 @@ CREATE INDEX idx_ip_block_active ON ip_block(ip_address, expires_at, unblocked_a
 - `expires_at`: When the block will automatically expire
 - `unblocked_at`: If manually unblocked by admin (NULL = still active)
 - `reason`: Description of why the IP was blocked
-- `risk_score`: Threat risk score (0-100) that triggered the block
+- `risk_score`: Threat risk score (0-10) that triggered the block
 - `blocked_by`: NULL for auto-blocks, UUID for manual admin blocks
 - `unblocked_by`: Admin who manually unblocked (if applicable)
 
@@ -525,15 +527,14 @@ const threat = await ThreatDetectionService.detectThreats({
 
 #### 2. Risk Score Evaluation
 
-Each threat is assigned a risk score (0-100):
+Each threat is assigned a risk score (0-10):
 
 | Risk Score | Severity | Example |
 |------------|----------|---------|
-| 0-30 | Low | VPN usage, unusual time |
-| 31-60 | Medium | Bot detection, suspicious UA |
-| 61-80 | High | Multiple failed logins, impossible travel |
-| 81-95 | Critical | Active brute force, credential stuffing |
-| 96-100 | Severe | Malicious IP ranges, account takeover |
+| 3-4 | Low | Unusual time (4), account enumeration (4) |
+| 5-6 | Medium | VPN (5), suspicious UA (5), bot (6), brute-force pattern (6), new country (6) |
+| 7-8 | High | Tor (7), 2FA bypass (7), concurrent sessions (7), brute-force attack (8), impossible travel (8), password spray (8) |
+| 9-10 | Critical | Credential stuffing (9), malicious IP range (9), takeover indicator (9), 2FA recovery abuse (9), brute-force critical (10) |
 
 #### 3. Automated Actions
 
@@ -541,12 +542,11 @@ Based on risk score, the system automatically responds:
 
 ```typescript
 // AutoActionStrategy.determineAction()
-Risk Score → Auto Action
-3-4  → captcha_required
-5-6  → rate_limited (device blocked for 15 minutes)
-7-8  → temporary_ip_block (IP blocked for 1 hour)
-8-9  → session_revoked (all sessions terminated)
-9-10 → device_blacklisted / account_locked
+// AutoActionStrategy.decideAction(threatType, riskScore, context) — tier AND threat type
+3-4  → captcha_required (default) / additional_verification_required (unusual time)
+5-6  → rate_limited (brute-force pattern; device, 15 min) / captcha_required (bot) / additional_verification_required (default)
+7-8  → temporary_ip_block (brute_force_attack, password_spray) / session_revoked (impossible travel) / rate_limited (default)
+9-10 → account_locked (brute_force_critical, 2FA abuse) / device_blacklisted (credential stuffing, default) / session_revoked (takeover, concurrent sessions)
 ```
 
 #### 4. IP Block Creation
@@ -559,9 +559,9 @@ const ipBlock = await prisma.ipBlock.create({
   data: {
     ip_address: '203.0.113.5',
     blocked_at: new Date(),
-    expires_at: new Date(Date.now() + 3600000), // 1 hour
+    expires_at: new Date(Date.now() + 4 * 3600000), // 4 h for risk 7-8 (24 h for 9-10, 1 h for 5-6, 15 min below)
     reason: 'Brute force attack detected',
-    risk_score: 85,
+    risk_score: 8,
     blocked_by: null, // NULL = auto-block
   },
 });
@@ -572,9 +572,9 @@ await prisma.autoActionLog.create({
     action_type: 'temporary_ip_block',
     action_status: 'executed',
     ip_address: '203.0.113.5',
-    risk_score: 85,
+    risk_score: 8,
     threat_reason: 'Brute force attack detected',
-    action_result: { ipBlockId: ipBlock.id, duration: '1 hour' },
+    action_result: { ipBlockId: ipBlock.id, duration: '4 hours' },
   },
 });
 ```
@@ -709,18 +709,22 @@ Different actions have different block durations:
 ```typescript
 // Auto-Action Durations
 const BLOCK_DURATIONS = {
-  rate_limited: 15 * 60 * 1000,          // 15 minutes (device only)
-  temporary_ip_block: 60 * 60 * 1000,    // 1 hour
+  rate_limited: 15 * 60 * 1000,          // 15 minutes (device only, read back from auto_action_log)
+  temporary_ip_block: {                   // ip_block row; duration chosen by risk score
+    '9-10': 24 * 60 * 60 * 1000,          // 24 hours
+    '7-8':   4 * 60 * 60 * 1000,          // 4 hours
+    '5-6':   1 * 60 * 60 * 1000,          // 1 hour
+    '<5':   15 * 60 * 1000,               // 15 minutes
+  },
   session_revoked: 0,                     // No IP block (just revoke sessions)
-  device_blacklisted: 24 * 60 * 60 * 1000, // 24 hours
-  account_locked: 0,                      // Permanent until admin unlocks
+  device_blacklisted: 'until unforbidden', // forbidden_device / usuario_forbidden_device row
+  account_locked: 'usuario_lockout.locked_until', // admin can unlock earlier
 };
 ```
 
 **Escalation Strategy:**
-- First offense (risk 7-8): 1 hour IP block
-- Second offense within 24h: 3 hour IP block (if implemented)
-- Third offense: 24 hour IP block (if implemented)
+- Duration follows the risk score of the current event only — there is no offense counter
+- Admins can extend an active block from the ⏰ expiring-block alert (+6/24/72/168 h)
 - Persistent attacks: Manual admin review required
 
 ---

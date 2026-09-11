@@ -1,5 +1,7 @@
 ## Bem vindo/a!
 
+> HISTÓRICO (revisado 2026-09-11): este documento descreve o teste técnico de origem do frontend (`dicoi_teste_frontend`, sem login, `npm`); o estado atual (Vue 3 + Pinia + Naive UI, 27 views roteadas, 13 stores, pnpm workspace, `VITE_API_URL` em `.env.development`) está em `docs/ARCHITECTURE.md`, `frontend/SETUP_DEV_ENV.md` e `ONBOARDING.md`.
+
 Este repositório é o frontend do teste solicitado.
 
 Ele foi escrito em typescript, com [Pinia](https://pinia.vuejs.org/) e com a biblioteca de componentes de interface de usuário [Naive UI](https://www.naiveui.com/en-US/os-theme).

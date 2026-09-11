@@ -1,5 +1,7 @@
 # Frete e postagem — como o cálculo e o fluxo de envio funcionam
 
+> Revisado em 2026-09-11: a baixa nos Correios agora exige rastreio + valor pago + recibo (não é mais opcional; `frete_custo_real` e `frete_comprovante_imagem_id` existem e alimentam o card de Frete do Gastos); Correios só para vendedor que emite nota; a nota fiscal trava o clique de entregue/postado quando é obrigatória; na UI o método `local` aparece como "Entrega".
+
 > Última revisão: 2026-08-02. Código de referência:
 > `API/src/services/marketplace/freteService.ts` (orquestração),
 > `correiosFreteService.ts` (cotação Correios), `correiosTabelaPac.ts`
@@ -12,7 +14,7 @@ Cada pedido tem no máximo um `frete_metodo`:
 
 | Método | O que é | Frete | Quem configura |
 |---|---|---|---|
-| `local` | Entrega na cidade, feita pelo vendedor/grupo | Taxa fixa (`entrega_local_valor`; 0 = grátis, NULL = não oferece) | Vendedor ou grupo + lista de cidades atendidas (`entrega_local_cidade`) |
+| `local` | Entrega feita pelo vendedor/grupo (na UI: "Entrega" / "Entrega na cidade") | Taxa fixa (`entrega_local_valor`; 0 = grátis, NULL = não oferece) | Vendedor ou grupo + lista de cidades atendidas (`entrega_local_cidade`) |
 | `correios` | Despacho postal (PAC) | Calculado por peso × distância (ver §2) | Opt-in `envio_correios` no perfil/grupo **e** `enviavel_correios` no anúncio |
 | `retirada` | Comprador busca no local | Sem frete (valor 0) | Opt-in `retirada_local` |
 
@@ -29,6 +31,10 @@ Regras estruturais:
   (`produtoVendaService`); o formulário barra antes de enviar.
 - Config resolve **grupo primeiro, usuário como fallback**
   (`freteService.configDoVendedor`).
+- **Correios só para quem emite nota**: vendedor com perfil fiscal informal
+  (`nao_contribuinte`) não consegue ligar o opt-in
+  (`FiscalService.exigirPerfilParaCorreios`) — mercadoria sem nota pode ser
+  apreendida na estrada (ver `NOTA_FISCAL.md`).
 
 ## 2. Cotação Correios — a arquitetura em camadas
 
@@ -160,10 +166,15 @@ Para `correios`, **"entregar" significa POSTADO**:
 4. Paga o PAC **no balcão, com o dinheiro do frete** que veio no Pix.
    A folga do arredondamento fica com ele; a falta (rara, por construção)
    também — por isso toda aproximação erra para cima.
-5. Dá baixa na entrega. No modal de confirmação (método correios) há um
-   campo **opcional** para o código de rastreio do comprovante
-   (`AA123456789BR`; validado A–Z/0–9, ≤30, uppercase, ANTES da transição
-   de status).
+5. Dá baixa na entrega. No método correios a baixa **só fecha com três
+   coisas** (validadas ANTES da transição de status): o código de rastreio
+   (`AA123456789BR`; A–Z/0–9, ≤30, uppercase — `frete_rastreio`), o **valor
+   pago no balcão** (`frete_custo_real`, que alimenta o card de Frete do
+   Gastos) e o **recibo da postagem** anexado ao pedido
+   (`POST /auth/compras/:id/frete-comprovante/arquivo`, imagem privada,
+   também anexável depois pelo Histórico de entregas). Se a nota fiscal for
+   obrigatória para aquela venda (Correios sempre exige de quem emite; ver
+   `NOTA_FISCAL.md`), ela também precisa estar anexada antes deste clique.
 6. O código aparece para o comprador em Minhas compras ("📮 Rastreio") — a
    resposta de "cadê meu pedido?" sem perguntar ao vendedor — e no
    Histórico de entregas. Comprador consulta o rastreio direto no site dos
@@ -212,8 +223,10 @@ fluxo caneta-e-balcão era a versão final — e estava certa.
   como controlador.
 - **Estimativa nunca some** — mesmo na era do contrato ela fica como
   fallback (`cotação nunca derruba o checkout`).
-- **Rastreio opcional** — nem toda postagem sai com o código em mãos; a
-  baixa funciona sem ele. Campo editável depois: ainda não construído.
-- **`frete_pago_real` adiado** — o valor pago no balcão não é registrado
-  hoje. Vira campo opcional na baixa se quisermos alimentar a calibração
-  com comprovantes; na era do contrato a fatura resolve de graça.
+- **Rastreio, valor pago e recibo obrigatórios na baixa dos Correios**
+  (decisão de 2026-08-17, revertendo o "rastreio opcional" original): sem os
+  três o Histórico ficaria com uma postagem sem rastro nem prova do que saiu
+  do caixa. O recibo pode ser (re)anexado depois pelo Histórico de entregas.
+- **`frete_custo_real` construído** — o valor pago no balcão é registrado na
+  baixa e aparece no card de Frete do Gastos (fora dos totais de produção);
+  serve de insumo para a calibração da tabela.

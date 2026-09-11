@@ -1,5 +1,7 @@
 # Termos de Uso e Política de Privacidade — rascunho para leitura
 
+> Revisado em 2026-09-11: acrescentados login com Google, documento de identidade exigido para a lente de grupo, histórico de @username/@grupo, consulta de localidade de IP (ip-api.com) e o que sobrevive ao apagamento (registros de contrapartes e de grupo); aviso de que o seed ainda publica os textos antigos.
+
 Este arquivo tem **três partes**:
 
 1. Estas instruções (não fazem parte dos documentos — não cole no site).
@@ -19,6 +21,9 @@ sem os marcadores.
   dados (pode ser o e-mail que você já usa; considere um dedicado depois).
 - `[sua cidade]` / `[seu estado]` — para o foro/jurisdição.
 - A data da versão está como 1º de setembro de 2026 — ajuste se publicar noutro dia.
+- Atenção: `API/scripts/seed-security-data.ts` ainda popula as tabelas de termos e
+  política com os textos ANTIGOS de `API/banco_de_dados/*.md`; publique este texto
+  pelo AdminTermos (ou troque o seed) antes de abrir para gente de fora.
 
 **Aviso honesto:** este é um rascunho que escrevi a partir do que o código faz de
 verdade, não um parecer jurídico. Ele foi feito para o momento atual — um teste
@@ -69,7 +74,8 @@ estiver claro, fale com a gente antes de aceitar (contato no item 12).
 2.2. Contato: [seu e-mail de contato].
 
 3. SUA CONTA
-3.1. Para usar, você cria uma conta com um e-mail válido e uma senha.
+3.1. Para usar, você cria uma conta com um e-mail válido e uma senha, ou entra
+     com a sua conta Google.
 3.2. Você é responsável por manter sua senha em segredo e pelo que acontece na
      sua conta. Avise a gente se desconfiar de acesso indevido.
 3.3. Você deve ter 18 anos ou mais para usar o aplicativo.
@@ -112,6 +118,8 @@ estiver claro, fale com a gente antes de aceitar (contato no item 12).
      associação ou cooperativa), conforme permissões concedidas dentro do grupo.
 7.2. Quem opera em nome de um grupo deve respeitar as regras internas do grupo e
      usar essa condição apenas para o que foi autorizado.
+7.3. Para agir em nome de um grupo, o aplicativo exige que você envie um documento
+     de identidade, que é conferido pela moderação (ver Política, item 3.5).
 
 8. DISPONIBILIDADE E "COMO ESTÁ"
 8.1. O aplicativo é oferecido "como está", sem garantia de que estará sempre
@@ -176,8 +184,10 @@ Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018).
 3. QUAIS DADOS COLETAMOS E POR QUÊ
 
 3.1. DADOS DE CONTA (quando você se cadastra)
-     - E-mail, senha (guardada de forma cifrada, nunca em texto legível), nome de
-       usuário e nome de exibição.
+     - E-mail, senha (guardada como hash com segredo do servidor, nunca em texto
+       legível), nome de usuário (@) e nome de exibição.
+     - Se você entrar com o Google, recebemos do Google o seu e-mail, um
+       identificador da sua conta Google e o seu nome; não recebemos senha.
      - Opcionais que você pode preencher: bio, site, gênero, data de nascimento,
        foto de perfil, horários de atendimento.
      Para quê: criar e manter sua conta, identificar você, permitir o login.
@@ -198,6 +208,9 @@ Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018).
      - Registros de acesso: quais páginas/rotas você acessou, data, hora e
        resultado; tentativas de login; e sinais usados para detectar acessos
        suspeitos e proteger as contas.
+     - Para avaliar um alerta de segurança, a operadora pode consultar a
+       localidade aproximada (cidade/região) de um IP num serviço externo
+       (ip-api.com); esse dado é visto só pela operadora.
      - Ao aceitar estes documentos, guardamos a data, o seu IP, o seu navegador e
        um "resumo" (hash) do texto que você aceitou — prova de que e o quê foi
        aceito.
@@ -216,10 +229,12 @@ Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018).
 3.5. DADOS FISCAIS E DOCUMENTOS (somente se você usar as funções de venda)
      - CPF ou CNPJ, razão social, inscrição estadual, condição de MEI, perfil
        fiscal, chave Pix.
-     - Documento de identidade e outros comprovantes que você envie para se
-       habilitar como vendedora — guardados em área de armazenamento privada,
-       acessível apenas por pessoa autorizada.
-     Para quê: permitir vender de forma regular e emitir/registrar nota fiscal.
+     - Documento de identidade, exigido para agir em nome de um grupo (e outros
+       comprovantes que você envie para se habilitar como vendedora) — guardados
+       em área de armazenamento privada, acessível apenas por pessoa autorizada;
+       a moderação aprova ou rejeita, e o documento fica enquanto a conta existir.
+     Para quê: saber quem age em nome de um grupo, permitir vender de forma
+     regular e emitir/registrar nota fiscal.
      Base legal: execução dos termos e cumprimento de obrigações legais/fiscais.
 
 3.6. DADOS DE COMPRA, VENDA E ENTREGA (somente se houver pedidos)
@@ -251,6 +266,8 @@ Somente SE você usar as funções de venda/pagamento/entrega:
    - Consulta de CEP e mapa (ViaCEP, BrasilAPI, LocationIQ e serviços de solo e
      clima): recebem o CEP ou as coordenadas para completar endereço e
      informações da atividade.
+Somente para a operadora avaliar alertas de segurança (se ligado na configuração):
+   - ip-api.com: recebe um endereço IP e devolve a cidade/região aproximada.
    - Moderação de imagem (SightEngine): a imagem que você envia é analisada
      automaticamente antes de ser publicada, para barrar conteúdo impróprio.
 Não usamos serviços de rastreamento publicitário (como pixels de anúncios).
@@ -259,10 +276,12 @@ Não usamos serviços de rastreamento publicitário (como pixels de anúncios).
 5.1. Guardamos seus dados enquanto sua conta existir e pelo tempo necessário aos
      fins acima, ou por prazo que a lei exija (por exemplo, registros de acesso e
      de segurança são mantidos por um período para proteção contra fraude).
-5.2. Muitas informações são mantidas em histórico (por exemplo, mudanças de nome
-     ou de endereço) para manter a integridade dos registros.
+5.2. Muitas informações são mantidas em histórico (por exemplo, mudanças de nome,
+     de nome de usuário (@), de nome de grupo ou de endereço) para manter a
+     integridade dos registros.
 5.3. Você pode ENCERRAR E APAGAR sua conta a qualquer momento, pelo próprio
-     aplicativo ou pedindo pelo contato do item 1.2. Ao fazer isso, apagamos os
+     aplicativo (tela de perfil, "Apagar minha conta") ou pedindo pelo contato
+     do item 1.2. Ao fazer isso, apagamos os
      seus dados pessoais: nome, e-mail, contatos, endereços, documentos que você
      enviou, chave Pix e dados fiscais são removidos, e a conta deixa de
      identificar você. Todas as sessões são encerradas.
@@ -271,7 +290,11 @@ Não usamos serviços de rastreamento publicitário (como pixels de anúncios).
      proteção contra fraude e por exigência legal — eles não são usados para
      outra finalidade; (b) informações que a lei nos obrigue a guardar (por
      exemplo, ligadas a uma venda com nota fiscal) são mantidas pelo prazo legal.
-     Fora isso, seus dados pessoais são apagados.
+     Fora isso, seus dados pessoais são apagados. Registros que pertencem a
+     outras pessoas ou a um grupo (por exemplo, uma venda de outra pessoa que
+     cite você, ou o caixa de um grupo em que você lançou) continuam existindo,
+     mostrando "Conta removida" no seu lugar; seus lançamentos pessoais de
+     finanças são retirados.
 
 6. SEUS DIREITOS (LGPD)
 6.1. Você pode, a qualquer momento: confirmar se tratamos seus dados e acessá-los;

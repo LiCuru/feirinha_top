@@ -1,5 +1,7 @@
 # Política de Uso de Conhecimento Tradicional
 
+> Revisado em 2026-09-10: corrigidos o modo como a categoria CTA é bloqueada (não exibida + rejeitada no servidor), o modelo de monetização (assinatura, não comissão), a inexistência de revisão prévia/flag automática para espécies nativas e o estado das fases da estratégia.
+
 **Plataforma:** Feirinha da Esquina (Feirinha de Sementes)
 **Última atualização:** 2026-06-06
 **Status:** Documento de posição da plataforma. Compromisso operacional e jurídico.
@@ -41,7 +43,7 @@ Citação de fonte pública (literatura agronômica, ZARC/MAPA, EMBRAPA, livros 
 Saber desenvolvido por uma comunidade tradicional identificável — indígena, quilombola, ribeirinha, ou agricultor tradicional reconhecido — sobre uso, cultivo, manejo, ou propriedades de plantas nativas.
 
 - **Posição legal:** dentro do escopo do Marco Legal da Biodiversidade. Sujeito à exigência de **Consentimento Prévio Informado (PIC)** e às demais disposições da Lei nº 13.123/2015.
-- **Estado na plataforma: a categoria não é suportada.** A plataforma **não aceita** contribuições nesta categoria, e essa posição não tem data de revisão. A radio na interface aparece **explicitamente desabilitada**, com uma explicação que aponta para este documento.
+- **Estado na plataforma: a categoria não é suportada.** A plataforma **não aceita** contribuições nesta categoria, e essa posição não tem data de revisão. A opção **não é exibida** na interface (só as duas categorias suportadas aparecem no formulário de dicas de cultivo) e o servidor rejeita o valor `conhecimento_tradicional` mesmo que enviado direto pela API (`EspecieProfileService.parseTaxonomy`).
 - **Razão da não-suportação:** verificar um PIC com seriedade exige (a) avaliar a representatividade da comunidade signatária, (b) confirmar que a assembleia ou processo de consentimento ocorreu e (c) confirmar que o escopo da contribuição está coberto pelo consentimento. Nenhuma dessas verificações pode ser feita pela plataforma com a infraestrutura institucional que ela tem. Aceitar contribuições CTA sem essa capacidade significaria fornecer uma vitrine para apropriação indevida de conhecimento tradicional sob aparência de conformidade — o oposto do que o Marco Legal pretende.
 - **O que isto não significa:** o platform **não nega** que comunidades tradicionais tenham o direito de publicar e atribuir seu conhecimento. Significa apenas que **este canal específico** (a Feirinha da Esquina) **não é o canal apropriado** para essa publicação. Comunidades que desejem divulgar seu conhecimento têm canais melhores — publicação acadêmica, EMBRAPA, sites próprios da comunidade, parcerias formais com universidades e ONGs especializadas em direito ambiental.
 - **Denúncia de conhecimento tradicional mal classificado:** se você encontrar na plataforma uma contribuição rotulada como `experiencia_pessoal` ou `fonte_publicada` que na verdade reproduz conhecimento de uma comunidade tradicional identificável sem o consentimento dela, use o canal de contato descrito na seção 6 desta política. A plataforma se compromete a tratar essas denúncias com seriedade dentro do prazo de 7 dias.
@@ -54,7 +56,7 @@ A plataforma adota os seguintes compromissos vinculantes em relação a conhecim
 
 ### 2.1. Não comercialização da base de dados
 
-A plataforma **não vende acesso à base de dados de contribuições botânicas**. A plataforma não licencia esta base para uso comercial por terceiros. A plataforma não treina modelos de inteligência artificial públicos sobre esta base sem licença explícita. A monetização da Feirinha da Esquina ocorre exclusivamente através do mercado de produtos (Mercado, com cobrança de comissão sobre vendas físicas), nunca através da exploração comercial do conhecimento botânico contribuído.
+A plataforma **não vende acesso à base de dados de contribuições botânicas**. A plataforma não licencia esta base para uso comercial por terceiros. A plataforma não treina modelos de inteligência artificial públicos sobre esta base sem licença explícita. A monetização da Feirinha da Esquina ocorre exclusivamente através do mercado de produtos (Mercado — pelo plano de assinatura de vendedores e grupos definido em 2026-08, não por comissão), nunca através da exploração comercial do conhecimento botânico contribuído.
 
 Este compromisso é incondicional. Mesmo se a categoria de conhecimento tradicional vier a ser habilitada, a base de dados continuará protegida de exploração comercial.
 
@@ -86,7 +88,7 @@ Se em algum momento o operador tomar conhecimento de que a plataforma está em d
 
 A maior parte das espécies cultivadas no Brasil são exóticas (tomate, alface, manjericão, café arábica, banana, milho, feijão, etc.). O acesso a essas espécies não está sujeito ao Marco Legal da Biodiversidade. Contribuições sobre o cultivo destas espécies são, por padrão, tratadas como `experiencia_pessoal` ou `fonte_publicada` sem necessidade de análise adicional.
 
-Para espécies nativas brasileiras (mandioca, urucum, açaí, mate, plantas medicinais nativas, sementes crioulas de origem nativa), a plataforma adota tratamento mais conservador: contribuições que tocam em uso medicinal, propriedades agroecológicas específicas, ou conhecimentos de manejo associados a estas espécies podem ser flagadas para revisão antes de serem publicadas. Esta revisão é parte da fila de moderação operada pela equipe da plataforma.
+Para espécies nativas brasileiras (mandioca, urucum, açaí, mate, plantas medicinais nativas, sementes crioulas de origem nativa), a plataforma adota tratamento mais conservador: contribuições que tocam em uso medicinal, propriedades agroecológicas específicas, ou conhecimentos de manejo associados a estas espécies merecem atenção redobrada. Hoje não existe sinalização automática nem revisão prévia: as dicas de cultivo são publicadas de imediato e o tratamento é posterior — por denúncia (seção 6), pela remoção feita pela operadora e, nas discussões botânicas, pela remoção de mensagens por quem tem a funcionalidade `moderacao`.
 
 ---
 
@@ -105,7 +107,7 @@ Para ser direta sobre os limites desta política:
 
 - **Termos de Uso** (`API/banco_de_dados/termos_de_uso.md`): contém as cláusulas vinculantes para os usuários, derivadas desta política. O documento de termos é o que o usuário aceita; este documento explica o porquê.
 - **Política de Privacidade** (`API/banco_de_dados/politica_de_privacidade.md`): contém a aplicação da LGPD e do Marco Legal aos dados pessoais. Inclui referência a esta política para tudo que toca em conhecimento tradicional.
-- **Estratégia de Implementação** (`API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md`): descreve o roadmap técnico para implementar o suporte às três categorias de contribuição. As Fases 0–3 estão sob compromisso de entrega; as Fases 4–7 (incluindo a habilitação do CTA) ficam indefinidamente postergadas e não serão implementadas até que esta política seja revisada e expandida.
+- **Estratégia de Implementação** (`API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md`): descreve o roadmap técnico original (documento histórico). As Fases 0–6 foram implementadas — e, em 2026-07-14, a coleção botânica ampla foi reduzida a *dicas de cultivo* + *discussão botânica* + revisor credenciado (`revisor_botanico`); a Fase 7 (habilitação do CTA) foi construída e depois **abandonada em definitivo**, e não será retomada até que esta política seja revisada e expandida.
 
 ---
 

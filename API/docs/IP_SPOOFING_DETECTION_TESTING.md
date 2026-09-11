@@ -1,5 +1,7 @@
 # IP Spoofing Detection - Testing Guide
 
+> Revisado em 2026-09-11: risco 8 (escala 0–10), IPs privados (LAN/Docker/túnel) são proxies confiáveis e não disparam a detecção — teste sempre a partir de um IP público —, e no painel a aba é "Logs de Atividades Suspeitas".
+
 ## Overview
 
 The IP spoofing detection system logs attempts by clients to fake their IP address using proxy headers (`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`) when those requests don't come from trusted proxy servers (Cloudflare).
@@ -50,7 +52,7 @@ curl -H "X-Forwarded-For: 8.8.8.8" \
    ORDER BY created_at DESC LIMIT 1;
    ```
 3. Log shows:
-   - `risk_score`: 80
+   - `risk_score`: 8
    - `reason`: Contains "X-Forwarded-For" and "8.8.8.8"
    - `device_detail_id`: NULL (if device not registered) or device ID
    - `created_at`: Recent timestamp
@@ -165,7 +167,7 @@ curl -H "X-Forwarded-For: 8.8.8.8" \
      http://localhost:3000/usuarios
 ```
 
-**Note:** This will NOT trigger detection if Docker network uses localhost. You need an actual external IP.
+**Note:** This will NOT trigger detection: localhost and private ranges (Docker bridge, LAN, tunnel peers — `PRIVATE_IP_RANGES` in `getClientIP.ts`) are trusted proxies. You need a request whose socket peer is a public, non-Cloudflare IP.
 
 ### Using ngrok or Localtunnel
 
@@ -192,14 +194,14 @@ docker compose logs -f api | grep "IPSpoofing"
 
 ### Dashboard Query (Admin Only)
 
-Access the Security Dashboard:
+Open the Security Dashboard (frontend, grant `seguranca/visualizar` or `gerenciar`), tab **⚠️ Logs de Atividades Suspeitas**; the API behind it is:
 ```
-https://yourdomain.com/admin/security/suspicious-activities
+GET /admin/security/suspicious-activity-logs?reason=IP%20spoofing
 ```
 
 Filter by:
 - Reason: "IP spoofing"
-- Risk Score: >= 80
+- Risk Score: >= 8
 - Date Range: Last 7 days
 
 ## Expected Behavior
@@ -214,6 +216,7 @@ Filter by:
 ### What is NOT Detected
 
 ❌ Requests from localhost (trusted)  
+❌ Requests from private/LAN/Docker IPs (trusted)  
 ❌ Requests from Cloudflare servers (trusted)  
 ❌ Legitimate proxy headers from trusted sources  
 ❌ Requests without any proxy headers
@@ -246,12 +249,9 @@ Filter by:
 
 **Adjust Trust Proxy:**
 ```typescript
-// Add your corporate proxy IPs to trust list
-const trustedProxies = [
-  ...cloudflareIPRanges,
-  '10.0.0.0/8',  // Your corporate network
-];
-app.set('trust proxy', trustedProxies);
+// The detector uses isTrustedProxy() in src/utils/getClientIP.ts
+// (localhost + PRIVATE_IP_RANGES + CLOUDFLARE_IP_RANGES), not app.set('trust proxy').
+// Private ranges are already trusted; add a public corporate proxy range there if needed.
 ```
 
 ## Further Reading

@@ -1,6 +1,11 @@
 ## Bem Vind@ ao projeto Feirinha de Sementes !
 
-**Última Atualização**: 21 JAN 2026
+> **Comece por aqui:** [`EXPLICADOR_GERAL_DO_SISTEMA.md`](./EXPLICADOR_GERAL_DO_SISTEMA.md) — o explicador geral do sistema (2026-09-11), com o catálogo de todos os documentos, o que cada um diz e se descreve o presente ou o passado.
+
+
+> Revisado em 2026-09-11: acrescentado o estado atual (set/2026), o passo do `frontend/.env.docker`, o script de rebuild do banco, a lista dos documentos novos não indexados e corrigido o caminho dos Dockerfiles.
+
+**Última Atualização**: 21 JAN 2026 (índice em 12 JUL 2026; revisão em 11 SET 2026)
 
 ## Como contribuir
 Vá em Projects aqui neste repositório mesmo:
@@ -79,6 +84,13 @@ Este projeto está estruturado como um monorepo contendo a API, o frontend e doc
 - [LEIAME.md](LEIAME.md) — Boas-vindas e documentação para manutenção e coletivização do código (esquerdacompra.com).
 - [README.md](README.md) — Este arquivo: estrutura do projeto, Docker e como rodar.
 
+**Documentos mais recentes (jul–set/2026, não descritos acima)**
+- Produção e finanças: [ATIVIDADE_UNIFICADA.md](ATIVIDADE_UNIFICADA.md) (plantio/colheita/fabricação viraram uma só entidade `atividade`), [SPRINT_GESTORA_PESSOAS_E_RESPONSAVEL.md](SPRINT_GESTORA_PESSOAS_E_RESPONSAVEL.md) (pessoas do grupo sem conta, responsável por item, quinhão/repasses), [PERMISSOES_DE_GRUPO.md](PERMISSOES_DE_GRUPO.md) e [RELATORIO_ACESSOS_GRUPO.md](RELATORIO_ACESSOS_GRUPO.md) (lente de grupo e permissões), [AUTORIZACAO_VENDA_GRUPO.md](AUTORIZACAO_VENDA_GRUPO.md).
+- Pagamento, fiscal e entrega: [PAGAMENTO_MANUAL.md](PAGAMENTO_MANUAL.md), [COMPROVANTE_PIX_RECUSA.md](COMPROVANTE_PIX_RECUSA.md), [COMPROVANTES_PRIVADOS.md](COMPROVANTES_PRIVADOS.md), [REEMBOLSO_CONTESTACAO.md](REEMBOLSO_CONTESTACAO.md), [SPRINT_COBRANCA.md](SPRINT_COBRANCA.md) (assinatura mensal em vez de comissão), [NOTA_FISCAL.md](NOTA_FISCAL.md), [SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md](SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md), [FRETE_E_POSTAGEM.md](FRETE_E_POSTAGEM.md).
+- Conta, legal e segurança: [LOGIN_COM_GOOGLE.md](LOGIN_COM_GOOGLE.md), [TERMOS_E_PRIVACIDADE.md](TERMOS_E_PRIVACIDADE.md), [TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md](TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md), [RESPONSABILIDADE_LEGAL_PLATAFORMA.md](RESPONSABILIDADE_LEGAL_PLATAFORMA.md), [PLANO_REDUCAO_EXPOSICAO_LEGAL.md](PLANO_REDUCAO_EXPOSICAO_LEGAL.md), [SEGURANCA_HASH_SALT_PEPPER.md](SEGURANCA_HASH_SALT_PEPPER.md), [SCAN_SEGURANCA_PRE_GRUPO.md](SCAN_SEGURANCA_PRE_GRUPO.md), [AVISOS_PUSH.md](AVISOS_PUSH.md).
+- Operação e deploy: [BACKUP_DEV.md](BACKUP_DEV.md) (a dev exposta por túnel Cloudflare é o único ambiente com dados reais), [DEPLOY_VPS.md](DEPLOY_VPS.md) e [PLANO_DEPLOY_VPS.md](PLANO_DEPLOY_VPS.md) (VPS do piloto, 2027), [GUIA_PENDENCIAS_OPERACAO.md](GUIA_PENDENCIAS_OPERACAO.md).
+- Reflexões e roteiros: [ON_STAYING_UNNAMED.md](ON_STAYING_UNNAMED.md), [ON_THE_ODDS.md](ON_THE_ODDS.md), [ON_THE_SCAN.md](ON_THE_SCAN.md), [ON_TOO_MUCH.md](ON_TOO_MUCH.md), [PERSPECTIVA_SINCERA_DO_PROJETO.md](PERSPECTIVA_SINCERA_DO_PROJETO.md), [ROTEIRO_GRUPO_QUE_JA_VENDE_ONLINE.md](ROTEIRO_GRUPO_QUE_JA_VENDE_ONLINE.md), [IDR_COOPERATIVAS_ANALISE_E_ROTEIRO.md](IDR_COOPERATIVAS_ANALISE_E_ROTEIRO.md).
+
 ## Docker e os containers
 
 O arquivo `compose.yaml` é para a configuração do Docker, para que o frontend, o backend e o banco de dados ambos rodem e se comuniquem. :shamrock:.
@@ -93,10 +105,14 @@ Neste projeto, o Docker roda 3 contêineres:
 Cada container roda um sistema operacional, que oferece as bases para que cada aplicação rode. Além de rodarem, as aplicações precisam se comunicar entre si. O Docker também faz essa rede, chamada de docker networking.
 
 Sobre a criação de cada Docker image:
-- Em cada uma das pastas `API` e  `frontend`, existe o arquivo `Dockerfile`. O Dockerfile configura a geração da **imagem** do container, chamada de Docker image. A Docker image contém todas bibliotecas, dependências, and arquivos para rodar no container. 
+- Na pasta `API` existe o arquivo `Dockerfile` (alvo `dev` usado pelo compose; alvo `production` para imagem final) e na pasta `frontend` existem `dockerfile_development/Dockerfile` (usado pelo compose) e `dockerfile_production/Dockerfile`. O Dockerfile configura a geração da **imagem** do container, chamada de Docker image. A Docker image contém todas bibliotecas, dependências, and arquivos para rodar no container. 
 - para o banco de dados, a imagem já veio pré pronta, e não foi necessário construir um Dockerfile.
 
 ## Estado atual do desenvolvimento do repo
+
+**Setembro de 2026** (revisão de 11 SET 2026)
+
+O sistema está funcional de ponta a ponta: cadastro/login (senha Argon2id, 2FA, Google), perfil e grupos com lente de grupo e permissões, produção (`atividade` unificada, plantas/sementes, horas, ledger financeiro `atividade_financeira`), marketplace (anúncios, carrinho, compras, Pix manual ou Efí, frete, nota fiscal, repasses), moderação e painel de segurança. A API tem ~452 rotas e o banco 138 tabelas. Não existe staging nem produção: o único ambiente é a dev local, exposta a primeiros usuários por túnel Cloudflare; o VPS do piloto está planejado para 2027. Os parágrafos abaixo são histórico.
 
 **Últimos meses** (03 FEV 2026)
 
@@ -177,6 +193,8 @@ Edite o arquivo `feirinha_de_sementes/API/exemplo.env.docker` e renomeie o arqui
 
 Edite o arquivo `feirinha_de_sementes/API/exemplo.env.test` e renomeie o arquivo `exemplo.env.test` para  `.env.test`
 
+Edite o arquivo `feirinha_de_sementes/frontend/exemplo.env.docker` e renomeie para `frontend/.env.docker` (o compose lê esse arquivo para o container do front; nele ficam `VITE_API_URL` e, opcionalmente, `VITE_POSTHOG_KEY`).
+
 
 
 ### Passo 4 - Rode o projeto com Docker
@@ -198,6 +216,8 @@ Quando ele pedir a senha do banco de dados, use a senha que você criou em:
 Rode o script SQL do arquivo:
 
 `API/banco_de_dados/criacao_das_tabelas.sql`
+
+(Alternativa, com os containers de pé: `cd API && scripts/rebuild-db-from-schema.sh`, que aplica o mesmo arquivo preservando os dados. Num banco que já tem dados reais, use os arquivos `API/banco_de_dados/migracao_*.sql` aditivos em vez de recriar.)
 
 
 Saia do Postgres:

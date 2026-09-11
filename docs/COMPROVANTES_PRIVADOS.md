@@ -1,5 +1,7 @@
 # Comprovantes Pix privados
 
+> Revisado em 2026-09-11: o bucket privado hoje guarda mais famílias além do comprovante Pix e dos QRs (recibo dos Correios, comprovante de reembolso, nota fiscal do pedido, comprovante da assinatura, comprovante de repasse do grupo, documentos do vendedor e da identidade) — todos servidos só por proxy autenticado; o parágrafo sobre "staging" não se aplica (não existe ambiente remoto hoje).
+
 Como o comprovante deixou de ser um objeto público no bucket e passou a ser
 servido só por um proxy autenticado da API — e o passo manual que falta no
 painel da Cloudflare para fechar o círculo.
@@ -39,9 +41,10 @@ uma vez, à mão, no painel:
 aparece em URL nenhuma — o vazamento exigiria adivinhar o nome do arquivo —
 mas isso é obscuridade, não privacidade. O bucket privado é o conserto real.
 
-**Staging**: o deployment já tem a referência (`spaces-private-bucket` em
-`feirinha-secrets`, marcada `optional: true`). Quando o staging voltar, crie
-o secret com o nome do bucket privado de lá.
+**Ambiente remoto**: não existe staging/produção hoje; quando o primeiro
+ambiente remoto nascer (deploy/vps/), o env dele precisa do
+`SPACES_PRIVATE_BUCKET` apontando para o bucket privado de lá (a referência
+antiga em `feirinha-secrets` do k8s era `spaces-private-bucket`, opcional).
 
 ---
 
@@ -194,6 +197,18 @@ paga por Envio Pix da Efí ou registra o pagamento feito por fora.
 Serviço: `API/src/services/marketplace/pixQrArquivoService.ts`. Migração:
 `API/banco_de_dados/migracao_qrcode_auditoria.sql` (duas colunas novas no
 lote; em `pagamento_pix` a coluna já existia, só ganha uso).
+
+## Outras famílias no mesmo cofre
+
+O mesmo padrão (key no banco, proxy autenticado com lista de convidados
+própria, leitura logada) passou a valer para tudo que é documento e não
+vitrine: recibo da postagem nos Correios (`frete_comprovante_imagem_id`,
+`/auth/compras/:id/frete-comprovante/arquivo`), comprovante do reembolso
+(`/reembolso-comprovante/arquivo`), nota fiscal do pedido
+(`/nota-fiscal/arquivo`), comprovante da mensalidade
+(`/auth/assinatura/comprovantes/:id/arquivo`), comprovante do repasse do
+grupo (`/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo`),
+documentos da autorização de vendedor e da identidade (só moderação).
 
 ## O modelo mental para levar
 

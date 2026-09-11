@@ -1,8 +1,12 @@
 # Pagamento manual (piloto sem CNPJ)
 
+> Revisado em 2026-09-11: o modo manual deixou de ser ponte pré-CNPJ e virou a arquitetura permanente (D40); a comissão da plataforma não existe mais por decisão (a env é só de dev); a baixa ganhou a recusa "não confere" com cancelamento automático em 48h; venda do grupo não exige Pix do produtor; o rateio interno do grupo agora é feito no sistema (quinhão por pessoa + repasses em lote).
+
 `PAGAMENTO_MANUAL=true` liga o marketplace **sem PSP**: nenhum contrato Efí,
-nenhum CNPJ, nenhum dinheiro passando pela plataforma. É o modo pensado para o
-piloto com vendedores reais antes da formalização.
+nenhum CNPJ, nenhum dinheiro passando pela plataforma. Nasceu para o piloto
+com vendedores reais antes da formalização e virou a **arquitetura permanente**
+(D40, `MONETIZACAO.md`): a receita é a assinatura de quem vende, não comissão;
+o split Efí fica como opção atrás de env, não como dependência.
 
 ## Como funciona
 
@@ -25,6 +29,13 @@ piloto com vendedores reais antes da formalização.
    notificado — mas registra o **ator** na auditoria (`pagar` por fulano).
    O vendedor é avisado no celular quando o comprovante chega (e lembrado de
    manhã se a baixa ficar pendente) — ver `AVISOS_PUSH.md`.
+5. **Recusa** — se o comprovante não bate com o extrato, o vendedor marca
+   **"Não confere"** com motivo (valor diferente, favorecido errado, não está
+   no extrato, ilegível, outro); o pedido segue `pending`, o comprador é
+   avisado e reenvia (histórico append-only em `pagamento_pix_comprovante`).
+   Sem comprovante novo em 48h (`MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`) o
+   pedido é cancelado pelo sistema e o estoque volta. A baixa feita por engano
+   se desfaz (`reverter`). Detalhes em `COMPROVANTE_PIX_RECUSA.md`.
 
 ## Segurança do fluxo
 
@@ -41,21 +52,27 @@ piloto com vendedores reais antes da formalização.
 ```bash
 # API/.env.docker (ou o env do deploy)
 PAGAMENTO_MANUAL=true     # e REMOVA/comente o EFI_FAKE
-MARKETPLACE_COMMISSION_PCT=0   # "de graça": sem comissão da plataforma
+# MARKETPLACE_COMMISSION_PCT: deixe ausente/0 — a plataforma NÃO retém comissão
+# por decisão (D40); a env só existe para exercitar a matemática do split em dev.
 ```
 
 Depois `docker restart api` (dev) ou redeploy.
 
 Requisitos do vendedor: **chave Pix** cadastrada no perfil (o checkout já
-exige) e, idealmente, um **WhatsApp público** para receber comprovantes. Numa
-venda grupo-branded a chave exigida é a do **grupo** — mesmo com comissão e
-frete zerados (é para ela que o comprador transfere).
+exige na venda pessoal) e, idealmente, um **WhatsApp público** para receber
+comprovantes. Numa venda grupo-branded a chave exigida é a do **grupo** — mesmo
+com comissão e frete zerados (é para ela que o comprador transfere); a chave do
+produtor **não** bloqueia a venda do grupo (o repasse a ele é interno, D42).
 
 ## Limitações conscientes
 
-- Sem split: a divisão produtor × grupo × plataforma continua **congelada** em
-  `pagamento_pix.splits` (split_mode `manual`), mas é informativa — o rateio
-  interno de uma venda de grupo é combinado fora do sistema.
+- Sem split: a divisão produtor × grupo continua **congelada** em
+  `pagamento_pix.splits` (split_mode `manual`); a parte da plataforma é 0. O
+  rateio interno de uma venda de grupo é feito **no sistema**: o quinhão vai
+  para a pessoa responsável pelo anúncio (`responsavel_pessoa_id`, com ou sem
+  conta), a gestora paga em lote pela tela Repasses do grupo
+  (`grupo_repasse_lote`, com comprovante e confirmação do favorecido), e
+  quinhão liberado há mais de 30 dias sem repasse trava anúncio novo do grupo.
 - Cobrança expira em 24h (não 1h): a confirmação depende de gente, não de
   webhook.
 - Reembolso continua sendo transferência manual do vendedor (como no modo

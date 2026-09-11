@@ -1,8 +1,13 @@
 # scripts/deploy/
 
-Portable deploy scripts that **both** deploy workflows call verbatim —
-`.github/workflows/deploy-staging.yml` (staging) and
-`.github/workflows/ci-cd.yml` (production). They can also be run locally to
+> HISTÓRICO/GUARDADO (revisado 2026-09-11): este documento descreve os scripts de deploy em Kubernetes (`deploy.sh`, `bootstrap-cluster.sh`, `wireguard/`) e de build de imagens (`build-and-push.sh`) — nenhum cluster foi provisionado; hoje só existe a dev local via tunnel; o caminho planejado é o VPS em 2027 (`deploy/vps/` + `deploy-vps.yml`, que reutiliza só o `build-and-push.sh`), com k8s como forma de escala.
+> Revisado em 2026-09-11: corrigida a lista de workflows que usam os scripts (três, não dois), o provedor padrão do `deploy.sh` (`K8S_PROVIDER=vultr`, kubeconfig em arquivo; `doctl` só com `digitalocean`) e citados `bootstrap-cluster.sh` e `wireguard/`.
+
+Portable deploy scripts that the deploy workflows call verbatim —
+`.github/workflows/deploy-staging.yml` (staging, k8s) and
+`.github/workflows/ci-cd.yml` (production, k8s) run both scripts;
+`.github/workflows/deploy-vps.yml` runs only `build-and-push.sh` and then
+deploys over SSH with `docker compose`. They can also be run locally to
 debug a failing deploy without going through the GitHub Actions UI. The goal is
 to keep the workflow files thin (install tools, then run the script) and the
 actual logic auditable in one place, shared across environments.
@@ -23,7 +28,17 @@ Both scripts are environment-agnostic and selected by `DEPLOY_ENV`
   `:buildcache` registry cache means most layers come back warm).
 - `deploy.sh` — applies the K8s manifests in `k8s/<DEPLOY_ENV>/`, recreates the
   `feirinha-secrets` Secret from env vars, bumps image tags, waits for both
-  rollouts, and surfaces pod state.
+  rollouts, and surfaces pod state. `K8S_PROVIDER` selects how the kubeconfig
+  is obtained: `vultr` (default — `KUBECONFIG_FILE` or `KUBECONFIG_B64`) or
+  `digitalocean` (`doctl` + `DIGITALOCEAN_ACCESS_TOKEN`, what both k8s
+  workflows set). Only `k8s/staging/` exists; `k8s/production/` was never
+  created.
+- `bootstrap-cluster.sh` — one-time cluster preparation `deploy.sh` assumes
+  (ingress-nginx as DaemonSet, cert-manager + `k8s/cluster-issuer.yaml`,
+  namespace, `ghcr-credentials`, `api-secrets`). Idempotent.
+- `wireguard/vps-wireguard-setup.sh` — WireGuard server side on a VPS so a
+  cluster could reach a Postgres there over a tunnel (from the Vultr-cluster +
+  Hostinger-DB idea; superseded by the all-in-one VPS in `deploy/vps/`).
 
 Each script `set -euo pipefail`-s and fails fast with a clear message if a
 required env var is missing (`❌ required env var X is not set`).
@@ -32,9 +47,9 @@ required env var is missing (`❌ required env var X is not set`).
 
 You need:
 - `docker` with buildx (for `build-and-push.sh`)
-- `doctl` and `kubectl` (for `deploy.sh`)
+- `kubectl` (for `deploy.sh`), plus `doctl` if `K8S_PROVIDER=digitalocean`
 - A GitHub PAT with `write:packages` scope (for `build-and-push.sh`)
-- A DigitalOcean API token (for `deploy.sh`)
+- A kubeconfig file (`KUBECONFIG_FILE`) or a DigitalOcean API token (for `deploy.sh`)
 - All the secrets you'd normally see under
   `Settings → Secrets → Actions → <environment>`
 
@@ -115,7 +130,7 @@ vars and depend only on `docker`, `doctl`, and `kubectl`. To move CI to a
 different platform (GitLab, CircleCI, Drone, a cron'd VM, …), the new CI
 file's job becomes:
 
-1. Install `docker buildx`, `doctl`, `kubectl`.
+1. Install `docker buildx`, `kubectl` (and `doctl` for DigitalOcean).
 2. Set the env vars from that platform's secret store.
 3. Run `DEPLOY_ENV=<env> scripts/deploy/build-and-push.sh && DEPLOY_ENV=<env> scripts/deploy/deploy.sh`.
 

@@ -1,5 +1,7 @@
 # Toolchain & Dependency Management — A Learner's Guide
 
+> Revisado em 2026-09-11: cadeia de deploy sem `kubectl` (não há cluster), imagem de produção do front serve com `serve` (não nginx), versões de Node por Dockerfile, e as 5 vulnerabilidades do §15 já corrigidas via `pnpm.overrides`.
+
 This document explains how this project builds, installs, and secures its
 JavaScript dependencies — and the tools behind all of it. It was written to be
 read top to bottom by someone newer to the Node/pnpm ecosystem, but each
@@ -49,7 +51,8 @@ nvm (picks Node version)
     → pnpm (installs dependencies per the lockfile)
       → Vite (bundles the Vue code, using esbuild + rollup inside)
         → Docker (packages the output into an image)
-          → kubectl (deploys it)
+          → docker compose (runs it — locally today; on the pilot VPS in 2027.
+            The `k8s/` manifests and `kubectl` path are kept but no cluster exists)
 ```
 
 The **API** chain swaps the middle: `tsc` compiles TypeScript and Prisma
@@ -59,7 +62,9 @@ Two practical consequences of seeing it as a chain:
 
 - **Versions matter at every link.** A chain is only reproducible if each link
   is pinned. This repo pins Node (`.nvmrc`), pnpm (`packageManager`), every
-  dependency (`pnpm-lock.yaml`), and the Docker base image (`node:22-alpine`).
+  dependency (`pnpm-lock.yaml`), and the Docker base images (`node:22-alpine3.21`
+  for the API; `node:24.3-alpine` builds the frontend, `node:22.11.0-alpine` serves it).
+  Note the drift: `API/.nvmrc` still says `18.18.0` while the images run Node 22/24.
 - **A break anywhere breaks everything downstream.** If install fails, nothing
   after it — tests, builds, deploys — can run.
 
@@ -489,7 +494,8 @@ The lazy approach is wrong for deployment — real users shouldn't fetch hundred
 of files. So `pnpm build` switches engines: **rollup** ingests the whole app,
 tree-shakes, code-splits, minifies, and emits static files into `dist/` with
 content-hashed names. In this repo that happens inside the production Dockerfile;
-the result is just files served by nginx — **Vite doesn't exist in production**.
+the result is just files served by a tiny static server (`serve`, pinned in
+`frontend/dockerfile_production/Dockerfile`) — **Vite doesn't exist in production**.
 (Contrast the API, where Node runs as a live server in its container.)
 
 Vitest reuses the dev half: it runs tests through Vite's transform pipeline,
@@ -647,3 +653,9 @@ identically by both pnpm audit and osv-scanner:
 All five have released fixes, but uuid and joi sit behind *major*-version bumps
 that `pnpm update` won't cross on its own — `pnpm audit --fix` would force them
 via overrides, so run the tests after.
+
+**Status (2026-09):** all five are now forced to patched versions through the
+`pnpm.overrides` block in the root `package.json` (`node-fetch`, `effect`, `uuid`,
+`shell-quote`, `joi`). The same block documents a *deferred* esbuild override
+(advisory fixed only in a release younger than the 7-day gate — see the
+`//esbuild-override` note there).

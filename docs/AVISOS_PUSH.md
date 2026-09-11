@@ -1,5 +1,7 @@
 # Avisos push (web push)
 
+> Revisado em 2026-09-11: whitelist `PUSH_TIPOS` atualizada (21 tipos, não 3), assinatura segue a conta (boot + login), tabela já no canônico e não há staging.
+
 Notificações no celular para o fluxo do Pix manual — construído em
 2026-08-05. O caso que motivou tudo: o comprador anexa o comprovante e o
 pedido ficava parado até o vendedor, que está na roça, abrir o site. A
@@ -17,6 +19,18 @@ propósito — só o que pede ação com o app fechado:
 | `comprovante_recebido` | vendedor | o pedido em Vendas feitas, lote já expandido (`/mercado?venda=<id>`) |
 | `pedido_pago` | comprador | o pedido em Compras feitas (`/mercado?compra=<id>`) |
 | `baixa_lembrete` | vendedor | Vendas feitas (`/mercado?aba=vendas`) |
+
+Esses três foram os originais (2026-08-05). A whitelist `PUSH_TIPOS` de hoje
+(2026-09-11) cobre o ciclo inteiro do pedido e dos repasses, sempre com o
+mesmo critério "pede ação agora": `comprovante_recebido`,
+`comprovante_recusado`, `pagamento_recebido`, `pedido_pago`,
+`pedido_separado`, `pedido_conferido`, `pedido_entregue`, `pedido_revertido`,
+`pedido_cancelado`, `pedido_reembolsado`, `reembolso_comprovante`,
+`reembolso_confirmado`, `reembolso_contestado`, `baixa_lembrete`,
+`repasse_pago`, `repasse_comprovante`, `repasse_confirmado`,
+`repasse_comprovante_rejeitado`, `repasse_atrasado`,
+`repasse_atraso_moderacao` e `nova_mensagem`. Convites, permissões de grupo,
+pedidos de acesso e aprovação de anúncio ficam só no sino.
 
 Adicionar um tipo ao push = uma linha na whitelist `PUSH_TIPOS` do
 `notificacaoService.ts` (o destino do toque vem de `urlDe`, o mesmo do sino
@@ -82,8 +96,12 @@ da URL, para um F5 ou link copiado não forçarem a lente para sempre.
    autenticada pela chave VAPID do servidor; o app registra em
    `POST /auth/push/subscribe` → tabela `push_subscription` (uma linha por
    navegador/aparelho, upsert pelo endpoint — relogin troca o dono, mesmo
-   aparelho). No boot, se a permissão já está dada, o app re-registra em
-   silêncio (endpoints rotacionam).
+   aparelho). **A assinatura segue a conta**: no boot do app e a cada login
+   (`renovarPushSeAtivo`, chamado em `App.vue` e no `AuthStore`), se a
+   permissão já está dada, o app re-registra em silêncio o endpoint para
+   quem está logado agora — nunca pede permissão, só renova (endpoints
+   rotacionam; quem sai e outra pessoa entra no mesmo aparelho leva o push
+   consigo).
 2. **Emissão** — TODA notificação já passa por `NotificacaoService.create`
    (sino + SSE). O push é a terceira perna do mesmo funil: se o tipo está
    em `PUSH_TIPOS`, o `PushService` envia para todos os aparelhos do
@@ -103,12 +121,15 @@ da URL, para um F5 ou link copiado não forçarem a lente para sempre.
 - **Env**: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
   (`mailto:`). Gerar par: `npx web-push generate-vapid-keys`. Sem as
   chaves, o push fica desligado com warning no boot — sino e SSE seguem
-  normais. **Cada ambiente tem seu par** (o dev está no `.env.docker`;
-  staging: secrets `vapid-*` já referenciados como `optional` no
-  deployment).
-- **Banco**: tabela `push_subscription`
-  (`migracao_push_subscription.sql` — aplicada no dev; pendente no
-  staging/produção, junto com as demais).
+  normais. **Cada ambiente tem seu par** (o dev está no `.env.docker`; o
+  ambiente remoto, quando existir, recebe o dele pelo `.env` do compose —
+  ver `docs/DEPLOY_VPS.md`). Atenção: em 2026-09 a API ainda imprime o env
+  (chave privada inclusa) no log do container — limpar antes do deploy
+  remoto.
+- **Banco**: tabela `push_subscription`, já no DDL canônico
+  (`criacao_das_tabelas.sql`); o `migracao_push_subscription.sql` é registro
+  histórico — não existe staging/produção hoje, e o primeiro ambiente remoto
+  nasce do rebuild.
 - **Imagem dev**: o compose monta só `src`/`dist`/`prisma` — dependência
   nova (`web-push`) exige `docker compose build server`, não basta
   `pnpm add` no host.

@@ -86,10 +86,128 @@ count_rows() {
     psql_q -t -A -F'|' -c "SELECT t, n FROM ($inner) x ORDER BY t;"
 }
 
+# ── Pre-flight: does the schema file only ADD, or does it transform data? ─────
+# The rebuild preserves data by dumping it and replaying it on top of the schema
+# the file describes. That is lossless ONLY for additive, backward-compatible
+# changes. A dropped/renamed column, an incompatible type change, a column that
+# becomes NOT NULL, or a NEW NOT NULL column with no default all make the data
+# replay (step 5) fail — safely, via rollback, but only AFTER the whole schema
+# was dropped and rebuilt. This check runs that comparison up front, against a
+# throwaway DB built from the file (Postgres parses the DDL, not a regex), and
+# refuses to start when a change needs a manual data step. It never touches the
+# real database. UNIQUE/CHECK constraints violated by existing data are NOT
+# visible here — those still surface only in the restore.
+TMP_DB_GLOBAL=""
+is_safe_widening() {   # is_safe_widening <from_type> <to_type>
+    case "$1|$2" in
+        "smallint|integer"|"smallint|bigint"|"integer|bigint") return 0;;
+        *) return 1;;
+    esac
+}
+preflight_schema_check() {
+    say "0/6  Pre-flight: comparing live columns with the schema file"
+    local TMP_DB="rebuild_preflight_$STAMP" schema_in line key sig
+    if ! psql_adm -c "DROP DATABASE IF EXISTS \"$TMP_DB\";" >/dev/null 2>&1 \
+       || ! psql_adm -c "CREATE DATABASE \"$TMP_DB\" OWNER \"$DB_USER\";" >/dev/null 2>&1; then
+        echo "     ! could not create a temp DB (role lacks CREATEDB?) — skipping pre-flight."
+        echo "       The rebuild still runs with its full backup + rollback + row-count guard."
+        return 0
+    fi
+    TMP_DB_GLOBAL="$TMP_DB"
+    schema_in="$(ship_in "$SCHEMA_FILE")"
+    if ! docker exec -i -e PGPASSWORD="$DB_PASS" "$CONTAINER_DB" \
+          psql -U "$DB_USER" -d "$TMP_DB" -v ON_ERROR_STOP=1 -q -f "$schema_in" >/dev/null 2>&1; then
+        echo "     ! the schema file did not apply cleanly to a fresh DB — skipping column check."
+        echo "       (If step 4 fails later, this is why: fix the file first.)"
+        psql_adm -c "DROP DATABASE IF EXISTS \"$TMP_DB\";" >/dev/null 2>&1 || true
+        TMP_DB_GLOBAL=""
+        return 0
+    fi
+
+    local COLQ="SELECT table_name||'.'||column_name||'|'||data_type||'|'||coalesce(character_maximum_length::text,'-')||'|'||coalesce(numeric_precision::text,'-')||'|'||coalesce(numeric_scale::text,'-')||'|'||is_nullable||'|'||CASE WHEN column_default IS NULL THEN 'nodefault' ELSE 'hasdefault' END FROM information_schema.columns WHERE table_schema='public';"
+
+    local -A CUR TGT
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        key="${line%%|*}"; sig="${line#*|}"; CUR["$key"]="$sig"
+    done < <(psql_q -t -A -c "$COLQ")
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        key="${line%%|*}"; sig="${line#*|}"; TGT["$key"]="$sig"
+    done < <(docker exec -i -e PGPASSWORD="$DB_PASS" "$CONTAINER_DB" psql -U "$DB_USER" -d "$TMP_DB" -t -A -c "$COLQ")
+
+    psql_adm -c "DROP DATABASE IF EXISTS \"$TMP_DB\";" >/dev/null 2>&1 || true
+    TMP_DB_GLOBAL=""
+
+    if (( ${#TGT[@]} == 0 )); then
+        echo "     ! could not read the file's columns — skipping check (rebuild still guarded)."
+        return 0
+    fi
+    if (( ${#CUR[@]} == 0 )); then
+        echo "     live DB has no columns yet (empty) — nothing to lose; skipping check."
+        return 0
+    fi
+
+    local -a BLOCK=() INFO=()
+    local ct cl cp cs cn cd tt tl tp ts tn td
+    for key in "${!CUR[@]}"; do
+        IFS='|' read -r ct cl cp cs cn cd <<< "${CUR[$key]}"
+        if [[ -z "${TGT[$key]+x}" ]]; then
+            BLOCK+=("DROP    $key — existe no banco, sumiu do arquivo. O restore a mencionaria e falharia. Para remover mesmo: ALTER TABLE ... DROP COLUMN à mão antes (o dado dessa coluna se perde de propósito).")
+            continue
+        fi
+        IFS='|' read -r tt tl tp ts tn td <<< "${TGT[$key]}"
+        if [[ "$ct" != "$tt" ]]; then
+            if is_safe_widening "$ct" "$tt"; then
+                INFO+=("widen  $key — $ct → $tt (alargamento seguro)")
+            else
+                BLOCK+=("TYPE    $key — $ct → $tt. A conversão pode falhar ou truncar. Faça ALTER TABLE ... ALTER COLUMN ... TYPE ... USING ... à mão antes.")
+            fi
+        elif [[ "$ct" == "character varying" && "$cl" != "$tl" ]]; then
+            if [[ "$tl" == "-" ]] || { [[ "$cl" != "-" ]] && (( tl >= cl )); }; then
+                INFO+=("widen  $key — varchar($cl) → varchar(${tl/-/ilimitado})")
+            else
+                BLOCK+=("SHRINK  $key — varchar($cl) → varchar($tl). Valores mais longos que $tl falhariam. Encurte o dado antes, ou mantenha o tamanho.")
+            fi
+        elif [[ "$ct" == "numeric" && ( "$cp" != "$tp" || "$cs" != "$ts" ) ]]; then
+            BLOCK+=("NUMERIC $key — ($cp,$cs) → ($tp,$ts). Mudança de precisão/escala pode falhar. Ajuste à mão antes.")
+        fi
+        if [[ "$cn" == "YES" && "$tn" == "NO" ]]; then
+            BLOCK+=("NOTNULL $key — passou a NOT NULL. Linhas com NULL aí quebram o restore. Preencha (UPDATE) e/ou ALTER à mão antes.")
+        fi
+    done
+    for key in "${!TGT[@]}"; do
+        [[ -n "${CUR[$key]+x}" ]] && continue
+        IFS='|' read -r tt tl tp ts tn td <<< "${TGT[$key]}"
+        if [[ "$tn" == "NO" && "$td" == "nodefault" ]]; then
+            BLOCK+=("NEW-NN  $key — coluna nova NOT NULL sem default. O restore insere linhas sem valor pra ela e falha. Dê um DEFAULT no arquivo, torne-a nullable, ou preencha por passo manual.")
+        else
+            INFO+=("add    $key — coluna nova (aditiva, ok)")
+        fi
+    done
+
+    if (( ${#INFO[@]} )); then
+        echo "     mudanças aditivas seguras: ${#INFO[@]}"
+        printf '       + %s\n' "${INFO[@]}"
+    fi
+    if (( ${#BLOCK[@]} )); then
+        printf '\n\033[1m==> PRÉ-VOO REPROVADO — nada foi tocado no banco.\033[0m\n'
+        echo "Estas mudanças transformam dado, e o rebuild não faz isso sozinho:"
+        printf '       x %s\n' "${BLOCK[@]}"
+        echo
+        echo "Resolva cada uma com um passo manual (ALTER/UPDATE) e rode de novo."
+        echo "Constraints UNIQUE/CHECK novas violadas pelos dados NÃO aparecem aqui — só no restore."
+        cleanup_in_container
+        exit 2
+    fi
+    echo "     ok — nenhuma mudança destrutiva de coluna; seguindo."
+}
+
 # ── Rollback ─────────────────────────────────────────────────────────────────
 ROLLBACK_ARMED=0
 on_error() {
     local code=$?
+    [[ -n "${TMP_DB_GLOBAL:-}" ]] && psql_adm -c "DROP DATABASE IF EXISTS \"$TMP_DB_GLOBAL\";" >/dev/null 2>&1 || true
     if [[ "$ROLLBACK_ARMED" == "1" && -s "$FULL_DUMP" ]]; then
         say "FAILED (exit $code) — restoring $DB_NAME from $FULL_DUMP"
         # The rollback is the one step that must NOT fail quietly: an error here
@@ -118,6 +236,10 @@ say "Target: $DB_NAME  (container: $CONTAINER_DB)"
 echo "Schema file: $SCHEMA_FILE"
 echo "Backups:     $BACKUP_DIR"
 [[ -f "$SCHEMA_FILE" ]] || { echo "Schema file not found"; exit 1; }
+
+# Runs BEFORE the backup and before anything destructive: on a blocking change
+# it exits here with the real database untouched.
+preflight_schema_check
 
 say "1/6  Full backup (rollback point)"
 pgdump -Fc --no-owner --no-privileges > "$FULL_DUMP"

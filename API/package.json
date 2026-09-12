@@ -110,7 +110,7 @@
     "prisma",
     "typescript"
   ],
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "overrides": {
     "are-we-there-yet": "^4.0.2",
     "rimraf": "^5.0.0",

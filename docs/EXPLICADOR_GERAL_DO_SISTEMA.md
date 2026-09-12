@@ -319,17 +319,17 @@ Além do limitador global por IP, `API/src/index.ts` define limitadores por fina
 
 ### 12.4 As variáveis de ambiente
 
-A API lê 87 variáveis. As que importam para entender o sistema, por grupo:
+A API lê 89 variáveis (87 por `process.env.X` e duas de retenção por nome dinâmico); o modelo comentado com todas é `API/exemplo.env.docker`. As que importam para entender o sistema, por grupo:
 
 - **Banco e servidor**: `DATABASE_URL`, `PORT`, `NODE_ENV`, `FRONTEND_BASE_URL`, `PRISMA_TX_*`.
 - **Segredos de senha e sessão**: `PASSWORD_PEPPER`, `SESSION_TOKEN_PEPPER`, `ARGON2_PEPPER`, `EMAIL_VERIFY_SECRET`. Perder o primeiro impede qualquer login; trocar o segundo desloga todo mundo.
-- **Login e proteção**: `GOOGLE_CLIENT_ID`, `TURNSTILE_SECRET_KEY`, `IDENTIDADE_EXIGIR`, `IP_ROTATION_*`, `IP_GEO_LOOKUP`, `DISABLE_RATE_LIMIT`, `SESSION_CLEANUP_INTERVAL_MS`.
+- **Login e proteção**: `GOOGLE_CLIENT_ID`, `TURNSTILE_SECRET_KEY`, `IDENTIDADE_EXIGIR`, `IP_ROTATION_*`, `IP_GEO_LOOKUP`, `DISABLE_RATE_LIMIT`, `SESSION_CLEANUP_INTERVAL_MS`, `SECURITY_LOG_RETENTION_DAYS`, `ADMIN_AUDIT_RETENTION_DAYS`.
 - **Pagamento e marketplace**: `PAGAMENTO_MANUAL`, `EFI_*` (11 variáveis), `MARKETPLACE_EXIGIR_VENDEDOR_APROVADO`, `MARKETPLACE_EXIGIR_PIX_VENDEDOR`, `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`, `MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS`, `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS`, `MARKETPLACE_COMMISSION_PCT` (só dev), `FRETE_CORREIOS_MARGEM_PCT`, `CORREIOS_*`.
 - **Fiscal e cobrança**: `FISCAL_EXIGIR_CADASTRO`, `FISCAL_GRACE_ATE`, `FISCAL_PRODUTOR_IE_DISPENSA_PF`, `COBRANCA_ATIVA`, `COBRANCA_PIX_CHAVE`, `COBRANCA_PIX_NOME`.
 - **Serviços externos**: `SPACES_*` (armazenamento, bucket público e privado, CDN), `SMTP_*` ou `RESEND_API_KEY`, `VAPID_*` (push), `SIGHTENGINE_*` (moderação de imagem), `LOCATIONIQ_*`, `CLIMAPI_*`, `PRONASOLOS_WFS_URL`, `KOPPEN_RASTER_PATH`.
 - **Só desenvolvimento**: `ALLOW_LAN`, `LAN_PORT_FLEX`, `PERMISSIVE_DEV_CORS`, `DEV_CORS_ALLOW_ORIGINS`, `CORS_DEBUG`, `DEBUG_HTTP`, `DEBUG_FORCE_PERMISSIVE`, `DISABLE_HTTP_CACHE`, `EFI_FAKE`.
 
-O modelo comentado é `API/exemplo.env.docker`; o de testes, `API/exemplo.env.test`, sem peppers de propósito.
+O modelo comentado, com as 89 e o padrão de cada uma, é `API/exemplo.env.docker` (reescrito em 2026-09-11); o de testes, `API/exemplo.env.test`, sem peppers de propósito.
 
 ### 12.5 Os tipos de aviso
 
@@ -370,7 +370,7 @@ Igual ao do usuário: `grupo_username_slug` grava uma linha por valor assumido, 
 
 - O "consenso" das dicas de cultivo é degenerado: cada dica é um agrupamento de um contribuidor só, então o sinal "N pessoas em SP dizem isso" que o desenho prometia não existe.
 - As rotas de clima, localização e previsão do tempo existem só no servidor; nenhuma tela as chama.
-- `API/.env` está rastreado pelo git, fora do `.gitignore`; os docs do Turnstile relatam um vazamento exatamente assim em abril. Vale conferir se é intencional.
+- `API/.env` está rastreado pelo git (só com uma URL de banco local, com senha antiga); `API/.env.docker`, o arquivo real, não está. O runbook das pendências diz como fechar isso.
 - `DIARIO_DE_BORDO.md` para em 2026-08-22; o `DECISION_LOG.md` já tem D41 a D45.
 - `primevue`, `@primeuix/themes`, `tailwindcss-primeui` e `vite-ssg` estão instalados no app sem nenhum uso.
 - `API/.nvmrc` ainda diz Node 18.18; as imagens usam Node 22.
@@ -528,6 +528,7 @@ Dezesseis textos curtos em `docs/`, escritos entre julho e agosto para os dias e
 
 Reunindo o que cada grupo apontou como lacuna ou pendência, sem repetir o que já está nas seções acima:
 
+0. **Ambiente da dev** (passos em `docs/PENDENCIAS_SEGURANCA_E_INTEGRIDADE_2026-09-12.md`, blocos 1 e 2): documentos e comprovantes ainda no bucket público até `SPACES_PRIVATE_BUCKET` ser ligado e os objetos migrados (`API/scripts/migrar-objetos-privados.ts`); CORS permissivo porque o compose força `NODE_ENV=development`; `API/.env` rastreado pelo git.
 1. **Textos legais**: colar `docs/TERMOS_E_PRIVACIDADE.md` no `/admin/termos` e trocar o que o seed publica; incluir as cláusulas anti-golpe; decidir retenção de comprovantes e notas; subir a poda de logs para o prazo prometido; verificação de idade.
 2. **Segurança**: considerar trocar o Argon2 dos tokens de sessão por HMAC simples (ver conversa de 2026-09-11 sobre `token_lookup`); confirmação reforçada e histórico ao trocar chave Pix de usuário; nome-fantasia como favorecido de reserva no BR Code; CORS permissivo na dev e cabeçalhos de segurança no Caddyfile; o detector de rede grava faixas maliciosas sob a razão `brute_force_attack`.
 3. **Geo**: anexar localização à atividade no app para o banner ZARC funcionar; decidir se as rotas de clima e previsão ganham tela.

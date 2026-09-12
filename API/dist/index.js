@@ -91,7 +91,6 @@ const validation_1 = require("./middleware/validation");
 // Import session authentication middleware
 const sessionAuth_1 = require("./middleware/sessionAuth");
 // Import device verification middleware
-const deviceVerification_1 = require("./middleware/deviceVerification");
 // Import admin authorization middleware
 const adminAuth_1 = require("./middleware/adminAuth");
 // Import activity logging middleware
@@ -402,10 +401,10 @@ taskRouter.post('/auth/reset-password', securityCheck_1.checkSecurityRestriction
 // Protected authentication routes (authentication required)
 taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, logoutLimiter, auth_controllers_1.logout);
 taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, logoutAllLimiter, auth_controllers_1.logoutAll);
-taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, auth_controllers_1.getCurrentUser);
-taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats, auth_controllers_1.getUserProfile);
+taskRouter.get('/auth/me', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, auth_controllers_1.getCurrentUser);
+taskRouter.get('/auth/profile', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, auth_controllers_1.getUserProfile);
 // ── User profile routes ────────────────────────────────────────────────────
-const A = [sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.monitorThreats];
+const A = [sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats];
 taskRouter.get('/auth/profile/full', ...A, userProfile_controllers_1.getFullProfile);
 taskRouter.put('/auth/profile/nome', ...A, (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), userProfile_controllers_1.updateNome);
 taskRouter.put('/auth/profile/bio', ...A, userProfile_controllers_1.updateBio);
@@ -915,13 +914,13 @@ taskRouter.get('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validate
 taskRouter.post('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantaGasto);
 taskRouter.put('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updatePlantaGasto);
 taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGasto);
-taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
+taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
-taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
+taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
 // Cópia dos dados pessoais (LGPD art. 18 — acesso/portabilidade). Mesma guarda
-// do apagamento: sessão + dispositivo verificado + limite, porque a resposta
-// concentra tudo que sabemos sobre a pessoa.
-taskRouter.get('/auth/me/dados', sessionAuth_1.authenticateSession, deviceVerification_1.verifyDevice, threatDetection_1.detectThreats, exportDataLimiter, auth_controllers_1.exportMyData);
+// do apagamento: sessão + limite, porque a resposta concentra tudo que sabemos
+// sobre a pessoa.
+taskRouter.get('/auth/me/dados', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, exportDataLimiter, auth_controllers_1.exportMyData);
 // Two-Factor Authentication routes
 // Setup 2FA (requires authentication)
 taskRouter.post('/auth/2fa/setup', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, setup2FALimiter, auth_controllers_1.setup2FA);
@@ -976,6 +975,7 @@ taskRouter.get('/admin/security/lockouts', sessionAuth_1.authenticateSession, ad
 taskRouter.get('/admin/security/reembolsos-contestados', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getReembolsosContestados);
 taskRouter.get('/admin/security/comprovantes-recusados', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getComprovantesRecusados);
 taskRouter.get('/admin/security/blacklisted-devices', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getActiveBlacklistedDevices);
+taskRouter.get('/admin/security/device-swaps', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getDeviceSwaps);
 taskRouter.get('/admin/security/device/:deviceId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getDeviceDetail);
 taskRouter.get('/admin/security/device-detail-view/:id', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, deviceDetailView_controllers_1.getDeviceDetailView);
 taskRouter.get('/admin/security/two-factor-attempts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTwoFactorAttempts);

@@ -46,6 +46,19 @@ export interface DeviceDetail {
   pixelRatio: string | null; createdAt: string
 }
 
+export interface DeviceSwapDevice {
+  id: string; fingerprint_hash: string | null; user_agent: string | null
+  device_type: string | null; screen_resolution: string | null
+  screen_color_depth: number | null; pixel_ratio: number | string | null
+  mac_address: string | null; created_at: string
+}
+export interface DeviceSwapDiff { campo: string; label: string; legitimo: string | null; suspeito: string | null }
+export interface DeviceSwapIncident {
+  sessaoDetailId: string; sessaoId: string | null; usuarioId: string | null
+  email: string | null; usernameSlug: string | null; revokedAt: string | null
+  legitimo: DeviceSwapDevice | null; suspeito: DeviceSwapDevice | null
+  diferencas: DeviceSwapDiff[]
+}
 export interface TwoFactorAttempt {
   id: string; email: string; attemptType: string; success: boolean
   failureReason: string | null; createdAt: string
@@ -499,6 +512,26 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       console.error('[SecurityDashboardStore] comprovantesRecusados', e)
     }
     finally { comprovantesRecusadosLoading.value = false }
+  }
+
+  // Trocas de dispositivo: sessões revogadas por fingerprint_mismatch, com o
+  // device legítimo e o suspeito lado a lado (comparação servida pelo backend).
+  const deviceSwaps = ref<DeviceSwapIncident[]>([])
+  const deviceSwapsDays = ref(90)
+  const deviceSwapsLoading = ref(false)
+  const deviceSwapsError = ref<string | null>(null)
+  async function fetchDeviceSwaps() {
+    deviceSwapsLoading.value = true
+    deviceSwapsError.value = null
+    try {
+      const res = await api.get(`/admin/security/device-swaps?days=${deviceSwapsDays.value}`)
+      if (!res.ok) throw new Error(String(res.status))
+      deviceSwaps.value = await res.json()
+    } catch (e: any) {
+      deviceSwapsError.value = e?.message ?? 'Falha ao carregar'
+      console.error('[SecurityDashboardStore] deviceSwaps', e)
+    }
+    finally { deviceSwapsLoading.value = false }
   }
 
   const reembolsosContestados = ref<ReembolsoContestado[]>([])
@@ -1238,6 +1271,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     ipBlocks, ipBlocksFilter, fetchIPBlocks,
     reembolsosContestados, reembolsosContestadosDays, reembolsosContestadosLoading, fetchReembolsosContestados,
     comprovantesRecusados, comprovantesRecusadosDays, comprovantesRecusadosLoading, comprovantesRecusadosError, fetchComprovantesRecusados,
+    deviceSwaps, deviceSwapsDays, deviceSwapsLoading, deviceSwapsError, fetchDeviceSwaps,
     ipBlockHistory, ipBlockHistoryTotal, fetchIPBlockHistory,
     deviceDetailView, deviceDetailViewLoading, deviceDetailViewError, deviceDetailViewSearchId, fetchDeviceDetailView,
     userDetail, userDetailLoading, fetchUserDetail,

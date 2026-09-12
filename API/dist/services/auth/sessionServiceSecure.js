@@ -634,10 +634,11 @@ class SecureSessionService {
      * row, session is not expired, not revoked, user not banned/deleted/locked.
      * It does *not* compare device fingerprints — appropriate because the SSE
      * channel is read-only fan-out (notification/chat push). Every mutating
-     * `/auth/*` request still goes through full `validateSession()` plus
-     * `verifyDevice`/`monitorThreats`, so a stolen token can't be used to
-     * actually do anything via this relaxation; it can only receive events
-     * already destined for its owner.
+     * `/auth/*` request still goes through full `validateSession()` (which
+     * itself compares the device fingerprint and revokes on mismatch) plus
+     * `monitorThreats`, so a stolen token can't be used to actually do anything
+     * via this relaxation; it can only receive events already destined for its
+     * owner.
      */
     static async validateStreamSession(token) {
         try {

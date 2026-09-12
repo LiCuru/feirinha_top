@@ -1697,6 +1697,96 @@ export class SecurityDashboardService {
       },
     });
   }
+
+  /**
+   * Incidentes de TROCA DE DISPOSITIVO: sessões revogadas por
+   * `fingerprint_mismatch`, com o dispositivo LEGÍTIMO (o que estava preso à
+   * sessão) e o SUSPEITO (o que tentou usar o cookie) lado a lado, e as
+   * diferenças campo a campo já calculadas. Os dois já existiam em
+   * `sessao_detail` (device_detail_id e suspicious_device_id); aqui eles são
+   * cruzados para o dashboard poder mostrar um ao lado do outro sem o operador
+   * abrir dois device views na mão.
+   */
+  static async getDeviceSwaps(days = 90, limit = 100): Promise<DeviceSwapIncident[]> {
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const DEVICE_SELECT = {
+      id: true, fingerprint_hash: true, user_agent: true, device_type: true,
+      screen_resolution: true, screen_color_depth: true, pixel_ratio: true,
+      mac_address: true, created_at: true,
+    } as const;
+
+    const rows = await prisma.sessaoDetail.findMany({
+      where: {
+        revoked_reason: 'fingerprint_mismatch',
+        suspicious_device_id: { not: null },
+        revoked_at: { gte: since },
+      },
+      orderBy: { revoked_at: 'desc' },
+      take: limit,
+      include: {
+        usuario: { select: { email: true, username_slug: true } },
+        device_detail: { select: DEVICE_SELECT },
+        suspicious_device: { select: DEVICE_SELECT },
+      },
+    });
+
+    const CAMPOS: { campo: keyof DeviceSwapDevice; label: string }[] = [
+      { campo: 'user_agent',         label: 'User-Agent' },
+      { campo: 'device_type',        label: 'Tipo' },
+      { campo: 'screen_resolution',  label: 'Resolução' },
+      { campo: 'screen_color_depth', label: 'Profundidade de cor' },
+      { campo: 'pixel_ratio',        label: 'Pixel ratio' },
+      { campo: 'mac_address',        label: 'MAC' },
+      { campo: 'fingerprint_hash',   label: 'Fingerprint' },
+    ];
+    const norm = (v: unknown): string | null =>
+      v === null || v === undefined ? null : String(v);
+
+    return rows.map((r) => {
+      const legit = r.device_detail as DeviceSwapDevice | null;
+      const susp = r.suspicious_device as DeviceSwapDevice | null;
+      const diferencas = CAMPOS.flatMap(({ campo, label }) => {
+        const a = norm(legit?.[campo]);
+        const b = norm(susp?.[campo]);
+        return a === b ? [] : [{ campo: String(campo), label, legitimo: a, suspeito: b }];
+      });
+      return {
+        sessaoDetailId: r.id,
+        sessaoId: r.sessao_id,
+        usuarioId: r.usuario_id,
+        email: r.usuario?.email ?? null,
+        usernameSlug: r.usuario?.username_slug ?? null,
+        revokedAt: r.revoked_at,
+        legitimo: legit,
+        suspeito: susp,
+        diferencas,
+      };
+    });
+  }
+}
+
+export interface DeviceSwapDevice {
+  id: string;
+  fingerprint_hash: string | null;
+  user_agent: string | null;
+  device_type: string | null;
+  screen_resolution: string | null;
+  screen_color_depth: number | null;
+  pixel_ratio: unknown;
+  mac_address: string | null;
+  created_at: Date;
+}
+
+export interface DeviceSwapIncident {
+  sessaoDetailId: string;
+  sessaoId: string | null;
+  usuarioId: string | null;
+  email: string | null;
+  usernameSlug: string | null;
+  revokedAt: Date | null;
+  legitimo: DeviceSwapDevice | null;
+  suspeito: DeviceSwapDevice | null;
+  diferencas: { campo: string; label: string; legitimo: string | null; suspeito: string | null }[];
 }
 
 export default SecurityDashboardService;

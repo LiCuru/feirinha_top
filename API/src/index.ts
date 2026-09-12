@@ -187,7 +187,7 @@ import { createImagem, createVideoImagem, deleteImagem, upload, uploadComprovant
 // Import security dashboard controllers
 import {
   getActiveLockouts, getReembolsosContestados, getComprovantesRecusados, getActiveBlacklistedDevices as getActiveForbiddenDevices,
-  getDeviceDetail, getUserDetail, findUsersBySlug, getGrupoSlugHistorico, getTableRecord,
+  getDeviceDetail, getDeviceSwaps, getUserDetail, findUsersBySlug, getGrupoSlugHistorico, getTableRecord,
   getTwoFactorAttempts, getSuspiciousActivities,
   getActivityLogs, getActivityLogUserSuggestions, getActivityLogTableSuggestions,
   getSuspiciousActivityLogs, getSuspiciousActivityReasonSuggestions, reviewSuspiciousActivity,
@@ -252,7 +252,6 @@ import {
 import { authenticateSession, optionalAuth, authenticateStream } from './middleware/sessionAuth';
 
 // Import device verification middleware
-import { verifyDevice } from './middleware/deviceVerification';
 
 // Import admin authorization middleware
 import { requireAdmin, requireGrant, requireSecurityRead } from './middleware/adminAuth';
@@ -653,20 +652,18 @@ taskRouter.post('/auth/logout-all',
     logoutAllLimiter,
     logoutAll
 );
-taskRouter.get('/auth/me', 
+taskRouter.get('/auth/me',
     authenticateSession,
-    verifyDevice,
     monitorThreats,
     getCurrentUser
 );
 taskRouter.get('/auth/profile',
     authenticateSession,
-    verifyDevice,
     monitorThreats,
     getUserProfile
 );
 // ── User profile routes ────────────────────────────────────────────────────
-const A = [authenticateSession, verifyDevice, monitorThreats] as const;
+const A = [authenticateSession, monitorThreats] as const;
 
 taskRouter.get('/auth/profile/full',                     ...A, getFullProfile);
 taskRouter.put('/auth/profile/nome',                     ...A, validateBody(updateNomeBody), updateNome);
@@ -1228,7 +1225,6 @@ taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId',                    
 
 taskRouter.put('/auth/change-password',
     authenticateSession,
-    verifyDevice,
     detectThreats,
     passwordChangeLimiter,
     validateBody(changePasswordSchema),
@@ -1241,17 +1237,15 @@ taskRouter.post('/auth/force-change-password',
 );
 taskRouter.delete('/auth/me',
     authenticateSession,
-    verifyDevice,
     detectThreats,
     deleteAccountLimiter,
     deleteMyAccount
 );
 // Cópia dos dados pessoais (LGPD art. 18 — acesso/portabilidade). Mesma guarda
-// do apagamento: sessão + dispositivo verificado + limite, porque a resposta
-// concentra tudo que sabemos sobre a pessoa.
+// do apagamento: sessão + limite, porque a resposta concentra tudo que sabemos
+// sobre a pessoa.
 taskRouter.get('/auth/me/dados',
     authenticateSession,
-    verifyDevice,
     detectThreats,
     exportDataLimiter,
     exportMyData
@@ -1423,6 +1417,7 @@ taskRouter.get('/admin/security/lockouts',            authenticateSession, requi
 taskRouter.get('/admin/security/reembolsos-contestados', authenticateSession, requireSecurityRead, monitorThreats, getReembolsosContestados);
 taskRouter.get('/admin/security/comprovantes-recusados', authenticateSession, requireSecurityRead, monitorThreats, getComprovantesRecusados);
 taskRouter.get('/admin/security/blacklisted-devices', authenticateSession, requireSecurityRead, monitorThreats, getActiveForbiddenDevices);
+taskRouter.get('/admin/security/device-swaps',        authenticateSession, requireSecurityRead, monitorThreats, getDeviceSwaps);
 taskRouter.get('/admin/security/device/:deviceId',      authenticateSession, requireSecurityRead, monitorThreats, getDeviceDetail);
 taskRouter.get('/admin/security/device-detail-view/:id', authenticateSession, requireSecurityRead, monitorThreats, getDeviceDetailView);
 taskRouter.get('/admin/security/two-factor-attempts', authenticateSession, requireSecurityRead, monitorThreats, getTwoFactorAttempts);

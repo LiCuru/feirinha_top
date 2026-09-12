@@ -72,6 +72,16 @@ export const getActiveBlacklistedDevices = async (req: AuthenticatedRequest, res
   }
 };
 
+export const getDeviceSwaps = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const dias = parseDays(req.query.days, 90);
+    const limit = parseLimit(req.query.limit, 100);
+    res.json(await SecurityDashboardService.getDeviceSwaps(dias, limit));
+  } catch (e) {
+    console.error('[securityDashboard] getDeviceSwaps:', e);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
 export const getDeviceDetail = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { deviceId } = req.params;

@@ -1488,6 +1488,72 @@
 
       </n-tab-pane>
 
+      <!-- ══════════════════════════════════════════════════════════════════════
+           TAB — TROCAS DE DISPOSITIVO (fingerprint mismatch: legítimo vs suspeito)
+      ═══════════════════════════════════════════════════════════════════════ -->
+      <n-tab-pane name="device-swaps" tab="🔀 Trocas de dispositivo">
+        <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
+          <n-select
+            v-model:value="store.deviceSwapsDays"
+            :options="[{ label: '30 dias', value: 30 }, { label: '90 dias', value: 90 }, { label: '365 dias', value: 365 }]"
+            style="width: 130px"
+            @update:value="store.fetchDeviceSwaps()"
+          />
+          <n-button :loading="store.deviceSwapsLoading" @click="store.fetchDeviceSwaps()" type="primary" ghost>
+            Atualizar
+          </n-button>
+        </div>
+        <n-alert v-if="store.deviceSwapsError" type="error" :title="store.deviceSwapsError" closable style="margin-bottom: 8px;" @close="store.deviceSwapsError = null" />
+        <n-text depth="3" style="font-size: 0.9rem">
+          Sessões revogadas por impressão digital divergente: o dispositivo preso à sessão
+          vs. o que tentou usar o cookie. {{ store.deviceSwaps.length }} incidente(s) no período.
+        </n-text>
+        <n-empty v-if="!store.deviceSwaps.length && !store.deviceSwapsLoading" description="Nenhuma troca de dispositivo no período" style="margin-top: 16px" />
+        <n-spin :show="store.deviceSwapsLoading">
+          <n-card v-for="inc in store.deviceSwaps" :key="inc.sessaoDetailId" class="section-card" style="margin-top: 12px">
+            <template #header>
+              <n-space align="center" :size="8">
+                <n-text strong>{{ inc.email || inc.usuarioId || 'usuário desconhecido' }}</n-text>
+                <n-text v-if="inc.usernameSlug" depth="3">@{{ inc.usernameSlug }}</n-text>
+                <n-tag size="small" type="error">fingerprint_mismatch</n-tag>
+                <n-text depth="3" style="font-size: 0.85rem">
+                  {{ inc.revokedAt ? new Date(inc.revokedAt).toLocaleString('pt-BR') : '' }}
+                </n-text>
+              </n-space>
+            </template>
+            <n-table :bordered="false" size="small">
+              <thead>
+                <tr>
+                  <th style="width: 22%">Campo</th>
+                  <th>✅ Legítimo (da sessão)</th>
+                  <th>⚠️ Suspeito (tentou usar)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="d in inc.diferencas" :key="d.campo">
+                  <td><n-text depth="3">{{ d.label }}</n-text></td>
+                  <td style="word-break: break-all">{{ d.legitimo ?? '—' }}</td>
+                  <td style="word-break: break-all; background: rgba(240,80,80,0.10)">{{ d.suspeito ?? '—' }}</td>
+                </tr>
+                <tr v-if="!inc.diferencas.length">
+                  <td colspan="3"><n-text depth="3">Sem diferenças de atributo registradas (só a impressão digital divergiu).</n-text></td>
+                </tr>
+              </tbody>
+            </n-table>
+            <n-space :size="8" style="margin-top: 8px">
+              <n-button size="tiny" tertiary :disabled="!inc.legitimo"
+                @click="store.deviceDetailViewSearchId = inc.legitimo?.id || ''; activeTab = 'deviceview'; handleSearchDevice()">
+                Ver device legítimo
+              </n-button>
+              <n-button size="tiny" tertiary :disabled="!inc.suspeito"
+                @click="store.deviceDetailViewSearchId = inc.suspeito?.id || ''; activeTab = 'deviceview'; handleSearchDevice()">
+                Ver device suspeito
+              </n-button>
+            </n-space>
+          </n-card>
+        </n-spin>
+      </n-tab-pane>
+
     </n-tabs>
   </div>
 
@@ -2790,6 +2856,9 @@ function onTabChange(name: string) {
       break
     case 'comprovantes':
       if (!store.comprovantesRecusados.length) store.fetchComprovantesRecusados()
+      break
+    case 'device-swaps':
+      if (!store.deviceSwaps.length) store.fetchDeviceSwaps()
       break
   }
 }

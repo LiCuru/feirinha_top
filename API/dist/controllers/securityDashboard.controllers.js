@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reviewAutoAction = exports.reviewSuspiciousActivity = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getGrupoSlugHistorico = exports.findUsersBySlug = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getActiveBlacklistedDevices = exports.getComprovantesRecusados = exports.getReembolsosContestados = exports.getActiveLockouts = void 0;
+exports.reviewAutoAction = exports.reviewSuspiciousActivity = exports.getAutoActionTypeSuggestions = exports.getSuspiciousActivityReasonSuggestions = exports.getAutoActionLogs = exports.getSuspiciousActivityLogs = exports.getActivityLogTableSuggestions = exports.getActivityLogUserSuggestions = exports.getActivityLogs = exports.getTableRecord = exports.getGrupoSlugHistorico = exports.findUsersBySlug = exports.getUserDetail = exports.getSuspiciousActivities = exports.getTwoFactorAttempts = exports.getDeviceDetail = exports.getDeviceSwaps = exports.getActiveBlacklistedDevices = exports.getComprovantesRecusados = exports.getReembolsosContestados = exports.getActiveLockouts = void 0;
 const securityDashboardService_1 = require("../services/security/securityDashboardService");
 // ─── Query-param sanitisers (BE-10) ───────────────────────────────────────────
 // Cap and validate numeric query params so `?limit=1000000` can't exhaust memory
@@ -76,6 +76,18 @@ const getActiveBlacklistedDevices = async (req, res) => {
     }
 };
 exports.getActiveBlacklistedDevices = getActiveBlacklistedDevices;
+const getDeviceSwaps = async (req, res) => {
+    try {
+        const dias = parseDays(req.query.days, 90);
+        const limit = parseLimit(req.query.limit, 100);
+        res.json(await securityDashboardService_1.SecurityDashboardService.getDeviceSwaps(dias, limit));
+    }
+    catch (e) {
+        console.error('[securityDashboard] getDeviceSwaps:', e);
+        res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+};
+exports.getDeviceSwaps = getDeviceSwaps;
 const getDeviceDetail = async (req, res) => {
     try {
         const { deviceId } = req.params;

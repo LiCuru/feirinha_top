@@ -1,7 +1,7 @@
 # Registro de decisões — feirinha top
 
 Decisões-chave consolidadas das conversas de planejamento de **2026-07-08 →
-2026-07-13**, com acréscimos datados depois (até **2026-08-22**). Cada uma é
+2026-07-13**, com acréscimos datados depois (até **2026-09-14**). Cada uma é
 dita uma vez, com a razão em uma linha e um ponteiro para o documento que tem o
 detalhe. "Decidido" salvo quando marcado **[advogado]** / **[contador]**
 (precisa de confirmação profissional) ou **[superada]**.
@@ -560,3 +560,31 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   Google; mostram a versão publicada em /admin/termos). Ligar = criar o ID
   do cliente no Google Cloud e preencher `GOOGLE_CLIENT_ID` (API) e
   `VITE_GOOGLE_CLIENT_ID` (front). → docs/LOGIN_COM_GOOGLE.md.
+
+## Renda além da assinatura (acrescentado 2026-09-14)
+
+- **D46 — Serviços e capacidades além da mensalidade (2026-09-14).** A meta
+  de R$10 mil/mês líquidos só de assinatura exige ~25 grupos pagando todo mês
+  (tabela D40) — base rural conquistada um grupo por visita, meta de 2030,
+  não de 2027. A rota mais curta não é mexer no preço, é serviço em cima do
+  mesmo sistema, na ordem: **(1)** implantação com taxa única por grupo
+  (R$500–1.000, já em 2027 com o design partner, mesmo como cortesia
+  declarada); **(5)** prestação de contas da associação em PDF (próximo build
+  depois do bloco de segurança — o ledger já tem tudo); **(2)** capacitação
+  de gestoras como curso pago por Sebrae/Senar/IDR e **(3)** instância própria
+  para prefeitura/IDR com contrato anual (os dois depois do curso de
+  segurança e da abertura do código); **(6)** documentação PNAE/PAA, só se o
+  grupo responder que vende para a merenda; **(7)** NF do produtor e **(8)**
+  frete com contrato Correios ao custo com margem visível ficam nos gates que
+  já têm (D30, contrato 2027). Editais bancam desenvolvimento, não são
+  renda recorrente. Tudo é *capacidade* (eixo da assinatura) ou *serviço
+  pago por instituição*; nada toca o teto por reputação. **Fica fora, mesmo
+  rendendo:** relatório agregado de produção vendido à extensão rural — é o
+  primeiro degrau da venda de dados; o grupo dá o dado com consentimento, a
+  plataforma não cobra. Por quê: R$10 mil/mês vindo da fundadora (segurança
+  + serviço, com o projeto como prova) é plausível bem antes de 25 grupos
+  existirem, e o SaaS entra como renda complementar sem enshittificar.
+  Mesma conversa, sem virar decisão: a 1ª faixa do D40 (R$35/cabeça) e o
+  avulso a R$75 são os pontos onde o preço aperta — o piloto mede, o recuo
+  declarado (1ª faixa a R$300 / tabela D35) continua valendo. →
+  MONETIZACAO.md "Além da assinatura", RENDA_SOFTWARE_LIVRE_E_CARREIRA_2026-09-12.md.

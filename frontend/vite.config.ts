@@ -40,6 +40,72 @@ function semReloadAoVoltarDoSegundoPlano(): Plugin {
   }
 }
 
+// Prévia de link para robôs (WhatsApp, Telegram, Facebook, Google…) na dev.
+// O app é uma SPA: o robô não executa JavaScript e veria só "Feirinha Top".
+// Quando o User-Agent é de robô e o caminho é /produto/:id, /u/:slug ou
+// /g/:slug, este middleware pede o HTML com as tags Open Graph à API
+// (/previa/…) e devolve no lugar do index.html. Pessoas seguem para a SPA.
+// No VPS quem faz isso é o Caddy (deploy/vps/Caddyfile, matcher @robos) —
+// a lista de robôs aqui e lá precisa ser a mesma. Só no dev server: o build
+// de produção não tem middleware.
+const ROBOS_DE_PREVIA = /facebookexternalhit|facebookcatalog|WhatsApp|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|Pinterest|Googlebot|bingbot|DuckDuckBot|Applebot|SkypeUriPreview|Embedly|iframely|vkShare|Mastodon|Bluesky|Signal|redditbot/i
+const CAMINHOS_DE_PREVIA = /^\/(produto|u|g)\/([^/?#]+)\/?(?:[?#].*)?$/
+function previaDeLinkParaRobos(): Plugin {
+  return {
+    name: 'feirinha:previa-de-link-para-robos',
+    apply: 'serve',
+    configureServer(server) {
+      // Endereço da API visto DE DENTRO do container do front (rede do
+      // compose), não o do túnel — PREVIA_API_INTERNA em frontend/.env.docker.
+      const apiInterna = (process.env.PREVIA_API_INTERNA || 'http://server:3000').replace(/\/+$/, '')
+      server.middlewares.use(async (req, res, next) => {
+        const ua = String(req.headers['user-agent'] ?? '')
+        const url = req.url ?? ''
+        // A foto carimbada da prévia (og:image) é pedida por qualquer
+        // cliente — o WhatsApp baixando a imagem — então vai para a API
+        // sem olhar o User-Agent.
+        if (url.startsWith('/previa/imagem/')) {
+          try {
+            const r = await fetch(`${apiInterna}${url}`, { headers: { 'user-agent': ua }, redirect: 'manual' })
+            if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
+              res.statusCode = r.status
+              res.setHeader('Location', r.headers.get('location') as string)
+              res.end()
+              return
+            }
+            const corpo = Buffer.from(await r.arrayBuffer())
+            console.info(`[previa] imagem ${url} → ${r.status} ${corpo.length} bytes · UA: ${ua.slice(0, 40)}`)
+            res.statusCode = r.status
+            res.setHeader('Content-Type', r.headers.get('content-type') ?? 'application/octet-stream')
+            res.setHeader('Cache-Control', r.headers.get('cache-control') ?? 'no-store')
+            res.end(corpo)
+          } catch (err) {
+            console.warn('[previa] API indisponível para a imagem da prévia:', (err as Error)?.message)
+            res.statusCode = 502
+            res.end()
+          }
+          return
+        }
+        if (!ROBOS_DE_PREVIA.test(ua)) return next()
+        const m = CAMINHOS_DE_PREVIA.exec(url)
+        if (!m) return next()
+        try {
+          const r = await fetch(`${apiInterna}/previa/${m[1]}/${m[2]}`, { headers: { 'user-agent': ua } })
+          const html = await r.text()
+          console.info(`[previa] robô ${url} → ${r.status} · UA: ${ua.slice(0, 40)}`)
+          res.statusCode = r.status
+          res.setHeader('Content-Type', 'text/html; charset=utf-8')
+          res.setHeader('Cache-Control', r.headers.get('cache-control') ?? 'no-store')
+          res.end(html)
+        } catch (err) {
+          console.warn('[previa] API indisponível para a prévia do link — robô recebe a SPA:', (err as Error)?.message)
+          next()
+        }
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   // Debug: Show what environment variables are available during build
@@ -48,7 +114,7 @@ export default defineConfig(({ mode }) => {
   console.log('🔍 [Vite Config] VITE_API_URL:', process.env.VITE_API_URL || 'NOT SET');
   
   return {
-  plugins: [vue(), tailwindcss(), semReloadAoVoltarDoSegundoPlano()],
+  plugins: [vue(), tailwindcss(), semReloadAoVoltarDoSegundoPlano(), previaDeLinkParaRobos()],
   build: {
     // esbuild 0.28.0 trips on lowering native destructuring in the lazily-split
     // Mercado chunk under Vite's default 'modules' target; es2022 has native

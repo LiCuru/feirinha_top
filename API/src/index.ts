@@ -134,6 +134,7 @@ import {
     solicitarDevolucao, aceitarDevolucao,
     fileDenunciaProduto, listDenuncias, reviewDenuncia,
 } from './controllers/marketplace.controllers';
+import { previaProduto, previaUsuario, previaGrupo, previaImagem } from './controllers/previaLink.controllers';
 import {
     getPlantaVisibilityProposal, proposePlantaVisibility,
     votePlantaVisibility, cancelPlantaVisibilityProposal,
@@ -1409,6 +1410,17 @@ taskRouter.get('/grupos/username/:username_slug',
 );
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, setMeuPerfilPublico);
+// Prévia de link (Open Graph) para robôs do WhatsApp/Telegram/Facebook. O
+// proxy na frente do app (plugin do Vite na dev, Caddy no VPS) reescreve
+// /produto/X, /u/X e /g/X para cá quando o User-Agent é de robô. Mesmo
+// portão público das páginas: nada além do que um visitante deslogado vê.
+// Ver previaLink.controllers.ts e docs/EXPLICADOR_GERAL_DO_SISTEMA.md.
+taskRouter.get('/previa/produto/:produtoId',  validateParams(produtoIdParams),    monitorThreats, previaProduto);
+taskRouter.get('/previa/u/:username_slug',    validateParams(usernameSlugSchema), monitorThreats, previaUsuario);
+taskRouter.get('/previa/g/:username_slug',    validateParams(usernameSlugSchema), monitorThreats, previaGrupo);
+// A foto da prévia com a logo no canto (og:image). Qualquer User-Agent: é o
+// WhatsApp baixando a imagem, não o robô lendo HTML.
+taskRouter.get('/previa/imagem/:tipo/:chave',                                     monitorThreats, previaImagem);
 
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
 // (FE-09: a aba de visão geral saiu; overview/risk-users/timelines/revoked-sessions

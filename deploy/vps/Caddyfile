@@ -12,7 +12,29 @@
 
 {$APP_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy frontend:5173
+
+	# Prévia de link (Open Graph): robô do WhatsApp/Telegram/Facebook/Google
+	# pedindo /produto/:id, /u/:slug ou /g/:slug recebe o HTML com as tags da
+	# API (/previa/…) em vez do index.html da SPA, que ele não consegue ler.
+	# Pessoas seguem para o front. Mesma lista de robôs do plugin do Vite
+	# (frontend/vite.config.ts) — mudar num, mudar no outro.
+	@robos {
+		header_regexp User-Agent (?i)(facebookexternalhit|facebookcatalog|WhatsApp|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|Pinterest|Googlebot|bingbot|DuckDuckBot|Applebot|SkypeUriPreview|Embedly|iframely|vkShare|Mastodon|Bluesky|Signal|redditbot)
+		path_regexp ^/(produto|u|g)/[^/]+/?$
+	}
+	handle @robos {
+		rewrite * /previa{path}
+		reverse_proxy api:3000
+	}
+	# A foto da prévia com a logo no canto (og:image): qualquer cliente,
+	# caminho já é o da API.
+	handle /previa/imagem/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		reverse_proxy frontend:5173
+	}
 }
 
 {$API_DOMAIN} {

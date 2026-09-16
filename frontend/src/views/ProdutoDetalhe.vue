@@ -16,9 +16,11 @@ import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
-import { copyText, canWebShare } from '../utils/clipboard'
+import { copyText } from '../utils/clipboard'
+import { compartilharLink, precoBRL } from '../utils/compartilhar'
 import { useChatStore } from '../stores/ChatStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import ChatModal from '../components/ChatModal.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
@@ -271,17 +273,38 @@ async function copiarPix() {
   if (await copyText(pix.value.copia_cola)) message.success('Código PIX copiado')
   else message.error('Não foi possível copiar')
 }
+/**
+ * Texto que vai junto do link no WhatsApp: "Tomate, R$ 8,00 por kg, de Dona
+ * Maria". Menor preço entre as variantes ativas; "a partir de" quando há
+ * mais de um preço. Mesma regra da prévia do link na API (textoDePreco).
+ */
+function textoParaCompartilhar(): string | null {
+  const p = produto.value
+  if (!p) return null
+  const ativas = (p.variantes ?? []).filter((v) => v.preco != null && v.ativo !== false)
+  let preco: string | null = null
+  if (ativas.length) {
+    const barata = ativas.reduce((a, b) => ((a.preco ?? Infinity) <= (b.preco ?? Infinity) ? a : b))
+    const medida = barata.rotulo
+      ?? (barata.unidade
+        ? (Number(barata.quantidade_por_unidade ?? 1) === 1
+          ? barata.unidade
+          : `${Number(barata.quantidade_por_unidade).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${barata.unidade}`)
+        : null)
+    const valor = precoBRL(barata.preco)
+    const base = medida ? `${valor} por ${medida}` : valor
+    preco = new Set(ativas.map((v) => v.preco)).size > 1 ? `a partir de ${base}` : base
+  }
+  const quem = p.grupo_vendedor?.nome ?? p.vendedor?.nome ?? null
+  const partes = [p.titulo ?? 'Anúncio', preco, quem ? `de ${quem}` : null].filter(Boolean)
+  return `${partes.join(', ')}. Veja na Feirinha Top:`
+}
+
 async function compartilhar() {
   const url = window.location.href
-  // Web Share only works in a secure context; over http it's unavailable, so
-  // fall back to copying (with a legacy fallback) and always tell the user.
-  if (canWebShare()) {
-    try { await navigator.share({ title: produto.value?.titulo ?? 'Produto', url }); return }
-    catch (err) { if ((err as Error)?.name === 'AbortError') return }
-  }
-  const ok = await copyText(url)
-  if (ok) message.success('Link copiado!')
-  else message.info(url, { duration: 10000 }) // couldn't copy — show it to copy manually
+  const r = await compartilharLink({ titulo: produto.value?.titulo ?? 'Produto', texto: textoParaCompartilhar(), url })
+  if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
+  else if (r === 'falhou') message.info(url, { duration: 10000 }) // não deu para copiar — mostra para copiar na mão
 }
 
 onMounted(() => { void carregar(String(route.params.id)); void loadEnderecos() })
@@ -317,7 +340,7 @@ useBackButtonClose(showChat)
       @conversar="conversar"
     >
       <template #title-action>
-        <n-button quaternary size="tiny" @click="compartilhar">🔗 Compartilhar</n-button>
+        <BotaoCompartilhar titulo="Compartilhar este anúncio" @click="compartilhar" />
       </template>
 
       <template #footer>

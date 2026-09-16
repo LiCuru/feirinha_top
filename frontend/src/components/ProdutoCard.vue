@@ -246,6 +246,24 @@ function onVerProduto() {
   if (props.clickable) emit('ver-produto', props.produto.id)
 }
 
+// ── Toque nos slides do carrossel ────────────────────────────────────────────
+// Um "toque" é pointerdown + pointerup do mesmo ponteiro no mesmo lugar (até
+// 12 px). Arrastar para trocar de slide passa de 12 px e é ignorado; rolar a
+// página vira `pointercancel`, que não chega aqui. Serve para mouse e dedo.
+// Sem limite de tempo de propósito: navegadores com proteção de privacidade
+// arredondam `Date.now()`/`performance.now()` (até 1 s) e um toque normal
+// viraria "toque longo". Ver o comentário no template sobre o `click`.
+const toque = { x: 0, y: 0, id: -1 }
+function toqueInicio(e: PointerEvent) {
+  toque.x = e.clientX; toque.y = e.clientY; toque.id = e.pointerId
+}
+function toqueFim(e: PointerEvent, acao: () => void) {
+  if (e.pointerId !== toque.id) return
+  toque.id = -1
+  const moveu = Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 12
+  if (!moveu) acao()
+}
+
 // ── Cart stepper ────────────────────────────────────────────────────────────
 // The cart is keyed by VARIANT, so every add has to name one. Single-variant
 // listings pick it implicitly; multi-variant ones ask, via the modal below.
@@ -488,11 +506,19 @@ async function confirmarAvaliacao() {
       :autoplay="false"
       class="produto-carousel carousel-fit"
     >
+      <!-- Toque nos slides por eventos de ponteiro, NÃO por `click`: o
+           n-carousel captura o click e o engole enquanto acha que está "em
+           transição" — e, no celular, quando o dedo arrasta o slide até o
+           fim, a animação final não roda, o `transitionend` nunca chega e
+           esse estado fica preso para sempre (naive-ui 2.44, Carousel.mjs,
+           translateTo/onCarouselItemClick). Resultado: "clico várias vezes
+           em Ver plantio e não funciona". pointerup passa ao largo disso. -->
       <div
         v-for="img in produto.imagens"
         :key="img.id"
         class="produto-carousel-slide carousel-fit-slide"
-        @click="onVerProduto"
+        @pointerdown="toqueInicio"
+        @pointerup="toqueFim($event, onVerProduto)"
       >
         <img :src="img.imagem_url ?? ''" :alt="produto.titulo ?? 'Produto'" />
       </div>
@@ -500,7 +526,8 @@ async function confirmarAvaliacao() {
         v-for="s in provSlides"
         :key="s.kind"
         class="produto-carousel-slide carousel-fit-slide produto-prov-slide"
-        @click="emit('ver-provenancia', { kind: s.kind, id: s.id })"
+        @pointerdown="toqueInicio"
+        @pointerup="toqueFim($event, () => emit('ver-provenancia', { kind: s.kind, id: s.id }))"
       >
         <img v-if="s.imagem_url" :src="s.imagem_url" :alt="s.label" />
         <div v-else class="produto-prov-noimg" />

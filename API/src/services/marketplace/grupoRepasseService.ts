@@ -511,10 +511,14 @@ export class GrupoRepasseService {
     }
 
     /**
-     * A obrigação: grupo com quinhão atrasado não publica anúncio novo até
-     * pagar. Não mexe no que está no ar nem em venda em andamento (o
-     * comprador não paga pelo atraso da gestora); trava só o que o grupo
-     * ganharia de novo enquanto deve a quem já produziu.
+     * A obrigação: grupo com quinhão atrasado não vende até pagar. Desde
+     * 2026-09-16 a trava alcança o grupo inteiro enquanto vendedor — anúncio
+     * novo, aprovação na fila, vitrine e checkout (D48); antes só o anunciar.
+     * Venda em andamento (pedido já feito) não é tocada: o comprador não paga
+     * pelo atraso da gestora. Pagar a parcela vencida destrava na hora.
+     *
+     * Esta é a porta de quem GERE o grupo (anunciar/aprovar): a mensagem diz
+     * quanto e a quem. O comprador recebe outra, sem valores (`emAtraso`).
      */
     static async exigirSemAtraso(grupoId: string): Promise<void> {
         const a = await this.atrasoDoGrupo(grupoId);
@@ -523,8 +527,38 @@ export class GrupoRepasseService {
         throw new ValidationError(
             `Este grupo tem repasse atrasado há ${a.dias} dias: R$ ${a.total_atrasado.toFixed(2).replace('.', ',')} `
             + `para ${n} pessoa${n > 1 ? 's' : ''} do grupo (R$ ${a.total.toFixed(2).replace('.', ',')} devidos no total). `
-            + 'Pague em Repasses do grupo para voltar a anunciar. Os anúncios no ar continuam.',
+            + 'Pague em Repasses do grupo para voltar a vender — até lá os anúncios do grupo ficam suspensos.',
         );
+    }
+
+    /** Um grupo só: a mesma conta de `exigirSemAtraso`, como pergunta. */
+    static async emAtraso(grupoId: string): Promise<boolean> {
+        return (await this.atrasoDoGrupo(grupoId)).atrasado;
+    }
+
+    /**
+     * Quais destes grupos estão em atraso — para a vitrine, que lista muitos
+     * grupos por página. Pré-filtro barato (um groupBy em compra: alguma
+     * venda paga, entregue e liberada há mais de ATRASO_DIAS) e a conta
+     * completa só nos candidatos; grupo sem candidato nunca está em atraso.
+     */
+    static async gruposEmAtraso(grupoIds: Array<string | null | undefined>): Promise<Set<string>> {
+        const ids = [...new Set(grupoIds.filter((x): x is string => !!x))];
+        if (ids.length === 0) return new Set();
+        const candidatos = await prisma.compra.groupBy({
+            by: ['grupo_vendedor_id'],
+            where: {
+                grupo_vendedor_id: { in: ids },
+                status: 'entregue',
+                liberacao_prevista: { not: null, lte: new Date(Date.now() - ATRASO_DIAS * 24 * 3600_000) },
+                pagamento: { pix_status: 'paid' },
+            },
+        });
+        const out = new Set<string>();
+        await Promise.all(candidatos.map(async (c) => {
+            if (c.grupo_vendedor_id && (await this.atrasoDoGrupo(c.grupo_vendedor_id)).atrasado) out.add(c.grupo_vendedor_id);
+        }));
+        return out;
     }
 
     /** Grupos com atraso — a fila da moderação. */
@@ -612,7 +646,7 @@ export class GrupoRepasseService {
                     tipo: 'repasse_atrasado',
                     titulo: 'Repasse atrasado — o grupo precisa pagar',
                     corpo: `${nome} deve ${valor} a ${quem} há ${a.dias} dias (mais de ${ATRASO_DIAS})${noTotal}. `
-                        + 'Enquanto não pagar, o grupo não publica anúncio novo. Pague em Repasses do grupo — quem recebeu confirma por lá.',
+                        + 'Enquanto não pagar, o grupo não publica anúncio novo e os anúncios no ar ficam suspensos (fora da feirinha, sem compra). Pague em Repasses do grupo — quem recebeu confirma por lá.',
                     refTipo: 'grupo', refId: grupoId, grupoId,
                 });
             }

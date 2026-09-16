@@ -68,7 +68,7 @@
       </n-tabs>
     </Teleport>
 
-    <div class="container">
+    <div class="container seller-identidade">
       <div ref="headerRef" class="seller-header">
         <!--
           Vendor's on-display avatar (from `/auth/profile/avatar`). Rendered
@@ -173,6 +173,14 @@
           <span class="seller-contato-texto">{{ textoEndereco(e) }}</span>
         </div>
       </div>
+
+      <!-- Boca a boca: manda o link da vitrine no WhatsApp (com prévia de
+           foto e nome — ver /previa/u/:slug na API). Última linha do bloco
+           de identidade, à direita, antes do respiro para os produtos.
+           Perfil privado não tem o que compartilhar. -->
+      <div v-if="!perfilPrivado" class="seller-acoes">
+        <BotaoCompartilhar titulo="Compartilhar esta vitrine" @click="compartilhar" />
+      </div>
     </div>
 
     <div class="container">
@@ -229,9 +237,11 @@ import { useAuthStore } from '../stores/AuthStore'
 import { APP_TOP_RESIZED, appTopHeight } from '../utils/appTop'
 import { useChatStore } from '../stores/ChatStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import ChatModal from '../components/ChatModal.vue'
 import API_BASE from '../environment/environment'
 import { formatarTelefone, linkWhatsapp, linkSocial } from '../utils/contatoFormat'
+import { compartilharLink } from '../utils/compartilhar'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
@@ -384,6 +394,22 @@ const avatarUrl = computed<string | null>(() => {
   return perfil.value?.avatar_url ?? vendedor.value?.avatar_url ?? null
 })
 const LOCK_PATH = 'M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z'
+/** Link da vitrine + uma linha de texto ("Vitrine de Dona Maria na Feirinha Top:"). */
+async function compartilhar() {
+  // Dona de perfil privado: o link chegaria "cego" (prévia só com o @, sem
+  // foto nem nome; a página mostra um cadeado a quem não está logado).
+  // Avisa onde ligar a vitrine em vez de mandar um link que não vende.
+  if (isOwner.value && perfilPublico.value === false) {
+    message.warning('Seu perfil está privado: quem abrir o link vê só o @, sem foto nem nome. Para compartilhar a vitrine, ligue "Perfil público" em Editar perfil.', { duration: 8000 })
+    return
+  }
+  const url = window.location.origin + window.location.pathname
+  const quem = nome.value && nome.value !== 'Perfil Privado' ? nome.value : `@${slug.value}`
+  const r = await compartilharLink({ titulo: quem, texto: `Vitrine de ${quem} na Feirinha Top:`, url })
+  if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
+  else if (r === 'falhou') message.info(url, { duration: 10000 })
+}
+
 const initials = computed(() => {
   const name = nome.value ?? ''
   if (!name) return '?'
@@ -631,6 +657,18 @@ $tablet: 640px
   // offset EspecieProfile's h1 lands at via `padding: 20px` + the h1's
   // own `margin-top: 0.5rem`.
   padding: 8px 4px 16px
+
+// Botão de compartilhar encostado à direita da faixa de identidade.
+// Linha do "Compartilhar": fim do bloco de identidade, encostada à direita.
+.seller-acoes
+  display: flex
+  justify-content: flex-end
+  padding: 0 4px
+  margin-top: 8px
+
+// 50px entre a descrição/contatos e a prateleira de produtos.
+.seller-identidade
+  padding-bottom: 50px
 
 .seller-nome
   font-size: 1.1rem

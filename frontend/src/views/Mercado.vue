@@ -5979,6 +5979,7 @@ const HISTORICO_LABELS: Record<string, string> = {
   variante_removida: 'Variante removida',
   variante_alterada: 'Variante editada',
   estoque_adicionado: 'Estoque adicionado',
+  estoque_removido: 'Estoque removido',
   foto_adicionada: 'Foto adicionada',
   foto_removida: 'Foto removida',
   capa_alterada: 'Foto de capa alterada',

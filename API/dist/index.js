@@ -65,6 +65,7 @@ const produtoArtesanal_controllers_1 = require("./controllers/produtoArtesanal.c
 const especie_controllers_1 = require("./controllers/especie.controllers");
 const geo_controllers_1 = require("./controllers/geo.controllers");
 const marketplace_controllers_1 = require("./controllers/marketplace.controllers");
+const previaLink_controllers_1 = require("./controllers/previaLink.controllers");
 const plantaVisibilityProposal_controllers_1 = require("./controllers/plantaVisibilityProposal.controllers");
 const atividade_controllers_1 = require("./controllers/atividade.controllers");
 const gasto_controllers_1 = require("./controllers/gasto.controllers");
@@ -968,6 +969,17 @@ taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validatePar
 taskRouter.get('/grupos/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, grupo_controllers_1.getGrupoPublicoBySlug);
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, usuarios_controllers_1.setMeuPerfilPublico);
+// Prévia de link (Open Graph) para robôs do WhatsApp/Telegram/Facebook. O
+// proxy na frente do app (plugin do Vite na dev, Caddy no VPS) reescreve
+// /produto/X, /u/X e /g/X para cá quando o User-Agent é de robô. Mesmo
+// portão público das páginas: nada além do que um visitante deslogado vê.
+// Ver previaLink.controllers.ts e docs/EXPLICADOR_GERAL_DO_SISTEMA.md.
+taskRouter.get('/previa/produto/:produtoId', (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), threatDetection_1.monitorThreats, previaLink_controllers_1.previaProduto);
+taskRouter.get('/previa/u/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, previaLink_controllers_1.previaUsuario);
+taskRouter.get('/previa/g/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, previaLink_controllers_1.previaGrupo);
+// A foto da prévia com a logo no canto (og:image). Qualquer User-Agent: é o
+// WhatsApp baixando a imagem, não o robô lendo HTML.
+taskRouter.get('/previa/imagem/:tipo/:chave', threatDetection_1.monitorThreats, previaLink_controllers_1.previaImagem);
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
 // (FE-09: a aba de visão geral saiu; overview/risk-users/timelines/revoked-sessions
 //  e afins foram removidos junto — sem consumidor, sem rota.)

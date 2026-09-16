@@ -734,6 +734,9 @@ export class ProdutoVendaService {
         });
         if (!produto || produto.grupo_vendedor_id !== grupoId) throw new NotFoundError('Anúncio');
         if (produto.aprovado_em) throw new ValidationError('Este anúncio já foi aprovado');
+        // D48: aprovar é o que põe o anúncio à venda — passa pela mesma trava
+        // do anunciar. Sem isso, editar + re-aprovar contornava o atraso.
+        await GrupoRepasseService.exigirSemAtraso(grupoId);
         await prisma.$transaction(async (tx) => {
             await tx.produtoVenda.update({
                 where: { id: produtoId },
@@ -1063,7 +1066,11 @@ export class ProdutoVendaService {
         );
         const agora = horaAtualBrasil();
         const hoje = diaAtualBrasil();
+        // D48: grupo com repasse atrasado sai da vitrine inteiro (o checkout
+        // recusa também — isto evita o comprador só descobrir na hora de pagar).
+        const gruposAtrasados = await GrupoRepasseService.gruposEmAtraso(rowsAll.map((r) => r.grupo_vendedor_id));
         const rows = rowsAll.filter((r) => {
+            if (r.grupo_vendedor_id && gruposAtrasados.has(r.grupo_vendedor_id)) return false;
             const janela = r.grupo_vendedor_id
                 ? janelas.grupos.get(r.grupo_vendedor_id)
                 : (r.usuario_vendedor_id ? janelas.usuarios.get(r.usuario_vendedor_id) : null);
@@ -1447,9 +1454,16 @@ export class ProdutoVendaService {
                     // Update existing variant — verify it belongs to this listing.
                     const found = await tx.produtoUnidadeTipo.findFirst({
                         where: { id: v.id, produto_id: id, deleted_at: null },
-                        select: { id: true },
+                        select: { id: true, rotulo: true },
                     });
                     if (!found) throw new NotFoundError('Variante');
+                    // Toda mudança de estoque vira evento gravado (2026-09-16):
+                    // a redução não deixava rastro nenhum, e a reposição só
+                    // aparecia por dedução das unidades criadas.
+                    const estoqueEvento = (delta: number) => this.registrarEvento(
+                        tx, id, delta > 0 ? 'estoque_adicionado' : 'estoque_removido', userId,
+                        `${found.rotulo ? `${found.rotulo} ` : ''}${delta > 0 ? '+' : '-'}${Math.abs(delta)}`,
+                    );
                     const patchT: Record<string, unknown> = {};
                     if (v.quantidade_por_unidade != null) patchT.quantidade_por_unidade = v.quantidade_por_unidade;
                     if (v.rotulo !== undefined) patchT.rotulo = v.rotulo;
@@ -1475,6 +1489,7 @@ export class ProdutoVendaService {
                                 created_by: userId,
                             })),
                         });
+                        await estoqueEvento(v.quantidade_inicial);
                     }
                     // Absolute stock set: reconcile the count of *available* units to
                     // the requested target — mint the shortfall, or delete surplus
@@ -1500,6 +1515,7 @@ export class ProdutoVendaService {
                             });
                             await tx.produtoUnidade.deleteMany({ where: { id: { in: surplus.map((u) => u.id) } } });
                         }
+                        if (target !== current) await estoqueEvento(target - current);
                     }
                 } else {
                     // Create new variant.
@@ -1543,15 +1559,18 @@ export class ProdutoVendaService {
         if (!Number.isInteger(n) || n < 1) throw new ValidationError('Quantidade inválida');
         const tipo = await prisma.produtoUnidadeTipo.findFirst({
             where: { id: tipoId, produto_id: produtoId, deleted_at: null },
-            select: { id: true },
+            select: { id: true, rotulo: true },
         });
         if (!tipo) throw new NotFoundError('Variante');
-        await prisma.produtoUnidade.createMany({
-            data: Array.from({ length: n }, () => ({
-                produto_unidade_tipo_id: tipo.id,
-                status: 'disponivel',
-                created_by: userId,
-            })),
+        await prisma.$transaction(async (tx) => {
+            await tx.produtoUnidade.createMany({
+                data: Array.from({ length: n }, () => ({
+                    produto_unidade_tipo_id: tipo.id,
+                    status: 'disponivel',
+                    created_by: userId,
+                })),
+            });
+            await this.registrarEvento(tx, produtoId, 'estoque_adicionado', userId, `${tipo.rotulo ? `${tipo.rotulo} ` : ''}+${n}`);
         });
         const disponivel = await prisma.produtoUnidade.count({
             where: { produto_unidade_tipo_id: tipo.id, status: 'disponivel' },
@@ -1586,6 +1605,10 @@ export class ProdutoVendaService {
                  RETURNING pu.id`,
                 tipoId, n,
             );
+            if (picked.length > 0) {
+                const tipo = await tx.produtoUnidadeTipo.findUnique({ where: { id: tipoId }, select: { rotulo: true } });
+                await this.registrarEvento(tx, produtoId, 'estoque_removido', userId, `${tipo?.rotulo ? `${tipo.rotulo} ` : ''}-${picked.length}`);
+            }
             return picked.length;
         });
         return { tipo_id: tipoId, retirados: updated };

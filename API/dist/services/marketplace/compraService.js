@@ -18,6 +18,7 @@ const notificacaoService_1 = require("./notificacaoService");
 const plataformaComissaoService_1 = require("./plataformaComissaoService");
 const freteService_1 = require("./freteService");
 const grupoAuthService_1 = require("../grupo/grupoAuthService");
+const grupoRepasseService_1 = require("./grupoRepasseService");
 const spacesService_1 = require("../infra/spacesService");
 const imageService_1 = require("../content/imageService");
 // ── About this service ──────────────────────────────────────────────────────
@@ -671,6 +672,12 @@ class CompraService {
         if (tipo.produto.grupo_vendedor_id && !tipo.produto.aprovado_em) {
             throw new errorHandler_1.ValidationError('Este anúncio aguarda a aprovação do grupo e não está à venda no momento');
         }
+        // D48: grupo com repasse atrasado não vende. A vitrine já o esconde;
+        // aqui é o link direto / carrinho antigo. Sem valores: a dívida do
+        // grupo é assunto de quem gere o grupo, não do comprador.
+        if (tipo.produto.grupo_vendedor_id && (await grupoRepasseService_1.GrupoRepasseService.emAtraso(tipo.produto.grupo_vendedor_id))) {
+            throw new errorHandler_1.ValidationError('Este anúncio está suspenso no momento: o grupo vendedor tem repasses pendentes com quem produziu');
+        }
         if (tipo.produto.usuario_vendedor_id === userId) {
             throw new errorHandler_1.ValidationError('Você não pode comprar seu próprio produto');
         }
@@ -1115,6 +1122,11 @@ class CompraService {
             if (t.produto.grupo_vendedor_id && !t.produto.aprovado_em) {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new errorHandler_1.ValidationError(`“${titulo}” aguarda a aprovação do grupo e não está à venda no momento`);
+            }
+            // D48: mesma trava da compra avulsa — grupo em atraso não vende.
+            if (t.produto.grupo_vendedor_id && (await grupoRepasseService_1.GrupoRepasseService.emAtraso(t.produto.grupo_vendedor_id))) {
+                const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
+                throw new errorHandler_1.ValidationError(`“${titulo}” está suspenso no momento: o grupo vendedor tem repasses pendentes com quem produziu`);
             }
             if (t.produto.usuario_vendedor_id === userId) {
                 throw new errorHandler_1.ValidationError('Você não pode comprar seu próprio produto');

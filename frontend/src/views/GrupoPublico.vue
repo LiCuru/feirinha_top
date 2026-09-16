@@ -58,6 +58,12 @@
         :redes-sociais="sociaisPublicas"
         :enderecos="enderecosPublicos"
       />
+      <!-- Boca a boca: a gestora manda o link da vitrine do grupo no
+           WhatsApp (prévia com logo e nome vem de /previa/g/:slug). Abaixo
+           da descrição e dos contatos, à direita — igual à vitrine da pessoa. -->
+      <div class="grupo-acoes">
+        <BotaoCompartilhar titulo="Compartilhar a vitrine do grupo" @click="compartilhar" />
+      </div>
 
       <div v-if="aba === 'produtos'" class="grupo-secao">
         <h2 class="grupo-subtitulo">Anúncios do grupo</h2>
@@ -146,7 +152,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NEmpty, NSpin, NTabs, NTabPane, NIcon } from 'naive-ui'
+import { NEmpty, NSpin, NTabs, NTabPane, NIcon, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import API_BASE from '../environment/environment'
 import { useAuthStore } from '../stores/AuthStore'
@@ -154,6 +160,8 @@ import { grupoContexto } from '../stores/GrupoContexto'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
+import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
+import { compartilharLink } from '../utils/compartilhar'
 
 interface EnderecoPublico {
   logradouro?: string | null
@@ -214,6 +222,15 @@ function verMembro(m: MembroPublico) {
 // deslogado só vê os que optaram pela vitrine pública. `perfil_publico` vem
 // como true por padrão do banco, então grupo antigo continua aberto.
 const podeVer = computed(() => authStore.isAuthenticated || grupo.value?.perfil_publico === true)
+const message = useMessage()
+
+/** Link da vitrine do grupo + uma linha de texto para ir junto no WhatsApp. */
+async function compartilhar() {
+  const url = window.location.origin + window.location.pathname
+  const r = await compartilharLink({ titulo: nome.value, texto: `Anúncios de ${nome.value} na Feirinha Top:`, url })
+  if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
+  else if (r === 'falhou') message.info(url, { duration: 10000 })
+}
 
 // ── Public contacts → the header's read-only rows ──
 const whatsappsPublicos = computed(() =>
@@ -307,6 +324,13 @@ $tablet: 640px
   font-weight: bold
   font-size: 1.3rem
   margin: 8px 0 0
+
+// Linha do "Compartilhar": abaixo da descrição/contatos, encostada à direita.
+.grupo-acoes
+  display: flex
+  justify-content: flex-end
+  padding: 0 4px
+  margin-top: 8px
 
 .grupo-secao
   margin-top: 28px

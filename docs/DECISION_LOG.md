@@ -588,3 +588,21 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   avulso a R$75 são os pontos onde o preço aperta — o piloto mede, o recuo
   declarado (1ª faixa a R$300 / tabela D35) continua valendo. →
   MONETIZACAO.md "Além da assinatura", RENDA_SOFTWARE_LIVRE_E_CARREIRA_2026-09-12.md.
+
+## Boca a boca: link com prévia (acrescentado 2026-09-15)
+
+- **D47 — Compartilhar com prévia; página do anúncio segue exigindo login
+  (2026-09-15).** O canal de venda que combina com o público é o boca a boca
+  com link no WhatsApp da vendedora, não tráfego que "o site traz". Para o
+  link funcionar ele precisa aparecer com foto, título e preço, e o app, por
+  ser SPA, mostrava só "Feirinha Top". Construído: botão "Compartilhar" nas
+  três páginas públicas (anúncio já tinha; vitrine da pessoa e do grupo
+  ganharam), com texto pronto junto do link; rotas `/previa/*` na API com
+  as tags Open Graph, mesmo portão da vitrine pública; proxy que reconhece
+  o robô (plugin do Vite na dev, `@robos` no Caddy do VPS). **Decisão
+  deixada em aberto:** `/produto/:id` continua atrás do login (o roteador
+  guarda o destino e devolve o comprador ao anúncio depois de entrar). Abrir
+  o anúncio a deslogados aumentaria a conversão do link, mas a página carrega
+  compra, endereço e conversa; é mudança de produto a decidir com o grupo,
+  não efeito colateral desta. → EXPLICADOR 7.1, previaLink.test.ts.
+

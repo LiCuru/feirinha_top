@@ -13,6 +13,7 @@ import { NotificacaoService } from './notificacaoService';
 import { PlataformaComissaoService } from './plataformaComissaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
+import { GrupoRepasseService } from './grupoRepasseService';
 import { SpacesService } from '../infra/spacesService';
 import { ImageService } from '../content/imageService';
 
@@ -720,6 +721,12 @@ export class CompraService {
         if (tipo.produto.grupo_vendedor_id && !tipo.produto.aprovado_em) {
             throw new ValidationError('Este anúncio aguarda a aprovação do grupo e não está à venda no momento');
         }
+        // D48: grupo com repasse atrasado não vende. A vitrine já o esconde;
+        // aqui é o link direto / carrinho antigo. Sem valores: a dívida do
+        // grupo é assunto de quem gere o grupo, não do comprador.
+        if (tipo.produto.grupo_vendedor_id && (await GrupoRepasseService.emAtraso(tipo.produto.grupo_vendedor_id))) {
+            throw new ValidationError('Este anúncio está suspenso no momento: o grupo vendedor tem repasses pendentes com quem produziu');
+        }
         if (tipo.produto.usuario_vendedor_id === userId) {
             throw new ValidationError('Você não pode comprar seu próprio produto');
         }
@@ -1217,6 +1224,11 @@ export class CompraService {
             if (t.produto.grupo_vendedor_id && !t.produto.aprovado_em) {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new ValidationError(`“${titulo}” aguarda a aprovação do grupo e não está à venda no momento`);
+            }
+            // D48: mesma trava da compra avulsa — grupo em atraso não vende.
+            if (t.produto.grupo_vendedor_id && (await GrupoRepasseService.emAtraso(t.produto.grupo_vendedor_id))) {
+                const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
+                throw new ValidationError(`“${titulo}” está suspenso no momento: o grupo vendedor tem repasses pendentes com quem produziu`);
             }
             if (t.produto.usuario_vendedor_id === userId) {
                 throw new ValidationError('Você não pode comprar seu próprio produto');

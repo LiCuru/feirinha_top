@@ -201,7 +201,7 @@ Documentos: `API/docs/ZARC_PLANTING_RISK.md` (atualizado), `API/docs/ZARC_IMPORT
 
 ### 7.1 Anunciar
 
-Um anúncio (`produto_venda`) tem título, descrição e preço versionados, variantes por unidade (kg, maço, unidade…) com estoque, fotos, marcação de perecível e de "pode ir pelos Correios", e uma proveniência opcional: as atividades de onde veio. Para publicar, o vendedor atravessa **gates em ordem**: ser vendedor aprovado pela moderação (e, se vende pelo grupo, o grupo ter autorização de venda), ter respondido o cadastro fiscal, ter assinatura ativa (só quando a cobrança estiver ligada) e, no caso do grupo, não ter repasse atrasado. Um anúncio de grupo ainda passa por uma **fila de aprovação interna** (grant `aprovar`) antes de ir à prateleira.
+Um anúncio (`produto_venda`) tem título, descrição e preço versionados, variantes por unidade (kg, maço, unidade…) com estoque, fotos, marcação de perecível e de "pode ir pelos Correios", e uma proveniência opcional: as atividades de onde veio. Para publicar, o vendedor atravessa **gates em ordem**: ser vendedor aprovado pela moderação (e, se vende pelo grupo, o grupo ter autorização de venda), ter respondido o cadastro fiscal, ter assinatura ativa (só quando a cobrança estiver ligada) e, no caso do grupo, não ter repasse atrasado. Um anúncio de grupo ainda passa por uma **fila de aprovação interna** (grant `aprovar`) antes de ir à prateleira. O estoque é uma linha por unidade (`produto_unidade`: disponível → reservado → vendido ou devolvido); todo ajuste de estoque, para cima ou para baixo, fica no histórico do anúncio com quem fez (`estoque_adicionado` / `estoque_removido`, desde 2026-09-16).
 
 Um anúncio pode ser **pausado** (some da vitrine, continua na lista) ou **excluído** (sai da vitrine e das filas, mas a linha fica: há uma lixeira "Anúncios excluídos" com "Recuperar", e o anúncio recuperado volta pausado). Tudo o que muda num anúncio vira um evento no seu histórico.
 
@@ -235,7 +235,7 @@ Um grupo com CNPJ também pode **comprar em nome próprio** (grant `compras`), o
 
 Numa venda do grupo, o dinheiro cai na conta do grupo, mas cada item tem um responsável. O sistema calcula o **quinhão** de cada pessoa a partir do responsável do anúncio e congela isso no pedido. Quando a janela do CDC vence, o quinhão vira **pendência** de repasse. A gestora paga em **lote** (um Pix para o total acumulado de cada pessoa, com QR arquivado), anexa o comprovante, e **a pessoa favorecida confirma** ou rejeita. Pessoa sem conta não confirma: vale o comprovante. A tela "Repasses por pessoa" separa vendido, quinhão, confirmado, aguardando confirmação e pendente.
 
-Há um lembrete toda sexta-feira e, desde 2026-09-07, um **alerta de atraso**: quinhão liberado há mais de 30 dias sem repasse notifica a moderação e as gestoras, e **trava anúncio novo do grupo** até que a parcela vencida seja paga. Anúncios no ar e vendas em andamento seguem.
+Há um lembrete toda sexta-feira e, desde 2026-09-07, um **alerta de atraso**: quinhão liberado há mais de 30 dias sem repasse notifica a moderação e as gestoras e **suspende o grupo como vendedor** até que a parcela vencida seja paga (D48, 2026-09-16; antes só travava anúncio novo): anunciar e aprovar recusam com a mensagem que diz quanto e a quem, a vitrine esconde os anúncios do grupo e o checkout recusa com uma mensagem ao comprador sem valores. Pedidos já feitos seguem o fluxo normal.
 
 ### 7.7 Assinatura
 

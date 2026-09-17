@@ -30,9 +30,12 @@ A vitrine mostra só as `disponivel`. O que é **específico de grupo**:
 3. **Toda edição**, inclusive só o estoque, derruba o endosso: o anúncio volta
    para "Aguardando aprovação" e sai da vitrine até alguém com `aprovar`
    aprovar de novo.
-4. Repasse atrasado (> 30 dias) trava **anunciar de novo**, mas o que já está
-   no ar continua vendendo e ajustável. Isso é o comportamento atual — o passo
-   6 é para você decidir se é o desejado.
+4. Repasse atrasado (> 30 dias) **suspende o grupo como vendedor** (D48,
+   2026-09-16): anunciar e aprovar travam, os anúncios somem da feirinha e o
+   checkout recusa. Pedido já feito segue; editar o estoque segue (mas a
+   re-aprovação trava).
+5. Todo ajuste de estoque, para cima ou para baixo, fica no *Histórico* do
+   anúncio como "Estoque adicionado +N" / "Estoque removido -N", com quem fez.
 
 ---
 
@@ -95,7 +98,9 @@ específico, troque o filtro por `WHERE p.id = '<uuid do anúncio>'`.)
 
 1. **Maria**, com a lente: Mercado → *Anunciar* → título "Farinha de teste",
    1 variante (unidade, R$ 10), **Estoque 5**. Salvar.
-2. Ainda como Maria: em *Aguardando aprovação* → **Aprovar**.
+2. Ainda como Maria: em *Aguardando aprovação* o card traz a ficha do anúncio
+   (Estoque 5, Perecível Não, Correios Não; com Correios marcado aparecem
+   peso e embalagem, e "não informado" em laranja se faltarem) → **Aprovar**.
 3. **Pedro** (sem lente): na feirinha o card mostra **5 disponíveis**.
 4. **Gustavo**, com a lente: *Nossos Anúncios* → o card diz "5 em estoque" →
    **Editar** → campo **Estoque** → 8 → salvar.
@@ -108,10 +113,9 @@ Esperado:
 - [ ] Banco: `disponivel = 8`.
 - [ ] Aparecida (ou Maria) aprova de novo → Pedro vê **8 disponíveis**.
 
-Observação a anotar: reduzir o estoque (8 → 2) **não deixa rastro no
-histórico** (só reposição vira "Estoque adicionado", e mesmo assim só se
-passou mais de 1 minuto do cadastro). Se isso incomodar, é uma pendência de
-auditoria, não um bug de estoque.
+- [ ] *Histórico* também tem "Estoque adicionado +3" com o nome de Gustavo.
+      Reduza para 2 e confira "Estoque removido -6"; salve de novo com 2 e
+      confira que **não** aparece linha nova (ajuste sem mudança não grava).
 
 ## Passo 2 — Quem só olha (e quem está fora) não mexe
 
@@ -190,7 +194,7 @@ Esperado:
       voltou fisicamente, a gestora repõe pelo Editar → Estoque.
 - [ ] Pedro recebeu o sino "pedido reembolsado".
 
-## Passo 6 — Repasse atrasado: trava anunciar, não o que já está no ar
+## Passo 6 — Repasse atrasado: o grupo sai da venda até pagar
 
 Este passo exige um quinhão liberado há mais de 30 dias sem repasse. Duas
 formas de chegar lá:
@@ -200,24 +204,38 @@ formas de chegar lá:
   "atrasado há N dias".
 - **Ou pule** e confie no teste automatizado (caso 6), que simula o atraso.
 
+Antes de pôr o grupo em atraso: **Pedro** compra 1 de "Farinha de teste" e
+não paga (pedido pendente que vai atravessar a suspensão).
+
 Com o grupo em atraso:
 
-1. **Gustavo**, lente: *Anunciar* um anúncio novo.
-2. **Pedro**: compra 1 de "Farinha de teste".
-3. **Gustavo**: Editar "Farinha de teste" → Estoque 20 → salvar. Aparecida aprova.
-4. **Lia**: compra 1.
+1. **Pedro** (sem lente): recarrega a feirinha e a vitrine pública da
+   Associação (`/g/<slug>`).
+2. **Lia**: abre "Farinha de teste" por link direto (ou pelo carrinho, se já
+   estava lá) e tenta fechar o pedido.
+3. **Gustavo**, lente: *Anunciar* um anúncio novo.
+4. **Gustavo**: Editar "Farinha de teste" → Estoque 20 → salvar. **Aparecida**
+   tenta aprovar.
+5. **Gustavo**: *Vendas feitas* → pedido pendente de Pedro → *Confirmar
+   pagamento recebido*.
+6. Pague o atraso em *Grupo → Repasses* (ou desfaça o recuo de
+   `liberacao_prevista`). Aparecida aprova. Lia compra 1.
 
-Esperado (comportamento **atual**, para você julgar):
-- [ ] Passo 1: bloqueado — "atrasado há N dias: R$ X para Y pessoas do grupo".
-- [ ] Passo 2: compra **passa**. Banco: reservado +1.
-- [ ] Passo 3: ajuste **passa**; re-aprovação **passa** (a trava não está no aprovar).
-- [ ] Passo 4: compra **passa**.
-
-Pergunta a decidir depois do teste: com repasse atrasado, o grupo deve
-continuar vendendo o que já está no ar? Hoje a regra (D-2026-09-07) é
-"não anuncia até pagar"; ela não alcança checkout, ajuste nem re-aprovação.
-Se a resposta for "não deve vender", a mudança é uma linha no checkout e
-outra no `aprovar`, e o caso 6 do teste automatizado passa a esperar erro.
+Esperado:
+- [ ] Passo 1: **nenhum** anúncio da Associação aparece, nem na feirinha nem
+      na vitrine pública.
+- [ ] Passo 2: "está suspenso no momento: o grupo vendedor tem repasses
+      pendentes com quem produziu" — **sem valor nenhum** na mensagem. Banco:
+      nada reservado a mais.
+- [ ] Passo 3: bloqueado — "atrasado há N dias: R$ X para Y pessoas do grupo
+      … os anúncios do grupo ficam suspensos".
+- [ ] Passo 4: o ajuste **salva** (banco `disponivel = 20`, anúncio na fila);
+      a aprovação é **recusada** com a mesma mensagem do passo 3; o anúncio
+      continua em *Aguardando aprovação*.
+- [ ] Passo 5: **passa** — pedido já feito não é tocado; unidade vira `vendido`.
+- [ ] Passo 6: aprovação passa, anúncio volta à feirinha, compra de Lia passa.
+- [ ] Sino da gestora: o alerta de atraso diz que "os anúncios no ar ficam
+      suspensos".
 
 ---
 

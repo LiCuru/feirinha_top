@@ -79,6 +79,10 @@ const props = withDefaults(defineProps<{
   showAvaliar?: boolean
   showReviews?: boolean
   showStepper?: boolean
+  // Linha "N disponíveis / esgotado" logo abaixo do preço. Ligada por padrão
+  // (feirinha, vitrines públicas, detalhe); desligada onde o card já traz o
+  // estoque de outro jeito (Nossos anúncios, fila de aprovação).
+  showEstoque?: boolean
   // When false the title + carousel stop emitting `ver-produto` (e.g. on the
   // detail page itself, where there's nowhere further to navigate).
   clickable?: boolean
@@ -96,6 +100,7 @@ const props = withDefaults(defineProps<{
   showAvaliar: true,
   showReviews: true,
   showStepper: true,
+  showEstoque: true,
   clickable: true,
   initialSlide: 0,
 })
@@ -562,6 +567,17 @@ async function confirmarAvaliacao() {
           {{ formatBRL(produto.preco) }}<span class="produto-unidade"> / {{ unidadeLabel }}</span>
         </template>
       </div>
+      <!--
+        Quanto ainda tem. O stepper já limitava pelo estoque, mas em silêncio:
+        o comprador só descobria o teto quando o "+" parava de responder.
+        Com várias opções o número é a soma; o detalhe por opção fica no
+        seletor de variantes.
+      -->
+      <div v-if="showEstoque" class="produto-estoque" :class="{ 'produto-estoque-esgotado': produto.quantidade_disponivel < 1 }" data-test="produto-estoque">
+        <template v-if="produto.quantidade_disponivel < 1">esgotado</template>
+        <template v-else-if="variantesCount > 1">{{ produto.quantidade_disponivel }} disponíveis no total</template>
+        <template v-else>{{ produto.quantidade_disponivel }} {{ produto.quantidade_disponivel === 1 ? 'disponível' : 'disponíveis' }}</template>
+      </div>
 
       <!--
         Como o produto chega ao comprador. Correios só aparece quando o
@@ -992,6 +1008,14 @@ async function confirmarAvaliacao() {
   color: #36ad6a
   font-weight: 700
   margin-top: 2px
+
+.produto-estoque
+  font-size: 0.78rem
+  color: rgba(255, 255, 255, 0.6)
+  margin-top: 1px
+
+.produto-estoque-esgotado
+  color: #f0a020
 
 // Multi-variant stepper: the real control underneath, with a transparent hit
 // target on top so any tap routes to the picker.

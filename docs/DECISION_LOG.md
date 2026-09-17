@@ -1,7 +1,7 @@
 # Registro de decisões — feirinha top
 
 Decisões-chave consolidadas das conversas de planejamento de **2026-07-08 →
-2026-07-13**, com acréscimos datados depois (até **2026-09-14**). Cada uma é
+2026-07-13**, com acréscimos datados depois (até **2026-09-17**). Cada uma é
 dita uma vez, com a razão em uma linha e um ponteiro para o documento que tem o
 detalhe. "Decidido" salvo quando marcado **[advogado]** / **[contador]**
 (precisa de confirmação profissional) ou **[superada]**.
@@ -606,3 +606,46 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   compra, endereço e conversa; é mudança de produto a decidir com o grupo,
   não efeito colateral desta. → EXPLICADOR 7.1, previaLink.test.ts.
 
+## Estoque de grupo: rastro e trava do atraso (acrescentado 2026-09-16)
+
+- **D48 — Repasse atrasado suspende o grupo como vendedor; todo ajuste de
+  estoque deixa rastro (2026-09-16).** Ao escrever a suíte de estoque do
+  grupo (`estoqueGrupo.test.ts`, 6 casos) apareceram dois buracos. (1) A
+  trava de 2026-09-07 era só do anunciar: com quinhão vencido há mais de 30
+  dias, o grupo continuava vendendo o que estava no ar e podia editar +
+  re-aprovar para "renovar" o anúncio sem pagar ninguém. Agora a trava é do
+  grupo inteiro enquanto vendedor: anunciar e aprovar recusam (mensagem com
+  valor e favorecidos, para quem gere), a vitrine esconde e o checkout recusa
+  (mensagem ao comprador sem valores — a dívida do grupo não é assunto dele).
+  Pedido já feito segue; editar segue (a edição derruba o endosso e é a
+  re-aprovação que trava). Por quê: a obrigação com quem já produziu vale
+  mais que a venda seguinte, e "os anúncios no ar continuam" era uma porta
+  larga demais. (2) Reduzir estoque não deixava rastro nenhum no histórico
+  (só a reposição, por dedução das unidades criadas, e só depois de 1
+  minuto). Agora todo ajuste — absoluto, reposição, retirada — grava
+  `estoque_adicionado` / `estoque_removido` com o delta, o rótulo da variante
+  e quem fez. → PERMISSOES_DE_GRUPO.md (Repasses), EXPLICADOR 7,
+  TESTE_MANUAL_ESTOQUE_DE_GRUPO.md.
+
+## Cobrança: mês de teste do avulso (acrescentado 2026-09-17)
+
+- **D49 — Vendedor avulso ganha um mês de teste; o relógio começa no
+  primeiro anúncio publicado (2026-09-17).** Não é plano grátis (o D40 segue:
+  sem faixa gratuita, R$75/mês anunciado desde o primeiro dia) — é teste com
+  prazo, o modelo comum de assinatura e o mesmo espírito do piloto gratuito
+  com preço avisado. Regras: (1) o mês conta a partir do primeiro anúncio
+  publicado, não do cadastro — quem cria conta na entressafra não queima o
+  teste à toa; (2) um teste por CPF, nunca por e-mail — a identidade aprovada
+  (2026-08-23) já resolve isso, então o teste só começa DEPOIS da identidade
+  aprovada; (3) sem cartão e sem cobrança automática — Pix manual como sempre;
+  ao vencer, os anúncios PAUSAM (mecanismo que já existe), nada some;
+  (4) o preço e a data do fim ficam visíveis o tempo todo. Por quê: o freio
+  real ao avulso é o concorrente gratuito (catálogo do WhatsApp Business),
+  e um mês para sentir o app custa R$75 de receita, não um risco novo — o
+  risco de golpe (anunciar, enganar, sumir sem pagar) é o mesmo de hoje e já
+  está atrás da fila de identidade. Mesma conversa, sem virar decisão:
+  identificar o vendedor não é freio (todo marketplace exige), o gargalo é a
+  revisão MANUAL — automatizar a checagem de CPF fica para 2027, junto do
+  CNPJ. Nada a construir agora: cobrança só existe em 2027; quando a
+  `assinatura` (D35/D40) for ligada, o teste entra como estado inicial dela.
+  → MONETIZACAO.md (a atualizar ao ligar a cobrança), D40, D47.

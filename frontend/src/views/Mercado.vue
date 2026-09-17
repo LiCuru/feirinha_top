@@ -542,6 +542,7 @@
               :show-avaliar="false"
               :show-reviews="false"
               :show-stepper="false"
+              :show-estoque="false"
               :show-falar="false"
               @ver-produto="verProduto"
               @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
@@ -700,6 +701,7 @@
               :show-avaliar="false"
               :show-reviews="false"
               :show-stepper="false"
+              :show-estoque="false"
               @ver-produto="verProduto"
               @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
               @go-vendedor="goToVendedor"
@@ -721,24 +723,62 @@
               </template>
               <template #footer>
                 <!--
+                  O que quem aprova precisa ver sem abrir o anúncio: estoque
+                  (por variante quando há mais de uma), perecível (decide o
+                  arrependimento do CDC) e o envio pelos Correios com o peso e
+                  a embalagem que cotam o frete. A API já manda tudo isso.
+                -->
+                <dl class="aprovacao-dados" data-test="aprovacao-dados">
+                  <dt>Estoque</dt>
+                  <dd>
+                    <template v-if="(p.variantes?.length ?? 0) > 1">
+                      <span v-for="v in p.variantes" :key="v.id" class="aprovacao-variante">
+                        {{ v.rotulo || v.unidade || 'variante' }}: <strong>{{ v.disponivel }}</strong>
+                      </span>
+                    </template>
+                    <strong v-else>{{ p.quantidade_disponivel }}</strong>
+                    <span v-if="p.quantidade_disponivel === 0" class="aprovacao-alerta"> (sem estoque: não aparece na feirinha)</span>
+                  </dd>
+                  <dt>Perecível</dt>
+                  <dd>{{ p.perecivel == null ? 'não informado' : (p.perecivel ? 'Sim — sem os 7 dias de arrependimento' : 'Não') }}</dd>
+                  <dt>Correios</dt>
+                  <dd>{{ p.enviavel_correios ? 'Sim' : 'Não' }}</dd>
+                  <template v-if="p.enviavel_correios">
+                    <dt>Peso</dt>
+                    <dd>
+                      <template v-if="p.peso_gramas">{{ p.peso_gramas }} g</template>
+                      <span v-else class="aprovacao-alerta">não informado — o frete não cota sem peso</span>
+                    </dd>
+                    <dt>Embalagem</dt>
+                    <dd>
+                      <template v-if="p.altura_cm && p.largura_cm && p.comprimento_cm">
+                        {{ p.altura_cm }} × {{ p.largura_cm }} × {{ p.comprimento_cm }} cm (alt. × larg. × compr.)
+                      </template>
+                      <span v-else>não informada</span>
+                    </dd>
+                  </template>
+                </dl>
+                <!--
                   Reading the queue only needs `produtos / visualizar`, but
                   stamping it needs `aprovar` — so members who can merely see
                   what is pending get the list without an action the API would
                   refuse. They still see WHAT is waiting, which is the point of
                   making the queue visible to the whole grupo.
                 -->
+                <!-- Reprovar à esquerda, Aprovar à direita: a ação afirmativa
+                     fica no canto onde o polegar espera o "confirmar". -->
                 <div v-if="podeAprovar('produtos')" class="anuncio-acoes anuncio-acoes-aprovacao">
-                  <n-button size="small" type="primary" :loading="aprovandoId === p.id" :disabled="reprovandoId === p.id" @click="confirmarAprovar(p)">
-                    <template #icon>
-                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></n-icon>
-                    </template>
-                    Aprovar Anúncio
-                  </n-button>
                   <n-button size="small" type="error" secondary :loading="reprovandoId === p.id" :disabled="aprovandoId === p.id" @click="confirmarReprovar(p)">
                     <template #icon>
                       <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></n-icon>
                     </template>
                     Reprovar Anúncio
+                  </n-button>
+                  <n-button size="small" type="primary" :loading="aprovandoId === p.id" :disabled="reprovandoId === p.id" @click="confirmarAprovar(p)">
+                    <template #icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></n-icon>
+                    </template>
+                    Aprovar Anúncio
                   </n-button>
                 </div>
                 <div v-else class="anuncio-aguardando">
@@ -1402,27 +1442,43 @@
                     style="margin-bottom: 8px;"
                     :loading="acaoVendaPendente === c.id"
                     :disabled="acaoVendaPendente !== null"
+                    strong
                     @click="pedirConfirmarPagamento(c)"
                   >
-                    ✅ Confirmar pagamento recebido
+                    <template #icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></n-icon>
+                    </template>
+                    Confirmar pagamento recebido
                   </n-button>
                   <!-- "Não confere" (D37): só sobre o comprovante mais recente
-                       ainda não recusado. O pedido continua pendente. -->
+                       ainda não recusado. O pedido continua pendente.
+                       Cores invertidas (fundo vermelho, letra preta) e 35px
+                       de respiro por baixo, para separar da fileira de ações. -->
                   <n-button
                     v-if="c.pix?.comprovante && !c.pix.comprovante.rejeitado_em"
                     size="small"
-                    tertiary
-                    type="error"
+                    color="#d03050"
+                    text-color="#000"
                     block
-                    style="margin-bottom: 8px;"
+                    style="margin-bottom: 35px;"
+                    strong
                     :disabled="acaoVendaPendente !== null"
                     @click="pedirRecusarComprovante(c)"
                   >
-                    ❌ Comprovante não confere
+                    <template #icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></n-icon>
+                    </template>
+                    Comprovante não confere
                   </n-button>
                 </template>
 
                 <div class="pedido-acoes">
+                  <!-- Cancelar pelo vendedor (D37): só enquanto o pedido
+                       aguarda pagamento — depois da baixa o caminho é
+                       Reembolsar. Motivo obrigatório (sem estoque / outro);
+                       com comprovante pendente o natural é "não confere"
+                       primeiro, mas o cancelamento direto continua aberto. -->
+                  <n-button v-if="c.status === 'pending'" size="tiny" color="#d03050" text-color="#000" strong :disabled="acaoVendaPendente !== null" @click="cancelarVenda(c)">Cancelar pedido</n-button>
                   <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="abrirReembolso(c, false)">Reembolsar</n-button>
                   <!--
                     Devolução solicitada (CDC art. 49): o arrependimento é
@@ -1438,7 +1494,18 @@
                       aceite automático em {{ devolucaoAutoAceiteDias }} dia(s) sem resposta
                     </n-tag>
                   </template>
-                  <n-button size="tiny" tertiary @click="conversarPedido(c)">💬 Conversar</n-button>
+                  <!-- Cores invertidas (fundo branco, letra preta), rótulo em
+                       duas linhas, balão maior à esquerda — mesmo balão do
+                       ChatIcon do menu de cima. -->
+                  <n-button size="small" color="#fff" text-color="#000" strong class="btn-conversar-comprador" @click="conversarPedido(c)">
+                    <template #icon>
+                      <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
+                    </template>
+                    <span class="btn-conversar-rotulo">
+                      <span>Conversar com</span>
+                      <span>o comprador</span>
+                    </span>
+                  </n-button>
                 </div>
               </div>
             </div>
@@ -1795,23 +1862,81 @@
           </p>
         </div>
 
-        <div v-if="novoForm.enviavel_correios" class="campo">
-          <label class="campo-label">Peso (obrigatório) e embalagem — por unidade, usados na cotação do frete</label>
-          <n-space>
-            <n-input-number v-model:value="novoForm.peso_gramas" :min="1" :max="30000" placeholder="peso em g" :status="novoForm.peso_gramas ? undefined : 'error'" style="width: 130px;">
+        <!--
+          Peso e medidas da embalagem (por unidade) — é o que a cotação dos
+          Correios usa. Um campo por linha, com rótulo e teclado numérico:
+          na tela do celular os quatro lado a lado viravam caixinhas sem nome.
+        -->
+        <template v-if="novoForm.enviavel_correios">
+          <div class="campo">
+            <label class="campo-label">Peso de uma unidade, em gramas <span style="color:#d03050">*</span></label>
+            <n-input-number
+              v-model:value="novoForm.peso_gramas"
+              :min="1"
+              :max="30000"
+              :precision="0"
+              :parse="parseNumberLoose"
+              :input-props="numericKeypadInput"
+              :status="novoForm.peso_gramas ? undefined : 'error'"
+              placeholder="ex.: 500"
+              style="width: 100%;"
+              @focus="selectOnFocus"
+            >
               <template #suffix>g</template>
             </n-input-number>
-            <n-input-number v-model:value="novoForm.altura_cm" :min="1" :max="150" placeholder="alt." style="width: 100px;">
+            <p class="campo-explicacao" style="margin: 4px 0 0;">
+              Usado na cotação do frete dos Correios. Sem peso o anúncio não sai pelos Correios.
+            </p>
+          </div>
+          <div class="campo">
+            <label class="campo-label">Altura da embalagem, em centímetros</label>
+            <n-input-number
+              v-model:value="novoForm.altura_cm"
+              :min="1"
+              :max="150"
+              :precision="0"
+              :parse="parseNumberLoose"
+              :input-props="numericKeypadInput"
+              placeholder="ex.: 10"
+              style="width: 100%;"
+              @focus="selectOnFocus"
+            >
               <template #suffix>cm</template>
             </n-input-number>
-            <n-input-number v-model:value="novoForm.largura_cm" :min="1" :max="150" placeholder="larg." style="width: 100px;">
+          </div>
+          <div class="campo">
+            <label class="campo-label">Largura da embalagem, em centímetros</label>
+            <n-input-number
+              v-model:value="novoForm.largura_cm"
+              :min="1"
+              :max="150"
+              :precision="0"
+              :parse="parseNumberLoose"
+              :input-props="numericKeypadInput"
+              placeholder="ex.: 15"
+              style="width: 100%;"
+              @focus="selectOnFocus"
+            >
               <template #suffix>cm</template>
             </n-input-number>
-            <n-input-number v-model:value="novoForm.comprimento_cm" :min="1" :max="150" placeholder="compr." style="width: 106px;">
+          </div>
+          <div class="campo">
+            <label class="campo-label">Comprimento da embalagem, em centímetros</label>
+            <n-input-number
+              v-model:value="novoForm.comprimento_cm"
+              :min="1"
+              :max="150"
+              :precision="0"
+              :parse="parseNumberLoose"
+              :input-props="numericKeypadInput"
+              placeholder="ex.: 20"
+              style="width: 100%;"
+              @focus="selectOnFocus"
+            >
               <template #suffix>cm</template>
             </n-input-number>
-          </n-space>
-        </div>
+          </div>
+        </template>
 
         <div v-if="novoForm.semente_crioula && sementesAuthChecked && sementesAuthorized" class="campo compliance-callout">
           <n-checkbox v-model:checked="novoForm.compliance_attested">
@@ -2567,6 +2692,51 @@
       </n-modal>
 
       <!--
+        Confirmar cancelamento de uma venda ainda não paga (Vendas feitas →
+        "Cancelar pedido"). Mesma forma do confirm do comprador; o comprador
+        recebe o motivo na notificação (D37).
+      -->
+      <n-modal
+        v-model:show="vendaCancelOpen"
+        preset="card"
+        title="Cancelar pedido?"
+        style="width: min(92vw, 420px);"
+        size="small"
+        :bordered="false"
+      >
+        <div class="confirm-form">
+          <span class="confirm-hint">
+            O pedido de <strong>{{ vendaToCancel ? (vendaToCancel.comprador_grupo ? (vendaToCancel.comprador_grupo.razao_social ?? vendaToCancel.comprador_grupo.nome) : nomeUser(vendaToCancel.comprador)) : '' }}</strong>
+            no valor de <strong>{{ formatBRL(vendaToCancel?.total ?? null) }}</strong>
+            será cancelado e os itens voltam para o seu estoque.
+            O comprador é avisado com o motivo. Esta ação não pode ser desfeita.
+          </span>
+          <n-radio-group v-model:value="vendaCancelMotivo">
+            <n-space vertical size="small">
+              <n-radio value="sem_estoque">Sem estoque</n-radio>
+              <n-radio value="outro">Outro motivo</n-radio>
+            </n-space>
+          </n-radio-group>
+          <n-input
+            v-if="vendaCancelMotivo === 'outro'"
+            v-model:value="vendaCancelNota"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            maxlength="500"
+            placeholder="Conte ao comprador o motivo"
+          />
+          <div class="confirm-acoes">
+            <n-button size="small" secondary :disabled="cancelandoVenda" @click="vendaToCancel = null">
+              Voltar
+            </n-button>
+            <n-button size="small" type="error" :loading="cancelandoVenda" :disabled="vendaCancelMotivo === 'outro' && !vendaCancelNota.trim()" @click="confirmarCancelamentoVenda">
+              Cancelar pedido
+            </n-button>
+          </div>
+        </div>
+      </n-modal>
+
+      <!--
         Confirmar o hand-off de uma entrega (aba Entregas → "Registrar entrega").
         Marcar entregue dispara o relógio do repasse e notifica o comprador,
         então passa pela mesma confirmação dos outros atos do view.
@@ -3308,6 +3478,14 @@ interface Produto {
   unidade: string | null;
   quantidade_disponivel: number;
   ativo: boolean;
+  // O que a fila de aprovação precisa conferir além de título/preço: os
+  // dados que decidem CDC (perecível) e frete (Correios + peso/embalagem).
+  perecivel?: boolean | null;
+  enviavel_correios?: boolean | null;
+  peso_gramas?: number | null;
+  altura_cm?: number | null;
+  largura_cm?: number | null;
+  comprimento_cm?: number | null;
   vendedor: UserRef | null; imagens: ProdutoImg[]; avaliacao_media: number | null; avaliacao_count: number;
   vendedor_avaliacao_media: number | null; vendedor_avaliacao_count: number;
   // Viewer's own rating, if any. Backend attaches this per request (server
@@ -4812,6 +4990,46 @@ async function confirmarCancelamento() {
     }
   } catch { message.error('Erro de conexão') }
   finally { cancelandoCompra.value = false }
+}
+// ── Cancelar venda não paga (Vendas feitas) ─────────────────────────────────
+// Mesmo POST do comprador; o servidor reconhece o lado vendedor e avisa o
+// comprador com o motivo. Só aparece em 'pending' — pago já é Reembolsar.
+const vendaToCancel = ref<Compra | null>(null)
+const cancelandoVenda = ref(false)
+const vendaCancelMotivo = ref<'sem_estoque' | 'outro'>('sem_estoque')
+const vendaCancelNota = ref('')
+const vendaCancelOpen = computed<boolean>({
+  get: () => vendaToCancel.value !== null,
+  set: (v) => { if (!v) vendaToCancel.value = null },
+})
+useBackButtonClose(vendaCancelOpen)
+
+function cancelarVenda(c: Compra) {
+  if (acaoVendaPendente.value) return
+  vendaToCancel.value = c
+}
+
+async function confirmarCancelamentoVenda() {
+  const c = vendaToCancel.value
+  if (!c || cancelandoVenda.value) return
+  cancelandoVenda.value = true
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/cancelar`, {
+      motivo: vendaCancelMotivo.value,
+      nota: vendaCancelMotivo.value === 'outro' ? vendaCancelNota.value.trim() : null,
+    })
+    if (r.ok) {
+      message.success('Pedido cancelado — estoque liberado')
+      vendaToCancel.value = null
+      vendaCancelMotivo.value = 'sem_estoque'
+      vendaCancelNota.value = ''
+      await irMinhasVendas()
+    } else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível cancelar')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { cancelandoVenda.value = false }
 }
 // ── "Não recebi" confirm modal ─────────────────────────────────────────────
 // The buyer's "Não recebi" button is destructive in tone (the seller gets a
@@ -7586,6 +7804,29 @@ $tablet: 640px
   font-size: 0.8rem
   color: rgba(255, 255, 255, 0.55)
 
+// Fila de aprovação: ficha de dados do anúncio (estoque, perecível, Correios,
+// peso, embalagem) em pares rótulo/valor, uma linha por dado.
+.aprovacao-dados
+  display: grid
+  grid-template-columns: max-content 1fr
+  column-gap: 12px
+  row-gap: 4px
+  margin: 8px 0 0
+  font-size: 0.8rem
+  dt
+    color: rgba(255, 255, 255, 0.55)
+    margin: 0
+  dd
+    margin: 0
+    color: rgba(255, 255, 255, 0.85)
+
+.aprovacao-variante
+  display: inline-block
+  margin-right: 10px
+
+.aprovacao-alerta
+  color: #f0a020
+
 // The three listing-management buttons, spread across the card width.
 .anuncio-acoes
   display: flex
@@ -7594,8 +7835,8 @@ $tablet: 640px
   gap: 8px
   margin-top: 8px
 
-// The approval queue's pair (Aprovar / Reprovar) instead spreads across the
-// footer — two peer decisions, neither the "default" one hugging an edge.
+// The approval queue's pair (Reprovar à esquerda / Aprovar à direita) instead
+// spreads across the footer — two peer decisions, neither hugging an edge.
 // Scoped to a modifier because .anuncio-acoes is also the Pausar/Reativar row
 // on Nossos Anúncios, which keeps its space-between.
 .anuncio-acoes-aprovacao
@@ -8330,6 +8571,19 @@ $tablet: 640px
 // ── Aba Entregas ────────────────────────────────────────────────────────────
 // The "N entregas pendentes" headline — the number the delivery person opens
 // the tab to see, so it gets the only big digit on the page.
+// "Conversar com / o comprador" em Vendas feitas: rótulo em duas linhas
+// alinhado à esquerda, altura livre para caber as duas, balão centralizado
+// na vertical pelo próprio n-button (align-items: center).
+.btn-conversar-comprador
+  height: auto
+  padding: 4px 12px 4px 10px
+  .btn-conversar-rotulo
+    display: flex
+    flex-direction: column
+    align-items: flex-start
+    line-height: 1.2
+    text-align: left
+
 // "Registrar / entrega ✓" empilhado no botão da fila — duas linhas curtas em
 // vez de uma comprida, para o botão não disputar largura com o card.
 .btn-registrar-entrega

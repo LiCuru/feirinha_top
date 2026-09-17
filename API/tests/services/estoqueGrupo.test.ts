@@ -25,8 +25,9 @@ import { GrupoService } from '../../src/services/grupo/grupoService';
 //      derruba a venda até re-aprovar;
 //   5. cancelamento pela gestora devolve; Pix confirmado vende; reembolso não
 //      volta à prateleira (devolvido é terminal);
-//   6. repasse atrasado trava ANUNCIAR, não o checkout nem o ajuste do
-//      estoque do que já está no ar (comportamento atual, documentado).
+//   6. repasse atrasado (D48, 2026-09-16) tira o grupo da venda inteiro:
+//      anunciar, aprovar, vitrine e checkout; o ajuste de estoque do que
+//      está no ar segue (é só edição, e a edição já derruba o endosso).
 
 const MUNICIPIO = { localidade: 'Curitiba', uf: 'PR', ibge_code: '4106902' };
 
@@ -144,6 +145,19 @@ describe('estoque de anúncio do grupo — quem mexe', () => {
         expect(await contagem(tipoId)).toMatchObject({ disponivel: 2 });
         await ajustarEstoque(id, tipoId, gerente, 0);
         expect(await contagem(tipoId)).toMatchObject({ disponivel: 0 });
+
+        // Cada ajuste deixa rastro: +3 (5→8), -6 (8→2), -2 (2→0), com quem fez.
+        const hist2 = await ProdutoVendaService.historico(gerente.id, id, grupoId) as any[];
+        const estoque = hist2.filter((e) => e.tipo === 'estoque_adicionado' || e.tipo === 'estoque_removido').map((e) => [e.tipo, e.detalhe, e.usuario?.id]);
+        expect(estoque).toEqual([
+            ['estoque_adicionado', '+3', gerente.id],
+            ['estoque_removido', '-6', gerente.id],
+            ['estoque_removido', '-2', gerente.id],
+        ]);
+        // Ajuste sem mudança (0 → 0) não gera evento.
+        await ajustarEstoque(id, tipoId, gerente, 0);
+        const hist3 = await ProdutoVendaService.historico(gerente.id, id, grupoId) as any[];
+        expect(hist3.filter((e) => e.tipo === 'estoque_removido').length).toBe(2);
     });
 
     it('2. produtos/visualizar e estranho não ajustam o estoque (403); o estoque fica como estava', async () => {
@@ -241,23 +255,47 @@ describe('estoque de anúncio do grupo — quando vende', () => {
         expect(hist.some((e) => e.tipo === 'estoque_adicionado')).toBe(false);
     });
 
-    it('6. repasse atrasado trava ANUNCIAR; o anúncio já aprovado continua vendendo e o estoque continua ajustável (comportamento atual)', async () => {
+    it('6. repasse atrasado: grupo sai da vitrine, checkout recusa sem expor valores, aprovar e anunciar travam; ajuste de estoque segue', async () => {
         const { id, tipoId } = await anuncioDoGrupo(5);
-        jest.spyOn(GrupoRepasseService, 'exigirSemAtraso').mockRejectedValue(new Error('Repasse atrasado há 45 dias'));
+        const pendente = await comprar(comprador, tipoId, 1);
+        expect(await contagem(tipoId)).toMatchObject({ disponivel: 4, reservado: 1 });
+        expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(true);
 
-        // Anúncio novo pelo grupo: barrado.
-        await expect(anuncioDoGrupo(3, { autor: gerente })).rejects.toThrow(/atrasado/i);
+        // O grupo entra em atraso (a conta real tem suíte própria:
+        // grupoRepasseAtraso.test.ts; aqui só o efeito dela).
+        const atraso = { atrasado: true, limite_dias: 30, dias: 45, total: 50, total_atrasado: 30, favorecidos: [{ nome: 'Joana', total: 50, atrasado: 30, dias: 45 }] } as any;
+        jest.spyOn(GrupoRepasseService, 'atrasoDoGrupo').mockResolvedValue(atraso);
+        jest.spyOn(GrupoRepasseService, 'gruposEmAtraso').mockResolvedValue(new Set([grupoId]));
 
-        // O que já está no ar continua vendendo — a trava é do anunciar.
-        await comprar(comprador, tipoId, 1);
+        // Vitrine: some. Checkout avulso e do carrinho: recusam com mensagem
+        // para o comprador, sem o valor da dívida. Nada fica reservado.
+        expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(false);
+        await expect(comprar(comprador2, tipoId, 1, enderecoComprador2)).rejects.toThrow(/suspenso no momento/);
+        await expect(CompraService.createFromCart(comprador2.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], enderecoComprador2, []))
+            .rejects.toThrow(/suspenso no momento/);
+        const erroComprador = await comprar(comprador2, tipoId, 1, enderecoComprador2).catch((e: Error) => e);
+        expect(String(erroComprador.message)).not.toMatch(/R\$/);
         expect(await contagem(tipoId)).toMatchObject({ disponivel: 4, reservado: 1 });
 
-        // E o estoque do que já está no ar continua ajustável (a edição volta
-        // à fila, e a re-aprovação também não passa pela trava).
-        await ajustarEstoque(id, tipoId, gerente, 10);
+        // Quem gere o grupo vê quanto e a quem: anunciar e aprovar travam.
+        await expect(anuncioDoGrupo(3, { autor: gerente })).rejects.toThrow(/atrasado há 45 dias: R\$ 30,00/);
+        await ajustarEstoque(id, tipoId, gerente, 10);   // edição segue (e derruba o endosso)
         expect(await contagem(tipoId)).toMatchObject({ disponivel: 10, reservado: 1 });
+        await expect(ProdutoVendaService.aprovar(criador.id, grupoId, id)).rejects.toThrow(/atrasado há 45 dias/);
+        expect(await naFila(id)).toBe(true);
+
+        // O pedido já feito não é tocado: a gestora ainda confirma o pagamento.
+        await (CompraService as any).markPaidByTxid(pendente.pix.txid, 'E2E-TEST', {});
+        expect(await contagem(tipoId)).toMatchObject({ disponivel: 10, reservado: 0, vendido: 1 });
+
+        // Pagou o atraso: tudo volta.
+        jest.restoreAllMocks();
+        jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
+            txid: 'tx' + randomUUID().replace(/-/g, ''), locId: null, pixCopiaCola: '00020126BRPIX' + a.valorCentavos, qrcodeImagem: null, expiracaoSegundos: 3600,
+        })) as any);
         await ProdutoVendaService.aprovar(criador.id, grupoId, id);
+        expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(true);
         await comprar(comprador2, tipoId, 1, enderecoComprador2);
-        expect(await contagem(tipoId)).toMatchObject({ disponivel: 9, reservado: 2 });
+        expect(await contagem(tipoId)).toMatchObject({ disponivel: 9, reservado: 1, vendido: 1 });
     });
 });

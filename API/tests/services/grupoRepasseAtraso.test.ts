@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
@@ -165,6 +166,9 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         await expect(ProdutoVendaService.create(gestoraId, {
             titulo: 'Mel novo', unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 3 }],
         } as any, grupoId)).rejects.toThrow(/repasse atrasado/);
+        // D48: a pergunta em lote (vitrine) e a unitária (checkout) batem com a trava.
+        expect(await GrupoRepasseService.emAtraso(grupoId)).toBe(true);
+        expect((await GrupoRepasseService.gruposEmAtraso([grupoId, null, randomUUID()])).has(grupoId)).toBe(true);
     });
 
     it('alerta: moderação recebe o aviso, a gestora a cobrança; segundo tick no mesmo período não repete', async () => {
@@ -193,6 +197,8 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         const a = await GrupoRepasseService.atrasoDoGrupo(grupoId);
         expect(a.atrasado).toBe(false);
         await expect(GrupoRepasseService.exigirSemAtraso(grupoId)).resolves.toBeUndefined();
+        expect(await GrupoRepasseService.emAtraso(grupoId)).toBe(false);
+        expect((await GrupoRepasseService.gruposEmAtraso([grupoId])).size).toBe(0);
         expect((await GrupoRepasseService.listarAtrasos()).some((x) => x.grupo.id === grupoId)).toBe(false);
 
         // Gestora registrou o Pix, mas ninguém confirmou: aguardando, não confirmado.

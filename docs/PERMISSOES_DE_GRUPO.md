@@ -333,11 +333,17 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   `repasse_atrasado` (push) a quem gerencia o financeiro + criador do grupo, e
   `repasse_atraso_moderacao` a todo grant de plataforma `moderacao/gerenciar`
   (aba **Repasses** do /moderacao, `GET /auth/moderacao/repasses-atrasados`).
-  Dedupe por grupo a cada 6 dias. **A obrigação:** enquanto houver atraso,
-  `ProdutoVendaService.create` pelo grupo é recusado
-  (`exigirSemAtraso`) — anúncios no ar e vendas em andamento seguem; pagar
-  a parcela vencida destrava na hora. O lembrete de sexta continua sendo só
-  ritmo; a trava só existe depois do mês.
+  Dedupe por grupo a cada 6 dias. **A obrigação (D48, 2026-09-16):** enquanto
+  houver atraso o grupo **não vende**: anunciar (`ProdutoVendaService.create`)
+  e aprovar na fila (`aprovar`) são recusados com a mensagem que diz quanto e
+  a quem (`exigirSemAtraso`); a vitrine esconde os anúncios do grupo
+  (`gruposEmAtraso`, pré-filtro barato em `compra`) e o checkout — avulso e
+  do carrinho — recusa com uma mensagem ao comprador **sem valores**
+  (`emAtraso`). Pedido já feito não é tocado (confirmar pagamento, entregar,
+  cancelar, reembolsar seguem); editar o anúncio também segue, porque a edição
+  já derruba o endosso e a re-aprovação é que está travada. Pagar a parcela
+  vencida destrava na hora. Até 2026-09-16 a trava era só do anunciar. O
+  lembrete de sexta continua sendo só ritmo; a trava só existe depois do mês.
 - **Minhas finanças (lente):** "meus" anúncios = os de que sou responsável
   (pessoa vinculada à minha conta) OU, sem responsável, os que eu publiquei.
 - **Horas trabalhadas ficam na lente pessoal:** sob a lente do grupo a API

@@ -2522,8 +2522,6 @@ import {
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
 import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
-import ENDERECO_DE_REDE_DA_API from '../environment/environment'
-import { collectDeviceInfo } from '../utils/deviceInfo'
 
 const store  = useSecurityDashboardStore()
 const authStore = useAuthStore()
@@ -3239,22 +3237,10 @@ function openUnblockIPModal(row: any) {
         return false
       }
       try {
-        const token = localStorage.getItem('sessionToken')
-        const deviceInfo = collectDeviceInfo()
-        const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/admin/security/ip-blocks/${encodeURIComponent(row.ipAddress)}`, {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
-            'x-device-info': JSON.stringify({
-              user_agent: deviceInfo.user_agent,
-              device_type: deviceInfo.device_type,
-              screen_resolution: deviceInfo.screen_resolution,
-              screen_color_depth: deviceInfo.screen_color_depth,
-              pixel_ratio: deviceInfo.pixel_ratio,
-            })
-          },
-          body: JSON.stringify({ reason: unblockReason.value })
+        // Pelo helper `api`: ele cuida de auth (cookie em prod, Bearer em dev),
+        // device-info e credentials — sem ler o token do localStorage à mão.
+        const res = await api.delete(`/admin/security/ip-blocks/${encodeURIComponent(row.ipAddress)}`, {
+          body: JSON.stringify({ reason: unblockReason.value }),
         })
         if (!res.ok) {
           const body = await res.json().catch(() => ({}))

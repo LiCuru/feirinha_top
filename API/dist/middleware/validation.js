@@ -9,11 +9,36 @@ const validator_1 = __importDefault(require("validator"));
 const getClientIP_1 = require("../utils/getClientIP");
 // Simple HTML sanitization function (without DOMPurify for server-side simplicity)
 const sanitizeHtml = (input) => {
-    return input
-        .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '') // Remove script tags
-        .replace(/<[^>]*>/g, '') // Remove HTML tags
-        .replace(/javascript:/gi, '') // Remove javascript: protocol
-        .replace(/on\w+\s*=/gi, ''); // Remove event handlers
+    // Loop until stable: a single pass is defeatable by NESTING, e.g.
+    // "javascriptjavascript::" → after removing the inner "javascript:" a fresh
+    // "javascript:" is left behind. Repeating until nothing else is removed
+    // closes that bypass (also for nested tags like "<scr<script>ipt>").
+    let out = input;
+    let prev;
+    do {
+        prev = out;
+        out = out
+            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '') // <script>…</script>
+            .replace(/<[^>]*>/g, '') // any remaining HTML tag
+            .replace(/(?:javascript|vbscript)\s*:/gi, '') // dangerous URL schemes (js/vbs)
+            .replace(/on\w+\s*=/gi, ''); // inline event handlers (onerror=, onclick=)
+    } while (out !== prev);
+    return out;
+};
+/**
+ * URL fields (website, social_profile, video_url) keep `:` in their whitelist,
+ * so they can still carry a scheme. Only http/https are safe to later render as
+ * an href. Anything else with a scheme (javascript:, data:, vbscript:, file:,
+ * mailto: typed by mistake…) is neutralised to '' — these are optional fields.
+ * A value with NO scheme (a bare handle "@fulano" or bare domain "site.com/x")
+ * is left intact: linkSocial() adds https:// to domains and shows handles as
+ * plain text. This is the scheme-level check the character whitelist can't do.
+ */
+const NEUTRALISE_NON_HTTP_URL = (value) => {
+    const m = value.match(/^\s*([a-z][a-z0-9+.\-]*):/i);
+    if (m && !/^https?$/i.test(m[1]))
+        return '';
+    return value;
 };
 // Character patterns for different text types (characters to REMOVE)
 const TEXT_PATTERNS = {
@@ -55,13 +80,23 @@ const TEXT_PATTERNS = {
 const sanitizeText = (input, type = 'general') => {
     if (typeof input !== 'string')
         return '';
+    // Step 0 (url only): judge the scheme on the RAW value, before sanitizeHtml
+    // strips "javascript:" and leaves a misleading schemeless remainder
+    // ("javascript:alert(1)" → "alert(1)"). Any non-http(s) scheme ⇒ drop it.
+    if (type === 'url' && NEUTRALISE_NON_HTTP_URL(input.trim()) === '')
+        return '';
     // Step 1: Remove HTML tags and potential XSS (always applied)
     const cleaned = sanitizeHtml(input);
     // Step 2: Apply character whitelist based on text type
     const pattern = TEXT_PATTERNS[type] || TEXT_PATTERNS.general;
     const whitelisted = cleaned.replace(pattern, '');
     // Step 3: Trim whitespace
-    return validator_1.default.trim(whitelisted);
+    const trimmed = validator_1.default.trim(whitelisted);
+    // Step 4: URL fields — reject any non-http(s) scheme at the scheme level
+    // (the character whitelist keeps `:`, so a scheme survives it).
+    if (type === 'url')
+        return NEUTRALISE_NON_HTTP_URL(trimmed);
+    return trimmed;
 };
 exports.sanitizeText = sanitizeText;
 // Legacy aliases for backward compatibility

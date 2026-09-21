@@ -4,7 +4,7 @@
 
 import { collectDeviceInfo, type DeviceInfo } from './deviceInfo';
 import { getGrupoContextoId } from '../stores/GrupoContexto';
-import ENDERECO_DE_REDE_DA_API from '../environment/environment';
+import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment';
 
 interface RequestOptions extends RequestInit {
   includeDeviceInfo?: boolean;
@@ -32,7 +32,10 @@ export async function apiRequest(
   endpoint: string,
   options: RequestOptions = {}
 ): Promise<Response> {
-  const token = localStorage.getItem('sessionToken');
+  // Cookie-only (produção): o token NÃO fica no localStorage nem vai como
+  // Bearer — a sessão viaja no cookie httpOnly (credentials:'include' abaixo).
+  // Dev: continua o token do localStorage (túneis cross-site não enviam cookie).
+  const token = AUTENTICA_POR_COOKIE ? null : localStorage.getItem('sessionToken');
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -77,6 +80,9 @@ export async function apiRequest(
   const response = await fetch(url, {
     ...options,
     headers,
+    // Cookie-only manda o cookie httpOnly da sessão junto (same-site em prod).
+    // Em dev fica no default ('same-origin') — a auth é o Bearer, não o cookie.
+    credentials: AUTENTICA_POR_COOKIE ? 'include' : (options.credentials ?? 'same-origin'),
   });
 
   // When the server signals that the user must accept the latest Termos /

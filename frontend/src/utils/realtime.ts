@@ -15,7 +15,7 @@
  * on demand. Realtime is an upgrade, not a requirement.
  */
 
-import ENDERECO_DE_REDE_DA_API from '../environment/environment';
+import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment';
 
 type EventName = 'notificacao' | 'mensagem' | 'mensagem_deletada';
 type Handler = (data: any) => void;
@@ -41,9 +41,14 @@ export function ensureConnection(token: string | null): void {
     if (source && connectedToken === token) return;
     disconnect();
 
-    const url = `${ENDERECO_DE_REDE_DA_API}/auth/stream?token=${encodeURIComponent(token)}`;
+    // Cookie-only (prod): `token` é só a sentinela ('cookie'), não um segredo —
+    // conecta com o cookie httpOnly (withCredentials), sem ?token= na URL. O
+    // authenticateStream do backend já lê o cookie. Dev: token real via ?token=.
+    const url = AUTENTICA_POR_COOKIE
+        ? `${ENDERECO_DE_REDE_DA_API}/auth/stream`
+        : `${ENDERECO_DE_REDE_DA_API}/auth/stream?token=${encodeURIComponent(token)}`;
     try {
-        source = new EventSource(url);
+        source = new EventSource(url, AUTENTICA_POR_COOKIE ? { withCredentials: true } : undefined);
     } catch (e) {
         console.error('EventSource não pôde ser aberto:', e);
         source = null;

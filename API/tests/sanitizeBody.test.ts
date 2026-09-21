@@ -35,3 +35,33 @@ describe('sanitizeBody — texto de venda sobrevive', () => {
         expect(sanitizeText('Ana 123', 'name')).toBe('Ana');
     });
 });
+
+// Endurecimento 2026-09-20 (achado XSS): o whitelist de `url` mantém `:`, então
+// um esquema sobrevive à sanitização de caractere. sanitizeHtml de passada única
+// era furável por aninhamento ("javascriptjavascript::" deixava "javascript:").
+// Agora sanitizeHtml roda em loop e o tipo 'url' rejeita esquema não-http(s).
+describe('sanitizeText — esquema perigoso em campo url (XSS via href javascript:)', () => {
+    it('remove javascript: simples em qualquer texto', () => {
+        expect(sanitizeText('javascript:alert(1)', 'general')).not.toMatch(/javascript:/i);
+    });
+    it('resiste ao bypass aninhado javascriptjavascript::', () => {
+        const out = sanitizeText('javascriptjavascript::alert(1)', 'general');
+        expect(out.toLowerCase()).not.toContain('javascript:');
+    });
+    it('campo url: neutraliza javascript:, data:, vbscript:, file:', () => {
+        expect(sanitizeText('javascript:alert(1)', 'url')).toBe('');
+        expect(sanitizeText('data:text/html,<b>x</b>', 'url')).toBe('');
+        expect(sanitizeText('vbscript:msgbox(1)', 'url')).toBe('');
+        expect(sanitizeText('file:///etc/passwd', 'url')).toBe('');
+    });
+    it('campo url: preserva http(s) e domínio/handle sem esquema', () => {
+        expect(sanitizeText('https://youtu.be/abc12345678', 'url')).toBe('https://youtu.be/abc12345678');
+        expect(sanitizeText('http://exemplo.com/x', 'url')).toBe('http://exemplo.com/x');
+        expect(sanitizeText('instagram.com/fulano', 'url')).toBe('instagram.com/fulano');
+        expect(sanitizeText('@fulano', 'url')).toBe('@fulano');
+    });
+    it('prosa comum com "data:" ou "javascript" NÃO é destruída no texto geral', () => {
+        // 'data:' em prose não deve sumir (só é neutralizado em campo url)
+        expect(sanitizeText('big data: o futuro', 'general')).toContain('data:');
+    });
+});

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed, readonly } from 'vue'
-import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment'
 import { getDeviceInfo, clearDeviceInfoCache, api } from '../utils/api'
 import { setGrupoContexto } from './GrupoContexto'
 import { identifyUser, resetUser } from '../posthog'
@@ -48,7 +48,11 @@ export interface RegisterResponse {
 
 export const useAuthStore = defineStore('auth', () => {
   // State
-  const sessionToken = ref<string | null>(localStorage.getItem('sessionToken'))
+  // Cookie-only (prod): nada no localStorage — a sessão é o cookie httpOnly, e
+  // `sessionToken` guarda um sinal em memória ('cookie') só para dizer "logada".
+  // Dev: o token real do localStorage, como antes.
+  const SENTINELA_COOKIE = 'cookie'
+  const sessionToken = ref<string | null>(AUTENTICA_POR_COOKIE ? null : localStorage.getItem('sessionToken'))
   const user = ref<User | null>(null)
   const isLoading = ref(false)
   const error = ref<string | null>(null)
@@ -206,7 +210,9 @@ export const useAuthStore = defineStore('auth', () => {
         hasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         requiresPasswordChange.value = false;
-        localStorage.setItem('sessionToken', data.sessionToken);
+        // Cookie-only (prod): não persiste o token; a sessão vive no cookie
+        // httpOnly. Dev: mantém no localStorage (auth cross-site por Bearer).
+        if (!AUTENTICA_POR_COOKIE) localStorage.setItem('sessionToken', data.sessionToken);
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
         // Push já autorizado neste aparelho: a assinatura passa a seguir a
         // conta que acabou de entrar. Sem isto, num celular compartilhado
@@ -369,8 +375,10 @@ export const useAuthStore = defineStore('auth', () => {
    * de tratar "não sei" como "deslogado" (reinício da API, sinal fraco).
    */
   const checkAuth = async (): Promise<boolean> => {
-    const token = localStorage.getItem('sessionToken');
-    if (!token) {
+    const token = AUTENTICA_POR_COOKIE ? null : localStorage.getItem('sessionToken');
+    // Dev sem token = deslogada. Cookie-only (prod): não há token no JS —
+    // segue e deixa o /auth/me decidir pelo cookie httpOnly.
+    if (!AUTENTICA_POR_COOKIE && !token) {
       sessionToken.value = null;
       user.value = null;
       return true;
@@ -385,7 +393,8 @@ export const useAuthStore = defineStore('auth', () => {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
+          // Dev: Bearer do localStorage. Prod: sem Bearer — o cookie autentica.
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
           'x-device-info': JSON.stringify({
             user_agent:         deviceInfo.user_agent,
             device_type:        deviceInfo.device_type,
@@ -394,6 +403,7 @@ export const useAuthStore = defineStore('auth', () => {
             pixel_ratio:        deviceInfo.pixel_ratio,
           }),
         },
+        credentials: AUTENTICA_POR_COOKIE ? 'include' : 'same-origin',
       });
       // One retry on a pure network failure (stale keep-alive socket, a blink
       // of signal): the router guard runs this exactly once per boot, and a
@@ -408,7 +418,8 @@ export const useAuthStore = defineStore('auth', () => {
 
       if (response.ok) {
         const data = await response.json();
-        sessionToken.value = token;
+        // Prod (cookie-only): guarda a sentinela como sinal de "logada"; dev: o token.
+        sessionToken.value = token ?? SENTINELA_COOKIE;
         user.value = data.user;
         isAdmin.value = data.isAdmin === true;
         hasLegalAccess.value = data.hasLegalAccess === true;
@@ -434,14 +445,15 @@ export const useAuthStore = defineStore('auth', () => {
         // 5xx / 429: the server is unwell, not the session. Keep the token —
         // the next request re-validates it — and just report we know nothing
         // new. Dropping it here would log people out on every hiccup.
-        sessionToken.value = token;
+        // Prod (cookie-only): preserva o sinal anterior em vez do token nulo.
+        sessionToken.value = token ?? sessionToken.value;
       }
     } catch (err) {
       // Network error (offline, connection reset, roça sem sinal): the session
       // may be perfectly valid — do NOT throw it away. Keep the token and let
       // the router/pages retry; a real 401 on the next call clears it.
       console.error('Auth check error (rede) — sessão mantida:', err);
-      sessionToken.value = token;
+      sessionToken.value = token ?? sessionToken.value;
       isLoading.value = false;
       return false;
     } finally {
@@ -643,7 +655,8 @@ export const useAuthStore = defineStore('auth', () => {
     hasModerationAccess.value = pendingHasModerationAccess.value;
     hasRevisorBotanicoAccess.value = pendingHasRevisorBotanicoAccess.value;
     hasFinanceiroAccess.value = pendingHasFinanceiroAccess.value;
-    localStorage.setItem('sessionToken', pendingSessionToken.value);
+    // Cookie-only (prod): não persiste o token (sessão no cookie httpOnly).
+    if (!AUTENTICA_POR_COOKIE) localStorage.setItem('sessionToken', pendingSessionToken.value);
     // Mesmo motivo do login direto: a assinatura de push segue a conta atual.
     void renovarPushSeAtivo();
     pendingSessionToken.value = null;

@@ -132,7 +132,7 @@ onMounted(() => {
   // Push já autorizado neste navegador: re-registra a assinatura para o
   // usuário logado (endpoints rotacionam; a conta pode ter trocado). Nunca
   // pede permissão — isso só acontece por gesto, no convite de Vendas feitas.
-  if (localStorage.getItem('sessionToken')) void renovarPushSeAtivo()
+  if (authStore.sessionToken) void renovarPushSeAtivo()
 })
 
 onBeforeUnmount(() => {

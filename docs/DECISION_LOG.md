@@ -649,3 +649,26 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   CNPJ. Nada a construir agora: cobrança só existe em 2027; quando a
   `assinatura` (D35/D40) for ligada, o teste entra como estado inicial dela.
   → MONETIZACAO.md (a atualizar ao ligar a cobrança), D40, D47.
+- **D50 — A data do piloto é consequência do portão de segurança, não uma
+  meta (2026-09-17).** Os cursos (Solyd + Hackers do Bem) vão até perto do
+  fim de 2027 e a avaliação de vulnerabilidades tem de ser feita COM CALMA
+  depois deles; entregar sem isso é irresponsável. Então "M1 em jul–set
+  2027" deixa de ser data e vira "quando o portão fechar", provavelmente em
+  **2028**; a âncora de plantio não prende (hortifrúti vende todo sábado,
+  correção de 2026-07-09). Portão em seis itens: módulo web do curso
+  concluído (Android NÃO é pré-requisito, o sistema é web); avaliação
+  própria sem pressa, com relatório em `docs/relatorios/` e achados +
+  correções + reteste em `docs/ACHADOS_DE_SEGURANCA.md`; passada com
+  ferramentas livres (ZAP, Semgrep, npm audit, Trivy); revisão trocada com
+  colegas de curso; um backup restaurado de verdade; e o que já estava na
+  lista (LGPD, termos, CNPJ, UX). Fora do portão, de propósito: pentest
+  pago (não há orçamento — vira camada posterior, com grupo pagando) e
+  "todas as certificações" — a lista é fechada: certificado do curso,
+  Hackers do Bem, SYCP e SYAP, nada mais. Por quê: certificação prova
+  competência; diligência é o caderno de achados mantido, e é isso que a
+  LGPD pede (medidas documentadas proporcionais ao risco). O portão não
+  cresce: item novo desloca um dos seis. Contato com a artesã e a liderança
+  continua enquanto o portão está aberto; só dado real do grupo espera.
+  Os marcos de renda (RENDA_SOFTWARE_LIVRE_E_CARREIRA) andam um ano junto.
+  → MVP_VALIDATION_STRATEGY.md §"Launch gate, not launch date",
+  DELIVERY_ROADMAP.md §4, D18/D19, D34.

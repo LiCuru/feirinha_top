@@ -3435,6 +3435,7 @@ import DivisaoPagamento from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
+import { confirmarArquivo } from '../utils/confirmarArquivo'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { selectOnFocus } from '../utils/selectOnFocus'
@@ -3941,6 +3942,8 @@ async function anexarComprovante(c: Compra, e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
+  // Preview antes de subir: toque errado no seletor não vira comprovante.
+  if (!(await confirmarArquivo(file, { titulo: 'Enviar este comprovante?' }))) { input.value = ''; return }
   enviandoComprovante.value = c.id
   try {
     // Upload compartilhado com o fluxo de share target — ver utils/comprovante.
@@ -5708,10 +5711,13 @@ function abrirReembolso(c: Compra, aceiteDevolucao: boolean) {
   reembolsoE2e.value = ''
   showReembolso.value = true
 }
-function onPickReembolsoArquivo(e: Event) {
+async function onPickReembolsoArquivo(e: Event) {
   const input = e.target as HTMLInputElement
-  reembolsoArquivo.value = input.files?.[0] ?? null
+  const file = input.files?.[0] ?? null
   input.value = ''
+  if (!file) return
+  if (!(await confirmarArquivo(file, { titulo: 'Usar este comprovante do reembolso?', confirmar: 'É este, anexar' }))) return
+  reembolsoArquivo.value = file
 }
 async function confirmarReembolsoVendedor() {
   const c = reembolsoCompra.value

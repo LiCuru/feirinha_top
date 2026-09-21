@@ -32,7 +32,7 @@ Algumas decisões estruturais que explicam a forma do sistema:
 - **A receita é assinatura mensal de quem vende, nunca comissão.** Comprador nunca paga. Preço anunciado desde o primeiro dia (D40): R$75/mês para vendedor avulso; grupos R$350 (até 10 pessoas), R$600 (até 25), R$900 (acima). Piloto grátis com esse preço dito. Assinatura compra capacidade, nunca confiança: reputação não é comprável.
 - **A gestora opera por todas.** Grupos com pouca familiaridade digital funcionam com uma pessoa registrando em nome do coletivo. Por isso existem "pessoas do grupo" sem conta, e cada planta, produto, anúncio e lançamento tem um "de quem é" separado de "quem digitou" (D42).
 - **Nota fiscal é do vendedor.** A plataforma não emite, não calcula e não recolhe imposto. Ela pergunta ao vendedor qual documento ele tem, deriva um perfil fiscal, e exige a nota no momento certo quando a lei obriga.
-- **Só existe um ambiente hoje**: a máquina de desenvolvimento, exposta por um túnel da Cloudflare às primeiras usuárias reais. O servidor próprio (VPS) está desenhado e adiado para 2027. O lançamento com o grupo tem dois portões, em julho e novembro de 2027.
+- **Só existe um ambiente hoje**: a máquina de desenvolvimento, exposta por um túnel da Cloudflare às primeiras usuárias reais. O servidor próprio (VPS) está desenhado e adiado para 2027. O lançamento com o grupo tem dois portões (liderança, depois grupo inteiro); a data do primeiro não é fixa: ele abre quando o portão de segurança fechar, provavelmente em 2028 (D50).
 
 O registro de todas as decisões, numeradas D1 a D45 com data e razão, está em `docs/DECISION_LOG.md`. O diário do que passou a funcionar dia a dia está em `DIARIO_DE_BORDO.md`.
 

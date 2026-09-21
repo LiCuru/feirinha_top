@@ -4,6 +4,7 @@ import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { enviarComprovanteRepasseArquivo } from '../utils/comprovante'
+import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import AcessoTag from './AcessoTag.vue'
@@ -278,6 +279,8 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file || !grupoContexto.value?.id) return
+  // Aqui o arquivo REGISTRA o pagamento: confirmar antes vale em dobro.
+  if (!(await confirmarArquivo(file, { titulo: `Registrar o pagamento a ${nomeFavorecido(p)} com este comprovante?`, confirmar: 'É este, registrar' }))) return
   enviando.value = chavePendencia(p)
   try {
     // D42: favorecido pessoa do grupo vai por pessoa_id (com ou sem conta);
@@ -314,6 +317,7 @@ async function enviarComprovanteLote(loteId: string, ev: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
+  if (!(await confirmarArquivo(file, { titulo: 'Anexar este comprovante ao repasse?', confirmar: 'É este, anexar' }))) return
   enviando.value = loteId
   try {
     const resp = await enviarComprovanteRepasseArquivo(loteId, file)

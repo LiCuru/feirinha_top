@@ -52,6 +52,7 @@
 import { ref, computed } from 'vue'
 import { useMessage } from 'naive-ui'
 import { enviarComprovanteFreteArquivo, enviarComprovanteReembolsoArquivo, ehTimeout } from '../utils/comprovante'
+import { confirmarArquivo } from '../utils/confirmarArquivo'
 
 export interface FreteComprovante { imagem_url: string; enviado_em: string; is_pdf: boolean; e2e_id?: string | null }
 
@@ -85,6 +86,7 @@ async function onPick(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
+  if (!(await confirmarArquivo(file, { titulo: `Enviar este ${nomeDoc.value}?` }))) { input.value = ''; return }
   uploading.value = true
   emit('update:uploading', true)
   try {

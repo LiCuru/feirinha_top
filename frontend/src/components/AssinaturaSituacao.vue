@@ -91,6 +91,7 @@ import { useMessage } from 'naive-ui'
 import { copyText } from '../utils/clipboard'
 import { api } from '../utils/api'
 import { enviarComprovanteAssinaturaArquivo, ehTimeout } from '../utils/comprovante'
+import { confirmarArquivo } from '../utils/confirmarArquivo'
 
 export interface AssinaturaResumo {
   situacao: 'ativa' | 'cortesia' | 'vencida' | 'nenhuma'
@@ -168,6 +169,7 @@ async function onPick(ev: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
+  if (!(await confirmarArquivo(file, { titulo: 'Enviar este comprovante da mensalidade?' }))) return
   enviando.value = true
   try {
     const r = await enviarComprovanteAssinaturaArquivo(file, { grupoId: props.grupoId ?? null, meses: meses.value, pixE2e: pixE2e.value || null })

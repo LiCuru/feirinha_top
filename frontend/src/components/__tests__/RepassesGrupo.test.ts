@@ -15,6 +15,8 @@ const { apiMock, uploadMock } = vi.hoisted(() => ({
 }))
 vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
 vi.mock('../../utils/comprovante', () => ({ enviarComprovanteRepasseArquivo: uploadMock }))
+// O preview "é este arquivo?" tem modal próprio (App); aqui a pessoa sempre confirma.
+vi.mock('../../utils/confirmarArquivo', () => ({ confirmarArquivo: async () => true }))
 
 const ok = (body: unknown = {}, status = 200) => ({ ok: true, status, json: async () => body })
 const PERMISSOES_GESTOR = { can_manage: true, is_creator: true, permissoes: [] }

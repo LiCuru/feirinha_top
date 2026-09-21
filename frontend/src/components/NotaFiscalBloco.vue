@@ -94,6 +94,7 @@ import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { copyText } from '../utils/clipboard'
 import { enviarNotaFiscalArquivo, ehTimeout } from '../utils/comprovante'
+import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { erroChaveNfe, formatarChaveNfe, somenteDigitosChave } from '../utils/chaveNfe'
 import { extrairChaveDaNota } from '../utils/chaveDaNota'
 
@@ -194,6 +195,7 @@ async function onPick(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
+  if (!(await confirmarArquivo(file, { titulo: 'Anexar esta nota fiscal?', confirmar: 'É esta, anexar' }))) { input.value = ''; return }
   enviando.value = true
   erroServidor.value = null
   try {

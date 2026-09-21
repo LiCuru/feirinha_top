@@ -48,6 +48,9 @@
           <FotoLightbox />
           <!-- Convite de instalação do PWA (beforeinstallprompt / iOS manual). -->
           <ConviteInstalarApp />
+          <!-- "É este arquivo mesmo?" — preview antes de subir comprovante
+               (ver utils/confirmarArquivo.ts). -->
+          <ConfirmarArquivo />
           <!-- Portão da lente: documento de identidade aprovado ou nada de
                agir pelo grupo (o servidor trava; este modal explica e coleta). -->
           <IdentidadeGate v-if="showShell" />
@@ -64,6 +67,7 @@ import { useRoute, RouterView } from 'vue-router'
 import TopMenu from './components/TopMenu.vue'
 import FotoLightbox from './components/FotoLightbox.vue'
 import ConviteInstalarApp from './components/ConviteInstalarApp.vue'
+import ConfirmarArquivo from './components/ConfirmarArquivo.vue'
 import IdentidadeGate from './components/IdentidadeGate.vue'
 import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.IpLocalidadeService = void 0;
+exports.ehPrivado = ehPrivado;
 const GeographicThreatDetector_1 = require("./threatDetection/detectors/GeographicThreatDetector");
 /**
  * Localidade aproximada de um IP, para o operador julgar um alerta

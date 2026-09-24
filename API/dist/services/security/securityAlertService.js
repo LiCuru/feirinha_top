@@ -100,7 +100,20 @@ class SecurityAlertService {
                 },
             },
         });
-        return Promise.all(rows.map(async (activity) => {
+        // Alertas IGUAIS (mesma razão + mesmo usuário; sem sessão, mesmo aparelho)
+        // viram UM card com a contagem: revisar um revisa o grupo inteiro. Sem isso,
+        // revisar um só trazia o próximo idêntico e parecia que nada acontecia.
+        const grupos = await this.contarIguaisNaoRevisados();
+        const vistos = new Set();
+        const unicos = rows.filter(a => {
+            const k = this.chaveDeIgualdade(a.reason, a.sessao?.usuario?.id ?? null, a.device_detail_id);
+            if (vistos.has(k))
+                return false;
+            vistos.add(k);
+            return true;
+        });
+        return Promise.all(unicos.map(async (activity) => {
+            const iguais = grupos.get(this.chaveDeIgualdade(activity.reason, activity.sessao?.usuario?.id ?? null, activity.device_detail_id)) ?? 1;
             const ip_address = activity.sessao?.ip_address ?? null;
             const usuario_id = activity.sessao?.usuario?.id ?? null;
             const usuario_nome = activity.sessao?.usuario?.usuario_nomes[0]?.nome ?? null;
@@ -114,7 +127,9 @@ class SecurityAlertService {
                 id: activity.id,
                 type: 'critical_unreviewed',
                 severity: riskScore >= 9 ? 'critical' : 'warning',
-                title: `Atividade suspeita não revisada (Risco: ${riskScore})`,
+                title: iguais > 1
+                    ? `Atividade suspeita não revisada ×${iguais} (Risco: ${riskScore})`
+                    : `Atividade suspeita não revisada (Risco: ${riskScore})`,
                 description: descricao,
                 timestamp: new Date(activity.created_at),
                 relatedId: activity.id,
@@ -125,11 +140,33 @@ class SecurityAlertService {
                     ipAddress: ip_address,
                     usuarioId: usuario_id,
                     usuarioNome: usuario_nome,
+                    /** Quantas atividades iguais (mesma razão + usuário/aparelho) este card representa. */
+                    iguais,
                     // Snapshot do detector (sessões simultâneas etc.) — o modal desenha.
                     details: detalhe ?? activity.details ?? null,
                 },
             };
         }));
+    }
+    /** Chave de "atividade igual": razão + usuário da sessão; sem sessão, o aparelho. */
+    static chaveDeIgualdade(reason, usuarioId, deviceDetailId) {
+        return `${reason ?? ''}|${usuarioId ?? ''}|${usuarioId ? '' : (deviceDetailId ?? '')}`;
+    }
+    /** Contagem de atividades não revisadas (risco ≥ 7) por chave de igualdade. */
+    static async contarIguaisNaoRevisados() {
+        const rows = await prismaClient_1.prisma.$queryRaw `
+      SELECT l.reason, s.usuario_id, l.device_detail_id, COUNT(*)::int AS n
+      FROM suspicious_activity_log l
+      LEFT JOIN sessao s ON s.id = l.sessao_id
+      WHERE l.reviewed_by IS NULL AND l.risk_score >= 7
+      GROUP BY l.reason, s.usuario_id, l.device_detail_id
+    `;
+        const m = new Map();
+        for (const r of rows) {
+            const k = this.chaveDeIgualdade(r.reason, r.usuario_id, r.device_detail_id);
+            m.set(k, (m.get(k) ?? 0) + Number(r.n));
+        }
+        return m;
     }
     /**
      * Get failed auto-actions
@@ -340,10 +377,34 @@ class SecurityAlertService {
      * Mark suspicious activity as reviewed
      */
     static async markActivityAsReviewed(activityId, reviewedBy) {
-        await prismaClient_1.prisma.suspiciousActivityLog.update({
+        const alvo = await prismaClient_1.prisma.suspiciousActivityLog.findUnique({
             where: { id: activityId },
-            data: { reviewed_by: reviewedBy, reviewed_at: new Date() },
+            select: { id: true, reason: true, device_detail_id: true, sessao: { select: { usuario_id: true } } },
         });
+        if (!alvo)
+            throw new Error('Atividade suspeita não encontrada');
+        const agora = new Date();
+        await prismaClient_1.prisma.suspiciousActivityLog.update({
+            where: { id: alvo.id },
+            data: { reviewed_by: reviewedBy, reviewed_at: agora },
+        });
+        // As IGUAIS ainda não revisadas (mesma razão + mesmo usuário; sem sessão,
+        // mesmo aparelho) recebem a mesma revisão, com nota apontando a origem.
+        if (!alvo.reason)
+            return { revisadas: 1 };
+        const usuarioId = alvo.sessao?.usuario_id ?? null;
+        const irmas = await prismaClient_1.prisma.suspiciousActivityLog.updateMany({
+            where: {
+                id: { not: alvo.id },
+                reviewed_by: null,
+                reason: alvo.reason,
+                ...(usuarioId
+                    ? { sessao: { usuario_id: usuarioId } }
+                    : { sessao_id: null, device_detail_id: alvo.device_detail_id }),
+            },
+            data: { reviewed_by: reviewedBy, reviewed_at: agora, review_note: `Revisada em lote junto com ${alvo.id}` },
+        });
+        return { revisadas: 1 + irmas.count };
     }
     /**
      * Extend IP block expiration

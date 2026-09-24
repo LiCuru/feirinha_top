@@ -114,6 +114,9 @@
                   <n-tag v-if="alert.metadata.usuarioNome" size="small" :bordered="false">
                     👤 {{ alert.metadata.usuarioNome }}
                   </n-tag>
+                  <n-tag v-if="alert.metadata.iguais > 1" size="small" type="warning" :bordered="false">
+                    ×{{ alert.metadata.iguais }} iguais — revisar uma revisa todas
+                  </n-tag>
                   <n-tag v-if="alert.metadata.threatCount" size="small" type="warning">
                     {{ alert.metadata.threatCount }} ameaças
                   </n-tag>
@@ -130,10 +133,10 @@
                     v-if="alert.type === 'critical_unreviewed' && alert.relatedId"
                     size="small"
                     type="primary"
-                    @click="handleMarkAsReviewed(alert.relatedId)"
+                    @click="confirmMarkAsReviewed(alert)"
                     :loading="reviewingAlert === alert.relatedId"
                   >
-                    Marcar como revisado
+                    {{ alert.metadata?.iguais > 1 ? `Marcar ${alert.metadata.iguais} como revisadas` : 'Marcar como revisado' }}
                   </n-button>
 
                   <!-- Expiring Block Actions -->
@@ -2679,12 +2682,27 @@ function fmtDataHora(v: string | null | undefined): string {
 const alertDetailModalOpen = ref(false)
 const selectedAlert = ref<any>(null)
 
+/** Pede confirmação antes de revisar — em lote, o clique revisa N atividades de uma vez. */
+function confirmMarkAsReviewed(alert: any) {
+  const n = Number(alert?.metadata?.iguais ?? 1)
+  const quem = alert?.metadata?.usuarioNome ? ` de ${alert.metadata.usuarioNome}` : ''
+  dialog.warning({
+    title: n > 1 ? `Revisar ${n} atividades iguais?` : 'Marcar como revisada?',
+    content: n > 1
+      ? `As ${n} atividades "${alert.metadata?.reason ?? alert.title}"${quem} ainda não revisadas serão marcadas como revisadas por você, de uma vez. As demais recebem a nota "Revisada em lote".`
+      : `A atividade "${alert.metadata?.reason ?? alert.title}"${quem} será marcada como revisada por você.`,
+    positiveText: n > 1 ? `Revisar as ${n}` : 'Revisar',
+    negativeText: 'Cancelar',
+    onPositiveClick: () => handleMarkAsReviewed(alert.relatedId),
+  })
+}
+
 async function handleMarkAsReviewed(activityId: string) {
   reviewingAlert.value = activityId
   try {
     const result = await store.markAlertAsReviewed(activityId)
     if (result.ok) {
-      message.success('Atividade marcada como revisada')
+      message.success(result.message || 'Atividade marcada como revisada')
     } else {
       message.error(result.error || 'Erro ao marcar como revisado')
     }

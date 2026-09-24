@@ -59,6 +59,15 @@ describe('AutoActionStrategy', () => {
         expect(action).toBe('session_revoked');
       });
 
+      it('risco 7 de sessões simultâneas só pede verificação, não limita o aparelho', () => {
+        const action = AutoActionStrategy.decideAction(
+          'concurrent_session_anomaly',
+          7,
+          { hasSession: true, hasUser: true }
+        );
+        expect(action).toBe('additional_verification_required');
+      });
+
       it('should default to device blacklist for unknown critical threats', () => {
         const action = AutoActionStrategy.decideAction('unknown_critical_threat', 10);
         expect(action).toBe('device_blacklisted');

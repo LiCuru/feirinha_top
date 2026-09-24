@@ -50,7 +50,7 @@ Detects common attack patterns:
 
 ### 5. SessionThreatDetector
 Detects session-based threats:
-- **Concurrent Session Anomaly** (Risk: 7) - Multiple sessions from different networks
+- **Concurrent Session Anomaly** (Risk: 7) - Multiple sessions from different networks. Evaluated only when a session is born (`isLoginSuccess` / `isNewSession`), never on ordinary requests. Network = `local` for private/Docker/loopback IPs, /16 for IPv4, /32 for IPv6; threshold `CONCURRENT_SESSION_MIN_NETWORKS` (default 3). At risk 7 the auto action is `additional_verification_required` (log only), not `rate_limited`.
 - **Account Takeover Indicators** (Risk: 9) - Password change after suspicious login
 - **2FA Abuse** (Risk: 7-9) - Multiple failed 2FA attempts
 - **2FA Recovery Abuse** (Risk: 9) - Failed recovery attempts

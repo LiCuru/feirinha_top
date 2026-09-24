@@ -44,6 +44,7 @@ describe('SessionThreatDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        isLoginSuccess: true,
       };
 
       const result = await SessionThreatDetector.detect(context);
@@ -54,6 +55,61 @@ describe('SessionThreatDetector', () => {
       expect(result.recommendedAction).toBe('additional_verification_required');
       expect(result.details).toHaveProperty('activeSessions', 3);
       expect(result.details).toHaveProperty('locations');
+    });
+
+    it('não reavalia fora do nascimento de sessão (requisição comum)', async () => {
+      (prisma.sessao.findMany as jest.Mock).mockResolvedValue([
+        { ip_address: '177.68.10.1', device_detail_id: 'device1' },
+        { ip_address: '45.33.32.156', device_detail_id: 'device2' },
+        { ip_address: '176.10.99.200', device_detail_id: 'device3' },
+      ]);
+      (prisma.usuarioPassword.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.usuarioTwoFactorMobileEnabled.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.usuarioForbiddenDevice.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.twoFactorAttempt.count as jest.Mock).mockResolvedValue(0);
+
+      const result = await SessionThreatDetector.detect({ usuarioId: 'test-user', sessionId: 's1', isNewSession: false });
+
+      expect(result.reason).not.toBe('concurrent_session_anomaly');
+      expect(prisma.sessao.findMany).not.toHaveBeenCalled();
+    });
+
+    it('IPv6 agrupa por /32 e LAN/Docker/localhost colapsam em uma faixa', async () => {
+      (prisma.sessao.findMany as jest.Mock).mockResolvedValue([
+        { ip_address: '2804:389:c2c6:e7a2:df80:3d3d:ecf:6889', device_detail_id: 'd1' }, // celular 4G
+        { ip_address: '2804:389:aaaa:1::7', device_detail_id: 'd2' },                    // mesma operadora
+        { ip_address: '172.26.0.1', device_detail_id: 'd3' },                            // Docker gateway
+        { ip_address: '192.168.2.25', device_detail_id: 'd4' },                          // Wi-Fi de casa
+        { ip_address: '::ffff:127.0.0.1', device_detail_id: 'd5' },                      // localhost mapeado
+      ]);
+      (prisma.usuarioPassword.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.usuarioTwoFactorMobileEnabled.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.usuarioForbiddenDevice.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.twoFactorAttempt.count as jest.Mock).mockResolvedValue(0);
+
+      const result = await SessionThreatDetector.detect({ usuarioId: 'test-user', isLoginSuccess: true });
+
+      expect(result.reason).not.toBe('concurrent_session_anomaly');
+    });
+
+    it('CONCURRENT_SESSION_MIN_NETWORKS sobe o mínimo de faixas', async () => {
+      process.env.CONCURRENT_SESSION_MIN_NETWORKS = '4';
+      try {
+        (prisma.sessao.findMany as jest.Mock).mockResolvedValue([
+          { ip_address: '177.68.10.1', device_detail_id: 'device1' },
+          { ip_address: '45.33.32.156', device_detail_id: 'device2' },
+          { ip_address: '176.10.99.200', device_detail_id: 'device3' },
+        ]);
+        (prisma.usuarioPassword.findFirst as jest.Mock).mockResolvedValue(null);
+        (prisma.usuarioTwoFactorMobileEnabled.findFirst as jest.Mock).mockResolvedValue(null);
+        (prisma.usuarioForbiddenDevice.findFirst as jest.Mock).mockResolvedValue(null);
+        (prisma.twoFactorAttempt.count as jest.Mock).mockResolvedValue(0);
+
+        const result = await SessionThreatDetector.detect({ usuarioId: 'test-user', isLoginSuccess: true });
+        expect(result.reason).not.toBe('concurrent_session_anomaly');
+      } finally {
+        delete process.env.CONCURRENT_SESSION_MIN_NETWORKS;
+      }
     });
 
     it('should not flag sessions from similar networks', async () => {
@@ -284,6 +340,7 @@ describe('SessionThreatDetector', () => {
 
       const context: ThreatDetectionContext = {
         usuarioId: 'test-user',
+        isLoginSuccess: true,
       };
 
       await expect(SessionThreatDetector.detect(context)).rejects.toThrow('DB error');

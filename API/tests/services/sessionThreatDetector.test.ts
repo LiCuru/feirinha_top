@@ -7,6 +7,7 @@ import { SessionThreatDetector } from '../../src/services/security/threatDetecti
 // concurrent_session_anomaly: além de "3 faixas de IP", o alerta carrega o
 // SNAPSHOT das sessões simultâneas — IP, localidade (prefixo), dispositivo
 // (tipo · navegador · SO), criada em, último uso — e marca a sessão atual.
+// Só é avaliado quando uma sessão nasce (isLoginSuccess / isNewSession).
 
 let user: any; let deviceIds: string[] = []; let sessaoIds: string[] = [];
 
@@ -37,7 +38,7 @@ afterAll(async () => {
 
 describe('SessionThreatDetector — concurrent_session_anomaly', () => {
     it('3 sessões em 3 faixas → detecta e devolve o snapshot das sessões com a atual marcada', async () => {
-        const r = await SessionThreatDetector.detect({ usuarioId: user.id, sessionId: sessaoIds[0] });
+        const r = await SessionThreatDetector.detect({ usuarioId: user.id, sessionId: sessaoIds[0], isLoginSuccess: true });
         expect(r.threatDetected).toBe(true);
         expect(r.reason).toBe('concurrent_session_anomaly');
         const d: any = r.details;
@@ -60,7 +61,7 @@ describe('SessionThreatDetector — concurrent_session_anomaly', () => {
     it('2 sessões na mesma faixa → nada', async () => {
         await prisma.sessao.update({ where: { id: sessaoIds[2] }, data: { revoked: true, revoked_at: new Date() } });
         await prisma.sessao.update({ where: { id: sessaoIds[1] }, data: { ip_address: '177.10.9.9' } });
-        const r = await SessionThreatDetector.detect({ usuarioId: user.id, sessionId: sessaoIds[0] });
+        const r = await SessionThreatDetector.detect({ usuarioId: user.id, sessionId: sessaoIds[0], isLoginSuccess: true });
         expect(r.reason).not.toBe('concurrent_session_anomaly');
     });
 });

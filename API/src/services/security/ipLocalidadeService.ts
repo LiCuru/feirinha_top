@@ -20,7 +20,7 @@ const CACHE_TTL_MS = 24 * 3600_000;
 const TIMEOUT_MS = 2500;
 const cache = new Map<string, { rotulo: string | null; ate: number }>();
 
-function ehPrivado(ip: string): string | null {
+export function ehPrivado(ip: string): string | null {
     const v = ip.trim();
     if (v === '127.0.0.1' || v === '::1' || v.startsWith('127.')) return 'localhost';
     if (v.startsWith('::ffff:')) return ehPrivado(v.slice(7));

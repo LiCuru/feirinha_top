@@ -48,7 +48,7 @@ Detectors live in `src/services/security/threatDetection/detectors/`; the auto-a
 | 11 | Bot / automation | BehaviorThreatDetector | `BOT_PATTERNS` in User-Agent → `bot_detected` (6); `SUSPICIOUS_UA_PATTERNS` → 5 |
 | 12 | Password spray | AttackPatternDetector | 5+ distinct users and 10+ attempts → `password_spray_attack` (8) |
 | 13 | Unusual access time | BehaviorThreatDetector | 02:00–05:00 server time → `unusual_access_time` (4) |
-| 14 | Concurrent session anomaly | SessionThreatDetector | 3+ active sessions from different IP prefixes → `concurrent_session_anomaly` (7); the dashboard alert lists IP + localidade of each open session |
+| 14 | Concurrent session anomaly | SessionThreatDetector | at session birth only (login / 2FA done): 3+ active sessions from different network ranges (`local` for LAN/Docker, /16 IPv4, /32 IPv6; `CONCURRENT_SESSION_MIN_NETWORKS`) → `concurrent_session_anomaly` (7, action `additional_verification_required`); the dashboard alert lists IP + localidade of each open session. Since 2026-09-23 — before, it re-fired on every request and rate-limited the device |
 | 15 | Account takeover indicator | SessionThreatDetector | 2+ indicators within 5 min of login → `account_takeover_indicator` (9) |
 | 16 | VPN/proxy | NetworkThreatDetector | static `VPN_PROXY_RANGES` → `vpn_proxy_detected` (5) |
 | 17 | Device fingerprint mismatch | `SecureSessionService.validateSession()` | session revoked with `fingerprint_mismatch`; not written to `suspicious_activity_log` under this reason |

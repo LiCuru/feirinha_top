@@ -237,6 +237,38 @@ describe('SecurityAlertService', () => {
       expect(updated[0].reviewed_by).toBe(testUsuarioId);
       expect(updated[0].reviewed_at).not.toBeNull();
     });
+
+    it('revisa em lote as atividades iguais (mesma razão + mesmo aparelho sem sessão) e deixa as diferentes', async () => {
+      const ids = await prisma.$queryRaw<Array<{ id: string; reason: string }>>`
+        INSERT INTO suspicious_activity_log (device_detail_id, risk_score, reason, reviewed_by)
+        VALUES (${testDeviceDetailId}::uuid, 7, 'lote_igual', NULL),
+               (${testDeviceDetailId}::uuid, 7, 'lote_igual', NULL),
+               (${testDeviceDetailId}::uuid, 7, 'lote_igual', NULL),
+               (${testDeviceDetailId}::uuid, 7, 'lote_outra_razao', NULL)
+        RETURNING id, reason
+      `;
+      const alvo = ids.find(r => r.reason === 'lote_igual')!;
+
+      const r = await SecurityAlertService.markActivityAsReviewed(alvo.id, testUsuarioId);
+      expect(r.revisadas).toBe(3);
+
+      const rows = await prisma.$queryRaw<Array<{ reason: string; reviewed_by: string | null; review_note: string | null; n: number }>>`
+        SELECT reason, reviewed_by, review_note, COUNT(*)::int AS n
+        FROM suspicious_activity_log
+        WHERE id = ANY(${ids.map(i => i.id)}::uuid[])
+        GROUP BY reason, reviewed_by, review_note ORDER BY reason, review_note NULLS FIRST
+      `;
+      const iguais = rows.filter(x => x.reason === 'lote_igual');
+      expect(iguais.every(x => x.reviewed_by === testUsuarioId)).toBe(true);
+      expect(iguais.find(x => x.review_note === null)?.n).toBe(1);
+      expect(iguais.find(x => x.review_note?.startsWith('Revisada em lote'))?.n).toBe(2);
+      expect(rows.find(x => x.reason === 'lote_outra_razao')?.reviewed_by).toBeNull();
+    });
+
+    it('lança erro para id inexistente', async () => {
+      await expect(SecurityAlertService.markActivityAsReviewed('00000000-0000-0000-0000-000000000000', testUsuarioId))
+        .rejects.toThrow('não encontrada');
+    });
   });
 
   describe('extendIPBlock', () => {

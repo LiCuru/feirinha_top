@@ -116,7 +116,7 @@ describe('Security Alert Controller', () => {
 
   describe('POST /admin/security/alerts/:activityId/review', () => {
     it('should mark activity as reviewed successfully', async () => {
-      (SecurityAlertService.markActivityAsReviewed as jest.Mock).mockResolvedValue(undefined);
+      (SecurityAlertService.markActivityAsReviewed as jest.Mock).mockResolvedValue({ revisadas: 3 });
 
       const response = await request(app)
         .post('/admin/security/alerts/test-activity-id/review')
@@ -125,6 +125,7 @@ describe('Security Alert Controller', () => {
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
       expect(response.body.message).toContain('revisada');
+      expect(response.body.data.revisadas).toBe(3);
       expect(SecurityAlertService.markActivityAsReviewed).toHaveBeenCalledWith(
         'test-activity-id',
         testUsuarioId

@@ -105,6 +105,11 @@ export class AutoActionStrategy {
       case 'vpn_proxy_access':
         return 'additional_verification_required';
 
+      // Sessões simultâneas em risco 7: alerta para o operador julgar, sem
+      // punir o aparelho (antes caía no default rate_limited por 15 min).
+      case 'concurrent_session_anomaly':
+        return 'additional_verification_required';
+
       case '2fa_bypass_attempt':
         return 'rate_limited';
 

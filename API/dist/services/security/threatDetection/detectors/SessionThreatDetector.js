@@ -10,6 +10,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SessionThreatDetector = void 0;
+exports.faixaDeRede = faixaDeRede;
 const ipLocalidadeService_1 = require("../../ipLocalidadeService");
 const prismaClient_1 = require("../../../../prismaClient");
 /** Navegador + sistema, em uma linha, a partir do user-agent (sem biblioteca). */
@@ -20,6 +21,31 @@ function resumoDispositivo(ua, tipo) {
     const so = u.includes('android') ? 'Android' : u.includes('iphone') || u.includes('ipad') ? 'iOS' : u.includes('windows') ? 'Windows'
         : u.includes('mac os') ? 'macOS' : u.includes('linux') ? 'Linux' : '';
     return [tipo, nav, so].filter(Boolean).join(' · ');
+}
+/**
+ * "Faixa de rede" de um IP, para julgar se sessões vêm de redes diferentes:
+ * - privado/loopback/Docker → 'local' (todos os aparelhos da casa/LAN contam como UMA rede);
+ * - IPv4 (inclusive ::ffff:a.b.c.d) → /16 (a.b);
+ * - IPv6 → /32 (dois primeiros grupos), o bloco típico de uma operadora.
+ * Antes, IPv6 não era dividido e cada endereço virava uma "rede" própria.
+ */
+function faixaDeRede(ip) {
+    const v = ip.trim().toLowerCase();
+    if ((0, ipLocalidadeService_1.ehPrivado)(v))
+        return 'local';
+    const v4 = v.startsWith('::ffff:') ? v.slice(7) : v;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v4))
+        return v4.split('.').slice(0, 2).join('.');
+    if (v4.includes(':')) {
+        const grupos = v4.split(':').filter(Boolean);
+        return grupos.slice(0, 2).join(':') || v4;
+    }
+    return v4;
+}
+/** Mínimo de faixas de rede distintas para alertar (env CONCURRENT_SESSION_MIN_NETWORKS, padrão 3, mínimo 2). */
+function minimoDeFaixas() {
+    const n = Number.parseInt(process.env.CONCURRENT_SESSION_MIN_NETWORKS ?? '', 10);
+    return Number.isFinite(n) && n >= 2 ? n : 3;
 }
 class SessionThreatDetector {
     /**
@@ -71,6 +97,13 @@ class SessionThreatDetector {
         if (!context.usuarioId) {
             return { detected: false };
         }
+        // A anomalia é "uma sessão NOVA apareceu enquanto outras, de redes
+        // diferentes, seguem abertas". Só se avalia quando uma sessão nasce (login
+        // ou 2FA concluído). Reavaliar a cada requisição repetia o mesmo fato e
+        // gerava um alerta (e um rate_limited) por chamada de API.
+        if (!context.isLoginSuccess && !context.isNewSession) {
+            return { detected: false };
+        }
         // Get active sessions for this user
         const activeSessions = await prismaClient_1.prisma.sessao.findMany({
             where: {
@@ -88,12 +121,12 @@ class SessionThreatDetector {
         if (activeSessions.length < 2) {
             return { detected: false };
         }
-        // Check for sessions from very different IPs
+        // Faixas de rede distintas (LAN/Docker colapsam em 'local'; IPv6 por /32)
         const ipPrefixes = new Set(activeSessions
             .filter((s) => s.ip_address)
-            .map((s) => s.ip_address.split('.').slice(0, 2).join('.')));
+            .map((s) => faixaDeRede(s.ip_address)));
         // Multiple active sessions from different network ranges (suspicious)
-        if (ipPrefixes.size >= 3) {
+        if (ipPrefixes.size >= minimoDeFaixas()) {
             return {
                 detected: true,
                 activeSessions: activeSessions.length,

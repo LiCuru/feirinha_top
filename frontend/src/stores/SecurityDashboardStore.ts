@@ -1225,18 +1225,19 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     }
   }
 
-  async function markAlertAsReviewed(activityId: string): Promise<{ ok: boolean; error?: string }> {
+  async function markAlertAsReviewed(activityId: string): Promise<{ ok: boolean; error?: string; revisadas?: number; message?: string }> {
     try {
       const res = await api.post(`/admin/security/alerts/${activityId}/review`, {})
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         return { ok: false, error: body.message ?? 'Erro ao marcar como revisado' }
       }
+      const body = await res.json().catch(() => ({}))
       // Remove the alert from the list
       securityAlerts.value = securityAlerts.value.filter(alert => alert.relatedId !== activityId)
       // Update summary
       await fetchSecurityAlerts()
-      return { ok: true }
+      return { ok: true, revisadas: body?.data?.revisadas ?? 1, message: body?.message }
     } catch (e: any) {
       return { ok: false, error: e.message }
     }

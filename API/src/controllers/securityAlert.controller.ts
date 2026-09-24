@@ -59,11 +59,14 @@ export async function markAsReviewed(req: Request, res: Response) {
       });
     }
 
-    await SecurityAlertService.markActivityAsReviewed(activityId, reviewedBy);
+    const { revisadas } = (await SecurityAlertService.markActivityAsReviewed(activityId, reviewedBy)) ?? { revisadas: 1 };
 
     res.json({
       success: true,
-      message: 'Atividade marcada como revisada',
+      message: revisadas > 1
+        ? `${revisadas} atividades iguais marcadas como revisadas`
+        : 'Atividade marcada como revisada',
+      data: { revisadas },
     });
   } catch (error: any) {
     console.error('[SecurityAlerts] Error marking as reviewed:', error);

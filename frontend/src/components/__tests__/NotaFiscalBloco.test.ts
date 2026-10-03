@@ -29,7 +29,7 @@ const base = {
     chave: null, modelo: null, tem_arquivo: false, arquivo_url: null, anexada: false, anexada_em: null, solicitada_em: null, pode_solicitar: false,
 }
 const NAO_EXIGIDA = { ...base }
-const PENDENTE = { ...base, exigida: true, motivo: 'perfil', mensagem: 'Anexe a nota fiscal antes de marcar como entregue', vendedor_perfil_fiscal: 'obrigado_sempre' }
+const PENDENTE = { ...base, exigida: true, motivo: 'perfil', mensagem: 'A lei exige nota fiscal nesta venda — anexe a chave ou o arquivo', vendedor_perfil_fiscal: 'obrigado_sempre' }
 const ANEXADA = { ...base, vendedor_perfil_fiscal: 'obrigado_sempre', exigida: true, anexada: true, chave: chaveValida(), modelo: '55', anexada_em: '2026-08-22T12:00:00Z' }
 const MEI_PODE_PEDIR = { ...base, vendedor_perfil_fiscal: 'mei_dispensado_pf', pode_solicitar: true }
 
@@ -71,7 +71,7 @@ describe('NotaFiscalBloco — vendedor', () => {
         apiMock.post.mockResolvedValue({ ok: true, json: async () => ({ id: 'c1', nota_fiscal: ANEXADA }) })
         const w = mk(PENDENTE, 'vendedor', true)
         expect(w.text()).toContain('pendente')
-        expect(w.text()).toContain('antes de marcar como entregue')
+        expect(w.text()).toContain('A lei exige nota fiscal nesta venda')
         const input = w.find('input.n-input__input-el')
         await input.setValue('123')
         expect(w.text()).toMatch(/Faltam/)

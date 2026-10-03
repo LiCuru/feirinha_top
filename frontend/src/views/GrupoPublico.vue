@@ -8,6 +8,21 @@
   -->
   <div class="grupo-publico">
     <!--
+      Logged-out visitors arrive here from the Feirinha tab (grupo credit on a
+      product card) or the Usuários tab (a person's profile, or the directory
+      card); keep that nav so the grupo page reads as part of them. The
+      compact strip (logo + name) fades in once the header scrolls away —
+      same behaviour as the person's profile under the same tab. Logged in,
+      TituloSticky below plays that role instead.
+    -->
+    <NavVisitante v-if="!authStore.isAuthenticated" :aba="navTab" :cabecalho="cabecalhoEl">
+      <template #faixa>
+        <n-avatar v-if="grupo?.logo_url" round :size="24" :src="grupo.logo_url" object-fit="cover" />
+        <n-avatar v-else round :size="24">{{ iniciaisGrupo }}</n-avatar>
+        <span class="nav-visitante-nome">{{ nome }}</span>
+      </template>
+    </NavVisitante>
+    <!--
       Same "Sementes & Produtos" strip UserProfile teleports into the TopMenu's
       icons row, with Feirinha active: a grupo's public storefront is a
       marketplace surface, so it reads as nested inside that sub-menu rather
@@ -42,11 +57,13 @@
     <n-spin v-if="loading" style="display: flex; justify-content: center; padding: 40px;" />
 
     <template v-else-if="grupo && podeVer">
-      <TituloSticky :texto="nome" />
+      <TituloSticky v-if="authStore.isAuthenticated" :texto="nome" />
       <!--
         Header laid out like UserProfile's seller header (avatar + nome +
-        @slug in a row, bio below) — read-only here, so no pencils.
+        @slug in a row, bio below) — read-only here, so no pencils. The
+        wrapper is what NavVisitante watches (logged out).
       -->
+      <div ref="cabecalhoEl">
       <PerfilHeader
         :avatar-url="grupo.logo_url"
         :nome="grupo.nome ?? grupo.username_slug"
@@ -58,6 +75,7 @@
         :redes-sociais="sociaisPublicas"
         :enderecos="enderecosPublicos"
       />
+      </div>
       <!-- Boca a boca: a gestora manda o link da vitrine do grupo no
            WhatsApp (prévia com logo e nome vem de /previa/g/:slug). Abaixo
            da descrição e dos contatos, à direita — igual à vitrine da pessoa. -->
@@ -152,13 +170,14 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NEmpty, NSpin, NTabs, NTabPane, NIcon, useMessage } from 'naive-ui'
+import { NEmpty, NSpin, NTabs, NTabPane, NIcon, NAvatar, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import API_BASE from '../environment/environment'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto } from '../stores/GrupoContexto'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import TituloSticky from '../components/TituloSticky.vue'
+import NavVisitante from '../components/NavVisitante.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import { compartilharLink } from '../utils/compartilhar'
@@ -205,6 +224,14 @@ const produtos = ref<any[]>([])
 const loading = ref(true)
 
 const nome = computed(() => grupo.value?.nome ?? grupo.value?.username_slug ?? 'Grupo')
+const iniciaisGrupo = computed(() => {
+  const partes = nome.value.trim().split(/\s+/).filter(Boolean)
+  return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? '') : '')).toUpperCase() || '?'
+})
+// Logged-out nav: which tab this page is nested under (Usuários directory and
+// person profiles reached from it set ?from=usuarios; Feirinha otherwise).
+const navTab = computed<'produtos' | 'usuarios'>(() => route.query.from === 'usuarios' ? 'usuarios' : 'produtos')
+const cabecalhoEl = ref<HTMLElement | null>(null)
 const membros = computed<MembroPublico[]>(() => grupo.value?.membros ?? [])
 
 function nomeMembro(m: MembroPublico): string { return m.nome ?? m.username_slug ?? 'Pessoa' }
@@ -215,7 +242,9 @@ function initialsMembro(m: MembroPublico): string {
   return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? '') : '')).toUpperCase() || '?'
 }
 function verMembro(m: MembroPublico) {
-  if (m.username_slug) router.push({ name: 'user-profile', params: { slug: m.username_slug } })
+  if (!m.username_slug) return
+  // Carry the logged-out tab along so the person's page nests under the same one.
+  router.push({ name: 'user-profile', params: { slug: m.username_slug }, query: navTab.value === 'usuarios' ? { from: 'usuarios' } : {} })
 }
 
 // Mesma regra do UserProfile: quem está logado vê qualquer grupo; visitante

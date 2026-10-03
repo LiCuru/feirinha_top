@@ -672,3 +672,24 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   Os marcos de renda (RENDA_SOFTWARE_LIVRE_E_CARREIRA) andam um ano junto.
   → MVP_VALIDATION_STRATEGY.md §"Launch gate, not launch date",
   DELIVERY_ROADMAP.md §4, D18/D19, D34.
+- **D51 — A nota fiscal avisa, não trava** (2026-09-26). Revisão do item (2)
+  de D38: `marcar entregue/postado` **não bloqueia mais** quando a nota é
+  exigida e falta. O pedido mostra a vendedor e comprador o aviso "a lei
+  exige nota fiscal nesta venda" (motivo: perfil, comprador CNPJ, Correios,
+  pedido do comprador), a baixa segue e o servidor grava o evento
+  `entregue_sem_nota` com o motivo — a evidência de que a plataforma avisou.
+  No app: "Separado" e a fila de entregas não retêm mais o pedido; o lembrete
+  matinal vira lembrete de fato (sem "não pode ser marcado como entregue").
+  Por quê: (a) a trava era fiscalização sem poder — a entrega/postagem já
+  tinha acontecido no mundo físico, o bloqueio só prendia o registro e
+  irritava a vendedora; (b) a postura que protege a Feirinha é a de
+  intermediária que informa, não a de controladora — bloquear a entrega até
+  cumprir obrigação fiscal é "controlar elementos essenciais da operação",
+  o critério que puxa uma plataforma para a responsabilidade tributária da
+  LC 214/2025; (c) a obrigação de emitir é do vendedor (Termos 4.3), e o que
+  torna isso defensável é o aviso registrado, não o bloqueio. Mantidos:
+  perfil fiscal, cálculo de exigência, anexar chave/arquivo, "quero nota",
+  CSV. Congelado: nada de emissão, SEFAZ ou parceiro emissor. Confirmar com
+  contador em 2027 se Correios para pessoa física aceita declaração de
+  conteúdo em vez de nota (ajuste de uma linha em `motivoNota`).
+  → NOTA_FISCAL.md, D38, TERMOS_E_PRIVACIDADE.md §4.3.

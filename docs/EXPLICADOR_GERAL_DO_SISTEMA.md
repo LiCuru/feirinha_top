@@ -227,7 +227,7 @@ O **reembolso** é uma transferência manual do vendedor, com comprovante. O com
 
 ### 7.5 Nota fiscal
 
-A plataforma não emite nota de produto. No cadastro fiscal o vendedor diz qual documento tem, e o sistema deriva um de quatro perfis: `nao_contribuinte` (só CPF), `mei_dispensado_pf`, `produtor_ie`, `obrigado_sempre` (CNPJ). O pedido guarda um retrato do emitente no momento da compra. No clique de "entregue" ou "postado", se a nota é devida (pelo perfil, pelo comprador ser CNPJ, por ele ter pedido nota, ou por ser Correios), o vendedor precisa ter colado a chave de 44 dígitos e/ou anexado o arquivo. Vendedor informal nunca é travado, mas não usa Correios. O operador tem um CSV das operações para a contabilidade.
+A plataforma não emite nota de produto. No cadastro fiscal o vendedor diz qual documento tem, e o sistema deriva um de quatro perfis: `nao_contribuinte` (só CPF), `mei_dispensado_pf`, `produtor_ie`, `obrigado_sempre` (CNPJ). O pedido guarda um retrato do emitente no momento da compra. Se a nota é devida (pelo perfil, pelo comprador ser CNPJ, por ele ter pedido nota, ou por ser Correios), o pedido mostra a quem vende e a quem compra o aviso "a lei exige nota fiscal nesta venda", com o lugar para colar a chave de 44 dígitos e/ou anexar o arquivo. O aviso não trava nada: a baixa em "entregue" ou "postado" segue, e o servidor registra o evento `entregue_sem_nota` como prova de que avisou (D51, 2026-09-26; antes travava). Vendedor informal não vê nada disso, mas não usa Correios. O operador tem um CSV das operações para a contabilidade.
 
 Um grupo com CNPJ também pode **comprar em nome próprio** (grant `compras`), o que obriga a nota do vendedor e desliga o arrependimento.
 
@@ -293,7 +293,7 @@ Documentos: `docs/TERMOS_E_PRIVACIDADE.md` (atualizado); `docs/TERMOS_DE_USO_PRO
 
 Hoje: um ambiente só, a máquina de desenvolvimento, com os três contêineres da seção 2.4, exposta às primeiras usuárias por um **túnel da Cloudflare** (`cloudflared`, endereços `*.trycloudflare.com`, um túnel para o app e outro para a API). É por isso que o banco da dev tem dados reais e o rebuild é proibido nele. A máquina precisa ficar acordada (`API/docs/keep-awake.md` mostra como); o backup diário é a rede de segurança.
 
-Planejado para 2027: um **VPS** pequeno em São Paulo (Hostinger KVM 1), com quatro contêineres (Caddy fazendo TLS e proxy, app, API e Postgres), Cloudflare na frente, mídia e dumps no R2. Os arquivos estão prontos em `deploy/vps/`, o runbook em `docs/DEPLOY_VPS.md`, e há um workflow manual de deploy. Nada foi provisionado; a decisão de adiar é financeira e está no D34.
+Planejado para 2027: um **VPS** pequeno em São Paulo (Hostinger KVM 1), com quatro contêineres (Caddy fazendo TLS e proxy, app, API e Postgres), Cloudflare na frente, mídia e dumps no R2. Os arquivos estão prontos em `deploy/vps/`, o runbook em `docs/DEPLOY_VPS.md` (inclui, desde 2026-09-25, um vigia de capacidade: `capacidade.sh` no cron avisa o celular quando disco, banco, RAM ou carga passam do limiar, e o `/health` toca o banco para o monitor externo ver lentidão), e há um workflow manual de deploy. Nada foi provisionado; a decisão de adiar é financeira e está no D34.
 
 Guardado como "forma de escala": manifestos Kubernetes em `k8s/staging/` e scripts em `scripts/deploy/`, herança de uma fase em que o projeto rodou num cluster da DigitalOcean. Não existe cluster hoje. Os gatilhos para voltar a isso (três ou mais grupos, zero-downtime) estão em `docs/PLANO_DEPLOY_VPS.md`.
 

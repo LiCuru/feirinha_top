@@ -1,6 +1,6 @@
 # Nota Fiscal — who issues, what the platform does, what it never does
 
-> Revisado em 2026-09-11: a "versão enxuta" (cadastro fiscal por documento, nota anexada ao pedido com trava em entregue/postado, gate dos Correios, "quero nota", CSV) está CONSTRUÍDA desde 2026-08-22 — a linha do tempo e o "how to wire it" abaixo descreviam o plano; o gate fica atrás de `FISCAL_EXIGIR_CADASTRO` (default ligado) e `FISCAL_GRACE_ATE`.
+> Revisado em 2026-09-26 (D51): a nota **não trava mais** entregue/postado — o pedido mostra o aviso "a lei exige nota fiscal nesta venda", a baixa segue e o servidor registra o evento `entregue_sem_nota` (evidência de que avisou). Postura de intermediária: informa, não fiscaliza. Revisado em 2026-09-11: a "versão enxuta" (cadastro fiscal por documento, nota anexada ao pedido, gate dos Correios, "quero nota", CSV) está CONSTRUÍDA desde 2026-08-22 — a linha do tempo e o "how to wire it" abaixo descreviam o plano; o gate fica atrás de `FISCAL_EXIGIR_CADASTRO` (default ligado) e `FISCAL_GRACE_ATE`.
 
 *Written 2026-08-15, ahead of the design-partner meetings. Decision recorded as
 D30 in [DECISION_LOG.md](DECISION_LOG.md). Everything here is a map for the
@@ -153,8 +153,12 @@ nem desligo.
    ou se o comprador é empresa; **informal** nunca — e informal não usa
    Correios (mercadoria sem nota pode ser apreendida na estrada).
 
-   Nunca trava a entrega física nem o pagamento; trava o clique
-   administrativo que vem depois.
+   Nunca trava a entrega física nem o pagamento — e, desde 2026-09-26 (D51),
+   também não trava o clique administrativo: o pedido mostra o aviso "a lei
+   exige nota fiscal nesta venda" (vendedor e comprador), a baixa segue e o
+   servidor grava o evento `entregue_sem_nota`. Travar só prendia um pedido
+   cuja entrega já tinha acontecido; avisar e registrar é o que uma
+   intermediária faz (e não a aproxima da "plataforma digital" da LC 214).
 
    **O que o vendedor anexa — e o que o site nunca pede.** O vendedor emite
    a nota **no sistema dele** (SEFAZ, app do MEI, sistema da coop), como já
@@ -223,8 +227,9 @@ Both roteiros already probe this before anything gets built:
 - [x] Build the fiscal-capability flag + NF attach + shipping gate (lean
       version, pre-pilot) — **built 2026-08-22** (branch
       `sprint/fiscal-e-compra-por-grupo`): cadastro fiscal por documento
-      (perfil derivado + histórico), nota no pedido (chave/arquivo, gate em
-      entregue/postado, "quero nota" para MEI, lembrete, CSV do operador).
+      (perfil derivado + histórico), nota no pedido (chave/arquivo, aviso em
+      entregue/postado — trava removida em 2026-09-26, D51 —, "quero nota"
+      para MEI, lembrete, CSV do operador).
       Plan: `PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md` (frentes A, B); guia
       `SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md`
 - [x] Compra em nome do grupo (frente C) — **built 2026-08-22**: grant

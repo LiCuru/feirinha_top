@@ -31,7 +31,7 @@
       <span v-if="dto.anexada_em" class="nf-sub">· {{ formatData(dto.anexada_em) }}</span>
     </p>
     <p v-else-if="dto.exigida" class="nf-linha nf-aviso">
-      <template v-if="papel === 'vendedor'">{{ dto.mensagem ?? 'Anexe a nota fiscal antes de marcar como entregue' }}</template>
+      <template v-if="papel === 'vendedor'">{{ dto.mensagem ?? 'A lei exige nota fiscal nesta venda — anexe a chave ou o arquivo' }}</template>
       <template v-else>{{ mensagemComprador }}</template>
       <span v-if="dto.modelo_exigido" class="nf-sub">· comprador CNPJ: NF-e modelo {{ dto.modelo_exigido }}</span>
     </p>
@@ -130,10 +130,10 @@ const message = useMessage()
 /** Lado comprador: a mesma regra, na voz de quem compra (não "anexe"). */
 const mensagemComprador = computed(() => {
   switch (props.dto.motivo) {
-    case 'correios': return 'Envio pelos Correios: o vendedor precisa anexar a nota fiscal antes de postar.'
-    case 'comprador_cnpj': return 'Compra em nome de empresa: o vendedor precisa anexar a NF-e (modelo 55) antes de entregar.'
-    case 'solicitada': return 'Você pediu a nota — o vendedor precisa anexá-la antes de marcar como entregue.'
-    default: return 'Este vendedor é obrigado a emitir nota fiscal — ela será anexada antes da entrega.'
+    case 'correios': return 'Envio pelos Correios: a lei exige nota fiscal nesta venda — o vendedor deve anexá-la.'
+    case 'comprador_cnpj': return 'Compra em nome de empresa: a lei exige NF-e (modelo 55) — o vendedor deve anexá-la.'
+    case 'solicitada': return 'Você pediu a nota — o vendedor deve anexá-la a este pedido.'
+    default: return 'Este vendedor é obrigado a emitir nota fiscal — ela deve ser anexada a este pedido.'
   }
 })
 

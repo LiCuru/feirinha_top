@@ -94,7 +94,7 @@ $tablet: 640px
   flex: none
   width: 100%
 
-// Mirrors UserProfile's `.sticky-seller` geometry so the two read as the same
+// Mirrors NavVisitante's `.nav-visitante-faixa` geometry so the two read as the same
 // affordance: full-bleed dark strip on phones, capped to the app's content
 // width on tablet and up.
 .titulo-sticky

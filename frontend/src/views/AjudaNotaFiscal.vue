@@ -34,7 +34,7 @@
       <p><strong>O site nunca pede certificado digital, senha da SEFAZ ou qualquer código de emissão.</strong></p>
 
       <h2>Direito do comprador</h2>
-      <p>Quem compra de MEI pode pedir nota fiscal pelo botão "Quero nota fiscal" no pedido. A partir daí a nota passa a ser obrigatória antes de marcar como entregue.</p>
+      <p>Quem compra de MEI pode pedir nota fiscal pelo botão "Quero nota fiscal" no pedido. A partir daí o pedido mostra que a nota é exigida, para quem vende e para quem compra. O site avisa e registra o aviso, mas não trava a entrega: emitir e anexar é responsabilidade do vendedor.</p>
 
       <h2>Compra em nome de um grupo (CNPJ)</h2>
       <p>Um grupo com CNPJ cadastrado pode comprar em nome próprio. Nesse caso a nota é sempre exigida (NF-e modelo 55) e não há direito de arrependimento de 7 dias (CDC art. 49) — ele é só do consumidor pessoa física.</p>

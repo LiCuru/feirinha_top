@@ -1,42 +1,16 @@
 <template>
   <div class="user-profile-page">
-    <!-- Compact sticky seller strip — fades in after the full header scrolls
-         under the TopMenu; tapping it returns to the top. -->
-    <transition name="sticky-fade">
-      <div
-        v-if="showStickyStrip"
-        class="sticky-seller"
-        :style="{ top: menuHeight + 'px' }"
-        @click="scrollTop"
-      >
+    <!-- Logged-out nav (Entrar / Feirinha / Usuários) + the compact seller
+         strip that fades in once the full header scrolls away. See
+         NavVisitante for why it is one sticky block. -->
+    <NavVisitante :aba="navTab" :cabecalho="headerRef">
+      <template #faixa>
         <n-avatar v-if="avatarUrl" round :size="24" :src="avatarUrl" object-fit="cover" />
         <n-avatar v-else-if="perfilPrivado" round :size="24"><svg viewBox="0 0 24 24" style="width: 14px; height: 14px;"><path fill="currentColor" :d="LOCK_PATH" /></svg></n-avatar>
         <n-avatar v-else round :size="24">{{ initials }}</n-avatar>
-        <span class="sticky-seller-nome">{{ nome }}</span>
-      </div>
-    </transition>
-
-    <!-- Logged-out visitors arrive here from the login screen's Feirinha or
-         Usuários tabs; keep that nav so the profile reads as part of them.
-         `?from=usuarios` (set by the Usuários directory) highlights that tab;
-         everything else (seller links on product cards) reads as Feirinha.
-
-         The sticky wrapper must sit OUTSIDE the n-config-provider — the
-         provider renders a real wrapping <div>, and a sticky element can only
-         travel within its parent's box (same trap Login.vue documents on its
-         .login-topbar). This keeps the nav pinned to the top of #app-scroll
-         while the profile scrolls under it. -->
-    <div v-if="!authStore.isAuthenticated" ref="topbarRef" class="profile-topbar">
-      <n-config-provider :theme="darkTheme">
-        <div class="profile-navtabs">
-          <n-tabs :value="navTab" type="line" justify-content="space-evenly" @update:value="onNavTab">
-            <n-tab-pane name="entrar" tab="Entrar" />
-            <n-tab-pane name="produtos" tab="Feirinha" />
-            <n-tab-pane name="usuarios" tab="Usuários" />
-          </n-tabs>
-        </div>
-      </n-config-provider>
-    </div>
+        <span class="nav-visitante-nome">{{ nome }}</span>
+      </template>
+    </NavVisitante>
 
     <!--
       Authenticated viewer on someone else's profile → surface Mercado's
@@ -228,17 +202,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
-import { darkTheme, useMessage } from 'naive-ui'
+import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
-import { APP_TOP_RESIZED, appTopHeight } from '../utils/appTop'
 import { useChatStore } from '../stores/ChatStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import ChatModal from '../components/ChatModal.vue'
+import NavVisitante from '../components/NavVisitante.vue'
 import API_BASE from '../environment/environment'
 import { formatarTelefone, linkWhatsapp, linkSocial } from '../utils/contatoFormat'
 import { compartilharLink } from '../utils/compartilhar'
@@ -350,35 +324,9 @@ function textoEndereco(e: EnderecoPublico): string {
   return e.nome ? `${e.nome} — ${corpo}` : corpo
 }
 
-// Compact sticky seller strip — fades in once the full seller header scrolls
-// out from under the fixed TopMenu, so who-you're-buying-from stays anchored
-// during a long product scroll without permanently eating screen space.
+// The full seller header; NavVisitante watches it to fade its compact strip
+// in once this scrolls away.
 const headerRef = ref<HTMLElement | null>(null)
-const showStickyStrip = ref(false)
-// Measured height of the app's whole top block, so the strip pins exactly to
-// its bottom edge (a hardcoded offset got hidden under the menu when the
-// teleported sub-tabs made it taller). Logged out there is no TopMenu, but the
-// sticky Entrar/Feirinha/Usuários topbar takes its place — measure that
-// instead so the strip pins below it rather than underneath it.
-//
-// `.app-top`, NOT `.containerDoContainer`: in grupo context the top block also
-// holds the "Atuando como <grupo>" lens banner below the menu, and measuring
-// only the menu parks this opaque strip on top of it.
-const menuHeight = ref(0)
-const topbarRef = ref<HTMLElement | null>(null)
-let headerObserver: IntersectionObserver | null = null
-function measureMenu() {
-  menuHeight.value = authStore.isAuthenticated
-    ? appTopHeight()
-    : (topbarRef.value?.offsetHeight ?? 0)
-}
-function scrollTop() {
-  // The app scrolls inside #app-scroll (App.vue), not the window.
-  const el = document.getElementById('app-scroll')
-  if (el) el.scrollTo({ top: 0, behavior: 'smooth' })
-  else window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
 // Identidade do cabeçalho. O endpoint por slug devolve nome + avatar só
 // quando o perfil é público; privado → o @ fica, o nome vira "Perfil Privado"
 // e a foto some (o dono continua vendo a própria identidade, via /auth/me).
@@ -474,9 +422,9 @@ async function carregarPerfil() {
 
 /** Public grupo storefront (/g/:slug). No slug → nothing to navigate to. */
 function goToGrupo(g: GrupoRef | null) {
-  if (!g) return
-  if (!g.username_slug) return
-  router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
+  if (!g?.username_slug) return
+  // Carry the logged-out tab along so the grupo page nests under the same one.
+  router.push({ name: 'grupo-publico', params: { slug: g.username_slug }, query: navTab.value === 'usuarios' ? { from: 'usuarios' } : {} })
 }
 
 async function init() {
@@ -491,68 +439,7 @@ function abrirNoMercado(produtoId: string) {
 
 // Logged-out nav: which tab the visitor came from (Usuários directory sets
 // ?from=usuarios; seller links on Feirinha cards leave it unset → Feirinha).
-const navTab = computed(() => route.query.from === 'usuarios' ? 'usuarios' : 'produtos')
-
-// Logged-out nav: returns to the login screen with the right tab selected, so
-// a public profile reads as part of the Feirinha/Usuários browsing experience.
-function onNavTab(v: string | number) {
-  router.push({ name: 'login', query: { tab: v } })
-}
-
-// ── Swipe between the logged-out nav tabs ──────────────────────────────────
-// TopMenu owns document-level swipe navigation, but it only mounts for
-// authenticated users — so the logged-out profile page needs its own handlers.
-// Mirrors Login.vue: the tabs lay out as a flat strip [entrar | produtos |
-// usuarios]; a qualifying swipe steps ±1 from the tab this profile is nested
-// under (navTab), landing back on the login screen with that tab selected.
-const NAV_TABS = ['entrar', 'produtos', 'usuarios'] as const
-let swipeStartX = 0
-let swipeStartY = 0
-let swipeBlocked = false
-
-function hasHorizontalScroll(el: Element | null): boolean {
-  while (el && el !== document.body) {
-    const { overflowX } = getComputedStyle(el)
-    if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) return true
-    el = el.parentElement
-  }
-  return false
-}
-
-// n-carousel (the produto cards' photo slides) swipes via transforms, not
-// scroll, so block tab-swipe there too.
-function startedInsideCarousel(el: Element | null): boolean {
-  while (el && el !== document.body) {
-    if (el.classList && el.classList.contains('n-carousel')) return true
-    el = el.parentElement
-  }
-  return false
-}
-
-function onSwipeStart(e: TouchEvent) {
-  const t = e.touches[0]
-  if (!t) return
-  swipeStartX = t.clientX
-  swipeStartY = t.clientY
-  const target = e.target as Element
-  swipeBlocked = hasHorizontalScroll(target)
-    || startedInsideCarousel(target)
-    || !!document.querySelector('.n-modal-mask')
-}
-
-function onSwipeEnd(e: TouchEvent) {
-  // Authenticated viewers get TopMenu's own swipe navigation; don't double-handle.
-  if (authStore.isAuthenticated || swipeBlocked) return
-  const t = e.changedTouches[0]
-  if (!t) return
-  const dx = t.clientX - swipeStartX
-  const dy = t.clientY - swipeStartY
-  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
-  const idx = NAV_TABS.indexOf(navTab.value)
-  if (idx === -1) return
-  const next = dx < 0 && idx < NAV_TABS.length - 1 ? NAV_TABS[idx + 1] : dx > 0 && idx > 0 ? NAV_TABS[idx - 1] : undefined
-  if (next !== undefined) onNavTab(next)
-}
+const navTab = computed<'produtos' | 'usuarios'>(() => route.query.from === 'usuarios' ? 'usuarios' : 'produtos')
 
 // Owner bottom-navbar: jump to the settings view (the original AtualizarPerfil).
 function irConfiguracoes() {
@@ -573,31 +460,6 @@ function onMercadoSubtab(v: string | number) {
 watch(slug, init)
 onMounted(init)
 
-onMounted(() => {
-  measureMenu()
-  if (!headerRef.value) return
-  headerObserver = new IntersectionObserver(
-    ([entry]) => { if (entry) showStickyStrip.value = !entry.isIntersecting },
-    // Scrolling now happens inside #app-scroll (App.vue flex shell), so observe
-    // relative to it. TopMenu sits above that container, so no top rootMargin.
-    { root: document.getElementById('app-scroll'), threshold: 0 },
-  )
-  headerObserver.observe(headerRef.value)
-  window.addEventListener('resize', measureMenu)
-  // Height changes `resize` can't see — the lens banner being dismissed.
-  window.addEventListener(APP_TOP_RESIZED, measureMenu)
-})
-onMounted(() => {
-  document.addEventListener('touchstart', onSwipeStart, { passive: true })
-  document.addEventListener('touchend', onSwipeEnd, { passive: true })
-})
-onBeforeUnmount(() => {
-  headerObserver?.disconnect()
-  window.removeEventListener('resize', measureMenu)
-  window.removeEventListener(APP_TOP_RESIZED, measureMenu)
-  document.removeEventListener('touchstart', onSwipeStart)
-  document.removeEventListener('touchend', onSwipeEnd)
-})
 
 // Phone/browser Back closes these modals instead of navigating away.
 useBackButtonClose(showChat)
@@ -613,31 +475,6 @@ $tablet: 640px
   // app aims for.
   padding: 20px 0
   padding-bottom: 20px
-
-// Logged-out nav strip (Entrar / Feirinha / Usuários) — same shape as the
-// login screen so a public profile feels like part of the Produtos tab.
-// Sticky full-bleed bar (mirrors Login.vue's .login-topbar): pins to the top
-// of #app-scroll while the profile scrolls under it. The negative top margin
-// cancels .user-profile-page's 20px padding so the bar reaches the actual top;
-// opaque background (the app's rgb(24,24,28) body colour) so content doesn't
-// show through. z-index above the fixed .sticky-seller strip (999), which
-// pins just below this bar via the measured menuHeight.
-.profile-topbar
-  position: sticky
-  top: 0
-  z-index: 1000
-  margin: -20px 0 12px
-  padding: 0.75rem 1rem
-  background: rgb(24, 24, 28)
-
-.profile-navtabs
-  width: 100%
-  max-width: 400px
-  margin: 0 auto
-
-  :deep(.n-tabs-tab)
-    padding-left: 28px
-    padding-right: 28px
 
 .container
   width: 50%
@@ -951,29 +788,6 @@ $tablet: 640px
     padding-left: 6px
     padding-right: 6px
 
-// Compact sticky seller strip (avatar + name), pinned just under the fixed
-// TopMenu (top: 0 when logged-out, where there is no TopMenu).
-.sticky-seller
-  position: fixed
-  // `top` is set inline from the measured TopMenu height so the strip pins to
-  // its exact bottom edge (0 when logged out).
-  left: 50%
-  transform: translateX(-50%)
-  width: 100vw
-  z-index: 999
-  display: flex
-  align-items: center
-  // Centred, matching TituloSticky's pinned strip so the two read as the same
-  // affordance across the app (this one was left-aligned by default).
-  justify-content: center
-  gap: 8px
-  padding: 6px 14px
-  background-color: rgb(24, 24, 28)
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1)
-  cursor: pointer
-  @media (min-width: $tablet)
-    width: 45rem
-
 // One grupo per line. They used to sit inline and wrap, which read as a single
 // run-on list once someone belonged to more than one — the names are free text
 // and easily long enough to be mistaken for each other mid-wrap.
@@ -996,20 +810,4 @@ $tablet: 640px
     &:hover
       text-decoration: underline
 
-.sticky-seller-nome
-  font-weight: 600
-  font-size: 0.9rem
-  color: rgba(255, 255, 255, 0.85)
-  white-space: nowrap
-  overflow: hidden
-  text-overflow: ellipsis
-
-.sticky-fade-enter-active,
-.sticky-fade-leave-active
-  transition: opacity 0.18s ease, transform 0.18s ease
-
-.sticky-fade-enter-from,
-.sticky-fade-leave-to
-  opacity: 0
-  transform: translate(-50%, -6px)
 </style>

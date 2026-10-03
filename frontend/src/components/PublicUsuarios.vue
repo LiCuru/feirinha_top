@@ -10,6 +10,9 @@ import { darkTheme } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
 
+/** Grupos the person belongs to — same public affiliation list /u/:slug shows. */
+interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
+
 interface PublicUsuario {
   id: string
   username_slug: string | null
@@ -17,6 +20,7 @@ interface PublicUsuario {
   avatar_url: string | null
   bio: string | null
   created_at: string
+  grupos?: GrupoRef[]
 }
 
 const router = useRouter()
@@ -36,6 +40,10 @@ function verPerfil(u: PublicUsuario) {
   // `from` tells the profile page which logged-out tab to highlight, so the
   // profile reads as part of the Usuários browsing experience.
   if (u.username_slug) router.push({ name: 'user-profile', params: { slug: u.username_slug }, query: { from: 'usuarios' } })
+}
+/** Public grupo storefront (/g/:slug). No slug → the name is just a label. */
+function verGrupo(g: GrupoRef) {
+  if (g.username_slug) router.push({ name: 'grupo-publico', params: { slug: g.username_slug }, query: { from: 'usuarios' } })
 }
 
 // Guards against out-of-order responses: a slow request for an old query must
@@ -102,6 +110,18 @@ onMounted(carregar)
           <div class="usuario-info">
             <div class="usuario-nome">{{ nomeUser(u) }}</div>
             <div v-if="u.username_slug" class="usuario-slug">@{{ u.username_slug }}</div>
+            <!-- One grupo per line, amber like the profile header and the
+                 grupo credit on product cards. Tapping a grupo opens ITS
+                 storefront, not the person's — hence the stop. -->
+            <div v-if="u.grupos?.length" class="usuario-grupos">
+              <a
+                v-for="g in u.grupos"
+                :key="g.id"
+                class="usuario-grupo"
+                :class="{ 'is-link': !!g.username_slug }"
+                @click.stop="verGrupo(g)"
+              >{{ g.nome ?? 'Grupo' }}</a>
+            </div>
             <p v-if="u.bio" class="usuario-bio">{{ u.bio }}</p>
           </div>
         </div>
@@ -166,6 +186,24 @@ onMounted(carregar)
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
+
+// Mirrors UserProfile's .seller-grupos / .seller-grupo so the association
+// reads the same in the directory and on the profile it leads to.
+.usuario-grupos
+  display: flex
+  flex-direction: column
+  align-items: flex-start
+  gap: 2px
+  margin-top: 2px
+
+.usuario-grupo
+  font-size: 0.78rem
+  font-weight: 600
+  color: #e8a24a
+  &.is-link
+    cursor: pointer
+    &:hover
+      text-decoration: underline
 
 .usuario-bio
   font-size: 0.9rem

@@ -123,12 +123,17 @@ class FiscalService {
     static podeSolicitarNota(vendedorPerfil) {
         return vendedorPerfil === 'mei_dispensado_pf' || (vendedorPerfil === 'produtor_ie' && this.produtorIeDispensadoPf());
     }
+    /**
+     * Texto do AVISO (2026-09-26: aviso sem trava). A plataforma informa que a
+     * lei exige a nota nesta venda e registra que avisou; ela não bloqueia
+     * postagem nem entrega — quem emite, e responde, é o vendedor.
+     */
     static mensagemNota(motivo) {
         switch (motivo) {
-            case 'correios': return 'Anexe a nota fiscal antes de registrar a postagem nos Correios';
-            case 'solicitada': return 'O comprador pediu nota fiscal — anexe antes de marcar como entregue';
-            case 'comprador_cnpj': return 'Compra em nome de empresa — anexe a nota fiscal (NF-e modelo 55) antes de marcar como entregue';
-            case 'perfil': return 'Anexe a nota fiscal antes de marcar como entregue';
+            case 'correios': return 'Envio pelos Correios: a lei exige nota fiscal nesta venda — anexe a chave ou o arquivo';
+            case 'solicitada': return 'O comprador pediu nota fiscal — anexe a chave ou o arquivo';
+            case 'comprador_cnpj': return 'Compra em nome de empresa: a lei exige NF-e (modelo 55) nesta venda — anexe a chave ou o arquivo';
+            case 'perfil': return 'A lei exige nota fiscal nesta venda — anexe a chave ou o arquivo';
             default: return '';
         }
     }

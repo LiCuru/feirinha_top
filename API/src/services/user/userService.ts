@@ -77,6 +77,113 @@ export class UserService {
     /**
      * Get user by username slug
      */
+    /**
+     * Every grupo each of these people belongs to, keyed by user id — the
+     * affiliation list shown on a public profile (/u/<slug>) and, for the same
+     * reason, on each card of the logged-out Usuários directory.
+     *
+     * NOTE — this publishes MEMBERSHIP. The list used to be derived only from
+     * published, approved listings: that association was already public (a
+     * live listing openly credits the grupo), so the profile revealed nothing
+     * new, and someone who had merely joined a grupo was not exposed. Sourcing
+     * it from the grant table instead means a person who has never listed
+     * anything is now publicly linked to their grupos, on unauthenticated
+     * endpoints. Changed deliberately on request; see the note in
+     * UserProfile.vue's template.
+     *
+     * Three sources, unioned:
+     *   · active accepted grants  — the membership proper
+     *   · grupos they created     — a creator holds the grupo without
+     *                               necessarily carrying a grant row
+     *   · their public listings   — kept so nothing that used to show
+     *                               disappears
+     *
+     * The first two are GATED ON `perfil_publico`. Membership is otherwise
+     * private (only fellow members read the roster), and these endpoints take
+     * no authentication — so a person who has not opted their profile public
+     * must not have their affiliations readable by anyone with their slug.
+     * The listings source stays ungated: an approved, live listing already
+     * credits the grupo publicly, so it reveals nothing the marketplace
+     * doesn't already show.
+     *
+     * Batched (one round of queries for N people) so the directory doesn't
+     * fan out into N×3 lookups.
+     */
+    static async gruposPublicosPorUsuario(
+        usuarios: { id: string; perfil_publico: boolean }[],
+    ): Promise<Map<string, { id: string; nome: string | null; username_slug: string | null }[]>> {
+        const porUsuario = new Map<string, Set<string>>();
+        for (const u of usuarios) porUsuario.set(u.id, new Set());
+        if (usuarios.length === 0) return new Map();
+
+        const publicos = usuarios.filter((u) => u.perfil_publico).map((u) => u.id);
+        const todos = usuarios.map((u) => u.id);
+
+        const [acessos, criados, listagens] = await Promise.all([
+            publicos.length
+                ? prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                    where: {
+                        usuario_id: { in: publicos },
+                        // Pending invitations (accepted_at NULL) are not
+                        // membership yet, and revoked grants are not membership
+                        // any more.
+                        accepted_at: { not: null },
+                        deleted_at: null,
+                    },
+                    select: { usuario_id: true, grupo_id: true },
+                    distinct: ['usuario_id', 'grupo_id'],
+                })
+                : Promise.resolve([] as { usuario_id: string; grupo_id: string }[]),
+            publicos.length
+                ? prisma.grupo.findMany({
+                    where: { created_by: { in: publicos } },
+                    select: { id: true, created_by: true },
+                })
+                : Promise.resolve([] as { id: string; created_by: string | null }[]),
+            prisma.produtoVenda.findMany({
+                where: {
+                    usuario_vendedor_id: { in: todos },
+                    grupo_vendedor_id: { not: null },
+                    ativo: true,
+                    // Group listings only go live once approved — an unapproved
+                    // one is not public, so it must not leak the association.
+                    aprovado_em: { not: null },
+                },
+                select: { usuario_vendedor_id: true, grupo_vendedor_id: true },
+                distinct: ['usuario_vendedor_id', 'grupo_vendedor_id'],
+            }),
+        ]);
+
+        for (const a of acessos) porUsuario.get(a.usuario_id)?.add(a.grupo_id);
+        for (const g of criados) if (g.created_by) porUsuario.get(g.created_by)?.add(g.id);
+        for (const l of listagens) {
+            if (l.usuario_vendedor_id && l.grupo_vendedor_id) porUsuario.get(l.usuario_vendedor_id)?.add(l.grupo_vendedor_id);
+        }
+
+        const grupoIds = [...new Set([...porUsuario.values()].flatMap((s) => [...s]))];
+        const grupos = grupoIds.length
+            ? await prisma.grupo.findMany({
+                where: { id: { in: grupoIds } },
+                select: {
+                    id: true,
+                    username_slug: true,
+                    grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+                },
+            })
+            : [];
+        const porId = new Map(grupos.map((g) => [g.id, {
+            id: g.id,
+            nome: g.grupo_nomes[0]?.nome ?? null,
+            username_slug: g.username_slug,
+        }]));
+
+        const resultado = new Map<string, { id: string; nome: string | null; username_slug: string | null }[]>();
+        for (const [usuarioId, ids] of porUsuario) {
+            resultado.set(usuarioId, [...ids].map((id) => porId.get(id)).filter((g): g is NonNullable<typeof g> => !!g));
+        }
+        return resultado;
+    }
+
     static async getUserByUsernameSlug(slug: string) {
         const usuario = await prisma.usuario.findFirst({
             where: { username_slug: slug },
@@ -111,85 +218,8 @@ export class UserService {
             : null;
 
         // Every grupo this person belongs to, shown on their public profile.
-        //
-        // NOTE — this publishes MEMBERSHIP. Until now the list was derived only
-        // from their published, approved listings: that association was already
-        // public (a live listing openly credits the grupo), so the profile
-        // revealed nothing new, and someone who had merely joined a grupo was
-        // not exposed. Sourcing it from the grant table instead means a person
-        // who has never listed anything is now publicly linked to their grupos,
-        // on an unauthenticated endpoint. Changed deliberately on request; see
-        // the note in UserProfile.vue's template.
-        //
-        // Three sources, unioned:
-        //   · active accepted grants  — the membership proper
-        //   · grupos they created     — a creator holds the grupo without
-        //                               necessarily carrying a grant row
-        //   · their public listings   — kept so nothing that used to show
-        //                               disappears
-        //
-        // The first two are GATED ON `perfil_publico`. Membership is otherwise
-        // private (only fellow members read the roster), and this endpoint takes
-        // no authentication — so a person who has not opted their profile public
-        // must not have their affiliations readable by anyone with their slug.
-        // The listings source stays ungated: an approved, live listing already
-        // credits the grupo publicly, so it reveals nothing the marketplace
-        // doesn't already show.
-        const [acessos, criados, listagens] = await Promise.all([
-            usuario.perfil_publico
-                ? prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
-                    where: {
-                        usuario_id: usuario.id,
-                        // Pending invitations (accepted_at NULL) are not
-                        // membership yet, and revoked grants are not membership
-                        // any more.
-                        accepted_at: { not: null },
-                        deleted_at: null,
-                    },
-                    select: { grupo_id: true },
-                    distinct: ['grupo_id'],
-                })
-                : Promise.resolve([] as { grupo_id: string }[]),
-            usuario.perfil_publico
-                ? prisma.grupo.findMany({
-                    where: { created_by: usuario.id },
-                    select: { id: true },
-                })
-                : Promise.resolve([] as { id: string }[]),
-            prisma.produtoVenda.findMany({
-                where: {
-                    usuario_vendedor_id: usuario.id,
-                    grupo_vendedor_id: { not: null },
-                    ativo: true,
-                    // Group listings only go live once approved — an unapproved
-                    // one is not public, so it must not leak the association.
-                    aprovado_em: { not: null },
-                },
-                select: { grupo_vendedor_id: true },
-                distinct: ['grupo_vendedor_id'],
-            }),
-        ]);
-
-        const grupoIds = [...new Set([
-            ...acessos.map((a) => a.grupo_id),
-            ...criados.map((g) => g.id),
-            ...listagens.map((l) => l.grupo_vendedor_id),
-        ].filter((id): id is string => !!id))];
-
-        const grupos = grupoIds.length
-            ? (await prisma.grupo.findMany({
-                where: { id: { in: grupoIds } },
-                select: {
-                    id: true,
-                    username_slug: true,
-                    grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
-                },
-            })).map((g) => ({
-                id: g.id,
-                nome: g.grupo_nomes[0]?.nome ?? null,
-                username_slug: g.username_slug,
-            }))
-            : [];
+        // Sourcing rules (and why they publish membership) live on the helper.
+        const grupos = (await UserService.gruposPublicosPorUsuario([usuario])).get(usuario.id) ?? [];
 
         // Contacts the person explicitly marked público — the identity header
         // on /u/<slug> renders them, mirroring GrupoService.getPublicBySlug.
@@ -1214,10 +1244,17 @@ export class UserService {
             orderBy: { created_at: 'desc' },
         });
 
+        // Same affiliation list the public profile shows (all of these opted
+        // public, so membership + created + listings all apply).
+        const grupos = await UserService.gruposPublicosPorUsuario(
+            usuarios.map((u) => ({ id: u.id, perfil_publico: true })),
+        );
+
         return usuarios.map(u => ({
             ...toUserProfile(u)!,
             bio: (u as any).usuario_bios?.[0]?.bio ?? null,
             created_at: u.created_at,
+            grupos: grupos.get(u.id) ?? [],
         }));
     }
 }

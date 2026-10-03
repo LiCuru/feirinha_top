@@ -44,6 +44,7 @@ exports.app = void 0;
 });
 // Import necessary modules and types
 const express_1 = __importStar(require("express"));
+const prismaClient_1 = require("./prismaClient");
 const cors_1 = __importDefault(require("cors")); // Import the cors package
 const multer_1 = __importDefault(require("multer")); // Import multer for error handling
 const cookie_parser_1 = __importDefault(require("cookie-parser")); // Import cookie parser
@@ -1198,11 +1199,24 @@ exports.app.options('*', (req, res) => {
         .end();
 });
 // Health & CORS debug endpoints
-exports.app.get('/health', (req, res) => {
+exports.app.get('/health', async (req, res) => {
     // BE-05: don't leak environment/CORS posture to unauthenticated callers in prod.
     const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
-    res.status(200).json({
-        status: 'ok',
+    // Toca o banco de propósito: assim o tempo de resposta medido pelo monitor
+    // externo (UptimeRobot) sobe quando o Postgres engasga, não só quando cai
+    // (docs/DEPLOY_VPS.md §9). Banco fora → 503, que é o alerta certo.
+    const t0 = Date.now();
+    let dbOk = true;
+    try {
+        await prismaClient_1.prisma.$queryRaw `SELECT 1`;
+    }
+    catch {
+        dbOk = false;
+    }
+    res.status(dbOk ? 200 : 503).json({
+        status: dbOk ? 'ok' : 'degraded',
+        db: dbOk ? 'ok' : 'erro',
+        dbMs: Date.now() - t0,
         time: new Date().toISOString(),
         ...(isProd ? {} : {
             nodeEnv: process.env.NODE_ENV,

@@ -215,10 +215,10 @@ describe('listagem, guards e notificações', () => {
 });
 
 describe('nota fiscal em compra de grupo', () => {
-    it('MEI vendendo a grupo → nota exigida (comprador_cnpj); modelo 65 → 422; 55 aceito; entregue só com nota', async () => {
+    it('MEI vendendo a grupo → nota exigida (comprador_cnpj); modelo 65 → 422; 55 aceito; entregue avisa, não trava', async () => {
         const c: any = await pedidoDoGrupoPago();
         expect(c.nota_fiscal).toMatchObject({ exigida: true, motivo: 'comprador_cnpj', modelo_exigido: '55', pode_solicitar: false });
-        await expect(CompraService.marcarEntregue(c.id, vendedor.id)).rejects.toThrow(/nota fiscal/i);
+        expect(c.nota_fiscal.mensagem).toMatch(/NF-e \(modelo 55\)/);
         const chave65 = montarChaveNFe({ ufCodigo: '41', anoMes: AAMM(), emitente: CNPJ_MEI, modelo: '65' });
         await expect(CompraService.anexarNotaFiscal(c.id, vendedor.id, { chave: chave65 })).rejects.toThrow(/modelo 55/);
         const chave55 = montarChaveNFe({ ufCodigo: '41', anoMes: AAMM(), emitente: CNPJ_MEI, modelo: '55' });

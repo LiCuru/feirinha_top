@@ -809,10 +809,12 @@
             <strong>{{ entregas.length }}</strong>
             {{ entregas.length === 1 ? 'entrega pendente' : 'entregas pendentes' }}
           </div>
-          <!-- Retidos pela nota: fora da fila (a baixa seria recusada), mas
-               ditos — sumir sem explicação faria procurar o pedido. -->
+          <!-- Aviso sem trava (2026-09-26): pedidos com nota exigida e ainda
+               não anexada ficam NA fila e podem ser baixados; a linha só
+               lembra que a lei exige a nota — anexa-se aqui na baixa ou em
+               Vendas feitas. -->
           <div v-if="entregasAguardandoNota > 0" class="pedido-sub" style="text-align: center; margin-bottom: 10px;">
-            🧾 {{ entregasAguardandoNota }} pedido{{ entregasAguardandoNota === 1 ? '' : 's' }} aguardando nota fiscal para entrar na fila — anexe em <strong>Vendas feitas</strong>.
+            🧾 {{ entregasAguardandoNota }} pedido{{ entregasAguardandoNota === 1 ? '' : 's' }} com nota fiscal exigida e ainda não anexada — anexe na baixa ou em <strong>Vendas feitas</strong>.
           </div>
 
           <!-- Mesmo idioma dos chips de status de Vendas feitas: um chip por
@@ -1330,8 +1332,8 @@
                   <template v-for="step in workflowSteps" :key="step.key">
                     <!-- Nota fiscal, na MESMA fileira dos passos, logo DEPOIS
                          de Pago e ANTES de Separado — em sequência: enquanto a
-                         nota for exigida (critério legal) e não anexada,
-                         "Separado" fica travado (`notaTravaSeparar`). Quem não
+                         nota for exigida (critério legal) e não anexada, o
+                         passo mostra o aviso (`notaPendente`), sem travar. Quem não
                          emite nota (nao_contribuinte) não vê o passo. Marcada
                          quando anexada; o toque abre/fecha o form de anexar
                          (ou trocar) no bloco 🧾 logo abaixo. Nunca "desanexa"
@@ -1346,7 +1348,7 @@
                     <n-checkbox
                       :checked="isStepDone(c, step.key)"
                       :disabled="!(isStepActionable(c, step.key) || isStepUndoable(c, step.key)) || acaoVendaPendente === c.id"
-                      :title="step.key === 'separado' && notaTravaSeparar(c) ? 'Anexe a nota fiscal antes de separar' : undefined"
+                      :title="step.key === 'separado' && notaPendente(c) ? 'A lei exige nota fiscal nesta venda — anexe quando puder' : undefined"
                       @update:checked="(v: boolean) => v ? (step.key === 'entregue' ? abrirIrEntregasModal(c) : pedirAvanco(c, step)) : pedirDesfazer(c)"
                     >
                       {{ step.label }}
@@ -2793,8 +2795,8 @@
               A postagem só é registrada com o código de rastreio, o valor pago e o comprovante dos Correios.
             </span>
           </template>
-          <!-- Nota fiscal exigida e ausente: o botão fica travado com a
-               explicação inline (não esperar o 422) e dá para anexar aqui. -->
+          <!-- Nota fiscal exigida e ausente: aviso inline (não trava a baixa)
+               e dá para anexar aqui mesmo. -->
           <NotaFiscalBloco
             v-if="entregaToCheckout?.nota_fiscal && (entregaToCheckout.nota_fiscal.exigida || entregaToCheckout.nota_fiscal.anexada)"
             :compra-id="entregaToCheckout.id"
@@ -2803,8 +2805,8 @@
             :form-aberto="true"
             @atualizado="(nova: any) => { if (entregaToCheckout && nova?.nota_fiscal) entregaToCheckout.nota_fiscal = nova.nota_fiscal; aplicarCompraAtualizada(nova) }"
           />
-          <span v-if="notaFiscalTravaBaixa" class="confirm-hint">
-            {{ entregaToCheckout?.nota_fiscal?.mensagem ?? 'Anexe a nota fiscal antes de confirmar' }}
+          <span v-if="notaFiscalAvisoBaixa" class="confirm-hint">
+            {{ entregaToCheckout?.nota_fiscal?.mensagem ?? 'A lei exige nota fiscal nesta venda — anexe a chave ou o arquivo' }}
           </span>
           <div class="confirm-acoes">
             <n-button size="small" secondary :disabled="checkoutPendente !== null || freteComprovanteUploading" @click="entregaToCheckout = null">
@@ -2814,7 +2816,7 @@
               size="small"
               type="primary"
               :loading="checkoutPendente !== null"
-              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem)) || freteComprovanteUploading || notaFiscalTravaBaixa"
+              :disabled="(entregaToCheckout?.frete_metodo === 'correios' && (!rastreioCheckoutOk || custoCorreiosCheckout == null || !entregaToCheckout?.comprovante_postagem)) || freteComprovanteUploading"
               @click="confirmarCheckout"
             >
               Confirmar entrega
@@ -5058,12 +5060,11 @@ function mostraNotaFiscalVendedor(c: Compra): boolean {
   return !!c.nota_fiscal && ['pago', 'separado', 'conferido', 'entregue'].includes(c.status)
     && (c.nota_fiscal.exigida || c.nota_fiscal.anexada || c.nota_fiscal.vendedor_perfil_fiscal !== 'nao_contribuinte')
 }
-/** A nota vem ANTES de "Separado" na fileira e trava o passo enquanto for
- *  EXIGIDA (critério legal do servidor: Correios, comprador CNPJ, perfil
- *  obrigado, pedido do comprador) e não anexada. Quando não é exigida (MEI
- *  em venda local para pessoa física), a box fica como opcional e o passo
- *  segue livre — a etiqueta "não exigida" e a trava dizem a mesma coisa. */
-function notaTravaSeparar(c: Compra): boolean {
+/** A nota vem ANTES de "Separado" na fileira. Quando é EXIGIDA (critério
+ *  legal do servidor: Correios, comprador CNPJ, perfil obrigado, pedido do
+ *  comprador) e ainda não anexada, o passo mostra o aviso — mas NÃO trava
+ *  (2026-09-26: aviso sem trava; a plataforma informa, o vendedor responde). */
+function notaPendente(c: Compra): boolean {
   return mostraNotaFiscalVendedor(c) && !!c.nota_fiscal?.exigida && !c.nota_fiscal?.anexada
 }
 
@@ -5133,9 +5134,8 @@ function isStepDone(c: Compra, step: WorkflowKey): boolean {
 /** never actionable (the PIX webhook owns it). */
 function isStepActionable(c: Compra, step: WorkflowKey): boolean {
   if (step === 'pago') return false
-  // Sequência: a nota fiscal (quando exigida) precisa estar anexada antes
-  // de "Separado" — o checkbox dela fica logo antes na fileira.
-  if (step === 'separado' && notaTravaSeparar(c)) return false
+  // A nota fiscal (quando exigida) fica logo antes de "Separado" na fileira
+  // como aviso; desde 2026-09-26 ela não trava o passo.
   const curr = statusOrder[c.status] ?? 0
   const want = statusOrder[step] ?? 0
   return want === curr + 1
@@ -5817,9 +5817,8 @@ interface EntregadorResumo {
 }
 
 const entregas = ref<EntregaPendente[]>([])
-/** Pedidos RETIDOS da fila: nota fiscal exigida e ainda não anexada — a baixa
- *  seria recusada pelo servidor, então não há entrega a fazer neles ainda.
- *  Só a contagem fica na tela, apontando para Vendas feitas (onde se anexa). */
+/** Pedidos na fila com nota fiscal exigida e ainda não anexada — só a
+ *  contagem, para o aviso no topo da fila (a baixa não é travada). */
 const entregasAguardandoNota = ref(0)
 const loadingEntregas = ref(false)
 const entregasFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
@@ -6009,12 +6008,11 @@ async function loadEntregas() {
   try {
     const r = await api.get('/auth/compras/entregas')
     if (r.ok) {
-      // Fila só com o que dá para entregar: nota exigida sem anexo fica fora
-      // (o servidor recusaria a baixa) — some da fila, não do app: o pedido
-      // segue em Vendas feitas com a nota pendente e o checkbox de anexar.
+      // Toda entrega pendente entra na fila; nota exigida sem anexo só
+      // conta para o aviso no topo (a baixa não é travada — aviso sem trava).
       const lista: EntregaPendente[] = await r.json()
-      entregas.value = lista.filter((e) => !(e.nota_fiscal?.exigida && !e.nota_fiscal?.anexada))
-      entregasAguardandoNota.value = lista.length - entregas.value.length
+      entregas.value = lista
+      entregasAguardandoNota.value = lista.filter((e) => !!e.nota_fiscal?.exigida && !e.nota_fiscal?.anexada).length
     }
     else {
       entregas.value = []
@@ -6069,8 +6067,8 @@ function irHistoricoEntregas() {
 // nullable + bridge booleana para o Back do celular fechar o modal.
 const entregaToCheckout = ref<EntregaPendente | null>(null)
 const checkoutPendente = ref<string | null>(null)
-/** Nota exigida e ausente no pedido em baixa → botão travado (mesma regra do servidor). */
-const notaFiscalTravaBaixa = computed(() => {
+/** Nota exigida e ausente no pedido em baixa → aviso inline (não trava; o servidor registra o evento `entregue_sem_nota`). */
+const notaFiscalAvisoBaixa = computed(() => {
   const nf = entregaToCheckout.value?.nota_fiscal
   return !!nf && nf.exigida && !nf.anexada
 })

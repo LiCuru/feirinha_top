@@ -210,10 +210,10 @@ Marque ✓/✗ e, no ✗, tire print. Anote o tempo real ao lado do estimado.
 | # | Passo | Esperado |
 |---|---|---|
 | 15 | Sino | "Comprador pediu nota fiscal" leva ao pedido |
-| 16 | Pedido de Pedro | bloco da nota *pendente — o comprador pediu*; **Marcar entregue desabilitado** com a frase "O comprador pediu nota fiscal — anexe antes de marcar como entregue" |
+| 16 | Pedido de Pedro | bloco da nota *pendente — o comprador pediu* com a frase "O comprador pediu nota fiscal — anexe a chave ou o arquivo"; **Marcar entregue continua habilitado** (D51, 2026-09-26: aviso sem trava; antes ficava desabilitado) — se baixar sem a nota, o histórico do pedido ganha `entregue_sem_nota` |
 | 17 | Colar a chave **DV errado** (tabela acima) | erro inline antes de enviar ("dígito verificador") |
 | 18 | Colar a chave **SP** | erro do servidor inline: "nota emitida em SP, mas o vendedor é de PR" |
-| 19 | Colar a **NFC-e de José** | "Nota anexada" — chave copiável, data; botão *Marcar entregue* habilita |
+| 19 | Colar a **NFC-e de José** | "Nota anexada" — chave copiável, data; o aviso some |
 | 20 | Anexar também um PDF/foto (qualquer imagem) | "arquivo anexado"; link abre o arquivo (proxy privado — abre logado) |
 | 21 | Marcar entregue | ok; pedido em *entregue* |
 | 22 | Filtro **Nota pendente** em Vendas feitas | lista só pedidos pagos com nota exigida e ausente (neste ponto: nenhum, ou os do script A que ficaram) |

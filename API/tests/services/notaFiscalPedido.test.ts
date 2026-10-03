@@ -209,7 +209,7 @@ describe('gate em marcarEntregue — perfil × frete × solicitada', () => {
         expect(dto.status).toBe('entregue');
     });
 
-    it('venda antiga SEM snapshot (NULL) não é informal: preenche com o perfil atual do emitente e trava', async () => {
+    it('venda antiga SEM snapshot (NULL) não é informal: preenche com o perfil atual do emitente e avisa', async () => {
         await setPerfil(vendedor.id, 'obrigado_sempre');
         const id = await pedidoPago(await novoProduto());
         // Simula a venda de antes do sprint fiscal: nenhum snapshot gravado.
@@ -220,43 +220,54 @@ describe('gate em marcarEntregue — perfil × frete × solicitada', () => {
         expect(dto.nota_fiscal.motivo).toBe('perfil');
         const curado = await prisma.compra.findUnique({ where: { id }, select: { vendedor_perfil_fiscal: true, vendedor_documento: true } });
         expect(curado).toEqual({ vendedor_perfil_fiscal: 'obrigado_sempre', vendedor_documento: CNPJ_OK });
-        // E a baixa trava até a nota — mesmo partindo de NULL direto no gate.
+        // A baixa NÃO trava (aviso sem trava), mas registra que a nota era
+        // exigida e faltou — mesmo partindo de NULL direto no aviso.
         await prisma.compra.update({ where: { id }, data: { vendedor_perfil_fiscal: null } });
-        await expect(CompraService.marcarEntregue(id, vendedor.id)).rejects.toThrow(/antes de marcar como entregue/);
-        await CompraService.anexarNotaFiscal(id, vendedor.id, { chave: chave() });
         expect(((await CompraService.marcarEntregue(id, vendedor.id)) as any).status).toBe('entregue');
+        const ev = await prisma.compraStatusEvento.findFirst({ where: { compra_id: id, acao: 'entregue_sem_nota' } });
+        expect(ev?.nota).toMatch(/aviso: perfil/);
+        // A nota continua anexável depois da entrega.
+        const dto2: any = await CompraService.anexarNotaFiscal(id, vendedor.id, { chave: chave() });
+        expect(dto2.nota_fiscal.anexada).toBe(true);
     });
 
-    it('CNPJ: trava em retirada até anexar; mensagem de entregue', async () => {
+    it('CNPJ: com a nota anexada a baixa não registra aviso', async () => {
         await setPerfil(vendedor.id, 'obrigado_sempre');
         const id = await pedidoPago(await novoProduto());
-        await expect(CompraService.marcarEntregue(id, vendedor.id)).rejects.toThrow(/antes de marcar como entregue/);
+        expect(((await CompraService.getById(id, vendedor.id)) as any).nota_fiscal.mensagem).toMatch(/A lei exige nota fiscal/);
         await CompraService.anexarNotaFiscal(id, vendedor.id, { chave: chave() });
         const dto: any = await CompraService.marcarEntregue(id, vendedor.id);
         expect(dto.status).toBe('entregue');
+        expect(await prisma.compraStatusEvento.count({ where: { compra_id: id, acao: 'entregue_sem_nota' } })).toBe(0);
     });
 
-    it('MEI: livre a PF; travado depois que o comprador pede; Correios sempre trava (mensagem de postagem)', async () => {
+    it('MEI: livre a PF sem aviso; avisado depois que o comprador pede; Correios sempre exige (aviso de postagem)', async () => {
         await setPerfil(vendedor.id, 'mei_dispensado_pf');
         const idLivre = await pedidoPago(await novoProduto());
         expect(((await CompraService.marcarEntregue(idLivre, vendedor.id)) as any).status).toBe('entregue');
+        expect(await prisma.compraStatusEvento.count({ where: { compra_id: idLivre, acao: 'entregue_sem_nota' } })).toBe(0);
 
         const idPedida = await pedidoPago(await novoProduto());
         await CompraService.solicitarNotaFiscal(idPedida, comprador.id);
-        await expect(CompraService.marcarEntregue(idPedida, vendedor.id)).rejects.toThrow(/comprador pediu nota fiscal/);
+        expect(((await CompraService.getById(idPedida, vendedor.id)) as any).nota_fiscal.mensagem).toMatch(/comprador pediu nota fiscal/);
+        expect(((await CompraService.marcarEntregue(idPedida, vendedor.id)) as any).status).toBe('entregue');
+        const evPedida = await prisma.compraStatusEvento.findFirst({ where: { compra_id: idPedida, acao: 'entregue_sem_nota' } });
+        expect(evPedida?.nota).toMatch(/aviso: solicitada/);
 
         const idCorreios = await pedidoPago(await novoProduto({ enviavel: true }), 'correios');
-        await expect(CompraService.marcarEntregue(idCorreios, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/antes de registrar a postagem/);
         const dto: any = await CompraService.getById(idCorreios, vendedor.id);
         expect(dto.nota_fiscal.motivo).toBe('correios');
+        expect(dto.nota_fiscal.mensagem).toMatch(/Correios: a lei exige nota fiscal/);
+        // A postagem em si continua exigindo rastreio, custo e recibo — só a nota deixou de travar.
+        await expect(CompraService.marcarEntregue(idCorreios, vendedor.id, 'AA123456789BR', 20)).rejects.toThrow(/comprovante dos Correios/);
     });
 
-    it('produtor com IE: trava por padrão; com FISCAL_PRODUTOR_IE_DISPENSA_PF=true vira "pode pedir"', async () => {
+    it('produtor com IE: exigida por padrão; com FISCAL_PRODUTOR_IE_DISPENSA_PF=true vira "pode pedir"', async () => {
         await setPerfil(vendedor.id, 'produtor_ie');
         const id = await pedidoPago(await novoProduto());
         await withEnv({ FISCAL_PRODUTOR_IE_DISPENSA_PF: undefined }, async () => {
-            await expect(CompraService.marcarEntregue(id, vendedor.id)).rejects.toThrow(/antes de marcar como entregue/);
             const dto: any = await CompraService.getById(id, comprador.id);
+            expect(dto.nota_fiscal.exigida).toBe(true);
             expect(dto.nota_fiscal.pode_solicitar).toBe(false);
         });
         await withEnv({ FISCAL_PRODUTOR_IE_DISPENSA_PF: 'true' }, async () => {

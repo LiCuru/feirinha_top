@@ -246,7 +246,7 @@ function compradorGrupoDto(c: any, nomePessoa: string | null, grupos: Map<string
     };
 }
 
-/** Bloco `nota_fiscal` do DTO — mesma regra do gate de marcarEntregue. */
+/** Bloco `nota_fiscal` do DTO — mesma regra do aviso de marcarEntregue (`exigida` = a lei exige; não trava). */
 function notaFiscalDto(c: any) {
     const compradorCnpj = !!c.comprador_documento && somenteDigitos(c.comprador_documento).length === 14;
     const motivo: MotivoNota = FiscalService.motivoNota({
@@ -1845,21 +1845,22 @@ export class CompraService {
         });
         if (!atual) throw new NotFoundError('Pedido');
         await FiscalService.preencherSnapshotEmitente([atual]);
-        // Nota fiscal: a trava segue a OBRIGAÇÃO (perfil do emitente na venda,
-        // Correios, comprador CNPJ, pedido do comprador), não o canal — e
-        // acontece neste clique (entregue/postado), nunca no pagamento.
-        // Informal (nao_contribuinte) nunca trava. Validado ANTES da transição.
-        {
+        // Nota fiscal: AVISO SEM TRAVA (2026-09-26). A obrigação segue o
+        // perfil do emitente na venda, Correios, comprador CNPJ ou pedido do
+        // comprador — mas a plataforma é intermediária: informa e registra que
+        // informou, não bloqueia a baixa (a entrega/postagem já aconteceu no
+        // mundo físico; travar só prendia o pedido). O evento
+        // `entregue_sem_nota` é a evidência de diligência: a vendedora foi
+        // avisada e seguiu; a nota continua anexável depois.
+        const motivoNotaAusente = (() => {
             const motivo = FiscalService.motivoNota({
                 vendedorPerfil: atual.vendedor_perfil_fiscal,
                 freteMetodo: atual.frete_metodo,
                 compradorCnpj: !!atual.comprador_documento && somenteDigitos(atual.comprador_documento).length === 14,
                 solicitada: !!atual.nota_fiscal_solicitada_em,
             });
-            if (motivo && !atual.nota_fiscal_chave && !atual.nota_fiscal_imagem_id) {
-                throw new ValidationError(FiscalService.mensagemNota(motivo));
-            }
-        }
+            return motivo && !atual.nota_fiscal_chave && !atual.nota_fiscal_imagem_id ? motivo : null;
+        })();
         if (atual?.frete_metodo === 'correios') {
             if (!codigo && !atual.frete_rastreio) {
                 throw new ValidationError('Informe o código de rastreio dos Correios para registrar a postagem');
@@ -1872,6 +1873,9 @@ export class CompraService {
             }
         }
         await this.transicionar(id, 'entregue', 'entregar', userId);
+        if (motivoNotaAusente) {
+            await this.logEvento(prisma, id, 'entregue', 'entregue', 'entregue_sem_nota', userId, `aviso: ${motivoNotaAusente} — ${FiscalService.mensagemNota(motivoNotaAusente)}`);
+        }
         if (codigo || custo != null) {
             await prisma.compra.update({
                 where: { id },
@@ -2025,7 +2029,7 @@ export class CompraService {
             await tx.compra.update({ where: { id: compraId }, data: { nota_fiscal_solicitada_em: new Date() } });
             await this.logEvento(tx, compraId, c.status, c.status, 'solicitar_nota', userId, null, null, c.grupo_comprador_id);
         });
-        await this.notifySellers(compraId, c.usuario_vendedor_id, userId, 'nota_solicitada', 'Comprador pediu nota fiscal', 'O comprador pediu a nota fiscal deste pedido — anexe a chave ou o arquivo antes de marcar como entregue.');
+        await this.notifySellers(compraId, c.usuario_vendedor_id, userId, 'nota_solicitada', 'Comprador pediu nota fiscal', 'O comprador pediu a nota fiscal deste pedido — anexe a chave ou o arquivo ao pedido.');
         return this.getById(compraId, userId);
     }
 
@@ -3331,6 +3335,7 @@ export class CompraService {
     /**
      * Lembrete matinal de NOTAS pendentes: pedidos pagos (ainda não
      * entregues) cuja nota é exigida e não foi anexada — um aviso por
+     * vendedor por dia. É lembrete, não cobrança: nada trava sem a nota —
      * vendedor por dia ("{n} pedidos aguardando nota fiscal"), dedupe pela
      * tabela de notificação (tipo `nota_lembrete`, ref = vendedor).
      */
@@ -3373,7 +3378,7 @@ export class CompraService {
                 usuarioId: vendedorId,
                 tipo: 'nota_lembrete',
                 titulo: n === 1 ? '1 pedido aguardando nota fiscal' : `${n} pedidos aguardando nota fiscal`,
-                corpo: 'Anexe a chave de acesso ou o arquivo da nota em Vendas feitas — sem ela o pedido não pode ser marcado como entregue.',
+                corpo: 'A lei exige nota fiscal nesses pedidos. Anexe a chave de acesso ou o arquivo em Vendas feitas.',
                 refTipo: 'usuario',
                 refId: vendedorId,
             });

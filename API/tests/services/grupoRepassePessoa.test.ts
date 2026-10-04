@@ -76,7 +76,7 @@ describe('D42 — quinhão por pessoa do grupo', () => {
         gestoraId = await makeUser('gestora', 'Maria Gestora', 'maria@pix');
         joanaId = await makeUser('joana', 'Joana Produtora', 'joana@pix');
         pedroId = await makeUser('pedro', 'Pedro Comprador');
-        grupoId = (await GrupoService.create(gestoraId, { nome: 'Associação Quinhão' })).id;
+        grupoId = (await GrupoService.create(gestoraId, { nome: 'Associação Quinhão', repasse_ciclo: 'semanal', repasse_dia: 5 })).id;
         const end = await prisma.endereco.create({ data: { cep: '01310-100', localidade: 'São Paulo', uf: 'SP', ibge_code: '3550308', created_by: gestoraId }, select: { id: true } });
         await prisma.grupoEndereco.create({ data: { grupo_id: grupoId, endereco_id: end.id, principal: true, created_by: gestoraId } });
         await grant(gestoraId, grupoId, joanaId, 'producao', 'visualizar');

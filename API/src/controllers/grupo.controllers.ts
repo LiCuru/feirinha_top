@@ -110,6 +110,10 @@ export const updateGrupo = async (req: Request, res: Response): Promise<void> =>
         if (entrega_cidades !== undefined) {
             update.entrega_cidades = Array.isArray(entrega_cidades) ? entrega_cidades : [];
         }
+        // D53: dia do repasse (ciclo + dia, validados no serviço).
+        const { repasse_ciclo, repasse_dia } = req.body ?? {};
+        if (repasse_ciclo !== undefined) update.repasse_ciclo = repasse_ciclo ?? null;
+        if (repasse_dia !== undefined) update.repasse_dia = repasse_dia ?? null;
 
         const grupo = await GrupoService.update(req.params.grupoId, String(req.user.id), update);
         res.status(200).json({ message: 'Grupo atualizado', grupo });

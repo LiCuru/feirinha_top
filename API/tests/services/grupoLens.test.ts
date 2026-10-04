@@ -69,7 +69,7 @@ beforeAll(async () => {
     // tem suíte própria (identidadeService.test.ts); aqui os quatro entram
     // aprovados para a matriz de grants continuar sendo o assunto.
     for (const uid of [criadorId, membroVisualizarId, membroGerenciarId, estranhoId]) await aprovarIdentidade(uid);
-    const g = await GrupoService.create(criadorId, { nome: 'Associação Lente' });
+    const g = await GrupoService.create(criadorId, { nome: 'Associação Lente', repasse_ciclo: 'semanal', repasse_dia: 5 });
     grupoId = g.id;
     // Anunciar exige endereço do dono da venda — no anúncio grupo-branded, o
     // do grupo: é ele que define a região atendida (entrega local/retirada).
@@ -848,7 +848,7 @@ describe('lens produção/finanças — responsável (D42: "de quem é", pessoa 
     beforeAll(async () => {
         const cida = await GrupoPessoaService.criar(grupoId, criadorId, { nome: 'Dona Cida' });
         cidaId = cida.id;
-        outroGrupoId = (await GrupoService.create(estranhoId, { nome: 'Outro Grupo Lente' })).id;
+        outroGrupoId = (await GrupoService.create(estranhoId, { nome: 'Outro Grupo Lente', repasse_ciclo: 'semanal', repasse_dia: 5 })).id;
         pessoaDeOutroId = (await GrupoPessoaService.criar(outroGrupoId, estranhoId, { nome: 'Pessoa do Outro' })).id;
     });
 

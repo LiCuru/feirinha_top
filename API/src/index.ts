@@ -127,7 +127,7 @@ import {
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao, reactivateGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, getGrupoRepassesPorPessoa, getGrupoRepasseAtraso, listRepassesAtrasadosModeracao, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
-    confirmarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
+    confirmarGrupoRepasse, contestarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao,
     avaliarFrete,
     simularPagamento, getPagamentoModo,
@@ -174,6 +174,10 @@ import {
     listMyGrupoConvites, acceptGrupoConvite, declineGrupoConvite, leaveGrupo, getGrupoPermissoesCatalogo,
     pedirAcessoGrupo, listPedidosAcessoGrupo,
 } from './controllers/grupoMember.controllers';
+// D53: histórico de gestoras, política de repasse e e-mail de avisos.
+import { listGrupoGrantsHistorico } from './controllers/grupoMember.controllers';
+import { getGrupoRepassePolitica } from './controllers/marketplace.controllers';
+import { descadastrarEmailAviso, getEmailAvisos, setEmailAviso } from './controllers/avisos.controllers';
 import {
     listGrupoPessoas, createGrupoPessoa, updateGrupoPessoa, deleteGrupoPessoa,
     vincularGrupoPessoa, desvincularGrupoPessoa,
@@ -988,12 +992,20 @@ taskRouter.get   ('/auth/grupos/:grupoId/repasses/pendencias', ...A,            
 // D42: "Repasses por pessoa" — por favorecido (pessoa do grupo, com ou sem conta).
 taskRouter.get   ('/auth/grupos/:grupoId/repasses/por-pessoa', ...A,                                     getGrupoRepassesPorPessoa);
 taskRouter.get   ('/auth/grupos/:grupoId/repasses/atraso',     ...A,                                     getGrupoRepasseAtraso);
+// D53: o "i" da tela de repasses (financeiro/visualizar) e o histórico de quem teve a funcionalidade.
+taskRouter.get   ('/auth/grupos/:grupoId/repasses/politica',   ...A,                                     getGrupoRepassePolitica);
+taskRouter.get   ('/auth/grupos/:grupoId/grants/historico',    ...A, validateParams(grupoIdParams),      listGrupoGrantsHistorico);
+// D53: e-mail de avisos — descadastro pelo link do e-mail (público, token assinado) e estado/ajuste pela conta.
+taskRouter.post  ('/avisos/email/descadastrar',                                                          descadastrarEmailAviso);
+taskRouter.get   ('/auth/avisos/email',                        ...A,                                     getEmailAvisos);
+taskRouter.put   ('/auth/avisos/email/:categoria',             ...A,                                     setEmailAviso);
 // Moderação: grupos há mais de um mês sem repassar o quinhão (aba Repasses).
 taskRouter.get   ('/auth/moderacao/repasses-atrasados',        ...A, requireGrant('moderacao', 'gerenciar'), listRepassesAtrasadosModeracao);
 taskRouter.get   ('/auth/grupos/:grupoId/repasses',            ...A,                                     listGrupoRepasses);
 taskRouter.post  ('/auth/grupos/:grupoId/repasses',            ...A,                                     pagarGrupoRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarComprovanteRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/confirmar',     ...A,                                     confirmarGrupoRepasse);
+taskRouter.post  ('/auth/repasses-lote/:loteId/contestar',     ...A,                                     contestarGrupoRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/:comprovanteId/rejeitar', ...A,             rejeitarComprovanteRepasse);
 taskRouter.get   ('/auth/repasses-lote/meus',                  ...A,                                     meusRepasses);
 taskRouter.get   ('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A,                    baixarComprovanteRepasse);

@@ -192,6 +192,7 @@ model Usuario {
   atividade_imagens_deletadas           AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemDeleter")
   // Notifications (Phase 11a)
   notificacoes                          Notificacao[]                      @relation("NotificacaoUsuario")
+  email_opt_outs                        UsuarioEmailOptOut[]               @relation("UsuarioEmailOptOut")
   push_subscriptions                    PushSubscription[]                 @relation("PushSubscriptionUsuario")
   grupo_repasse_lotes                   GrupoRepasseLote[]                 @relation("GrupoRepasseLoteProdutor")
   grupo_pessoas                         GrupoPessoa[]                      @relation("GrupoPessoaUsuario")
@@ -889,6 +890,10 @@ model Grupo {
   horario_entregas_inicio String?   @db.VarChar(5)
   horario_entregas_fim    String?   @db.VarChar(5)
   horario_entregas_dias   String?   @db.VarChar(13)
+  // D53: dia do repasse — 'semanal' (repasse_dia 0-6, 0 = domingo) ou
+  // 'mensal' (repasse_dia 1-28). CHECK no banco. Obrigatório para anunciar.
+  repasse_ciclo           String?   @db.VarChar(10)
+  repasse_dia             Int?      @db.SmallInt
 
   // Relations
   criador                   Usuario?                           @relation(fields: [created_by], references: [id], onDelete: SetNull)
@@ -2235,10 +2240,19 @@ model GrupoRepasseLote {
   // ou o upload falhou (best-effort).
   qr_code_text  String?   @db.Text
   qr_code_key   String?   @db.VarChar(500)
+  // Lote contestado pago DE NOVO: as linhas foram para o lote novo e este
+  // vira histórico, apontando para quem o substituiu (fora das listas).
+  substituido_por String? @db.Uuid
+  // "Não recebi": favorecido contestou um lote SEM comprovante próprio. Um
+  // comprovante posterior não recusado levanta; confirmar também.
+  contestado_em     DateTime? @db.Timestamp(3)
+  contestado_motivo String?   @db.VarChar(500)
 
   grupo    Grupo        @relation("GrupoRepasseLoteGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
   produtor Usuario?     @relation("GrupoRepasseLoteProdutor", fields: [produtor_id], references: [id], onDelete: Cascade)
   pessoa   GrupoPessoa? @relation("GrupoRepasseLotePessoa", fields: [pessoa_id], references: [id], onDelete: Restrict)
+  substituto  GrupoRepasseLote?  @relation("GrupoRepasseLoteSubstituicao", fields: [substituido_por], references: [id], onDelete: SetNull)
+  substituidos GrupoRepasseLote[] @relation("GrupoRepasseLoteSubstituicao")
 
   repasses     Repasse[]
   comprovantes GrupoRepasseComprovante[]
@@ -2246,6 +2260,7 @@ model GrupoRepasseLote {
   @@index([grupo_id, pago_em(sort: Desc)])
   @@index([produtor_id, confirmado_em])
   @@index([pessoa_id, confirmado_em])
+  @@index([substituido_por])
   @@map("grupo_repasse_lote")
 }
 
@@ -2405,6 +2420,18 @@ model Notificacao {
 
   @@index([usuario_id, lida, created_at])
   @@map("notificacao")
+}
+
+// D53: descadastro de e-mail por categoria de aviso (linha = não enviar).
+model UsuarioEmailOptOut {
+  usuario_id String   @db.Uuid
+  categoria  String   @db.VarChar(40)
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  usuario Usuario @relation("UsuarioEmailOptOut", fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@id([usuario_id, categoria])
+  @@map("usuario_email_opt_out")
 }
 
 // Web Push: uma assinatura por navegador/dispositivo em que o usuário ativou

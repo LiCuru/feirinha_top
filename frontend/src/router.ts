@@ -99,6 +99,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/reset-password',  name: 'reset-password',  component: () => import('./views/ResetPassword.vue') },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: () => import('./views/TwoFactorRecovery.vue') },
   { path: '/verify-email',    name: 'verify-email',    component: () => import('./views/VerifyEmail.vue') },
+  // D53: "parar de receber" do rodapé dos e-mails de aviso (token assinado; sem login).
+  { path: '/avisos/descadastrar', name: 'avisos-descadastrar', component: () => import('./views/DescadastrarAvisos.vue') },
   // Ajuda estática: nota fiscal (link "o que é isso?" do cadastro fiscal).
   { path: '/ajuda/nota-fiscal', name: 'ajuda-nota-fiscal', component: () => import('./views/AjudaNotaFiscal.vue'), meta: { requiresAuth: true } },
   { path: '/termos',          name: 'termos',          component: () => import('./views/TermosEPolitica.vue'), meta: { requiresAuth: true } },
@@ -126,6 +128,12 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
+    // Chegou pela raiz (`/` → HOME, a vitrine): não há destino "específico" a
+    // preservar, e um ?redirect= faria o login abrir na aba Entrar. Sem ele, a
+    // tela de entrada abre na aba Feirinha Top (seu padrão) e goAfterLogin já
+    // manda para a vitrine de qualquer jeito.
+    const ehHome = to.name === 'mercado' && to.query.aba === 'produtos' && Object.keys(to.query).length === 1
+    if (ehHome) return { name: 'login' }
     // Preserve where they were headed so the login flow can return them there
     // (e.g. a /produto/:id link opened while logged out).
     return { name: 'login', query: { redirect: to.fullPath } }

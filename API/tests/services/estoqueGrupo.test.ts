@@ -84,7 +84,7 @@ beforeAll(async () => {
     [criador, gerente, leitor, estranho, comprador, comprador2] = await Promise.all([mk('criador'), mk('gerente'), mk('leitor'), mk('estranho'), mk('comp'), mk('comp2')]);
     for (const u of [criador, gerente, leitor]) await aprovarIdentidade(u.id);
 
-    const g = await GrupoService.create(criador.id, { nome: 'Associação do Estoque' });
+    const g = await GrupoService.create(criador.id, { nome: 'Associação do Estoque', repasse_ciclo: 'semanal', repasse_dia: 5 });
     grupoId = g.id;
     // Endereço principal do grupo define a área atendida; retirada no local é
     // o método de entrega mínimo para o checkout aceitar a compra.
@@ -270,6 +270,9 @@ describe('estoque de anúncio do grupo — quando vende', () => {
         // Vitrine: some. Checkout avulso e do carrinho: recusam com mensagem
         // para o comprador, sem o valor da dívida. Nada fica reservado.
         expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(false);
+        // A página pública do grupo sabe que é suspensão, não prateleira vazia.
+        const slug = (await prisma.grupo.findUniqueOrThrow({ where: { id: grupoId }, select: { username_slug: true } })).username_slug!;
+        expect((await GrupoService.getPublicBySlug(slug)).vendas_suspensas).toBe(true);
         await expect(comprar(comprador2, tipoId, 1, enderecoComprador2)).rejects.toThrow(/suspenso no momento/);
         await expect(CompraService.createFromCart(comprador2.id, [{ produto_unidade_tipo_id: tipoId, quantidade: 1 }], enderecoComprador2, []))
             .rejects.toThrow(/suspenso no momento/);
@@ -295,6 +298,7 @@ describe('estoque de anúncio do grupo — quando vende', () => {
         })) as any);
         await ProdutoVendaService.aprovar(criador.id, grupoId, id);
         expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(true);
+        expect((await GrupoService.getPublicBySlug(slug)).vendas_suspensas).toBe(false);
         await comprar(comprador2, tipoId, 1, enderecoComprador2);
         expect(await contagem(tipoId)).toMatchObject({ disponivel: 9, reservado: 1, vendido: 1 });
     });

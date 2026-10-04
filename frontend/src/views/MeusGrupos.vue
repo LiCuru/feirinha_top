@@ -1,7 +1,7 @@
 <template>
     <n-dialog-provider>
         <div class="container">
-            <TituloSticky texto="Meus grupos" />
+            <TituloSticky texto="Meus grupos" icone="grupos" />
         </div>
 
         <div class="container">
@@ -71,6 +71,26 @@
                                             {{ rotuloGrant(p.funcionalidade, p.acesso) }}
                                         </n-tag>
                                     </n-space>
+                                    <!-- Aviso ao produtor (Termos 7.4–7.8): quem entra num grupo
+                                         que vende precisa saber que o dinheiro das vendas vai para
+                                         o grupo e que o repasse é obrigação dele, não do app. -->
+                                    <n-text v-if="c.grupo_is_vendedor" depth="3" style="font-size: 0.82rem; display: block;">
+                                        Este grupo vende pela Feirinha. Nas vendas do grupo o dinheiro
+                                        vai direto para a conta do grupo, e o que couber a você é
+                                        repassado pelo próprio grupo, não pelo aplicativo. O app mostra
+                                        o seu quinhão em Meus repasses, pede que você confirme quando o
+                                        Pix chegar e avisa se o grupo passar do dia de repasse sem pagar. Ao
+                                        aceitar, você declara que entendeu isso (Termos, itens 7.4 a 7.8).
+                                    </n-text>
+                                    <!-- D53: quem recebe GERÊNCIA do financeiro assume a obrigação de
+                                         pagar no dia definido pelo grupo — e é cobrada por isso. -->
+                                    <n-text v-if="c.permissoes.some((p) => p.funcionalidade === 'financeiro' && p.acesso === 'gerenciar')" depth="3" style="font-size: 0.82rem; display: block;" data-test="convite-aviso-gestora">
+                                        Com <strong>Financeiro / gerenciar</strong> você passa a responder pelo repasse do grupo:
+                                        registrar o pagamento a quem produziu no dia de repasse definido pelo grupo e anexar o
+                                        comprovante. O aplicativo avisa você 2 dias antes, no dia, 7 dias depois e 3 dias antes do
+                                        bloqueio; 15 dias depois do vencimento sem pagamento o grupo para de vender. Os avisos vão
+                                        pelo sino, pelo celular e por e-mail. O "i" da tela de Repasses explica tudo.
+                                    </n-text>
                                     <n-space justify="end">
                                         <n-button
                                             size="small"
@@ -175,6 +195,8 @@ interface ConviteItem {
   grupo_id: string
   grupo_nome: string | null
   grupo_slug: string | null
+  /** Grupo que vende pela feirinha: o cartão mostra o aviso de repasse. */
+  grupo_is_vendedor?: boolean
   convidado_por: string | null
   granted_at: string
   permissoes: { funcionalidade: string; acesso: string }[]

@@ -24,16 +24,30 @@
     renders a real wrapping <div>, and a sticky element can only travel within
     its parent's box (same trap Login.vue documents on its .login-topbar).
   -->
-  <div class="nav-visitante" :class="{ 'is-visitante': !authStore.isAuthenticated }">
-    <n-config-provider v-if="!authStore.isAuthenticated" :theme="darkTheme">
-      <div class="nav-visitante-abas">
-        <n-tabs :value="aba" type="line" justify-content="space-evenly" @update:value="irParaAba">
-          <n-tab-pane name="entrar" tab="Entrar" />
-          <n-tab-pane name="produtos" tab="Feirinha" />
-          <n-tab-pane name="usuarios" tab="Usuários" />
-        </n-tabs>
+  <div class="nav-visitante" :class="{ 'is-visitante': !authStore.isAuthenticated, recolhido: recolhido && !authStore.isAuthenticated }">
+    <!-- Deslogado, a barra se recolhe ao rolar para baixo e volta ao rolar
+         para cima, como o TopMenu logado (useMenuRecolhivel): grid 1fr→0fr
+         anima a altura sem medir nada. A faixa de identidade, presa à borda
+         de baixo do bloco, continua à vista com a barra recolhida. -->
+    <div v-if="!authStore.isAuthenticated" class="nav-visitante-recolhivel" :aria-hidden="recolhido ? 'true' : undefined">
+      <div ref="abasEl" class="nav-visitante-abas-inner">
+        <n-config-provider :theme="darkTheme">
+          <div class="nav-visitante-abas">
+            <n-tabs :value="aba" type="line" justify-content="space-evenly" @update:value="irParaAba">
+              <n-tab-pane name="entrar" tab="Entrar" />
+              <n-tab-pane name="produtos">
+                <template #tab>
+                  <!-- Marca do app (a mesma da aba Mercado do TopMenu logado)
+                       ao lado do nome — a vitrine é a cara da Feirinha Top. -->
+                  <span class="aba-marca"><IconeAba nome="mercado" /> Feirinha Top</span>
+                </template>
+              </n-tab-pane>
+              <n-tab-pane name="usuarios" tab="Usuários" />
+            </n-tabs>
+          </div>
+        </n-config-provider>
       </div>
-    </n-config-provider>
+    </div>
     <transition name="faixa-fade">
       <div v-if="mostrarFaixa" class="nav-visitante-faixa" @click="scrollTop">
         <slot name="faixa" />
@@ -47,6 +61,8 @@ import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { darkTheme } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
+import IconeAba from './IconeAba.vue'
+import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
 
 const props = defineProps<{
   /** Which logged-out tab this page is nested under. */
@@ -57,6 +73,10 @@ const props = defineProps<{
 
 const router = useRouter()
 const authStore = useAuthStore()
+
+// Recolher/mostrar com o scroll — só deslogado (logado é o TopMenu que recolhe).
+const abasEl = ref<HTMLElement | null>(null)
+const { recolhido } = useMenuRecolhivel(abasEl, () => !authStore.isAuthenticated)
 
 // Returns to the login screen with the right tab selected, so the public page
 // reads as part of the Feirinha/Usuários browsing experience.
@@ -177,17 +197,43 @@ $tablet: 640px
   z-index: 1000
   &.is-visitante
     margin: -20px 0 12px
-    padding: 0.75rem 1rem
     background: rgb(24, 24, 28)
+
+// Recolhimento (deslogado): grid-template-rows 1fr→0fr anima até zero sem
+// saber a altura; o inner (com o padding da barra) encolhe junto.
+.nav-visitante-recolhivel
+  display: grid
+  grid-template-rows: 1fr
+  transition: grid-template-rows 0.25s ease
+  @media (prefers-reduced-motion: reduce)
+    transition: none
+  .nav-visitante.recolhido &
+    grid-template-rows: 0fr
+
+// Sem padding aqui: com 0fr o padding ainda ocuparia altura. Ele fica no
+// bloco das abas, que encolhe junto.
+.nav-visitante-abas-inner
+  min-height: 0
+  overflow: hidden
 
 .nav-visitante-abas
   width: 100%
   max-width: 400px
   margin: 0 auto
+  padding: 0.75rem 1rem
+  box-sizing: content-box
 
   :deep(.n-tabs-tab)
-    padding-left: 28px
-    padding-right: 28px
+    padding-left: 18px
+    padding-right: 18px
+
+  // Ícone da marca ao lado de "Feirinha Top": segue a cor e o tamanho do rótulo.
+  .aba-marca
+    display: inline-flex
+    align-items: center
+    gap: 0.35em
+    .icone-aba
+      font-size: 1.25em
 
 // Compact identity strip, glued to the bottom edge of the sticky block — no
 // measured offset, so no seam. Full-bleed on phones, capped to the app's

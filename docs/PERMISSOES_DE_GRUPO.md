@@ -324,15 +324,56 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   `aguardando_confirmacao` (Pix registrado pela gestora, sem confirmação;
   pessoa sem conta fica aqui para sempre — vale o comprovante). Cada linha
   traz `atraso_dias` / `atrasado`.
-- **Atraso de repasse (> 30 dias, `ATRASO_DIAS`):** quinhão LIBERADO (janela
-  do CDC vencida) e sem repasse há mais de um mês. `GET
+- **Dia do repasse (D53, 2026-10-03):** `grupo.repasse_ciclo`
+  ('semanal' | 'mensal') + `repasse_dia` (0-6 dom→sáb | 1-28), CHECK no banco,
+  `PUT /auth/grupos/:id` (perfil/gerenciar; cartão "Dia do repasse" em
+  Configurações do grupo). Cada venda liberada VENCE no primeiro dia de
+  repasse a partir da liberação (`utils/repasseCiclo.ts`, São Paulo;
+  `PendenciaCompra.vence_em`). **Obrigatório para anunciar e aprovar**
+  (`exigirCicloDefinido`); sem ciclo = legado: vence na liberação e segue no
+  lembrete de sexta. `porPessoa` traz `mais_antiga_vence_em`; `atrasoDoGrupo`
+  traz `vencida_em` por favorecido e `dias` é desde o vencimento.
+  **Escada de cobrança** (`cobrarVencimentos`, diária 9h, `ESCADA_COBRANCA`):
+  V-2 `repasse_vence_em_breve`, V `repasse_vencido` (+ `quinhao_vencido` ao
+  favorecido com conta), V+7 `repasse_vencido_7d`, V+12
+  `repasse_bloqueio_proximo` — a quem tem financeiro/gerenciar + criador, uma
+  vez por vencimento (dedupe tipo+grupo desde V-3d). **Lembrete de
+  confirmação** (`lembrarConfirmacoes`, `LEMBRETES_CONFIRMACAO`):
+  `repasse_confirmar_2d` / `_7d` ao favorecido, por lote, uma vez cada; lote
+  contestado não lembra. **Lote contestado:** sem confirmação e com todo
+  comprovante recusado (`loteContestado`) — a linha de `repasse` não conta
+  como paga (`jaRepassadoA`), o quinhão volta às pendências com o mesmo
+  vencimento, `serializarLote().contestado = true`; `pagar` de novo MOVE a
+  linha para o lote novo. **E-mail:** `EMAIL_CATEGORIA_POR_TIPO` (tudo de
+  repasse → 'repasses'), `EmailAvisoService` (opt-out em
+  `usuario_email_opt_out`, token HMAC com `EMAIL_VERIFY_SECRET`; sem segredo
+  não envia), `POST /avisos/email/descadastrar` (público), `GET/PUT
+  /auth/avisos/email[/:categoria]`; a página `/avisos/descadastrar` do front.
+  **Link do aviso:** `/repasses?face=meus|grupo&lote=<id>` — a tela abre a
+  face, destaca o lote e, para o produtor com lote aberto, o diálogo de
+  confirmação. **O "i":** `GET /grupos/:id/repasses/politica`
+  (financeiro/visualizar) — ciclo, próximo vencimento, `tolerancia_dias`,
+  responsáveis (criador + financeiro/gerenciar com quem concedeu), avisos
+  por papel gerados das constantes; `GET /grupos/:id/grants/historico?
+  funcionalidade=financeiro` (`historicoGrants`: concessões ativas e
+  revogadas, quem concedeu/revogou). Abre sozinho na primeira visita por
+  grupo (localStorage). Convite com financeiro/gerenciar mostra o que a
+  pessoa assume (`listMyInvites.grupo_is_vendedor` + permissões).
+- **Atraso de repasse (> 15 dias do VENCIMENTO, `ATRASO_DIAS`; até
+  2026-10-03 eram 30 dias da liberação):** quinhão LIBERADO (janela do CDC
+  vencida), vencido no dia do repasse do grupo e sem repasse válido. `GET
   /grupos/:id/repasses/atraso` (financeiro/visualizar) → faixa vermelha na
   tela, com `total_atrasado` (a parcela vencida, o mínimo que destrava) e
   `total` (tudo o que se deve a quem está em atraso). Relógio diário às 9h
   (`RepasseLembreteService`) → `alertarRepassesAtrasados`: notificação
-  `repasse_atrasado` (push) a quem gerencia o financeiro + criador do grupo, e
+  `repasse_atrasado` (push) a quem gerencia o financeiro + criador do grupo,
   `repasse_atraso_moderacao` a todo grant de plataforma `moderacao/gerenciar`
-  (aba **Repasses** do /moderacao, `GET /auth/moderacao/repasses-atrasados`).
+  (aba **Repasses** do /moderacao, `GET /auth/moderacao/repasses-atrasados`)
+  e, desde 2026-10-03, `quinhao_atrasado` a cada favorecido COM conta (o
+  próprio valor, há quantos dias, "quem deve é o grupo", abre Meus repasses;
+  pessoa sem conta não tem sino — vale o comprovante). O convite para grupo
+  vendedor (`listMyInvites.grupo_is_vendedor`) mostra o aviso de que o
+  repasse é obrigação do grupo (Termos 7.4–7.8).
   Dedupe por grupo a cada 6 dias. **A obrigação (D48, 2026-09-16):** enquanto
   houver atraso o grupo **não vende**: anunciar (`ProdutoVendaService.create`)
   e aprovar na fila (`aprovar`) são recusados com a mensagem que diz quanto e

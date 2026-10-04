@@ -19,7 +19,7 @@ import { api } from '../utils/api'
 export interface CartProduto {
     id: string                       // listing id (produto_venda)
     titulo: string | null
-    vendedor: { id: string; username_slug: string | null; nome: string | null } | null
+    vendedor: { id: string; username_slug: string | null; nome: string | null; avatar_url?: string | null } | null
     // Grupo dono do anúncio (grupo-branded) — o checkout agrupa por ele:
     // itens de produtores diferentes do mesmo grupo fecham num Pix só.
     grupo_vendedor?: { id: string; username_slug: string | null; nome: string | null } | null

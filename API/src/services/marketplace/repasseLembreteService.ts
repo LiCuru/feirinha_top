@@ -47,6 +47,20 @@ export class RepasseLembreteService {
             } catch (e) {
                 console.error('[RepasseLembrete] alerta de atraso falhou:', e);
             }
+            // D53: a escada do vencimento (gestora + produtor) e os lembretes de
+            // confirmação — mesma hora, cada um engole a própria falha.
+            try {
+                const n = await GrupoRepasseService.cobrarVencimentos();
+                if (n > 0) console.log(`[RepasseLembrete] ${n} grupo(s) cobrado(s) pelo vencimento`);
+            } catch (e) {
+                console.error('[RepasseLembrete] cobrança de vencimento falhou:', e);
+            }
+            try {
+                const n = await GrupoRepasseService.lembrarConfirmacoes();
+                if (n > 0) console.log(`[RepasseLembrete] ${n} lote(s) lembrado(s) para confirmar`);
+            } catch (e) {
+                console.error('[RepasseLembrete] lembrete de confirmação falhou:', e);
+            }
             return;
         }
         if (hora !== HORA_DO_LEMBRETE) return;

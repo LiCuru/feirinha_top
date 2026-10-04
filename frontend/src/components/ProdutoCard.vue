@@ -8,6 +8,7 @@
 // parent already owns).
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useMessage } from 'naive-ui'
+import { useRouter } from 'vue-router'
 import type { CarouselInst } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -118,6 +119,15 @@ const emit = defineEmits<{
 const cartStore = useCartStore()
 const authStore = useAuthStore()
 const message = useMessage()
+const router = useRouter()
+
+// Visitante deslogado mexeu no carrinho (vitrine pública / perfil / tela de
+// entrada): mesmo destino do botão "Entrar para comprar" — a aba Entrar do
+// login, com o anúncio lembrado para depois da autenticação.
+function entrarParaComprar() {
+  message.info('Entre ou cadastre-se para concluir a compra.')
+  router.push({ name: 'login', query: { tab: 'entrar', redirect: `/produto/${props.produto.id}` } })
+}
 
 // Cart steppers accept both the +/- buttons and direct typing; `inputmode:
 // 'numeric'` pops the number pad on mobile so a quantity can be entered straight
@@ -274,7 +284,7 @@ function toqueFim(e: PointerEvent, acao: () => void) {
 // listings pick it implicitly; multi-variant ones ask, via the modal below.
 async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null) {
   // Logged-out visitor (public profile/storefront) — the cart requires an account.
-  if (!authStore.isAuthenticated) { message.info('Faça login para poder adicionar ao carrinho'); return }
+  if (!authStore.isAuthenticated) { entrarParaComprar(); return }
   const produto = props.produto
   const anterior = cartStore.quantityOf(variante.id)
   const res = await cartStore.setQuantity(
@@ -324,6 +334,11 @@ async function onStepperChange(v: number | null) {
 // visit. Back closes it, like every other modal here.
 const showVariantesModal = ref(false)
 useBackButtonClose(showVariantesModal)
+// Deslogado, o picker não teria para onde mandar as quantidades — vai ao login.
+function abrirVariantes() {
+  if (!authStore.isAuthenticated) { entrarParaComprar(); return }
+  showVariantesModal.value = true
+}
 
 /** Units of this listing already in the cart, summed across every variant. */
 const totalNoCarrinho = computed(() =>
@@ -699,7 +714,7 @@ async function confirmarAvaliacao() {
             class="variantes-trigger-hit"
             title="Escolher opção"
             aria-label="Escolher opção"
-            @click="showVariantesModal = true"
+            @click="abrirVariantes"
           />
         </div>
         <n-input-number

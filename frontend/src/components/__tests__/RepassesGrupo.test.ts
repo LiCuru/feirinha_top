@@ -134,6 +134,28 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         setGrupoContexto(null)
     })
 
+    it('atraso fora do período: a faixa oferece "Mostrar as pendências vencidas" e o aviso de lista vazia aponta para Tudo', async () => {
+        // Recorte de 7 dias sem pendência nenhuma, mas o grupo deve R$ 10 há 41 dias.
+        mockApi([], [], [], COM_ATRASO)
+        setGrupoContexto(null)
+        setGrupoContexto({ id: 'g1', nome: 'Associação' })
+        const { wrapper, vm } = await mountRepasses()
+        await nextTick()
+        expect(wrapper.find('[data-test="repasse-atraso"]').exists()).toBe(true)
+        expect(wrapper.text()).toContain('há repasse vencido fora dele')
+        const btn = wrapper.find('[data-test="atraso-ver-tudo"]')
+        expect(btn.exists()).toBe(true)
+        // O servidor devolve a pendência quando o recorte vira "Tudo".
+        mockApi([PEND_CIDA], [], POR_PESSOA, COM_ATRASO)
+        await btn.trigger('click')
+        await flushPromises(); await nextTick()
+        expect(vm.periodoPreset).toBe('all')
+        expect(apiMock.get.mock.calls.some(([u]) => String(u) === '/auth/grupos/g1/repasses/pendencias')).toBe(true)
+        expect(wrapper.findAll('[data-test="pendencia"]').length).toBe(1)
+        expect(wrapper.find('[data-test="atraso-ver-tudo"]').exists()).toBe(false)
+        setGrupoContexto(null)
+    })
+
     it('pagar: pessoa vai por pessoa_id (com ou sem conta); entrega vai pela conta', async () => {
         const { vm } = await mountRepasses()
         await vm.enviarComprovantePendencia(PEND_CIDA, eventoArquivo())
@@ -143,6 +165,27 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         expect(apiMock.post).toHaveBeenLastCalledWith('/auth/grupos/g1/repasses', { pessoa_id: 'p-joana', papel: 'produtor', compra_ids: ['c1'] })
         await vm.enviarComprovantePendencia(PEND_ENTREGA, eventoArquivo())
         expect(apiMock.post).toHaveBeenLastCalledWith('/auth/grupos/g1/repasses', { produtor_id: 'u-carlos', papel: 'entrega', compra_ids: ['c2'] })
+        setGrupoContexto(null)
+    })
+
+    it('face do grupo: lotes que devem comprovante vêm primeiro e o botão de anexar fica verde', async () => {
+        const comProva = { ...LOTE_CIDA, id: 'l-prova', pago_em: '2026-09-05T12:00:00.000Z', comprovantes: [{ id: 'cp', imagem_url: null, enviado_em: '2026-09-05T12:01:00.000Z', rejeitado_em: null }] }
+        const semProva = { ...LOTE_CIDA, id: 'l-sem', pago_em: '2026-09-01T12:00:00.000Z', comprovantes: [] }
+        const recusado = { ...LOTE_CIDA, id: 'l-rec', pago_em: '2026-09-03T12:00:00.000Z', contestado: true, comprovantes: [{ id: 'cp2', imagem_url: null, enviado_em: '2026-09-03T12:01:00.000Z', rejeitado_em: '2026-09-03T13:00:00.000Z' }] }
+        const confirmado = { ...LOTE_CIDA, id: 'l-ok', pago_em: '2026-09-04T12:00:00.000Z', confirmado_em: '2026-09-04T13:00:00.000Z', comprovantes: [] }
+        // Servidor manda do mais recente ao mais antigo.
+        mockApi([], [comProva, confirmado, recusado, semProva], [])
+        setGrupoContexto(null)
+        setGrupoContexto({ id: 'g1', nome: 'Associação' })
+        const { wrapper } = await mountRepasses()
+        await nextTick()
+        const ids = wrapper.findAll('[data-test="lote"]').map((d) => d.attributes('id'))
+        // Devem comprovante (recusado, sem prova) primeiro, do mais recente; depois os outros.
+        expect(ids).toEqual(['lote-l-rec', 'lote-l-sem', 'lote-l-prova', 'lote-l-ok'])
+        expect(wrapper.findAll('[data-test="btn-anexar-pendente"]').length).toBe(2)
+        expect(wrapper.find('#lote-l-prova [data-test="btn-anexar"]').exists()).toBe(true)
+        expect(wrapper.find('#lote-l-rec').classes()).toContain('repasse-card-deve-comprovante')
+        expect(wrapper.find('#lote-l-prova').classes()).not.toContain('repasse-card-deve-comprovante')
         setGrupoContexto(null)
     })
 
@@ -157,6 +200,143 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         expect(lote.text()).toContain('sem confirmação no app')
         expect(lote.text()).not.toContain('aguardando confirmação')
         expect(wrapper.find('[data-test="por-pessoa"]').exists()).toBe(false)
+        setGrupoContexto(null)
+    })
+})
+
+// Meus repasses — o cabeçalho do lote em linhas rótulo/valor: título com a data
+// do repasse, quem pagou e as datas das minhas (não) confirmações, em ordem
+// cronológica. O filtro de período é o mesmo da face do grupo, aplicado aqui
+// no cliente pela data do repasse.
+describe('RepassesGrupo — Meus repasses', () => {
+    const HOJE = new Date(); HOJE.setHours(12, 0, 0, 0)
+    const diasAtras = (n: number) => new Date(HOJE.getTime() - n * 24 * 60 * 60 * 1000).toISOString()
+    const LOTE_MEU = {
+        id: 'lm1', grupo: { id: 'g1', nome: 'Associação' }, produtor: { id: 'u-eu', nome: 'Eu' }, valor: 15,
+        pago_por: { id: 'u-maria', nome: 'Maria' }, pago_em: diasAtras(3), confirmado_em: diasAtras(1), papel: 'produtor', compras: [],
+        // Servidor manda do mais novo para o mais velho; envios e recusas vieram ANTES da confirmação.
+        comprovantes: [
+            { id: 'cp2', imagem_url: null, enviado_em: diasAtras(2.5), rejeitado_em: diasAtras(2) },
+            { id: 'cp1', imagem_url: null, enviado_em: diasAtras(3.5), rejeitado_em: diasAtras(3) },
+        ],
+    }
+    const LOTE_ANTIGO = { ...LOTE_MEU, id: 'lm0', pago_em: diasAtras(40), confirmado_em: null, comprovantes: [] }
+
+    beforeEach(() => {
+        vi.clearAllMocks()
+        document.getElementById('app-bottom-slot')?.remove()
+        const slot = document.createElement('div'); slot.id = 'app-bottom-slot'; document.body.appendChild(slot)
+        mockApi()
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+            if (url.includes('/repasses-lote/meus')) return ok([LOTE_MEU, LOTE_ANTIGO])
+            return ok([])
+        })
+        setGrupoContexto({ id: 'g1', nome: 'Associação' })
+    })
+
+    it('título com a data do repasse, "Pago por" e as datas das (não) confirmações em ordem cronológica', async () => {
+        const { wrapper, vm } = await mountRepasses()
+        vm.setModo('meus')
+        await flushPromises(); await nextTick()
+        const lote = wrapper.find('[data-test="lote-meu"]')
+        expect(lote.exists()).toBe(true)
+        // Meus repasses carimba data E hora.
+        const fmt = (iso: string) => {
+            const d = new Date(iso)
+            return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+        }
+        expect(lote.find('.repasse-titulo').text()).toBe(`Repasse do dia ${fmt(LOTE_MEU.pago_em)}`)
+        // dt e dd são vizinhos sem espaço no texto bruto; junta-os com um espaço.
+        const linha = (d: ReturnType<typeof lote.find>) => `${d.find('dt').text()} ${d.find('dd').text()}`.replace(/\s+/g, ' ').trim()
+        const linhas = lote.findAll('.repasse-dado').map(linha)
+        expect(linhas).toContain('Pago por: Maria')
+        expect(linhas.some((l) => l.startsWith('Data do repasse'))).toBe(false)
+        const eventos = lote.findAll('[data-test^="evento-"]').map(linha)
+        expect(eventos).toEqual([
+            `Data do envio do comprovante: ${fmt(diasAtras(3.5))}`,
+            `Data da minha não confirmação: ${fmt(diasAtras(3))}`,
+            `Data do envio do comprovante: ${fmt(diasAtras(2.5))}`,
+            `Data da minha não confirmação: ${fmt(diasAtras(2))}`,
+            `Data da minha confirmação: ${fmt(diasAtras(1))}`,
+        ])
+        expect(lote.text()).not.toContain('aguardando confirmação')
+        // Cada comprovante numerado na ordem em que foi enviado (1 = o primeiro).
+        expect(lote.findAll('[data-test="cp-numero"]').map((d) => d.text())).toEqual(['Comprovante 1', 'Comprovante 2'])
+        setGrupoContexto(null)
+    })
+
+    it('comprovantes herdados de pagamentos anteriores são história: aparecem numerados, mas não travam a confirmação', async () => {
+        const herdado = { ...LOTE_MEU, id: 'lm2', confirmado_em: null, pagamentos_anteriores: [{ lote_id: 'lm-velho', pago_em: diasAtras(5), pago_por: { id: 'u-maria', nome: 'Maria' } }],
+            comprovantes: [{ id: 'cpv', imagem_url: null, enviado_em: diasAtras(5), rejeitado_em: diasAtras(4), herdado_de: 'lm-velho', herdado_pago_em: diasAtras(5) }] }
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+            if (url.includes('/repasses-lote/meus')) return ok([herdado])
+            return ok([])
+        })
+        const { wrapper, vm } = await mountRepasses()
+        vm.setModo('meus')
+        await flushPromises(); await nextTick()
+        const lote = wrapper.find('#lote-lm2')
+        expect(lote.findAll('[data-test="cp-numero"]').map((d) => d.text())).toEqual(['Comprovante 1'])
+        expect(lote.find('[data-test="cp-herdado"]').text()).toContain('pagamento anterior')
+        expect(lote.findAll('[data-test^="evento-"]').map((d) => d.find('dt').text())).toEqual([
+            'Data do pagamento anterior:', 'Data do envio do comprovante:', 'Data da minha não confirmação:',
+        ])
+        // Nenhum comprovante PRÓPRIO → confirmável direto (Pix combinado por fora), sem a trava "aguardando novo comprovante".
+        const confirmar = lote.findAll('button').find((b) => b.text().includes('Confirmar recebimento'))!
+        expect(confirmar.attributes('disabled')).toBeUndefined()
+        expect(lote.text()).not.toContain('Comprovante marcado como inválido — o grupo foi avisado')
+        expect(lote.text()).toContain('aguardando confirmação')
+        // E a outra saída, sem comprovante próprio para recusar: "Não recebi".
+        expect(lote.find('[data-test="btn-nao-recebi"]').exists()).toBe(true)
+        expect(lote.text()).not.toContain('Comprovante inválido')
+        setGrupoContexto(null)
+    })
+
+    it('"não recebi" chama o servidor; o lote contestado mostra o estado, a data na linha do tempo e esconde o botão', async () => {
+        const semComprovante = { ...LOTE_MEU, id: 'lm3', confirmado_em: null, comprovantes: [] }
+        const contestado = { ...semComprovante, contestado: true, contestado_em: diasAtras(0.5) }
+        let atual: any = semComprovante
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+            if (url.includes('/repasses-lote/meus')) return ok([atual])
+            return ok([])
+        })
+        apiMock.post.mockImplementation(async (url: string) => {
+            if (url.endsWith('/contestar')) { atual = contestado; return ok(contestado) }
+            return ok({})
+        })
+        const { wrapper, vm } = await mountRepasses()
+        vm.setModo('meus')
+        await flushPromises(); await nextTick()
+        expect(wrapper.find('#lote-lm3 [data-test="btn-nao-recebi"]').exists()).toBe(true)
+        await vm.contestarLote(semComprovante)
+        await flushPromises(); await nextTick()
+        expect(apiMock.post.mock.calls.some(([u]) => u === '/auth/repasses-lote/lm3/contestar')).toBe(true)
+        const lote = wrapper.find('#lote-lm3')
+        expect(lote.find('[data-test="lote-nao-recebido"]').text()).toContain('você disse que não recebeu')
+        expect(lote.find('[data-test="btn-nao-recebi"]').exists()).toBe(false)
+        expect(lote.findAll('[data-test^="evento-"]').map((d) => d.find('dt').text())).toEqual(['Data em que disse que não recebi:'])
+        // Confirmar continua possível: o dinheiro pode cair sem comprovante.
+        const confirmar = lote.findAll('button').find((b) => b.text().includes('Confirmar recebimento'))!
+        expect(confirmar.attributes('disabled')).toBeUndefined()
+        setGrupoContexto(null)
+    })
+
+    it('o filtro de período (7 dias por padrão) recorta pela data do repasse; "Tudo" mostra o lote antigo', async () => {
+        const { wrapper, vm } = await mountRepasses()
+        vm.setModo('meus')
+        await flushPromises(); await nextTick()
+        expect(wrapper.find('.hist-filtro').exists()).toBe(true)
+        expect(wrapper.findAll('[data-test="lote-meu"]').length).toBe(1)
+        vm.aplicarPeriodo('all')
+        await nextTick()
+        expect(wrapper.findAll('[data-test="lote-meu"]').length).toBe(2)
+        // O antigo nunca foi confirmado: linha de estado, sem data de confirmação.
+        const antigo = wrapper.find('#lote-lm0')
+        expect(antigo.text()).toContain('aguardando confirmação')
+        expect(antigo.findAll('[data-test^="evento-"]').length).toBe(0)
         setGrupoContexto(null)
     })
 })

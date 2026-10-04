@@ -50,7 +50,7 @@ describe('D42 — histórico do responsável do anúncio', () => {
         gestoraId = await makeUser('gestora', 'Maria Gestora');
         joanaId = await makeUser('joana', 'Joana Produtora');
         estranhoId = await makeUser('estranho', 'Estevão');
-        grupoId = (await GrupoService.create(gestoraId, { nome: 'Associação Trilha' })).id;
+        grupoId = (await GrupoService.create(gestoraId, { nome: 'Associação Trilha', repasse_ciclo: 'semanal', repasse_dia: 5 })).id;
         await grant(gestoraId, grupoId, joanaId, 'produtos', 'visualizar');
         cidaId = (await GrupoPessoaService.criar(grupoId, gestoraId, { nome: 'Dona Cida' })).id;
         joanaPessoaId = (await GrupoPessoaService.listar(grupoId, gestoraId)).find((p) => p.usuario_id === joanaId)!.id;

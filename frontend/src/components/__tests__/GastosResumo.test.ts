@@ -147,7 +147,7 @@ beforeEach(() => {
 })
 
 describe('GastosResumo — lens (contexto de grupo)', () => {
-    it('titles the screen per context: Minhas finanças ↔ Nossas Finanças', async () => {
+    it('titles the screen per context: Minhas finanças ↔ Finanças do grupo', async () => {
         try {
             // The title is no longer an in-flow h1 — it renders inside the
             // permanently pinned TituloSticky strip (see TituloSticky.vue).
@@ -156,7 +156,7 @@ describe('GastosResumo — lens (contexto de grupo)', () => {
 
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             const doGrupo = await mountResumo()
-            expect(doGrupo.wrapper.find('.titulo-sticky-texto').text()).toBe('Nossas Finanças')
+            expect(doGrupo.wrapper.find('.titulo-sticky-texto').text()).toBe('Finanças do grupo')
         } finally {
             setGrupoContexto(null)
         }
@@ -363,7 +363,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         expect(state.novaAtividadeTipo).toBe('produto')
     })
 
-    it('grupo lens: toggle pair + the lens-permitted add buttons, Nossas Finanças active', async () => {
+    it('grupo lens: toggle pair + the lens-permitted add buttons, Finanças do grupo active', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             await mountResumo()
@@ -374,7 +374,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             // Gestor (can_manage): além da alternância, os cadastros que a lente
             // permite — produto e espécie nascem do grupo (producao/gerenciar).
             expect(botoes.map((b) => b.textContent!.trim()))
-                .toEqual(['Nossas finanças', 'Minhas finanças', '+ produto', '+ atividade', '+ espécie cultivada'])
+                .toEqual(['Finanças do grupo', 'Minhas finanças', '+ produto', '+ atividade', '+ espécie cultivada'])
             expect(botoes[0]!.classList.contains('active')).toBe(true)
             expect(botoes[1]!.classList.contains('active')).toBe(false)
         } finally {

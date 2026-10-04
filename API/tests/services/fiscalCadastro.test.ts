@@ -55,7 +55,7 @@ beforeAll(async () => {
     ator = await createUserWithPassword({ email: `fisc-ator-${randomUUID()}@example.com`, senha: 'Senha123!' });
     await prisma.usuario.update({ where: { id: u.id }, data: { cpf: CPF_VALIDO, retirada_local: true } });
     await criarEndereco(u.id);
-    const g = await GrupoService.create(u.id, { nome: 'Grupo Fiscal' });
+    const g = await GrupoService.create(u.id, { nome: 'Grupo Fiscal', repasse_ciclo: 'semanal', repasse_dia: 5 });
     grupoId = g.id;
 });
 

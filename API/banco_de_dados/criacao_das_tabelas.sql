@@ -225,7 +225,19 @@ CREATE TABLE grupo (
     horario_entregas_dias VARCHAR(13)
         CHECK (horario_entregas_dias IS NULL OR horario_entregas_dias ~ '^[0-6](,[0-6]){0,6}$'),
     CHECK ((horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL)),
-    CHECK ((horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL))
+    CHECK ((horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)),
+    -- Dia do repasse (D53, 2026-10-03): o ciclo em que o grupo paga o quinhão
+    -- a quem produziu. 'semanal' + dia da semana (0 = domingo) ou 'mensal' +
+    -- dia do mês (1-28, para existir em todo mês). Cada venda liberada VENCE
+    -- na primeira data do ciclo a partir da liberação; o atraso (bloqueio do
+    -- grupo como vendedor) conta do vencimento. Obrigatório para anunciar.
+    repasse_ciclo VARCHAR(10) CHECK (repasse_ciclo IN ('semanal', 'mensal')),
+    repasse_dia SMALLINT,
+    CHECK (
+        (repasse_ciclo IS NULL AND repasse_dia IS NULL)
+        OR (repasse_ciclo = 'semanal' AND repasse_dia BETWEEN 0 AND 6)
+        OR (repasse_ciclo = 'mensal' AND repasse_dia BETWEEN 1 AND 28)
+    )
 );
 
 -- grupo_commission
@@ -2619,6 +2631,19 @@ CREATE TABLE notificacao (
 COMMENT ON TABLE notificacao IS 'Per-user notifications (order events, reviews, chat). ref_tipo/ref_id soft-link the source entity.';
 
 CREATE INDEX idx_notificacao_usuario_unread ON notificacao (usuario_id, lida, created_at DESC);
+
+-- usuario_email_opt_out (D53) — quem pediu para NÃO receber e-mail de uma
+-- categoria de aviso (hoje só 'repasses'). Os avisos vão por e-mail por
+-- padrão (execução dos termos); cada e-mail traz o link de descadastro, que
+-- grava uma linha aqui. Apagar a linha religa.
+CREATE TABLE usuario_email_opt_out (
+    usuario_id UUID NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
+    categoria VARCHAR(40) NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (usuario_id, categoria)
+);
+
+COMMENT ON TABLE usuario_email_opt_out IS 'Descadastro de e-mail por categoria de aviso (linha presente = não enviar).';
 
 -- conversa (Phase 11b) — one chat thread per order (compra). Participants are the
 -- order's buyer and seller; compra_id is nullable to allow future product-question
@@ -5319,14 +5344,27 @@ CREATE TABLE grupo_repasse_lote (
     -- favorecido não tinha chave Pix ou o upload falhou (best-effort).
     qr_code_text TEXT,
     qr_code_key VARCHAR(500),
+    -- Lote contestado (todo comprovante recusado) que foi PAGO DE NOVO: as
+    -- linhas do ledger passaram para o lote novo e este fica como histórico,
+    -- apontando para quem o substituiu. Some das listas; seus comprovantes
+    -- (recusados) aparecem no lote novo como "de um pagamento anterior".
+    substituido_por UUID,
+    -- "Não recebi": o favorecido contesta um lote SEM comprovante próprio (o
+    -- grupo registrou o pagamento e nada caiu). Um comprovante enviado depois
+    -- disso, não recusado, levanta a contestação; confirmar também.
+    contestado_em TIMESTAMP(3),
+    contestado_motivo VARCHAR(500),
     CONSTRAINT ck_grupo_repasse_lote_favorecido CHECK (produtor_id IS NOT NULL OR pessoa_id IS NOT NULL)
 );
 
 COMMENT ON COLUMN grupo_repasse_lote.qr_code_text IS 'Copia-e-cola Pix gerado para este lote no ato do pagamento (auditoria).';
 COMMENT ON COLUMN grupo_repasse_lote.qr_code_key IS 'KEY do PNG do QR no bucket PRIVADO (qrcodes/repasses/); leitura só via proxy autenticado.';
+COMMENT ON COLUMN grupo_repasse_lote.contestado_em IS 'Favorecido disse "não recebi" num lote sem comprovante próprio; comprovante posterior não recusado levanta.';
+COMMENT ON COLUMN grupo_repasse_lote.substituido_por IS 'Lote que substituiu este (pago de novo após contestação). Não nulo = histórico, fora das listas.';
 
 CREATE INDEX idx_grupo_repasse_lote_grupo ON grupo_repasse_lote (grupo_id, pago_em DESC);
 CREATE INDEX idx_grupo_repasse_lote_produtor ON grupo_repasse_lote (produtor_id, confirmado_em);
+CREATE INDEX idx_grupo_repasse_lote_substituido ON grupo_repasse_lote (substituido_por) WHERE substituido_por IS NOT NULL;
 
 CREATE TABLE grupo_repasse_comprovante (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -5347,6 +5385,8 @@ ALTER TABLE grupo_repasse_lote
     ADD CONSTRAINT fk_grupo_repasse_lote_grupo FOREIGN KEY (grupo_id) REFERENCES grupo (id) ON DELETE CASCADE;
 ALTER TABLE grupo_repasse_lote
     ADD CONSTRAINT fk_grupo_repasse_lote_produtor FOREIGN KEY (produtor_id) REFERENCES usuario (id) ON DELETE CASCADE;
+ALTER TABLE grupo_repasse_lote
+    ADD CONSTRAINT fk_grupo_repasse_lote_substituido FOREIGN KEY (substituido_por) REFERENCES grupo_repasse_lote (id) ON DELETE SET NULL;
 ALTER TABLE grupo_repasse_comprovante
     ADD CONSTRAINT fk_grupo_repasse_comprovante_lote FOREIGN KEY (lote_id) REFERENCES grupo_repasse_lote (id) ON DELETE CASCADE;
 ALTER TABLE repasse

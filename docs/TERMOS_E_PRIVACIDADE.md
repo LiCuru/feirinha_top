@@ -1,5 +1,7 @@
 # Termos de Uso e Política de Privacidade — rascunho para leitura
 
+> Revisado em 2026-10-03: Termos 7.4 a 7.8 — repasse grupo→produtor é obrigação do grupo; a plataforma não recebe, não guarda, não garante; dia do repasse escolhido pelo grupo, 15 dias de tolerância, avisos por e-mail com descadastro (D53).
+>
 > Revisado em 2026-09-11: acrescentados login com Google, documento de identidade exigido para a lente de grupo, histórico de @username/@grupo, consulta de localidade de IP (ip-api.com) e o que sobrevive ao apagamento (registros de contrapartes e de grupo); aviso de que o seed ainda publica os textos antigos.
 
 Este arquivo tem **três partes**:
@@ -120,6 +122,35 @@ estiver claro, fale com a gente antes de aceitar (contato no item 12).
      usar essa condição apenas para o que foi autorizado.
 7.3. Para agir em nome de um grupo, o aplicativo exige que você envie um documento
      de identidade, que é conferido pela moderação (ver Política, item 3.5).
+7.4. Nas vendas feitas em nome de um grupo, o dinheiro de quem compra vai DIRETO
+     para a conta do grupo (ver item 5.2). A Feirinha da Esquina não recebe, não
+     guarda e não repassa esses valores.
+7.5. A divisão do que foi vendido entre o grupo e as pessoas que produziram (o
+     "repasse") é um acordo interno do grupo, regido pelo estatuto e pelas regras
+     do próprio grupo. O aplicativo apenas calcula o quinhão de cada pessoa a
+     partir do que o grupo informou, registra o que foi pago e avisa quando há
+     atraso. Quem deve o repasse é o grupo. A Feirinha da Esquina não garante,
+     não adianta e não responde por esse pagamento.
+7.6. O grupo escolhe, no aplicativo, o DIA DO REPASSE (toda semana ou todo mês).
+     Cada venda do grupo vence no primeiro dia de repasse depois de liberada.
+     Para dar transparência a quem produz, o aplicativo mostra a cada pessoa o
+     que ela tem a receber e quando vence, pede que ela confirme quando o
+     dinheiro chegar, avisa quem gere o grupo antes e depois do vencimento e,
+     se um repasse ficar sem pagamento registrado por mais de 15 dias depois do
+     vencimento, avisa a pessoa, quem gere o grupo e a moderação, e SUSPENDE as
+     vendas do grupo no aplicativo até que a parcela vencida seja paga. Um
+     comprovante que a pessoa marcar como inválido faz o valor voltar a contar
+     como devido. Essas medidas são de organização e transparência: elas não
+     transferem para a Feirinha da Esquina a obrigação de pagar nem a de cobrar.
+7.7. Os avisos de repasse chegam pelo aplicativo, por notificação no aparelho (se
+     você ativar) e por E-MAIL no endereço da sua conta. Cada e-mail traz um link
+     para parar de receber e-mails dessa categoria; os avisos no aplicativo
+     continuam. A tela de Repasses de cada grupo mostra, no "i", o dia do
+     repasse, quem responde por ele e quando cada aviso é enviado.
+7.8. Ao aceitar fazer parte de um grupo que vende pelo aplicativo, você declara
+     que leu e entendeu os itens 7.4 a 7.7. Quem recebe acesso de gerenciar o
+     financeiro de um grupo assume, perante o grupo, registrar o repasse no dia
+     definido e anexar o comprovante.
 
 8. DISPONIBILIDADE E "COMO ESTÁ"
 8.1. O aplicativo é oferecido "como está", sem garantia de que estará sempre

@@ -72,6 +72,35 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
   );
 }
 
+/** Escapa o que vai dentro do HTML do e-mail (título e corpo vêm de dados do grupo). */
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/**
+ * D53: aviso do app por e-mail (hoje, os de repasse). O mesmo título e corpo
+ * do sino, o botão abre a mesma tela que o push abriria, e o rodapé traz o
+ * link de descadastro da categoria — sem ele, aviso automático vira spam.
+ */
+export async function sendAvisoEmail(
+  to: string,
+  aviso: { titulo: string; corpo: string | null; url: string | null; descadastroUrl: string; categoriaRotulo: string },
+) {
+  await sendEmail(
+    to,
+    `${aviso.titulo} - Feirinha Top`,
+    `
+      <p><strong>${esc(aviso.titulo)}</strong></p>
+      ${aviso.corpo ? `<p>${esc(aviso.corpo)}</p>` : ''}
+      ${aviso.url ? `<p><a href="${aviso.url}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Abrir no aplicativo</a></p>
+      <p>Ou copie e cole este link no seu navegador:</p>
+      <p><a href="${aviso.url}">${aviso.url}</a></p>` : ''}
+      <p style="color:#666;font-size:12px">Você recebe este e-mail porque participa de um grupo que vende pela Feirinha Top. Os avisos de ${esc(aviso.categoriaRotulo)} continuam no sino do aplicativo. Para não receber mais e-mails sobre ${esc(aviso.categoriaRotulo)}: <a href="${aviso.descadastroUrl}">parar de receber</a>.</p>
+      <p>Equipe Feirinha Top</p>
+    `,
+  );
+}
+
 export async function sendPasswordResetEmail(to: string, resetUrl: string) {
   await sendEmail(
     to,

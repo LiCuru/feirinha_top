@@ -52,7 +52,7 @@
         <MeusGrupos v-if="activeSubTab === 'grupos'" />
         <template v-else>
         <div class='container'>
-            <TituloSticky texto="Perfil" />
+            <TituloSticky texto="Perfil" icone="perfil" />
         </div>
         <!--
           ── Identidade ──

@@ -79,7 +79,7 @@
           <!-- View title — same shape EspecieProfile uses (centered .container -->
           <!-- wrapper, `view-titulo` matches that view's h1 styling). -->
           <div class="container">
-            <TituloSticky texto="Feirinha" />
+            <TituloSticky texto="Feirinha Top" icone="mercado" />
           </div>
           <div class="container search-container">
             <n-input v-model:value="busca" placeholder="Buscar produtos…" clearable @update:value="onBuscaInput" />
@@ -143,7 +143,7 @@
         </template>
 
         <div v-else class="container">
-          <TituloSticky :texto="grupoContexto ? 'Compras do grupo' : 'Compras feitas'" />
+          <TituloSticky :texto="grupoContexto ? 'Compras do grupo' : 'Compras feitas'" icone="compras" />
           <!-- Sob a lente a lista é a do GRUPO (compras em nome dele): porta
                sempre visível, trancada e explicada sem compras/visualizar. -->
           <AcessoTag v-if="grupoContexto" :nivel="acessoDe('compras')" :sem-acesso="semAcessoCompras" />
@@ -491,7 +491,7 @@
 
         <div v-if="venderView === 'anuncios'" class="container">
           <AcessoTag :nivel="acessoDe('produtos')" :sem-acesso="semAcessoProdutos" />
-          <TituloSticky :texto="grupoContexto ? 'Nossos Anúncios' : 'Meus anúncios'" />
+          <TituloSticky :texto="grupoContexto ? 'Anúncios do grupo' : 'Meus anúncios'" icone="mercado" />
           <!--
             "+ Anúncio" action button — now lives inside the Anúncios tab
             content directly under its title (was previously in its own
@@ -686,7 +686,7 @@
             :nivel="nivelAprovacao"
             rotulo-gerenciar="Você pode aprovar"
           />
-          <TituloSticky texto="Aprovar Anúncios" />
+          <TituloSticky texto="Aprovar Anúncios" icone="aprovar" />
           <n-spin v-if="loadingAprovacao" />
           <n-alert v-else-if="aprovacaoErro" type="warning" :show-icon="false">{{ aprovacaoErro }}</n-alert>
           <n-empty v-else-if="pendentesAprovacao.length === 0" description="Nenhum anúncio aguardando aprovação" />
@@ -795,7 +795,7 @@
                short-circuits, same as the server). No grant at all → the red
                "Você não tem acesso" badge, like the other locked surfaces. -->
           <AcessoTag :nivel="nivelEntregas" :sem-acesso="semAcessoEntregas" />
-          <TituloSticky :texto="grupoContexto ? 'Nossas entregas pendentes' : 'Entregas pendentes'" />
+          <TituloSticky :texto="grupoContexto ? 'Entregas pendentes do grupo' : 'Entregas pendentes'" icone="entregas" />
 
           <!-- Locked door, explained (same as Nossos Anúncios / Nossa Produção /
                Nossas finanças): what this screen is, that you hold no delivery
@@ -881,7 +881,7 @@
                'gerenciar' or the red "Você não tem acesso" — never "pode
                visualizar", which would promise something the pane refuses. -->
           <AcessoTag :nivel="podeGerenciarEntregas && grupoContexto ? 'gerenciar' : null" :sem-acesso="semAcessoHistoricoEntregas" />
-          <TituloSticky texto="Histórico de entregas" />
+          <TituloSticky texto="Histórico de entregas" icone="historico" />
 
           <!-- Locked door, explained (same as Nossas entregas / Nossas finanças):
                what this screen is, that you hold no `gerenciar` on any delivery
@@ -1095,7 +1095,7 @@
         <div v-else class="container">
           <!-- Same permission surface as Nossos Anúncios (produtos). -->
           <AcessoTag :nivel="acessoDe('produtos')" :sem-acesso="semAcessoProdutos" />
-          <TituloSticky texto="Vendas feitas" />
+          <TituloSticky texto="Vendas feitas" icone="compras" />
           <!--
             Status filter — a row of `n-tag` chips, one per reachable status
             plus "Todos". Clicking one narrows `vendasFiltradas` (computed)
@@ -2525,28 +2525,50 @@
             :key="grupo.vendedorKey"
             class="cart-vendedor-grupo"
           >
+            <!-- Foto + nome do vendedor (ou do grupo) são um link para a
+                 vitrine pública dele — "comprar mais do mesmo produtor". O
+                 modal fecha antes de navegar; senão `showModal` ficaria
+                 armado e o carrinho reabriria sozinho na volta ao Mercado. -->
             <div class="cart-vendedor-header">
               <template v-if="grupo.grupoVendedor">
                 <!-- Bloco do GRUPO: um pagamento e uma entrega para itens de
                      todos os produtores do grupo. -->
-                <n-avatar round :size="28">{{ (grupo.grupoVendedor.nome ?? 'G').slice(0, 1).toUpperCase() }}</n-avatar>
-                <span class="cart-vendedor-nome">{{ grupo.grupoVendedor.nome ?? grupo.grupoVendedor.username_slug ?? 'Grupo' }}</span>
+                <button
+                  type="button"
+                  class="cart-vendedor-link"
+                  :disabled="!grupo.grupoVendedor.username_slug"
+                  title="Ver mais produtos deste grupo"
+                  data-test="cart-vendedor-link"
+                  @click="irParaVitrineDoCarrinho(() => goToGrupo(grupo.grupoVendedor))"
+                >
+                  <n-avatar round :size="28">{{ (grupo.grupoVendedor.nome ?? 'G').slice(0, 1).toUpperCase() }}</n-avatar>
+                  <span class="cart-vendedor-nome">{{ grupo.grupoVendedor.nome ?? grupo.grupoVendedor.username_slug ?? 'Grupo' }}</span>
+                </button>
                 <n-tag size="tiny" type="info" round>grupo</n-tag>
               </template>
               <template v-else>
-                <n-avatar
-                  v-if="grupo.vendedor?.avatar_url"
-                  round
-                  :size="28"
-                  :src="grupo.vendedor.avatar_url"
-                  object-fit="cover"
-                />
-                <n-avatar
-                  v-else
-                  round
-                  :size="28"
-                >{{ initialsFromUser(grupo.vendedor) }}</n-avatar>
-                <span class="cart-vendedor-nome">{{ nomeUser(grupo.vendedor) }}</span>
+                <button
+                  type="button"
+                  class="cart-vendedor-link"
+                  :disabled="!grupo.vendedor?.username_slug"
+                  title="Ver mais produtos deste produtor"
+                  data-test="cart-vendedor-link"
+                  @click="irParaVitrineDoCarrinho(() => goToVendedor(grupo.vendedor))"
+                >
+                  <n-avatar
+                    v-if="grupo.vendedor?.avatar_url"
+                    round
+                    :size="28"
+                    :src="grupo.vendedor.avatar_url"
+                    object-fit="cover"
+                  />
+                  <n-avatar
+                    v-else
+                    round
+                    :size="28"
+                  >{{ initialsFromUser(grupo.vendedor) }}</n-avatar>
+                  <span class="cart-vendedor-nome">{{ nomeUser(grupo.vendedor) }}</span>
+                </button>
               </template>
             </div>
 
@@ -4647,6 +4669,13 @@ function goToGrupo(g: { username_slug?: string | null } | null) {
   if (!g?.username_slug) return
   router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
 }
+// Saída do carrinho para uma vitrine (vendedor/grupo): fecha o modal primeiro,
+// para `cartStore.showModal` não ficar armado e reabrir o carrinho sozinho na
+// próxima vez que o Mercado montar.
+function irParaVitrineDoCarrinho(navegar: () => void) {
+  showCartModal.value = false
+  navegar()
+}
 function tituloPedido(c: Compra): string {
   return c.itens?.[0]?.titulo ?? 'Pedido'
 }
@@ -6136,7 +6165,7 @@ async function aprovarAnuncio(p: Produto) {
     const r = await api.post(`/auth/produtos/${p.id}/aprovar`, {})
     if (r.ok) {
       pendentesAprovacao.value = pendentesAprovacao.value.filter((x) => x.id !== p.id)
-      message.success('Anúncio aprovado — já aparece em Nossos Anúncios e no mercado')
+      message.success('Anúncio aprovado — já aparece em Anúncios do grupo e no mercado')
     } else {
       const body = await r.json().catch(() => ({}))
       message.error(body?.error ?? 'Não foi possível aprovar o anúncio')
@@ -7730,6 +7759,24 @@ $tablet: 640px
   font-size: 0.92rem
   font-weight: 600
   color: rgba(255, 255, 255, 0.82)
+
+// Foto + nome como um só alvo de toque, sem cara de botão: herda o layout do
+// header e só sublinha o nome no hover. Sem slug (vendedor antigo) fica inerte.
+.cart-vendedor-link
+  display: inline-flex
+  align-items: center
+  gap: 10px
+  background: none
+  border: none
+  padding: 0
+  cursor: pointer
+  color: inherit
+  font: inherit
+  text-align: left
+  &:hover:not(:disabled) .cart-vendedor-nome
+    text-decoration: underline
+  &:disabled
+    cursor: default
 
 .lista
   display: flex

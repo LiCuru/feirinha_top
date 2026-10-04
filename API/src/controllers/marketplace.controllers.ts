@@ -630,6 +630,14 @@ export const getGrupoRepasseAtraso = async (req: Request, res: Response): Promis
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** D53: a política de repasse do grupo (o "i" da tela) — dia, tolerância, responsáveis, avisos. */
+export const getGrupoRepassePolitica = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.politica(req.params.grupoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 /** Moderação: grupos com repasse atrasado (grant moderacao/gerenciar na rota). */
 export const listRepassesAtrasadosModeracao = async (_req: Request, res: Response): Promise<void> => {
   try {
@@ -670,6 +678,14 @@ export const confirmarGrupoRepasse = async (req: Request, res: Response): Promis
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await GrupoRepasseService.confirmar(req.params.loteId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** "Não recebi": produtor contesta um lote sem comprovante próprio (antes de confirmar). */
+export const contestarGrupoRepasse = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await GrupoRepasseService.contestar(req.params.loteId, userId, req.body?.motivo));
   } catch (e) { handleServiceError(e, res); }
 };
 

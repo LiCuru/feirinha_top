@@ -57,7 +57,7 @@
     <n-spin v-if="loading" style="display: flex; justify-content: center; padding: 40px;" />
 
     <template v-else-if="grupo && podeVer">
-      <TituloSticky v-if="authStore.isAuthenticated" :texto="nome" />
+      <TituloSticky v-if="authStore.isAuthenticated" :texto="nome" icone="mercado" />
       <!--
         Header laid out like UserProfile's seller header (avatar + nome +
         @slug in a row, bio below) — read-only here, so no pencils. The
@@ -85,20 +85,39 @@
 
       <div v-if="aba === 'produtos'" class="grupo-secao">
         <h2 class="grupo-subtitulo">Anúncios do grupo</h2>
-        <n-empty v-if="produtos.length === 0" description="Este grupo ainda não tem anúncios" />
+        <!-- D48: com repasse atrasado a vitrine esconde os anúncios do grupo;
+             dizer "ainda não tem anúncios" seria mentira. Sem valores: a
+             dívida do grupo é assunto de quem gere (Repasses do grupo). -->
+        <n-empty
+          v-if="produtos.length === 0"
+          :description="grupo.vendas_suspensas
+            ? 'Os anúncios deste grupo estão suspensos no momento'
+            : 'Este grupo ainda não tem anúncios'"
+        />
         <div v-else class="grupo-produtos">
+          <!-- Logado, o card traz o controle de quantidade (carrinho), como
+               no Mercado; deslogado, no lugar dele vai "Entrar para comprar". -->
           <ProdutoCard
             v-for="p in produtos"
             :key="p.id"
             :produto="p"
-            :show-stepper="false"
+            :show-stepper="authStore.isAuthenticated"
             :show-avaliar="false"
             :show-reviews="false"
             :show-denounce="false"
             @ver-produto="verProduto"
+            @ver-provenancia="onVerProvenancia"
             @go-vendedor="goToVendedor"
             @go-grupo="() => {}"
-          />
+          >
+            <!-- Deslogado: o mesmo convite da vitrine da tela de entrada —
+                 leva ao login e, depois dele, direto ao anúncio. -->
+            <template v-if="!authStore.isAuthenticated" #footer>
+              <n-button size="small" type="primary" block class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id)">
+                Entrar para comprar
+              </n-button>
+            </template>
+          </ProdutoCard>
         </div>
       </div>
 
@@ -197,6 +216,8 @@ interface GrupoPublicoInfo {
   logo_url: string | null
   is_vendedor: boolean
   perfil_publico?: boolean
+  /** D48: repasse atrasado tira o grupo da vitrine (só o booleano é público). */
+  vendas_suspensas?: boolean
   membros?: MembroPublico[]
   whatsapps?: { id: string; whatsapp_number: string }[]
   redes_sociais?: { id: string; social_profile: string }[]
@@ -290,8 +311,18 @@ function onMercadoSubtab(v: string | number) {
 function verProduto(id: string) {
   router.push({ name: 'produto', params: { id } })
 }
+/** Deslogado: entra pela aba Entrar e volta ao anúncio depois do login (mesmo caminho da tela de entrada). */
+function entrarParaComprar(id: string) {
+  router.push({ name: 'login', query: { tab: 'entrar', redirect: `/produto/${id}` } })
+}
 function goToVendedor(v: { username_slug?: string | null } | null) {
   if (v?.username_slug) router.push({ name: 'user-profile', params: { slug: v.username_slug } })
+}
+// Plantio / colheita / fabricação do anúncio: a mesma rota pública das outras
+// vitrines (/atividades/:id) — sem este handler o toque na lâmina não ia a lugar
+// nenhum na vitrine deslogada do grupo.
+function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
+  router.push({ name: 'atividade-detail', params: { atividadeId: payload.id } })
 }
 
 async function carregar() {
@@ -329,6 +360,10 @@ watch(slug, carregar)
 </script>
 
 <style scoped lang="sass">
+// Convite de compra na vitrine deslogada — mesmo respiro da tela de entrada.
+.cta-entrar
+  margin-top: 10px
+
 $tablet: 640px
 
 .grupo-publico

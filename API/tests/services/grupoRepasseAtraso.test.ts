@@ -87,7 +87,7 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         pedroId = await makeUser('pedro', 'Pedro Comprador');
         modId = await makeUser('mod', 'Mod da Plataforma');
         grantModId = (await grantPlataforma(modId, 'moderacao', 'gerenciar')).id;
-        grupoId = (await GrupoService.create(gestoraId, { nome: 'Associação Atraso' })).id;
+        grupoId = (await GrupoService.create(gestoraId, { nome: 'Associação Atraso', repasse_ciclo: 'semanal', repasse_dia: 5 })).id;
         const end = await prisma.endereco.create({ data: { cep: '01310-100', localidade: 'São Paulo', uf: 'SP', ibge_code: '3550308', created_by: gestoraId }, select: { id: true } });
         await prisma.grupoEndereco.create({ data: { grupo_id: grupoId, endereco_id: end.id, principal: true, created_by: gestoraId } });
         // Joana entra pelo grant (membro com conta) e ganha a pessoa vinculada.
@@ -102,8 +102,8 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         const rows = await prisma.produtoVenda.findMany({ where: { id: { in: [anuncioJoana.id, anuncioCida.id] } }, select: { id: true, usuario_vendedor_id: true, responsavel_pessoa_id: true } });
         const byId = new Map(rows.map((r) => [r.id, r]));
         for (const a of [anuncioJoana, anuncioCida]) Object.assign(a, byId.get(a.id));
-        // Velha: liberada há 45 dias (Joana R$ 20 + Cida R$ 10). Nova: há 2 dias (Joana R$ 20).
-        compraVelha = await compraFabricada([{ produto: anuncioJoana, preco: 20, qtd: 1 }, { produto: anuncioCida, preco: 10, qtd: 1 }], ATRASO_DIAS + 15);
+        // Velha: liberada há ATRASO_DIAS + 22 dias (Joana R$ 20 + Cida R$ 10). Nova: há 2 dias (Joana R$ 20).
+        compraVelha = await compraFabricada([{ produto: anuncioJoana, preco: 20, qtd: 1 }, { produto: anuncioCida, preco: 10, qtd: 1 }], ATRASO_DIAS + 22); // D53: vencimento (sexta) fica até 6 dias após a liberação; +22 garante > ATRASO_DIAS + 14 desde o vencimento
         compraNova = await compraFabricada([{ produto: anuncioJoana, preco: 20, qtd: 1 }], 2);
     });
 
@@ -180,10 +180,18 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         const paraGestora = await prisma.notificacao.findMany({ where: { usuario_id: gestoraId, tipo: 'repasse_atrasado', ref_id: grupoId } });
         expect(paraGestora.length).toBe(1);
         expect(paraGestora[0]!.corpo).toMatch(/não publica anúncio novo/);
+        // Quem espera o dinheiro (Termos 7.6): Joana vê o SEU valor e quem deve;
+        // Cida não tem conta, logo não tem sino.
+        const paraJoana = await prisma.notificacao.findMany({ where: { usuario_id: joanaId, tipo: 'quinhao_atrasado', ref_id: grupoId } });
+        expect(paraJoana.length).toBe(1);
+        expect(paraJoana[0]!.corpo).toMatch(/sem repassar R\$ 20,00 do seu quinhão \(R\$ 40,00 no total\)/);
+        expect(paraJoana[0]!.corpo).toMatch(/Quem deve é o grupo/);
+        expect(await prisma.notificacao.count({ where: { tipo: 'quinhao_atrasado', ref_id: grupoId } })).toBe(1);
 
         await GrupoRepasseService.alertarRepassesAtrasados();
         expect(await prisma.notificacao.count({ where: { usuario_id: modId, tipo: 'repasse_atraso_moderacao', ref_id: grupoId } })).toBe(1);
         expect(await prisma.notificacao.count({ where: { usuario_id: gestoraId, tipo: 'repasse_atrasado', ref_id: grupoId } })).toBe(1);
+        expect(await prisma.notificacao.count({ where: { usuario_id: joanaId, tipo: 'quinhao_atrasado', ref_id: grupoId } })).toBe(1);
 
         const fila = await GrupoRepasseService.listarAtrasos();
         expect(fila.find((x) => x.grupo.id === grupoId)!.ultimo_aviso_em).not.toBeNull();

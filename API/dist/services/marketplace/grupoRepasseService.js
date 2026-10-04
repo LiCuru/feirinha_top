@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GrupoRepasseService = exports.ATRASO_DIAS = void 0;
+exports.GrupoRepasseService = exports.LEMBRETES_CONFIRMACAO = exports.ESCADA_COBRANCA = exports.ATRASO_DIAS = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
@@ -9,6 +9,33 @@ const notificacaoService_1 = require("./notificacaoService");
 const pixManualService_1 = require("./pixManualService");
 const pixQrArquivoService_1 = require("./pixQrArquivoService");
 const imageService_1 = require("../content/imageService");
+const repasseCiclo_1 = require("../../utils/repasseCiclo");
+/**
+ * Lote CONTESTADO (D53): o favorecido recusou todo comprovante anexado e não
+ * confirmou. A gestora disse "paguei", quem recebe disse "essa prova não
+ * serve" — enquanto não vier outra, o quinhão volta às pendências. Para o
+ * BLOQUEIO do grupo, porém, só conta o lote em que a gestora não mandou
+ * comprovante nenhum (ver ModoDivida): a recusa de um produtor não trava o
+ * grupo sozinha.
+ *
+ * Lote SEM comprovante também pode ser contestado — "não recebi"
+ * (`contestado_em`): a gestora registrou o pagamento, nada caiu e não há prova
+ * para recusar. Um comprovante enviado DEPOIS disso, e não recusado, levanta a
+ * contestação (há uma prova nova para avaliar). Sem contestação, lote sem
+ * comprovante não é contestado: o favorecido pode confirmar direto.
+ */
+function loteContestado(lote) {
+    if (!lote || lote.confirmado_em)
+        return false;
+    const comps = lote.comprovantes;
+    if (comps.length > 0 && comps.every((c) => !!c.rejeitado_em))
+        return true;
+    if (lote.contestado_em) {
+        const marco = lote.contestado_em;
+        return !comps.some((c) => !c.rejeitado_em && c.enviado_em != null && c.enviado_em > marco);
+    }
+    return false;
+}
 function produtoresDoSplit(sp, usuarioVendedorId) {
     if (!sp)
         return [];
@@ -28,20 +55,78 @@ function favorecidoDe(p, usuarioVendedorId) {
         return null;
     return { key: `u:${uid}`, usuario_id: uid, pessoa_id: null, nome: null, pix_key: p.pix_key ?? null };
 }
-/** Já existe repasse deste favorecido nesta compra (papel produtor)? */
-function jaRepassadoA(repasses, f) {
-    return repasses.some((r) => (r.papel === undefined || r.papel === 'produtor')
-        && (f.pessoa_id ? r.pessoa_id === f.pessoa_id : (r.pessoa_id === null && r.usuario_id === f.usuario_id)));
+/** A linha de repasse é deste favorecido (papel produtor)? */
+function repasseDe(r, f) {
+    return (r.papel === undefined || r.papel === 'produtor')
+        && (f.pessoa_id ? r.pessoa_id === f.pessoa_id : (r.pessoa_id === null && r.usuario_id === f.usuario_id));
+}
+/** A gestora nunca anexou comprovante PRÓPRIO a este lote (os herdados de pagamentos anteriores ficam nos lotes antigos). */
+function loteSemComprovante(lote) {
+    return !lote || lote.comprovantes.length === 0;
 }
 /**
- * A partir de quantos dias de quinhão liberado sem repasse o grupo está em
- * ATRASO: um mês. Abaixo disso é ritmo (lembrete de sexta); acima, é dívida
- * com quem produziu — alerta à moderação e trava de anunciar até pagar.
+ * Já existe repasse VÁLIDO deste favorecido nesta compra (papel produtor)?
+ * Linha cujo lote foi contestado não conta: a dívida reabriu (D53) — para o
+ * bloqueio, só se a gestora também não mandou comprovante (ver ModoDivida).
  */
-exports.ATRASO_DIAS = 30;
-const diasDesde = (d) => d ? Math.floor((Date.now() - new Date(d).getTime()) / (24 * 3600000)) : 0;
-/** A liberação mais antiga entre as compras pendentes (é dela que se conta o atraso). */
+function jaRepassadoA(repasses, f, modo = 'pendencia') {
+    return repasses.some((r) => {
+        if (!repasseDe(r, f))
+            return false;
+        if (!loteContestado(r.lote))
+            return true;
+        return modo === 'bloqueio' && !loteSemComprovante(r.lote);
+    });
+}
+/** Seleção das linhas de repasse com o estado do lote (para `loteContestado`). */
+const repassesComLote = {
+    where: { papel: 'produtor' },
+    select: {
+        id: true, usuario_id: true, pessoa_id: true, papel: true, lote_id: true,
+        lote: { select: { confirmado_em: true, contestado_em: true, comprovantes: { select: { rejeitado_em: true, enviado_em: true } } } },
+    },
+};
+/** O ciclo de repasse do grupo (null = regra antiga: vence na liberação). */
+async function cicloDoGrupo(grupoId) {
+    return prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { repasse_ciclo: true, repasse_dia: true } });
+}
+/**
+ * Quantos dias DEPOIS DO VENCIMENTO o grupo entra em ATRASO (D53): 15. O
+ * vencimento é o dia de repasse que o próprio grupo escolheu, então o grupo
+ * já teve o ciclo inteiro para se organizar. Até 2026-10-03 eram 30 dias
+ * contados da liberação, sem dia definido. Em atraso o grupo não vende
+ * (D48): anunciar, aprovar, vitrine e checkout.
+ */
+exports.ATRASO_DIAS = 15;
+/**
+ * A escada de cobrança entre o vencimento e o bloqueio (dias relativos ao
+ * vencimento mais antigo em aberto). É daqui que a tela "i" e os avisos
+ * saem — uma fonte só, para a tela nunca prometer um aviso que não existe.
+ */
+exports.ESCADA_COBRANCA = [
+    { tipo: 'repasse_vence_em_breve', de: -2, ate: -1, rotulo: '2 dias antes do dia do repasse' },
+    { tipo: 'repasse_vencido', de: 0, ate: 6, rotulo: 'no dia do repasse, se não foi registrado' },
+    { tipo: 'repasse_vencido_7d', de: 7, ate: 11, rotulo: '7 dias depois do vencimento' },
+    { tipo: 'repasse_bloqueio_proximo', de: 12, ate: exports.ATRASO_DIAS - 1, rotulo: `3 dias antes do bloqueio (${exports.ATRASO_DIAS - 3} dias depois do vencimento)` },
+];
+/** Lembretes ao favorecido para confirmar um lote registrado e ainda não confirmado. */
+exports.LEMBRETES_CONFIRMACAO = [
+    { tipo: 'repasse_confirmar_2d', de: 2, ate: 6, rotulo: '2 dias depois de o grupo registrar o pagamento' },
+    { tipo: 'repasse_confirmar_7d', de: 7, ate: 10000, rotulo: '7 dias depois, se ainda não confirmou' },
+];
+const diasDesde = (d) => (0, repasseCiclo_1.diasDesde)(d);
+/** O vencimento mais antigo entre as compras pendentes (é dele que se conta o atraso). */
 function maisAntiga(compras) {
+    let m = null;
+    for (const c of compras) {
+        const d = new Date(c.vence_em);
+        if (!m || d < m)
+            m = d;
+    }
+    return m;
+}
+/** A liberação mais antiga (informativo: desde quando o dinheiro é do produtor). */
+function liberacaoMaisAntiga(compras) {
     let m = null;
     for (const c of compras) {
         const d = new Date(c.liberado_em);
@@ -66,7 +151,7 @@ class GrupoRepasseService {
      * que o grupo deve e em quais vendas. Compartilhado pela tela (que soma o
      * Pix em cima disto) e pelo lembrete semanal (que só precisa do total).
      */
-    static async coletarPendencias(grupoId, periodo) {
+    static async coletarPendencias(grupoId, periodo, modo = 'pendencia') {
         const agora = new Date();
         // Nunca além de agora: venda liberada no futuro ainda está na janela de
         // arrependimento, mesmo que o filtro peça um período que a alcance.
@@ -87,7 +172,7 @@ class GrupoRepasseService {
                 usuario_vendedor_id: true,
                 liberacao_prevista: true,
                 pagamento: { select: { splits: true } },
-                repasses: { where: { papel: 'produtor' }, select: { usuario_id: true, pessoa_id: true } },
+                repasses: repassesComLote,
                 eventos: {
                     where: { para_status: 'entregue' },
                     orderBy: { criado_em: 'desc' },
@@ -96,6 +181,7 @@ class GrupoRepasseService {
                 },
             },
         });
+        const ciclo = compras.length ? await cicloDoGrupo(grupoId) : null;
         const porFavorecido = new Map();
         for (const c of compras) {
             const sp = c.pagamento?.splits ?? null;
@@ -106,7 +192,7 @@ class GrupoRepasseService {
                 const valor = Number(p.amount ?? 0);
                 if (!f || valor <= 0)
                     continue;
-                if (jaRepassadoA(c.repasses, f))
+                if (jaRepassadoA(c.repasses, f, modo))
                     continue;
                 const entry = porFavorecido.get(f.key) ?? { ...f, total: 0, compras: [] };
                 entry.pix_key = f.pix_key ?? entry.pix_key;
@@ -117,6 +203,7 @@ class GrupoRepasseService {
                     valor,
                     entregue_em: c.eventos[0]?.criado_em ?? null,
                     liberado_em: c.liberacao_prevista,
+                    vence_em: (0, repasseCiclo_1.vencimentoDe)(c.liberacao_prevista, ciclo),
                 });
                 porFavorecido.set(f.key, entry);
             }
@@ -172,6 +259,7 @@ class GrupoRepasseService {
                 },
             },
         });
+        const cicloEntrega = compras.length ? await cicloDoGrupo(grupoId) : null;
         const porEntregador = new Map();
         for (const c of compras) {
             const entregadorId = c.eventos[0]?.ator_id ?? null;
@@ -194,6 +282,7 @@ class GrupoRepasseService {
                 valor,
                 entregue_em: c.eventos[0]?.criado_em ?? null,
                 liberado_em: c.liberacao_prevista,
+                vence_em: (0, repasseCiclo_1.vencimentoDe)(c.liberacao_prevista, cicloEntrega),
             });
             porEntregador.set(entregadorId, entry);
         }
@@ -290,7 +379,10 @@ class GrupoRepasseService {
                 pagamento: { select: { splits: true } },
                 repasses: {
                     where: { papel: 'produtor' },
-                    select: { usuario_id: true, pessoa_id: true, valor: true, lote: { select: { confirmado_em: true } } },
+                    select: {
+                        usuario_id: true, pessoa_id: true, valor: true,
+                        lote: { select: { confirmado_em: true, contestado_em: true, comprovantes: { select: { rejeitado_em: true, enviado_em: true } } } },
+                    },
                 },
             },
         });
@@ -299,7 +391,7 @@ class GrupoRepasseService {
         const linha = (f) => {
             const l = linhas.get(f.key) ?? {
                 ...f, vendido: 0, quinhao: 0, repassado: 0, confirmado: 0, aguardando_confirmacao: 0,
-                pendente: 0, compras: 0, mais_antiga_liberada_em: null,
+                pendente: 0, compras: 0, mais_antiga_liberada_em: null, mais_antiga_vence_em: null,
             };
             linhas.set(f.key, l);
             return l;
@@ -324,6 +416,10 @@ class GrupoRepasseService {
                     const dele = f.pessoa_id ? r.pessoa_id === f.pessoa_id : (r.pessoa_id === null && r.usuario_id === f.usuario_id);
                     if (!dele)
                         continue;
+                    // Lote contestado (D53): a prova foi recusada, o quinhão
+                    // voltou para "pendente" — entra pelas pendências abaixo.
+                    if (loteContestado(r.lote))
+                        continue;
                     const v = (0, marketplaceUtils_1.decToNum)(r.valor) ?? 0;
                     l.repassado += v;
                     if (r.lote?.confirmado_em)
@@ -336,7 +432,8 @@ class GrupoRepasseService {
         for (const p of pendentes.values()) {
             const l = linha(p);
             l.pendente += p.total;
-            l.mais_antiga_liberada_em = maisAntiga(p.compras);
+            l.mais_antiga_liberada_em = liberacaoMaisAntiga(p.compras);
+            l.mais_antiga_vence_em = maisAntiga(p.compras);
         }
         const [perfis, pessoas] = await Promise.all([
             (0, marketplaceUtils_1.fetchUserProfiles)([...linhas.values()].map((l) => l.usuario_id).filter((x) => !!x)),
@@ -367,8 +464,10 @@ class GrupoRepasseService {
                 pendente: r2(l.pendente),
                 compras: l.compras,
                 mais_antiga_liberada_em: l.mais_antiga_liberada_em,
-                atraso_dias: diasDesde(l.mais_antiga_liberada_em),
-                atrasado: diasDesde(l.mais_antiga_liberada_em) > exports.ATRASO_DIAS,
+                /** D53: o vencimento mais antigo em aberto — é dele que se conta o atraso. */
+                mais_antiga_vence_em: l.mais_antiga_vence_em,
+                atraso_dias: Math.max(0, diasDesde(l.mais_antiga_vence_em)),
+                atrasado: diasDesde(l.mais_antiga_vence_em) > exports.ATRASO_DIAS,
             };
         })
             .sort((a, b) => b.vendido - a.vendido);
@@ -381,17 +480,21 @@ class GrupoRepasseService {
      * deve, não sobre um recorte.
      */
     static async atrasoDoGrupo(grupoId) {
-        const porFavorecido = await this.coletarPendencias(grupoId);
+        // Modo BLOQUEIO: lote contestado com comprovante anexado não trava o
+        // grupo (a gestora fez a parte dela); só o registrado sem comprovante.
+        const porFavorecido = await this.coletarPendencias(grupoId, undefined, 'bloqueio');
         const corte = new Date(Date.now() - exports.ATRASO_DIAS * 24 * 3600000);
         const linhas = [...porFavorecido.values()]
             .map((e) => ({
             f: e,
             total: e.total,
-            // Só a parcela liberada há mais de ATRASO_DIAS está em atraso; o
-            // resto ainda é ritmo. O grupo precisa pagar ao menos esta para
-            // destravar — e deve o total.
-            atrasado: e.compras.filter((c) => new Date(c.liberado_em) < corte).reduce((s, c) => s + c.valor, 0),
+            // Só a parcela VENCIDA há mais de ATRASO_DIAS está em atraso
+            // (D53: vencimento = dia do repasse do grupo a partir da
+            // liberação); o resto ainda é ritmo. O grupo precisa pagar ao
+            // menos esta para destravar — e deve o total.
+            atrasado: e.compras.filter((c) => new Date(c.vence_em) < corte).reduce((s, c) => s + c.valor, 0),
             mais_antiga: maisAntiga(e.compras),
+            liberada: liberacaoMaisAntiga(e.compras),
         }))
             .filter((x) => x.atrasado > 0);
         const [perfis, pessoas] = await Promise.all([
@@ -399,7 +502,7 @@ class GrupoRepasseService {
             this.pessoasPorId(linhas.map((x) => x.f.pessoa_id).filter((x) => !!x)),
         ]);
         const favorecidos = linhas
-            .map(({ f, total, atrasado, mais_antiga }) => {
+            .map(({ f, total, atrasado, mais_antiga, liberada }) => {
             const pessoa = f.pessoa_id ? pessoas.get(f.pessoa_id) ?? null : null;
             const perfil = f.usuario_id ? perfis.get(f.usuario_id) ?? null : null;
             return {
@@ -409,9 +512,12 @@ class GrupoRepasseService {
                 sem_conta: !!f.pessoa_id && !f.usuario_id,
                 /** Tudo o que o grupo deve a esta pessoa (liberado, sem repasse). */
                 total: Math.round(total * 100) / 100,
-                /** A parcela liberada há mais de ATRASO_DIAS. */
+                /** A parcela vencida há mais de ATRASO_DIAS. */
                 atrasado: Math.round(atrasado * 100) / 100,
-                mais_antiga_liberada_em: mais_antiga,
+                mais_antiga_liberada_em: liberada,
+                /** D53: o vencimento mais antigo em aberto. */
+                vencida_em: mais_antiga,
+                /** Dias desde o vencimento mais antigo. */
                 dias: diasDesde(mais_antiga),
             };
         })
@@ -550,6 +656,7 @@ class GrupoRepasseService {
             const noTotal = a.total > a.total_atrasado ? ` (${brl(a.total)} devidos no total)` : '';
             const quantos = a.favorecidos.length;
             const quem = a.favorecidos.slice(0, 3).map((f) => f.nome ?? 'produtor').join(', ') + (quantos > 3 ? ` e mais ${quantos - 3}` : '');
+            const vencidoEm = a.favorecidos[0]?.vencida_em ? ` (vencido em ${(0, repasseCiclo_1.formatarDataSP)(a.favorecidos[0].vencida_em)})` : '';
             const [grupo, grants] = await Promise.all([
                 prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } }),
                 prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
@@ -567,9 +674,26 @@ class GrupoRepasseService {
                 await notificacaoService_1.NotificacaoService.emit({
                     usuarioId: alvo,
                     tipo: 'repasse_atrasado',
-                    titulo: 'Repasse atrasado — o grupo precisa pagar',
-                    corpo: `${nome} deve ${valor} a ${quem} há ${a.dias} dias (mais de ${exports.ATRASO_DIAS})${noTotal}. `
+                    titulo: 'Repasse atrasado — o grupo parou de vender',
+                    corpo: `${nome} deve ${valor} a ${quem} há ${a.dias} dias do dia do repasse${vencidoEm}, mais que os ${exports.ATRASO_DIAS} de tolerância${noTotal}. `
                         + 'Enquanto não pagar, o grupo não publica anúncio novo e os anúncios no ar ficam suspensos (fora da feirinha, sem compra). Pague em Repasses do grupo — quem recebeu confirma por lá.',
+                    refTipo: 'grupo', refId: grupoId, grupoId,
+                });
+            }
+            // Quem está esperando o dinheiro também fica sabendo (Termos 7.6):
+            // o próprio valor, há quantos dias, e de quem cobrar. Só quem tem
+            // conta — pessoa sem conta não tem sino; vale o comprovante.
+            for (const f of a.favorecidos) {
+                if (!f.usuario_id)
+                    continue;
+                const noTotalDele = f.total > f.atrasado ? ` (${brl(f.total)} no total)` : '';
+                await notificacaoService_1.NotificacaoService.emit({
+                    usuarioId: f.usuario_id,
+                    tipo: 'quinhao_atrasado',
+                    titulo: 'Seu repasse está atrasado',
+                    corpo: `${nome} está há ${f.dias} dias sem repassar ${brl(f.atrasado)} do seu quinhão${noTotalDele}${f.vencida_em ? `, vencido em ${(0, repasseCiclo_1.formatarDataSP)(f.vencida_em)}` : ''}. `
+                        + 'Quem deve é o grupo: cobre quem cuida do financeiro dele. Enquanto não pagar, o grupo fica sem vender na feirinha. '
+                        + 'A Feirinha da Esquina não recebe nem guarda esse dinheiro — ela só registra. Acompanhe em Meus repasses e confirme quando o Pix chegar.',
                     refTipo: 'grupo', refId: grupoId, grupoId,
                 });
             }
@@ -578,13 +702,249 @@ class GrupoRepasseService {
                     usuarioId: mod,
                     tipo: 'repasse_atraso_moderacao',
                     titulo: 'Grupo com repasse atrasado',
-                    corpo: `${nome} está há ${a.dias} dias sem repassar ${valor} do quinhão a ${quantos} pessoa${quantos > 1 ? 's' : ''} (${quem})${noTotal}. Veja em Moderação → Repasses.`,
+                    corpo: `${nome} está há ${a.dias} dias sem repassar ${valor} do quinhão a ${quantos} pessoa${quantos > 1 ? 's' : ''} (${quem})${noTotal}${vencidoEm}. Veja em Moderação → Repasses.`,
                     refTipo: 'grupo', refId: grupoId,
                 });
             }
             alertados++;
         }
         return alertados;
+    }
+    /**
+     * D53: anunciar e aprovar pelo grupo exigem o dia do repasse definido —
+     * é ele que diz a quem produziu quando recebe, e é dele que o atraso
+     * conta. Sem ciclo não há vencimento, e sem vencimento a trava do D48
+     * não teria de onde contar.
+     */
+    static async exigirCicloDefinido(grupoId) {
+        if ((0, repasseCiclo_1.cicloDefinido)(await cicloDoGrupo(grupoId)))
+            return;
+        throw new errorHandler_1.ValidationError('Defina o dia do repasse do grupo (Configurações do grupo → Dia do repasse) antes de anunciar: '
+            + 'é ele que diz quando quem produziu recebe.');
+    }
+    /** Quem cuida do dinheiro do grupo: grants financeiro/gerenciar aceitos + quem criou. */
+    static async gestorasDoGrupo(grupoId) {
+        const [grupo, grants] = await Promise.all([
+            prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } }),
+            prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                where: {
+                    grupo_id: grupoId, deleted_at: null, accepted_at: { not: null },
+                    funcionalidade: { funcionalidade: 'financeiro' }, acesso: { acesso: 'gerenciar' },
+                },
+                select: { usuario_id: true },
+            }),
+        ]);
+        const out = new Set(grants.map((g) => g.usuario_id));
+        if (grupo?.created_by)
+            out.add(grupo.created_by);
+        return out;
+    }
+    /** Já saiu um aviso deste tipo para esta referência desde `desde`? */
+    static async jaAvisado(tipo, refId, desde, usuarioId) {
+        const ja = await prismaClient_1.prisma.notificacao.findFirst({
+            where: { tipo, ref_id: refId, created_at: { gte: desde }, ...(usuarioId ? { usuario_id: usuarioId } : {}) },
+            select: { id: true },
+        });
+        return !!ja;
+    }
+    /**
+     * D53 — a ESCADA de cobrança, diária às 9h, para grupos com dia de
+     * repasse definido. Olha o vencimento mais antigo em aberto (V) e manda
+     * o degrau correspondente a quem cuida do dinheiro do grupo:
+     *   V-2  "vence em 2 dias"      V    "venceu hoje" (+ aviso ao produtor)
+     *   V+7  "vencido há uma semana" V+12 "em 3 dias o grupo para de vender"
+     * V+15 é o bloqueio (alertarRepassesAtrasados). Cada degrau sai UMA vez
+     * por vencimento: o dedupe é por tipo + grupo desde V-3 dias — pagou e
+     * abriu outro V, a escada recomeça. Devolve quantos grupos foram avisados.
+     */
+    static async cobrarVencimentos() {
+        const candidatos = await prismaClient_1.prisma.compra.groupBy({
+            by: ['grupo_vendedor_id'],
+            where: {
+                grupo_vendedor_id: { not: null },
+                status: 'entregue',
+                liberacao_prevista: { not: null, lte: new Date() },
+                pagamento: { pix_status: 'paid' },
+            },
+        });
+        const brl = (n) => `R$ ${n.toFixed(2).replace('.', ',')}`;
+        let avisados = 0;
+        for (const { grupo_vendedor_id: grupoId } of candidatos) {
+            if (!grupoId)
+                continue;
+            if (!(0, repasseCiclo_1.cicloDefinido)(await cicloDoGrupo(grupoId)))
+                continue;
+            // A escada cobra o que leva ao bloqueio — mesmo recorte do atraso.
+            const pend = await this.coletarPendencias(grupoId, undefined, 'bloqueio');
+            if (pend.size === 0)
+                continue;
+            let vencimento = null;
+            let total = 0;
+            for (const e of pend.values()) {
+                total += e.total;
+                const m = maisAntiga(e.compras);
+                if (m && (!vencimento || m < vencimento))
+                    vencimento = m;
+            }
+            if (!vencimento || total <= 0)
+                continue;
+            const dias = diasDesde(vencimento);
+            const passo = exports.ESCADA_COBRANCA.find((p) => dias >= p.de && dias <= p.ate);
+            if (!passo)
+                continue;
+            const desde = new Date(vencimento.getTime() - 3 * 24 * 3600000);
+            if (await this.jaAvisado(passo.tipo, grupoId, desde))
+                continue;
+            const nome = (await (0, marketplaceUtils_1.fetchGrupoRefs)([grupoId])).get(grupoId)?.nome ?? 'seu grupo';
+            const favs = [...pend.values()];
+            const [perfis, pessoas] = await Promise.all([
+                (0, marketplaceUtils_1.fetchUserProfiles)(favs.map((f) => f.usuario_id).filter((x) => !!x)),
+                this.pessoasPorId(favs.map((f) => f.pessoa_id).filter((x) => !!x)),
+            ]);
+            const nomeDe = (f) => (f.pessoa_id ? pessoas.get(f.pessoa_id)?.nome : null) ?? (f.usuario_id ? perfis.get(f.usuario_id)?.nome : null) ?? f.nome ?? 'produtor';
+            const quantos = favs.length;
+            const quem = favs.slice(0, 3).map(nomeDe).join(', ') + (quantos > 3 ? ` e mais ${quantos - 3}` : '');
+            const data = (0, repasseCiclo_1.formatarDataSP)(vencimento);
+            const faltam = exports.ATRASO_DIAS - dias;
+            const resumo = `${brl(Math.round(total * 100) / 100)} a ${quantos} pessoa${quantos > 1 ? 's' : ''} (${quem})`;
+            const [titulo, corpo] = passo.tipo === 'repasse_vence_em_breve'
+                ? ['Repasse vence em 2 dias', `${nome}: ${resumo} vence ${data}, o dia do repasse do grupo. Pague em Repasses do grupo até lá — quem recebeu confirma por lá.`]
+                : passo.tipo === 'repasse_vencido'
+                    ? ['Repasse venceu — o grupo ainda não pagou', `${nome} tinha de repassar ${resumo} em ${data} e ainda não registrou o pagamento. Em ${faltam} dias o grupo para de vender na feirinha. Pague em Repasses do grupo.`]
+                    : passo.tipo === 'repasse_vencido_7d'
+                        ? ['Repasse vencido há uma semana', `${nome} está há ${dias} dias sem repassar ${resumo}, vencido em ${data}. Em ${faltam} dias o grupo para de vender na feirinha. Pague em Repasses do grupo.`]
+                        : [`Em ${faltam} dias o grupo para de vender`, `${nome} está há ${dias} dias sem repassar ${resumo}, vencido em ${data}. Se nada for registrado em ${faltam} dias, os anúncios do grupo saem da feirinha e o checkout recusa. Pague em Repasses do grupo.`];
+            for (const alvo of await this.gestorasDoGrupo(grupoId)) {
+                await notificacaoService_1.NotificacaoService.emit({ usuarioId: alvo, tipo: passo.tipo, titulo, corpo, refTipo: 'grupo', refId: grupoId, grupoId });
+            }
+            // Quem espera o dinheiro fica sabendo no dia em que venceu (uma vez
+            // por vencimento) — com o valor DELE, e de quem cobrar.
+            if (passo.tipo === 'repasse_vencido') {
+                for (const f of favs) {
+                    if (!f.usuario_id)
+                        continue;
+                    if (await this.jaAvisado('quinhao_vencido', grupoId, desde, f.usuario_id))
+                        continue;
+                    await notificacaoService_1.NotificacaoService.emit({
+                        usuarioId: f.usuario_id,
+                        tipo: 'quinhao_vencido',
+                        titulo: 'Seu repasse venceu',
+                        corpo: `${nome} tinha de repassar ${brl(Math.round(f.total * 100) / 100)} do seu quinhão em ${data} e ainda não registrou o pagamento. `
+                            + `Quem deve é o grupo: cobre quem cuida do financeiro dele. Se nada for registrado em ${exports.ATRASO_DIAS} dias, o grupo para de vender na feirinha. `
+                            + 'Acompanhe em Meus repasses.',
+                        refTipo: 'grupo', refId: grupoId, grupoId,
+                    });
+                }
+            }
+            avisados++;
+        }
+        return avisados;
+    }
+    /**
+     * D53 — lembrete ao favorecido para CONFIRMAR um lote registrado e ainda
+     * sem confirmação (2 dias depois, e de novo aos 7). A confirmação é o
+     * registro de que o dinheiro chegou — é ela que protege o grupo e a
+     * plataforma. Lote contestado não é lembrado (a pessoa já agiu); pessoa
+     * sem conta não tem sino. Uma vez por degrau por lote.
+     */
+    static async lembrarConfirmacoes() {
+        const lotes = await prismaClient_1.prisma.grupoRepasseLote.findMany({
+            where: { confirmado_em: null, substituido_por: null, pago_em: { lte: new Date(Date.now() - 2 * 24 * 3600000) } },
+            select: {
+                id: true, grupo_id: true, produtor_id: true, valor: true, pago_em: true, contestado_em: true,
+                pessoa: { select: { usuario_id: true } },
+                comprovantes: { select: { rejeitado_em: true, enviado_em: true } },
+            },
+        });
+        const brl = (n) => `R$ ${n.toFixed(2).replace('.', ',')}`;
+        let lembrados = 0;
+        for (const l of lotes) {
+            const uid = l.produtor_id ?? l.pessoa?.usuario_id ?? null;
+            if (!uid)
+                continue;
+            if (loteContestado({ confirmado_em: null, contestado_em: l.contestado_em, comprovantes: l.comprovantes }))
+                continue;
+            const dias = diasDesde(l.pago_em);
+            const passo = exports.LEMBRETES_CONFIRMACAO.find((p) => dias >= p.de && dias <= p.ate);
+            if (!passo)
+                continue;
+            if (await this.jaAvisado(passo.tipo, l.id, l.pago_em))
+                continue;
+            const nome = (await (0, marketplaceUtils_1.fetchGrupoRefs)([l.grupo_id])).get(l.grupo_id)?.nome ?? 'o grupo';
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: uid,
+                tipo: passo.tipo,
+                titulo: 'Confirme o recebimento do repasse',
+                corpo: `${nome} registrou ${brl((0, marketplaceUtils_1.decToNum)(l.valor) ?? 0)} para você em ${(0, repasseCiclo_1.formatarDataSP)(l.pago_em)}, há ${dias} dias. `
+                    + 'Confira sua conta: se o Pix chegou, confirme; se o comprovante não bate, marque como inválido. '
+                    + 'Sua confirmação é o registro de que o dinheiro chegou.',
+                refTipo: 'grupo_repasse_lote', refId: l.id, grupoId: l.grupo_id,
+            });
+            lembrados++;
+        }
+        return lembrados;
+    }
+    /**
+     * D53 — o "i" da tela de repasses: a política do grupo, gerada do que o
+     * código faz (as mesmas constantes que disparam os avisos), com quem
+     * responde hoje pelo repasse. Qualquer membro com financeiro/visualizar.
+     */
+    static async politica(grupoId, viewerId) {
+        await this.exigirGrant(grupoId, viewerId, 'visualizar');
+        const [grupo, grants] = await Promise.all([
+            prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true, created_at: true, repasse_ciclo: true, repasse_dia: true } }),
+            prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                where: {
+                    grupo_id: grupoId, deleted_at: null, accepted_at: { not: null },
+                    funcionalidade: { funcionalidade: 'financeiro' }, acesso: { acesso: 'gerenciar' },
+                },
+                orderBy: { granted_at: 'asc' },
+                select: { usuario_id: true, granted_by: true, granted_at: true, accepted_at: true },
+            }),
+        ]);
+        if (!grupo)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        const ids = [grupo.created_by, ...grants.map((g) => g.usuario_id), ...grants.map((g) => g.granted_by)].filter((x) => !!x);
+        const perfis = await (0, marketplaceUtils_1.fetchUserProfiles)(ids);
+        const pessoa = (id) => (id ? { usuario_id: id, nome: perfis.get(id)?.nome ?? null, username_slug: perfis.get(id)?.username_slug ?? null } : null);
+        const responsaveis = [
+            ...(grupo.created_by ? [{ ...pessoa(grupo.created_by), papel: 'criador', desde: grupo.created_at, concedido_por: null }] : []),
+            ...grants
+                .filter((g) => g.usuario_id !== grupo.created_by)
+                .map((g) => ({ ...pessoa(g.usuario_id), papel: 'financeiro', desde: g.accepted_at ?? g.granted_at, concedido_por: pessoa(g.granted_by) })),
+        ];
+        const ciclo = { repasse_ciclo: grupo.repasse_ciclo, repasse_dia: grupo.repasse_dia };
+        return {
+            ciclo: {
+                repasse_ciclo: grupo.repasse_ciclo,
+                repasse_dia: grupo.repasse_dia,
+                definido: (0, repasseCiclo_1.cicloDefinido)(ciclo),
+                descricao: (0, repasseCiclo_1.descreverCiclo)(ciclo),
+                proximo_vencimento: (0, repasseCiclo_1.proximoVencimento)(ciclo),
+            },
+            tolerancia_dias: exports.ATRASO_DIAS,
+            responsaveis,
+            avisos: {
+                gestora: [
+                    ...exports.ESCADA_COBRANCA.map((p) => ({ tipo: p.tipo, quando: p.rotulo })),
+                    { tipo: 'repasse_atrasado', quando: `${exports.ATRASO_DIAS} dias depois do vencimento: o grupo para de vender até pagar a parcela vencida` },
+                    { tipo: 'repasse_comprovante_rejeitado', quando: 'quando quem recebe marca um comprovante como inválido (a pendência reabre; como o comprovante foi enviado, isso não trava o grupo)' },
+                    { tipo: 'repasse_nao_recebido', quando: 'quando quem recebe diz que não recebeu um repasse registrado sem comprovante (a dívida volta a contar para o bloqueio)' },
+                    { tipo: 'repasse_confirmado', quando: 'quando quem recebe confirma o recebimento' },
+                ],
+                produtor: [
+                    { tipo: 'quinhao_vencido', quando: 'no dia do repasse, se o grupo não registrou o pagamento' },
+                    { tipo: 'repasse_pago', quando: 'quando o grupo registra o pagamento' },
+                    ...exports.LEMBRETES_CONFIRMACAO.map((p) => ({ tipo: p.tipo, quando: p.rotulo })),
+                    { tipo: 'quinhao_atrasado', quando: `${exports.ATRASO_DIAS} dias depois do vencimento, quando o grupo para de vender` },
+                ],
+                moderacao: [
+                    { tipo: 'repasse_atraso_moderacao', quando: `${exports.ATRASO_DIAS} dias depois do vencimento` },
+                ],
+            },
+            canais: ['sino no app', 'notificação no celular (se ativada)', 'e-mail (com link para parar de receber)'],
+            hora_dos_avisos: '9h de Brasília',
+        };
     }
     /** Contas com grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */
     static async moderadores() {
@@ -626,6 +986,11 @@ class GrupoRepasseService {
         let lembrados = 0;
         for (const { grupo_vendedor_id: grupoId } of candidatos) {
             if (!grupoId)
+                continue;
+            // D53: grupo com dia de repasse definido é cobrado pela escada do
+            // vencimento (cobrarVencimentos) — o lembrete de sexta é só para o
+            // legado sem ciclo, senão o mesmo grupo levaria dois avisos no dia.
+            if ((0, repasseCiclo_1.cicloDefinido)(await cicloDoGrupo(grupoId)))
                 continue;
             // Dedupe por grupo: uma vez por semana, mesmo que o serviço reinicie
             // ou o tick rode duas vezes no mesmo dia.
@@ -720,7 +1085,12 @@ class GrupoRepasseService {
                 id: true, status: true, usuario_vendedor_id: true, liberacao_prevista: true,
                 frete_metodo: true, frete_valor: true,
                 pagamento: { select: { pix_status: true, splits: true } },
-                repasses: { select: { usuario_id: true, pessoa_id: true, papel: true } },
+                repasses: {
+                    select: {
+                        id: true, usuario_id: true, pessoa_id: true, papel: true, lote_id: true,
+                        lote: { select: { confirmado_em: true, contestado_em: true, comprovantes: { select: { rejeitado_em: true, enviado_em: true } } } },
+                    },
+                },
                 eventos: {
                     where: { acao: 'entregar' },
                     orderBy: { criado_em: 'desc' },
@@ -731,6 +1101,9 @@ class GrupoRepasseService {
         });
         if (compras.length !== compraIds.length)
             throw new errorHandler_1.ValidationError('Alguma compra não existe ou não é deste grupo');
+        // D53: linha de repasse de um lote CONTESTADO (comprovante recusado,
+        // sem confirmação) — ao pagar de novo, a linha muda para o lote novo em
+        // vez de nascer outra (a UNIQUE por compra+favorecido impede a dupla).
         const linhas = [];
         // A chave do entregador vem do perfil (o produtor tem a dele congelada
         // no split da venda; a entrega não tem onde guardar).
@@ -777,7 +1150,8 @@ class GrupoRepasseService {
             const valor = Number(alvo?.amount ?? 0);
             if (!alvo || valor <= 0)
                 throw new errorHandler_1.ValidationError(`Compra ${c.id.slice(0, 8)} não tem quinhão deste produtor`);
-            linhas.push({ compra_id: c.id, valor, pix_key: alvo.pix_key ?? null });
+            const contestado = c.repasses.find((r) => repasseDe(r, favorecido) && loteContestado(r.lote));
+            linhas.push({ compra_id: c.id, valor, pix_key: alvo.pix_key ?? null, repasse_contestado_id: contestado?.id, lote_contestado_id: contestado?.lote_id ?? null });
         }
         const total = Math.round(linhas.reduce((s, l) => s + l.valor, 0) * 100) / 100;
         // Copia-e-cola do lote, congelado no ato do pagamento (auditoria) —
@@ -806,6 +1180,13 @@ class GrupoRepasseService {
                 },
             });
             for (const l of linhas) {
+                if (l.repasse_contestado_id) {
+                    await tx.repasse.update({
+                        where: { id: l.repasse_contestado_id },
+                        data: { valor: l.valor, pix_key: l.pix_key, pago_por: adminId, pago_em: agora, lote_id: novo.id },
+                    });
+                    continue;
+                }
                 await tx.repasse.create({
                     data: {
                         compra_id: l.compra_id,
@@ -819,6 +1200,17 @@ class GrupoRepasseService {
                         papel,
                     },
                 });
+            }
+            // Lote contestado que ficou SEM linha nenhuma foi substituído por
+            // este: vira histórico (sai das listas) e seus comprovantes
+            // recusados passam a aparecer aqui como "de um pagamento anterior".
+            // Sem isso ele ficava órfão — 0 vendas, confirmação travada para
+            // sempre — e seguia em Meus repasses como se fosse um lote a mais.
+            const antigos = [...new Set(linhas.map((l) => l.lote_contestado_id).filter((id) => !!id))];
+            for (const antigoId of antigos) {
+                const restantes = await tx.repasse.count({ where: { lote_id: antigoId } });
+                if (restantes === 0)
+                    await tx.grupoRepasseLote.update({ where: { id: antigoId }, data: { substituido_por: novo.id } });
             }
             return novo;
         });
@@ -933,6 +1325,52 @@ class GrupoRepasseService {
         return this.serializarLote(loteId, produtorId);
     }
     /**
+     * "Não recebi": o favorecido contesta um lote que NÃO tem comprovante
+     * próprio para recusar — a gestora registrou o pagamento, nada caiu. Só
+     * ele, só enquanto não confirmou. Com comprovante em avaliação a saída é
+     * recusá-lo (rejeitarComprovante), não isto. A dívida volta às pendências;
+     * a gestora é avisada para anexar o comprovante (que, não recusado,
+     * levanta a contestação) ou pagar de novo. Confirmar depois também vale:
+     * o dinheiro pode cair sem comprovante nenhum.
+     */
+    static async contestar(loteId, produtorId, motivo) {
+        const lote = await prismaClient_1.prisma.grupoRepasseLote.findUnique({
+            where: { id: loteId },
+            select: {
+                id: true, produtor_id: true, confirmado_em: true, contestado_em: true, pago_por: true, grupo_id: true, valor: true,
+                pessoa: { select: { usuario_id: true } },
+                comprovantes: { select: { rejeitado_em: true, enviado_em: true } },
+            },
+        });
+        if (!lote)
+            throw new errorHandler_1.NotFoundError('Repasse');
+        if (!this.ehFavorecido(lote, produtorId))
+            throw new errorHandler_1.ForbiddenError('Só o produtor favorecido pode contestar o repasse');
+        if (lote.confirmado_em)
+            throw new errorHandler_1.ValidationError('Repasse já confirmado');
+        if (lote.comprovantes.some((c) => !c.rejeitado_em)) {
+            throw new errorHandler_1.ValidationError('Há um comprovante em avaliação — se ele não serve, marque-o como inválido');
+        }
+        if (loteContestado(lote))
+            throw new errorHandler_1.ValidationError('Você já disse que não recebeu — o grupo foi avisado');
+        await prismaClient_1.prisma.grupoRepasseLote.update({
+            where: { id: loteId },
+            data: { contestado_em: new Date(), contestado_motivo: typeof motivo === 'string' ? motivo.slice(0, 500) : null },
+        });
+        const perfis = await (0, marketplaceUtils_1.fetchUserProfiles)([produtorId]);
+        await notificacaoService_1.NotificacaoService.emit({
+            usuarioId: lote.pago_por,
+            tipo: 'repasse_nao_recebido',
+            titulo: 'Repasse não recebido',
+            corpo: `${perfis.get(produtorId)?.nome ?? 'O produtor'} diz que não recebeu R$ ${((0, marketplaceUtils_1.decToNum)(lote.valor) ?? 0).toFixed(2).replace('.', ',')}${motivo ? `: ${motivo}` : ''}. Anexe o comprovante do Pix ou pague de novo — a dívida voltou a contar.`,
+            refTipo: 'grupo_repasse_lote',
+            refId: loteId,
+            createdBy: produtorId,
+            grupoId: lote.grupo_id,
+        });
+        return this.serializarLote(loteId, produtorId);
+    }
+    /**
      * O produtor marca um comprovante como inválido (errado/ilegível) antes de
      * confirmar. Só ele, só enquanto o lote não foi confirmado. O admin é
      * avisado para anexar um comprovante correto (append-only). Não desfaz o
@@ -983,7 +1421,9 @@ class GrupoRepasseService {
     static async listar(grupoId, viewerId) {
         await this.exigirGrant(grupoId, viewerId, 'visualizar');
         const lotes = await prismaClient_1.prisma.grupoRepasseLote.findMany({
-            where: { grupo_id: grupoId },
+            // Lote substituído (pago de novo após contestação) é histórico do
+            // lote novo, não um lote a mais na lista.
+            where: { grupo_id: grupoId, substituido_por: null },
             orderBy: { pago_em: 'desc' },
             take: 60,
             select: { id: true },
@@ -999,7 +1439,7 @@ class GrupoRepasseService {
             return [];
         const lotes = await prismaClient_1.prisma.grupoRepasseLote.findMany({
             // D42: lotes da conta OU da pessoa vinculada à conta.
-            where: { grupo_id: grupoId, OR: [{ produtor_id: produtorId }, { pessoa: { usuario_id: produtorId } }] },
+            where: { grupo_id: grupoId, substituido_por: null, OR: [{ produtor_id: produtorId }, { pessoa: { usuario_id: produtorId } }] },
             orderBy: { pago_em: 'desc' },
             take: 60,
             select: { id: true },
@@ -1061,7 +1501,7 @@ class GrupoRepasseService {
             select: {
                 id: true, grupo_id: true, produtor_id: true, pessoa_id: true, valor: true, observacao: true,
                 pago_por: true, pago_em: true, confirmado_em: true, papel: true,
-                qr_code_text: true, qr_code_key: true,
+                qr_code_text: true, qr_code_key: true, substituido_por: true, contestado_em: true, contestado_motivo: true,
                 pessoa: { select: { id: true, nome: true, usuario_id: true, usuario: { select: { usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } } } },
                 comprovantes: { orderBy: { enviado_em: 'desc' }, select: { id: true, imagem_id: true, enviado_em: true, rejeitado_em: true, motivo: true } },
                 repasses: { select: { compra_id: true, valor: true } },
@@ -1069,12 +1509,38 @@ class GrupoRepasseService {
         });
         if (!l)
             throw new errorHandler_1.NotFoundError('Repasse');
+        // D53: comprovante recusado e nada confirmado — o quinhão voltou a ser
+        // devido; a tela marca o lote e a dívida reaparece nas pendências. Só
+        // os comprovantes DESTE lote contam — os herdados abaixo são história.
+        const contestado = loteContestado({ confirmado_em: l.confirmado_em, contestado_em: l.contestado_em, comprovantes: l.comprovantes });
+        // Pagamentos anteriores: a cadeia de lotes que este substituiu (pagar
+        // de novo após contestação), do mais recente ao mais antigo. Os
+        // comprovantes deles (todos recusados) entram na lista como histórico,
+        // para a pessoa ver TUDO o que o grupo mandou neste repasse. O proxy
+        // do arquivo continua pelo lote dono (mesmo favorecido, mesma regra).
+        const anteriores = [];
+        for (let alvo = [l.id]; alvo.length && anteriores.length < 50;) {
+            const nivel = await prismaClient_1.prisma.grupoRepasseLote.findMany({
+                where: { substituido_por: { in: alvo } },
+                select: {
+                    id: true, pago_em: true, pago_por: true,
+                    comprovantes: { orderBy: { enviado_em: 'desc' }, select: { id: true, imagem_id: true, enviado_em: true, rejeitado_em: true, motivo: true } },
+                },
+            });
+            anteriores.push(...nivel);
+            alvo = nivel.map((n) => n.id);
+        }
+        anteriores.sort((a, b) => b.pago_em.getTime() - a.pago_em.getTime());
+        const todosComprovantes = [
+            ...l.comprovantes.map((c) => ({ ...c, lote_id: l.id, herdado_de: null, herdado_pago_em: null })),
+            ...anteriores.flatMap((a) => a.comprovantes.map((c) => ({ ...c, lote_id: a.id, herdado_de: a.id, herdado_pago_em: a.pago_em }))),
+        ].sort((a, b) => b.enviado_em.getTime() - a.enviado_em.getTime());
         const compraIds = l.repasses.map((r) => r.compra_id);
         const [grupos, imgs, comprasRows] = await Promise.all([
             (0, marketplaceUtils_1.fetchGrupoRefs)([l.grupo_id]),
-            l.comprovantes.length
+            todosComprovantes.length
                 ? prismaClient_1.prisma.imagem.findMany({
-                    where: { id: { in: l.comprovantes.map((c) => c.imagem_id) } },
+                    where: { id: { in: todosComprovantes.map((c) => c.imagem_id) } },
                     select: { id: true, mime_type: true, imagem_url: true },
                 })
                 : Promise.resolve([]),
@@ -1098,7 +1564,7 @@ class GrupoRepasseService {
                 : Promise.resolve([]),
         ]);
         const perfis = await (0, marketplaceUtils_1.fetchUserProfiles)([
-            ...(l.produtor_id ? [l.produtor_id] : []), l.pago_por, ...comprasRows.map((c) => c.usuario_comprador_id),
+            ...(l.produtor_id ? [l.produtor_id] : []), l.pago_por, ...anteriores.map((a) => a.pago_por), ...comprasRows.map((c) => c.usuario_comprador_id),
         ]);
         const pessoaNome = l.pessoa ? (l.pessoa.usuario?.usuario_nomes[0]?.nome ?? l.pessoa.nome) : null;
         const mimeById = new Map(imgs.map((i) => [i.id, i.mime_type ?? '']));
@@ -1117,6 +1583,16 @@ class GrupoRepasseService {
             pago_por: perfis.get(l.pago_por) ?? null,
             pago_em: l.pago_em,
             confirmado_em: l.confirmado_em,
+            contestado,
+            // "Não recebi" (lote sem comprovante próprio): quando e por quê.
+            contestado_em: l.contestado_em,
+            contestado_motivo: l.contestado_motivo,
+            // Lote substituído (pago de novo): não nulo = histórico do lote novo.
+            substituido_por: l.substituido_por,
+            // A cadeia de pagamentos anteriores deste repasse (contestados e
+            // pagos de novo), do mais recente ao mais antigo — para a linha do
+            // tempo do card.
+            pagamentos_anteriores: anteriores.map((a) => ({ lote_id: a.id, pago_em: a.pago_em, pago_por: perfis.get(a.pago_por) ?? null })),
             papel: l.papel,
             // Auditoria do Pix do lote: o copia-e-cola gerado no ato e se o
             // PNG está arquivado (GET /auth/repasses-lote/:id/qrcode/arquivo).
@@ -1145,7 +1621,7 @@ class GrupoRepasseService {
             }),
             // Mesma forma do ComprovantesPix do front: proxy path + conferido
             // (selado pela confirmação do produtor, espelho da baixa).
-            comprovantes: l.comprovantes.map((c) => ({
+            comprovantes: todosComprovantes.map((c) => ({
                 id: c.id,
                 // Comprovante é documento bancário: o objeto é privado e sai
                 // daqui como caminho do proxy autenticado. Exceção (a mesma do
@@ -1153,12 +1629,16 @@ class GrupoRepasseService {
                 // bucket para o proxy buscar, então vai como está.
                 imagem_url: (urlById.get(c.imagem_id) ?? '').startsWith('data:')
                     ? urlById.get(c.imagem_id)
-                    : `/auth/repasses-lote/${l.id}/comprovantes/${c.imagem_id}/arquivo`,
+                    : `/auth/repasses-lote/${c.lote_id}/comprovantes/${c.imagem_id}/arquivo`,
                 enviado_em: c.enviado_em,
                 is_pdf: (mimeById.get(c.imagem_id) ?? '').toLowerCase() === 'application/pdf',
-                conferido: !!l.confirmado_em && c.enviado_em <= l.confirmado_em,
+                conferido: !c.herdado_de && !!l.confirmado_em && c.enviado_em <= l.confirmado_em,
                 rejeitado_em: c.rejeitado_em,
                 motivo: c.motivo,
+                // Herdado de um lote que este substituiu (pagamento anterior,
+                // contestado): história, não a prova deste pagamento.
+                herdado_de: c.herdado_de,
+                herdado_pago_em: c.herdado_pago_em,
             })),
         };
     }

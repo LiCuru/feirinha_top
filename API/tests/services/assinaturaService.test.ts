@@ -43,7 +43,7 @@ beforeAll(async () => {
     await prisma.usuario.update({ where: { id: vendedor.id }, data: { cpf: '52998224725', pix_key: 'ass@pix.test', pix_key_type: 'email', retirada_local: true } });
     const e = await prisma.endereco.create({ data: { cep: '80010-001', ...MUNICIPIO, created_by: vendedor.id }, select: { id: true } });
     await prisma.usuarioEndereco.create({ data: { usuario_id: vendedor.id, endereco_id: e.id, modified_by: vendedor.id, modification_type: 'CREATE' } });
-    const g = await GrupoService.create(criador.id, { nome: 'Grupo Assinatura' });
+    const g = await GrupoService.create(criador.id, { nome: 'Grupo Assinatura', repasse_ciclo: 'semanal', repasse_dia: 5 });
     grupoId = g.id;
 });
 

@@ -1,12 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.NotificacaoService = void 0;
+exports.NotificacaoService = exports.EMAIL_CATEGORIA_POR_TIPO = void 0;
 exports.destinosDe = destinosDe;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
 const realtimeBus_1 = require("./realtimeBus");
 const pushService_1 = require("../infra/pushService");
+const emailAvisoService_1 = require("../infra/emailAvisoService");
 /** Lente pessoal na URL (`?lente=eu`) — o mesmo valor que o front usa. */
 const LENTE_PESSOAL = 'eu';
 /**
@@ -25,11 +26,27 @@ const PUSH_TIPOS = new Set([
     'pedido_revertido', 'pedido_cancelado', 'pedido_reembolsado',
     'reembolso_comprovante', 'reembolso_confirmado', 'reembolso_contestado',
     'baixa_lembrete',
-    'repasse_pago', 'repasse_comprovante', 'repasse_confirmado', 'repasse_comprovante_rejeitado',
-    // Atraso (> 1 mês sem repassar o quinhão): cobrança à gestora e aviso à moderação.
-    'repasse_atrasado', 'repasse_atraso_moderacao',
+    'repasse_pago', 'repasse_comprovante', 'repasse_confirmado', 'repasse_comprovante_rejeitado', 'repasse_nao_recebido',
+    // Atraso (> 1 mês sem repassar o quinhão): cobrança à gestora, aviso à
+    // moderação e aviso a quem está esperando o dinheiro (Termos 7.6).
+    'repasse_atrasado', 'repasse_atraso_moderacao', 'quinhao_atrasado',
+    // D53: escada de cobrança à gestora (do vencimento ao bloqueio), aviso ao
+    // produtor no vencimento e lembretes para confirmar o lote.
+    'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
+    'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d',
     'nova_mensagem',
 ]);
+/**
+ * D53: tipos que também saem por E-MAIL — tudo o que é de repasse, porque o
+ * produtor abre o app pouco e a gestora precisa da cobrança onde ela lê.
+ * Categoria única de descadastro ('repasses'): cada e-mail traz o link.
+ */
+exports.EMAIL_CATEGORIA_POR_TIPO = Object.fromEntries([
+    'repasse_pago', 'repasse_comprovante', 'repasse_confirmado', 'repasse_comprovante_rejeitado', 'repasse_nao_recebido',
+    'repasse_lembrete', 'repasse_atrasado', 'repasse_atraso_moderacao', 'quinhao_atrasado',
+    'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
+    'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d',
+].map((t) => [t, 'repasses']));
 /** Tipos cujo evento o Mercado explica num modal ao abrir o pedido (`&evento=`). */
 const comEvento = (tipo) => tipo.startsWith('pedido_') || tipo === 'reembolso_comprovante';
 /**
@@ -41,12 +58,25 @@ const URL_POR_TIPO = {
     // Rateio grupo→produtor: repasses têm aba própria (/repasses) — "Meus
     // repasses" (produtor confirma/recusa) e "Repasses do grupo" (admin), as
     // duas DENTRO da lente do grupo.
-    repasse_pago: () => '/repasses',
-    repasse_comprovante: () => '/repasses',
-    repasse_confirmado: () => '/repasses',
-    repasse_comprovante_rejeitado: () => '/repasses',
-    repasse_lembrete: () => '/repasses',
-    repasse_atrasado: () => '/repasses',
+    // D53: o clique abre o LOTE certo (`lote=`), na face certa (`face=`):
+    // o produtor cai em "Meus repasses" com o lote aberto para confirmar ou
+    // recusar; a gestora cai em "Repasses do grupo" no lote em questão.
+    repasse_pago: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
+    repasse_comprovante: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
+    repasse_confirmar_2d: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
+    repasse_confirmar_7d: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
+    repasse_confirmado: (id) => (id ? `/repasses?face=grupo&lote=${id}` : '/repasses?face=grupo'),
+    repasse_comprovante_rejeitado: (id) => (id ? `/repasses?face=grupo&lote=${id}` : '/repasses?face=grupo'),
+    repasse_nao_recebido: (id) => (id ? `/repasses?face=grupo&lote=${id}` : '/repasses?face=grupo'),
+    repasse_lembrete: () => '/repasses?face=grupo',
+    repasse_atrasado: () => '/repasses?face=grupo',
+    repasse_vence_em_breve: () => '/repasses?face=grupo',
+    repasse_vencido: () => '/repasses?face=grupo',
+    repasse_vencido_7d: () => '/repasses?face=grupo',
+    repasse_bloqueio_proximo: () => '/repasses?face=grupo',
+    // Produtor: "Meus repasses", onde vê o quinhão pendente e confirma quando cair.
+    quinhao_atrasado: () => '/repasses?face=meus',
+    quinhao_vencido: () => '/repasses?face=meus',
     // Moderação: fila de grupos com repasse atrasado (aviso de plataforma, sem lente).
     repasse_atraso_moderacao: () => '/moderacao?aba=repasses',
     // Lembretes sem pedido específico → Vendas feitas.
@@ -311,6 +341,18 @@ class NotificacaoService {
                 url: comLente(destino.url, destino.lente),
                 tipo: input.tipo,
             }).catch((e) => console.error('PushService (notificacao) falhou:', e));
+        }
+        // D53: e-mail nos avisos de repasse (categoria com descadastro). O
+        // link é o MESMO do push — abre a tela certa na lente certa, e o
+        // login preserva o destino. Best-effort, como o push.
+        const categoria = exports.EMAIL_CATEGORIA_POR_TIPO[input.tipo];
+        if (categoria) {
+            emailAvisoService_1.EmailAvisoService.enviar(input.usuarioId, {
+                categoria,
+                titulo: input.titulo,
+                corpo: input.corpo ?? null,
+                url: destino.url ? comLente(destino.url, destino.lente) : null,
+            }).catch((e) => console.error('EmailAvisoService (notificacao) falhou:', e));
         }
         return { id: row.id };
     }

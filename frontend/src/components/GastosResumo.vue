@@ -10,7 +10,7 @@
             :nivel="acessoDe('financeiro')"
             :sem-acesso="!!grupoContexto && permissoesProntas && !podeVer('financeiro')"
         />
-        <TituloSticky :texto="grupoContexto ? (modo === 'minhas' ? 'Minhas finanças' : 'Nossas Finanças') : 'Minhas finanças'" />
+        <TituloSticky :texto="grupoContexto ? (modo === 'minhas' ? 'Minhas finanças' : 'Finanças do grupo') : 'Minhas finanças'" icone="financas" />
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.
              Fica SEMPRE montado (fora do v-if de loading) — senão o date-picker
@@ -233,7 +233,7 @@
         <!-- ═════ Ledger (pessoal, ou a face "Nossas Finanças" do grupo) ═════ -->
         <template v-else>
         <!-- Locked door, explained in place (no financeiro grant under the lens). -->
-        <GrupoAcessoPainel v-if="semAcessoFinanceiro" funcionalidade="financeiro" titulo="Nossas Finanças" />
+        <GrupoAcessoPainel v-if="semAcessoFinanceiro" funcionalidade="financeiro" titulo="Finanças do grupo" />
         <n-spin v-else-if="loading" style="display: block; margin: 40px auto;" />
 
         <template v-else>
@@ -919,7 +919,7 @@
                         <n-icon :size="20">
                             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
                         </n-icon>
-                        <span>Nossas finanças</span>
+                        <span>Finanças do grupo</span>
                     </button>
                     <button class="bottom-action-btn" :class="{ active: modo === 'minhas' }" @click="setModo('minhas')">
                         <n-icon :size="20">
@@ -1104,7 +1104,7 @@
                     />
                     <div class="nova-producao-dica">
                         Espécie nova, variedade ou fotos: cadastre em
-                        <a href="#" @click.prevent="irParaProducao">{{ grupoContexto ? 'Nossa produção' : 'Minha produção' }}</a>.
+                        <a href="#" @click.prevent="irParaProducao">{{ grupoContexto ? 'Produção do grupo' : 'Minha produção' }}</a>.
                     </div>
                     <n-space justify="space-around" class="modal-acoes">
                         <n-button :disabled="criandoProducao" @click="showNovaAtividade = false">Cancelar</n-button>
@@ -1128,7 +1128,7 @@
                         maxlength="2000"
                     />
                     <div class="nova-producao-dica">
-                        Fotos e atividades: em <a href="#" @click.prevent="irParaProducao">{{ grupoContexto ? 'Nossa produção' : 'Minha produção' }}</a>.
+                        Fotos e atividades: em <a href="#" @click.prevent="irParaProducao">{{ grupoContexto ? 'Produção do grupo' : 'Minha produção' }}</a>.
                     </div>
                     <n-space justify="space-around" class="modal-acoes">
                         <n-button :disabled="criandoProducao" @click="showNovaAtividade = false">Cancelar</n-button>
@@ -2264,7 +2264,7 @@ async function criarPlanta() {
         novaPlantaEspecieId.value = null
         novaPlantaNome.value = ''
         novaAtividadeFotos.value = []
-        message.success(`Planta cadastrada — ela já aparece aqui e em ${grupoContexto.value ? 'Nossa' : 'Minha'} produção.`)
+        message.success(`Planta cadastrada — ela já aparece aqui e em ${grupoContexto.value ? 'Produção do grupo' : 'Minha produção'}.`)
         emit('producao-criada', 'planta')
         await load()
     } catch {
@@ -2292,7 +2292,7 @@ async function criarProdutoArtesanal() {
         novoProdutoNome.value = ''
         novoProdutoDescricao.value = ''
         novaAtividadeFotos.value = []
-        message.success(`Produto cadastrado — ele já aparece aqui e em ${grupoContexto.value ? 'Nossa' : 'Minha'} produção.`)
+        message.success(`Produto cadastrado — ele já aparece aqui e em ${grupoContexto.value ? 'Produção do grupo' : 'Minha produção'}.`)
         emit('producao-criada', 'produto')
         await load()
     } catch {

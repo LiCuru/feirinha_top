@@ -2,8 +2,8 @@
   <!--
     "Porta trancada que se explica" — o painel que ocupa o lugar do conteúdo
     quando um membro abre, na lente do grupo, uma superfície para a qual não
-    tem permissão (Nossos Anúncios / Vendas, Nossa Produção, Nossas Finanças,
-    Repasses do grupo, Nossas entregas, Histórico de entregas). Regra do lens: as portas ficam visíveis para todo
+    tem permissão (Anúncios do grupo / Vendas, Produção do grupo, Finanças do grupo,
+    Repasses do grupo, Entregas pendentes do grupo, Histórico de entregas). Regra do lens: as portas ficam visíveis para todo
     membro (senão ninguém sabe o que existe nem pede), e a porta trancada diz
     três coisas, nesta ordem, no próprio lugar do conteúdo:
 
@@ -149,22 +149,22 @@ const nivel = computed<NivelAcesso>(() => {
 const titulo = computed(() =>
   props.titulo ? props.titulo
     : props.funcionalidade === 'produtos' ? 'Vender pelo grupo'
-    : props.funcionalidade === 'producao' ? 'Nossa Produção'
-    : props.funcionalidade === 'entregas' ? 'Nossas entregas'
+    : props.funcionalidade === 'producao' ? 'Produção do grupo'
+    : props.funcionalidade === 'entregas' ? 'Entregas do grupo'
     : props.funcionalidade === 'entregas-historico' ? 'Histórico de entregas'
     : props.funcionalidade === 'compras' ? 'Comprar pelo grupo'
-    : 'Nossas Finanças',
+    : 'Finanças do grupo',
 )
 const descricaoSuperficie = computed(() =>
   props.funcionalidade === 'producao'
-    ? `Nossa Produção é onde ${nomeGrupo.value} registra plantas e atividades (plantios, colheitas, fabricações) — a produção que aparece nos anúncios do grupo.`
+    ? `Produção do grupo é onde ${nomeGrupo.value} registra plantas e atividades (plantios, colheitas, fabricações) — a produção que aparece nos anúncios do grupo.`
     : props.funcionalidade === 'entregas-historico'
-    ? `Histórico de entregas é o registro do que já saiu de ${nomeGrupo.value}: quem entregou cada pedido, quando, por qual tipo de entrega, e quanto de frete vira repasse a quem entregou. É a conta de quem coordena as entregas — a fila do dia fica em Nossas entregas.`
+    ? `Histórico de entregas é o registro do que já saiu de ${nomeGrupo.value}: quem entregou cada pedido, quando, por qual tipo de entrega, e quanto de frete vira repasse a quem entregou. É a conta de quem coordena as entregas — a fila do dia fica em Entregas pendentes do grupo.`
     : props.funcionalidade === 'compras'
     ? `Comprar pelo grupo é fechar um pedido em nome de ${nomeGrupo.value} — no CNPJ do grupo, entregue no endereço do grupo, com nota fiscal em nome do grupo. A pessoa que clica continua registrada; o comprador é o grupo. As compras do grupo só aparecem sob a lente, em Compras do grupo.`
     : props.funcionalidade === 'entregas'
-    ? `Nossas entregas é a fila dos pedidos de ${nomeGrupo.value} que ainda faltam sair — retirada, Correios ou entrega na cidade — com o nome e o endereço de quem comprou; quem entrega registra a saída aqui. As suas próprias entregas você já vê em Entregas pendentes fora da lente do grupo.`
-    : `Nossas Finanças e Repasses do grupo são o caixa de ${nomeGrupo.value}: gastos, ganhos, os repasses pagos a cada produtor e a comissão do grupo. A sua parte (o que você vendeu, entregou e recebeu) você já vê em Minhas finanças e Meus repasses.`,
+    ? `Entregas pendentes do grupo é a fila dos pedidos de ${nomeGrupo.value} que ainda faltam sair — retirada, Correios ou entrega na cidade — com o nome e o endereço de quem comprou; quem entrega registra a saída aqui. As suas próprias entregas você já vê em Entregas pendentes fora da lente do grupo.`
+    : `Finanças do grupo e Repasses do grupo são o caixa de ${nomeGrupo.value}: gastos, ganhos, os repasses pagos a cada produtor e a comissão do grupo. A sua parte (o que você vendeu, entregou e recebeu) você já vê em Minhas finanças e Meus repasses.`,
 )
 const verboVer = computed(() =>
   props.funcionalidade === 'produtos' ? 'ver os anúncios e as vendas do grupo'

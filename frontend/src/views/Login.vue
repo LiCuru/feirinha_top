@@ -15,21 +15,33 @@
       its parent's box. Nested inside the provider, its range was the height of
       the tabs themselves (i.e. none) and it scrolled straight off.
     -->
-    <div class="login-topbar">
-      <n-config-provider :theme="darkTheme">
-        <div class="login-navtabs">
-          <n-tabs
-            :value="tab"
-            type="line"
-            justify-content="space-evenly"
-            @update:value="(v: string | number) => tab = v as LoginTab"
-          >
-            <n-tab-pane name="entrar" tab="Entrar" />
-            <n-tab-pane name="produtos" tab="Feirinha" />
-            <n-tab-pane name="usuarios" tab="Usuários" />
-          </n-tabs>
+    <!-- A barra se recolhe ao rolar para baixo e volta ao rolar para cima —
+         o mesmo gesto do TopMenu logado (useMenuRecolhivel). -->
+    <div class="login-topbar" :class="{ recolhido: topbarRecolhida }">
+      <div class="login-topbar-recolhivel" :aria-hidden="topbarRecolhida ? 'true' : undefined">
+        <div ref="topbarEl" class="login-topbar-inner">
+          <n-config-provider :theme="darkTheme">
+            <div class="login-navtabs">
+              <n-tabs
+                :value="tab"
+                type="line"
+                justify-content="space-evenly"
+                @update:value="(v: string | number) => tab = v as LoginTab"
+              >
+                <n-tab-pane name="entrar" tab="Entrar" />
+                <n-tab-pane name="produtos">
+                  <template #tab>
+                    <!-- Marca do app (a mesma da aba Mercado do TopMenu logado)
+                         ao lado do nome — a vitrine é a cara da Feirinha Top. -->
+                    <span class="aba-marca"><IconeAba nome="mercado" /> Feirinha Top</span>
+                  </template>
+                </n-tab-pane>
+                <n-tab-pane name="usuarios" tab="Usuários" />
+              </n-tabs>
+            </div>
+          </n-config-provider>
         </div>
-      </n-config-provider>
+      </div>
     </div>
 
     <PublicProdutos v-if="tab === 'produtos'" @comprar="onComprarPublic" />
@@ -585,6 +597,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, darkTheme } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
@@ -592,6 +605,7 @@ import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
 import PublicProdutos from '../components/PublicProdutos.vue'
 import PublicUsuarios from '../components/PublicUsuarios.vue'
+import IconeAba from '../components/IconeAba.vue'
 import GoogleLoginButton from '../components/GoogleLoginButton.vue'
 
 // Cloudflare Turnstile type declaration
@@ -638,6 +652,11 @@ const message = useMessage();
 // deep-link block below).
 type LoginTab = 'entrar' | 'produtos' | 'usuarios';
 const tab = ref<LoginTab>('produtos');
+// Barra Entrar / Feirinha / Usuários: recolhe com o scroll, como o TopMenu
+// logado; trocar de aba começa com ela à vista.
+const topbarEl = ref<HTMLElement | null>(null)
+const { recolhido: topbarRecolhida, mostrar: mostrarTopbar } = useMenuRecolhivel(topbarEl)
+watch(tab, () => mostrarTopbar())
 
 // ── Swipe between the Entrar/Feirinha/Usuários tabs ────────────────────────
 // Mirrors TopMenu's horizontal-swipe navigation so the logged-out screen feels
@@ -802,6 +821,12 @@ else if (route.query.redirect || route.query.forgot) tab.value = 'entrar';
 watch(tab, (t) => {
   const query = { ...route.query, tab: t === 'produtos' ? undefined : t };
   router.replace({ query });
+});
+// E o caminho inverso: já em /login, um push para ?tab=entrar (o stepper de um
+// card da vitrine, deslogado, manda para cá) tem que trocar a aba — o ref só é
+// lido da query no setup.
+watch(() => route.query.tab, (t) => {
+  if (t === 'entrar' || t === 'produtos' || t === 'usuarios') tab.value = t;
 });
 
 // After login, send user to the consent gate (/termos) when they haven't
@@ -1497,19 +1522,45 @@ useBackButtonClose(showTwoFactor)
   z-index: 100
   align-self: stretch
   margin: -2rem -2rem 12px
-  padding: 0.75rem 2rem
   background: #101014
+
+// Recolhimento: grid-template-rows 1fr→0fr anima até zero sem saber a altura;
+// o inner (com o padding da barra) encolhe junto.
+.login-topbar-recolhivel
+  display: grid
+  grid-template-rows: 1fr
+  transition: grid-template-rows 0.25s ease
+  @media (prefers-reduced-motion: reduce)
+    transition: none
+  .login-topbar.recolhido &
+    grid-template-rows: 0fr
+
+// Sem padding aqui: com 0fr o padding ainda ocuparia altura. Ele fica no
+// bloco das abas, que encolhe junto.
+.login-topbar-inner
+  min-height: 0
+  overflow: hidden
 
 .login-navtabs
   width: 100%
   max-width: 400px
   margin: 0 auto
+  padding: 0.75rem 2rem
+  box-sizing: content-box
 
-  // Space the "Entrar" / "Feirinha" / "Usuários" tabs apart so they don't
-  // read as crowded.
+  // Space the "Entrar" / "Feirinha Top" / "Usuários" tabs apart so they
+  // don't read as crowded — mas sem estourar os 400px com o rótulo + ícone.
   :deep(.n-tabs-tab)
-    padding-left: 28px
-    padding-right: 28px
+    padding-left: 18px
+    padding-right: 18px
+
+  // Ícone da marca ao lado de "Feirinha Top": segue a cor e o tamanho do rótulo.
+  .aba-marca
+    display: inline-flex
+    align-items: center
+    gap: 0.35em
+    .icone-aba
+      font-size: 1.25em
 
 .site-logo
   display: block

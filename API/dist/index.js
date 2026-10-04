@@ -71,6 +71,10 @@ const plantaVisibilityProposal_controllers_1 = require("./controllers/plantaVisi
 const atividade_controllers_1 = require("./controllers/atividade.controllers");
 const gasto_controllers_1 = require("./controllers/gasto.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
+// D53: histórico de gestoras, política de repasse e e-mail de avisos.
+const grupoMember_controllers_2 = require("./controllers/grupoMember.controllers");
+const marketplace_controllers_2 = require("./controllers/marketplace.controllers");
+const avisos_controllers_1 = require("./controllers/avisos.controllers");
 const grupoPessoa_controllers_1 = require("./controllers/grupoPessoa.controllers");
 // Import 2FA specific controllers
 const twoFactor_controllers_1 = require("./controllers/twoFactor.controllers");
@@ -699,12 +703,20 @@ taskRouter.get('/auth/grupos/:grupoId/repasses/pendencias', ...A, marketplace_co
 // D42: "Repasses por pessoa" — por favorecido (pessoa do grupo, com ou sem conta).
 taskRouter.get('/auth/grupos/:grupoId/repasses/por-pessoa', ...A, marketplace_controllers_1.getGrupoRepassesPorPessoa);
 taskRouter.get('/auth/grupos/:grupoId/repasses/atraso', ...A, marketplace_controllers_1.getGrupoRepasseAtraso);
+// D53: o "i" da tela de repasses (financeiro/visualizar) e o histórico de quem teve a funcionalidade.
+taskRouter.get('/auth/grupos/:grupoId/repasses/politica', ...A, marketplace_controllers_2.getGrupoRepassePolitica);
+taskRouter.get('/auth/grupos/:grupoId/grants/historico', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_2.listGrupoGrantsHistorico);
+// D53: e-mail de avisos — descadastro pelo link do e-mail (público, token assinado) e estado/ajuste pela conta.
+taskRouter.post('/avisos/email/descadastrar', avisos_controllers_1.descadastrarEmailAviso);
+taskRouter.get('/auth/avisos/email', ...A, avisos_controllers_1.getEmailAvisos);
+taskRouter.put('/auth/avisos/email/:categoria', ...A, avisos_controllers_1.setEmailAviso);
 // Moderação: grupos há mais de um mês sem repassar o quinhão (aba Repasses).
 taskRouter.get('/auth/moderacao/repasses-atrasados', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listRepassesAtrasadosModeracao);
 taskRouter.get('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.listGrupoRepasses);
 taskRouter.post('/auth/grupos/:grupoId/repasses', ...A, marketplace_controllers_1.pagarGrupoRepasse);
 taskRouter.post('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteRepasse);
 taskRouter.post('/auth/repasses-lote/:loteId/confirmar', ...A, marketplace_controllers_1.confirmarGrupoRepasse);
+taskRouter.post('/auth/repasses-lote/:loteId/contestar', ...A, marketplace_controllers_1.contestarGrupoRepasse);
 taskRouter.post('/auth/repasses-lote/:loteId/comprovante/:comprovanteId/rejeitar', ...A, marketplace_controllers_1.rejeitarComprovanteRepasse);
 taskRouter.get('/auth/repasses-lote/meus', ...A, marketplace_controllers_1.meusRepasses);
 taskRouter.get('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A, marketplace_controllers_1.baixarComprovanteRepasse);

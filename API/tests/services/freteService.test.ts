@@ -205,7 +205,7 @@ describe('Checkout com frete', () => {
 
     it('venda de GRUPO: frete vai para o grupo e a divisão sai na compra', async () => {
         // Grupo com comissão de 20%, entrega local de R$8 e endereço em BH.
-        const g = await GrupoService.create(vendedor.id, { nome: `Grupo Frete ${randomUUID().slice(0, 8)}` });
+        const g = await GrupoService.create(vendedor.id, { nome: `Grupo Frete ${randomUUID().slice(0, 8)}`, repasse_ciclo: 'semanal', repasse_dia: 5 });
         await GrupoService.setComissao(g.id, vendedor.id, 20);
         await prisma.grupo.update({ where: { id: g.id }, data: { entrega_local_valor: 8 } });
         const e = await prisma.endereco.create({

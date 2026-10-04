@@ -26,6 +26,9 @@ interface ComprovanteItem {
   nota?: string | null
   /** Identificador Pix (E2E) informado por quem pagou — o outro lado procura no extrato. */
   e2e_id?: string | null
+  /** Repasses: herdado de um lote que este substituiu (pagamento anterior, contestado). */
+  herdado_de?: string | null
+  herdado_pago_em?: string | null
 }
 const MOTIVO_ROTULO: Record<string, string> = {
   valor_diferente: 'valor diferente',
@@ -56,10 +59,16 @@ const props = defineProps<{
    * nos Correios (mesmo proxy privado, mesma leitura imagem × PDF).
    */
   rotulo?: string
+  /** Carimbos com data E hora ("dd/mm/yyyy às HH:mm") — Meus repasses mostra assim. */
+  comHora?: boolean
 }>()
 
 function formatData(s: string): string {
-  return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+  if (!s) return ''
+  const d = new Date(s)
+  const data = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  if (!props.comHora) return data
+  return `${data} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
 }
 const nome = computed(() => props.rotulo ?? 'Comprovante')
 const titulo = computed(() =>
@@ -87,6 +96,23 @@ const lista = computed(() => {
   const itens = props.comprovantes.map((cp, i) => ({ cp, i }))
   return props.semDropdown ? itens.reverse() : itens
 })
+/** Número do comprovante na história deste repasse: 1 = o primeiro enviado (a lista do servidor vem do mais novo para o mais velho). */
+function numeroDe(i: number): number {
+  return props.comprovantes.length - i
+}
+
+/**
+ * Estado do comprovante em texto, para a linha "Estado:" do modo aberto — a
+ * mesma leitura que as etiquetas fazem: conferido na baixa, anexado depois da
+ * confirmação, inválido (com a data da recusa) ou em avaliação.
+ */
+function estadoDe(cp: ComprovanteItem, i: number): string | null {
+  if (i === idxConferido.value) return 'conferido na baixa'
+  if (cp.rejeitado_em) return `inválido em ${formatData(cp.rejeitado_em)}`
+  if (props.pago && !cp.conferido) return 'após a confirmação'
+  if (i === idxEmAvaliacao.value && !props.pago) return 'aguardando confirmação'
+  return null
+}
 
 // url resolvida por índice: data-URI passa direto; caminho /auth vira blob.
 const resolvidas = ref<Record<number, string | null>>({})
@@ -142,11 +168,31 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
         class="cp-item"
         :class="{ 'cp-rejeitado': !!cp.rejeitado_em }"
       >
-        <div class="cp-meta">
-          {{ semDropdown ? `Data do envio ${formatData(cp.enviado_em)}` : formatData(cp.enviado_em) }}
+        <!-- Modo aberto (Meus repasses): data do envio e estado nas mesmas
+             linhas rótulo/valor do cabeçalho do card. -->
+        <dl v-if="semDropdown" class="cp-dados">
+          <div class="cp-dado cp-numero" data-test="cp-numero">
+            <dt>Comprovante {{ numeroDe(i) }}</dt>
+          </div>
+          <div class="cp-dado">
+            <dt>Data do envio:</dt>
+            <dd>{{ formatData(cp.enviado_em) }}</dd>
+          </div>
+          <div v-if="estadoDe(cp, i)" class="cp-dado">
+            <dt>Estado:</dt>
+            <dd>{{ estadoDe(cp, i) }}</dd>
+          </div>
+          <div v-if="cp.herdado_de" class="cp-dado" data-test="cp-herdado">
+            <dt>Origem:</dt>
+            <dd>pagamento anterior<template v-if="cp.herdado_pago_em"> de {{ formatData(cp.herdado_pago_em) }}</template></dd>
+          </div>
+        </dl>
+        <div v-else class="cp-meta">
+          <strong data-test="cp-numero">Comprovante {{ numeroDe(i) }}</strong> · {{ formatData(cp.enviado_em) }}
+          <n-tag v-if="cp.herdado_de" size="tiny" round data-test="cp-herdado">pagamento anterior</n-tag>
           <n-tag v-if="i === idxConferido" size="tiny" type="success" round>conferido na baixa</n-tag>
           <n-tag v-else-if="pago && !cp.conferido && !cp.rejeitado_em" size="tiny" round>após a confirmação</n-tag>
-          <n-tag v-else-if="!semDropdown && cp.rejeitado_em" size="tiny" type="error" round>não confere</n-tag>
+          <n-tag v-else-if="cp.rejeitado_em" size="tiny" type="error" round>não confere</n-tag>
         </div>
         <!-- Recusa (D37): motivo objetivo, sem acusação — fica no histórico. -->
         <div v-if="cp.rejeitado_em && motivoTexto(cp)" class="cp-meta cp-motivo">
@@ -179,11 +225,16 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
           >
             ⬇️ Baixar comprovante (PDF)
           </n-button>
+          <!-- Toque na imagem abre o comprovante em tela cheia no lightbox do
+               app (FotoLightbox, via data-lightbox): fecha no botão voltar do
+               celular, como as outras fotos. -->
           <img
             v-else-if="!cp.is_pdf && resolvidas[i]"
             :src="resolvidas[i] ?? undefined"
             :alt="rotulo ?? 'Comprovante do Pix'"
             class="cp-img"
+            title="Toque para ampliar"
+            data-lightbox
           />
           <span v-else-if="cp.imagem_url && resolvidas[i] === undefined" class="cp-meta">Carregando…</span>
           <span v-else class="cp-meta">{{ nome }} indisponível</span>
@@ -198,7 +249,10 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
 .cp-item { margin-bottom: 12px; }
 .cp-item:last-child { margin-bottom: 0; }
 .cp-meta { font-size: 12px; opacity: 0.75; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
-.cp-img { max-width: 100%; border-radius: 6px; display: block; margin: 0 auto; }
+.cp-img { max-width: 100%; border-radius: 6px; display: block; margin: 0 auto; cursor: zoom-in; }
+/* "Comprovante N": título do item, um degrau acima das linhas de dados. */
+.cp-numero { margin-bottom: 2px; }
+.cp-numero dt { font-size: 0.95rem; }
 .cp-motivo { opacity: 0.9; color: #c0392b; }
 .cp-e2e code { font-size: 11px; word-break: break-all; }
 
@@ -225,10 +279,18 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
 
 .cp-raiz { margin: 6px 0; }
 
-/* Modo aberto (sem dropdown): o comprovante ganha ar em volta — 40px acima
-   para separá-lo do bloco de vendas, 20px abaixo para descolar dos botões de
+/* Modo aberto (sem dropdown): colado ao título "Comprovante desse repasse"
+   logo acima (o ar vem do título); 20px abaixo para descolar dos botões de
    confirmar/recusar, que decidem sobre ele. */
-.cp-aberto { margin: 40px 0 20px; }
+.cp-aberto { margin: 0 0 20px; }
+
+/* Linhas rótulo/valor do modo aberto — o mesmo desenho do cabeçalho do card em
+   Meus repasses (`.repasse-dado`): à esquerda, afastadas 8px da borda, rótulo
+   em negrito e valor em peso normal. */
+.cp-dados { margin: 0 0 6px 8px; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 3px; }
+.cp-dado { display: flex; align-items: baseline; gap: 6px; font-size: 0.9rem; line-height: 1.35; }
+.cp-dado dt { font-weight: 700; margin: 0; }
+.cp-dado dd { margin: 0; font-weight: 400; }
 
 /* Centralizado: imagem, título e metadados no eixo da coluna. */
 .cp-centro { text-align: center; }

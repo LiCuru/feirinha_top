@@ -7,6 +7,10 @@
     wiring. The mobile back button closes it (useBackButtonClose), as does
     tapping anywhere or the ✕.
 
+    Opt-in outside carousels: any <img data-lightbox> (e.g. the comprovantes
+    do Pix in Meus repasses) opens the same way — one lightbox, one Back
+    behaviour, everywhere a photo is tapped.
+
     Opt-outs: slides marked `data-sem-lightbox`, and the produto card's
     provenance slides (`.produto-prov-slide`) — those are labelled "Ver
     atividade" (plantio / colheita / fabricação) CTAs whose click must keep
@@ -38,8 +42,8 @@ function onDocumentClick(e: MouseEvent) {
   if (aberto.value) return
   const alvo = e.target as HTMLElement | null
   if (!alvo || alvo.tagName !== 'IMG') return
-  // Only images living inside a carousel; honour the opt-outs.
-  if (!alvo.closest('.n-carousel')) return
+  // Images living inside a carousel, or explicitly opted in; honour the opt-outs.
+  if (!alvo.closest('.n-carousel') && !alvo.hasAttribute('data-lightbox')) return
   if (alvo.closest('[data-sem-lightbox]') || alvo.closest('.produto-prov-slide')) return
   const url = (alvo as HTMLImageElement).currentSrc || (alvo as HTMLImageElement).src
   if (!url) return

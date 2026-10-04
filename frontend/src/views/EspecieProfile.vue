@@ -1,7 +1,7 @@
 <template>
   <div class="especie-profile">
     <div class="container">
-      <TituloSticky texto="Dicas de cultivo" />
+      <TituloSticky texto="Dicas de cultivo" icone="especie" />
     </div>
     <n-card class="profile-card" :bordered="false" size="huge">
       <div class="rows">

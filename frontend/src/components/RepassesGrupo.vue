@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -11,6 +12,7 @@ import AcessoTag from './AcessoTag.vue'
 import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import ComprovantesPix from './ComprovantesPix.vue'
 import TituloSticky from './TituloSticky.vue'
+import RepassePoliticaInfo from './RepassePoliticaInfo.vue'
 
 // Rateio grupo→produtor do Pix manual — duas faces num componente só, agora
 // alternadas por um menu inferior (estilo Mercado):
@@ -55,6 +57,9 @@ interface Comprovante {
   conferido?: boolean
   rejeitado_em?: string | null
   motivo?: string | null
+  /** Herdado de um lote que este substituiu (pagamento anterior, contestado). */
+  herdado_de?: string | null
+  herdado_pago_em?: string | null
 }
 interface VendaItem {
   titulo: string | null
@@ -84,8 +89,15 @@ interface Lote {
   pago_por: { id: string; nome: string | null } | null
   pago_em: string
   confirmado_em: string | null
+  /** D53: comprovante recusado e nada confirmado — a dívida voltou a contar. */
+  contestado?: boolean
+  /** "Não recebi": contestação de lote sem comprovante próprio. */
+  contestado_em?: string | null
+  contestado_motivo?: string | null
   /** 'entrega' = frete das entregas que você fez, não o que você produziu. */
   papel?: 'produtor' | 'entrega'
+  /** Pagamentos anteriores deste repasse (contestados e pagos de novo), do mais recente ao mais antigo. */
+  pagamentos_anteriores?: Array<{ lote_id: string; pago_em: string; pago_por: { id: string; nome: string | null } | null }>
   compras: Venda[]
   comprovantes: Comprovante[]
 }
@@ -122,8 +134,32 @@ interface Atraso {
 }
 
 const message = useMessage()
+// Sem router (testes unitários) a rota é undefined — tudo abaixo é opcional.
+const route = useRoute()
 const podeVerLenteGrupo = computed(() => !!grupoContexto.value?.id)
-const modo = ref<Modo>(podeVerLenteGrupo.value ? 'grupo' : 'meus')
+// D53: o link do aviso diz a FACE (`?face=meus|grupo`) e o LOTE (`?lote=`):
+// o produtor cai em Meus repasses com o lote aberto para confirmar; a gestora
+// em Repasses do grupo, no lote em questão.
+const faceDaRota = route?.query?.face === 'meus' ? 'meus' : route?.query?.face === 'grupo' ? 'grupo' : null
+const loteDaRota = typeof route?.query?.lote === 'string' ? route.query.lote : null
+const modo = ref<Modo>(faceDaRota ?? (podeVerLenteGrupo.value ? 'grupo' : 'meus'))
+/** Lote apontado pelo link — destacado na lista e, se for do produtor e estiver aberto, com a confirmação à vista. */
+const loteDestacado = ref<string | null>(loteDaRota)
+let loteDaRotaTratado = false
+// D53: o "i" — a política de repasse do grupo. Abre sozinho na PRIMEIRA
+// visita à tela em cada grupo (é assim que quem recebe acesso fica sabendo o
+// que assumiu); depois, pelo botão.
+const infoShow = ref(false)
+function chaveInfoVista(gid: string) { return `repasses-info-vista:${gid}` }
+function abrirInfoSePrimeiraVez() {
+  const gid = grupoContexto.value?.id
+  if (!gid) return
+  try {
+    if (localStorage.getItem(chaveInfoVista(gid))) return
+    localStorage.setItem(chaveInfoVista(gid), new Date().toISOString())
+  } catch { return }
+  infoShow.value = true
+}
 const ehLenteGrupo = computed(() => modo.value === 'grupo')
 const podeGerenciar = computed(() => acessoDe('financeiro') === 'gerenciar')
 /** Under the lens with no financeiro grant at all — the tag says so. */
@@ -164,6 +200,7 @@ const semAcesso = ref(false)
 const enviando = ref<string | null>(null)     // produtor_id (pendência) ou lote_id
 const confirmando = ref<string | null>(null)   // lote_id
 const rejeitando = ref<string | null>(null)     // comprovante_id
+const contestando = ref<string | null>(null)    // lote_id ("não recebi")
 
 function formatBRL(v: number): string {
   return `R$ ${v.toFixed(2).replace('.', ',')}`
@@ -171,13 +208,23 @@ function formatBRL(v: number): string {
 function formatData(s: string | null | undefined): string {
   return s ? new Date(s).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
 }
+/** Meus repasses mostra data E hora em todos os carimbos: "dd/mm/yyyy às HH:mm". */
+function formatDataHora(s: string | null | undefined): string {
+  if (!s) return ''
+  const d = new Date(s)
+  const data = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  return `${data} às ${hora}`
+}
 function nomeComprador(c: { nome: string | null } | null): string {
   return c?.nome ?? 'Comprador'
 }
 
-// ── Recorte por período (só a lente de grupo) ───────────────────────────────
-// Enviado ao servidor como epoch em ms, que é o que os seletores produzem —
-// assim o total e o Pix do lote saem do mesmo recorte que está na tela.
+// ── Recorte por período (as duas faces) ─────────────────────────────────────
+// Lente de grupo: enviado ao servidor como epoch em ms, que é o que os
+// seletores produzem — assim o total e o Pix do lote saem do mesmo recorte que
+// está na tela. Meus repasses: o mesmo recorte, aplicado aqui no cliente sobre
+// a data do repasse (`pago_em`) — a lista pessoal já vem inteira do servidor.
 type PeriodoPreset = '7' | '30' | 'all' | 'custom'
 // Default: os últimos 7 dias já selecionados — 'Tudo' continua a um toque.
 const periodoPreset = ref<PeriodoPreset>('7')
@@ -199,12 +246,28 @@ function aplicarPeriodo(p: 7 | 30 | 'all') {
     periodoDe.value = inicio.getTime()
     periodoAte.value = fim.getTime()
   }
-  carregar()
+  recarregarSeGrupo()
 }
 function onPeriodoManual() {
   periodoPreset.value = (periodoDe.value || periodoAte.value) ? 'custom' : 'all'
-  carregar()
+  recarregarSeGrupo()
 }
+/** Só a lente de grupo filtra no servidor; em Meus repasses o recorte é local. */
+function recarregarSeGrupo() {
+  if (modo.value === 'grupo') carregar()
+}
+/** Meus repasses no recorte escolhido: pelo dia do repasse (`pago_em`), inclusive nas duas pontas. */
+const lotesMeusFiltrados = computed(() => {
+  const de = periodoDe.value
+  const ate = periodoAte.value != null ? periodoAte.value + DIA_MS - 1 : null
+  return lotes.value.filter((l) => {
+    const t = new Date(l.pago_em).getTime()
+    if (Number.isNaN(t)) return true
+    if (de != null && t < de) return false
+    if (ate != null && t > ate) return false
+    return true
+  })
+})
 
 /** `ate` vai como FIM do dia escolhido — senão o próprio dia ficaria de fora. */
 function queryPeriodo(): string {
@@ -240,8 +303,44 @@ async function carregar() {
       lotes.value = r.ok ? await r.json() : []
     }
   } finally { carregando.value = false }
+  await tratarLoteDaRota()
 }
-onMounted(carregar)
+onMounted(() => { void carregar().then(() => { if (modo.value === 'grupo' && !semAcesso.value && !semAcessoFinanceiro.value) abrirInfoSePrimeiraVez() }) })
+
+// A tela volta a ficar visível (outra aba, outro app, celular que acordou):
+// recarrega. É assim que o pagamento registrado pela gestora aparece em Meus
+// repasses de quem recebe, e a confirmação de quem recebe aparece na face do
+// grupo — sem a pessoa ter de puxar a página.
+function recarregarSeVisivel() {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return
+  if (!carregando.value) void carregar()
+}
+onMounted(() => {
+  document.addEventListener('visibilitychange', recarregarSeVisivel)
+  window.addEventListener('focus', recarregarSeVisivel)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', recarregarSeVisivel)
+  window.removeEventListener('focus', recarregarSeVisivel)
+})
+
+/** D53: rola até o lote do link; produtor com lote em aberto já vê o diálogo de confirmação. */
+async function tratarLoteDaRota() {
+  if (!loteDaRota || loteDaRotaTratado) return
+  const lote = lotes.value.find((l) => l.id === loteDaRota)
+  if (!lote) return
+  loteDaRotaTratado = true
+  // O link aponta para um lote específico: se o recorte padrão o esconde, abre
+  // para "Tudo" — senão a pessoa cai numa lista sem o que veio ver.
+  if (modo.value === 'meus' && !lotesMeusFiltrados.value.some((l) => l.id === lote.id)) {
+    periodoPreset.value = 'all'
+    periodoDe.value = null
+    periodoAte.value = null
+  }
+  await nextTick()
+  try { document.getElementById(`lote-${lote.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) } catch { /* sem DOM */ }
+  if (modo.value === 'meus' && !lote.confirmado_em && !aguardandoNovoComprovante(lote)) abrirConfirmacao(lote)
+}
 
 function setModo(m: Modo) {
   if (modo.value === m) return
@@ -282,6 +381,10 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
   // Aqui o arquivo REGISTRA o pagamento: confirmar antes vale em dobro.
   if (!(await confirmarArquivo(file, { titulo: `Registrar o pagamento a ${nomeFavorecido(p)} com este comprovante?`, confirmar: 'É este, registrar' }))) return
   enviando.value = chavePendencia(p)
+  // O pagamento é registrado ANTES do upload do comprovante. Se o upload cair
+  // (rede, arquivo), a tela precisa refletir o pagamento mesmo assim — senão a
+  // pendência "paga" continua à vista e a faixa de atraso parece não ter saído.
+  let registrou = false
   try {
     // D42: favorecido pessoa do grupo vai por pessoa_id (com ou sem conta);
     // o legado (quem publicou) e a entrega vão pela conta.
@@ -295,6 +398,7 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
       message.error(body.error ?? 'Não foi possível registrar o pagamento')
       return
     }
+    registrou = true
     const lote = await resp.json()
     const up = await enviarComprovanteRepasseArquivo(lote.id, file)
     if (!up.ok) {
@@ -305,10 +409,16 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
         ? 'Pagamento registrado e comprovante enviado — pessoa sem conta, sem aviso nem confirmação.'
         : 'Pagamento registrado e comprovante enviado — o produtor foi avisado.')
     }
-    await carregar()
   } catch {
-    message.error('Falha ao registrar o pagamento')
-  } finally { enviando.value = null }
+    message.error(registrou
+      ? 'Pagamento registrado, mas falhou anexar o comprovante — anexe pela lista de lotes abaixo.'
+      : 'Falha ao registrar o pagamento')
+  } finally {
+    enviando.value = null
+    // Recarrega na hora, com pagamento registrado ou não: pendências, lotes,
+    // "por pessoa" e a faixa de atraso saem do servidor já com o que mudou.
+    await carregar()
+  }
 }
 
 // Anexar mais um comprovante a um lote já existente (admin).
@@ -327,10 +437,12 @@ async function enviarComprovanteLote(loteId: string, ev: Event) {
       return
     }
     message.success('Comprovante anexado — o produtor foi avisado.')
-    await carregar()
   } catch {
     message.error('Falha ao enviar o comprovante')
-  } finally { enviando.value = null }
+  } finally {
+    enviando.value = null
+    await carregar()
+  }
 }
 
 // Confirmar recebimento é irreversível e diz ao grupo "o dinheiro caiu" — vale
@@ -365,7 +477,11 @@ function confirmarPeloModal() {
  * que está à vista logo acima do botão.
  */
 function comprovanteAtivo(l: Lote): Comprovante | null {
-  return l.comprovantes.find((c) => !c.rejeitado_em) ?? null
+  return l.comprovantes.find((c) => !c.rejeitado_em && !c.herdado_de) ?? null
+}
+/** Só os comprovantes DESTE lote decidem o que a pessoa pode fazer — os herdados de pagamentos anteriores são história. */
+function comprovantesProprios(l: Lote): Comprovante[] {
+  return l.comprovantes.filter((c) => !c.herdado_de)
 }
 
 /**
@@ -375,7 +491,71 @@ function comprovanteAtivo(l: Lote): Comprovante | null {
  * aplica a mesma regra — aqui é só para explicar antes de o toque falhar.
  */
 function aguardandoNovoComprovante(l: Lote): boolean {
-  return l.comprovantes.length > 0 && !comprovanteAtivo(l)
+  return comprovantesProprios(l).length > 0 && !comprovanteAtivo(l)
+}
+/**
+ * Lote em que a gestora ainda deve mandar comprovante: não confirmado e sem
+ * comprovante PRÓPRIO em avaliação — nunca anexou, ou tudo o que anexou foi
+ * recusado, ou a pessoa disse que não recebeu. É a parte do grupo por fazer.
+ */
+function precisaComprovante(l: Lote): boolean {
+  return !l.confirmado_em && !comprovanteAtivo(l)
+}
+/** Face do grupo: os que devem comprovante primeiro; dentro de cada bloco, do mais recente. */
+const lotesGrupoOrdenados = computed(() => {
+  const peso = (l: Lote) => (precisaComprovante(l) ? 0 : 1)
+  return [...lotes.value].sort((a, b) => peso(a) - peso(b) || new Date(b.pago_em).getTime() - new Date(a.pago_em).getTime())
+})
+
+/**
+ * "Não recebi" cabe quando não há comprovante próprio em avaliação (com um, a
+ * saída é recusá-lo) e a pessoa ainda não disse isso (o servidor marca
+ * `contestado` enquanto não chega um comprovante novo).
+ */
+function podeDizerNaoRecebi(l: Lote): boolean {
+  return !l.confirmado_em && !comprovanteAtivo(l) && !aguardandoNovoComprovante(l) && !l.contestado
+}
+async function contestarLote(lote: Lote) {
+  contestando.value = lote.id
+  try {
+    const resp = await api.post(`/auth/repasses-lote/${lote.id}/contestar`, {})
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}))
+      message.error(body.error ?? 'Não foi possível registrar que você não recebeu')
+      return
+    }
+    message.success('Registrado: você não recebeu — o grupo foi avisado para anexar o comprovante ou pagar de novo.')
+    await carregar()
+  } finally { contestando.value = null }
+}
+
+/**
+ * A linha do tempo deste lote, em ordem cronológica, para as linhas do
+ * cabeçalho em Meus repasses: cada comprovante que o grupo enviou, cada um que
+ * eu recusei ("não confirmação", pela data da recusa) e, se houver, a
+ * confirmação do recebimento. O servidor manda os comprovantes do mais novo
+ * para o mais velho, daí a ordenação.
+ */
+interface EventoLote { chave: string; tipo: 'pagamento_anterior' | 'envio' | 'confirmacao' | 'nao_confirmacao' | 'nao_recebido'; em: string }
+const ROTULO_EVENTO: Record<EventoLote['tipo'], string> = {
+  pagamento_anterior: 'Data do pagamento anterior:',
+  envio: 'Data do envio do comprovante:',
+  nao_confirmacao: 'Data da minha não confirmação:',
+  nao_recebido: 'Data em que disse que não recebi:',
+  confirmacao: 'Data da minha confirmação:',
+}
+function eventosDoLote(l: Lote): EventoLote[] {
+  const eventos: EventoLote[] = []
+  // Pagamentos anteriores (lote contestado e pago de novo): o registro de
+  // cada tentativa fica no card do lote que vale agora.
+  for (const p of l.pagamentos_anteriores ?? []) eventos.push({ chave: `pag-${p.lote_id}`, tipo: 'pagamento_anterior', em: p.pago_em })
+  for (const c of l.comprovantes) {
+    if (c.enviado_em) eventos.push({ chave: `env-${c.id}`, tipo: 'envio', em: c.enviado_em })
+    if (c.rejeitado_em) eventos.push({ chave: `rej-${c.id}`, tipo: 'nao_confirmacao', em: c.rejeitado_em })
+  }
+  if (l.contestado_em) eventos.push({ chave: 'cont', tipo: 'nao_recebido', em: l.contestado_em })
+  if (l.confirmado_em) eventos.push({ chave: 'conf', tipo: 'confirmacao', em: l.confirmado_em })
+  return eventos.sort((a, b) => new Date(a.em).getTime() - new Date(b.em).getTime())
 }
 
 async function confirmarRecebimento(lote: Lote) {
@@ -419,50 +599,63 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
         :nivel="acessoDe('financeiro')"
         :sem-acesso="semAcessoFinanceiro"
       />
-      <TituloSticky :texto="ehLenteGrupo ? 'Repasses do grupo' : 'Meus repasses'" />
+      <TituloSticky :texto="ehLenteGrupo ? 'Repasses do grupo' : 'Meus repasses'" icone="repasses" />
+      <!-- D53: o "i" — como funciona o repasse neste grupo (dia, quem responde,
+           o que acontece no atraso e quando o app avisa). Para todo membro que
+           entra nesta tela, nas duas faces. -->
+      <div v-if="podeVerLenteGrupo" class="info-linha">
+        <n-button size="tiny" round secondary class="info-btn" title="Como funciona o repasse neste grupo" data-test="repasse-info" @click="infoShow = true">
+          <span class="info-i">i</span> Como funciona o repasse
+        </n-button>
+      </div>
+      <RepassePoliticaInfo v-if="grupoContexto?.id" v-model:show="infoShow" :grupo-id="grupoContexto.id" />
     </div>
 
     <div class="container">
+      <!-- Recorte por período — o MESMO cabeçalho nas duas faces. Fica fora
+           do v-if de carregamento para o seletor de data não desmontar no
+           meio de uma escolha.
+           • Repasses do grupo: recorte por data de LIBERAÇÃO, do SERVIDOR —
+             o total, o copia-e-cola e o QR vêm do mesmo recorte, então o que
+             está na tela é exatamente o que se paga. Some na porta trancada
+             (sem financeiro): o painel é o conteúdo.
+           • Meus repasses: recorte por data do REPASSE (pago_em), aqui no
+             cliente — a lista já vem inteira do servidor. -->
+      <div v-if="!ehLenteGrupo || !semAcessoFinanceiro" class="hist-filtro">
+        <div class="filtro-presets">
+          <n-button size="small" :type="periodoPreset === '7' ? 'primary' : 'default'" @click="aplicarPeriodo(7)">7 dias</n-button>
+          <n-button size="small" :type="periodoPreset === '30' ? 'primary' : 'default'" @click="aplicarPeriodo(30)">30 dias</n-button>
+          <n-button size="small" :type="periodoPreset === 'all' ? 'primary' : 'default'" @click="aplicarPeriodo('all')">Tudo</n-button>
+        </div>
+        <div class="filtro-datas">
+          <n-date-picker
+            v-model:value="periodoDe"
+            type="date"
+            size="small"
+            clearable
+            input-readonly
+            format="dd/MM/yyyy"
+            placeholder="Início"
+            style="flex: 1;"
+            @update:value="onPeriodoManual"
+          />
+          <span class="filtro-sep">→</span>
+          <n-date-picker
+            v-model:value="periodoAte"
+            type="date"
+            size="small"
+            clearable
+            input-readonly
+            format="dd/MM/yyyy"
+            placeholder="Fim"
+            style="flex: 1;"
+            @update:value="onPeriodoManual"
+          />
+        </div>
+      </div>
+
       <!-- ─── REPASSES DO GRUPO (lente de grupo) ─────────────────────────── -->
       <template v-if="ehLenteGrupo">
-        <!-- Recorte por data de liberação. Fica fora do v-if de carregamento
-             para o seletor de data não desmontar no meio de uma escolha. O
-             filtro é do SERVIDOR: o total, o copia-e-cola e o QR vêm do mesmo
-             recorte, então o que está na tela é exatamente o que se paga.
-             Some na porta trancada (sem financeiro): o painel é o conteúdo. -->
-        <div v-if="!semAcessoFinanceiro" class="hist-filtro">
-          <div class="filtro-presets">
-            <n-button size="small" :type="periodoPreset === '7' ? 'primary' : 'default'" @click="aplicarPeriodo(7)">7 dias</n-button>
-            <n-button size="small" :type="periodoPreset === '30' ? 'primary' : 'default'" @click="aplicarPeriodo(30)">30 dias</n-button>
-            <n-button size="small" :type="periodoPreset === 'all' ? 'primary' : 'default'" @click="aplicarPeriodo('all')">Tudo</n-button>
-          </div>
-          <div class="filtro-datas">
-            <n-date-picker
-              v-model:value="periodoDe"
-              type="date"
-              size="small"
-              clearable
-              input-readonly
-              format="dd/MM/yyyy"
-              placeholder="Início"
-              style="flex: 1;"
-              @update:value="onPeriodoManual"
-            />
-            <span class="filtro-sep">→</span>
-            <n-date-picker
-              v-model:value="periodoAte"
-              type="date"
-              size="small"
-              clearable
-              input-readonly
-              format="dd/MM/yyyy"
-              placeholder="Fim"
-              style="flex: 1;"
-              @update:value="onPeriodoManual"
-            />
-          </div>
-        </div>
-
         <!-- ATRASO: quinhão liberado há mais de um mês sem repasse. Não é
              lembrete — é a dívida do grupo com quem produziu, e enquanto
              existir o grupo não publica anúncio novo. -->
@@ -479,6 +672,15 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
             <strong>{{ f.nome ?? 'Produtor' }}</strong> ({{ formatBRL(f.atrasado) }} há {{ f.dias }} dias){{ i < atraso.favorecidos.length - 1 ? ', ' : '.' }}
           </span>
           Enquanto não pagar, o grupo não publica anúncio novo. Pague pelas pendências abaixo — quem recebeu confirma por aqui, e a moderação foi avisada.
+          <!-- O atraso é sobre TUDO o que se deve; a lista abaixo obedece ao
+               filtro de período (7 dias por padrão). Sem este atalho a faixa
+               falava de uma pendência que a lista não mostrava — e parecia
+               que a última pendência "resolvida" não tinha saído. -->
+          <div v-if="periodoPreset !== 'all'" class="repasse-atraso-acao">
+            <n-button size="small" type="error" secondary data-test="atraso-ver-tudo" @click="aplicarPeriodo('all')">
+              Mostrar as pendências vencidas (fora do período)
+            </n-button>
+          </div>
         </n-alert>
 
         <!-- Resumo do recorte, logo abaixo do filtro: quanto o grupo ainda
@@ -535,9 +737,16 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
             v-if="pendencias.length === 0 && lotes.length === 0"
             :description="periodoPreset === 'all'
               ? 'Nenhum repasse pendente — as vendas do grupo liberadas já foram todas repassadas.'
-              : 'Nenhum repasse pendente neste período.'"
+              : atraso?.atrasado
+                ? 'Nenhum repasse pendente neste período — mas há repasse vencido fora dele. Toque em Tudo para ver.'
+                : 'Nenhum repasse pendente neste período.'"
             size="small"
           />
+          <!-- Lista do recorte vazia de PENDÊNCIAS, mas com lotes: o mesmo aviso
+               de que a dívida vencida está fora do período. -->
+          <div v-else-if="pendencias.length === 0 && atraso?.atrasado && periodoPreset !== 'all'" class="repasse-sub repasse-sub-centro" data-test="atraso-fora-periodo">
+            As pendências vencidas estão fora do período escolhido — toque em Tudo para vê-las e pagar.
+          </div>
 
           <!-- Pendências por favorecido: quem produziu e quem entregou. -->
           <div v-for="p in pendencias" :key="chavePendencia(p)" class="repasse-card" data-test="pendencia">
@@ -601,8 +810,10 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
             </template>
           </div>
 
-          <!-- Lotes já pagos do grupo -->
-          <div v-for="l in lotes" :key="l.id" class="repasse-card" data-test="lote">
+          <!-- Lotes já pagos do grupo — primeiro os que ainda devem comprovante
+               à pessoa (registrados sem prova, ou com a prova recusada), que são
+               a parte da gestora por fazer; depois os demais, do mais recente. -->
+          <div v-for="l in lotesGrupoOrdenados" :id="`lote-${l.id}`" :key="l.id" class="repasse-card" :class="{ destacado: l.id === loteDestacado, 'repasse-card-deve-comprovante': precisaComprovante(l) }" data-test="lote">
             <div class="repasse-linha">
               <strong>
                 {{ nomeLote(l) }}
@@ -614,6 +825,8 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
               Pago {{ formatData(l.pago_em) }} por {{ l.pago_por?.nome ?? '—' }} ·
               {{ l.compras.length }} venda{{ l.compras.length > 1 ? 's' : '' }}
               <n-tag v-if="l.confirmado_em" size="tiny" type="success" round>recebimento confirmado {{ formatData(l.confirmado_em) }}</n-tag>
+              <!-- D53: comprovante recusado e nada confirmado — o quinhão voltou às pendências. -->
+              <n-tag v-else-if="l.contestado" size="tiny" type="error" round data-test="lote-contestado">contestado — a pendência reabriu (não trava o grupo: o comprovante foi enviado); anexe um comprovante válido ou pague de novo</n-tag>
               <!-- Pessoa sem conta não confirma no app: o comprovante anexado é o registro. -->
               <n-tag v-else-if="l.pessoa?.sem_conta" size="tiny" type="info" round>pago — sem confirmação no app (pessoa sem conta)</n-tag>
               <n-tag v-else size="tiny" type="warning" round>aguardando confirmação do produtor</n-tag>
@@ -629,10 +842,14 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 :id="`lote-file-${l.id}`"
                 @change="enviarComprovanteLote(l.id, $event)"
               />
+              <!-- Verde quando o comprovante ainda está por mandar: é a ação
+                   que falta da gestora para a pessoa poder confirmar. -->
               <n-button
                 size="small"
+                :type="precisaComprovante(l) ? 'success' : 'default'"
                 :loading="enviando === l.id"
                 style="margin-top: 6px;"
+                :data-test="precisaComprovante(l) ? 'btn-anexar-pendente' : 'btn-anexar'"
                 @click="abrirSeletor(`lote-file-${l.id}`)"
               >
                 📎 {{ l.comprovantes.length ? 'Anexar outro comprovante' : 'Anexar comprovante do Pix' }}
@@ -647,32 +864,60 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
         <n-spin v-if="carregando" size="small" />
         <template v-else>
           <n-empty
-            v-if="lotes.length === 0"
-            description="Você ainda não tem repasses de nenhum grupo."
+            v-if="lotesMeusFiltrados.length === 0"
+            :description="lotes.length === 0
+              ? 'Você ainda não tem repasses de nenhum grupo.'
+              : 'Nenhum repasse neste período.'"
             size="small"
           />
-          <div v-for="l in lotes" :key="l.id" class="repasse-card">
-            <!-- Cabeçalho centralizado: de quem veio e quando caiu, com o total
-                 logo abaixo. A data mora aqui, não na linha de baixo. -->
+          <!-- `repasse-card-meu`: afasta um lote do outro (50px) só nesta face. -->
+          <div v-for="l in lotesMeusFiltrados" :id="`lote-${l.id}`" :key="l.id" class="repasse-card repasse-card-meu" :class="{ destacado: l.id === loteDestacado }" data-test="lote-meu">
+            <!-- Cabeçalho: título com a data do repasse e, abaixo, três linhas
+                 alinhadas à esquerda em tamanho de texto — grupo, quantidade de
+                 vendas e total a receber (este em verde, a cor dos recebimentos).
+                 Rótulo em negrito, valor em peso normal. -->
             <div class="repasse-cabecalho">
-              <div class="repasse-titulo">
-                {{ l.grupo?.nome ?? 'Grupo' }} · {{ formatData(l.pago_em) }}
-                <n-tag v-if="l.papel === 'entrega'" size="tiny" round type="info">🛵 entrega</n-tag>
-              </div>
-              <div class="repasse-total">
-                <span class="repasse-contagem">{{ l.compras.length }} venda{{ l.compras.length > 1 ? 's' : '' }}</span>
-                <span class="total-rotulo">TOTAL</span> {{ formatBRL(l.valor) }}
-              </div>
+              <h3 class="repasse-titulo">Repasse do dia {{ formatDataHora(l.pago_em) }}</h3>
+              <dl class="repasse-dados">
+                <div class="repasse-dado">
+                  <dt>Grupo:</dt>
+                  <dd>
+                    {{ l.grupo?.nome ?? '—' }}
+                    <n-tag v-if="l.papel === 'entrega'" size="tiny" round type="info">🛵 entrega</n-tag>
+                  </dd>
+                </div>
+                <div class="repasse-dado">
+                  <dt>{{ l.papel === 'entrega' ? 'Entregas' : 'Vendas' }}:</dt>
+                  <dd>{{ l.compras.length }}</dd>
+                </div>
+                <div class="repasse-dado">
+                  <dt>Total a receber:</dt>
+                  <dd class="repasse-dado-valor">{{ formatBRL(l.valor) }}</dd>
+                </div>
+                <div class="repasse-dado">
+                  <dt>Pago por:</dt>
+                  <dd>{{ l.pago_por?.nome ?? '—' }}</dd>
+                </div>
+                <!-- A linha do tempo do lote, em ordem cronológica: cada envio
+                     de comprovante pelo grupo, cada um que recusei ("não
+                     confirmação") e, por fim, a confirmação do recebimento —
+                     mesmas linhas de rótulo/valor. -->
+                <div v-for="ev in eventosDoLote(l)" :key="ev.chave" class="repasse-dado" :data-test="`evento-${ev.tipo}`">
+                  <dt>{{ ROTULO_EVENTO[ev.tipo] }}</dt>
+                  <dd>{{ formatDataHora(ev.em) }}</dd>
+                </div>
+              </dl>
             </div>
-            <!-- Quem pagou e em que pé está, na mesma linha, centralizados. -->
-            <div class="repasse-sub repasse-sub-centro">
-              <span class="pago-info">Pago por {{ l.pago_por?.nome ?? '—' }}</span>
-              <n-tag v-if="l.confirmado_em" size="tiny" type="success" round>você confirmou {{ formatData(l.confirmado_em) }}</n-tag>
+            <!-- Em que pé está, quando ainda não confirmei. -->
+            <div v-if="!l.confirmado_em" class="repasse-sub repasse-sub-centro">
+              <n-tag v-if="l.contestado && comprovantesProprios(l).length > 0" size="tiny" type="error" round>você recusou o comprovante — o grupo voltou a dever este valor</n-tag>
+              <n-tag v-else-if="l.contestado" size="tiny" type="error" round data-test="lote-nao-recebido">você disse que não recebeu — o grupo voltou a dever este valor</n-tag>
               <n-tag v-else size="tiny" type="warning" round>aguardando confirmação</n-tag>
             </div>
 
             <!-- Detalhe de cada venda: o que foi comprado e por quem, com a sua
                  parte destacada (o quinhão e as linhas que são deste produtor). -->
+            <h4 v-if="l.compras.length > 0" class="repasse-secao-titulo">Clientes que compraram neste repasse</h4>
             <n-collapse class="repasse-vendas">
               <n-collapse-item v-for="v in l.compras" :key="v.compra_id">
                 <template #header>
@@ -682,7 +927,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                   </div>
                 </template>
                 <div class="repasse-sub">
-                  {{ formatData(v.data) }}
+                  {{ formatDataHora(v.data) }}
                   <template v-if="v.total != null"> · pedido {{ formatBRL(v.total) }}</template>
                   · {{ v.itens.length }} {{ v.itens.length === 1 ? 'item' : 'itens' }}
                 </div>
@@ -707,11 +952,13 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 
             <!-- Aqui o comprovante é a prova que se olha ANTES de confirmar, então
                  fica aberto e centralizado — não atrás de um dropdown. -->
+            <h4 v-if="l.comprovantes.length > 0" class="repasse-secao-titulo">Comprovante desse repasse</h4>
             <ComprovantesPix
               :comprovantes="l.comprovantes"
               :pago="!!l.confirmado_em"
               sem-dropdown
               centralizado
+              com-hora
             />
 
             <template v-if="!l.confirmado_em">
@@ -740,6 +987,21 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                   </template>
                   Marcar este comprovante como inválido? O grupo será avisado para anexar um correto.
                 </n-popconfirm>
+
+                <!-- Sem comprovante próprio não há o que recusar: a outra saída
+                     é dizer que o dinheiro não caiu. -->
+                <n-popconfirm v-else-if="podeDizerNaoRecebi(l)" @positive-click="contestarLote(l)">
+                  <template #trigger>
+                    <n-button size="small" type="error" class="btn-acao" :loading="contestando === l.id" data-test="btn-nao-recebi">
+                      ✕ Não recebi
+                    </n-button>
+                  </template>
+                  Registrar que você não recebeu este repasse? A dívida volta a contar e o grupo será avisado para anexar o comprovante ou pagar de novo.
+                </n-popconfirm>
+              </div>
+              <div v-if="l.contestado && comprovantesProprios(l).length === 0" class="repasse-sub repasse-sub-centro">
+                Você disse que não recebeu — o grupo foi avisado. Se o dinheiro cair, confirme aqui; se chegar um
+                comprovante, ele aparece acima para você avaliar.
               </div>
               <!-- Os recusados ficam no histórico logo acima (apagados, com a
                    data da recusa); aqui só o porquê de o botão estar travado. -->
@@ -814,6 +1076,17 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 .filtro-sep { opacity: 0.6; }
 
 .repasse-card { border-radius: 10px; padding: 12px; margin-bottom: 10px; background: rgba(127, 127, 127, 0.08); }
+/* Meus repasses: 50px entre um lote e o seguinte (o primeiro fica colado ao
+   filtro, como nas outras faces). */
+.repasse-card-meu + .repasse-card-meu { margin-top: 50px; }
+/* Lote que ainda deve comprovante (face do grupo): filete verde à esquerda, a
+   cor da ação que falta. */
+.repasse-card-deve-comprovante { border-left: 3px solid #7fe7c4; }
+/* D53: o lote apontado pelo link do aviso. */
+.repasse-card.destacado { outline: 2px solid #7fe7c4; outline-offset: 1px; }
+.info-linha { display: flex; justify-content: center; margin: 6px 0 2px; }
+.info-btn { font-size: 0.78rem; }
+.info-i { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; border: 1px solid currentColor; align-items: center; justify-content: center; font-weight: 700; font-style: italic; font-size: 0.7rem; margin-right: 4px; }
 /* D42: tabela "Por pessoa" — grade de 5 colunas, nome com largura livre. */
 .por-pessoa { margin: 0 0 14px; }
 .por-pessoa-titulo { font-weight: 700; margin-bottom: 6px; }
@@ -827,10 +1100,14 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 .por-pessoa-atrasada { background: rgba(224, 80, 80, 0.10); border-radius: 4px; }
 .por-pessoa-nota { font-size: 11px; opacity: 0.6; margin-top: 6px; line-height: 1.35; }
 .repasse-atraso { margin: 0 0 14px; text-align: left; }
+.repasse-atraso-acao { margin-top: 8px; }
 .repasse-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .repasse-valor { font-weight: 700; }
 .repasse-sub { font-size: 12px; opacity: 0.75; margin: 4px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .repasse-vendas { margin: 4px 0; }
+/* Títulos das seções do lote em Meus repasses (clientes, comprovante):
+   centralizados como o título do card, um degrau menores, 30px acima. */
+.repasse-secao-titulo { margin: 30px 0 6px; font-size: 0.95rem; font-weight: 700; text-align: center; line-height: 1.3; }
 .repasse-venda-linha { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 2px 0; }
 .repasse-rejeitar { margin-top: 6px; }
 
@@ -844,23 +1121,25 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
   margin: 8px 0 4px;
 }
 
-/* "Pago …" em verde: é a informação de que o dinheiro saiu do grupo. Precisa de
-   dois níveis de seletor para vencer o `.repasses :deep(*) { color: #fff }`. */
-.repasse-sub .pago-info { color: #7fe7c4; }
-
 /* Subtítulo do lote: linha única centralizada (o `.repasse-sub` base alinha à
    esquerda e continua assim nas outras telas). */
 .repasse-sub-centro { justify-content: center; text-align: center; }
 
-/* Cabeçalho do lote (Meus repasses): quem pagou e quando, com o TOTAL embaixo. */
-.repasse-cabecalho { text-align: center; margin-bottom: 8px; }
-.repasse-cabecalho .repasse-titulo { font-size: 1.15rem; font-weight: 700; line-height: 1.3; }
-/* A contagem abre a linha do TOTAL, em branco e peso normal — grande o
-   bastante para se ler junto, sem disputar com o valor. O afastamento é
-   margem, não espaços: HTML colapsa espaços repetidos num só. */
-.repasse-cabecalho .repasse-contagem { color: #fff; font-size: 15.6px; font-weight: 400; opacity: 0.75; margin-right: 3rem; }
-.repasse-cabecalho .repasse-total { color: #7fe7c4; font-size: 1.05rem; font-weight: 700; margin-top: 2px; }
-.repasse-cabecalho .total-rotulo { font-size: 0.72rem; letter-spacing: 0.08em; opacity: 0.8; margin-right: 4px; }
+/* Cabeçalho do lote (Meus repasses): título "Repasse do dia dd/mm/yyyy" e as
+   linhas de dados — grupo, vendas, total, quem pagou e as datas das minhas
+   (não) confirmações. */
+.repasse-cabecalho { margin-bottom: 8px; }
+.repasse-titulo { margin: 0 0 8px; font-size: 1rem; font-weight: 700; text-align: center; line-height: 1.3; }
+/* Grupo, data, vendas e total: uma por linha, à esquerda, afastadas da borda
+   do card (o card já tem 12px de padding; aqui soma mais 8px). Tamanho de
+   texto, não de título: rótulo em negrito, valor em peso normal. */
+.repasse-dados { margin: 0 0 0 8px; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 3px; }
+.repasse-dado { display: flex; align-items: baseline; gap: 6px; font-size: 0.9rem; line-height: 1.35; }
+.repasse-dado dt { font-weight: 700; margin: 0; }
+.repasse-dado dd { margin: 0; font-weight: 400; }
+/* Só o dinheiro a receber leva a cor dos recebimentos; dois níveis de
+   seletor para vencer o `.repasses :deep(*) { color: #fff }`. */
+.repasse-dado .repasse-dado-valor { color: #7fe7c4; }
 
 /* Texto preto e em negrito nos dois botões de decisão — o fundo deles é
    colorido (verde e vermelho), então a regra branca geral não serve. */

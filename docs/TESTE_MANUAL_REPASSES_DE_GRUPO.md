@@ -12,11 +12,28 @@ já existe e passou hoje (26 casos em 5 suítes da API + 5 da tela):
 | `API/tests/services/grupoRepassePessoa.test.ts` | quinhão por pessoa (com e sem conta), legado (quem publicou), Minhas finanças na lente |
 | `API/tests/services/grupoRepasseComprovante.test.ts` | avisos do comprovante (primeiro, tardio, reenvio) e o selo após confirmar |
 | `API/tests/services/grupoRepasseAtraso.test.ts` | detecção do atraso, trava do anúncio, alerta à moderação e à gestora, destrava ao pagar |
-| `API/tests/services/repasseLembreteService.test.ts` | o relógio (sexta 8h lembrete; diário 9h atraso) |
+| `API/tests/services/repasseLembreteService.test.ts` | o relógio (sexta 8h lembrete; diário 9h atraso + escada + lembretes de confirmação) |
+| `API/tests/utils/repasseCiclo.test.ts` | D53: vencimento a partir do dia do repasse (semanal/mensal, São Paulo), validação do par ciclo+dia |
+| `API/tests/services/grupoRepasseEscada.test.ts` | D53: sem dia não anuncia; escada V-2/V/V+7/V+12 uma vez cada; V+15 bloqueia; comprovante recusado reabre a dívida e pagar de novo move a linha; lembrete de confirmação 2d/7d; `politica()` e histórico de gestoras |
+| `API/tests/services/emailAviso.test.ts` | D53: aviso de repasse sai por e-mail com link da tela e de descadastro; token adulterado recusado; descadastro e religar |
 | `frontend/src/components/__tests__/RepassesGrupo.test.ts` | tabela "Por pessoa", faixa de atraso, lote de pessoa sem conta |
 
 Este roteiro é a camada humana: o que só o olho pega (texto, botão que some,
 sino que chega, valor na tela).
+
+> **D53 (2026-10-03) — o que mudou e o que conferir a olho:** (1) em
+> Configurações do grupo há o cartão **Dia do repasse**; sem ele, "Anunciar"
+> recusa com "Defina o dia do repasse…". (2) Na tela de Repasses, o botão
+> **"i" Como funciona o repasse** abre sozinho na primeira visita e mostra o
+> dia, o próximo vencimento, quem responde (e o link "Ver histórico de
+> gestoras") e quando cada aviso sai. (3) Um aviso de repasse clicado (sino,
+> push ou e-mail) abre a face certa com o lote destacado; para o produtor com
+> lote em aberto, o diálogo de confirmação já vem aberto. (4) Recusar o
+> comprovante marca o lote como **contestado** nas duas faces e o valor volta
+> em "Pendente" (e na faixa de atraso, se o vencimento já passou). (5) O
+> rodapé de cada e-mail tem "parar de receber", que leva a
+> `/avisos/descadastrar` e grava o descadastro sem login. (6) O convite com
+> Financeiro/gerenciar mostra o parágrafo do que a pessoa assume.
 
 Tempo estimado: 60–90 min com o elenco já semeado. O Passo 7 (atraso) exige
 mexer no banco.

@@ -17,7 +17,23 @@
         -->
         <div class="app-shell">
           <div v-if="showShell" class="app-top">
-            <TopMenu />
+            <!--
+              O menu se recolhe ao rolar o conteúdo para baixo e volta ao rolar
+              para cima (ver utils/menuRecolhivel.ts). Grid 1fr→0fr anima a
+              altura sem medir nada; como é filho normal do flex, a área de
+              scroll ganha o espaço liberado. O banner da lente fica fora: é o
+              aviso de "você está agindo pelo grupo" e precisa continuar à vista.
+            -->
+            <div
+              class="app-top-menu"
+              :class="{ recolhido: menuRecolhido }"
+              :aria-hidden="menuRecolhido ? 'true' : undefined"
+              @transitionend.self="onMenuTransicao"
+            >
+              <div ref="menuWrapEl" class="app-top-menu-inner">
+                <TopMenu />
+              </div>
+            </div>
             <!--
               Lens banner — the loud "you are acting as the group" cue. The
               avatar swap alone is too quiet to prevent posting into the wrong
@@ -37,7 +53,7 @@
               >×</button>
             </div>
           </div>
-          <div id="app-scroll" class="app-scroll">
+          <div id="app-scroll" ref="scrollEl" class="app-scroll" @scroll.passive="onScrollConteudo">
             <div :class="{ telaPrincipal: showShell }">
               <RouterView />
             </div>
@@ -73,6 +89,7 @@ import { darkTheme, type GlobalThemeOverrides } from 'naive-ui'
 import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'
 import { APP_TOP_RESIZED } from './utils/appTop'
+import { decidirMenu, TRAVA_MS } from './utils/menuRecolhivel'
 
 // Lens tint: in grupo context the whole app shifts from the brand green to a
 // warm amber — the color IS the context indicator, on every button and tab.
@@ -111,6 +128,49 @@ const route = useRoute()
 // Logged in AND not on a guest route (login). Keeps the menu off the login page
 // even in the brief authenticated-but-not-yet-redirected window after sign-in.
 const showShell = computed(() => authStore.isAuthenticated && !route.meta.requiresGuest)
+
+// ── Menu que se recolhe com o scroll ─────────────────────────────────────────
+// Rolar o conteúdo para baixo esconde o TopMenu e entrega sua altura à área de
+// scroll; rolar para cima traz o menu de volta. A decisão (limiar, zona do
+// topo, "há conteúdo suficiente abaixo?") está em utils/menuRecolhivel.ts.
+const menuRecolhido = ref(false)
+const scrollEl = ref<HTMLElement | null>(null)
+const menuWrapEl = ref<HTMLElement | null>(null)
+let ultimoTop = 0
+let travadoAte = 0
+
+function onScrollConteudo() {
+  const el = scrollEl.value
+  if (!el || !showShell.value) return
+  const top = el.scrollTop
+  // Logo após recolher/mostrar, o navegador reajusta o scrollTop porque a área
+  // mudou de altura; isso não é gesto — só realinha a referência.
+  if (performance.now() < travadoAte) { ultimoTop = top; return }
+  const { acao, referencia } = decidirMenu({
+    top,
+    max: el.scrollHeight - el.clientHeight,
+    ultimoTop,
+    recolhido: menuRecolhido.value,
+    alturaMenu: menuWrapEl.value?.offsetHeight ?? 0,
+  })
+  ultimoTop = referencia
+  if (acao === null) return
+  menuRecolhido.value = acao === 'recolher'
+  travadoAte = performance.now() + TRAVA_MS
+}
+
+// Fim da animação de altura: as faixas fixas que se medem contra `.app-top`
+// (TituloSticky, AcessoTag) precisam reposicionar. TituloSticky já observa o
+// bloco com ResizeObserver; AcessoTag só ouve este evento.
+function onMenuTransicao() {
+  window.dispatchEvent(new Event(APP_TOP_RESIZED))
+}
+
+// Trocar de tela começa com o menu à vista — é nele que a pessoa se orienta.
+watch(() => route.fullPath, () => {
+  menuRecolhido.value = false
+  ultimoTop = scrollEl.value?.scrollTop ?? 0
+})
 
 // Pin the app-shell height to the visually-visible viewport. visualViewport
 // reports the real visible area (excluding the collapsing browser toolbar, the
@@ -216,6 +276,23 @@ onBeforeUnmount(() => {
 // TopMenu wrapper — fixed-height top of the shell.
 .app-top
   flex: 0 0 auto
+
+// Recolhimento do menu: grid-template-rows 1fr→0fr anima até zero sem precisar
+// saber a altura. O inner tem min-height 0 + overflow hidden para encolher
+// junto; os popovers do menu são teleportados para o body, então não cortam.
+.app-top-menu
+  display: grid
+  grid-template-rows: 1fr
+  transition: grid-template-rows 0.25s ease
+  @media (prefers-reduced-motion: reduce)
+    transition: none
+
+  &.recolhido
+    grid-template-rows: 0fr
+
+.app-top-menu-inner
+  min-height: 0
+  overflow: hidden
 
 // The single scroll surface. `min-height: 0` lets it shrink within the flex
 // column so its own overflow scrolls (instead of the column overflowing).

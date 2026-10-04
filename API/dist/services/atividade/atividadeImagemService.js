@@ -49,9 +49,10 @@ class AtividadeImagemService {
         await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'atividade', atividadeId);
         const rows = await prismaClient_1.prisma.atividadeImagem.findMany({
             where: { atividade_id: atividadeId, deleted: false },
-            // Linha do tempo: sem data (a foto do dia da criação) primeiro,
-            // depois as datadas em ordem crescente.
-            orderBy: [{ data_da_imagem: { sort: 'asc', nulls: 'first' } }, { created_at: 'asc' }],
+            // Da mais nova para a mais velha: as datadas em ordem decrescente
+            // (empate pelo envio mais recente) e, por último, as sem data — a
+            // foto do dia da criação, a mais antiga da linha do tempo.
+            orderBy: [{ data_da_imagem: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
             select: {
                 id: true, principal: true, data_da_imagem: true, created_at: true,
                 imagem: { select: { id: true, imagem_url: true, video_url: true } },

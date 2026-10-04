@@ -16,6 +16,7 @@
     :style="{ top: menuHeight + 'px' }"
     @click="scrollTop"
   >
+    <IconeAba v-if="icone" :nome="icone" class="titulo-sticky-icone" />
     <span class="titulo-sticky-texto">{{ texto }}</span>
   </div>
 </template>
@@ -23,10 +24,13 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { APP_TOP_RESIZED, appTopEl, appTopHeight } from '../utils/appTop'
+import IconeAba, { type NomeIconeAba } from './IconeAba.vue'
 
 defineProps<{
   /** The heading text, rendered in the pinned strip. */
   texto: string
+  /** Glifo da aba do top menu a que esta tela pertence, antes do texto. */
+  icone?: NomeIconeAba
 }>()
 
 const faixa = ref<HTMLElement | null>(null)
@@ -113,8 +117,14 @@ $tablet: 640px
   padding: 6px 14px
   background-color: rgb(24, 24, 28)
   cursor: pointer
+  gap: 8px
   @media (min-width: $tablet)
     width: 45rem
+
+// Mesmo tom do texto; 1.1em para o glifo ler no mesmo peso da fonte 600.
+.titulo-sticky-icone
+  font-size: 1.1em
+  color: rgba(255, 255, 255, 0.85)
 
 .titulo-sticky-texto
   font-weight: 600

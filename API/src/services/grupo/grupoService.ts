@@ -6,6 +6,8 @@ import { AssinaturaService } from '../marketplace/assinaturaService';
 import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
 import { parseEntregaCidades, replaceEntregaCidades } from '../marketplace/marketplaceUtils';
+import { GrupoRepasseService } from '../marketplace/grupoRepasseService';
+import { validarCiclo } from '../../utils/repasseCiclo';
 
 const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
 
@@ -18,6 +20,9 @@ interface CreateGrupoInput {
     is_vendedor?: boolean;
     // perfil_publico não entra na criação: o grupo nasce visível (default do
     // banco) e a privacidade se ajusta depois, na edição.
+    // D53: dia do repasse (obrigatório para anunciar; pode vir na criação).
+    repasse_ciclo?: string | null;
+    repasse_dia?: number | null;
 }
 
 interface UpdateGrupoInput {
@@ -28,6 +33,9 @@ interface UpdateGrupoInput {
     efi_conta?: string | null;
     is_vendedor?: boolean;
     perfil_publico?: boolean;
+    // D53: dia do repasse — os dois juntos (null nos dois = sem ciclo).
+    repasse_ciclo?: string | null;
+    repasse_dia?: number | null;
     /** Taxa fixa da entrega local (null = não oferece; 0 = grátis). */
     entrega_local_valor?: number | null;
     envio_correios?: boolean;
@@ -102,6 +110,7 @@ export class GrupoService {
         const pixType = this.normalizePixType(input.pix_key_type);
 
         const isVendedor = input.is_vendedor === true;
+        const ciclo = this.normalizeCiclo(input.repasse_ciclo, input.repasse_dia);
 
         const grupoId = await prisma.$transaction(async (tx) => {
             const created = await tx.grupo.create({
@@ -112,6 +121,7 @@ export class GrupoService {
                     pix_key: pixKey,
                     pix_key_type: pixType,
                     is_vendedor: isVendedor,
+                    ...ciclo,
                 },
                 select: { id: true },
             });
@@ -265,6 +275,8 @@ export class GrupoService {
                 horario_entregas_inicio: true,
                 horario_entregas_fim: true,
                 horario_entregas_dias: true,
+                repasse_ciclo: true,
+                repasse_dia: true,
                 grupo_nomes: {
                     orderBy: { created_at: 'desc' },
                     take: 1,
@@ -376,11 +388,20 @@ export class GrupoService {
             }),
         ]) : [[], [], null] as const;
 
+        // D48: grupo com repasse atrasado sai da vitrine inteiro. A página
+        // pública precisa saber disso para não dizer "ainda não tem anúncios"
+        // quando há anúncios no ar, só escondidos. Só o booleano cruza esta
+        // fronteira — quanto e a quem é assunto de quem gere (Repasses). A
+        // mesma pergunta em lote que a vitrine faz (pré-filtro barato: grupo
+        // sem venda paga e liberada nunca está em atraso).
+        const vendas_suspensas = (await GrupoRepasseService.gruposEmAtraso([grupo.id])).has(grupo.id);
+
         return {
             ...rest,
             nome: grupo_nomes[0]?.nome ?? null,
             bio: grupo_bios[0]?.bio ?? null,
             logo_url: logo && !logo.deleted ? logo.imagem_url : null,
+            vendas_suspensas,
             whatsapps,
             redes_sociais: redesSociais,
             endereco: enderecoPrincipal?.endereco ?? null,
@@ -572,6 +593,13 @@ export class GrupoService {
         if (input.retirada_local !== undefined) {
             data.retirada_local = input.retirada_local;
         }
+        // D53: o dia do repasse muda sempre aos pares (ciclo + dia); o CHECK do
+        // banco garante o mesmo. Mudar o ciclo não reescreve vencimentos já
+        // vencidos: o vencimento é calculado na leitura, da liberação de cada
+        // venda com o ciclo ATUAL — o grupo não escapa do atraso trocando o dia.
+        if (input.repasse_ciclo !== undefined || input.repasse_dia !== undefined) {
+            Object.assign(data, this.normalizeCiclo(input.repasse_ciclo ?? null, input.repasse_dia ?? null));
+        }
         if (input.entrega_cidades !== undefined) {
             await replaceEntregaCidades({ grupoId }, parseEntregaCidades(input.entrega_cidades));
         }
@@ -586,6 +614,15 @@ export class GrupoService {
         }
 
         return this.getById(grupoId, userId);
+    }
+
+    /** D53: ciclo + dia validados juntos (mensagem legível no lugar do CHECK do banco). */
+    private static normalizeCiclo(ciclo: unknown, dia: unknown): { repasse_ciclo: string | null; repasse_dia: number | null } {
+        try {
+            return validarCiclo(ciclo, dia);
+        } catch (e: any) {
+            throw new ValidationError(e?.message ?? 'Dia do repasse inválido');
+        }
     }
 
     /**

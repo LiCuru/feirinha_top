@@ -693,3 +693,51 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   contador em 2027 se Correios para pessoa física aceita declaração de
   conteúdo em vez de nota (ajuste de uma linha em `motivoNota`).
   → NOTA_FISCAL.md, D38, TERMOS_E_PRIVACIDADE.md §4.3.
+
+## Repasse do grupo: dia definido, escada de cobrança, contestação (acrescentado 2026-10-03)
+
+- **D53 — O grupo escolhe o dia do repasse; o atraso conta dele; quem recebe
+  é avisado e cobra; comprovante recusado reabre a dívida (2026-10-03).**
+  Pergunta de origem: "posso ser responsabilizada se um produtor deixar de
+  receber e o grupo continuar recebendo?". A resposta jurídica (não é parecer)
+  é que quem deve é o grupo — mas a exposição residual da plataforma vem de
+  **saber e não agir** e de **prometer o que não faz**. Daí o conjunto:
+  (1) **Dia do repasse** obrigatório por grupo (`repasse_ciclo` semanal/mensal
+  + `repasse_dia`, Configurações do grupo): cada venda liberada VENCE no
+  primeiro dia de repasse a partir da liberação (`utils/repasseCiclo.ts`,
+  São Paulo). Sem ciclo o grupo não anuncia nem aprova (`exigirCicloDefinido`);
+  os anúncios no ar seguem. A regra passa a ser do grupo, declarada por ele —
+  a plataforma só aplica (postura de intermediária que informa, D51).
+  (2) **Tolerância de 15 dias** depois do vencimento (`ATRASO_DIAS`, era 30
+  contados da liberação): o grupo já teve o ciclo inteiro. Pior caso com ciclo
+  mensal: ~45 dias sem o produtor receber (era 30; a opção de 30 dias de
+  tolerância daria ~60). (3) **Escada de cobrança** diária às 9h a quem cuida
+  do financeiro, cada degrau uma vez por vencimento: V-2, V, V+7, V+12 (3 dias
+  antes do bloqueio); V+15 bloqueia (D48). O produtor com conta é avisado no
+  dia do vencimento (`quinhao_vencido`), no bloqueio (`quinhao_atrasado`) e
+  lembrado de **confirmar** o lote aos 2 e 7 dias do registro — a confirmação
+  é a prova de que o dinheiro chegou. Nada diário: aviso diário ensina a
+  ignorar. (4) **E-mail** em todo aviso de repasse, ligado por padrão (execução
+  dos termos), com link de descadastro assinado por categoria
+  (`usuario_email_opt_out`, `EmailAvisoService`); sem `EMAIL_VERIFY_SECRET`
+  não sai e-mail nenhum (sem "parar de receber" seria spam). (5) **Link
+  direto**: o aviso abre a face certa e o lote certo
+  (`/repasses?face=meus|grupo&lote=`); produtor com lote aberto já vê o
+  diálogo de confirmação; o login preserva o destino. (6) **Comprovante
+  recusado sem confirmação = lote contestado**: a linha do ledger deixa de
+  contar como paga, o quinhão volta às pendências com o MESMO vencimento (o
+  atraso volta junto), e pagar de novo MOVE a linha para o lote novo (a UNIQUE
+  por compra+favorecido impede a dupla). Antes, um lote com comprovante falso
+  destravava a venda. (7) **O "i" da tela de Repasses** (`politica()`): dia,
+  próximo vencimento, tolerância, quem responde hoje (criador + financeiro/
+  gerenciar, com quem concedeu), histórico de gestoras (`historicoGrants`,
+  concessões e revogações), e QUANDO cada aviso sai — tudo gerado das mesmas
+  constantes que disparam os avisos (`ESCADA_COBRANCA`,
+  `LEMBRETES_CONFIRMACAO`): a tela nunca descreve um aviso que o código não
+  manda. Abre sozinho na primeira visita por grupo. O convite com
+  financeiro/gerenciar já diz o que a pessoa assume. Termos 7.4–7.8.
+  Testes: `repasseCiclo.test.ts`, `grupoRepasseEscada.test.ts`,
+  `emailAviso.test.ts`; `grupoRepasseAtraso`/`estoqueGrupo` ajustados ao
+  relógio novo. Migração: `banco_de_dados/migracao_2026-10-03_d53_dia_do_repasse.sql`.
+  → PERMISSOES_DE_GRUPO.md (Repasses), EXPLICADOR 7, TERMOS_E_PRIVACIDADE.md
+  §7, TESTE_MANUAL_REPASSES_DE_GRUPO.md, D48, D51.

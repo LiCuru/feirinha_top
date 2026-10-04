@@ -219,6 +219,9 @@ exports.updateGrupoBody = joi_1.default.object({
     envio_correios: joi_1.default.boolean().optional(),
     retirada_local: joi_1.default.boolean().optional(),
     entrega_cidades: joi_1.default.array().items(entregaCidadeItem).max(100).optional(),
+    // D53: dia do repasse — 'semanal' (0-6, 0 = domingo) ou 'mensal' (1-28).
+    repasse_ciclo: joi_1.default.string().valid('semanal', 'mensal').allow(null).optional(),
+    repasse_dia: joi_1.default.number().integer().min(0).max(28).allow(null).optional(),
 }).min(1).messages({
     'object.min': 'Ao menos um campo deve ser informado',
 });

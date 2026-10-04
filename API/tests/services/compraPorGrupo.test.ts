@@ -76,7 +76,7 @@ beforeAll(async () => {
     await FiscalService.atualizarCadastro({ usuarioId: vendedor.id }, { cnpj: CNPJ_MEI, razaoSocial: 'Maria MEI', mei: true }, vendedor.id);
     enderecoGestor = await criarEnderecoUsuario(gestor.id, '80010-001');
 
-    const g = await GrupoService.create(criador.id, { nome: 'Associação Compradora' });
+    const g = await GrupoService.create(criador.id, { nome: 'Associação Compradora', repasse_ciclo: 'semanal', repasse_dia: 5 });
     grupoId = g.id;
     const e = await prisma.endereco.create({ data: { cep: '80010-003', logradouro: 'Rua da Associação, 10', bairro: 'Centro', ...MUNICIPIO, created_by: criador.id }, select: { id: true } });
     enderecoGrupo = e.id;

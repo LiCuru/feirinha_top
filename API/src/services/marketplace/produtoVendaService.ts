@@ -475,9 +475,13 @@ export class ProdutoVendaService {
         // Mensalidade de quem vende (D35): anunciar / publicar pelo grupo exige
         // assinatura ativa ou cortesia do DONO da venda. No-op sem COBRANCA_ATIVA.
         await AssinaturaService.exigirAtiva(grupoId ? { grupoId } : { usuarioId: userId });
-        // Grupo com quinhão liberado há mais de um mês sem repasse não anuncia
-        // de novo até pagar quem já produziu (a obrigação por trás do alerta).
-        if (grupoId) await GrupoRepasseService.exigirSemAtraso(grupoId);
+        // D53: anunciar pelo grupo exige o dia do repasse definido. Grupo com
+        // quinhão vencido há mais de ATRASO_DIAS sem repasse não anuncia de
+        // novo até pagar quem já produziu (a obrigação por trás do alerta).
+        if (grupoId) {
+            await GrupoRepasseService.exigirCicloDefinido(grupoId);
+            await GrupoRepasseService.exigirSemAtraso(grupoId);
+        }
         const origem = await origemDoDono(grupoId ? null : userId, grupoId);
         if (!municipioResolvivel(origem)) {
             throw new ValidationError(
@@ -736,6 +740,7 @@ export class ProdutoVendaService {
         if (produto.aprovado_em) throw new ValidationError('Este anúncio já foi aprovado');
         // D48: aprovar é o que põe o anúncio à venda — passa pela mesma trava
         // do anunciar. Sem isso, editar + re-aprovar contornava o atraso.
+        await GrupoRepasseService.exigirCicloDefinido(grupoId);
         await GrupoRepasseService.exigirSemAtraso(grupoId);
         await prisma.$transaction(async (tx) => {
             await tx.produtoVenda.update({
@@ -1042,9 +1047,14 @@ export class ProdutoVendaService {
                 unidades_tipo: { some: { deleted_at: null, ativo: true } },
                 // Lens approval flow: group-branded listings only reach the
                 // storefront after approval; personal listings need none.
-                OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }],
+                // Dentro de AND junto com o filtro de suspensos: dois `OR` no
+                // mesmo objeto se sobrescrevem (o spread de baixo apagava este
+                // sempre que havia algum vendedor suspenso).
+                AND: [
+                    { OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }] },
+                    ...(suspensos.length ? [{ OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] }] : []),
+                ],
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
-                ...(suspensos.length ? { OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] } : {}),
                 ...(grupoId ? { grupo_vendedor_id: grupoId } : {}),
                 ...(args.especieId ? { especie_id: args.especieId } : {}),
                 ...(args.unidade

@@ -58,6 +58,21 @@ export const listGrupoMembers = async (req: Request, res: Response): Promise<voi
     }
 };
 
+/**
+ * D53: histórico de quem teve (e tem) uma funcionalidade no grupo, com quem
+ * concedeu e quem revogou — o "log de gestoras" do "i" de Repasses.
+ * `?funcionalidade=financeiro` (default).
+ */
+export const listGrupoGrantsHistorico = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        const funcionalidade = typeof req.query.funcionalidade === 'string' ? req.query.funcionalidade : 'financeiro';
+        res.json(await GrupoMemberService.historicoGrants(String(req.user!.id), req.params.grupoId, funcionalidade));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 // ── Invitations (pending first-time grants) ────────────────────────────────
 export const listMyGrupoConvites = async (req: Request, res: Response): Promise<void> => {
     try {

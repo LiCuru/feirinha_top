@@ -79,7 +79,7 @@ beforeAll(async () => {
     await ProdutoVendaService.addImagem(produtoId, vendedora.id, img.id, true);
 
     slugGrupo = `grupo-da-feira-${uid()}`;
-    const g = await GrupoService.create(vendedora.id, { nome: 'Grupo da Feira', slug: slugGrupo });
+    const g = await GrupoService.create(vendedora.id, { nome: 'Grupo da Feira', slug: slugGrupo, repasse_ciclo: 'semanal', repasse_dia: 5 });
     grupoId = g.id;
     const eg = await prisma.endereco.create({ data: { cep: '80010-003', ...MUNICIPIO, created_by: vendedora.id }, select: { id: true } });
     await prisma.grupoEndereco.create({ data: { grupo_id: grupoId, endereco_id: eg.id, principal: true, created_by: vendedora.id } });

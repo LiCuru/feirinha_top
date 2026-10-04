@@ -113,8 +113,8 @@ export class GrupoMemberService {
      *  As etiquetas de permissão continuam "funcionalidade / acesso" (é o par que se concede). */
     static rotuloFuncionalidade(funcionalidade: string): string {
         const NOMES: Record<string, string> = {
-            compras: 'Compras do grupo', produtos: 'Mercado do grupo', producao: 'Nossa Produção',
-            financeiro: 'Nossas Finanças', perfil: 'gestão do grupo',
+            compras: 'Compras do grupo', produtos: 'Mercado do grupo', producao: 'Produção do grupo',
+            financeiro: 'Finanças do grupo', perfil: 'gestão do grupo',
             entrega_local: 'Entregas na cidade', entrega_correios: 'Postagens nos Correios', entrega_retirada: 'Retiradas no local',
         };
         return NOMES[funcionalidade] ?? funcionalidade;
@@ -159,6 +159,54 @@ export class GrupoMemberService {
      * invited-but-silent person is invisible here and excluded from the
      * search picker at the same time, with no way out for the admin.
      */
+    /**
+     * D53: histórico de concessões de uma funcionalidade no grupo — ativas e
+     * revogadas, com quem concedeu, quando aceitou e quem revogou. A tabela já
+     * é append-only por soft delete, então isto é só leitura. Quem pode: quem
+     * vê a funcionalidade em questão (financeiro/visualizar para o "i" de
+     * Repasses) ou quem gerencia o grupo.
+     */
+    static async historicoGrants(viewerId: string, grupoId: string, funcionalidade: string) {
+        const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true, created_by: true, created_at: true } });
+        if (!grupo) throw new NotFoundError('Grupo');
+        if (!(await GrupoAuthService.hasGrupoGrant(viewerId, grupoId, funcionalidade, 'visualizar'))) {
+            throw new ForbiddenError('Você não tem acesso a esta funcionalidade do grupo');
+        }
+        const rows = await prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: { grupo_id: grupoId, funcionalidade: { funcionalidade } },
+            orderBy: { granted_at: 'desc' },
+            select: {
+                id: true, usuario_id: true, granted_by: true, granted_at: true, accepted_at: true, deleted_by: true, deleted_at: true,
+                acesso: { select: { acesso: true } },
+            },
+        });
+        const ids = [...new Set([
+            grupo.created_by,
+            ...rows.flatMap((r) => [r.usuario_id, r.granted_by, r.deleted_by]),
+        ].filter((x): x is string => !!x))];
+        const perfis = await prisma.usuario.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, username_slug: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } },
+        });
+        const nome = new Map(perfis.map((p) => [p.id, { usuario_id: p.id, nome: p.usuario_nomes[0]?.nome ?? null, username_slug: p.username_slug }]));
+        const pessoa = (id: string | null) => (id ? nome.get(id) ?? { usuario_id: id, nome: null, username_slug: null } : null);
+        return {
+            funcionalidade,
+            criador: grupo.created_by ? { ...pessoa(grupo.created_by)!, desde: grupo.created_at } : null,
+            concessoes: rows.map((r) => ({
+                id: r.id,
+                usuario: pessoa(r.usuario_id),
+                acesso: r.acesso.acesso,
+                concedido_por: pessoa(r.granted_by),
+                concedido_em: r.granted_at,
+                aceito_em: r.accepted_at,
+                revogado_por: pessoa(r.deleted_by),
+                revogado_em: r.deleted_at,
+                ativo: !r.deleted_at && !!r.accepted_at,
+            })),
+        };
+    }
+
     static async listMembers(viewerId: string, grupoId: string) {
         await GrupoAuthService.assertCanView(viewerId, grupoId);
         // Managers see everything (they run the roster). Plain members see who
@@ -520,6 +568,7 @@ export class GrupoMemberService {
                     select: {
                         id: true,
                         username_slug: true,
+                        is_vendedor: true,
                         grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
                     },
                 },
@@ -538,6 +587,8 @@ export class GrupoMemberService {
             grupo_id: string;
             grupo_nome: string | null;
             grupo_slug: string | null;
+            /** Grupo que vende: o convite mostra o aviso de repasse (Termos 7.4–7.8). */
+            grupo_is_vendedor: boolean;
             convidado_por: string | null;
             granted_at: Date;
             permissoes: { funcionalidade: string; acesso: string }[];
@@ -549,6 +600,7 @@ export class GrupoMemberService {
                     grupo_id: r.grupo.id,
                     grupo_nome: r.grupo.grupo_nomes[0]?.nome ?? null,
                     grupo_slug: r.grupo.username_slug,
+                    grupo_is_vendedor: r.grupo.is_vendedor,
                     convidado_por: r.granter.usuario_nomes[0]?.nome ?? r.granter.email,
                     granted_at: r.granted_at,
                     permissoes: [],

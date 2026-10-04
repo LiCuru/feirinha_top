@@ -291,7 +291,7 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
         const prevPct = process.env.MARKETPLACE_COMMISSION_PCT;
         process.env.MARKETPLACE_COMMISSION_PCT = '10';
         try {
-            const g = await GrupoService.create(vendedor.id, { nome: `Grupo Split ${randomUUID().slice(0, 8)}` });
+            const g = await GrupoService.create(vendedor.id, { nome: `Grupo Split ${randomUUID().slice(0, 8)}`, repasse_ciclo: 'semanal', repasse_dia: 5 });
             // Managers set the split on the grupo profile: 20% grupo / 80% produtor.
             await habilitarRetiradaDoGrupo(g.id, vendedor.id);
             const comissao = await GrupoService.setComissao(g.id, vendedor.id, 20);

@@ -17,7 +17,7 @@
                     <n-icon :size="20">
                         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
                     </n-icon>
-                    <span>Nosso Perfil</span>
+                    <span>Perfil do grupo</span>
                 </button>
             </div>
         </Teleport>
@@ -28,7 +28,7 @@
         <n-spin v-if="grupoLoading" style="display: flex; justify-content: center; padding: 40px;" />
         <template v-else-if="!grupo">
             <div class="container">
-                <TituloSticky texto="Grupo não encontrado" />
+                <TituloSticky texto="Grupo não encontrado" icone="grupos" />
             </div>
         </template>
         <template v-else>
@@ -41,7 +41,7 @@
             -->
             <AcessoTag :nivel="grupo.can_manage ? 'gerenciar' : 'visualizar'" />
             <div class="container">
-                <TituloSticky :texto="grupo.nome ?? '(sem nome)'" />
+                <TituloSticky :texto="grupo.nome ?? '(sem nome)'" icone="grupos" />
             </div>
 
             <!--
@@ -435,6 +435,74 @@
 
 
             <!--
+              ── Dia do repasse (D53) ──
+              O ciclo em que o grupo paga o quinhão a quem produziu. Cada
+              venda liberada vence no primeiro dia de repasse a partir da
+              liberação; 15 dias depois do vencimento sem pagamento o grupo
+              para de vender. Obrigatório para anunciar. perfil/gerenciar edita.
+            -->
+            <div id="dia-do-repasse" class="container">
+                <h2 class="subtitulo">Dia do repasse</h2>
+            </div>
+            <div class="container">
+                <n-card class="grupo-card" size="small" data-test="card-repasse">
+                    <n-space vertical size="medium">
+                        <n-alert v-if="!repasseDefinido" type="warning" :show-icon="false" data-test="repasse-sem-dia">
+                            Sem o dia do repasse o grupo <strong>não publica anúncios</strong>. Escolha quando o grupo
+                            paga quem produziu — é desse dia que o aplicativo conta o prazo e manda os avisos.
+                        </n-alert>
+                        <div class="grupo-campo-titulo sem-topo">Quando o grupo paga o quinhão a quem produziu</div>
+                        <div class="repasse-campos">
+                            <n-select
+                                v-model:value="repasseForm.ciclo"
+                                :options="[{ label: 'Toda semana', value: 'semanal' }, { label: 'Todo mês', value: 'mensal' }]"
+                                placeholder="Ciclo"
+                                :disabled="!grupo.can_manage || repasseSaving"
+                                style="width: 160px;"
+                                data-test="repasse-ciclo"
+                                @update:value="repasseForm.dia = null"
+                            />
+                            <n-select
+                                v-if="repasseForm.ciclo === 'semanal'"
+                                v-model:value="repasseForm.dia"
+                                :options="DIAS_SEMANA"
+                                placeholder="Dia da semana"
+                                :disabled="!grupo.can_manage || repasseSaving"
+                                style="width: 180px;"
+                                data-test="repasse-dia"
+                            />
+                            <n-select
+                                v-else-if="repasseForm.ciclo === 'mensal'"
+                                v-model:value="repasseForm.dia"
+                                :options="DIAS_MES"
+                                placeholder="Dia do mês"
+                                :disabled="!grupo.can_manage || repasseSaving"
+                                style="width: 140px;"
+                                data-test="repasse-dia"
+                            />
+                        </div>
+                        <p class="split-explicacao" style="margin: 0;">
+                            Cada venda do grupo vence no primeiro dia de repasse depois de liberada (7 dias após a entrega).
+                            O aplicativo avisa quem gerencia o financeiro 2 dias antes, no dia, 7 dias depois e 3 dias antes
+                            do bloqueio; avisa quem produziu no dia do vencimento. Passados 15 dias do vencimento sem
+                            pagamento registrado, o grupo para de vender até pagar. Detalhes no "i" da tela de Repasses.
+                        </p>
+                        <div v-if="grupo.can_manage" class="salvar-centro">
+                            <n-button
+                                type="primary"
+                                :loading="repasseSaving"
+                                :disabled="!repasseChanged || (repasseForm.ciclo !== null && repasseForm.dia === null)"
+                                data-test="repasse-salvar"
+                                @click="handleSaveRepasse"
+                            >
+                                Salvar dia do repasse
+                            </n-button>
+                        </div>
+                    </n-space>
+                </n-card>
+            </div>
+
+            <!--
               ── Cadastro fiscal do grupo ──
               O grupo é o veículo de CNPJ: venda grupo-branded usa o perfil do
               grupo; compra em nome do grupo exige CNPJ. perfil/gerenciar
@@ -651,7 +719,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
@@ -814,6 +882,34 @@ const basicForm = ref({
 const originalBasic = ref({ ...basicForm.value })
 const basicSaving = ref(false)
 
+// ── Dia do repasse (D53) ────────────────────────────────────────────────────
+// Separado do basicForm: tem botão próprio e validação própria (o par ciclo +
+// dia vai sempre junto; o servidor recusa um sem o outro).
+const DIAS_SEMANA = [
+  { label: 'Domingo', value: 0 }, { label: 'Segunda-feira', value: 1 }, { label: 'Terça-feira', value: 2 },
+  { label: 'Quarta-feira', value: 3 }, { label: 'Quinta-feira', value: 4 }, { label: 'Sexta-feira', value: 5 }, { label: 'Sábado', value: 6 },
+]
+const DIAS_MES = Array.from({ length: 28 }, (_, i) => ({ label: `Dia ${i + 1}`, value: i + 1 }))
+const repasseForm = ref<{ ciclo: 'semanal' | 'mensal' | null; dia: number | null }>({ ciclo: null, dia: null })
+const repasseOriginal = ref({ ...repasseForm.value })
+const repasseSaving = ref(false)
+const repasseChanged = computed(() => JSON.stringify(repasseForm.value) !== JSON.stringify(repasseOriginal.value))
+const repasseDefinido = computed(() => repasseOriginal.value.ciclo !== null && repasseOriginal.value.dia !== null)
+
+async function handleSaveRepasse() {
+  repasseSaving.value = true
+  try {
+    const res = await api.put(`/auth/grupos/${grupoId.value}`, { repasse_ciclo: repasseForm.value.ciclo, repasse_dia: repasseForm.value.dia })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
+    if (grupo.value) Object.assign(grupo.value, data.grupo)
+    repasseForm.value = { ciclo: data.grupo.repasse_ciclo ?? null, dia: data.grupo.repasse_dia ?? null }
+    repasseOriginal.value = { ...repasseForm.value }
+    message.success(repasseDefinido.value ? 'Dia do repasse salvo' : 'Dia do repasse removido — o grupo não publica anúncios até definir outro')
+  } catch { message.error('Erro de conexão') }
+  finally { repasseSaving.value = false }
+}
+
 // Correios exige emitir nota: grupo nao_contribuinte não despacha. O perfil
 // vem no GET do grupo; o form de cadastro fiscal atualiza ao salvar.
 const perfilFiscalGrupo = ref<string>('nao_contribuinte')
@@ -939,9 +1035,9 @@ function onFuncionalidadeChange() {
 }
 function explicacaoFuncionalidade(nome: string): string {
   switch (nome) {
-    case 'producao': return 'Nossa produção: visualizar lê plantas e atividades (plantios, colheitas, fabricações) do grupo; gerenciar cria e edita.'
+    case 'producao': return 'Produção do grupo: visualizar lê plantas e atividades (plantios, colheitas, fabricações) do grupo; gerenciar cria e edita.'
     case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
-    case 'financeiro': return 'Nossas finanças: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
+    case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
     case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, e também produção, anúncios, finanças e entregas. Só o criador concede ou remove. Dê a quem coordena o grupo com você, não a quem só cuida da página.'
     case 'entrega_local': return 'Entregas na cidade: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
     case 'entrega_correios': return 'Postagens nos Correios: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
@@ -988,6 +1084,9 @@ async function loadGrupo() {
       entrega_cidades: Array.isArray(data.entrega_cidades) ? data.entrega_cidades : [],
     }
     originalBasic.value = { ...basicForm.value }
+    // D53: dia do repasse.
+    repasseForm.value = { ciclo: data.repasse_ciclo ?? null, dia: data.repasse_dia ?? null }
+    repasseOriginal.value = { ...repasseForm.value }
     // Split de pagamento — getById já devolve o percentual vigente.
     comissaoForm.value = Number(data.comissao_percent ?? 0)
     comissaoOriginal.value = comissaoForm.value
@@ -1370,6 +1469,12 @@ onMounted(async () => {
       loadCatalogs(),
       carregarVendaGrupoStatus(),
     ])
+    // Link vindo do aviso "dia do repasse não definido" (RepassePoliticaInfo):
+    // chega com #dia-do-repasse e a página rola até o card, já carregado.
+    if (route.hash === '#dia-do-repasse') {
+      await nextTick()
+      document.getElementById('dia-do-repasse')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
   } else {
     enderecosLoading.value = false
     socialsLoading.value   = false
@@ -1533,6 +1638,12 @@ h1
 
 // Botão de salvar centralizado no cartão (n-space embrulha cada filho, então
 // `align-self` no botão não pegaria — o item flex é o wrapper).
+// D53: ciclo + dia do repasse lado a lado.
+.repasse-campos
+  display: flex
+  gap: 10px
+  flex-wrap: wrap
+
 .salvar-centro
     display: flex
     justify-content: center

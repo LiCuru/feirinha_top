@@ -171,7 +171,15 @@
           @ver-provenancia="onVerProvenancia"
           @conversar="conversar"
           @go-grupo="goToGrupo"
-        />
+        >
+          <!-- Deslogado: o mesmo convite da vitrine da tela de entrada e da
+               vitrine do grupo — leva ao login e, depois dele, ao anúncio. -->
+          <template v-if="!authStore.isAuthenticated" #footer>
+            <n-button size="small" type="primary" block class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id)">
+              Entrar para comprar
+            </n-button>
+          </template>
+        </ProdutoCard>
       </div>
     </div>
 
@@ -450,6 +458,10 @@ function irConfiguracoes() {
 function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
   router.push(`/atividades/${payload.id}`)
 }
+/** Deslogado: entra pela aba Entrar e volta ao anúncio depois do login (mesmo caminho da tela de entrada). */
+function entrarParaComprar(id: string) {
+  router.push({ name: 'login', query: { tab: 'entrar', redirect: `/produto/${id}` } })
+}
 
 // A non-owner profile is nested under Mercado's "Sementes & Produtos" sub-tab;
 // these strip buttons jump back into the marketplace's comprar sub-views.
@@ -466,6 +478,10 @@ useBackButtonClose(showChat)
 </script>
 
 <style scoped lang="sass">
+// Convite de compra na vitrine deslogada — mesmo respiro da tela de entrada.
+.cta-entrar
+  margin-top: 10px
+
 $tablet: 640px
 
 .user-profile-page

@@ -9,6 +9,8 @@ const assinaturaService_1 = require("../marketplace/assinaturaService");
 const slugValidation_1 = require("../../utils/slugValidation");
 const horarioComercial_1 = require("../../utils/horarioComercial");
 const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
+const grupoRepasseService_1 = require("../marketplace/grupoRepasseService");
+const repasseCiclo_1 = require("../../utils/repasseCiclo");
 const PIX_KEY_TYPES = new Set(['cpf', 'cnpj', 'email', 'telefone', 'aleatoria']);
 class GrupoService {
     static normalizeCnpj(cnpj) {
@@ -75,6 +77,7 @@ class GrupoService {
         const pixKey = this.normalizePixKey(input.pix_key);
         const pixType = this.normalizePixType(input.pix_key_type);
         const isVendedor = input.is_vendedor === true;
+        const ciclo = this.normalizeCiclo(input.repasse_ciclo, input.repasse_dia);
         const grupoId = await prismaClient_1.prisma.$transaction(async (tx) => {
             const created = await tx.grupo.create({
                 data: {
@@ -84,6 +87,7 @@ class GrupoService {
                     pix_key: pixKey,
                     pix_key_type: pixType,
                     is_vendedor: isVendedor,
+                    ...ciclo,
                 },
                 select: { id: true },
             });
@@ -229,6 +233,8 @@ class GrupoService {
                 horario_entregas_inicio: true,
                 horario_entregas_fim: true,
                 horario_entregas_dias: true,
+                repasse_ciclo: true,
+                repasse_dia: true,
                 grupo_nomes: {
                     orderBy: { created_at: 'desc' },
                     take: 1,
@@ -337,11 +343,19 @@ class GrupoService {
                 include: { endereco: true },
             }),
         ]) : [[], [], null];
+        // D48: grupo com repasse atrasado sai da vitrine inteiro. A página
+        // pública precisa saber disso para não dizer "ainda não tem anúncios"
+        // quando há anúncios no ar, só escondidos. Só o booleano cruza esta
+        // fronteira — quanto e a quem é assunto de quem gere (Repasses). A
+        // mesma pergunta em lote que a vitrine faz (pré-filtro barato: grupo
+        // sem venda paga e liberada nunca está em atraso).
+        const vendas_suspensas = (await grupoRepasseService_1.GrupoRepasseService.gruposEmAtraso([grupo.id])).has(grupo.id);
         return {
             ...rest,
             nome: grupo_nomes[0]?.nome ?? null,
             bio: grupo_bios[0]?.bio ?? null,
             logo_url: logo && !logo.deleted ? logo.imagem_url : null,
+            vendas_suspensas,
             whatsapps,
             redes_sociais: redesSociais,
             endereco: enderecoPrincipal?.endereco ?? null,
@@ -521,6 +535,13 @@ class GrupoService {
         if (input.retirada_local !== undefined) {
             data.retirada_local = input.retirada_local;
         }
+        // D53: o dia do repasse muda sempre aos pares (ciclo + dia); o CHECK do
+        // banco garante o mesmo. Mudar o ciclo não reescreve vencimentos já
+        // vencidos: o vencimento é calculado na leitura, da liberação de cada
+        // venda com o ciclo ATUAL — o grupo não escapa do atraso trocando o dia.
+        if (input.repasse_ciclo !== undefined || input.repasse_dia !== undefined) {
+            Object.assign(data, this.normalizeCiclo(input.repasse_ciclo ?? null, input.repasse_dia ?? null));
+        }
         if (input.entrega_cidades !== undefined) {
             await (0, marketplaceUtils_1.replaceEntregaCidades)({ grupoId }, (0, marketplaceUtils_1.parseEntregaCidades)(input.entrega_cidades));
         }
@@ -534,6 +555,15 @@ class GrupoService {
                 await this.registrarTrocaDeSlug(grupoId, anterior, data.username_slug ?? null, userId);
         }
         return this.getById(grupoId, userId);
+    }
+    /** D53: ciclo + dia validados juntos (mensagem legível no lugar do CHECK do banco). */
+    static normalizeCiclo(ciclo, dia) {
+        try {
+            return (0, repasseCiclo_1.validarCiclo)(ciclo, dia);
+        }
+        catch (e) {
+            throw new errorHandler_1.ValidationError(e?.message ?? 'Dia do repasse inválido');
+        }
     }
     /**
      * Set/clear the grupo's daily windows ('HH:MM' pairs) — same semantics as

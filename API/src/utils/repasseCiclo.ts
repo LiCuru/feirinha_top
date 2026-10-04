@@ -1,0 +1,99 @@
+/**
+ * Dia do repasse do grupo (D53, 2026-10-03).
+ *
+ * O grupo escolhe em que ritmo paga o quinhão a quem produziu: toda semana
+ * num dia da semana, ou todo mês num dia do mês. Cada venda liberada (janela
+ * do CDC vencida) VENCE na primeira data do ciclo a partir da liberação — é
+ * do vencimento, e não da liberação, que se conta o atraso.
+ *
+ * Tudo em America/Sao_Paulo. O Brasil não tem horário de verão desde 2019,
+ * então o deslocamento é fixo (-03:00) e dá para montar as datas sem
+ * biblioteca de fuso.
+ */
+
+export type RepasseCiclo = 'semanal' | 'mensal';
+
+export interface CicloRepasse {
+    repasse_ciclo: string | null;
+    repasse_dia: number | null;
+}
+
+const DIA_MS = 24 * 3600_000;
+const OFFSET_SP_MS = 3 * 3600_000; // UTC-3
+
+const DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+
+/** Valida e normaliza o par ciclo/dia (lança mensagem legível). */
+export function validarCiclo(ciclo: unknown, dia: unknown): { repasse_ciclo: RepasseCiclo | null; repasse_dia: number | null } {
+    if (ciclo == null || ciclo === '') {
+        if (dia != null && dia !== '') throw new Error('Informe o ciclo do repasse junto com o dia');
+        return { repasse_ciclo: null, repasse_dia: null };
+    }
+    if (ciclo !== 'semanal' && ciclo !== 'mensal') throw new Error('Ciclo de repasse inválido (semanal ou mensal)');
+    if (dia == null || dia === '') throw new Error('Informe o dia do repasse');
+    const d = typeof dia === 'number' ? dia : Number(dia);
+    if (!Number.isInteger(d)) throw new Error('Informe o dia do repasse');
+    if (ciclo === 'semanal' && (d < 0 || d > 6)) throw new Error('Dia da semana inválido (0 = domingo … 6 = sábado)');
+    if (ciclo === 'mensal' && (d < 1 || d > 28)) throw new Error('Dia do mês inválido (1 a 28, para existir em todo mês)');
+    return { repasse_ciclo: ciclo, repasse_dia: d };
+}
+
+export function cicloDefinido(c: CicloRepasse | null | undefined): boolean {
+    return !!c && (c.repasse_ciclo === 'semanal' || c.repasse_ciclo === 'mensal') && c.repasse_dia != null;
+}
+
+/** Partes de calendário de um instante, em São Paulo. */
+function partesSP(d: Date): { ano: number; mes: number; dia: number; semana: number } {
+    const local = new Date(d.getTime() - OFFSET_SP_MS);
+    return { ano: local.getUTCFullYear(), mes: local.getUTCMonth(), dia: local.getUTCDate(), semana: local.getUTCDay() };
+}
+
+/** Meia-noite de São Paulo do dia (ano, mês 0-11, dia). */
+function meiaNoiteSP(ano: number, mes: number, dia: number): Date {
+    return new Date(Date.UTC(ano, mes, dia) + OFFSET_SP_MS);
+}
+
+/**
+ * Quando vence o repasse de uma venda liberada em `liberadoEm`: a primeira
+ * data do ciclo no dia da liberação ou depois (meia-noite de São Paulo).
+ * Sem ciclo definido, vence na própria liberação — a regra anterior a D53,
+ * que ainda vale para o que foi vendido antes de o grupo escolher o dia.
+ */
+export function vencimentoDe(liberadoEm: Date | string, ciclo: CicloRepasse | null | undefined): Date {
+    const lib = new Date(liberadoEm);
+    if (!cicloDefinido(ciclo)) return lib;
+    const p = partesSP(lib);
+    const alvo = ciclo!.repasse_dia!;
+    if (ciclo!.repasse_ciclo === 'semanal') {
+        const delta = (alvo - p.semana + 7) % 7;
+        return meiaNoiteSP(p.ano, p.mes, p.dia + delta);
+    }
+    // mensal: este mês se o dia ainda não passou, senão o mês que vem.
+    return p.dia <= alvo ? meiaNoiteSP(p.ano, p.mes, alvo) : meiaNoiteSP(p.ano, p.mes + 1, alvo);
+}
+
+/** O próximo dia de repasse a partir de agora (para a tela). */
+export function proximoVencimento(ciclo: CicloRepasse | null | undefined, agora: Date = new Date()): Date | null {
+    if (!cicloDefinido(ciclo)) return null;
+    return vencimentoDe(agora, ciclo);
+}
+
+/** Dias inteiros desde `d` (negativo se `d` está no futuro). */
+export function diasDesde(d: Date | string | null | undefined, agora: Date = new Date()): number {
+    if (!d) return 0;
+    return Math.floor((agora.getTime() - new Date(d).getTime()) / DIA_MS);
+}
+
+/** "toda sexta-feira" / "todo dia 10" / null. */
+export function descreverCiclo(ciclo: CicloRepasse | null | undefined): string | null {
+    if (!cicloDefinido(ciclo)) return null;
+    return ciclo!.repasse_ciclo === 'semanal'
+        ? `toda ${DIAS_SEMANA[ciclo!.repasse_dia!]}`
+        : `todo dia ${ciclo!.repasse_dia}`;
+}
+
+/** dd/mm/aaaa em São Paulo. */
+export function formatarDataSP(d: Date | string | null | undefined): string {
+    if (!d) return '';
+    return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date(d));
+}

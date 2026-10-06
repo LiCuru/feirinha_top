@@ -5,6 +5,7 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
 const notificacaoService_1 = require("./notificacaoService");
+const grupoAuthService_1 = require("../grupo/grupoAuthService");
 class AvaliacaoService {
     /** Create or update the current user's 1–5 rating for a product (one per user). */
     static async rate(userId, input) {
@@ -18,10 +19,11 @@ class AvaliacaoService {
         if (!produto)
             throw new errorHandler_1.NotFoundError('Produto');
         // "Must have bought" gate. Mirrors the Mercado UI's `comprouProduto`
-        // guard so the rule is authoritative server-side too. A non-cancelled
-        // `compra` from this user that carries this produto is the minimum
-        // proof of purchase — `pending` qualifies because the buyer has at
-        // least started the transaction. `cancelado` orders are excluded so
+        // guard so the rule is authoritative server-side too. The proof of
+        // purchase is a PAID, non-cancelled `compra` carrying this produto.
+        // A `pending` order no longer qualifies: placing an order costs
+        // nothing, so "pedir e não pagar" bought the right to rate anything.
+        // `cancelado` orders are excluded so
         // a buy-then-cancel cycle never grants rating rights. As a side
         // effect this also blocks the seller from rating their own product:
         // CompraService.create refuses self-buys, so no qualifying compra
@@ -33,6 +35,7 @@ class AvaliacaoService {
                 tipo: { produto_id: input.produto_id },
                 compra: {
                     usuario_comprador_id: userId,
+                    paid_at: { not: null },
                     status: { not: 'cancelado' },
                 },
             },
@@ -59,9 +62,29 @@ class AvaliacaoService {
         const texto = (comentario ?? '').trim();
         if (texto.length < 1)
             throw new errorHandler_1.ValidationError('Comentário vazio');
-        const avaliacao = await prismaClient_1.prisma.avaliacaoProduto.findUnique({ where: { id: avaliacaoId }, select: { id: true } });
+        const avaliacao = await prismaClient_1.prisma.avaliacaoProduto.findUnique({
+            where: { id: avaliacaoId },
+            select: { id: true, usuario_id: true, produto_id: true, produto: { select: { usuario_vendedor_id: true, grupo_vendedor_id: true } } },
+        });
         if (!avaliacao)
             throw new errorHandler_1.NotFoundError('Avaliação');
+        // Comenta quem tem relação com a avaliação: quem a escreveu, quem
+        // vende o produto (resposta do vendedor) ou quem também o comprou.
+        const ehAutor = avaliacao.usuario_id === userId;
+        const ehVendedor = avaliacao.produto?.usuario_vendedor_id === userId
+            || (!!avaliacao.produto?.grupo_vendedor_id
+                && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, avaliacao.produto.grupo_vendedor_id, 'produtos', 'gerenciar'));
+        if (!ehAutor && !ehVendedor) {
+            const comprou = await prismaClient_1.prisma.compraProduto.findFirst({
+                where: {
+                    tipo: { produto_id: avaliacao.produto_id },
+                    compra: { usuario_comprador_id: userId, paid_at: { not: null }, status: { not: 'cancelado' } },
+                },
+                select: { id: true },
+            });
+            if (!comprou)
+                throw new errorHandler_1.ForbiddenError('Só comenta quem avaliou, vende ou comprou este produto');
+        }
         await prismaClient_1.prisma.avaliacaoProdutoComentario.create({
             data: { avaliacao_produto_id: avaliacaoId, comentario: texto, created_by: userId },
         });

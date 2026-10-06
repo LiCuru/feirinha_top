@@ -5,6 +5,7 @@ import { app } from './test-app';
 import { TestSetup } from './setup';
 import { prisma } from '../src/prismaClient';
 import { createEmailVerifyToken } from '../src/services/auth/emailVerificationService';
+import { TwoFactorPendingService } from '../src/services/auth/twoFactorPendingService';
 import { SecureSessionService } from '../src/services/auth/sessionServiceSecure';
 import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
@@ -301,35 +302,55 @@ describe('Authentication Endpoints', () => {
     });
   });
 
+  // Revisão de segurança 2026-10-06 (ALT-2): o link sozinho não confirma mais
+  // a conta. Quem abre o link precisa provar a senha daquele cadastro — o
+  // cookie deixado pelo cadastro no mesmo navegador, ou a senha digitada.
   describe('GET /auth/verify-email', () => {
-    it('should verify email with a valid token', async () => {
-      // Create an unverified user directly
-      const user = await createUserWithPassword({
-        email: 'verifyme@example.com',
-        senha: 'SecurePass123@'
-      });
-      
-      // Create name entry in temporal table
-      await prisma.usuarioNome.create({
-        data: {
-          usuario_id: user.id,
-          nome: 'Verify Me'
-        }
-      });
+    const naoVerificado = async (email: string) => {
+      const user = await createUserWithPassword({ email, senha: 'SecurePass123@' });
+      await prisma.usuarioNome.create({ data: { usuario_id: user.id, nome: 'Verify Me' } });
+      return user;
+    };
+    const validado = async (userId: string) =>
+      (await prisma.usuario.findUnique({ where: { id: userId }, select: { email_validado: true } }))?.email_validado === true;
 
-      // Assert initially unverified
-      let raw = await prisma.$queryRawUnsafe<any[]>(`SELECT email_validado FROM "usuario" WHERE id = $1::uuid`, user.id);
-      // raw can vary by driver; accept falsy
-      expect(raw && raw[0] && (raw[0].email_validado === false || raw[0].email_validado === null)).toBeTruthy();
+    it('should verify email with a valid token plus the signup password', async () => {
+      const user = await naoVerificado('verifyme@example.com');
+      expect(await validado(user.id)).toBe(false);
+
+      const token = createEmailVerifyToken(user.id, 3600);
+      const res = await request(app)
+        .post('/auth/verify-email')
+        .send({ token, senha: 'SecurePass123@' })
+        .expect(200);
+      expect(res.body).toHaveProperty('message');
+
+      expect(await validado(user.id)).toBe(true);
+    });
+
+    it('should ask for the password when the link is opened without proof of the signup', async () => {
+      const user = await naoVerificado('verifyme2@example.com');
 
       const token = createEmailVerifyToken(user.id, 3600);
       const res = await request(app)
         .get(`/auth/verify-email?token=${encodeURIComponent(token)}`)
-        .expect(200);
-      expect(res.body).toHaveProperty('message');
+        .expect(401);
+      expect(res.body.code).toBe('SENHA_NECESSARIA');
 
-      raw = await prisma.$queryRawUnsafe<any[]>(`SELECT email_validado FROM "usuario" WHERE id = $1::uuid`, user.id);
-      expect(raw && raw[0] && raw[0].email_validado === true).toBe(true);
+      expect(await validado(user.id)).toBe(false);
+    });
+
+    it('should refuse a wrong password and leave the account unverified', async () => {
+      const user = await naoVerificado('verifyme3@example.com');
+
+      const token = createEmailVerifyToken(user.id, 3600);
+      const res = await request(app)
+        .post('/auth/verify-email')
+        .send({ token, senha: 'OutraSenha123@' })
+        .expect(401);
+      expect(res.body.code).toBe('SENHA_INCORRETA');
+
+      expect(await validado(user.id)).toBe(false);
     });
 
     it('should fail with invalid token', async () => {
@@ -1135,25 +1156,52 @@ describe('Authentication Endpoints', () => {
 
   // ── POST /auth/2fa/request-email-otp ─────────────────────────────────────────
 
+  // Revisão de segurança 2026-10-06 (ALT-1): o pedido do código só vale para
+  // quem acabou de passar pela senha — prova disso é o token de etapa pendente
+  // que o login devolve. O e-mail no corpo não identifica mais ninguém.
   describe('POST /auth/2fa/request-email-otp', () => {
-    it('should respond 200 even for non-existent email (no enumeration)', async () => {
-      const res = await request(app)
-        .post('/auth/2fa/request-email-otp')
-        .send({ email: 'nobody@example.com' })
-        .expect(200);
-
-      expect(res.body).toHaveProperty('message');
-    });
-
-    it('should respond 200 for a user without email 2FA enabled (no enumeration)', async () => {
+    it('should respond 401 when only an e-mail is sent (no proof of the password step)', async () => {
       const testUser = testData.users[0];
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
 
       const res = await request(app)
         .post('/auth/2fa/request-email-otp')
         .send({ email: testUser.email })
-        .expect(200);
+        .expect(401);
 
-      expect(res.body).toHaveProperty('message');
+      expect(res.body.code).toBe('TWO_FACTOR_STEP_EXPIRED');
+      expect(await prisma.twoFactorEmailOtp.count({ where: { usuario_id: testUser.id } })).toBe(0);
+    });
+
+    it('should respond 401 for a forged or expired pending token', async () => {
+      const testUser = testData.users[0];
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      const valido = TwoFactorPendingService.emitir(testUser.id);
+      const adulterado = valido.slice(0, -2) + (valido.endsWith('AA') ? 'BB' : 'AA');
+      await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ twoFactorToken: adulterado })
+        .expect(401);
+
+      const vencido = TwoFactorPendingService.emitir(testUser.id, -60);
+      await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ twoFactorToken: vencido })
+        .expect(401);
+
+      expect(await prisma.twoFactorEmailOtp.count({ where: { usuario_id: testUser.id } })).toBe(0);
+    });
+
+    it('should refuse a user without email 2FA enabled and create no code', async () => {
+      const testUser = testData.users[0];
+
+      const res = await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ twoFactorToken: TwoFactorPendingService.emitir(testUser.id) })
+        .expect(400);
+
+      expect(res.body).toHaveProperty('error');
 
       const otpCount = await prisma.twoFactorEmailOtp.count({
         where: { usuario_id: testUser.id },
@@ -1167,7 +1215,7 @@ describe('Authentication Endpoints', () => {
 
       await request(app)
         .post('/auth/2fa/request-email-otp')
-        .send({ email: testUser.email })
+        .send({ twoFactorToken: TwoFactorPendingService.emitir(testUser.id) })
         .expect(200);
 
       const otp = await prisma.twoFactorEmailOtp.findFirst({
@@ -1181,15 +1229,16 @@ describe('Authentication Endpoints', () => {
     it('should invalidate previous OTPs when a new one is requested', async () => {
       const testUser = testData.users[0];
       await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+      const twoFactorToken = TwoFactorPendingService.emitir(testUser.id);
 
       await request(app)
         .post('/auth/2fa/request-email-otp')
-        .send({ email: testUser.email })
+        .send({ twoFactorToken })
         .expect(200);
 
       await request(app)
         .post('/auth/2fa/request-email-otp')
-        .send({ email: testUser.email })
+        .send({ twoFactorToken })
         .expect(200);
 
       const unusedCount = await prisma.twoFactorEmailOtp.count({
@@ -1198,11 +1247,31 @@ describe('Authentication Endpoints', () => {
       expect(unusedCount).toBe(1);
     });
 
-    it('should return 400 when email is missing', async () => {
+    it('should return 401 when the body is empty', async () => {
       await request(app)
         .post('/auth/2fa/request-email-otp')
         .send({})
-        .expect(400);
+        .expect(401);
+    });
+
+    // O token é base64url (tem `_` e `-`). O sanitizador de corpo tirava o `_`
+    // e a assinatura deixava de conferir — o login com 2FA falhava para a
+    // maioria dos tokens. Ele precisa chegar ao controller byte a byte.
+    it('should accept a pending token carrying "_" and "-" (reaches the controller unchanged)', async () => {
+      const testUser = testData.users[0];
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+
+      let twoFactorToken = TwoFactorPendingService.emitir(testUser.id);
+      for (let i = 0; i < 500 && !(twoFactorToken.includes('_') && twoFactorToken.includes('-')); i++) {
+        twoFactorToken = TwoFactorPendingService.emitir(testUser.id);
+      }
+      expect(twoFactorToken).toMatch(/_/);
+      expect(twoFactorToken).toMatch(/-/);
+
+      await request(app)
+        .post('/auth/2fa/request-email-otp')
+        .send({ twoFactorToken })
+        .expect(200);
     });
   });
 
@@ -1744,15 +1813,31 @@ describe('One-time password feature', () => {
         .send({ email: testData.users[1].email, senha: 'FirstNew123@' })
         .expect(200);
 
-      const freshToken = loginRes.body.sessionToken;
+      const staleToken = loginRes.body.sessionToken;
 
       // Set another OTP so force-change-password is allowed again
-      await request(app)
+      const otpRes = await request(app)
         .post('/admin/access/set-one-time-password')
         .set('Authorization', `Bearer ${adminToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
         .send({ targetUserId: targetId, reason: 'reset de teste' })
         .expect(200);
+
+      // A new temporary password ends the target's open sessions (BAI-4): the
+      // session from before it no longer works, the user logs in with the OTP.
+      await request(app)
+        .post('/auth/force-change-password')
+        .set('Authorization', `Bearer ${staleToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ novaSenha: 'AnotherNew123@' })
+        .expect(401);
+
+      const otpLogin = await request(app)
+        .post('/auth/login')
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ email: testData.users[1].email, senha: otpRes.body.temporaryPassword })
+        .expect(200);
+      const freshToken = otpLogin.body.sessionToken;
 
       // Try to reuse the recently-used password
       const reuseRes = await request(app)

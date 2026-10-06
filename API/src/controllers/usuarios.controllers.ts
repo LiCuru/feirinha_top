@@ -69,11 +69,13 @@ export const getUsuarios = async (req: Request, res: Response): Promise<void> =>
             return undefined;
         };
 
-        const usuarios = await UserService.getAllUsers();
+        // Rota sem login: só quem tornou o perfil PÚBLICO aparece, e nunca um
+        // pedaço do e-mail (o "nome" caía no prefixo do e-mail de quem não
+        // tinha @ — um vazamento parcial de e-mail de perfis privados).
+        const usuarios = await UserService.getAllUsers(0, 50, { apenasPublicos: true });
         
-        // Map to return only safe public fields with nome instead of username_slug
         const publicUsuarios = usuarios.map(user => ({
-            nome: user.username_slug || user.email.split('@')[0], // Fallback to email prefix if no username
+            nome: user.username_slug,
             username_slug: user.username_slug,
             email_validado: user.email_validado,
             created_at: user.created_at
@@ -106,7 +108,7 @@ export const getUsuarioById = async (req: Request, res: Response): Promise<void>
     try {
         const { id } = req.params;
         
-        const usuario = await UserService.getUsuarioById(id);
+        const usuario = await UserService.getUsuarioPublicoById(id);
         
         res.status(200).json(usuario);
     } catch (error) {

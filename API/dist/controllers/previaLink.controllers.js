@@ -148,7 +148,10 @@ const CHAVE_RE = /^[A-Za-z0-9._-]{1,120}$/;
 const previaImagem = async (req, res) => {
     try {
         const tipo = String(req.params.tipo);
-        const chave = String(req.params.chave).replace(/\.jpe?g$/i, '');
+        // Minúsculas: id e @ não diferenciam caixa, mas a chave do cache sim —
+        // cada variação de maiúsculas do mesmo id furava o cache e forçava
+        // uma recomposição da imagem.
+        const chave = String(req.params.chave).replace(/\.jpe?g$/i, '').toLowerCase();
         if (!CHAVE_RE.test(chave)) {
             res.status(404).end();
             return;

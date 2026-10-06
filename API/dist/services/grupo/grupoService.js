@@ -187,14 +187,19 @@ class GrupoService {
             // só oferece grupos onde a pessoa pode gerenciar a produção.
             const producaoGerenciar = await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'producao', 'gerenciar');
             const producaoVisualizar = producaoGerenciar || await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'producao', 'visualizar');
+            // Mesma máscara do getById: CNPJ e chave Pix do grupo só para quem
+            // gerencia o perfil ou enxerga o financeiro — a listagem os
+            // entregava a qualquer integrante.
+            const podeVerFinanceiro = await grupoAuthService_1.GrupoAuthService.canManage(usuarioId, g.id)
+                || await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'financeiro', 'visualizar');
             return {
                 id: g.id,
                 username_slug: g.username_slug,
-                cnpj: g.cnpj,
+                cnpj: podeVerFinanceiro ? g.cnpj : null,
                 created_by: g.created_by,
                 created_at: g.created_at,
-                pix_key: g.pix_key,
-                pix_key_type: g.pix_key_type,
+                pix_key: podeVerFinanceiro ? g.pix_key : null,
+                pix_key_type: podeVerFinanceiro ? g.pix_key_type : null,
                 is_vendedor: g.is_vendedor,
                 nome: g.grupo_nomes[0]?.nome ?? null,
                 logo_url: g.grupo_imagens[0]?.imagem?.imagem_url ?? null,

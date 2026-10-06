@@ -11,9 +11,10 @@ const AUTH_SELECT = {
     created_by: true,
     visibility: true,
     grupo_id: true,
+    deleted_at: true,
     denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
 };
-const toAuthRow = (r) => r ? { created_by: r.created_by, visibility: r.visibility, grupo_id: r.grupo_id, denouncedCount: r.denuncias.length } : null;
+const toAuthRow = (r) => r ? { created_by: r.created_by, visibility: r.visibility, grupo_id: r.grupo_id, deleted: r.deleted_at !== null, denouncedCount: r.denuncias.length } : null;
 const RESOURCES = {
     atividade: {
         label: 'Atividade',
@@ -35,8 +36,8 @@ const RESOURCES = {
         manageError: 'Você não tem permissão para gerenciar este produto artesanal',
         viewError: 'Você não tem acesso a este produto artesanal',
         fetch: (id) => prismaClient_1.prisma.produtoArtesanal
-            .findUnique({ where: { id }, select: { created_by: true, visibility: true, grupo_id: true } })
-            .then((r) => r ? { created_by: r.created_by, visibility: r.visibility, grupo_id: r.grupo_id, denouncedCount: 0 } : null),
+            .findUnique({ where: { id }, select: { created_by: true, visibility: true, grupo_id: true, deleted_at: true } })
+            .then((r) => r ? { created_by: r.created_by, visibility: r.visibility, grupo_id: r.grupo_id, deleted: r.deleted_at !== null, denouncedCount: 0 } : null),
     },
 };
 class ResourceAuthService {
@@ -83,6 +84,11 @@ class ResourceAuthService {
             if (row.grupo_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'visualizar'))
                 return true;
         }
+        // Apagado enquanto era público: para quem não é dona/grupo/admin, sumiu.
+        // (Sem isto o link público — inclusive deslogado — seguia servindo o
+        // registro que a dona excluiu.)
+        if (row.deleted)
+            return false;
         if (row.denouncedCount > 0)
             return false; // denounced — hidden from non-owners
         if (userId && await socialGraphService_1.SocialGraphService.isBlocked(userId, row.created_by))

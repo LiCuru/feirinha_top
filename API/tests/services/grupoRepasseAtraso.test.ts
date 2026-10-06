@@ -8,6 +8,12 @@ import { CompraService } from '../../src/services/marketplace/compraService';
 import { GrupoRepasseService, ATRASO_DIAS } from '../../src/services/marketplace/grupoRepasseService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 
+// Trava de identidade (revisão de segurança 2026-10-06, BAI-16): as rotas de
+// repasse de grupo passaram a exigir documento aprovado, como o resto da lente.
+// Esta suíte testa o repasse, não a trava — ela fica desligada aqui e é coberta
+// em grupoRepasseIdentidade.test.ts.
+process.env.IDENTIDADE_EXIGIR = 'false';
+
 /**
  * Repasse ATRASADO (quinhão liberado há mais de um mês sem repasse):
  *  • porPessoa conta como PAGO só o que o favorecido CONFIRMOU (feedback de

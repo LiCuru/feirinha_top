@@ -122,19 +122,30 @@ describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
         await expect(GrupoPessoaService.atualizar(grupoId, gestoraId, outra.id, { nome: 'Sequestro' })).rejects.toThrow();
     });
 
-    it('vincular conta: abre convite quando não é membro; unicidade conta-por-grupo; desvincular preserva o nome', async () => {
+    // Revisão de segurança 2026-10-06 (SUS-1): o vínculo punha na hora o nome
+    // e a foto de QUALQUER conta como pessoa do grupo, com só o convite
+    // pendente. Agora a conta precisa ter aceitado o grupo antes.
+    it('vincular conta: quem não é membro recebe o convite e só é vinculado depois de aceitar; unicidade conta-por-grupo; desvincular preserva o nome', async () => {
         const lista = await GrupoPessoaService.listar(grupoId, gestoraId);
         const cida = lista.find((p) => p.sem_conta)!;
         // Conta já pessoa do grupo (membro) não pode ser vinculada de novo.
         await expect(GrupoPessoaService.vincular(grupoId, gestoraId, cida.id, membroId)).rejects.toThrow(/já é uma pessoa/);
+        // Conta de fora: nada é vinculado; o convite producao/visualizar é aberto.
+        await expect(GrupoPessoaService.vincular(grupoId, gestoraId, cida.id, semGrupoId)).rejects.toThrow(/ainda não faz parte do grupo/);
+        const aindaSemConta = (await GrupoPessoaService.listar(grupoId, gestoraId)).find((p) => p.id === cida.id)!;
+        expect(aindaSemConta.sem_conta).toBe(true);
+        expect(aindaSemConta.usuario_id ?? null).toBeNull();
+        const convites = await GrupoMemberService.listMyInvites(semGrupoId);
+        expect(convites.some((c) => c.grupo_id === grupoId)).toBe(true);
+        // Tentar de novo com o convite ainda pendente continua recusando (sem duplicar convite).
+        await expect(GrupoPessoaService.vincular(grupoId, gestoraId, cida.id, semGrupoId)).rejects.toThrow(/ainda não faz parte do grupo/);
+        // A pessoa aceita o grupo — aí sim o vínculo acontece.
+        await GrupoMemberService.acceptInvite(semGrupoId, grupoId);
         const vinc = await GrupoPessoaService.vincular(grupoId, gestoraId, cida.id, semGrupoId);
         expect(vinc.sem_conta).toBe(false);
         expect(vinc.usuario_id).toBe(semGrupoId);
         // Nome exibido passa a ser o da conta.
         expect(vinc.nome).toBe('Cida Sem Conta Ainda');
-        // Convite producao/visualizar pendente para a conta.
-        const convites = await GrupoMemberService.listMyInvites(semGrupoId);
-        expect(convites.some((c) => c.grupo_id === grupoId)).toBe(true);
         // Vinculada, some do roster como sem-conta.
         const roster = await GrupoMemberService.listMembers(gestoraId, grupoId);
         expect(roster.some((m) => m.sem_conta)).toBe(false);

@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
@@ -244,32 +243,56 @@ export class RepasseService {
         let e2e: string | null = input.e2e_id?.trim() || null;
         if (input.automatico) {
             if (!pixKey) throw new ValidationError('Favorecido sem chave Pix — registre o pagamento manual');
-            // idEnvio idempotente e determinístico por (compra, favorecido):
-            // reprocessar depois de uma falha parcial não paga em dobro.
-            const idEnvio = `rep${compra.id.replace(/-/g, '').slice(0, 20)}${ehProdutor ? 'p' : 'g'}${randomUUID().replace(/-/g, '').slice(0, 8)}`;
-            const envio = await EfiPixService.enviarPix({
-                idEnvio,
-                chaveFavorecido: pixKey,
-                valorReais: valor,
-                descricao: `Repasse Feirinha — pedido ${compra.id.slice(0, 8)}`,
-            });
-            e2e = envio.e2e_id;
             metodo = EfiPixService.isFake() ? 'simulado' : 'efi_envio';
         }
 
-        await prisma.repasse.create({
-            data: {
-                compra_id: compra.id,
-                usuario_id: ehProdutor ? favorecidoId : null,
-                grupo_id: ehProdutor ? null : favorecidoId,
-                valor,
-                pix_key: pixKey,
-                metodo,
-                e2e_id: e2e,
-                observacao: input.observacao ?? null,
-                pago_por: adminId,
-            },
-        });
+        // A LINHA vem antes do dinheiro. A UNIQUE de `repasse` (compra,
+        // favorecido, papel) é a trava de concorrência: dois cliques (ou duas
+        // abas) disputam o INSERT e só um segue para o envio. Antes o Pix saía
+        // primeiro e a linha depois — os dois pedidos passavam pelo
+        // "já existe?" e mandavam dois Pix.
+        let linha: { id: string };
+        try {
+            linha = await prisma.repasse.create({
+                data: {
+                    compra_id: compra.id,
+                    usuario_id: ehProdutor ? favorecidoId : null,
+                    grupo_id: ehProdutor ? null : favorecidoId,
+                    valor,
+                    pix_key: pixKey,
+                    metodo,
+                    e2e_id: input.automatico ? null : e2e,
+                    observacao: input.observacao ?? null,
+                    pago_por: adminId,
+                },
+                select: { id: true },
+            });
+        } catch (e: any) {
+            if (e?.code === 'P2002') throw new ValidationError('Repasse já registrado para este favorecido');
+            throw e;
+        }
+
+        if (input.automatico) {
+            // idEnvio DETERMINÍSTICO por (compra, favorecido): é a chave de
+            // idempotência do lado da Efí — repetir o envio do mesmo repasse
+            // não gera um segundo Pix. (Tinha um sufixo aleatório, que anulava
+            // exatamente isso.)
+            const idEnvio = `rep${compra.id.replace(/-/g, '').slice(0, 20)}${ehProdutor ? 'p' : 'g'}${favorecidoId.replace(/-/g, '').slice(0, 8)}`;
+            try {
+                const envio = await EfiPixService.enviarPix({
+                    idEnvio,
+                    chaveFavorecido: pixKey!,
+                    valorReais: valor,
+                    descricao: `Repasse Feirinha — pedido ${compra.id.slice(0, 8)}`,
+                });
+                e2e = envio.e2e_id;
+                await prisma.repasse.update({ where: { id: linha.id }, data: { e2e_id: e2e } });
+            } catch (e) {
+                // O envio falhou: a reserva sai para o repasse poder ser refeito.
+                await prisma.repasse.delete({ where: { id: linha.id } }).catch(() => { /* fica para conferência manual */ });
+                throw e;
+            }
+        }
         return { ok: true, metodo, e2e_id: e2e, valor };
     }
 }

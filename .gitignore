@@ -32,3 +32,17 @@ client-wg0.conf
 # counts are worth keeping next to the schema.
 API/banco_de_dados/backup/rebuild-*/data.sql
 API/banco_de_dados/backup/rebuild-*/restore.sql
+# Logs e saídas de teste: já carregaram dump de process.env (segredos reais de
+# staging) e tokens de sessão. Nunca voltam para o git — ver
+# docs/CORRECOES_SEGURANCA_2026-10-06.md (URG-2).
+api-logs.txt
+logs.txt
+/test.txt
+*.log
+API/test*.txt
+API/test-*.txt
+# Variáveis de ambiente locais (DATABASE_URL etc.). Os modelos exemplo.env.*
+# continuam versionados.
+API/.env
+API/.env.*
+!API/.env.example

@@ -21,101 +21,36 @@ describe('User Management Endpoints', () => {
     await TestSetup.clearDatabase();
   });
 
+  // Revisão de segurança 2026-10-06 (MED-20): POST /usuarios criava conta sem
+  // limitador por IP, sem verificação de e-mail e sem aceite dos termos, e só
+  // não estava aberta em produção porque um limitador "por usuária" respondia
+  // 401 (nos testes, com limitadores desligados, ela respondia 201). A rota
+  // foi removida; contas nascem por POST /register (auth.test.ts).
   describe('POST /usuarios', () => {
-    it('should create a new user successfully', async () => {
-      const userData = {
-        nome: 'Admin Created User',
-        email: 'admin@example.com',
-        senha: 'AdminPass123@'
-      };
-
+    it('no longer exists', async () => {
       const response = await request(app)
         .post('/usuarios')
-        .send(userData)
-        .expect(201);
-
-      expect(response.body).toHaveProperty('message', 'Usuario criado com sucesso');
-      expect(response.body).toHaveProperty('usuario');
-      expect(response.body.usuario).toHaveProperty('id');
-      expect(response.body.usuario.nome).toBe('admin-created-user'); // Expect slugified version
-      expect(response.body.usuario.email).toBe(userData.email);
-      expect(response.body.usuario).not.toHaveProperty('senha');
-    });
-
-    it('should reject user creation with invalid data', async () => {
-      const userData = {
-        nome: 'A', // Too short
-        email: 'invalid-email',
-        senha: 'weak'
-      };
-
-      const response = await request(app)
-        .post('/usuarios')
-        .send(userData)
-        .expect(400);
-
-      expect(response.body).toHaveProperty('error');
-      expect(response.body).toHaveProperty('details');
-    });
-
-    it('should reject user creation with duplicate email', async () => {
-      const userData = {
-        nome: 'Duplicate User',
-        email: testData.users[0].email, // Already exists
-        senha: 'ValidPass123@'
-      };
-
-      const response = await request(app)
-        .post('/usuarios')
-        .send(userData)
-        .expect(409);
-
-      expect(response.body).toHaveProperty('error', 'Email já está em uso.');
-    });
-
-    it('should reject user creation with missing fields', async () => {
-      const userData = {
-        nome: 'Test User'
-        // Missing email and senha
-      };
-
-      const response = await request(app)
-        .post('/usuarios')
-        .send(userData)
-        .expect(400);
-
-      expect(response.body).toHaveProperty('error');
-    });
-
-    it('should create user with website field', async () => {
-      const userData = {
-        nome: 'User With Website',
-        email: 'website@example.com',
-        senha: 'ValidPass123@',
-        website: 'https://example.com',
-      };
-
-      const response = await request(app)
-        .post('/usuarios')
-        .send(userData);
-      
-      expect(response.status).toBe(201);
-      expect(response.body).toHaveProperty('message', 'Usuario criado com sucesso');
-      expect(response.body).toHaveProperty('usuario');
-      expect(response.body.usuario.nome).toBe('user-with-website'); // Expect slugified version
-      expect(response.body.usuario.email).toBe(userData.email);
-      expect(response.body.usuario).not.toHaveProperty('senha');
+        .send({ nome: 'Admin Created User', email: 'admincreated@example.com', senha: 'AdminPass123@' })
+        .expect(404);
+      expect(response.body).not.toHaveProperty('usuario');
+      expect(await prisma.usuario.count({ where: { email: 'admincreated@example.com' } })).toBe(0);
     });
   });
 
   describe('GET /usuarios', () => {
-    it('should return all users without passwords', async () => {
+    it('should return only PUBLIC profiles, without passwords or e-mail', async () => {
+      // Rota sem login: só aparece quem tornou o perfil público.
+      await prisma.usuario.update({ where: { id: testData.users[0].id }, data: { perfil_publico: true } });
+
       const response = await request(app)
         .get('/usuarios')
         .expect(200);
 
       expect(Array.isArray(response.body)).toBe(true);
-        expect(response.body.length).toBeGreaterThan(0);
+      const slugs = response.body.map((u: any) => u.username_slug);
+      expect(slugs).toContain('test-user');
+      // O outro usuário de teste segue privado: não é listado.
+      expect(slugs).not.toContain('test-user-2');
 
       // Check that no user has password or id field
       response.body.forEach((user: any) => {
@@ -155,11 +90,18 @@ describe('User Management Endpoints', () => {
         .get(`/usuarios/${userId}`)
         .expect(200);
 
-      expect(response.body).toHaveProperty('id', userId);
-      expect(response.body).toHaveProperty('nome', testData.users[0].nome);
+      // Perfil PRIVADO (o padrão): só o id e o @ saem — nome fica para dentro.
+      expect(response.body).toEqual({ id: userId, username_slug: 'test-user', perfil_publico: false });
+
+      // Perfil público: o nome aparece; e-mail e senha, nunca.
+      await prisma.usuario.update({ where: { id: userId }, data: { perfil_publico: true } });
+      const publico = await request(app).get(`/usuarios/${userId}`).expect(200);
+      expect(publico.body).toHaveProperty('id', userId);
+      expect(publico.body).toHaveProperty('nome', testData.users[0].nome);
       // Rota pública: e-mail é dado pessoal e não sai (A1 do scan de segurança).
-      expect(response.body).not.toHaveProperty('email');
-      expect(response.body).not.toHaveProperty('senha');
+      expect(publico.body).not.toHaveProperty('email');
+      expect(publico.body).not.toHaveProperty('senha');
+      expect(publico.body).not.toHaveProperty('deleted_at');
     });
 
     it('should return 404 for non-existent user', async () => {

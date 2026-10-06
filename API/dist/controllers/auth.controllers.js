@@ -54,6 +54,8 @@ const activityLogService_1 = require("../services/security/activityLogService");
 const termsService_1 = require("../services/user/termsService");
 const getClientIP_1 = require("../utils/getClientIP");
 const twoFactorHistoryService_1 = require("../services/auth/twoFactorHistoryService");
+const twoFactorPendingService_1 = require("../services/auth/twoFactorPendingService");
+const crypto_1 = __importDefault(require("crypto"));
 const activityLogger_1 = require("../middleware/activityLogger");
 // Import 2FA libraries
 const speakeasy_1 = __importDefault(require("speakeasy"));
@@ -195,8 +197,20 @@ const register = async (req, res) => {
             return;
         }
         const user = await userService_1.UserService.createUser({ email, senha });
-        // Generate verification token and send email
-        await enviarVerificacao(user.id, user.email);
+        const senhaId = user.senha_id;
+        // Generate verification token (amarrado à senha deste cadastro) and send email
+        await enviarVerificacao(user.id, user.email, senhaId ?? null);
+        // Marca o navegador que fez o cadastro: abrir o link de verificação
+        // aqui mesmo não pede a senha de novo (ver UserService.confirmarEmail).
+        if (senhaId) {
+            res.cookie('cadastro', (0, emailVerificationService_1.marcaDoCadastro)(senhaId), {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging',
+                sameSite: 'strict',
+                maxAge: 24 * 60 * 60 * 1000,
+                path: '/',
+            });
+        }
         res.status(201).json({
             message: user.recadastro
                 ? 'Esse e-mail já tinha um cadastro sem verificação. Enviamos um link novo — confira a caixa de entrada (e o spam).'
@@ -209,9 +223,13 @@ const register = async (req, res) => {
 };
 exports.register = register;
 /** Gera o token (24 h) e manda o e-mail de verificação. */
-async function enviarVerificacao(userId, email) {
-    const token = (0, emailVerificationService_1.createEmailVerifyToken)(userId);
-    const frontendBase = (process.env.FRONTEND_BASE_URL || 'https://esquerdacompra.com').replace(/\/+$/, '');
+async function enviarVerificacao(userId, email, senhaId) {
+    const token = (0, emailVerificationService_1.createEmailVerifyToken)(userId, 60 * 60 * 24, senhaId);
+    // Sem padrão: um domínio "de reserva" mandaria o token de verificação
+    // para um site que pode nem ser nosso.
+    const frontendBase = (process.env.FRONTEND_BASE_URL || '').trim().replace(/\/+$/, '');
+    if (!frontendBase)
+        throw new Error('FRONTEND_BASE_URL não está configurado');
     const verifyUrl = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
     await (0, emailService_1.sendVerificationEmail)(email, verifyUrl);
 }
@@ -239,7 +257,7 @@ const resendVerification = async (req, res) => {
         const user = await userService_1.UserService.findUnverifiedByEmail(email);
         if (user) {
             ultimoReenvio.set(email, agora);
-            await enviarVerificacao(user.id, user.email);
+            await enviarVerificacao(user.id, user.email, await userService_1.UserService.senhaAtualId(user.id));
             console.log(`[Auth] Verificação de e-mail reenviada: ${user.id}`);
         }
         res.status(200).json(resposta);
@@ -249,6 +267,23 @@ const resendVerification = async (req, res) => {
     }
 };
 exports.resendVerification = resendVerification;
+/** Troca de senha: encerra as demais sessões da conta, preservando a atual. */
+async function encerrarOutrasSessoes(userId, sessaoAtualId) {
+    await sessionServiceSecure_1.SecureSessionService.revokeAllUserSessions(userId, userId, sessaoAtualId);
+    await (0, passwordResetService_1.revokeAllUserPasswordResetTokens)(userId, userId);
+}
+/**
+ * Código de backup do 2FA: 8 caracteres de [A-Z0-9] sorteados com o gerador
+ * criptográfico do sistema (crypto.randomInt). Math.random não serve para
+ * segredo — a sequência é reconstituível a partir de saídas observadas.
+ */
+const ALFABETO_BACKUP = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+function gerarCodigoDeBackup() {
+    let code = '';
+    for (let i = 0; i < 8; i++)
+        code += ALFABETO_BACKUP[crypto_1.default.randomInt(ALFABETO_BACKUP.length)];
+    return code;
+}
 /** Device info do login: body.deviceInfo, senão o header x-device-info, senão só o UA. */
 function deviceInfoDoLogin(req) {
     // Extract device info — prefer body.deviceInfo, then x-device-info header, then UA-only fallback.
@@ -284,6 +319,9 @@ async function responderLogin(req, res, result, email, deviceInfo) {
             requiresTwoFactor: true,
             email: result.email,
             twoFactorMethods: result.twoFactorMethods ?? ['mobile'],
+            // Devolvido a /auth/2fa/verify-login e /auth/2fa/request-email-otp:
+            // é o que prova que a senha desta conta foi conferida.
+            twoFactorToken: result.twoFactorToken,
         });
         return;
     }
@@ -343,12 +381,6 @@ async function responderLogin(req, res, result, email, deviceInfo) {
 const login = async (req, res) => {
     try {
         const { email, senha, captchaToken } = req.body;
-        // Debug logging
-        console.log('🔵 [LOGIN] Request received');
-        console.log('🔵 [LOGIN] email:', email ? 'SET' : 'MISSING');
-        console.log('🔵 [LOGIN] senha:', senha ? 'SET' : 'MISSING');
-        console.log('🔵 [LOGIN] captchaToken:', captchaToken ? `SET (${captchaToken.substring(0, 20)}...)` : 'MISSING/NULL');
-        console.log('🔵 [LOGIN] req.body keys:', Object.keys(req.body));
         if (!email || !senha) {
             res.status(400).json({
                 error: 'Dados obrigatórios ausentes',
@@ -489,11 +521,16 @@ const getUserProfile = async (req, res) => {
 exports.getUserProfile = getUserProfile;
 /**
  * Verify email with token
- * GET /auth/verify-email
+ * POST /auth/verify-email { token, senha? }   (GET ?token= ainda aceito)
+ *
+ * Além do link, a confirmação exige prova da senha DAQUELE cadastro: o cookie
+ * do navegador que cadastrou, ou a senha no corpo. Sem a prova a resposta é
+ * 401 com code SENHA_NECESSARIA e a tela pede a senha.
  */
 const verifyEmail = async (req, res) => {
     try {
-        const token = String(req.query.token || '');
+        const token = String(req.body?.token || req.query.token || '');
+        const senha = typeof req.body?.senha === 'string' && req.body.senha ? req.body.senha : null;
         if (!token) {
             res.status(400).json({ error: 'Token é obrigatório' });
             return;
@@ -506,7 +543,11 @@ const verifyEmail = async (req, res) => {
             });
             return;
         }
-        const userResponse = await userService_1.UserService.verifyEmail(result.userId);
+        const userResponse = await userService_1.UserService.confirmarEmail(result.userId, result.senhaId ?? null, {
+            senha,
+            mesmoNavegador: (senhaId) => (0, emailVerificationService_1.marcaDoCadastroConfere)(req.cookies?.cadastro, senhaId),
+        });
+        res.clearCookie('cadastro', { path: '/' });
         res.status(200).json({
             message: 'Email verificado com sucesso',
             user: userResponse
@@ -543,6 +584,7 @@ const forceChangePassword = async (req, res) => {
             return;
         }
         await passwordService_1.PasswordService.createPassword(String(req.user.id), novaSenha);
+        await encerrarOutrasSessoes(String(req.user.id), req.sessionId);
         res.status(200).json({ message: 'Senha alterada com sucesso' });
     }
     catch (error) {
@@ -569,6 +611,9 @@ const changePassword = async (req, res) => {
             return;
         }
         const result = await passwordService_1.PasswordService.changePassword(String(req.user.id), { senhaAtual, novaSenha });
+        // Quem trocou a senha porque desconfia de invasão espera que o invasor
+        // caia: as outras sessões morrem; a que fez a troca continua.
+        await encerrarOutrasSessoes(String(req.user.id), req.sessionId);
         res.status(200).json(result);
     }
     catch (error) {
@@ -607,14 +652,24 @@ const resetPassword = async (req, res) => {
             res.status(400).json({ error: 'Token e nova senha são obrigatórios' });
             return;
         }
-        // Verify and consume token (marks as used to prevent reuse)
-        const { valid, userId, reason } = await (0, passwordResetService_1.verifyAndConsumeToken)(token);
-        if (!valid || !userId) {
+        // Confere o token SEM consumir: uma senha recusada (repetida) não pode
+        // queimar o link. O consumo — atômico, uso único — acontece dentro do
+        // resetPassword, depois das validações e antes de gravar a senha.
+        const { valid, userId, tokenId, reason } = await (0, passwordResetService_1.verifyPasswordResetToken)(token);
+        if (!valid || !userId || !tokenId) {
             res.status(400).json({ error: `Token inválido: ${reason || 'desconhecido'}` });
             return;
         }
         const deviceInfo = getDeviceInfoFromRequest(req);
-        await passwordService_1.PasswordService.resetPassword(userId, novaSenha, undefined, deviceInfo);
+        await passwordService_1.PasswordService.resetPassword(userId, novaSenha, undefined, deviceInfo, async () => {
+            if (!(await (0, passwordResetService_1.consumeToken)(tokenId)))
+                throw new errorHandler_1.ValidationError('Token inválido: já utilizado');
+        });
+        // Redefinir a senha é o gesto de quem perdeu o controle da conta:
+        // toda sessão aberta cai (inclusive a de um invasor) e os outros links
+        // de reset pendentes deixam de valer.
+        await sessionServiceSecure_1.SecureSessionService.revokeAllUserSessions(userId, userId);
+        await (0, passwordResetService_1.revokeAllUserPasswordResetTokens)(userId, userId);
         res.status(200).json({ message: 'Senha redefinida com sucesso' });
     }
     catch (error) {
@@ -726,8 +781,7 @@ const setup2FA = async (req, res) => {
         // Generate backup codes (10 codes)
         const backupCodes = [];
         for (let i = 0; i < 10; i++) {
-            const code = Math.random().toString(36).substring(2, 10).toUpperCase();
-            backupCodes.push(code);
+            backupCodes.push(gerarCodigoDeBackup());
         }
         // Hash backup codes before storing
         const hashedCodes = await Promise.all(backupCodes.map(code => bcrypt_1.default.hash(code, 10)));
@@ -830,26 +884,55 @@ const verifySetup2FA = async (req, res) => {
 };
 exports.verifySetup2FA = verifySetup2FA;
 /**
+ * Resolve a conta de uma requisição da 2ª etapa do login a partir do token de
+ * etapa pendente (emitido quando a senha/provedor conferiu). É a ÚNICA forma
+ * de dizer "de quem é este código": o e-mail no corpo não é aceito, porque
+ * qualquer pessoa sabe o e-mail de outra.
+ */
+async function contaDaEtapaPendente(req) {
+    const pendente = twoFactorPendingService_1.TwoFactorPendingService.verificar(req.body?.twoFactorToken);
+    if (!pendente.valid || !pendente.userId)
+        return null;
+    const user = await prismaClient_1.prisma.usuario.findUnique({
+        where: { id: pendente.userId },
+        select: {
+            id: true,
+            email: true,
+            username_slug: true,
+            banned: true,
+            deleted_at: true,
+            two_factor_secret: true,
+            two_factor_backup_codes: true,
+            two_factor_used_backup_codes: true,
+        },
+    });
+    if (!user || user.banned || user.deleted_at)
+        return null;
+    const [mobileEnabled, mobileRequired, emailEnabled] = await Promise.all([
+        (0, twoFactorHistoryService_1.getMobileEnabled)(user.id),
+        (0, twoFactorHistoryService_1.getMobileRequired)(user.id),
+        (0, twoFactorHistoryService_1.getEmailTwoFactorEnabled)(user.id),
+    ]);
+    const metodos = (0, twoFactorHistoryService_1.metodosDeSegundoFator)({ mobileEnabled, mobileRequired, emailEnabled });
+    return { user, metodos, nonce: pendente.nonce, exp: pendente.exp };
+}
+const ETAPA_PENDENTE_INVALIDA = 'Sessão de verificação expirada. Faça login novamente.';
+/**
  * Request a one-time 2FA code sent to the user's email.
- * POST /auth/2fa/request-email-otp
- * Public — caller must supply the login email to identify the account.
+ * POST /auth/2fa/request-email-otp { twoFactorToken }
+ * Só para quem acabou de passar pela senha (token de etapa pendente) e tem o
+ * 2FA por e-mail como método aceito para a conta.
  */
 const requestEmailOtp = async (req, res) => {
     try {
-        const { email } = req.body;
-        if (!email) {
-            res.status(400).json({ error: 'Email é obrigatório' });
+        const conta = await contaDaEtapaPendente(req);
+        if (!conta) {
+            res.status(401).json({ error: ETAPA_PENDENTE_INVALIDA, code: 'TWO_FACTOR_STEP_EXPIRED' });
             return;
         }
-        const normalizedEmail = String(email).trim().toLowerCase();
-        const user = await prismaClient_1.prisma.usuario.findUnique({
-            where: { email: normalizedEmail },
-            select: { id: true, email: true },
-        });
-        const twoFactorEnabled = user ? await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(user.id) : false;
-        if (!user || !twoFactorEnabled) {
-            // Return 200 regardless to avoid user enumeration
-            res.status(200).json({ message: 'Se o email estiver cadastrado com 2FA ativo, um código foi enviado.' });
+        const { user, metodos } = conta;
+        if (!metodos.includes('email')) {
+            res.status(400).json({ error: 'O código por e-mail não está disponível para esta conta.' });
             return;
         }
         // Invalidate any existing unused OTPs for this user
@@ -857,15 +940,15 @@ const requestEmailOtp = async (req, res) => {
             where: { usuario_id: user.id, used_at: null },
             data: { used_at: new Date() },
         });
-        // Generate a 6-digit code
-        const code = String(Math.floor(100000 + Math.random() * 900000));
+        // Generate a 6-digit code (CSPRNG — never Math.random for a secret)
+        const code = String(crypto_1.default.randomInt(100000, 1000000));
         const codeHash = await bcrypt_1.default.hash(code, 10);
         const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
         await prismaClient_1.prisma.twoFactorEmailOtp.create({
             data: { usuario_id: user.id, code_hash: codeHash, expires_at: expiresAt },
         });
         await (0, emailService_1.sendTwoFactorOtpEmail)(user.email, code);
-        res.status(200).json({ message: 'Se o email estiver cadastrado com 2FA ativo, um código foi enviado.' });
+        res.status(200).json({ message: 'Código enviado para o seu e-mail.' });
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);
@@ -874,28 +957,28 @@ const requestEmailOtp = async (req, res) => {
 exports.requestEmailOtp = requestEmailOtp;
 const verifyLogin2FA = async (req, res) => {
     try {
-        const { email, token, method: requestedMethod } = req.body;
-        if (!email || !token) {
-            res.status(400).json({ error: 'Email e token são obrigatórios' });
+        const { method: requestedMethod } = req.body;
+        const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+        if (!token || token.length > 64) {
+            res.status(400).json({ error: 'Código é obrigatório' });
             return;
         }
-        const normalizedEmail = String(email).trim().toLowerCase();
+        // A conta vem do token de etapa pendente, nunca do e-mail no corpo:
+        // sem ele, esta rota aceitava { email, código } de quem nunca conferiu
+        // a senha.
+        const conta = await contaDaEtapaPendente(req);
+        if (!conta || conta.metodos.length === 0) {
+            res.status(401).json({ error: ETAPA_PENDENTE_INVALIDA, code: 'TWO_FACTOR_STEP_EXPIRED' });
+            return;
+        }
+        const { user, metodos } = conta;
+        const normalizedEmail = user.email;
         // Get device detail for audit trail
         const { deviceDetailId, deviceInfo } = await getDeviceDetailFromRequest(req);
-        const user = await prismaClient_1.prisma.usuario.findUnique({
-            where: { email: normalizedEmail },
-            select: {
-                id: true,
-                email: true,
-                username_slug: true,
-                two_factor_secret: true,
-                two_factor_backup_codes: true,
-                two_factor_used_backup_codes: true,
-            }
-        });
-        const twoFactorEnabled = user ? await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(user.id) : false;
-        if (!user || !twoFactorEnabled) {
-            res.status(401).json({ error: 'Credenciais inválidas para 2FA' });
+        // Um método que a conta não aceita não é tentado (e-mail para quem só
+        // tem o aplicativo, ou para quem o aplicativo é obrigatório).
+        if (requestedMethod === 'email' ? !metodos.includes('email') : !metodos.includes('mobile')) {
+            res.status(400).json({ error: 'Este método de verificação não está disponível para esta conta.' });
             return;
         }
         // Per-account throttling: a locked account cannot complete 2FA login.
@@ -1046,6 +1129,8 @@ const verifyLogin2FA = async (req, res) => {
             res.status(400).json({ error: 'Informações de dispositivo são obrigatórias' });
             return;
         }
+        // 2FA concluído: este token de etapa pendente não abre outra sessão.
+        twoFactorPendingService_1.TwoFactorPendingService.consumir(conta.nonce, conta.exp);
         // Create session with full audit trail (login attempt + 2FA attempt)
         const { sessionToken } = await sessionServiceSecure_1.SecureSessionService.createSession(user.id, deviceInfo, {
             loginAttemptId: loginAttempt.id,
@@ -1189,8 +1274,7 @@ const regenerateBackupCodes = async (req, res) => {
         // Generate new backup codes
         const backupCodes = [];
         for (let i = 0; i < 10; i++) {
-            const code = Math.random().toString(36).substring(2, 10).toUpperCase();
-            backupCodes.push(code);
+            backupCodes.push(gerarCodigoDeBackup());
         }
         // Hash backup codes
         const hashedCodes = await Promise.all(backupCodes.map(code => bcrypt_1.default.hash(code, 10)));

@@ -126,6 +126,19 @@ export async function setMobileRequired(
     }
 }
 
+/**
+ * Métodos de 2º fator que o login OFERECE e ACEITA para uma conta. O código
+ * por e-mail só vale para quem o ativou e não está sob a exigência do
+ * aplicativo (`mobileRequired`): do contrário o 2FA do app — obrigatório para
+ * contas administrativas — seria rebaixado a "quem lê o e-mail entra".
+ */
+export function metodosDeSegundoFator(f: { mobileEnabled: boolean; mobileRequired: boolean; emailEnabled: boolean }): ('mobile' | 'email')[] {
+    const metodos: ('mobile' | 'email')[] = [];
+    if (f.mobileEnabled) metodos.push('mobile');
+    if (f.emailEnabled && !f.mobileRequired) metodos.push('email');
+    return metodos;
+}
+
 // ── Email OTP ─────────────────────────────────────────────────────────────────
 
 export async function getEmailTwoFactorEnabled(usuarioId: string): Promise<boolean> {

@@ -217,6 +217,15 @@ export class SpacesService {
     }
 
     /**
+     * Apaga um objeto do bucket PRIVADO (key nua). Usado para descartar um
+     * upload privado cujo vínculo foi recusado — nunca para apagar evidência.
+     */
+    static async deletePrivateFile(key: string): Promise<void> {
+        if (!this.isConfigured()) return;
+        await s3Client.send(new DeleteObjectCommand({ Bucket: spacesPrivateBucket, Key: key }));
+    }
+
+    /**
      * Check if a file exists in Spaces
      */
     static async fileExists(key: string): Promise<boolean> {

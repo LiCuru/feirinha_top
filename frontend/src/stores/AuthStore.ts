@@ -102,6 +102,9 @@ export const useAuthStore = defineStore('auth', () => {
   const pendingHasFinanceiroAccess = ref(false)
   // Holds the email while 2FA verification is pending
   const pendingTwoFactorEmail = ref<string | null>(null)
+  // Prova de que a senha (ou o Google) conferiu: o servidor a emite na 1ª etapa
+  // do login e só aceita o código do 2FA de quem a devolve. Só em memória.
+  const pendingTwoFactorToken = ref<string | null>(null)
   // Available 2FA methods returned by the login endpoint
   const pendingTwoFactorMethods = ref<('mobile' | 'email')[]>([])
 
@@ -150,7 +153,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.autenticar] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; consentStatus?: ConsentStatus } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -167,6 +170,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       if (response.ok && data.requiresTwoFactor) {
         pendingTwoFactorEmail.value = data.email ?? null;
+        pendingTwoFactorToken.value = data.twoFactorToken ?? null;
         pendingTwoFactorMethods.value = data.twoFactorMethods ?? ['mobile'];
         return { success: true, requiresTwoFactor: true };
       }
@@ -264,6 +268,9 @@ export const useAuthStore = defineStore('auth', () => {
         headers: {
           'Content-Type': 'application/json',
         },
+        // O cadastro deixa um cookie httpOnly que marca ESTE navegador: abrir
+        // aqui o link de verificação não pede a senha de novo (VerifyEmail.vue).
+        credentials: 'include',
         body: JSON.stringify({ email, senha }),
       });
 
@@ -362,6 +369,11 @@ export const useAuthStore = defineStore('auth', () => {
       // formulário…) é da PESSOA que saiu — outro login no mesmo navegador não
       // pode abrir nas "Entregas pendentes" de quem deslogou.
       try { sessionStorage.clear(); } catch { /* storage indisponível */ }
+      // Comprovante de Pix compartilhado para o app e ainda não anexado fica
+      // no Cache API (public/sw.js). É documento bancário de quem saiu: num
+      // celular compartilhado, o próximo login o veria em
+      // /comprovante-compartilhado.
+      try { if ('caches' in window) void caches.delete('comprovante-compartilhado'); } catch { /* sem Cache API */ }
       resetUser();
       isLoading.value = false;
     }
@@ -574,21 +586,25 @@ export const useAuthStore = defineStore('auth', () => {
   };
 
   const requestEmailOtp = async (): Promise<{ ok: boolean; error?: string }> => {
-    const email = pendingTwoFactorEmail.value;
-    if (!email) return { ok: false, error: 'Sessão expirada' };
+    const twoFactorToken = pendingTwoFactorToken.value;
+    if (!twoFactorToken) return { ok: false, error: 'Sessão expirada' };
     try {
       const res = await fetch(`${apiBase}/auth/2fa/request-email-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ twoFactorToken }),
       });
-      return { ok: res.ok };
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: false, error: data?.error ?? 'Não foi possível enviar o código' };
+      }
+      return { ok: true };
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
   const verify2FA = async (token: string, method: 'mobile' | 'email' = 'mobile'): Promise<LoginResponse> => {
-    const email = pendingTwoFactorEmail.value;
-    if (!email) return { success: false, error: 'Sessão de 2FA expirada, faça login novamente' };
+    const twoFactorToken = pendingTwoFactorToken.value;
+    if (!twoFactorToken) return { success: false, error: 'Sessão de 2FA expirada, faça login novamente' };
     isLoading.value = true;
     error.value = null;
     try {
@@ -606,7 +622,7 @@ export const useAuthStore = defineStore('auth', () => {
             fingerprint_hash:   deviceInfo.fingerprint_hash,
           }),
         },
-        body: JSON.stringify({ email, token, method }),
+        body: JSON.stringify({ twoFactorToken, token, method }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -614,6 +630,7 @@ export const useAuthStore = defineStore('auth', () => {
         return { success: false, error: error.value as string };
       }
       pendingTwoFactorEmail.value = null;
+      pendingTwoFactorToken.value = null;
       // Hold in pending state — Login.vue will commit after the trust prompt
       pendingSessionToken.value = data.sessionToken;
       pendingUser.value  = (data.user as User) ?? null;

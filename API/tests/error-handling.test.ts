@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 process.env.ENABLE_RATE_LIMIT = 'true';
 const { app } = require('./test-app');
 import { TestSetup } from './setup';
+import { prisma } from '../src/prismaClient';
 
 // Test device info for authenticated requests — must match TestSetup.TEST_DEVICE
 // so that session fingerprint validation passes.
@@ -22,6 +23,15 @@ async function getAuthHeaderForUser(userId: string) {
   const token = await TestSetup.createTestSession(userId);
   return { Authorization: `Bearer ${token}` };
 }
+
+// O limitador de cadastro é POR IP e o bloco "Rate Limiting" acima o esgota de
+// propósito. Os casos abaixo testam validação, não o limitador: cada requisição
+// chega com um IP próprio. (Nos testes a conexão vem de 127.0.0.1, que é um
+// proxy confiável para o Express — por isso o X-Forwarded-For vale aqui; de
+// uma origem não confiável ele é ignorado. Ver utils/getClientIP.ts.)
+let _ip = 0;
+const ipProprio = () => `198.51.100.${(_ip++ % 250) + 1}`;
+
 
 describe('Error Handling and Edge Cases', () => {
   let testData: any;
@@ -116,55 +126,63 @@ describe('Error Handling and Edge Cases', () => {
     }, 15000);
   });
 
+  // Estes casos usavam POST /usuarios, removida na revisão de segurança de
+  // 2026-10-06 (MED-20: criava conta sem verificação de e-mail e só não estava
+  // aberta porque um limitador respondia 401). A porta pública de criação de
+  // conta é POST /register, e é nela que as bordas de validação são testadas.
   describe('Input Validation Edge Cases', () => {
     it('should handle extremely long input strings', async () => {
       const longString = 'a'.repeat(1000); // 1000 characters
 
       const response = await request(app)
-        .post('/usuarios')
+        .post('/register')
+        .set('X-Forwarded-For', ipProprio())
         .send({
-          nome: longString,
-          email: 'test@example.com',
-          senha: 'ValidPass123@'
+          email: 'test-long@example.com',
+          senha: `Aa1@${longString}`
         });
 
-      // Should reject with 400 (validation) or 401 (other middleware)
-      expect([400, 401]).toContain(response.status);
+      expect(response.status).toBe(400);
       expect(response.body).toHaveProperty('error');
     });
 
-    it('should handle special characters in names', async () => {
-      const specialCharName = "José-María O'Connor";
-
+    it('should handle special characters in the e-mail', async () => {
       const response = await request(app)
-        .post('/usuarios')
+        .post('/register')
+        .set('X-Forwarded-For', ipProprio())
         .send({
-          nome: specialCharName,
-          email: 'special@example.com',
+          email: "jose.o'connor+feira@example.com",
           senha: 'SpecialPass123@'
         });
 
-      // Should succeed or fail gracefully
-      expect([200, 201, 400, 401]).toContain(response.status);
-      if (response.status === 201) {
-        expect(response.body.usuario.nome).toBe(specialCharName);
-      }
+      // Should succeed or fail gracefully — never a 500.
+      expect([201, 400]).toContain(response.status);
     });
 
-    it('should reject names with invalid characters', async () => {
-      const invalidName = "User<script>alert('xss')</script>";
-
+    it('should never store markup carried in an e-mail', async () => {
       const response = await request(app)
-        .post('/usuarios')
+        .post('/register')
+        .set('X-Forwarded-For', ipProprio())
         .send({
-          nome: invalidName,
-          email: 'xss@example.com',
+          email: "user<script>alert('xss')</script>@example.com",
           senha: 'ValidPass123@'
         });
 
-      // Should reject with 400 or 401
-      expect([400, 401]).toContain(response.status);
-      expect(response.body).toHaveProperty('error');
+      // sanitizeBody strips the tags before validation, so the request is either
+      // refused or registers the cleaned address — what matters is that no
+      // markup reaches the table.
+      expect([201, 400]).toContain(response.status);
+      expect(await prisma.usuario.count({ where: { email: { contains: '<' } } })).toBe(0);
+      expect(await prisma.usuario.count({ where: { email: { contains: 'script' } } })).toBe(0);
+    });
+
+    it('the old unauthenticated account-creation route is gone', async () => {
+      const response = await request(app)
+        .post('/usuarios')
+        .send({ nome: 'Qualquer', email: 'sem-verificacao@example.com', senha: 'ValidPass123@' });
+
+      expect(response.status).toBe(404);
+      expect(await prisma.usuario.count({ where: { email: 'sem-verificacao@example.com' } })).toBe(0);
     });
 
     // Note: Product price tests removed - posts feature being redone
@@ -173,7 +191,8 @@ describe('Error Handling and Edge Cases', () => {
   describe('Content-Type Handling', () => {
     it('should reject requests with invalid Content-Type', async () => {
       const response = await request(app)
-        .post('/usuarios')
+        .post('/register')
+        .set('X-Forwarded-For', ipProprio())
         .set('Content-Type', 'text/plain')
         .send('invalid data');
 
@@ -184,15 +203,15 @@ describe('Error Handling and Edge Cases', () => {
 
     it('should handle missing Content-Type header', async () => {
       const response = await request(app)
-        .post('/usuarios')
+        .post('/register')
+        .set('X-Forwarded-For', ipProprio())
         .send({
-          nome: 'Test User',
           email: 'content-type-test@example.com',
           senha: 'TestPass123@'
         });
 
       // Should handle gracefully
-      expect([200, 201, 400, 401]).toContain(response.status);
+      expect([201, 400]).toContain(response.status);
     });
   });
 
@@ -200,31 +219,26 @@ describe('Error Handling and Edge Cases', () => {
   it('should handle database constraint violations gracefully', async () => {
       // First create a user
       const firstUser = {
-        nome: 'First User',
         email: 'duplicate@example.com',
         senha: 'TestPass123@'
       };
 
       const firstResponse = await request(app)
-        .post('/usuarios')
+        .post('/register')
+        .set('X-Forwarded-For', ipProprio())
         .send(firstUser);
-      
-      // First one should succeed or fail for other reasons
-      expect([200, 201, 400, 401]).toContain(firstResponse.status);
+      expect(firstResponse.status).toBe(201);
 
-      // Try to create a user with duplicate email
-      const userData = {
-        nome: 'Duplicate User',
-        email: 'duplicate@example.com',
-        senha: 'TestPass123@'
-      };
+      // Um e-mail só é "duplicado" depois de VERIFICADO (cadastro não
+      // verificado pode ser refeito — é a saída de quem perdeu o link).
+      await prisma.usuario.update({ where: { email: 'duplicate@example.com' }, data: { email_validado: true } });
 
       const response = await request(app)
-        .post('/usuarios')
-        .send(userData);
+        .post('/register')
+        .set('X-Forwarded-For', ipProprio())
+        .send({ email: 'duplicate@example.com', senha: 'OutraPass123@' });
 
-      // Should reject duplicate - accept 409, 400, or 401
-      expect([400, 401, 409]).toContain(response.status);
+      expect(response.status).toBe(409);
     });
 
     // Note: Product creation test removed - posts feature being redone
@@ -295,7 +309,6 @@ describe('Error Handling and Edge Cases', () => {
   describe('Large Data Handling', () => {
     it('should handle requests with many fields', async () => {
       const requestBody = {
-        nome: 'Test User',
         email: 'large-data-test@example.com',
         senha: 'TestPass123@',
         // Add many extra fields
@@ -305,11 +318,12 @@ describe('Error Handling and Edge Cases', () => {
       };
 
       const response = await request(app)
-        .post('/usuarios')
+        .post('/register')
+        .set('X-Forwarded-For', ipProprio())
         .send(requestBody);
 
-      // Should either succeed or fail gracefully
-      expect([200, 201, 400, 401]).toContain(response.status);
+      // Campos desconhecidos são descartados pela validação: o cadastro segue.
+      expect([201, 400]).toContain(response.status);
     });
   });
 
@@ -317,9 +331,9 @@ describe('Error Handling and Edge Cases', () => {
     it('should handle multiple concurrent requests', async () => {
       const requests = Array(10).fill(null).map((_, i) =>
         request(app)
-          .post('/usuarios')
+          .post('/register')
+        .set('X-Forwarded-For', ipProprio())
           .send({
-            nome: `Concurrent User ${i}`,
             email: `concurrent${i}@example.com`,
             senha: 'ConcurrentPass123@'
           })
@@ -329,7 +343,7 @@ describe('Error Handling and Edge Cases', () => {
       
       // All requests should complete (either success or validation error)
       responses.forEach(response => {
-        expect([200, 201, 400, 401, 409]).toContain(response.status);
+        expect([201, 400, 409]).toContain(response.status);
       });
     }, 15000);
   });

@@ -323,9 +323,14 @@ export class GrupoPessoaService {
     }
 
     /**
-     * Vincula uma conta a uma pessoa sem conta. Se a conta ainda não é membro,
-     * abre um convite `producao / visualizar` (fluxo normal de convite) para
-     * que ela passe a ver a produção do grupo — a gestora amplia depois.
+     * Vincula uma conta a uma pessoa sem conta — só de quem JÁ É do grupo.
+     *
+     * O vínculo põe o nome e a foto da conta como "responsável" em registros e
+     * anúncios do grupo e a torna favorecida de repasses. Isso não pode
+     * acontecer com a conta de alguém que nunca aceitou fazer parte: antes a
+     * gestora ligava qualquer conta na hora e só o convite ficava pendente.
+     * Agora, se a conta ainda não é membro, o convite `producao / visualizar`
+     * é aberto (fluxo normal) e o vínculo fica para DEPOIS do aceite.
      */
     static async vincular(grupoId: string, adminId: string, pessoaId: string, usuarioId: string): Promise<PessoaDoGrupo> {
         await GrupoAuthService.assertCanManage(adminId, grupoId);
@@ -338,6 +343,17 @@ export class GrupoPessoaService {
             select: { id: true },
         });
         if (outra) throw new ConflictError('Esta conta já é uma pessoa deste grupo');
+        const grupoAlvo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (grupoAlvo?.created_by !== usuarioId && !(await GrupoAuthService.isMembro(usuarioId, grupoId))) {
+            const par = await GrupoAuthService.resolvePair('producao', 'visualizar');
+            try {
+                if (par) await GrupoMemberService.grantAccess({ granterId: adminId, grupoId, targetUserId: usuarioId, funcionalidadeId: par.funcionalidadeId, acessoId: par.acessoId });
+            } catch (e) {
+                // Convite já pendente: segue para o aviso abaixo.
+                if (!(e instanceof ConflictError)) throw e;
+            }
+            throw new ValidationError('Esta conta ainda não faz parte do grupo. Enviamos o convite: assim que a pessoa aceitar, vincule a conta.');
+        }
         let updated;
         try {
             updated = await prisma.grupoPessoa.update({

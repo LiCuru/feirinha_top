@@ -9,6 +9,12 @@ import { GrupoRepasseService } from '../../src/services/marketplace/grupoRepasse
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { GastoService } from '../../src/services/gasto/gastoService';
 
+// Trava de identidade (revisão de segurança 2026-10-06, BAI-16): as rotas de
+// repasse de grupo passaram a exigir documento aprovado, como o resto da lente.
+// Esta suíte testa o repasse, não a trava — ela fica desligada aqui e é coberta
+// em grupoRepasseIdentidade.test.ts.
+process.env.IDENTIDADE_EXIGIR = 'false';
+
 /**
  * D42 — quinhão por PESSOA do grupo (com ou sem conta):
  *  • computeSplit congela `pessoa_id` + nome; a conta do split é a VINCULADA

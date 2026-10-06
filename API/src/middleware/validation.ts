@@ -479,6 +479,21 @@ export const changePasswordSchema = Joi.object({
         })
 });
 
+/** Troca forçada da senha temporária: só a senha nova, com a mesma regra das outras trocas. */
+export const forceChangePasswordSchema = Joi.object({
+    novaSenha: Joi.string()
+        .min(8)
+        .max(128)
+        .pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/)
+        .required()
+        .messages({
+            'string.empty': 'Nova senha é obrigatória',
+            'string.min': 'Nova senha deve ter pelo menos 8 caracteres',
+            'string.max': 'Nova senha deve ter no máximo 128 caracteres',
+            'string.pattern.base': 'Nova senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
+        })
+});
+
 export const passwordResetRequestSchema = Joi.object({
     email: Joi.string()
         .email({ minDomainSegments: 2 })
@@ -641,19 +656,17 @@ const FIELD_TEXT_TYPES: Record<string, TextType> = {
 // password or token would silently corrupt it and break login/verification.
 // Everything else (URLs, enums, free text) IS sanitized, with a whitelist
 // tailored to the field via FIELD_TEXT_TYPES above.
+// `twoFactorToken` (etapa pendente do login com 2FA) e `credential` (ID token
+// do Google) são base64url assinados: a lista 'general' tira o `_`, a
+// assinatura deixa de conferir e o login falha para quase todo token.
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
+    'twoFactorToken', 'credential',
 ]);
 
 // Additional sanitization middleware
 export const sanitizeBody = (req: Request, res: Response, next: NextFunction): void => {
     if (req.body) {
-        // Only log for login requests to reduce noise
-        if (req.url === '/auth/login' && req.method === 'POST') {
-            console.log('🟡 [SANITIZE] Before sanitization, keys:', Object.keys(req.body));
-            console.log('🟡 [SANITIZE] captchaToken present:', 'captchaToken' in req.body);
-        }
-        
         Object.keys(req.body).forEach(key => {
             if (typeof req.body[key] === 'string') {
                 // Special handling for email
@@ -666,7 +679,6 @@ export const sanitizeBody = (req: Request, res: Response, next: NextFunction): v
                 }
                 // Skip sanitization for sensitive fields (passwords, tokens, URLs) - just trim
                 else if (SKIP_SANITIZATION_FIELDS.has(key)) {
-                    console.log(`🟡 [SANITIZE] Skipping sanitization for ${key}, just trimming`);
                     req.body[key] = req.body[key].trim();
                 }
                 // Use unified sanitizeText with appropriate type
@@ -676,12 +688,6 @@ export const sanitizeBody = (req: Request, res: Response, next: NextFunction): v
                 }
             }
         });
-        
-        // Only log for login requests to reduce noise
-        if (req.url === '/auth/login' && req.method === 'POST') {
-            console.log('🟡 [SANITIZE] After sanitization, keys:', Object.keys(req.body));
-            console.log('🟡 [SANITIZE] captchaToken still present:', 'captchaToken' in req.body);
-        }
     }
     next();
 };
@@ -689,9 +695,14 @@ export const sanitizeBody = (req: Request, res: Response, next: NextFunction): v
 // Rate limiting helpers (for additional security)
 
 // Helper to check if rate limiting is disabled
+// Em production/staging o interruptor DISABLE_RATE_LIMIT não vale: um flag
+// esquecido no .env do servidor tiraria todo freio de força bruta de uma vez.
 const isRateLimitingDisabled = (): boolean => {
     const forceEnable = (process.env.ENABLE_RATE_LIMIT || '').toLowerCase() === 'true';
-    return !forceEnable && (process.env.NODE_ENV === 'test' || (process.env.DISABLE_RATE_LIMIT || '').toLowerCase() === 'true');
+    if (forceEnable) return false;
+    if (process.env.NODE_ENV === 'test') return true;
+    const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+    return !isProd && (process.env.DISABLE_RATE_LIMIT || '').toLowerCase() === 'true';
 };
 
 // IP-based rate limiter - for public/unauthenticated endpoints

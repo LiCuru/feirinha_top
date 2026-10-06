@@ -3,6 +3,7 @@ import { prisma } from '../../prismaClient';
 import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
 import { parseCoords, roundCoord } from './coordUtils';
 import { ClimaService } from './climaService';
+import { ResourceAuthService } from '../auth/resourceAuthService';
 
 /** solo_lookup_cache grid resolution: 2 decimal places (~1.1 km at the equator). */
 const SOLO_CACHE_DECIMALS = 2;
@@ -123,14 +124,33 @@ export class ObservacaoLocalizacaoService {
         });
     }
 
-    /** Fetch one location with its resolved clima/solo reference rows. */
-    static async getById(id: string) {
+    /**
+     * Fetch one location with its resolved clima/solo reference rows.
+     *
+     * A coordenada EXATA é o ponto da roça de alguém. Ela só volta inteira
+     * para quem gerencia uma atividade ligada a esta localização (a dona ou o
+     * grupo dela); para qualquer outra conta logada vai arredondada a uma casa
+     * decimal (~11 km) — o bastante para clima/solo/município, não para achar
+     * o terreno. A linha não tem dono próprio: a posse vem das atividades.
+     */
+    static async getById(id: string, viewerId: string) {
         const row = await prisma.observacaoLocalizacao.findUnique({
             where: { id },
             include: LOCALIZACAO_INCLUDE,
         });
         if (!row) throw new NotFoundError('Localização');
-        return row;
+        const ligadas = await prisma.atividade.findMany({
+            where: { localizacao_id: id },
+            select: { id: true },
+            take: 50,
+        });
+        let gerencia = false;
+        for (const a of ligadas) {
+            if (await ResourceAuthService.canManage(viewerId, 'atividade', a.id)) { gerencia = true; break; }
+        }
+        if (gerencia) return row;
+        const arredondar = (v: unknown) => (v == null ? null : Math.round(Number(v) * 10) / 10);
+        return { ...row, latitude: arredondar(row.latitude), longitude: arredondar(row.longitude), coordenada_aproximada: true };
     }
 
     private static normalizeSoloSource(value: unknown): SoloSource | null {

@@ -8,6 +8,12 @@ import { GrupoRepasseService, ATRASO_DIAS } from '../../src/services/marketplace
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { vencimentoDe } from '../../src/utils/repasseCiclo';
 
+// Trava de identidade (revisão de segurança 2026-10-06, BAI-16): as rotas de
+// repasse de grupo passaram a exigir documento aprovado, como o resto da lente.
+// Esta suíte testa o repasse, não a trava — ela fica desligada aqui e é coberta
+// em grupoRepasseIdentidade.test.ts.
+process.env.IDENTIDADE_EXIGIR = 'false';
+
 /**
  * D53 — dia do repasse, escada de cobrança, lote contestado e política.
  *  • sem ciclo o grupo não anuncia; com ciclo cada venda VENCE no dia do repasse;

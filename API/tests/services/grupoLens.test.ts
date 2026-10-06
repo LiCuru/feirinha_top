@@ -397,6 +397,28 @@ describe('lens produção — compartilhar planta/produto com o grupo (2026-09-0
         await expect(ProducaoGrupoService.compartilhar('planta', planta.id, criadorId, grupoId)).rejects.toThrow(/já é do grupo/);
     });
 
+    // Revisão de segurança 2026-10-06 (MED-11): a autoria não basta para tirar
+    // do grupo o registro e o histórico — é preciso ainda cuidar da produção
+    // dele. Quem saiu não leva embora o que o grupo seguiu registrando.
+    it('quem cadastrou mas já não cuida da produção do grupo não devolve', async () => {
+        const planta = await PlantaService.create(membroGerenciarId, { especie_id: especieId, nome: 'Pé de quem vai sair', descricao: null } as any);
+        await ProducaoGrupoService.compartilhar('planta', planta.id, membroGerenciarId, grupoId);
+        const doGrupo: any = await AtividadeService.create(criadorId, { tipo: 'colheita', planta_ou_semente_id: planta.id }, grupoId);
+
+        // Perde os acessos (saiu/foi removida do grupo).
+        const acessos = await prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: { grupo_id: grupoId, usuario_id: membroGerenciarId, deleted_at: null }, select: { id: true },
+        });
+        await prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({ where: { id: { in: acessos.map((a) => a.id) } }, data: { deleted_at: new Date() } });
+        try {
+            await expect(ProducaoGrupoService.devolver('planta', planta.id, membroGerenciarId)).rejects.toThrow(/ainda cuida da produção/);
+            expect((await prisma.plantaOuSemente.findUnique({ where: { id: planta.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
+            expect((await prisma.atividade.findUnique({ where: { id: doGrupo.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
+        } finally {
+            await prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({ where: { id: { in: acessos.map((a) => a.id) } }, data: { deleted_at: null } });
+        }
+    });
+
     it('anúncio do Mercado apontando proveniência para a produção bloqueia mover', async () => {
         const planta = await PlantaService.create(criadorId, { especie_id: especieId, nome: 'Pé anunciado', descricao: null } as any);
         const colheita: any = await AtividadeService.create(criadorId, { tipo: 'colheita', planta_ou_semente_id: planta.id });

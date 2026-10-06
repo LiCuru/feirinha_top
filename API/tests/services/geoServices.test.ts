@@ -181,15 +181,26 @@ describe('ObservacaoLocalizacaoService', () => {
 
     it('getById returns a location with its clima/solo relations', async () => {
         const created = await ObservacaoLocalizacaoService.create({ city: 'Curitiba' });
-        const fetched = await ObservacaoLocalizacaoService.getById(created.id);
+        const fetched = await ObservacaoLocalizacaoService.getById(created.id, randomUUID());
         expect(fetched.id).toBe(created.id);
         expect(fetched).toHaveProperty('clima');
         expect(fetched).toHaveProperty('solo');
     });
 
+    // Revisão de segurança 2026-10-06 (MED-10): a coordenada exata é o ponto da
+    // roça de alguém — quem não gerencia uma atividade ligada a ela recebe o
+    // ponto arredondado a uma casa decimal (~11 km).
+    it('getById coarsens the coordinates for a viewer who does not manage a linked atividade', async () => {
+        const created = await ObservacaoLocalizacaoService.create({ city: 'Curitiba', latitude: -25.428954, longitude: -49.267137 });
+        const fetched: any = await ObservacaoLocalizacaoService.getById(created.id, randomUUID());
+        expect(fetched.coordenada_aproximada).toBe(true);
+        expect(Number(fetched.latitude)).toBeCloseTo(-25.4, 5);
+        expect(Number(fetched.longitude)).toBeCloseTo(-49.3, 5);
+    });
+
     it('getById throws NotFoundError for an unknown id', async () => {
         await expect(
-            ObservacaoLocalizacaoService.getById(randomUUID()),
+            ObservacaoLocalizacaoService.getById(randomUUID(), randomUUID()),
         ).rejects.toThrow(/não encontrad/i);
     });
 });

@@ -268,7 +268,7 @@
                                         v-model:value="userSearchQuery"
                                         :options="userSearchOptions"
                                         :loading="userSearchLoading"
-                                        placeholder="Digite ao menos 2 caracteres do email ou nome"
+                                        placeholder="E-mail completo, @usuário ou nome (perfis públicos)"
                                         :input-props="{ autocomplete: 'off' }"
                                         @update:value="onUserSearchInput"
                                         @select="onUserSelected"

@@ -73,9 +73,10 @@ const createLocalizacao = async (req, res) => {
 exports.createLocalizacao = createLocalizacao;
 const getLocalizacao = async (req, res) => {
     try {
-        if (!requireAuth(req, res))
+        const viewerId = requireAuth(req, res);
+        if (!viewerId)
             return;
-        res.json(await observacaoLocalizacaoService_1.ObservacaoLocalizacaoService.getById(req.params.localizacaoId));
+        res.json(await observacaoLocalizacaoService_1.ObservacaoLocalizacaoService.getById(req.params.localizacaoId, viewerId));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

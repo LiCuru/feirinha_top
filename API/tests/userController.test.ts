@@ -17,6 +17,9 @@ describe('Basic API Integration', () => {
   });
 
   it('GET /usuarios should return a list of usuarios', async () => {
+    // Rota sem login: lista só perfis públicos (revisão de segurança 2026-10-06, MED-20).
+    const { prisma } = require('../src/prismaClient');
+    await prisma.usuario.updateMany({ where: { email: 'test@example.com' }, data: { perfil_publico: true } });
     const response = await request(app).get('/usuarios');
     expect(response.status).toBe(200);
     expect(Array.isArray(response.body)).toBe(true);

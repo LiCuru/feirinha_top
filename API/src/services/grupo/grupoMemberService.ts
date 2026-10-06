@@ -379,6 +379,25 @@ export class GrupoMemberService {
         const trimmed = (query ?? '').trim();
         if (trimmed.length < 2) return [];
 
+        // Como se encontra uma pessoa para convidar — sem transformar a busca
+        // num extrator de e-mails (qualquer conta cria um grupo e passa em
+        // assertCanManage; com `email contains` bastava repetir "@g", "a@",
+        // ".com" para baixar e-mail, nome e id da base inteira):
+        //   • e-mail COMPLETO → casamento exato (quem busca já sabe o e-mail);
+        //   • @usuario        → casamento exato do @;
+        //   • nome            → só perfis PÚBLICOS, a partir de 3 letras.
+        // O e-mail nunca é procurado por pedaço e só volta inteiro para quem o
+        // digitou inteiro; nos outros casos volta mascarado, o bastante para
+        // distinguir homônimos.
+        const ehEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed);
+        const ehSlug = trimmed.startsWith('@') && trimmed.length > 2;
+        if (!ehEmail && !ehSlug && trimmed.length < 3) return [];
+        const criterio = ehEmail
+            ? { email: { equals: trimmed, mode: 'insensitive' as const } }
+            : ehSlug
+            ? { username_slug: { equals: trimmed.slice(1), mode: 'insensitive' as const } }
+            : { perfil_publico: true, usuario_nomes: { some: { nome: { contains: trimmed, mode: 'insensitive' as const } } } };
+
         const grupo = await prisma.grupo.findUnique({
             where: { id: grupoId },
             select: {
@@ -399,10 +418,7 @@ export class GrupoMemberService {
                 banned: false,
                 deleted_at: null,
                 id: excluded.size ? { notIn: Array.from(excluded) } : undefined,
-                OR: [
-                    { email: { contains: trimmed, mode: 'insensitive' } },
-                    { usuario_nomes: { some: { nome: { contains: trimmed, mode: 'insensitive' } } } },
-                ],
+                ...criterio,
             },
             select: {
                 id: true,
@@ -413,9 +429,13 @@ export class GrupoMemberService {
             orderBy: { email: 'asc' },
         });
 
+        const mascarar = (email: string) => {
+            const [local, dominio] = email.split('@');
+            return `${local.slice(0, 1)}•••@${dominio ?? ''}`;
+        };
         return users.map((u) => ({
             id: u.id,
-            email: u.email,
+            email: ehEmail ? u.email : mascarar(u.email),
             nome: u.usuario_nomes[0]?.nome ?? null,
         }));
     }

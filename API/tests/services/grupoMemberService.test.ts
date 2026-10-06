@@ -90,19 +90,38 @@ describe('GrupoMemberService', () => {
   });
 
   describe('searchUsers', () => {
-    it('returns matches for query >= 2 chars (matches by email or nome)', async () => {
+    // Revisão de segurança 2026-10-06 (ALT-3): a busca casava PEDAÇO de e-mail
+    // e devolvia o e-mail inteiro — qualquer conta criava um grupo e baixava
+    // os e-mails da base. Agora: nome só de perfil público, e-mail só completo.
+    it('matches a public profile by nome; an e-mail only when typed in full', async () => {
       const u1 = await makeUser('search-1', 'Alice Vendedora');
       const u2 = await makeUser('search-2', 'Bob');
+      await prisma.usuario.update({ where: { id: u1 }, data: { perfil_publico: true } });
       try {
         const byNome = await GrupoMemberService.searchUsers(creatorId, grupoId, 'Alice');
         expect(byNome.map((u) => u.id)).toContain(u1);
         expect(byNome.map((u) => u.id)).not.toContain(u2);
+        // E-mail mascarado quando não foi o e-mail que a pessoa digitou.
+        expect(byNome.find((u) => u.id === u1)?.email).toMatch(/^.•••@example\.com$/);
 
-        const byEmail = await GrupoMemberService.searchUsers(creatorId, grupoId, 'search-2');
-        expect(byEmail.map((u) => u.id)).toContain(u2);
+        // Pedaço de e-mail não encontra ninguém…
+        expect(await GrupoMemberService.searchUsers(creatorId, grupoId, 'search-2')).toEqual([]);
+        // …o e-mail completo encontra exatamente a conta (mesmo com perfil privado).
+        const email2 = (await prisma.usuario.findUnique({ where: { id: u2 }, select: { email: true } }))!.email;
+        const byEmail = await GrupoMemberService.searchUsers(creatorId, grupoId, email2);
+        expect(byEmail).toEqual([{ id: u2, email: email2, nome: 'Bob' }]);
       } finally {
         await cleanupUser(u1);
         await cleanupUser(u2);
+      }
+    });
+
+    it('does not find a private profile by nome', async () => {
+      const u = await makeUser('search-priv', 'Dulce Reservada');
+      try {
+        expect(await GrupoMemberService.searchUsers(creatorId, grupoId, 'Dulce')).toEqual([]);
+      } finally {
+        await cleanupUser(u);
       }
     });
 
@@ -118,8 +137,9 @@ describe('GrupoMemberService', () => {
           granterId: creatorId, grupoId,
           targetUserId: member, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
-        // Member's email contains 'search-member', so search for it
-        const result = await GrupoMemberService.searchUsers(creatorId, grupoId, 'search-member');
+        // Busca pelo e-mail completo de quem já tem acesso: não aparece.
+        const emailMember = (await prisma.usuario.findUnique({ where: { id: member }, select: { email: true } }))!.email;
+        const result = await GrupoMemberService.searchUsers(creatorId, grupoId, emailMember);
         expect(result.map((u) => u.id)).not.toContain(member);
         expect(result.map((u) => u.id)).not.toContain(creatorId);
       } finally {

@@ -5,6 +5,12 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { GrupoRepasseService } from '../../src/services/marketplace/grupoRepasseService';
 
+// Trava de identidade (revisão de segurança 2026-10-06, BAI-16): as rotas de
+// repasse de grupo passaram a exigir documento aprovado, como o resto da lente.
+// Esta suíte testa o repasse, não a trava — ela fica desligada aqui e é coberta
+// em grupoRepasseIdentidade.test.ts.
+process.env.IDENTIDADE_EXIGIR = 'false';
+
 // ── About this suite ─────────────────────────────────────────────────────────
 // Aviso ao produtor quando o admin anexa o COMPROVANTE do repasse
 // (GrupoRepasseService.anexarComprovante):

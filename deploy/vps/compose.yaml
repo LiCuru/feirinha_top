@@ -29,6 +29,8 @@ services:
       - APP_DOMAIN=${APP_DOMAIN}
       - API_DOMAIN=${API_DOMAIN}
       - ACME_EMAIL=${ACME_EMAIL}
+      # Hosts de imagem aceitos pela CSP do frontend (padrão "https:" = qualquer).
+      - CSP_IMG_SRC=${CSP_IMG_SRC:-https:}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

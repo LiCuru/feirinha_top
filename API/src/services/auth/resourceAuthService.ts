@@ -34,6 +34,9 @@ interface AuthRow {
     /** Grupo the record belongs to (lens): members with the grupo's `plantas`
      *  grant co-manage/co-view it regardless of who created it. */
     grupo_id: string | null;
+    /** Soft-deleted. Dona, grupo e admin ainda enxergam (lixeira/restaurar);
+     *  para todos os outros o registro não existe mais. */
+    deleted: boolean;
 }
 
 // Same select for every resource — they all carry these columns.
@@ -41,12 +44,13 @@ const AUTH_SELECT = {
     created_by: true,
     visibility: true,
     grupo_id: true,
+    deleted_at: true,
     denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
 } as const;
 
-type RawAuthRow = { created_by: string; visibility: string; grupo_id: string | null; denuncias: { id: string }[] } | null;
+type RawAuthRow = { created_by: string; visibility: string; grupo_id: string | null; deleted_at: Date | null; denuncias: { id: string }[] } | null;
 const toAuthRow = (r: RawAuthRow): AuthRow | null =>
-    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, grupo_id: r.grupo_id, denouncedCount: r.denuncias.length } : null;
+    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, grupo_id: r.grupo_id, deleted: r.deleted_at !== null, denouncedCount: r.denuncias.length } : null;
 
 interface ResourceAdapter {
     label: string;          // for NotFoundError + the gendered error strings below
@@ -77,9 +81,9 @@ const RESOURCES: Record<ResourceTipo, ResourceAdapter> = {
         viewError: 'Você não tem acesso a este produto artesanal',
         fetch: (id) =>
             prisma.produtoArtesanal
-                .findUnique({ where: { id }, select: { created_by: true, visibility: true, grupo_id: true } })
+                .findUnique({ where: { id }, select: { created_by: true, visibility: true, grupo_id: true, deleted_at: true } })
                 .then((r) =>
-                    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, grupo_id: r.grupo_id, denouncedCount: 0 } : null,
+                    r ? { created_by: r.created_by, visibility: r.visibility as Visibility, grupo_id: r.grupo_id, deleted: r.deleted_at !== null, denouncedCount: 0 } : null,
                 ),
     },
 };
@@ -123,6 +127,10 @@ export class ResourceAuthService {
             // Lens: grupo members with the `plantas` grant see the grupo's records.
             if (row.grupo_id && await GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'visualizar')) return true;
         }
+        // Apagado enquanto era público: para quem não é dona/grupo/admin, sumiu.
+        // (Sem isto o link público — inclusive deslogado — seguia servindo o
+        // registro que a dona excluiu.)
+        if (row.deleted) return false;
         if (row.denouncedCount > 0) return false; // denounced — hidden from non-owners
         if (userId && await SocialGraphService.isBlocked(userId, row.created_by)) return false;
         return row.visibility === 'public'; // private → só as portas acima

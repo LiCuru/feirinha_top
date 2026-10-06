@@ -30,7 +30,7 @@
           v-model:value="vincular.busca"
           :options="vincular.opcoes"
           :loading="vincular.buscando"
-          placeholder="Buscar por nome ou e-mail"
+          placeholder="E-mail completo, @usuário ou nome (perfis públicos)"
           clearable
           data-test="vincular-busca"
           @update:value="onBuscaInput"

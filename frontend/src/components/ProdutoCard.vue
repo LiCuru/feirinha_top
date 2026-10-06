@@ -8,15 +8,18 @@
 // parent already owns).
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useMessage, useThemeVars } from 'naive-ui'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import type { CarouselInst } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { selectOnFocus } from '../utils/selectOnFocus'
+import { vStepperButtonsNoFocus } from '../utils/stepperButtonsNoFocus'
 import { useCartStore } from '../stores/CartStore'
 import { useAuthStore } from '../stores/AuthStore'
 import BotaoCompartilhar from './BotaoCompartilhar.vue'
+import IconeAba from './IconeAba.vue'
 import { compartilharLink } from '../utils/compartilhar'
+import { linkWhatsapp } from '../utils/contatoFormat'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
@@ -44,6 +47,9 @@ interface Produto {
   avaliacao_media: number | null; avaliacao_count: number;
   /** Entrega: true = não perecível, pode ir pelos Correios; false/ausente =
    *  perecível, só entrega local do vendedor. */
+  // Pré-venda pelo WhatsApp: número público de quem vende (grupo antes da
+  // pessoa), já filtrado pelo backend; null → o botão cai no chat interno.
+  contato_whatsapp?: string | null;
   enviavel_correios?: boolean | null;
   /** Perecível (CDC art. 49): sem janela de arrependimento. */
   perecivel?: boolean | null;
@@ -166,6 +172,15 @@ async function compartilharProduto() {
 }
 const message = useMessage()
 const router = useRouter()
+const route = useRoute()
+
+// "Ir para o carrinho" (logado, abaixo do stepper) — o mesmo botão da página
+// do anúncio e o mesmo gesto do CartIcon do top menu: marca a intenção ANTES
+// de navegar (o modal mora em Mercado.vue e abre assim que a view monta).
+function irParaCarrinho() {
+  cartStore.showModal = true
+  if (route.name !== 'mercado') void router.push({ name: 'mercado' })
+}
 
 // Visitante deslogado mexeu no carrinho (vitrine pública / perfil / tela de
 // entrada): mesmo destino do botão "Entrar para comprar" — a aba Entrar do
@@ -177,7 +192,9 @@ function entrarParaComprar() {
 
 // Cart steppers accept both the +/- buttons and direct typing; `inputmode:
 // 'numeric'` pops the number pad on mobile so a quantity can be entered straight
-// from the keypad instead of tapping + many times.
+// from the keypad instead of tapping + many times. The pad only comes up when
+// the number itself is tapped: `v-stepper-buttons-no-focus` keeps + and − from
+// focusing the field.
 const numericKeypadInput = { inputmode: 'numeric' } as const
 
 function formatBRL(v: number | null | undefined): string {
@@ -234,6 +251,21 @@ const podeFalar = computed(() =>
   && String(props.produto.vendedor.id) !== String(authStore.user?.id),
 )
 const variantesCount = computed(() => props.produto.variantes?.length ?? 0)
+
+// ── Pré-venda: WhatsApp primeiro, chat interno como reserva ────────────────
+// É onde as pessoas estão, e a conversa de antes da venda ("tem amanhã?")
+// não precisa de registro. A conversa DO PEDIDO (Compras/Vendas feitas)
+// continua no chat interno: é a prova que a moderação lê em contestação e
+// denúncia. Sem número público, o botão abre o chat interno como antes.
+const whatsappVendedor = computed(() => props.produto.contato_whatsapp?.trim() || null)
+function falarComVendedor() {
+  const numero = whatsappVendedor.value
+  if (!numero) { emit('conversar', props.produto); return }
+  const titulo = props.produto.titulo ?? 'seu anúncio'
+  const link = `${window.location.origin}/produto/${encodeURIComponent(props.produto.id)}`
+  const texto = `Oi! Vi "${titulo}" na Feirinha Top e queria saber mais: ${link}`
+  window.open(`${linkWhatsapp(numero)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
+}
 
 /**
  * What one unit of a price actually is — "0,2 kg", "1 maço", "500 g".
@@ -640,14 +672,16 @@ async function confirmarAvaliacao() {
           type="info"
           quaternary
           class="falar-vendedor"
-          @click.stop="emit('conversar', produto)"
+          :title="whatsappVendedor ? 'Abre o WhatsApp de quem vende com o link deste anúncio' : 'Conversar pelo app'"
+          @click.stop="falarComVendedor"
         >
           <template #icon>
-            <!-- Mesmo balão do ChatIcon no menu de cima e dos botões
-                 "Conversar com…" dos pedidos — um só símbolo para conversa. -->
-            <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
+            <!-- Com número público: o símbolo do WhatsApp. Sem: o mesmo balão
+                 do ChatIcon no menu de cima e dos "Conversar com…" dos pedidos. -->
+            <n-icon v-if="whatsappVendedor"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2m.01 1.67c4.55 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01"/></svg></n-icon>
+            <n-icon v-else><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
           </template>
-          Falar com vendedor
+          {{ whatsappVendedor ? 'Falar no WhatsApp' : 'Falar com vendedor' }}
         </n-button>
         <div class="produto-acoes-direita">
           <div v-if="showCompartilhar && linkCompartilhar" class="produto-compartilhar">
@@ -811,6 +845,7 @@ async function confirmarAvaliacao() {
           :disabled="produto.quantidade_disponivel < 1"
           :show-button="true"
           button-placement="both"
+          v-stepper-buttons-no-focus
           :input-props="numericKeypadInput"
           size="small"
           style="width: 130px;"
@@ -821,6 +856,25 @@ async function confirmarAvaliacao() {
           <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
         </n-input-number>
       </div>
+
+      <!-- Logado: o mesmo "Ir para o carrinho" da página do anúncio, no esquema
+           do "Entrar para comprar" (fundo preto, letras e borda azuis). O
+           fechamento (endereço, frete, Pix) é do carrinho. -->
+      <n-button
+        v-if="showStepper && authStore.isAuthenticated"
+        type="info"
+        ghost
+        size="small"
+        class="cta-carrinho"
+        data-test="ir-para-carrinho"
+        @click.stop="irParaCarrinho"
+      >
+        <span class="cta-carrinho-conteudo">
+          <IconeAba nome="carrinho" />
+          Ir para o carrinho
+          <template v-if="cartStore.cartCount > 0"> · {{ cartStore.cartCount }} item(ns)</template>
+        </span>
+      </n-button>
 
       <!-- Extra content below the card body (e.g. the detail page's buy flow). -->
       <slot name="footer" />
@@ -858,6 +912,7 @@ async function confirmarAvaliacao() {
             :disabled="v.disponivel < 1"
             :show-button="true"
             button-placement="both"
+            v-stepper-buttons-no-focus
             :input-props="numericKeypadInput"
             size="small"
             style="width: 130px;"
@@ -1362,6 +1417,20 @@ async function confirmarAvaliacao() {
   font-size: 0.82rem
   color: rgba(255, 255, 255, 0.8)
   margin-top: 4px
+
+// "Ir para o carrinho" — mesmo desenho da página do anúncio.
+.cta-carrinho
+  display: flex
+  margin: 10px auto 0
+  width: max-content
+  background-color: rgb(24, 24, 28)
+
+.cta-carrinho-conteudo
+  display: inline-flex
+  align-items: center
+  gap: 0.45em
+  .icone-aba
+    font-size: 1.25em
 
 .produto-acoes-inline
   display: flex

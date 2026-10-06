@@ -489,6 +489,15 @@ export const targetUserIdParams = Joi.object({
     targetUserId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
+/** `:usuarioId` das rotas de suspensão (moderação). */
+export const usuarioIdParams = Joi.object({
+    usuarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+export const moderacaoMotivoBody = Joi.object({
+    motivo: Joi.string().trim().max(2000).allow('', null),
+});
+
 export const blockUserBody = Joi.object({
     reason: Joi.string().trim().max(5000).optional().allow('', null),
 });
@@ -1050,7 +1059,8 @@ export const createCompraBody = Joi.object({
     // variant. Exactly one of the two is required.
     produto_unidade_tipo_id: Joi.string().guid({ version: ['uuidv4'] }),
     produto_id: Joi.string().guid({ version: ['uuidv4'] }),
-    quantidade: Joi.number().integer().min(1),
+    // Teto igual ao do carrinho (CompraService.QUANTIDADE_MAX_POR_ITEM).
+    quantidade: Joi.number().integer().min(1).max(9999),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     // Entrega escolhida (opcional): 'local' (taxa fixa do vendedor),
     // 'correios' ou 'retirada' (o comprador busca no endereço do vendedor —
@@ -1071,7 +1081,7 @@ export const createCarrinhoBody = Joi.object({
     // which stripUnknown turned into a guaranteed 400 on checkout.
     itens: Joi.array().items(Joi.object({
         produto_unidade_tipo_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
-        quantidade: Joi.number().integer().min(1),
+        quantidade: Joi.number().integer().min(1).max(9999),
     })).min(1).max(50).required(),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     fretes: Joi.array().items(freteEscolhaItem).max(50),
@@ -1085,7 +1095,7 @@ export const createCarrinhoBody = Joi.object({
 export const avaliarFreteBody = Joi.object({
     itens: Joi.array().items(Joi.object({
         produto_unidade_tipo_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
-        quantidade: Joi.number().integer().min(1),
+        quantidade: Joi.number().integer().min(1).max(9999),
     })).min(1).max(50).required(),
     endereco_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
     // Compra em nome do grupo: o endereço avaliado é do grupo.
@@ -1103,6 +1113,10 @@ export const solicitarDevolucaoBody = Joi.object({
 export const pagarRepasseBody = Joi.object({
     compra_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
     favorecido_tipo: Joi.string().valid('produtor', 'grupo').required(),
+    // Desambigua o produtor numa compra de grupo com vários produtores (o
+    // serviço exige; sem a chave aqui o Joi descartava o campo e a rota
+    // nunca conseguia pagar esses pedidos).
+    favorecido_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     automatico: Joi.boolean(),
     observacao: Joi.string().trim().max(500).allow('', null),
     // E2E do Pix feito por fora (pagamento manual) — fica no histórico.

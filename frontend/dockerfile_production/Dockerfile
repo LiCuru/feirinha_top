@@ -52,5 +52,8 @@ WORKDIR /app
 # scripts to keep the global install hardened too.
 RUN npm install -g --ignore-scripts serve@14.2.4
 COPY --from=builder /repo/frontend/dist ./dist
+# Sem root: o servidor estático só lê ./dist e escuta numa porta alta. O
+# usuário `node` já existe na imagem oficial.
+USER node
 # Serves on port 5173
 CMD ["serve", "-s", "dist", "-l", "5173"]

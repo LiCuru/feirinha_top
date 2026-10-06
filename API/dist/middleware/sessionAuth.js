@@ -1,12 +1,31 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.authenticateStream = exports.optionalAuth = exports.authenticateSession = void 0;
+exports.isConsentExempt = isConsentExempt;
 const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const getClientIP_1 = require("../utils/getClientIP");
 const termsService_1 = require("../services/user/termsService");
+const passwordService_1 = require("../services/auth/passwordService");
 // Paths that bypass the consent check (so users can still log out, read/sign
 // docs, and admins can publish new versions even if their own consent lapsed).
-const CONSENT_EXEMPT_PREFIXES = ['/auth/', '/terms/', '/admin/terms/'];
+//
+// A lista é de rotas de CONTA, não o prefixo '/auth/': quase toda a API vive
+// em /auth/* (compras, anúncios, grupos, chat…), então isentar o prefixo era
+// isentar tudo — quem nunca assinou, ou revogou o aceite, seguia comprando e
+// vendendo. Ficam de fora só o que a pessoa precisa para se identificar, sair,
+// cuidar da própria segurança e exercer direitos da LGPD (ver, exportar e
+// apagar os próprios dados não dependem de aceitar os termos).
+/** Rotas que uma sessão aberta com senha temporária ainda pode chamar. */
+const PASSWORD_CHANGE_EXEMPT = new Set(['/auth/force-change-password', '/auth/logout', '/auth/logout-all', '/auth/me']);
+const CONSENT_EXEMPT_EXACT = new Set([
+    '/auth/logout', '/auth/logout-all', '/auth/me', '/auth/me/dados',
+    '/auth/profile', '/auth/change-password', '/auth/force-change-password',
+    '/auth/trust-device', '/auth/security-info',
+]);
+const CONSENT_EXEMPT_PREFIXES = ['/auth/2fa/', '/auth/sessions/', '/terms/', '/admin/terms/'];
+function isConsentExempt(path) {
+    return CONSENT_EXEMPT_EXACT.has(path) || CONSENT_EXEMPT_PREFIXES.some(prefix => path.startsWith(prefix));
+}
 /** Parse the x-device-info header (or body.deviceInfo) into a DeviceInfo object. */
 function parseDeviceInfo(req) {
     const ip = (0, getClientIP_1.getClientIP)(req);
@@ -73,11 +92,24 @@ const authenticateSession = async (req, res, next) => {
         req.sessionId = sessionData.session?.id;
         req.sessionToken = sessionToken;
         req.deviceDetailId = sessionData.session?.device_detail_id ?? undefined;
+        // Senha temporária: a sessão só serve para trocá-la (e sair / ler os
+        // termos). Sem esta trava a "troca obrigatória" era um aviso que o
+        // cliente podia ignorar e seguir usando a conta com a senha que a
+        // administradora conhece.
+        if (req.user && !PASSWORD_CHANGE_EXEMPT.has(req.path) && !req.path.startsWith('/terms/')) {
+            if (await passwordService_1.PasswordService.exigeTrocaDeSenha(req.user.id)) {
+                res.status(403).json({
+                    error: 'Troque a senha temporária antes de continuar',
+                    code: 'PASSWORD_CHANGE_REQUIRED',
+                });
+                return;
+            }
+        }
         // Block any authenticated action when the user has not signed a
         // currently-valid Termos de Uso or Política de Privacidade, except on
         // whitelisted paths so they can read/sign the docs and log out.
         const path = req.path;
-        const exempt = CONSENT_EXEMPT_PREFIXES.some(prefix => path.startsWith(prefix));
+        const exempt = isConsentExempt(path);
         if (!exempt && req.user) {
             const consent = await termsService_1.TermsService.getUserConsentStatus(req.user.id);
             if (consent.consentRequired) {

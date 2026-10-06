@@ -46,7 +46,7 @@ async function pedidoComComprovanteRecusado(rejeitadoEm: Date) {
         produto_unidade_tipo_id: p.variantes[0].id, quantidade: 1, endereco_id: endereco.id,
     });
     const img = await prisma.imagem.create({
-        data: { imagem_url: `/uploads/imagens/comprovante-${randomUUID()}.jpg`, uploaded_by: comprador.id }, select: { id: true },
+        data: { imagem_url: `comprovantes/comprovante-${randomUUID()}.jpg`, uploaded_by: comprador.id }, select: { id: true },
     });
     const r: any = await CompraService.anexarComprovante(c.id, comprador.id, img.id);
     await CompraService.recusarComprovantePix(c.id, r.pix.comprovante.id, vendedor.id, 'ilegivel');

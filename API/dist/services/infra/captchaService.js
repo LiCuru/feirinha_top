@@ -7,17 +7,32 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.verifyCaptcha = verifyCaptcha;
 exports.validateCaptcha = validateCaptcha;
 /**
+ * O captcha só é dispensado em teste, ou em desenvolvimento SEM chave
+ * configurada (máquina local, sem widget). Com chave presente ele vale em
+ * qualquer ambiente; em production/staging não existe dispensa.
+ */
+function captchaDispensado() {
+    if (process.env.NODE_ENV === 'test')
+        return true;
+    return process.env.NODE_ENV === 'development' && !(process.env.TURNSTILE_SECRET_KEY || '').trim();
+}
+/**
  * Verifies a Cloudflare Turnstile captcha token
  * @param token The captcha token from the frontend
  * @param remoteip Optional IP address of the user
  * @returns Promise<boolean> True if verification successful
  */
 async function verifyCaptcha(token, remoteip) {
-    const secretKey = process.env.TURNSTILE_SECRET_KEY;
-    // In development/test mode, accept dummy tokens
-    if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development' || !secretKey) {
-        console.warn('CAPTCHA verification skipped (development/test mode or no secret key configured)');
+    const secretKey = (process.env.TURNSTILE_SECRET_KEY || '').trim();
+    if (captchaDispensado()) {
         return true;
+    }
+    // Fora de teste/desenvolvimento, sem chave NÃO HÁ como conferir o captcha —
+    // e "não dá para conferir" tem que ser "reprovado", nunca "aprovado". (O
+    // boot em production/staging já se recusa a subir sem a chave: configGuard.)
+    if (!secretKey) {
+        console.error('[captcha] TURNSTILE_SECRET_KEY ausente: verificação recusada (fail-closed)');
+        return false;
     }
     try {
         const formData = new URLSearchParams();
@@ -52,8 +67,7 @@ async function verifyCaptcha(token, remoteip) {
  * @returns Promise<{valid: boolean; error?: string}>
  */
 async function validateCaptcha(token, remoteip) {
-    // Skip in test/development mode
-    if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development') {
+    if (captchaDispensado()) {
         return { valid: true };
     }
     if (!token) {

@@ -48,7 +48,7 @@ const enviarDocumentoIdentidade = async (req, res) => {
             return;
         }
         const imagem = await imageService_1.ImageService.createDocumento({ file: req.file, userId });
-        res.json(await identidadeService_1.IdentidadeService.enviar(userId, imagem.id));
+        res.json(await imageService_1.ImageService.descartarSeFalhar(imagem.id, () => identidadeService_1.IdentidadeService.enviar(userId, imagem.id)));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

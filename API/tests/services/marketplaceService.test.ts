@@ -89,6 +89,13 @@ async function autorizarSementes(userId: string): Promise<void> {
 // the default-variant's preco/unidade/disponivel at the top level so existing
 // tests keep their old assertion idioms — only the truly variant-specific
 // tests touch the .variantes[] array directly.
+/** Pedido do comprador JÁ PAGO (Pix confirmado pelo webhook) — é o que dá direito a avaliar. */
+async function compraPaga(p: { default_tipo_id: string }, quantidade = 1) {
+    const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade, endereco_id: enderecoComprador.id });
+    await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+    return compra;
+}
+
 async function novoProduto(extra: Record<string, unknown> = {}) {
     const overrideVariants = (extra as any).unidades_tipo;
     // Legacy override shortcuts — when a test passes preco/unidade/quantidade_disponivel
@@ -255,6 +262,35 @@ describe('ProdutoVendaService', () => {
         // Authed path: the viewer's own rating is surfaced for the card.
         const autenticado = (await ProdutoVendaService.search({ forUserId: comprador.id })).items.find((x) => x.id === p.id) as any;
         expect(autenticado.minha_nota).toBe(5);
+    });
+
+    // Pré-venda pelo WhatsApp: o card recebe o número PÚBLICO de quem vende, e
+    // só com o perfil público ligado (mesma porta da vitrine /u). Sem número,
+    // o botão do card cai no chat interno.
+    it('search traz contato_whatsapp só com número público E perfil público', async () => {
+        const p = await novoProduto();
+        const antes = await prisma.usuario.findUnique({ where: { id: vendedor.id }, select: { perfil_publico: true } });
+        const w = await prisma.usuarioWhatsapp.create({ data: { usuario_id: vendedor.id, whatsapp_number: '(43) 99999-0000', publico: true, added_by: vendedor.id } });
+        try {
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { perfil_publico: true } });
+            const com = (await ProdutoVendaService.search({})).items.find((x) => x.id === p.id) as any;
+            expect(com.contato_whatsapp).toBe('(43) 99999-0000');
+            expect((await ProdutoVendaService.getById(p.id) as any).contato_whatsapp).toBe('(43) 99999-0000');
+
+            // Perfil privado recolhe o número, mesmo marcado como público.
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { perfil_publico: false } });
+            const privado = (await ProdutoVendaService.search({})).items.find((x) => x.id === p.id) as any;
+            expect(privado.contato_whatsapp).toBeNull();
+
+            // Número não público não sai, mesmo com perfil público.
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { perfil_publico: true } });
+            await prisma.usuarioWhatsapp.update({ where: { id: w.id }, data: { publico: false } });
+            const semNumero = (await ProdutoVendaService.search({})).items.find((x) => x.id === p.id) as any;
+            expect(semNumero.contato_whatsapp).toBeNull();
+        } finally {
+            await prisma.usuarioWhatsapp.delete({ where: { id: w.id } });
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { perfil_publico: antes?.perfil_publico ?? false } });
+        }
     });
 
     // Anunciar exige endereço: sem município de origem o vendedor não tem área
@@ -599,6 +635,11 @@ describe('CompraService + PIX', () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
 
+        // As etapas da vendedora só começam depois do pagamento (ALT-4).
+        await expect(CompraService.marcarSeparado(compra.id, vendedor.id)).rejects.toThrow(/não se aplica/i);
+        await expect(CompraService.marcarEntregue(compra.id, vendedor.id)).rejects.toThrow(/não se aplica/i);
+        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+
         expect((await CompraService.marcarSeparado(compra.id, vendedor.id)).status).toBe('separado');
         expect((await CompraService.marcarConferido(compra.id, vendedor.id)).status).toBe('conferido');
         expect((await CompraService.marcarEntregue(compra.id, vendedor.id)).status).toBe('entregue');
@@ -686,28 +727,118 @@ describe('CompraService + PIX', () => {
         }
     });
 
-    // expireStaleReservations puts unpaid-PIX reservations back on the queue.
-    // The TTL is configurable; we use 0 here so the test doesn't have to wait.
-    it('expireStaleReservations releases reservados past the TTL', async () => {
+    // expirarPedidosNaoPagos cancels the unpaid ORDER (not just its units) once
+    // the charge is past its expiry + tolerance; the stock comes back through
+    // the cancellation. We move the clock instead of waiting.
+    it('expirarPedidosNaoPagos cancels an unpaid order past the deadline and frees its stock', async () => {
         const p = await novoProduto({ quantidade_disponivel: 1 });
         // First buyer reserves but never pays; stock is 0 immediately after.
-        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const beforeRefresh: any = await ProdutoVendaService.getById(p.id);
         expect(beforeRefresh.quantidade_disponivel_total).toBe(0);
 
-        const { liberados } = await CompraService.expireStaleReservations(0);
-        expect(liberados).toBe(1);
+        // Still inside the deadline: nothing happens.
+        const cedo = await CompraService.expirarPedidosNaoPagos();
+        expect(cedo.expirados).toBe(0);
 
+        // Antes de cancelar, a cobrança é relida no PSP: aqui ela não foi paga.
+        jest.spyOn(EfiPixService, 'isCharguePaid').mockResolvedValue(false as any);
+        const muitoDepois = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+        const { expirados } = await CompraService.expirarPedidosNaoPagos(muitoDepois);
+        expect(expirados).toBeGreaterThanOrEqual(1);
+
+        const row = await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true } });
+        expect(row?.status).toBe('cancelado');
         const afterRefresh: any = await ProdutoVendaService.getById(p.id);
         expect(afterRefresh.quantidade_disponivel_total).toBe(1);
+    });
+
+    // Webhook perdido: a cobrança venceu no nosso relógio mas consta paga no
+    // PSP. A varredura confirma o pedido em vez de cancelar o que foi pago.
+    it('expirarPedidosNaoPagos confirms (never cancels) an order whose charge reads as paid', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 1 });
+        const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+
+        const muitoDepois = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+        const { expirados } = await CompraService.expirarPedidosNaoPagos(muitoDepois);
+        expect(expirados).toBe(0);
+
+        const row = await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true, paid_at: true } });
+        expect(row?.status).toBe('pago');
+        expect(row?.paid_at).not.toBeNull();
+    });
+
+    // Sem resposta do PSP não se cancela às cegas: fica para a próxima rodada.
+    it('expirarPedidosNaoPagos leaves the order alone when the PSP cannot be read', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 1 });
+        const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+
+        jest.spyOn(EfiPixService, 'isCharguePaid').mockRejectedValue(new Error('PSP fora do ar'));
+        const muitoDepois = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+        const { expirados } = await CompraService.expirarPedidosNaoPagos(muitoDepois);
+        expect(expirados).toBe(0);
+
+        const row = await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true } });
+        expect(row?.status).toBe('pending');
+    });
+
+    // MED-6: pedir não custa nada e reserva estoque na hora — sem teto, uma
+    // conta só segurava a banca inteira sem pagar.
+    it('caps the unpaid orders one account can hold; paying or cancelling frees a slot', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 10 });
+        const pedir = () => CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        const antes = process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES;
+        process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES = '2';
+        try {
+            const a = await pedir();
+            const b = await pedir();
+            await expect(pedir()).rejects.toThrow(/aguardando pagamento/i);
+            // The refused order reserved nothing.
+            expect((await ProdutoVendaService.getById(p.id)).quantidade_disponivel_total).toBe(8);
+            // Same limit on the cart checkout.
+            await expect(
+                CompraService.createFromCart(comprador.id, [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }], enderecoComprador.id),
+            ).rejects.toThrow(/aguardando pagamento/i);
+
+            // Paying one frees a slot…
+            await CompraService.handleWebhook({ pix: [{ txid: a.pix!.txid! }] });
+            const c = await pedir();
+            await expect(pedir()).rejects.toThrow(/aguardando pagamento/i);
+            // …and so does cancelling.
+            await CompraService.cancelar(b.id, comprador.id);
+            expect((await pedir()).status).toBe('pending');
+            expect(c.status).toBe('pending');
+
+            // ≤ 0 turns the limit off.
+            process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES = '0';
+            expect((await pedir()).status).toBe('pending');
+        } finally {
+            if (antes === undefined) delete process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES;
+            else process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES = antes;
+        }
+    });
+
+    it('refuses an absurd quantity on a single line (order and cart)', async () => {
+        const p = await novoProduto();
+        await expect(
+            CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 10000, endereco_id: enderecoComprador.id }),
+        ).rejects.toThrow(/quantidade inválida/i);
+        // Cart lines for the same variant are summed before the check.
+        await expect(
+            CompraService.createFromCart(comprador.id, [
+                { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 9999 },
+                { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 },
+            ], enderecoComprador.id),
+        ).rejects.toThrow(/quantidade inválida/i);
+        expect((await ProdutoVendaService.getById(p.id)).quantidade_disponivel_total).toBe(5);
     });
 });
 
 describe('AvaliacaoService', () => {
     it('records a rating (one per user) and computes the average', async () => {
         const p = await novoProduto();
-        // Must buy before rating now — see "Must have bought" gate in service.
-        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        // Must buy AND pay before rating — see "Must have bought" gate in service.
+        await compraPaga(p);
 
         const res = await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         expect(res.total).toBe(1);
@@ -729,7 +860,7 @@ describe('AvaliacaoService', () => {
 
     it('adds a comment to a review and lists it (Phase 3)', async () => {
         const p = await novoProduto();
-        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await compraPaga(p);
         const res = await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         const avaliacaoId = res.avaliacoes[0].id;
 
@@ -751,6 +882,15 @@ describe('AvaliacaoService', () => {
         ).rejects.toThrow();
         const after = await AvaliacaoService.listForProduto(p.id);
         expect(after.total).toBe(0);
+    });
+
+    it('an order that was placed but never paid does not grant the right to rate', async () => {
+        const p = await novoProduto();
+        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await expect(
+            AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 4 }),
+        ).rejects.toThrow(/comprou/i);
+        expect((await AvaliacaoService.listForProduto(p.id)).total).toBe(0);
     });
 
     it('a cancelled order does not grant the right to rate', async () => {
@@ -802,6 +942,12 @@ describe('Search filters & pagination (Phase 1)', () => {
 describe('Seller ratings (Phase 2)', () => {
     it('rates a seller (upsert), blocks self-rating, and surfaces on listings', async () => {
         const p = await novoProduto();
+
+        // Só avalia a vendedora quem comprou dela e pagou (MED-15).
+        await expect(
+            AvaliacaoVendedorService.rate(comprador.id, { vendedorId: vendedor.id, nota: 4 }),
+        ).rejects.toThrow(/já comprou/i);
+        await compraPaga(p);
 
         const agg = await AvaliacaoVendedorService.rate(comprador.id, { vendedorId: vendedor.id, nota: 4 });
         expect(agg.total).toBe(1);
@@ -1432,6 +1578,7 @@ describe('Seller aggregates (Phase 2)', () => {
         expect(empty.media).toBeNull();
         expect(empty.total).toBe(0);
 
+        await compraPaga(await novoProduto());
         await AvaliacaoVendedorService.rate(comprador.id, { vendedorId: vendedor.id, nota: 4 });
         const notifs = await NotificacaoService.list(vendedor.id, {});
         expect(notifs.some((n: any) => n.tipo === 'nova_avaliacao')).toBe(true);
@@ -1440,6 +1587,7 @@ describe('Seller aggregates (Phase 2)', () => {
     it('getAggregatesMap mixes rated and unrated sellers (used by listing decoration)', async () => {
         const other = await createUserWithPassword({ email: `other-${randomUUID()}@example.com`, senha: 'Senha123!' });
         try {
+            await compraPaga(await novoProduto());
             await AvaliacaoVendedorService.rate(comprador.id, { vendedorId: vendedor.id, nota: 5 });
             const map = await AvaliacaoVendedorService.getAggregatesMap([vendedor.id, other.id, null, undefined]);
             expect(map.get(vendedor.id)).toEqual({ media: 5, total: 1 });
@@ -1816,8 +1964,8 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
     it('product review emits nova_avaliacao to the seller', async () => {
         const p = await novoProduto();
         // Bought-gate now applies to product reviews — the buyer must have a
-        // non-cancelled compra carrying this produto before rating it.
-        await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        // paid, non-cancelled compra carrying this produto before rating it.
+        await compraPaga(p);
         await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
         const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
         expect(sellerNotifs.some((n: any) => n.tipo === 'nova_avaliacao')).toBe(true);

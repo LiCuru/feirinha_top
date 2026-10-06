@@ -36,69 +36,41 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.createPasswordResetToken = createPasswordResetToken;
 exports.verifyPasswordResetToken = verifyPasswordResetToken;
 exports.markTokenAsUsed = markTokenAsUsed;
+exports.consumeToken = consumeToken;
 exports.verifyAndConsumeToken = verifyAndConsumeToken;
 exports.revokePasswordResetToken = revokePasswordResetToken;
 exports.revokeAllUserPasswordResetTokens = revokeAllUserPasswordResetTokens;
 exports.getPasswordResetTokenStatus = getPasswordResetTokenStatus;
 const crypto = __importStar(require("crypto"));
-const argon2 = __importStar(require("argon2"));
 const prismaClient_1 = require("../../prismaClient");
 // Password Reset Token Security:
-// - Tokens are cryptographically random (32 bytes)
-// - Stored in database using Argon2id hashing (winner of password hashing competition)
-// - Argon2id is intentionally slow to prevent brute force attacks if database is compromised
-// - Optional pepper (ARGON2_PEPPER env var) adds extra layer of security
-// - One-time use enforcement and expiration
+// - O token entregue por e-mail é `<id da linha>.<segredo>`: o id localiza UMA
+//   linha, o segredo (32 bytes aleatórios) é o que se confere.
+// - No banco fica só `s256:` + HMAC-SHA256(pepper, segredo) — nunca o segredo.
+// - Uso único (consumo atômico) e validade de 1 hora.
+//
+// Por que não Argon2 aqui: Argon2 existe para segredos FRACOS (senhas), onde
+// encarecer cada tentativa é a defesa. Um segredo de 256 bits aleatórios não é
+// adivinhável nem com hash rápido. O desenho anterior rodava Argon2id de 64 MB
+// contra TODOS os tokens válidos do sistema a cada tentativa — um pedido com
+// token qualquer custava dezenas de megabytes por token pendente, sem login.
+const PREFIXO = 's256:';
 /**
- * Get the pepper from environment (optional)
- * Pepper is an application-wide secret that's combined with the token before hashing
- * This provides defense-in-depth: even if database is compromised, tokens can't be verified without pepper
+ * Pepper opcional (ARGON2_PEPPER, nome herdado): segredo da aplicação que entra
+ * no hash, para um dump do banco sozinho não permitir nem conferir um token.
  */
 function getPepper() {
     return process.env.ARGON2_PEPPER || '';
 }
-/**
- * Apply pepper to token before hashing (if configured)
- * Using HMAC to combine token + pepper securely
- */
-function applyPepper(token) {
-    const pepper = getPepper();
-    if (!pepper) {
-        return token; // No pepper configured, use token as-is
-    }
-    // Use HMAC-SHA256 to combine token + pepper
-    return crypto.createHmac('sha256', pepper).update(token).digest('hex');
+function hashSegredo(segredo) {
+    return PREFIXO + crypto.createHmac('sha256', getPepper()).update(segredo).digest('hex');
 }
-/**
- * Hash a token using Argon2id (slow hashing for security)
- * Argon2id is resistant to:
- * - GPU cracking attacks
- * - Side-channel attacks
- * - Time-memory trade-off attacks
- */
-async function hashToken(token) {
-    // Apply pepper before hashing (if configured)
-    const pepperedToken = applyPepper(token);
-    return await argon2.hash(pepperedToken, {
-        type: argon2.argon2id, // Hybrid of argon2i and argon2d (best security)
-        memoryCost: 65536, // 64 MB memory (prevents parallel attacks)
-        timeCost: 3, // 3 iterations (balance between security and performance)
-        parallelism: 4 // 4 parallel threads
-    });
+function iguais(a, b) {
+    const x = Buffer.from(a);
+    const y = Buffer.from(b);
+    return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
-/**
- * Verify a token against an Argon2id hash (timing-safe comparison)
- */
-async function verifyToken(hash, token) {
-    try {
-        // Apply pepper before verifying (if configured)
-        const pepperedToken = applyPepper(token);
-        return await argon2.verify(hash, pepperedToken);
-    }
-    catch (error) {
-        return false;
-    }
-}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Create a password reset token
  * @param userId - User ID for whom to create the token
@@ -106,65 +78,51 @@ async function verifyToken(hash, token) {
  * @returns The token string to send to user via email
  */
 async function createPasswordResetToken(userId, ttlSeconds = 60 * 60) {
-    // Generate cryptographically secure random token (32 bytes = 256 bits)
-    const tokenBytes = crypto.randomBytes(32);
-    const token = tokenBytes.toString('base64url'); // URL-safe base64 encoding
-    // Hash the token using Argon2id (slow hashing prevents brute force)
-    const tokenHash = await hashToken(token);
+    const id = crypto.randomUUID();
+    const segredo = crypto.randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
     // Store only the hash in database (never store the actual token)
     await prismaClient_1.prisma.passwordResetToken.create({
         data: {
+            id,
             usuario_id: userId,
-            token: tokenHash,
+            token: hashSegredo(segredo),
             expires_at: expiresAt,
         }
     });
-    return token;
+    return `${id}.${segredo}`;
 }
 /**
- * Verify a password reset token
+ * Verify a password reset token (does NOT consume it — see consumeToken).
  * @param token - The token string from the user
  * @returns Object with validity status, userId, and tokenId
  */
 async function verifyPasswordResetToken(token) {
     try {
-        // Validate token format (should be base64url, ~43 characters)
-        if (!token || token.length < 40 || token.length > 50) {
+        const ponto = typeof token === 'string' ? token.indexOf('.') : -1;
+        if (ponto < 0 || token.length > 128) {
             return { valid: false, reason: 'Formato de token inválido' };
         }
-        // Get all valid (non-expired, non-used, non-revoked) tokens
-        const candidates = await prismaClient_1.prisma.passwordResetToken.findMany({
-            where: {
-                expires_at: { gt: new Date() },
-                used_at: null,
-                revoked: false
-            },
-            select: {
-                id: true,
-                usuario_id: true,
-                token: true,
-                expires_at: true
-            }
+        const id = token.slice(0, ponto);
+        const segredo = token.slice(ponto + 1);
+        if (!UUID_RE.test(id) || segredo.length < 40 || segredo.length > 50) {
+            return { valid: false, reason: 'Formato de token inválido' };
+        }
+        // Uma linha, pela chave primária — nada de varrer os tokens do sistema.
+        const linha = await prismaClient_1.prisma.passwordResetToken.findUnique({
+            where: { id },
+            select: { id: true, usuario_id: true, token: true, expires_at: true, used_at: true, revoked: true }
         });
-        if (candidates.length === 0) {
-            return { valid: false, reason: 'Token não encontrado ou expirado' };
+        if (!linha || linha.used_at || linha.revoked || linha.expires_at <= new Date()) {
+            return { valid: false, reason: 'Token não encontrado, já utilizado ou expirado' };
         }
-        // Check each candidate using timing-safe Argon2 verification
-        for (const candidate of candidates) {
-            const matches = await verifyToken(candidate.token, token);
-            if (matches) {
-                return {
-                    valid: true,
-                    userId: candidate.usuario_id,
-                    tokenId: candidate.id
-                };
-            }
+        if (!iguais(linha.token, hashSegredo(segredo))) {
+            return { valid: false, reason: 'Token inválido ou já utilizado' };
         }
-        return { valid: false, reason: 'Token inválido ou já utilizado' };
+        return { valid: true, userId: linha.usuario_id, tokenId: linha.id };
     }
     catch (error) {
-        console.error('[PasswordReset] Verification error:', error);
+        console.error('[PasswordReset] Verification error:', error?.message ?? error);
         return { valid: false, reason: 'Erro ao verificar token' };
     }
 }
@@ -179,13 +137,26 @@ async function markTokenAsUsed(tokenId) {
     });
 }
 /**
+ * Consumo ATÔMICO: só uma chamada concorrente consegue marcar a linha (o
+ * `used_at: null` no where é a trava). Devolve false se outra já consumiu.
+ */
+async function consumeToken(tokenId) {
+    const { count } = await prismaClient_1.prisma.passwordResetToken.updateMany({
+        where: { id: tokenId, used_at: null, revoked: false, expires_at: { gt: new Date() } },
+        data: { used_at: new Date() }
+    });
+    return count === 1;
+}
+/**
  * Convenience function: Verify and mark token as used in one operation
  * Use this in password reset flow to prevent race conditions
  */
 async function verifyAndConsumeToken(token) {
     const result = await verifyPasswordResetToken(token);
     if (result.valid && result.tokenId) {
-        await markTokenAsUsed(result.tokenId);
+        if (!(await consumeToken(result.tokenId))) {
+            return { valid: false, reason: 'Token inválido ou já utilizado' };
+        }
         return { valid: true, userId: result.userId };
     }
     return { valid: false, reason: result.reason };

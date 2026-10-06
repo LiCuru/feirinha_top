@@ -23,8 +23,12 @@ function resolveRange(range: DashboardTimeRange = {}): { start: Date; end: Date 
 // on EVERY table, so a newly added secret column is safe before anyone lists it.
 // The per-table map below is an explicit belt-and-suspenders list for columns
 // whose names don't obviously read as secret.
+// 2026-10-06: entram também documento/CNPJ, telefone, chave e conta de
+// recebimento, corpo de mensagem de chat e as chaves de push — o visualizador
+// de registros serve para auditar O QUE foi tocado, não para ler o conteúdo
+// pessoal de qualquer tabela catalogada com o grant de leitura.
 const SENSITIVE_COLUMN_PATTERN =
-  /(^|_)(senha|password|secret|token|hash|backup_?codes?|recovery|otp|cpf|pix_key)(_|$)/i;
+  /(^|_)(senha|password|secret|token|hash|backup_?codes?|recovery|otp|cpf|cnpj|documento|pix|efi_conta|whatsapp|telefone|corpo|p256dh|auth)(_|$)/i;
 
 const EXPLICIT_HIDDEN_COLUMNS: Record<string, string[]> = {
   usuario: [

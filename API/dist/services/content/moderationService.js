@@ -49,7 +49,8 @@ class ModerationService {
         try {
             console.log('[ModerationService] Starting image moderation...');
             const result = await this.callApi(imageBuffer, mimetype);
-            console.log('[ModerationService] Raw result:', JSON.stringify(result, null, 2));
+            // A resposta crua não vai para o log: descreve o conteúdo de imagens
+            // privadas (comprovantes) e não tem uso além de depuração.
             if (result.status === 'failure') {
                 console.error('[ModerationService] API returned failure:', result.error);
                 throw new Error(`SightEngine API error: ${result.error?.message ?? JSON.stringify(result.error)}`);

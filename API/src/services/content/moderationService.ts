@@ -76,7 +76,8 @@ export class ModerationService {
 
       const result = await this.callApi(imageBuffer, mimetype);
 
-      console.log('[ModerationService] Raw result:', JSON.stringify(result, null, 2));
+      // A resposta crua não vai para o log: descreve o conteúdo de imagens
+      // privadas (comprovantes) e não tem uso além de depuração.
 
       if (result.status === 'failure') {
         console.error('[ModerationService] API returned failure:', result.error);

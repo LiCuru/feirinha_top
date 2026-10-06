@@ -42,6 +42,31 @@ function aplicarPepper(senha: string, pepper: string): string {
 export class PasswordService {
     private static PASSWORD_HISTORY_COUNT = 5;
 
+    /**
+     * Validade da senha temporária entregue por uma administradora. Depois
+     * disso ela não abre mais login: uma senha "de uso único" que valia para
+     * sempre era uma segunda senha permanente parada num chat ou num papel.
+     */
+    static readonly ONE_TIME_TTL_HORAS = 24;
+
+    static senhaTemporariaExpirada(linha: { is_one_time: boolean; created_at: Date }): boolean {
+        return linha.is_one_time && Date.now() - linha.created_at.getTime() > this.ONE_TIME_TTL_HORAS * 60 * 60 * 1000;
+    }
+
+    /**
+     * A senha atual da conta é temporária? Enquanto for, a sessão só serve
+     * para trocá-la (trava em authenticateSession) — antes isso era só um
+     * aviso na resposta do login, que um cliente podia ignorar.
+     */
+    static async exigeTrocaDeSenha(userId: string): Promise<boolean> {
+        const atual = await prisma.usuarioPassword.findFirst({
+            where: { usuario_id: userId },
+            orderBy: { created_at: 'desc' },
+            select: { is_one_time: true },
+        });
+        return atual?.is_one_time === true;
+    }
+
     /** Hash no formato atual: Argon2id, com pepper quando o ambiente tem um. */
     static async hashPassword(password: string): Promise<string> {
         const pepper = pepperDeSenha();
@@ -333,24 +358,25 @@ export class PasswordService {
             touchedTables: [{ tableName: 'password_reset_attempt', rowId: resetAttempt.id, operation: 'create' }],
         }).catch(() => { /* non-fatal */ });
 
-        const frontendBaseUrl = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
-        const resetUrl = `${frontendBaseUrl}/reset-password?token=${token}`;
+        const exposto = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+        const frontendBaseUrl = (process.env.FRONTEND_BASE_URL || (exposto ? '' : 'http://localhost:5173')).trim().replace(/\/$/, '');
+        if (!frontendBaseUrl) throw new Error('FRONTEND_BASE_URL não está configurado');
+        const resetUrl = `${frontendBaseUrl}/reset-password?token=${encodeURIComponent(token)}`;
 
         try {
             const { sendPasswordResetEmail } = await import('../infra/emailService');
             await sendPasswordResetEmail(email, resetUrl);
             console.log(`✅ Password reset email sent to ${email}`);
         } catch (error) {
-            console.error(`❌ Failed to send password reset email to ${email}:`, error);
-            if (process.env.NODE_ENV === 'development') {
-                console.log(`Password reset token for ${email}: ${token}`);
-                console.log(`Reset URL: ${resetUrl}`);
-            }
+            console.error(`❌ Failed to send password reset email to ${email}:`, (error as any)?.message ?? error);
         }
 
+        // O token só existe no e-mail. Ele nunca volta na resposta nem vai
+        // para o log, em ambiente nenhum: a instância de desenvolvimento já
+        // esteve exposta por túnel, e devolver o token aqui era "trocar a
+        // senha de qualquer conta sabendo só o e-mail".
         return {
             message: 'Se o email existir, um link de recuperação será enviado',
-            ...(process.env.NODE_ENV === 'development' && { token })
         };
     }
 
@@ -442,7 +468,13 @@ export class PasswordService {
         userId: string,
         newPassword: string,
         email?: string,
-        deviceInfo?: (DeviceInfo & { ip?: string }) | null
+        deviceInfo?: (DeviceInfo & { ip?: string }) | null,
+        /**
+         * Roda DEPOIS das validações (senha repetida) e ANTES de gravar: é onde
+         * o controller consome o token de reset. Assim uma senha recusada não
+         * queima o link, e um link já consumido não grava senha.
+         */
+        antesDeGravar?: () => Promise<void>,
     ) {
         const user = await prisma.usuario.findUnique({ where: { id: userId } });
 
@@ -475,6 +507,7 @@ export class PasswordService {
             throw new ValidationError('Esta senha já foi utilizada recentemente. Por favor, escolha uma senha diferente.');
         }
 
+        if (antesDeGravar) await antesDeGravar();
         await this.createPassword(userId, newPassword);
 
         const successReset = await prisma.passwordResetAttempt.create({

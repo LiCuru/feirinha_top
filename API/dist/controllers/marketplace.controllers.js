@@ -38,6 +38,7 @@ exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports
 exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.reactivateGrupoVendedorAutorizacao = exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.reactivateVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const compraService_1 = require("../services/marketplace/compraService");
+const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
 const avaliacaoService_1 = require("../services/marketplace/avaliacaoService");
 const avaliacaoVendedorService_1 = require("../services/marketplace/avaliacaoVendedorService");
@@ -439,7 +440,7 @@ const aceitarDevolucao = async (req, res) => {
             return;
         // Multipart opcional: `file` = comprovante da transferência (obrigatório no modo manual).
         const imagemId = req.file ? (await imageService_1.ImageService.createComprovante({ file: req.file, userId })).id : null;
-        res.json(await compraService_1.CompraService.aceitarDevolucao(req.params.compraId, userId, imagemId));
+        res.json(await imageService_1.ImageService.descartarSeFalhar(imagemId, () => compraService_1.CompraService.aceitarDevolucao(req.params.compraId, userId, imagemId)));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -761,7 +762,7 @@ const enviarComprovanteCompra = async (req, res) => {
             return;
         }
         const imagem = await imageService_1.ImageService.createComprovante({ file: req.file, userId });
-        res.json(await compraService_1.CompraService.anexarComprovante(req.params.compraId, userId, imagem.id, req.body?.e2e_id ?? null));
+        res.json(await imageService_1.ImageService.descartarSeFalhar(imagem.id, () => compraService_1.CompraService.anexarComprovante(req.params.compraId, userId, imagem.id, req.body?.e2e_id ?? null)));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -953,7 +954,7 @@ const enviarComprovanteRepasse = async (req, res) => {
             return;
         }
         const imagem = await imageService_1.ImageService.createComprovante({ file: req.file, userId });
-        res.json(await grupoRepasseService_1.GrupoRepasseService.anexarComprovante(req.params.loteId, userId, imagem.id));
+        res.json(await imageService_1.ImageService.descartarSeFalhar(imagem.id, () => grupoRepasseService_1.GrupoRepasseService.anexarComprovante(req.params.loteId, userId, imagem.id)));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -1137,7 +1138,7 @@ const enviarComprovanteFrete = async (req, res) => {
             return;
         }
         const imagem = await imageService_1.ImageService.createComprovante({ file: req.file, userId });
-        res.json(await compraService_1.CompraService.anexarComprovanteFrete(req.params.compraId, userId, imagem.id));
+        res.json(await imageService_1.ImageService.descartarSeFalhar(imagem.id, () => compraService_1.CompraService.anexarComprovanteFrete(req.params.compraId, userId, imagem.id)));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -1186,7 +1187,7 @@ const enviarComprovanteReembolso = async (req, res) => {
         }
         const imagem = await imageService_1.ImageService.createComprovante({ file: req.file, userId });
         const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
-        res.json(await compraService_1.CompraService.anexarComprovanteReembolso(req.params.compraId, userId, imagem.id, e2e));
+        res.json(await imageService_1.ImageService.descartarSeFalhar(imagem.id, () => compraService_1.CompraService.anexarComprovanteReembolso(req.params.compraId, userId, imagem.id, e2e)));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -1280,7 +1281,7 @@ const reembolsarCompra = async (req, res) => {
             return;
         const imagemId = req.file ? (await imageService_1.ImageService.createComprovante({ file: req.file, userId })).id : null;
         const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
-        res.json(await compraService_1.CompraService.refund(req.params.compraId, userId, imagemId, e2e));
+        res.json(await imageService_1.ImageService.descartarSeFalhar(imagemId, () => compraService_1.CompraService.refund(req.params.compraId, userId, imagemId, e2e)));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -1553,11 +1554,22 @@ const streamEvents = async (req, res) => {
         }
     };
     const unsubscribe = realtimeBus_1.RealtimeBus.subscribe(userId, send);
+    // A sessão é conferida na abertura E de novo a cada ~50 s: sem isso o
+    // stream aberto seguia recebendo os avisos da conta depois do logout, da
+    // revogação da sessão ou da suspensão da usuária.
+    const sessionToken = req.sessionToken;
+    let batidas = 0;
     const heartbeat = setInterval(() => {
         try {
             res.write(': ping\n\n');
         }
         catch { /* connection already closed */ }
+        if (++batidas % 2 === 0 && sessionToken) {
+            sessionServiceSecure_1.SecureSessionService.validateStreamSession(sessionToken)
+                .then((s) => { if (!s.valid)
+                cleanup(); })
+                .catch(() => { });
+        }
     }, 25000);
     const cleanup = () => {
         clearInterval(heartbeat);

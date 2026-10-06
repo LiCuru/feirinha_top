@@ -163,16 +163,18 @@ function lookupSessionToken(token) {
     return crypto_1.default.createHash('sha256').update(applyPepper(token)).digest('hex');
 }
 /**
- * Sessões candidatas para um token: primeiro pela chave de busca (uma linha);
- * se nada vier, as sessões ANTIGAS (token_lookup NULL) pelo caminho lento,
- * até expirarem. `where`/`include` são os da consulta original.
+ * Sessões candidatas para um token: só pela chave de busca (uma linha).
+ * `where`/`include` são os da consulta original.
+ *
+ * O caminho lento para sessões ANTIGAS (token_lookup NULL) saiu em 2026-10-06:
+ * a chave existe desde 2026-08-22 e a sessão vive no máximo 30 dias, então
+ * nenhuma sessão legada pode estar ativa. Enquanto existiu, um token inventado
+ * fazia o servidor rodar argon2.verify (32 MB) contra cada sessão legada — de
+ * graça, sem login.
  */
 async function candidateSessions(token, args) {
     const lookup = lookupSessionToken(token);
-    const fast = await prismaClient_1.prisma.sessao.findMany({ ...args, where: { ...args.where, token_lookup: lookup } });
-    if (fast.length)
-        return fast;
-    return prismaClient_1.prisma.sessao.findMany({ ...args, where: { ...args.where, token_lookup: null } });
+    return prismaClient_1.prisma.sessao.findMany({ ...args, where: { ...args.where, token_lookup: lookup } });
 }
 // Hash session token with Argon2id
 async function hashSessionToken(token) {
@@ -193,6 +195,22 @@ async function verifySessionToken(hash, token) {
     catch (error) {
         return false;
     }
+}
+/**
+ * Bloqueios que derrubam uma sessão JÁ ABERTA: os aplicados por uma
+ * administradora e os da detecção de ameaças. O bloqueio automático por senhas
+ * erradas (reason = 'too_many_failed_attempts', LoginAttemptService) fica de
+ * fora de propósito — ele só impede NOVOS logins. Do contrário, quem soubesse
+ * o e-mail de uma vendedora errava a senha cinco vezes a cada quinze minutos e
+ * a mantinha deslogada, inclusive no aparelho onde ela já estava trabalhando.
+ */
+const MOTIVO_BLOQUEIO_POR_TENTATIVAS = 'too_many_failed_attempts';
+function bloqueioQueDerrubaSessao(usuarioId) {
+    return {
+        usuario_id: usuarioId,
+        locked_until: { gt: new Date() },
+        OR: [{ reason: null }, { reason: { not: MOTIVO_BLOQUEIO_POR_TENTATIVAS } }],
+    };
 }
 class SecureSessionService {
     /**
@@ -380,10 +398,7 @@ class SecureSessionService {
                     }
                     // Check if user account is locked out
                     const activeLockout = await prismaClient_1.prisma.usuarioLockout.findFirst({
-                        where: {
-                            usuario_id: candidate.usuario_id,
-                            locked_until: { gt: new Date() },
-                        },
+                        where: bloqueioQueDerrubaSessao(candidate.usuario_id),
                         select: { locked_until: true },
                     });
                     if (activeLockout) {
@@ -664,7 +679,7 @@ class SecureSessionService {
                     return { valid: false, reason: 'Usuário banido ou deletado' };
                 }
                 const lockout = await prismaClient_1.prisma.usuarioLockout.findFirst({
-                    where: { usuario_id: candidate.usuario_id, locked_until: { gt: new Date() } },
+                    where: bloqueioQueDerrubaSessao(candidate.usuario_id),
                     select: { locked_until: true },
                 });
                 if (lockout) {

@@ -10,6 +10,7 @@ import { SpacesService } from '../infra/spacesService';
 import { ModerationService } from './moderationService';
 import { youtubeVideoId, youtubeWatchUrl, youtubeThumbnailUrl } from '../../utils/youtube';
 import sharp from 'sharp';
+import crypto from 'crypto';
 
 /**
  * Foto normalizada ANTES de guardar (2026-09-06, D45): lado maior 1600 px,
@@ -20,6 +21,10 @@ import sharp from 'sharp';
  */
 export const FOTO_LADO_MAX_PX = 1600;
 export const FOTO_JPEG_QUALIDADE = 80;
+// Teto de pixels de ENTRADA (~50 MP — acima de qualquer câmera de celular
+// comum). O padrão do sharp é 268 MP: um arquivo de poucos MB que se declara
+// gigante ("imagem-bomba") faria o servidor alocar gigabytes ao decodificar.
+const MAX_PIXELS_ENTRADA = 50_000_000;
 
 // Types for image data
 export interface CreateImageData {
@@ -84,8 +89,10 @@ export class ImageService {
    */
   private static generateSecureFilename(originalName: string): string {
     const timestamp = Date.now();
-    const randomNumber = Math.floor(Math.random() * 100000);
-    const randomString = Math.random().toString(36).substring(2, 8);
+    // Nome imprevisível (CSPRNG): no bucket público o nome É o acesso, e no
+    // privado é a última barreira se o bucket for mal configurado.
+    const randomNumber = crypto.randomInt(100000);
+    const randomString = crypto.randomBytes(12).toString('hex');
     
     // Extract file extension manually (no need for path module)
     const lastDot = originalName.lastIndexOf('.');
@@ -103,7 +110,7 @@ export class ImageService {
    */
   static async normalizarFoto(buffer: Buffer): Promise<{ buffer: Buffer; width: number; height: number }> {
     try {
-      const out = await sharp(buffer, { failOn: 'none', animated: false })
+      const out = await sharp(buffer, { failOn: 'none', animated: false, limitInputPixels: MAX_PIXELS_ENTRADA })
         .rotate()
         .resize({ width: FOTO_LADO_MAX_PX, height: FOTO_LADO_MAX_PX, fit: 'inside', withoutEnlargement: true })
         .flatten({ background: '#ffffff' })
@@ -222,9 +229,11 @@ export class ImageService {
       throw new ValidationError('Serviço de armazenamento não está configurado. Contate o administrador.');
     }
 
-    const isPdf = file.mimetype.toLowerCase() === 'application/pdf';
-    if (!isPdf) {
-      const moderationResult = await ModerationService.moderateImage(file.buffer, file.mimetype);
+    const arquivo = await this.prepararArquivoPrivado(file);
+    if (!arquivo.isPdf) {
+      // Comprovante é visto pela contraparte (vendedor/comprador): a
+      // moderação de conteúdo continua valendo para a imagem.
+      const moderationResult = await ModerationService.moderateImage(arquivo.buffer, arquivo.mimetype);
       if (!moderationResult.approved || moderationResult.flagged) {
         throw new ValidationError(
           `Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`
@@ -232,11 +241,11 @@ export class ImageService {
       }
     }
 
-    const fileName = this.generateSecureFilename(file.originalname || (isPdf ? 'comprovante.pdf' : 'comprovante.jpg'));
+    const fileName = this.generateSecureFilename(arquivo.isPdf ? 'comprovante.pdf' : 'comprovante.jpg');
     const spacesResult = await SpacesService.uploadPrivateFile({
-      buffer: file.buffer,
+      buffer: arquivo.buffer,
       filename: fileName,
-      mimetype: file.mimetype,
+      mimetype: arquivo.mimetype,
       folder: 'comprovantes',
     });
 
@@ -244,10 +253,76 @@ export class ImageService {
       data: {
         imagem_url: spacesResult.key,
         uploaded_by: userId,
-        file_size: file.size,
-        mime_type: file.mimetype,
+        file_size: arquivo.buffer.length,
+        mime_type: arquivo.mimetype,
       },
     });
+  }
+
+  /**
+   * Arquivo PRIVADO (comprovante, documento) pronto para guardar. O tipo vem
+   * do CONTEÚDO, não do que o cliente declarou:
+   *   • PDF  → precisa começar por %PDF- (o rótulo "application/pdf" sozinho
+   *            deixava subir qualquer sequência de bytes, sem moderação);
+   *   • foto → reencodada em JPEG pelo sharp. Só passa o que é imagem de
+   *            verdade, e o resultado sai SEM metadados: foto de comprovante
+   *            tirada em casa levava EXIF/GPS para a contraparte.
+   * Lado máximo e qualidade maiores que os das fotos de vitrine: aqui o que
+   * importa é o texto do documento continuar legível.
+   */
+  private static async prepararArquivoPrivado(file: Express.Multer.File): Promise<{ buffer: Buffer; mimetype: string; isPdf: boolean }> {
+    const declaradoPdf = (file.mimetype || '').toLowerCase() === 'application/pdf';
+    if (declaradoPdf) {
+      if (!file.buffer.subarray(0, 1024).includes('%PDF-')) {
+        throw new ValidationError('O arquivo enviado não é um PDF válido.');
+      }
+      return { buffer: file.buffer, mimetype: 'application/pdf', isPdf: true };
+    }
+    try {
+      const out = await sharp(file.buffer, { failOn: 'none', animated: false, limitInputPixels: MAX_PIXELS_ENTRADA })
+        .rotate()
+        .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: 85, mozjpeg: true })
+        .toBuffer();
+      return { buffer: out, mimetype: 'image/jpeg', isPdf: false };
+    } catch (e) {
+      console.warn('[ImageService] Falha ao ler arquivo privado:', (e as Error).message);
+      throw new ValidationError('Não foi possível ler o arquivo enviado. Envie uma foto (JPEG, PNG, WebP) ou um PDF.');
+    }
+  }
+
+  /**
+   * Descarta um upload PRIVADO recém-feito cujo vínculo falhou. Melhor
+   * esforço e nunca sobre evidência: só age em linha privada que não esteja
+   * presa a nada.
+   */
+  static async descartarUploadPrivado(imagemId: string): Promise<void> {
+    try {
+      const linha = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { imagem_url: true } });
+      if (!linha || !this.isPrivada(linha.imagem_url)) return;
+      if (await this.emUsoComoProva(imagemId)) return;
+      await SpacesService.deletePrivateFile(linha.imagem_url).catch((e) => console.warn('[ImageService] objeto órfão não removido:', (e as Error).message));
+      await prisma.imagem.delete({ where: { id: imagemId } });
+    } catch (e) {
+      console.warn('[ImageService] descarte de upload privado falhou:', (e as Error).message);
+    }
+  }
+
+  /**
+   * Roda o VÍNCULO de um upload privado; se ele falhar (sem permissão, pedido
+   * que não existe, validação), o arquivo já gravado é descartado. O upload
+   * acontece antes da autorização do serviço — sem esta rede qualquer conta
+   * enchia o bucket privado mandando arquivos para pedidos alheios ou
+   * inexistentes, e cada um ficava lá, órfão.
+   */
+  static async descartarSeFalhar<T>(imagemId: string | null, vincular: () => Promise<T>): Promise<T> {
+    try {
+      return await vincular();
+    } catch (e) {
+      if (imagemId) await this.descartarUploadPrivado(imagemId);
+      throw e;
+    }
   }
 
   /**
@@ -263,28 +338,84 @@ export class ImageService {
     if (!SpacesService.isConfigured()) {
       throw new ValidationError('Serviço de armazenamento não está configurado. Contate o administrador.');
     }
-    const isPdf = file.mimetype.toLowerCase() === 'application/pdf';
-    if (!isPdf) {
-      const moderationResult = await ModerationService.moderateImage(file.buffer, file.mimetype);
-      if (!moderationResult.approved || moderationResult.flagged) {
-        throw new ValidationError(`Imagem rejeitada: ${moderationResult.reason || 'Conteúdo inapropriado detectado'}`);
-      }
-    }
-    const fileName = this.generateSecureFilename(file.originalname || (isPdf ? 'documento.pdf' : 'documento.jpg'));
+    // Documento de identidade NÃO vai para a moderação automática: é RG/CNH
+    // de uma pessoa, e mandá-lo a um serviço de terceiro (SightEngine) para
+    // procurar "conteúdo impróprio" não protege ninguém — quem o vê é só a
+    // moderação humana, que aprova ou rejeita. Menos um lugar com o documento.
+    const arquivo = await this.prepararArquivoPrivado(file);
+    const fileName = this.generateSecureFilename(arquivo.isPdf ? 'documento.pdf' : 'documento.jpg');
     const spacesResult = await SpacesService.uploadPrivateFile({
-      buffer: file.buffer,
+      buffer: arquivo.buffer,
       filename: fileName,
-      mimetype: file.mimetype,
+      mimetype: arquivo.mimetype,
       folder: 'documentos',
     });
     return prisma.imagem.create({
       data: {
         imagem_url: spacesResult.key,
         uploaded_by: userId,
-        file_size: file.size,
-        mime_type: file.mimetype,
+        file_size: arquivo.buffer.length,
+        mime_type: arquivo.mimetype,
       },
     });
+  }
+
+  /**
+   * Linha de `imagem` PRIVADA: o `imagem_url` guarda a KEY nua do objeto no
+   * bucket privado (comprovantes/…, documentos/…), nunca uma URL. Qualquer
+   * coisa com esquema, caminho absoluto ou data-URI é imagem pública/legada.
+   */
+  static isPrivada(imagemUrl: string | null | undefined): boolean {
+    if (!imagemUrl) return false;
+    return !/^[a-z][a-z0-9+.-]*:/i.test(imagemUrl) && !imagemUrl.startsWith('/');
+  }
+
+  /**
+   * Imagens que `userId` pode pendurar num recurso PÚBLICO (anúncio): precisam
+   * ser uploads dele, existir e não ser arquivo privado. Sem isto um anúncio
+   * aceitava o `imagem_id` de qualquer pessoa — inclusive o do comprovante de
+   * Pix de um comprador, cuja chave passava a aparecer na vitrine.
+   */
+  static async assertPublicaveisPor(imagemIds: string[], userId: string): Promise<void> {
+    const ids = [...new Set(imagemIds)];
+    if (ids.length === 0) return;
+    const linhas = await prisma.imagem.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, uploaded_by: true, deleted: true, imagem_url: true },
+    });
+    if (linhas.length !== ids.length || linhas.some((l) => l.deleted)) throw new NotFoundError('Imagem');
+    if (linhas.some((l) => l.uploaded_by !== userId)) {
+      throw new ValidationError('Você só pode usar imagens que você mesmo enviou');
+    }
+    if (linhas.some((l) => this.isPrivada(l.imagem_url))) {
+      throw new ValidationError('Este arquivo é um documento privado e não pode ser usado como foto');
+    }
+  }
+
+  /**
+   * A imagem está presa a um registro que funciona como PROVA (comprovante de
+   * Pix, de frete, de reembolso, de repasse, de mensalidade; nota fiscal; foto
+   * de conferência; documento de identidade ou de vendedor)? Prova não se
+   * apaga por quem a enviou: o comprador anexava o comprovante, o vendedor
+   * dava a baixa e o comprador apagava o arquivo — a evidência do pagamento
+   * sumia do pedido.
+   */
+  static async emUsoComoProva(imageId: string): Promise<boolean> {
+    const achou = await Promise.all([
+      prisma.pagamentoPixComprovante.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
+      prisma.pagamentoPix.findFirst({ where: { comprovante_imagem_id: imageId }, select: { id: true } }),
+      prisma.compra.findFirst({
+        where: { OR: [{ frete_comprovante_imagem_id: imageId }, { reembolso_comprovante_imagem_id: imageId }, { nota_fiscal_imagem_id: imageId }] },
+        select: { id: true },
+      }),
+      prisma.compraStatusEvento.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
+      prisma.grupoRepasseComprovante.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
+      prisma.assinaturaComprovante.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
+      prisma.usuarioIdentidade.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
+      prisma.vendedorDocumentoImagem.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
+      prisma.documentoImagem.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
+    ]);
+    return achou.some(Boolean);
   }
 
   /**
@@ -411,6 +542,10 @@ export class ImageService {
 
     if (imagem.uploaded_by !== userId) {
       throw new UnauthorizedError('Você não tem permissão para deletar esta imagem');
+    }
+
+    if (await this.emUsoComoProva(imageId)) {
+      throw new ValidationError('Esta imagem está anexada a um pedido ou documento como comprovante e não pode ser apagada');
     }
 
     // Extract Spaces key from URL and delete from Spaces

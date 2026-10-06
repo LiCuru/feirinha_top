@@ -9,6 +9,7 @@ const notificacaoService_1 = require("./notificacaoService");
 const pixManualService_1 = require("./pixManualService");
 const pixQrArquivoService_1 = require("./pixQrArquivoService");
 const imageService_1 = require("../content/imageService");
+const identidadeService_1 = require("../user/identidadeService");
 const repasseCiclo_1 = require("../../utils/repasseCiclo");
 /**
  * Lote CONTESTADO (D53): o favorecido recusou todo comprovante anexado e não
@@ -137,9 +138,18 @@ function liberacaoMaisAntiga(compras) {
 }
 class GrupoRepasseService {
     static async exigirGrant(grupoId, userId, acesso) {
+        // `:grupoId` destas rotas não passa por validateParams — um id torto
+        // chegava ao Prisma e virava 500.
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(grupoId ?? ''))
+            throw new errorHandler_1.NotFoundError('Grupo');
         const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
         if (!grupo)
             throw new errorHandler_1.NotFoundError('Grupo');
+        // Mesma trava de identidade da lente (middleware/grupoContexto.ts):
+        // mexer no dinheiro do grupo é agir em nome dele, e estas rotas recebem
+        // o grupo pela URL — não passavam pelo resolveGrupoContexto, então eram
+        // o único caminho de grupo que dispensava o documento aprovado.
+        await identidadeService_1.IdentidadeService.exigirAprovada(userId);
         if (!(await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, grupoId, 'financeiro', acesso))) {
             throw new errorHandler_1.ForbiddenError(acesso === 'gerenciar'
                 ? 'Só quem gerencia as finanças do grupo registra repasses'

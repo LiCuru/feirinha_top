@@ -61,8 +61,9 @@ export const createLocalizacao = async (req: Request, res: Response): Promise<vo
 
 export const getLocalizacao = async (req: Request, res: Response): Promise<void> => {
   try {
-    if (!requireAuth(req, res)) return;
-    res.json(await ObservacaoLocalizacaoService.getById(req.params.localizacaoId));
+    const viewerId = requireAuth(req, res);
+    if (!viewerId) return;
+    res.json(await ObservacaoLocalizacaoService.getById(req.params.localizacaoId, viewerId));
   } catch (e) { handleServiceError(e, res); }
 };
 

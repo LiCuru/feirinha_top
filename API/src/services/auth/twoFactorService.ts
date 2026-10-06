@@ -1,6 +1,7 @@
 import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
 import bcrypt from 'bcrypt';
+import { randomInt } from 'crypto';
 import { prisma } from '../../prismaClient';
 import { ValidationError, UnauthorizedError, NotFoundError } from '../../middleware/errorHandler';
 import {
@@ -416,8 +417,9 @@ export class TwoFactorService {
     private static generateBackupCode(): string {
         const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
         let code = '';
+        // CSPRNG: código de backup é segredo de login — Math.random é previsível.
         for (let i = 0; i < 8; i++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length));
+            code += chars.charAt(randomInt(chars.length));
         }
         return code;
     }

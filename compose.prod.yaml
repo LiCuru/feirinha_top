@@ -39,7 +39,7 @@ services:
       # Loads the schema on first boot (only when the volume is empty).
       - ./API/banco_de_dados/criacao_das_tabelas.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ecde_user -d ecde_db"]
       interval: 5s
@@ -61,7 +61,7 @@ services:
     secrets:
       - db-password
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       database:
         condition: service_healthy
@@ -88,7 +88,7 @@ services:
     image: feirinha-frontend:prodtest
     container_name: frontend-prodtest
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     depends_on:
       - api
 

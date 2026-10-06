@@ -40,6 +40,7 @@ exports.TwoFactorService = void 0;
 const speakeasy_1 = __importDefault(require("speakeasy"));
 const qrcode_1 = __importDefault(require("qrcode"));
 const bcrypt_1 = __importDefault(require("bcrypt"));
+const crypto_1 = require("crypto");
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const twoFactorHistoryService_1 = require("./twoFactorHistoryService");
@@ -348,8 +349,9 @@ class TwoFactorService {
     static generateBackupCode() {
         const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
         let code = '';
+        // CSPRNG: código de backup é segredo de login — Math.random é previsível.
         for (let i = 0; i < 8; i++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length));
+            code += chars.charAt((0, crypto_1.randomInt)(chars.length));
         }
         return code;
     }

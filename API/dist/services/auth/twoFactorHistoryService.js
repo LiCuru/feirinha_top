@@ -20,6 +20,7 @@ exports.getMobileEnabled = getMobileEnabled;
 exports.getMobileRequired = getMobileRequired;
 exports.setMobileEnabled = setMobileEnabled;
 exports.setMobileRequired = setMobileRequired;
+exports.metodosDeSegundoFator = metodosDeSegundoFator;
 exports.getEmailTwoFactorEnabled = getEmailTwoFactorEnabled;
 exports.setEmailTwoFactorEnabled = setEmailTwoFactorEnabled;
 exports.getTwoFactorEnabled = getTwoFactorEnabled;
@@ -123,6 +124,20 @@ async function setMobileRequired(usuarioId, required, changedBy) {
             },
         });
     }
+}
+/**
+ * Métodos de 2º fator que o login OFERECE e ACEITA para uma conta. O código
+ * por e-mail só vale para quem o ativou e não está sob a exigência do
+ * aplicativo (`mobileRequired`): do contrário o 2FA do app — obrigatório para
+ * contas administrativas — seria rebaixado a "quem lê o e-mail entra".
+ */
+function metodosDeSegundoFator(f) {
+    const metodos = [];
+    if (f.mobileEnabled)
+        metodos.push('mobile');
+    if (f.emailEnabled && !f.mobileRequired)
+        metodos.push('email');
+    return metodos;
 }
 // ── Email OTP ─────────────────────────────────────────────────────────────────
 async function getEmailTwoFactorEnabled(usuarioId) {

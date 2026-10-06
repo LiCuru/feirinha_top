@@ -7,6 +7,18 @@
 # a laranja (detalhes em docs/DEPLOY_VPS.md).
 {
 	email {$ACME_EMAIL}
+
+	# Quem pode dizer "o cliente real é fulano" (X-Forwarded-For): só a borda
+	# da Cloudflare. Com isto o Caddy repassa à API a cadeia verdadeira quando
+	# a conexão vem da Cloudflare, e IGNORA o cabeçalho de qualquer outra
+	# origem — quem bater direto no IP do VPS aparece com o próprio IP. A API
+	# (trust proxy em API/src/index.ts) confia neste hop e nas mesmas faixas.
+	# Faixas: https://www.cloudflare.com/ips/ — atualizar junto com index.ts.
+	# Além disto, o firewall do VPS deve aceitar 80/443 só destas faixas
+	# (docs/DEPLOY_VPS.md).
+	servers {
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+	}
 }
 
 {$APP_DOMAIN} {
@@ -39,8 +51,23 @@
 		# <script> e href javascript:. connect-src trava exfiltracao de token
 		# para fora dos dominios do app. style-src 'unsafe-inline' porque
 		# naive-ui/Tailwind injetam estilo em runtime (estilo nao executa JS).
+		#
+		# Terceiros que o app realmente carrega (sem eles a politica anterior
+		# bloqueava o proprio login): o captcha Turnstile (script + iframe em
+		# challenges.cloudflare.com), o "Entrar com Google" (script, iframe,
+		# estilo e chamadas em accounts.google.com/gsi/) e os videos do YouTube
+		# (iframe em youtube-nocookie.com). blob: em img-src/frame-src e a
+		# previa de comprovantes e documentos baixados pelo proxy autenticado.
+		#
+		# img-src: o padrao "https:" aceita imagem de qualquer host (e, com
+		# isso, um <img> injetado consegue mandar dado para fora). Para fechar,
+		# defina CSP_IMG_SRC no .env com os hosts de imagem de verdade, ex.:
+		#   CSP_IMG_SRC=https://cdn.feirinhatop.com https://i.ytimg.com
 		header {
-			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://{$API_DOMAIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: {$CSP_IMG_SRC:https:}; font-src 'self' data:; connect-src 'self' https://{$API_DOMAIN} https://accounts.google.com/gsi/; frame-src https://challenges.cloudflare.com https://accounts.google.com/gsi/ https://www.youtube-nocookie.com blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+			# HSTS tambem na origem (a Cloudflare ja manda na borda; aqui vale
+			# para quem chegar sem ela e para o dia em que a nuvem ficar cinza).
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
 			X-Content-Type-Options "nosniff"
 			Referrer-Policy "strict-origin-when-cross-origin"
 			X-Frame-Options "DENY"

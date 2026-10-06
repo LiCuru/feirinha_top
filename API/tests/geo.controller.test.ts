@@ -290,7 +290,9 @@ describe('Geo Controllers', () => {
       const res = await request(app).get('/auth/localizacoes/loc-1');
 
       expect(res.status).toBe(200);
-      expect(localizacaoSvc.getById).toHaveBeenCalledWith('loc-1');
+      // O serviço recebe QUEM pede: a coordenada exata só volta para quem
+      // gerencia uma atividade ligada à localização (MED-10).
+      expect(localizacaoSvc.getById).toHaveBeenCalledWith('loc-1', 'user-1');
     });
 
     it('returns 404 for an unknown location', async () => {

@@ -69,11 +69,11 @@ export const enviarComprovanteAssinatura = async (req: Request, res: Response): 
         const b = req.body ?? {};
         const grupoId = typeof b.grupo_id === 'string' && b.grupo_id.trim() ? b.grupo_id.trim() : null;
         const imagem = await ImageService.createComprovante({ file: req.file, userId });
-        const row = await AssinaturaService.enviarComprovante({
+        const row = await ImageService.descartarSeFalhar(imagem.id, () => AssinaturaService.enviarComprovante({
             alvo: grupoId ? { grupoId } : { usuarioId: userId }, atorId: userId, imagemId: imagem.id,
             meses: Number(b.meses ?? 1), plano: typeof b.plano === 'string' && b.plano ? (b.plano as Plano) : null,
             pixE2e: typeof b.pix_e2e === 'string' ? b.pix_e2e : null, observacao: typeof b.observacao === 'string' ? b.observacao : null,
-        });
+        }));
         res.status(201).json(row);
     } catch (e) { handleServiceError(e, res); }
 };

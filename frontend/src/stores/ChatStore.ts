@@ -5,7 +5,14 @@ import { on as onRealtime } from '../utils/realtime';
 
 /**
  * Chat (Phase 11b/c). The list of threads + the currently-open thread's
- * messages. New messages arrive via the realtime singleton; when one targets
+ * messages.
+ *
+ * ESCOPO (2026-10-05): o chat interno é o LIVRO DE OCORRÊNCIAS do pedido — a
+ * conversa de Compras/Vendas feitas que a moderação lê em contestação,
+ * devolução e denúncia. A pré-venda ("tem amanhã?") vai para o WhatsApp de
+ * quem vende quando há número público (ProdutoCard.falarComVendedor); o chat
+ * só a recebe como reserva, sem número. Não cresce como mensageiro: sem
+ * "digitando", áudio, foto ou grupos. New messages arrive via the realtime singleton; when one targets
  * the open thread the message is appended in-place, otherwise the totals on
  * the threads list bump so the UI can surface a badge.
  *

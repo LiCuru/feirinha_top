@@ -69,6 +69,7 @@ const marketplace_controllers_1 = require("./controllers/marketplace.controllers
 const previaLink_controllers_1 = require("./controllers/previaLink.controllers");
 const plantaVisibilityProposal_controllers_1 = require("./controllers/plantaVisibilityProposal.controllers");
 const atividade_controllers_1 = require("./controllers/atividade.controllers");
+const social_controllers_1 = require("./controllers/social.controllers");
 const gasto_controllers_1 = require("./controllers/gasto.controllers");
 const grupoMember_controllers_1 = require("./controllers/grupoMember.controllers");
 // D53: histórico de gestoras, política de repasse e e-mail de avisos.
@@ -115,15 +116,25 @@ const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAu
 const reembolsoEncerramentoService_1 = require("./services/marketplace/reembolsoEncerramentoService");
 const comprovanteRecusadoService_1 = require("./services/marketplace/comprovanteRecusadoService");
 const identidade_controllers_1 = require("./controllers/identidade.controllers");
+const moderacaoUsuario_controllers_1 = require("./controllers/moderacaoUsuario.controllers");
 const baixaLembreteService_1 = require("./services/marketplace/baixaLembreteService");
 const repasseLembreteService_1 = require("./services/marketplace/repasseLembreteService");
 const securityLogCleanupService_1 = require("./services/infra/securityLogCleanupService");
 const push_controllers_1 = require("./controllers/push.controllers");
+const configGuard_1 = require("./utils/configGuard");
+const reservaExpiracaoService_1 = require("./services/marketplace/reservaExpiracaoService");
 require('dotenv').config({ path: __dirname + '/./../../.env' });
 // Create an Express application
 exports.app = (0, express_1.default)();
 // Trust proxy configuration
-// SECURITY: We ONLY trust Cloudflare proxies to prevent IP spoofing
+// SECURITY: the client IP is ONLY ever derived by Express from this list
+// (req.ip) — never from a header the client can write (see utils/getClientIP).
+// Trusted hops: Cloudflare's edge, plus the private hop right in front of the
+// API (Caddy on the VPS compose network, the ingress on k8s, the Docker
+// gateway/cloudflared on the dev machine). The reverse proxy in front must
+// itself only accept X-Forwarded-For from Cloudflare (deploy/vps/Caddyfile:
+// `trusted_proxies`), and the origin must not be reachable from anywhere else
+// (docs/DEPLOY_VPS.md: firewall restrito às faixas do Cloudflare).
 // Cloudflare IP ranges (update periodically from https://www.cloudflare.com/ips/)
 const cloudflareIPRanges = [
     // IPv4
@@ -135,7 +146,7 @@ const cloudflareIPRanges = [
     '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
     '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32'
 ];
-exports.app.set('trust proxy', cloudflareIPRanges);
+exports.app.set('trust proxy', ['loopback', 'uniquelocal', ...cloudflareIPRanges]);
 // Custom CORS configuration with support for private network development access.
 // Problem: Mobile devices on the same LAN often access the frontend via a different 192.168.x.x host
 // or the host machine changes IP. Hard-coding a single LAN IP breaks connectivity producing a fetch error
@@ -163,10 +174,24 @@ const corsOptions = {
             return callback(null, true);
         }
         // Domínio definitivo (2026-08-23): feirinhatop.com.
+        // + a origem de FRONTEND_BASE_URL (o endereço que o próprio servidor
+        //   põe nos links de e-mail — é configuração de confiança) e as de
+        //   CORS_EXTRA_ORIGINS (lista separada por vírgula). É o que deixa uma
+        //   instância publicada por túnel rodar com NODE_ENV=production e a
+        //   allowlist fechada, em vez de PERMISSIVE_DEV_CORS=true.
+        const origemDe = (u) => { try {
+            return new URL(u).origin;
+        }
+        catch {
+            return null;
+        } };
         const PROD_ORIGINS = [
             'https://feirinhatop.com',
             'https://www.feirinhatop.com',
             'https://staging.feirinhatop.com',
+            ...[process.env.FRONTEND_BASE_URL || '', ...(process.env.CORS_EXTRA_ORIGINS || '').split(',')]
+                .map((s) => origemDe(s.trim()))
+                .filter((o) => !!o),
         ];
         const extraDev = (process.env.DEV_CORS_ALLOW_ORIGINS || '')
             .split(',')
@@ -238,10 +263,6 @@ const corsOptions = {
     // Handle preflight caching to reduce OPTIONS requests through security proxies
     maxAge: 86400, // 24 hours
 };
-console.log("Configurações do CORS:");
-console.log(corsOptions);
-console.log("process.env");
-console.log(process.env);
 // Create a Router instance for handling task-related routes
 const taskRouter = (0, express_1.Router)();
 // Use the custom CORS options
@@ -296,29 +317,15 @@ if ((process.env.NODE_ENV || '').toLowerCase() !== 'production' && ((process.env
     });
 }
 // Configure middleware for parsing JSON and URL-encoded data
+// Request bodies are NEVER logged: a login body carries the password in clear.
+// 1 MB is ample for every JSON route (files go through multer as multipart,
+// with their own limits); the old 10 MB ceiling was a cheap memory-DoS lever.
 exports.app.use(express_1.default.json({
-    limit: '10mb',
+    limit: '1mb',
     verify: (req, res, buf) => {
         // Skip verification for preflight or empty bodies
         if (req.method === 'OPTIONS' || !buf || buf.length === 0)
             return;
-        // Debug: Log raw body for login requests
-        if (req.url === '/auth/login' && req.method === 'POST') {
-            const bodyStr = buf.toString();
-            console.log('🔴 [RAW BODY] Length:', bodyStr.length, 'chars');
-            console.log('🔴 [RAW BODY] Content:', bodyStr.substring(0, 150) + '...');
-            try {
-                const parsed = JSON.parse(bodyStr);
-                console.log('🔴 [RAW BODY] Parsed keys:', Object.keys(parsed));
-                console.log('🔴 [RAW BODY] Has captchaToken:', 'captchaToken' in parsed ? 'YES' : 'NO');
-                if (parsed.captchaToken) {
-                    console.log('🔴 [RAW BODY] captchaToken length:', parsed.captchaToken.length);
-                }
-            }
-            catch (e) {
-                console.error('🔴 [RAW BODY] Parse error:', e);
-            }
-        }
         try {
             JSON.parse(buf.toString());
         }
@@ -329,28 +336,12 @@ exports.app.use(express_1.default.json({
 }));
 exports.app.use(express_1.default.urlencoded({
     extended: false,
-    limit: '10mb',
+    limit: '1mb',
     parameterLimit: 100 // Limit number of parameters
 }));
 exports.app.use(express_1.default.static('public'));
-// Debug: Log req.body right after express.json parsing
-exports.app.use((req, res, next) => {
-    if (req.url === '/auth/login' && req.method === 'POST') {
-        console.log('🟠 [AFTER JSON PARSE] req.body keys:', Object.keys(req.body || {}));
-        console.log('🟠 [AFTER JSON PARSE] Has captchaToken:', 'captchaToken' in (req.body || {}));
-    }
-    next();
-});
 // Add cookie parser middleware
 exports.app.use((0, cookie_parser_1.default)());
-// Debug: Log req.body after cookie parser
-exports.app.use((req, res, next) => {
-    if (req.url === '/auth/login' && req.method === 'POST') {
-        console.log('🟣 [AFTER COOKIE PARSER] req.body keys:', Object.keys(req.body || {}));
-        console.log('🟣 [AFTER COOKIE PARSER] Has captchaToken:', 'captchaToken' in (req.body || {}));
-    }
-    next();
-});
 // Apply global sanitization middleware
 exports.app.use(validation_1.sanitizeBody);
 // Global rate limiter — safety net for every route.
@@ -368,8 +359,10 @@ const registerLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 5,
 const loginLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 10, 'Máximo 10 tentativas de login por IP a cada 15 minutos', { countOnlyFailures: true });
 const passwordResetRequestLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 solicitações de reset por IP a cada hora');
 const cepLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 20, 'Máximo 20 consultas de CEP por IP por minuto');
+// Consumir um token de reset: a tentativa em si custa um hash, então o teto é
+// baixo; quem erra o link dez vezes numa hora não é a dona da conta.
+const passwordResetConfirmLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 10, 'Máximo 10 tentativas de redefinição de senha por IP a cada hora');
 // User-based limiters for authenticated endpoints (fair per-user limits)
-const createUserLimiter = (0, validation_1.createUserRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 usuários criados por conta a cada 15 minutos');
 const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 // Content management limiters
@@ -401,13 +394,16 @@ taskRouter.post('/register', securityCheck_1.checkSecurityRestrictions, threatDe
 taskRouter.post('/auth/login', securityCheck_1.checkSecurityRestrictions, loginLimiter, (0, validation_1.validateBody)(validation_1.loginSchema), auth_controllers_1.login);
 // Entrar com Google — mesmo limitador e mesmas restrições do login por senha.
 taskRouter.post('/auth/google', securityCheck_1.checkSecurityRestrictions, loginLimiter, (0, validation_1.validateBody)(validation_1.googleLoginSchema), auth_controllers_1.googleLogin);
-// Email verification
-taskRouter.get('/auth/verify-email', auth_controllers_1.verifyEmail);
+// Email verification. A confirmação pode levar a senha do cadastro no corpo
+// (POST); o limitador conta só falhas — é um ponto onde dá para tentar senha.
+const verifyEmailLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 10, 'Máximo 10 tentativas de verificação de e-mail por IP a cada 15 minutos', { countOnlyFailures: true });
+taskRouter.post('/auth/verify-email', verifyEmailLimiter, auth_controllers_1.verifyEmail);
+taskRouter.get('/auth/verify-email', verifyEmailLimiter, auth_controllers_1.verifyEmail);
 // Reenvio do link de verificação (24 h) — saída para quem perdeu o prazo.
 taskRouter.post('/auth/resend-verification', passwordResetRequestLimiter, auth_controllers_1.resendVerification);
 // Password reset (public endpoint)
 taskRouter.post('/auth/reset-password-request', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetRequestSchema), auth_controllers_1.requestPasswordReset);
-taskRouter.post('/auth/reset-password', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
+taskRouter.post('/auth/reset-password', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, passwordResetConfirmLimiter, (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
 // Protected authentication routes (authentication required)
 taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, logoutLimiter, auth_controllers_1.logout);
 taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, logoutAllLimiter, auth_controllers_1.logoutAll);
@@ -491,7 +487,9 @@ taskRouter.post('/auth/grupos/:grupoId/sair', ...A, (0, validation_1.validatePar
 taskRouter.post('/auth/grupos/:grupoId/pedir-acesso', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.pedirAcessoGrupo);
 taskRouter.get('/auth/grupos/:grupoId/pedidos-acesso', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.listPedidosAcessoGrupo);
 taskRouter.get('/auth/grupos/:grupoId/members', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.listGrupoMembers);
-taskRouter.get('/auth/grupos/:grupoId/members/search', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupoMember_controllers_1.searchGrupoUserCandidates);
+// Busca de pessoas para convidar: teto por usuária (o serviço já não procura
+// e-mail por pedaço; isto fecha a enumeração de nomes por força bruta).
+taskRouter.get('/auth/grupos/:grupoId/members/search', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.createUserRateLimiter)(60 * 1000, 30, 'Máximo 30 buscas de pessoas por minuto'), grupoMember_controllers_1.searchGrupoUserCandidates);
 taskRouter.post('/auth/grupos/:grupoId/grants', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.grantAccessBody), grupoMember_controllers_1.grantGrupoMemberAccess);
 taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoGrantParams), grupoMember_controllers_1.revokeGrupoMemberAccess);
 // Pessoas do grupo (D42): quem produz/vende pelo grupo, com ou sem conta.
@@ -849,6 +847,25 @@ taskRouter.post('/auth/compras/:compraId/devolucao', ...A, (0, validation_1.vali
 taskRouter.post('/auth/compras/:compraId/devolucao/aceitar', ...A, uploadImageLimiter, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.aceitarDevolucao);
 taskRouter.get('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), marketplace_controllers_1.getVendedorAvaliacao);
 taskRouter.post('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), (0, validation_1.validateBody)(validationPerfil_1.avaliarProdutoBody), marketplace_controllers_1.avaliarVendedor);
+// ── Bloqueio e denúncia de usuária ──────────────────────────────────────────
+// Estas rotas saíram do arquivo num refactor (2026-08-30) e ficaram só os
+// imports: o frontend (ChatModal, Mercado, Moderação) recebia 404, o bloqueio
+// conferido no chat e no ResourceAuthService nunca podia valer e a "denúncia de
+// usuário" citada acima como remédio para abuso não existia. Seguir/deixar de
+// seguir continua desmontado — nenhuma tela usa.
+const denunciaUsuarioLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 10, 'Máximo 10 denúncias por hora');
+taskRouter.get('/auth/block', ...A, social_controllers_1.listBlocked);
+taskRouter.post('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), (0, validation_1.validateBody)(validationPerfil_1.blockUserBody), social_controllers_1.blockUser);
+taskRouter.delete('/auth/block/:targetUserId', ...A, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), social_controllers_1.unblockUser);
+taskRouter.post('/auth/usuarios/:targetUserId/denuncias', ...A, denunciaUsuarioLimiter, (0, validation_1.validateParams)(validationPerfil_1.targetUserIdParams), (0, validation_1.validateBody)(validationPerfil_1.reportUserBody), social_controllers_1.reportUser);
+taskRouter.get('/auth/denuncias-usuarios', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), social_controllers_1.listDenunciasUsuario);
+taskRouter.post('/auth/denuncias-usuarios/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.denunciaUsuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.reviewDenunciaUsuarioBody), social_controllers_1.reviewDenunciaUsuario);
+// Suspensão de usuária pela moderação (a fila acima aplica; aqui lista/reverte).
+// "suspensos" antes de /:usuarioId para não ser capturado como id.
+taskRouter.get('/auth/moderacao/usuarios/suspensos', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), moderacaoUsuario_controllers_1.listUsuariosSuspensos);
+taskRouter.get('/auth/moderacao/usuarios/:usuarioId/suspensao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), moderacaoUsuario_controllers_1.getSuspensaoUsuario);
+taskRouter.post('/auth/moderacao/usuarios/:usuarioId/suspender', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.moderacaoMotivoBody), moderacaoUsuario_controllers_1.suspenderUsuario);
+taskRouter.post('/auth/moderacao/usuarios/:usuarioId/reativar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.moderacaoMotivoBody), moderacaoUsuario_controllers_1.reativarUsuario);
 // Notificações (Phase 11a)
 taskRouter.get('/auth/notificacoes', ...A, marketplace_controllers_1.listNotificacoes);
 taskRouter.get('/auth/notificacoes/count', ...A, marketplace_controllers_1.countNotificacoes);
@@ -947,7 +964,7 @@ taskRouter.post('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validat
 taskRouter.put('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updatePlantaGasto);
 taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGasto);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
-taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.forceChangePassword);
+taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.forceChangePasswordSchema), auth_controllers_1.forceChangePassword);
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
 // Cópia dos dados pessoais (LGPD art. 18 — acesso/portabilidade). Mesma guarda
 // do apagamento: sessão + limite, porque a resposta concentra tudo que sabemos
@@ -985,8 +1002,9 @@ taskRouter.get('/auth/security-info', sessionAuth_1.authenticateSession, threatD
 // ADAPTIVE IP BINDING: Revoke a specific session (requires authentication)
 taskRouter.delete('/auth/sessions/:sessionId', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, revokeSessionLimiter, auth_controllers_1.revokeSession);
 // User routes
-// Define routes for task operations using the taskRouter with validation
-taskRouter.post('/usuarios', threatDetection_1.monitorThreats, createUserLimiter, (0, validation_1.validateBody)(validation_1.usuarioSchema), usuarios_controllers_1.createUsuario);
+// Contas só nascem por POST /register (limitador por IP, verificação de
+// e-mail, aceite dos termos). A antiga POST /usuarios criava conta sem nada
+// disso e só não estava aberta porque o limitador "por usuária" respondia 401.
 taskRouter.get('/usuarios', threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarios);
 // Public directory of opted-in public profiles (logged-out "Usuários" tab).
 // Registered before /usuarios/:id so "publicos" isn't captured as an :id.
@@ -1021,7 +1039,8 @@ taskRouter.get('/previa/u/:username_slug', (0, validation_1.validateParams)(vali
 taskRouter.get('/previa/g/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, previaLink_controllers_1.previaGrupo);
 // A foto da prévia com a logo no canto (og:image). Qualquer User-Agent: é o
 // WhatsApp baixando a imagem, não o robô lendo HTML.
-taskRouter.get('/previa/imagem/:tipo/:chave', threatDetection_1.monitorThreats, previaLink_controllers_1.previaImagem);
+const previaImagemLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 60, 'Muitas prévias pedidas deste IP; tente em um minuto');
+taskRouter.get('/previa/imagem/:tipo/:chave', previaImagemLimiter, threatDetection_1.monitorThreats, previaLink_controllers_1.previaImagem);
 // ─── Security dashboard routes (admin only) ───────────────────────────────────
 // (FE-09: a aba de visão geral saiu; overview/risk-users/timelines/revoked-sessions
 //  e afins foram removidos junto — sem consumidor, sem rota.)
@@ -1101,8 +1120,12 @@ taskRouter.get('/admin/terms/politica/history', sessionAuth_1.authenticateSessio
 // Compliance: publish new document versions
 taskRouter.post('/admin/terms/termos', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('compliance', 'gerenciar'), termsAndPolicy_controllers_1.publishTermos);
 taskRouter.post('/admin/terms/politica', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('compliance', 'gerenciar'), termsAndPolicy_controllers_1.publishPolitica);
-// Debug routes (development only)
-if (process.env.NODE_ENV === 'development') {
+// Debug routes: development AND an explicit ENABLE_DEBUG_ROUTES=true. The dev
+// instance is sometimes published through a tunnel, so NODE_ENV alone is not a
+// safe gate (see docs/CORRECOES_SEGURANCA_2026-10-06.md, URG-1).
+const debugRoutesEnabled = process.env.NODE_ENV === 'development' &&
+    (process.env.ENABLE_DEBUG_ROUTES || '').toLowerCase() === 'true';
+if (debugRoutesEnabled) {
     const { debugFingerprintCheck, debugDeploymentInfo } = require('./controllers/debug.controllers');
     taskRouter.get('/debug/fingerprint-check', sessionAuth_1.authenticateSession, debugFingerprintCheck);
     taskRouter.get('/debug/deployment-info', debugDeploymentInfo);
@@ -1208,36 +1231,6 @@ exports.app.use((error, req, res, next) => {
         });
     }
     next(error);
-});
-const allowedOrigins = [
-    // Production — domínio definitivo: feirinhatop.com
-    'https://feirinhatop.com',
-    'https://www.feirinhatop.com',
-    // Staging
-    'https://staging.feirinhatop.com',
-    // Development
-    'http://localhost:5173',
-    'http://localhost:3000' // If your dev server runs on different port
-];
-exports.app.options('*', (req, res) => {
-    if (!req.headers.origin) {
-        const origin = 'null origin';
-    }
-    else {
-        const origin = req.headers.origin;
-    }
-    const isAllowed = allowedOrigins.includes(origin);
-    if (!isAllowed) {
-        console.warn(`CORS blocked request from origin: ${origin}`);
-    }
-    res.status(204)
-        .set({
-        'Access-Control-Allow-Origin': isAllowed ? origin : 'null',
-        'Access-Control-Allow-Credentials': 'true',
-        'Access-Control-Allow-Methods': 'GET,POST,DELETE,PUT,OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Requested-With,Accept'
-    })
-        .end();
 });
 // Health & CORS debug endpoints
 exports.app.get('/health', async (req, res) => {
@@ -1363,8 +1356,8 @@ ${recentCorsDecisions.slice(0, 10).map(d => `<div class="recent-entry ${d.allowe
 </body></html>`);
     });
 }
-// Debug endpoints - ONLY available in development
-if (process.env.NODE_ENV === 'development') {
+// Debug endpoints - development + ENABLE_DEBUG_ROUTES=true only
+if (debugRoutesEnabled) {
     exports.app.get('/__debug/cors', (req, res) => {
         res.status(200).json({
             recent: recentCorsDecisions,
@@ -1399,21 +1392,11 @@ if (process.env.NODE_ENV === 'development') {
 exports.app.use((err, req, res, next) => {
     if (res.headersSent)
         return next(err);
-    // Ensure CORS headers present on errors so browser doesn't treat as network failure
-    const origin = req.headers.origin;
-    if (origin && !res.get('Access-Control-Allow-Origin')) {
-        res.set('Access-Control-Allow-Origin', origin);
-        res.set('Vary', 'Origin');
-    }
-    if (!res.get('Access-Control-Allow-Credentials')) {
-        res.set('Access-Control-Allow-Credentials', 'true');
-    }
-    if (!res.get('Access-Control-Allow-Headers')) {
-        res.set('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With,Accept');
-    }
-    if (!res.get('Access-Control-Allow-Methods')) {
-        res.set('Access-Control-Allow-Methods', 'GET,POST,DELETE,PUT,OPTIONS');
-    }
+    // CORS headers are NOT added here. For an allowed origin the cors()
+    // middleware already set them before the route ran; for a refused origin
+    // (this handler also receives cors()'s own "Not allowed by CORS") echoing
+    // the Origin back with credentials would hand the response to exactly the
+    // site the allowlist rejected.
     const status = err.status && Number.isInteger(err.status) ? err.status : 500;
     const payload = { code: status, message: status === 500 ? 'Erro interno do servidor' : err.message };
     if (status !== 500)
@@ -1425,6 +1408,9 @@ exports.app.use((req, res) => {
 });
 // Set up the Express application to listen on configured port (only in non-test environment)
 if (process.env.NODE_ENV !== 'test') {
+    // Em production/staging, configuração insegura não sobe (captcha sem chave,
+    // bucket privado ausente, pagamento simulado ligado…).
+    (0, configGuard_1.exigirConfiguracaoSegura)();
     const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
     exports.app.listen(PORT, '0.0.0.0', () => {
         console.log(`Server is running on port ${PORT}`);
@@ -1437,6 +1423,8 @@ if (process.env.NODE_ENV !== 'test') {
         devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.start();
         reembolsoEncerramentoService_1.reembolsoEncerramentoService.start();
         comprovanteRecusadoService_1.comprovanteRecusadoService.start();
+        // Pedidos que nunca foram pagos devolvem o estoque reservado.
+        reservaExpiracaoService_1.reservaExpiracaoService.start();
         // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
         baixaLembreteService_1.baixaLembreteService.start();
         // Lembrete semanal de repasses a fazer, para quem cuida do dinheiro do
@@ -1454,6 +1442,7 @@ process.on('SIGTERM', () => {
     devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
     reembolsoEncerramentoService_1.reembolsoEncerramentoService.stop();
     comprovanteRecusadoService_1.comprovanteRecusadoService.stop();
+    reservaExpiracaoService_1.reservaExpiracaoService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
     repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();
@@ -1466,6 +1455,7 @@ process.on('SIGINT', () => {
     devolucaoAutoAceiteService_1.devolucaoAutoAceiteService.stop();
     reembolsoEncerramentoService_1.reembolsoEncerramentoService.stop();
     comprovanteRecusadoService_1.comprovanteRecusadoService.stop();
+    reservaExpiracaoService_1.reservaExpiracaoService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
     repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();

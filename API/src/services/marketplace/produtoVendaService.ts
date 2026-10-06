@@ -4,6 +4,7 @@ import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { prisma } from '../../prismaClient';
+import { ImageService } from '../content/imageService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, fetchJanelasPedidos, fetchEntregaConfigs, resolveUnidadeId, decToNum, areaCobreDestino, municipioResolvivel, origemDoDono, LocalRef } from './marketplaceUtils';
 import { horaAtualBrasil, diaAtualBrasil, dentroDaJanela } from '../../utils/horarioComercial';
@@ -251,8 +252,44 @@ async function toSummary(p: any, forUserId: string | null | undefined = null, co
     const counts = await countDisponivelPerTipo((p.unidades_tipo ?? []).map((t: any) => t.id));
     const [item] = await attachVendedorRatings([summarize(p, map, counts, grupos)]);
     await attachEntregaDisponivel([item], comprador);
+    await attachContatoWhatsapp([item]);
     await attachMinhaNota([item], forUserId);
     return item;
+}
+
+/**
+ * Contato de PRÉ-VENDA pelo WhatsApp (`contato_whatsapp`): o número público
+ * de quem vende — do grupo quando o anúncio é do grupo, senão da pessoa — e
+ * só com o perfil público ligado (a mesma porta das vitrines /u e /g, onde
+ * esses números já aparecem). O card usa para o "Falar no WhatsApp"; sem
+ * número, o botão cai no chat interno. A conversa DO PEDIDO continua no chat
+ * interno sempre: é o registro que a moderação lê em contestação e denúncia.
+ */
+async function attachContatoWhatsapp(items: any[]): Promise<any[]> {
+    const grupoIds = [...new Set(items.map((i) => i.grupo_vendedor?.id).filter((x): x is string => !!x))];
+    const userIds = [...new Set(items.filter((i) => !i.grupo_vendedor?.id).map((i) => i.vendedor?.id).filter((x): x is string => !!x))];
+    if (grupoIds.length === 0 && userIds.length === 0) { for (const i of items) i.contato_whatsapp = null; return items; }
+    const [gPub, uPub, gWs, uWs] = await Promise.all([
+        grupoIds.length ? prisma.grupo.findMany({ where: { id: { in: grupoIds }, perfil_publico: true }, select: { id: true } }) : [],
+        userIds.length ? prisma.usuario.findMany({ where: { id: { in: userIds }, perfil_publico: true }, select: { id: true } }) : [],
+        grupoIds.length ? prisma.grupoWhatsapp.findMany({ where: { grupo_id: { in: grupoIds }, deleted_at: null, publico: true }, orderBy: { added_at: 'desc' }, select: { grupo_id: true, whatsapp_number: true } }) : [],
+        userIds.length ? prisma.usuarioWhatsapp.findMany({ where: { usuario_id: { in: userIds }, deleted_at: null, publico: true }, orderBy: { added_at: 'desc' }, select: { usuario_id: true, whatsapp_number: true } }) : [],
+    ]);
+    const grupoPublico = new Set(gPub.map((g) => g.id));
+    const userPublico = new Set(uPub.map((u) => u.id));
+    // Mais recente primeiro (orderBy acima): o primeiro de cada dono vence.
+    const porGrupo = new Map<string, string>();
+    for (const w of gWs) if (!porGrupo.has(w.grupo_id)) porGrupo.set(w.grupo_id, w.whatsapp_number);
+    const porUser = new Map<string, string>();
+    for (const w of uWs) if (!porUser.has(w.usuario_id)) porUser.set(w.usuario_id, w.whatsapp_number);
+    for (const i of items) {
+        const g = i.grupo_vendedor?.id as string | undefined;
+        const u = i.vendedor?.id as string | undefined;
+        i.contato_whatsapp = g
+            ? (grupoPublico.has(g) ? porGrupo.get(g) ?? null : null)
+            : (u && userPublico.has(u) ? porUser.get(u) ?? null : null);
+    }
+    return items;
 }
 
 function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, number>, grupos: Map<string, any> = new Map()) {
@@ -546,6 +583,12 @@ export class ProdutoVendaService {
         // transaction so the tx body stays short.
         const unidadeIds = await Promise.all(variants.map((v) => resolveUnidadeId(v.unidade)));
 
+        // Só fotos enviadas por quem anuncia, e nunca arquivo privado. Conferido
+        // antes da transação: é só leitura, e lá dentro disputaria a conexão
+        // com a própria transação.
+        const imagemIds = [...new Set((input.imagem_ids ?? []).filter(Boolean))];
+        await ImageService.assertPublicaveisPor(imagemIds, userId);
+
         const created = await prisma.$transaction(async (tx) => {
             const produto = await tx.produtoVenda.create({
                 data: {
@@ -629,7 +672,7 @@ export class ProdutoVendaService {
                 }
             }
 
-            const ids = (input.imagem_ids ?? []).filter(Boolean);
+            const ids = imagemIds;
             if (ids.length) {
                 await tx.produtoImagem.createMany({
                     data: ids.map((imagem_id, i) => ({
@@ -1132,6 +1175,7 @@ export class ProdutoVendaService {
         const pageSize = Math.min(Math.max(args.pageSize ?? 24, 1), 60);
         const start = (page - 1) * pageSize;
         const pageItems = await attachVendedorRatings(items.slice(start, start + pageSize));
+        await attachContatoWhatsapp(pageItems);
         await attachMinhaNota(pageItems, args.forUserId ?? null);
         return { items: pageItems, total, page, pageSize, ocultos_fora_da_area };
     }
@@ -1379,9 +1423,34 @@ export class ProdutoVendaService {
                 ativo: true, destaque: true, aprovado_em: true,
                 responsavel_pessoa_id: true,
                 atividades: { select: { atividade_id: true } },
-                enviavel_correios: true, peso_gramas: true,
+                enviavel_correios: true, peso_gramas: true, perecivel: true,
             },
         });
+
+        // "Perecível" decide dois direitos de pedidos JÁ FEITOS: o
+        // arrependimento do comprador (CDC art. 49 não alcança perecíveis) e a
+        // data em que o repasse é liberado (na hora × entrega + 7 dias). As
+        // duas contas leem a marca do anúncio, então mudá-la com pedido em
+        // andamento reescreveria a regra de uma venda já fechada — marcar
+        // "perecível" depois de vender tirava a desistência do comprador e
+        // liberava o dinheiro no ato. Só muda quando não há pedido aberto nem
+        // janela de arrependimento correndo.
+        if (input.perecivel != null && antes && input.perecivel !== antes.perecivel) {
+            const emAndamento = await prisma.compraProduto.count({
+                where: {
+                    post_id: id,
+                    compra: {
+                        OR: [
+                            { status: { in: ['pending', 'pago', 'separado', 'conferido', 'devolucao_solicitada'] } },
+                            { status: 'entregue', liberacao_prevista: { gt: new Date() } },
+                        ],
+                    },
+                },
+            });
+            if (emAndamento > 0) {
+                throw new ValidationError('Não dá para mudar "perecível" enquanto há pedido em andamento deste anúncio (ou dentro dos 7 dias de arrependimento). Tente de novo quando os pedidos estiverem concluídos.');
+            }
+        }
 
         // Correios exige peso declarado: o frete é cotado pelo peso, e sem
         // declaração o cálculo cai no default de 500 g — um pacote de 3 kg
@@ -1710,8 +1779,9 @@ export class ProdutoVendaService {
     /** Link an uploaded image to the listing. First image (or principal=true) is principal. */
     static async addImagem(produtoId: string, userId: string, imagemId: string, principal = false) {
         const { grupoVendedorId } = await this.assertCanManage(produtoId, userId);
-        const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { id: true } });
-        if (!img) throw new NotFoundError('Imagem');
+        // Mesma regra de planta/atividade/avatar: upload de quem anexa, e
+        // nunca um arquivo do bucket privado (comprovante, documento).
+        await ImageService.assertPublicaveisPor([imagemId], userId);
         const count = await prisma.produtoImagem.count({ where: { produto_id: produtoId, deleted: false } });
         await prisma.$transaction(async (tx) => {
             if (principal) {

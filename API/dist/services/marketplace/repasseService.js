@@ -1,7 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.RepasseService = void 0;
-const crypto_1 = require("crypto");
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
@@ -198,31 +197,57 @@ class RepasseService {
         if (input.automatico) {
             if (!pixKey)
                 throw new errorHandler_1.ValidationError('Favorecido sem chave Pix — registre o pagamento manual');
-            // idEnvio idempotente e determinístico por (compra, favorecido):
-            // reprocessar depois de uma falha parcial não paga em dobro.
-            const idEnvio = `rep${compra.id.replace(/-/g, '').slice(0, 20)}${ehProdutor ? 'p' : 'g'}${(0, crypto_1.randomUUID)().replace(/-/g, '').slice(0, 8)}`;
-            const envio = await efiPixService_1.EfiPixService.enviarPix({
-                idEnvio,
-                chaveFavorecido: pixKey,
-                valorReais: valor,
-                descricao: `Repasse Feirinha — pedido ${compra.id.slice(0, 8)}`,
-            });
-            e2e = envio.e2e_id;
             metodo = efiPixService_1.EfiPixService.isFake() ? 'simulado' : 'efi_envio';
         }
-        await prismaClient_1.prisma.repasse.create({
-            data: {
-                compra_id: compra.id,
-                usuario_id: ehProdutor ? favorecidoId : null,
-                grupo_id: ehProdutor ? null : favorecidoId,
-                valor,
-                pix_key: pixKey,
-                metodo,
-                e2e_id: e2e,
-                observacao: input.observacao ?? null,
-                pago_por: adminId,
-            },
-        });
+        // A LINHA vem antes do dinheiro. A UNIQUE de `repasse` (compra,
+        // favorecido, papel) é a trava de concorrência: dois cliques (ou duas
+        // abas) disputam o INSERT e só um segue para o envio. Antes o Pix saía
+        // primeiro e a linha depois — os dois pedidos passavam pelo
+        // "já existe?" e mandavam dois Pix.
+        let linha;
+        try {
+            linha = await prismaClient_1.prisma.repasse.create({
+                data: {
+                    compra_id: compra.id,
+                    usuario_id: ehProdutor ? favorecidoId : null,
+                    grupo_id: ehProdutor ? null : favorecidoId,
+                    valor,
+                    pix_key: pixKey,
+                    metodo,
+                    e2e_id: input.automatico ? null : e2e,
+                    observacao: input.observacao ?? null,
+                    pago_por: adminId,
+                },
+                select: { id: true },
+            });
+        }
+        catch (e) {
+            if (e?.code === 'P2002')
+                throw new errorHandler_1.ValidationError('Repasse já registrado para este favorecido');
+            throw e;
+        }
+        if (input.automatico) {
+            // idEnvio DETERMINÍSTICO por (compra, favorecido): é a chave de
+            // idempotência do lado da Efí — repetir o envio do mesmo repasse
+            // não gera um segundo Pix. (Tinha um sufixo aleatório, que anulava
+            // exatamente isso.)
+            const idEnvio = `rep${compra.id.replace(/-/g, '').slice(0, 20)}${ehProdutor ? 'p' : 'g'}${favorecidoId.replace(/-/g, '').slice(0, 8)}`;
+            try {
+                const envio = await efiPixService_1.EfiPixService.enviarPix({
+                    idEnvio,
+                    chaveFavorecido: pixKey,
+                    valorReais: valor,
+                    descricao: `Repasse Feirinha — pedido ${compra.id.slice(0, 8)}`,
+                });
+                e2e = envio.e2e_id;
+                await prismaClient_1.prisma.repasse.update({ where: { id: linha.id }, data: { e2e_id: e2e } });
+            }
+            catch (e) {
+                // O envio falhou: a reserva sai para o repasse poder ser refeito.
+                await prismaClient_1.prisma.repasse.delete({ where: { id: linha.id } }).catch(() => { });
+                throw e;
+            }
+        }
         return { ok: true, metodo, e2e_id: e2e, valor };
     }
 }

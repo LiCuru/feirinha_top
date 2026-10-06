@@ -4,6 +4,9 @@ services:
       - "npm"
       - "run"
       - "debug-docker"
+    # Só na própria máquina: a porta 9229 é o inspetor do Node — quem a alcança
+    # executa código dentro do container da API. Publicada em 0.0.0.0, qualquer
+    # aparelho no mesmo Wi-Fi alcançava.
     ports:
-      - "3000:3000"
-      - "9229:9229"
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:9229:9229"

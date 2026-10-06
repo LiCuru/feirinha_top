@@ -10,7 +10,11 @@ import {
 import { prisma } from '../../src/prismaClient';
 import { TestSetup } from '../setup';
 
-describe('Password Reset Token with Argon2id', () => {
+// Formato atual (2026-10-06): token `<id da linha>.<segredo>`; no banco fica
+// `s256:` + HMAC-SHA256 do segredo. Ver passwordResetService.ts para o porquê
+// de não ser mais Argon2 (segredo de 256 bits não precisa de hash lento, e o
+// desenho antigo varria todos os tokens a cada tentativa).
+describe('Password Reset Token', () => {
   let testUserId: string;
   let testToken: string;
 
@@ -26,25 +30,21 @@ describe('Password Reset Token with Argon2id', () => {
   });
 
   describe('Token Creation', () => {
-    it('should create a token with Argon2id hash', async () => {
+    it('should create an `id.secret` token and store only its hash', async () => {
       const token = await createPasswordResetToken(testUserId);
       testToken = token;
 
-      expect(token).toBeDefined();
       expect(typeof token).toBe('string');
-      expect(token.length).toBeGreaterThan(40);
-      expect(token.length).toBeLessThan(50);
-      console.log(`✅ Token created: ${token.substring(0, 20)}... (length: ${token.length})`);
+      // <uuid da linha>.<32 bytes aleatórios em base64url>
+      expect(token).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$/);
+      const [id, segredo] = token.split('.');
 
-      // Check database for Argon2id hash
-      const dbToken = await prisma.passwordResetToken.findFirst({
-        where: { usuario_id: testUserId },
-        orderBy: { created_at: 'desc' }
-      });
-
-      expect(dbToken).toBeDefined();
-      expect(dbToken?.token).toMatch(/^\$argon2id\$/); // Argon2id hash format
-      console.log(`✅ Argon2id hash stored: ${dbToken?.token.substring(0, 30)}...`);
+      // A linha é localizada pelo id; no banco só o hash, nunca o segredo.
+      const dbToken = await prisma.passwordResetToken.findUnique({ where: { id } });
+      expect(dbToken).not.toBeNull();
+      expect(dbToken!.usuario_id).toBe(testUserId);
+      expect(dbToken!.token).toMatch(/^s256:[0-9a-f]{64}$/);
+      expect(dbToken!.token).not.toContain(segredo);
     });
 
     it('should set expiration to 1 hour from now', async () => {
@@ -87,6 +87,28 @@ describe('Password Reset Token with Argon2id', () => {
       expect(result.valid).toBe(false);
       expect(result.reason).toBeDefined();
       console.log(`✅ Invalid token rejected: ${result.reason}`);
+    });
+
+    it('should reject the right id with the wrong secret, and a secret under another id', async () => {
+      const a = await createPasswordResetToken(testUserId);
+      const b = await createPasswordResetToken(testUserId);
+      const [idA, segredoA] = a.split('.');
+      const [idB, segredoB] = b.split('.');
+
+      expect((await verifyPasswordResetToken(`${idA}.${segredoB}`)).valid).toBe(false);
+      expect((await verifyPasswordResetToken(`${idB}.${segredoA}`)).valid).toBe(false);
+      // Os dois legítimos continuam valendo: a tentativa errada não queima nada.
+      expect((await verifyPasswordResetToken(a)).valid).toBe(true);
+      expect((await verifyPasswordResetToken(b)).valid).toBe(true);
+    });
+
+    it('should not touch the database for a malformed token', async () => {
+      // Sem "id.segredo" bem formado não há linha a buscar — a rejeição é
+      // imediata (era aqui que o desenho antigo rodava Argon2 contra todos os
+      // tokens válidos do sistema).
+      for (const torto of ['', 'x', 'a'.repeat(43), 'not-a-uuid.' + 'a'.repeat(43), '00000000-0000-4000-8000-000000000000.curto']) {
+        expect((await verifyPasswordResetToken(torto)).valid).toBe(false);
+      }
     });
 
     it('should reject an expired token', async () => {
@@ -134,9 +156,17 @@ describe('Password Reset Token with Argon2id', () => {
       expect(secondResult.reason).toBeDefined();
       console.log('✅ Atomic verify-and-consume working correctly');
     });
+
+    it('lets only one of two concurrent consumers win', async () => {
+      const resultados = await Promise.all([
+        verifyAndConsumeToken(consumableToken),
+        verifyAndConsumeToken(consumableToken),
+      ]);
+      expect(resultados.filter((r) => r.valid).length).toBe(1);
+    });
   });
 
-  describe('Argon2id Security Features', () => {
+  describe('Security Features', () => {
     it('should use timing-safe comparison', async () => {
       const token1 = await createPasswordResetToken(testUserId);
       const token2 = await createPasswordResetToken(testUserId);
@@ -165,21 +195,11 @@ describe('Password Reset Token with Argon2id', () => {
       console.log('✅ All 10 tokens are unique (cryptographically secure random)');
     });
 
-    it('should hash with Argon2id format', async () => {
+    it('should store a keyed SHA-256 of the secret (no plaintext, no slow hash)', async () => {
       const token = await createPasswordResetToken(testUserId);
-      
-      const dbToken = await prisma.passwordResetToken.findFirst({
-        where: { usuario_id: testUserId },
-        orderBy: { created_at: 'desc' }
-      });
-
-      expect(dbToken?.token).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
-      console.log('✅ Argon2id hash format verified:');
-      console.log(`   - Type: argon2id`);
-      console.log(`   - Version: 19`);
-      console.log(`   - Memory cost: 65536 (64MB)`);
-      console.log(`   - Time cost: 3 iterations`);
-      console.log(`   - Parallelism: 4 threads`);
+      const [id] = token.split('.');
+      const dbToken = await prisma.passwordResetToken.findUnique({ where: { id } });
+      expect(dbToken?.token).toMatch(/^s256:[0-9a-f]{64}$/);
     });
   });
 
@@ -189,8 +209,8 @@ describe('Password Reset Token with Argon2id', () => {
       const token = await createPasswordResetToken(testUserId);
       const hashTime = Date.now() - start;
 
-      expect(hashTime).toBeLessThan(1500); // Argon2id is intentionally slow for security
-      console.log(`✅ Token creation time: ${hashTime}ms (Argon2id is intentionally slow for security)`);
+      expect(hashTime).toBeLessThan(1500);
+      console.log(`✅ Token creation time: ${hashTime}ms`);
     });
 
     it('should verify tokens in reasonable time', async () => {
@@ -200,7 +220,9 @@ describe('Password Reset Token with Argon2id', () => {
       await verifyPasswordResetToken(token);
       const verifyTime = Date.now() - start;
 
-      expect(verifyTime).toBeLessThan(5000); // Argon2id is intentionally slow (2-4s is acceptable, allowing margin for system load)
+      // Uma busca pela chave primária + um HMAC: tem que ser rápido mesmo com
+      // dezenas de tokens pendentes no sistema (antes: Argon2 contra cada um).
+      expect(verifyTime).toBeLessThan(500);
       console.log(`✅ Token verification time: ${verifyTime}ms`);
     });
   });

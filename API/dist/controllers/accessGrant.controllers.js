@@ -188,14 +188,23 @@ const setOneTimePassword = async (req, res) => {
             return;
         }
         const adminId = req.user.id;
+        // Nunca sobre a própria conta: esta ação troca a senha E apaga o 2FA sem
+        // pedir a senha atual — numa sessão de operador sequestrada, seria o
+        // atalho para tomar a conta de vez. A própria senha se troca em Segurança.
+        if (targetUserId === adminId) {
+            res.status(403).json({ error: 'Use "Alterar senha" para a sua própria conta.' });
+            return;
+        }
         // BE-04: never let one operator reset another operator's credentials.
-        if (targetUserId !== adminId && await accessGrantService_1.default.userHasRootPermission(targetUserId)) {
+        if (await accessGrantService_1.default.userHasRootPermission(targetUserId)) {
             res.status(403).json({
                 error: 'Não é permitido redefinir a senha de outro operador de segurança.',
             });
             return;
         }
         const result = await passwordService_1.PasswordService.setOneTimePassword(targetUserId, adminId);
+        // A credencial mudou: nenhuma sessão antiga da conta continua valendo.
+        await sessionServiceSecure_1.default.revokeAllUserSessions(targetUserId, adminId);
         // Audit the action with the actor, target and reason.
         await adminActionLogService_1.AdminActionLogService.record({
             adminId,

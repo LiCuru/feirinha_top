@@ -114,7 +114,7 @@ class GastoService {
             select: {
                 created_by: true, deleted: true, tipo: true,
                 especie_id: true, produto_artesanal_id: true, atividade_avulsa_id: true,
-                atividade_id: true, planta_ou_semente_id: true,
+                atividade_id: true, planta_ou_semente_id: true, grupo_id: true,
             },
         });
         const ehProducao = existing && existing.tipo === 'gasto'
@@ -124,12 +124,25 @@ class GastoService {
         }
         return existing;
     }
+    /**
+     * A autoria dá direito sobre o próprio lançamento — mas num lançamento do
+     * GRUPO só enquanto a pessoa ainda faz parte dele. Quem saiu (ou perdeu os
+     * acessos) não segue editando, apagando ou restaurando o caixa do grupo
+     * só por ter sido quem digitou a linha.
+     */
+    static async autoraAindaPode(userId, linha) {
+        if (linha.created_by !== userId)
+            return false;
+        if (!linha.grupo_id)
+            return true;
+        return grupoAuthService_1.GrupoAuthService.isMembro(userId, linha.grupo_id);
+    }
     /** Partial update — only the fields present in `input` are touched. */
     static async update(userId, tipo, alvoId, gastoId, input) {
         const existing = await this.findGastoProducao(gastoId, tipo, alvoId);
         if (!existing)
             throw new errorHandler_1.NotFoundError('Gasto');
-        const isAuthor = existing.created_by === userId;
+        const isAuthor = await this.autoraAindaPode(userId, existing);
         if (!isAuthor && !(await this.canManage(userId, tipo, alvoId))) {
             await this.assertCanManage(userId, tipo, alvoId); // throws the standard 403
         }
@@ -162,7 +175,7 @@ class GastoService {
         const existing = await this.findGastoProducao(gastoId, tipo, alvoId);
         if (!existing)
             throw new errorHandler_1.NotFoundError('Gasto');
-        const isAuthor = existing.created_by === userId;
+        const isAuthor = await this.autoraAindaPode(userId, existing);
         if (!isAuthor && !(await this.canManage(userId, tipo, alvoId))) {
             await this.assertCanManage(userId, tipo, alvoId); // throws the standard 403
         }
@@ -181,13 +194,13 @@ class GastoService {
         const existing = await prismaClient_1.prisma.atividadeFinanceira.findUnique({
             where: { id: gastoId },
             select: {
-                created_by: true, deleted: true, tipo: true,
+                created_by: true, deleted: true, tipo: true, grupo_id: true,
                 especie_id: true, produto_artesanal_id: true, atividade_avulsa_id: true,
             },
         });
         const ehProducao = existing && existing.tipo === 'gasto'
             && !existing.especie_id && !existing.produto_artesanal_id && !existing.atividade_avulsa_id;
-        if (!existing || !existing.deleted || !ehProducao || existing.created_by !== userId) {
+        if (!existing || !existing.deleted || !ehProducao || !(await this.autoraAindaPode(userId, existing))) {
             throw new errorHandler_1.NotFoundError('Gasto');
         }
         const row = await prismaClient_1.prisma.atividadeFinanceira.update({
@@ -306,8 +319,15 @@ class GastoService {
         // Optional link to a concrete atividade — the caller must be able to
         // manage it (same rule as gastos on it).
         const atividadeId = input.atividade_id || null;
-        if (atividadeId)
+        if (atividadeId) {
             await this.assertCanManage(userId, 'atividade', atividadeId);
+            // O lançamento entra no ledger da lente ativa (`grupoId`): a
+            // atividade a que ele se prende tem que ser do MESMO ledger.
+            const ativ = await prismaClient_1.prisma.atividade.findUnique({ where: { id: atividadeId }, select: { grupo_id: true } });
+            if ((ativ?.grupo_id ?? null) !== (grupoId ?? null)) {
+                throw new errorHandler_1.ValidationError('Esta atividade é de outra conta (pessoal × grupo) — escolha uma atividade da conta em que você está lançando');
+            }
+        }
         // Sem espécie/produto o lançamento pertence a uma categoria do ledger
         // (atividade avulsa) — SEMPRE materializada como entidade: `categoria`
         // quando veio, senão o próprio nome (o agrupamento legado). Isso mantém

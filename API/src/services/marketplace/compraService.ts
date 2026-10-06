@@ -26,7 +26,7 @@ import { ImageService } from '../content/imageService';
 // State machine on each pack (produto_unidade):
 //   disponivel ──claim──► reservado ──paid──► vendido ──refund──► devolvido
 //                            │
-//                            ├──ttl-expire──► disponivel (expireStaleReservations)
+//                            ├──unpaid order expires──► disponivel (expirarPedidosNaoPagos)
 //                            └──cancel/refund-while-reservado──► disponivel
 
 const compraSelect = {
@@ -668,6 +668,40 @@ async function transitionCompraProdutoUnits(
 }
 
 export class CompraService {
+    /** Teto por linha do pedido — o mesmo do carrinho (`setCarrinhoItemBody`). */
+    static readonly QUANTIDADE_MAX_POR_ITEM = 9999;
+
+    /**
+     * Teto de pedidos NÃO PAGOS por conta. Fazer um pedido não custa nada e
+     * reserva estoque na hora; sem teto, uma conta só reservava a feira
+     * inteira e as unidades ficavam presas até a expiração
+     * (`expirarPedidosNaoPagos`). Conta o pedido `pending` sem comprovante
+     * anexado — quem já mandou o comprovante fez a parte dele e espera a
+     * baixa do vendedor.
+     *
+     * Env MARKETPLACE_MAX_PEDIDOS_PENDENTES (padrão 10; ≤ 0 desliga). Um
+     * carrinho fechado por quem não deve nada passa inteiro, mesmo com mais
+     * vendedores que o teto: o limite é contra acumular, não contra a compra
+     * grande de uma vez (o carrinho já é limitado a 50 linhas).
+     */
+    private static async assertLimitePedidosPendentes(userId: string, novos: number): Promise<void> {
+        const limite = Number(process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES ?? 10);
+        if (!Number.isFinite(limite) || limite <= 0) return;
+        const abertos = await prisma.compra.count({
+            where: {
+                usuario_comprador_id: userId,
+                status: 'pending',
+                OR: [{ pagamento: { is: null } }, { pagamento: { is: { comprovantes: { none: {} } } } }],
+            },
+        });
+        if (abertos > 0 && abertos + novos > limite) {
+            throw new ValidationError(
+                `Você tem ${abertos} ${abertos === 1 ? 'pedido aguardando' : 'pedidos aguardando'} pagamento. `
+                + 'Pague ou cancele os pedidos em aberto antes de fazer um novo.',
+            );
+        }
+    }
+
     /**
      * Place an order for a single variant.
      *   1. Validate the variant + the buyer isn't the seller + endereço.
@@ -731,8 +765,11 @@ export class CompraService {
             throw new ValidationError('Você não pode comprar seu próprio produto');
         }
         const quantidade = input.quantidade ?? 1;
-        if (!Number.isInteger(quantidade) || quantidade < 1) throw new ValidationError('Quantidade inválida');
+        if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > CompraService.QUANTIDADE_MAX_POR_ITEM) {
+            throw new ValidationError('Quantidade inválida');
+        }
         if (input.endereco_id) await assertEnderecoOwned(userId, input.endereco_id);
+        await this.assertLimitePedidosPendentes(userId, 1);
 
         const preco = decToNum(tipo.precos?.[0]?.preco_unitario);
         if (preco == null || preco <= 0) throw new ValidationError('Variante sem preço definido');
@@ -1183,6 +1220,9 @@ export class CompraService {
             if (!Number.isInteger(qty) || qty < 1) throw new ValidationError('Quantidade inválida');
             merged.set(it.produto_unidade_tipo_id, (merged.get(it.produto_unidade_tipo_id) ?? 0) + qty);
         }
+        for (const total of merged.values()) {
+            if (total > CompraService.QUANTIDADE_MAX_POR_ITEM) throw new ValidationError('Quantidade inválida');
+        }
         const tipoIds = [...merged.keys()];
         const tipos = await prisma.produtoUnidadeTipo.findMany({
             where: { id: { in: tipoIds } },
@@ -1259,6 +1299,8 @@ export class CompraService {
             g.ids.push(id);
             groups.set(key, g);
         }
+        // Um pedido por grupo de venda: é isso que este checkout vai abrir.
+        await this.assertLimitePedidosPendentes(userId, groups.size);
 
         // Destino resolvido uma vez — vale para TODOS os grupos de venda, com
         // ou sem escolha de frete (o default é retirada, que também é aferida
@@ -1537,6 +1579,18 @@ export class CompraService {
     /** Paid orders still awaiting their hand-off to the buyer. */
     private static readonly AGUARDANDO_ENTREGA = ['pago', 'separado', 'conferido'];
 
+    /**
+     * De quais estados cada etapa do workflow do vendedor pode partir. Tudo
+     * exige pedido PAGO; nada parte de 'entregue' (a entrega não se desfaz nem
+     * se repete) nem de 'pending'. Conferida por `transicionar`.
+     */
+    private static readonly ORIGENS_DA_ETAPA: Record<string, readonly string[]> = {
+        separar:  ['pago'],
+        conferir: ['pago', 'separado'],
+        entregar: ['pago', 'separado', 'conferido'],
+        reverter: ['separado', 'conferido'],
+    };
+
     /** Funcionalidade que autoriza o hand-off de cada método de entrega. */
     static readonly ENTREGA_FUNCIONALIDADE: Record<FreteMetodo, string> = {
         local: 'entrega_local',
@@ -1780,6 +1834,16 @@ export class CompraService {
             const ACOES_DE_DEVOLUCAO = ['solicitar_devolucao', 'aceitar_devolucao'];
             if (TRAVADOS.includes(cur.status) && !ACOES_DE_DEVOLUCAO.includes(acao)) {
                 throw new ValidationError(`Pedido está "${cur.status}" — etapa não pode ser alterada`);
+            }
+            // Cada passo do vendedor só parte dos estados de onde faz sentido
+            // (lido AQUI, dentro da transação). Sem esta tabela qualquer salto
+            // era aceito: "separar" um pedido já entregue o tirava de
+            // 'entregue' e abria o cancelamento de um pedido pago; "entregar"
+            // de novo trocava quem recebe o repasse do frete; "entregar" um
+            // pedido não pago o dava por entregue.
+            const origens = CompraService.ORIGENS_DA_ETAPA[acao];
+            if (origens && !origens.includes(cur.status)) {
+                throw new ValidationError(`Pedido está "${cur.status}" — esta etapa não se aplica`);
             }
             await tx.compra.update({ where: { id }, data: { status: paraStatus } });
             await this.logEvento(tx, id, cur.status, paraStatus, acao, atorId, nota, imagemId, atorGrupoId);
@@ -2496,6 +2560,15 @@ export class CompraService {
         }
         if (['pago', 'paid', 'entregue', 'cancelado', 'reembolsado', 'devolucao_solicitada'].includes(c.status)) {
             throw new ValidationError('Pedido não pode mais ser cancelado');
+        }
+        // A regra de verdade é o DINHEIRO, não o rótulo da etapa: pedido com
+        // pagamento confirmado nunca é cancelado (sai por reembolso/devolução).
+        // A lista acima deixava passar 'separado'/'conferido' — o vendedor
+        // recebia o Pix, marcava "separado" e cancelava, e o comprador ficava
+        // sem reembolso, sem devolução e sem "não recebi".
+        const pagamento = await prisma.pagamentoPix.findUnique({ where: { compra_id: id }, select: { pix_status: true } });
+        if (pagamento?.pix_status === 'paid') {
+            throw new ValidationError('Pedido com pagamento confirmado não pode ser cancelado — use o reembolso');
         }
         if (motivo === 'outro' && !nota?.trim()) throw new ValidationError('Explique o motivo do cancelamento');
         // Lado comprador = dono pessoal OU gestor de compras do grupo comprador.
@@ -3238,10 +3311,16 @@ export class CompraService {
         }
         const img = await prisma.imagem.findUnique({
             where: { id: imagemId },
-            select: { uploaded_by: true },
+            select: { uploaded_by: true, imagem_url: true },
         });
         if (!img) throw new NotFoundError('Imagem');
         if (img.uploaded_by !== userId) throw new ForbiddenError('A imagem não é um upload seu');
+        // Comprovante é arquivo do bucket PRIVADO (upload pela rota
+        // /comprovante/arquivo). Uma foto pública enviada por POST /imagens
+        // teria URL aberta e poderia ser apagada pelo dono depois da baixa.
+        if (!ImageService.isPrivada(img.imagem_url)) {
+            throw new ValidationError('Envie o comprovante pelo botão de anexar comprovante do pedido');
+        }
         // E2E opcional: mesma régua do reembolso (formato + inédito). Não
         // prova nada — vira o código que o vendedor PROCURA no extrato.
         const e2e = await this.normalizarE2e(e2eId, { compraId });
@@ -3518,12 +3597,30 @@ export class CompraService {
             throw new ForbiddenError('A confirmação manual de pagamento só existe no modo PAGAMENTO_MANUAL');
         }
         await this.assertSeller(id, userId);
+        const compra = await prisma.compra.findUnique({
+            where: { id },
+            select: { status: true, usuario_comprador_id: true, grupo_comprador_id: true },
+        });
+        if (!compra) throw new NotFoundError('Pedido');
+        // Quem comprou não dá baixa no próprio pagamento. Em venda de grupo o
+        // "seller party" é qualquer integrante com produtos/gerenciar (ou quem
+        // publicou o item): sem esta trava, um integrante comprava do próprio
+        // grupo, confirmava o Pix que não fez e levava a mercadoria — e a
+        // parte da produtora virava dívida do grupo.
+        if (await this.podeAtuarComoComprador(compra, userId, 'gerenciar')) {
+            throw new ForbiddenError('Quem fez o pedido não pode confirmar o próprio pagamento — outra pessoa do grupo precisa dar a baixa');
+        }
         const pag = await prisma.pagamentoPix.findUnique({
             where: { compra_id: id },
             select: { txid: true, pix_status: true },
         });
         if (!pag?.txid) throw new NotFoundError('Cobrança');
         if (pag.pix_status === 'paid') throw new ValidationError('Este pagamento já foi confirmado');
+        // Reembolsado/cancelado têm pix_status ≠ 'paid' — é o estado do PEDIDO
+        // que diz se ainda há pagamento a confirmar.
+        if (compra.status !== 'pending') {
+            throw new ValidationError('Este pedido não está aguardando pagamento');
+        }
         const ok = await this.markPaidByTxid(pag.txid, null, { manual: true, confirmado_por: userId }, userId);
         if (!ok) throw new ValidationError('Pagamento não pôde ser confirmado');
         // O aviso ao comprador ("o vendedor confirmou o seu Pix") sai de dentro
@@ -3532,11 +3629,13 @@ export class CompraService {
     }
 
     static async handleWebhook(body: any): Promise<{ confirmados: number }> {
-        const items: any[] = Array.isArray(body?.pix) ? body.pix : [];
+        // Cada item dispara uma leitura autenticada na Efí: teto por chamada e
+        // só txid com formato de txid (o corpo do webhook não é confiável).
+        const items: any[] = Array.isArray(body?.pix) ? body.pix.slice(0, 50) : [];
         let confirmados = 0;
         for (const it of items) {
-            const txid: string | undefined = it?.txid;
-            if (!txid) continue;
+            const txid: unknown = it?.txid;
+            if (!EfiPixService.isTxidValido(txid)) continue;
             const pago = await EfiPixService.isCharguePaid(txid).catch(() => false);
             if (!pago) continue;
             if (await this.markPaidByTxid(txid, it?.endToEndId ?? null, it)) confirmados++;
@@ -3551,6 +3650,12 @@ export class CompraService {
                 select: { id: true, compra_id: true, pix_status: true, webhook_count: true },
             });
             if (!pag || pag.pix_status === 'paid') return null;
+            // Só um pedido AGUARDANDO pagamento vira 'pago'. Sem isto, um
+            // pedido reembolsado ou cancelado (pix_status ≠ 'paid') voltava a
+            // 'pago' por uma segunda baixa manual ou por um webhook repetido,
+            // e reentrava nas filas de repasse sem o dinheiro existir.
+            const atual = await tx.compra.findUnique({ where: { id: pag.compra_id }, select: { status: true } });
+            if (atual?.status !== 'pending') return null;
 
             await tx.pagamentoPix.update({
                 where: { id: pag.id },
@@ -3617,23 +3722,67 @@ export class CompraService {
     }
 
     /**
-     * Release units reserved for orders whose PIX never confirmed. The TTL is
-     * pragmatic — anything still 'reservado' beyond the threshold is treated
-     * as stale and put back on the queue. Intended to be called periodically
-     * (e.g. before listing the cart, or via a cron). Safe to run any time;
-     * it never touches 'vendido' or 'devolvido' rows.
+     * Expiração do pedido NÃO PAGO: sem isto, um pedido `pending` segurava o
+     * estoque para sempre — qualquer conta reservava o estoque inteiro de uma
+     * banca sem pagar e as unidades só voltavam se o vendedor cancelasse um
+     * por um.
+     *
+     * Cancela (ator = sistema) o pedido `pending` cuja cobrança venceu há mais
+     * que a tolerância e que não tem NENHUM comprovante anexado; as unidades
+     * voltam por `executarCancelamento`, o mesmo caminho do cancelamento
+     * humano. Nunca solta só as unidades deixando o pedido de pé: um pagamento
+     * tardio encontraria o estoque já revendido.
+     *
+     *  - Pix manual: a baixa depende de gente (comprovante pelo WhatsApp,
+     *    vendedor conferir o extrato), então a tolerância é longa — env
+     *    MARKETPLACE_PEDIDO_NAO_PAGO_HORAS (padrão 72 h depois do vencimento
+     *    da cobrança; ≤ 0 desliga). Pedido com comprovante anexado não entra:
+     *    recusado fica com encerrarPedidosComComprovanteRecusado, pendente de
+     *    conferência espera o vendedor.
+     *  - Efí: a cobrança vencida não pode mais ser paga; 1 h de folga para um
+     *    webhook atrasado e, antes de cancelar, a cobrança é relida — se
+     *    consta paga, o pedido é confirmado em vez de cancelado.
      */
-    static async expireStaleReservations(ttlMinutes = 60): Promise<{ liberados: number }> {
-        const cutoff = new Date(Date.now() - ttlMinutes * 60_000);
-        const { count } = await prisma.produtoUnidade.updateMany({
-            where: { status: 'reservado', reservado_em: { lt: cutoff } },
-            data:  {
-                status: 'disponivel',
-                reservado_por: null,
-                reservado_em: null,
-                compra_produto_id: null,
-            },
-        });
-        return { liberados: count };
+    static async expirarPedidosNaoPagos(agora: Date = new Date()): Promise<{ expirados: number }> {
+        const horasManual = Number(process.env.MARKETPLACE_PEDIDO_NAO_PAGO_HORAS ?? 72);
+        const cortes: Array<{ manual: boolean; corte: Date }> = [{ manual: false, corte: new Date(agora.getTime() - 60 * 60 * 1000) }];
+        if (Number.isFinite(horasManual) && horasManual > 0) {
+            cortes.push({ manual: true, corte: new Date(agora.getTime() - horasManual * 60 * 60 * 1000) });
+        }
+        let expirados = 0;
+        for (const { manual, corte } of cortes) {
+            const candidatos = await prisma.compra.findMany({
+                where: {
+                    status: 'pending',
+                    pagamento: {
+                        is: {
+                            pix_status: 'pending',
+                            expires_at: { lt: corte },
+                            comprovantes: { none: {} },
+                            // split_mode nulo (linha antiga) é cobrança do PSP; `not` sozinho
+                            // deixaria essas linhas de fora (NULL <> 'manual' não é verdadeiro).
+                            ...(manual ? { split_mode: 'manual' } : { OR: [{ split_mode: null }, { split_mode: { not: 'manual' } }] }),
+                        },
+                    },
+                },
+                select: { id: true, status: true, pagamento: { select: { txid: true } } },
+                take: 200,
+            });
+            for (const c of candidatos) {
+                try {
+                    if (!manual && c.pagamento?.txid && !EfiPixService.isFake()) {
+                        const pago = await EfiPixService.isCharguePaid(c.pagamento.txid).catch(() => null);
+                        // Sem resposta da Efí não se cancela às cegas: fica para a próxima rodada.
+                        if (pago === null) continue;
+                        if (pago) { await this.markPaidByTxid(c.pagamento.txid, null, { reconciliado: true }); continue; }
+                    }
+                    await this.executarCancelamento(c.id, c.status, null, null, 'Pagamento não realizado dentro do prazo.', 'sistema');
+                    expirados++;
+                } catch (e) {
+                    console.error(`expirarPedidosNaoPagos: falha na compra ${c.id} — fica para a próxima rodada`, e);
+                }
+            }
+        }
+        return { expirados };
     }
 }

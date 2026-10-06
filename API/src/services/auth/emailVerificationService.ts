@@ -1,7 +1,13 @@
 import crypto from 'crypto';
 
-// Token format: base64url(userId).base64url(expiryEpoch).base64url(HMAC(userId.expiry))
+// Token format: base64url(userId).base64url(expiryEpoch)[.base64url(senhaId)].base64url(HMAC)
 // No DB storage required; verification checks signature and expiry.
+//
+// `senhaId` (opcional) amarra o link à linha de `usuario_password` que foi
+// gravada NAQUELE cadastro. Ao confirmar, é essa a senha que fica — as outras
+// da conta ainda não verificada são descartadas (ver UserService.confirmarEmail).
+// Sem a amarra, quem recadastrasse o e-mail de outra pessoa com a própria senha
+// herdava a conta quando a dona clicasse no link.
 
 const b64url = (buf: Buffer | string) =>
   Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -17,31 +23,57 @@ function getSecret() {
   return secret;
 }
 
-export function createEmailVerifyToken(userId: string, ttlSeconds = 60 * 60 * 24): string {
-  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
-  const header = `${userId}.${exp}`;
-  const sig = crypto.createHmac('sha256', getSecret()).update(header).digest();
-  return `${b64url(Buffer.from(String(userId)))}.${b64url(Buffer.from(String(exp)))}.${b64url(sig)}`;
+function assinaturasIguais(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function verifyEmailVerifyToken(token: string): { valid: boolean; userId?: string; reason?: string } {
+export function createEmailVerifyToken(userId: string, ttlSeconds = 60 * 60 * 24, senhaId?: string | null): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const header = senhaId ? `${userId}.${exp}.${senhaId}` : `${userId}.${exp}`;
+  const sig = crypto.createHmac('sha256', getSecret()).update(header).digest();
+  const partes = [b64url(Buffer.from(String(userId))), b64url(Buffer.from(String(exp)))];
+  if (senhaId) partes.push(b64url(Buffer.from(senhaId)));
+  partes.push(b64url(sig));
+  return partes.join('.');
+}
+
+export function verifyEmailVerifyToken(token: string): { valid: boolean; userId?: string; senhaId?: string | null; reason?: string } {
   try {
     const parts = token.split('.');
-    if (parts.length !== 3) return { valid: false, reason: 'Formato de token inválido' };
+    if (parts.length !== 3 && parts.length !== 4) return { valid: false, reason: 'Formato de token inválido' };
     const userIdStr = fromB64url(parts[0]);
     const expStr = fromB64url(parts[1]);
-    const sigB64 = parts[2];
-    const header = `${userIdStr}.${expStr}`;
+    const senhaId = parts.length === 4 ? fromB64url(parts[2]) : null;
+    const sigB64 = parts[parts.length - 1];
+    const header = senhaId ? `${userIdStr}.${expStr}.${senhaId}` : `${userIdStr}.${expStr}`;
     const expectedSig = b64url(crypto.createHmac('sha256', getSecret()).update(header).digest());
-    if (expectedSig !== sigB64) return { valid: false, reason: 'Assinatura inválida' };
+    if (!assinaturasIguais(expectedSig, sigB64)) return { valid: false, reason: 'Assinatura inválida' };
     const exp = parseInt(expStr, 10);
     if (!Number.isFinite(exp) || Math.floor(Date.now() / 1000) > exp) {
       return { valid: false, reason: 'Token expirado' };
     }
     // userIdStr is a UUID string
     if (!userIdStr || userIdStr.length !== 36) return { valid: false, reason: 'ID inválido' };
-    return { valid: true, userId: userIdStr };
+    if (senhaId !== null && senhaId.length !== 36) return { valid: false, reason: 'ID inválido' };
+    return { valid: true, userId: userIdStr, senhaId };
   } catch (e: any) {
     return { valid: false, reason: e.message };
   }
+}
+
+/**
+ * Marca do navegador que fez o cadastro (cookie httpOnly `cadastro`): quem
+ * abre o link de verificação NO MESMO navegador onde digitou a senha não
+ * precisa digitá-la de novo. Em outro navegador a confirmação pede a senha —
+ * é o que impede a dona do e-mail de validar, sem saber, um cadastro feito por
+ * outra pessoa com outra senha.
+ */
+export function marcaDoCadastro(senhaId: string): string {
+  return b64url(crypto.createHmac('sha256', getSecret()).update(`cadastro:${senhaId}`).digest());
+}
+
+export function marcaDoCadastroConfere(cookie: unknown, senhaId: string): boolean {
+  return typeof cookie === 'string' && cookie.length < 128 && assinaturasIguais(cookie, marcaDoCadastro(senhaId));
 }

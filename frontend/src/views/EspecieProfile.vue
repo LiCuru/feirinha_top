@@ -190,9 +190,11 @@
                         allowfullscreen
                       />
                     </div>
+                    <!-- linkSocial só devolve http(s): um `javascript:` salvo no
+                         banco não vira href clicável, com ou sem CSP. -->
                     <a
-                      v-else-if="e.video_url"
-                      :href="e.video_url"
+                      v-else-if="linkSocial(e.video_url ?? '')"
+                      :href="linkSocial(e.video_url ?? '')!"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="dica-video-link"
@@ -650,6 +652,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
 import type { SelectOption } from 'naive-ui'
 import { api } from '../utils/api'
+import { linkSocial } from '../utils/contatoFormat'
 import { useAuthStore } from '../stores/AuthStore'
 import UserChip from '../components/UserChip.vue'
 import TituloSticky from '../components/TituloSticky.vue'

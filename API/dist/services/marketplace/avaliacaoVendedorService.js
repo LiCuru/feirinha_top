@@ -12,6 +12,23 @@ class AvaliacaoVendedorService {
             throw new errorHandler_1.ValidationError('Nota deve ser de 1 a 5');
         if (input.vendedorId === compradorId)
             throw new errorHandler_1.ValidationError('Você não pode avaliar a si mesmo');
+        // Só avalia o vendedor quem COMPROU dele e pagou. Sem isto qualquer
+        // conta logada dava nota a qualquer vendedor — reputação fabricada
+        // (ou derrubada) por quem nunca fez um pedido.
+        const comprou = await prismaClient_1.prisma.compra.findFirst({
+            where: {
+                usuario_comprador_id: compradorId,
+                paid_at: { not: null },
+                status: { not: 'cancelado' },
+                OR: [
+                    { usuario_vendedor_id: input.vendedorId },
+                    { itens: { some: { tipo: { produto: { usuario_vendedor_id: input.vendedorId } } } } },
+                ],
+            },
+            select: { id: true },
+        });
+        if (!comprou)
+            throw new errorHandler_1.ForbiddenError('Você só pode avaliar vendedores de quem já comprou');
         // Manual upsert: the unique key includes a nullable grupo_vendedor_id, so
         // NULLs would be treated as distinct by Postgres — match by (vendedor, comprador).
         const existing = await prismaClient_1.prisma.avaliacaoVendedor.findFirst({

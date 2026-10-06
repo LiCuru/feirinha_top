@@ -13,8 +13,25 @@
 # (rclone config, tipo s3/Cloudflare R2) e defina RCLONE_REMOTE em
 # /srv/feirinha/backup.env, ex.:  RCLONE_REMOTE=r2:feirinha-db-backups
 # Sem backup.env/RCLONE_REMOTE o script só guarda local e avisa.
+#
+# CRIPTOGRAFIA (recomendada; obrigatória antes de dado real): o dump é o banco
+# inteiro — e-mails, CPF, chaves Pix, hashes de senha. Defina em backup.env
+#   BACKUP_AGE_RECIPIENT=age1...        (chave PÚBLICA; `age-keygen` gera o par)
+# e o arquivo que fica em disco e sobe para o R2 passa a ser `.dump.age`,
+# ilegível sem a chave PRIVADA — que NÃO deve morar neste servidor (guarde no
+# cofre de senhas). Restaurar: `age -d -i chave.txt arquivo.dump.age | pg_restore ...`.
+# Requer o pacote `age` (apt install age). Sem a variável o dump fica em claro
+# e o script avisa a cada execução.
+#
+# RETENÇÃO NO R2: o rclone só copia, nunca apaga. Configure no bucket uma regra
+# de ciclo de vida (painel do R2 → Object lifecycle rules → apagar após N dias)
+# e use um token de API que só ESCREVE — assim nem um invasor neste servidor
+# consegue ler ou apagar o histórico de backups.
 
 set -euo pipefail
+# Arquivos de backup só para o dono (root): o padrão do cron os deixava
+# legíveis por qualquer usuário da máquina.
+umask 077
 
 DIR=/srv/feirinha
 BACKUP_DIR="$DIR/backups"
@@ -41,14 +58,30 @@ if [ "$SIZE" -lt 1000000 ]; then
 fi
 echo "[backup] $OUT ($((SIZE / 1024 / 1024)) MB)"
 
+# Cifra antes de qualquer coisa sair desta pasta. O dump em claro é removido
+# só depois de o cifrado existir e ter tamanho.
+if [ -n "${BACKUP_AGE_RECIPIENT:-}" ]; then
+    if ! command -v age >/dev/null 2>&1; then
+        echo "ERRO: BACKUP_AGE_RECIPIENT definido mas 'age' não está instalado (apt install age)" >&2
+        exit 1
+    fi
+    age -r "$BACKUP_AGE_RECIPIENT" -o "$OUT.age" "$OUT"
+    [ -s "$OUT.age" ] || { echo "ERRO: falha ao cifrar o dump" >&2; exit 1; }
+    rm -f "$OUT"
+    OUT="$OUT.age"
+    echo "[backup] cifrado: $OUT"
+else
+    echo "AVISO: BACKUP_AGE_RECIPIENT não definido — o dump está EM CLARO (banco inteiro legível por quem obtiver o arquivo). Configure /srv/feirinha/backup.env." >&2
+fi
+
 # Rotação: apaga com mais de 7 dias o que NÃO é de domingo; tudo cai aos 56 dias.
-find "$BACKUP_DIR" -name 'ecde_db-*.dump' -mtime +7 | while read -r f; do
+find "$BACKUP_DIR" \( -name 'ecde_db-*.dump' -o -name 'ecde_db-*.dump.age' \) -mtime +7 | while read -r f; do
     d="$(basename "$f" | sed -E 's/ecde_db-([0-9]{8})-.*/\1/')"
     if [ "$(date -d "$d" +%u 2>/dev/null || echo 0)" != "7" ]; then
         rm -v "$f"
     fi
 done
-find "$BACKUP_DIR" -name 'ecde_db-*.dump' -mtime +56 -print -delete
+find "$BACKUP_DIR" \( -name 'ecde_db-*.dump' -o -name 'ecde_db-*.dump.age' \) -mtime +56 -print -delete
 
 # Cópia para fora da máquina.
 if [ -n "${RCLONE_REMOTE:-}" ]; then

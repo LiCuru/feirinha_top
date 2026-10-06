@@ -1,5 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../middleware/errorHandler';
+import { GrupoAuthService } from '../grupo/grupoAuthService';
 
 /**
  * Compartilhar produção com o grupo (decisão 2026-09-01).
@@ -43,6 +44,15 @@ export class ProducaoGrupoService {
         const atual = await this.carregar(tipo, id, userId);
         if (!atual.grupo_id) {
             throw new ValidationError(tipo === 'planta' ? 'Esta planta já é pessoal' : 'Este produto já é pessoal');
+        }
+        // Devolver tira do grupo o registro E o histórico dele (atividades de
+        // qualquer integrante, lançamentos, horas — decisão de 2026-09-01: a
+        // cadeia volta junta). Por isso a autoria sozinha não basta: quem
+        // devolve precisa AINDA cuidar da produção do grupo. Sem esta
+        // checagem, quem saiu (ou foi removido) levava embora a produção que
+        // o grupo seguiu registrando.
+        if (!(await GrupoAuthService.hasGrupoGrant(userId, atual.grupo_id, 'producao', 'gerenciar'))) {
+            throw new ForbiddenError('Só quem ainda cuida da produção deste grupo pode devolver o registro para a conta pessoal');
         }
         await this.mover(tipo, id, null);
         return { id, grupo_id: null };

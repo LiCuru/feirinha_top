@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'fs';
 import * as https from 'https';
-import { randomUUID } from 'crypto';
+import { randomUUID, timingSafeEqual } from 'crypto';
 import axios from 'axios';
 import { AppError } from '../../middleware/errorHandler';
 
@@ -56,11 +56,18 @@ export class EfiPixService {
      * endpoint de simulação (POST /auth/dev/pagamento/:txid/pagar), que passa
      * pelo MESMO caminho do webhook real.
      *
-     * Bloqueado em produção: NODE_ENV=production ignora o flag, para nunca
-     * existir um "pagar de graça" num ambiente real.
+     * Bloqueado em produção E em staging: os dois ignoram o flag, para nunca
+     * existir um "pagar de graça" num ambiente exposto à internet (o piloto
+     * roda com NODE_ENV=staging, que o resto da API já trata como produção).
      */
     static isFake(): boolean {
-        return process.env.EFI_FAKE === 'true' && process.env.NODE_ENV !== 'production';
+        const exposto = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+        return process.env.EFI_FAKE === 'true' && !exposto;
+    }
+
+    /** Formato do txid da Efí/BACEN ([a-zA-Z0-9]{26,35}) — o que entra numa URL da Efí. */
+    static isTxidValido(txid: unknown): txid is string {
+        return typeof txid === 'string' && /^[a-zA-Z0-9]{26,35}$/.test(txid);
     }
 
     /** True only when every credential needed to talk to Efí is present. */
@@ -206,6 +213,9 @@ export class EfiPixService {
         // é a fonte da verdade — o read-back sempre confirma.
         if (this.isFake()) return true;
         if (!this.isConfigured()) return false;
+        // O txid vem do corpo do webhook (não autenticado): só vai para a URL
+        // da Efí se tiver o formato de um txid.
+        if (!this.isTxidValido(txid)) return false;
         const token = await this.getToken();
         const { data } = await axios.get(`${this.baseUrl()}/v2/cob/${txid}`, {
             httpsAgent: this.agent(),
@@ -350,14 +360,21 @@ export class EfiPixService {
     /**
      * Authorize an inbound webhook request. The real safety is the per-txid
      * read-back in CompraService.handleWebhook; this is defense-in-depth:
-     *   - EFI_WEBHOOK_SECRET unset → accept (dev / rely on read-back).
-     *   - set → the request must carry the matching secret (header/query),
-     *     which we put in the registered webhook URL so only Efí knows it.
+     *   - EFI_WEBHOOK_SECRET set → the request must carry the matching secret
+     *     (header/query), which we put in the registered webhook URL so only
+     *     Efí knows it.
+     *   - unset → accepted ONLY in the simulated mode or under test. With real
+     *     credentials an open webhook lets anyone make this server fire
+     *     authenticated calls at Efí (one per txid in the body), so the secret
+     *     is mandatory there.
      */
     static isWebhookAuthorized(provided: string | null | undefined): boolean {
         const secret = process.env.EFI_WEBHOOK_SECRET;
-        if (!secret) return true;
-        return provided === secret;
+        if (!secret) return this.isFake() || process.env.NODE_ENV === 'test';
+        if (typeof provided !== 'string') return false;
+        const a = Buffer.from(provided);
+        const b = Buffer.from(secret);
+        return a.length === b.length && timingSafeEqual(a, b);
     }
 
     /**

@@ -75,9 +75,21 @@ export class GoogleAuthService {
             if (existente.banned) throw new UnauthorizedError('Conta bloqueada.');
             if (!existente.email_validado) {
                 // Cadastro por senha que nunca confirmou o e-mail: o Google
-                // acabou de provar a posse — vale como verificação.
-                await prisma.usuario.update({ where: { id: existente.id }, data: { email_validado: true } });
-                console.log(`[GoogleAuth] E-mail validado via Google: ${existente.id}`);
+                // acabou de provar a posse — vale como verificação. Mas a
+                // senha gravada nesse cadastro NÃO foi provada por ninguém:
+                // qualquer pessoa pode ter cadastrado este e-mail com a
+                // própria senha e ficado esperando. Então ela é descartada
+                // (e qualquer sessão, por garantia) antes de validar; a dona
+                // cria uma senha depois, em Segurança, se quiser.
+                await prisma.$transaction([
+                    prisma.usuarioPassword.deleteMany({ where: { usuario_id: existente.id } }),
+                    prisma.sessao.updateMany({
+                        where: { usuario_id: existente.id, revoked: false },
+                        data: { revoked: true, revoked_at: new Date(), revoked_reason: 'email_validado_por_provedor' },
+                    }),
+                    prisma.usuario.update({ where: { id: existente.id }, data: { email_validado: true } }),
+                ]);
+                console.log(`[GoogleAuth] E-mail validado via Google (senhas não verificadas descartadas): ${existente.id}`);
             }
             return { usuarioId: existente.id, criado: false };
         }

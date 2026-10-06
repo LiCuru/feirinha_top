@@ -35,7 +35,7 @@ export const enviarDocumentoIdentidade = async (req: Request, res: Response): Pr
         const userId = requireAuth(req, res); if (!userId) return;
         if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
         const imagem = await ImageService.createDocumento({ file: req.file, userId });
-        res.json(await IdentidadeService.enviar(userId, imagem.id));
+        res.json(await ImageService.descartarSeFalhar(imagem.id, () => IdentidadeService.enviar(userId, imagem.id)));
     } catch (e) { handleServiceError(e, res); }
 };
 

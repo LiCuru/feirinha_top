@@ -1,11 +1,12 @@
 import crypto from 'crypto';
 import { prisma } from '../../prismaClient';
-import { NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, UnauthorizedError, TooManyRequestsError } from '../../middleware/errorHandler';
+import { AppError, NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, UnauthorizedError, TooManyRequestsError } from '../../middleware/errorHandler';
 import { SecureSessionService, computeDeviceFingerprint } from '../auth/sessionServiceSecure';
 import { PasswordService, UpdatePasswordData } from '../auth/passwordService';
 import { LoginAttemptService } from '../auth/loginAttemptService';
 import { DeviceDetailService, DeviceInfo } from '../security/deviceDetailService';
-import { getTwoFactorEnabled, getTwoFactorRequired, getMobileEnabled, getMobileRequired, getEmailTwoFactorEnabled } from '../auth/twoFactorHistoryService';
+import { getTwoFactorEnabled, getTwoFactorRequired, getMobileEnabled, getMobileRequired, getEmailTwoFactorEnabled, metodosDeSegundoFator } from '../auth/twoFactorHistoryService';
+import { TwoFactorPendingService } from '../auth/twoFactorPendingService';
 import { ThreatDetectionService } from '../security/threatDetection/ThreatDetectionService';
 import { SpacesService } from '../infra/spacesService';
 import { userProfileSelect, toUserProfile } from './userProfileSelect';
@@ -41,6 +42,19 @@ export class UserService {
     /**
      * Get user by ID
      */
+    /**
+     * Versão para a rota PÚBLICA GET /usuarios/:id (sem login): conta apagada
+     * não existe; perfil privado devolve só o id e o @ — nome, site e datas
+     * ficam para dentro, como em getUserByUsernameSlug.
+     */
+    static async getUsuarioPublicoById(id: string) {
+        const u = await prisma.usuario.findUnique({ where: { id }, select: { perfil_publico: true, deleted_at: true, username_slug: true } });
+        if (!u || u.deleted_at) throw new NotFoundError('Usuário');
+        if (!u.perfil_publico) return { id, username_slug: u.username_slug, perfil_publico: false };
+        const { deleted_at: _apagado, ...publico } = await this.getUsuarioById(id);
+        return { ...publico, perfil_publico: true };
+    }
+
     static async getUsuarioById(id: string) {
         const usuario = await prisma.usuario.findUnique({
             where: { id },
@@ -264,9 +278,11 @@ export class UserService {
 
         return {
             ...rest,
+            // Perfil privado: site e bio também ficam para dentro (rota sem login).
+            website: usuario.perfil_publico ? rest.website : null,
             nome: identidade?.nome ?? null,
             avatar_url: identidade?.avatar_url ?? null,
-            bio: usuario_bios[0]?.bio ?? null,
+            bio: usuario.perfil_publico ? (usuario_bios[0]?.bio ?? null) : null,
             grupos,
             whatsapps,
             redes_sociais: redesSociais,
@@ -305,9 +321,14 @@ export class UserService {
         // usável) e devolve o usuário para o controller reenviar a verificação.
         // Sem isso a pessoa fica presa: não loga (não verificado) e não
         // cadastra ("já está em uso").
+        // A senha nova NÃO substitui a anterior aqui: o link de verificação
+        // sai amarrado a ESTA linha (senha_id) e só a senha de quem confirmar
+        // o e-mail sobrevive (confirmarEmail). Quem recadastra o e-mail de
+        // outra pessoa não herda a conta quando a dona clicar no link dela.
         if (existingUser) {
-            await prisma.usuarioPassword.create({
+            const senhaNova = await prisma.usuarioPassword.create({
                 data: { usuario_id: existingUser.id, senha_hash: hashedPassword, created_by: existingUser.id },
+                select: { id: true },
             });
             console.log(`[UserService] Recadastro de e-mail não verificado: ${existingUser.id}`);
             return {
@@ -316,6 +337,7 @@ export class UserService {
                 username_slug: existingUser.username_slug,
                 email_validado: false,
                 recadastro: true,
+                senha_id: senhaNova.id,
             };
         }
 
@@ -333,23 +355,84 @@ export class UserService {
             });
 
             // Create password record (linked via usuario_id, latest by timestamp is used)
-            await tx.usuarioPassword.create({
+            const senha = await tx.usuarioPassword.create({
                 data: {
                     usuario_id: newUser.id,
                     senha_hash: hashedPassword,
                     created_by: newUser.id,
-                }
+                },
+                select: { id: true },
             });
 
-            return newUser;
+            return { ...newUser, senha_id: senha.id };
         });
 
         return {
             id: user.id,
             email: user.email,
             username_slug: user.username_slug,
-            email_validado: user.email_validado
+            email_validado: user.email_validado,
+            senha_id: user.senha_id as string | undefined,
         };
+    }
+
+    /** Linha de senha mais recente da conta (a que o link de verificação reenviado amarra). */
+    static async senhaAtualId(userId: string): Promise<string | null> {
+        const linha = await prisma.usuarioPassword.findFirst({
+            where: { usuario_id: userId },
+            orderBy: { created_at: 'desc' },
+            select: { id: true },
+        });
+        return linha?.id ?? null;
+    }
+
+    /**
+     * Confirma o e-mail a partir do link de verificação.
+     *
+     * Quem clica no link prova que lê a caixa de entrada, mas não que foi quem
+     * fez o cadastro: qualquer pessoa pode cadastrar o e-mail de outra com a
+     * própria senha e esperar a dona clicar. Por isso a confirmação também
+     * exige prova da SENHA daquele cadastro — o cookie do navegador que
+     * cadastrou (mesma pessoa, sem atrito) ou a senha digitada — e, ao
+     * confirmar, só a senha provada fica; as outras da conta são apagadas.
+     */
+    static async confirmarEmail(
+        userId: string,
+        senhaId: string | null,
+        prova: { senha?: string | null; mesmoNavegador: (senhaId: string) => boolean },
+    ) {
+        const selectUser = { id: true, email: true, username_slug: true, email_validado: true } as const;
+        const user = await prisma.usuario.findUnique({ where: { id: userId }, select: { ...selectUser, deleted_at: true } });
+        if (!user || user.deleted_at) throw new NotFoundError('Usuário');
+        const publico = { id: user.id, email: user.email, username_slug: user.username_slug, email_validado: true };
+        if (user.email_validado) return publico;
+
+        const linha = senhaId
+            ? await prisma.usuarioPassword.findFirst({ where: { id: senhaId, usuario_id: userId }, select: { id: true, senha_hash: true } })
+            : await prisma.usuarioPassword.findFirst({ where: { usuario_id: userId }, orderBy: { created_at: 'desc' }, select: { id: true, senha_hash: true } });
+        if (!linha) {
+            // Link amarrado a uma senha que não existe mais (outro cadastro do
+            // mesmo e-mail já foi confirmado ou a linha foi descartada).
+            if (senhaId) throw new ValidationError('Este link de verificação foi substituído. Peça um link novo.');
+            // Conta sem senha nenhuma: não há senha alheia para herdar.
+            await prisma.usuario.update({ where: { id: userId }, data: { email_validado: true } });
+            return publico;
+        }
+
+        if (!prova.mesmoNavegador(linha.id)) {
+            if (!prova.senha) {
+                throw new AppError(401, 'Digite a senha que você criou no cadastro para confirmar o e-mail.', 'SENHA_NECESSARIA');
+            }
+            if (!(await PasswordService.verifyPassword(prova.senha, linha.senha_hash))) {
+                throw new AppError(401, 'Senha incorreta. Use a senha criada no cadastro que gerou este link.', 'SENHA_INCORRETA');
+            }
+        }
+
+        await prisma.$transaction([
+            prisma.usuarioPassword.deleteMany({ where: { usuario_id: userId, id: { not: linha.id } } }),
+            prisma.usuario.update({ where: { id: userId }, data: { email_validado: true } }),
+        ]);
+        return publico;
     }
 
     /**
@@ -587,6 +670,19 @@ export class UserService {
             throw new UnauthorizedError('Credenciais inválidas.');
         }
 
+        // Senha temporária (entregue por administradora) vencida não entra.
+        if (PasswordService.senhaTemporariaExpirada(password)) {
+            await LoginAttemptService.recordLoginAttempt({
+                usuario_id: user.id,
+                email,
+                success: false,
+                failure_reason: 'One-time password expired',
+                device_detail_id: deviceDetailId || undefined,
+                logContext: { ipAddress: deviceInfo?.ip, deviceDetailId },
+            });
+            throw new UnauthorizedError('Senha temporária expirada. Peça uma nova ou use "Esqueci minha senha".');
+        }
+
         // Check if email is verified
         if (!user.email_validado) {
             await LoginAttemptService.recordLoginAttempt({
@@ -661,15 +757,19 @@ export class UserService {
 
         // If any 2FA method is enabled, require verification before granting access.
         if (mobileEnabled || emailEnabled) {
-            const twoFactorMethods: ('mobile' | 'email')[] = [];
-            if (mobileEnabled) twoFactorMethods.push('mobile');
-            if (emailEnabled)  twoFactorMethods.push('email');
+            // O código por e-mail só é oferecido a quem o ativou e não está sob
+            // a exigência do aplicativo: sem isso o 2FA do app (obrigatório para
+            // contas administrativas) era rebaixado a "código por e-mail".
+            const twoFactorMethods = metodosDeSegundoFator({ mobileEnabled, mobileRequired, emailEnabled });
             return {
                 requiresTwoFactor: true,
                 email: user.email,
                 userId: user.id,
                 deviceDetailId,
                 twoFactorMethods,
+                // Prova de que a 1ª etapa (senha/provedor) conferiu: sem este
+                // token a 2ª etapa não aceita código nenhum.
+                twoFactorToken: TwoFactorPendingService.emitir(user.id),
             };
         }
 
@@ -1186,10 +1286,11 @@ export class UserService {
     /**
      * Get all users (paginated)
      */
-    static async getAllUsers(skip = 0, take = 50) {
+    static async getAllUsers(skip = 0, take = 50, opts: { apenasPublicos?: boolean } = {}) {
         const usuarios = await prisma.usuario.findMany({
             where: {
-                deleted_at: null
+                deleted_at: null,
+                ...(opts.apenasPublicos ? { perfil_publico: true, banned: false } : {}),
             },
             select: {
                 id: true,

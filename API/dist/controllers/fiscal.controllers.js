@@ -97,7 +97,7 @@ const anexarNotaFiscalCompra = async (req, res) => {
             imagemId = imagem.id;
         }
         const chave = typeof req.body?.chave === 'string' ? req.body.chave : null;
-        res.json(await compraService_1.CompraService.anexarNotaFiscal(req.params.compraId, userId, { chave, imagemId }));
+        res.json(await imageService_1.ImageService.descartarSeFalhar(imagemId, () => compraService_1.CompraService.anexarNotaFiscal(req.params.compraId, userId, { chave, imagemId })));
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -174,7 +174,18 @@ const baixarCsvFiscal = async (req, res) => {
             metadata: { linhas: linhas.length }, ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
         });
         const cols = linhas.length ? Object.keys(linhas[0]) : ['pedido_id'];
-        const esc = (v) => { const s = String(v ?? ''); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+        // Injeção de fórmula: o Excel/LibreOffice executa como fórmula a célula
+        // que começa por = + - @ (ou tab/CR). Nome, razão social e nome de
+        // grupo são texto de usuário — um "+WEBSERVICE(...)" no nome mandaria
+        // CPF/CNPJ das outras linhas para fora quando a moderadora abrisse o
+        // arquivo. Texto que começa assim ganha um apóstrofo na frente (vira
+        // texto literal); números de verdade (ex.: -12,50) passam intactos.
+        const esc = (v) => {
+            let s = String(v ?? '');
+            if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s))
+                s = `'${s}`;
+            return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
         const csv = [cols.join(';'), ...linhas.map((l) => cols.map((c) => esc(l[c])).join(';'))].join('\n');
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', `attachment; filename="fiscal-operacoes-${deRaw}-${ateRaw}.csv"`);

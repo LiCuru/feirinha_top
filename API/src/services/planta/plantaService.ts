@@ -263,7 +263,16 @@ export class PlantaService {
         });
         // Viewer is not the owner — `can_share` is irrelevant from the viewer's
         // perspective (they can't change visibility anyway).
-        return plantas.map((p) => this.toSummary(p, false));
+        //
+        // As atividades embutidas têm visibilidade PRÓPRIA (privada por
+        // padrão): planta pública não torna públicos os plantios/colheitas
+        // dela. O select do resumo traz as 10 últimas de qualquer visibilidade
+        // (é o que a dona vê na própria lista); no feed público só passam as
+        // públicas e sem denúncia ativa.
+        return plantas.map((p) => this.toSummary({
+            ...p,
+            atividades: (p.atividades ?? []).filter((a: any) => a.visibility === 'public' && (a.denuncias?.length ?? 0) === 0),
+        }, false));
     }
 
     /**

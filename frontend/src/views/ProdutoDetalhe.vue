@@ -281,7 +281,7 @@ useBackButtonClose(showChat)
       :clickable="false"
       :show-stepper="false"
       :show-avaliar="false"
-      :show-falar="authStore.isAuthenticated"
+      :show-falar="authStore.isAuthenticated || !!(produto as any).contato_whatsapp"
       :show-denounce="authStore.isAuthenticated"
       :show-reviews="authStore.isAuthenticated"
       @go-vendedor="verVendedor"

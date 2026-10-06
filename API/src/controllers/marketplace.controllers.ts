@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { ProdutoVendaService } from '../services/marketplace/produtoVendaService';
 import { CompraService } from '../services/marketplace/compraService';
+import { SecureSessionService } from '../services/auth/sessionServiceSecure';
 import { CarrinhoService } from '../services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../services/marketplace/avaliacaoVendedorService';
@@ -330,7 +331,7 @@ export const aceitarDevolucao = async (req: Request, res: Response): Promise<voi
     const userId = requireAuth(req, res); if (!userId) return;
     // Multipart opcional: `file` = comprovante da transferência (obrigatório no modo manual).
     const imagemId = req.file ? (await ImageService.createComprovante({ file: req.file, userId })).id : null;
-    res.json(await CompraService.aceitarDevolucao(req.params.compraId, userId, imagemId));
+    res.json(await ImageService.descartarSeFalhar(imagemId, () => CompraService.aceitarDevolucao(req.params.compraId, userId, imagemId)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -546,7 +547,7 @@ export const enviarComprovanteCompra = async (req: Request, res: Response): Prom
     const userId = requireAuth(req, res); if (!userId) return;
     if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
     const imagem = await ImageService.createComprovante({ file: req.file, userId });
-    res.json(await CompraService.anexarComprovante(req.params.compraId, userId, imagem.id, req.body?.e2e_id ?? null));
+    res.json(await ImageService.descartarSeFalhar(imagem.id, () => CompraService.anexarComprovante(req.params.compraId, userId, imagem.id, req.body?.e2e_id ?? null)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -680,7 +681,7 @@ export const enviarComprovanteRepasse = async (req: Request, res: Response): Pro
     const userId = requireAuth(req, res); if (!userId) return;
     if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
     const imagem = await ImageService.createComprovante({ file: req.file, userId });
-    res.json(await GrupoRepasseService.anexarComprovante(req.params.loteId, userId, imagem.id));
+    res.json(await ImageService.descartarSeFalhar(imagem.id, () => GrupoRepasseService.anexarComprovante(req.params.loteId, userId, imagem.id)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -804,7 +805,7 @@ export const enviarComprovanteFrete = async (req: Request, res: Response): Promi
     const userId = requireAuth(req, res); if (!userId) return;
     if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
     const imagem = await ImageService.createComprovante({ file: req.file, userId });
-    res.json(await CompraService.anexarComprovanteFrete(req.params.compraId, userId, imagem.id));
+    res.json(await ImageService.descartarSeFalhar(imagem.id, () => CompraService.anexarComprovanteFrete(req.params.compraId, userId, imagem.id)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -834,7 +835,7 @@ export const enviarComprovanteReembolso = async (req: Request, res: Response): P
     if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
     const imagem = await ImageService.createComprovante({ file: req.file, userId });
     const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
-    res.json(await CompraService.anexarComprovanteReembolso(req.params.compraId, userId, imagem.id, e2e));
+    res.json(await ImageService.descartarSeFalhar(imagem.id, () => CompraService.anexarComprovanteReembolso(req.params.compraId, userId, imagem.id, e2e)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -892,7 +893,7 @@ export const reembolsarCompra = async (req: Request, res: Response): Promise<voi
     const userId = requireAuth(req, res); if (!userId) return;
     const imagemId = req.file ? (await ImageService.createComprovante({ file: req.file, userId })).id : null;
     const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
-    res.json(await CompraService.refund(req.params.compraId, userId, imagemId, e2e));
+    res.json(await ImageService.descartarSeFalhar(imagemId, () => CompraService.refund(req.params.compraId, userId, imagemId, e2e)));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -1078,8 +1079,18 @@ export const streamEvents = async (req: Request, res: Response): Promise<void> =
     }
   };
   const unsubscribe = RealtimeBus.subscribe(userId, send);
+  // A sessão é conferida na abertura E de novo a cada ~50 s: sem isso o
+  // stream aberto seguia recebendo os avisos da conta depois do logout, da
+  // revogação da sessão ou da suspensão da usuária.
+  const sessionToken = (req as any).sessionToken as string | undefined;
+  let batidas = 0;
   const heartbeat = setInterval(() => {
     try { res.write(': ping\n\n'); } catch { /* connection already closed */ }
+    if (++batidas % 2 === 0 && sessionToken) {
+      SecureSessionService.validateStreamSession(sessionToken)
+        .then((s) => { if (!s.valid) cleanup(); })
+        .catch(() => { /* falha de banco não derruba o stream; a próxima batida confere */ });
+    }
   }, 25_000);
 
   const cleanup = () => {

@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.googleLoginSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.vitrineVisitaBody = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
+exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.googleLoginSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.forceChangePasswordSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.vitrineVisitaBody = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
 const joi_1 = __importDefault(require("joi"));
 const validator_1 = __importDefault(require("validator"));
 const getClientIP_1 = require("../utils/getClientIP");
@@ -442,6 +442,20 @@ exports.changePasswordSchema = joi_1.default.object({
         'string.pattern.base': 'Nova senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
     })
 });
+/** Troca forçada da senha temporária: só a senha nova, com a mesma regra das outras trocas. */
+exports.forceChangePasswordSchema = joi_1.default.object({
+    novaSenha: joi_1.default.string()
+        .min(8)
+        .max(128)
+        .pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]+$/)
+        .required()
+        .messages({
+        'string.empty': 'Nova senha é obrigatória',
+        'string.min': 'Nova senha deve ter pelo menos 8 caracteres',
+        'string.max': 'Nova senha deve ter no máximo 128 caracteres',
+        'string.pattern.base': 'Nova senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
+    })
+});
 exports.passwordResetRequestSchema = joi_1.default.object({
     email: joi_1.default.string()
         .email({ minDomainSegments: 2 })
@@ -588,17 +602,16 @@ const FIELD_TEXT_TYPES = {
 // password or token would silently corrupt it and break login/verification.
 // Everything else (URLs, enums, free text) IS sanitized, with a whitelist
 // tailored to the field via FIELD_TEXT_TYPES above.
+// `twoFactorToken` (etapa pendente do login com 2FA) e `credential` (ID token
+// do Google) são base64url assinados: a lista 'general' tira o `_`, a
+// assinatura deixa de conferir e o login falha para quase todo token.
 const SKIP_SANITIZATION_FIELDS = new Set([
     'senha', 'senhaAtual', 'novaSenha', 'token', 'captchaToken',
+    'twoFactorToken', 'credential',
 ]);
 // Additional sanitization middleware
 const sanitizeBody = (req, res, next) => {
     if (req.body) {
-        // Only log for login requests to reduce noise
-        if (req.url === '/auth/login' && req.method === 'POST') {
-            console.log('🟡 [SANITIZE] Before sanitization, keys:', Object.keys(req.body));
-            console.log('🟡 [SANITIZE] captchaToken present:', 'captchaToken' in req.body);
-        }
         Object.keys(req.body).forEach(key => {
             if (typeof req.body[key] === 'string') {
                 // Special handling for email
@@ -611,7 +624,6 @@ const sanitizeBody = (req, res, next) => {
                 }
                 // Skip sanitization for sensitive fields (passwords, tokens, URLs) - just trim
                 else if (SKIP_SANITIZATION_FIELDS.has(key)) {
-                    console.log(`🟡 [SANITIZE] Skipping sanitization for ${key}, just trimming`);
                     req.body[key] = req.body[key].trim();
                 }
                 // Use unified sanitizeText with appropriate type
@@ -621,20 +633,22 @@ const sanitizeBody = (req, res, next) => {
                 }
             }
         });
-        // Only log for login requests to reduce noise
-        if (req.url === '/auth/login' && req.method === 'POST') {
-            console.log('🟡 [SANITIZE] After sanitization, keys:', Object.keys(req.body));
-            console.log('🟡 [SANITIZE] captchaToken still present:', 'captchaToken' in req.body);
-        }
     }
     next();
 };
 exports.sanitizeBody = sanitizeBody;
 // Rate limiting helpers (for additional security)
 // Helper to check if rate limiting is disabled
+// Em production/staging o interruptor DISABLE_RATE_LIMIT não vale: um flag
+// esquecido no .env do servidor tiraria todo freio de força bruta de uma vez.
 const isRateLimitingDisabled = () => {
     const forceEnable = (process.env.ENABLE_RATE_LIMIT || '').toLowerCase() === 'true';
-    return !forceEnable && (process.env.NODE_ENV === 'test' || (process.env.DISABLE_RATE_LIMIT || '').toLowerCase() === 'true');
+    if (forceEnable)
+        return false;
+    if (process.env.NODE_ENV === 'test')
+        return true;
+    const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
+    return !isProd && (process.env.DISABLE_RATE_LIMIT || '').toLowerCase() === 'true';
 };
 // IP-based rate limiter - for public/unauthenticated endpoints
 /**

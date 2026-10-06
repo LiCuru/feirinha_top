@@ -479,9 +479,14 @@ export class AtividadeService {
 
         const { planta_ou_semente, public_changes, trabalho_registros, origem, variedade, ...rest } = a;
         const summary = this.toSummary({ ...rest, origem, trabalho_registros });
+        // Quem só VÊ (visitante deslogado, outra conta num registro público)
+        // não recebe o que é de dentro de casa: o id da localização (porta
+        // para a coordenada da roça) e, nas horas trabalhadas, a anotação
+        // livre e quem lançou. Dona, grupo e admin recebem tudo.
+        const gerencia = viewerId ? await ResourceAuthService.canManage(viewerId, 'atividade', atividadeId) : false;
         return {
             ...summary,
-            localizacao_id: a.localizacao_id,
+            localizacao_id: gerencia ? a.localizacao_id : null,
             realizado_por: a.realizado_por,
             especie: a.especie,
             // Variedade da atividade; se não marcada, a da planta-mãe (título do compartilhamento).
@@ -499,7 +504,9 @@ export class AtividadeService {
                     creator: toUserProfile(origem.creator),
                 }
                 : null,
-            registros_horas: trabalho_registros.map((h) => ({ ...h, horas: Number(h.horas) })),
+            registros_horas: trabalho_registros.map((h) => gerencia
+                ? { ...h, horas: Number(h.horas) }
+                : { id: h.id, horas: Number(h.horas), nota: null, data_trabalho: h.data_trabalho, created_by: null, created_at: h.created_at }),
             is_owner: a.created_by === viewerId,
         };
     }
@@ -564,6 +571,16 @@ export class AtividadeService {
     static async setProdutoArtesanal(atividadeId: string, userId: string, produtoId: string) {
         await ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
         await ResourceAuthService.assertCanManage(userId, 'produto_artesanal', produtoId);
+        // Mesma lente dos dois lados (a regra do setOrigem): poder gerenciar
+        // os dois não basta — ligar uma atividade pessoal a um produto do
+        // grupo (ou de outro grupo) misturaria os ledgers que a lente separa.
+        const [ativ, prod] = await Promise.all([
+            prisma.atividade.findUnique({ where: { id: atividadeId }, select: { grupo_id: true } }),
+            prisma.produtoArtesanal.findUnique({ where: { id: produtoId }, select: { grupo_id: true } }),
+        ]);
+        if ((ativ?.grupo_id ?? null) !== (prod?.grupo_id ?? null)) {
+            throw new ValidationError('A atividade e o produto precisam ser da mesma conta: os dois pessoais ou os dois do mesmo grupo');
+        }
         await prisma.atividade.update({ where: { id: atividadeId }, data: { produto_artesanal_id: produtoId } });
     }
 

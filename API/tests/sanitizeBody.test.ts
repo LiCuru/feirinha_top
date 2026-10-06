@@ -24,6 +24,17 @@ describe('sanitizeBody — texto de venda sobrevive', () => {
         expect(out.categoria).toBe('Lote nº 2');
     });
 
+    // Segredos e tokens assinados têm de chegar byte a byte: tirar um `_` de
+    // um base64url quebra a assinatura (login com 2FA e com Google).
+    it('senha e tokens assinados passam intactos', () => {
+        const jwt = 'eyJhbGciOi.eyJpc3MiOiJodHRwczovL2Fj_Y291bnRz-x.sig_na-ture';
+        const out = run({ twoFactorToken: `v1.${jwt}`, credential: jwt, token: `a_b-c.${jwt}`, senha: 'S_e<n>ha#1_' });
+        expect(out.twoFactorToken).toBe(`v1.${jwt}`);
+        expect(out.credential).toBe(jwt);
+        expect(out.token).toBe(`a_b-c.${jwt}`);
+        expect(out.senha).toBe('S_e<n>ha#1_');
+    });
+
     it('ainda remove tags, javascript: e handlers', () => {
         const out = run({ nome: '<script>alert(1)</script>Doce <b>2</b>', titulo: 'javascript:x onclick=y' });
         expect(out.nome).toBe('Doce 2');

@@ -1210,6 +1210,30 @@ model MunicipioLookupCache {
   @@map("municipio_lookup_cache")
 }
 
+// Origem das visitas às vitrines públicas (/u/:slug, /g/:slug) — responde
+// "Instagram × WhatsApp × boca a boca" com números (POSICIONAMENTO §11).
+// Append-only, sem IP nem identificação do visitante. Sem FK para usuário ou
+// grupo de propósito: a visita a um slug que não existe (link velho) também
+// conta, e o slug é o que está no link compartilhado.
+model VitrineVisita {
+  id                 String   @id @default(uuid()) @db.Uuid
+  vitrine_tipo       String   @db.VarChar(10)
+  vitrine_slug       String   @db.VarChar(100)
+  produto_id         String?  @db.Uuid
+  origem             String   @db.VarChar(20)
+  origem_detalhe     String?  @db.VarChar(200)
+  navegador_embutido String?  @db.VarChar(20)
+  utm_source         String?  @db.VarChar(100)
+  utm_medium         String?  @db.VarChar(100)
+  utm_campaign       String?  @db.VarChar(100)
+  visitante_logado   Boolean  @default(false)
+  created_at         DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([vitrine_tipo, vitrine_slug, created_at(sort: Desc)], map: "vitrine_visita_vitrine_created_idx")
+  @@index([origem, created_at(sort: Desc)], map: "vitrine_visita_origem_created_idx")
+  @@map("vitrine_visita")
+}
+
 // Official ZARC (Zoneamento Agrícola de Risco Climático) planting window.
 // One row per (crop, município, soil class, cultivar cycle group, safra, risk
 // level): `decendios` is the list of 10-day periods (1..36) in which planting

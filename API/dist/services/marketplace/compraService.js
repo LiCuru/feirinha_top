@@ -1268,6 +1268,14 @@ class CompraService {
                 });
                 out.push(c.id);
             }
+            // Pedido fechado: as linhas que viraram compra saem do carrinho NA
+            // MESMA transação. Antes isso ficava a cargo do cliente (um DELETE
+            // por linha, em paralelo), e uma resposta atrasada podia devolver
+            // ao carrinho um item já pago — abrindo caminho para gerar um
+            // segundo Pix do mesmo pedido. Aqui o servidor é a verdade.
+            await tx.carrinhoItem.deleteMany({
+                where: { usuario_id: userId, produto_unidade_tipo_id: { in: tipoIds } },
+            });
             return out;
         });
         // createdIds segue a ordem de `plans` (um push por plano, na mesma

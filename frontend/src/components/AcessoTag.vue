@@ -32,7 +32,7 @@
       class="acesso-tag"
       :class="{ 'acesso-tag--sem': !nivel && semAcesso }"
       :style="{ top: tagTop }"
-      :type="nivel === 'gerenciar' ? 'success' : nivel ? 'info' : 'error'"
+      :type="nivel ? 'success' : 'error'"
       size="small"
     >
       {{ rotulo }}

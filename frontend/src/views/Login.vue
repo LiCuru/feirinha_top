@@ -88,8 +88,9 @@
         </n-form-item>
 
         <n-form-item>
+          <!-- Azul `info`, o mesmo do "Entrar para comprar" das vitrines. -->
           <n-button
-            type="primary"
+            type="info"
             size="large"
             block
             :loading="authStore.isLoading"
@@ -599,6 +600,7 @@ import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
 import { useRoute, useRouter } from 'vue-router'
+import { redirectSeguro } from '../router';
 import { useMessage, darkTheme } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
@@ -712,8 +714,10 @@ function onSwipeEnd(e: TouchEvent) {
 // A logged-out visitor tapped "buy" on a public product → switch to the login
 // form and remember the destination, so after authenticating goAfterLogin sends
 // them straight to that product's page.
-function onComprarPublic(id: string) {
-  router.replace({ name: 'login', query: { redirect: `/produto/${id}` } });
+// `redirect` vem da feirinha pública: a vitrine de quem vende, rolada até o
+// anúncio (ou a página do anúncio quando não há vitrine pública).
+function onComprarPublic(_id: string, redirect: string) {
+  router.replace({ name: 'login', query: { redirect } });
   tab.value = 'entrar';
   message.info('Entre ou cadastre-se para concluir a compra.');
 }
@@ -835,15 +839,18 @@ watch(() => route.query.tab, (t) => {
 async function goAfterLogin() {
   await authStore.refreshConsentStatus();
   const cs = authStore.consentStatus;
+  // Só caminho interno absoluto (ver redirectSeguro): um ?redirect= forjado
+  // não manda a pessoa para fora do app.
+  const redirect = redirectSeguro(route.query.redirect);
   if (cs && cs.consentRequired) {
-    router.push({ name: 'termos' });
+    // Termos pendentes: a tela de Termos recebe o destino e volta a ele
+    // depois do aceite, em vez de descartá-lo.
+    router.push({ name: 'termos', query: redirect ? { redirect } : {} });
     return;
   }
   // Honor a post-login redirect (e.g. a product the user tried to buy while
-  // logged out → its dedicated page). Only internal absolute paths are allowed,
-  // so a crafted ?redirect= can't bounce the user to an external site.
-  const redirect = route.query.redirect;
-  if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
+  // logged out → the seller's storefront scrolled to it).
+  if (redirect) {
     router.push(redirect);
     return;
   }

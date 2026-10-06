@@ -372,6 +372,20 @@ export const postIdSchema = Joi.object({
         })
 });
 
+// POST /vitrines/visita — origem da visita a uma vitrine pública. Tudo que
+// o app manda é opcional menos tipo e slug; o servidor classifica.
+export const vitrineVisitaBody = Joi.object({
+    vitrine_tipo: Joi.string().valid('usuario', 'grupo').required(),
+    vitrine_slug: Joi.string().trim().min(1).max(100).required(),
+    produto_id: Joi.string().uuid().allow('', null).optional(),
+    referrer: Joi.string().allow('', null).max(2000).optional(),
+    host: Joi.string().allow('', null).max(255).optional(),
+    utm_source: Joi.string().trim().allow('', null).max(100).optional(),
+    utm_medium: Joi.string().trim().allow('', null).max(100).optional(),
+    utm_campaign: Joi.string().trim().allow('', null).max(100).optional(),
+    visitante_logado: Joi.boolean().optional(),
+});
+
 export const usernameSlugSchema = Joi.object({
     username_slug: Joi.string()
         .trim()

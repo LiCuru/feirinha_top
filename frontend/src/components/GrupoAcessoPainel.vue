@@ -53,7 +53,7 @@
            does not open it, so "pode visualizar" would be a false promise —
            name the door as locked whatever the method grants say. -->
       <n-tag v-if="funcionalidade === 'entregas-historico'" type="error" size="small">Você não tem acesso ao histórico de entregas neste grupo</n-tag>
-      <n-tag v-else-if="nivel === 'visualizar'" type="info" size="small">Você pode visualizar, mas não mexer</n-tag>
+      <n-tag v-else-if="nivel === 'visualizar'" type="success" size="small">Você pode visualizar, mas não mexer</n-tag>
       <n-tag v-else type="error" size="small">Você não tem acesso a {{ rotuloFuncionalidade(funcionalidade) }} neste grupo</n-tag>
       <p v-if="funcionalidade === 'entregas-historico'" class="sub">
         {{ nivel === 'visualizar'

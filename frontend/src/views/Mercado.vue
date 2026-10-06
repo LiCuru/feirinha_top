@@ -123,6 +123,7 @@
                 :comprou="comprouProduto(p.id)"
                 :is-own="isOwnProduto(p)"
                 :minha-nota="p.minha_nota ?? 0"
+                show-compartilhar
                 @ver-produto="verProduto"
                 @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
                 @go-vendedor="goToVendedor"
@@ -366,7 +367,10 @@
                      falar com quem vende e ver a linha do tempo (mesma do
                      modal dos avisos). Grandes, centralizados, lado a lado. -->
                 <div class="pedido-cta">
-                  <n-button size="medium" type="info" secondary @click="conversarPedido(c)">
+                  <!-- Mesmo azul quaternário (sem fundo) do "Compartilhar" e do
+                       "Falar com vendedor" do ProdutoCard: um só estilo para
+                       conversar no app todo. -->
+                  <n-button size="medium" type="info" quaternary @click="conversarPedido(c)">
                     <template #icon>
                       <!-- Mesmo balão do ChatIcon no menu de cima. -->
                       <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
@@ -1496,10 +1500,12 @@
                       aceite automático em {{ devolucaoAutoAceiteDias }} dia(s) sem resposta
                     </n-tag>
                   </template>
-                  <!-- Cores invertidas (fundo branco, letra preta), rótulo em
-                       duas linhas, balão maior à esquerda — mesmo balão do
-                       ChatIcon do menu de cima. -->
-                  <n-button size="small" color="#fff" text-color="#000" strong class="btn-conversar-comprador" @click="conversarPedido(c)">
+                  <!-- Mesmo azul quaternário (sem fundo) do "Compartilhar" e
+                       do "Falar com vendedor" do ProdutoCard: um só estilo
+                       para conversar no app todo. Rótulo em duas linhas,
+                       balão maior à esquerda — mesmo balão do ChatIcon do
+                       menu de cima. -->
+                  <n-button size="small" type="info" quaternary class="btn-conversar-comprador" @click="conversarPedido(c)">
                     <template #icon>
                       <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
                     </template>
@@ -1616,89 +1622,6 @@
             </div>
           </div>
           <n-button block type="primary" style="margin-top: 12px;" @click="showEventoPedidoModal = false">Ver pedido</n-button>
-        </template>
-      </n-modal>
-
-      <n-modal v-model:show="showPixModal" preset="card" title="Pagamento PIX" style="width: 92vw; max-width: 420px;">
-        <template v-if="pixCompra?.pix">
-          <div v-if="pixCompra.status === 'pago'" class="pix-pago">✅ Pagamento confirmado!</div>
-          <template v-else>
-            <img v-if="pixCompra.pix.qr_code_base64" :src="pixCompra.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
-            <div class="campo">
-              <label class="campo-label">PIX copia e cola</label>
-              <n-input :value="pixCompra.pix.copia_cola ?? ''" type="textarea" readonly :autosize="{ minRows: 2, maxRows: 4 }" />
-              <n-space style="margin-top: 6px;">
-                <n-button size="small" tertiary @click="copiar(pixCompra.pix.copia_cola)">Copiar código</n-button>
-              </n-space>
-            </div>
-            <!-- Modo manual: quem confirma é o vendedor, depois do comprovante.
-                 O QR/copia e cola já carrega a chave do vendedor — não a
-                 expomos solta para não induzir transferência manual digitada
-                 (valor/campo errados). -->
-            <n-alert v-if="pagamentoManual" type="info" :show-icon="false" style="margin-bottom: 8px;">
-              Pague pelo QR ou copia e cola.
-              Depois de pagar, anexe a foto do comprovante aqui — o pedido segue
-              assim que o vendedor confirmar o recebimento.
-            </n-alert>
-            <!-- O que o comprador já anexou, visível inline (histórico
-                 append-only) — mesma visão do card de Compras feitas. -->
-            <ComprovantesPix
-              v-if="pagamentoManual"
-              :comprovantes="pixCompra.pix.comprovantes ?? []"
-              :pago="pixCompra.pix.status === 'paid'"
-            />
-            <!-- Anexar/trocar só ENQUANTO o pagamento pende: depois da baixa o
-                 comprovante é o documento que respaldou a confirmação do
-                 vendedor — trocá-lo reescreveria o que foi conferido. O
-                 servidor também recusa (anexarComprovante). -->
-            <input
-              v-if="pagamentoManual && pixCompra.pix.status !== 'paid'"
-              :id="'comprovante-modal-' + pixCompra.id"
-              type="file"
-              accept="image/*,application/pdf"
-              style="display: none"
-              @change="anexarComprovante(pixCompra, $event)"
-            />
-            <!-- E2E opcional (D37): vira o código que o vendedor PROCURA no
-                 extrato — acelera a baixa e blinda contra comprovante reciclado. -->
-            <n-input
-              v-if="pagamentoManual && pixCompra.pix.status !== 'paid'"
-              v-model:value="e2eDigitado[pixCompra.id]"
-              size="small"
-              maxlength="32"
-              placeholder="Identificador Pix (E2E) — opcional, está no comprovante"
-              style="margin-bottom: 8px;"
-            />
-            <n-button
-              v-if="pagamentoManual && pixCompra.pix.status !== 'paid'"
-              block
-              :type="pixCompra.pix.comprovante ? 'default' : 'primary'"
-              tag="label"
-              :for="'comprovante-modal-' + pixCompra.id"
-              :loading="enviandoComprovante === pixCompra.id"
-              :disabled="enviandoComprovante !== null"
-              style="margin-bottom: 8px;"
-            >
-              📎 {{ pixCompra.pix.comprovante ? 'Trocar comprovante' : 'Anexar comprovante' }}
-            </n-button>
-            <n-button
-              v-if="pagamentoManual && waComprovanteLink(pixCompra)"
-              block
-              tertiary
-              tag="a"
-              :href="waComprovanteLink(pixCompra)!"
-              target="_blank"
-              style="margin-bottom: 8px;"
-            >
-              📱 Ou enviar pelo WhatsApp
-            </n-button>
-            <div class="pix-total">Total: {{ formatBRL(pixCompra.total) }}</div>
-            <!-- Só faz sentido com PSP/webhook (Efí): o refetch pesca a
-                 confirmação automática. No modo manual quem muda o status é a
-                 BAIXA do vendedor — clicar aqui só devolveria "ainda não
-                 identificado" e confundiria. -->
-            <n-button v-if="!pagamentoManual" block :loading="atualizandoPix" @click="atualizarPix">Já paguei — atualizar status</n-button>
-          </template>
         </template>
       </n-modal>
 
@@ -2502,6 +2425,9 @@
           <div v-else-if="!grupoContexto && enderecos.length" class="campo" style="margin-top: 0;">
             <label class="campo-label">Endereço de entrega</label>
             <n-select v-model:value="enderecoSel" :options="enderecoOptions" placeholder="escolha um endereço" />
+            <!-- O seletor corta o rótulo numa linha; aqui o endereço escolhido
+                 aparece inteiro (com CEP), quebrando em quantas linhas precisar. -->
+            <p v-if="enderecoSelecionado" class="endereco-completo">{{ enderecoCompleto(enderecoSelecionado) }}</p>
           </div>
           <!-- Endereço é obrigatório mesmo na retirada: retirada no local só
                vale onde o vendedor faz entrega local, e é o endereço que diz
@@ -2541,7 +2467,14 @@
                   data-test="cart-vendedor-link"
                   @click="irParaVitrineDoCarrinho(() => goToGrupo(grupo.grupoVendedor))"
                 >
-                  <n-avatar round :size="28">{{ (grupo.grupoVendedor.nome ?? 'G').slice(0, 1).toUpperCase() }}</n-avatar>
+                  <n-avatar
+                    v-if="grupo.grupoVendedor.logo_url"
+                    round
+                    :size="28"
+                    :src="grupo.grupoVendedor.logo_url"
+                    object-fit="cover"
+                  />
+                  <n-avatar v-else round :size="28">{{ (grupo.grupoVendedor.nome ?? 'G').slice(0, 1).toUpperCase() }}</n-avatar>
                   <span class="cart-vendedor-nome">{{ grupo.grupoVendedor.nome ?? grupo.grupoVendedor.username_slug ?? 'Grupo' }}</span>
                 </button>
                 <n-tag size="tiny" type="info" round>grupo</n-tag>
@@ -2618,17 +2551,24 @@
                   style="width: 130px;"
                   @focus="selectOnFocus"
                   @update:value="(v: number | null) => cartStore.setQuantity(item.produto, item.variante, v)"
-                />
+                >
+                  <!-- Mesmos sinais do ProdutoCard: texto em negrito, azul, em círculo. -->
+                  <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
+                  <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
+                </n-input-number>
               </div>
             </div>
 
-            <!-- Per-seller subtotal + checkout button. -->
+            <!-- Per-seller subtotal + checkout button — mesmo esquema do
+                 "Entrar para comprar": fundo preto, letras e borda azuis,
+                 largura do texto, centralizado. -->
             <n-button
-              type="primary"
-              block
+              type="info"
+              ghost
+              size="small"
+              class="cta-pix"
               :loading="finalizandoVendedorKey === grupo.vendedorKey"
               :disabled="!pixConfigurado || !enderecoAtivoId || (!!grupoContexto && !compraGrupoPronta) || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
-              style="margin-top: 8px;"
               @click="finalizarVendedor(grupo)"
             >
               Finalizar com PIX · {{ formatBRL(grupo.total) }}
@@ -3268,29 +3208,32 @@
       </n-modal>
 
       <!-- ══════════════ CHECKOUT (multi-PIX) MODAL ══════════════ -->
-      <n-modal v-model:show="showCheckoutModal" preset="card" title="Pagamento PIX" style="width: 92vw; max-width: 440px;">
-        <p class="modal-sub">{{ checkoutCompras.length }} pagamento(s) — um por vendedor/grupo.</p>
-        <div v-for="c in checkoutCompras" :key="c.id" class="pedido-row" style="margin-bottom: 12px;">
+      <!-- Largura total e sem padding do card: a divisão do pagamento tem
+           rótulos longos e valores de até R$ 999,99 que não podem quebrar
+           de linha no celular (ver .checkout-pix-modal). -->
+      <n-modal
+        v-model:show="showCheckoutModal"
+        preset="card"
+        title="Pagamento PIX"
+        class="checkout-pix-modal"
+        style="width: 100vw; max-width: 440px;"
+        :header-style="{ padding: '10px 12px' }"
+        :content-style="{ padding: '0 4px 8px' }"
+      >
+        <p v-if="checkoutCompras.length > 1" class="modal-sub" style="padding: 0 6px;">{{ checkoutCompras.length }} pagamentos — um por vendedor/grupo.</p>
+        <div v-for="c in checkoutCompras" :key="c.id" class="pedido-row checkout-pix-row" style="margin-bottom: 12px;">
           <div class="pedido-topo">
             <span class="pedido-titulo">{{ tituloPedido(c) }}</span>
-            <span>{{ formatBRL(c.total) }}</span>
+            <span style="white-space: nowrap; flex: 0 0 auto;">{{ formatBRL(c.total) }}</span>
           </div>
           <div class="pedido-sub">Vendedor: {{ nomeVendedorCompra(c) }}</div>
           <!-- Transparência: para onde vai cada parte do pagamento. -->
           <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
+          <div class="pix-copiar">
+            <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
+          </div>
           <n-input :value="c.pix?.copia_cola ?? ''" type="textarea" readonly :autosize="{ minRows: 2, maxRows: 3 }" />
-          <!--
-            Modo manual: o Pix cai DIRETO na conta do vendedor/grupo — não há
-            confirmação automática. O comprador precisa saber (1) que pode
-            pagar pela chave se o QR falhar e (2) que o comprovante vai por
-            WhatsApp e o vendedor é quem dá a baixa.
-          -->
-          <n-alert v-if="pagamentoManual && c.pix?.status !== 'paid'" type="info" :show-icon="false" style="margin-top: 8px;">
-            Pague pelo QR ou copia e cola.
-            Depois de pagar, anexe a foto do comprovante aqui — o pedido segue
-            assim que o vendedor confirmar o recebimento.
-          </n-alert>
           <!-- O que o comprador já anexou, visível inline (histórico
                append-only) — mesma visão do card de Compras feitas. -->
           <ComprovantesPix
@@ -3305,16 +3248,7 @@
             style="display: none"
             @change="anexarComprovante(c, $event)"
           />
-          <n-input
-            v-if="pagamentoManual && c.pix?.status !== 'paid'"
-            v-model:value="e2eDigitado[c.id]"
-            size="small"
-            maxlength="32"
-            placeholder="Identificador Pix (E2E) — opcional, está no comprovante"
-            style="margin-top: 8px;"
-          />
-          <n-space style="margin-top: 6px;">
-            <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
+          <n-space style="margin-top: 6px;" justify="center">
             <n-button
               v-if="pagamentoManual && c.pix?.status !== 'paid'"
               size="small"
@@ -3351,6 +3285,17 @@
               ✅ Simular pagamento
             </n-button>
             <n-tag v-else-if="c.pix?.status === 'paid'" type="success" size="small">Pagamento confirmado</n-tag>
+            <!-- Só com PSP/webhook (Efí): o refetch pesca a confirmação
+                 automática. No modo manual quem muda o status é a baixa do
+                 vendedor — o botão só confundiria. -->
+            <n-button
+              v-if="!pagamentoManual && !pagamentoSimulado && c.pix?.status !== 'paid'"
+              size="small"
+              :loading="atualizandoPixId === c.id"
+              @click="atualizarPixCompra(c)"
+            >
+              Já paguei — atualizar status
+            </n-button>
           </n-space>
         </div>
       </n-modal>
@@ -3435,7 +3380,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
-import { useMessage, NTag } from 'naive-ui'
+import { useMessage, NTag, useThemeVars } from 'naive-ui'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
 import { comprimirParaUpload } from '../utils/imageCompression'
@@ -3787,10 +3732,9 @@ function restaurarLotesAbertos() {
 
 // PIX modal ("Ver PIX" de um pedido pendente em Compras feitas). Back fecha o
 // modal em vez de sair do Mercado.
-const showPixModal = ref(false)
-useBackButtonClose(showPixModal)
-const pixCompra = ref<Compra | null>(null)
-const atualizandoPix = ref(false)
+// "Pagar com PIX" de Minhas compras reabre o MESMO modal do checkout
+// (showCheckoutModal) com um pedido só — a tela de pagamento é uma.
+const atualizandoPixId = ref<string | null>(null)
 
 // Delivery address (Phase 7)
 interface Endereco { id: string; cep: string; logradouro: string | null; bairro: string | null; localidade: string | null; uf: string | null }
@@ -3800,6 +3744,12 @@ function enderecoLabel(e: Endereco): string {
   const cidade = e.localidade && e.uf ? `${e.localidade}/${e.uf}` : e.localidade ?? ''
   return [e.logradouro, e.bairro, cidade].filter(Boolean).join(', ') || e.cep
 }
+/** Endereço inteiro, com CEP, para a linha abaixo do seletor. */
+function enderecoCompleto(e: Endereco): string {
+  const cidade = e.localidade && e.uf ? `${e.localidade}/${e.uf}` : e.localidade ?? ''
+  return [e.logradouro, e.bairro, cidade, e.cep ? `CEP ${e.cep}` : null].filter(Boolean).join(', ')
+}
+const enderecoSelecionado = computed(() => enderecos.value.find((e) => e.id === enderecoSel.value) ?? null)
 // Sem a opção "sem endereço": a retirada no local é regional como a entrega
 // local, e aferir isso exige um destino — o backend recusa a compra sem
 // endereco_id (ver CompraService.createFromCart).
@@ -3909,6 +3859,11 @@ function onLocalizacaoMudou() {
 // times. (Not readonly — that's what used to block typing.)
 const numericKeypadInput = { inputmode: 'numeric' } as const
 
+// Sinais + e − do stepper do carrinho no mesmo azul `info` dos cards
+// (ProdutoCard.estiloSinal): a cor do tema, lida em vez de fixada em hex.
+const themeVars = useThemeVars()
+const estiloSinal = computed(() => ({ color: themeVars.value.infoColor }))
+
 // Parser for n-input-number that accepts comma OR dot as the decimal separator
 // (pt-BR keyboards often only offer the comma). Strips spaces/currency symbols
 // and normalises the comma to a dot before parsing. Returns null for empty /
@@ -3948,8 +3903,6 @@ const pagamentoManual = ref(false)
 // /auth/compras/:id/comprovante/arquivo sobe o arquivo e faz o vínculo.
 // Reenvio permitido enquanto o pedido aguarda (o servidor troca o vínculo).
 const enviandoComprovante = ref<string | null>(null)
-// E2E digitado por pedido (opcional) — vai junto no multipart do comprovante.
-const e2eDigitado = ref<Record<string, string>>({})
 // Prazo do cancelamento automático após recusa (só texto; a regra é do servidor).
 const horasRecusa = 48
 const MOTIVO_RECUSA_ROTULO: Record<string, string> = {
@@ -3971,7 +3924,8 @@ async function anexarComprovante(c: Compra, e: Event) {
   enviandoComprovante.value = c.id
   try {
     // Upload compartilhado com o fluxo de share target — ver utils/comprovante.
-    const res = await enviarComprovanteArquivo(c.id, file, e2eDigitado.value[c.id] ?? null)
+    // Sem campo de E2E na tela (removido a pedido): o servidor segue aceitando null.
+    const res = await enviarComprovanteArquivo(c.id, file, null)
     const atualizado = await res.json().catch(() => ({}))
     if (!res.ok) {
       message.error(atualizado?.error ?? 'Falha ao enviar o comprovante')
@@ -3982,11 +3936,9 @@ async function anexarComprovante(c: Compra, e: Event) {
       return
     }
     message.success('Comprovante enviado — aguardando a confirmação do vendedor')
-    delete e2eDigitado.value[c.id]
     // Reflete o comprovante onde o pedido estiver aberto (checkout ou "Ver PIX").
     const i = checkoutCompras.value.findIndex((x) => x.id === c.id)
     if (i >= 0) checkoutCompras.value[i] = atualizado
-    if (pixCompra.value?.id === c.id) pixCompra.value = atualizado
     await loadMinhasCompras()
   } catch (err) {
     message.error(ehTimeout(err)
@@ -4108,7 +4060,7 @@ interface CartGrupo {
   vendedor: UserRef | null
   // Grupo dono (anúncios grupo-branded) — o bloco é do GRUPO: itens de
   // produtores diferentes do mesmo grupo fecham num Pix só (uma entrega).
-  grupoVendedor: { id: string; nome: string | null; username_slug: string | null } | null
+  grupoVendedor: { id: string; nome: string | null; username_slug: string | null; logo_url?: string | null } | null
   items: CartLine[]
   total: number
 }
@@ -4190,6 +4142,16 @@ const freteTotalEscolhido = computed(() => {
 
 async function finalizarVendedor(grupo: CartGrupo) {
   if (grupo.items.length === 0) return
+  // Um checkout por vez: dois toques rápidos não podem virar dois Pix.
+  if (finalizandoVendedorKey.value !== null) return
+  // Linha que já virou pedido nesta sessão (ficou no carrinho por corrida ou
+  // API antiga): não gera um segundo Pix — tira do carrinho e aponta o pedido.
+  const jaComprados = grupo.items.filter((i) => cartStore.foiCompradaNestaSessao(i.variante.id))
+  if (jaComprados.length > 0) {
+    message.warning('Esse pedido já foi gerado — veja o Pix em Minhas compras. Para comprar de novo, adicione o item ao carrinho outra vez.')
+    void cartStore.concluirCheckout(jaComprados.map((i) => i.variante.id))
+    return
+  }
   // Phase A: cart lines transact on variants (produto_unidade_tipo_id), not
   // listings. Each cart item now carries `variante.id` (the tipo id) which
   // the backend SKIP LOCKED claim runs against.
@@ -4297,11 +4259,28 @@ async function executarCheckout(
       return
     }
     checkoutCompras.value = await res.json()
-    await Promise.all(itens.map((i) => cartStore.removeByVariantId(i.produto_unidade_tipo_id)))
-    if (cartStore.items.length === 0) cartStore.showModal = false
+    // Pedido gerado: daqui só se volta a Minhas compras, nunca à etapa de
+    // dados/geração do Pix. Fecha carrinho e modais de frete antes de abrir
+    // o pagamento, e tira do carrinho (na hora) o que virou pedido.
+    fecharFluxoDoCarrinho()
+    void cartStore.concluirCheckout(itens.map((i) => i.produto_unidade_tipo_id))
     showCheckoutModal.value = true
   } catch { message.error('Erro de conexão') }
 }
+
+/** Fecha tudo que antecede o pagamento: carrinho, aviso e escolha de frete. */
+function fecharFluxoDoCarrinho() {
+  showFreteEscolha.value = false
+  showFreteAviso.value = false
+  freteCtx.value = null
+  cartStore.showModal = false
+}
+// Fechar o pagamento (Back do celular, X, clique fora) fecha o fluxo INTEIRO:
+// depois de pagar/anexar o comprovante a pessoa cai no Mercado, não de volta
+// no carrinho com um "Finalizar com PIX" armado para o mesmo pedido.
+watch(showCheckoutModal, (aberto) => {
+  if (!aberto) fecharFluxoDoCarrinho()
+})
 
 // ── Inline product rating (Phase 2/3, surfaced on the card) ─────────────────
 // Set of product ids the user has bought at least once. Anchors the "Sua
@@ -4808,19 +4787,21 @@ function verProvenancia(_kind: ProvSlide['kind'], id: string, produtoId: string 
   lembrarProdutoVisivel(produtoId)
   verAtividade(id)
 }
-async function atualizarPix() {
-  if (!pixCompra.value) return
-  atualizandoPix.value = true
+async function atualizarPixCompra(c: Compra) {
+  atualizandoPixId.value = c.id
   try {
-    const res = await api.get(`/auth/compras/${pixCompra.value.id}`)
+    const res = await api.get(`/auth/compras/${c.id}`)
     if (res.ok) {
-      pixCompra.value = await res.json()
-      if (pixCompra.value?.status === 'pago') message.success('Pagamento confirmado!')
+      const atualizado = await res.json() as Compra
+      const i = checkoutCompras.value.findIndex((x) => x.id === c.id)
+      if (i >= 0) checkoutCompras.value[i] = atualizado
+      if (atualizado?.status === 'pago') message.success('Pagamento confirmado!')
       else message.info('Pagamento ainda não identificado')
     }
-  } catch { /* ignore */ } finally { atualizandoPix.value = false }
+  } catch { /* ignore */ } finally { atualizandoPixId.value = null }
 }
-function reabrirPix(c: Compra) { pixCompra.value = c; showPixModal.value = true }
+/** Minhas compras → "Pagar com PIX": mesmo modal e layout do checkout, com um pedido só. */
+function reabrirPix(c: Compra) { checkoutCompras.value = [c]; showCheckoutModal.value = true }
 
 // ── Carrinho (Phase 6) — all backed by the shared CartStore ────────────────
 
@@ -7728,6 +7709,27 @@ $tablet: 640px
   :deep(.n-input__input-el)
     text-align: center
 
+  // No limite (0 ou estoque) o Naive apaga só aquele botão por opacidade; os
+  // dois sinais ficam no mesmo tom, como nos cards. O esmaecimento vale só
+  // quando o stepper inteiro está desabilitado.
+  :deep(.n-input-number .n-input:not(.n-input--disabled) .n-button--disabled)
+    opacity: 1
+
+// Mesmo desenho dos sinais do ProdutoCard: círculo da própria cor em volta
+// do + e do −, texto em negrito.
+.stepper-sinal
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 20px
+  height: 20px
+  border-radius: 50%
+  border: 1.5px solid currentColor
+  box-sizing: border-box
+  font-weight: 700
+  font-size: 1rem
+  line-height: 1
+
 // Cart modal header — icon + label sit on one line, vertically aligned.
 .cart-header
   display: inline-flex
@@ -7737,9 +7739,25 @@ $tablet: 640px
 .cart-header-text
   font-weight: 600
 
+// Endereço escolhido por extenso, abaixo do seletor (que corta numa linha).
+.endereco-completo
+  margin: 4px 0 0
+  font-size: 0.82rem
+  line-height: 1.35
+  color: rgba(255, 255, 255, 0.75)
+  white-space: normal
+  overflow-wrap: anywhere
+
+// "Finalizar com PIX" no esquema do "Entrar para comprar".
+.cta-pix
+  display: flex
+  margin: 8px auto 0
+  width: max-content
+  background-color: rgb(24, 24, 28)
+
 // Per-seller block inside the cart modal — light surface to visually separate
 // each seller's items from the next, with a header row showing the seller's
-// avatar + name and a primary "Finalizar com PIX" button at the bottom.
+// avatar + name and the "Finalizar com PIX" button at the bottom.
 .cart-vendedor-grupo
   background-color: rgba(255, 255, 255, 0.02)
   border: 1px solid rgba(255, 255, 255, 0.06)
@@ -7773,6 +7791,9 @@ $tablet: 640px
   color: inherit
   font: inherit
   text-align: left
+  // Com vitrine para abrir, o nome vai na cor de link do app.
+  &:not(:disabled) .cart-vendedor-nome
+    color: var(--cor-link)
   &:hover:not(:disabled) .cart-vendedor-nome
     text-decoration: underline
   &:disabled
@@ -8528,6 +8549,20 @@ $tablet: 640px
   margin: 0 auto 10px
   border-radius: 8px
   background: #fff
+
+.pix-copiar
+  display: flex
+  justify-content: center
+  margin: -4px 0 8px
+
+// Checkout: ocupa a largura toda do celular e tira o padding do card/linha
+// para a divisão do pagamento caber sem quebrar os valores.
+.checkout-pix-modal
+  @media (max-width: 480px)
+    margin: 0
+    border-radius: 0
+.checkout-pix-row
+  padding: 6px 6px
 
 .pix-total
   text-align: center

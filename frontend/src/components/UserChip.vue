@@ -30,7 +30,7 @@ defineProps<{
   font-style: italic;
 }
 .user-chip-link {
-  color: #6cf;
+  color: var(--cor-link);
   text-decoration: none;
 }
 .user-chip-link:hover {

@@ -27,6 +27,8 @@ export interface PublicGrupoRef {
     id: string;
     nome: string | null;
     username_slug: string | null;
+    /** Logo atual do grupo (o carrinho e os cards mostram a foto em vez das iniciais). */
+    logo_url: string | null;
 }
 
 /**
@@ -44,6 +46,13 @@ export async function fetchGrupoRefs(ids: (string | null | undefined)[]): Promis
             id: true,
             username_slug: true,
             grupo_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } },
+            // Mesma regra do GrupoService: a logo "atual" é a imagem mais recente não apagada.
+            grupo_imagens: {
+                where: { deleted: false, imagem: { deleted: false } },
+                orderBy: { created_at: 'desc' as const },
+                take: 1,
+                select: { imagem: { select: { imagem_url: true } } },
+            },
         },
     });
     const map = new Map<string, PublicGrupoRef>();
@@ -52,6 +61,7 @@ export async function fetchGrupoRefs(ids: (string | null | undefined)[]): Promis
             id: r.id,
             nome: r.grupo_nomes[0]?.nome ?? null,
             username_slug: r.username_slug,
+            logo_url: r.grupo_imagens?.[0]?.imagem?.imagem_url ?? null,
         });
     }
     return map;

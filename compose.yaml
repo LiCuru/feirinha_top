@@ -97,6 +97,9 @@ services:
       - network_postgres
 volumes:
   db-data:
+    # Dados reais do banco (3,9 GB) vivem no volume criado quando a pasta
+    # se chamava feirinha_da_esquina. Sem este nome o compose cria um volume vazio.
+    name: feirinha_da_esquina_db-data
 
 secrets:
   db-password:

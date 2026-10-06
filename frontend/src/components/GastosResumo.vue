@@ -3282,9 +3282,10 @@ onMounted(load)
     border-top: 1px dashed rgba(128, 128, 128, 0.3);
 }
 .frete-entregador-link {
-    color: inherit;
-    text-decoration: underline;
+    color: var(--cor-link);
+    text-decoration: none;
 }
+.frete-entregador-link:hover { text-decoration: underline; }
 /* Minha parte (lente de grupo): bloco por pedido — o MESMO desenho dos blocos
    do extrato de frete, mas como texto (não abre modal, então sem cursor). */
 .minha-parte-pedido {

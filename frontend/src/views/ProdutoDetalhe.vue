@@ -13,12 +13,14 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
-import { useMessage } from 'naive-ui'
+import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
 import { compartilharLink, precoBRL } from '../utils/compartilhar'
 import { useChatStore } from '../stores/ChatStore'
+import { useAuthStore } from '../stores/AuthStore'
+import NavVisitante from '../components/NavVisitante.vue'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import ChatModal from '../components/ChatModal.vue'
@@ -60,6 +62,10 @@ const cartStore = useCartStore()
 // local / retirada refletirem a mesma área atendida.
 const localizacao = useLocalizacaoComprador()
 const chatStore = useChatStore()
+// A página é pública: deslogado mostra o card com "Entrar para comprar" (é
+// para cá que o link compartilhado de um anúncio manda); logado, o card
+// completo com stepper e carrinho.
+const authStore = useAuthStore()
 
 // Cart stepper updates only via the +/- buttons. `readonly` on the native input
 // suppresses the mobile soft-keyboard (and free typing) while keeping the
@@ -84,6 +90,13 @@ function goToGrupo(g: { username_slug?: string | null } | null) {
   if (!g?.username_slug) return
   router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
 }
+/** Faixa Produtos / Compras no menu de cima (a mesma das vitrines): volta ao Mercado na sub-aba tocada. */
+function onMercadoSubtab(v: string | number) {
+  router.push({ name: 'mercado', query: { aba: v === 'compras' ? 'compras' : 'produtos' } })
+}
+// Sinais + e − do stepper no mesmo azul `info` dos cards (ProdutoCard.estiloSinal).
+const themeVars = useThemeVars()
+const estiloSinal = computed(() => ({ color: themeVars.value.infoColor }))
 // Uma rota para qualquer tipo de atividade (pública — o vínculo a promoveu).
 function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
   router.push(`/atividades/${payload.id}`)
@@ -133,6 +146,19 @@ async function setCartQty(v: number | null) {
   }
 }
 
+// ── Deslogado: "Entrar para comprar" ────────────────────────────────────────
+// Mesmo destino pós-login dos cards deslogados: a vitrine de quem vende
+// (grupo antes da pessoa) rolada até este anúncio; sem vitrine, esta página.
+function entrarParaComprar() {
+  const p = produto.value
+  if (!p) return
+  const g = p.grupo_vendedor?.username_slug
+  const u = p.vendedor?.username_slug
+  const vitrine = g ? `/g/${encodeURIComponent(g)}` : u ? `/u/${encodeURIComponent(u)}` : null
+  const redirect = vitrine ? `${vitrine}?produto=${encodeURIComponent(p.id)}` : `/produto/${p.id}`
+  router.push({ name: 'login', query: { tab: 'entrar', redirect } })
+}
+
 // ── Ir para o carrinho ──────────────────────────────────────────────────────
 // Mesmo gesto do CartIcon do top menu: marca a intenção ANTES de navegar (o
 // modal mora em Mercado.vue e abre assim que a view monta).
@@ -150,7 +176,9 @@ async function carregar(id: string) {
     const params = new URLSearchParams()
     localizacao.aplicarParams(params)
     const qs = params.toString()
-    const r = await api.get(`/auth/produtos/${id}${qs ? `?${qs}` : ''}`)
+    // Logado, o endpoint autenticado (traz "minha nota" etc.); deslogado, o público.
+    const base = authStore.isAuthenticated ? '/auth/produtos' : '/produtos'
+    const r = await api.get(`${base}/${id}${qs ? `?${qs}` : ''}`)
     if (!r.ok) { notFound.value = true; return }
     const p = await r.json() as Produto
     produto.value = p
@@ -207,7 +235,35 @@ useBackButtonClose(showChat)
 
 <template>
   <div class="produto-page">
-    <button class="voltar" @click="router.push({ name: 'mercado' })">← Voltar à feirinha</button>
+    <!-- Deslogado: a navegação Entrar / Feirinha Top / Usuários, como nas
+         vitrines públicas — a página fica sob a aba Feirinha Top. -->
+    <NavVisitante v-if="!authStore.isAuthenticated" aba="produtos" />
+
+    <!-- Logado: a mesma faixa Produtos / Compras que as vitrines (pessoa e
+         grupo) montam no menu de cima: a página do anúncio é parte do Mercado
+         e lê como aninhada nele. Substitui o antigo "← Voltar à feirinha". -->
+    <Teleport v-if="authStore.isAuthenticated" to="#topmenu-actions-slot">
+      <n-tabs value="produtos" type="line" justify-content="space-evenly" class="produto-mercado-subtabs" @update:value="onMercadoSubtab">
+        <n-tab-pane name="produtos">
+          <template #tab>
+            <!-- "produtos" já é a sub-aba ativa; o n-tabs não emite nada ao
+                 tocar nela, então o click direto manda à feirinha geral. -->
+            <n-icon :size="20" title="Sementes & Produtos" style="vertical-align: middle;" @click="onMercadoSubtab('produtos')">
+              <svg viewBox="0 0 24 24">
+                <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
+              </svg>
+            </n-icon>
+          </template>
+        </n-tab-pane>
+        <n-tab-pane name="compras">
+          <template #tab>
+            <n-icon :size="20" title="Compras feitas" style="vertical-align: middle;">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
+            </n-icon>
+          </template>
+        </n-tab-pane>
+      </n-tabs>
+    </Teleport>
 
     <n-spin v-if="loading" />
     <n-empty v-else-if="notFound || !produto" description="Produto não encontrado — o anúncio pode ter sido removido" />
@@ -225,6 +281,9 @@ useBackButtonClose(showChat)
       :clickable="false"
       :show-stepper="false"
       :show-avaliar="false"
+      :show-falar="authStore.isAuthenticated"
+      :show-denounce="authStore.isAuthenticated"
+      :show-reviews="authStore.isAuthenticated"
       @go-vendedor="verVendedor"
       @go-grupo="goToGrupo"
       @ver-provenancia="onVerProvenancia"
@@ -234,7 +293,16 @@ useBackButtonClose(showChat)
         <BotaoCompartilhar titulo="Compartilhar este anúncio" @click="compartilhar" />
       </template>
 
-      <template #footer>
+      <!-- Deslogado: só o convite para entrar, como nos cards das vitrines
+           públicas. Depois do login, cai na vitrine de quem vende, rolada
+           até este anúncio. -->
+      <template v-if="!authStore.isAuthenticated" #footer>
+        <n-button size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar">
+          Entrar para comprar
+        </n-button>
+      </template>
+
+      <template v-else #footer>
         <!-- Status: anúncio pausado / aguardando aprovação / fora do horário /
              sem estoque — mostra o motivo e trava carrinho + compra. -->
         <n-alert
@@ -261,7 +329,6 @@ useBackButtonClose(showChat)
             </n-space>
           </n-radio-group>
         </div>
-        <div v-else class="estoque-linha">{{ estoque }} em estoque</div>
 
         <!-- Add to cart — same stepper layout as the Mercado card. -->
         <div class="produto-acoes-inline">
@@ -276,17 +343,23 @@ useBackButtonClose(showChat)
             size="small"
             style="width: 140px;"
             @update:value="setCartQty"
-          />
+          >
+            <!-- Mesmos sinais dos outros cards: texto em negrito, azul, em círculo. -->
+            <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
+            <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
+          </n-input-number>
         </div>
 
         <!-- Sem checkout aqui: o fechamento (endereço, frete, Pix) é do
              carrinho — o mesmo do top menu, com o mesmo ícone. -->
+        <!-- Mesmo esquema do "Entrar para comprar" das vitrines: fundo preto,
+             letras e borda azuis, largura do texto, centralizado. -->
         <n-button
-          type="primary"
-          block
+          type="info"
+          ghost
+          size="small"
           class="cta-carrinho"
           data-test="ir-para-carrinho"
-          style="margin-top: 10px;"
           @click="irParaCarrinho"
         >
           <span class="cta-carrinho-conteudo">
@@ -298,7 +371,7 @@ useBackButtonClose(showChat)
       </template>
     </ProdutoCard>
 
-    <ChatModal v-model:show="showChat" />
+    <ChatModal v-if="authStore.isAuthenticated" v-model:show="showChat" />
   </div>
 </template>
 
@@ -308,13 +381,18 @@ useBackButtonClose(showChat)
   margin: 0 auto
   padding: 12px 16px 48px
 
-.voltar
-  background: none
-  border: none
-  color: rgba(255, 255, 255, 0.7)
-  cursor: pointer
-  padding: 8px 0
-  font-size: 0.9rem
+// Faixa teleportada para o TopMenu — mesmas medidas da das vitrines
+// (estilos escopados viajam com o markup teleportado, por isso moram aqui).
+.produto-mercado-subtabs
+  flex: 1
+  min-width: 0
+
+  :deep(.n-tabs-nav)
+    padding-bottom: 0
+
+  :deep(.n-tabs-tab)
+    padding-left: 6px
+    padding-right: 6px
 
 // Footer-slot controls (variant picker + stepper + "Ir para o carrinho"). The
 // card visual itself is styled inside ProdutoCard.vue.
@@ -334,11 +412,6 @@ useBackButtonClose(showChat)
   align-items: center
   width: 100%
 
-.estoque-linha
-  font-size: 0.82rem
-  color: rgba(255, 255, 255, 0.55)
-  margin-top: 6px
-
 .muted
   color: rgba(255, 255, 255, 0.5)
 
@@ -351,6 +424,36 @@ useBackButtonClose(showChat)
 
   :deep(.n-input__input-el)
     text-align: center
+
+  // No limite (0 ou estoque) o Naive apaga só aquele botão por opacidade; os
+  // dois sinais ficam no mesmo tom, como nos outros cards. O esmaecimento vale
+  // só quando o stepper inteiro está desabilitado (sem estoque / indisponível).
+  :deep(.n-input-number .n-input:not(.n-input--disabled) .n-button--disabled)
+    opacity: 1
+
+// Mesmo desenho dos sinais do ProdutoCard: círculo da própria cor em volta
+// do + e do −, texto em negrito.
+.stepper-sinal
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 20px
+  height: 20px
+  border-radius: 50%
+  border: 1.5px solid currentColor
+  box-sizing: border-box
+  font-weight: 700
+  font-size: 1rem
+  line-height: 1
+
+// "Ir para o carrinho" (logado) e "Entrar para comprar" (deslogado) no mesmo
+// esquema dos cards das vitrines: fundo preto, letras e borda azuis, largura
+// do texto, centralizado.
+.cta-carrinho, .cta-entrar
+  display: flex
+  margin: 10px auto 0
+  width: max-content
+  background-color: rgb(24, 24, 28)
 
 .cta-carrinho-conteudo
   display: inline-flex

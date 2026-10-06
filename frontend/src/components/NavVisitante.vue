@@ -39,7 +39,10 @@
                 <template #tab>
                   <!-- Marca do app (a mesma da aba Mercado do TopMenu logado)
                        ao lado do nome — a vitrine é a cara da Feirinha Top. -->
-                  <span class="aba-marca"><IconeAba nome="mercado" /> Feirinha Top</span>
+                  <!-- Num perfil de pessoa ou de grupo esta aba já é a ativa, e o
+                       n-tabs não emite nada ao tocar na aba ativa — o toque não
+                       levava a lugar nenhum. O click direto manda à feirinha geral. -->
+                  <span class="aba-marca" @click="irParaAba('produtos')"><IconeAba nome="mercado" /> Feirinha Top</span>
                 </template>
               </n-tab-pane>
               <n-tab-pane name="usuarios" tab="Usuários" />

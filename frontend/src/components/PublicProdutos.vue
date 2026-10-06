@@ -12,6 +12,8 @@ import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
 import ProdutoCard from './ProdutoCard.vue'
+import LocalizacaoComprador from './LocalizacaoComprador.vue'
+import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface Img { id: string; imagem_url: string | null; principal: boolean }
@@ -44,12 +46,23 @@ interface PublicProduto {
   atividades?: AtividadeRef[]
 }
 
-const emit = defineEmits<{ comprar: [id: string] }>()
+// `comprar` carrega o destino pós-login: a vitrine de quem vende (grupo, se o
+// anúncio é do grupo; senão a pessoa) com `?produto=<id>`, para a tela abrir já
+// rolada até o anúncio (ver rolarAteProdutoDaQuery em UserProfile/GrupoPublico).
+// Sem vitrine pública (sem slug), a página do anúncio.
+const emit = defineEmits<{ comprar: [id: string, redirect: string] }>()
 const router = useRouter()
 const message = useMessage()
 const produtos = ref<PublicProduto[]>([])
 const loading = ref(true)
 const erro = ref(false)
+// Quantos anúncios o backend escondeu por não chegarem na cidade pinada —
+// muda a mensagem da lista vazia ("nenhum vendedor atende X ainda").
+const produtosOcultos = ref(0)
+// Mesma regra do Mercado logado: entrega e retirada dependem da região que o
+// vendedor atende, então sem a cidade do comprador a vitrine não tem o que
+// prometer. O pin fica no localStorage e vale também depois do login.
+const localizacao = useLocalizacaoComprador()
 
 // ── Voltar para o card de origem ─────────────────────────────────────────────
 // Mesmo padrão do Mercado logado: abrir proveniência/perfil é troca de rota e
@@ -103,9 +116,20 @@ async function restaurar(): Promise<void> {
   }
 }
 
-function comprar(produtoId: string) {
-  lembrar(produtoId)
-  emit('comprar', produtoId)
+function destinoPosLogin(p: PublicProduto): string {
+  const g = p.grupo_vendedor?.username_slug
+  const u = p.vendedor?.username_slug
+  const vitrine = g ? `/g/${encodeURIComponent(g)}` : u ? `/u/${encodeURIComponent(u)}` : null
+  return vitrine ? `${vitrine}?produto=${encodeURIComponent(p.id)}` : `/produto/${p.id}`
+}
+function comprar(p: PublicProduto) {
+  lembrar(p.id)
+  emit('comprar', p.id, destinoPosLogin(p))
+}
+/** Título do card → página pública do anúncio (/produto/:id), com o próprio "Entrar para comprar". */
+function verProdutoPublico(id: string) {
+  lembrar(id)
+  router.push({ name: 'produto', params: { id } })
 }
 function verVendedor(u: UserRef | null, produtoId: string) {
   if (!u?.username_slug) return
@@ -128,22 +152,44 @@ function verProvenancia(payload: { kind: ProvKind; id: string }, produtoId: stri
   router.push(`/atividades/${payload.id}`)
 }
 
-onMounted(async () => {
+async function carregar() {
+  // Sem pin a vitrine não busca nada — o template mostra só o convite.
+  if (!localizacao.temPin) { produtos.value = []; produtosOcultos.value = 0; loading.value = false; return }
+  loading.value = true
+  erro.value = false
   try {
-    const r = await fetch(`${API_BASE}/produtos`)
+    // Mesmos parâmetros de cidade do Mercado logado; o endpoint público já os
+    // lê e decide, por anúncio, se entrega local / retirada valem para lá.
+    const params = new URLSearchParams()
+    localizacao.aplicarParams(params)
+    const r = await fetch(`${API_BASE}/produtos?${params.toString()}`)
     if (!r.ok) { erro.value = true; return }
     const d = await r.json()
     produtos.value = (d.items ?? d ?? []) as PublicProduto[]
+    produtosOcultos.value = Number(d.ocultos_fora_da_area ?? 0)
     void restaurar()
   } catch { erro.value = true } finally { loading.value = false }
-})
+}
+
+onMounted(carregar)
 </script>
 
 <template>
   <n-config-provider :theme="darkTheme">
     <div class="storefront">
+      <!-- Cidade do comprador: o mesmo convite / chip do Mercado logado. Sem
+           pin só ele aparece; com pin, a grade filtrada pela cidade. -->
+      <LocalizacaoComprador @mudou="carregar" />
+      <template v-if="localizacao.temPin">
       <n-spin v-if="loading" />
-      <n-empty v-else-if="erro || produtos.length === 0" description="Nenhum produto disponível no momento" />
+      <n-empty
+        v-else-if="erro || produtos.length === 0"
+        :description="erro
+          ? 'Não foi possível carregar os produtos'
+          : produtosOcultos > 0
+            ? `Nenhum vendedor atende ${localizacao.rotulo} ainda`
+            : 'Nenhum produto disponível no momento'"
+      />
       <div v-else class="grid">
         <ProdutoCard
           v-for="p in produtos"
@@ -151,19 +197,26 @@ onMounted(async () => {
           :data-produto-id="p.id"
           :produto="p"
           :initial-slide="slideInicialDe(p)"
-          @ver-produto="comprar"
+          show-compartilhar
+          compartilhar-pagina
+          @ver-produto="verProdutoPublico"
           @ver-provenancia="(payload) => verProvenancia(payload, p.id)"
           @go-vendedor="(u) => verVendedor(u, p.id)"
           @go-grupo="(g) => verGrupo(g, p.id)"
           @conversar="conversar"
         >
           <template #footer>
-            <n-button size="small" type="primary" block class="cta-entrar" @click="comprar(p.id)">
+            <n-button size="small" type="info" ghost class="cta-entrar" @click="comprar(p)">
               Entrar para comprar
             </n-button>
           </template>
         </ProdutoCard>
       </div>
+      <p v-if="!loading && produtos.length > 0 && produtosOcultos > 0" class="fora-da-area">
+        {{ produtosOcultos }} {{ produtosOcultos === 1 ? 'anúncio oculto' : 'anúncios ocultos' }} —
+        não chegam em {{ localizacao.rotulo }}.
+      </p>
+      </template>
     </div>
   </n-config-provider>
 </template>
@@ -181,6 +234,13 @@ $tablet: 640px
   margin: 12px auto 0
 
 // Match Mercado's grid exactly: two products per line, one per line on mobile.
+// Mesma nota do Mercado: quantos anúncios ficaram fora por não chegarem na cidade.
+.fora-da-area
+  margin: 14px 0 0
+  text-align: center
+  font-size: 0.82rem
+  color: rgba(255, 255, 255, 0.55)
+
 .grid
   display: grid
   grid-template-columns: repeat(2, 1fr)
@@ -188,6 +248,12 @@ $tablet: 640px
   @media (max-width: $tablet)
     grid-template-columns: 1fr
 
+// Esquema invertido: fundo preto (o mesmo da página) e letras/borda no azul
+// `info` — o `ghost` do Naive dá texto e borda azuis sobre fundo transparente;
+// o preto é forçado aqui para não herdar o fundo translúcido do card.
 .cta-entrar
-  margin-top: 10px
+  display: flex
+  margin: 10px auto 0
+  width: max-content
+  background-color: rgb(24, 24, 28)
 </style>

@@ -113,12 +113,14 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useMessage } from 'naive-ui'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
+import { redirectSeguro } from '../router'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { api } from '../utils/api'
 
 const router = useRouter()
+const route = useRoute()
 const message = useMessage()
 const authStore = useAuthStore()
 
@@ -209,13 +211,16 @@ async function handleLogout() {
   router.push({ name: 'login' })
 }
 
-// When both docs become signed, send the user to the profile page.
+// Com os dois documentos assinados: volta ao destino que trouxe a pessoa até
+// aqui (?redirect=, vindo do login ou da guarda de consentimento — por
+// exemplo a vitrine com o anúncio que ela tocou) ou, sem destino, ao perfil.
 watch(
   () => authStore.consentStatus?.consentRequired,
   (required) => {
     if (required === false) {
       message.success('Aceites confirmados!')
-      setTimeout(() => router.push({ name: 'perfil' }), 600)
+      const destino = redirectSeguro(route.query.redirect)
+      setTimeout(() => router.push(destino ?? { name: 'perfil' }), 600)
     }
   },
 )

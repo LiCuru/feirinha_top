@@ -923,6 +923,22 @@ describe('Multi-item cart (Phase 6)', () => {
             ),
         ).rejects.toThrow();
     });
+
+    it('checkout removes the purchased lines from the cart and leaves the rest', async () => {
+        // Linha paga que ficava no carrinho era caminho para gerar um segundo
+        // Pix do mesmo pedido — agora o servidor a apaga na transação do checkout.
+        const pago = await novoProduto({ preco: 10, quantidade_disponivel: 5 });
+        const fica = await novoProduto({ preco: 4, quantidade_disponivel: 5 });
+        await CarrinhoService.setItem(comprador.id, pago.default_tipo_id, 2);
+        await CarrinhoService.setItem(comprador.id, fica.default_tipo_id, 1);
+
+        await CompraService.createFromCart(comprador.id, [
+            { produto_unidade_tipo_id: pago.default_tipo_id, quantidade: 2 },
+        ], enderecoComprador.id);
+
+        const cart = await CarrinhoService.get(comprador.id);
+        expect(cart.map((i) => i.variante.id)).toEqual([fica.default_tipo_id]);
+    });
 });
 
 describe('CarrinhoService — persistent shopping cart', () => {

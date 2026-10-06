@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { api } from '../utils/api'
+import { useAuthStore } from './AuthStore'
 
 /**
  * Localização "pinada" do comprador — o município a partir do qual ele
@@ -17,8 +18,11 @@ import { api } from '../utils/api'
  * Como o pin é obtido, em ordem de preferência:
  *   1. `detectarPorDevice()` — navigator.geolocation → GET /auth/geo/municipio
  *      (reverse-geocode no backend, casado contra a tabela `municipio`).
- *   2. `definirManual()` — o seletor de município (GET /auth/zarc/municipios),
- *      usado quando o device nega permissão ou a coordenada não resolve.
+ *   2. Alternativas oferecidas quando o device falha (navegador embutido do
+ *      Instagram/Facebook nega sem perguntar): a cidade de um endereço salvo
+ *      do comprador e a sugestão pela rede (`sugerirPorRede()` →
+ *      GET /auth/geo/municipio/sugerido). Nenhuma pina sozinha — são botões.
+ *   3. `definirManual()` — o seletor de município (GET /auth/zarc/municipios).
  *
  * O endereço salvo do comprador NÃO pina sozinho: o convite aparece na
  * primeira visita e é ele quem escolhe (device ou seletor).
@@ -35,7 +39,7 @@ export interface LocalPin {
     cidade: string | null
     uf: string | null
     /** De onde veio — só para a UI explicar o pin ("detectado pelo aparelho"). */
-    origem: 'device' | 'manual'
+    origem: 'device' | 'manual' | 'endereco' | 'rede'
 }
 
 const CHAVE_PIN = 'feirinha.localizacao_comprador'
@@ -52,9 +56,25 @@ function ler(): LocalPin | null {
     } catch { return null }
 }
 
+/**
+ * Navegador embutido de app (Instagram, Facebook, WhatsApp…). Neles a
+ * permissão de localização costuma depender do app, não do site: o pedido é
+ * negado sem a pergunta aparecer. A mensagem de erro então aponta a saída
+ * real — abrir no navegador do celular ou escolher a cidade.
+ */
+export function navegadorEmbutido(ua: string = typeof navigator !== 'undefined' ? navigator.userAgent : ''): boolean {
+    return /\bInstagram\b|\bFBAN\b|\bFBAV\b|\bFB_IAB\b|\bWhatsApp\b|\bLine\/|\bMessenger\b|\bTwitter\b/i.test(ua)
+}
+
 export const useLocalizacaoComprador = defineStore('localizacaoComprador', () => {
     const pin = ref<LocalPin | null>(ler())
     const detectando = ref(false)
+    // Deslogado, os mesmos endpoints existem em versão pública (/geo/...):
+    // sem login, com limitador por IP e, na sugestão pela rede, só os
+    // cabeçalhos da Cloudflare — o IP de quem não tem conta não vai a
+    // terceiro (ver geo.controllers.ts, "Município do comprador").
+    const authStore = useAuthStore()
+    const baseGeo = () => (authStore.isAuthenticated ? '/auth/geo' : '/geo')
 
     const temPin = computed(() => pin.value != null)
     /** Rótulo curto para o chip da vitrine: "Cambé/PR". */
@@ -89,15 +109,25 @@ export const useLocalizacaoComprador = defineStore('localizacaoComprador', () =>
         }
         detectando.value = true
         try {
-            const coords = await new Promise<GeolocationCoordinates | null>((resolve) => {
+            const r = await new Promise<{ coords: GeolocationCoordinates | null; codigo: number | null }>((resolve) => {
                 navigator.geolocation.getCurrentPosition(
-                    (pos) => resolve(pos.coords),
-                    () => resolve(null),
+                    (pos) => resolve({ coords: pos.coords, codigo: null }),
+                    (err) => resolve({ coords: null, codigo: err?.code ?? null }),
                     { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
                 )
             })
-            if (!coords) return 'Não conseguimos acessar sua localização — escolha sua cidade.'
-            const res = await api.get(`/auth/geo/municipio?lat=${coords.latitude}&lon=${coords.longitude}`)
+            if (!r.coords) {
+                // 1 = PERMISSION_DENIED: negado pela pessoa, pelo app que embute o
+                // navegador ou por Permissions-Policy do documento.
+                if (r.codigo === 1 && navegadorEmbutido()) {
+                    return 'O navegador do aplicativo não libera a localização — abra este link no navegador do celular (menu ⋯ → "Abrir no navegador") ou escolha sua cidade.'
+                }
+                if (r.codigo === 1) return 'A localização foi negada — permita no navegador ou escolha sua cidade.'
+                if (r.codigo === 3) return 'A localização demorou demais — tente de novo ou escolha sua cidade.'
+                return 'Não conseguimos acessar sua localização — escolha sua cidade.'
+            }
+            const coords = r.coords
+            const res = await api.get(`${baseGeo()}/municipio?lat=${coords.latitude}&lon=${coords.longitude}`)
             if (!res.ok) return 'Não identificamos seu município — escolha sua cidade.'
             const m = await res.json() as { geocodigo: string; nome: string; uf: string }
             gravar({ ibge_code: m.geocodigo, cidade: m.nome, uf: m.uf, origem: 'device' })
@@ -109,9 +139,23 @@ export const useLocalizacaoComprador = defineStore('localizacaoComprador', () =>
         }
     }
 
-    /** Pin pelo seletor de município (fallback do device). */
-    function definirManual(m: { geocodigo?: string | null; nome: string; uf: string }) {
-        gravar({ ibge_code: m.geocodigo ?? null, cidade: m.nome, uf: m.uf, origem: 'manual' })
+    /** Pin pelo seletor de município (fallback do device) ou por uma das alternativas. */
+    function definirManual(m: { geocodigo?: string | null; nome: string; uf: string }, origem: LocalPin['origem'] = 'manual') {
+        gravar({ ibge_code: m.geocodigo ?? null, cidade: m.nome, uf: m.uf, origem })
+    }
+
+    /**
+     * Sugestão pela rede (cabeçalhos da Cloudflare ou IP): não pina — devolve
+     * o município para a UI oferecer "parece que você está em X". null quando
+     * o servidor não consegue sugerir. Nunca lança.
+     */
+    async function sugerirPorRede(): Promise<{ geocodigo: string; nome: string; uf: string } | null> {
+        try {
+            const res = await api.get(`${baseGeo()}/municipio/sugerido`)
+            if (!res.ok) return null
+            const m = await res.json() as { geocodigo: string; nome: string; uf: string }
+            return m?.nome && m?.uf ? m : null
+        } catch { return null }
     }
 
     /** "Trocar cidade": limpa o pin e reabre o convite. */
@@ -122,6 +166,6 @@ export const useLocalizacaoComprador = defineStore('localizacaoComprador', () =>
     return {
         pin, detectando,
         temPin, rotulo,
-        aplicarParams, detectarPorDevice, definirManual, limpar,
+        aplicarParams, detectarPorDevice, definirManual, sugerirPorRede, limpar,
     }
 })

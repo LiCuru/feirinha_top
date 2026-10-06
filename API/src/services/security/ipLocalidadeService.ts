@@ -19,6 +19,9 @@ import { GeographicThreatDetector } from './threatDetection/detectors/Geographic
 const CACHE_TTL_MS = 24 * 3600_000;
 const TIMEOUT_MS = 2500;
 const cache = new Map<string, { rotulo: string | null; ate: number }>();
+const cacheCidade = new Map<string, { cidade: { cidade: string; uf: string } | null; ate: number }>();
+
+interface IpApiResposta { status?: string; country?: string; countryCode?: string; regionName?: string; region?: string; city?: string }
 
 export function ehPrivado(ip: string): string | null {
     const v = ip.trim();
@@ -61,21 +64,36 @@ export class IpLocalidadeService {
         return rotulo ?? porPrefixo(ip);
     }
 
-    private static async consultarIpApi(ip: string): Promise<string | null> {
+    /**
+     * Cidade/UF de um IP brasileiro, para SUGERIR a cidade do comprador no
+     * Mercado quando o navegador não entrega a localização (navegador
+     * embutido do Instagram/Facebook nega sem perguntar). É sugestão, não
+     * pin: IP de operadora móvel costuma cair na capital do estado — quem
+     * confirma é a pessoa. null para IP privado, fora do Brasil, lookup
+     * desligado ou falha; nunca lança.
+     */
+    static async cidadeDoIP(ip: string | null | undefined): Promise<{ cidade: string; uf: string } | null> {
+        if (!ip || ehPrivado(ip) || !this.lookupLigado()) return null;
+        const hit = cacheCidade.get(ip);
+        if (hit && hit.ate > Date.now()) return hit.cidade;
+        const j = await this.consultarIpApiBruto(ip);
+        const cidade = typeof j?.city === 'string' ? j.city.trim() : '';
+        const uf = typeof j?.region === 'string' ? j.region.trim().toUpperCase() : '';
+        const ok = j?.countryCode === 'BR' && cidade && /^[A-Z]{2}$/.test(uf);
+        const resultado = ok ? { cidade, uf } : null;
+        cacheCidade.set(ip, { cidade: resultado, ate: Date.now() + CACHE_TTL_MS });
+        return resultado;
+    }
+
+    private static async consultarIpApiBruto(ip: string): Promise<IpApiResposta | null> {
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
         try {
             const url = `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,countryCode,regionName,region,city&lang=pt-BR`;
             const res = await fetch(url, { signal: ctl.signal });
             if (!res.ok) return null;
-            const j: any = await res.json();
-            if (j?.status !== 'success') return null;
-            const cidade = typeof j.city === 'string' ? j.city.trim() : '';
-            const uf = typeof j.region === 'string' && j.countryCode === 'BR' ? j.region.trim() : (typeof j.regionName === 'string' ? j.regionName.trim() : '');
-            const pais = typeof j.countryCode === 'string' ? j.countryCode.trim() : (j.country ?? '');
-            const partes = [cidade, uf].filter(Boolean);
-            const base = partes.join(uf && uf.length <= 3 ? '/' : ', ');
-            return base ? `${base} (${pais})` : (pais || null);
+            const j = await res.json() as IpApiResposta;
+            return j?.status === 'success' ? j : null;
         } catch {
             return null;
         } finally {
@@ -83,6 +101,19 @@ export class IpLocalidadeService {
         }
     }
 
+    private static async consultarIpApi(ip: string): Promise<string | null> {
+        const j = await this.consultarIpApiBruto(ip);
+        if (!j) return null;
+        {
+            const cidade = typeof j.city === 'string' ? j.city.trim() : '';
+            const uf = typeof j.region === 'string' && j.countryCode === 'BR' ? j.region.trim() : (typeof j.regionName === 'string' ? j.regionName.trim() : '');
+            const pais = typeof j.countryCode === 'string' ? j.countryCode.trim() : (j.country ?? '');
+            const partes = [cidade, uf].filter(Boolean);
+            const base = partes.join(uf && uf.length <= 3 ? '/' : ', ');
+            return base ? `${base} (${pais})` : (pais || null);
+        }
+    }
+
     /** Só para testes. */
-    static _limparCache(): void { cache.clear(); }
+    static _limparCache(): void { cache.clear(); cacheCidade.clear(); }
 }

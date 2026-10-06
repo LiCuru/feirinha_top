@@ -1,11 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getZarcRiscoAnual = exports.searchZarcCulturas = exports.searchZarcMunicipios = exports.getMunicipioPorCoordenada = exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
+exports.getZarcRiscoAnual = exports.searchZarcCulturas = exports.searchZarcMunicipios = exports.searchMunicipiosPublico = exports.getMunicipioSugeridoPublico = exports.getMunicipioSugerido = exports.getMunicipioPorCoordenadaPublico = exports.getMunicipioPorCoordenada = exports.listZarcRecomendacoes = exports.recommendZarcCrops = exports.assessZarc = exports.getPrevisaoTempo = exports.getLocalizacao = exports.createLocalizacao = exports.classifyClima = exports.getClimaByCode = exports.listClimas = void 0;
 const climaService_1 = require("../services/geo/climaService");
 const observacaoLocalizacaoService_1 = require("../services/geo/observacaoLocalizacaoService");
 const climaPrevisaoService_1 = require("../services/geo/climaPrevisaoService");
 const zarcService_1 = require("../services/geo/zarcService");
 const errorHandler_1 = require("../middleware/errorHandler");
+const ipLocalidadeService_1 = require("../services/security/ipLocalidadeService");
+const getClientIP_1 = require("../utils/getClientIP");
 require("../middleware/sessionAuth");
 const requireAuth = (req, res) => {
     if (!req.user) {
@@ -17,6 +19,8 @@ const requireAuth = (req, res) => {
 // Coerce a query-string value to a number; NaN when absent or invalid. The
 // services' parseCoords does the real range validation and throws ValidationError.
 const toNum = (v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+/** Cabeçalho de request como string aparada ('' quando ausente). */
+const hdr = (req, nome) => { const v = req.headers[nome]; return typeof v === 'string' ? v.trim() : ''; };
 // ── Clima (Köppen reference + classification) ───────────────────────────────
 const listClimas = async (req, res) => {
     try {
@@ -189,28 +193,120 @@ exports.listZarcRecomendacoes = listZarcRecomendacoes;
 //
 // 404 quando a coordenada não resolve (sem LOCATIONIQ_API_KEY, ou município
 // sem linha de referência) — o frontend cai no seletor manual de município.
+// ── Município do comprador ────────────────────────────────────────────────────
+// Cada um dos três endpoints abaixo existe em duas versões: a autenticada
+// (/auth/geo/...) e a pública (/geo/...), para a feirinha deslogada escolher a
+// cidade como a logada. Nenhum lê ou grava dado de usuário; o que devolvem é
+// o município (IBGE), dado público. O risco da versão pública é de ABUSO, não
+// de vazamento: a reversão de coordenada consome cota da LocationIQ e a
+// consulta de IP vai ao ip-api.com. Por isso, no público: limitador por IP
+// (index.ts), coordenada só dentro do Brasil (não gasta chamada externa com
+// lixo) e sugestão SÓ pelos cabeçalhos da Cloudflare — o IP de quem não tem
+// conta não é mandado a terceiro. Ver docs/ACHADOS_DE_SEGURANCA.md.
+// Caixa que cobre o território brasileiro (com folga). Coordenada fora dela
+// não pode virar município do IBGE — responde 400 sem consultar ninguém.
+const BRASIL = { latMin: -34.5, latMax: 6, lonMin: -74.5, lonMax: -33.5 };
+const dentroDoBrasil = (lat, lon) => lat >= BRASIL.latMin && lat <= BRASIL.latMax && lon >= BRASIL.lonMin && lon <= BRASIL.lonMax;
+async function responderMunicipioPorCoordenada(req, res, publico) {
+    const lat = toNum(req.query.lat);
+    const lon = toNum(req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        res.status(400).json({ error: 'informe lat e lon', code: 'VALIDATION_ERROR' });
+        return;
+    }
+    if (publico && !dentroDoBrasil(lat, lon)) {
+        res.status(400).json({ error: 'coordenada fora do Brasil', code: 'VALIDATION_ERROR' });
+        return;
+    }
+    const municipio = await zarcService_1.ZarcService.municipioDeCoordenada(lat, lon);
+    if (!municipio) {
+        res.status(404).json({ error: 'Não foi possível identificar seu município', code: 'MUNICIPIO_NAO_RESOLVIDO' });
+        return;
+    }
+    res.json(municipio);
+}
 const getMunicipioPorCoordenada = async (req, res) => {
     try {
         if (!requireAuth(req, res))
             return;
-        const lat = toNum(req.query.lat);
-        const lon = toNum(req.query.lon);
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-            res.status(400).json({ error: 'informe lat e lon', code: 'VALIDATION_ERROR' });
-            return;
-        }
-        const municipio = await zarcService_1.ZarcService.municipioDeCoordenada(lat, lon);
-        if (!municipio) {
-            res.status(404).json({ error: 'Não foi possível identificar seu município', code: 'MUNICIPIO_NAO_RESOLVIDO' });
-            return;
-        }
-        res.json(municipio);
+        await responderMunicipioPorCoordenada(req, res, false);
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
 exports.getMunicipioPorCoordenada = getMunicipioPorCoordenada;
+/** Versão pública (feirinha deslogada): sem login, com limitador por IP e só coordenada no Brasil. */
+const getMunicipioPorCoordenadaPublico = async (req, res) => {
+    try {
+        await responderMunicipioPorCoordenada(req, res, true);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getMunicipioPorCoordenadaPublico = getMunicipioPorCoordenadaPublico;
+/** Cidade/UF que a Cloudflare anota no request (só Brasil); null sem os cabeçalhos. */
+function candidatoCloudflare(req) {
+    if (hdr(req, 'cf-ipcountry').toUpperCase() !== 'BR')
+        return null;
+    const cidade = hdr(req, 'cf-ipcity');
+    const uf = hdr(req, 'cf-region-code').toUpperCase();
+    return cidade && /^[A-Z]{2}$/.test(uf) ? { cidade, uf } : null;
+}
+async function responderMunicipioSugerido(res, candidato) {
+    const municipio = candidato ? await zarcService_1.ZarcService.municipioPorNomeUf(candidato.cidade, candidato.uf) : null;
+    if (!municipio) {
+        res.status(404).json({ error: 'Não foi possível sugerir um município', code: 'MUNICIPIO_NAO_SUGERIDO' });
+        return;
+    }
+    res.json({ ...municipio, fonte: 'rede' });
+}
+/**
+ * Sugestão de município pela rede: cabeçalhos da Cloudflare primeiro e, sem
+ * eles, a localidade do IP (ip-api.com). Não pina nada — a tela oferece
+ * "parece que você está em X" e a pessoa confirma.
+ */
+const getMunicipioSugerido = async (req, res) => {
+    try {
+        if (!requireAuth(req, res))
+            return;
+        const candidato = candidatoCloudflare(req) ?? await ipLocalidadeService_1.IpLocalidadeService.cidadeDoIP((0, getClientIP_1.getClientIP)(req) ?? null);
+        await responderMunicipioSugerido(res, candidato);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getMunicipioSugerido = getMunicipioSugerido;
+/**
+ * Versão pública: SÓ os cabeçalhos da Cloudflare. Sem eles responde 404 em
+ * vez de consultar o ip-api.com — o IP de quem não tem conta não sai daqui.
+ */
+const getMunicipioSugeridoPublico = async (req, res) => {
+    try {
+        await responderMunicipioSugerido(res, candidatoCloudflare(req));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getMunicipioSugeridoPublico = getMunicipioSugeridoPublico;
+/** Busca de município por nome (base IBGE local), sem login. Menos de 2 letras → lista vazia, sem consultar o banco. */
+const searchMunicipiosPublico = async (req, res) => {
+    try {
+        const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
+        if (q.length < 2) {
+            res.json([]);
+            return;
+        }
+        res.json(await zarcService_1.ZarcService.searchMunicipios(q));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.searchMunicipiosPublico = searchMunicipiosPublico;
 // Município reference search — powers the município picker in the
 // "risco ZARC ao longo do ano" graph.
 const searchZarcMunicipios = async (req, res) => {

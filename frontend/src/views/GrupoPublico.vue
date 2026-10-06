@@ -33,7 +33,10 @@
       <n-tabs value="produtos" type="line" justify-content="space-evenly" class="grupo-mercado-subtabs" @update:value="onMercadoSubtab">
         <n-tab-pane name="produtos">
           <template #tab>
-            <n-icon :size="20" title="Sementes & Produtos" style="vertical-align: middle;">
+            <!-- "produtos" já é a sub-aba ativa aqui, e o n-tabs não emite
+                 nada ao tocar na aba ativa — o logo não levava a lugar nenhum.
+                 O click direto manda à feirinha geral. -->
+            <n-icon :size="20" title="Sementes & Produtos" style="vertical-align: middle;" @click="onMercadoSubtab('produtos')">
               <!-- Icon version of /favicon.png — same brand mark Mercado's
                    "Produtos" sub-tab and UserProfile's strip use. -->
               <svg viewBox="0 0 24 24">
@@ -80,6 +83,9 @@
            WhatsApp (prévia com logo e nome vem de /previa/g/:slug). Abaixo
            da descrição e dos contatos, à direita — igual à vitrine da pessoa. -->
       <div class="grupo-acoes">
+        <!-- Linha de visitas só para quem gere o grupo (o servidor decide:
+             403 → a linha não aparece). Visitante vê só o Compartilhar. -->
+        <VisitasVitrineLinha v-if="authStore.isAuthenticated && grupo" tipo="grupo" :slug="slug" />
         <BotaoCompartilhar titulo="Compartilhar a vitrine do grupo" @click="compartilhar" />
       </div>
 
@@ -101,19 +107,24 @@
             v-for="p in produtos"
             :key="p.id"
             :produto="p"
+            :data-produto-id="p.id"
+            :login-redirect="redirectPosLogin(p.id)"
             :show-stepper="authStore.isAuthenticated"
             :show-avaliar="false"
             :show-reviews="false"
             :show-denounce="false"
+            :grupo-da-pagina="slug"
+            show-compartilhar
+            :compartilhar-pagina="!authStore.isAuthenticated"
             @ver-produto="verProduto"
             @ver-provenancia="onVerProvenancia"
             @go-vendedor="goToVendedor"
             @go-grupo="() => {}"
           >
-            <!-- Deslogado: o mesmo convite da vitrine da tela de entrada —
-                 leva ao login e, depois dele, direto ao anúncio. -->
+            <!-- Deslogado: convite para entrar — depois do login a pessoa
+                 volta a ESTA vitrine, rolada até o anúncio que tocou. -->
             <template v-if="!authStore.isAuthenticated" #footer>
-              <n-button size="small" type="primary" block class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id)">
+              <n-button size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id)">
                 Entrar para comprar
               </n-button>
             </template>
@@ -137,7 +148,7 @@
             <n-avatar v-if="m.avatar_url" round :size="80" :src="m.avatar_url" object-fit="cover" />
             <n-avatar v-else round :size="80">{{ initialsMembro(m) }}</n-avatar>
             <div class="membro-info">
-              <div class="membro-nome">
+              <div class="membro-nome" :class="{ 'is-link': !!m.username_slug }">
                 {{ nomeMembro(m) }}
                 <n-tag v-if="m.is_creator" type="success" size="small" style="margin-left: 6px;">Criador</n-tag>
               </div>
@@ -200,6 +211,9 @@ import NavVisitante from '../components/NavVisitante.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
 import { compartilharLink } from '../utils/compartilhar'
+import { registrarVisitaVitrine } from '../utils/visitaVitrine'
+import VisitasVitrineLinha from '../components/VisitasVitrineLinha.vue'
+import { rolarAteProduto } from '../utils/rolarAteProduto'
 
 interface EnderecoPublico {
   logradouro?: string | null
@@ -274,10 +288,10 @@ function verMembro(m: MembroPublico) {
 const podeVer = computed(() => authStore.isAuthenticated || grupo.value?.perfil_publico === true)
 const message = useMessage()
 
-/** Link da vitrine do grupo + uma linha de texto para ir junto no WhatsApp. */
+/** Link da vitrine do grupo — só o link, sem texto antes (a prévia com foto e nome vem do /previa/g/:slug). */
 async function compartilhar() {
   const url = window.location.origin + window.location.pathname
-  const r = await compartilharLink({ titulo: nome.value, texto: `Anúncios de ${nome.value} na Feirinha Top:`, url })
+  const r = await compartilharLink({ titulo: nome.value, url })
   if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
   else if (r === 'falhou') message.info(url, { duration: 10000 })
 }
@@ -312,8 +326,19 @@ function verProduto(id: string) {
   router.push({ name: 'produto', params: { id } })
 }
 /** Deslogado: entra pela aba Entrar e volta ao anúncio depois do login (mesmo caminho da tela de entrada). */
+/** Depois do login, de volta a esta vitrine com o anúncio tocado na tela (ver `rolarAteProdutoDaQuery`). */
+function redirectPosLogin(id: string): string {
+  return `/g/${encodeURIComponent(slug.value)}?produto=${encodeURIComponent(id)}`
+}
 function entrarParaComprar(id: string) {
-  router.push({ name: 'login', query: { tab: 'entrar', redirect: `/produto/${id}` } })
+  router.push({ name: 'login', query: { tab: 'entrar', redirect: redirectPosLogin(id) } })
+}
+/** `?produto=<id>` (volta do login): rola até o card e limpa a query para o reload não rolar de novo. */
+async function rolarAteProdutoDaQuery() {
+  const produtoId = typeof route.query.produto === 'string' ? route.query.produto : null
+  if (!produtoId) return
+  await rolarAteProduto(produtoId)
+  router.replace({ query: { ...route.query, produto: undefined } })
 }
 function goToVendedor(v: { username_slug?: string | null } | null) {
   if (v?.username_slug) router.push({ name: 'user-profile', params: { slug: v.username_slug } })
@@ -353,6 +378,16 @@ async function carregar() {
   } finally {
     loading.value = false
   }
+  // Origem da visita (POSICIONAMENTO §11). Só vitrine que existe e é visível;
+  // visita do próprio membro logado conta como "logado" e o resumo separa.
+  if (grupo.value && podeVer.value) {
+    registrarVisitaVitrine({
+      tipo: 'grupo', slug: slug.value, logado: authStore.isAuthenticated,
+      produtoId: typeof route.query.produto === 'string' ? route.query.produto : null,
+      query: route.query as Record<string, unknown>,
+    })
+  }
+  void rolarAteProdutoDaQuery()
 }
 
 onMounted(carregar)
@@ -361,8 +396,14 @@ watch(slug, carregar)
 
 <style scoped lang="sass">
 // Convite de compra na vitrine deslogada — mesmo respiro da tela de entrada.
+// Esquema invertido: fundo preto (o mesmo da página) e letras/borda no azul
+// `info` — o `ghost` do Naive dá texto e borda azuis sobre fundo transparente;
+// o preto é forçado aqui para não herdar o fundo translúcido do card.
 .cta-entrar
-  margin-top: 10px
+  display: flex
+  margin: 10px auto 0
+  width: max-content
+  background-color: rgb(24, 24, 28)
 
 $tablet: 640px
 
@@ -390,11 +431,18 @@ $tablet: 640px
   margin: 8px 0 0
 
 // Linha do "Compartilhar": abaixo da descrição/contatos, encostada à direita.
+// Linha de visitas (só gestora) à esquerda, Compartilhar à direita.
 .grupo-acoes
   display: flex
+  align-items: center
   justify-content: flex-end
+  gap: 10px
   padding: 0 4px
   margin-top: 8px
+  // O Compartilhar é sempre o último filho e fica preso à direita, com ou
+  // sem a linha de visitas antes dele (que, quando existe, fica à esquerda).
+  > :last-child
+    margin-left: auto
 
 .grupo-secao
   margin-top: 28px
@@ -450,6 +498,9 @@ $tablet: 640px
   font-weight: 600
   font-size: 1.05rem
   color: rgba(255, 255, 255, 0.9)
+  // O card abre o perfil do membro: nome na cor de link quando há perfil.
+  &.is-link
+    color: var(--cor-link)
 
 .membro-slug
   font-size: 0.85rem

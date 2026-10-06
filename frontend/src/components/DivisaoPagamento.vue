@@ -127,7 +127,7 @@ function pct(p: number | null | undefined): string {
 <style scoped lang="sass">
 .divisao
   margin: 8px 0
-  padding: 8px 10px
+  padding: 8px 6px
   border: 1px solid rgba(128, 128, 128, 0.25)
   border-radius: 8px
   font-size: 0.82rem
@@ -144,8 +144,18 @@ function pct(p: number | null | undefined): string {
 .divisao-linha
   display: flex
   justify-content: space-between
+  align-items: baseline
   gap: 8px
   padding: 1px 0
+  // Rótulo encolhe e quebra; o valor (até "R$ 999,99" e além) nunca quebra.
+  > span:first-child
+    flex: 1 1 auto
+    min-width: 0
+  > span:last-child
+    flex: 0 0 auto
+    white-space: nowrap
+    text-align: right
+    font-variant-numeric: tabular-nums
 
 .divisao-nota
   opacity: 0.6

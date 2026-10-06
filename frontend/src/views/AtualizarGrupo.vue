@@ -143,7 +143,7 @@
                                             {{ iniciaisMembro(m) }}
                                         </n-avatar>
                                         <div class="membro-textos">
-                                            <span class="membro-nome">{{ m.nome || m.email || m.username_slug || 'Membro' }}</span>
+                                            <span class="membro-nome" :class="{ 'is-link': !!m.username_slug }">{{ m.nome || m.email || m.username_slug || 'Membro' }}</span>
                                             <span v-if="m.nome && m.email" class="membro-email">{{ m.email }}</span>
                                         </div>
                                         <n-tag v-if="m.is_creator" type="success" size="small">
@@ -160,10 +160,15 @@
                                             Sem conta
                                         </n-tag>
                                     </div>
-                                    <n-space v-if="m.grants.length > 0" size="small" style="flex-wrap: wrap;">
+                                    <!-- Tags de acesso encostadas à direita, como as de
+                                         estado (Criador / Convite pendente) na linha acima. -->
+                                    <n-space v-if="m.grants.length > 0" size="small" justify="end" style="flex-wrap: wrap;">
+                                        <!-- Sempre verde: gerenciar, visualizar, convite
+                                             pendente ou não — a cor diz "acesso desta pessoa";
+                                             o nível e o pendente estão no texto e no title. -->
                                         <n-tag
                                             v-for="g in m.grants" :key="g.id"
-                                            :type="g.pending ? 'warning' : 'info'"
+                                            type="success"
                                             :closable="podeRevogar(g)"
                                             :title="g.pending ? 'Convite pendente — fechar cancela' : (podeRevogar(g) ? 'Fechar remove a permissão' : 'Só quem criou o grupo remove perfil / gerenciar')"
                                             @close="handleRevokeGrant(g.id)"
@@ -1677,6 +1682,9 @@ h1
     font-size: 0.9rem
     font-weight: 500
     color: rgba(255, 255, 255, 0.92)
+    // A linha abre o perfil público do membro: nome na cor de link quando há perfil.
+    &.is-link
+        color: var(--cor-link)
     white-space: nowrap
     overflow: hidden
     text-overflow: ellipsis

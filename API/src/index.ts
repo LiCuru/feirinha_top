@@ -107,10 +107,10 @@ import {
     listClimas, classifyClima, getClimaByCode,
     createLocalizacao, getLocalizacao, getPrevisaoTempo,
     assessZarc, listZarcRecomendacoes, recommendZarcCrops,
-    searchZarcMunicipios, searchZarcCulturas, getZarcRiscoAnual, getMunicipioPorCoordenada,
+    searchZarcMunicipios, searchZarcCulturas, getZarcRiscoAnual, getMunicipioPorCoordenada, getMunicipioSugerido, getMunicipioSugeridoPublico, getMunicipioPorCoordenadaPublico, searchMunicipiosPublico,
 } from './controllers/geo.controllers';
 import {
-    createProduto, listMeusProdutos, listProdutosExcluidos, restaurarProduto, searchProdutos, searchProdutosPublic, getProduto, updateProduto, deleteProduto,
+    createProduto, listMeusProdutos, listProdutosExcluidos, restaurarProduto, searchProdutos, searchProdutosPublic, getProduto, getProdutoPublico, updateProduto, deleteProduto,
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
@@ -249,6 +249,7 @@ import {
     uuidSchema,
     userIdSchema,
     usernameSlugSchema,
+    vitrineVisitaBody,
     createIPRateLimiter,
     createUserRateLimiter,
     createHybridRateLimiter,
@@ -270,6 +271,7 @@ import { checkSecurityRestrictions } from './middleware/securityCheck';
 
 // Import threat detection middleware
 import { detectThreats, monitorThreats } from './middleware/threatDetection';
+import { registrarVisitaVitrine, getResumoVisitasVitrine, getVisitasDaMinhaVitrine, getSerieVisitasDaMinhaVitrine } from './controllers/vitrineVisita.controllers';
 
 // Import IP spoofing detection middleware
 import { detectAndLogIPSpoofing } from './middleware/ipSpoofingDetection';
@@ -457,7 +459,10 @@ app.use((req, res, next) => {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    // geolocation=(self): mesma política do documento do frontend
+    // (deploy/vps/Caddyfile) — o Mercado usa navigator.geolocation para pinar
+    // a cidade do comprador. Esta cópia só vale se a API servir HTML.
+    res.setHeader('Permissions-Policy', 'geolocation=(self), microphone=(), camera=()');
     
     // Strict-Transport-Security (HSTS) - Force HTTPS in production
     const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
@@ -892,6 +897,18 @@ taskRouter.get   ('/auth/zarc/municipios',                  ...A,               
 // Coordenada do device → município: o "pin" de localização do comprador no
 // Mercado, que decide quais vendedores entregam/atendem retirada para ele.
 taskRouter.get   ('/auth/geo/municipio',                    ...A,                                          getMunicipioPorCoordenada);
+// Sem GPS (navegador embutido do Instagram etc.): sugestão pela rede.
+taskRouter.get   ('/auth/geo/municipio/sugerido',           ...A,                                          getMunicipioSugerido);
+// Versões públicas dos três acima, para a feirinha deslogada escolher a cidade
+// (ver o bloco "Município do comprador" em geo.controllers.ts). Sem dado de
+// usuário; o risco é abuso de serviço externo, daí os limitadores por IP: a
+// reversão de coordenada é a cara (LocationIQ) e leva o limite mais apertado.
+const geoMunicipiosPublicoLimiter = createIPRateLimiter(60 * 1000, 30, 'Muitas buscas de município deste IP; tente em um minuto');
+const geoCoordenadaPublicoLimiter = createIPRateLimiter(60 * 1000, 10, 'Muitas consultas de localização deste IP; tente em um minuto');
+const geoSugeridoPublicoLimiter = createIPRateLimiter(60 * 1000, 20, 'Muitas consultas de localização deste IP; tente em um minuto');
+taskRouter.get   ('/geo/municipios',                        geoMunicipiosPublicoLimiter, monitorThreats, searchMunicipiosPublico);
+taskRouter.get   ('/geo/municipio',                         geoCoordenadaPublicoLimiter, monitorThreats, getMunicipioPorCoordenadaPublico);
+taskRouter.get   ('/geo/municipio/sugerido',                geoSugeridoPublicoLimiter,   monitorThreats, getMunicipioSugeridoPublico);
 taskRouter.get   ('/auth/zarc/culturas',                    ...A,                                          searchZarcCulturas);
 taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,                                          getZarcRiscoAnual);
 
@@ -899,6 +916,8 @@ taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,               
 // Public storefront — no auth, so logged-out visitors can browse on the login
 // screen. Buying still requires login (the client routes the buy through auth).
 taskRouter.get   ('/produtos',                       searchProdutosPublic);
+// Página pública do anúncio (card deslogado com "Entrar para comprar").
+taskRouter.get   ('/produtos/:produtoId',            validateParams(produtoIdParams), getProdutoPublico);
 // Proveniência dos anúncios na vitrine deslogada — leitura sem auth dos
 // registros public (promovidos ao serem vinculados a um anúncio). O
 // ResourceAuthService trata viewer null: privado/denunciado seguem 403.
@@ -1421,6 +1440,17 @@ taskRouter.get('/grupos/username/:username_slug',
     monitorThreats,
     getGrupoPublicoBySlug
 );
+// Origem da visita às vitrines públicas (/u, /g): o app manda um POST por
+// carregamento; o servidor classifica (instagram, whatsapp, …) e grava. Sem
+// login — é o visitante do link que se quer medir. Limite por IP porque é
+// aberto. Resumo só para admin.
+const visitaVitrineLimiter = createIPRateLimiter(60 * 1000, 60, 'Muitas visitas registradas deste IP; tente em um minuto');
+taskRouter.post('/vitrines/visita', visitaVitrineLimiter, monitorThreats, validateBody(vitrineVisitaBody), registrarVisitaVitrine);
+taskRouter.get('/admin/vitrines/visitas', authenticateSession, requireAdmin, getResumoVisitasVitrine);
+// A dona (ou quem gere o grupo) vê a própria linha de visitas na vitrine.
+taskRouter.get('/auth/vitrines/:tipo/:slug/visitas', ...A, getVisitasDaMinhaVitrine);
+// Ao tocar na linha: série por dia e por origem na janela escolhida (gráfico + tabelas).
+taskRouter.get('/auth/vitrines/:tipo/:slug/visitas/serie', ...A, getSerieVisitasDaMinhaVitrine);
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, setMeuPerfilPublico);
 // Prévia de link (Open Graph) para robôs do WhatsApp/Telegram/Facebook. O

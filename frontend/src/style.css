@@ -15,6 +15,13 @@ body {
   background-color: rgb(24, 24, 28);
 }
 
+/* Cor de nome clicável (produtor, grupo, entregador…) em todo o app: o azul
+   `info` do tema escuro do Naive, o mesmo do botão Compartilhar e dos nomes
+   nos cards de produto. Um nome nesta cor leva ao perfil referido. */
+:root {
+  --cor-link: #70c0e8;
+}
+
 #app {
   height: 100%;
 }

@@ -22,6 +22,7 @@ const GeographicThreatDetector_1 = require("./threatDetection/detectors/Geograph
 const CACHE_TTL_MS = 24 * 3600000;
 const TIMEOUT_MS = 2500;
 const cache = new Map();
+const cacheCidade = new Map();
 function ehPrivado(ip) {
     const v = ip.trim();
     if (v === '127.0.0.1' || v === '::1' || v.startsWith('127.'))
@@ -69,7 +70,29 @@ class IpLocalidadeService {
         cache.set(ip, { rotulo, ate: Date.now() + CACHE_TTL_MS });
         return rotulo ?? porPrefixo(ip);
     }
-    static async consultarIpApi(ip) {
+    /**
+     * Cidade/UF de um IP brasileiro, para SUGERIR a cidade do comprador no
+     * Mercado quando o navegador não entrega a localização (navegador
+     * embutido do Instagram/Facebook nega sem perguntar). É sugestão, não
+     * pin: IP de operadora móvel costuma cair na capital do estado — quem
+     * confirma é a pessoa. null para IP privado, fora do Brasil, lookup
+     * desligado ou falha; nunca lança.
+     */
+    static async cidadeDoIP(ip) {
+        if (!ip || ehPrivado(ip) || !this.lookupLigado())
+            return null;
+        const hit = cacheCidade.get(ip);
+        if (hit && hit.ate > Date.now())
+            return hit.cidade;
+        const j = await this.consultarIpApiBruto(ip);
+        const cidade = typeof j?.city === 'string' ? j.city.trim() : '';
+        const uf = typeof j?.region === 'string' ? j.region.trim().toUpperCase() : '';
+        const ok = j?.countryCode === 'BR' && cidade && /^[A-Z]{2}$/.test(uf);
+        const resultado = ok ? { cidade, uf } : null;
+        cacheCidade.set(ip, { cidade: resultado, ate: Date.now() + CACHE_TTL_MS });
+        return resultado;
+    }
+    static async consultarIpApiBruto(ip) {
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
         try {
@@ -78,14 +101,7 @@ class IpLocalidadeService {
             if (!res.ok)
                 return null;
             const j = await res.json();
-            if (j?.status !== 'success')
-                return null;
-            const cidade = typeof j.city === 'string' ? j.city.trim() : '';
-            const uf = typeof j.region === 'string' && j.countryCode === 'BR' ? j.region.trim() : (typeof j.regionName === 'string' ? j.regionName.trim() : '');
-            const pais = typeof j.countryCode === 'string' ? j.countryCode.trim() : (j.country ?? '');
-            const partes = [cidade, uf].filter(Boolean);
-            const base = partes.join(uf && uf.length <= 3 ? '/' : ', ');
-            return base ? `${base} (${pais})` : (pais || null);
+            return j?.status === 'success' ? j : null;
         }
         catch {
             return null;
@@ -94,8 +110,21 @@ class IpLocalidadeService {
             clearTimeout(timer);
         }
     }
+    static async consultarIpApi(ip) {
+        const j = await this.consultarIpApiBruto(ip);
+        if (!j)
+            return null;
+        {
+            const cidade = typeof j.city === 'string' ? j.city.trim() : '';
+            const uf = typeof j.region === 'string' && j.countryCode === 'BR' ? j.region.trim() : (typeof j.regionName === 'string' ? j.regionName.trim() : '');
+            const pais = typeof j.countryCode === 'string' ? j.countryCode.trim() : (j.country ?? '');
+            const partes = [cidade, uf].filter(Boolean);
+            const base = partes.join(uf && uf.length <= 3 ? '/' : ', ');
+            return base ? `${base} (${pais})` : (pais || null);
+        }
+    }
     /** Só para testes. */
-    static _limparCache() { cache.clear(); }
+    static _limparCache() { cache.clear(); cacheCidade.clear(); }
 }
 exports.IpLocalidadeService = IpLocalidadeService;
 //# sourceMappingURL=ipLocalidadeService.js.map

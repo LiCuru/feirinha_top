@@ -157,6 +157,16 @@ export const getProduto = async (req: Request, res: Response): Promise<void> => 
   } catch (e) { handleServiceError(e, res); }
 };
 
+// GET /produtos/:produtoId — página pública do anúncio (/produto/:id deslogado):
+// o mesmo resumo que a listagem pública já devolve por item (toSummary sem
+// usuário: sem "minha nota", sem nada da pessoa que vê), mais o status de
+// disponibilidade. Quem compartilha o anúncio manda o visitante para cá.
+export const getProdutoPublico = async (req: Request, res: Response): Promise<void> => {
+  try {
+    res.json(await ProdutoVendaService.getById(req.params.produtoId, null, parseCompradorLocal(req)));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const updateProduto = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;

@@ -630,6 +630,20 @@ export class ZarcService {
     }
 
     /**
+     * Município por (nome, UF) — casa a cidade de um endereço do comprador ou
+     * de um lookup por IP com a linha IBGE. null quando não há linha exata.
+     */
+    static async municipioPorNomeUf(nome: string, uf: string): Promise<MunicipioOption | null> {
+        const n = normalizeName(nome ?? '');
+        const u = (uf ?? '').trim().toUpperCase();
+        if (n.length < 2 || !/^[A-Z]{2}$/.test(u)) return null;
+        return prisma.municipio.findFirst({
+            where: { nome_normalizado: n, uf: u },
+            select: { geocodigo: true, nome: true, uf: true },
+        });
+    }
+
+    /**
      * Reverse-geocode a device coordinate to its IBGE município. Public seam
      * over `resolveMunicipio` for callers outside ZARC — the marketplace pins
      * the buyer's location this way (`GET /auth/geo/municipio`) to decide

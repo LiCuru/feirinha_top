@@ -105,6 +105,7 @@ const activityLogger_1 = require("./middleware/activityLogger");
 const securityCheck_1 = require("./middleware/securityCheck");
 // Import threat detection middleware
 const threatDetection_1 = require("./middleware/threatDetection");
+const vitrineVisita_controllers_1 = require("./controllers/vitrineVisita.controllers");
 // Import IP spoofing detection middleware
 const ipSpoofingDetection_1 = require("./middleware/ipSpoofingDetection");
 // Import session cleanup service
@@ -266,7 +267,10 @@ exports.app.use((req, res, next) => {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    // geolocation=(self): mesma política do documento do frontend
+    // (deploy/vps/Caddyfile) — o Mercado usa navigator.geolocation para pinar
+    // a cidade do comprador. Esta cópia só vale se a API servir HTML.
+    res.setHeader('Permissions-Policy', 'geolocation=(self), microphone=(), camera=()');
     // Strict-Transport-Security (HSTS) - Force HTTPS in production
     const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
     if (isProd) {
@@ -609,12 +613,26 @@ taskRouter.get('/auth/zarc/municipios', ...A, geo_controllers_1.searchZarcMunici
 // Coordenada do device → município: o "pin" de localização do comprador no
 // Mercado, que decide quais vendedores entregam/atendem retirada para ele.
 taskRouter.get('/auth/geo/municipio', ...A, geo_controllers_1.getMunicipioPorCoordenada);
+// Sem GPS (navegador embutido do Instagram etc.): sugestão pela rede.
+taskRouter.get('/auth/geo/municipio/sugerido', ...A, geo_controllers_1.getMunicipioSugerido);
+// Versões públicas dos três acima, para a feirinha deslogada escolher a cidade
+// (ver o bloco "Município do comprador" em geo.controllers.ts). Sem dado de
+// usuário; o risco é abuso de serviço externo, daí os limitadores por IP: a
+// reversão de coordenada é a cara (LocationIQ) e leva o limite mais apertado.
+const geoMunicipiosPublicoLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 30, 'Muitas buscas de município deste IP; tente em um minuto');
+const geoCoordenadaPublicoLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 10, 'Muitas consultas de localização deste IP; tente em um minuto');
+const geoSugeridoPublicoLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 20, 'Muitas consultas de localização deste IP; tente em um minuto');
+taskRouter.get('/geo/municipios', geoMunicipiosPublicoLimiter, threatDetection_1.monitorThreats, geo_controllers_1.searchMunicipiosPublico);
+taskRouter.get('/geo/municipio', geoCoordenadaPublicoLimiter, threatDetection_1.monitorThreats, geo_controllers_1.getMunicipioPorCoordenadaPublico);
+taskRouter.get('/geo/municipio/sugerido', geoSugeridoPublicoLimiter, threatDetection_1.monitorThreats, geo_controllers_1.getMunicipioSugeridoPublico);
 taskRouter.get('/auth/zarc/culturas', ...A, geo_controllers_1.searchZarcCulturas);
 taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnual);
 // ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─
 // Public storefront — no auth, so logged-out visitors can browse on the login
 // screen. Buying still requires login (the client routes the buy through auth).
 taskRouter.get('/produtos', marketplace_controllers_1.searchProdutosPublic);
+// Página pública do anúncio (card deslogado com "Entrar para comprar").
+taskRouter.get('/produtos/:produtoId', (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProdutoPublico);
 // Proveniência dos anúncios na vitrine deslogada — leitura sem auth dos
 // registros public (promovidos ao serem vinculados a um anúncio). O
 // ResourceAuthService trata viewer null: privado/denunciado seguem 403.
@@ -980,6 +998,17 @@ taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validatePar
 // visible to logged-out visitors on a seller's storefront. Serves only the
 // public subset (see GrupoService.getPublicBySlug).
 taskRouter.get('/grupos/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, grupo_controllers_1.getGrupoPublicoBySlug);
+// Origem da visita às vitrines públicas (/u, /g): o app manda um POST por
+// carregamento; o servidor classifica (instagram, whatsapp, …) e grava. Sem
+// login — é o visitante do link que se quer medir. Limite por IP porque é
+// aberto. Resumo só para admin.
+const visitaVitrineLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 60, 'Muitas visitas registradas deste IP; tente em um minuto');
+taskRouter.post('/vitrines/visita', visitaVitrineLimiter, threatDetection_1.monitorThreats, (0, validation_1.validateBody)(validation_1.vitrineVisitaBody), vitrineVisita_controllers_1.registrarVisitaVitrine);
+taskRouter.get('/admin/vitrines/visitas', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, vitrineVisita_controllers_1.getResumoVisitasVitrine);
+// A dona (ou quem gere o grupo) vê a própria linha de visitas na vitrine.
+taskRouter.get('/auth/vitrines/:tipo/:slug/visitas', ...A, vitrineVisita_controllers_1.getVisitasDaMinhaVitrine);
+// Ao tocar na linha: série por dia e por origem na janela escolhida (gráfico + tabelas).
+taskRouter.get('/auth/vitrines/:tipo/:slug/visitas/serie', ...A, vitrineVisita_controllers_1.getSerieVisitasDaMinhaVitrine);
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, usuarios_controllers_1.setMeuPerfilPublico);
 // Prévia de link (Open Graph) para robôs do WhatsApp/Telegram/Facebook. O

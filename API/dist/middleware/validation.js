@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.googleLoginSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
+exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.googleLoginSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.vitrineVisitaBody = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
 const joi_1 = __importDefault(require("joi"));
 const validator_1 = __importDefault(require("validator"));
 const getClientIP_1 = require("../utils/getClientIP");
@@ -344,6 +344,19 @@ exports.postIdSchema = joi_1.default.object({
         'string.guid': 'ID do post deve ser um UUID válido',
         'any.required': 'ID do post é obrigatório'
     })
+});
+// POST /vitrines/visita — origem da visita a uma vitrine pública. Tudo que
+// o app manda é opcional menos tipo e slug; o servidor classifica.
+exports.vitrineVisitaBody = joi_1.default.object({
+    vitrine_tipo: joi_1.default.string().valid('usuario', 'grupo').required(),
+    vitrine_slug: joi_1.default.string().trim().min(1).max(100).required(),
+    produto_id: joi_1.default.string().uuid().allow('', null).optional(),
+    referrer: joi_1.default.string().allow('', null).max(2000).optional(),
+    host: joi_1.default.string().allow('', null).max(255).optional(),
+    utm_source: joi_1.default.string().trim().allow('', null).max(100).optional(),
+    utm_medium: joi_1.default.string().trim().allow('', null).max(100).optional(),
+    utm_campaign: joi_1.default.string().trim().allow('', null).max(100).optional(),
+    visitante_logado: joi_1.default.boolean().optional(),
 });
 exports.usernameSlugSchema = joi_1.default.object({
     username_slug: joi_1.default.string()

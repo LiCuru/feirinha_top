@@ -35,6 +35,16 @@ declare module 'vue-router' {
 // destination after authenticating.
 const HOME: RouteLocationRaw = { name: 'mercado', query: { aba: 'produtos' } }
 
+/**
+ * Destino pós-login seguro: só caminho interno absoluto. Um `?redirect=`
+ * forjado não pode mandar a pessoa para fora do app. Login.vue, a guarda de
+ * /login e a tela de Termos usam a mesma regra, então o destino sobrevive aos
+ * três caminhos que antes o descartavam.
+ */
+export function redirectSeguro(v: unknown): string | null {
+  return typeof v === 'string' && v.startsWith('/') && !v.startsWith('//') ? v : null
+}
+
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: HOME },
   { path: '/login',           name: 'login',           component: () => import('./views/Login.vue'),            meta: { requiresGuest: true } },
@@ -72,7 +82,9 @@ const routes: RouteRecordRaw[] = [
   // Share target (PWA): o app do banco compartilha o comprovante para cá —
   // ver public/manifest.webmanifest (share_target) e public/sw.js.
   { path: '/comprovante-compartilhado', name: 'comprovante-compartilhado', component: () => import('./views/ComprovanteCompartilhado.vue'), meta: { requiresAuth: true } },
-  { path: '/produto/:id',       name: 'produto',           component: () => import('./views/ProdutoDetalhe.vue'),   meta: { requiresAuth: true } },
+  // Pública: deslogado, mostra o card com "Entrar para comprar" (o link
+  // compartilhado de um anúncio cai aqui); logado, o card completo.
+  { path: '/produto/:id',       name: 'produto',           component: () => import('./views/ProdutoDetalhe.vue') },
   { path: '/o-que-plantar',     name: 'o-que-plantar',     component: () => import('./views/OQuePlantar.vue'),      meta: { requiresAuth: true } },
   { path: '/risco-zarc-especie', name: 'risco-zarc-especie', component: () => import('./views/RiscoZarcEspecie.vue'), meta: { requiresAuth: true } },
   // Públicas: proveniência linkada em anúncios (visibility public). Deslogado,
@@ -176,9 +188,12 @@ router.beforeEach(async (to) => {
     } catch { /* rede indisponível — deixa a view lidar com o erro da API */ }
   }
   if (to.meta.requiresGuest && authStore.isAuthenticated) {
-    // Already signed in and asking for /login — same landing page as a fresh
-    // login rather than the profile.
-    return HOME
+    // Já logada e pedindo /login. Se veio com destino ("Entrar para comprar"
+    // numa vitrine quando a sessão já existia neste navegador — caso comum no
+    // navegador do Instagram, que guarda o cookie entre aberturas — ou quando
+    // a primeira checagem de sessão falhou por rede e a segunda passou), vai
+    // ao destino; senão, a mesma home de um login novo.
+    return redirectSeguro(to.query.redirect) ?? HOME
   }
 
   // Force the consent gate when authenticated user owes a sign-off.
@@ -188,6 +203,7 @@ router.beforeEach(async (to) => {
     authStore.consentStatus?.consentRequired &&
     to.name !== 'termos'
   ) {
-    return { name: 'termos' }
+    // Leva o destino junto: depois de aceitar, a tela de Termos volta a ele.
+    return { name: 'termos', query: { redirect: to.fullPath } }
   }
 })

@@ -19,7 +19,9 @@
     <div v-if="loc.temPin && !trocando" class="pin-ativo">
       <span class="pin-nota">produtos em</span>
       <span class="pin-cidade">📍 {{ loc.rotulo }}</span>
-      <n-button size="tiny" secondary round class="pin-trocar" @click="abrirTroca">trocar</n-button>
+      <!-- Mesmo desenho do "Usar minha localização" (small, preenchido), em
+           azul `info` — o azul de ação do app (Compartilhar). -->
+      <n-button size="small" type="info" ghost class="pin-trocar botao-invertido" @click="abrirTroca">trocar</n-button>
     </div>
 
     <n-alert v-else type="default" :show-icon="false" class="pin-convite">
@@ -35,7 +37,7 @@
         que realmente chegam até você.
       </p>
       <div class="convite-acoes">
-        <n-button size="small" type="primary" :loading="loc.detectando" @click="usarDevice">
+        <n-button size="small" type="info" ghost class="botao-invertido" :loading="loc.detectando" @click="usarDevice">
           Usar minha localização
         </n-button>
         <n-select
@@ -53,6 +55,25 @@
         />
       </div>
       <p v-if="erro" class="convite-erro">{{ erro }}</p>
+      <!-- Alternativas quando o aparelho não entrega a localização (navegador
+           embutido do Instagram/Facebook, permissão negada, sem sinal): a
+           cidade dos endereços salvos e a sugestão pela rede. São botões —
+           nada pina sozinho, a pessoa confirma. -->
+      <div v-if="alternativas.length" class="convite-alternativas">
+        <!-- Nome da cidade sugerida no mesmo azul `info` (botão secundário:
+             texto azul, fundo leve). -->
+        <n-button
+          v-for="a in alternativas"
+          :key="a.chave"
+          size="small"
+          type="info"
+          ghost
+          class="botao-invertido"
+          @click="escolherAlternativa(a)"
+        >
+          📍 {{ a.nome }}/{{ a.uf }} <span class="alt-nota">· {{ a.nota }}</span>
+        </n-button>
+      </div>
     </n-alert>
   </div>
 </template>
@@ -62,18 +83,30 @@ import { ref } from 'vue'
 import { NButton, NAlert, NSelect } from 'naive-ui'
 import { api } from '../utils/api'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
+import { useAuthStore } from '../stores/AuthStore'
 
 const emit = defineEmits<{ (e: 'mudou'): void }>()
 
 const loc = useLocalizacaoComprador()
+const authStore = useAuthStore()
+// Base de municípios: a mesma do ZARC, logado; deslogado, a versão pública
+// (/geo/municipios — sem login, com limitador por IP).
+const urlMunicipios = (q: string) =>
+  authStore.isAuthenticated
+    ? `/auth/zarc/municipios?q=${encodeURIComponent(q)}`
+    : `/geo/municipios?q=${encodeURIComponent(q)}`
 const trocando = ref(false)
 const erro = ref<string | null>(null)
 const buscando = ref(false)
 const sugestoes = ref<{ label: string; value: string }[]>([])
 
+interface Alternativa { chave: string; nome: string; uf: string; geocodigo: string | null; origem: 'endereco' | 'rede'; nota: string }
+const alternativas = ref<Alternativa[]>([])
+
 function abrirTroca() {
   trocando.value = true
   erro.value = null
+  alternativas.value = []
 }
 
 async function usarDevice() {
@@ -81,7 +114,59 @@ async function usarDevice() {
   if (!erro.value) {
     trocando.value = false
     emit('mudou')
+    return
   }
+  await carregarAlternativas()
+}
+
+/** Geocódigo IBGE de (cidade, UF) pela mesma busca do seletor; null se não casar. */
+async function geocodigoDe(nome: string, uf: string): Promise<string | null> {
+  try {
+    const r = await api.get(urlMunicipios(nome))
+    if (!r.ok) return null
+    const rows = (await r.json()) as { geocodigo: string; nome: string; uf: string }[]
+    const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+    return (Array.isArray(rows) ? rows : []).find((m) => norm(m.nome) === norm(nome) && m.uf.toUpperCase() === uf.toUpperCase())?.geocodigo ?? null
+  } catch { return null }
+}
+
+/**
+ * Depois de o aparelho falhar: cidades dos endereços salvos (zero
+ * dependência externa — funciona em qualquer navegador) e, se o servidor
+ * conseguir, a sugestão pela rede. Repetidas são unificadas.
+ */
+async function carregarAlternativas() {
+  const vistas = new Set<string>()
+  const lista: Alternativa[] = []
+  const add = (a: Alternativa) => {
+    const k = `${a.nome.toLowerCase()}|${a.uf.toUpperCase()}`
+    if (vistas.has(k)) return
+    vistas.add(k)
+    lista.push(a)
+  }
+  // Endereços salvos só existem com conta; deslogado, resta a sugestão pela rede.
+  const [enderecos, rede] = await Promise.all([
+    authStore.isAuthenticated
+      ? api.get('/auth/profile/enderecos').then(async (r) => (r.ok ? ((await r.json()) as { localidade: string | null; uf: string | null }[]) : [])).catch(() => [])
+      : Promise.resolve([] as { localidade: string | null; uf: string | null }[]),
+    loc.sugerirPorRede(),
+  ])
+  for (const e of Array.isArray(enderecos) ? enderecos : []) {
+    if (e?.localidade && e?.uf) add({ chave: `end-${e.localidade}-${e.uf}`, nome: e.localidade, uf: e.uf, geocodigo: null, origem: 'endereco', nota: 'do meu endereço' })
+  }
+  if (rede) add({ chave: 'rede', nome: rede.nome, uf: rede.uf, geocodigo: rede.geocodigo, origem: 'rede', nota: 'pela sua conexão' })
+  // Endereço salvo não traz o geocódigo IBGE: resolve pela base de municípios
+  // para o pin casar com a área do vendedor pelo código, não só pelo nome.
+  await Promise.all(lista.filter((a) => !a.geocodigo).map(async (a) => { a.geocodigo = await geocodigoDe(a.nome, a.uf) }))
+  alternativas.value = lista
+}
+
+function escolherAlternativa(a: Alternativa) {
+  loc.definirManual({ nome: a.nome, uf: a.uf.toUpperCase(), geocodigo: a.geocodigo }, a.origem)
+  trocando.value = false
+  erro.value = null
+  alternativas.value = []
+  emit('mudou')
 }
 
 // Mesma base de municípios (IBGE) que o vendedor usa para declarar as cidades
@@ -94,7 +179,7 @@ function buscar(q: string) {
   timer = setTimeout(async () => {
     buscando.value = true
     try {
-      const r = await api.get(`/auth/zarc/municipios?q=${encodeURIComponent(query)}`)
+      const r = await api.get(urlMunicipios(query))
       if (r.ok) {
         const rows = (await r.json()) as { geocodigo: string; nome: string; uf: string }[]
         sugestoes.value = (Array.isArray(rows) ? rows : []).map((m) => ({
@@ -115,6 +200,7 @@ function escolherManual(v: string | null) {
   loc.definirManual({ nome: m[1].trim(), uf: m[2].toUpperCase(), geocodigo: ibge || null })
   trocando.value = false
   erro.value = null
+  alternativas.value = []
   emit('mudou')
 }
 </script>
@@ -123,9 +209,12 @@ function escolherManual(v: string | null) {
 .local-pin {
   margin-bottom: 8px;
 }
+/* Tudo centralizado: o chip com pin e, no convite, título, texto, ações e
+   alternativas — o picker é o primeiro bloco da vitrine e lê como cabeçalho. */
 .pin-ativo {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   flex-wrap: wrap;
   font-size: 0.82rem;
@@ -141,23 +230,20 @@ function escolherManual(v: string | null) {
 .pin-nota {
   color: rgba(255, 255, 255, 0.6);
 }
-/* O "trocar" era um link de texto e passava despercebido ao lado da cidade.
-   Como chip contornado ele lê como ação sem competir com o nome do município. */
+/* Botões do picker no mesmo esquema do "Entrar para comprar": fundo preto
+   (o da página, forçado para não herdar o fundo do n-alert), letras e borda
+   no azul `info` (ghost), largura do próprio texto. */
+.botao-invertido {
+  width: max-content;
+  background-color: rgb(24, 24, 28);
+}
 .pin-trocar {
   margin-left: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background-color: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.82);
-}
-.pin-trocar:hover {
-  border-color: rgba(255, 255, 255, 0.42);
-  background-color: rgba(255, 255, 255, 0.16);
-  color: #fff;
 }
 .convite-topo {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
 }
 .convite-topo strong {
@@ -165,6 +251,7 @@ function escolherManual(v: string | null) {
 }
 .convite-texto {
   margin: 4px 0 8px;
+  text-align: center;
   font-size: 0.82rem;
   line-height: 1.35;
   color: rgba(255, 255, 255, 0.7);
@@ -172,6 +259,7 @@ function escolherManual(v: string | null) {
 .convite-acoes {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -181,9 +269,22 @@ function escolherManual(v: string | null) {
   flex: 1 1 200px;
   min-width: 180px;
 }
+.convite-alternativas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.alt-nota {
+  opacity: 0.65;
+  font-weight: 400;
+  margin-left: 4px;
+}
 /* Vermelho claro: o #d03050 do tema fica ilegível sobre o fundo escuro. */
 .convite-erro {
   margin: 8px 0 0;
+  text-align: center;
   font-size: 0.8rem;
   color: #ff9a9a;
 }

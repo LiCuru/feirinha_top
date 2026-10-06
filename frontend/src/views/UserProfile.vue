@@ -21,7 +21,10 @@
       <n-tabs value="produtos" type="line" justify-content="space-evenly" class="perfil-mercado-subtabs" @update:value="onMercadoSubtab">
         <n-tab-pane name="produtos">
           <template #tab>
-            <n-icon :size="20" title="Sementes & Produtos" style="vertical-align: middle;">
+            <!-- "produtos" já é a sub-aba ativa aqui, e o n-tabs não emite
+                 nada ao tocar na aba ativa — o logo não levava a lugar nenhum.
+                 O click direto manda à feirinha geral. -->
+            <n-icon :size="20" title="Sementes & Produtos" style="vertical-align: middle;" @click="onMercadoSubtab('produtos')">
               <!-- Icon version of /favicon.png — same brand mark Mercado's
                    "Produtos" sub-tab uses, so this teleported strip matches. -->
               <svg viewBox="0 0 24 24">
@@ -87,8 +90,8 @@
             opted public: on a private one the server returns just the
             listings-derived grupos, since membership is otherwise private and
             this endpoint takes no authentication.
-            Amber matches App.vue's grupo lens override, the app-wide colour for
-            "acting as a grupo".
+            Azul `info` (o mesmo do botão Compartilhar) quando o nome leva à
+            vitrine do grupo — é clicável, e a cor diz isso.
           -->
           <div v-if="grupos.length" class="seller-grupos">
             <a
@@ -96,6 +99,7 @@
               :key="g.id"
               class="seller-grupo"
               :class="{ 'is-link': !!g.username_slug }"
+              :style="g.username_slug ? estiloLink : undefined"
               @click="goToGrupo(g)"
             >{{ g.nome ?? 'Grupo' }}</a>
           </div>
@@ -153,6 +157,8 @@
            de identidade, à direita, antes do respiro para os produtos.
            Perfil privado não tem o que compartilhar. -->
       <div v-if="!perfilPrivado" class="seller-acoes">
+        <!-- Linha de visitas só para a dona, à esquerda do Compartilhar. -->
+        <VisitasVitrineLinha v-if="isOwner" tipo="usuario" :slug="slug" />
         <BotaoCompartilhar titulo="Compartilhar esta vitrine" @click="compartilhar" />
       </div>
     </div>
@@ -166,16 +172,20 @@
           v-for="p in produtos"
           :key="p.id"
           :produto="p"
+          :data-produto-id="p.id"
+          :login-redirect="redirectPosLogin(p.id)"
           :is-own="p.vendedor?.id === authStore.user?.id"
+          show-compartilhar
+          :compartilhar-pagina="!authStore.isAuthenticated"
           @ver-produto="abrirNoMercado"
           @ver-provenancia="onVerProvenancia"
           @conversar="conversar"
           @go-grupo="goToGrupo"
         >
-          <!-- Deslogado: o mesmo convite da vitrine da tela de entrada e da
-               vitrine do grupo — leva ao login e, depois dele, ao anúncio. -->
+          <!-- Deslogado: convite para entrar — depois do login a pessoa volta
+               a ESTA vitrine, rolada até o anúncio que tocou. -->
           <template v-if="!authStore.isAuthenticated" #footer>
-            <n-button size="small" type="primary" block class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id)">
+            <n-button size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar(p.id)">
               Entrar para comprar
             </n-button>
           </template>
@@ -213,7 +223,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
-import { useMessage } from 'naive-ui'
+import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import { useChatStore } from '../stores/ChatStore'
@@ -224,6 +234,9 @@ import NavVisitante from '../components/NavVisitante.vue'
 import API_BASE from '../environment/environment'
 import { formatarTelefone, linkWhatsapp, linkSocial } from '../utils/contatoFormat'
 import { compartilharLink } from '../utils/compartilhar'
+import { registrarVisitaVitrine } from '../utils/visitaVitrine'
+import VisitasVitrineLinha from '../components/VisitasVitrineLinha.vue'
+import { rolarAteProduto } from '../utils/rolarAteProduto'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
@@ -429,6 +442,9 @@ async function carregarPerfil() {
 }
 
 /** Public grupo storefront (/g/:slug). No slug → nothing to navigate to. */
+// Azul `info` do tema (o do botão Compartilhar) para o nome de grupo clicável.
+const themeVars = useThemeVars()
+const estiloLink = computed(() => ({ color: themeVars.value.infoColor }))
 function goToGrupo(g: GrupoRef | null) {
   if (!g?.username_slug) return
   // Carry the logged-out tab along so the grupo page nests under the same one.
@@ -437,12 +453,23 @@ function goToGrupo(g: GrupoRef | null) {
 
 async function init() {
   await carregarPerfil()
+  // Origem da visita (POSICIONAMENTO §11). A dona vendo a própria vitrine
+  // não é visita; perfil inexistente ou privado para quem não pode ver, idem.
+  if (perfil.value && podeVer.value && !isOwner.value) {
+    registrarVisitaVitrine({
+      tipo: 'usuario', slug: slug.value, logado: authStore.isAuthenticated,
+      produtoId: typeof route.query.produto === 'string' ? route.query.produto : null,
+      query: route.query as Record<string, unknown>,
+    })
+  }
   if (podeVer.value) await loadProdutos()
   else loading.value = false
+  void rolarAteProdutoDaQuery()
 }
 
+/** Título do card → página do anúncio (/produto/:id), que fica sob a aba Feirinha Top. */
 function abrirNoMercado(produtoId: string) {
-  router.push({ name: 'mercado', query: { produto: produtoId } })
+  router.push({ name: 'produto', params: { id: produtoId } })
 }
 
 // Logged-out nav: which tab the visitor came from (Usuários directory sets
@@ -458,9 +485,20 @@ function irConfiguracoes() {
 function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
   router.push(`/atividades/${payload.id}`)
 }
-/** Deslogado: entra pela aba Entrar e volta ao anúncio depois do login (mesmo caminho da tela de entrada). */
+/** Depois do login, de volta a esta vitrine com o anúncio tocado na tela (ver `rolarAteProdutoDaQuery`). */
+function redirectPosLogin(id: string): string {
+  return `/u/${encodeURIComponent(slug.value)}?produto=${encodeURIComponent(id)}`
+}
+/** Deslogado: entra pela aba Entrar e volta a esta vitrine, no anúncio, depois do login. */
 function entrarParaComprar(id: string) {
-  router.push({ name: 'login', query: { tab: 'entrar', redirect: `/produto/${id}` } })
+  router.push({ name: 'login', query: { tab: 'entrar', redirect: redirectPosLogin(id) } })
+}
+/** `?produto=<id>` (volta do login): rola até o card e limpa a query para o reload não rolar de novo. */
+async function rolarAteProdutoDaQuery() {
+  const produtoId = typeof route.query.produto === 'string' ? route.query.produto : null
+  if (!produtoId) return
+  await rolarAteProduto(produtoId)
+  router.replace({ query: { ...route.query, produto: undefined } })
 }
 
 // A non-owner profile is nested under Mercado's "Sementes & Produtos" sub-tab;
@@ -479,8 +517,14 @@ useBackButtonClose(showChat)
 
 <style scoped lang="sass">
 // Convite de compra na vitrine deslogada — mesmo respiro da tela de entrada.
+// Esquema invertido: fundo preto (o mesmo da página) e letras/borda no azul
+// `info` — o `ghost` do Naive dá texto e borda azuis sobre fundo transparente;
+// o preto é forçado aqui para não herdar o fundo translúcido do card.
 .cta-entrar
-  margin-top: 10px
+  display: flex
+  margin: 10px auto 0
+  width: max-content
+  background-color: rgb(24, 24, 28)
 
 $tablet: 640px
 
@@ -513,11 +557,18 @@ $tablet: 640px
 
 // Botão de compartilhar encostado à direita da faixa de identidade.
 // Linha do "Compartilhar": fim do bloco de identidade, encostada à direita.
+// Linha de visitas (só a dona) à esquerda, Compartilhar à direita.
 .seller-acoes
   display: flex
+  align-items: center
   justify-content: flex-end
+  gap: 10px
   padding: 0 4px
   margin-top: 8px
+  // O Compartilhar é sempre o último filho e fica preso à direita, com ou
+  // sem a linha de visitas antes dele (que, quando existe, fica à esquerda).
+  > :last-child
+    margin-left: auto
 
 // 50px entre a descrição/contatos e a prateleira de produtos.
 .seller-identidade
@@ -814,12 +865,12 @@ $tablet: 640px
   gap: 2px
   margin-top: 2px
 
-// Amber matches App.vue's grupo lens override (#e8a24a) and the grupo credit on
-// the produto card, so the association reads the same everywhere.
+// Clicável → azul `info` inline (estiloLink), o mesmo do Compartilhar e do
+// nome do grupo no produto card; sem vitrine fica neutro.
 .seller-grupo
   font-size: 0.78rem
   font-weight: 600
-  color: #e8a24a
+  color: rgba(255, 255, 255, 0.7)
 
   &.is-link
     cursor: pointer

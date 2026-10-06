@@ -93,7 +93,11 @@
             -->
             <n-tab-pane name="mercado">
               <template #tab>
-                <n-icon :size="20" title="Mercado" style="vertical-align: middle;">
+                <!-- Numa vitrine (/u/:slug, /g/:slug) ou na página do anúncio
+                     a aba Mercado já está ativa, e o n-tabs não emite nada ao
+                     tocar na aba ativa — o logo parecia morto. Este click leva
+                     à feirinha geral nesses casos (ver irParaFeirinhaGeral). -->
+                <n-icon :size="20" title="Mercado" style="vertical-align: middle;" @click="irParaFeirinhaGeral">
                   <!--
                     Icon version of /favicon.png (the app's thumbs-up-in-a-
                     circle brand mark): one evenodd path — circle subpath +
@@ -403,6 +407,18 @@ const visibleTabs = computed(() => {
   if (authStore.hasFinanceiroAccess) tabs.push('financeiro')
   return tabs
 })
+
+/**
+ * Toque no logo (aba Mercado) quando ela JÁ é a aba ativa mas a tela não é a
+ * feirinha geral: perfil de vendedor, vitrine de grupo, página do anúncio.
+ * O n-tabs só emite update:value ao trocar de aba, então sem isto o logo não
+ * fazia nada nessas telas. Já na feirinha não faz nada (o toque na aba ativa
+ * é inerte, como nas outras abas).
+ */
+function irParaFeirinhaGeral() {
+  if (activeTab.value !== 'mercado' || route.name === 'mercado') return
+  router.push({ name: 'mercado', query: { aba: 'produtos' } })
+}
 
 function handleTabChange(name: string) {
   // Lens: in grupo context the leftmost tab opens the GRUPO's settings

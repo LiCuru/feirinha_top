@@ -108,11 +108,11 @@ onMounted(carregar)
           <n-avatar v-if="u.avatar_url" round :size="80" :src="u.avatar_url" object-fit="cover" />
           <n-avatar v-else round :size="80">{{ initials(u) }}</n-avatar>
           <div class="usuario-info">
-            <div class="usuario-nome">{{ nomeUser(u) }}</div>
+            <div class="usuario-nome" :class="{ 'is-link': !!u.username_slug }">{{ nomeUser(u) }}</div>
             <div v-if="u.username_slug" class="usuario-slug">@{{ u.username_slug }}</div>
-            <!-- One grupo per line, amber like the profile header and the
-                 grupo credit on product cards. Tapping a grupo opens ITS
-                 storefront, not the person's — hence the stop. -->
+            <!-- One grupo per line, in the app-wide link blue when it opens
+                 the grupo's storefront. Tapping a grupo opens ITS storefront,
+                 not the person's — hence the stop. -->
             <div v-if="u.grupos?.length" class="usuario-grupos">
               <a
                 v-for="g in u.grupos"
@@ -176,6 +176,9 @@ onMounted(carregar)
   font-weight: 600
   font-size: 1.05rem
   color: rgba(255, 255, 255, 0.9)
+  // O card inteiro abre o perfil: o nome diz isso na cor de link.
+  &.is-link
+    color: var(--cor-link)
   overflow: hidden
   text-overflow: ellipsis
   white-space: nowrap
@@ -199,8 +202,9 @@ onMounted(carregar)
 .usuario-grupo
   font-size: 0.78rem
   font-weight: 600
-  color: #e8a24a
+  color: rgba(255, 255, 255, 0.7)
   &.is-link
+    color: var(--cor-link)
     cursor: pointer
     &:hover
       text-decoration: underline

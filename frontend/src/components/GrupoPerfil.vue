@@ -241,7 +241,7 @@ async function handleClearLogo() {
             <n-avatar v-if="m.avatar_url" round :size="80" :src="m.avatar_url" object-fit="cover" />
             <n-avatar v-else round :size="80">{{ initialsMembro(m) }}</n-avatar>
             <div class="membro-info">
-              <div class="membro-nome">
+              <div class="membro-nome" :class="{ 'is-link': !!m.username_slug }">
                 {{ nomeMembro(m) }}
                 <n-tag v-if="m.is_creator" type="success" size="small" style="margin-left: 6px;">Criador</n-tag>
               </div>
@@ -306,6 +306,9 @@ $desktop: 900px
   font-weight: 600
   font-size: 1.05rem
   color: rgba(255, 255, 255, 0.9)
+  // O card abre o perfil do membro: nome na cor de link quando há perfil.
+  &.is-link
+    color: var(--cor-link)
 
 .membro-slug
   font-size: 0.85rem

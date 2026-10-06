@@ -7,7 +7,7 @@
 // navigation emits (+ "Falar com vendedor", which opens the global ChatModal the
 // parent already owns).
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
-import { useMessage } from 'naive-ui'
+import { useMessage, useThemeVars } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import type { CarouselInst } from 'naive-ui'
 import { api } from '../utils/api'
@@ -15,6 +15,8 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 import { selectOnFocus } from '../utils/selectOnFocus'
 import { useCartStore } from '../stores/CartStore'
 import { useAuthStore } from '../stores/AuthStore'
+import BotaoCompartilhar from './BotaoCompartilhar.vue'
+import { compartilharLink } from '../utils/compartilhar'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
@@ -29,7 +31,7 @@ interface AtividadeRef {
   especie_nome?: string | null; imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
 }
 /** Public identity of the grupo a listing was published under. */
-interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
+interface GrupoRef { id: string; nome: string | null; username_slug: string | null; logo_url?: string | null }
 interface Produto {
   id: string; titulo: string | null; descricao: string | null;
   variantes?: ProdutoVariante[];
@@ -80,6 +82,25 @@ const props = withDefaults(defineProps<{
   showAvaliar?: boolean
   showReviews?: boolean
   showStepper?: boolean
+  // Botão azul "Compartilhar" (o mesmo das vitrines) no cabeçalho do card:
+  // manda o link da VITRINE do dono da venda (grupo, se o anúncio é do
+  // grupo; senão a pessoa) com `?produto=<id>` — quem abre cai na vitrine já
+  // rolada até este anúncio. Ligado só na feirinha; some quando o dono não
+  // tem endereço público (sem slug).
+  showCompartilhar?: boolean
+  // Compartilhar manda o link da PÁGINA do anúncio (/produto/:id) em vez do
+  // da vitrine com `?produto=`. É o que a área deslogada usa: a página do
+  // anúncio é pública e é a "casa" dele para quem ainda não tem conta.
+  compartilharPagina?: boolean
+  // Para onde o login manda quem tocou no carrinho deslogado. As vitrines
+  // (pessoa/grupo) passam a própria URL com `?produto=<id>` para a pessoa
+  // voltar à vitrine, já logada, com o anúncio na tela. Sem isso: a página
+  // do anúncio.
+  loginRedirect?: string
+  // Vitrine de grupo em que o card está (slug, GrupoPublico). Quando o grupo
+  // do card é o dono da própria página, o nome dele fica BRANCO em vez do
+  // azul de link — tocar nele só levaria à mesma tela.
+  grupoDaPagina?: string | null
   // Linha "N disponíveis / esgotado" logo abaixo do preço. Ligada por padrão
   // (feirinha, vitrines públicas, detalhe); desligada onde o card já traz o
   // estoque de outro jeito (Nossos anúncios, fila de aprovação).
@@ -101,9 +122,12 @@ const props = withDefaults(defineProps<{
   showAvaliar: true,
   showReviews: true,
   showStepper: true,
+  showCompartilhar: false,
   showEstoque: true,
   clickable: true,
   initialSlide: 0,
+  grupoDaPagina: null,
+  compartilharPagina: false,
 })
 
 const emit = defineEmits<{
@@ -118,6 +142,28 @@ const emit = defineEmits<{
 
 const cartStore = useCartStore()
 const authStore = useAuthStore()
+
+// Link da vitrine do dono da venda com o anúncio marcado. Grupo antes da
+// pessoa: quando o anúncio foi publicado em nome do grupo, a vitrine do grupo
+// é a "casa" dele (e é o que as duas vitrines já entendem em `?produto=`).
+const linkCompartilhar = computed<string | null>(() => {
+  if (props.compartilharPagina) return `${window.location.origin}/produto/${encodeURIComponent(props.produto.id)}`
+  const g = props.produto.grupo_vendedor?.username_slug
+  const u = props.produto.vendedor?.username_slug
+  const base = g ? `/g/${encodeURIComponent(g)}` : u ? `/u/${encodeURIComponent(u)}` : null
+  if (!base) return null
+  return `${window.location.origin}${base}?produto=${encodeURIComponent(props.produto.id)}`
+})
+
+async function compartilharProduto() {
+  const url = linkCompartilhar.value
+  if (!url) return
+  const quem = props.produto.grupo_vendedor?.nome ?? nomeUser(props.produto.vendedor ?? null)
+  const titulo = props.produto.titulo ?? 'Anúncio'
+  const r = await compartilharLink({ titulo, texto: `${titulo}, de ${quem} na Feirinha Top:`, url })
+  if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
+  else if (r === 'falhou') message.info(url, { duration: 10000 })
+}
 const message = useMessage()
 const router = useRouter()
 
@@ -126,7 +172,7 @@ const router = useRouter()
 // login, com o anúncio lembrado para depois da autenticação.
 function entrarParaComprar() {
   message.info('Entre ou cadastre-se para concluir a compra.')
-  router.push({ name: 'login', query: { tab: 'entrar', redirect: `/produto/${props.produto.id}` } })
+  router.push({ name: 'login', query: { tab: 'entrar', redirect: props.loginRedirect ?? `/produto/${props.produto.id}` } })
 }
 
 // Cart steppers accept both the +/- buttons and direct typing; `inputmode:
@@ -280,6 +326,23 @@ function toqueFim(e: PointerEvent, acao: () => void) {
 }
 
 // ── Cart stepper ────────────────────────────────────────────────────────────
+// Sinais + e − em texto, negrito e no MESMO azul do botão Compartilhar: a cor
+// `info` do tema do Naive (a que pinta o n-button type="info" quaternary), lida
+// do tema em vez de fixada em hex para seguir qualquer ajuste de tema. Inline
+// porque o picker de opções é teleportado para o body, fora do CSS escopado.
+const themeVars = useThemeVars()
+const estiloSinal = computed(() => ({ color: themeVars.value.infoColor }))
+// Mesmo azul para o que é clicável no card e não é botão (nome do grupo).
+// Na própria vitrine do grupo o nome é o título da página repetido: fica
+// branco, sem cara de link.
+const estiloLink = estiloSinal
+// O mesmo branco do título do perfil (.seller-nome / .ph-nome: 82%).
+const BRANCO = { color: 'rgba(255, 255, 255, 0.82)' }
+const estiloNomeGrupo = computed(() => {
+  const slug = props.produto.grupo_vendedor?.username_slug
+  if (!slug) return undefined
+  return slug === props.grupoDaPagina ? BRANCO : estiloLink.value
+})
 // The cart is keyed by VARIANT, so every add has to name one. Single-variant
 // listings pick it implicitly; multi-variant ones ask, via the modal below.
 async function setQuantidadeVariante(variante: ProdutoVariante, v: number | null) {
@@ -500,15 +563,16 @@ async function confirmarAvaliacao() {
         <span class="produto-seller-nome">{{ nomeUser(produto.vendedor) }}</span>
         <!--
           Grupo credit — the listing was published under a grupo's name, so say
-          so beneath the human who listed it. Amber is the lens colour used
-          app-wide for "acting as a grupo" (App.vue's theme override), so the
-          association reads the same here as it does inside the app. `.stop`
-          because the whole seller header is itself a link to the seller.
+          so beneath the human who listed it. `.stop` because the whole seller
+          header is itself a link to the seller.
         -->
+        <!-- Nome do grupo em azul `info` (o mesmo do Compartilhar) quando é
+             clicável e leva à vitrine do grupo; sem vitrine, fica neutro. -->
         <a
           v-if="produto.grupo_vendedor"
           class="produto-grupo-nome"
           :class="{ 'is-link': !!produto.grupo_vendedor.username_slug }"
+          :style="estiloNomeGrupo"
           @click.stop="emit('go-grupo', produto.grupo_vendedor ?? null)"
         >{{ produto.grupo_vendedor.nome ?? 'Grupo' }}</a>
         <!-- "Vendido por {nome} · {documento} · {município}": quem responde
@@ -565,37 +629,36 @@ async function confirmarAvaliacao() {
     </div>
 
     <div class="produto-info">
-      <div class="produto-titulo-row">
-        <div class="produto-titulo" :class="{ clickable }" @click="onVerProduto">
-          {{ produto.titulo ?? 'Produto' }}
+      <!-- Linha de ações acima do título: "Falar com vendedor" à esquerda,
+           "Compartilhar" (e a ação extra da página de detalhe) à direita. -->
+      <div v-if="podeFalar || (showCompartilhar && linkCompartilhar) || $slots['title-action']" class="produto-acoes-row">
+        <!-- Mesma cor e peso do Compartilhar ao lado (azul quaternário): as
+             duas são ações do anúncio; a principal do card é o carrinho. -->
+        <n-button
+          v-if="podeFalar"
+          size="small"
+          type="info"
+          quaternary
+          class="falar-vendedor"
+          @click.stop="emit('conversar', produto)"
+        >
+          <template #icon>
+            <!-- Mesmo balão do ChatIcon no menu de cima e dos botões
+                 "Conversar com…" dos pedidos — um só símbolo para conversa. -->
+            <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
+          </template>
+          Falar com vendedor
+        </n-button>
+        <div class="produto-acoes-direita">
+          <div v-if="showCompartilhar && linkCompartilhar" class="produto-compartilhar">
+            <BotaoCompartilhar titulo="Compartilhar este anúncio" @click="compartilharProduto" />
+          </div>
+          <!-- Optional action beside the title (e.g. the detail page's share button). -->
+          <slot name="title-action" />
         </div>
-        <!-- Optional action beside the title (e.g. the detail page's share button). -->
-        <slot name="title-action" />
-      </div>
-
-      <div class="produto-preco">
-        <template v-if="variantesCount > 1">
-          <span class="produto-preco-desde">desde</span>
-          {{ formatBRL(produto.preco_min) }}<span class="produto-unidade"> / {{ unidadeLabelMin }} · {{ variantesCount }} opções</span>
-        </template>
-        <template v-else>
-          {{ formatBRL(produto.preco) }}<span class="produto-unidade"> / {{ unidadeLabel }}</span>
-        </template>
       </div>
       <!--
-        Quanto ainda tem. O stepper já limitava pelo estoque, mas em silêncio:
-        o comprador só descobria o teto quando o "+" parava de responder.
-        Com várias opções o número é a soma; o detalhe por opção fica no
-        seletor de variantes.
-      -->
-      <div v-if="showEstoque" class="produto-estoque" :class="{ 'produto-estoque-esgotado': produto.quantidade_disponivel < 1 }" data-test="produto-estoque">
-        <template v-if="produto.quantidade_disponivel < 1">esgotado</template>
-        <template v-else-if="variantesCount > 1">{{ produto.quantidade_disponivel }} disponíveis no total</template>
-        <template v-else>{{ produto.quantidade_disponivel }} {{ produto.quantidade_disponivel === 1 ? 'disponível' : 'disponíveis' }}</template>
-      </div>
-
-      <!--
-        Como o produto chega ao comprador. Correios só aparece quando o
+        Acima do título: como o produto chega ao comprador. Correios só aparece quando o
         PRODUTO é enviável (não perecível) E o dono da venda (grupo num
         anúncio grupo-branded, senão o vendedor) fez o opt-in envio_correios;
         entrega local só quando o dono a oferece — vem do backend em
@@ -608,8 +671,7 @@ async function confirmarAvaliacao() {
         sem pin ele marca entrega_local_confirmada = false e o selo avisa que
         depende do endereço, em vez de prometer.
       -->
-      <div class="produto-entrega" :class="entregaCorreios ? 'entrega-correios' : 'entrega-local'">
-        <span class="produto-entrega-icone" aria-hidden="true">{{ entregaCorreios ? '📦' : (entregaLocal ? '🛵' : '🏠') }}</span>
+      <div class="produto-entrega">
         <span>
           {{ entregaLabel }}
           <span v-if="entregaAConfirmar" class="produto-entrega-nota">· a confirmar pela sua cidade</span>
@@ -617,18 +679,37 @@ async function confirmarAvaliacao() {
           <span v-if="produto.perecivel === true" class="produto-entrega-nota">· perecível</span>
         </span>
       </div>
+      <div class="produto-titulo-row">
+        <div class="produto-titulo" :class="{ clickable }" @click="onVerProduto">
+          {{ produto.titulo ?? 'Produto' }}
+        </div>
+      </div>
+
+      <!-- Preço à esquerda e quanto ainda tem à direita, na mesma linha. -->
+      <div class="produto-preco-row">
+        <div class="produto-preco">
+          <template v-if="variantesCount > 1">
+            <span class="produto-preco-desde">desde</span>
+            {{ formatBRL(produto.preco_min) }}<span class="produto-unidade"> / {{ unidadeLabelMin }} · {{ variantesCount }} opções</span>
+          </template>
+          <template v-else>
+            {{ formatBRL(produto.preco) }}<span class="produto-unidade"> / {{ unidadeLabel }}</span>
+          </template>
+        </div>
+        <!--
+          Quanto ainda tem. O stepper já limitava pelo estoque, mas em silêncio:
+          o comprador só descobria o teto quando o "+" parava de responder.
+          Com várias opções o número é a soma; o detalhe por opção fica no
+          seletor de variantes.
+        -->
+        <div v-if="showEstoque" class="produto-estoque" :class="{ 'produto-estoque-esgotado': produto.quantidade_disponivel < 1 }" data-test="produto-estoque">
+          <template v-if="produto.quantidade_disponivel < 1">esgotado</template>
+          <template v-else-if="variantesCount > 1">{{ produto.quantidade_disponivel }} disponíveis no total</template>
+          <template v-else>{{ produto.quantidade_disponivel }} {{ produto.quantidade_disponivel === 1 ? 'disponível' : 'disponíveis' }}</template>
+        </div>
+      </div>
 
       <p v-if="produto.descricao" class="produto-descricao">{{ produto.descricao }}</p>
-
-      <n-button
-        v-if="podeFalar"
-        size="tiny"
-        tertiary
-        class="falar-vendedor"
-        @click.stop="emit('conversar', produto)"
-      >
-        💬 Falar com vendedor
-      </n-button>
 
       <!-- Rating summary + reviews toggle. -->
       <div v-if="showReviews" class="produto-rating-row">
@@ -636,9 +717,11 @@ async function confirmarAvaliacao() {
           ★ {{ produto.avaliacao_media?.toFixed(1) }} ({{ produto.avaliacao_count }})
         </span>
         <span v-else class="produto-nota muted">Sem avaliações</span>
+        <!-- Mesmo azul `info` do Compartilhar: um botão de texto type="info"
+             pinta exatamente com a mesma variável do tema. -->
         <n-button
           v-if="produto.avaliacao_count > 0"
-          text size="tiny"
+          text size="tiny" type="info"
           class="ver-avaliacoes"
           @click="toggleReviews"
         >
@@ -701,7 +784,10 @@ async function confirmarAvaliacao() {
             readonly
             size="small"
             style="width: 130px;"
-          />
+          >
+            <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
+            <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
+          </n-input-number>
           <!--
             Transparent hit target over the whole control. Covering it outright
             beats relying on clicks bubbling out of n-input-number's internals:
@@ -730,7 +816,10 @@ async function confirmarAvaliacao() {
           style="width: 130px;"
           @focus="selectOnFocus"
           @update:value="onStepperChange"
-        />
+        >
+          <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
+          <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
+        </n-input-number>
       </div>
 
       <!-- Extra content below the card body (e.g. the detail page's buy flow). -->
@@ -774,7 +863,10 @@ async function confirmarAvaliacao() {
             style="width: 130px;"
             @focus="selectOnFocus"
             @update:value="(n: number | null) => setQuantidadeVariante(v, n)"
-          />
+          >
+            <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
+            <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
+          </n-input-number>
         </div>
       </div>
       <template #footer>
@@ -913,6 +1005,22 @@ async function confirmarAvaliacao() {
   flex-direction: column
   min-width: 0    // let both lines ellipsis instead of stretching the row
 
+// Linha de ações acima do título: Falar à esquerda, Compartilhar à direita.
+.produto-acoes-row
+  display: flex
+  align-items: center
+  justify-content: space-between
+  gap: 8px
+  margin-bottom: 2px
+
+.produto-acoes-direita
+  display: flex
+  align-items: center
+  gap: 4px
+  margin-left: auto
+
+// Branco, como o título: o cabeçalho inteiro é o alvo do toque e o avatar já
+// diz que é uma pessoa — o azul fica para o nome do grupo logo abaixo.
 .produto-seller-nome
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.82)
@@ -921,11 +1029,12 @@ async function confirmarAvaliacao() {
   overflow: hidden
   text-overflow: ellipsis
 
-// Grupo credit under the seller. Amber matches App.vue's grupo lens override
-// (#e8a24a), so "this belongs to a grupo" is the same colour everywhere.
+// Grupo credit under the seller. Clicável → azul `info` (inline, via
+// estiloLink: o mesmo tom do botão Compartilhar, lido do tema); sem vitrine
+// para abrir fica neutro, para não parecer link.
 .produto-grupo-nome
   font-size: 0.78rem
-  color: #e8a24a
+  color: rgba(255, 255, 255, 0.7)
   font-weight: 600
   white-space: nowrap
   overflow: hidden
@@ -1019,18 +1128,56 @@ async function confirmarAvaliacao() {
   &:hover
     color: rgba(255, 255, 255, 1)
 
+// Preço e estoque na mesma linha: preço à esquerda (pode quebrar se a
+// unidade for comprida), estoque encostado à direita, sem quebrar.
+.produto-preco-row
+  display: flex
+  align-items: baseline
+  justify-content: space-between
+  gap: 10px
+  margin-top: 2px
+
 .produto-preco
   color: #36ad6a
   font-weight: 700
-  margin-top: 2px
+  min-width: 0
 
 .produto-estoque
   font-size: 0.78rem
   color: rgba(255, 255, 255, 0.6)
-  margin-top: 1px
+  margin-left: auto
+  text-align: right
+  white-space: nowrap
+  flex-shrink: 0
 
 .produto-estoque-esgotado
   color: #f0a020
+
+// Sinais + e − dos steppers (card e picker de opções): texto em negrito em
+// vez dos ícones SVG finos. A cor (azul `info`, igual ao Compartilhar) vem
+// inline de `estiloSinal`.
+// Cada sinal dentro de um círculo da própria cor (borda em currentColor, que é
+// o azul inline de estiloSinal), centrado; o botão do Naive continua sendo o
+// alvo do toque, o círculo é só o desenho.
+.stepper-sinal
+  display: inline-flex
+  align-items: center
+  justify-content: center
+  width: 20px
+  height: 20px
+  border-radius: 50%
+  border: 1.5px solid currentColor
+  box-sizing: border-box
+  font-weight: 700
+  font-size: 1rem
+  line-height: 1
+
+// No limite (quantidade 0 → "−" não faz nada; estoque cheio → "+" idem) o
+// Naive desabilita só aquele botão e o apaga por opacidade, e o "−" ficava
+// quase sempre mais fraco que o "+". Os dois ficam no mesmo tom; o
+// esmaecimento vale só quando o stepper inteiro está desabilitado (esgotado).
+:deep(.n-input-number .n-input:not(.n-input--disabled) .n-button--disabled)
+  opacity: 1
 
 // Multi-variant stepper: the real control underneath, with a transparent hit
 // target on top so any tap routes to the picker.
@@ -1113,34 +1260,25 @@ async function confirmarAvaliacao() {
   text-transform: uppercase
   letter-spacing: 0.5px
 
-// Selo de entrega — verde para "vai pelos Correios", âmbar para perecível
-// (só entrega local). Discreto: uma linha, mesma escala da descrição.
+// Selo de entrega — sempre o mesmo verde, seja Correios, entrega ou retirada
+// (o tipo está no texto; a cor só diz "é o selo de entrega"). Discreto: uma
+// linha, mesma escala da descrição. Fica logo acima do título, na própria
+// linha (inline-flex + o título em bloco).
 .produto-entrega
   display: inline-flex
   align-items: center
   gap: 5px
-  margin: 6px 0 2px
+  margin: 2px 0 4px
   padding: 2px 8px
   border-radius: 999px
   font-size: 0.74rem
   line-height: 1.5
-  border: 1px solid transparent
-
-.produto-entrega-icone
-  font-size: 0.82rem
+  color: #63e2b7
+  background: rgba(99, 226, 183, 0.10)
+  border: 1px solid rgba(99, 226, 183, 0.28)
 
 .produto-entrega-nota
   opacity: 0.75
-
-.entrega-correios
-  color: #63e2b7
-  background: rgba(99, 226, 183, 0.10)
-  border-color: rgba(99, 226, 183, 0.28)
-
-.entrega-local
-  color: #f2c97d
-  background: rgba(242, 201, 125, 0.10)
-  border-color: rgba(242, 201, 125, 0.28)
 
 .produto-descricao
   font-size: 0.82rem
@@ -1153,7 +1291,7 @@ async function confirmarAvaliacao() {
   overflow: hidden
 
 .falar-vendedor
-  margin: 2px 0 6px
+  margin: 0
 
 .produto-nota
   font-size: 0.78rem

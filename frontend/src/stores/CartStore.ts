@@ -22,7 +22,7 @@ export interface CartProduto {
     vendedor: { id: string; username_slug: string | null; nome: string | null; avatar_url?: string | null } | null
     // Grupo dono do anúncio (grupo-branded) — o checkout agrupa por ele:
     // itens de produtores diferentes do mesmo grupo fecham num Pix só.
-    grupo_vendedor?: { id: string; username_slug: string | null; nome: string | null } | null
+    grupo_vendedor?: { id: string; username_slug: string | null; nome: string | null; logo_url?: string | null } | null
     // Perecível (CDC art. 49): sem janela de arrependimento. Marcado no checkout.
     perecivel?: boolean | null
     // Perfil fiscal do dono da venda — compra em nome de grupo recusa informal.
@@ -50,6 +50,12 @@ export const useCartStore = defineStore('cart', () => {
     const hydrated = ref(false)
     const syncing = ref(false)
 
+    // Variantes que já viraram pedido nesta sessão (checkout do carrinho). O
+    // "Finalizar com PIX" recusa gerar um segundo Pix para elas enquanto a
+    // pessoa não as recolocar de propósito no carrinho (setQuantity limpa a
+    // marca) — barreira contra pagamento em duplicidade por linha velha.
+    const compradasNestaSessao = ref<Set<string>>(new Set())
+
     const cartCount = computed(() => items.value.reduce((s, i) => s + i.quantidade, 0))
     const cartTotal = computed(() => items.value.reduce(
         (s, i) => s + (i.variante.preco ?? 0) * i.quantidade, 0,
@@ -75,6 +81,31 @@ export const useCartStore = defineStore('cart', () => {
         items.value = []
         hydrated.value = false
         showModal.value = false
+        compradasNestaSessao.value = new Set()
+    }
+
+    /**
+     * Pedido fechado a partir destas variantes: somem do carrinho na hora
+     * (sem esperar rede — o servidor já as apagou na transação do checkout)
+     * e ficam marcadas como compradas. Em seguida sincroniza com o servidor
+     * e, se alguma linha teimar em voltar (API antiga, corrida), apaga uma a
+     * uma — em série, para a resposta de uma não sobrescrever a da outra.
+     */
+    async function concluirCheckout(tipoIds: string[]): Promise<void> {
+        const ids = new Set(tipoIds.filter(Boolean))
+        if (ids.size === 0) return
+        items.value = items.value.filter((i) => !ids.has(i.variante.id))
+        for (const id of ids) compradasNestaSessao.value.add(id)
+        compradasNestaSessao.value = new Set(compradasNestaSessao.value)
+        await hydrate(true)
+        for (const id of ids) {
+            if (items.value.some((i) => i.variante.id === id)) await removeByVariantId(id)
+        }
+    }
+
+    /** A variante já virou pedido nesta sessão e não foi recolocada no carrinho de propósito. */
+    function foiCompradaNestaSessao(tipoId: string): boolean {
+        return compradasNestaSessao.value.has(tipoId)
     }
 
     /**
@@ -85,6 +116,11 @@ export const useCartStore = defineStore('cart', () => {
     async function setQuantity(_produto: CartProduto, variante: CartVariante, v: number | null): Promise<{ ok: boolean; error?: string }> {
         const desired = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0
         const clamped = Math.max(0, Math.min(desired, variante.disponivel))
+        // Recolocar de propósito uma variante já comprada é uma compra nova.
+        if (clamped > 0 && compradasNestaSessao.value.has(variante.id)) {
+            compradasNestaSessao.value.delete(variante.id)
+            compradasNestaSessao.value = new Set(compradasNestaSessao.value)
+        }
         syncing.value = true
         try {
             if (clamped === 0) {
@@ -151,5 +187,6 @@ export const useCartStore = defineStore('cart', () => {
         items, showModal, hydrated, syncing,
         cartCount, cartTotal,
         quantityOf, hydrate, reset, setQuantity, removeAt, removeByVariantId, clear,
+        concluirCheckout, foiCompradaNestaSessao,
     }
 })

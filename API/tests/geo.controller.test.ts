@@ -7,7 +7,11 @@ import express, { Express } from 'express';
 import {
   listClimas, classifyClima, getClimaByCode,
   createLocalizacao, getLocalizacao, getPrevisaoTempo,
+  getMunicipioSugerido,
+  getMunicipioSugeridoPublico, getMunicipioPorCoordenadaPublico, searchMunicipiosPublico,
 } from '../src/controllers/geo.controllers';
+import { ZarcService } from '../src/services/geo/zarcService';
+import { IpLocalidadeService } from '../src/services/security/ipLocalidadeService';
 import { ClimaService } from '../src/services/geo/climaService';
 import { ObservacaoLocalizacaoService } from '../src/services/geo/observacaoLocalizacaoService';
 import { ClimaPrevisaoService } from '../src/services/geo/climaPrevisaoService';
@@ -16,10 +20,14 @@ import { NotFoundError, ValidationError } from '../src/middleware/errorHandler';
 jest.mock('../src/services/geo/climaService');
 jest.mock('../src/services/geo/observacaoLocalizacaoService');
 jest.mock('../src/services/geo/climaPrevisaoService');
+jest.mock('../src/services/geo/zarcService');
+jest.mock('../src/services/security/ipLocalidadeService');
 
 const climaSvc = ClimaService as jest.Mocked<typeof ClimaService>;
 const localizacaoSvc = ObservacaoLocalizacaoService as jest.Mocked<typeof ObservacaoLocalizacaoService>;
 const previsaoSvc = ClimaPrevisaoService as jest.Mocked<typeof ClimaPrevisaoService>;
+const zarcSvc = ZarcService as jest.Mocked<typeof ZarcService>;
+const ipSvc = IpLocalidadeService as jest.Mocked<typeof IpLocalidadeService>;
 
 describe('Geo Controllers', () => {
   let app: Express;
@@ -36,11 +44,124 @@ describe('Geo Controllers', () => {
       next();
     });
     app.get('/auth/clima', listClimas);
+    // Versões públicas (feirinha deslogada) — sem o stub de auth fazer diferença.
+    app.get('/geo/municipio/sugerido', getMunicipioSugeridoPublico);
+    app.get('/geo/municipio', getMunicipioPorCoordenadaPublico);
+    app.get('/geo/municipios', searchMunicipiosPublico);
     app.get('/auth/clima/classificar', classifyClima);
     app.get('/auth/clima/codigo/:koppenCode', getClimaByCode);
     app.post('/auth/localizacoes', createLocalizacao);
     app.get('/auth/localizacoes/:localizacaoId', getLocalizacao);
     app.get('/auth/previsao-tempo', getPrevisaoTempo);
+    app.get('/auth/geo/municipio/sugerido', getMunicipioSugerido);
+  });
+
+  // ── GET /auth/geo/municipio/sugerido ──────────────────────────────────────
+  describe('GET /auth/geo/municipio/sugerido', () => {
+    const londrina = { geocodigo: '4113700', nome: 'Londrina', uf: 'PR' };
+
+    it('401 without auth', async () => {
+      const res = await request(app).get('/auth/geo/municipio/sugerido').set('x-no-auth', '1');
+      expect(res.status).toBe(401);
+    });
+
+    it('uses the Cloudflare location headers first (BR only)', async () => {
+      zarcSvc.municipioPorNomeUf.mockResolvedValue(londrina as any);
+      const res = await request(app).get('/auth/geo/municipio/sugerido')
+        .set('cf-ipcountry', 'BR').set('cf-ipcity', 'Londrina').set('cf-region-code', 'PR');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ ...londrina, fonte: 'rede' });
+      expect(zarcSvc.municipioPorNomeUf).toHaveBeenCalledWith('Londrina', 'PR');
+      expect(ipSvc.cidadeDoIP).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the IP lookup when the headers are missing', async () => {
+      ipSvc.cidadeDoIP.mockResolvedValue({ cidade: 'Cambé', uf: 'PR' });
+      zarcSvc.municipioPorNomeUf.mockResolvedValue({ geocodigo: '4103701', nome: 'Cambé', uf: 'PR' } as any);
+      const res = await request(app).get('/auth/geo/municipio/sugerido');
+      expect(res.status).toBe(200);
+      expect(res.body.nome).toBe('Cambé');
+      expect(zarcSvc.municipioPorNomeUf).toHaveBeenCalledWith('Cambé', 'PR');
+    });
+
+    it('ignores foreign Cloudflare headers and 404s when nothing resolves', async () => {
+      ipSvc.cidadeDoIP.mockResolvedValue(null);
+      const res = await request(app).get('/auth/geo/municipio/sugerido')
+        .set('cf-ipcountry', 'AR').set('cf-ipcity', 'Buenos Aires').set('cf-region-code', 'C');
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('MUNICIPIO_NAO_SUGERIDO');
+      expect(zarcSvc.municipioPorNomeUf).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Versões públicas (feirinha deslogada) ─────────────────────────────────
+  describe('GET /geo/municipio/sugerido (público)', () => {
+    const londrina = { geocodigo: '4113700', nome: 'Londrina', uf: 'PR' };
+
+    it('funciona sem login, pelos cabeçalhos da Cloudflare', async () => {
+      zarcSvc.municipioPorNomeUf.mockResolvedValue(londrina as any);
+      const res = await request(app).get('/geo/municipio/sugerido').set('x-no-auth', '1')
+        .set('cf-ipcountry', 'BR').set('cf-ipcity', 'Londrina').set('cf-region-code', 'PR');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ ...londrina, fonte: 'rede' });
+      expect(ipSvc.cidadeDoIP).not.toHaveBeenCalled();
+    });
+
+    it('sem os cabeçalhos responde 404 e NUNCA consulta o IP em terceiro', async () => {
+      const res = await request(app).get('/geo/municipio/sugerido').set('x-no-auth', '1');
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('MUNICIPIO_NAO_SUGERIDO');
+      expect(ipSvc.cidadeDoIP).not.toHaveBeenCalled();
+      expect(zarcSvc.municipioPorNomeUf).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /geo/municipio (público)', () => {
+    it('resolve a coordenada sem login', async () => {
+      zarcSvc.municipioDeCoordenada.mockResolvedValue({ geocodigo: '4113700', nome: 'Londrina', uf: 'PR' } as any);
+      const res = await request(app).get('/geo/municipio?lat=-23.31&lon=-51.16').set('x-no-auth', '1');
+      expect(res.status).toBe(200);
+      expect(res.body.nome).toBe('Londrina');
+      expect(zarcSvc.municipioDeCoordenada).toHaveBeenCalledWith(-23.31, -51.16);
+    });
+
+    it('coordenada fora do Brasil → 400 sem gastar a chamada externa', async () => {
+      const res = await request(app).get('/geo/municipio?lat=48.85&lon=2.35').set('x-no-auth', '1');
+      expect(res.status).toBe(400);
+      expect(zarcSvc.municipioDeCoordenada).not.toHaveBeenCalled();
+    });
+
+    it('lat/lon ausentes ou inválidos → 400', async () => {
+      expect((await request(app).get('/geo/municipio?lat=abc&lon=-51').set('x-no-auth', '1')).status).toBe(400);
+      expect((await request(app).get('/geo/municipio').set('x-no-auth', '1')).status).toBe(400);
+      expect(zarcSvc.municipioDeCoordenada).not.toHaveBeenCalled();
+    });
+
+    it('coordenada que não vira município → 404', async () => {
+      zarcSvc.municipioDeCoordenada.mockResolvedValue(null);
+      const res = await request(app).get('/geo/municipio?lat=-3.1&lon=-60.0').set('x-no-auth', '1');
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('MUNICIPIO_NAO_RESOLVIDO');
+    });
+  });
+
+  describe('GET /geo/municipios (público)', () => {
+    it('busca por nome sem login', async () => {
+      zarcSvc.searchMunicipios.mockResolvedValue([{ geocodigo: '4113700', nome: 'Londrina', uf: 'PR' }] as any);
+      const res = await request(app).get('/geo/municipios?q=Lond').set('x-no-auth', '1');
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
+      expect(zarcSvc.searchMunicipios).toHaveBeenCalledWith('Lond');
+    });
+
+    it('menos de 2 letras → lista vazia sem consultar o banco; consulta longa é cortada em 60', async () => {
+      expect((await request(app).get('/geo/municipios?q=L').set('x-no-auth', '1')).body).toEqual([]);
+      expect((await request(app).get('/geo/municipios').set('x-no-auth', '1')).body).toEqual([]);
+      expect(zarcSvc.searchMunicipios).not.toHaveBeenCalled();
+      zarcSvc.searchMunicipios.mockResolvedValue([] as any);
+      await request(app).get(`/geo/municipios?q=${'a'.repeat(100)}`).set('x-no-auth', '1');
+      expect(zarcSvc.searchMunicipios).toHaveBeenCalledWith('a'.repeat(60));
+    });
   });
 
   beforeEach(() => jest.clearAllMocks());

@@ -100,7 +100,7 @@
             </div>
 
             <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
-              <n-button type="primary" :loading="busy === a.id" @click="aprovarVendedor(a.id)">
+              <n-button type="primary" :loading="busy === a.id" data-test="vend-aprovar" @click="confirmarAprovacaoVendedor(a)">
                 Aprovar
               </n-button>
               <n-button :loading="busy === a.id" @click="abrirRejeicaoVendedor(a)">
@@ -175,7 +175,7 @@
               </div>
             </div>
             <div v-if="i.status === 'pendente'" class="acoes">
-              <n-button type="primary" :loading="busy === i.id" @click="aprovarIdentidade(i.id)">Aprovar</n-button>
+              <n-button type="primary" :loading="busy === i.id" data-test="ident-aprovar" @click="confirmarAprovacaoIdentidade(i)">Aprovar</n-button>
               <n-button :loading="busy === i.id" @click="abrirRejeicaoIdentidade(i)">Rejeitar</n-button>
             </div>
           </n-card>
@@ -220,7 +220,7 @@
             </p>
 
             <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
-              <n-button type="primary" :loading="busy === a.id" @click="aprovarGrupo(a.id)">
+              <n-button type="primary" :loading="busy === a.id" data-test="grupo-aprovar" @click="confirmarAprovacaoGrupo(a)">
                 Aprovar
               </n-button>
               <n-button :loading="busy === a.id" @click="abrirRejeicaoGrupo(a)">
@@ -313,7 +313,7 @@
 
             <!-- Modo "Aprovar": actions only on pending rows. -->
             <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
-              <n-button type="primary" :loading="busy === a.id" @click="aprovar(a.id)">
+              <n-button type="primary" :loading="busy === a.id" data-test="sem-aprovar" @click="confirmarAprovacao(a)">
                 Aprovar
               </n-button>
               <n-button :loading="busy === a.id" @click="abrirRejeicao(a)">
@@ -477,6 +477,7 @@
                     Denúncia contra
                     <strong>{{ d.usuario?.nome ?? d.usuario?.username_slug ?? (d.usuario_id ?? '').slice(0, 8) }}</strong>
                     <n-tag v-if="d.usuario_suspenso" size="tiny" type="error">suspenso</n-tag>
+                    <n-tag v-else-if="d.usuario_quarentena" size="tiny" type="warning">quarentena de compra</n-tag>
                   </div>
                   <div class="item-sub">
                     {{ formatDate(d.created_at) }} · por
@@ -490,10 +491,30 @@
                 </div>
               </div>
               <p v-if="d.detalhe" class="item-observacao"><strong>Detalhamento:</strong> {{ d.detalhe }}</p>
+              <!-- D56: o pedido de onde a denúncia saiu, com os comprovantes.
+                   O arquivo abre pelo proxy autenticado; cada abertura pela
+                   moderação fica registrada no log de ações. -->
+              <div v-if="d.compra" class="den-compra" data-test="den-compra">
+                <div class="item-sub">
+                  Pedido {{ d.compra.id.slice(0, 8) }} · {{ STATUS_PEDIDO[d.compra.status] ?? d.compra.status }}
+                  <template v-if="d.compra.total != null"> · R$ {{ d.compra.total.toFixed(2).replace('.', ',') }}</template>
+                  · {{ formatDate(d.compra.criado_em) }}
+                </div>
+                <ComprovantesPix
+                  v-if="d.compra.comprovantes.length"
+                  :comprovantes="comprovantesDaDenuncia(d.compra)"
+                  :pago="d.compra.pix_status === 'paid'"
+                  rotulo="Comprovantes do pedido"
+                />
+                <div v-else class="item-sub">Sem comprovante anexado neste pedido.</div>
+              </div>
 
               <div v-if="modo === 'pendente' && d.status === 'pendente'" class="acoes">
                 <n-button type="error" :loading="busy === d.id" :disabled="d.usuario_suspenso" @click="abrirDecisaoDenuncia(d, 'procedente', 'suspender_usuario', 'usuario')">
                   Procedente — Suspender
+                </n-button>
+                <n-button v-if="d.usuario_id && !d.usuario_suspenso && !d.usuario_quarentena" type="warning" tertiary :loading="busy === d.usuario_id" @click="abrirQuarentena(d)">
+                  Quarentena de compra
                 </n-button>
                 <n-button type="warning" :loading="busy === d.id" @click="abrirDecisaoDenuncia(d, 'procedente', 'avisar_usuario', 'usuario')">
                   Procedente — Avisar
@@ -513,6 +534,29 @@
               </template>
             </n-card>
 
+            <!-- D56: contas em quarentena de compra — aparecem nas duas visões
+                 (é uma pendência: liberar ou suspender). -->
+            <template v-if="quarentenas.length > 0">
+              <div class="historico-label" style="margin-top: 8px;">Compras em quarentena ({{ quarentenas.length }})</div>
+              <n-card v-for="q in quarentenas" :key="q.usuario.id" class="item-card" size="small" :bordered="true" data-test="quarentena">
+                <div class="item-header">
+                  <div>
+                    <div class="item-titulo">{{ q.usuario.nome ?? q.usuario.username_slug ?? q.usuario.id.slice(0, 8) }}</div>
+                    <div class="item-sub">
+                      desde {{ q.em ? formatDate(q.em) : '—' }}
+                      · {{ q.por ? `por ${q.por.nome ?? q.por.username_slug ?? '—'}` : 'automática (comprovantes recusados por vendedores distintos)' }}
+                    </div>
+                  </div>
+                  <n-tag type="warning" size="small">quarentena de compra</n-tag>
+                </div>
+                <div v-if="q.motivo" class="rejection"><strong>Motivo:</strong> {{ q.motivo }}</div>
+                <div class="acoes">
+                  <n-button type="primary" tertiary :loading="busy === q.usuario.id" data-test="quarentena-liberar" @click="abrirLiberarQuarentena(q)">
+                    Liberar compras
+                  </n-button>
+                </div>
+              </n-card>
+            </template>
             <!-- Suspensões vigentes — só no histórico; é daqui que se reverte. -->
             <template v-if="modo === 'historico' && suspensos.length > 0">
               <div class="historico-label" style="margin-top: 8px;">Contas suspensas ({{ suspensos.length }})</div>
@@ -529,7 +573,7 @@
                 </div>
                 <div v-if="u.suspenso_motivo" class="rejection"><strong>Motivo:</strong> {{ u.suspenso_motivo }}</div>
                 <div class="acoes">
-                  <n-button type="primary" tertiary :loading="busy === u.usuario.id" data-test="usuario-reativar" @click="abrirReativacaoUsuario(u.usuario.id)">
+                  <n-button type="primary" tertiary :loading="busy === u.usuario.id" data-test="usuario-reativar" @click="abrirReativacaoUsuario(u)">
                     Reverter suspensão
                   </n-button>
                 </div>
@@ -579,6 +623,9 @@
 
     <!-- Reject / revoke reason modal -->
     <n-modal v-model:show="showReasonModal" preset="card" :title="reasonTitle" style="width: 92vw; max-width: 460px;">
+      <!-- Resumo do que vai acontecer e com quem: o modal de motivo é também a
+           confirmação da ação, então deixa explícito antes de pedir o texto. -->
+      <p class="reason-resumo" data-test="reason-resumo">{{ reasonResumo }}</p>
       <n-input
         v-model:value="reasonText"
         type="textarea"
@@ -594,6 +641,21 @@
         </n-button>
       </n-space>
     </n-modal>
+
+    <!-- Confirmação das aprovações (não pedem motivo) — ref-driven n-modal
+         (não dialog.warning) para o Voltar do celular fechar via useBackButtonClose. -->
+    <n-modal
+      v-model:show="showConfirmModal"
+      preset="dialog"
+      type="info"
+      :title="confirmAcao?.titulo ?? 'Confirmar'"
+      :content="confirmAcao?.texto ?? ''"
+      :positive-text="confirmAcao?.rotulo ?? 'Confirmar'"
+      negative-text="Cancelar"
+      :positive-button-props="{ type: 'primary', loading: busy !== null && busy === confirmAcao?.id }"
+      style="width: 92vw; max-width: 460px;"
+      @positive-click="executarConfirmacao"
+    />
 
     <!-- Image preview modal -->
     <n-modal v-model:show="showImgModal" preset="card" :title="imgCaption || 'Documento'" style="width: 92vw; max-width: 720px;">
@@ -637,6 +699,7 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { api } from '../utils/api'
+import ComprovantesPix from '../components/ComprovantesPix.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface DocumentoRef { id: string; descricao: string | null; imagem_url: string | null; uploaded_at: string }
@@ -688,6 +751,9 @@ interface Denuncia {
   produto?: { id: string; ativo: boolean } | null
   usuario?: UserRef | null
   usuario_suspenso?: boolean
+  // D56: conta em quarentena de compra + pedido de onde a denúncia saiu.
+  usuario_quarentena?: boolean
+  compra?: DenunciaCompra | null
   denunciante: UserRef | null
   motivo: 'ofensivo' | 'sementes_ilegais' | 'assedio' | 'spam' | 'golpe' | 'outro'
   detalhe: string | null
@@ -713,6 +779,12 @@ interface Suspenso {
   suspenso_motivo: string | null
   suspenso_por: UserRef | null
 }
+/** D56: resumo do pedido ligado à denúncia (comprovantes pelo proxy autenticado). */
+interface DenunciaCompra {
+  id: string; status: string; total: number | null; criado_em: string; pix_status: string | null
+  comprovantes: { id: string; enviado_em: string; rejeitado_em: string | null; motivo: string | null; nota: string | null; e2e_id: string | null; arquivo_url: string }[]
+}
+interface Quarentena { usuario: UserRef; em: string | null; motivo: string | null; por: UserRef | null }
 
 const message = useMessage()
 const router = useRouter()
@@ -739,6 +811,14 @@ function formatBRL(v: number): string {
 }
 const denunciasUsuarios = ref<Denuncia[]>([])
 const suspensos = ref<Suspenso[]>([])
+const quarentenas = ref<Quarentena[]>([])
+const STATUS_PEDIDO: Record<string, string> = {
+  pending: 'aguardando pagamento', pago: 'pago', separado: 'separado', conferido: 'conferido', entregue: 'entregue',
+  cancelado: 'cancelado', reembolsado: 'reembolsado', devolucao_solicitada: 'devolução solicitada',
+}
+function comprovantesDaDenuncia(c: DenunciaCompra) {
+  return c.comprovantes.map((cp) => ({ imagem_url: cp.arquivo_url, enviado_em: cp.enviado_em, rejeitado_em: cp.rejeitado_em, motivo: cp.motivo, nota: cp.nota, e2e_id: cp.e2e_id }))
+}
 const loadingDenUsu = ref(false)
 const loadingAut = ref(false)
 const loadingVend = ref(false)
@@ -866,6 +946,7 @@ async function aprovarIdentidade(id: string) {
 }
 function abrirRejeicaoIdentidade(i: Identidade) {
   reasonTarget.value = i as any
+  reasonAlvo.value = nomeDe(i.usuario)
   reasonMode.value = 'rejeitar'
   reasonQueue.value = 'identidade'
   reasonText.value = ''
@@ -969,10 +1050,11 @@ async function loadAtrasos() {
 async function loadDenunciasUsuarios() {
   loadingDenUsu.value = true
   try {
-    const [r, s] = await Promise.all([api.get('/auth/denuncias-usuarios'), api.get('/auth/moderacao/usuarios/suspensos')])
+    const [r, s, q] = await Promise.all([api.get('/auth/denuncias-usuarios'), api.get('/auth/moderacao/usuarios/suspensos'), api.get('/auth/moderacao/usuarios/quarentena')])
     if (r.ok) denunciasUsuarios.value = await r.json()
     else message.error('Falha ao carregar denúncias de usuários')
     if (s.ok) suspensos.value = await s.json()
+    if (q.ok) quarentenas.value = await q.json()
   } catch { message.error('Erro de conexão') }
   finally { loadingDenUsu.value = false }
 }
@@ -1010,40 +1092,158 @@ async function aprovar(id: string) {
   finally { busy.value = null }
 }
 
+// ── Confirmação das aprovações ──────────────────────────────────────────────
+// Aprovar não pede motivo, então antes disparava no clique. Agora cada botão
+// abre este modal, que nomeia quem/o que será aprovado e só executa no "Sim".
+interface ConfirmAcao { id: string; titulo: string; texto: string; rotulo: string; executar: () => Promise<void> }
+const showConfirmModal = ref(false)
+const confirmAcao = ref<ConfirmAcao | null>(null)
+function pedirConfirmacao(acao: ConfirmAcao) {
+  confirmAcao.value = acao
+  showConfirmModal.value = true
+}
+// Retornar false mantém o modal aberto (contrato do Naive) enquanto a
+// requisição corre; fecha ao terminar, com sucesso ou erro já avisado por message.
+async function executarConfirmacao(): Promise<boolean> {
+  const acao = confirmAcao.value
+  if (!acao || busy.value === acao.id) return false
+  await acao.executar()
+  showConfirmModal.value = false
+  return false
+}
+/** Nome exibível de um usuário (nome, senão @slug, senão travessão). */
+function nomeDe(u: UserRef | null | undefined): string {
+  if (!u) return '—'
+  return u.nome ?? (u.username_slug ? `@${u.username_slug}` : u.id.slice(0, 8))
+}
+function confirmarAprovacaoVendedor(a: VendedorAutorizacao) {
+  pedirConfirmacao({
+    id: a.id,
+    titulo: 'Aprovar vendedor',
+    texto: `Aprovar ${nomeDe(a.usuario)} como vendedor? A pessoa passa a poder anunciar produtos e é avisada da aprovação.`,
+    rotulo: 'Aprovar',
+    executar: () => aprovarVendedor(a.id),
+  })
+}
+function confirmarAprovacaoIdentidade(i: Identidade) {
+  pedirConfirmacao({
+    id: i.id,
+    titulo: 'Aprovar identidade',
+    texto: `Aprovar o documento de identidade de ${nomeDe(i.usuario)}? A conta fica com identidade verificada e a pessoa é avisada.`,
+    rotulo: 'Aprovar',
+    executar: () => aprovarIdentidade(i.id),
+  })
+}
+function confirmarAprovacaoGrupo(a: GrupoAutorizacao) {
+  pedirConfirmacao({
+    id: a.id,
+    titulo: 'Aprovar venda pelo grupo',
+    texto: `Aprovar a venda pelo grupo ${a.grupo?.nome ?? '—'}? O grupo passa a poder anunciar produtos.`,
+    rotulo: 'Aprovar',
+    executar: () => aprovarGrupo(a.id),
+  })
+}
+function confirmarAprovacao(a: Autorizacao) {
+  pedirConfirmacao({
+    id: a.id,
+    titulo: 'Aprovar sementes crioulas',
+    texto: `Aprovar ${nomeDe(a.usuario)} (${categoriaLabel(a.categoria)}) para anunciar sementes crioulas? Confira os documentos antes: a autorização vale a partir de agora.`,
+    rotulo: 'Aprovar',
+    executar: () => aprovar(a.id),
+  })
+}
+
 // ── Reject / revoke reason flow ─────────────────────────────────────────────
 // Shared by the two authorization queues (sementes / vendedores) — the
 // `reasonQueue` picks which endpoint family the confirm posts to.
 const showReasonModal = ref(false)
 const reasonText = ref('')
 const reasonTarget = ref<{ id: string } | null>(null)
+/** Quem/o que a ação do modal de motivo atinge (nome exibível). */
+const reasonAlvo = ref('')
 /** Decisão de denúncia aguardando o motivo no modal (A3). */
 const denunciaPendente = ref<{ status: 'procedente' | 'improcedente'; action: string; fila: 'produto' | 'usuario' } | null>(null)
-const reasonMode = ref<'rejeitar' | 'revogar' | 'reativar' | 'denuncia' | 'reativar_usuario'>('rejeitar')
+const reasonMode = ref<'rejeitar' | 'revogar' | 'reativar' | 'denuncia' | 'reativar_usuario' | 'quarentena_usuario' | 'liberar_quarentena'>('rejeitar')
 const reasonQueue = ref<'sementes' | 'vendedor' | 'grupo' | 'identidade'>('sementes')
 const reasonTitle = computed(() =>
   reasonMode.value === 'rejeitar' ? 'Rejeitar solicitação'
     : reasonMode.value === 'reativar' ? 'Reverter revogação'
+    : reasonMode.value === 'quarentena_usuario' ? 'Quarentena de compra'
+    : reasonMode.value === 'liberar_quarentena' ? 'Liberar compras'
     : reasonMode.value === 'reativar_usuario' ? 'Reverter suspensão'
     : reasonMode.value === 'denuncia'
       ? (denunciaPendente.value?.status === 'improcedente' ? 'Marcar como improcedente' : `Procedente — ${actionLabel(denunciaPendente.value?.action ?? '')}`)
     : 'Revogar autorização',
 )
+/** Frase que explica, antes do motivo, o que exatamente vai acontecer e com quem. */
+const reasonResumo = computed(() => {
+  const alvo = reasonAlvo.value || '—'
+  const m = reasonMode.value
+  if (m === 'denuncia') {
+    const action = denunciaPendente.value?.action
+    const quem = denunciaPendente.value?.fila === 'produto' ? `o produto ${alvo}` : alvo
+    if (denunciaPendente.value?.status === 'improcedente') return `A denúncia contra ${quem} será arquivada como improcedente. Nada acontece com a conta ou o anúncio; a nota abaixo fica registrada.`
+    if (action === 'remover_produto') return `O produto ${alvo} será removido do mercado e o vendedor receberá a nota abaixo.`
+    if (action === 'avisar_vendedor') return `O vendedor do produto ${alvo} receberá um aviso da moderação com a nota abaixo. O anúncio continua no ar.`
+    if (action === 'suspender_usuario' || action === 'banir_usuario') return `A conta de ${alvo} será suspensa: a pessoa não consegue mais entrar até a suspensão ser revertida aqui no histórico.`
+    if (action === 'avisar_usuario') return `${alvo} receberá um aviso da moderação com a nota abaixo. A conta continua ativa.`
+    return `A denúncia contra ${quem} será marcada como procedente.`
+  }
+  if (m === 'quarentena_usuario') return `${alvo} entra em quarentena de compra: não fecha pedidos novos e pedidos presos aguardando comprovante são cancelados. Reversível em "Liberar compras".`
+  if (m === 'liberar_quarentena') return `${alvo} sai da quarentena e volta a poder comprar. A pessoa é avisada.`
+  if (m === 'reativar_usuario') return `A suspensão de ${alvo} será revertida: a pessoa volta a poder entrar na conta.`
+  const q = reasonQueue.value
+  if (m === 'rejeitar') {
+    if (q === 'identidade') return `O documento de identidade de ${alvo} será rejeitado e a pessoa avisada com o motivo abaixo. Ela pode enviar outro.`
+    if (q === 'grupo') return `A solicitação de venda pelo grupo ${alvo} será rejeitada; o grupo é avisado com o motivo abaixo.`
+    if (q === 'vendedor') return `A solicitação de ${alvo} para vender será rejeitada; a pessoa é avisada com o motivo abaixo.`
+    return `A solicitação de ${alvo} para anunciar sementes crioulas será rejeitada; a pessoa é avisada com o motivo abaixo.`
+  }
+  if (m === 'revogar') {
+    if (q === 'grupo') return `A autorização do grupo ${alvo} será revogada: deixa de poder anunciar a partir de agora.`
+    if (q === 'vendedor') return `A autorização de ${alvo} será revogada: a pessoa deixa de poder anunciar produtos.`
+    return `A autorização de ${alvo} para sementes crioulas será revogada: deixa de poder anunciá-las.`
+  }
+  if (q === 'grupo') return `A revogação do grupo ${alvo} será revertida: volta a poder anunciar.`
+  if (q === 'vendedor') return `A revogação de ${alvo} será revertida: a pessoa volta a poder anunciar produtos.`
+  return `A revogação de ${alvo} será revertida: a pessoa volta a poder anunciar sementes crioulas.`
+})
 /** Abre o modal de motivo para uma decisão de denúncia (produto ou usuário). */
 function abrirDecisaoDenuncia(d: Denuncia, status: 'procedente' | 'improcedente', action: string, fila: 'produto' | 'usuario') {
   reasonTarget.value = d
+  // Denúncia de produto não traz usuário: o alvo é o anúncio (mesmo id curto do card).
+  reasonAlvo.value = fila === 'produto' ? `${d.produto_id.slice(0, 8)}…` : nomeDe(d.usuario)
   denunciaPendente.value = { status, action, fila }
   reasonMode.value = 'denuncia'
   reasonText.value = ''
   showReasonModal.value = true
 }
-function abrirReativacaoUsuario(usuarioId: string) {
-  reasonTarget.value = { id: usuarioId }
+function abrirReativacaoUsuario(u: Suspenso) {
+  reasonTarget.value = { id: u.usuario.id }
+  reasonAlvo.value = nomeDe(u.usuario)
   reasonMode.value = 'reativar_usuario'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
+// D56: quarentena de compra — reversível, por isso cabe antes de suspender.
+function abrirQuarentena(d: Denuncia) {
+  if (!d.usuario_id) return
+  reasonTarget.value = { id: d.usuario_id }
+  reasonAlvo.value = nomeDe(d.usuario)
+  reasonMode.value = 'quarentena_usuario'
+  reasonText.value = ''
+  showReasonModal.value = true
+}
+function abrirLiberarQuarentena(q: Quarentena) {
+  reasonTarget.value = { id: q.usuario.id }
+  reasonAlvo.value = nomeDe(q.usuario)
+  reasonMode.value = 'liberar_quarentena'
   reasonText.value = ''
   showReasonModal.value = true
 }
 function abrirRejeicao(a: Autorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = nomeDe(a.usuario)
   reasonMode.value = 'rejeitar'
   reasonQueue.value = 'sementes'
   reasonText.value = ''
@@ -1051,6 +1251,7 @@ function abrirRejeicao(a: Autorizacao) {
 }
 function abrirRevogacao(a: Autorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = nomeDe(a.usuario)
   reasonMode.value = 'revogar'
   reasonQueue.value = 'sementes'
   reasonText.value = ''
@@ -1059,6 +1260,7 @@ function abrirRevogacao(a: Autorizacao) {
 /** Revogada → aprovada de novo, na mesma linha (fila de sementes). */
 function abrirReativacao(a: Autorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = nomeDe(a.usuario)
   reasonMode.value = 'reativar'
   reasonQueue.value = 'sementes'
   reasonText.value = ''
@@ -1066,6 +1268,7 @@ function abrirReativacao(a: Autorizacao) {
 }
 function abrirRejeicaoVendedor(a: VendedorAutorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = nomeDe(a.usuario)
   reasonMode.value = 'rejeitar'
   reasonQueue.value = 'vendedor'
   reasonText.value = ''
@@ -1073,6 +1276,7 @@ function abrirRejeicaoVendedor(a: VendedorAutorizacao) {
 }
 function abrirRevogacaoVendedor(a: VendedorAutorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = nomeDe(a.usuario)
   reasonMode.value = 'revogar'
   reasonQueue.value = 'vendedor'
   reasonText.value = ''
@@ -1081,6 +1285,7 @@ function abrirRevogacaoVendedor(a: VendedorAutorizacao) {
 /** Revogada → aprovada de novo, na mesma linha (fila de vendedor). */
 function abrirReativacaoVendedor(a: VendedorAutorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = nomeDe(a.usuario)
   reasonMode.value = 'reativar'
   reasonQueue.value = 'vendedor'
   reasonText.value = ''
@@ -1088,6 +1293,7 @@ function abrirReativacaoVendedor(a: VendedorAutorizacao) {
 }
 function abrirRejeicaoGrupo(a: GrupoAutorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = a.grupo?.nome ?? '—'
   reasonMode.value = 'rejeitar'
   reasonQueue.value = 'grupo'
   reasonText.value = ''
@@ -1095,6 +1301,7 @@ function abrirRejeicaoGrupo(a: GrupoAutorizacao) {
 }
 function abrirRevogacaoGrupo(a: GrupoAutorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = a.grupo?.nome ?? '—'
   reasonMode.value = 'revogar'
   reasonQueue.value = 'grupo'
   reasonText.value = ''
@@ -1102,6 +1309,7 @@ function abrirRevogacaoGrupo(a: GrupoAutorizacao) {
 }
 function abrirReativacaoGrupo(a: GrupoAutorizacao) {
   reasonTarget.value = a
+  reasonAlvo.value = a.grupo?.nome ?? '—'
   reasonMode.value = 'reativar'
   reasonQueue.value = 'grupo'
   reasonText.value = ''
@@ -1122,6 +1330,21 @@ async function confirmReason() {
         showReasonModal.value = false
         if (fila === 'usuario') await loadDenunciasUsuarios(); else await loadDenuncias()
       } else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha ao revisar') }
+    } catch { message.error('Erro de conexão') }
+    finally { busy.value = null }
+    return
+  }
+  if (reasonMode.value === 'quarentena_usuario' || reasonMode.value === 'liberar_quarentena') {
+    busy.value = id
+    const liberar = reasonMode.value === 'liberar_quarentena'
+    try {
+      const r = await api.post(`/auth/moderacao/usuarios/${id}/quarentena${liberar ? '/liberar' : ''}`, { motivo: reasonText.value.trim() })
+      if (r.ok) {
+        const b = await r.json().catch(() => ({}))
+        message.success(liberar ? 'Compras liberadas — a pessoa foi avisada' : `Conta em quarentena de compra${b?.cancelados ? ` — ${b.cancelados} pedido(s) preso(s) cancelado(s)` : ''}`)
+        showReasonModal.value = false
+        await loadDenunciasUsuarios()
+      } else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha na operação') }
     } catch { message.error('Erro de conexão') }
     finally { busy.value = null }
     return
@@ -1260,10 +1483,17 @@ onMounted(() => {
 useBackButtonClose(showAjudaModal)
 useBackButtonClose(showImgModal)
 useBackButtonClose(showReasonModal)
+useBackButtonClose(showConfirmModal)
 </script>
 
 <style scoped lang="sass">
 $tablet: 640px
+
+.reason-resumo
+  margin: 0 0 12px
+  font-size: 0.92rem
+  line-height: 1.45
+  opacity: 0.88
 
 .moderacao-page
   // Same top padding Mercado uses to clear TopMenu's iconsRow chrome.

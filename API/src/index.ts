@@ -31,7 +31,7 @@ import { previewCep, listEnderecos, addEndereco, removeEndereco } from './contro
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
 import { getMinhaAssinatura, listAssinaturas, getAssinaturaHistorico, registrarAssinatura, enviarComprovanteAssinatura, listMeusComprovantesAssinatura, baixarComprovanteAssinatura, baixarComprovanteAssinaturaFinanceiro, listComprovantesAssinatura, confirmarComprovanteAssinatura, recusarComprovanteAssinatura } from './controllers/assinatura.controllers';
-import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal } from './controllers/fiscal.controllers';
+import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas } from './controllers/fiscal.controllers';
 import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
@@ -113,7 +113,7 @@ import {
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
-    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
+    separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
@@ -221,14 +221,13 @@ import { getIPBlocks, blockIP, unblockIP, getAllIPBlockHistory } from './control
 // Terms & Privacy Policy
 import {
   getCurrentTermos, getCurrentPolitica, getConsentStatus, getUserSignedDocs,
-  signTermos, signPolitica, revokeTermos, revokePolitica,
+  signDocumentos,
   publishTermos, publishPolitica,
   getTermosHistory, getPoliticaHistory,
 } from './controllers/termsAndPolicy.controllers';
-import { requireConsent } from './middleware/consentCheck';
 
 // Security Alerts
-import { getSecurityAlerts, markAsReviewed, extendIPBlock as extendIPBlockAlert } from './controllers/securityAlert.controller';
+import { getSecurityAlerts, getSecurityAlertHistorico, getSecurityAlertOcorrencias, markAsReviewed, extendIPBlock as extendIPBlockAlert } from './controllers/securityAlert.controller';
 
 // Import validation middleware
 import { 
@@ -283,10 +282,13 @@ import {
     enviarDocumentoIdentidade, getIdentidade, listIdentidades, aprovarIdentidade, rejeitarIdentidade,
     baixarIdentidadeArquivo, enviarDocumentoVendedor, baixarDocumentoVendedor,
 } from './controllers/identidade.controllers';
-import { suspenderUsuario, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos } from './controllers/moderacaoUsuario.controllers';
+import { suspenderUsuario, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos, quarentenarUsuario, liberarQuarentenaUsuario, listUsuariosQuarentena } from './controllers/moderacaoUsuario.controllers';
+import { listBloqueiosComprador, desbloquearComprador } from './controllers/compraBloqueio.controllers';
+import { bloqueioIdParams } from './middleware/validationPerfil';
 import { baixaLembreteService } from './services/marketplace/baixaLembreteService';
 import { repasseLembreteService } from './services/marketplace/repasseLembreteService';
 import { securityLogCleanupService } from './services/infra/securityLogCleanupService';
+import { securityAlertHistoricoService } from './services/infra/securityAlertHistoricoService';
 import { getVapidKey, subscribePush, unsubscribePush } from './controllers/push.controllers';
 import { exigirConfiguracaoSegura } from './utils/configGuard';
 import { reservaExpiracaoService } from './services/marketplace/reservaExpiracaoService';
@@ -1026,6 +1028,8 @@ taskRouter.post  ('/auth/denuncias/:denunciaId/review',        ...A, requireGran
 
 taskRouter.get   ('/auth/compras/minhas',            ...A,                                                        listMinhasCompras);
 taskRouter.get   ('/auth/compras/vendas',            ...A,                                                        listMinhasVendas);
+// CSV das próprias vendas por período (lente: vendas do grupo) — grava user_activity_log.
+taskRouter.get   ('/auth/compras/vendas.csv',        ...A,                                                        baixarCsvVendas);
 // Aba Entregas — fila de hand-off (pedidos pagos aguardando retirada/postagem/
 // entrega) e histórico com totais por entregador. Registradas antes de
 // /auth/compras/:compraId para "entregas" não ser capturado como compraId.
@@ -1112,6 +1116,9 @@ taskRouter.post  ('/auth/compras/:compraId/reembolsar',...A, uploadImageLimiter,
 // Reembolso por fora (modo manual): comprovante do vendedor + confirmação do comprador.
 taskRouter.post  ('/auth/compras/:compraId/reembolso-comprovante/arquivo', ...A, uploadImageLimiter, validateParams(compraIdParams), uploadComprovante.single('file'), enviarComprovanteReembolso);
 taskRouter.get   ('/auth/compras/:compraId/reembolso-comprovante/arquivo', ...A, validateParams(compraIdParams),     baixarComprovanteReembolso);
+// Histórico do reembolso: um arquivo por imagem (o anterior continua visível
+// depois de um reenvio).
+taskRouter.get   ('/auth/compras/:compraId/reembolso-comprovantes/:imagemId/arquivo', ...A, validateParams(comprovanteArquivoParams), baixarComprovanteReembolsoPorImagem);
 taskRouter.post  ('/auth/compras/:compraId/reembolso-confirmar', ...A, validateParams(compraIdParams),               confirmarReembolsoCompra);
 // "Não recebi o reembolso": flag sobre 'reembolsado' (sem status novo, sem
 // arbitragem) — avisa o vendedor e trava o encerramento automático. Ver
@@ -1143,6 +1150,13 @@ taskRouter.get   ('/auth/denuncias-usuarios',                      ...A, require
 taskRouter.post  ('/auth/denuncias-usuarios/:denunciaId/review',   ...A, requireGrant('moderacao', 'gerenciar'), validateParams(denunciaUsuarioIdParams), validateBody(reviewDenunciaUsuarioBody), reviewDenunciaUsuario);
 // Suspensão de usuária pela moderação (a fila acima aplica; aqui lista/reverte).
 // "suspensos" antes de /:usuarioId para não ser capturado como id.
+// D56: quarentena de compra (lista/coloca/libera) — antes de /:usuarioId.
+taskRouter.get   ('/auth/moderacao/usuarios/quarentena',           ...A, requireGrant('moderacao', 'gerenciar'),                                                 listUsuariosQuarentena);
+taskRouter.post  ('/auth/moderacao/usuarios/:usuarioId/quarentena',         ...A, requireGrant('moderacao', 'gerenciar'), validateParams(usuarioIdParams), validateBody(moderacaoMotivoBody), quarentenarUsuario);
+taskRouter.post  ('/auth/moderacao/usuarios/:usuarioId/quarentena/liberar', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(usuarioIdParams), validateBody(moderacaoMotivoBody), liberarQuarentenaUsuario);
+// D56: compradores bloqueados pelo vendedor/grupo (o bloqueio nasce na recusa de comprovante).
+taskRouter.get   ('/auth/vendedor/bloqueios',                      ...A,                                                 listBloqueiosComprador);
+taskRouter.delete('/auth/vendedor/bloqueios/:bloqueioId',          ...A, validateParams(bloqueioIdParams),               desbloquearComprador);
 taskRouter.get   ('/auth/moderacao/usuarios/suspensos',            ...A, requireGrant('moderacao', 'gerenciar'),                                                 listUsuariosSuspensos);
 taskRouter.get   ('/auth/moderacao/usuarios/:usuarioId/suspensao', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(usuarioIdParams),                getSuspensaoUsuario);
 taskRouter.post  ('/auth/moderacao/usuarios/:usuarioId/suspender', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(usuarioIdParams), validateBody(moderacaoMotivoBody), suspenderUsuario);
@@ -1496,6 +1510,8 @@ taskRouter.get('/admin/security/record/:tableName/:tableId', authenticateSession
 
 // ─── Security alerts routes (admin only) ──────────────────────────────────────
 taskRouter.get('/admin/security/alerts',                    authenticateSession, requireSecurityRead, monitorThreats, getSecurityAlerts);
+taskRouter.get('/admin/security/alerts/historico',          authenticateSession, requireSecurityRead, monitorThreats, getSecurityAlertHistorico);
+taskRouter.get('/admin/security/alerts/historico/:id/ocorrencias', authenticateSession, requireSecurityRead, monitorThreats, getSecurityAlertOcorrencias);
 taskRouter.post('/admin/security/alerts/:activityId/review', authenticateSession, requireAdmin, detectThreats, markAsReviewed);
 taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', authenticateSession, requireAdmin, detectThreats, extendIPBlockAlert);
 
@@ -1539,13 +1555,10 @@ taskRouter.get('/terms/politica', getCurrentPolitica);
 taskRouter.get('/terms/consent-status', authenticateSession, getConsentStatus);
 taskRouter.get('/terms/my-docs',        authenticateSession, getUserSignedDocs);
 
-// Authenticated: sign documents
-taskRouter.post('/terms/sign-termos',   authenticateSession, signTermos);
-taskRouter.post('/terms/sign-politica', authenticateSession, signPolitica);
-
-// Authenticated: revoke consent (logs user out)
-taskRouter.post('/terms/revoke-termos',   authenticateSession, revokeTermos);
-taskRouter.post('/terms/revoke-politica', authenticateSession, revokePolitica);
+// Authenticated: aceite — um clique cobre Termos e Política (body: termosId e/ou politicaId).
+// Não há "revogar": quem não quer mais os termos para de usar ou apaga a conta
+// (DELETE /auth/me/dados); o histórico append-only continua em /terms/my-docs.
+taskRouter.post('/terms/sign', authenticateSession, signDocumentos);
 
 // Compliance: list publication history of both documents
 taskRouter.get('/admin/terms/termos/history',   authenticateSession, requireGrant('compliance', 'gerenciar'), getTermosHistory);
@@ -1938,6 +1951,10 @@ if (process.env.NODE_ENV !== 'test') {
 
     // Retention/pruning for security log tables (daily).
     securityLogCleanupService.start();
+
+    // Recalcula os alertas de segurança periodicamente para alimentar o
+    // histórico (auditoria) mesmo sem ninguém abrir o painel.
+    securityAlertHistoricoService.start();
   });
 }
 
@@ -1953,6 +1970,7 @@ process.on('SIGTERM', () => {
   baixaLembreteService.stop();
   repasseLembreteService.stop();
   securityLogCleanupService.stop();
+  securityAlertHistoricoService.stop();
   process.exit(0);
 });
 
@@ -1967,5 +1985,6 @@ process.on('SIGINT', () => {
   baixaLembreteService.stop();
   repasseLembreteService.stop();
   securityLogCleanupService.stop();
+  securityAlertHistoricoService.stop();
   process.exit(0);
 });

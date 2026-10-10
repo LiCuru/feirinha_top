@@ -18,7 +18,15 @@
             <n-text depth="3" class="legal-versao">Versão publicada em {{ fmt(politica.created_at) }}</n-text>
             <pre class="doc-text" data-test="politica-texto">{{ politica.text }}</pre>
           </template>
-          <n-empty v-else description="A Política de Privacidade ainda não foi publicada." data-test="politica-vazia" />
+          <!-- Sem versão publicada: mostra o texto redigido, com aviso. A versão
+               oficial (a que o aceite exige) é a publicada em /admin/termos. -->
+          <template v-else>
+            <n-alert type="warning" :show-icon="false" class="legal-aviso" data-test="politica-rascunho">
+              Texto em revisão (redigido em {{ DATA_REDACAO }}). A versão oficial aparece
+              aqui quando for publicada pela administração.
+            </n-alert>
+            <pre class="doc-text">{{ TEXTO_POLITICA_DE_PRIVACIDADE }}</pre>
+          </template>
         </n-tab-pane>
         <n-tab-pane name="termos" tab="Termos de Uso">
           <n-spin v-if="carregando" size="small" />
@@ -26,7 +34,13 @@
             <n-text depth="3" class="legal-versao">Versão publicada em {{ fmt(termos.created_at) }}</n-text>
             <pre class="doc-text" data-test="termos-texto">{{ termos.text }}</pre>
           </template>
-          <n-empty v-else description="Os Termos de Uso ainda não foram publicados." data-test="termos-vazio" />
+          <template v-else>
+            <n-alert type="warning" :show-icon="false" class="legal-aviso" data-test="termos-rascunho">
+              Texto em revisão (redigido em {{ DATA_REDACAO }}). A versão oficial aparece
+              aqui quando for publicada pela administração.
+            </n-alert>
+            <pre class="doc-text">{{ TEXTO_TERMOS_DE_USO }}</pre>
+          </template>
         </n-tab-pane>
       </n-tabs>
     </n-card>
@@ -37,6 +51,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import { TEXTO_TERMOS_DE_USO, TEXTO_POLITICA_DE_PRIVACIDADE, DATA_REDACAO } from '../legal'
 
 interface Doc { id: string; text: string; created_at: string }
 
@@ -76,5 +91,6 @@ onMounted(async () => {
 .legal-titulo { font-weight: 700; font-size: 1.1rem; }
 .legal-voltar { font-size: 0.85rem; }
 .legal-versao { display: block; margin-bottom: 8px; font-size: 0.85rem; }
+.legal-aviso { margin-bottom: 12px; font-size: 0.85rem; }
 .doc-text { white-space: pre-wrap; word-break: break-word; font-family: inherit; line-height: 1.5; }
 </style>

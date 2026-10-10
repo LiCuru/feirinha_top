@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getSecurityAlerts = getSecurityAlerts;
+exports.getSecurityAlertHistorico = getSecurityAlertHistorico;
+exports.getSecurityAlertOcorrencias = getSecurityAlertOcorrencias;
 exports.getAlertStatistics = getAlertStatistics;
 exports.markAsReviewed = markAsReviewed;
 exports.extendIPBlock = extendIPBlock;
@@ -25,6 +27,46 @@ async function getSecurityAlerts(req, res) {
             success: false,
             message: 'Erro ao buscar alertas de segurança',
         });
+    }
+}
+/**
+ * Histórico dos alertas (auditoria). Período em ms (desde/ate), como o filtro
+ * de Minhas finanças manda; sem período, tudo.
+ */
+async function getSecurityAlertHistorico(req, res) {
+    try {
+        const ms = (v) => {
+            const n = Number(v);
+            return Number.isFinite(n) && n > 0 ? new Date(n) : null;
+        };
+        const limitRaw = Number(req.query.limit);
+        const itens = await securityAlertService_1.SecurityAlertService.listarHistorico({
+            desde: ms(req.query.desde),
+            ate: ms(req.query.ate),
+            tipo: typeof req.query.tipo === 'string' && req.query.tipo ? req.query.tipo : null,
+            severidade: typeof req.query.severidade === 'string' && req.query.severidade ? req.query.severidade : null,
+            limit: Number.isFinite(limitRaw) ? limitRaw : 500,
+        });
+        res.json({ success: true, data: { itens } });
+    }
+    catch (error) {
+        console.error('[SecurityAlerts] Error fetching history:', error);
+        res.status(500).json({ success: false, message: 'Erro ao buscar histórico de alertas' });
+    }
+}
+/** Linhas da tabela de origem ligadas a um episódio do histórico. */
+async function getSecurityAlertOcorrencias(req, res) {
+    try {
+        const data = await securityAlertService_1.SecurityAlertService.ocorrenciasDoEpisodio(req.params.id);
+        if (!data) {
+            res.status(404).json({ success: false, message: 'Episódio não encontrado' });
+            return;
+        }
+        res.json({ success: true, data });
+    }
+    catch (error) {
+        console.error('[SecurityAlerts] Error fetching occurrences:', error);
+        res.status(500).json({ success: false, message: 'Erro ao buscar ocorrências do alerta' });
     }
 }
 /**

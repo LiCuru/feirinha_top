@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { Prisma } from '@prisma/client';
 import { getTwoFactorEnabled } from '../auth/twoFactorHistoryService';
+import { SecurityAlertService } from './securityAlertService';
 
 // ─── Shared types ─────────────────────────────────────────────────────────────
 
@@ -207,6 +208,9 @@ export interface ComprovanteRecusadoEntry {
   recusasComprador: number;
   vendedoresDistintosComprador: number;
   recusasVendedor: number;
+  /** D56: estado atual da conta do comprador — para a ação certa na linha. */
+  compradorQuarentena: boolean;
+  compradorSuspenso: boolean;
 }
 
 export interface ReembolsoContestadoEntry {
@@ -743,8 +747,10 @@ export class SecurityDashboardService {
     });
     if (!rows.length) return [];
     const userIds = Array.from(new Set(rows.flatMap(r => [r.pagamento.compra.usuario_comprador_id, r.pagamento.compra.usuario_vendedor_id, r.rejeitado_por]).filter((x): x is string => !!x)));
-    const usuarios = await prisma.usuario.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } });
+    const usuarios = await prisma.usuario.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, banned: true, compra_bloqueada_em: true } });
     const email = new Map(usuarios.map(u => [u.id, u.email]));
+    const quarentena = new Set(usuarios.filter(u => u.compra_bloqueada_em).map(u => u.id));
+    const suspensos = new Set(usuarios.filter(u => u.banned).map(u => u.id));
     const porComprador = new Map<string, number>();
     const vendedoresPorComprador = new Map<string, Set<string>>();
     const porVendedor = new Map<string, number>();
@@ -777,6 +783,8 @@ export class SecurityDashboardService {
         recusasComprador: porComprador.get(c.usuario_comprador_id) ?? 0,
         vendedoresDistintosComprador: vendedoresPorComprador.get(c.usuario_comprador_id)?.size ?? 0,
         recusasVendedor: ladoVendedor ? (porVendedor.get(ladoVendedor) ?? 0) : 0,
+        compradorQuarentena: quarentena.has(c.usuario_comprador_id),
+        compradorSuspenso: suspensos.has(c.usuario_comprador_id),
       };
     });
   }
@@ -1491,11 +1499,15 @@ export class SecurityDashboardService {
       autoAction?: string;
       riskScore?: number;
       reviewed?: 'true' | 'false';
+      usuarioId?: string;
     } = {}
   ): Promise<{
     id: string;
     createdAt: Date;
     deviceDetailId: string | null; // Made optional for IP spoofing from unknown devices
+    /** Dono da atividade, resolvido por qualquer vínculo (sessão, login, 2FA, reset, acesso proibido). */
+    usuarioId: string | null;
+    usuarioEmail: string | null;
     sessionId: string | null;
     loginAttemptId: string | null;
     twoFactorAttemptId: string | null;
@@ -1508,6 +1520,8 @@ export class SecurityDashboardService {
     reviewedByEmail: string | null;
     reviewedAt: Date | null;
     reviewNote: string | null;
+    /** Retrato do detector na hora (ex.: sessões simultâneas), para rever a decisão com o contexto original. */
+    details: any | null;
   }[]> {
     const { start, end } = resolveRange(range);
 
@@ -1518,6 +1532,16 @@ export class SecurityDashboardService {
     if (filters.riskScore != null) where.risk_score = { gte: filters.riskScore };
     if (filters.reviewed === 'true') where.reviewed_by = { not: null };
     if (filters.reviewed === 'false') where.reviewed_by = null;
+    // O usuário não está na linha: pode vir de qualquer um dos vínculos.
+    if (filters.usuarioId) {
+      where.OR = [
+        { sessao:                 { usuario_id: filters.usuarioId } },
+        { login_attempt:          { usuario_id: filters.usuarioId } },
+        { two_factor_attempt:     { usuario_id: filters.usuarioId } },
+        { password_reset_attempt: { usuario_id: filters.usuarioId } },
+        { forbidden_activity_log: { usuario_id: filters.usuarioId } },
+      ];
+    }
 
     // BE-09: the IP lives on the related sessao, so resolve the matching session
     // ids up front and constrain the query — applying `take` AFTER the join,
@@ -1535,14 +1559,38 @@ export class SecurityDashboardService {
       orderBy: { created_at: 'desc' },
       take: limit,
       include: {
-        reviewer: { select: { email: true } },
+        reviewer:               { select: { email: true } },
+        sessao:                 { select: { usuario_id: true } },
+        login_attempt:          { select: { usuario_id: true } },
+        two_factor_attempt:     { select: { usuario_id: true } },
+        password_reset_attempt: { select: { usuario_id: true } },
+        forbidden_activity_log: { select: { usuario_id: true } },
       },
     });
+
+    // Sessões simultâneas detectadas no login são gravadas com a tentativa de
+    // login, não com a sessão (que ainda está nascendo) — por isso a resolução
+    // percorre todos os vínculos, e não só a sessão.
+    const donoDe = (r: typeof rows[number]): string | null =>
+      r.sessao?.usuario_id
+      ?? r.login_attempt?.usuario_id
+      ?? r.two_factor_attempt?.usuario_id
+      ?? r.password_reset_attempt?.usuario_id
+      ?? r.forbidden_activity_log?.usuario_id
+      ?? null;
+
+    const ids = [...new Set(rows.map(donoDe).filter((x): x is string => !!x))];
+    const emails = ids.length
+      ? await prisma.usuario.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } })
+      : [];
+    const emailDe = new Map(emails.map(u => [u.id, u.email]));
 
     return rows.map(r => ({
       id: r.id,
       createdAt: r.created_at,
       deviceDetailId: r.device_detail_id,
+      usuarioId: donoDe(r),
+      usuarioEmail: (() => { const u = donoDe(r); return u ? (emailDe.get(u) ?? null) : null; })(),
       sessionId: r.sessao_id,
       loginAttemptId: r.login_attempt_id,
       twoFactorAttemptId: r.two_factor_attempt_id,
@@ -1555,6 +1603,7 @@ export class SecurityDashboardService {
       reviewedByEmail: r.reviewer?.email ?? null,
       reviewedAt: r.reviewed_at,
       reviewNote: r.review_note,
+      details: SecurityAlertService.detalheGravado(r.details, r.reason),
     }));
   }
 

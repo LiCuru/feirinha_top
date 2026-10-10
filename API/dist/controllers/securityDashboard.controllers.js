@@ -245,7 +245,8 @@ const getSuspiciousActivityLogs = async (req, res) => {
         const autoAction = req.query.autoAction;
         const riskScore = optionalInt(req.query.riskScore);
         const reviewed = req.query.reviewed;
-        const data = await securityDashboardService_1.SecurityDashboardService.getSuspiciousActivityLogs({ days }, limit, { deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed });
+        const usuarioId = req.query.usuarioId;
+        const data = await securityDashboardService_1.SecurityDashboardService.getSuspiciousActivityLogs({ days }, limit, { deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed, usuarioId });
         res.json(data);
     }
     catch (e) {

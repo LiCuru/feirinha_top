@@ -16,6 +16,10 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { GrupoRepasseService } from './grupoRepasseService';
 import { SpacesService } from '../infra/spacesService';
 import { ImageService } from '../content/imageService';
+import { CompraBloqueioService, LadoVendedor } from './compraBloqueioService';
+import { CompraQuarentenaService } from './compraQuarentenaService';
+import { DenunciaService } from '../social/denunciaService';
+import { AdminActionLogService } from '../security/adminActionLogService';
 
 // ── About this service ──────────────────────────────────────────────────────
 // Phase A multi-variant marketplace. The buyer transacts on a variant
@@ -47,6 +51,11 @@ const compraSelect = {
     frete_custo_real: true,
     frete_comprovante_imagem_id: true,
     reembolso_comprovante_imagem_id: true,
+    // Histórico append-only dos comprovantes do reembolso (mais recente primeiro).
+    reembolso_comprovantes: {
+        select: { id: true, imagem_id: true, enviado_em: true, enviado_por: true, e2e_id: true },
+        orderBy: { enviado_em: 'desc' as const },
+    },
     reembolso_comprovante_em: true,
     reembolso_confirmado_em: true,
     reembolso_contestado_em: true,
@@ -122,8 +131,33 @@ const compraSelect = {
  * escolha de visibilidade (publico=true) do vendedor/grupo; sem número
  * público o front cai no texto genérico ("combine com o vendedor").
  */
+/**
+ * Quando o bloco de reembolso existe no pedido. 'reembolsado' sempre. Pedido
+ * CANCELADO também pode dever dinheiro: no Pix manual o comprador paga direto
+ * na chave e anexa o comprovante, e o pedido pode ser cancelado depois disso
+ * (desistência, cancelamento pelo vendedor, encerramento automático). Entra
+ * quando o vendedor já anexou o comprovante da devolução, ou quando o
+ * comprador tem comprovante de pagamento ainda não recusado — a recusa
+ * ("não confere") é o vendedor dizendo que não há o que devolver.
+ */
+function reembolsoAplicavel(c: any): boolean {
+    if (c.status === 'reembolsado') return true;
+    if (c.status !== 'cancelado') return false;
+    if (c.reembolso_comprovante_imagem_id || (c.reembolso_comprovantes?.length ?? 0) > 0) return true;
+    const comprovantes: Array<{ rejeitado_em: Date | null }> = c.pagamento?.comprovantes ?? [];
+    return comprovantes.some((cp) => !cp.rejeitado_em);
+}
+
 async function whatsappVendedor(c: any): Promise<string | null> {
     if (c.pagamento?.split_mode !== 'manual' || c.pagamento?.pix_status === 'paid') return null;
+    return whatsappPublicoDoVendedor(c);
+}
+
+/** Número público de quem vende (grupo ou pessoa), sem depender do modo de
+ *  pagamento. Pedido vendido por GRUPO não tem chat interno (não há um
+ *  usuário vendedor para endereçar a conversa): o "Conversar com o vendedor"
+ *  do comprador cai neste número. */
+async function whatsappPublicoDoVendedor(c: any): Promise<string | null> {
     if (c.grupo_vendedor_id) {
         const w = await prisma.grupoWhatsapp.findFirst({
             where: { grupo_id: c.grupo_vendedor_id, publico: true, deleted_at: null },
@@ -178,6 +212,43 @@ type ComprovantePixItem = {
     rejeitado_em: Date | null; motivo: string | null; nota: string | null;
     e2e_id: string | null;
 };
+interface ComprovanteReembolsoItem {
+    id: string | null;
+    imagem_url: string | null;
+    enviado_em: Date;
+    is_pdf: boolean;
+    e2e_id: string | null;
+    /** Quem anexou (id) — numa venda de grupo, o membro que fez a devolução. */
+    enviado_por: string | null;
+}
+
+/** Comprovantes do REEMBOLSO — histórico append-only, mais recente primeiro.
+ *  Fallback pré-migração: só o ponteiro antigo preenchido → histórico de uma
+ *  linha. Cada arquivo sai pelo proxy autenticado por imagem. */
+async function comprovantesReembolso(c: any, ctx?: CompraCtx): Promise<ComprovanteReembolsoItem[]> {
+    let rows: Array<{ id?: string; imagem_id: string | null; enviado_em: Date; e2e_id?: string | null; enviado_por?: string | null }> = c.reembolso_comprovantes ?? [];
+    if (rows.length === 0 && c.reembolso_comprovante_imagem_id) {
+        rows = [{ imagem_id: c.reembolso_comprovante_imagem_id, enviado_em: c.reembolso_comprovante_em ?? new Date(0), e2e_id: c.reembolso_e2e_id ?? null, enviado_por: c.usuario_vendedor_id ?? null }];
+    }
+    if (rows.length === 0) return [];
+    const ids = rows.map((r) => r.imagem_id).filter((x): x is string => !!x);
+    let mime: Map<string, string | null>;
+    if (ctx) {
+        mime = ctx.imagemMime;
+    } else {
+        const imgs = ids.length ? await prisma.imagem.findMany({ where: { id: { in: ids } }, select: { id: true, mime_type: true } }) : [];
+        mime = new Map(imgs.map((i) => [i.id, i.mime_type]));
+    }
+    return rows.map((r) => ({
+        id: r.id ?? null,
+        imagem_url: r.imagem_id ? `/auth/compras/${c.id}/reembolso-comprovantes/${r.imagem_id}/arquivo` : null,
+        enviado_em: r.enviado_em,
+        is_pdf: (r.imagem_id ? mime.get(r.imagem_id) ?? '' : '').toLowerCase() === 'application/pdf',
+        e2e_id: r.e2e_id ?? null,
+        enviado_por: r.enviado_por ?? null,
+    }));
+}
+
 async function comprovantesPix(c: any): Promise<{
     comprovante: ComprovantePixItem | null;
     comprovantes: ComprovantePixItem[];
@@ -310,13 +381,17 @@ async function buildCompraCtx(rows: any[]): Promise<CompraCtx> {
     for (const c of rows) {
         userIds.push(c.usuario_comprador_id, c.usuario_vendedor_id);
         for (const e of c.eventos ?? []) userIds.push(e.ator_id);
+        for (const r of c.reembolso_comprovantes ?? []) userIds.push(r.enviado_por);
         for (const i of c.itens ?? []) userIds.push(sellerByPost.get(i.post_id));
         const spRaw: any = c.pagamento?.splits ?? null;
         const prods: any[] = Array.isArray(spRaw?.produtores) ? spRaw.produtores : spRaw?.produtor?.id ? [spRaw.produtor] : [];
         for (const p of prods) userIds.push(p.id);
         grupoIds.push(c.grupo_vendedor_id, c.grupo_comprador_id);
     }
-    const imagemIds = [...new Set(rows.map((c) => c.reembolso_comprovante_imagem_id).filter(Boolean))] as string[];
+    const imagemIds = [...new Set(rows.flatMap((c) => [
+        c.reembolso_comprovante_imagem_id,
+        ...((c.reembolso_comprovantes ?? []) as any[]).map((r) => r.imagem_id),
+    ]).filter(Boolean))] as string[];
     const [perfis, grupos, imagens] = await Promise.all([
         fetchUserProfiles(userIds),
         fetchGrupoRefs(grupoIds),
@@ -325,11 +400,18 @@ async function buildCompraCtx(rows: any[]): Promise<CompraCtx> {
     return { sellerByPost, perfis, grupos, naoPerecivel, imagemMime: new Map(imagens.map((i) => [i.id, i.mime_type])) };
 }
 
-async function toCompra(c: any, ctx?: CompraCtx) {
+/**
+ * `opts.ladoComprador`: o leitor está do lado COMPRADOR. Numa venda de GRUPO
+ * o vendedor que ele conhece é o grupo — quem dentro do grupo separou,
+ * conferiu, entregou, recusou comprovante ou anexou a devolução é assunto
+ * interno: a história sai com o grupo como ator (nome, slug e logo do grupo),
+ * e `vendedor` (o produtor) não vai. O lado vendedor continua vendo a pessoa.
+ */
+async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: boolean } = {}) {
     if (!ctx) await FiscalService.preencherSnapshotEmitente([c]);
     const eventos: Array<{
         de_status: string | null; para_status: string; acao: string;
-        ator_id: string | null; nota: string | null; criado_em: Date;
+        ator_id: string | null; ator_grupo_id?: string | null; nota: string | null; criado_em: Date;
         imagem?: { imagem_url: string | null } | null;
     }> = c.eventos ?? [];
     // Produtor de cada item (via o anúncio de origem) — numa compra de grupo
@@ -355,6 +437,7 @@ async function toCompra(c: any, ctx?: CompraCtx) {
     const map = ctx ? ctx.perfis : await fetchUserProfiles([
         c.usuario_comprador_id,
         c.usuario_vendedor_id,
+        ...((c.reembolso_comprovantes ?? []) as any[]).map((r) => r.enviado_por),
         ...eventos.map((e) => e.ator_id),
         ...postSellers.map((p) => p.usuario_vendedor_id),
         ...produtoresSplit.map((p) => p.id),
@@ -366,9 +449,23 @@ async function toCompra(c: any, ctx?: CompraCtx) {
         for (let i = eventos.length - 1; i >= 0; i--) if (eventos[i].para_status === status) return eventos[i];
         return null;
     };
+    // Máscara do lado vendedor (venda de grupo lida pelo comprador): qualquer
+    // ator que não seja o comprador nem alguém agindo pelo grupo comprador é
+    // "o grupo". Sistema (ator nulo) continua nulo.
+    const mascararVendedor = !!opts.ladoComprador && !!c.grupo_vendedor_id;
+    const grupoVendedorRef = c.grupo_vendedor_id ? gruposRef.get(c.grupo_vendedor_id) ?? null : null;
+    const grupoComoAtor = grupoVendedorRef
+        ? { id: grupoVendedorRef.id, nome: grupoVendedorRef.nome, username_slug: grupoVendedorRef.username_slug, avatar_url: grupoVendedorRef.logo_url ?? null, grupo: true }
+        : null;
+    const porDe = (atorId: string | null | undefined, atorGrupoId: string | null | undefined = null) => {
+        if (!atorId) return null;
+        const ladoComprador = atorId === c.usuario_comprador_id || (!!c.grupo_comprador_id && atorGrupoId === c.grupo_comprador_id);
+        if (mascararVendedor && !ladoComprador) return grupoComoAtor;
+        return map.get(atorId) ?? null;
+    };
     const wfStep = (status: string) => {
         const e = latestPara(status);
-        return { at: e?.criado_em ?? null, por: e?.ator_id ? (map.get(e.ator_id) ?? null) : null, imagem_url: e?.imagem?.imagem_url ?? null };
+        return { at: e?.criado_em ?? null, por: porDe(e?.ator_id, e?.ator_grupo_id), imagem_url: e?.imagem?.imagem_url ?? null };
     };
     let qr_code_base64: string | null = null;
     const copia = c.pagamento?.qr_code_text;
@@ -418,12 +515,7 @@ async function toCompra(c: any, ctx?: CompraCtx) {
           }
         : null;
     const arrependimento = await CompraService.arrependimentoPublico(c, ctx?.naoPerecivel.get(c.id));
-    const reembolsoMime = !c.reembolso_comprovante_imagem_id
-        ? null
-        : ctx
-        ? ctx.imagemMime.get(c.reembolso_comprovante_imagem_id) ?? null
-        : (await prisma.imagem.findUnique({ where: { id: c.reembolso_comprovante_imagem_id }, select: { mime_type: true } }))?.mime_type ?? null;
-    const reembolsoPdf = reembolsoMime?.toLowerCase() === 'application/pdf';
+    const reembolsoComprovantes = await comprovantesReembolso(c, ctx);
     return {
         id: c.id,
         status: c.status,
@@ -447,15 +539,13 @@ async function toCompra(c: any, ctx?: CompraCtx) {
         // Reembolso por fora (modo manual): comprovante anexado pelo vendedor
         // e confirmação do comprador. `comprovante` segue o shape dos
         // comprovantes de Pix para reusar o mesmo visor.
-        reembolso: c.status === 'reembolsado'
+        reembolso: reembolsoAplicavel(c)
             ? {
-                  comprovante: c.reembolso_comprovante_imagem_id
-                      ? {
-                            imagem_url: `/auth/compras/${c.id}/reembolso-comprovante/arquivo`,
-                            enviado_em: c.reembolso_comprovante_em ?? new Date(0),
-                            is_pdf: reembolsoPdf,
-                        }
-                      : null,
+                  // O vigente (mais recente) — forma antiga; e o histórico
+                  // completo em `comprovantes`, mais recente primeiro.
+                  comprovante: reembolsoComprovantes[0] ?? null,
+                  // `por`: quem anexou — na venda de grupo é um membro, não "o vendedor".
+                  comprovantes: reembolsoComprovantes.map((cp) => ({ ...cp, por: porDe(cp.enviado_por), enviado_por: mascararVendedor ? null : cp.enviado_por })),
                   confirmado_em: c.reembolso_confirmado_em ?? null,
                   // Contestação ("não recebi") — ver contestarReembolso.
                   contestado_em: c.reembolso_contestado_em ?? null,
@@ -492,10 +582,18 @@ async function toCompra(c: any, ctx?: CompraCtx) {
         // nota) — razão social + CNPJ + endereço do grupo, "por {pessoa}".
         // NULL em compra pessoal. `comprador` acima continua sendo a pessoa.
         comprador_grupo: compradorGrupoDto(c, map.get(c.usuario_comprador_id)?.nome ?? null, gruposRef),
-        vendedor: c.usuario_vendedor_id ? map.get(c.usuario_vendedor_id) ?? null : null,
+        // Venda de grupo lida pelo comprador: o produtor não vai — o vendedor é
+        // o grupo (`grupo_vendedor`); o produtor de cada item segue em `itens`
+        // porque é informação pública do anúncio.
+        vendedor: c.usuario_vendedor_id && !mascararVendedor ? map.get(c.usuario_vendedor_id) ?? null : null,
         // Grupo dono da venda (anúncio grupo-branded). Numa compra de grupo com
         // vários produtores `vendedor` é NULL e este é o "nome do vendedor".
         grupo_vendedor: c.grupo_vendedor_id ? gruposRef.get(c.grupo_vendedor_id) ?? null : null,
+        // Venda de GRUPO: o vendedor que o comprador vê é o grupo (a compra é
+        // do grupo, o reembolso é do grupo), então "Conversar com o vendedor"
+        // abre o WhatsApp público do grupo. Null em venda individual (chat
+        // interno) ou grupo sem número público.
+        contato_whatsapp_grupo: c.grupo_vendedor_id ? await whatsappPublicoDoVendedor(c) : null,
         // Per-step summary (latest event per status), kept for back-compat with
         // existing consumers. The full ordered timeline — including reverts — is
         // `eventos` below.
@@ -513,7 +611,7 @@ async function toCompra(c: any, ctx?: CompraCtx) {
             acao: e.acao,
             de_status: e.de_status,
             para_status: e.para_status,
-            por: e.ator_id ? (map.get(e.ator_id) ?? null) : null,
+            por: porDe(e.ator_id, e.ator_grupo_id),
             at: e.criado_em,
             nota: e.nota ?? null,
             imagem_url: e.imagem?.imagem_url ?? null,
@@ -672,33 +770,212 @@ export class CompraService {
     static readonly QUANTIDADE_MAX_POR_ITEM = 9999;
 
     /**
+     * D55 — no modo manual o CARRINHO segura o pedido até o comprovante.
+     * "Reserva aberta" é o pedido `pending` de Pix manual sem nenhum
+     * comprovante: para o comprador ele ainda é carrinho (as linhas ficam lá),
+     * e é ele que "Finalizar com PIX" reaproveita (linhas iguais) ou substitui
+     * (linhas mudaram). As unidades continuam reservadas — é o que impede
+     * outro comprador de levar o estoque enquanto este paga.
+     */
+    private static reservaAbertaWhere(userId: string): Prisma.CompraWhereInput {
+        return {
+            usuario_comprador_id: userId,
+            status: 'pending',
+            pagamento: { is: { split_mode: 'manual', pix_status: 'pending', comprovantes: { none: {} } } },
+        };
+    }
+
+    /**
+     * Tira do carrinho do comprador as linhas que viraram pedido de verdade.
+     * No modo PSP isso acontece na transação do checkout; no manual (D55) só
+     * quando o comprovante entra ou o vendedor dá a baixa — antes disso o
+     * pedido "mora" no carrinho.
+     */
+    private static async tirarDoCarrinho(
+        db: { carrinhoItem: { deleteMany: (args: any) => Promise<unknown> } },
+        compradorId: string,
+        tipoIds: string[],
+    ): Promise<void> {
+        if (tipoIds.length === 0) return;
+        await db.carrinhoItem.deleteMany({
+            where: { usuario_id: compradorId, produto_unidade_tipo_id: { in: tipoIds } },
+        });
+    }
+
+    // ── D56: freios contra comprovante falso que trava estoque ──────────────
+
+    /** Quarentena de compra (CompraQuarentenaService): não fecha pedido novo. */
+    private static async assertCompradorPodeComprar(userId: string): Promise<void> {
+        if (await CompraQuarentenaService.estaEmQuarentena(userId)) {
+            throw new ForbiddenError('Suas compras estão suspensas temporariamente pela moderação. Se achar que houve engano, responda pelo canal de atendimento.');
+        }
+    }
+
+    /** Vendedor/grupo que bloqueou este comprador não recebe pedido dele. */
+    private static async assertNaoBloqueado(compradorId: string, lado: LadoVendedor): Promise<void> {
+        if (await CompraBloqueioService.estaBloqueado(compradorId, lado)) {
+            const nome = await CompraBloqueioService.nomeDoLado(lado);
+            throw new ForbiddenError(`${nome} não aceita mais pedidos seus.`);
+        }
+    }
+
+    /**
+     * Moderação (moderacao/gerenciar) ou segurança (seguranca/gerenciar|
+     * visualizar) — os únicos terceiros que abrem o comprovante de um pedido
+     * alheio, com registro em admin_action_log (finalidade: analisar
+     * denúncia). Resolve os ids por nome, como adminAuth.
+     */
+    private static async ehModeracaoOuSeguranca(userId: string): Promise<boolean> {
+        const [moderacao, seguranca, gerenciar, visualizar] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' }, select: { id: true } }),
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' }, select: { id: true } }),
+            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+            prisma.acesso.findUnique({ where: { acesso: 'visualizar' }, select: { id: true } }),
+        ]);
+        const pares: Array<[{ id: string } | null, { id: string } | null]> = [[moderacao, gerenciar], [seguranca, gerenciar], [seguranca, visualizar]];
+        for (const [f, a] of pares) {
+            if (f && a && (await AccessGrantService.userHasAccess(userId, f.id, a.id))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Cancela os pedidos `pending` de um comprador (unidades voltam), com
+     * filtro opcional por lado vendedor e por "tem comprovante recusado".
+     * Usado pela suspensão (todos), pela quarentena (os com recusa) e pelo
+     * bloqueio do vendedor (os do par). Devolve quantos cancelou.
+     */
+    static async cancelarPendentesDoComprador(
+        compradorId: string,
+        nota: string,
+        quem: 'vendedor' | 'sistema',
+        opts: { lado?: LadoVendedor; comRecusa?: boolean; atorId?: string | null } = {},
+    ): Promise<number> {
+        const pendentes = await prisma.compra.findMany({
+            where: {
+                usuario_comprador_id: compradorId,
+                status: 'pending',
+                ...(opts.lado
+                    ? (opts.lado.grupo_vendedor_id
+                        ? { grupo_vendedor_id: opts.lado.grupo_vendedor_id }
+                        : { usuario_vendedor_id: opts.lado.usuario_vendedor_id, grupo_vendedor_id: null })
+                    : {}),
+                ...(opts.comRecusa ? { pagamento: { is: { comprovantes: { some: { rejeitado_em: { not: null } } } } } } : {}),
+            },
+            select: { id: true, status: true },
+        });
+        let n = 0;
+        for (const c of pendentes) {
+            try {
+                await this.executarCancelamento(c.id, c.status, opts.atorId ?? null, 'comprovante_nao_conferido', nota, quem);
+                n++;
+            } catch (e) {
+                console.error(`cancelarPendentesDoComprador: falha na compra ${c.id}`, e);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * Coloca a conta em quarentena de compra e cancela os pedidos pendentes
+     * dela que já têm comprovante recusado (os presos). `por` NULL = sistema.
+     */
+    static async colocarEmQuarentena(userId: string, motivo: string, por: string | null, ip?: string | null): Promise<{ colocado: boolean; cancelados: number }> {
+        const colocado = await CompraQuarentenaService.colocar(userId, motivo, por, ip);
+        const cancelados = await this.cancelarPendentesDoComprador(userId, 'Compras suspensas temporariamente pela moderação.', 'sistema', { comRecusa: true });
+        return { colocado, cancelados };
+    }
+
+    /**
+     * Gatilho AUTOMÁTICO da quarentena: comprovantes deste comprador recusados
+     * por N vendedores DISTINTOS na janela (padrão 2 em 30 dias) — o padrão do
+     * comprovante reciclado. Um vendedor só pode ser engano de chave/valor;
+     * dois não. Env MARKETPLACE_QUARENTENA_VENDEDORES_DISTINTOS (≤ 0 desliga)
+     * e MARKETPLACE_QUARENTENA_JANELA_DIAS.
+     */
+    private static async avaliarQuarentenaAutomatica(compradorId: string): Promise<void> {
+        const minimo = Number(process.env.MARKETPLACE_QUARENTENA_VENDEDORES_DISTINTOS ?? 2);
+        if (!Number.isFinite(minimo) || minimo <= 0) return;
+        const dias = Number(process.env.MARKETPLACE_QUARENTENA_JANELA_DIAS ?? 30);
+        const corte = new Date(Date.now() - (Number.isFinite(dias) && dias > 0 ? dias : 30) * 24 * 60 * 60 * 1000);
+        const recusas = await prisma.pagamentoPixComprovante.findMany({
+            where: { rejeitado_em: { gte: corte }, pagamento: { compra: { usuario_comprador_id: compradorId } } },
+            select: { pagamento: { select: { compra: { select: { usuario_vendedor_id: true, grupo_vendedor_id: true } } } } },
+        });
+        const lados = new Set(recusas.map((r) => {
+            const c = r.pagamento.compra;
+            return c.grupo_vendedor_id ? `g:${c.grupo_vendedor_id}` : `u:${c.usuario_vendedor_id ?? ''}`;
+        }));
+        if (lados.size < minimo) return;
+        if (await CompraQuarentenaService.estaEmQuarentena(compradorId)) return;
+        await this.colocarEmQuarentena(
+            compradorId,
+            `Comprovantes de Pix seus foram recusados por ${lados.size} vendedores diferentes nos últimos ${dias} dias.`,
+            null,
+        );
+        console.log(`[CompraService] Quarentena de compra automática: comprador=${compradorId} vendedores_distintos=${lados.size}`);
+    }
+
+    /**
      * Teto de pedidos NÃO PAGOS por conta. Fazer um pedido não custa nada e
      * reserva estoque na hora; sem teto, uma conta só reservava a feira
      * inteira e as unidades ficavam presas até a expiração
-     * (`expirarPedidosNaoPagos`). Conta o pedido `pending` sem comprovante
-     * anexado — quem já mandou o comprovante fez a parte dele e espera a
-     * baixa do vendedor.
+     * (`expirarPedidosNaoPagos`).
+     *
+     * Conta TODO pedido `pending` — com ou sem comprovante (D56). A versão
+     * anterior excluía quem já tinha anexado comprovante ("fez a parte
+     * dele"), e isso era a porta do golpe: anexar qualquer imagem tirava o
+     * pedido da conta e o teto deixava de existir. Quem compra de boa fé
+     * raramente passa de um punhado de pedidos aguardando conferência.
      *
      * Env MARKETPLACE_MAX_PEDIDOS_PENDENTES (padrão 10; ≤ 0 desliga). Um
      * carrinho fechado por quem não deve nada passa inteiro, mesmo com mais
      * vendedores que o teto: o limite é contra acumular, não contra a compra
      * grande de uma vez (o carrinho já é limitado a 50 linhas).
      */
-    private static async assertLimitePedidosPendentes(userId: string, novos: number): Promise<void> {
+    private static async assertLimitePedidosPendentes(userId: string, novos: number, ignorar: string[] = []): Promise<void> {
         const limite = Number(process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES ?? 10);
         if (!Number.isFinite(limite) || limite <= 0) return;
         const abertos = await prisma.compra.count({
             where: {
                 usuario_comprador_id: userId,
                 status: 'pending',
-                OR: [{ pagamento: { is: null } }, { pagamento: { is: { comprovantes: { none: {} } } } }],
+                // Reservas que este mesmo checkout vai cancelar (D55) não contam
+                // contra quem só está refazendo o Pix do carrinho.
+                ...(ignorar.length ? { id: { notIn: ignorar } } : {}),
             },
         });
         if (abertos > 0 && abertos + novos > limite) {
-            throw new ValidationError(
-                `Você tem ${abertos} ${abertos === 1 ? 'pedido aguardando' : 'pedidos aguardando'} pagamento. `
-                + 'Pague ou cancele os pedidos em aberto antes de fazer um novo.',
-            );
+            // Quem já anexou comprovante (não recusado) pode ter pago: a
+            // pendência é a confirmação pelo vendedor, não o pagamento. Dizer
+            // "aguardando pagamento" para essa pessoa estaria errado.
+            const emConferencia = await prisma.compra.count({
+                where: {
+                    usuario_comprador_id: userId,
+                    status: 'pending',
+                    ...(ignorar.length ? { id: { notIn: ignorar } } : {}),
+                    pagamento: { is: { comprovantes: { some: { rejeitado_em: null } } } },
+                },
+            });
+            const semPagamento = abertos - emConferencia;
+            const n = (q: number, s: string, p: string) => `${q} ${q === 1 ? s : p}`;
+            let msg: string;
+            if (semPagamento === 0) {
+                msg = `Você tem ${n(emConferencia, 'pedido', 'pedidos')} com pagamento pendente de confirmação pelo vendedor. `
+                    + 'Aguarde a confirmação ou cancele os pedidos em aberto antes de fazer um novo.';
+            } else if (emConferencia === 0) {
+                msg = `Você tem ${n(semPagamento, 'pedido aguardando', 'pedidos aguardando')} pagamento. `
+                    + 'Pague ou cancele os pedidos em aberto antes de fazer um novo.';
+            } else {
+                msg = `Você tem ${n(abertos, 'pedido em aberto', 'pedidos em aberto')}: `
+                    + `${semPagamento} aguardando pagamento e ${emConferencia} com pagamento pendente de confirmação pelo vendedor. `
+                    + 'Pague, aguarde a confirmação ou cancele os pedidos em aberto antes de fazer um novo.';
+            }
+            // Código próprio: o frontend mostra este aviso num modal (a pessoa
+            // precisa parar e ler), não num toast que some sozinho.
+            const err = new ValidationError(msg);
+            err.code = 'LIMITE_PEDIDOS_PENDENTES';
+            throw err;
         }
     }
 
@@ -764,6 +1041,9 @@ export class CompraService {
         if (tipo.produto.usuario_vendedor_id === userId) {
             throw new ValidationError('Você não pode comprar seu próprio produto');
         }
+        // D56: quarentena de compra e bloqueio pelo vendedor barram o pedido.
+        await this.assertCompradorPodeComprar(userId);
+        await this.assertNaoBloqueado(userId, { usuario_vendedor_id: tipo.produto.usuario_vendedor_id, grupo_vendedor_id: tipo.produto.grupo_vendedor_id });
         const quantidade = input.quantidade ?? 1;
         if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > CompraService.QUANTIDADE_MAX_POR_ITEM) {
             throw new ValidationError('Quantidade inválida');
@@ -1276,6 +1556,12 @@ export class CompraService {
             const preco = decToNum(t.precos?.[0]?.preco_unitario);
             if (preco == null || preco <= 0) throw new ValidationError('Variante sem preço definido');
         }
+        // D56: quarentena de compra (conta) e bloqueio pelo vendedor (por lado).
+        await this.assertCompradorPodeComprar(userId);
+        for (const id of tipoIds) {
+            const pr = byId.get(id)!.produto;
+            await this.assertNaoBloqueado(userId, { usuario_vendedor_id: pr.usuario_vendedor_id, grupo_vendedor_id: pr.grupo_vendedor_id });
+        }
         if (grupoComprador) {
             await this.assertItensCompraveisPeloGrupo(
                 grupoComprador.id,
@@ -1299,13 +1585,6 @@ export class CompraService {
             g.ids.push(id);
             groups.set(key, g);
         }
-        // Um pedido por grupo de venda: é isso que este checkout vai abrir.
-        await this.assertLimitePedidosPendentes(userId, groups.size);
-
-        // Destino resolvido uma vez — vale para TODOS os grupos de venda, com
-        // ou sem escolha de frete (o default é retirada, que também é aferida
-        // contra a área atendida).
-        const destino = await FreteService.destinoDoComprador(userId, enderecoId, grupoComprador?.id ?? null);
         // Venda grupo-branded casa só pelo grupo (o usuario do aval é NULL);
         // venda pessoal casa pelo vendedor.
         const escolhaDe = (sellerId: string | null, grupoId: string | null) =>
@@ -1315,6 +1594,62 @@ export class CompraService {
                     : (f.grupo_vendedor_id ?? null) === null &&
                       (f.usuario_vendedor_id ?? null) === (sellerId ?? null),
             ) ?? null;
+
+        // D55 — modo manual: "Finalizar com PIX" de novo para as MESMAS linhas
+        // (mesmo endereço, mesmo frete, mesma lente) devolve a reserva aberta
+        // que já existe, com o mesmo Pix — a pessoa só fechou o modal e voltou.
+        // Se as linhas mudaram (quantidade, item a mais ou a menos), a reserva
+        // antiga é cancelada na transação abaixo (unidades voltam) e nasce uma
+        // nova. Sem isso, cada reabertura do carrinho geraria um Pix e uma
+        // reserva a mais do mesmo pedido.
+        const manual = PixManualService.isEnabled();
+        const reutilizadas: string[] = [];
+        const substituidas: string[] = [];
+        const gruposParaCriar = [...groups.entries()].map(([key, g]) => ({
+            grupoId: g.grupoId,
+            ids: g.ids,
+            sellerKeyId: key.startsWith('u:') ? key.slice(2) || null : null,
+        }));
+        if (manual) {
+            const abertas = await prisma.compra.findMany({
+                where: { ...this.reservaAbertaWhere(userId), itens: { some: { produto_unidade_tipo_id: { in: tipoIds } } } },
+                select: {
+                    id: true, endereco_id: true, grupo_comprador_id: true, frete_metodo: true,
+                    pagamento: { select: { expires_at: true } },
+                    itens: { select: { produto_unidade_tipo_id: true, quantidade: true } },
+                },
+            });
+            const agora = Date.now();
+            for (const aberta of abertas) {
+                const linhas = new Map(aberta.itens.map((i) => [i.produto_unidade_tipo_id, i.quantidade]));
+                const idx = gruposParaCriar.findIndex((g) => g.ids.some((id) => linhas.has(id)));
+                const g = idx >= 0 ? gruposParaCriar[idx] : null;
+                const metodoPedido = g ? (escolhaDe(g.grupoId ? null : g.sellerKeyId, g.grupoId)?.metodo ?? 'retirada') : null;
+                const igual = !!g
+                    && g.ids.length === linhas.size
+                    && g.ids.every((id) => linhas.get(id) === merged.get(id))
+                    && (aberta.endereco_id ?? null) === (enderecoId ?? null)
+                    && (aberta.grupo_comprador_id ?? null) === (grupoComprador?.id ?? null)
+                    && (aberta.frete_metodo ?? 'retirada') === metodoPedido
+                    && !!aberta.pagamento?.expires_at && aberta.pagamento.expires_at.getTime() > agora;
+                if (igual) {
+                    reutilizadas.push(aberta.id);
+                    gruposParaCriar.splice(idx, 1);
+                } else {
+                    substituidas.push(aberta.id);
+                }
+            }
+        }
+        // Um pedido por grupo de venda: é isso que este checkout vai abrir.
+        await this.assertLimitePedidosPendentes(userId, gruposParaCriar.length, substituidas);
+        if (gruposParaCriar.length === 0 && substituidas.length === 0) {
+            return Promise.all(reutilizadas.map((id) => this.getById(id, userId)));
+        }
+
+        // Destino resolvido uma vez — vale para TODOS os grupos de venda, com
+        // ou sem escolha de frete (o default é retirada, que também é aferida
+        // contra a área atendida).
+        const destino = await FreteService.destinoDoComprador(userId, enderecoId, grupoComprador?.id ?? null);
 
         const plans: Array<{
             sellerId: string | null;
@@ -1332,7 +1667,7 @@ export class CompraService {
             pix_key: string | null;
             emitente: Awaited<ReturnType<typeof FiscalService.snapshotEmitente>>;
         }> = [];
-        for (const { grupoId, ids: groupIds } of groups.values()) {
+        for (const { grupoId, ids: groupIds } of gruposParaCriar) {
             const itens = groupIds.map((id) => {
                 const t = byId.get(id)!;
                 const preco = decToNum(t.precos[0].preco_unitario)!;
@@ -1378,6 +1713,19 @@ export class CompraService {
 
         const createdIds = await prisma.$transaction(async (tx) => {
             const out: string[] = [];
+            // D55: reservas abertas cujas linhas mudaram saem primeiro, para as
+            // unidades voltarem a 'disponivel' antes do claim das novas. Ator =
+            // o próprio comprador (foi o carrinho dele que mudou); sem aviso a
+            // ninguém — o vendedor não tinha nada a fazer com uma reserva sem
+            // comprovante.
+            for (const id of substituidas) {
+                await tx.compra.update({ where: { id }, data: { status: 'cancelado' } });
+                await this.logEvento(tx, id, 'pending', 'cancelado', 'cancelar', userId, 'Pix refeito a partir do carrinho — as linhas do pedido mudaram', null, grupoComprador?.id ?? null);
+                const antigos = await tx.compraProduto.findMany({ where: { compra_id: id }, select: { id: true } });
+                for (const it of antigos) {
+                    await transitionCompraProdutoUnits(tx, it.id, ['reservado'], 'disponivel');
+                }
+            }
             for (const plan of plans) {
                 const c = await tx.compra.create({
                     data: {
@@ -1444,21 +1792,25 @@ export class CompraService {
                 });
                 out.push(c.id);
             }
-            // Pedido fechado: as linhas que viraram compra saem do carrinho NA
-            // MESMA transação. Antes isso ficava a cargo do cliente (um DELETE
-            // por linha, em paralelo), e uma resposta atrasada podia devolver
-            // ao carrinho um item já pago — abrindo caminho para gerar um
-            // segundo Pix do mesmo pedido. Aqui o servidor é a verdade.
-            await tx.carrinhoItem.deleteMany({
-                where: { usuario_id: userId, produto_unidade_tipo_id: { in: tipoIds } },
-            });
+            // Pedido fechado (PSP): as linhas que viraram compra saem do
+            // carrinho NA MESMA transação. Antes isso ficava a cargo do cliente
+            // (um DELETE por linha, em paralelo), e uma resposta atrasada podia
+            // devolver ao carrinho um item já pago — abrindo caminho para gerar
+            // um segundo Pix do mesmo pedido. Aqui o servidor é a verdade.
+            // No modo MANUAL (D55) as linhas FICAM: o pedido ainda é carrinho
+            // até o comprovante entrar (anexarComprovante) ou o vendedor dar a
+            // baixa (markPaidByTxid) — e a reserva aberta é reaproveitada ou
+            // substituída acima, então não há segundo Pix do mesmo pedido.
+            if (!manual) {
+                await this.tirarDoCarrinho(tx, userId, tipoIds);
+            }
             return out;
         });
 
         // createdIds segue a ordem de `plans` (um push por plano, na mesma
         // iteração). Fora da transação, best-effort — ver arquivarQrCobranca.
         await Promise.all(createdIds.map((id, i) => this.arquivarQrCobranca(id, plans[i]?.charge.pixCopiaCola)));
-        return Promise.all(createdIds.map((id) => this.getById(id, userId)));
+        return Promise.all([...createdIds, ...reutilizadas].map((id) => this.getById(id, userId)));
     }
 
     static async getById(id: string, userId: string) {
@@ -1476,7 +1828,10 @@ export class CompraService {
         ) {
             throw new ForbiddenError('Você não tem acesso a este pedido');
         }
-        return toCompra(c);
+        // Lado comprador puro (não é parte vendedora): numa venda de grupo a
+        // história sai com o grupo como ator — ver toCompra.
+        const ladoComprador = !(await this.isSellerParty(c, userId)) && (await this.podeAtuarComoComprador(c, userId, 'visualizar'));
+        return toCompra(c, undefined, { ladoComprador });
     }
 
     /**
@@ -1493,7 +1848,7 @@ export class CompraService {
             select: compraSelect,
         });
         const ctx = await buildCompraCtx(rows);
-        return Promise.all(rows.map((r) => toCompra(r, ctx)));
+        return Promise.all(rows.map((r) => toCompra(r, ctx, { ladoComprador: true })));
     }
 
     // ── Compra em nome do grupo ─────────────────────────────────────────────
@@ -2170,8 +2525,23 @@ export class CompraService {
      * valores, datas, chave/modelo/arquivo da nota.
      */
     static async linhasCsvFiscal(de: Date, ate: Date) {
+        return this.csvFiscalLinhas({ paid_at: { gte: de, lte: ate } });
+    }
+
+    /**
+     * Mesmas colunas do CSV do operador, restritas às vendas de quem exporta:
+     * sob a lente, as vendas do grupo; fora dela, as pessoais (mesma partição
+     * de listSales/entregas, para o arquivo bater com a tela "Vendas feitas").
+     * Pedido pago no período — é o que o contador precisa.
+     */
+    static async linhasCsvVendas(userId: string, grupoId: string | null, de: Date, ate: Date) {
+        const partition = await this.entregasPartition(userId, grupoId);
+        return this.csvFiscalLinhas({ ...partition, paid_at: { gte: de, lte: ate } });
+    }
+
+    private static async csvFiscalLinhas(where: Record<string, unknown>) {
         const rows = await prisma.compra.findMany({
-            where: { paid_at: { gte: de, lte: ate } },
+            where,
             orderBy: { paid_at: 'asc' },
             select: {
                 id: true, status: true, paid_at: true, total_amount: true, frete_metodo: true, frete_valor: true,
@@ -2267,17 +2637,32 @@ export class CompraService {
         if (!(await this.isSellerParty(c, userId))) {
             throw new ForbiddenError('Apenas o vendedor pode anexar o comprovante do reembolso');
         }
-        if (c.status !== 'reembolsado') throw new ValidationError('O comprovante do reembolso só se aplica a pedidos reembolsados');
+        // Cancelado entra: no Pix manual o comprador pode ter pago antes do
+        // cancelamento, e a devolução precisa de prova do mesmo jeito.
+        if (!['reembolsado', 'cancelado'].includes(c.status)) {
+            throw new ValidationError('O comprovante do reembolso só se aplica a pedidos reembolsados ou cancelados');
+        }
         const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { mime_type: true } });
         const agora = new Date();
-        await prisma.compra.update({
-            where: { id: compraId },
-            // Novo comprovante = nova rodada: zera confirmação E contestação
-            // (a contestação anterior fica no histórico de eventos).
-            data: {
-                reembolso_comprovante_imagem_id: imagemId, reembolso_comprovante_em: agora, reembolso_e2e_id: e2e,
-                reembolso_confirmado_em: null, reembolso_contestado_em: null, reembolso_contestado_nota: null, reembolso_encerrado_auto: false,
-            },
+        let linhaId = '';
+        await prisma.$transaction(async (tx) => {
+            // Histórico append-only: o anterior fica (errou o arquivo? o certo
+            // entra ao lado, e os dois lados veem a história inteira).
+            const linha = await tx.compraReembolsoComprovante.create({
+                data: { compra_id: compraId, imagem_id: imagemId, enviado_em: agora, enviado_por: userId, e2e_id: e2e },
+                select: { id: true },
+            });
+            linhaId = linha.id;
+            await tx.compra.update({
+                where: { id: compraId },
+                // Ponteiro para o mais recente. Novo comprovante = nova rodada:
+                // zera confirmação E contestação (a contestação anterior fica
+                // no histórico de eventos).
+                data: {
+                    reembolso_comprovante_imagem_id: imagemId, reembolso_comprovante_em: agora, reembolso_e2e_id: e2e,
+                    reembolso_confirmado_em: null, reembolso_contestado_em: null, reembolso_contestado_nota: null, reembolso_encerrado_auto: false,
+                },
+            });
         });
         console.log(`[CompraService] Comprovante de reembolso anexado: compra=${compraId} imagem=${imagemId} por=${userId}`);
         await this.notifyBuyers(
@@ -2285,11 +2670,34 @@ export class CompraService {
             'O vendedor anexou o comprovante do seu reembolso. Confira no pedido e confirme quando o dinheiro cair na sua conta.',
         );
         return {
-            imagem_url: `/auth/compras/${compraId}/reembolso-comprovante/arquivo`,
+            id: linhaId,
+            imagem_url: `/auth/compras/${compraId}/reembolso-comprovantes/${imagemId}/arquivo`,
             enviado_em: agora,
             is_pdf: (img?.mime_type ?? '').toLowerCase() === 'application/pdf',
             e2e_id: e2e,
         };
+    }
+
+    /** Serve UM comprovante do histórico do reembolso — comprador ou parte
+     *  vendedora. O imagemId tem que pertencer ao histórico DESTA compra. */
+    static async getComprovanteReembolsoArquivoPorImagem(compraId: string, imagemId: string, userId: string) {
+        const c = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: {
+                id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true,
+                reembolso_comprovante_imagem_id: true,
+                reembolso_comprovantes: { select: { imagem_id: true } },
+            },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!(await this.podeAtuarComoComprador(c, userId, 'visualizar')) && !(await this.isSellerParty(c, userId))) {
+            throw new ForbiddenError('Você não tem acesso a este comprovante');
+        }
+        const ids = new Set(c.reembolso_comprovantes.map((r) => r.imagem_id));
+        if (c.reembolso_comprovante_imagem_id) ids.add(c.reembolso_comprovante_imagem_id);
+        if (!ids.has(imagemId)) throw new NotFoundError('Comprovante');
+        console.log(`[CompraService] Comprovante de reembolso servido: compra=${compraId} imagem=${imagemId} leitor=${userId}`);
+        return ImageService.resolveArquivoPrivado(imagemId);
     }
 
     /** Serve o comprovante do reembolso — comprador ou parte vendedora. */
@@ -2315,7 +2723,7 @@ export class CompraService {
         });
         if (!c) throw new NotFoundError('Pedido');
         await this.assertPodeAtuarComoComprador(c, userId, 'gerenciar');
-        if (c.status !== 'reembolsado') throw new ValidationError('Este pedido não foi reembolsado');
+        if (!['reembolsado', 'cancelado'].includes(c.status)) throw new ValidationError('Este pedido não foi reembolsado');
         if (!c.reembolso_comprovante_imagem_id) throw new ValidationError('Aguarde o vendedor anexar o comprovante do reembolso');
         if (c.reembolso_confirmado_em) throw new ValidationError('Reembolso já confirmado');
         // Confirmar depois de contestar é permitido e encerra a disputa — a
@@ -2346,7 +2754,7 @@ export class CompraService {
         });
         if (!c) throw new NotFoundError('Pedido');
         await this.assertPodeAtuarComoComprador(c, userId, 'gerenciar');
-        if (c.status !== 'reembolsado') throw new ValidationError('Este pedido não foi reembolsado');
+        if (!['reembolsado', 'cancelado'].includes(c.status)) throw new ValidationError('Este pedido não foi reembolsado');
         if (!c.reembolso_comprovante_imagem_id) throw new ValidationError('Aguarde o vendedor anexar o comprovante do reembolso');
         if (c.reembolso_confirmado_em) throw new ValidationError('Reembolso já confirmado');
         if (c.reembolso_contestado_em) throw new ValidationError('Reembolso já contestado — aguarde o vendedor reenviar o comprovante');
@@ -2357,7 +2765,7 @@ export class CompraService {
                 data: { reembolso_contestado_em: new Date(), reembolso_contestado_nota: notaLimpa },
             });
             await tx.compraStatusEvento.create({
-                data: { compra_id: compraId, de_status: 'reembolsado', para_status: 'reembolsado', acao: 'contestar_reembolso', ator_id: userId, ator_grupo_id: c.grupo_comprador_id, nota: notaLimpa },
+                data: { compra_id: compraId, de_status: c.status, para_status: c.status, acao: 'contestar_reembolso', ator_id: userId, ator_grupo_id: c.grupo_comprador_id, nota: notaLimpa },
             });
         });
         console.log(`[CompraService] Reembolso contestado: compra=${compraId} por=${userId}`);
@@ -2381,13 +2789,13 @@ export class CompraService {
         const corte = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
         const pendentes = await prisma.compra.findMany({
             where: {
-                status: 'reembolsado',
+                status: { in: ['reembolsado', 'cancelado'] },
                 reembolso_comprovante_imagem_id: { not: null },
                 reembolso_comprovante_em: { lt: corte },
                 reembolso_confirmado_em: null,
                 reembolso_contestado_em: null,
             },
-            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true },
+            select: { id: true, status: true, usuario_vendedor_id: true, usuario_comprador_id: true },
         });
         let encerrados = 0;
         for (const c of pendentes) {
@@ -2399,7 +2807,7 @@ export class CompraService {
                     });
                     await tx.compraStatusEvento.create({
                         data: {
-                            compra_id: c.id, de_status: 'reembolsado', para_status: 'reembolsado', acao: 'encerrar_reembolso', ator_id: null,
+                            compra_id: c.id, de_status: c.status, para_status: c.status, acao: 'encerrar_reembolso', ator_id: null,
                             nota: `Encerrado automaticamente: comprador não contestou em ${dias} dia(s).`,
                         },
                     });
@@ -2632,11 +3040,14 @@ export class CompraService {
      * comprador é avisado e reenvia (linha nova). Espelho de
      * GrupoRepasseService.rejeitarComprovante. Ver docs/COMPROVANTE_PIX_RECUSA.md.
      */
-    static async recusarComprovantePix(compraId: string, comprovanteId: string, userId: string, motivo: RecusaMotivo, nota: string | null = null) {
+    static async recusarComprovantePix(
+        compraId: string, comprovanteId: string, userId: string, motivo: RecusaMotivo, nota: string | null = null,
+        opts: { denunciar?: boolean; bloquear?: boolean } = {},
+    ) {
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
             select: {
-                id: true, usuario_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true,
+                id: true, usuario_comprador_id: true, grupo_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, status: true,
                 pagamento: { select: { id: true, split_mode: true, pix_status: true } },
             },
         });
@@ -2672,12 +3083,62 @@ export class CompraService {
             });
         });
         console.log(`[CompraService] Comprovante recusado: compra=${compraId} comprovante=${comp.id} por=${userId} motivo=${motivo}`);
+
+        // ── D56: o que a recusa dispara além de marcar o comprovante ─────────
+        const lado: LadoVendedor = { usuario_vendedor_id: c.usuario_vendedor_id, grupo_vendedor_id: c.grupo_vendedor_id };
+        const comprador = c.usuario_comprador_id;
+        let pedidoCancelado = false;
+
+        // (a) Bloqueio pelo vendedor: quem olhou o extrato tem o fato, não o
+        //     indício — age na hora. Bloqueia o par, cancela TODOS os pedidos
+        //     pendentes dele com este lado (este incluso; unidades voltam) e
+        //     abre a denúncia. Nunca alcança pedido pago (só `pending`).
+        if (opts.bloquear) {
+            await CompraBloqueioService.bloquear({ compradorId: comprador, lado, criadoPor: userId, compraId, motivo: `Comprovante não confere — ${rotulo}` });
+            const nome = await CompraBloqueioService.nomeDoLado(lado);
+            const n = await this.cancelarPendentesDoComprador(comprador, `${nome} não aceita mais pedidos seus.`, 'vendedor', { lado, atorId: userId });
+            pedidoCancelado = n > 0;
+            console.log(`[CompraService] Comprador bloqueado pelo vendedor: comprador=${comprador} por=${userId} cancelados=${n}`);
+        }
+        // (b) Denúncia ligada ao pedido — a moderação abre pedido e
+        //     comprovantes direto da fila. Bloquear implica denunciar. Um
+        //     vendedor só denuncia o mesmo comprador uma vez (índice único):
+        //     a segunda vez é silenciosa.
+        if (opts.denunciar || opts.bloquear) {
+            try {
+                await DenunciaService.file(userId, 'usuario', comprador, {
+                    motivo: 'golpe',
+                    detalhe: `[Pedido ${compraId.slice(0, 8)}] Comprovante de Pix não confere: ${rotulo.toLowerCase()}${notaLimpa ? ` — ${notaLimpa}` : ''}.${opts.bloquear ? ' Comprador bloqueado pelo vendedor.' : ''}`,
+                    compraId,
+                });
+            } catch (e) {
+                if (!(e instanceof ValidationError)) throw e;
+            }
+        }
+        // (c) Terceira recusa cancela: sem isto o reenvio zerava o relógio das
+        //     48h (encerrarPedidosComComprovanteRecusado) e uma conta só
+        //     mantinha o estoque preso para sempre, alternando recusa e reenvio.
+        //     Env MARKETPLACE_MAX_RECUSAS_COMPROVANTE (padrão 3; ≤ 0 desliga).
+        const maxRecusas = Number(process.env.MARKETPLACE_MAX_RECUSAS_COMPROVANTE ?? 3);
+        if (!pedidoCancelado && Number.isFinite(maxRecusas) && maxRecusas > 0) {
+            const recusas = await prisma.pagamentoPixComprovante.count({ where: { pagamento_pix_id: c.pagamento.id, rejeitado_em: { not: null } } });
+            if (recusas >= maxRecusas) {
+                await this.executarCancelamento(compraId, 'pending', null, 'comprovante_nao_conferido', `${recusas} comprovantes recusados pelo vendedor.`, 'sistema');
+                pedidoCancelado = true;
+            }
+        }
+        // (d) Quarentena automática (2+ vendedores distintos na janela).
+        await this.avaliarQuarentenaAutomatica(comprador);
+
         // Tom: motivo objetivo, sem acusação — a maioria das recusas honestas
-        // é chave errada ou valor trocado. Nunca "falso".
-        await this.notifyBuyers(
-            compraId, userId, 'comprovante_recusado', 'Comprovante não confere',
-            `O vendedor não encontrou esse pagamento no extrato (${rotulo.toLowerCase()}${notaLimpa ? `: ${notaLimpa}` : ''}). Confira os dados do Pix e envie um comprovante novo.`,
-        );
+        // é chave errada ou valor trocado. Nunca "falso". Com o pedido já
+        // cancelado acima o aviso de cancelamento (com motivo) basta.
+        if (!pedidoCancelado) {
+            await this.notifyBuyers(
+                compraId, userId, 'comprovante_recusado', 'Comprovante não confere',
+                `O vendedor não encontrou esse pagamento no extrato (${rotulo.toLowerCase()}${notaLimpa ? `: ${notaLimpa}` : ''}). Confira os dados do Pix e envie um comprovante novo.`,
+            );
+        }
         return this.getById(compraId, userId);
     }
 
@@ -2898,15 +3359,21 @@ export class CompraService {
                     },
                 },
             });
+            const agora = new Date();
             await tx.compra.update({
                 where: { id: compraId },
                 data: {
                     status: 'reembolsado',
                     // Comprovante da transferência, quando veio junto (modo
                     // manual): mesma transação que a mudança de status.
-                    ...(imagemId ? { reembolso_comprovante_imagem_id: imagemId, reembolso_comprovante_em: new Date(), reembolso_confirmado_em: null, reembolso_e2e_id: e2eId } : {}),
+                    ...(imagemId ? { reembolso_comprovante_imagem_id: imagemId, reembolso_comprovante_em: agora, reembolso_confirmado_em: null, reembolso_e2e_id: e2eId } : {}),
                 },
             });
+            if (imagemId) {
+                await tx.compraReembolsoComprovante.create({
+                    data: { compra_id: compraId, imagem_id: imagemId, enviado_em: agora, enviado_por: atorId, e2e_id: e2eId },
+                });
+            }
             await this.logEvento(tx, compraId, compra.status, 'reembolsado', 'reembolsar', atorId);
             const itens = await tx.compraProduto.findMany({ where: { compra_id: compraId }, select: { id: true } });
             for (const it of itens) {
@@ -3294,6 +3761,7 @@ export class CompraService {
                 usuario_vendedor_id: true,
                 status: true,
                 pagamento: { select: { id: true, split_mode: true, pix_status: true } },
+                itens: { select: { produto_unidade_tipo_id: true } },
             },
         });
         if (!c) throw new NotFoundError('Pedido');
@@ -3337,6 +3805,9 @@ export class CompraService {
                 data: { comprovante_imagem_id: imagemId, comprovante_enviado_em: agora },
             }),
         ]);
+        // D55: com comprovante o pedido deixa de ser carrinho — as linhas saem
+        // do carrinho de quem comprou (a cobrança já não é refeita a partir dele).
+        await this.tirarDoCarrinho(prisma, c.usuario_comprador_id, c.itens.map((i) => i.produto_unidade_tipo_id));
         // Valor e nome no corpo: o gesto de verificação do vendedor é olhar o
         // PRÓPRIO extrato — com "R$ 27,50 de Pedro" no aviso, achar a linha é
         // um bater de olhos. E o texto manda conferir, nunca presume pago: o
@@ -3510,7 +3981,16 @@ export class CompraService {
         });
         if (!c) throw new NotFoundError('Pedido');
         if (!(await this.podeAtuarComoComprador(c, userId, 'visualizar')) && !(await this.isSellerParty(c, userId))) {
-            throw new ForbiddenError('Você não tem acesso a este comprovante');
+            // D56: moderação/segurança abrem o comprovante de um pedido alheio
+            // para analisar denúncia/recusa — com finalidade registrada
+            // (LGPD: acesso restrito, com motivo e rastro). Ninguém mais.
+            if (!(await this.ehModeracaoOuSeguranca(userId))) {
+                throw new ForbiddenError('Você não tem acesso a este comprovante');
+            }
+            await AdminActionLogService.record({
+                adminId: userId, action: 'ver_comprovante_pix', targetType: 'compra', targetId: compraId,
+                reason: `Análise de comprovante ${imagemId} (moderação/segurança)`,
+            });
         }
         // O imagemId tem que pertencer ao histórico DESTA compra — sem isso a
         // rota viraria um leitor genérico de imagens alheias por id.
@@ -3682,6 +4162,16 @@ export class CompraService {
             });
             for (const item of itens) {
                 await transitionCompraProdutoUnits(tx, item.id, ['reservado'], 'vendido');
+            }
+            // D55: pago é pago — se o vendedor deu a baixa por um comprovante
+            // que veio pelo WhatsApp (sem anexo no app), o pedido ainda estava
+            // "no carrinho" do comprador; sai agora. No PSP é no-op.
+            const dados = await tx.compra.findUnique({
+                where: { id: pag.compra_id },
+                select: { usuario_comprador_id: true, itens: { select: { produto_unidade_tipo_id: true } } },
+            });
+            if (dados) {
+                await this.tirarDoCarrinho(tx, dados.usuario_comprador_id, dados.itens.map((i) => i.produto_unidade_tipo_id));
             }
             return pag.compra_id;
         });

@@ -3,6 +3,7 @@ import request from 'supertest';
 import { app } from './test-app';
 import { TestSetup } from './setup';
 import { prisma } from '../src/prismaClient';
+import { TermsService } from '../src/services/user/termsService';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 
 const DEVICE_HEADER = JSON.stringify({
@@ -212,14 +213,14 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
   // ── Sign documents (append-only history) ─────────────────────────────────
 
-  describe('POST /terms/sign-termos', () => {
+  describe('POST /terms/sign (um clique, os dois documentos)', () => {
     it('returns 401 without auth', async () => {
-      await request(app).post('/terms/sign-termos').send({ termosId: 'x' }).expect(401);
+      await request(app).post('/terms/sign').send({ termosId: 'x' }).expect(401);
     });
 
-    it('returns 400 without termosId', async () => {
+    it('returns 400 when neither termosId nor politicaId is given', async () => {
       const res = await request(app)
-        .post('/terms/sign-termos')
+        .post('/terms/sign')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
         .send({})
@@ -227,44 +228,84 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       expect(res.body).toHaveProperty('error');
     });
 
-    it('signs terms successfully and clears consentRequired', async () => {
+    it('returns 404 for an unknown document id and writes nothing', async () => {
       const termos = await prisma.termosDeUso.create({ data: { text: 'T', created_by: userId } });
-
-      const res = await request(app)
-        .post('/terms/sign-termos')
+      await request(app)
+        .post('/terms/sign')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
-        .send({ termosId: termos.id })
+        .send({ termosId: termos.id, politicaId: '00000000-0000-0000-0000-000000000000' })
+        .expect(404);
+      const rows = await prisma.usuarioTermosDeUso.findMany({ where: { usuario_id: userId } });
+      expect(rows).toHaveLength(0);
+    });
+
+    it('signs both documents in one call and clears consentRequired', async () => {
+      const termos = await prisma.termosDeUso.create({ data: { text: 'T', created_by: userId } });
+      const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
+
+      const res = await request(app)
+        .post('/terms/sign')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ termosId: termos.id, politicaId: politica.id })
         .expect(200);
 
       expect(res.body.ok).toBe(true);
-      expect(res.body.record).toHaveProperty('signed', true);
-      expect(res.body.record).toHaveProperty('revoked', false);
+      expect(res.body.termos).toMatchObject({ signed: true, revoked: false, termos_de_uso_id: termos.id });
+      expect(res.body.politica).toMatchObject({ signed: true, revoked: false, politica_de_privacidade_id: politica.id });
 
       const consentRes = await request(app)
         .get('/terms/consent-status')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
         .expect(200);
-      expect(consentRes.body.termos.required).toBe(false);
+      expect(consentRes.body.consentRequired).toBe(false);
+    });
+
+    it('signs only the document given (new version of one doc)', async () => {
+      const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
+
+      const res = await request(app)
+        .post('/terms/sign')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ politicaId: politica.id })
+        .expect(200);
+
+      expect(res.body.termos).toBeNull();
+      expect(res.body.politica).toHaveProperty('signed', true);
+    });
+
+    it('records the evidence: IP, user-agent and SHA-256 of the exact text', async () => {
+      const termos = await prisma.termosDeUso.create({ data: { text: 'Texto exato dos termos', created_by: userId } });
+
+      await request(app)
+        .post('/terms/sign')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .set('user-agent', 'Navegador de Teste/1.0')
+        .send({ termosId: termos.id })
+        .expect(200);
+
+      const row = await prisma.usuarioTermosDeUso.findFirstOrThrow({ where: { usuario_id: userId, termos_de_uso_id: termos.id } });
+      const { createHash } = await import('crypto');
+      expect(row.signed_text_sha256).toBe(createHash('sha256').update('Texto exato dos termos', 'utf8').digest('hex'));
+      expect(row.signed_user_agent).toBe('Navegador de Teste/1.0');
+      expect(row.signed_ip).toBeTruthy();
     });
 
     it('append-only: re-signing the same doc creates a new row, not an update', async () => {
       const termos = await prisma.termosDeUso.create({ data: { text: 'T', created_by: userId } });
 
-      await request(app)
-        .post('/terms/sign-termos')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ termosId: termos.id })
-        .expect(200);
-
-      await request(app)
-        .post('/terms/sign-termos')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ termosId: termos.id })
-        .expect(200);
+      for (let i = 0; i < 2; i++) {
+        await request(app)
+          .post('/terms/sign')
+          .set('Authorization', `Bearer ${sessionToken}`)
+          .set('x-device-info', DEVICE_HEADER)
+          .send({ termosId: termos.id })
+          .expect(200);
+      }
 
       const rows = await prisma.usuarioTermosDeUso.findMany({
         where: { usuario_id: userId, termos_de_uso_id: termos.id },
@@ -272,169 +313,16 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       expect(rows).toHaveLength(2);
       expect(rows.every(r => r.signed === true && r.revoked === false)).toBe(true);
     });
-  });
 
-  describe('POST /terms/sign-politica', () => {
-    it('returns 401 without auth', async () => {
-      await request(app).post('/terms/sign-politica').send({ politicaId: 'x' }).expect(401);
-    });
-
-    it('returns 400 without politicaId', async () => {
-      const res = await request(app)
-        .post('/terms/sign-politica')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({})
-        .expect(400);
-      expect(res.body).toHaveProperty('error');
-    });
-
-    it('signs privacy policy successfully', async () => {
-      const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
-
-      const res = await request(app)
-        .post('/terms/sign-politica')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ politicaId: politica.id })
-        .expect(200);
-
-      expect(res.body.ok).toBe(true);
-      expect(res.body.record).toHaveProperty('signed', true);
-    });
-  });
-
-  // ── Revoke documents (append-only) ────────────────────────────────────────
-
-  describe('POST /terms/revoke-termos', () => {
-    it('returns 401 without auth', async () => {
-      await request(app).post('/terms/revoke-termos').send({ termosId: 'x' }).expect(401);
-    });
-
-    it('always records a revoke event, even when no prior sign exists', async () => {
-      const termos = await prisma.termosDeUso.create({ data: { text: 'T', created_by: userId } });
-
-      const res = await request(app)
-        .post('/terms/revoke-termos')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ termosId: termos.id })
-        .expect(200);
-
-      expect(res.body.ok).toBe(true);
-
-      const rows = await prisma.usuarioTermosDeUso.findMany({
-        where: { usuario_id: userId, termos_de_uso_id: termos.id },
-      });
-      expect(rows).toHaveLength(1);
-      expect(rows[0].revoked).toBe(true);
-      expect(rows[0].signed).toBe(false);
-    });
-
-    it('revokes signed terms and invalidates session', async () => {
-      const termos = await prisma.termosDeUso.create({ data: { text: 'T', created_by: userId } });
-
-      await prisma.usuarioTermosDeUso.create({
-        data: { termos_de_uso_id: termos.id, usuario_id: userId, signed: true, signed_at: new Date() },
-      });
-
-      const res = await request(app)
-        .post('/terms/revoke-termos')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ termosId: termos.id })
-        .expect(200);
-
-      expect(res.body.ok).toBe(true);
-
-      // Session should now be invalid
-      const meRes = await request(app)
-        .get('/auth/me')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER);
-      expect(meRes.status).toBe(401);
-    });
-
-    it('append-only history: sign → revoke → sign produces 3 rows and consent is restored', async () => {
-      const termos = await prisma.termosDeUso.create({ data: { text: 'T', created_by: userId } });
-      const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
-
-      // Sign termos and politica so the user is consented.
-      await request(app)
-        .post('/terms/sign-termos')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ termosId: termos.id })
-        .expect(200);
-      await request(app)
-        .post('/terms/sign-politica')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ politicaId: politica.id })
-        .expect(200);
-
-      // Revoke termos (this also kills the session)
-      await request(app)
-        .post('/terms/revoke-termos')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ termosId: termos.id })
-        .expect(200);
-
-      // New session and re-sign termos
-      const newToken = await TestSetup.createTestSession(userId);
-      await request(app)
-        .post('/terms/sign-termos')
-        .set('Authorization', `Bearer ${newToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ termosId: termos.id })
-        .expect(200);
-
-      const rows = await prisma.usuarioTermosDeUso.findMany({
-        where: { usuario_id: userId, termos_de_uso_id: termos.id },
-        orderBy: [{ signed_at: 'asc' }, { revoked_at: 'asc' }],
-      });
-      expect(rows).toHaveLength(3);
-      expect(rows.filter(r => r.signed && !r.revoked)).toHaveLength(2);
-      expect(rows.filter(r => r.revoked)).toHaveLength(1);
-
-      // Latest event is a sign → consent restored.
-      const consent = await request(app)
-        .get('/terms/consent-status')
-        .set('Authorization', `Bearer ${newToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .expect(200);
-      expect(consent.body.consentRequired).toBe(false);
-    });
-  });
-
-  describe('POST /terms/revoke-politica', () => {
-    it('returns 400 without politicaId', async () => {
-      const res = await request(app)
-        .post('/terms/revoke-politica')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({})
-        .expect(400);
-      expect(res.body).toHaveProperty('error');
-    });
-
-    it('always records a revoke event for politica', async () => {
-      const politica = await prisma.politicaDePrivacidade.create({ data: { text: 'P', created_by: userId } });
-
-      const res = await request(app)
-        .post('/terms/revoke-politica')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', DEVICE_HEADER)
-        .send({ politicaId: politica.id })
-        .expect(200);
-
-      expect(res.body.ok).toBe(true);
-      const rows = await prisma.usuarioPoliticaDePrivacidade.findMany({
-        where: { usuario_id: userId, politica_de_privacidade_id: politica.id },
-      });
-      expect(rows).toHaveLength(1);
-      expect(rows[0].revoked).toBe(true);
+    it('the old per-document and revoke endpoints are gone', async () => {
+      for (const path of ['/terms/sign-termos', '/terms/sign-politica', '/terms/revoke-termos', '/terms/revoke-politica']) {
+        const res = await request(app)
+          .post(path)
+          .set('Authorization', `Bearer ${sessionToken}`)
+          .set('x-device-info', DEVICE_HEADER)
+          .send({ termosId: 'x', politicaId: 'x' });
+        expect(res.status).toBe(404);
+      }
     });
   });
 
@@ -639,11 +527,11 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       expect(res.body.consentStatus.consentRequired).toBe(true);
     });
 
-    it('allows whitelisted /terms/sign-termos even when consent is missing', async () => {
+    it('allows whitelisted /terms/sign even when consent is missing', async () => {
       const termos = await prisma.termosDeUso.create({ data: { text: 'T', created_by: userId } });
 
       const res = await request(app)
-        .post('/terms/sign-termos')
+        .post('/terms/sign')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', DEVICE_HEADER)
         .send({ termosId: termos.id });
@@ -671,6 +559,59 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
 
       // The route is reached; the body should NOT carry the consent code.
       expect(res.body?.code).not.toBe('CONSENT_REQUIRED');
+    });
+  });
+
+  describe('Consent check cache (sessionAuth)', () => {
+    async function deleteImagem(token: string) {
+      return request(app)
+        .delete('/imagens/00000000-0000-0000-0000-000000000000')
+        .set('Authorization', `Bearer ${token}`)
+        .set('x-device-info', DEVICE_HEADER);
+    }
+
+    it('caches only the positive result; a pending consent is always recomputed', async () => {
+      // Sem documentos: em dia (positivo, vai para o cache).
+      expect((await deleteImagem(sessionToken)).body?.code).not.toBe('CONSENT_REQUIRED');
+
+      // Publicar direto no banco não passa pelo serviço, então o cache não é
+      // invalidado — a próxima chamada ainda passa (janela de minutos).
+      await prisma.termosDeUso.create({ data: { text: 'T', created_by: userId } });
+      expect((await deleteImagem(sessionToken)).body?.code).not.toBe('CONSENT_REQUIRED');
+
+      // Invalidado (é o que publishTermos faz): agora deve.
+      TermsService.invalidateConsentCache(userId);
+      const res = await deleteImagem(sessionToken);
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('CONSENT_REQUIRED');
+
+      // "Deve" não é cacheado: assinar (invalida) libera na hora.
+      const termos = await prisma.termosDeUso.findFirstOrThrow({ where: { revoked: false } });
+      await request(app)
+        .post('/terms/sign')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ termosId: termos.id })
+        .expect(200);
+      expect((await deleteImagem(sessionToken)).body?.code).not.toBe('CONSENT_REQUIRED');
+    });
+
+    it('publishing through the admin endpoint invalidates the cache for everyone', async () => {
+      expect((await deleteImagem(sessionToken)).body?.code).not.toBe('CONSENT_REQUIRED');
+
+      const legal = testData.users[1].id;
+      await grantFuncionalidade(legal, 'compliance');
+      const legalToken = await TestSetup.createTestSession(legal);
+      await request(app)
+        .post('/admin/terms/termos')
+        .set('Authorization', `Bearer ${legalToken}`)
+        .set('x-device-info', DEVICE_HEADER)
+        .send({ text: longo('Primeira versão') })
+        .expect(201);
+
+      const res = await deleteImagem(sessionToken);
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('CONSENT_REQUIRED');
     });
   });
 

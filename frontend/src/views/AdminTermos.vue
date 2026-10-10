@@ -6,6 +6,8 @@
           doc-label="Termos de Uso"
           publish-endpoint="/admin/terms/termos"
           history-endpoint="/admin/terms/termos/history"
+          :draft-text="TEXTO_TERMOS_DE_USO"
+          :draft-date="DATA_REDACAO"
         />
       </n-tab-pane>
 
@@ -14,6 +16,8 @@
           doc-label="Política de Privacidade"
           publish-endpoint="/admin/terms/politica"
           history-endpoint="/admin/terms/politica/history"
+          :draft-text="TEXTO_POLITICA_DE_PRIVACIDADE"
+          :draft-date="DATA_REDACAO"
         />
       </n-tab-pane>
     </n-tabs>
@@ -23,6 +27,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import DocSection from '../components/AdminTermos/DocSection.vue'
+import { TEXTO_TERMOS_DE_USO, TEXTO_POLITICA_DE_PRIVACIDADE, DATA_REDACAO } from '../legal'
 
 const activeTab = ref<'termos' | 'politica'>('termos')
 </script>

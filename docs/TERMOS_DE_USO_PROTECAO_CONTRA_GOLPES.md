@@ -318,6 +318,7 @@ conta nova a cada mês.
   recusas, contestações, fotos) pelo prazo X. Isso é o que eu **ofereço** no
   lugar de garantia — e é o que protege o usuário honesto.
 - [Revisão 2026-09-11: existe hoje: denúncia (`denuncia`, motivo `golpe`) → fila da moderação → `UsuarioSuspensaoService` (suspensão manual com motivo, reversível; bloqueia login e esconde anúncios). Sem gatilho automático.]
+- [Revisão 2026-10-07 (D56): agora existe o gatilho automático reversível — **quarentena de compra** (2+ vendedores distintos recusam comprovantes em 30 dias → não fecha pedido novo, pedidos presos cancelados, alerta no painel de segurança, moderação libera ou suspende); **terceira recusa cancela** o pedido; o teto de pedidos pendentes conta também os com comprovante; **suspensão cancela os pedidos pendentes**; o **vendedor bloqueia o comprador** na recusa (cancela só pendentes do par, abre denúncia); a denúncia leva o `compra_id` e a moderação abre os comprovantes com registro em `admin_action_log`. Cláusula 3.10 entrou em `termos_de_uso.md` (falta publicar em /admin/termos).]
 - **Suspensão por indício.** A plataforma pode suspender (não excluir) conta
   com padrão de comprovantes recusados, contestações ou denúncias, mediante
   aviso e com direito a resposta. Critérios gerais nos Termos; números

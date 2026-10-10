@@ -280,7 +280,7 @@ describe('ALT-7 / MED-4 / MED-21 / BAI-6 — configuração insegura não passa 
 
 describe('MED-3 — o aceite dos termos volta a valer para compra e venda', () => {
     it('só rotas de conta são isentas', () => {
-        for (const p of ['/auth/logout', '/auth/me', '/auth/me/dados', '/auth/2fa/status', '/auth/change-password', '/terms/sign-termos', '/admin/terms/termos']) {
+        for (const p of ['/auth/logout', '/auth/me', '/auth/me/dados', '/auth/2fa/status', '/auth/change-password', '/terms/sign', '/admin/terms/termos']) {
             expect(isConsentExempt(p)).toBe(true);
         }
         for (const p of ['/auth/compras', '/auth/compras/carrinho', '/auth/produtos', '/auth/grupos', '/auth/conversas', '/auth/plantas', '/imagens', '/auth/mexer']) {

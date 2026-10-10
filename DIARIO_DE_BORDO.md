@@ -8,12 +8,266 @@ tabela de auditoria, um bug de ordenação no seed). O histórico do git guarda 
 commits; este arquivo guarda o que eles significam.
 
 **Como manter:** ao final de um dia de trabalho, acrescente uma seção no topo.
+Nas sessões com o agente, o agente atualiza este arquivo antes de encerrar o
+dia (regra guardada na memória dele desde 2026-10-10).
 Registre o que passou a funcionar, não os arquivos que mudaram — o git já sabe
 os arquivos. Se um dia foi de diagnóstico e não de código, registre isso também:
 descobrir *por que* algo quebra é entrega.
 
 Números de arquivos/linhas vêm de `git log --shortstat` e servem só de escala,
 nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
+
+---
+
+## 2026-10-10 — login do Google: do código pronto à porta aberta
+`em andamento` · nada commitado ainda; o código do botão e do `POST /auth/google`
+existe desde 05/09, o que faltava era o lado de fora (projeto no Google Cloud,
+tela de consentimento, ID do cliente nos dois `.env`)
+
+- Dia de imprevisto, não de plano. Fica registrado mesmo assim: login do
+  Google parado é uma porta trancada na entrada, e destrancar a porta é
+  caminho, não desvio. Os termos de uso passaram a morar também em
+  `frontend/src/legal/` para a página pública que o Google exige.
+- O que ficou do dia vai aqui quando acabar. (Se o botão passou a entrar com
+  uma conta de teste, anote; se travou num passo do console do Google, anote
+  o passo — descobrir onde trava também é entrega.)
+
+## 2026-10-08 — o operador ganha memória: histórico dos alertas e guia embutido
+`sem commit ainda` · migração `migracao_2026-10-08_security_alert_historico.sql`
+· novo `securityAlertHistoricoService.ts` · `check-schema-sql.sh`
+
+- Os cards de "Alertas de segurança" eram calculados na hora e sumiam quando
+  a condição passava; não dava para responder "o que foi alertado semana
+  passada e o que se fez". Agora cada alerta vira um **episódio** numa tabela
+  própria (primeira vez, última vez, quantas vezes visto, encerrado quando e
+  por quê), sem FK de propósito: auditoria sobrevive ao apagamento da origem.
+  Aba "Histórico de alertas" no painel, com seed para desenvolvimento.
+- **Guia dos alertas** embutido no app (botão 📖 no painel), escrito em
+  Markdown dentro de `frontend/src/docs/` e renderizado por um conversor
+  próprio de 1 arquivo, sem dependência nova. Explicações por alerta em
+  `explicacoesSeguranca.ts`.
+- `API/scripts/check-schema-sql.sh`: confere que `criacao_das_tabelas.sql`
+  acompanha o Prisma. Nasceu da regra "toda migração edita o SQL canônico".
+- QA do lado do operador percorrido (painel de segurança, moderação).
+
+## 2026-10-07 — comprovante falso não trava mais o estoque (D55, D56)
+`sem commit ainda` · migrações `d56_antifraude_comprovante` e
+`reembolso_comprovantes` · novos `compraQuarentenaService`,
+`compraBloqueioService`, `CompradoresBloqueados.vue`
+
+- **D55 — no Pix manual o carrinho segura o pedido até o comprovante.** No
+  QA do comprador, "gerar Pix" esvaziava o carrinho e criava um pedido
+  pendente mesmo que a pessoa só tivesse olhado o QR. Agora: sem comprovante o
+  pedido ainda é carrinho; gerar de novo com as mesmas linhas devolve a mesma
+  reserva e o mesmo txid; linhas diferentes cancelam a antiga sem avisar o
+  vendedor. Compras feitas esconde reservas abertas.
+- **D56 — cinco camadas contra o golpe do comprovante falso.** Uma conta de
+  má fé podia prender estoque para sempre: anexar qualquer imagem tirava o
+  pedido do teto de pendentes, e reenviar zerava o relógio das 48h. Agora o
+  teto conta todo `pending`; terceira recusa cancela; recusa por 2+
+  vendedores distintos em 30 dias põe a conta em **quarentena de compra**
+  (entra, vende, não fecha pedido — reversível só pela moderação); suspensão
+  cancela os pendentes; a moderação enxerga o comprovante e chega ao pedido
+  pela denúncia; o vendedor/grupo pode bloquear um comprador. Automático só o
+  que é reversível; banir fica com gente.
+- Histórico append-only dos comprovantes de **reembolso** (reenviar não apaga).
+- Termos de uso ganharam a seção de proteção contra golpes.
+
+## 2026-10-06 — revisão de segurança: 42 de 57 fechados, e cada um explicado
+`210 arquivos · +6.870 / −779.928` · commit `7ab54fb` ("corrigindo
+vulnerabilidades e explicando elas") · o número negativo é lixo saindo do
+índice: 17 logs de teste e `API/.env` que nunca deviam ter entrado
+
+- `REVISAO_SEGURANCA_2026-10-06.md` lista 57 achados (URG/ALT/MED/BAI/SUS);
+  `CORRECOES_SEGURANCA_2026-10-06.md` diz, para cada um, o que era, o que
+  mudou e onde. **15 ficaram abertos porque dependem de ação fora do
+  repositório** (recriar o container da API e trocar senhas que caíram no
+  log, trocar segredos de staging, bucket privado no R2, firewall do VPS só
+  pela Cloudflare, chave `age` do backup, `VPS_KNOWN_HOSTS`, webhook da Efí).
+- `configGuard.ts`: em `NODE_ENV=production` a API se recusa a subir sem
+  Turnstile e bucket privado. Pedidos pendentes com cobrança vencida há 72h
+  passam a ser cancelados pela varredura (12 pedidos antigos caíram no banco
+  de dev no ato, estoque voltou).
+- **D54 — aceite dos termos: um clique, sem "revogar", conferido com cache.**
+  Dois aceites viraram um (`POST /terms/sign`), revogar foi substituído por
+  apagar a conta, e a conferência de consentimento que rodava quatro consultas
+  em toda requisição autenticada passou a guardar só o resultado positivo por
+  5 min. Middleware `consentCheck.ts`, importado e nunca montado, apagado.
+- `GUIA_RACIOCINIO_SEGURANCA.md`: o raciocínio por trás dos achados, para
+  quem quer aprender e não só corrigir.
+
+## 2026-10-05 — o caminho do consumidor, percorrido
+`68 arquivos · +3.233 / −392` · commit `475701d` · migração
+`migracao_2026-10-05_vitrine_visita.sql`
+
+- QA andando como quem compra: visitante deslogado chega pela vitrine
+  pública, acha o produto, entra, compra. Cada tela virou lista de "rascunho
+  a lápis" para passar a limpo.
+- **Visitas à vitrine** registradas (`vitrineVisitaService`, controller e
+  testes): o vendedor passa a ver quem olhou a vitrine dele, sem identificar
+  quem não quer ser identificado.
+- **Localização do comprador** (`LocalizacaoCompradorStore`,
+  `LocalizacaoComprador.vue`) com apoio do serviço ZARC em `geo/`: o mercado
+  pode ordenar pelo que está perto.
+- `AcessoTag`, `DivisaoPagamento`, `rolarAteProduto`, `UserChip`: a vitrine
+  pública e o detalhe do produto passaram a limpo. `TermosEPolitica.vue`
+  reescrita.
+- `POSICIONAMENTO_NO_MERCADO.md` ganhou corpo com as conferências desse dia.
+
+## 2026-10-04 — o caminho do usuário, e onde a Feirinha fica no mercado
+`103 arquivos · +4.996 / −575` · commit `5e5ebe2` · migrações
+`d53_dia_do_repasse` e `lote_substituido`
+
+- **D53 — o grupo escolhe o dia do repasse; o atraso conta dele.** Nasceu da
+  pergunta "posso ser responsabilizada se um produtor deixar de receber?".
+  Ciclo semanal/mensal + dia obrigatórios por grupo (sem isso o grupo não
+  anuncia nem aprova); cada venda liberada vence no primeiro dia de repasse;
+  15 dias de tolerância; escada de cobrança V-2, V, V+7, V+12, bloqueio em
+  V+15; o produtor é avisado no vencimento, no bloqueio e lembrado de
+  confirmar o lote. E-mail em todo aviso de repasse, ligado por padrão, com
+  página de descadastro (`DescadastrarAvisos.vue`, `emailAvisoService`).
+  Lote de repasse substituído deixa rastro em vez de sumir.
+- **Menu recolhível** (`useMenuRecolhivel`, com teste) e `NavVisitante` para
+  quem não tem conta; `TituloSticky`, `FotoLightbox`, `IconeAba`.
+- `POSICIONAMENTO_NO_MERCADO.md`: escrito a partir da entrevista de Rosana
+  Pinheiro-Machado à BBC e da vitrine pública vista como visitante. Cada
+  afirmação sobre o sistema conferida no código; sobre concorrentes, linkada.
+- `TERMOS_E_PRIVACIDADE.md` e `docs/README.md` como índice.
+
+## 2026-10-03 — guia para dominar o próprio sistema
+`47 arquivos · +1.693 / −487` · commit `a8d7126`
+
+- `docs/estudos/dominar_o_sistema/`: guia geral + 8 capítulos (login e
+  sessão, cadastro de produto, compra, lente de grupo, repasses, segurança da
+  sessão, Minhas Finanças, Nossas Finanças). `SEIS_FLUXOS_ESPINHA.md` nomeia
+  os seis fluxos que sustentam tudo. É o começo do QA por jornadas: aprender o
+  sistema andando por ele.
+- `SMOKE_TEST_FISCAL_E_COMPRA_POR_GRUPO.md` e correções no fiscal e na compra
+  por grupo que o smoke revelou (`notaFiscalPedido.test.ts`,
+  `compraPorGrupo.test.ts`).
+- `deploy/vps/capacidade.sh`, `ATUALIZAR_TUNEL_CLOUDFLARE.md`, workflow de
+  deploy do VPS ajustado.
+
+## 2026-09-24 — o Instagram antes do produto, e alertas mais precisos
+`29 arquivos · +522 / −38` · commit `a453316`
+
+- `PERFIL_INSTAGRAM_FEIRINHA_TOP.md`: decidido que @feirinha.top publica só
+  filosofia e natureza até o lançamento, nada sobre o produto. Motivo:
+  segurança e posicionamento comercial.
+- Detector de ameaças de sessão e `AutoActionStrategy` revisados, com testes;
+  `ipLocalidadeService` e catálogo de atividade suspeita atualizados.
+
+## 2026-09-20 — pentest, endurecimento do front e limpeza do índice
+`102 arquivos · +1.058 / −4.874` · commits `3971056`, `6767d32`
+
+- **Limpeza:** 35 migrações antigas que já estavam dentro de
+  `criacao_das_tabelas.sql` saíram do repositório, junto com os `counts-*.txt`
+  e `restore.log` dos rebuilds de banco de agosto. Por isso o saldo negativo.
+- **XSS, sessão e cabeçalhos:** `sanitizeBody` no middleware de validação com
+  teste próprio; CSP e cabeçalhos no `Caddyfile` e no `index.html`;
+  `AuthStore`, `api.ts` e `realtime.ts` revisados para não vazar token.
+  Achados registrados em `ACHADOS_DE_SEGURANCA.md`.
+
+## 2026-09-16 e 17 — boca a boca com prévia; estoque de grupo e repasses testados à mão
+`52 arquivos · +3.215 / −138` · commits `26497a4`, `193af07`
+
+- **Link com prévia** (D-15/09): compartilhar produto, grupo ou perfil gera
+  uma prévia com imagem e logo (`previaLinkService`, `previaImagemService`,
+  `previaLogo.ts`, `BotaoCompartilhar.vue`, `compartilhar.ts`). Testado em
+  `previaLink.test.ts`.
+- **Estoque de grupo** com rastro e trava do atraso (`estoqueGrupo.test.ts`,
+  `TESTE_MANUAL_ESTOQUE_DE_GRUPO.md`); **repasses** com teste de atraso
+  (`grupoRepasseAtraso.test.ts`) e roteiro manual
+  (`TESTE_MANUAL_REPASSES_DE_GRUPO.md`). `COMPROVANTE_PIX_RECUSA.md` define
+  o que acontece quando o vendedor recusa um comprovante.
+- Decisão de cobrança: mês de teste para o vendedor avulso (17/09).
+
+## 2026-09-15 — como o projeto se paga
+`5 arquivos · +422 / −1` · commit `0af3cfd`
+
+- `MONETIZACAO.md` e a seção "Renda além da assinatura" no DECISION_LOG.
+  `ROTEIRO_GRUPO_QUE_JA_VENDE_ONLINE.md`: o que dizer a um grupo que já
+  vende pelo WhatsApp. Estudo de redes continuou (camada MAC, broadcast).
+
+## 2026-09-12 e 13 — primeiro pentest: IDOR nos arquivos privados; estudo de redes
+`39 arquivos · +4.526 / −832` · commits `13fdc05`, `78f5184`, `bcd06db`,
+`f27326f`, `05b9462`, `d4ffa87`
+
+- **Planejamento:** `PENDENCIAS_SEGURANCA_E_INTEGRIDADE_2026-09-12.md`,
+  `RENDA_SOFTWARE_LIVRE_E_CARREIRA_2026-09-12.md`, LICENSE nos três
+  pacotes, `EXPLICADOR_GERAL_DO_SISTEMA.md` ampliado.
+- **Primeiro achado de pentest:** IDOR nos arquivos privados (comprovante e
+  documento fiscal por id adivinhável). Teste que reproduz
+  (`idorArquivosPrivados.test.ts`), relatório em `docs/ACHADOS_DE_SEGURANCA/`
+  e um texto sobre *onde* no código mora cada peça do achado. Script
+  `migrar-objetos-privados.ts` e `rebuild-db-from-schema.sh`.
+- **Aparelho suspeito vs. aparelho correto:** `deviceVerification` revisto,
+  `deviceSwaps.test.ts`, painel de segurança mostra a comparação. Um
+  middleware residual que não servia para nada foi apagado.
+- `docs/estudos/REDES_INTERFACE_IP_PORTA.md`: dúvidas sobre rede (interface,
+  IP, porta) viraram material de estudo. Dia de aprender, registrado como
+  trabalho.
+
+## 2026-09-10 e 11 — criptografias; o sistema explicado
+`138 arquivos · +3.683 / −758` · commits `2429e0b`, `5e069b9`
+
+- **Senhas e segredos:** `passwordService` revisto com `passwordHash.test.ts`
+  e `oneTimePassword.test.ts`; `username_slug` para usuário e grupo (link
+  público estável); `ipLocalidadeService` com teste; matriz de grants da
+  plataforma testada; `SECURITY_DASHBOARD_AUDIT.md`.
+- **Documentação consolidada:** os `.md` espalhados em `API/`, `API/docs/` e
+  `banco_de_dados/` (catálogo de atividade suspeita, detecção de IP spoofing,
+  crowdsourcing botânico, badges, marketplace) foram revisados e amarrados
+  ao `EXPLICADOR_GERAL_DO_SISTEMA.md`.
+
+## 2026-09-07 — mais correções depois da sprint
+`106 arquivos · +5.262 / −804` · commit `2c20637`
+
+- Migração `produto_venda_atividades`; `criar-conta-teste.ts`; permissões de
+  grupo e atividade unificada documentadas (`PERMISSOES_DE_GRUPO.md`,
+  `ATIVIDADE_UNIFICADA.md`); `AjudaNotaFiscal.vue`; ajustes em nove telas.
+
+## 2026-09-05 — entrar com Google (o código)
+`29 arquivos · +1.170 / −217` · commit `66f897d`
+
+- Botão oficial do Google na tela de login (`GoogleLoginButton.vue`),
+  `POST /auth/google` (`googleAuthService` + `loginComProvedor`), páginas
+  públicas `/privacidade` e `/termos-de-uso` que o Google exige. E-mail
+  verificado obrigatório; conta existente entra; cadastro sem e-mail
+  confirmado é provado pelo Google; conta nova nasce validada e sem senha.
+  Sessão, aparelho, limitador, 2FA e aceite dos termos iguais ao login por
+  senha. Testes em `googleAuth.test.ts`, `GoogleLoginButton.test.ts`,
+  `Privacidade.test.ts`. `LOGIN_COM_GOOGLE.md` com o passo a passo do console
+  do Google, que ficou para depois (ver 10/10).
+
+## 2026-09-03 — sprint D42: pessoas do grupo e quinhão por pessoa
+`140 arquivos · +8.252 / −749` · commit `13d709c`
+
+- **Pessoas do grupo** (`grupoPessoa`): quem está no grupo sem conta no
+  sistema. **Responsável por item** no anúncio, **quinhão** e **repasses por
+  pessoa**: o grupo vende, mas o dinheiro tem nome. **Horas fora da lente**
+  de grupo. Backup do banco por script (`backup-db.sh`).
+
+## 2026-09-01 — prospects e lente afinada
+`68 arquivos · +1.517 / −366` · commit `37e51e3`
+
+- Deploy do VPS por workflow (`deploy-vps.yml`, `Caddyfile`). Visibilidade de
+  planta por proposta (`plantaVisibilityProposalService`), perfil de espécie,
+  grafo social. Testes da lente, do marketplace e de planta atualizados.
+
+## 2026-08-30 — Minhas Finanças e Minha Produção refinados
+`368 arquivos · +22.040 / −19.860` · commits `079fd9e`, `5e0c4a9` · o volume é
+em boa parte rebuild de banco (counts, restore.log) e migrações documentadas
+
+- `GastosResumo` quase usável de verdade, com teste; `MinhasPlantas` ajustado.
+  Documentos de migração: ledger unificado, espécie/mês/evento, dado botânico
+  por crowdsourcing. `EFI_SANDBOX.md`. Workflows de CI e staging.
+
+## 2026-08-24 — foto do avatar sem achatar
+`2 arquivos · +130 / −3` · commit `a04a4c6`
+
+- `object-fit: cover` nos quatro avatares (o default do Naive estica foto
+  paisagem no círculo). Teste de compra pelo grupo ampliado.
 
 ---
 

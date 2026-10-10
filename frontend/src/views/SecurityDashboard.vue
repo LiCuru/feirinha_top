@@ -18,12 +18,16 @@
            TAB 1 — ALERTAS DE SEGURANÇA
       ═══════════════════════════════════════════════════════════════════════ -->
       <n-tab-pane name="alerts" tab="🚨 Alertas de Segurança">
+       <!-- Sub-abas: o que exige atenção agora × o que já foi alertado (auditoria). -->
+       <n-tabs v-model:value="alertasSubAba" type="segment" size="small" class="alertas-subabas" animated>
+       <n-tab-pane name="atuais" tab="Alertas atuais">
 
         <!-- Toolbar -->
         <div class="toolbar">
           <n-button :loading="store.alertsLoading" @click="store.fetchSecurityAlerts()" type="primary" ghost>
             Atualizar alertas
           </n-button>
+          <n-button secondary @click="guiaAlertasAberto = true">📖 Guia dos alertas</n-button>
         </div>
 
         <!-- Error banner -->
@@ -169,6 +173,79 @@
           </div>
 
         </n-spin>
+       </n-tab-pane>
+
+       <n-tab-pane name="historico" tab="Histórico de alertas">
+        <!-- Filtro de período: mesmo cabeçalho de Minhas finanças (presets +
+             Início → Fim). Traz os episódios ativos em qualquer momento do intervalo. -->
+        <div class="gastos-filtro">
+          <div class="filtro-presets">
+            <n-button size="small" :type="histPreset === '7' ? 'primary' : 'default'" @click="histAplicarPreset(7)">7 dias</n-button>
+            <n-button size="small" :type="histPreset === '30' ? 'primary' : 'default'" @click="histAplicarPreset(30)">30 dias</n-button>
+            <n-button size="small" :type="histPreset === 'all' ? 'primary' : 'default'" @click="histAplicarPreset('all')">Tudo</n-button>
+          </div>
+          <div class="filtro-datas">
+            <n-date-picker
+              v-model:value="histDesde"
+              type="date"
+              size="small"
+              clearable
+              input-readonly
+              format="dd/MM/yyyy"
+              placeholder="Início"
+              style="flex: 1;"
+              @update:value="histDatasMudaram"
+            />
+            <span class="filtro-sep">→</span>
+            <n-date-picker
+              v-model:value="histAte"
+              type="date"
+              size="small"
+              clearable
+              input-readonly
+              format="dd/MM/yyyy"
+              placeholder="Fim"
+              style="flex: 1;"
+              @update:value="histDatasMudaram"
+            />
+          </div>
+        </div>
+
+        <div class="toolbar" style="flex-wrap: wrap; gap: 8px;">
+          <n-select
+            v-model:value="histTipo"
+            :options="histTipoOptions"
+            placeholder="Todos os tipos"
+            clearable
+            style="width: 220px"
+            @update:value="carregarHistoricoAlertas()"
+          />
+          <n-button :loading="store.alertHistoricoLoading" @click="carregarHistoricoAlertas()" type="primary" ghost>
+            Atualizar
+          </n-button>
+          <n-button secondary @click="guiaAlertasAberto = true">📖 Guia dos alertas</n-button>
+        </div>
+
+        <n-alert v-if="store.alertHistoricoError" type="error" :title="'Erro: ' + store.alertHistoricoError" class="section-card" />
+
+        <n-card class="section-card">
+          <template #header>
+            <n-text depth="3" style="font-size:0.9rem">
+              {{ store.alertHistorico.length }} episódios · {{ histDescricaoJanela }}
+            </n-text>
+          </template>
+          <n-data-table
+            :columns="alertHistoricoColumns"
+            :data="store.alertHistorico"
+            :loading="store.alertHistoricoLoading"
+            :pagination="{ pageSize: 25 }"
+            size="small"
+            striped
+            :scroll-x="1890"
+          />
+        </n-card>
+       </n-tab-pane>
+       </n-tabs>
       </n-tab-pane>
 
       <!-- ══════════════════════════════════════════════════════════════════════
@@ -657,6 +734,13 @@
             style="width: 140px"
             @update:value="debouncedFetchSuspiciousActivityLogs"
           />
+          <n-input
+            v-model:value="store.suspiciousActivityLogsFilter.usuarioId"
+            placeholder="Usuário ID"
+            clearable
+            style="width: 220px"
+            @update:value="debouncedFetchSuspiciousActivityLogs"
+          />
           <n-select
             v-model:value="store.suspiciousActivityLogsFilter.reason"
             :options="threatReasonOptions"
@@ -709,6 +793,10 @@
             @close="store.suspiciousActivityLogsFilter.ipAddress = ''; store.fetchSuspiciousActivityLogs()">
             IP: {{ store.suspiciousActivityLogsFilter.ipAddress }}
           </n-tag>
+          <n-tag v-if="store.suspiciousActivityLogsFilter.usuarioId" closable type="info" size="small"
+            @close="store.suspiciousActivityLogsFilter.usuarioId = ''; store.fetchSuspiciousActivityLogs()">
+            Usuário: {{ store.suspiciousActivityLogsFilter.usuarioId.slice(0, 8) }}...
+          </n-tag>
           <n-tag v-if="store.suspiciousActivityLogsFilter.reason" closable type="error" size="small"
             @close="store.suspiciousActivityLogsFilter.reason = ''; store.fetchSuspiciousActivityLogs()">
             Razão: {{ store.suspiciousActivityLogsFilter.reason }}
@@ -739,7 +827,7 @@
             :pagination="{ pageSize: 25 }"
             size="small"
             striped
-            :scroll-x="1900"
+            :scroll-x="2030"
           />
         </n-card>
 
@@ -1026,8 +1114,12 @@
           <n-button :loading="store.comprovantesRecusadosLoading" @click="store.fetchComprovantesRecusados()" type="primary" ghost>
             Atualizar
           </n-button>
+          <!-- D56: motivo das ações por linha (quarentena / suspender). Fica
+               no log de ações e vira o aviso à pessoa — por isso é obrigatório. -->
+          <n-input v-model:value="acaoCompradorMotivo" placeholder="Motivo para quarentena/suspensão (obrigatório, vai no aviso à pessoa)" style="flex: 1; min-width: 260px;" />
         </div>
         <n-alert v-if="store.comprovantesRecusadosError" type="error" :title="store.comprovantesRecusadosError" closable style="margin-bottom: 8px;" @close="store.comprovantesRecusadosError = null" />
+        <n-alert v-if="store.acaoCompradorMsg" type="info" :title="store.acaoCompradorMsg" closable style="margin-bottom: 8px;" @close="store.acaoCompradorMsg = null" />
         <n-card class="section-card">
           <template #header>
             <n-text depth="3" style="font-size:0.9rem">
@@ -2325,6 +2417,35 @@
   </n-modal>
 
   <!-- ── Alert detail modal ─────────────────────────────────────────────────── -->
+  <!-- Ocorrências de um episódio do histórico: linhas da tabela de origem. -->
+  <n-modal v-model:show="ocorrenciasModalOpen" preset="card" style="width:820px;max-width:96vw"
+    :title="`Ocorrências em ${ocorrenciasTabela}`" :bordered="false" size="medium">
+    <n-text v-if="ocorrenciasEpisodio" depth="3" style="display:block; margin-bottom: 10px; font-size: 0.85rem;">
+      {{ ocorrenciasEpisodio.title }} · {{ fmtDataHoraCurta(ocorrenciasEpisodio.primeiraVezEm) }}
+      → {{ ocorrenciasEpisodio.encerradoEm ? fmtDataHoraCurta(ocorrenciasEpisodio.encerradoEm) : 'ativo' }}
+    </n-text>
+    <n-spin :show="ocorrenciasLoading">
+      <n-empty v-if="!ocorrenciasLoading && !ocorrenciasLista.length" description="Nenhuma linha de origem encontrada (pode ter sido apagada pela retenção)." />
+      <n-data-table
+        v-else
+        :columns="ocorrenciasColumns"
+        :data="ocorrenciasLista"
+        :pagination="ocorrenciasLista.length > 25 ? { pageSize: 25 } : false"
+        size="small"
+        striped
+      />
+    </n-spin>
+    <p class="dim" style="margin: 8px 0 0; font-size: 0.8rem;">
+      Clique no registro para abrir a linha e navegar pelas chaves estrangeiras (usuário, sessão, aparelho…).
+    </p>
+  </n-modal>
+
+  <!-- Guia dos alertas: markdown embutido (src/docs), renderizado sem dependência. -->
+  <n-modal v-model:show="guiaAlertasAberto" preset="card" style="width:860px;max-width:96vw"
+    title="Guia dos alertas de segurança" :bordered="false" size="medium">
+    <div class="guia-markdown" v-html="guiaAlertasHtml"></div>
+  </n-modal>
+
   <n-modal v-model:show="alertDetailModalOpen" preset="card" style="width:700px;max-width:96vw"
     title="Detalhes do alerta de segurança" :bordered="false" size="medium">
     <template v-if="selectedAlert">
@@ -2525,6 +2646,9 @@ import {
 import { useSecurityDashboardStore } from '../stores/SecurityDashboardStore'
 import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
+import { markdownParaHtml } from '../utils/markdownBasico'
+import { explicarRazao, explicarAcao } from '../docs/explicacoesSeguranca'
+import guiaAlertasMd from '../docs/GUIA_ALERTAS_SEGURANCA.md?raw'
 
 const store  = useSecurityDashboardStore()
 const authStore = useAuthStore()
@@ -2734,6 +2858,210 @@ function viewAlertDetails(alert: any) {
   alertDetailModalOpen.value = true
 }
 
+// ─── Explicações didáticas de razão e tipo de ação ───────────────────────────
+// Clique na razão (logs suspeitos, ação automática) ou no tipo de ação abre o
+// que o sinal significa, como é detectado, o risco e o que fazer — com a opção
+// de filtrar a tabela por aquele valor, que era o único comportamento antes.
+function secaoExplicacao(titulo: string, texto: string | undefined) {
+  if (!texto) return null
+  return h('div', { style: 'margin-bottom: 10px;' }, [
+    h('div', { style: 'font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; opacity: 0.7; margin-bottom: 2px;' }, titulo),
+    h('div', { style: 'line-height: 1.5;' }, texto),
+  ])
+}
+
+function abrirExplicacaoRazao(razao: string, aoFiltrar: () => void) {
+  const e = explicarRazao(razao)
+  dialog.create({
+    title: e.titulo,
+    style: { width: '640px', maxWidth: '95vw' },
+    content: () => h('div', { style: 'padding: 6px 0;' }, [
+      h('div', { class: 'mono', style: 'font-size: 0.8rem; opacity: 0.7; margin-bottom: 12px;' }, razao),
+      secaoExplicacao('O que é', e.oQueE),
+      secaoExplicacao('Como é detectado', e.comoDetecta),
+      secaoExplicacao('Risco', e.risco),
+      secaoExplicacao('O que o sistema faz e o que cabe a você', e.oQueFazer),
+      secaoExplicacao('Quando não é ataque', e.falsoPositivo),
+    ]),
+    positiveText: 'Filtrar por esta razão',
+    negativeText: 'Fechar',
+    onPositiveClick: aoFiltrar,
+  })
+}
+
+function abrirExplicacaoAcao(acao: string, aoFiltrar: () => void) {
+  const e = explicarAcao(acao)
+  dialog.create({
+    title: e.titulo,
+    style: { width: '640px', maxWidth: '95vw' },
+    content: () => h('div', { style: 'padding: 6px 0;' }, [
+      h('div', { class: 'mono', style: 'font-size: 0.8rem; opacity: 0.7; margin-bottom: 12px;' }, acao),
+      secaoExplicacao('O que faz', e.oQueFaz),
+      secaoExplicacao('Duração', e.duracao),
+      secaoExplicacao('Como reverter', e.comoReverter),
+      secaoExplicacao('Quando acontece', e.quandoAcontece),
+    ]),
+    positiveText: 'Filtrar por esta ação',
+    negativeText: 'Fechar',
+    onPositiveClick: aoFiltrar,
+  })
+}
+
+// ─── Sub-abas de alertas: atuais × histórico; guia embutido ──────────────────
+const alertasSubAba = ref<'atuais' | 'historico'>('atuais')
+const guiaAlertasAberto = ref(false)
+const guiaAlertasHtml = markdownParaHtml(guiaAlertasMd)
+
+// Filtro de período do histórico: mesma lógica de Minhas finanças (GastosResumo) —
+// presets rápidos + Início / Fim. Padrão: 30 dias.
+type HistPreset = '7' | '30' | 'all' | 'custom'
+const histPreset = ref<HistPreset>('30')
+const _histFim = new Date(); _histFim.setHours(0, 0, 0, 0)
+const _histIni = new Date(); _histIni.setHours(0, 0, 0, 0); _histIni.setDate(_histIni.getDate() - 29)
+const histDesde = ref<number | null>(_histIni.getTime())
+const histAte = ref<number | null>(_histFim.getTime())
+const histTipo = ref<string | null>(null)
+const histTipoOptions = [
+  'critical_unreviewed', 'failed_action', 'expiring_block', 'repeated_threat', 'high_risk_cluster', 'comprador_em_quarentena',
+].map(t => ({ label: getAlertTypeLabel(t), value: t }))
+
+function histAplicarPreset(p: 7 | 30 | 'all') {
+  if (p === 'all') {
+    histPreset.value = 'all'
+    histDesde.value = null
+    histAte.value = null
+  } else {
+    histPreset.value = String(p) as HistPreset
+    const end = new Date(); end.setHours(0, 0, 0, 0)
+    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (p - 1))
+    histDesde.value = start.getTime()
+    histAte.value = end.getTime()
+  }
+  carregarHistoricoAlertas()
+}
+
+function histDatasMudaram() {
+  histPreset.value = (histDesde.value || histAte.value) ? 'custom' : 'all'
+  carregarHistoricoAlertas()
+}
+
+// desde/ate como instantes exatos: início do dia de Início, fim do dia de Fim.
+const HIST_DIA_MS = 24 * 3600_000
+function carregarHistoricoAlertas() {
+  return store.fetchAlertHistorico({
+    desde: histDesde.value,
+    ate: histAte.value ? histAte.value + HIST_DIA_MS - 1 : null,
+    tipo: histTipo.value,
+  })
+}
+
+const histDescricaoJanela = computed(() => {
+  if (histPreset.value === 'all') return 'todo o histórico'
+  const f = (ms: number | null) => ms ? new Date(ms).toLocaleDateString('pt-BR') : '…'
+  return `${f(histDesde.value)} → ${f(histAte.value)}`
+})
+
+watch(alertasSubAba, (aba) => {
+  if (aba === 'historico' && !store.alertHistorico.length) carregarHistoricoAlertas()
+})
+
+function fmtDataHoraCurta(v: string | null | undefined): string {
+  return v ? new Date(v).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
+}
+
+// Ocorrências de um episódio: as linhas da tabela de origem que sustentaram o
+// alerta. Cada linha abre o modal de registro (drill-down por FK), o mesmo de
+// usuário/device nos logs.
+const ocorrenciasModalOpen = ref(false)
+const ocorrenciasLoading = ref(false)
+const ocorrenciasEpisodio = ref<any>(null)
+const ocorrenciasTabela = ref('')
+const ocorrenciasLista = ref<{ tabela: string; id: string; quando: string | null; resumo: string }[]>([])
+
+async function abrirOcorrenciasDoAlerta(row: any) {
+  ocorrenciasEpisodio.value = row
+  ocorrenciasTabela.value = row.relatedTable ?? ''
+  ocorrenciasLista.value = []
+  ocorrenciasModalOpen.value = true
+  ocorrenciasLoading.value = true
+  try {
+    const data = await store.fetchAlertOcorrencias(row.id)
+    if (data) {
+      ocorrenciasTabela.value = data.tabela
+      ocorrenciasLista.value = data.ocorrencias
+    }
+  } finally {
+    ocorrenciasLoading.value = false
+  }
+}
+
+const ocorrenciasColumns = computed<DataTableColumns>(() => [
+  { key: 'quando', width: 130, title: 'Quando', render: (r: any) => fmtDataHoraCurta(r.quando) },
+  {
+    key: 'id', width: 120, title: 'Registro',
+    render: (r: any) => h('span', {
+      class: 'fp-link mono',
+      title: `${r.id}\nAbrir o registro em ${r.tabela}`,
+      onClick: () => openTableRecordModal(r.tabela, r.id),
+    }, r.id.slice(0, 8) + '…'),
+  },
+  { key: 'resumo', title: 'Resumo', ellipsis: { tooltip: true } },
+])
+
+const alertHistoricoColumns = computed<DataTableColumns>(() => [
+  { key: 'primeiraVezEm', width: 125, title: 'Início', render: (row: any) => fmtDataHoraCurta(row.primeiraVezEm) },
+  {
+    key: 'encerradoEm', width: 125, title: 'Fim',
+    render: (row: any) => row.encerradoEm
+      ? fmtDataHoraCurta(row.encerradoEm)
+      : h(NTag, { type: 'warning', size: 'small', round: true }, { default: () => 'ativo' }),
+  },
+  {
+    key: 'encerradoMotivo', width: 130, title: 'Motivo do fim',
+    render: (row: any) => row.encerradoMotivo === 'revisado'
+      ? h(NTag, { type: 'success', size: 'small' }, { default: () => 'revisado' })
+      : row.encerradoMotivo === 'condicao_passou'
+        ? h(NTag, { type: 'default', size: 'small' }, { default: () => 'condição passou' })
+        : '—',
+  },
+  {
+    key: 'severity', width: 100, title: 'Gravidade',
+    render: (row: any) => h(NTag, { type: getAlertTagType(row.severity), size: 'small' }, { default: () => getAlertSeverityLabel(row.severity) }),
+  },
+  {
+    key: 'type', width: 170, title: 'Tipo',
+    render: (row: any) => h(NTag, { type: getAlertTypeTagType(row.type), size: 'small', bordered: false }, { default: () => getAlertTypeLabel(row.type) }),
+  },
+  { key: 'title', width: 260, title: 'Título', ellipsis: { tooltip: true } },
+  {
+    key: 'relatedTable', width: 190, title: 'Tabela de origem', ellipsis: true,
+    render: (row: any) => row.relatedTable ? h('span', {
+      class: 'fp-link',
+      style: 'font-family: monospace',
+      title: 'Clique para ver as ocorrências ligadas a este alerta',
+      onClick: () => abrirOcorrenciasDoAlerta(row),
+    }, row.relatedTable) : '—',
+  },
+  {
+    key: 'quem', width: 160, title: 'Usuário / IP', ellipsis: { tooltip: true },
+    render: (row: any) => row.metadata?.usuarioNome ?? row.metadata?.ipAddress ?? '—',
+  },
+  { key: 'vezesVisto', width: 70, title: 'Visto', render: (row: any) => `×${row.vezesVisto}` },
+  {
+    key: 'revisao', width: 220, title: 'Revisão', ellipsis: { tooltip: true },
+    render: (row: any) => row.revisao
+      ? `${row.revisao.porEmail ?? row.revisao.por ?? '?'} · ${fmtDataHoraCurta(row.revisao.em)}${row.revisao.nota ? ` · ${row.revisao.nota}` : ''}`
+      : '—',
+  },
+  {
+    key: 'acoes', width: 110, title: 'Ações', fixed: 'right',
+    render: (row: any) => h(NButton, {
+      size: 'small', secondary: true,
+      onClick: () => viewAlertDetails({ ...row, timestamp: row.primeiraVezEm }),
+    }, { default: () => 'Ver detalhes' }),
+  },
+])
+
 function getAlertTagType(severity: string) {
   if (severity === 'critical') return 'error'
   if (severity === 'warning') return 'warning'
@@ -2762,6 +3090,7 @@ function getAlertTypeLabel(type: string) {
   if (type === 'expiring_block') return 'Bloqueio expirando'
   if (type === 'repeated_threat') return 'Ameaças repetidas'
   if (type === 'high_risk_cluster') return 'Cluster de alto risco'
+  if (type === 'comprador_em_quarentena') return 'Comprador em quarentena'
   return type
 }
 
@@ -2958,9 +3287,13 @@ function openSuspiciousActivityReviewModal(row: any) {
   const reviewNote = ref(row.reviewNote || '')
   const reviewLoading = ref(false)
   const reviewError = ref<string | null>(null)
+  // Mesmo retrato que o modal de alerta desenha: a decisão fica revisável
+  // depois, com o que estava na tela quando foi tomada.
+  const sessoes: any[] = Array.isArray(row.details?.sessoes) ? row.details.sessoes : []
 
   dialog.create({
     title: row.reviewedBy ? 'Ver/Editar Revisão' : 'Revisar Atividade Suspeita',
+    style: sessoes.length ? { width: '880px', maxWidth: '95vw' } : undefined,
     content: () => h('div', { style: 'display: flex; flex-direction: column; gap: 12px; padding: 10px 0;' }, [
       h('div', [
         h('div', { style: 'margin-bottom: 8px;' }, [
@@ -2970,6 +3303,10 @@ function openSuspiciousActivityReviewModal(row: any) {
         h('div', { style: 'margin-bottom: 8px;' }, [
           h('strong', 'Razão: '),
           h('span', row.reason || '—')
+        ]),
+        h('div', { style: 'margin-bottom: 8px;' }, [
+          h('strong', 'Usuário: '),
+          h('span', row.usuarioEmail ?? (row.usuarioId ? row.usuarioId.slice(0, 8) + '…' : '—'))
         ]),
         h('div', { style: 'margin-bottom: 8px;' }, [
           h('strong', 'Risco: '),
@@ -2987,6 +3324,18 @@ function openSuspiciousActivityReviewModal(row: any) {
           ])
         ]) : null
       ]),
+      sessoes.length ? h('div', [
+        h(NDivider, { style: 'margin: 4px 0 12px;' }, { default: () => `Sessões simultâneas (${sessoes.length})` }),
+        h(NDataTable, {
+          columns: sessoesSimultaneasColumns,
+          data: sessoes,
+          size: 'small',
+          striped: true,
+          scrollX: 760,
+        }),
+        h('p', { class: 'dim', style: 'margin: 6px 0 0; font-size: 0.8rem;' },
+          `Retrato do detector na hora do alerta. "atual" é a sessão que o disparou. Faixas de rede diferentes: ${(row.details?.locations ?? []).join(', ') || '—'}.`),
+      ]) : null,
       h('div', [
         h('label', { style: 'display: block; margin-bottom: 4px; font-weight: 500;' }, 'Nota de Revisão'),
         h(NInput, {
@@ -4028,7 +4377,8 @@ const hasSuspiciousFilters = computed(() =>
   store.suspiciousActivityLogsFilter.reason ||
   store.suspiciousActivityLogsFilter.autoAction ||
   store.suspiciousActivityLogsFilter.riskScore ||
-  store.suspiciousActivityLogsFilter.reviewed
+  store.suspiciousActivityLogsFilter.reviewed ||
+  store.suspiciousActivityLogsFilter.usuarioId
 )
 
 const hasAutoActionFilters = computed(() =>
@@ -4132,6 +4482,7 @@ function clearSuspiciousFilters() {
   store.suspiciousActivityLogsFilter.autoAction     = ''
   store.suspiciousActivityLogsFilter.riskScore      = undefined
   store.suspiciousActivityLogsFilter.reviewed       = ''
+  store.suspiciousActivityLogsFilter.usuarioId      = ''
   store.fetchSuspiciousActivityLogs()
 }
 
@@ -4503,11 +4854,11 @@ const suspiciousActivityColumns = computed<DataTableColumns>(() => [
     key: 'reason', width: 240, title: 'Razão', ellipsis: true,
     render: (row: any) => row.reason ? h('span', {
       class: 'fp-link',
-      title: row.reason,
-      onClick: () => {
+      title: `${row.reason}\nClique para entender esta razão ou filtrar por ela`,
+      onClick: () => abrirExplicacaoRazao(row.reason, () => {
         store.suspiciousActivityLogsFilter.reason = row.reason
         store.fetchSuspiciousActivityLogs()
-      }
+      })
     }, row.reason) : '—'
   },
   {
@@ -4516,11 +4867,32 @@ const suspiciousActivityColumns = computed<DataTableColumns>(() => [
       type: 'success',
       size: 'small',
       style: 'cursor:pointer',
-      onClick: () => {
+      title: `${row.autoActionTaken}\nClique para entender esta ação ou filtrar por ela`,
+      onClick: () => abrirExplicacaoAcao(row.autoActionTaken, () => {
         store.suspiciousActivityLogsFilter.autoAction = row.autoActionTaken
         store.fetchSuspiciousActivityLogs()
-      }
+      })
     }, { default: () => row.autoActionTaken }) : '—'
+  },
+  {
+    key: 'usuarioId', width: 130, title: 'Usuário', ellipsis: true,
+    render: (row: any) => row.usuarioId ? h('span', {
+      class: 'fp-link',
+      title: `${row.usuarioEmail ?? ''}\n${row.usuarioId}\nClique para filtrar ou visualizar`,
+      onClick: () => {
+        dialog.info({
+          title: 'Usuário',
+          content: `Email: ${row.usuarioEmail ?? 'N/A'}\nID: ${row.usuarioId}`,
+          positiveText: 'Filtrar por este usuário',
+          negativeText: 'Visualizar usuário',
+          onPositiveClick: () => {
+            store.suspiciousActivityLogsFilter.usuarioId = row.usuarioId
+            store.fetchSuspiciousActivityLogs()
+          },
+          onNegativeClick: () => openTableRecordModal('usuario', row.usuarioId)
+        })
+      }
+    }, row.usuarioEmail ? row.usuarioEmail.split('@')[0] : row.usuarioId.slice(0, 8) + '…') : '—'
   },
   {
     key: 'deviceDetailId', width: 130, title: 'Device', ellipsis: true,
@@ -4583,11 +4955,11 @@ const autoActionColumns = computed<DataTableColumns>(() => [
     key: 'actionType', width: 200, title: 'Tipo de Ação', ellipsis: true,
     render: (row: any) => row.actionType ? h('span', {
       class: 'fp-link',
-      title: row.actionType,
-      onClick: () => {
+      title: `${row.actionType}\nClique para entender esta ação ou filtrar por ela`,
+      onClick: () => abrirExplicacaoAcao(row.actionType, () => {
         store.autoActionLogsFilter.actionType = row.actionType
         store.fetchAutoActionLogs()
-      }
+      })
     }, row.actionType) : '—'
   },
   {
@@ -4621,11 +4993,11 @@ const autoActionColumns = computed<DataTableColumns>(() => [
     key: 'threatReason', width: 240, title: 'Razão da Ameaça', ellipsis: true,
     render: (row: any) => row.threatReason ? h('span', {
       class: 'fp-link',
-      title: row.threatReason,
-      onClick: () => {
+      title: `${row.threatReason}\nClique para entender esta razão ou filtrar por ela`,
+      onClick: () => abrirExplicacaoRazao(row.threatReason, () => {
         store.autoActionLogsFilter.threatReason = row.threatReason
         store.fetchAutoActionLogs()
-      }
+      })
     }, row.threatReason) : '—'
   },
   {
@@ -4735,7 +5107,32 @@ const comprovanteRecusadoColumns: DataTableColumns = [
   { title: 'E2E',        key: 'e2eId',       width: 300, ellipsis: true, render: (row: any) => row.e2eId ?? '—' },
   { title: 'Nota',       key: 'nota',        ellipsis: true, render: (row: any) => row.nota ?? '—' },
   { title: 'Pedido',     key: 'compraId',    width: 120, ellipsis: true, render: (row: any) => row.compraId.slice(0, 8) + '…' },
+  // D56: estado da conta e ações. Quarentena é reversível (pode ser automática
+  // ou daqui); suspender é global e fica para padrão claro. Ambas exigem
+  // moderacao/gerenciar no servidor — sem o acesso, o erro aparece acima.
+  { title: 'Conta', key: 'conta', width: 130,
+    render: (row: any) => row.compradorSuspenso
+      ? h(NTag, { size: 'small', type: 'error' }, { default: () => 'suspensa' })
+      : row.compradorQuarentena
+        ? h(NTag, { size: 'small', type: 'warning' }, { default: () => 'quarentena' })
+        : h(NTag, { size: 'small' }, { default: () => 'ativa' }) },
+  { title: 'Ações', key: 'acoes', width: 230,
+    render: (row: any) => h(NSpace, { size: 'small' }, { default: () => [
+      h(NButton, {
+        size: 'tiny', type: 'warning', ghost: true,
+        disabled: row.compradorSuspenso || row.compradorQuarentena || !acaoCompradorMotivo.value.trim(),
+        loading: store.acaoCompradorBusy === row.comprador.id,
+        onClick: () => store.acaoComprador(row.comprador.id, 'quarentena', acaoCompradorMotivo.value.trim()),
+      }, { default: () => 'Quarentena' }),
+      h(NButton, {
+        size: 'tiny', type: 'error', ghost: true,
+        disabled: row.compradorSuspenso || !acaoCompradorMotivo.value.trim(),
+        loading: store.acaoCompradorBusy === row.comprador.id,
+        onClick: () => store.acaoComprador(row.comprador.id, 'suspender', acaoCompradorMotivo.value.trim()),
+      }, { default: () => 'Suspender' }),
+    ] }) },
 ]
+const acaoCompradorMotivo = ref('')
 const reembolsoContestadoColumns: DataTableColumns = [
   { title: 'Quando',     key: 'contestadoEm', width: 150, render: (row: any) => fmtDate(row.contestadoEm) },
   { title: 'Estado',     key: 'aberta',       width: 100,
@@ -6730,6 +7127,72 @@ useBackButtonClose(ipBlockHistoryDrawerOpen)
   margin-left: 2px
 
 // ── Security Alerts ──────────────────────────────────────────────────────────
+
+// ── Alertas: sub-abas, filtro de período (receita de Minhas finanças) e guia ──
+.alertas-subabas
+  margin-bottom: 1rem
+
+.gastos-filtro
+  display: flex
+  flex-direction: column
+  gap: 8px
+  margin: 8px 0 22px
+  max-width: 560px
+
+.filtro-presets
+  display: flex
+  gap: 8px
+  justify-content: space-around
+  margin: 14px 0 20px
+
+.filtro-datas
+  display: flex
+  align-items: center
+  gap: 8px
+
+.filtro-sep
+  opacity: 0.5
+  flex-shrink: 0
+
+.guia-markdown
+  line-height: 1.55
+  font-size: 0.93rem
+  :deep(h1)
+    font-size: 1.35rem
+    margin: 0 0 0.6rem
+  :deep(h2)
+    font-size: 1.1rem
+    margin: 1.4rem 0 0.5rem
+  :deep(h3)
+    font-size: 1rem
+    margin: 1.1rem 0 0.4rem
+  :deep(p), :deep(li)
+    margin: 0.35rem 0
+  :deep(ul), :deep(ol)
+    padding-left: 1.3rem
+  :deep(code)
+    font-family: monospace
+    font-size: 0.85em
+    padding: 1px 4px
+    border-radius: 3px
+    background: rgba(127, 127, 127, 0.15)
+  :deep(table)
+    border-collapse: collapse
+    width: 100%
+    margin: 0.6rem 0 1rem
+    font-size: 0.86rem
+  :deep(th), :deep(td)
+    border: 1px solid rgba(127, 127, 127, 0.35)
+    padding: 6px 8px
+    vertical-align: top
+    text-align: left
+  :deep(th)
+    background: rgba(127, 127, 127, 0.12)
+  :deep(blockquote)
+    margin: 0.6rem 0
+    padding: 2px 12px
+    border-left: 3px solid rgba(127, 127, 127, 0.5)
+    opacity: 0.9
 
 .alerts-container
   display: flex

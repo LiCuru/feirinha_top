@@ -22,6 +22,7 @@ const notificacaoService_1 = require("./notificacaoService");
 const fiscalService_1 = require("../fiscal/fiscalService");
 const assinaturaService_1 = require("./assinaturaService");
 const grupoRepasseService_1 = require("./grupoRepasseService");
+const compraBloqueioService_1 = require("./compraBloqueioService");
 /**
  * Validate + normalize a variant input. Throws on bad shape so the
  * transaction never opens.
@@ -934,6 +935,8 @@ class ProdutoVendaService {
         }
         // Vendedor suspenso pela moderação: os anúncios dele saem da vitrine.
         const suspensos = await usuarioSuspensaoService_1.UsuarioSuspensaoService.bannedSellerIds();
+        // D56: vendedor/grupo que bloqueou ESTE visitante também some para ele.
+        const bloqueadores = args.forUserId ? await compraBloqueioService_1.CompraBloqueioService.bloqueadoresDe(args.forUserId) : { vendedores: [], grupos: [] };
         const rowsAll = await prismaClient_1.prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
@@ -951,6 +954,8 @@ class ProdutoVendaService {
                 AND: [
                     { OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }] },
                     ...(suspensos.length ? [{ OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] }] : []),
+                    ...(bloqueadores.vendedores.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: bloqueadores.vendedores } }] }] : []),
+                    ...(bloqueadores.grupos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: bloqueadores.grupos } }] }] : []),
                 ],
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
                 ...(grupoId ? { grupo_vendedor_id: grupoId } : {}),

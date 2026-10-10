@@ -3,6 +3,8 @@ import { FiscalService } from '../services/fiscal/fiscalService';
 import { CompraService } from '../services/marketplace/compraService';
 import { ImageService } from '../services/content/imageService';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
+import { ActivityLogService } from '../services/security/activityLogService';
+import { resolveGrupoContexto } from '../middleware/grupoContexto';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { getClientIP } from '../utils/getClientIP';
@@ -106,6 +108,41 @@ export const solicitarNotaFiscalCompra = async (req: Request, res: Response): Pr
     } catch (e) { handleServiceError(e, res); }
 };
 
+/** `?de=YYYY-MM-DD&ate=YYYY-MM-DD` → janela [de 00:00, ate 23:59:59] em Brasília, ou null com o erro já respondido. */
+function periodoDaQuery(req: Request, res: Response): { de: Date; ate: Date; deRaw: string; ateRaw: string } | null {
+    const deRaw = String(req.query.de ?? '');
+    const ateRaw = String(req.query.ate ?? '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(deRaw) || !/^\d{4}-\d{2}-\d{2}$/.test(ateRaw)) {
+        res.status(400).json({ error: 'Informe o período: de=YYYY-MM-DD&ate=YYYY-MM-DD' }); return null;
+    }
+    const de = new Date(`${deRaw}T00:00:00.000-03:00`);
+    const ate = new Date(`${ateRaw}T23:59:59.999-03:00`);
+    if (Number.isNaN(de.getTime()) || Number.isNaN(ate.getTime()) || de > ate) {
+        res.status(400).json({ error: 'Período inválido' }); return null;
+    }
+    return { de, ate, deRaw, ateRaw };
+}
+
+/** Serializa as linhas em CSV (;-separado, UTF-8 com BOM) e responde como download. */
+function responderCsv(res: Response, linhas: Array<Record<string, unknown>>, nomeArquivo: string): void {
+    const cols = linhas.length ? Object.keys(linhas[0]) : ['pedido_id'];
+    // Injeção de fórmula: o Excel/LibreOffice executa como fórmula a célula
+    // que começa por = + - @ (ou tab/CR). Nome, razão social e nome de
+    // grupo são texto de usuário — um "+WEBSERVICE(...)" no nome mandaria
+    // CPF/CNPJ das outras linhas para fora quando a moderadora abrisse o
+    // arquivo. Texto que começa assim ganha um apóstrofo na frente (vira
+    // texto literal); números de verdade (ex.: -12,50) passam intactos.
+    const esc = (v: unknown) => {
+        let s = String(v ?? '');
+        if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = `'${s}`;
+        return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = [cols.join(';'), ...linhas.map((l) => cols.map((c) => esc(l[c])).join(';'))].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${nomeArquivo}"`);
+    res.send('\ufeff' + csv);
+}
+
 /**
  * GET /auth/admin/fiscal/operacoes.csv?de=YYYY-MM-DD&ate=YYYY-MM-DD — exportação
  * por período (plano B.5) para o operador; grava admin_action_log.
@@ -113,36 +150,39 @@ export const solicitarNotaFiscalCompra = async (req: Request, res: Response): Pr
 export const baixarCsvFiscal = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res); if (!userId) return;
-        const deRaw = String(req.query.de ?? '');
-        const ateRaw = String(req.query.ate ?? '');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(deRaw) || !/^\d{4}-\d{2}-\d{2}$/.test(ateRaw)) {
-            res.status(400).json({ error: 'Informe o período: de=YYYY-MM-DD&ate=YYYY-MM-DD' }); return;
-        }
-        const de = new Date(`${deRaw}T00:00:00.000-03:00`);
-        const ate = new Date(`${ateRaw}T23:59:59.999-03:00`);
-        if (Number.isNaN(de.getTime()) || Number.isNaN(ate.getTime()) || de > ate) {
-            res.status(400).json({ error: 'Período inválido' }); return;
-        }
+        const periodo = periodoDaQuery(req, res); if (!periodo) return;
+        const { de, ate, deRaw, ateRaw } = periodo;
         const linhas = await CompraService.linhasCsvFiscal(de, ate);
         await AdminActionLogService.record({
             adminId: userId, action: 'fiscal_csv_export', targetType: 'periodo', targetId: `${deRaw}..${ateRaw}`,
             metadata: { linhas: linhas.length }, ipAddress: getClientIP(req) ?? null,
         });
-        const cols = linhas.length ? Object.keys(linhas[0]) : ['pedido_id'];
-        // Injeção de fórmula: o Excel/LibreOffice executa como fórmula a célula
-        // que começa por = + - @ (ou tab/CR). Nome, razão social e nome de
-        // grupo são texto de usuário — um "+WEBSERVICE(...)" no nome mandaria
-        // CPF/CNPJ das outras linhas para fora quando a moderadora abrisse o
-        // arquivo. Texto que começa assim ganha um apóstrofo na frente (vira
-        // texto literal); números de verdade (ex.: -12,50) passam intactos.
-        const esc = (v: unknown) => {
-            let s = String(v ?? '');
-            if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = `'${s}`;
-            return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-        };
-        const csv = [cols.join(';'), ...linhas.map((l) => cols.map((c) => esc((l as any)[c])).join(';'))].join('\n');
-        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="fiscal-operacoes-${deRaw}-${ateRaw}.csv"`);
-        res.send('\ufeff' + csv);
+        responderCsv(res, linhas, `fiscal-operacoes-${deRaw}-${ateRaw}.csv`);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * GET /auth/compras/vendas.csv?de=&ate= — a versão do vendedor: só as vendas
+ * dele (ou do grupo, sob a lente com produtos/visualizar — a mesma permissão
+ * que já mostra "Vendas feitas" na tela, com CNPJ do comprador e totais).
+ * Fica no log de atividade do usuário, como todo acesso a dado pessoal.
+ */
+export const baixarCsvVendas = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+        const periodo = periodoDaQuery(req, res); if (!periodo) return;
+        const { de, ate, deRaw, ateRaw } = periodo;
+        const linhas = await CompraService.linhasCsvVendas(userId, grupoId, de, ate);
+        await ActivityLogService.logActivity({
+            usuarioId: userId,
+            deviceDetailId: req.deviceDetailId,
+            ipAddress: getClientIP(req),
+            httpMethod: req.method,
+            endpoint: req.originalUrl,
+            statusCode: 200,
+            touchedTables: linhas.map((l) => ({ tableName: 'compra', rowId: l.pedido_id, operation: 'findMany' })),
+        });
+        responderCsv(res, linhas, `vendas-${grupoId ? 'grupo' : 'minhas'}-${deRaw}-${ateRaw}.csv`);
     } catch (e) { handleServiceError(e, res); }
 };

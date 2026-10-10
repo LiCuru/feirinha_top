@@ -10,6 +10,7 @@ import { prisma as srcPrisma } from '../src/prismaClient';
 import { afterAll, jest } from '@jest/globals';
 import bcrypt from 'bcrypt';
 import { SecureSessionService } from '../src/services/auth/sessionServiceSecure';
+import { TermsService } from '../src/services/user/termsService';
 
 // Object storage NUNCA sai para a rede nos testes. O .env.test tem chaves
 // falsas de Spaces (SpacesService.isConfigured() === true), e o checkout
@@ -44,6 +45,10 @@ export class TestSetup {
    * All child rows are deleted in FK-safe order before the usuario rows.
    */
   static async clearDatabase() {
+    // Os usuários de fixture têm o MESMO id entre testes (upsert por e-mail):
+    // um "em dia" guardado no cache de consentimento num teste vazaria para o
+    // seguinte, que publica termos e espera 403.
+    TermsService.invalidateConsentCache();
     try {
       const testUsers = await prisma.usuario.findMany({
         where: {

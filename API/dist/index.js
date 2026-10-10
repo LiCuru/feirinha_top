@@ -117,9 +117,12 @@ const reembolsoEncerramentoService_1 = require("./services/marketplace/reembolso
 const comprovanteRecusadoService_1 = require("./services/marketplace/comprovanteRecusadoService");
 const identidade_controllers_1 = require("./controllers/identidade.controllers");
 const moderacaoUsuario_controllers_1 = require("./controllers/moderacaoUsuario.controllers");
+const compraBloqueio_controllers_1 = require("./controllers/compraBloqueio.controllers");
+const validationPerfil_2 = require("./middleware/validationPerfil");
 const baixaLembreteService_1 = require("./services/marketplace/baixaLembreteService");
 const repasseLembreteService_1 = require("./services/marketplace/repasseLembreteService");
 const securityLogCleanupService_1 = require("./services/infra/securityLogCleanupService");
+const securityAlertHistoricoService_1 = require("./services/infra/securityAlertHistoricoService");
 const push_controllers_1 = require("./controllers/push.controllers");
 const configGuard_1 = require("./utils/configGuard");
 const reservaExpiracaoService_1 = require("./services/marketplace/reservaExpiracaoService");
@@ -749,6 +752,8 @@ taskRouter.get('/auth/denuncias', ...A, (0, adminAuth_1.requireGrant)('moderacao
 taskRouter.post('/auth/denuncias/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reviewDenuncia);
 taskRouter.get('/auth/compras/minhas', ...A, marketplace_controllers_1.listMinhasCompras);
 taskRouter.get('/auth/compras/vendas', ...A, marketplace_controllers_1.listMinhasVendas);
+// CSV das próprias vendas por período (lente: vendas do grupo) — grava user_activity_log.
+taskRouter.get('/auth/compras/vendas.csv', ...A, fiscal_controllers_1.baixarCsvVendas);
 // Aba Entregas — fila de hand-off (pedidos pagos aguardando retirada/postagem/
 // entrega) e histórico com totais por entregador. Registradas antes de
 // /auth/compras/:compraId para "entregas" não ser capturado como compraId.
@@ -833,6 +838,9 @@ taskRouter.post('/auth/compras/:compraId/reembolsar', ...A, uploadImageLimiter, 
 // Reembolso por fora (modo manual): comprovante do vendedor + confirmação do comprador.
 taskRouter.post('/auth/compras/:compraId/reembolso-comprovante/arquivo', ...A, uploadImageLimiter, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), imagens_controllers_1.uploadComprovante.single('file'), marketplace_controllers_1.enviarComprovanteReembolso);
 taskRouter.get('/auth/compras/:compraId/reembolso-comprovante/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.baixarComprovanteReembolso);
+// Histórico do reembolso: um arquivo por imagem (o anterior continua visível
+// depois de um reenvio).
+taskRouter.get('/auth/compras/:compraId/reembolso-comprovantes/:imagemId/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.comprovanteArquivoParams), marketplace_controllers_1.baixarComprovanteReembolsoPorImagem);
 taskRouter.post('/auth/compras/:compraId/reembolso-confirmar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.confirmarReembolsoCompra);
 // "Não recebi o reembolso": flag sobre 'reembolsado' (sem status novo, sem
 // arbitragem) — avisa o vendedor e trava o encerramento automático. Ver
@@ -862,6 +870,13 @@ taskRouter.get('/auth/denuncias-usuarios', ...A, (0, adminAuth_1.requireGrant)('
 taskRouter.post('/auth/denuncias-usuarios/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.denunciaUsuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.reviewDenunciaUsuarioBody), social_controllers_1.reviewDenunciaUsuario);
 // Suspensão de usuária pela moderação (a fila acima aplica; aqui lista/reverte).
 // "suspensos" antes de /:usuarioId para não ser capturado como id.
+// D56: quarentena de compra (lista/coloca/libera) — antes de /:usuarioId.
+taskRouter.get('/auth/moderacao/usuarios/quarentena', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), moderacaoUsuario_controllers_1.listUsuariosQuarentena);
+taskRouter.post('/auth/moderacao/usuarios/:usuarioId/quarentena', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.moderacaoMotivoBody), moderacaoUsuario_controllers_1.quarentenarUsuario);
+taskRouter.post('/auth/moderacao/usuarios/:usuarioId/quarentena/liberar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.moderacaoMotivoBody), moderacaoUsuario_controllers_1.liberarQuarentenaUsuario);
+// D56: compradores bloqueados pelo vendedor/grupo (o bloqueio nasce na recusa de comprovante).
+taskRouter.get('/auth/vendedor/bloqueios', ...A, compraBloqueio_controllers_1.listBloqueiosComprador);
+taskRouter.delete('/auth/vendedor/bloqueios/:bloqueioId', ...A, (0, validation_1.validateParams)(validationPerfil_2.bloqueioIdParams), compraBloqueio_controllers_1.desbloquearComprador);
 taskRouter.get('/auth/moderacao/usuarios/suspensos', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), moderacaoUsuario_controllers_1.listUsuariosSuspensos);
 taskRouter.get('/auth/moderacao/usuarios/:usuarioId/suspensao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), moderacaoUsuario_controllers_1.getSuspensaoUsuario);
 taskRouter.post('/auth/moderacao/usuarios/:usuarioId/suspender', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), (0, validation_1.validateBody)(validationPerfil_1.moderacaoMotivoBody), moderacaoUsuario_controllers_1.suspenderUsuario);
@@ -1069,6 +1084,8 @@ taskRouter.get('/admin/security/grupo/:grupoId/slugs', sessionAuth_1.authenticat
 taskRouter.get('/admin/security/record/:tableName/:tableId', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityDashboard_controllers_1.getTableRecord);
 // ─── Security alerts routes (admin only) ──────────────────────────────────────
 taskRouter.get('/admin/security/alerts', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityAlert_controller_1.getSecurityAlerts);
+taskRouter.get('/admin/security/alerts/historico', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityAlert_controller_1.getSecurityAlertHistorico);
+taskRouter.get('/admin/security/alerts/historico/:id/ocorrencias', sessionAuth_1.authenticateSession, adminAuth_1.requireSecurityRead, threatDetection_1.monitorThreats, securityAlert_controller_1.getSecurityAlertOcorrencias);
 taskRouter.post('/admin/security/alerts/:activityId/review', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityAlert_controller_1.markAsReviewed);
 taskRouter.post('/admin/security/alerts/ip-blocks/:blockId/extend', sessionAuth_1.authenticateSession, adminAuth_1.requireAdmin, threatDetection_1.detectThreats, securityAlert_controller_1.extendIPBlock);
 // ─── Access grant routes (admin only) ─────────────────────────────────────────
@@ -1108,12 +1125,10 @@ taskRouter.get('/terms/politica', termsAndPolicy_controllers_1.getCurrentPolitic
 // Authenticated: consent status & signed doc history
 taskRouter.get('/terms/consent-status', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.getConsentStatus);
 taskRouter.get('/terms/my-docs', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.getUserSignedDocs);
-// Authenticated: sign documents
-taskRouter.post('/terms/sign-termos', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.signTermos);
-taskRouter.post('/terms/sign-politica', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.signPolitica);
-// Authenticated: revoke consent (logs user out)
-taskRouter.post('/terms/revoke-termos', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.revokeTermos);
-taskRouter.post('/terms/revoke-politica', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.revokePolitica);
+// Authenticated: aceite — um clique cobre Termos e Política (body: termosId e/ou politicaId).
+// Não há "revogar": quem não quer mais os termos para de usar ou apaga a conta
+// (DELETE /auth/me/dados); o histórico append-only continua em /terms/my-docs.
+taskRouter.post('/terms/sign', sessionAuth_1.authenticateSession, termsAndPolicy_controllers_1.signDocumentos);
 // Compliance: list publication history of both documents
 taskRouter.get('/admin/terms/termos/history', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('compliance', 'gerenciar'), termsAndPolicy_controllers_1.getTermosHistory);
 taskRouter.get('/admin/terms/politica/history', sessionAuth_1.authenticateSession, (0, adminAuth_1.requireGrant)('compliance', 'gerenciar'), termsAndPolicy_controllers_1.getPoliticaHistory);
@@ -1432,6 +1447,9 @@ if (process.env.NODE_ENV !== 'test') {
         repasseLembreteService_1.repasseLembreteService.start();
         // Retention/pruning for security log tables (daily).
         securityLogCleanupService_1.securityLogCleanupService.start();
+        // Recalcula os alertas de segurança periodicamente para alimentar o
+        // histórico (auditoria) mesmo sem ninguém abrir o painel.
+        securityAlertHistoricoService_1.securityAlertHistoricoService.start();
     });
 }
 // Graceful shutdown
@@ -1446,6 +1464,7 @@ process.on('SIGTERM', () => {
     baixaLembreteService_1.baixaLembreteService.stop();
     repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();
+    securityAlertHistoricoService_1.securityAlertHistoricoService.stop();
     process.exit(0);
 });
 process.on('SIGINT', () => {
@@ -1459,6 +1478,7 @@ process.on('SIGINT', () => {
     baixaLembreteService_1.baixaLembreteService.stop();
     repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();
+    securityAlertHistoricoService_1.securityAlertHistoricoService.stop();
     process.exit(0);
 });
 //# sourceMappingURL=index.js.map

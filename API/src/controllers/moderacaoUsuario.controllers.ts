@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { UsuarioSuspensaoService } from '../services/user/usuarioSuspensaoService';
+import { CompraQuarentenaService } from '../services/marketplace/compraQuarentenaService';
+import { CompraService } from '../services/marketplace/compraService';
 import { handleServiceError } from '../middleware/errorHandler';
 import { getClientIP } from '../utils/getClientIP';
 import '../middleware/sessionAuth';
@@ -36,5 +38,29 @@ export const listUsuariosSuspensos = async (req: Request, res: Response): Promis
     try {
         const userId = requireAuth(req, res); if (!userId) return;
         res.json(await UsuarioSuspensaoService.listSuspensos());
+    } catch (e) { handleServiceError(e, res); }
+};
+
+// ── D56: quarentena de COMPRA (reversível; a conta segue entrando e vendendo) ──
+
+/** Moderação coloca a conta em quarentena e cancela os pedidos presos (com recusa). */
+export const quarentenarUsuario = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await CompraService.colocarEmQuarentena(req.params.usuarioId, req.body?.motivo ?? '', userId, getClientIP(req)));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const liberarQuarentenaUsuario = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await CompraQuarentenaService.liberar(req.params.usuarioId, userId, req.body?.motivo ?? '', getClientIP(req)));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+export const listUsuariosQuarentena = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await CompraQuarentenaService.listar());
     } catch (e) { handleServiceError(e, res); }
 };

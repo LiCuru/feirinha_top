@@ -61,6 +61,12 @@ const props = defineProps<{
   rotulo?: string
   /** Carimbos com data E hora ("dd/mm/yyyy às HH:mm") — Meus repasses mostra assim. */
   comHora?: boolean
+  /**
+   * Título centralizado acima da lista, no modo aberto — diz QUAL comprovante
+   * é este quando há mais de um tipo no mesmo card (compra × reembolso). O
+   * modo com dropdown já tem o título do próprio collapse.
+   */
+  titulo?: string
 }>()
 
 function formatData(s: string): string {
@@ -71,7 +77,10 @@ function formatData(s: string): string {
   return `${data} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
 }
 const nome = computed(() => props.rotulo ?? 'Comprovante')
-const titulo = computed(() =>
+// Cabeçalho do collapse (modo com dropdown). Nome distinto da prop `titulo`:
+// no <script setup> um binding local com o mesmo nome esconde a prop no
+// template, e o título do modo aberto saía "📎 Comprovante enviado dd/mm".
+const tituloCollapse = computed(() =>
   props.comprovantes.length === 1
     ? `📎 ${nome.value} enviado ${formatData(props.comprovantes[0]?.enviado_em ?? '')}`
     : `📎 ${nome.value}s (${props.comprovantes.length})`,
@@ -154,13 +163,16 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
     :class="{ 'cp-centro': centralizado, 'cp-aberto': semDropdown }"
     @click.stop
   >
-    <!-- Sem dropdown não há cabeçalho: o comprovante fala por si, e cada item
-         já diz a data do envio. Os dois caminhos compartilham o mesmo `v-for`
-         — o container é que muda (div solto ou collapse). -->
+    <!-- Sem dropdown não há cabeçalho do collapse: o comprovante fala por si,
+         e cada item já diz a data do envio — salvo o `titulo` opcional,
+         centralizado, que nomeia o tipo (compra × reembolso). Os dois caminhos
+         compartilham o mesmo `v-for` — o container é que muda (div solto ou
+         collapse). -->
+    <div v-if="semDropdown && props.titulo" class="cp-titulo" data-test="cp-titulo">{{ props.titulo }}</div>
     <component :is="semDropdown ? 'div' : NCollapse">
       <component
         :is="semDropdown ? 'div' : NCollapseItem"
-        v-bind="semDropdown ? {} : { title: titulo, name: 'comprovantes' }"
+        v-bind="semDropdown ? {} : { title: tituloCollapse, name: 'comprovantes' }"
       >
       <div
         v-for="{ cp, i } in lista"
@@ -278,6 +290,11 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
 .cp-aberto .cp-rejeitado .cp-midia { max-width: 180px; }
 
 .cp-raiz { margin: 6px 0; }
+/* Título do bloco no modo aberto: centrado, em negrito, um degrau acima dos
+   itens ("Comprovante 1", "Comprovante 2"). */
+/* 35px de respiro acima do título: cada bloco de comprovante (pagamento,
+   reembolso) começa descolado do que vem antes no card. */
+.cp-titulo { text-align: center; font-weight: 700; font-size: 0.95rem; margin: 35px 0 8px; }
 
 /* Modo aberto (sem dropdown): colado ao título "Comprovante desse repasse"
    logo acima (o ar vem do título); 20px abaixo para descolar dos botões de

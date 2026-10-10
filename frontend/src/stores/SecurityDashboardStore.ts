@@ -32,6 +32,8 @@ export interface ComprovanteRecusado {
   vendedor: { id: string; email: string } | null
   grupoVendedorId: string | null
   recusasComprador: number; vendedoresDistintosComprador: number; recusasVendedor: number
+  // D56: estado da conta do comprador — decide a ação disponível na linha.
+  compradorQuarentena: boolean; compradorSuspenso: boolean
 }
 
 export interface ForbiddenDevice {
@@ -127,6 +129,24 @@ export interface SecurityAlert {
   relatedId?: string
   relatedTable?: string
   metadata?: any
+}
+
+export interface SecurityAlertHistoricoItem {
+  id: string
+  chave: string
+  type: string
+  severity: 'critical' | 'warning' | 'info'
+  title: string
+  description: string
+  relatedId: string | null
+  relatedTable: string | null
+  metadata: any
+  primeiraVezEm: string
+  ultimaVezEm: string
+  vezesVisto: number
+  encerradoEm: string | null
+  encerradoMotivo: 'revisado' | 'condicao_passou' | null
+  revisao: { por: string | null; porEmail: string | null; em: string | null; nota: string | null } | null
 }
 
 export interface AlertSummary {
@@ -464,6 +484,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     autoAction: string;
     riskScore: number | undefined;
     reviewed: string;
+    usuarioId: string;
   }>({
     deviceDetailId: '',
     ipAddress: '',
@@ -471,6 +492,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     autoAction: '',
     riskScore: undefined,
     reviewed: '',
+    usuarioId: '',
   })
   const suspiciousActivityLogsDays = ref(7)
 
@@ -500,6 +522,30 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const comprovantesRecusadosDays = ref(7)
   const comprovantesRecusadosLoading = ref(false)
   const comprovantesRecusadosError = ref<string | null>(null)
+  // D56: ações de moderação direto da aba de recusas (exigem moderacao/gerenciar).
+  const acaoCompradorBusy = ref<string | null>(null)
+  const acaoCompradorMsg = ref<string | null>(null)
+  async function acaoComprador(compradorId: string, acao: 'quarentena' | 'suspender', motivo: string) {
+    acaoCompradorBusy.value = compradorId
+    acaoCompradorMsg.value = null
+    try {
+      const url = acao === 'quarentena' ? `/auth/moderacao/usuarios/${compradorId}/quarentena` : `/auth/moderacao/usuarios/${compradorId}/suspender`
+      const res = await api.post(url, { motivo })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) { acaoCompradorMsg.value = body?.error ?? `Falha (${res.status}) — a ação exige o acesso moderacao/gerenciar` ; return false }
+      acaoCompradorMsg.value = acao === 'quarentena'
+        ? `Conta em quarentena de compra${body?.cancelados ? ` — ${body.cancelados} pedido(s) preso(s) cancelado(s)` : ''}.`
+        : 'Conta suspensa — pedidos pendentes cancelados e estoque devolvido.'
+      await fetchComprovantesRecusados()
+      return true
+    } catch (e: any) {
+      acaoCompradorMsg.value = e?.message ?? 'Falha na ação'
+      return false
+    } finally {
+      acaoCompradorBusy.value = null
+    }
+  }
+
   async function fetchComprovantesRecusados() {
     comprovantesRecusadosLoading.value = true
     comprovantesRecusadosError.value = null
@@ -722,6 +768,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       if (suspiciousActivityLogsFilter.value.autoAction)     params.set('autoAction',     suspiciousActivityLogsFilter.value.autoAction)
       if (suspiciousActivityLogsFilter.value.riskScore != null) params.set('riskScore', String(suspiciousActivityLogsFilter.value.riskScore))
       if (suspiciousActivityLogsFilter.value.reviewed)       params.set('reviewed',       suspiciousActivityLogsFilter.value.reviewed)
+      if (suspiciousActivityLogsFilter.value.usuarioId)      params.set('usuarioId',      suspiciousActivityLogsFilter.value.usuarioId)
       const res = await api.get(`/admin/security/suspicious-activity-logs?${params}`)
       if (!res.ok) throw new Error(await res.text())
       suspiciousActivityLogs.value = await res.json()
@@ -1225,6 +1272,45 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     }
   }
 
+  // Histórico de alertas (auditoria): episódios de security_alert_historico.
+  // desde/ate em ms, como o filtro de período de Minhas finanças manda.
+  const alertHistorico = ref<SecurityAlertHistoricoItem[]>([])
+  const alertHistoricoLoading = ref(false)
+  const alertHistoricoError = ref<string | null>(null)
+
+  async function fetchAlertHistorico(filtro: { desde?: number | null; ate?: number | null; tipo?: string | null } = {}): Promise<void> {
+    alertHistoricoLoading.value = true
+    alertHistoricoError.value = null
+    try {
+      const params = new URLSearchParams({ limit: '500' })
+      if (filtro.desde) params.set('desde', String(filtro.desde))
+      if (filtro.ate)   params.set('ate',   String(filtro.ate))
+      if (filtro.tipo)  params.set('tipo',  filtro.tipo)
+      const res = await api.get(`/admin/security/alerts/historico?${params}`)
+      if (!res.ok) throw new Error('Falha ao buscar histórico de alertas')
+      const body = await res.json()
+      alertHistorico.value = body.data.itens
+    } catch (e: any) {
+      alertHistoricoError.value = e.message
+      console.error('[SecurityDashboardStore] fetchAlertHistorico:', e)
+    } finally {
+      alertHistoricoLoading.value = false
+    }
+  }
+
+  /** Linhas da tabela de origem ligadas a um episódio do histórico. */
+  async function fetchAlertOcorrencias(episodioId: string): Promise<{ tabela: string; ocorrencias: { tabela: string; id: string; quando: string | null; resumo: string }[] } | null> {
+    try {
+      const res = await api.get(`/admin/security/alerts/historico/${encodeURIComponent(episodioId)}/ocorrencias`)
+      if (!res.ok) throw new Error('Falha ao buscar ocorrências do alerta')
+      const body = await res.json()
+      return body.data
+    } catch (e: any) {
+      console.error('[SecurityDashboardStore] fetchAlertOcorrencias:', e)
+      return null
+    }
+  }
+
   async function markAlertAsReviewed(activityId: string): Promise<{ ok: boolean; error?: string; revisadas?: number; message?: string }> {
     try {
       const res = await api.post(`/admin/security/alerts/${activityId}/review`, {})
@@ -1272,6 +1358,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     ipBlocks, ipBlocksFilter, fetchIPBlocks,
     reembolsosContestados, reembolsosContestadosDays, reembolsosContestadosLoading, fetchReembolsosContestados,
     comprovantesRecusados, comprovantesRecusadosDays, comprovantesRecusadosLoading, comprovantesRecusadosError, fetchComprovantesRecusados,
+    acaoCompradorBusy, acaoCompradorMsg, acaoComprador,
     deviceSwaps, deviceSwapsDays, deviceSwapsLoading, deviceSwapsError, fetchDeviceSwaps,
     ipBlockHistory, ipBlockHistoryTotal, fetchIPBlockHistory,
     deviceDetailView, deviceDetailViewLoading, deviceDetailViewError, deviceDetailViewSearchId, fetchDeviceDetailView,
@@ -1297,7 +1384,8 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
     fetchTwoFactorStatus, fetchTwoFactorHistory, adminSetTwoFactorRequired, adminSetEmailTwoFactorEnabled, adminDisable2FA,
     forbiddenDeviceHistory, forbiddenDeviceHistoryTotal, forbiddenDeviceHistoryPages, forbiddenDeviceHistoryLoading,
     fetchForbiddenDeviceHistory,
-    securityAlerts, alertSummary, alertsLoading, alertsError,
+    securityAlerts,
+    alertHistorico, alertHistoricoLoading, alertHistoricoError, fetchAlertHistorico, fetchAlertOcorrencias, alertSummary, alertsLoading, alertsError,
     fetchSecurityAlerts, markAlertAsReviewed, extendIPBlockExpiration,
   }
 })

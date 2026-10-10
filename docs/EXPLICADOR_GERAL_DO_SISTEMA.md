@@ -60,7 +60,7 @@ Quando o app pede algo à API, o pedido atravessa uma fila de verificações ant
 3. **Limite global de requisições** por IP, depois um **contexto de requisição** (para o log saber quais tabelas cada pedido tocou).
 4. **Detecção de IP forjado** e **registro de atividade** (toda requisição autenticada vira uma linha em `user_activity_log`: método, endereço, status, dispositivo).
 5. Por rota: **restrições de segurança** (IP bloqueado? dispositivo limitado?), **detecção de ameaças**, **limitador específico**, **validação do formato** (Joi), **sessão** (`authenticateSession`), **vínculo com o aparelho** (`verifyDevice`), **monitor de ameaças**.
-6. Se a rota for de grupo: a **lente** (`x-grupo-contexto`, ver seção 4). Se for administrativa: o **grant** (`requireGrant`). Se exigir aceite de termos: `requireConsent`.
+6. Se a rota for de grupo: a **lente** (`x-grupo-contexto`, ver seção 4). Se for administrativa: o **grant** (`requireGrant`). O aceite dos termos é conferido dentro do próprio `authenticateSession` (resultado positivo em cache por alguns minutos), fora de uma lista curta de rotas de conta (`isConsentExempt`).
 7. **Controller → serviço → Prisma → Postgres**, e a resposta volta.
 
 Os erros seguem uma convenção: erro de validação vira 400, "não encontrado" 404, "sem permissão" 403, conflito 409, tudo mapeado por `handleServiceError`.
@@ -209,7 +209,7 @@ Um anúncio pode ser **pausado** (some da vitrine, continua na lista) ou **exclu
 
 ### 7.2 Comprar
 
-A vitrine é regional: entrega e retirada só valem na área que o vendedor declarou (município dele mais as cidades listadas), então o comprador define sua cidade e a prateleira se ajusta. O carrinho pode ter itens de vários vendedores; no checkout, ele é dividido por vendedor e grupo, e nasce **uma compra e um Pix por vendedor**. Antes disso, o sistema avalia o frete: itens perecíveis de quem não entrega nem oferece retirada na cidade do comprador saem do carrinho.
+A vitrine é regional: entrega e retirada só valem na área que o vendedor declarou (município dele mais as cidades listadas), então o comprador define sua cidade e a prateleira se ajusta. O carrinho pode ter itens de vários vendedores; no checkout, ele é dividido por vendedor e grupo, e nasce **uma compra e um Pix por vendedor**. No Pix manual, enquanto o comprovante não entra, o pedido continua no carrinho do comprador: reabrir o carrinho e finalizar de novo devolve o mesmo Pix, e só o comprovante (ou a baixa do vendedor) tira as linhas de lá. Antes disso, o sistema avalia o frete: itens perecíveis de quem não entrega nem oferece retirada na cidade do comprador saem do carrinho.
 
 ### 7.3 Pagar: o Pix manual
 

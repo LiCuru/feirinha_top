@@ -221,11 +221,12 @@ export const getSuspiciousActivityLogs = async (req: AuthenticatedRequest, res: 
     const reason         = req.query.reason         as string | undefined;
     const autoAction     = req.query.autoAction     as string | undefined;
     const riskScore      = optionalInt(req.query.riskScore);
-    const reviewed       = req.query.reviewed       as 'true' | 'false' | undefined;    
+    const reviewed       = req.query.reviewed       as 'true' | 'false' | undefined;
+    const usuarioId      = req.query.usuarioId      as string | undefined;
     const data = await SecurityDashboardService.getSuspiciousActivityLogs(
       { days }, 
       limit, 
-      { deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed }
+      { deviceDetailId, ipAddress, reason, autoAction, riskScore, reviewed, usuarioId }
     );
     res.json(data);
   } catch (e) {

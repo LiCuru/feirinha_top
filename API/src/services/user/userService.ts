@@ -786,13 +786,15 @@ export class UserService {
         }
 
         // Create session with audit trail
-        const { sessionToken } = await SecureSessionService.createSession(
+        const { sessionToken, sessionId } = await SecureSessionService.createSession(
             user.id,
             deviceInfo,
             { loginAttemptId: loginAttempt.id }
         );
 
         // Run threat detection for successful login (check for takeover indicators, concurrent sessions, etc.)
+        // sessionId só entra na detecção (marca a sessão "atual" no snapshot de
+        // sessões simultâneas); o registro continua ligado à tentativa de login.
         const threat = await ThreatDetectionService.detectThreats({
             usuarioId: user.id,
             email,
@@ -800,6 +802,7 @@ export class UserService {
             ipAddress: deviceInfo?.ip,
             userAgent: deviceInfo?.userAgent,
             loginAttemptId: loginAttempt.id,
+            sessionId,
             isLoginSuccess: true,
         });
 
@@ -895,7 +898,7 @@ export class UserService {
             device_detail_id: undefined,
         });
 
-        const { sessionToken, deviceDetailId } = await SecureSessionService.createSession(
+        const { sessionToken, sessionId, deviceDetailId } = await SecureSessionService.createSession(
             user.id,
             deviceInfo ?? null,
             { loginAttemptId: loginAttempt.id },
@@ -909,6 +912,7 @@ export class UserService {
             ipAddress: deviceInfo?.ip,
             userAgent: deviceInfo?.userAgent,
             loginAttemptId: loginAttempt.id,
+            sessionId,
             isLoginSuccess: true,
         });
 

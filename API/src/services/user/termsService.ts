@@ -48,6 +48,23 @@ function sha256(text: string): string {
 /** Tamanho mínimo de um documento publicável — um ToS/política real tem parágrafos, não uma linha. */
 export const DOC_MIN_CHARS = 200;
 
+/**
+ * Cache do resultado POSITIVO ("não deve aceite") por usuário.
+ *
+ * O sessionAuth confere o consentimento em TODA requisição autenticada; sem
+ * cache são quatro consultas ao banco por chamada. Só o positivo é guardado:
+ * um "deve" é sempre recalculado, então quem acabou de aceitar nunca fica
+ * preso num cache velho — mesmo com mais de uma instância da API. O positivo
+ * só vira negativo quando a versão aceita expira (data_limite: 30 dias de
+ * carência após uma publicação nova), então uma janela de minutos é segura.
+ * Invalidado por usuário ao assinar e para todos ao publicar.
+ */
+const CONSENT_OK_TTL_MS = 5 * 60 * 1000;
+const CONSENT_CACHE_MAX = 50_000;
+const consentOkUntil = new Map<string, number>();
+
+export interface SignDocsInput { termosId?: string | null; politicaId?: string | null }
+
 export class TermsService {
   static async getLatestTermos() {
     return prisma.termosDeUso.findFirst({
@@ -141,7 +158,66 @@ export class TermsService {
     };
   }
 
-  // ── Append-only sign / revoke events ────────────────────────────────────────
+  /**
+   * Versão para o middleware: `null` = em dia (pode vir do cache); senão o
+   * status completo, que vai no corpo do 403 para a tela de aceite.
+   */
+  static async consentPendente(usuarioId: string): Promise<ConsentStatus | null> {
+    const until = consentOkUntil.get(usuarioId);
+    if (until !== undefined && until > Date.now()) return null;
+    const status = await TermsService.getUserConsentStatus(usuarioId);
+    if (status.consentRequired) return status;
+    if (consentOkUntil.size >= CONSENT_CACHE_MAX) consentOkUntil.clear();
+    consentOkUntil.set(usuarioId, Date.now() + CONSENT_OK_TTL_MS);
+    return null;
+  }
+
+  /** Sem argumento limpa tudo (publicação nova, limpeza de testes). */
+  static invalidateConsentCache(usuarioId?: string): void {
+    if (usuarioId) consentOkUntil.delete(usuarioId);
+    else consentOkUntil.clear();
+  }
+
+  // ── Append-only sign events ─────────────────────────────────────────────────
+
+  /**
+   * Um clique aceita os dois documentos. Cada aceite continua sendo uma linha
+   * própria na tabela do seu documento (a prova é por documento e por versão);
+   * a transação garante que não fica meio aceite se o banco falhar no segundo.
+   */
+  static async signDocumentos(usuarioId: string, ids: SignDocsInput, evidencia?: SignEvidencia) {
+    const termosId = ids.termosId || null;
+    const politicaId = ids.politicaId || null;
+    if (!termosId && !politicaId) throw new Error('Informe termosId e/ou politicaId');
+
+    const [termosDoc, politicaDoc] = await Promise.all([
+      termosId ? prisma.termosDeUso.findUnique({ where: { id: termosId }, select: { id: true, text: true } }) : null,
+      politicaId ? prisma.politicaDePrivacidade.findUnique({ where: { id: politicaId }, select: { id: true, text: true } }) : null,
+    ]);
+    if (termosId && !termosDoc) throw new Error('Termos de Uso não encontrado');
+    if (politicaId && !politicaDoc) throw new Error('Política de Privacidade não encontrada');
+
+    const agora = new Date();
+    const comum = {
+      usuario_id: usuarioId,
+      signed: true,
+      signed_at: agora,
+      revoked: false,
+      signed_ip: evidencia?.ip?.slice(0, 45) ?? null,
+      signed_user_agent: evidencia?.userAgent?.slice(0, 255) ?? null,
+    };
+    const result = await prisma.$transaction(async (tx) => {
+      const termos = termosDoc
+        ? await tx.usuarioTermosDeUso.create({ data: { ...comum, termos_de_uso_id: termosDoc.id, signed_text_sha256: sha256(termosDoc.text) } })
+        : null;
+      const politica = politicaDoc
+        ? await tx.usuarioPoliticaDePrivacidade.create({ data: { ...comum, politica_de_privacidade_id: politicaDoc.id, signed_text_sha256: sha256(politicaDoc.text) } })
+        : null;
+      return { termos, politica };
+    });
+    TermsService.invalidateConsentCache(usuarioId);
+    return result;
+  }
 
   /**
    * Evidência do aceite (LGPD art. 8º §1º — o ônus da prova é do controlador):
@@ -150,6 +226,7 @@ export class TermsService {
    */
   static async signTermos(usuarioId: string, termosId: string, evidencia?: SignEvidencia) {
     const doc = await prisma.termosDeUso.findUnique({ where: { id: termosId }, select: { text: true } });
+    TermsService.invalidateConsentCache(usuarioId);
     return prisma.usuarioTermosDeUso.create({
       data: {
         termos_de_uso_id: termosId,
@@ -166,6 +243,7 @@ export class TermsService {
 
   static async signPolitica(usuarioId: string, politicaId: string, evidencia?: SignEvidencia) {
     const doc = await prisma.politicaDePrivacidade.findUnique({ where: { id: politicaId }, select: { text: true } });
+    TermsService.invalidateConsentCache(usuarioId);
     return prisma.usuarioPoliticaDePrivacidade.create({
       data: {
         politica_de_privacidade_id: politicaId,
@@ -176,30 +254,6 @@ export class TermsService {
         signed_ip: evidencia?.ip?.slice(0, 45) ?? null,
         signed_user_agent: evidencia?.userAgent?.slice(0, 255) ?? null,
         signed_text_sha256: doc ? sha256(doc.text) : null,
-      },
-    });
-  }
-
-  static async revokeTermos(usuarioId: string, termosId: string) {
-    return prisma.usuarioTermosDeUso.create({
-      data: {
-        termos_de_uso_id: termosId,
-        usuario_id: usuarioId,
-        signed: false,
-        revoked: true,
-        revoked_at: new Date(),
-      },
-    });
-  }
-
-  static async revokePolitica(usuarioId: string, politicaId: string) {
-    return prisma.usuarioPoliticaDePrivacidade.create({
-      data: {
-        politica_de_privacidade_id: politicaId,
-        usuario_id: usuarioId,
-        signed: false,
-        revoked: true,
-        revoked_at: new Date(),
       },
     });
   }
@@ -222,7 +276,7 @@ export class TermsService {
         });
       }
       return tx.termosDeUso.create({ data: { text, created_by: createdBy } });
-    });
+    }).then((doc) => { TermsService.invalidateConsentCache(); return doc; });
   }
 
   static async publishPolitica(text: string, createdBy: string) {
@@ -241,7 +295,7 @@ export class TermsService {
         });
       }
       return tx.politicaDePrivacidade.create({ data: { text, created_by: createdBy } });
-    });
+    }).then((doc) => { TermsService.invalidateConsentCache(); return doc; });
   }
 
   // ── Admin: full publication history with creator + revoker ─────────────────

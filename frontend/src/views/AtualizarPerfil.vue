@@ -728,8 +728,11 @@
                 <n-spin v-if="termsLoading" />
 
                 <template v-else>
-                    <!-- justify-content: as duas abas dividem a largura em vez
-                         de se amontoarem à esquerda do cartão. -->
+                    <!-- Leitura + situação. O aceite em si acontece no portão
+                         (/termos), um clique para os dois documentos; aqui só
+                         aparece o botão se uma versão nova ficou pendente.
+                         Não há "revogar": quem não quer mais os termos apaga a
+                         conta (seção "Meus dados", abaixo). -->
                     <n-tabs type="line" animated justify-content="space-evenly">
                         <n-tab-pane name="termos" tab="Termos de Uso">
                             <div v-if="!termos">
@@ -740,40 +743,9 @@
                                     <pre class="doc-text">{{ termos.text }}</pre>
                                 </div>
                                 <n-divider />
-                                <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
-                                    <n-space align="center">
-                                        <n-tag :type="termosSignedActive ? 'success' : 'warning'">
-                                            {{ termosSignedActive ? 'Aceito' : 'Não aceito' }}
-                                        </n-tag>
-                                    </n-space>
-                                    <n-space>
-                                        <n-popconfirm
-                                            v-if="termosSignedActive"
-                                            @positive-click="handleRevokeTermos"
-                                            positive-text="Revogar"
-                                            negative-text="Cancelar"
-                                            :positive-button-props="{ type: 'error' }"
-                                        >
-                                            <template #trigger>
-                                                <n-button type="error" ghost size="small" :loading="termsActionLoading">
-                                                    Revogar aceite
-                                                </n-button>
-                                            </template>
-                                            Para usar o sistema, é obrigatório aceitar os Termos de Uso. Ao revogar,
-                                            você será desconectado e só poderá voltar após aceitar a versão atual.
-                                            Continuar?
-                                        </n-popconfirm>
-                                        <n-button
-                                            v-else
-                                            type="primary"
-                                            size="small"
-                                            :loading="termsActionLoading"
-                                            @click="handleSignTermos"
-                                        >
-                                            Aceitar Termos de Uso
-                                        </n-button>
-                                    </n-space>
-                                </n-space>
+                                <n-tag :type="termosSignedActive ? 'success' : 'warning'">
+                                    {{ termosSignedActive ? 'Versão atual aceita' : 'Aceite pendente' }}
+                                </n-tag>
                             </template>
                         </n-tab-pane>
 
@@ -786,43 +758,18 @@
                                     <pre class="doc-text">{{ politica.text }}</pre>
                                 </div>
                                 <n-divider />
-                                <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
-                                    <n-space align="center">
-                                        <n-tag :type="politicaSignedActive ? 'success' : 'warning'">
-                                            {{ politicaSignedActive ? 'Aceita' : 'Não aceita' }}
-                                        </n-tag>
-                                    </n-space>
-                                    <n-space>
-                                        <n-popconfirm
-                                            v-if="politicaSignedActive"
-                                            @positive-click="handleRevokePolitica"
-                                            positive-text="Revogar"
-                                            negative-text="Cancelar"
-                                            :positive-button-props="{ type: 'error' }"
-                                        >
-                                            <template #trigger>
-                                                <n-button type="error" ghost size="small" :loading="termsActionLoading">
-                                                    Revogar aceite
-                                                </n-button>
-                                            </template>
-                                            Para usar o sistema, é obrigatório aceitar a Política de Privacidade.
-                                            Ao revogar, você será desconectado e só poderá voltar após aceitar a
-                                            versão atual. Continuar?
-                                        </n-popconfirm>
-                                        <n-button
-                                            v-else
-                                            type="primary"
-                                            size="small"
-                                            :loading="termsActionLoading"
-                                            @click="handleSignPolitica"
-                                        >
-                                            Aceitar Política de Privacidade
-                                        </n-button>
-                                    </n-space>
-                                </n-space>
+                                <n-tag :type="politicaSignedActive ? 'success' : 'warning'">
+                                    {{ politicaSignedActive ? 'Versão atual aceita' : 'Aceite pendente' }}
+                                </n-tag>
                             </template>
                         </n-tab-pane>
                     </n-tabs>
+
+                    <n-space v-if="aceitePendente" justify="center" style="margin-top: 12px;">
+                        <n-button type="primary" :loading="termsActionLoading" @click="handleAceitarDocumentos">
+                            Li e aceito a versão atual
+                        </n-button>
+                    </n-space>
                 </template>
             </n-card>
         </div>
@@ -900,29 +847,6 @@
             </template>
         </n-modal>
 
-        <!-- ── Post-revoke explanation modal ── -->
-        <n-modal
-            v-model:show="showRevokeNotice"
-            preset="card"
-            :title="`Você revogou: ${revokedDocLabel}`"
-            :mask-closable="false"
-            :closable="false"
-            style="max-width: 480px;"
-        >
-            <n-alert type="warning" :show-icon="false" style="margin-bottom: 12px;">
-                Você não poderá mais utilizar o sistema porque o uso depende de aceitar
-                {{ revokedDocLabel }} na versão atual.
-            </n-alert>
-            <p style="margin: 0 0 8px 0;">
-                Sua sessão foi encerrada em todos os dispositivos. Para continuar usando o
-                sistema, faça login novamente e aceite a versão atual de {{ revokedDocLabel }}.
-            </p>
-            <template #footer>
-                <n-space justify="end">
-                    <n-button type="primary" @click="finishRevokeRedirect">Entendi</n-button>
-                </n-space>
-            </template>
-        </n-modal>
         </template>
 
         <!--
@@ -2132,75 +2056,25 @@ async function loadTerms() {
   }
 }
 
-async function handleSignTermos() {
-  if (!termos.value) return
+const aceitePendente = computed(() => {
+  const cs = authStore.consentStatus
+  return !!cs && ((cs.termos.required && !!termos.value) || (cs.politica.required && !!politica.value))
+})
+
+async function handleAceitarDocumentos() {
+  const cs = authStore.consentStatus
+  if (!cs) return
   termsActionLoading.value = true
   try {
-    const r = await authStore.signTermos(termos.value.id)
-    if (r.ok) {
-      message.success('Termos de Uso aceitos')
-    } else {
-      message.error(r.error ?? 'Erro ao aceitar')
-    }
+    const r = await authStore.aceitarDocumentos({
+      termosId: cs.termos.required ? termos.value?.id : undefined,
+      politicaId: cs.politica.required ? politica.value?.id : undefined,
+    })
+    if (r.ok) message.success('Documentos aceitos')
+    else message.error(r.error ?? 'Erro ao aceitar')
   } finally {
     termsActionLoading.value = false
   }
-}
-
-async function handleSignPolitica() {
-  if (!politica.value) return
-  termsActionLoading.value = true
-  try {
-    const r = await authStore.signPolitica(politica.value.id)
-    if (r.ok) {
-      message.success('Política de Privacidade aceita')
-    } else {
-      message.error(r.error ?? 'Erro ao aceitar')
-    }
-  } finally {
-    termsActionLoading.value = false
-  }
-}
-
-// ── Post-revoke notice modal ──
-const showRevokeNotice = ref(false)
-const revokedDocLabel = ref('')
-
-async function handleRevokeTermos() {
-  if (!termos.value) return
-  termsActionLoading.value = true
-  try {
-    const r = await authStore.revokeTermos(termos.value.id)
-    if (r.ok) {
-      revokedDocLabel.value = 'os Termos de Uso'
-      showRevokeNotice.value = true
-    } else {
-      message.error(r.error ?? 'Erro ao revogar')
-    }
-  } finally {
-    termsActionLoading.value = false
-  }
-}
-
-async function handleRevokePolitica() {
-  if (!politica.value) return
-  termsActionLoading.value = true
-  try {
-    const r = await authStore.revokePolitica(politica.value.id)
-    if (r.ok) {
-      revokedDocLabel.value = 'a Política de Privacidade'
-      showRevokeNotice.value = true
-    } else {
-      message.error(r.error ?? 'Erro ao revogar')
-    }
-  } finally {
-    termsActionLoading.value = false
-  }
-}
-
-function finishRevokeRedirect() {
-  showRevokeNotice.value = false
-  router.push({ name: 'login' })
 }
 
 onMounted(loadTerms)
@@ -2215,7 +2089,6 @@ useBackButtonClose(showEnableEmailModal)
 useBackButtonClose(showDisableEmailModal)
 useBackButtonClose(showBackupModal)
 useBackButtonClose(showBackupConfirmModal)
-useBackButtonClose(showRevokeNotice)
 </script>
 
 <style scoped lang="sass">

@@ -964,6 +964,13 @@ export const comprovantePixParams = Joi.object({
 export const recusarComprovanteBody = Joi.object({
     motivo: Joi.string().valid('valor_diferente', 'favorecido_errado', 'nao_esta_no_extrato', 'ilegivel', 'outro').required(),
     nota: Joi.string().trim().max(500).allow('', null),
+    // D56: denunciar à moderação e/ou bloquear o comprador (bloquear implica denunciar).
+    denunciar: Joi.boolean(),
+    bloquear: Joi.boolean(),
+});
+
+export const bloqueioIdParams = Joi.object({
+    bloqueioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 });
 
 // Cancelamento com motivo (D37) — opcional para não quebrar clientes antigos.
@@ -1172,6 +1179,7 @@ export const reportUserBody = Joi.object({
     detalhe:     Joi.string().trim().max(2000).allow('', null),
     mensagem_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     conversa_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    compra_id:   Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 });
 
 export const denunciaUsuarioIdParams = Joi.object({

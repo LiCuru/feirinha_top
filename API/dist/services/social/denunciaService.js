@@ -7,6 +7,8 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
 const notificacaoService_1 = require("../marketplace/notificacaoService");
 const usuarioSuspensaoService_1 = require("../user/usuarioSuspensaoService");
+const grupoAuthService_1 = require("../grupo/grupoAuthService");
+const compraQuarentenaService_1 = require("../marketplace/compraQuarentenaService");
 // Maps a target type to its FK column on `denuncia`.
 const ALVO_FIELD = {
     produto: 'produto_id',
@@ -82,6 +84,28 @@ class DenunciaService {
                 conversaId = m.conversa_id;
             }
         }
+        // D56: pedido de onde a denúncia saiu — só quem é parte dele (comprador
+        // ou lado vendedor) o anexa, e o denunciado tem que ser a outra parte.
+        // Com isso a moderação abre pedido e comprovantes direto da fila.
+        let compraId = null;
+        if (input.compraId) {
+            const c = await prismaClient_1.prisma.compra.findUnique({
+                where: { id: input.compraId },
+                select: { id: true, usuario_comprador_id: true, usuario_vendedor_id: true, grupo_vendedor_id: true },
+            });
+            if (!c)
+                throw new errorHandler_1.NotFoundError('Pedido');
+            const ladoVendedor = c.usuario_vendedor_id === denuncianteId
+                || (!!c.grupo_vendedor_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(denuncianteId, c.grupo_vendedor_id, 'produtos', 'gerenciar'));
+            const ladoComprador = c.usuario_comprador_id === denuncianteId;
+            if (!ladoVendedor && !ladoComprador)
+                throw new errorHandler_1.ValidationError('Você não faz parte deste pedido');
+            if (tipo === 'usuario' && ladoVendedor && alvoId !== c.usuario_comprador_id)
+                throw new errorHandler_1.ValidationError('O denunciado não é o comprador deste pedido');
+            if (tipo === 'usuario' && ladoComprador && c.usuario_vendedor_id && alvoId !== c.usuario_vendedor_id)
+                throw new errorHandler_1.ValidationError('O denunciado não é o vendedor deste pedido');
+            compraId = c.id;
+        }
         try {
             const row = await prismaClient_1.prisma.denuncia.create({
                 data: {
@@ -89,6 +113,7 @@ class DenunciaService {
                     denunciante_id: denuncianteId,
                     mensagem_id: mensagemId,
                     conversa_id: conversaId,
+                    compra_id: compraId,
                     motivo: input.motivo,
                     detalhe,
                 },
@@ -127,10 +152,45 @@ class DenunciaService {
             })).map((p) => [p.id, p]))
             : new Map();
         const suspensos = new Set(await usuarioSuspensaoService_1.UsuarioSuspensaoService.bannedSellerIds());
+        const quarentena = await compraQuarentenaService_1.CompraQuarentenaService.idsEmQuarentena(rows.map((r) => r.usuario_id).filter((x) => !!x));
+        // D56: resumo do pedido ligado à denúncia — status, valor e o histórico
+        // de comprovantes (com recusas). O arquivo em si é servido pelo proxy
+        // /auth/compras/:id/comprovantes/:imagemId/arquivo, aberto à moderação
+        // com registro (CompraService.getComprovanteArquivo).
+        const compraIds = rows.map((r) => r.compra_id).filter((x) => !!x);
+        const compras = compraIds.length
+            ? new Map((await prismaClient_1.prisma.compra.findMany({
+                where: { id: { in: compraIds } },
+                select: {
+                    id: true, status: true, total_amount: true, timestamp: true,
+                    pagamento: {
+                        select: {
+                            pix_status: true,
+                            comprovantes: {
+                                select: { id: true, imagem_id: true, enviado_em: true, rejeitado_em: true, motivo: true, nota: true, e2e_id: true },
+                                orderBy: { enviado_em: 'desc' },
+                            },
+                        },
+                    },
+                },
+            })).map((c) => [c.id, {
+                    id: c.id,
+                    status: c.status,
+                    total: c.total_amount == null ? null : Number(c.total_amount),
+                    criado_em: c.timestamp,
+                    pix_status: c.pagamento?.pix_status ?? null,
+                    comprovantes: (c.pagamento?.comprovantes ?? []).map((cp) => ({
+                        id: cp.id, enviado_em: cp.enviado_em, rejeitado_em: cp.rejeitado_em, motivo: cp.motivo, nota: cp.nota, e2e_id: cp.e2e_id,
+                        arquivo_url: `/auth/compras/${c.id}/comprovantes/${cp.imagem_id}/arquivo`,
+                    })),
+                }]))
+            : new Map();
         return rows.map((r) => ({
             ...r,
             produto: r.produto_id ? produtos.get(r.produto_id) ?? null : null,
             usuario_suspenso: r.usuario_id ? suspensos.has(r.usuario_id) : false,
+            usuario_quarentena: r.usuario_id ? quarentena.has(r.usuario_id) : false,
+            compra: r.compra_id ? compras.get(r.compra_id) ?? null : null,
             denunciante: profiles.get(r.denunciante_id) ?? null,
             usuario: r.usuario_id ? profiles.get(r.usuario_id) ?? null : null,
             reviewer: r.reviewed_by ? profiles.get(r.reviewed_by) ?? null : null,

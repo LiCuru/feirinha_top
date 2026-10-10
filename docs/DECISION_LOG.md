@@ -741,3 +741,102 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   relógio novo. Migração: `banco_de_dados/migracao_2026-10-03_d53_dia_do_repasse.sql`.
   → PERMISSOES_DE_GRUPO.md (Repasses), EXPLICADOR 7, TERMOS_E_PRIVACIDADE.md
   §7, TESTE_MANUAL_REPASSES_DE_GRUPO.md, D48, D51.
+
+- **D54 — Aceite dos termos: um clique, sem "revogar", conferido com cache
+  (2026-10-06).** Pergunta de origem: "um link na tela de login dizendo que ao
+  usar a pessoa concorda não basta?". Não: isso é *browsewrap*, e o que a
+  plataforma precisa provar numa disputa (nota fiscal do vendedor, Termos 4.3;
+  responsabilidades do grupo, 7.4–7.8; reembolso) é que AQUELA pessoa aceitou
+  AQUELA versão — CDC art. 46 (oportunidade de conhecer o conteúdo) e LGPD
+  art. 8 §1 (ônus da prova é do controlador). Fica o *clickwrap* com versões,
+  carência de 30 dias e evidência (IP, navegador, SHA-256 do texto). O que
+  saiu: (1) **dois aceites viraram um** — `POST /terms/sign` recebe
+  `termosId` e/ou `politicaId` e grava, numa transação, uma linha por
+  documento (a prova continua por documento e por versão; a política é
+  documento de transparência, LGPD art. 9, e não precisava de clique
+  próprio). A tela `/termos` mostra os dois textos e um botão; numa versão
+  nova de um documento só, só aquele vai no pedido. (2) **Sem "revogar
+  aceite"**: revogar era "parar de usar" com um botão; quem não quer mais os
+  termos apaga a conta (`DELETE /auth/me/dados`). O histórico append-only e
+  as linhas revogadas antigas continuam em `/terms/my-docs`. (3) **Cache do
+  resultado positivo** no `sessionAuth` (`TermsService.consentPendente`,
+  5 min, por usuário): a conferência rodava QUATRO consultas em toda
+  requisição autenticada. Só o "em dia" é guardado — um "deve" é sempre
+  recalculado, então quem acaba de aceitar nunca fica preso num cache velho,
+  mesmo com mais de uma instância; invalida por usuário ao assinar e para
+  todos ao publicar. Seguro porque publicar dá 30 dias de carência à versão
+  anterior: o positivo só vira negativo quando `data_limite` passa.
+  (4) `middleware/consentCheck.ts` (`requireConsent`) apagado: importado e
+  nunca montado desde MED-3. Testes: `terms.test.ts` (aceite único, evidência,
+  cache, endpoints antigos 404), `revisaoSeguranca.test.ts`.
+  → TERMOS_E_PRIVACIDADE.md, REVISAO_SEGURANCA_2026-10-06.md (MED-3), D38.
+
+- **D55 — No Pix manual, o carrinho segura o pedido até o comprovante
+  (2026-10-07).** Pergunta de origem, no QA do caminho do comprador: ao
+  "Confirmar e gerar Pix" os itens sumiam do carrinho e um pedido "aguardando
+  pagamento" aparecia em Compras feitas — mesmo que a pessoa só tivesse olhado
+  o QR e fechado. Decisão: **enquanto não há comprovante, o pedido ainda é
+  carrinho.** (1) `createFromCart` no modo manual **não apaga** as linhas do
+  carrinho; no PSP continua apagando na transação (ali o pagamento é
+  automático). (2) **Reserva aberta** = pedido `pending`, Pix manual, sem
+  comprovante, cobrança válida. "Finalizar com PIX" de novo com as MESMAS
+  linhas (mesmo endereço, frete e lente) **devolve a reserva existente, com o
+  mesmo txid** — não há segundo Pix do mesmo pedido, que era o motivo original
+  de apagar o carrinho no servidor. Linhas diferentes **cancelam a reserva
+  antiga** na mesma transação (unidades voltam, evento `cancelar` com ator =
+  comprador e nota "Pix refeito a partir do carrinho", **sem notificação**: o
+  vendedor não tinha nada a fazer com ela) e criam a nova. O teto de pedidos
+  pendentes ignora as reservas que o próprio checkout substitui. (3) As
+  linhas saem do carrinho em `anexarComprovante` e também em `markPaidByTxid`
+  (baixa pelo extrato quando o comprovante veio só pelo WhatsApp). (4) O
+  "disponível" que o comprador vê no carrinho (`CarrinhoService`) soma as
+  unidades livres às **reservadas para ele** numa reserva aberta — sem isso,
+  reservar 3 de 3 zerava o stepper da própria linha. (5) Front: Compras feitas
+  **esconde** reservas abertas (`pix.chave` preenchida + sem comprovante); o
+  modal do Pix avisa "os itens continuam no carrinho até você anexar o
+  comprovante"; anexar ressincroniza o carrinho. A API `/compras/minhas`
+  **continua devolvendo** as reservas — a share sheet do Android procura ali
+  o pedido para anexar o comprovante. O estoque segue reservado desde o
+  primeiro Pix (expira como antes, `expirarPedidosNaoPagos`); para o vendedor
+  nada muda em Vendas feitas. Testes: `pagamentoManual.test.ts` ("o carrinho
+  segura o pedido até o comprovante"). → PAGAMENTO_MANUAL.md, D37.
+
+- **D56 — Comprovante falso não trava mais o estoque: freio automático,
+  moderação enxerga o comprovante, vendedor bloqueia (2026-10-07).** Pergunta
+  de origem: "se uma pessoa de má fé mandar comprovantes falsos em várias
+  compras zerando o estoque, ela quebra o sistema". Quebrava: o teto de
+  pedidos pendentes excluía quem tinha comprovante (anexar qualquer imagem
+  tirava o pedido da conta); o pedido com comprovante só saía pela recusa do
+  vendedor + 48h, e o reenvio zerava o relógio — uma conta prendia o estoque
+  para sempre; suspender não soltava o estoque; a moderação não via o
+  comprovante (proxy só para comprador/vendedor) nem chegava ao pedido pela
+  denúncia (texto solto). Cinco camadas: (1) **freio automático** —
+  `assertLimitePedidosPendentes` conta TODO `pending`; **terceira recusa
+  cancela** (`MARKETPLACE_MAX_RECUSAS_COMPROVANTE`=3); **quarentena de
+  compra** (`usuario.compra_bloqueada_*`) automática com 2+ vendedores
+  distintos recusando em 30 dias — não fecha pedido novo (checkout e compra
+  avulsa 403), pedidos com recusa cancelados, aviso sem a palavra "golpe",
+  reversível só pela moderação; **suspensão cancela os pendentes**
+  (`cancelarPendentesDoComprador`, require tardio para não ciclar
+  user↔marketplace). Automático só o que é reversível; banir fica com gente.
+  (2) **visibilidade** — alerta `comprador_em_quarentena` no painel; aba
+  "Comprovantes recusados" com estado da conta e botões Quarentena/Suspender
+  (motivo obrigatório); `getComprovanteArquivo` abre para moderacao/gerenciar
+  e seguranca/* com `admin_action_log` `ver_comprovante_pix` (LGPD: acesso
+  restrito, com finalidade e rastro). (3) **canal** — `denuncia.compra_id`
+  (contexto, não alvo; só parte do pedido anexa) e a fila da moderação mostra
+  pedido + histórico de comprovantes (`ComprovantesPix`); botão "Denunciar
+  comprador" também no pedido pendente. (4) **termos** — cláusula 3.10 e
+  12.2 em `banco_de_dados/termos_de_uso.md` (comprovante é declaração;
+  quarentena, cancelamento automático, suspensão com acesso da moderação ao
+  comprovante; bloqueio pelo vendedor; números fora dos termos) — **falta
+  publicar em /admin/termos** para virar aceite. (5) **vendedor bloqueia** —
+  `compra_bloqueio_comprador` (pessoa OU grupo; um vigente por par; revogável):
+  nasce no "não confere" com "bloquear", cancela SÓ os `pending` do par
+  (nunca pago), abre a denúncia de golpe com o pedido, esconde os anúncios
+  (`search` com `forUserId`), barra `setItem` e checkout; gerencia em
+  Perfil/Grupo → Compradores bloqueados. Fora: filtro no feed não autenticado
+  (sem viewer não há o que esconder), poda de comprovantes (D17), e-mail de
+  aviso. Testes: `pagamentoManual.test.ts` ("freios contra comprovante falso"),
+  7 casos. SQL: `migracao_2026-10-07_d56_antifraude_comprovante.sql`.
+  → PAGAMENTO_MANUAL.md §6, COMPROVANTE_PIX_RECUSA.md, D37, D55.

@@ -1,35 +1,19 @@
 <template>
   <div class="page-container">
-    <n-card title="Aceite os documentos para continuar" size="large">
+    <n-card title="Leia e aceite para continuar" size="large">
       <div v-if="loading" class="center">
         <n-spin size="large" />
       </div>
 
       <template v-else>
-        <n-alert v-if="!termosSigned || !politicaSigned" type="warning" style="margin-bottom: 1rem;">
-          Para continuar usando o sistema, é necessário aceitar a versão atual dos
-          Termos de Uso e da Política de Privacidade.
+        <n-alert v-if="algumPendente" type="warning" style="margin-bottom: 1rem;">
+          Para usar o Feirinha, é necessário aceitar a versão atual dos
+          Termos de Uso e da Política de Privacidade. Leia os dois documentos
+          abaixo; um único botão aceita os dois.
         </n-alert>
 
-        <!-- Quick path: accept both at once when both are pending -->
-        <n-space
-          v-if="!termosSigned && !politicaSigned && termos && politica"
-          justify="center"
-          style="margin-bottom: 1rem;"
-        >
-          <n-button
-            type="primary"
-            size="large"
-            :loading="signing"
-            @click="handleSignBoth"
-          >
-            Aceitar Termos de Uso e Política de Privacidade
-          </n-button>
-        </n-space>
-
         <n-tabs type="line" animated default-value="termos">
-          <!-- Termos de Uso -->
-          <n-tab-pane name="termos" tab="Termos de Uso">
+          <n-tab-pane name="termos" :tab="termosSigned ? 'Termos de Uso ✓' : 'Termos de Uso'">
             <div v-if="!termos" class="center">
               <n-empty description="Nenhum Termos de Uso publicado" />
             </div>
@@ -37,25 +21,13 @@
               <div class="doc-scroll">
                 <pre class="doc-text">{{ termos.text }}</pre>
               </div>
-              <n-divider />
-              <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
-                <n-tag :type="termosSigned ? 'success' : 'warning'">
-                  {{ termosSigned ? 'Aceito' : 'Aceite necessário' }}
-                </n-tag>
-                <n-button
-                  v-if="!termosSigned"
-                  type="primary"
-                  :loading="signing"
-                  @click="handleSignTermos"
-                >
-                  Aceitar Termos de Uso
-                </n-button>
-              </n-space>
+              <n-tag size="small" :type="termosSigned ? 'success' : 'warning'" style="margin-top: 8px;">
+                {{ termosSigned ? 'Versão atual aceita' : 'Aceite pendente' }}
+              </n-tag>
             </template>
           </n-tab-pane>
 
-          <!-- Política de Privacidade -->
-          <n-tab-pane name="politica" tab="Política de Privacidade">
+          <n-tab-pane name="politica" :tab="politicaSigned ? 'Política de Privacidade ✓' : 'Política de Privacidade'">
             <div v-if="!politica" class="center">
               <n-empty description="Nenhuma Política de Privacidade publicada" />
             </div>
@@ -63,23 +35,30 @@
               <div class="doc-scroll">
                 <pre class="doc-text">{{ politica.text }}</pre>
               </div>
-              <n-divider />
-              <n-space justify="space-between" align="center" style="flex-wrap: wrap; gap: 12px;">
-                <n-tag :type="politicaSigned ? 'success' : 'warning'">
-                  {{ politicaSigned ? 'Aceita' : 'Aceite necessário' }}
-                </n-tag>
-                <n-button
-                  v-if="!politicaSigned"
-                  type="primary"
-                  :loading="signing"
-                  @click="handleSignPolitica"
-                >
-                  Aceitar Política de Privacidade
-                </n-button>
-              </n-space>
+              <n-tag size="small" :type="politicaSigned ? 'success' : 'warning'" style="margin-top: 8px;">
+                {{ politicaSigned ? 'Versão atual aceita' : 'Aceite pendente' }}
+              </n-tag>
             </template>
           </n-tab-pane>
         </n-tabs>
+
+        <!-- Um clique, os dois documentos (clickwrap). O servidor grava uma
+             linha por documento, com IP, navegador e hash do texto aceito. -->
+        <n-space v-if="algumPendente" vertical align="center" style="margin-top: 1rem;">
+          <n-button
+            type="primary"
+            size="large"
+            :loading="signing"
+            data-test="aceitar-documentos"
+            @click="handleAceitar"
+          >
+            {{ rotuloAceite }}
+          </n-button>
+          <span class="aceite-nota">
+            Ao aceitar, guardamos a data, o seu IP, o seu navegador e um resumo
+            (hash) do texto que você leu, como prova do aceite.
+          </span>
+        </n-space>
 
         <n-divider />
         <!-- Meus aceites (C2): a pessoa vê a própria trilha de consentimento — prova LGPD do lado dela. -->
@@ -165,42 +144,27 @@ async function loadAll() {
   }
 }
 
-async function handleSignTermos() {
-  if (!termos.value) return
-  signing.value = true
-  try {
-    const r = await authStore.signTermos(termos.value.id)
-    if (!r.ok) message.error(r.error ?? 'Erro ao aceitar Termos')
-  } finally {
-    signing.value = false
-  }
-}
+// Só o que está pendente vai no pedido: numa versão nova de um documento só,
+// o outro aceite (ainda válido) não é repetido.
+const termosPendente = computed(() => !termosSigned.value && !!termos.value)
+const politicaPendente = computed(() => !politicaSigned.value && !!politica.value)
+const algumPendente = computed(() => termosPendente.value || politicaPendente.value)
+const rotuloAceite = computed(() => {
+  if (termosPendente.value && politicaPendente.value) return 'Li e aceito os Termos de Uso e a Política de Privacidade'
+  if (termosPendente.value) return 'Li e aceito a nova versão dos Termos de Uso'
+  return 'Li e aceito a nova versão da Política de Privacidade'
+})
 
-async function handleSignPolitica() {
-  if (!politica.value) return
+async function handleAceitar() {
+  if (!algumPendente.value) return
   signing.value = true
   try {
-    const r = await authStore.signPolitica(politica.value.id)
-    if (!r.ok) message.error(r.error ?? 'Erro ao aceitar Política')
-  } finally {
-    signing.value = false
-  }
-}
-
-async function handleSignBoth() {
-  if (!termos.value || !politica.value) return
-  signing.value = true
-  try {
-    const t = await authStore.signTermos(termos.value.id)
-    if (!t.ok) {
-      message.error(t.error ?? 'Erro ao aceitar Termos de Uso')
-      return
-    }
-    const p = await authStore.signPolitica(politica.value.id)
-    if (!p.ok) {
-      message.error(p.error ?? 'Erro ao aceitar Política de Privacidade')
-      return
-    }
+    const r = await authStore.aceitarDocumentos({
+      termosId: termosPendente.value ? termos.value!.id : undefined,
+      politicaId: politicaPendente.value ? politica.value!.id : undefined,
+    })
+    if (!r.ok) message.error(r.error ?? 'Erro ao aceitar os documentos')
+    else await loadMeusDocs()
   } finally {
     signing.value = false
   }
@@ -235,4 +199,5 @@ onMounted(loadAll)
 .doc-text { white-space: pre-wrap; font-size: 0.875rem; line-height: 1.6; font-family: inherit; margin: 0; padding: 0.5rem; }
 .aceite-linha { font-size: 0.85rem; padding: 3px 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .aceite-hash { opacity: 0.6; font-family: monospace; font-size: 0.75rem; }
+.aceite-nota { font-size: 0.8rem; opacity: 0.7; text-align: center; max-width: 480px; }
 </style>

@@ -1,10 +1,12 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.baixarCsvFiscal = exports.solicitarNotaFiscalCompra = exports.baixarNotaFiscalCompra = exports.anexarNotaFiscalCompra = exports.putCadastroFiscalGrupo = exports.getCadastroFiscalGrupo = exports.putMeuCadastroFiscal = exports.getMeuCadastroFiscal = void 0;
+exports.baixarCsvVendas = exports.baixarCsvFiscal = exports.solicitarNotaFiscalCompra = exports.baixarNotaFiscalCompra = exports.anexarNotaFiscalCompra = exports.putCadastroFiscalGrupo = exports.getCadastroFiscalGrupo = exports.putMeuCadastroFiscal = exports.getMeuCadastroFiscal = void 0;
 const fiscalService_1 = require("../services/fiscal/fiscalService");
 const compraService_1 = require("../services/marketplace/compraService");
 const imageService_1 = require("../services/content/imageService");
 const adminActionLogService_1 = require("../services/security/adminActionLogService");
+const activityLogService_1 = require("../services/security/activityLogService");
+const grupoContexto_1 = require("../middleware/grupoContexto");
 const grupoAuthService_1 = require("../services/grupo/grupoAuthService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const getClientIP_1 = require("../utils/getClientIP");
@@ -147,6 +149,42 @@ const solicitarNotaFiscalCompra = async (req, res) => {
     }
 };
 exports.solicitarNotaFiscalCompra = solicitarNotaFiscalCompra;
+/** `?de=YYYY-MM-DD&ate=YYYY-MM-DD` → janela [de 00:00, ate 23:59:59] em Brasília, ou null com o erro já respondido. */
+function periodoDaQuery(req, res) {
+    const deRaw = String(req.query.de ?? '');
+    const ateRaw = String(req.query.ate ?? '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(deRaw) || !/^\d{4}-\d{2}-\d{2}$/.test(ateRaw)) {
+        res.status(400).json({ error: 'Informe o período: de=YYYY-MM-DD&ate=YYYY-MM-DD' });
+        return null;
+    }
+    const de = new Date(`${deRaw}T00:00:00.000-03:00`);
+    const ate = new Date(`${ateRaw}T23:59:59.999-03:00`);
+    if (Number.isNaN(de.getTime()) || Number.isNaN(ate.getTime()) || de > ate) {
+        res.status(400).json({ error: 'Período inválido' });
+        return null;
+    }
+    return { de, ate, deRaw, ateRaw };
+}
+/** Serializa as linhas em CSV (;-separado, UTF-8 com BOM) e responde como download. */
+function responderCsv(res, linhas, nomeArquivo) {
+    const cols = linhas.length ? Object.keys(linhas[0]) : ['pedido_id'];
+    // Injeção de fórmula: o Excel/LibreOffice executa como fórmula a célula
+    // que começa por = + - @ (ou tab/CR). Nome, razão social e nome de
+    // grupo são texto de usuário — um "+WEBSERVICE(...)" no nome mandaria
+    // CPF/CNPJ das outras linhas para fora quando a moderadora abrisse o
+    // arquivo. Texto que começa assim ganha um apóstrofo na frente (vira
+    // texto literal); números de verdade (ex.: -12,50) passam intactos.
+    const esc = (v) => {
+        let s = String(v ?? '');
+        if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s))
+            s = `'${s}`;
+        return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = [cols.join(';'), ...linhas.map((l) => cols.map((c) => esc(l[c])).join(';'))].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${nomeArquivo}"`);
+    res.send('\ufeff' + csv);
+}
 /**
  * GET /auth/admin/fiscal/operacoes.csv?de=YYYY-MM-DD&ate=YYYY-MM-DD — exportação
  * por período (plano B.5) para o operador; grava admin_action_log.
@@ -156,44 +194,53 @@ const baixarCsvFiscal = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const deRaw = String(req.query.de ?? '');
-        const ateRaw = String(req.query.ate ?? '');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(deRaw) || !/^\d{4}-\d{2}-\d{2}$/.test(ateRaw)) {
-            res.status(400).json({ error: 'Informe o período: de=YYYY-MM-DD&ate=YYYY-MM-DD' });
+        const periodo = periodoDaQuery(req, res);
+        if (!periodo)
             return;
-        }
-        const de = new Date(`${deRaw}T00:00:00.000-03:00`);
-        const ate = new Date(`${ateRaw}T23:59:59.999-03:00`);
-        if (Number.isNaN(de.getTime()) || Number.isNaN(ate.getTime()) || de > ate) {
-            res.status(400).json({ error: 'Período inválido' });
-            return;
-        }
+        const { de, ate, deRaw, ateRaw } = periodo;
         const linhas = await compraService_1.CompraService.linhasCsvFiscal(de, ate);
         await adminActionLogService_1.AdminActionLogService.record({
             adminId: userId, action: 'fiscal_csv_export', targetType: 'periodo', targetId: `${deRaw}..${ateRaw}`,
             metadata: { linhas: linhas.length }, ipAddress: (0, getClientIP_1.getClientIP)(req) ?? null,
         });
-        const cols = linhas.length ? Object.keys(linhas[0]) : ['pedido_id'];
-        // Injeção de fórmula: o Excel/LibreOffice executa como fórmula a célula
-        // que começa por = + - @ (ou tab/CR). Nome, razão social e nome de
-        // grupo são texto de usuário — um "+WEBSERVICE(...)" no nome mandaria
-        // CPF/CNPJ das outras linhas para fora quando a moderadora abrisse o
-        // arquivo. Texto que começa assim ganha um apóstrofo na frente (vira
-        // texto literal); números de verdade (ex.: -12,50) passam intactos.
-        const esc = (v) => {
-            let s = String(v ?? '');
-            if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s))
-                s = `'${s}`;
-            return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-        };
-        const csv = [cols.join(';'), ...linhas.map((l) => cols.map((c) => esc(l[c])).join(';'))].join('\n');
-        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="fiscal-operacoes-${deRaw}-${ateRaw}.csv"`);
-        res.send('\ufeff' + csv);
+        responderCsv(res, linhas, `fiscal-operacoes-${deRaw}-${ateRaw}.csv`);
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
     }
 };
 exports.baixarCsvFiscal = baixarCsvFiscal;
+/**
+ * GET /auth/compras/vendas.csv?de=&ate= — a versão do vendedor: só as vendas
+ * dele (ou do grupo, sob a lente com produtos/visualizar — a mesma permissão
+ * que já mostra "Vendas feitas" na tela, com CNPJ do comprador e totais).
+ * Fica no log de atividade do usuário, como todo acesso a dado pessoal.
+ */
+const baixarCsvVendas = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'visualizar');
+        const periodo = periodoDaQuery(req, res);
+        if (!periodo)
+            return;
+        const { de, ate, deRaw, ateRaw } = periodo;
+        const linhas = await compraService_1.CompraService.linhasCsvVendas(userId, grupoId, de, ate);
+        await activityLogService_1.ActivityLogService.logActivity({
+            usuarioId: userId,
+            deviceDetailId: req.deviceDetailId,
+            ipAddress: (0, getClientIP_1.getClientIP)(req),
+            httpMethod: req.method,
+            endpoint: req.originalUrl,
+            statusCode: 200,
+            touchedTables: linhas.map((l) => ({ tableName: 'compra', rowId: l.pedido_id, operation: 'findMany' })),
+        });
+        responderCsv(res, linhas, `vendas-${grupoId ? 'grupo' : 'minhas'}-${deRaw}-${ateRaw}.csv`);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.baixarCsvVendas = baixarCsvVendas;
 //# sourceMappingURL=fiscal.controllers.js.map

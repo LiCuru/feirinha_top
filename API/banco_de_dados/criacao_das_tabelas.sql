@@ -59,6 +59,15 @@ CREATE TABLE usuario (
     banned_by UUID,
     banned_at TIMESTAMP(3),
     banned_motivo TEXT,
+    -- Quarentena de COMPRA (D56): a conta continua entrando e vendendo, mas
+    -- não fecha pedido novo. Automática quando dois ou mais vendedores
+    -- distintos recusam comprovantes da pessoa em 30 dias (comprovante
+    -- reciclado/falso), ou manual pela moderação. compra_bloqueada_por NULL =
+    -- sistema. Reversível (/moderacao/usuarios/:id/quarentena/liberar), com
+    -- ida e volta em admin_action_log.
+    compra_bloqueada_em TIMESTAMP(3),
+    compra_bloqueada_por UUID,
+    compra_bloqueada_motivo TEXT,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_by UUID,
     deleted_at TIMESTAMP(3),
@@ -97,6 +106,7 @@ CREATE TABLE usuario (
 );
 
 COMMENT ON COLUMN usuario.username_slug IS 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.';
+COMMENT ON COLUMN usuario.compra_bloqueada_em IS 'D56: quarentena de compra (não fecha pedido novo). NULL = livre. compra_bloqueada_por NULL = sistema.';
 
 -- =============================================================================
 -- SYSTEM USER
@@ -233,7 +243,7 @@ CREATE TABLE grupo (
     -- grupo como vendedor) conta do vencimento. Obrigatório para anunciar.
     repasse_ciclo VARCHAR(10) CHECK (repasse_ciclo IN ('semanal', 'mensal')),
     repasse_dia SMALLINT,
-    CHECK (
+    CONSTRAINT ck_grupo_repasse_ciclo_dia CHECK (
         (repasse_ciclo IS NULL AND repasse_dia IS NULL)
         OR (repasse_ciclo = 'semanal' AND repasse_dia BETWEEN 0 AND 6)
         OR (repasse_ciclo = 'mensal' AND repasse_dia BETWEEN 1 AND 28)
@@ -1792,6 +1802,11 @@ CREATE TABLE denuncia (
     denunciante_id UUID NOT NULL,
     mensagem_id UUID,
     conversa_id UUID,
+    -- Pedido de onde a denúncia saiu (D56): o vendedor denuncia o comprador a
+    -- partir de um comprovante que não confere, e a moderação abre o pedido
+    -- e os comprovantes direto da fila. Não é alvo (o arco exclusivo acima
+    -- continua valendo); é contexto. SET NULL se o pedido sumir.
+    compra_id UUID,
     motivo VARCHAR(40) NOT NULL
         CHECK (motivo IN ('ofensivo', 'sementes_ilegais', 'assedio', 'spam', 'golpe', 'outro')),
     detalhe TEXT,
@@ -1825,6 +1840,7 @@ CREATE INDEX idx_denuncia_produto       ON denuncia (produto_id, status)        
 CREATE INDEX idx_denuncia_usuario       ON denuncia (usuario_id, status)            WHERE usuario_id IS NOT NULL;
 CREATE INDEX idx_denuncia_atividade     ON denuncia (atividade_id, status)          WHERE atividade_id IS NOT NULL;
 CREATE INDEX idx_denuncia_planta        ON denuncia (planta_ou_semente_id, status)  WHERE planta_ou_semente_id IS NOT NULL;
+CREATE INDEX idx_denuncia_compra        ON denuncia (compra_id)                     WHERE compra_id IS NOT NULL;
 -- One denúncia per (target, denunciante) — re-reporting the same target hits these.
 CREATE UNIQUE INDEX uq_denuncia_produto_user       ON denuncia (produto_id, denunciante_id)            WHERE produto_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_denuncia_usuario_user       ON denuncia (usuario_id, denunciante_id)            WHERE usuario_id IS NOT NULL;
@@ -2501,6 +2517,30 @@ COMMENT ON TABLE pagamento_pix_comprovante IS 'Histórico append-only dos compro
 COMMENT ON COLUMN pagamento_pix_comprovante.rejeitado_em IS 'Vendedor marcou "não confere" (não achou no extrato). Pedido segue pending; comprador reenvia (linha nova).';
 COMMENT ON COLUMN pagamento_pix_comprovante.motivo IS 'valor_diferente | favorecido_errado | nao_esta_no_extrato | ilegivel | outro (outro exige nota).';
 COMMENT ON COLUMN pagamento_pix_comprovante.e2e_id IS 'Identificador Pix (E2E) do pagamento, informado pelo comprador. Único entre comprovantes e reembolsos.';
+
+-- compra_reembolso_comprovante
+-- Histórico APPEND-ONLY dos comprovantes do REEMBOLSO (Pix devolvido por
+-- fora, modo manual): cada anexo do vendedor vira uma linha nova, nunca
+-- sobrescreve — se o primeiro saiu errado, o certo entra ao lado e comprador e
+-- vendedor veem a história inteira. compra.reembolso_comprovante_imagem_id
+-- segue como ponteiro para o MAIS RECENTE.
+CREATE TABLE compra_reembolso_comprovante (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    compra_id UUID NOT NULL,
+    -- FK para imagem sem relação Prisma: apagar a imagem anula a referência,
+    -- a linha do histórico permanece.
+    imagem_id UUID,
+    enviado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Quem anexou (vendedor ou membro do grupo vendedor).
+    enviado_por UUID,
+    -- Identificador Pix (E2E) da devolução, informado junto — opcional.
+    e2e_id VARCHAR(32)
+);
+
+CREATE INDEX idx_compra_reembolso_comprovante_compra
+    ON compra_reembolso_comprovante (compra_id, enviado_em DESC);
+
+COMMENT ON TABLE compra_reembolso_comprovante IS 'Histórico append-only dos comprovantes do reembolso anexados pelo vendedor (Pix devolvido por fora). A linha mais recente é a vigente.';
 
 -- repasse
 -- Ledger append-only dos repasses EXECUTADOS ao produtor/grupo — um por
@@ -3187,6 +3227,36 @@ CREATE TABLE usuario_block (
 
 COMMENT ON TABLE usuario_block IS 'User blocks. blocker_id has hidden their content from blocked_id.';
 COMMENT ON COLUMN usuario_block.reason IS 'Optional free-text reason captured at block time (for the blockers own records).';
+
+-- compra_bloqueio_comprador (D56) — o VENDEDOR (ou o grupo vendedor) não
+-- aceita mais pedidos de um comprador. Nasce do "Comprovante não confere"
+-- com a opção "bloquear este comprador": cancela os pedidos pendentes dele
+-- com esse vendedor (unidades voltam), abre denúncia de golpe e, daí em
+-- diante, o comprador não vê os anúncios, não põe no carrinho e o checkout
+-- recusa. Escopo é a relação dos dois — tirar alguém da plataforma inteira
+-- continua sendo da moderação. Reversível pelo vendedor (revogado_em).
+-- Exatamente um lado vendedor: pessoa OU grupo.
+CREATE TABLE compra_bloqueio_comprador (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    comprador_id        UUID NOT NULL,
+    usuario_vendedor_id UUID,
+    grupo_vendedor_id   UUID,
+    criado_por          UUID NOT NULL,
+    compra_id           UUID,
+    motivo              TEXT,
+    created_at          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    revogado_em         TIMESTAMP(3),
+    revogado_por        UUID,
+    CHECK ((usuario_vendedor_id IS NOT NULL)::int + (grupo_vendedor_id IS NOT NULL)::int = 1),
+    CHECK (comprador_id <> usuario_vendedor_id)
+);
+-- Um bloqueio VIGENTE por par; revogar e bloquear de novo cria linha nova (histórico).
+CREATE UNIQUE INDEX uq_compra_bloqueio_vendedor ON compra_bloqueio_comprador (comprador_id, usuario_vendedor_id) WHERE revogado_em IS NULL AND usuario_vendedor_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_compra_bloqueio_grupo    ON compra_bloqueio_comprador (comprador_id, grupo_vendedor_id)   WHERE revogado_em IS NULL AND grupo_vendedor_id IS NOT NULL;
+CREATE INDEX idx_compra_bloqueio_comprador ON compra_bloqueio_comprador (comprador_id) WHERE revogado_em IS NULL;
+CREATE INDEX idx_compra_bloqueio_vendedor  ON compra_bloqueio_comprador (usuario_vendedor_id) WHERE revogado_em IS NULL;
+CREATE INDEX idx_compra_bloqueio_grupo     ON compra_bloqueio_comprador (grupo_vendedor_id) WHERE revogado_em IS NULL;
+COMMENT ON TABLE compra_bloqueio_comprador IS 'D56: vendedor/grupo que não aceita mais pedidos de um comprador (nasce da recusa de comprovante). Escopo: a relação dos dois. Reversível.';
 
 -- usuario_funcionalidade_acesso
 CREATE TABLE usuario_funcionalidade_acesso (
@@ -4117,6 +4187,9 @@ ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_usuario_id
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
 ALTER TABLE denuncia
+ADD CONSTRAINT fk_denuncia_compra_id
+    FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL;
+ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_atividade_id
     FOREIGN KEY (atividade_id) REFERENCES atividade(id) ON DELETE CASCADE;
 ALTER TABLE denuncia
@@ -4608,6 +4681,24 @@ ADD CONSTRAINT fk_ppc_rejeitado_por
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE compra_reembolso_comprovante
+ADD CONSTRAINT fk_crc_compra_id
+    FOREIGN KEY (compra_id)
+    REFERENCES compra(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra_reembolso_comprovante
+ADD CONSTRAINT fk_crc_imagem_id
+    FOREIGN KEY (imagem_id)
+    REFERENCES imagem(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE compra_reembolso_comprovante
+ADD CONSTRAINT fk_crc_enviado_por
+    FOREIGN KEY (enviado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 ALTER TABLE avaliacao_produto
 ADD CONSTRAINT fk_avaliacao_produto_produto_id
     FOREIGN KEY (produto_id)
@@ -5024,6 +5115,21 @@ CREATE INDEX IF NOT EXISTS idx_usuario_follow_follower ON usuario_follow(followe
 CREATE INDEX IF NOT EXISTS idx_usuario_follow_followed ON usuario_follow(followed_id);
 
 -- usuario_block FKs
+ALTER TABLE compra_bloqueio_comprador
+ADD CONSTRAINT fk_compra_bloqueio_comprador_comprador_id
+    FOREIGN KEY (comprador_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE compra_bloqueio_comprador
+ADD CONSTRAINT fk_compra_bloqueio_comprador_usuario_vendedor_id
+    FOREIGN KEY (usuario_vendedor_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE compra_bloqueio_comprador
+ADD CONSTRAINT fk_compra_bloqueio_comprador_grupo_vendedor_id
+    FOREIGN KEY (grupo_vendedor_id) REFERENCES grupo(id) ON DELETE CASCADE;
+ALTER TABLE compra_bloqueio_comprador
+ADD CONSTRAINT fk_compra_bloqueio_comprador_criado_por
+    FOREIGN KEY (criado_por) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE compra_bloqueio_comprador
+ADD CONSTRAINT fk_compra_bloqueio_comprador_compra_id
+    FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL;
 ALTER TABLE usuario_block
 ADD CONSTRAINT fk_usuario_block_blocker_id
     FOREIGN KEY (blocker_id) REFERENCES usuario(id) ON DELETE CASCADE;
@@ -5499,3 +5605,47 @@ COMMENT ON TABLE vitrine_visita IS 'Origem de cada visita a uma vitrine pública
 COMMENT ON COLUMN vitrine_visita.origem_detalhe IS 'Host do referrer ou utm_source bruto quando a origem é "outro"; ajuda a descobrir canais novos.';
 COMMENT ON COLUMN vitrine_visita.navegador_embutido IS 'App cujo navegador interno abriu a página (instagram, facebook, whatsapp, tiktok, telegram), pelo User-Agent.';
 COMMENT ON COLUMN vitrine_visita.produto_id IS 'Anúncio marcado no link (?produto=) quando a visita veio do "Compartilhar" de um card.';
+
+-- ── security_alert_historico ───────────────────────────────────────────────────
+--
+-- Os cards da aba "Alertas de segurança" são CALCULADOS na hora, a partir de
+-- suspicious_activity_log, auto_action_log, ip_block e usuario, e somem sozinhos
+-- quando a condição passa (linha revisada, bloqueio vencido, quarentena
+-- liberada). Sem esta tabela não há como responder "o que foi alertado na
+-- semana passada e o que se fez a respeito".
+--
+-- Cada linha é um EPISÓDIO de alerta: nasce na primeira vez que o alerta é
+-- calculado (primeira_vez_em), é atualizada a cada recálculo em que ainda
+-- aparece (ultima_vez_em, vezes_visto, texto/metadata atuais) e é encerrada
+-- quando deixa de aparecer (encerrado_em + motivo). A mesma chave pode voltar
+-- depois de encerrada: é outro episódio, outra linha.
+--
+-- Sem FK para as tabelas de origem de propósito: auditoria tem que sobreviver
+-- à limpeza/retenção das tabelas de log.
+-- Também em banco_de_dados/migracao_2026-10-08_security_alert_historico.sql.
+CREATE TABLE IF NOT EXISTS security_alert_historico (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    chave            VARCHAR(300) NOT NULL,
+    tipo             VARCHAR(40)  NOT NULL,
+    severidade       VARCHAR(10)  NOT NULL CHECK (severidade IN ('critical', 'warning', 'info')),
+    titulo           VARCHAR(300) NOT NULL,
+    descricao        TEXT         NOT NULL,
+    related_table    VARCHAR(64),
+    related_id       VARCHAR(255),
+    metadata         JSONB,
+    primeira_vez_em  TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ultima_vez_em    TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    vezes_visto      INTEGER      NOT NULL DEFAULT 1,
+    encerrado_em     TIMESTAMP(3),
+    encerrado_motivo VARCHAR(40)
+        CHECK (encerrado_motivo IS NULL OR encerrado_motivo IN ('revisado', 'condicao_passou'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS security_alert_historico_aberto_uidx
+    ON security_alert_historico (chave) WHERE encerrado_em IS NULL;
+CREATE INDEX IF NOT EXISTS security_alert_historico_periodo_idx
+    ON security_alert_historico (primeira_vez_em DESC, ultima_vez_em DESC);
+CREATE INDEX IF NOT EXISTS security_alert_historico_tipo_idx
+    ON security_alert_historico (tipo, primeira_vez_em DESC);
+COMMENT ON TABLE security_alert_historico IS 'Episódios dos alertas de segurança calculados (aba Alertas): nasce ao aparecer, atualiza enquanto aparece, encerra ao sumir (revisado/condição passou). Append-only, sem FK: auditoria sobrevive à retenção dos logs.';
+COMMENT ON COLUMN security_alert_historico.chave IS 'Identidade do alerta: tipo + referência (razão+usuário/aparelho, id da ação, id do bloqueio, usuário+data da quarentena, IP+fingerprint). Única entre os episódios abertos.';
+COMMENT ON COLUMN security_alert_historico.encerrado_motivo IS 'revisado = alguém marcou a atividade como revisada; condicao_passou = o alerta deixou de ser calculado (bloqueio venceu/estendido, quarentena liberada, janela de tempo passou, ação re-executada).';

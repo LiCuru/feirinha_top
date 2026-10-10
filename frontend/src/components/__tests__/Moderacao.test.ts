@@ -46,6 +46,10 @@ const SUSPENSO = {
     usuario: { id: 'u-sus', username_slug: 'sicrano', nome: 'Sicrano Suspenso', avatar_url: null },
     suspenso_em: '2026-08-01T12:00:00.000Z', suspenso_motivo: 'golpe confirmado', suspenso_por: MOD,
 }
+const VENDEDOR_PENDENTE = {
+    id: 'vend-1', usuario: DENUNCIADO, status: 'pendente', observacao: null,
+    submitted_at: '2026-09-01T10:00:00.000Z', reviewed_at: null, reviewer: null, rejection_reason: null, documentos: [],
+}
 const SEMENTE_REVOGADA = {
     id: 'sem-1', usuario: DENUNCIADO, categoria: 'quilombola', status: 'revogada',
     observacao: null, submitted_at: '2026-06-01T10:00:00.000Z', reviewed_at: '2026-07-01T10:00:00.000Z',
@@ -79,7 +83,7 @@ beforeEach(() => {
         if (url.startsWith('/auth/denuncias-usuarios')) return ok([DENUNCIA_USUARIO])
         if (url.startsWith('/auth/denuncias')) return ok([])
         if (url.startsWith('/auth/moderacao/usuarios/suspensos')) return ok([SUSPENSO])
-        if (url.startsWith('/auth/vendedor/autorizacao')) return ok([])
+        if (url.startsWith('/auth/vendedor/autorizacao')) return ok([VENDEDOR_PENDENTE])
         if (url.startsWith('/auth/moderacao/identidades')) return ok([])
         if (url.startsWith('/auth/grupo-vendedor/autorizacao')) return ok([])
         if (url.startsWith('/auth/sementes/autorizacao')) return ok([SEMENTE_REVOGADA])
@@ -124,9 +128,11 @@ describe('Moderacao — aba Usuários', () => {
         await suspender!.trigger('click')
         await flushPromises()
 
-        // Modal de motivo aberto, com o título da decisão.
+        // Modal de motivo aberto, com o título da decisão e o resumo do que
+        // vai acontecer com quem (é ele que confirma a ação).
         expect(state.showReasonModal).toBe(true)
         expect(bodyTexto()).toContain('Procedente — Usuário suspenso')
+        expect(bodyTexto()).toContain('A conta de Fulano Denunciado será suspensa')
         const textarea = document.body.querySelector('.n-modal-container textarea, .n-modal textarea') as HTMLTextAreaElement | null
         expect(textarea).not.toBeNull()
 
@@ -192,6 +198,60 @@ describe('Moderacao — aba Sementes crioulas', () => {
 
         expect(wrapper.find('[data-test="sem-reativar"]').exists()).toBe(true)
         expect(wrapper.find('[data-test="sem-reativar"]').text()).toContain('Reverter revogação')
+        wrapper.unmount()
+    })
+})
+
+describe('Moderacao — aba Vendedores', () => {
+    it('"Aprovar" pede confirmação e só chama /aprovar depois do "Aprovar" do modal', async () => {
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'vendedores'
+        await flushPromises()
+
+        const aprovar = wrapper.find('[data-test="vend-aprovar"]')
+        expect(aprovar.exists()).toBe(true)
+        await aprovar.trigger('click')
+        await flushPromises()
+
+        // Nada foi enviado ainda: o modal nomeia quem será aprovado.
+        expect(apiMock.post).not.toHaveBeenCalled()
+        expect(state.showConfirmModal).toBe(true)
+        expect(bodyTexto()).toContain('Aprovar vendedor')
+        expect(bodyTexto()).toContain('Aprovar Fulano Denunciado como vendedor?')
+
+        // Cancelar fecha sem chamar a API.
+        botaoNoBody('Cancelar')!.click()
+        await flushPromises()
+        expect(state.showConfirmModal).toBe(false)
+        expect(apiMock.post).not.toHaveBeenCalled()
+
+        // Confirmar dispara a aprovação.
+        await aprovar.trigger('click')
+        await flushPromises()
+        const confirmar = [...document.body.querySelectorAll('.n-dialog button')]
+            .find((b) => b.textContent?.trim() === 'Aprovar') as HTMLButtonElement
+        expect(confirmar).toBeDefined()
+        confirmar.click()
+        await flushPromises()
+
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/vendedor/autorizacao/vend-1/aprovar')
+        expect(state.showConfirmModal).toBe(false)
+        wrapper.unmount()
+    })
+
+    it('"Rejeitar" abre o modal de motivo nomeando quem é rejeitado', async () => {
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'vendedores'
+        await flushPromises()
+
+        const rejeitar = wrapper.findAll('button').find((b) => b.text().trim() === 'Rejeitar')
+        expect(rejeitar).toBeDefined()
+        await rejeitar!.trigger('click')
+        await flushPromises()
+
+        expect(state.showReasonModal).toBe(true)
+        expect(bodyTexto()).toContain('A solicitação de Fulano Denunciado para vender será rejeitada')
+        expect(apiMock.post).not.toHaveBeenCalled()
         wrapper.unmount()
     })
 })

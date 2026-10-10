@@ -89,7 +89,6 @@ API/src/
 │   ├── sessionAuth.ts              # authenticateSession / optionalAuth (Bearer header or `session` cookie)
 │   ├── adminAuth.ts                # funcionalidade/acesso grant guards (seguranca, moderacao, financeiro, legal…)
 │   ├── grupoContexto.ts            # Group "lens": `x-grupo-contexto` header → grant check + approved identity
-│   ├── consentCheck.ts             # Blocks writes until current terms/privacy policy are signed
 │   ├── apiKeyAuth.ts               # FRONTEND_API_KEY check
 │   ├── deviceVerification.ts       # Device family binding for sessions (D33)
 │   ├── activityLogger.ts           # Logs authenticated requests to user_activity_log
@@ -312,7 +311,8 @@ Incoming Request
             checkSecurityRestrictions → detectThreats (public/sensitive routes)
             <route rate limiter> → validateBody/validateParams (Joi)
             authenticateSession → verifyDevice → monitorThreats   (the `A` chain for /auth/*)
-            [grupoContexto (x-grupo-contexto lens) | requireGrant (admin) | requireConsent]
+            [grupoContexto (x-grupo-contexto lens) | requireGrant (admin)]
+            (o aceite dos termos é conferido dentro de authenticateSession, com cache)
             → Controller → Service → Prisma
   └─ error handlers (JSON `{ error, details }`), 404 fallback
 ```

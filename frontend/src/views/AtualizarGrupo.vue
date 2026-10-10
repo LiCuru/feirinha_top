@@ -447,6 +447,13 @@
               para de vender. Obrigatório para anunciar. perfil/gerenciar edita.
             -->
             <div id="dia-do-repasse" class="container">
+                <h2 class="subtitulo">Compradores bloqueados</h2>
+            </div>
+            <div class="container">
+                <!-- D56: bloqueios feitos pelo grupo ao recusar comprovante. -->
+                <CompradoresBloqueados :grupo-id="grupoId" :can-manage="!!grupo.can_manage" />
+            </div>
+            <div id="dia-do-repasse" class="container">
                 <h2 class="subtitulo">Dia do repasse</h2>
             </div>
             <div class="container">
@@ -725,6 +732,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick } from 'vue'
+import CompradoresBloqueados from '../components/CompradoresBloqueados.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'

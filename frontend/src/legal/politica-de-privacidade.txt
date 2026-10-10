@@ -1,0 +1,266 @@
+POLÍTICA DE PRIVACIDADE — FEIRINHA TOP
+Versão de 10 de outubro de 2026.
+
+Esta política explica, em linguagem simples, quais dados pessoais a Feirinha
+Top coleta, por quê, com quem eles são compartilhados, por quanto tempo ficam
+guardados e quais são os seus direitos. Ela segue a Lei Geral de Proteção de
+Dados (LGPD, Lei 13.709/2018) e faz parte dos Termos de Uso.
+
+1. QUEM É A CONTROLADORA DOS DADOS
+1.1. Os dados são tratados por [NOME COMPLETO DA RESPONSÁVEL], pessoa física,
+     ainda sem empresa constituída (sem CNPJ), responsável por decidir como e
+     por que seus dados são usados.
+1.2. Para falar sobre seus dados (dúvidas, pedidos, reclamações):
+     [E-MAIL DE CONTATO]. Responderemos no menor prazo possível.
+
+2. EM QUE FASE ESTAMOS
+2.1. O aplicativo está em piloto gratuito, com um grupo pequeno de pessoas
+     convidadas. Muitas funções (venda, pagamento, entrega, grupos) só tratam
+     dados quando você de fato as usa. Esta política descreve tudo o que o
+     aplicativo pode coletar, para você saber de antemão.
+
+3. QUAIS DADOS COLETAMOS E POR QUÊ
+
+3.1. DADOS DE CONTA
+     - E-mail, senha (guardada só como hash com um segredo do servidor, nunca
+       em texto legível), nome de usuário (@) e nome de exibição. Mudanças de
+       nome e de @ ficam em histórico.
+     - Se você entrar com o Google, recebemos do Google o seu e-mail, um
+       identificador da sua conta Google e o seu nome. Não recebemos senha.
+     - Opcionais que você pode preencher: bio, site, gênero, data de
+       nascimento, foto de perfil, horários de atendimento.
+     Para quê: criar e manter sua conta, identificar você, permitir o login.
+     Base legal: execução dos Termos que você aceitou (o "contrato" de uso).
+
+3.2. CONTATO E ENDEREÇO (se você preencher)
+     - Telefone/WhatsApp, links de redes sociais, endereços (CEP, logradouro,
+       cidade, estado e coordenadas) e a cidade que você escolhe para ver a
+       vitrine.
+     - Cada contato e endereço tem um controle "público/privado". O padrão é
+       PRIVADO: nada aparece no seu perfil público a menos que VOCÊ marque
+       como público. Se você marcar o WhatsApp como público, quem compra pode
+       falar com você por ele antes de fechar um pedido.
+     - Ao comprar, o endereço de entrega escolhido é mostrado a quem vende,
+       para entregar.
+     Para quê: montar seu perfil, delimitar a vitrine regional e, se você
+     vende ou compra, permitir contato e entrega.
+     Base legal: execução dos Termos; seu consentimento ao tornar público.
+
+3.3. DADOS DE SEGURANÇA E DO SEU DISPOSITIVO (coletados automaticamente)
+     - Endereço IP e histórico de IPs de cada sessão; navegador, sistema,
+       tipo de dispositivo e características técnicas (resolução e cor de
+       tela, proporção de pixels), usados para montar uma "impressão digital"
+       que prende a sessão ao aparelho.
+     - Registro de cada requisição autenticada: endereço chamado, método,
+       resultado, data, hora e dispositivo; tentativas de login, de código de
+       verificação e de redefinição de senha; sinais usados para detectar
+       acessos suspeitos (rede de anonimização, viagem impossível, força
+       bruta, sessões simultâneas de redes diferentes) e as ações automáticas
+       tomadas (bloqueio temporário de IP, limitação de aparelho, encerramento
+       de sessão).
+     - Na tela de login, um captcha da Cloudflare (Turnstile) verifica que
+       você não é um robô; ele recebe dados técnicos da sua conexão.
+     - Para avaliar um alerta de segurança, a operadora pode consultar a
+       localidade aproximada (cidade/região) de um IP num serviço externo
+       (ip-api.com); esse dado é visto só pela operadora.
+     - Ao aceitar os Termos e esta Política, guardamos a data, o seu IP, o seu
+       navegador e um resumo (hash) do texto exato que você aceitou.
+     Para quê: segurança das contas, prevenção a fraude e abuso, prova do
+     aceite e cumprimento de obrigações de registro.
+     Base legal: legítimo interesse em manter o serviço seguro; cumprimento de
+     obrigação legal quanto a registros de acesso.
+
+3.4. DADOS DO CADERNO DE PRODUÇÃO E FINANÇAS (o que você lança)
+     - Plantas, produtos artesanais, atividades (plantio, colheita,
+       fabricação) com datas, quantidades, fotos e comentários; lançamentos
+       de gastos e receitas; horas trabalhadas e valor-hora. Podem incluir a
+       localização de uma atividade, se você informar.
+     - Tudo isso é PRIVADO por padrão. Fica público só o que você marca como
+       público ou liga a um anúncio como atividade de origem.
+     Para quê: oferecer a você o controle da sua produção e das suas finanças.
+     Base legal: execução dos Termos; seu consentimento para o que tornar
+     público e para dados de localização.
+
+3.5. DADOS FISCAIS E DOCUMENTOS (só se você vende ou age por um grupo)
+     - Cadastro fiscal: CPF ou CNPJ, razão social, inscrição estadual,
+       condição de MEI e o perfil fiscal derivado; chave Pix para receber.
+       O histórico fiscal e a chave Pix ficam em histórico.
+     - Documentos que você envia para ser autorizada como vendedora e o
+       documento de identidade exigido para agir em nome de um grupo. Ficam
+       num cofre privado, fora do acesso público; a moderação aprova ou
+       rejeita, e cada leitura é registrada.
+     Para quê: saber quem vende e quem age em nome de um grupo, permitir
+     vender de forma regular e avisar quando a lei exige nota fiscal.
+     Base legal: execução dos Termos; cumprimento de obrigações legais e
+     fiscais; legítimo interesse na prevenção de fraude.
+
+3.6. DADOS DE COMPRA, VENDA E ENTREGA (só se houver pedidos)
+     - Itens, valores, endereço de entrega, método e valor do frete, código de
+       rastreio e recibo de postagem, comprovantes de Pix enviados e recusados
+       (com o motivo), identificador do Pix (E2E) quando informado, foto de
+       conferência, comprovantes de reembolso e contestações, chave ou arquivo
+       de nota fiscal, a linha do tempo do pedido (quem fez o quê e quando) e
+       as mensagens trocadas no chat do pedido.
+     - Comprovantes e notas ficam num cofre privado: só as pessoas daquele
+       pedido (e a moderação, com registro, ao avaliar uma denúncia) os veem.
+     - Um retrato do cadastro fiscal de quem vende é guardado em cada pedido,
+       como ele estava no momento da compra.
+     Para quê: organizar o pedido, a entrega, o registro do combinado e os
+     avisos de nota fiscal; servir de registro em caso de disputa.
+     Base legal: execução dos Termos; cumprimento de obrigação legal.
+
+3.7. DADOS DE GRUPO
+     - Grupos que você participa, permissões concedidas e revogadas (com quem
+       concedeu), lotes de repasse, comprovantes e confirmações de repasse,
+       o dia de repasse escolhido pelo grupo.
+     - "Pessoas do grupo" cadastradas por quem gere o grupo: nome e, se
+       informada, chave Pix, mesmo sem conta no aplicativo. Quem cadastra
+       declara ter autorização dessas pessoas. Uma pessoa sem conta pode
+       pedir, pelo contato do item 1.2, para ver ou remover esses dados.
+     - O que é do grupo é visível aos membros com a permissão correspondente,
+       pela "lente" do grupo; o que é seu, pessoal, nunca aparece ali.
+     Para quê: permitir que um coletivo venda e divida o resultado com
+     transparência.
+     Base legal: execução dos Termos; legítimo interesse do grupo e das
+     pessoas produtoras em saber quem deve o quê a quem.
+
+3.8. DADOS DE USO DO APLICATIVO (medição)
+     - Usamos o PostHog para contar quantas pessoas usam o aplicativo e quais
+       telas são abertas. O que vai para lá: um identificador interno da sua
+       conta (nunca seu e-mail ou nome), o caminho da tela (sem parâmetros)
+       e alguns eventos que o próprio código envia de propósito.
+     - NÃO há gravação de sessão, NÃO há captura automática de cliques ou
+       textos digitados: as telas mostram CPF, chave Pix, comprovantes e
+       documentos, e nada disso sai do sistema.
+     - A medição só funciona quando a chave do serviço está configurada no
+       ambiente; sem ela, nada é enviado.
+     Para quê: entender o uso e melhorar o aplicativo.
+     Base legal: legítimo interesse, com os dados reduzidos ao mínimo.
+
+3.9. COOKIES E ARMAZENAMENTO NO SEU NAVEGADOR
+     - A sessão fica num cookie "httpOnly" (que o JavaScript da página não
+       lê) e, no ambiente de desenvolvimento, também no armazenamento local do
+       navegador. Guardamos ainda, no seu navegador, preferências de tela
+       (última aba, cidade escolhida, rascunhos de formulário) e, se você
+       ativar, a assinatura de notificações. Ao sair, isso é limpo.
+     - Não usamos cookies de publicidade nem pixels de anúncios.
+
+4. COM QUEM COMPARTILHAMOS
+Não vendemos seus dados. O aplicativo usa alguns serviços externos, que
+recebem apenas o dado necessário para a tarefa deles. Vários ficam fora do
+Brasil (Estados Unidos, principalmente), o que é uma transferência
+internacional permitida pela LGPD quando o destinatário oferece garantias
+adequadas, como é o caso dos serviços abaixo.
+
+4.1. SEMPRE, PARA O APLICATIVO FUNCIONAR
+     - Cloudflare: fica "na frente" do aplicativo como camada de rede e
+       segurança, e fornece o captcha do login; recebe o seu IP e dados
+       técnicos da conexão.
+     - Armazenamento de arquivos (DigitalOcean Spaces ou Cloudflare R2):
+       guarda fotos públicas e, em área privada, documentos, comprovantes e
+       notas.
+     - Envio de e-mail (Resend ou um servidor de e-mail configurado): recebe
+       o seu e-mail para enviar confirmação de cadastro, redefinição de senha,
+       códigos de verificação, alertas de segurança e avisos.
+     - Google: só se você usar "Entrar com o Google"; o Google nos informa
+       e-mail, identificador e nome, e registra que você entrou no aplicativo.
+     - PostHog (Estados Unidos): medição de uso, nos limites do item 3.8.
+     - Serviço de notificações do seu navegador (Google, Apple ou Mozilla,
+       conforme o navegador): só se você ativar os avisos no aparelho; recebe
+       um endereço técnico para entregar a notificação.
+     - Análise automática de imagens (SightEngine): cada imagem enviada é
+       analisada antes de ser publicada, para barrar conteúdo impróprio.
+
+4.2. SÓ QUANDO VOCÊ USA A FUNÇÃO CORRESPONDENTE
+     - Consulta de CEP (ViaCEP, BrasilAPI): recebe o CEP para completar o
+       endereço.
+     - Correios: recebe os CEPs de origem e destino e as dimensões do pacote
+       para calcular o frete.
+     - Localização e clima (LocationIQ, Embrapa PronaSolos e ClimAPI): recebem
+       coordenadas ou município para informar solo, clima e janela de plantio.
+       Só acionados quando configurados no ambiente.
+     - Efí (instituição de pagamento): integração DESLIGADA no piloto. Se for
+       ligada, receberia os dados da cobrança e, no repasse com divisão,
+       CPF/CNPJ e conta da pessoa favorecida; esta política será atualizada
+       antes.
+     - ip-api.com: só a operadora, ao avaliar um alerta de segurança (item
+       3.3).
+
+4.3. OUTRAS PESSOAS QUE USAM O APLICATIVO
+     - Quem compra vê de quem vende: nome, vitrine, contatos marcados como
+       públicos, área de entrega e, dentro de um pedido, o cadastro fiscal
+       necessário à nota e os comprovantes trocados.
+     - Quem vende vê de quem compra: nome, endereço de entrega, telefone se
+       público, os comprovantes e o chat daquele pedido.
+     - Num grupo, membros com permissão veem o que é do grupo, inclusive o
+       que você registrou pela lente do grupo e os seus lotes de repasse.
+
+4.4. AUTORIDADES
+     - Fornecemos dados mediante ordem judicial ou requisição legal. Entre
+       as partes de um pedido, mediante pedido fundamentado, respeitando a
+       privacidade da outra pessoa.
+
+5. POR QUANTO TEMPO GUARDAMOS, E COMO VOCÊ EXCLUI
+5.1. Guardamos seus dados enquanto sua conta existir e pelo tempo necessário
+     aos fins acima.
+5.2. Registros de segurança (atividade, acessos suspeitos, ações automáticas,
+     tentativas de login, códigos e redefinições, sessões encerradas) são
+     apagados automaticamente após 90 dias. O registro das ações da
+     administração fica por 365 dias.
+5.3. Registros de pedidos (linha do tempo, comprovantes, recusas,
+     contestações, notas, fotos de conferência) são mantidos pelo prazo de
+     prescrição das relações de consumo (cinco anos, art. 27 do Código de
+     Defesa do Consumidor), porque são o que protege as duas partes numa
+     disputa, e por obrigações fiscais quando houver nota. Depois disso
+     podem ser descartados.
+5.4. Muitas informações ficam em histórico (mudanças de nome, de @, de preço
+     de anúncio, de chave Pix, de estoque) para manter a integridade dos
+     registros.
+5.5. Você pode APAGAR SUA CONTA a qualquer momento, pela tela de perfil
+     ("Apagar minha conta") ou pedindo pelo contato do item 1.2. Ao fazer
+     isso: seu nome, e-mail, contatos, endereços, senha, verificação em duas
+     etapas, documentos enviados, dados fiscais e chave Pix são removidos, e
+     a conta deixa de identificar você; seus lançamentos pessoais de
+     finanças são retirados; todas as sessões são encerradas.
+5.6. O que permanece, e por quê: (a) registros de segurança, até a poda do
+     item 5.2; (b) registros que pertencem também a outras pessoas ou a um
+     grupo (uma compra ou venda em que você foi a outra parte, mensagens que
+     você enviou num pedido, lançamentos que você fez no caixa de um grupo),
+     que continuam existindo com "Conta removida" no seu lugar, pelos prazos
+     do item 5.3; (c) o que a lei obrigue a guardar.
+
+6. SEUS DIREITOS (LGPD)
+6.1. Você pode, a qualquer momento: confirmar se tratamos seus dados e
+     acessá-los; corrigir dados incompletos ou errados; pedir a exclusão;
+     pedir uma cópia (portabilidade); saber com quem compartilhamos; e
+     retirar um consentimento que você tenha dado (por exemplo, voltar um
+     contato a privado), sem afetar o que já foi feito antes.
+6.2. A cópia dos seus dados pode ser baixada pelo próprio aplicativo, na tela
+     de perfil ("Baixar meus dados"), em formato aberto (JSON): conta,
+     contatos, endereços, aceites, cadastro fiscal, grupos, conteúdo, compras
+     e vendas, mensagens enviadas e os registros de acesso mais recentes.
+6.3. Para exercer qualquer outro direito, fale conosco pelo contato do item
+     1.2. Você também pode procurar a Autoridade Nacional de Proteção de
+     Dados (ANPD) se entender que seus direitos não foram respeitados.
+
+7. SEGURANÇA
+7.1. Senhas e tokens guardados como hash forte com segredo do servidor;
+     comunicação cifrada; sessão vinculada ao aparelho; verificação em duas
+     etapas opcional; cofre privado para documentos, comprovantes e notas,
+     com registro de cada leitura; monitoramento contínuo contra acessos
+     indevidos; cópia de segurança diária e cifrada do banco de dados.
+7.2. Nenhum sistema é 100% seguro. Se ocorrer um incidente que possa gerar
+     risco a você, avisaremos e tomaremos as providências que a lei exige.
+
+8. CRIANÇAS E ADOLESCENTES
+8.1. O aplicativo é destinado a pessoas com 18 anos ou mais. Não coletamos
+     intencionalmente dados de menores de idade; se soubermos de uma conta
+     de menor, ela será removida.
+
+9. MUDANÇAS NESTA POLÍTICA
+9.1. Esta política pode ser atualizada conforme o aplicativo evolui. Cada
+     versão é publicada com data; quando mudar, pediremos seu aceite
+     novamente antes de continuar.
+
+10. CONTATO
+10.1. Para qualquer assunto sobre seus dados: [E-MAIL DE CONTATO].

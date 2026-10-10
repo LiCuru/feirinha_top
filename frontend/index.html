@@ -3,7 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/favicon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- interactive-widget=resizes-content: com o teclado virtual aberto o
+         Chrome (Android) encolhe a área de layout em vez de só cobrir a
+         página. Sem isso um modal centralizado continua centrado na tela
+         INTEIRA e o campo de texto fica atrás do teclado (ex.: justificativa
+         do "Não recebi o reembolso"). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#63E2B7" />
     <!-- A interface já é escura: avisa o Chrome para NÃO aplicar o "modo escuro

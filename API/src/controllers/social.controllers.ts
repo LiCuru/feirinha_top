@@ -90,6 +90,8 @@ export const reportUser = async (req: Request, res: Response): Promise<void> => 
             detalhe: typeof b.detalhe === 'string' ? b.detalhe : null,
             mensagemId: typeof b.mensagem_id === 'string' ? b.mensagem_id : null,
             conversaId: typeof b.conversa_id === 'string' ? b.conversa_id : null,
+            // D56: denúncia saída de um pedido (vendedor ↔ comprador).
+            compraId: typeof b.compra_id === 'string' ? b.compra_id : null,
         });
         res.status(201).json(r);
     } catch (e) { handleServiceError(e, res); }

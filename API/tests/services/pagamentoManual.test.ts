@@ -5,6 +5,11 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { EfiPixService } from '../../src/services/marketplace/efiPixService';
+import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
+import { CompraBloqueioService } from '../../src/services/marketplace/compraBloqueioService';
+import { CompraQuarentenaService } from '../../src/services/marketplace/compraQuarentenaService';
+import { UsuarioSuspensaoService } from '../../src/services/user/usuarioSuspensaoService';
+import { ProdutoVendaService as PVS } from '../../src/services/marketplace/produtoVendaService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // Modo de pagamento MANUAL (PAGAMENTO_MANUAL=true) — o marketplace sem PSP:
@@ -321,6 +326,47 @@ describe('comprovante recusado pelo vendedor ("não confere", D37)', () => {
     }
     const E2E_OK = 'E12345678202608211200ABCDEFGHIJK';
 
+    it('pedido cancelado depois do comprovante: vendedor anexa o comprovante do reembolso e o comprador confirma', async () => {
+        const { c } = await pedidoComComprovante();
+        const cancelado: any = await CompraService.cancelar(c.id, comprador.id, 'desistencia');
+        expect(cancelado.status).toBe('cancelado');
+        // Comprovante do comprador não recusado → o pedido pode dever dinheiro:
+        // o bloco de reembolso já existe, ainda sem comprovante do vendedor.
+        expect(cancelado.reembolso).not.toBeNull();
+        expect(cancelado.reembolso.comprovante).toBeNull();
+
+        const img = await imagemDe(vendedor.id);
+        const r = await CompraService.anexarComprovanteReembolso(c.id, vendedor.id, img.id);
+        expect(r.imagem_url).toContain(`/reembolso-comprovantes/${img.id}/arquivo`);
+        const depois: any = await CompraService.getById(c.id, comprador.id);
+        expect(depois.status).toBe('cancelado');
+        expect(depois.reembolso.comprovante).not.toBeNull();
+        expect(depois.reembolso.comprovantes).toHaveLength(1);
+
+        // Errou o arquivo? Envia outro: o histórico cresce, o anterior fica
+        // (os dois lados veem os dois), o vigente é o mais recente.
+        const img2 = await imagemDe(vendedor.id);
+        await CompraService.anexarComprovanteReembolso(c.id, vendedor.id, img2.id);
+        const comDois: any = await CompraService.getById(c.id, vendedor.id);
+        expect(comDois.reembolso.comprovantes).toHaveLength(2);
+        expect(comDois.reembolso.comprovante.imagem_url).toContain(img2.id);
+        expect(comDois.reembolso.comprovantes[1].imagem_url).toContain(img.id);
+        // Só imagens do histórico DESTE pedido saem pelo proxy.
+        await expect(CompraService.getComprovanteReembolsoArquivoPorImagem(c.id, randomUUID(), comprador.id)).rejects.toThrow(/Comprovante/);
+
+        const conf: any = await CompraService.confirmarReembolsoRecebido(c.id, comprador.id);
+        expect(conf.reembolso.confirmado_em).toBeTruthy();
+    });
+
+    it('pedido cancelado SEM comprovante do comprador não exibe bloco de reembolso', async () => {
+        const p = await novoProdutoComum();
+        const c: any = await CompraService.create(comprador.id, {
+            produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: endereco.id,
+        });
+        const cancelado: any = await CompraService.cancelar(c.id, comprador.id, 'desistencia');
+        expect(cancelado.reembolso).toBeNull();
+    });
+
     it('vendedor recusa com motivo: pedido segue pending, comprovante marcado, comprador avisado', async () => {
         const { c, comprovanteId } = await pedidoComComprovante();
         const r: any = await CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'valor_diferente', 'Caiu R$ 10, não R$ 15');
@@ -633,5 +679,319 @@ describe('comprovante é prova: privado e inapagável (MED-16)', () => {
         expect(await ImageService.emUsoComoProva(img.id)).toBe(true);
         await expect(ImageService.deleteImage(img.id, comprador.id)).rejects.toThrow(/comprovante/i);
         expect(await prisma.imagem.count({ where: { id: img.id } })).toBe(1);
+    });
+});
+
+describe('o carrinho segura o pedido até o comprovante (D55)', () => {
+    async function imagemDe(userId: string) {
+        return prisma.imagem.create({
+            data: { imagem_url: `comprovantes/comprovante-${randomUUID()}.jpg`, uploaded_by: userId },
+            select: { id: true },
+        });
+    }
+    const linha = (tipoId: string, quantidade: number) => [{ produto_unidade_tipo_id: tipoId, quantidade }];
+    const reservadasPara = (tipoId: string, userId: string) =>
+        prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: tipoId, status: 'reservado', reservado_por: userId } });
+    const livres = (tipoId: string) =>
+        prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: tipoId, status: 'disponivel' } });
+
+    it('gerar o Pix pelo carrinho não tira a linha; o estoque fica reservado e o comprador ainda o vê como seu', async () => {
+        const p = await novoProdutoComum(); // 3 unidades
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 2);
+        const compras: any[] = await CompraService.createFromCart(comprador.id, linha(p.default_tipo_id, 2), endereco.id);
+        expect(compras).toHaveLength(1);
+        expect(compras[0].status).toBe('pending');
+
+        const cart = await CarrinhoService.get(comprador.id);
+        expect(cart.map((i) => i.variante.id)).toEqual([p.default_tipo_id]);
+        expect(cart[0].quantidade).toBe(2);
+        // 1 livre + 2 reservadas para ele mesmo: o stepper não trava em 1.
+        expect(cart[0].variante.disponivel).toBe(3);
+        expect(await reservadasPara(p.default_tipo_id, comprador.id)).toBe(2);
+        expect(await livres(p.default_tipo_id)).toBe(1);
+        // E ele pode subir a linha para 3 (o clamp do setItem também enxerga a reserva dele).
+        const subiu = await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 3);
+        expect(subiu[0].quantidade).toBe(3);
+    });
+
+    it('"Finalizar com PIX" de novo com as mesmas linhas devolve a mesma reserva e o mesmo Pix', async () => {
+        const p = await novoProdutoComum();
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 2);
+        const [c1]: any[] = await CompraService.createFromCart(comprador.id, linha(p.default_tipo_id, 2), endereco.id);
+        const [c2]: any[] = await CompraService.createFromCart(comprador.id, linha(p.default_tipo_id, 2), endereco.id);
+        expect(c2.id).toBe(c1.id);
+        expect(c2.pix.txid).toBe(c1.pix.txid);
+        expect(await prisma.compra.count({ where: { usuario_comprador_id: comprador.id } })).toBe(1);
+        expect(await reservadasPara(p.default_tipo_id, comprador.id)).toBe(2);
+    });
+
+    it('linhas mudaram: a reserva antiga é cancelada (unidades voltam), nasce um Pix novo e ninguém é avisado', async () => {
+        const p = await novoProdutoComum();
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 2);
+        const [c1]: any[] = await CompraService.createFromCart(comprador.id, linha(p.default_tipo_id, 2), endereco.id);
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 3);
+        const [c2]: any[] = await CompraService.createFromCart(comprador.id, linha(p.default_tipo_id, 3), endereco.id);
+        expect(c2.id).not.toBe(c1.id);
+        expect(c2.itens[0].quantidade).toBe(3);
+
+        const antiga = await prisma.compra.findUnique({ where: { id: c1.id }, select: { status: true } });
+        expect(antiga?.status).toBe('cancelado');
+        expect(await reservadasPara(p.default_tipo_id, comprador.id)).toBe(3);
+        expect(await livres(p.default_tipo_id)).toBe(0);
+        // Auditoria: cancelamento com ator = comprador e o porquê na nota.
+        const ev = await prisma.compraStatusEvento.findFirst({ where: { compra_id: c1.id, acao: 'cancelar' } });
+        expect(ev?.ator_id).toBe(comprador.id);
+        expect(ev?.nota).toMatch(/carrinho/);
+        // Sem aviso de "pedido cancelado" para ninguém — era só uma reserva sem comprovante.
+        expect(await prisma.notificacao.count({ where: { tipo: 'pedido_cancelado', ref_id: c1.id } })).toBe(0);
+        // A linha segue no carrinho (ainda sem comprovante).
+        expect((await CarrinhoService.get(comprador.id)).map((i) => i.quantidade)).toEqual([3]);
+    });
+
+    it('comprovante anexado: a linha sai do carrinho', async () => {
+        const p = await novoProdutoComum();
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 1);
+        const [c]: any[] = await CompraService.createFromCart(comprador.id, linha(p.default_tipo_id, 1), endereco.id);
+        const img = await imagemDe(comprador.id);
+        await CompraService.anexarComprovante(c.id, comprador.id, img.id);
+        expect(await CarrinhoService.get(comprador.id)).toEqual([]);
+        // Com comprovante a reserva não é mais "aberta": finalizar de novo é um pedido NOVO.
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 1);
+        const [outro]: any[] = await CompraService.createFromCart(comprador.id, linha(p.default_tipo_id, 1), endereco.id);
+        expect(outro.id).not.toBe(c.id);
+        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('pending');
+    });
+
+    it('baixa do vendedor sem comprovante no app (veio pelo WhatsApp): a linha também sai do carrinho', async () => {
+        const p = await novoProdutoComum();
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 2);
+        const [c]: any[] = await CompraService.createFromCart(comprador.id, linha(p.default_tipo_id, 2), endereco.id);
+        const pago: any = await CompraService.confirmarPagamento(c.id, vendedor.id);
+        expect(pago.status).toBe('pago');
+        expect(await CarrinhoService.get(comprador.id)).toEqual([]);
+    });
+
+    // Fora do modo manual (PSP) o checkout segue apagando as linhas na transação —
+    // coberto em marketplaceService.test.ts ("checkout removes the purchased lines").
+});
+
+describe('freios contra comprovante falso que trava estoque (D56)', () => {
+    async function imagemDe(userId: string) {
+        return prisma.imagem.create({
+            data: { imagem_url: `comprovantes/comprovante-${randomUUID()}.jpg`, uploaded_by: userId },
+            select: { id: true },
+        });
+    }
+    const linha = (tipoId: string, quantidade: number) => [{ produto_unidade_tipo_id: tipoId, quantidade }];
+    const livres = (tipoId: string) => prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: tipoId, status: 'disponivel' } });
+    async function pedidoComComprovante(tipoId: string, quantidade = 1) {
+        const [c]: any[] = await CompraService.createFromCart(comprador.id, linha(tipoId, quantidade), endereco.id);
+        const img = await imagemDe(comprador.id);
+        const r: any = await CompraService.anexarComprovante(c.id, comprador.id, img.id);
+        return { c, comprovanteId: r.pix.comprovante.id as string };
+    }
+    /** Segundo vendedor, com chave Pix e retirada, para o teste da quarentena. */
+    async function outroVendedor() {
+        const v = await createUserWithPassword({ email: `vend2-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        await enderecoEm(v.id, '01310-300');
+        await prisma.usuario.update({ where: { id: v.id }, data: { pix_key: 'outra@example.com', pix_key_type: 'email', retirada_local: true } });
+        const p: any = await ProdutoVendaService.create(v.id, {
+            titulo: 'Rúcula', descricao: 'Fresca',
+            unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 3 }],
+            semente_crioula: false,
+        } as any);
+        return { v, tipoId: p.variantes[0].id as string };
+    }
+    async function limparExtra(ids: string[]) {
+        await limpar(ids);
+        await prisma.compraBloqueioComprador.deleteMany({ where: { OR: [{ comprador_id: { in: ids } }, { criado_por: { in: ids } }] } });
+        await prisma.denuncia.deleteMany({ where: { OR: [{ denunciante_id: { in: ids } }, { usuario_id: { in: ids } }] } });
+        await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: ids } } });
+        await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
+    }
+    afterEach(async () => {
+        await prisma.compraBloqueioComprador.deleteMany({ where: { OR: [{ comprador_id: comprador.id }, { criado_por: vendedor.id }] } });
+        await prisma.denuncia.deleteMany({ where: { OR: [{ denunciante_id: vendedor.id }, { usuario_id: comprador.id }] } });
+        await prisma.adminActionLog.deleteMany({ where: { admin_id: { in: [vendedor.id, comprador.id] } } });
+        await prisma.usuario.update({
+            where: { id: comprador.id },
+            data: { banned: false, banned_by: null, banned_at: null, banned_motivo: null, compra_bloqueada_em: null, compra_bloqueada_por: null, compra_bloqueada_motivo: null },
+        });
+    });
+
+    it('o teto de pedidos pendentes conta também os pedidos COM comprovante', async () => {
+        process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES = '2';
+        try {
+            const p1 = await novoProdutoComum();
+            const p2 = await novoProdutoComum();
+            const p3 = await novoProdutoComum();
+            await pedidoComComprovante(p1.default_tipo_id);
+            await pedidoComComprovante(p2.default_tipo_id);
+            // Antes, anexar qualquer imagem tirava o pedido da conta e o teto sumia.
+            // Quem anexou pode ter pago: o aviso fala em confirmação pelo
+            // vendedor, não em "aguardando pagamento".
+            await expect(CompraService.createFromCart(comprador.id, linha(p3.default_tipo_id, 1), endereco.id))
+                .rejects.toThrow(/2 pedidos com pagamento pendente de confirmação pelo vendedor/);
+        } finally { delete process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES; }
+    });
+
+    it('o aviso do teto separa o que falta pagar do que falta o vendedor confirmar', async () => {
+        process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES = '2';
+        try {
+            const p1 = await novoProdutoComum();
+            const p2 = await novoProdutoComum();
+            const p3 = await novoProdutoComum();
+            await pedidoComComprovante(p1.default_tipo_id);
+            await CompraService.createFromCart(comprador.id, linha(p2.default_tipo_id, 1), endereco.id);
+            await expect(CompraService.createFromCart(comprador.id, linha(p3.default_tipo_id, 1), endereco.id))
+                .rejects.toThrow(/2 pedidos em aberto: 1 aguardando pagamento e 1 com pagamento pendente de confirmação pelo vendedor/);
+        } finally { delete process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES; }
+    });
+
+    it('terceira recusa cancela o pedido e devolve o estoque (o reenvio não zera mais o relógio)', async () => {
+        const p = await novoProdutoComum(); // 3 unidades
+        const { c, comprovanteId } = await pedidoComComprovante(p.default_tipo_id, 2);
+        expect(await livres(p.default_tipo_id)).toBe(1);
+        await CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'nao_esta_no_extrato');
+        const img2 = await imagemDe(comprador.id);
+        const r2: any = await CompraService.anexarComprovante(c.id, comprador.id, img2.id);
+        await CompraService.recusarComprovantePix(c.id, r2.pix.comprovante.id, vendedor.id, 'ilegivel');
+        const img3 = await imagemDe(comprador.id);
+        const r3: any = await CompraService.anexarComprovante(c.id, comprador.id, img3.id);
+        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('pending');
+        await CompraService.recusarComprovantePix(c.id, r3.pix.comprovante.id, vendedor.id, 'valor_diferente');
+        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('cancelado');
+        expect(await livres(p.default_tipo_id)).toBe(3);
+        // Um vendedor só não põe ninguém em quarentena.
+        expect(await CompraQuarentenaService.estaEmQuarentena(comprador.id)).toBe(false);
+        // Depois de cancelado, não entra mais comprovante.
+        const img4 = await imagemDe(comprador.id);
+        await expect(CompraService.anexarComprovante(c.id, comprador.id, img4.id)).rejects.toThrow(/aguarda pagamento/);
+    });
+
+    it('recusa por dois vendedores distintos põe o comprador em quarentena: pedidos presos cancelados, checkout barrado, reversível pela moderação', async () => {
+        const { v: vendedor2, tipoId: tipo2 } = await outroVendedor();
+        try {
+            const p1 = await novoProdutoComum();
+            const { c: c1, comprovanteId: cp1 } = await pedidoComComprovante(p1.default_tipo_id, 1);
+            const { c: c2, comprovanteId: cp2 } = await pedidoComComprovante(tipo2, 1);
+            await CompraService.recusarComprovantePix(c1.id, cp1, vendedor.id, 'nao_esta_no_extrato');
+            expect(await CompraQuarentenaService.estaEmQuarentena(comprador.id)).toBe(false);
+            await CompraService.recusarComprovantePix(c2.id, cp2, vendedor2.id, 'nao_esta_no_extrato');
+            expect(await CompraQuarentenaService.estaEmQuarentena(comprador.id)).toBe(true);
+            // Os dois pedidos presos (com recusa) foram cancelados e o estoque voltou.
+            for (const id of [c1.id, c2.id]) {
+                expect((await prisma.compra.findUnique({ where: { id }, select: { status: true } }))?.status).toBe('cancelado');
+            }
+            expect(await livres(p1.default_tipo_id)).toBe(3);
+            // Aviso ao comprador, sem a palavra "golpe".
+            const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: comprador.id, tipo: 'compra_quarentena' } });
+            expect(aviso?.corpo).toMatch(/2 vendedores/);
+            expect(aviso?.corpo).not.toMatch(/golpe/i);
+            // Checkout e compra avulsa barrados; o carrinho (sem pedido) continua livre.
+            const p3 = await novoProdutoComum();
+            await expect(CompraService.createFromCart(comprador.id, linha(p3.default_tipo_id, 1), endereco.id)).rejects.toThrow(/suspensas temporariamente/);
+            await expect(CompraService.create(comprador.id, { produto_unidade_tipo_id: p3.default_tipo_id, quantidade: 1, endereco_id: endereco.id })).rejects.toThrow(/suspensas temporariamente/);
+            // A moderação libera, com motivo e rastro.
+            await CompraQuarentenaService.liberar(comprador.id, vendedor2.id, 'Conferido: chave Pix digitada errada, boa fé.');
+            expect(await CompraQuarentenaService.estaEmQuarentena(comprador.id)).toBe(false);
+            const [c3]: any[] = await CompraService.createFromCart(comprador.id, linha(p3.default_tipo_id, 1), endereco.id);
+            expect(c3.status).toBe('pending');
+            expect(await prisma.adminActionLog.count({ where: { admin_id: vendedor2.id, action: 'liberar_quarentena_compra', target_id: comprador.id } })).toBe(1);
+        } finally { await limparExtra([vendedor2.id]); }
+    });
+
+    it('vendedor bloqueia o comprador na recusa: pedidos pendentes do par cancelados, denúncia aberta com o pedido, vitrine/carrinho/checkout fechados, reversível', async () => {
+        const pA = await novoProdutoComum();
+        const pB = await novoProdutoComum();
+        const { c: cA, comprovanteId } = await pedidoComComprovante(pA.default_tipo_id, 2);
+        const [cB]: any[] = await CompraService.createFromCart(comprador.id, linha(pB.default_tipo_id, 1), endereco.id);
+        expect(await livres(pA.default_tipo_id)).toBe(1);
+
+        await CompraService.recusarComprovantePix(cA.id, comprovanteId, vendedor.id, 'nao_esta_no_extrato', null, { bloquear: true });
+
+        // Os DOIS pedidos pendentes do par foram cancelados e o estoque voltou.
+        for (const id of [cA.id, cB.id]) {
+            expect((await prisma.compra.findUnique({ where: { id }, select: { status: true } }))?.status).toBe('cancelado');
+        }
+        expect(await livres(pA.default_tipo_id)).toBe(3);
+        expect(await livres(pB.default_tipo_id)).toBe(3);
+        // Bloqueio vigente + denúncia de golpe ligada ao pedido.
+        expect(await CompraBloqueioService.estaBloqueado(comprador.id, { usuario_vendedor_id: vendedor.id, grupo_vendedor_id: null })).toBe(true);
+        const den = await prisma.denuncia.findFirst({ where: { denunciante_id: vendedor.id, usuario_id: comprador.id } });
+        expect(den?.motivo).toBe('golpe');
+        expect(den?.compra_id).toBe(cA.id);
+        // Vitrine: os anúncios deste vendedor somem para o comprador (e só para ele).
+        const vitrineDele: any = await PVS.search({ forUserId: comprador.id, page: 1, pageSize: 50 });
+        expect(vitrineDele.items.some((i: any) => i.id === pA.id)).toBe(false);
+        const vitrineGeral: any = await PVS.search({ page: 1, pageSize: 50 });
+        expect(vitrineGeral.items.some((i: any) => i.id === pA.id)).toBe(true);
+        // Carrinho e checkout recusam.
+        await expect(CarrinhoService.setItem(comprador.id, pA.default_tipo_id, 1)).rejects.toThrow(/não aceita mais pedidos/);
+        await expect(CompraService.createFromCart(comprador.id, linha(pA.default_tipo_id, 1), endereco.id)).rejects.toThrow(/não aceita mais pedidos/);
+        // Lista do vendedor e desbloqueio.
+        const lista = await CompraBloqueioService.listar(vendedor.id);
+        expect(lista).toHaveLength(1);
+        expect(lista[0].comprador.id).toBe(comprador.id);
+        await expect(CompraBloqueioService.desbloquear(lista[0].id, comprador.id)).rejects.toThrow(/não gerencia/);
+        await CompraBloqueioService.desbloquear(lista[0].id, vendedor.id);
+        expect(await CompraBloqueioService.estaBloqueado(comprador.id, { usuario_vendedor_id: vendedor.id, grupo_vendedor_id: null })).toBe(false);
+        const [cC]: any[] = await CompraService.createFromCart(comprador.id, linha(pA.default_tipo_id, 1), endereco.id);
+        expect(cC.status).toBe('pending');
+    });
+
+    it('bloqueio nunca alcança pedido pago; "denunciar" sem bloquear só abre a denúncia', async () => {
+        const pA = await novoProdutoComum();
+        const pB = await novoProdutoComum();
+        const [pago]: any[] = await CompraService.createFromCart(comprador.id, linha(pA.default_tipo_id, 1), endereco.id);
+        await CompraService.confirmarPagamento(pago.id, vendedor.id);
+        const { c, comprovanteId } = await pedidoComComprovante(pB.default_tipo_id, 1);
+        await CompraService.recusarComprovantePix(c.id, comprovanteId, vendedor.id, 'ilegivel', null, { denunciar: true });
+        // Sem bloqueio: pedido segue pending, denúncia aberta, nada bloqueado.
+        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('pending');
+        expect(await prisma.denuncia.count({ where: { denunciante_id: vendedor.id, usuario_id: comprador.id, compra_id: c.id } })).toBe(1);
+        expect(await CompraBloqueioService.estaBloqueado(comprador.id, { usuario_vendedor_id: vendedor.id, grupo_vendedor_id: null })).toBe(false);
+        // Agora bloqueia num reenvio: o pago fica pago; a segunda denúncia é silenciosa.
+        const img2 = await imagemDe(comprador.id);
+        const r2: any = await CompraService.anexarComprovante(c.id, comprador.id, img2.id);
+        await CompraService.recusarComprovantePix(c.id, r2.pix.comprovante.id, vendedor.id, 'ilegivel', null, { bloquear: true });
+        expect((await prisma.compra.findUnique({ where: { id: pago.id }, select: { status: true } }))?.status).toBe('pago');
+        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('cancelado');
+        expect(await prisma.denuncia.count({ where: { denunciante_id: vendedor.id, usuario_id: comprador.id } })).toBe(1);
+    });
+
+    it('suspender a conta cancela os pedidos pendentes dela e devolve o estoque', async () => {
+        const p = await novoProdutoComum();
+        const { c } = await pedidoComComprovante(p.default_tipo_id, 3);
+        expect(await livres(p.default_tipo_id)).toBe(0);
+        await UsuarioSuspensaoService.suspender(comprador.id, vendedor.id, 'Comprovantes falsos em série.');
+        expect((await prisma.compra.findUnique({ where: { id: c.id }, select: { status: true } }))?.status).toBe('cancelado');
+        expect(await livres(p.default_tipo_id)).toBe(3);
+        await UsuarioSuspensaoService.reativar(comprador.id, vendedor.id, 'teste');
+    });
+
+    it('moderação abre o comprovante de um pedido alheio, com registro; terceiro comum não', async () => {
+        const p = await novoProdutoComum();
+        const { c, comprovanteId } = await pedidoComComprovante(p.default_tipo_id, 1);
+        const cp = await prisma.pagamentoPixComprovante.findUnique({ where: { id: comprovanteId }, select: { imagem_id: true } });
+        const imagemId = cp!.imagem_id!;
+        const terceiro = await createUserWithPassword({ email: `ter-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            await expect(CompraService.getComprovanteArquivo(c.id, imagemId, terceiro.id)).rejects.toThrow(/não tem acesso/);
+            // Vira moderação (grant moderacao/gerenciar) → passa, e o acesso fica no log.
+            const [func, acesso] = await Promise.all([
+                prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' } }),
+                prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
+            ]);
+            await prisma.usuarioFuncionalidadeAcesso.create({ data: { usuario_id: terceiro.id, funcionalidade_id: func!.id, acesso_id: acesso!.id, granted_by: terceiro.id } });
+            // Basta passar da autorização: o que vier do storage mockado (ok ou erro) não é 403.
+            let erro: any = null;
+            try { await CompraService.getComprovanteArquivo(c.id, imagemId, terceiro.id); } catch (e) { erro = e; }
+            expect(String(erro?.message ?? '')).not.toMatch(/não tem acesso/);
+            expect(await prisma.adminActionLog.count({ where: { admin_id: terceiro.id, action: 'ver_comprovante_pix', target_id: c.id } })).toBeGreaterThanOrEqual(1);
+        } finally {
+            await prisma.usuarioFuncionalidadeAcesso.deleteMany({ where: { usuario_id: terceiro.id } });
+            await limparExtra([terceiro.id]);
+        }
     });
 });

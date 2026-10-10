@@ -533,6 +533,9 @@ export const recusarComprovanteCompra = async (req: Request, res: Response): Pro
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await CompraService.recusarComprovantePix(
       req.params.compraId, req.params.comprovanteId, userId, req.body.motivo, req.body?.nota ?? null,
+      // D56: a recusa pode também denunciar o comprador e/ou bloqueá-lo (que
+      // cancela os pedidos pendentes do par e implica a denúncia).
+      { denunciar: req.body?.denunciar === true, bloquear: req.body?.bloquear === true },
     ));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -836,6 +839,25 @@ export const enviarComprovanteReembolso = async (req: Request, res: Response): P
     const imagem = await ImageService.createComprovante({ file: req.file, userId });
     const e2e = typeof req.body?.e2e_id === 'string' ? req.body.e2e_id : null;
     res.json(await ImageService.descartarSeFalhar(imagem.id, () => CompraService.anexarComprovanteReembolso(req.params.compraId, userId, imagem.id, e2e)));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Um comprovante do HISTÓRICO do reembolso, por imagem (comprador e vendedor). */
+export const baixarComprovanteReembolsoPorImagem = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const arquivo = await CompraService.getComprovanteReembolsoArquivoPorImagem(req.params.compraId, req.params.imagemId, userId);
+    res.setHeader('Content-Type', arquivo.contentType);
+    if (arquivo.contentLength) res.setHeader('Content-Length', String(arquivo.contentLength));
+    res.setHeader('Content-Disposition', `${arquivo.isPdf ? 'attachment' : 'inline'}; filename="comprovante-reembolso${arquivo.isPdf ? '.pdf' : ''}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (arquivo.buffer) { res.end(arquivo.buffer); return; }
+    arquivo.body!.on('error', (err: Error) => {
+      console.error('[baixarComprovanteReembolsoPorImagem] stream error:', err.message);
+      if (!res.headersSent) res.status(502).json({ error: 'Falha ao ler o comprovante do armazenamento' });
+      else res.destroy(err);
+    });
+    arquivo.body!.pipe(res);
   } catch (e) { handleServiceError(e, res); }
 };
 

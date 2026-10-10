@@ -186,3 +186,23 @@ body {
   --n-text-color-focus: #000 !important;
   color: #000 !important;
 }
+
+/* ── Modais × teclado virtual (celular) ───────────────────────────────────
+   O Naive desenha o modal num wrapper fixed que vai de top:0 a bottom:0 do
+   viewport de LAYOUT, e centraliza o card nele. No Chrome do Android o
+   teclado abre por cima da página sem encolher esse viewport, então o card
+   continua centrado na tela inteira e um campo de texto na metade de baixo
+   fica atrás do teclado (a justificativa do "Não recebi o reembolso").
+   Aqui o wrapper passa a ter a altura e o topo da área REALMENTE visível
+   (--app-vh / --app-vv-top, mantidos por App.vue a partir de visualViewport,
+   que muda quando o teclado abre) e rola por dentro quando o card não cabe.
+   O card se centra no que sobrou acima do teclado; focar o campo o rola para
+   a vista. O meta viewport interactive-widget=resizes-content (index.html)
+   resolve o mesmo problema onde é suportado; isto cobre os demais. */
+.n-modal-body-wrapper {
+  top: var(--app-vv-top, 0) !important;
+  bottom: auto !important;
+  height: var(--app-vh, 100dvh) !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+}

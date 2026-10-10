@@ -2,7 +2,6 @@ import { Request, Response } from 'express';
 import { TermsService, DOC_MIN_CHARS } from '../services/user/termsService';
 import { ActivityLogService } from '../services/security/activityLogService';
 import { getClientIP } from '../utils/getClientIP';
-import { SecureSessionService } from '../services/auth/sessionServiceSecure';
 
 // ── Public / authenticated reads ──────────────────────────────────────────────
 
@@ -54,17 +53,38 @@ export async function getUserSignedDocs(req: Request, res: Response): Promise<vo
   }
 }
 
-// ── Sign actions ──────────────────────────────────────────────────────────────
+// ── Sign action ───────────────────────────────────────────────────────────────
 
-export async function signTermos(req: Request, res: Response): Promise<void> {
+/**
+ * Um clique aceita Termos de Uso e Política de Privacidade (ou só o que estiver
+ * pendente). A evidência (IP, navegador, hash do texto) vai para cada linha.
+ */
+export async function signDocumentos(req: Request, res: Response): Promise<void> {
   try {
-    const { termosId } = req.body as { termosId?: string };
-    if (!termosId) {
-      res.status(400).json({ error: 'termosId é obrigatório' });
+    const { termosId, politicaId } = req.body as { termosId?: string; politicaId?: string };
+    if (!termosId && !politicaId) {
+      res.status(400).json({ error: 'Informe termosId e/ou politicaId' });
       return;
     }
 
-    const record = await TermsService.signTermos(req.user!.id, termosId, { ip: getClientIP(req) ?? null, userAgent: req.get('user-agent') ?? null });
+    let result;
+    try {
+      result = await TermsService.signDocumentos(
+        req.user!.id,
+        { termosId, politicaId },
+        { ip: getClientIP(req) ?? null, userAgent: req.get('user-agent') ?? null },
+      );
+    } catch (e: any) {
+      if (/não encontrad/.test(String(e?.message))) {
+        res.status(404).json({ error: e.message });
+        return;
+      }
+      throw e;
+    }
+
+    const touchedTables = [];
+    if (result.termos) touchedTables.push({ tableName: 'usuario_termos_de_uso', rowId: result.termos.id, operation: 'create' as const });
+    if (result.politica) touchedTables.push({ tableName: 'usuario_politica_de_privacidade', rowId: result.politica.id, operation: 'create' as const });
 
     await ActivityLogService.logActivity({
       usuarioId: req.user!.id,
@@ -73,99 +93,12 @@ export async function signTermos(req: Request, res: Response): Promise<void> {
       httpMethod: req.method,
       endpoint: req.originalUrl,
       statusCode: 200,
-      touchedTables: [{ tableName: 'usuario_termos_de_uso', rowId: record.id, operation: 'create' }],
+      touchedTables,
     });
 
-    res.json({ ok: true, record });
+    res.json({ ok: true, termos: result.termos, politica: result.politica });
   } catch (error) {
-    console.error('Erro ao assinar Termos de Uso:', error);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-}
-
-export async function signPolitica(req: Request, res: Response): Promise<void> {
-  try {
-    const { politicaId } = req.body as { politicaId?: string };
-    if (!politicaId) {
-      res.status(400).json({ error: 'politicaId é obrigatório' });
-      return;
-    }
-
-    const record = await TermsService.signPolitica(req.user!.id, politicaId, { ip: getClientIP(req) ?? null, userAgent: req.get('user-agent') ?? null });
-
-    await ActivityLogService.logActivity({
-      usuarioId: req.user!.id,
-      deviceDetailId: req.deviceDetailId,
-      ipAddress: getClientIP(req),
-      httpMethod: req.method,
-      endpoint: req.originalUrl,
-      statusCode: 200,
-      touchedTables: [{ tableName: 'usuario_politica_de_privacidade', rowId: record.id, operation: 'create' }],
-    });
-
-    res.json({ ok: true, record });
-  } catch (error) {
-    console.error('Erro ao assinar Política de Privacidade:', error);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-}
-
-// ── Revoke actions ────────────────────────────────────────────────────────────
-
-export async function revokeTermos(req: Request, res: Response): Promise<void> {
-  try {
-    const { termosId } = req.body as { termosId?: string };
-    if (!termosId) {
-      res.status(400).json({ error: 'termosId é obrigatório' });
-      return;
-    }
-
-    const record = await TermsService.revokeTermos(req.user!.id, termosId);
-
-    await ActivityLogService.logActivity({
-      usuarioId: req.user!.id,
-      deviceDetailId: req.deviceDetailId,
-      ipAddress: getClientIP(req),
-      httpMethod: req.method,
-      endpoint: req.originalUrl,
-      statusCode: 200,
-      touchedTables: [{ tableName: 'usuario_termos_de_uso', rowId: record.id, operation: 'create' }],
-    });
-
-    await SecureSessionService.revokeAllUserSessions(req.user!.id, req.user!.id);
-
-    res.json({ ok: true, message: 'Consentimento revogado. Todas as sessões foram encerradas.' });
-  } catch (error) {
-    console.error('Erro ao revogar Termos de Uso:', error);
-    res.status(500).json({ error: 'Erro interno do servidor' });
-  }
-}
-
-export async function revokePolitica(req: Request, res: Response): Promise<void> {
-  try {
-    const { politicaId } = req.body as { politicaId?: string };
-    if (!politicaId) {
-      res.status(400).json({ error: 'politicaId é obrigatório' });
-      return;
-    }
-
-    const record = await TermsService.revokePolitica(req.user!.id, politicaId);
-
-    await ActivityLogService.logActivity({
-      usuarioId: req.user!.id,
-      deviceDetailId: req.deviceDetailId,
-      ipAddress: getClientIP(req),
-      httpMethod: req.method,
-      endpoint: req.originalUrl,
-      statusCode: 200,
-      touchedTables: [{ tableName: 'usuario_politica_de_privacidade', rowId: record.id, operation: 'create' }],
-    });
-
-    await SecureSessionService.revokeAllUserSessions(req.user!.id, req.user!.id);
-
-    res.json({ ok: true, message: 'Consentimento revogado. Todas as sessões foram encerradas.' });
-  } catch (error) {
-    console.error('Erro ao revogar Política de Privacidade:', error);
+    console.error('Erro ao aceitar documentos:', error);
     res.status(500).json({ error: 'Erro interno do servidor' });
   }
 }

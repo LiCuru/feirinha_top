@@ -1,7 +1,9 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
+import { CompraBloqueioService } from './compraBloqueioService';
 
 /**
  * Persistent shopping cart (one row per (usuario, variant) in `carrinho_item`).
@@ -38,12 +40,32 @@ const cartItemSelect = {
     },
 };
 
-/** Count disponivel units per variant (batched). */
-async function countDisponivel(tipoIds: string[]): Promise<Map<string, number>> {
+/**
+ * Estoque que ESTE comprador enxerga numa variante: as unidades livres mais as
+ * que estão reservadas para ele mesmo numa reserva aberta (pedido manual
+ * `pending` sem comprovante — D55). Sem isso, gerar o Pix de 3 unidades com 3
+ * em estoque zerava o "disponível" da própria linha do carrinho e o stepper
+ * travava em 0 para quem acabou de reservar.
+ */
+function estoqueVisivelWhere(userId: string): Prisma.ProdutoUnidadeWhereInput {
+    return {
+        OR: [
+            { status: 'disponivel' },
+            {
+                status: 'reservado',
+                reservado_por: userId,
+                compra_produto: { compra: { status: 'pending', pagamento: { is: { comprovantes: { none: {} } } } } },
+            },
+        ],
+    };
+}
+
+/** Count the units this buyer can still take per variant (batched). */
+async function countDisponivel(userId: string, tipoIds: string[]): Promise<Map<string, number>> {
     if (tipoIds.length === 0) return new Map();
     const rows = await prisma.produtoUnidade.groupBy({
         by: ['produto_unidade_tipo_id'],
-        where: { produto_unidade_tipo_id: { in: tipoIds }, status: 'disponivel' },
+        where: { produto_unidade_tipo_id: { in: tipoIds }, ...estoqueVisivelWhere(userId) },
         _count: { _all: true },
     });
     return new Map(rows.map((r) => [r.produto_unidade_tipo_id, r._count._all]));
@@ -96,7 +118,7 @@ export class CarrinhoService {
             .filter((v): v is string => !!v);
         const vendedores = await fetchUserProfiles(sellerIds);
         const grupos = await fetchGrupoRefs(rows.map((r) => r.tipo.produto.grupo_vendedor_id));
-        const disponiveis = await countDisponivel(rows.map((r) => r.tipo.id));
+        const disponiveis = await countDisponivel(userId, rows.map((r) => r.tipo.id));
         const perfis = await FiscalService.fetchIdentidadesPublicas(sellerIds, rows.map((r) => r.tipo.produto.grupo_vendedor_id));
         return Promise.all(rows.map((r) => toCartItem(r, vendedores, grupos, disponiveis, perfis)));
     }
@@ -123,7 +145,7 @@ export class CarrinhoService {
             where: { id: tipoId },
             select: {
                 id: true, ativo: true, deleted_at: true,
-                produto: { select: { id: true, ativo: true, usuario_vendedor_id: true } },
+                produto: { select: { id: true, ativo: true, usuario_vendedor_id: true, grupo_vendedor_id: true } },
             },
         });
         if (!tipo || tipo.deleted_at) throw new NotFoundError('Variante');
@@ -131,12 +153,17 @@ export class CarrinhoService {
         if (tipo.produto.usuario_vendedor_id === userId) {
             throw new ValidationError('Você não pode adicionar seu próprio produto ao carrinho');
         }
+        // D56: vendedor/grupo que bloqueou este comprador não entra no carrinho dele.
+        if (await CompraBloqueioService.estaBloqueado(userId, { usuario_vendedor_id: tipo.produto.usuario_vendedor_id, grupo_vendedor_id: tipo.produto.grupo_vendedor_id })) {
+            const nome = await CompraBloqueioService.nomeDoLado({ usuario_vendedor_id: tipo.produto.usuario_vendedor_id, grupo_vendedor_id: tipo.produto.grupo_vendedor_id });
+            throw new ValidationError(`${nome} não aceita mais pedidos seus.`);
+        }
         // Count disponivel units inline (single query) and clamp the desired
         // quantity to it. The stock is re-checked at checkout under SKIP
         // LOCKED, so this is a best-effort UX clamp; concurrent buyers can
         // race past it without breaking anything.
         const disponivel = await prisma.produtoUnidade.count({
-            where: { produto_unidade_tipo_id: tipoId, status: 'disponivel' },
+            where: { produto_unidade_tipo_id: tipoId, ...estoqueVisivelWhere(userId) },
         });
         if (disponivel <= 0) throw new ValidationError('Variante sem estoque');
         const clamped = Math.min(desired, disponivel);

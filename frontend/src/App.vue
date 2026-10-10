@@ -180,6 +180,11 @@ watch(() => route.fullPath, () => {
 function syncViewportHeight() {
   const h = window.visualViewport?.height ?? window.innerHeight
   document.documentElement.style.setProperty('--app-vh', `${h}px`)
+  // Deslocamento do topo da área visível em relação ao layout: com o teclado
+  // aberto o Chrome (Android) pode "panorâmicar" a janela visual para baixo
+  // dentro do layout, e um elemento fixed em top:0 sai da tela. Os modais do
+  // Naive (style.css) usam este valor para se manterem na área visível.
+  document.documentElement.style.setProperty('--app-vv-top', `${window.visualViewport?.offsetTop ?? 0}px`)
 }
 
 const vv = typeof window !== 'undefined' ? window.visualViewport : null
@@ -187,6 +192,7 @@ const vv = typeof window !== 'undefined' ? window.visualViewport : null
 onMounted(() => {
   syncViewportHeight()
   vv?.addEventListener('resize', syncViewportHeight)
+  vv?.addEventListener('scroll', syncViewportHeight)
   window.addEventListener('resize', syncViewportHeight)
   window.addEventListener('orientationchange', syncViewportHeight)
   // Push já autorizado neste navegador: re-registra a assinatura para o
@@ -197,6 +203,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   vv?.removeEventListener('resize', syncViewportHeight)
+  vv?.removeEventListener('scroll', syncViewportHeight)
   window.removeEventListener('resize', syncViewportHeight)
   window.removeEventListener('orientationchange', syncViewportHeight)
 })

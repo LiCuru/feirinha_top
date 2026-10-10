@@ -302,4 +302,16 @@ describe('lembrete e CSV', () => {
         expect(l.nota_chave).toBe(k);
         expect(l.comprador_tipo).toBe('pessoa');
     });
+
+    it('linhasCsvVendas devolve só as vendas de quem exporta, no período', async () => {
+        await setPerfil(vendedor.id, 'obrigado_sempre');
+        const id = await pedidoPago(await novoProduto());
+        const de = new Date(Date.now() - 3600_000); const ate = new Date(Date.now() + 3600_000);
+        const minhas = await CompraService.linhasCsvVendas(vendedor.id, null, de, ate);
+        expect(minhas.map((x) => x.pedido_id)).toContain(id);
+        expect(minhas.every((x) => x.vendedor_documento === '11.222.333/0001-81')).toBe(true);
+        // Outro usuário não vê a venda; fora do período, nem o próprio vendedor.
+        expect((await CompraService.linhasCsvVendas(terceiro.id, null, de, ate)).map((x) => x.pedido_id)).not.toContain(id);
+        expect((await CompraService.linhasCsvVendas(vendedor.id, null, new Date(Date.now() - 7200_000), de)).map((x) => x.pedido_id)).not.toContain(id);
+    });
 });

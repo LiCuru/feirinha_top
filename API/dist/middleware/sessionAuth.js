@@ -108,15 +108,17 @@ const authenticateSession = async (req, res, next) => {
         // Block any authenticated action when the user has not signed a
         // currently-valid Termos de Uso or Política de Privacidade, except on
         // whitelisted paths so they can read/sign the docs and log out.
+        // `consentPendente` guarda o resultado positivo por alguns minutos:
+        // sem isso eram quatro consultas ao banco em toda requisição.
         const path = req.path;
         const exempt = isConsentExempt(path);
         if (!exempt && req.user) {
-            const consent = await termsService_1.TermsService.getUserConsentStatus(req.user.id);
-            if (consent.consentRequired) {
+            const pendente = await termsService_1.TermsService.consentPendente(req.user.id);
+            if (pendente) {
                 res.status(403).json({
                     error: 'Consentimento obrigatório',
                     code: 'CONSENT_REQUIRED',
-                    details: consent,
+                    details: pendente,
                 });
                 return;
             }

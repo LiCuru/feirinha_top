@@ -52,6 +52,12 @@ model Usuario {
   banned_by                    String?   @db.Uuid
   banned_at                    DateTime? @db.Timestamp(3)
   banned_motivo                String?   @db.Text
+  // D56 — quarentena de COMPRA: não fecha pedido novo (continua entrando e
+  // vendendo). Automática (2+ vendedores distintos recusaram comprovantes em
+  // 30 dias) ou manual; compra_bloqueada_por NULL = sistema. Reversível.
+  compra_bloqueada_em          DateTime? @db.Timestamp(3)
+  compra_bloqueada_por         String?   @db.Uuid
+  compra_bloqueada_motivo      String?   @db.Text
   deleted                      Boolean   @default(false)
   deleted_by                   String?   @db.Uuid
   deleted_at                   DateTime? @db.Timestamp(3)
@@ -182,6 +188,8 @@ model Usuario {
   follows_outgoing                      UsuarioFollow[]                    @relation("UsuarioFollower")
   follows_incoming                      UsuarioFollow[]                    @relation("UsuarioFollowed")
   blocks_made                           UsuarioBlock[]                     @relation("UsuarioBlocker")
+  compra_bloqueios_recebidos            CompraBloqueioComprador[]          @relation("CompraBloqueioComprador")
+  compra_bloqueios_feitos               CompraBloqueioComprador[]          @relation("CompraBloqueioVendedor")
   blocks_received                       UsuarioBlock[]                     @relation("UsuarioBlocked")
   // Botanical contributions
   variedades_criadas                    Variedade[]                        @relation("VariedadeCreator")
@@ -849,6 +857,30 @@ model IpBlock {
   @@index([ip_address, blocked_at])
   @@index([auto_action_log_id])
   @@map("ip_block")
+}
+
+/// Episódios dos alertas de segurança calculados (aba Alertas). Nasce ao
+/// aparecer, atualiza enquanto aparece, encerra ao sumir. Sem FK de propósito:
+/// auditoria sobrevive à retenção dos logs de origem.
+model SecurityAlertHistorico {
+  id               String    @id @default(uuid()) @db.Uuid
+  chave            String    @db.VarChar(300)
+  tipo             String    @db.VarChar(40)
+  severidade       String    @db.VarChar(10)
+  titulo           String    @db.VarChar(300)
+  descricao        String    @db.Text
+  related_table    String?   @db.VarChar(64)
+  related_id       String?   @db.VarChar(255)
+  metadata         Json?
+  primeira_vez_em  DateTime  @default(now()) @db.Timestamp(3)
+  ultima_vez_em    DateTime  @default(now()) @db.Timestamp(3)
+  vezes_visto      Int       @default(1)
+  encerrado_em     DateTime? @db.Timestamp(3)
+  encerrado_motivo String?   @db.VarChar(40)
+
+  @@index([primeira_vez_em(sort: Desc), ultima_vez_em(sort: Desc)])
+  @@index([tipo, primeira_vez_em(sort: Desc)])
+  @@map("security_alert_historico")
 }
 
 // =============================================================================
@@ -1811,6 +1843,9 @@ model Denuncia {
   denunciante_id       String    @db.Uuid
   mensagem_id          String?   @db.Uuid
   conversa_id          String?   @db.Uuid
+  // D56: pedido de onde a denúncia saiu (contexto, não alvo) — a moderação
+  // abre pedido e comprovantes direto da fila.
+  compra_id            String?   @db.Uuid
   // ofensivo | sementes_ilegais | assedio | spam | golpe | outro
   motivo               String    @db.VarChar(40)
   detalhe              String?   @db.Text
@@ -1829,8 +1864,10 @@ model Denuncia {
   planta      PlantaOuSemente? @relation("DenunciaPlantaAlvo", fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
   denunciante Usuario          @relation("DenunciaReporter", fields: [denunciante_id], references: [id], onDelete: Cascade)
   reviewer    Usuario?         @relation("DenunciaReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  compra      Compra?          @relation("DenunciaCompra", fields: [compra_id], references: [id], onDelete: SetNull)
 
   @@index([status, created_at])
+  @@index([compra_id])
   @@index([produto_id])
   @@index([usuario_id])
   @@index([atividade_id])
@@ -2054,6 +2091,9 @@ model Compra {
   repasses  Repasse[]
   endereco  Endereco?            @relation(fields: [endereco_id], references: [id], onDelete: SetNull)
   eventos   CompraStatusEvento[]
+  denuncias Denuncia[]                @relation("DenunciaCompra")
+  bloqueios CompraBloqueioComprador[]
+  reembolso_comprovantes CompraReembolsoComprovante[]
 
   @@index([usuario_comprador_id])
   @@index([usuario_vendedor_id])
@@ -2176,6 +2216,28 @@ model PagamentoPix {
 // construção; anexos posteriores entram datados. `comprovante_imagem_id` em
 // PagamentoPix segue apontando para o MAIS RECENTE (flag barata das listas).
 // `imagem_id` é FK no banco (SET NULL) sem relação Prisma — padrão repasse.*.
+// Histórico APPEND-ONLY dos comprovantes do REEMBOLSO (Pix devolvido por
+// fora): cada anexo do vendedor é uma linha nova, nunca sobrescreve — se o
+// primeiro saiu errado (arquivo trocado, ilegível), o certo entra ao lado e os
+// dois lados veem a história inteira. `compra.reembolso_comprovante_imagem_id`
+// segue apontando para o MAIS RECENTE (ponteiro barato das listas e da
+// varredura de encerramento). `imagem_id` é FK no banco sem relação Prisma.
+model CompraReembolsoComprovante {
+  id         String    @id @default(uuid()) @db.Uuid
+  compra_id  String    @db.Uuid
+  imagem_id  String?   @db.Uuid
+  enviado_em DateTime  @default(now()) @db.Timestamp(3)
+  // Quem anexou (vendedor ou membro do grupo vendedor). FK sem relação Prisma.
+  enviado_por String?  @db.Uuid
+  // E2E do Pix da devolução informado junto (opcional).
+  e2e_id     String?   @db.VarChar(32)
+
+  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+
+  @@index([compra_id, enviado_em(sort: Desc)])
+  @@map("compra_reembolso_comprovante")
+}
+
 model PagamentoPixComprovante {
   id               String    @id @default(uuid()) @db.Uuid
   pagamento_pix_id String    @db.Uuid
@@ -3098,6 +3160,33 @@ model UsuarioBlock {
   @@index([blocker_id])
   @@index([blocked_id])
   @@map("usuario_block")
+}
+
+/// D56 — o vendedor (pessoa) ou o grupo vendedor não aceita mais pedidos de
+/// um comprador. Nasce do "Comprovante não confere" + "bloquear": cancela os
+/// pedidos pendentes do par, abre denúncia de golpe e passa a esconder os
+/// anúncios, barrar o carrinho e o checkout. Escopo = a relação dos dois.
+/// Exatamente um lado vendedor; revogado_em preenchido = histórico.
+model CompraBloqueioComprador {
+  id                  String    @id @default(uuid()) @db.Uuid
+  comprador_id        String    @db.Uuid
+  usuario_vendedor_id String?   @db.Uuid
+  grupo_vendedor_id   String?   @db.Uuid
+  criado_por          String    @db.Uuid
+  compra_id           String?   @db.Uuid
+  motivo              String?   @db.Text
+  created_at          DateTime  @default(now()) @db.Timestamp(3)
+  revogado_em         DateTime? @db.Timestamp(3)
+  revogado_por        String?   @db.Uuid
+
+  comprador Usuario  @relation("CompraBloqueioComprador", fields: [comprador_id], references: [id], onDelete: Cascade)
+  vendedor  Usuario? @relation("CompraBloqueioVendedor", fields: [usuario_vendedor_id], references: [id], onDelete: Cascade)
+  compra    Compra?  @relation(fields: [compra_id], references: [id], onDelete: SetNull)
+
+  @@index([comprador_id])
+  @@index([usuario_vendedor_id])
+  @@index([grupo_vendedor_id])
+  @@map("compra_bloqueio_comprador")
 }
 
 model UsuarioImagem {

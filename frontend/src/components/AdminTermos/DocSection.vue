@@ -16,19 +16,41 @@
           Mínimo {{ DOC_MIN_CHARS }} caracteres ({{ newText.trim().length }}).
         </span>
       </p>
-      <n-space justify="end" style="margin-top: 12px;">
-        <n-button @click="newText = ''" :disabled="!newText.trim() || publishing">
-          Limpar
+      <!-- Campos entre colchetes que a responsável precisa preencher (nome,
+           e-mail, foro). Publicar com eles no texto seria publicar um modelo. -->
+      <n-alert v-if="pendentes.length" type="warning" :show-icon="false" style="margin-top: 8px;" data-test="doc-placeholders">
+        Preencha antes de publicar: {{ pendentes.join(', ') }}
+      </n-alert>
+      <n-space justify="space-between" style="margin-top: 12px; flex-wrap: wrap;">
+        <n-button
+          v-if="draftText"
+          type="info"
+          ghost
+          :disabled="publishing"
+          data-test="carregar-redigido"
+          @click="carregarRedigido"
+        >
+          Carregar texto redigido ({{ draftDate }})
         </n-button>
-        <n-popconfirm @positive-click="handlePublish">
-          <template #trigger>
-            <n-button type="primary" :loading="publishing" :disabled="!newText.trim() || newText.trim().length < DOC_MIN_CHARS">
-              Publicar
-            </n-button>
-          </template>
-          Tem certeza? A versão atual será revogada com 30 dias de tolerância e a nova
-          versão exigirá novo aceite de todos os usuários.
-        </n-popconfirm>
+        <span v-else />
+        <n-space>
+          <n-button @click="newText = ''" :disabled="!newText.trim() || publishing">
+            Limpar
+          </n-button>
+          <n-popconfirm @positive-click="handlePublish">
+            <template #trigger>
+              <n-button
+                type="primary"
+                :loading="publishing"
+                :disabled="!newText.trim() || newText.trim().length < DOC_MIN_CHARS || pendentes.length > 0"
+              >
+                Publicar
+              </n-button>
+            </template>
+            Tem certeza? A versão atual será revogada com 30 dias de tolerância e a nova
+            versão exigirá novo aceite de todos os usuários.
+          </n-popconfirm>
+        </n-space>
       </n-space>
     </n-card>
 
@@ -101,9 +123,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../../utils/api'
+import { placeholdersPendentes } from '../../legal'
 
 interface UserRef {
   id: string
@@ -126,6 +149,9 @@ const props = defineProps<{
   docLabel: string
   publishEndpoint: string
   historyEndpoint: string
+  /** Texto redigido (frontend/src/legal/*.txt) que o botão carrega no editor. */
+  draftText?: string
+  draftDate?: string
 }>()
 
 const message = useMessage()
@@ -139,6 +165,14 @@ const DOC_MIN_CHARS = 200
 const newText = ref('')
 const publishing = ref(false)
 const publishError = ref<string | null>(null)
+const pendentes = computed(() => placeholdersPendentes(newText.value))
+
+function carregarRedigido() {
+  if (!props.draftText) return
+  newText.value = props.draftText
+  publishError.value = null
+  message.info(`Texto carregado. Preencha os campos entre colchetes e publique.`)
+}
 
 async function fetchHistory() {
   loading.value = true
@@ -162,6 +196,10 @@ async function handlePublish() {
   if (!newText.value.trim()) return
   if (newText.value.trim().length < DOC_MIN_CHARS) {
     publishError.value = `Texto muito curto (mínimo ${DOC_MIN_CHARS} caracteres)`
+    return
+  }
+  if (pendentes.value.length) {
+    publishError.value = `Preencha antes de publicar: ${pendentes.value.join(', ')}`
     return
   }
   publishing.value = true

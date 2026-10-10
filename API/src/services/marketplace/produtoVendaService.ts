@@ -20,6 +20,7 @@ import { NotificacaoService } from './notificacaoService';
 import { FiscalService } from '../fiscal/fiscalService';
 import { AssinaturaService } from './assinaturaService';
 import { GrupoRepasseService } from './grupoRepasseService';
+import { CompraBloqueioService } from './compraBloqueioService';
 
 // One variant offered for a listing — granularity + unit + price + initial
 // stock. The seller defines N of these when creating the listing; each becomes
@@ -1079,6 +1080,8 @@ export class ProdutoVendaService {
 
         // Vendedor suspenso pela moderação: os anúncios dele saem da vitrine.
         const suspensos = await UsuarioSuspensaoService.bannedSellerIds();
+        // D56: vendedor/grupo que bloqueou ESTE visitante também some para ele.
+        const bloqueadores = args.forUserId ? await CompraBloqueioService.bloqueadoresDe(args.forUserId) : { vendedores: [], grupos: [] };
         const rowsAll = await prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
@@ -1096,6 +1099,8 @@ export class ProdutoVendaService {
                 AND: [
                     { OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }] },
                     ...(suspensos.length ? [{ OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] }] : []),
+                    ...(bloqueadores.vendedores.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: bloqueadores.vendedores } }] }] : []),
+                    ...(bloqueadores.grupos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: bloqueadores.grupos } }] }] : []),
                 ],
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
                 ...(grupoId ? { grupo_vendedor_id: grupoId } : {}),

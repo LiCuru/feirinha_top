@@ -5,7 +5,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import Privacidade from '../../views/Privacidade.vue'
 
 // Página pública: lê /terms/politica e /terms/termos sem login; sem versão
-// publicada mostra o aviso em vez de quebrar.
+// publicada mostra o texto redigido (src/legal) com aviso, em vez de quebrar.
 
 const router = createRouter({
     history: createMemoryHistory(),
@@ -37,11 +37,21 @@ describe('Privacidade (pública)', () => {
         expect(w.text()).toContain('Política de Privacidade')
     })
 
-    it('sem versão publicada mostra o aviso', async () => {
+    it('sem versão publicada mostra o texto redigido com aviso de "em revisão"', async () => {
         mockFetch(null, null)
         const w = mount(Privacidade, { global: { plugins: [naive, router] } })
         await flushPromises()
-        expect(w.find('[data-test="politica-vazia"]').exists()).toBe(true)
+        expect(w.find('[data-test="politica-rascunho"]').exists()).toBe(true)
         expect(w.find('[data-test="politica-texto"]').exists()).toBe(false)
+        expect(w.text()).toContain('Texto em revisão')
+        expect(w.text()).toContain('POLÍTICA DE PRIVACIDADE — FEIRINHA TOP')
+    })
+
+    it('a versão publicada tem prioridade sobre o texto redigido', async () => {
+        mockFetch({ id: 'p1', text: 'POLÍTICA X', created_at: '2026-09-01T12:00:00.000Z' }, null)
+        const w = mount(Privacidade, { global: { plugins: [naive, router] } })
+        await flushPromises()
+        expect(w.find('[data-test="politica-rascunho"]').exists()).toBe(false)
+        expect(w.find('[data-test="politica-texto"]').text()).toBe('POLÍTICA X')
     })
 })

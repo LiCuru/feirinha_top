@@ -6,7 +6,8 @@
     (quem esqueceu de anexar na hora). O upload acontece no ato da escolha e
     já fica preso ao pedido (POST /auth/compras/:id/frete-comprovante/arquivo,
     bucket privado); confirmar a entrega depois não precisa levar id nenhum.
-    Um por pedido — escolher outro substitui. No Correios a baixa EXIGE o
+    Um por pedido no frete — escolher outro substitui; no reembolso cada envio
+    é uma linha nova do histórico (o anterior fica visível). No Correios a baixa EXIGE o
     recibo (o servidor recusa sem), por isso os confirms seguram o botão de
     confirmar até ele estar no pedido — desta sessão ou de antes (`jaAnexado`).
     Com `tipo="reembolso"` o mesmo botão anexa o COMPROVANTE DO REEMBOLSO
@@ -54,7 +55,7 @@ import { useMessage } from 'naive-ui'
 import { enviarComprovanteFreteArquivo, enviarComprovanteReembolsoArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 
-export interface FreteComprovante { imagem_url: string; enviado_em: string; is_pdf: boolean; e2e_id?: string | null }
+export interface FreteComprovante { imagem_url: string; enviado_em: string; is_pdf: boolean; e2e_id?: string | null; por?: { id: string; nome?: string | null; username_slug?: string | null } | null }
 
 const props = withDefaults(defineProps<{
   compraId: string
@@ -80,7 +81,8 @@ const anexado = ref<string | null>(null)
 const inputId = computed(() => `${props.tipo}-comprovante-${props.compraId}`)
 const nomeDoc = computed(() => props.tipo === 'reembolso' ? 'comprovante do reembolso' : 'comprovante dos Correios')
 const rotulo = computed(() => props.rotulo ?? `Anexar ${nomeDoc.value}`)
-const rotuloTrocar = computed(() => `Trocar o ${nomeDoc.value}`)
+// Reembolso é histórico (o anterior fica): "enviar outro", não "trocar".
+const rotuloTrocar = computed(() => props.tipo === 'reembolso' ? `Enviar outro ${nomeDoc.value}` : `Trocar o ${nomeDoc.value}`)
 
 async function onPick(e: Event) {
   const input = e.target as HTMLInputElement

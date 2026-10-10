@@ -25,6 +25,43 @@ export async function getSecurityAlerts(req: Request, res: Response) {
 }
 
 /**
+ * Histórico dos alertas (auditoria). Período em ms (desde/ate), como o filtro
+ * de Minhas finanças manda; sem período, tudo.
+ */
+export async function getSecurityAlertHistorico(req: Request, res: Response) {
+  try {
+    const ms = (v: unknown): Date | null => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? new Date(n) : null;
+    };
+    const limitRaw = Number(req.query.limit);
+    const itens = await SecurityAlertService.listarHistorico({
+      desde: ms(req.query.desde),
+      ate: ms(req.query.ate),
+      tipo: typeof req.query.tipo === 'string' && req.query.tipo ? req.query.tipo : null,
+      severidade: typeof req.query.severidade === 'string' && req.query.severidade ? req.query.severidade : null,
+      limit: Number.isFinite(limitRaw) ? limitRaw : 500,
+    });
+    res.json({ success: true, data: { itens } });
+  } catch (error: any) {
+    console.error('[SecurityAlerts] Error fetching history:', error);
+    res.status(500).json({ success: false, message: 'Erro ao buscar histórico de alertas' });
+  }
+}
+
+/** Linhas da tabela de origem ligadas a um episódio do histórico. */
+export async function getSecurityAlertOcorrencias(req: Request, res: Response) {
+  try {
+    const data = await SecurityAlertService.ocorrenciasDoEpisodio(req.params.id);
+    if (!data) { res.status(404).json({ success: false, message: 'Episódio não encontrado' }); return; }
+    res.json({ success: true, data });
+  } catch (error: any) {
+    console.error('[SecurityAlerts] Error fetching occurrences:', error);
+    res.status(500).json({ success: false, message: 'Erro ao buscar ocorrências do alerta' });
+  }
+}
+
+/**
  * Get alert statistics
  */
 export async function getAlertStatistics(req: Request, res: Response) {

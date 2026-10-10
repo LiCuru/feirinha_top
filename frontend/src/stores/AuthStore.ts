@@ -696,63 +696,17 @@ export const useAuthStore = defineStore('auth', () => {
     } catch { /* non-fatal */ }
   };
 
-  const signTermos = async (termosId: string): Promise<{ ok: boolean; error?: string }> => {
+  /**
+   * Um clique aceita Termos de Uso e Política de Privacidade. Manda só os ids
+   * pendentes (ou os dois); no servidor cada documento vira a sua própria
+   * linha de aceite, com IP, navegador e hash do texto.
+   */
+  const aceitarDocumentos = async (ids: { termosId?: string | null; politicaId?: string | null }): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const res = await api.post('/terms/sign-termos', { termosId });
+      const res = await api.post('/terms/sign', ids);
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao assinar Termos de Uso' };
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao aceitar os documentos' };
       await refreshConsentStatus();
-      return { ok: true };
-    } catch { return { ok: false, error: 'Erro de conexão' }; }
-  };
-
-  const signPolitica = async (politicaId: string): Promise<{ ok: boolean; error?: string }> => {
-    try {
-      const res = await api.post('/terms/sign-politica', { politicaId });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao assinar Política de Privacidade' };
-      await refreshConsentStatus();
-      return { ok: true };
-    } catch { return { ok: false, error: 'Erro de conexão' }; }
-  };
-
-  const revokeTermos = async (termosId: string): Promise<{ ok: boolean; error?: string }> => {
-    try {
-      const res = await api.post('/terms/revoke-termos', { termosId });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao revogar Termos de Uso' };
-      // Server revoked all sessions — clear local state
-      sessionToken.value = null;
-      user.value = null;
-      isAdmin.value = false;
-      hasLegalAccess.value = false;
-      hasPlantaAdminAccess.value = false;
-      hasModerationAccess.value = false;
-      hasRevisorBotanicoAccess.value = false;
-      hasFinanceiroAccess.value = false;
-      consentStatus.value = null;
-      localStorage.removeItem('sessionToken');
-      resetUser();
-      return { ok: true };
-    } catch { return { ok: false, error: 'Erro de conexão' }; }
-  };
-
-  const revokePolitica = async (politicaId: string): Promise<{ ok: boolean; error?: string }> => {
-    try {
-      const res = await api.post('/terms/revoke-politica', { politicaId });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao revogar Política de Privacidade' };
-      sessionToken.value = null;
-      user.value = null;
-      isAdmin.value = false;
-      hasLegalAccess.value = false;
-      hasPlantaAdminAccess.value = false;
-      hasModerationAccess.value = false;
-      hasRevisorBotanicoAccess.value = false;
-      hasFinanceiroAccess.value = false;
-      consentStatus.value = null;
-      localStorage.removeItem('sessionToken');
-      resetUser();
       return { ok: true };
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
@@ -803,9 +757,6 @@ export const useAuthStore = defineStore('auth', () => {
     apiBase,
     consentStatus: readonly(consentStatus),
     refreshConsentStatus,
-    signTermos,
-    signPolitica,
-    revokeTermos,
-    revokePolitica,
+    aceitarDocumentos,
   };
 });

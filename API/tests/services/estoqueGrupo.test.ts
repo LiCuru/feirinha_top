@@ -255,6 +255,37 @@ describe('estoque de anúncio do grupo — quando vende', () => {
         expect(hist.some((e) => e.tipo === 'estoque_adicionado')).toBe(false);
     });
 
+    it('5b. histórico lido pelo COMPRADOR numa venda de grupo atribui as ações ao grupo, nunca ao membro; o lado vendedor vê a pessoa', async () => {
+        const { tipoId } = await anuncioDoGrupo(5);
+        const c = await comprar(comprador, tipoId, 1);
+        // Gestora (não é a autora do anúncio) cancela: ação do lado vendedor.
+        await CompraService.cancelar(c.id, gerente.id, 'sem_estoque', null);
+
+        const visaoComprador: any = await CompraService.getById(c.id, comprador.id);
+        const cancel = visaoComprador.eventos.find((e: any) => e.acao === 'cancelar');
+        expect(cancel.por.id).toBe(grupoId);
+        expect(cancel.por.grupo).toBe(true);
+        expect(visaoComprador.workflow.cancelado.por.id).toBe(grupoId);
+        // O produtor não vai; o vendedor que o comprador conhece é o grupo.
+        expect(visaoComprador.vendedor).toBeNull();
+        expect(visaoComprador.grupo_vendedor.id).toBe(grupoId);
+        // A própria ação do comprador (criar) continua em nome dele.
+        expect(visaoComprador.workflow.criado.por.id).toBe(comprador.id);
+        // Lista de Minhas compras: mesma máscara.
+        const lista: any[] = await CompraService.listMine(comprador.id);
+        const naLista = lista.find((x) => x.id === c.id);
+        expect(naLista.eventos.find((e: any) => e.acao === 'cancelar').por.id).toBe(grupoId);
+        expect(naLista.vendedor).toBeNull();
+        // Em nenhum lugar do JSON do comprador aparece o id da gestora.
+        expect(JSON.stringify(visaoComprador)).not.toContain(gerente.id);
+        expect(JSON.stringify(naLista)).not.toContain(gerente.id);
+
+        // Lado vendedor: a parte vendedora vê quem fez.
+        const visaoVendedor: any = await CompraService.getById(c.id, criador.id);
+        expect(visaoVendedor.eventos.find((e: any) => e.acao === 'cancelar').por.id).toBe(gerente.id);
+        expect(visaoVendedor.vendedor.id).toBe(criador.id);
+    });
+
     it('6. repasse atrasado: grupo sai da vitrine, checkout recusa sem expor valores, aprovar e anunciar travam; ajuste de estoque segue', async () => {
         const { id, tipoId } = await anuncioDoGrupo(5);
         const pendente = await comprar(comprador, tipoId, 1);

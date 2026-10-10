@@ -14,6 +14,13 @@ o split Efí fica como opção atrás de env, não como dependência.
    estático** (QR + copia e cola, padrão Bacen) apontando direto para a chave
    Pix de quem vende: a do **grupo** numa venda grupo-branded, senão a do
    **produtor**. A chave também aparece em texto no modal, com botão de copiar.
+   **O pedido ainda é carrinho (D55):** as linhas ficam no carrinho e o
+   pedido não aparece em Compras feitas enquanto não houver comprovante.
+   Fechar o modal e tocar de novo em "Finalizar com PIX" devolve o MESMO Pix
+   (mesma reserva); se as linhas mudaram (quantidade, item a mais/a menos,
+   endereço ou frete), a reserva antiga é cancelada sem aviso e nasce outra.
+   O estoque fica reservado desde o primeiro Pix — e o "disponível" que o
+   próprio comprador vê no carrinho inclui o que está reservado para ele.
 2. **Pagamento** — o comprador paga pelo app do banco dele. O valor cai
    direto na conta do vendedor; a plataforma nunca toca no dinheiro.
 3. **Comprovante** — o comprador anexa o comprovante (imagem ou PDF) ao
@@ -22,6 +29,11 @@ o split Efí fica como opção atrás de env, não como dependência.
    por proxy autenticado a comprador/vendedor (ver
    `COMPROVANTES_PRIVADOS.md`). O WhatsApp segue como canal paralelo: com um
    número **público** cadastrado, o botão abre a conversa com o texto pronto.
+   Com o comprovante anexado as linhas saem do carrinho e o pedido passa a
+   aparecer em Compras feitas; a baixa do vendedor também tira do carrinho
+   (comprovante que veio só pelo WhatsApp). Para o vendedor nada muda: em
+   Vendas feitas o pedido aparece desde o primeiro Pix, "aguardando
+   pagamento", e ele pode dar a baixa pelo extrato.
 4. **Baixa** — em **Vendas feitas**, pedidos "aguardando pagamento" mostram o
    botão **Confirmar pagamento recebido**. O vendedor confere comprovante ×
    extrato e confirma (com modal de confirmação). A baixa percorre o MESMO
@@ -36,6 +48,19 @@ o split Efí fica como opção atrás de env, não como dependência.
    Sem comprovante novo em 48h (`MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`) o
    pedido é cancelado pelo sistema e o estoque volta. A baixa feita por engano
    se desfaz (`reverter`). Detalhes em `COMPROVANTE_PIX_RECUSA.md`.
+6. **Freios contra comprovante falso (D56)** — o reenvio não zera mais o
+   relógio para sempre: a **terceira recusa** no mesmo pedido cancela e libera
+   o estoque (`MARKETPLACE_MAX_RECUSAS_COMPROVANTE`, 3). O teto de pedidos
+   pendentes (`MARKETPLACE_MAX_PEDIDOS_PENDENTES`, 10) conta também os COM
+   comprovante. Recusa por **2+ vendedores distintos em 30 dias**
+   (`MARKETPLACE_QUARENTENA_VENDEDORES_DISTINTOS`, `_JANELA_DIAS`) põe a conta
+   em **quarentena de compra**: não fecha pedido novo, pedidos presos cancelados,
+   alerta no painel de segurança; a moderação libera ou suspende (e a suspensão
+   agora cancela os pedidos pendentes). Na recusa, o vendedor pode **denunciar**
+   (a denúncia leva o pedido; a moderação abre os comprovantes, com registro) e
+   **bloquear o comprador** (cancela só os pedidos pendentes do par, devolve o
+   estoque, esconde os anúncios e barra carrinho/checkout; reversível em
+   Perfil/Grupo → Compradores bloqueados).
 
 ## Segurança do fluxo
 

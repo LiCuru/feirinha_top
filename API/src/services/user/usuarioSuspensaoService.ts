@@ -32,6 +32,16 @@ export class UsuarioSuspensaoService {
             adminId: moderadorId, action: 'suspender_usuario', targetType: 'usuario', targetId: alvoId,
             reason: trimmed, ipAddress: ip ?? null,
         });
+        // D56: suspender também solta o estoque — os pedidos `pending` da conta
+        // são cancelados (unidades voltam). Antes a suspensão bloqueava o login
+        // e deixava as reservas de pé, então o dano continuava depois do
+        // banimento. Require tardio: compraService importa denuncia → aqui.
+        try {
+            const { CompraService } = require('../marketplace/compraService') as typeof import('../marketplace/compraService');
+            await CompraService.cancelarPendentesDoComprador(alvoId, 'Conta suspensa pela moderação.', 'sistema', { atorId: moderadorId });
+        } catch (e) {
+            console.error(`[UsuarioSuspensaoService] falha ao cancelar pedidos pendentes de ${alvoId}`, e);
+        }
         // A pessoa não consegue mais entrar; a notificação fica guardada para
         // quando (se) for reativada, e o e-mail — se houver — segue por fora.
         await NotificacaoService.emit({

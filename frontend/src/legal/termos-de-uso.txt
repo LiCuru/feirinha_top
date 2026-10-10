@@ -282,10 +282,20 @@ algo não estiver claro, fale com a gente antes de aceitar (contato no item 17).
       consumidora ou como titular de dados.
 
 15. ENCERRAMENTO
-15.1. Você pode parar de usar e APAGAR SUA CONTA quando quiser, pela tela de
-      perfil ("Apagar minha conta"). A Política de Privacidade (item 5)
-      explica o que é apagado e o que permanece.
-15.2. Podemos suspender ou encerrar o acesso de quem descumprir estes termos ou
+15.1. Você pode parar de usar e pedir o APAGAMENTO DA SUA CONTA quando quiser,
+      pela tela de perfil ("Apagar minha conta").
+15.2. O pedido tem uma CARÊNCIA DE 30 DIAS, para você poder voltar atrás. Na
+      hora do pedido, você é desconectada de todos os aparelhos, seus anúncios
+      saem da vitrine e a conta não pode ser usada. Se, dentro dos 30 dias,
+      você entrar de novo e escolher "Manter minha conta", tudo volta como
+      estava. Passado o prazo, o apagamento acontece e não pode ser desfeito.
+      A Política de Privacidade (item 5) explica o que é apagado, o que
+      permanece por obrigação legal e como recuperar o histórico numa conta
+      nova (só com documento de identidade aprovado pela moderação).
+15.3. Pedidos em andamento não são cancelados pelo pedido de apagamento: eles
+      seguem o fluxo normal até o fim, e os registros deles permanecem pelos
+      prazos da Política de Privacidade.
+15.4. Podemos suspender ou encerrar o acesso de quem descumprir estes termos ou
       colocar em risco outras pessoas ou o sistema (ver item 4.4).
 
 16. MUDANÇAS NOS TERMOS

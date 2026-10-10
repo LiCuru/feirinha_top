@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.exportMyData = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.googleLogin = exports.login = exports.resendVerification = exports.register = void 0;
+exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.exportMyData = exports.cancelMyAccountDeletion = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.googleLogin = exports.login = exports.resendVerification = exports.register = void 0;
 const userProfileService_1 = require("../services/user/userProfileService");
 const userService_1 = require("../services/user/userService");
 const googleAuthService_1 = require("../services/auth/googleAuthService");
@@ -52,6 +52,7 @@ const prismaClient_1 = require("../prismaClient");
 const twoFactorService_1 = require("../services/auth/twoFactorService");
 const activityLogService_1 = require("../services/security/activityLogService");
 const termsService_1 = require("../services/user/termsService");
+const contaExclusaoService_1 = require("../services/user/contaExclusaoService");
 const getClientIP_1 = require("../utils/getClientIP");
 const twoFactorHistoryService_1 = require("../services/auth/twoFactorHistoryService");
 const twoFactorPendingService_1 = require("../services/auth/twoFactorPendingService");
@@ -353,6 +354,7 @@ async function responderLogin(req, res, result, email, deviceInfo) {
             timestamp: new Date(),
         }).catch(() => { });
         const consentStatus = await termsService_1.TermsService.getUserConsentStatus(String(result.user.id));
+        const exclusaoPendente = await contaExclusaoService_1.ContaExclusaoService.status(String(result.user.id));
         res.status(200).json({
             message: 'Login realizado com sucesso',
             requiresTwoFactor: false,
@@ -367,6 +369,7 @@ async function responderLogin(req, res, result, email, deviceInfo) {
             hasRevisorBotanicoAccess,
             hasFinanceiroAccess,
             consentStatus,
+            exclusaoPendente,
         });
     }
     else {
@@ -494,7 +497,8 @@ const getCurrentUser = async (req, res) => {
         const consentStatus = await termsService_1.TermsService.getUserConsentStatus(req.user.id);
         // Avatar atual (foto "on display") — o seletor de lente mostra a pessoa, não só a inicial.
         const avatarUrl = await userProfileService_1.UserProfileService.getCurrentAvatarUrl(String(req.user.id)).catch(() => null);
-        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus });
+        const exclusaoPendente = req.user.exclusao_solicitada_em ? contaExclusaoService_1.ContaExclusaoService.descreverPedido(req.user.exclusao_solicitada_em) : null;
+        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus, exclusaoPendente });
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);
@@ -678,11 +682,11 @@ const resetPassword = async (req, res) => {
 };
 exports.resetPassword = resetPassword;
 /**
- * Apaga a conta do próprio titular (LGPD, direito à eliminação).
  * DELETE /auth/me — exige autenticação.
- * Anonimiza a conta e apaga os dados pessoais diretos, contatos, credenciais e
- * documentos; retém logs de segurança sob legítimo interesse. Ver
- * UserService.deleteUser e docs/TERMOS_E_PRIVACIDADE.md.
+ * Registra o PEDIDO de exclusão (carência de 30 dias, D57): encerra as sessões,
+ * tira os anúncios da vitrine e avisa por e-mail. O apagamento de verdade
+ * (UserService.deleteUser, que retém dados fiscais por 6 anos e logs por
+ * 2 anos) acontece na varredura diária do ContaExclusaoService.
  */
 const deleteMyAccount = async (req, res) => {
     try {
@@ -690,12 +694,13 @@ const deleteMyAccount = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
-        const usuario = await userService_1.UserService.deleteUser(String(req.user.id));
-        // Invalidate all user sessions after account deletion
-        await sessionServiceSecure_1.SecureSessionService.deleteAllUserSessions(String(req.user.id));
+        const pedido = await contaExclusaoService_1.ContaExclusaoService.solicitar(String(req.user.id), (0, getClientIP_1.getClientIP)(req) ?? null);
+        const base = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/+$/, '');
+        (0, emailService_1.sendExclusaoAgendadaEmail)(req.user.email, { executaEm: pedido.executa_em, loginUrl: `${base}/login` })
+            .catch(() => { });
         res.status(200).json({
-            message: 'Sua conta e seus dados pessoais foram apagados',
-            usuario
+            message: `Sua conta será apagada em ${pedido.executa_em.toLocaleDateString('pt-BR')}. Para desistir, entre de novo até lá.`,
+            exclusao: pedido,
         });
     }
     catch (error) {
@@ -703,6 +708,21 @@ const deleteMyAccount = async (req, res) => {
     }
 };
 exports.deleteMyAccount = deleteMyAccount;
+/** POST /auth/me/exclusao/cancelar — desfaz o pedido dentro da carência. */
+const cancelMyAccountDeletion = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        await contaExclusaoService_1.ContaExclusaoService.cancelar(String(req.user.id), (0, getClientIP_1.getClientIP)(req) ?? null);
+        res.status(200).json({ message: 'Pedido de exclusão cancelado. Sua conta continua.' });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.cancelMyAccountDeletion = cancelMyAccountDeletion;
 /**
  * Cópia dos dados pessoais do titular (LGPD art. 18 — acesso e portabilidade).
  * GET /auth/me/dados — exige autenticação. Devolve um JSON como download

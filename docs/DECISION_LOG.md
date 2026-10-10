@@ -840,3 +840,50 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   aviso. Testes: `pagamentoManual.test.ts` ("freios contra comprovante falso"),
   7 casos. SQL: `migracao_2026-10-07_d56_antifraude_comprovante.sql`.
   → PAGAMENTO_MANUAL.md §6, COMPROVANTE_PIX_RECUSA.md, D37, D55.
+
+- **D57 — Apagar a conta tem 30 dias de arrependimento; dados fiscais ficam
+  6 anos; logs de acesso, 2 anos (2026-10-10).** Decisão da operadora ao
+  revisar a Política. (1) **Carência**: `DELETE /auth/me` passa a registrar
+  o pedido (`usuario.exclusao_solicitada_em`), encerrar as sessões, tirar os
+  anúncios da vitrine (`bannedSellerIds` inclui quem pediu) e avisar por
+  e-mail com a data; o `sessionAuth` devolve `ACCOUNT_DELETION_PENDING` fora
+  das rotas de conta, e o app leva à tela `/conta-em-exclusao` ("Manter minha
+  conta" → `POST /auth/me/exclusao/cancelar`). A varredura diária
+  (`ContaExclusaoService`) chama `UserService.deleteUser` quando o pedido
+  completa 30 dias (`CONTA_EXCLUSAO_CARENCIA_DIAS`). Por quê: um toque errado
+  ou um dia ruim não pode custar o caderno de finanças de uma produtora; o
+  padrão de mercado é 14–30 dias. (2) **Fiscal, 6 anos**: `deleteUser` grava um
+  retrato final de cpf/cnpj/razão social/MEI/IE/perfil em
+  `cadastro_fiscal_historico` (motivo `exclusao_de_conta`) e ZERA as colunas
+  vivas — o CPF tem índice único (`uq_usuario_cpf`), e manter a coluna
+  impediria a pessoa de se cadastrar de novo por 6 anos. Os retratos nos
+  pedidos já ficavam. A mesma varredura apaga o histórico fiscal de contas
+  excluídas há mais de 6 anos. Por quê: CTN arts. 173/174
+  (cinco anos contados do exercício seguinte) e CDC art. 27 — a LGPD permite
+  guardar para cumprir obrigação legal (art. 16, I). (3) **Logs, 2 anos**:
+  `SECURITY_LOG_RETENTION_DAYS` e `ADMIN_AUDIT_RETENTION_DAYS` passam de
+  90/365 para 730. Por quê: fecha a pendência do Marco Civil (art. 15, seis
+  meses) com folga, sem esperar o CNPJ. Textos: Termos 15, Política 5.
+  (4) **Mesmo CPF, conta nova, sem herança automática**: o retrato fiscal
+  retido não se liga a uma conta nova só porque o CPF bate — quem sabe o CPF
+  de alguém não pode "virar" essa pessoa. A fila de identidades da moderação
+  mostra "conta apagada com o mesmo CPF/CNPJ" e, SÓ depois de aprovar o
+  documento, oferece "Vincular histórico" (`usuario.conta_anterior_id`,
+  único por conta apagada, auditado em `admin_action_log`). A conta nova
+  passa a ver o cadastro fiscal e os pedidos da antiga em Perfil → "Conta
+  anterior" e em "Baixar meus dados". Política 5.8.
+  (5) **Trilha própria** (`conta_exclusao_historico`, append-only, FORA da
+  poda de logs): pedido, cancelamento, execução, retrato fiscal retido (só
+  "tem CPF/CNPJ", nunca o número), vínculo (evento nas duas contas, com o
+  moderador e o IP) e purga. Botão "Histórico de exclusão e recuperação" na
+  fila de identidades abre a trilha. (6) **Conta suspensa não entra**: o
+  login por senha não conferia `banned` (só o validateSession derrubava a
+  sessão na chamada seguinte); agora `login` e `loginComProvedor` recusam
+  depois de conferir a senha (para não virar oráculo de existência) e
+  `suspender` encerra as sessões abertas na hora — uma conta invadida e
+  suspensa morre de vez.
+  Migrações: `banco_de_dados/migracao_2026-10-10_exclusao_de_conta_30_dias.sql`,
+  `migracao_2026-10-10_conta_anterior.sql`,
+  `migracao_2026-10-10_conta_exclusao_historico.sql`.
+  Testes: `contaExclusao.test.ts`, `userService.test.ts`.
+  → TERMOS_E_PRIVACIDADE.md, D54.

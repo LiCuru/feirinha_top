@@ -4,6 +4,7 @@ import { DeviceInfo } from '../services/security/deviceDetailService';
 import { getClientIP } from '../utils/getClientIP';
 import { TermsService } from '../services/user/termsService';
 import { PasswordService } from '../services/auth/passwordService';
+import { ContaExclusaoService } from '../services/user/contaExclusaoService';
 
 // Paths that bypass the consent check (so users can still log out, read/sign
 // docs, and admins can publish new versions even if their own consent lapsed).
@@ -18,7 +19,7 @@ import { PasswordService } from '../services/auth/passwordService';
 const PASSWORD_CHANGE_EXEMPT = new Set(['/auth/force-change-password', '/auth/logout', '/auth/logout-all', '/auth/me']);
 
 const CONSENT_EXEMPT_EXACT = new Set([
-    '/auth/logout', '/auth/logout-all', '/auth/me', '/auth/me/dados',
+    '/auth/logout', '/auth/logout-all', '/auth/me', '/auth/me/dados', '/auth/me/exclusao/cancelar',
     '/auth/profile', '/auth/change-password', '/auth/force-change-password',
     '/auth/trust-device', '/auth/security-info',
 ]);
@@ -38,6 +39,8 @@ declare global {
                 email_validado?: boolean;
                 banned?: boolean;
                 deleted_at?: Date | null;
+                /** Pedido de exclusão pendente (carência de 30 dias, D57). */
+                exclusao_solicitada_em?: Date | null;
                 role?: string;
             };
             sessionId?: string;
@@ -142,6 +145,19 @@ export const authenticateSession = async (req: Request, res: Response, next: Nex
                 });
                 return;
             }
+        }
+
+        // Conta com exclusão pedida (carência de 30 dias): a sessão só serve
+        // para ver a situação, cancelar o pedido, baixar os dados ou sair. O
+        // app leva a pessoa à tela de cancelar; a API garante que nada mais
+        // passa. Mesma lista de isenção do consentimento.
+        if (req.user?.exclusao_solicitada_em && !isConsentExempt(req.path)) {
+            res.status(403).json({
+                error: 'Exclusão da conta pendente',
+                code: 'ACCOUNT_DELETION_PENDING',
+                details: ContaExclusaoService.descreverPedido(req.user.exclusao_solicitada_em),
+            });
+            return;
         }
 
         // Block any authenticated action when the user has not signed a

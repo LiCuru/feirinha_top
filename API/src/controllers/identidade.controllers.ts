@@ -1,4 +1,7 @@
 import { Request, Response } from 'express';
+import { getClientIP } from '../utils/getClientIP';
+import { ContaAnteriorService } from '../services/user/contaAnteriorService';
+import { ContaExclusaoHistoricoService } from '../services/user/contaExclusaoHistoricoService';
 import { IdentidadeService } from '../services/user/identidadeService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { ImageService } from '../services/content/imageService';
@@ -61,6 +64,30 @@ export const aprovarIdentidade = async (req: Request, res: Response): Promise<vo
     try {
         const userId = requireAuth(req, res); if (!userId) return;
         res.json(await IdentidadeService.aprovar(req.params.id, userId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** Moderação liga a conta nova à conta apagada com o mesmo CPF/CNPJ (D57). */
+export const vincularContaAnterior = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await IdentidadeService.vincularContaAnterior(req.params.id, userId, getClientIP(req) ?? null));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** Moderação: trilha de exclusão/recuperação de uma conta (D57). */
+export const getHistoricoExclusaoUsuario = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await ContaExclusaoHistoricoService.listar(req.params.usuarioId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** A própria pessoa: o que foi recuperado da conta anterior (ou null). */
+export const getMinhaContaAnterior = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        res.json(await ContaAnteriorService.dadosRecuperados(userId));
     } catch (e) { handleServiceError(e, res); }
 };
 

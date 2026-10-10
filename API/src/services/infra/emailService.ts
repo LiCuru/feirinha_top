@@ -196,3 +196,23 @@ export async function sendTwoFactorRecoveryEmail(to: string, recoveryUrl: string
     `,
   );
 }
+
+/**
+ * Pedido de exclusão de conta registrado (carência de 30 dias, D57). Diz a
+ * data e que entrar de novo até lá permite cancelar. E-mail de conta: não
+ * tem descadastro.
+ */
+export async function sendExclusaoAgendadaEmail(to: string, info: { executaEm: Date; loginUrl: string }) {
+  const data = info.executaEm.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  await sendEmail(
+    to,
+    'Sua conta será apagada - Feirinha Top',
+    `
+      <p>Recebemos o seu pedido para apagar a conta.</p>
+      <p>Ela será apagada em <strong>${data}</strong>. Até lá, seus anúncios ficam fora da vitrine e a conta não pode ser usada.</p>
+      <p>Mudou de ideia? Entre de novo antes dessa data e escolha "Manter minha conta": <a href="${info.loginUrl}">${info.loginUrl}</a></p>
+      <p>Depois do apagamento, os dados fiscais ficam guardados por 6 anos e os registros de acesso por 2 anos, por obrigação legal, como explica a Política de Privacidade.</p>
+      <p>Equipe Feirinha Top</p>
+    `,
+  );
+}

@@ -61,6 +61,13 @@ model Usuario {
   deleted                      Boolean   @default(false)
   deleted_by                   String?   @db.Uuid
   deleted_at                   DateTime? @db.Timestamp(3)
+  // Pedido de exclusão pendente (carência de 30 dias, D57). NULL = nenhum.
+  exclusao_solicitada_em       DateTime? @db.Timestamp(3)
+  // Conta apagada cujo histórico foi recuperado para esta (D57). FK no banco
+  // sem relação Prisma (padrão nota_fiscal_imagem_id).
+  conta_anterior_id            String?   @db.Uuid
+  conta_anterior_vinculada_em  DateTime? @db.Timestamp(3)
+  conta_anterior_vinculada_por String?   @db.Uuid
   two_factor_secret            String?   @db.VarChar(64)
   two_factor_backup_codes      String?   @db.Text
   two_factor_used_backup_codes String?   @db.Text
@@ -3615,4 +3622,22 @@ model BotanicalDiscussao {
   removido_em   DateTime? @db.Timestamp(3)
 
   @@map("botanical_discussao")
+}
+
+/// Trilha append-only de exclusão/recuperação de conta (D57). FKs no banco,
+/// sem relação Prisma (padrão nota_fiscal_imagem_id). Fora da poda de logs.
+model ContaExclusaoHistorico {
+  id                   String   @id @default(uuid()) @db.Uuid
+  usuario_id           String   @db.Uuid
+  evento               String   @db.VarChar(40)
+  ator_id              String?  @db.Uuid
+  conta_relacionada_id String?  @db.Uuid
+  ip                   String?  @db.VarChar(45)
+  detalhe              String?  @db.Text
+  metadata             Json?
+  criado_em            DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([usuario_id, criado_em(sort: Desc)])
+  @@index([conta_relacionada_id])
+  @@map("conta_exclusao_historico")
 }

@@ -774,6 +774,30 @@
             </n-card>
         </div>
 
+        <!-- ── Histórico recuperado de uma conta apagada (D57) — só aparece se a
+             moderação vinculou, depois do documento de identidade. -->
+        <template v-if="contaAnterior">
+            <div class='container'>
+                <h2 class="subtitulo">Conta anterior</h2>
+            </div>
+            <div class='container'>
+                <n-card class="perfil-card" size="small" data-test="conta-anterior">
+                    <p style="margin: 0 0 8px 0; font-size: 13px; line-height: 1.6;">
+                        A moderação ligou esta conta à sua conta apagada em
+                        {{ fmtData(contaAnterior.apagada_em) }} (vínculo feito em {{ fmtData(contaAnterior.vinculada_em) }}).
+                        O que foi guardado por obrigação legal voltou a ser seu:
+                    </p>
+                    <ul style="margin: 0 0 8px 18px; font-size: 13px; line-height: 1.6;">
+                        <li>{{ contaAnterior.cadastro_fiscal_historico.length }} registro(s) de cadastro fiscal</li>
+                        <li>{{ contaAnterior.compras.length }} compra(s) e {{ contaAnterior.vendas.length }} venda(s)</li>
+                    </ul>
+                    <p style="margin: 0; font-size: 13px; line-height: 1.6;">
+                        O detalhe completo vem em "Baixar meus dados", logo abaixo.
+                    </p>
+                </n-card>
+            </div>
+        </template>
+
         <!-- ── Meus dados: cópia dos dados pessoais (LGPD art. 18) ── -->
         <div class='container'>
             <h2 class="subtitulo">Baixar meus dados</h2>
@@ -802,11 +826,14 @@
         <div class='container'>
             <n-card class="perfil-card" size="small">
                 <p style="margin: 0 0 12px 0; font-size: 13px; line-height: 1.6;">
-                    Apaga seus dados pessoais — nome, e-mail, contatos, endereços,
-                    documentos enviados, chave Pix e dados fiscais — e encerra a conta
-                    em todos os dispositivos. Registros de segurança são mantidos por
-                    tempo limitado, conforme a Política de Privacidade. Esta ação
-                    <strong>não pode ser desfeita</strong>.
+                    Pede o apagamento da sua conta. Na hora, você é desconectada de
+                    todos os aparelhos e seus anúncios saem da vitrine. O apagamento
+                    acontece <strong>30 dias depois</strong>: até lá, se mudar de ideia,
+                    basta entrar de novo e escolher "Manter minha conta". Depois do
+                    prazo, nome, e-mail, contatos, endereços, documentos enviados e
+                    chave Pix são apagados de vez. Dados fiscais ficam guardados por
+                    6 anos e registros de acesso por 2 anos, por obrigação legal,
+                    como explica a Política de Privacidade.
                 </p>
                 <n-space justify="center">
                     <n-button type="error" :loading="apagandoConta" @click="showApagarConta = true">
@@ -826,7 +853,8 @@
             style="max-width: 440px;"
         >
             <n-alert type="error" :show-icon="false" style="margin-bottom: 12px;">
-                Isto apaga seus dados pessoais e encerra sua conta. Não dá para desfazer.
+                Sua conta será desconectada agora e apagada em 30 dias. Para desistir
+                dentro desse prazo, entre de novo e escolha "Manter minha conta".
             </n-alert>
             <p style="margin: 0 0 8px 0; font-size: 13px;">
                 Para confirmar, digite <strong>APAGAR</strong> abaixo.
@@ -841,7 +869,7 @@
                         :disabled="confirmacaoApagar.trim().toUpperCase() !== 'APAGAR'"
                         @click="apagarMinhaConta"
                     >
-                        Apagar definitivamente
+                        Pedir o apagamento
                     </n-button>
                 </n-space>
             </template>
@@ -955,7 +983,8 @@ async function apagarMinhaConta() {
       message.error(body?.error ?? 'Não foi possível apagar a conta')
       return
     }
-    message.success('Sua conta e seus dados pessoais foram apagados')
+    const body = await r.json().catch(() => ({}))
+    message.success(body?.message ?? 'Pedido registrado. Sua conta será apagada em 30 dias.', { duration: 8000 })
     showApagarConta.value = false
     // A sessão já foi invalidada no servidor; limpa o estado local e vai ao login.
     await authStore.logout()
@@ -2078,6 +2107,17 @@ async function handleAceitarDocumentos() {
 }
 
 onMounted(loadTerms)
+
+// Conta anterior recuperada (D57): null para quase todo mundo.
+interface ContaAnterior { conta_anterior_id: string; apagada_em: string | null; vinculada_em: string | null; cadastro_fiscal_historico: unknown[]; compras: unknown[]; vendas: unknown[] }
+const contaAnterior = ref<ContaAnterior | null>(null)
+function fmtData(iso: string | null): string { return iso ? new Date(iso).toLocaleDateString('pt-BR') : '—' }
+onMounted(async () => {
+  try {
+    const r = await api.get('/auth/perfil/conta-anterior')
+    contaAnterior.value = r.ok ? await r.json() : null
+  } catch { contaAnterior.value = null }
+})
 // Estado do vendedor (Tier 0) para o switch de "Dados financeiros".
 onMounted(carregarTierVendedor)
 

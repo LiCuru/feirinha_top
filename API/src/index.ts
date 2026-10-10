@@ -25,7 +25,7 @@ import {
 } from './controllers/usuarios.controllers';
 
 // Import authentication controllers
-import { register, login, googleLogin, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
+import { register, login, googleLogin, logout, resendVerification, logoutAll, getCurrentUser, getUserProfile, verifyEmail, changePassword, forceChangePassword, requestPasswordReset, resetPassword, deleteMyAccount, cancelMyAccountDeletion, exportMyData, setup2FA, verifySetup2FA, verifyLogin2FA, requestEmailOtp, disable2FA, regenerateBackupCodes, get2FAStatus, trustDevice, getSecurityInfo, revokeSession, enableEmail2FA, disableEmail2FA } from './controllers/auth.controllers';
 import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, updateRecebimento, updateEntrega, setAvatar } from './controllers/userProfile.controllers';
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
@@ -281,6 +281,7 @@ import { comprovanteRecusadoService } from './services/marketplace/comprovanteRe
 import {
     enviarDocumentoIdentidade, getIdentidade, listIdentidades, aprovarIdentidade, rejeitarIdentidade,
     baixarIdentidadeArquivo, enviarDocumentoVendedor, baixarDocumentoVendedor,
+    vincularContaAnterior, getMinhaContaAnterior, getHistoricoExclusaoUsuario,
 } from './controllers/identidade.controllers';
 import { suspenderUsuario, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos, quarentenarUsuario, liberarQuarentenaUsuario, listUsuariosQuarentena } from './controllers/moderacaoUsuario.controllers';
 import { listBloqueiosComprador, desbloquearComprador } from './controllers/compraBloqueio.controllers';
@@ -288,6 +289,7 @@ import { bloqueioIdParams } from './middleware/validationPerfil';
 import { baixaLembreteService } from './services/marketplace/baixaLembreteService';
 import { repasseLembreteService } from './services/marketplace/repasseLembreteService';
 import { securityLogCleanupService } from './services/infra/securityLogCleanupService';
+import { contaExclusaoService } from './services/user/contaExclusaoService';
 import { securityAlertHistoricoService } from './services/infra/securityAlertHistoricoService';
 import { getVapidKey, subscribePush, unsubscribePush } from './controllers/push.controllers';
 import { exigirConfiguracaoSegura } from './utils/configGuard';
@@ -983,6 +985,10 @@ taskRouter.get   ('/auth/identidade',                          ...A,            
 taskRouter.get   ('/auth/moderacao/identidades',               ...A, requireGrant('moderacao', 'gerenciar'),               listIdentidades);
 taskRouter.post  ('/auth/moderacao/identidades/:id/aprovar',   ...A, requireGrant('moderacao', 'gerenciar'),               aprovarIdentidade);
 taskRouter.post  ('/auth/moderacao/identidades/:id/rejeitar',  ...A, requireGrant('moderacao', 'gerenciar'),               rejeitarIdentidade);
+// D57: recuperar o histórico de uma conta apagada com o mesmo CPF/CNPJ — só após identidade aprovada.
+taskRouter.post  ('/auth/moderacao/identidades/:id/vincular-conta-anterior', ...A, requireGrant('moderacao', 'gerenciar'), vincularContaAnterior);
+taskRouter.get   ('/auth/perfil/conta-anterior',                ...A,                                                       getMinhaContaAnterior);
+taskRouter.get   ('/auth/moderacao/usuarios/:usuarioId/historico-exclusao', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(usuarioIdParams), getHistoricoExclusaoUsuario);
 taskRouter.get   ('/auth/moderacao/identidades/:id/arquivo',   ...A,                                                       baixarIdentidadeArquivo);
 taskRouter.post  ('/auth/vendedor/autorizacao/documento',      ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarDocumentoVendedor);
 taskRouter.get   ('/auth/vendedor/autorizacao/:id/documentos/:docId/arquivo', ...A, requireGrant('moderacao', 'gerenciar'), baixarDocumentoVendedor);
@@ -1287,11 +1293,17 @@ taskRouter.post('/auth/force-change-password',
     validateBody(forceChangePasswordSchema),
     forceChangePassword
 );
+// Pedido de exclusão com carência de 30 dias (D57); cancelar dentro do prazo.
 taskRouter.delete('/auth/me',
     authenticateSession,
     detectThreats,
     deleteAccountLimiter,
     deleteMyAccount
+);
+taskRouter.post('/auth/me/exclusao/cancelar',
+    authenticateSession,
+    detectThreats,
+    cancelMyAccountDeletion
 );
 // Cópia dos dados pessoais (LGPD art. 18 — acesso/portabilidade). Mesma guarda
 // do apagamento: sessão + limite, porque a resposta concentra tudo que sabemos
@@ -1951,6 +1963,8 @@ if (process.env.NODE_ENV !== 'test') {
 
     // Retention/pruning for security log tables (daily).
     securityLogCleanupService.start();
+    // Exclusão de conta após a carência de 30 dias + purga fiscal de 6 anos (D57) — diário.
+    contaExclusaoService.start();
 
     // Recalcula os alertas de segurança periodicamente para alimentar o
     // histórico (auditoria) mesmo sem ninguém abrir o painel.

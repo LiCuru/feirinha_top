@@ -19,18 +19,43 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
-## 2026-10-10 — login do Google: do código pronto à porta aberta
-`em andamento` · nada commitado ainda; o código do botão e do `POST /auth/google`
-existe desde 05/09, o que faltava era o lado de fora (projeto no Google Cloud,
-tela de consentimento, ID do cliente nos dois `.env`)
+## 2026-10-10 — termos e política redigidos; apagar a conta ganha 30 dias, retenção e trilha (D57)
+`sem commit ainda` · migrações `exclusao_de_conta_30_dias`, `conta_anterior`,
+`conta_exclusao_historico` · novos `contaExclusaoService`,
+`contaAnteriorService`, `contaExclusaoHistoricoService`, `ContaEmExclusao.vue`
 
-- Dia de imprevisto, não de plano. Fica registrado mesmo assim: login do
-  Google parado é uma porta trancada na entrada, e destrancar a porta é
-  caminho, não desvio. Os termos de uso passaram a morar também em
-  `frontend/src/legal/` para a página pública que o Google exige.
-- O que ficou do dia vai aqui quando acabar. (Se o botão passou a entrar com
-  uma conta de teste, anote; se travou num passo do console do Google, anote
-  o passo — descobrir onde trava também é entrega.)
+- Começou como "o que falta para o botão do Google funcionar" (resposta:
+  só configuração — ID do cliente nos dois `.env.docker`, usuários de teste;
+  a política de privacidade só é exigida ao publicar o app) e virou o dia dos
+  **textos legais**: Termos de Uso e Política de Privacidade reescritos a
+  partir do código como está (Pix manual com recusa e quarentena, nota que
+  avisa e não trava, repasse com dia do grupo, PostHog mínimo, Turnstile),
+  morando em `frontend/src/legal/*.txt`. A página pública mostra o texto
+  "em revisão" enquanto nada está publicado; `/admin/termos` ganhou "Carregar
+  texto redigido" e trava o Publicar enquanto houver campo entre colchetes.
+- **D57 — apagar a conta tem 30 dias de arrependimento.** O pedido
+  desconecta, tira os anúncios da vitrine e avisa por e-mail; entrar de novo
+  leva à tela "Manter minha conta"; a varredura diária apaga ao fim da
+  carência. **Dados fiscais ficam 6 anos** (retrato final em
+  `cadastro_fiscal_historico`; a coluna viva do CPF é zerada para a pessoa
+  poder se cadastrar de novo), **logs de acesso e auditoria, 2 anos**.
+- **Mesmo CPF, conta nova, sem herança automática**: a moderação vê o aviso
+  na fila de identidades e só vincula o histórico depois de aprovar o
+  documento. **Trilha própria** de pedido/cancelamento/execução/retenção/
+  vínculo/purga, com ator e IP, fora da poda de logs, com botão "Histórico de
+  exclusão e recuperação" na moderação.
+- **Conta suspensa não entra**: o login por senha não conferia `banned` (só
+  a chamada seguinte derrubava a sessão); agora recusa, e suspender encerra
+  as sessões na hora.
+- Aceite dos termos em um clique (D54), sem "revogar", conferido com cache
+  no `sessionAuth`; `consentCheck.ts` (nunca montado) apagado.
+- Jornadas de QA ainda não percorridas, para os próximos dias: (1) vendedor
+  do zero; (2) checkout e pós-pedido no celular; (3) **conta apagada há mais
+  de 30 dias que quer os dados de volta antes de refazer a conta com o mesmo
+  CPF** — apagar, esperar/forçar a carência, criar a conta nova, cadastrar o
+  mesmo CPF, enviar a identidade, a moderação aprovar e vincular, conferir
+  "Conta anterior" no perfil e o bloco em "Baixar meus dados". Ramo curto da
+  mesma jornada: voltar dentro dos 30 dias e "Manter minha conta".
 
 ## 2026-10-08 — o operador ganha memória: histórico dos alertas e guia embutido
 `sem commit ainda` · migração `migracao_2026-10-08_security_alert_historico.sql`

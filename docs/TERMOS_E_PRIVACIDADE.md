@@ -1,5 +1,8 @@
 # Termos de Uso e Política de Privacidade — onde estão e como publicar
 
+> Revisado em 2026-10-10 (D57, mesmo dia): carência de 30 dias para apagar a
+> conta, dados fiscais por 6 anos, logs por 2 anos — Termos 15, Política 5.
+>
 > Revisado em 2026-10-10: os textos saíram deste arquivo e viraram a FONTE em
 > `frontend/src/legal/termos-de-uso.txt` e
 > `frontend/src/legal/politica-de-privacidade.txt` (versão de 10/10/2026, nome
@@ -50,7 +53,12 @@ republicado:
 | Devolução não perecível: 7 dias; auto-aceite em 3 dias; reembolso inclui frete | `devolucaoAutoAceiteService`, CDC art. 49 |
 | Contestação de reembolso: 7 dias | `reembolsoEncerramentoService` |
 | Repasse: dia escolhido pelo grupo, 15 dias → suspensão | D53, `grupoRepasseService` |
-| Logs de segurança 90 dias, auditoria admin 365 | `securityLogCleanupService` |
+| Logs de acesso/segurança e auditoria admin: 2 anos (730 dias) | `securityLogCleanupService` (D57) |
+| Apagar conta: carência de 30 dias, cancelável ao entrar de novo | `ContaExclusaoService`, rota `DELETE /auth/me` + `POST /auth/me/exclusao/cancelar` (D57) |
+| Trilha de exclusão/recuperação (pedido, cancelamento, execução, retenção, vínculo, purga; ator e IP) fora da poda de logs | `conta_exclusao_historico`, `ContaExclusaoHistoricoService`, `GET /auth/moderacao/usuarios/:id/historico-exclusao`, botão na fila de identidades (D57) |
+| Conta suspensa não entra (senha e Google) e perde as sessões na hora | `UserService.login`/`loginComProvedor`, `UsuarioSuspensaoService.suspender` (D57) |
+| Conta nova com o mesmo CPF não herda o histórico; só a moderação vincula, após identidade aprovada | `ContaAnteriorService` (candidata/vincular), `POST /auth/moderacao/identidades/:id/vincular-conta-anterior`, `GET /auth/perfil/conta-anterior` (D57) |
+| Dados fiscais ficam 6 anos após a exclusão, depois são apagados | `UserService.deleteUser` (retrato final em `cadastro_fiscal_historico`, colunas vivas zeradas para liberar o CPF único) + `ContaExclusaoService.purgarFiscalExpirado` (D57) |
 | PostHog sem autocapture/gravação, só id interno | `frontend/src/posthog.ts` |
 | Efí desligada | variáveis de ambiente ausentes |
 | Apagar conta: o que some e o que fica com "Conta removida" | `userService` (apagar conta) |
@@ -59,13 +67,12 @@ republicado:
 
 ## Pendências jurídicas que os textos NÃO resolvem (para o advogado, 2027)
 
-- Marco Civil art. 15: provedor de aplicação **pessoa jurídica** com fins
-  econômicos deve guardar registros de acesso por 6 meses; hoje a poda é de 90
-  dias e a operadora é pessoa física. Ao abrir CNPJ, subir
-  `SECURITY_LOG_RETENTION_DAYS` para 180 e republicar a política (item 5.2).
 - Verificação de idade inexistente (o texto só declara 18+).
-- Descarte efetivo de comprovantes/notas após 5 anos ainda não está
-  implementado (o texto diz "podem ser descartados").
+- Descarte dos registros de PEDIDO (comprovantes, notas, linha do tempo) após
+  6 anos ainda não é automático: só o cadastro fiscal da conta excluída é
+  purgado pela varredura. O texto promete "depois disso são apagados" —
+  implementar a purga de pedidos antes de o primeiro pedido completar 6 anos
+  (2032).
 - Titularidade da chave Pix não é conferida (o texto proíbe chave de
   terceiro, mas o sistema não verifica).
 - Transferência internacional: os textos citam "garantias adequadas" dos

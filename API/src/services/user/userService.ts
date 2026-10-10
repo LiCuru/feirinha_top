@@ -1,3 +1,6 @@
+import { ContaAnteriorService } from './contaAnteriorService';
+import { ContaExclusaoHistoricoService } from './contaExclusaoHistoricoService';
+import { ContaExclusaoService } from './contaExclusaoService';
 import crypto from 'crypto';
 import { prisma } from '../../prismaClient';
 import { AppError, NotFoundError, ValidationError, EmailNotVerifiedError, ConflictError, UnauthorizedError, TooManyRequestsError } from '../../middleware/errorHandler';
@@ -539,6 +542,7 @@ export class UserService {
                 username_slug: true,
                 email_validado: true,
                 deleted_at: true,
+                banned: true,
             }
         });
 
@@ -684,6 +688,13 @@ export class UserService {
         }
 
         // Check if email is verified
+        // Conta suspensa pela moderação não entra — mesmo com a senha certa. A
+        // conferência vem DEPOIS da senha para a suspensão não denunciar a
+        // existência da conta a quem só tem o e-mail. Sessões antigas já caem no
+        // validateSession; aqui fecha a porta da frente.
+        if (user.banned) {
+            throw new UnauthorizedError('Conta suspensa pela moderação. Fale com o suporte.');
+        }
         if (!user.email_validado) {
             await LoginAttemptService.recordLoginAttempt({
                 usuario_id: user.id,
@@ -848,9 +859,10 @@ export class UserService {
         }
         const user = await prisma.usuario.findUnique({
             where: { id: usuarioId },
-            select: { id: true, email: true, username_slug: true, email_validado: true, deleted_at: true },
+            select: { id: true, email: true, username_slug: true, email_validado: true, deleted_at: true, banned: true },
         });
         if (!user || user.deleted_at) throw new UnauthorizedError('Conta desativada ou deletada.');
+        if (user.banned) throw new UnauthorizedError('Conta suspensa pela moderação. Fale com o suporte.');
         const blockCheck = await ThreatDetectionService.shouldBlockAccess({
             email: user.email,
             deviceDetailId,
@@ -1020,9 +1032,21 @@ export class UserService {
      * como casca anônima — assim registros de contrapartes (uma venda de outra
      * pessoa que cite este usuário) e as dezenas de FKs `onDelete: Restrict` não
      * quebram — mas TODO identificador pessoal direto, credencial, contato e
-     * documento enviado é removido de fato. Logs de segurança/acesso são
-     * retidos sob legítimo interesse, exatamente como a Política de Privacidade
-     * declara. Ver docs/TERMOS_E_PRIVACIDADE.md.
+     * documento enviado é removido de fato.
+     *
+     * O que FICA, de propósito (Política de Privacidade, item 5):
+     *  - logs de acesso e segurança, pela retenção de 2 anos
+     *    (SecurityLogCleanupService);
+     *  - DADOS FISCAIS, por 6 anos (obrigação fiscal: CTN arts. 173/174,
+     *    cinco anos contados do exercício seguinte): um retrato final de
+     *    cpf/cnpj/razão social/MEI/IE/perfil vai para cadastro_fiscal_historico
+     *    (motivo 'exclusao_de_conta'), que já guarda cada mudança anterior, e
+     *    os retratos nos pedidos ficam. As colunas VIVAS são zeradas — o CPF
+     *    tem índice único (uq_usuario_cpf) e a pessoa precisa poder se
+     *    cadastrar de novo. ContaExclusaoService apaga o histórico quando a
+     *    conta excluída completa 6 anos.
+     * Chamado pela varredura diária depois da carência de 30 dias
+     * (ContaExclusaoService), não mais direto pela rota.
      */
     static async deleteUser(userId: string) {
         const anonEmail = `removido+${crypto.randomBytes(8).toString('hex')}@feirinha.invalido`;
@@ -1034,7 +1058,27 @@ export class UserService {
             select: { imagem: { select: { id: true, imagem_url: true } } },
         });
 
+        let fiscalRetido: { cpf: boolean; cnpj: boolean; inscricao_estadual: boolean; perfil_fiscal: string } | null = null;
         await prisma.$transaction(async (tx) => {
+            // 0. Retrato fiscal final → histórico (retenção de 6 anos), antes de
+            //    zerar as colunas. Só se houver algo fiscal para guardar.
+            const fiscal = await tx.usuario.findUnique({
+                where: { id: userId },
+                select: { cpf: true, cnpj: true, razao_social: true, mei: true, inscricao_estadual: true, inscricao_estadual_uf: true, perfil_fiscal: true, perfil_fiscal_em: true },
+            });
+            if (fiscal && (fiscal.cpf || fiscal.cnpj || fiscal.inscricao_estadual || fiscal.perfil_fiscal_em)) {
+                fiscalRetido = { cpf: !!fiscal.cpf, cnpj: !!fiscal.cnpj, inscricao_estadual: !!fiscal.inscricao_estadual, perfil_fiscal: fiscal.perfil_fiscal };
+                await tx.cadastroFiscalHistorico.create({
+                    data: {
+                        usuario_id: userId,
+                        de_perfil: fiscal.perfil_fiscal,
+                        para_perfil: fiscal.perfil_fiscal,
+                        snapshot: { ...fiscal, perfil_fiscal_em: fiscal.perfil_fiscal_em?.toISOString() ?? null, motivo: 'exclusao_de_conta' },
+                        alterado_por: userId,
+                    },
+                });
+            }
+
             // 1. Contatos e credenciais — apagados de vez (dados só pessoais).
             await tx.usuarioWhatsapp.deleteMany({ where: { usuario_id: userId } });
             await tx.usuarioSocialProfile.deleteMany({ where: { usuario_id: userId } });
@@ -1084,8 +1128,11 @@ export class UserService {
                     website: null,
                     genero: null,
                     data_de_nascimento: null,
+                    // Fiscal: o retrato já foi para o histórico (passo 0); as
+                    // colunas vivas saem para liberar o CPF/CNPJ (índices únicos).
                     cpf: null, cnpj: null, razao_social: null, mei: null,
                     inscricao_estadual: null, inscricao_estadual_uf: null,
+                    perfil_fiscal: 'nao_contribuinte', perfil_fiscal_em: null,
                     pix_key: null, pix_key_type: null, efi_conta: null,
                     two_factor_secret: null, two_factor_backup_codes: null,
                     two_factor_used_backup_codes: null, two_factor_recovery_token: null,
@@ -1096,6 +1143,16 @@ export class UserService {
                 select: { id: true },
             });
         });
+
+        // Trilha de exclusão (D57): o que ficou retido por obrigação fiscal.
+        // Só "tem cpf/cnpj", nunca o número — a trilha é lida pela moderação.
+        if (fiscalRetido) {
+            await ContaExclusaoHistoricoService.registrar({
+                usuarioId: userId, evento: 'fiscal_retido',
+                detalhe: `Retrato fiscal final guardado em cadastro_fiscal_historico por ${ContaExclusaoService.RETENCAO_FISCAL_ANOS} anos.`,
+                metadata: fiscalRetido,
+            });
+        }
 
         // 7. Arquivo do documento no bucket — melhor-esforço, fora da transação:
         //    uma falha de storage não pode desfazer o apagamento no banco.
@@ -1260,6 +1317,8 @@ export class UserService {
             },
             aceites: { termos_de_uso: aceitesTermos, politica_de_privacidade: aceitesPolitica },
             cadastro_fiscal_historico: cadastroFiscalHistorico,
+            // Histórico recuperado de uma conta apagada (D57), só se a moderação vinculou.
+            conta_anterior: await ContaAnteriorService.dadosRecuperados(userId),
             grupos: grupos.map((g) => ({
                 grupo_id: g.grupo_id,
                 grupo_slug: g.grupo.username_slug,

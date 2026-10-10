@@ -116,6 +116,8 @@ const routes: RouteRecordRaw[] = [
   // Ajuda estática: nota fiscal (link "o que é isso?" do cadastro fiscal).
   { path: '/ajuda/nota-fiscal', name: 'ajuda-nota-fiscal', component: () => import('./views/AjudaNotaFiscal.vue'), meta: { requiresAuth: true } },
   { path: '/termos',          name: 'termos',          component: () => import('./views/TermosEPolitica.vue'), meta: { requiresAuth: true } },
+  // Conta com exclusão pedida: tela única (cancelar ou sair) — D57.
+  { path: '/conta-em-exclusao', name: 'conta-em-exclusao', component: () => import('./views/ContaEmExclusao.vue'), meta: { requiresAuth: true } },
   { path: '/admin/termos',    name: 'admin-termos',    component: () => import('./views/AdminTermos.vue'),     meta: { requiresAuth: true, requiresLegal: true } },
   { path: '/admin/plantas',   name: 'planta-admin',    component: () => import('./views/PlantaAdmin.vue'),     meta: { requiresAuth: true, requiresPlantaAdmin: true } },
   // Qualquer caminho desconhecido: página "não encontrada" em vez de tela vazia.
@@ -194,6 +196,11 @@ router.beforeEach(async (to) => {
     // a primeira checagem de sessão falhou por rede e a segunda passou), vai
     // ao destino; senão, a mesma home de um login novo.
     return redirectSeguro(to.query.redirect) ?? HOME
+  }
+
+  // Conta com pedido de exclusão pendente: só a tela de cancelar/sair.
+  if (to.meta.requiresAuth && authStore.isAuthenticated && authStore.exclusaoPendente && to.name !== 'conta-em-exclusao') {
+    return { name: 'conta-em-exclusao' }
   }
 
   // Force the consent gate when authenticated user owes a sign-off.

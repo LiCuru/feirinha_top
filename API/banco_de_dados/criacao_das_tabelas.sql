@@ -71,6 +71,13 @@ CREATE TABLE usuario (
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_by UUID,
     deleted_at TIMESTAMP(3),
+    -- Pedido de exclusão pendente (carência de 30 dias, D57). NULL = nenhum.
+    exclusao_solicitada_em TIMESTAMP(3),
+    -- Conta apagada cujo histórico retido (fiscal, pedidos) foi recuperado para
+    -- esta conta, por ato da moderação após documento de identidade (D57).
+    conta_anterior_id UUID,
+    conta_anterior_vinculada_em TIMESTAMP(3),
+    conta_anterior_vinculada_por UUID,
     two_factor_secret VARCHAR(64),
     two_factor_backup_codes TEXT,
     two_factor_used_backup_codes TEXT,
@@ -3287,6 +3294,20 @@ ADD CONSTRAINT fk_usuario_deleted_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+ALTER TABLE usuario
+ADD CONSTRAINT fk_usuario_conta_anterior
+    FOREIGN KEY (conta_anterior_id)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE usuario
+ADD CONSTRAINT fk_usuario_conta_anterior_vinculada_por
+    FOREIGN KEY (conta_anterior_vinculada_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+CREATE UNIQUE INDEX uq_usuario_conta_anterior ON usuario (conta_anterior_id) WHERE conta_anterior_id IS NOT NULL;
+
 ALTER TABLE sessao
 ADD CONSTRAINT fk_sessao_usuario_id
     FOREIGN KEY (usuario_id)
@@ -5649,3 +5670,35 @@ CREATE INDEX IF NOT EXISTS security_alert_historico_tipo_idx
 COMMENT ON TABLE security_alert_historico IS 'Episódios dos alertas de segurança calculados (aba Alertas): nasce ao aparecer, atualiza enquanto aparece, encerra ao sumir (revisado/condição passou). Append-only, sem FK: auditoria sobrevive à retenção dos logs.';
 COMMENT ON COLUMN security_alert_historico.chave IS 'Identidade do alerta: tipo + referência (razão+usuário/aparelho, id da ação, id do bloqueio, usuário+data da quarentena, IP+fingerprint). Única entre os episódios abertos.';
 COMMENT ON COLUMN security_alert_historico.encerrado_motivo IS 'revisado = alguém marcou a atividade como revisada; condicao_passou = o alerta deixou de ser calculado (bloqueio venceu/estendido, quarentena liberada, janela de tempo passou, ação re-executada).';
+
+-- ── conta_exclusao_historico ───────────────────────────────────────────────────
+-- Trilha append-only do ciclo de exclusão/recuperação de conta (D57). Fora da
+-- poda de logs: acompanha os dados fiscais (6 anos).
+-- Também em banco_de_dados/migracao_2026-10-10_conta_exclusao_historico.sql.
+CREATE TABLE IF NOT EXISTS conta_exclusao_historico (
+    id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id           UUID NOT NULL,
+    evento               VARCHAR(40) NOT NULL
+        CHECK (evento IN ('exclusao_solicitada', 'exclusao_cancelada', 'exclusao_executada',
+                          'fiscal_retido', 'conta_anterior_vinculada', 'historico_recuperado_por',
+                          'fiscal_purgado')),
+    -- NULL = sistema (varredura diária).
+    ator_id              UUID,
+    -- A outra conta do vínculo (antiga ↔ nova), quando houver.
+    conta_relacionada_id UUID,
+    ip                   VARCHAR(45),
+    detalhe              TEXT,
+    metadata             JSONB,
+    criado_em            TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_conta_exclusao_historico_usuario
+        FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT fk_conta_exclusao_historico_ator
+        FOREIGN KEY (ator_id) REFERENCES usuario(id) ON DELETE SET NULL,
+    CONSTRAINT fk_conta_exclusao_historico_relacionada
+        FOREIGN KEY (conta_relacionada_id) REFERENCES usuario(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_conta_exclusao_historico_usuario
+    ON conta_exclusao_historico (usuario_id, criado_em DESC);
+CREATE INDEX IF NOT EXISTS idx_conta_exclusao_historico_relacionada
+    ON conta_exclusao_historico (conta_relacionada_id);

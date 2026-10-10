@@ -166,6 +166,16 @@
               <n-tag :type="i.status === 'pendente' ? 'warning' : i.status === 'aprovada' ? 'success' : 'error'">{{ i.status }}</n-tag>
             </div>
             <div v-if="i.rejection_reason" class="item-sub">Motivo: {{ i.rejection_reason }}</div>
+            <!-- D57: conta apagada com o mesmo CPF/CNPJ. Nunca ligada sozinha: a
+                 moderação confere o documento e só então "Vincular histórico". -->
+            <n-alert v-if="i.conta_anterior_vinculada_em" type="success" :show-icon="false" class="conta-anterior" data-test="ident-conta-anterior-vinculada">
+              Histórico da conta anterior vinculado em {{ formatDate(i.conta_anterior_vinculada_em) }}.
+            </n-alert>
+            <n-alert v-else-if="i.conta_anterior_candidata" type="info" :show-icon="false" class="conta-anterior" data-test="ident-conta-anterior">
+              O {{ i.conta_anterior_candidata.documento.toUpperCase() }} desta conta bate com uma conta
+              apagada em {{ formatDate(i.conta_anterior_candidata.apagada_em) }}. Confira o documento:
+              o histórico (cadastro fiscal e pedidos) só é recuperado se você vincular depois de aprovar.
+            </n-alert>
             <div class="documentos">
               <div class="documentos-grid">
                 <div class="documento-thumb" title="documento de identidade" @click="abrirImagem(srcDoc(i.arquivo_url), 'Documento de identidade')">
@@ -177,6 +187,17 @@
             <div v-if="i.status === 'pendente'" class="acoes">
               <n-button type="primary" :loading="busy === i.id" data-test="ident-aprovar" @click="confirmarAprovacaoIdentidade(i)">Aprovar</n-button>
               <n-button :loading="busy === i.id" @click="abrirRejeicaoIdentidade(i)">Rejeitar</n-button>
+            </div>
+            <div v-else-if="i.status === 'aprovada' && i.conta_anterior_candidata && !i.conta_anterior_vinculada_em" class="acoes">
+              <n-button type="info" ghost :loading="busy === i.id" data-test="ident-vincular" @click="confirmarVinculoContaAnterior(i)">
+                Vincular histórico da conta anterior
+              </n-button>
+            </div>
+            <!-- Trilha de exclusão/recuperação (D57): quem pediu, quem vinculou, o que ficou retido. -->
+            <div v-if="(i.conta_anterior_candidata || i.conta_anterior_vinculada_em) && i.usuario?.id" class="acoes">
+              <n-button quaternary size="small" :loading="busy === 'hist-' + i.usuario.id" data-test="ident-historico-exclusao" @click="abrirHistoricoExclusao(i.usuario.id, nomeDe(i.usuario))">
+                Histórico de exclusão e recuperação
+              </n-button>
             </div>
           </n-card>
         </div>
@@ -658,6 +679,23 @@
     />
 
     <!-- Image preview modal -->
+    <n-modal v-model:show="showHistExclusao" preset="card" :title="`Exclusão e recuperação — ${histExclusaoNome}`" style="width: 92vw; max-width: 640px;">
+      <n-empty v-if="histExclusao.length === 0" description="Nenhum evento registrado para esta conta." />
+      <div v-else class="historico" data-test="historico-exclusao">
+        <div v-for="h in histExclusao" :key="h.id" class="historico-item">
+          <span><strong>{{ h.rotulo }}</strong></span>
+          <span class="historico-meta">
+            {{ formatDate(h.em) }} · {{ h.ator ? (h.ator.nome ?? h.ator.username_slug ?? h.ator.id.slice(0, 8)) : 'sistema' }}<span v-if="h.ip"> · {{ h.ip }}</span>
+          </span>
+          <span v-if="h.conta_relacionada" class="historico-meta">
+            {{ h.evento === 'historico_recuperado_por' ? 'conta nova' : 'conta apagada' }}:
+            {{ h.conta_relacionada.nome ?? h.conta_relacionada.username_slug ?? h.conta_relacionada.id.slice(0, 8) }}
+          </span>
+          <span v-if="h.detalhe" class="historico-motivo">— {{ h.detalhe }}</span>
+        </div>
+      </div>
+    </n-modal>
+
     <n-modal v-model:show="showImgModal" preset="card" :title="imgCaption || 'Documento'" style="width: 92vw; max-width: 720px;">
       <img v-if="imgUrl" :src="imgUrl" style="max-width: 100%; max-height: 70vh; display: block; margin: 0 auto;" />
     </n-modal>
@@ -911,6 +949,8 @@ interface Identidade {
   reviewed_at: string | null
   rejection_reason: string | null
   arquivo_url: string
+  conta_anterior_candidata?: { usuario_id: string; apagada_em: string | null; documento: 'cpf' | 'cnpj' } | null
+  conta_anterior_vinculada_em?: string | null
 }
 const identidades = ref<Identidade[]>([])
 const loadingIdent = ref(false)
@@ -1123,6 +1163,37 @@ function confirmarAprovacaoVendedor(a: VendedorAutorizacao) {
     texto: `Aprovar ${nomeDe(a.usuario)} como vendedor? A pessoa passa a poder anunciar produtos e é avisada da aprovação.`,
     rotulo: 'Aprovar',
     executar: () => aprovarVendedor(a.id),
+  })
+}
+interface EventoExclusao { id: string; evento: string; rotulo: string; em: string; ator: UserRef | null; conta_relacionada: UserRef | null; ip: string | null; detalhe: string | null }
+const showHistExclusao = ref(false)
+const histExclusao = ref<EventoExclusao[]>([])
+const histExclusaoNome = ref('')
+async function abrirHistoricoExclusao(usuarioId: string, nome: string) {
+  busy.value = 'hist-' + usuarioId
+  try {
+    const r = await api.get(`/auth/moderacao/usuarios/${usuarioId}/historico-exclusao`)
+    if (!r.ok) { message.error('Não foi possível carregar o histórico'); return }
+    histExclusao.value = await r.json()
+    histExclusaoNome.value = nome
+    showHistExclusao.value = true
+  } finally { busy.value = null }
+}
+async function vincularContaAnterior(id: string) {
+  busy.value = id
+  try {
+    const r = await api.post(`/auth/moderacao/identidades/${id}/vincular-conta-anterior`)
+    if (r.ok) { message.success('Histórico vinculado — a pessoa foi avisada'); await loadIdentidades() }
+    else { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Não foi possível vincular') }
+  } finally { busy.value = null }
+}
+function confirmarVinculoContaAnterior(i: Identidade) {
+  pedirConfirmacao({
+    id: i.id,
+    titulo: 'Vincular histórico da conta anterior',
+    texto: `Ligar a conta de ${nomeDe(i.usuario)} à conta apagada com o mesmo ${i.conta_anterior_candidata?.documento.toUpperCase() ?? 'documento'}? O cadastro fiscal e os pedidos antigos passam a ser vistos por esta conta. Faça isso só se o documento aprovado é mesmo dessa pessoa.`,
+    rotulo: 'Vincular',
+    executar: () => vincularContaAnterior(i.id),
   })
 }
 function confirmarAprovacaoIdentidade(i: Identidade) {
@@ -1808,4 +1879,5 @@ $tablet: 640px
 
     &::before
       background-color: #7fe7c4
+.conta-anterior { margin: 8px 0; font-size: 0.85rem; }
 </style>

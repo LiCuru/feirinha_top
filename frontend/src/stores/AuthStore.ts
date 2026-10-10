@@ -23,6 +23,13 @@ export interface ConsentDocStatus {
   signedActiveVersionId: string | null;
 }
 
+/** Pedido de exclusão da conta pendente (carência de 30 dias, D57). */
+export interface ExclusaoPendente {
+  solicitada_em: string;
+  executa_em: string;
+  dias_restantes: number;
+}
+
 export interface ConsentStatus {
   termos: ConsentDocStatus;
   politica: ConsentDocStatus;
@@ -91,6 +98,7 @@ export const useAuthStore = defineStore('auth', () => {
   const hasFinanceiroAccess = ref(false)
   const requiresPasswordChange = ref(false)
   const consentStatus = ref<ConsentStatus | null>(null)
+  const exclusaoPendente = ref<ExclusaoPendente | null>(null)
   // Holds the session token when a password change is required before full login
   const pendingSessionToken = ref<string | null>(null)
   const pendingUser = ref<User | null>(null)
@@ -153,7 +161,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.autenticar] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus; exclusaoPendente?: ExclusaoPendente | null } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -213,6 +221,7 @@ export const useAuthStore = defineStore('auth', () => {
         hasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
         hasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
         consentStatus.value = data.consentStatus ?? null;
+        exclusaoPendente.value = data.exclusaoPendente ?? null;
         requiresPasswordChange.value = false;
         // Cookie-only (prod): não persiste o token; a sessão vive no cookie
         // httpOnly. Dev: mantém no localStorage (auth cross-site por Bearer).
@@ -360,6 +369,7 @@ export const useAuthStore = defineStore('auth', () => {
       hasRevisorBotanicoAccess.value = false;
       hasFinanceiroAccess.value = false;
       consentStatus.value = null;
+      exclusaoPendente.value = null;
       localStorage.removeItem('sessionToken');
       clearDeviceInfoCache();
       // Drop the lens: the next login (possibly another person on a shared
@@ -440,6 +450,7 @@ export const useAuthStore = defineStore('auth', () => {
         hasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
         hasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
         consentStatus.value = data.consentStatus ?? null;
+        exclusaoPendente.value = data.exclusaoPendente ?? null;
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
       } else if (response.status === 401 || response.status === 403) {
         // The server rejected the session: it is gone, forget it.
@@ -452,6 +463,7 @@ export const useAuthStore = defineStore('auth', () => {
         hasRevisorBotanicoAccess.value = false;
         hasFinanceiroAccess.value = false;
         consentStatus.value = null;
+      exclusaoPendente.value = null;
         localStorage.removeItem('sessionToken');
       } else {
         // 5xx / 429: the server is unwell, not the session. Keep the token —
@@ -696,6 +708,17 @@ export const useAuthStore = defineStore('auth', () => {
     } catch { /* non-fatal */ }
   };
 
+  /** Desfaz o pedido de exclusão dentro da carência (D57). */
+  const cancelarExclusao = async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await api.post('/auth/me/exclusao/cancelar', {});
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Não foi possível cancelar a exclusão' };
+      exclusaoPendente.value = null;
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
   /**
    * Um clique aceita Termos de Uso e Política de Privacidade. Manda só os ids
    * pendentes (ou os dois); no servidor cada documento vira a sua própria
@@ -758,5 +781,7 @@ export const useAuthStore = defineStore('auth', () => {
     consentStatus: readonly(consentStatus),
     refreshConsentStatus,
     aceitarDocumentos,
+    exclusaoPendente,
+    cancelarExclusao,
   };
 });

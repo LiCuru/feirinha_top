@@ -3,6 +3,7 @@ import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { AdminActionLogService } from '../security/adminActionLogService';
 import { NotificacaoService } from '../marketplace/notificacaoService';
 import { fetchUserProfiles } from '../marketplace/marketplaceUtils';
+import { SecureSessionService } from '../auth/sessionServiceSecure';
 
 /**
  * Suspensão de usuário pela moderação (denúncia procedente, golpe, abuso).
@@ -32,6 +33,9 @@ export class UsuarioSuspensaoService {
             adminId: moderadorId, action: 'suspender_usuario', targetType: 'usuario', targetId: alvoId,
             reason: trimmed, ipAddress: ip ?? null,
         });
+        // Quem está dentro sai agora (o validateSession já recusaria a próxima
+        // chamada; isto fecha a janela e invalida uma conta invadida de vez).
+        await SecureSessionService.deleteAllUserSessions(alvoId);
         // D56: suspender também solta o estoque — os pedidos `pending` da conta
         // são cancelados (unidades voltam). Antes a suspensão bloqueava o login
         // e deixava as reservas de pé, então o dano continuava depois do
@@ -102,9 +106,15 @@ export class UsuarioSuspensaoService {
         };
     }
 
-    /** Ids de vendedores suspensos — a vitrine exclui os anúncios deles. */
+    /**
+     * Ids de vendedores fora da vitrine: suspensos e quem pediu a exclusão da
+     * conta (carência de 30 dias, D57 — os anúncios somem na hora do pedido).
+     */
     static async bannedSellerIds(): Promise<string[]> {
-        const rows = await prisma.usuario.findMany({ where: { banned: true }, select: { id: true } });
+        const rows = await prisma.usuario.findMany({
+            where: { OR: [{ banned: true }, { exclusao_solicitada_em: { not: null } }] },
+            select: { id: true },
+        });
         return rows.map((r) => r.id);
     }
 

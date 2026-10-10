@@ -837,6 +837,12 @@ watch(() => route.query.tab, (t) => {
 // signed the current Termos / Política, otherwise to the Feirinha shelf (the
 // same default `/` redirects to — see HOME in router.ts).
 async function goAfterLogin() {
+  // Conta com exclusão pedida (carência de 30 dias): antes de qualquer coisa,
+  // a tela que mostra a data e deixa cancelar.
+  if (authStore.exclusaoPendente) {
+    router.push({ name: 'conta-em-exclusao' });
+    return;
+  }
   await authStore.refreshConsentStatus();
   const cs = authStore.consentStatus;
   // Só caminho interno absoluto (ver redirectSeguro): um ?redirect= forjado

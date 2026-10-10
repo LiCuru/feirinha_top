@@ -10,6 +10,7 @@ exports.sendTwoFactorOtpEmail = sendTwoFactorOtpEmail;
 exports.sendLoginAlertEmail = sendLoginAlertEmail;
 exports.sendAdminPasswordResetAlertEmail = sendAdminPasswordResetAlertEmail;
 exports.sendTwoFactorRecoveryEmail = sendTwoFactorRecoveryEmail;
+exports.sendExclusaoAgendadaEmail = sendExclusaoAgendadaEmail;
 const resend_1 = require("resend");
 const nodemailer_1 = __importDefault(require("nodemailer"));
 // ── Transport selection ────────────────────────────────────────────────────
@@ -157,6 +158,21 @@ async function sendTwoFactorRecoveryEmail(to, recoveryUrl) {
       <p><strong>Este link é válido por 1 hora e só pode ser usado uma vez.</strong></p>
       <p>Se você não solicitou a recuperação, ignore este email. Sua conta permanece segura.</p>
       <p>Obrigado,<br/>Equipe Feirinha Top</p>
+    `);
+}
+/**
+ * Pedido de exclusão de conta registrado (carência de 30 dias, D57). Diz a
+ * data e que entrar de novo até lá permite cancelar. E-mail de conta: não
+ * tem descadastro.
+ */
+async function sendExclusaoAgendadaEmail(to, info) {
+    const data = info.executaEm.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    await sendEmail(to, 'Sua conta será apagada - Feirinha Top', `
+      <p>Recebemos o seu pedido para apagar a conta.</p>
+      <p>Ela será apagada em <strong>${data}</strong>. Até lá, seus anúncios ficam fora da vitrine e a conta não pode ser usada.</p>
+      <p>Mudou de ideia? Entre de novo antes dessa data e escolha "Manter minha conta": <a href="${info.loginUrl}">${info.loginUrl}</a></p>
+      <p>Depois do apagamento, os dados fiscais ficam guardados por 6 anos e os registros de acesso por 2 anos, por obrigação legal, como explica a Política de Privacidade.</p>
+      <p>Equipe Feirinha Top</p>
     `);
 }
 //# sourceMappingURL=emailService.js.map

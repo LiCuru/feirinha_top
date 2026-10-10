@@ -6,6 +6,7 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const imageService_1 = require("../content/imageService");
 const notificacaoService_1 = require("../marketplace/notificacaoService");
 const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
+const contaAnteriorService_1 = require("./contaAnteriorService");
 const GATE_DESLIGADO = () => process.env.IDENTIDADE_EXIGIR === 'false';
 class IdentidadeService {
     /** Envia (ou reenvia) o documento — upload já feito no bucket privado. */
@@ -58,6 +59,19 @@ class IdentidadeService {
             select: { id: true, usuario_id: true, status: true, enviado_em: true, reviewed_at: true, rejection_reason: true },
         });
         const perfis = await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((r) => r.usuario_id));
+        // Conta apagada com o mesmo CPF/CNPJ (D57): a moderação decide, depois
+        // de aprovar o documento, se liga o histórico à conta nova.
+        const vinculos = await prismaClient_1.prisma.usuario.findMany({
+            where: { id: { in: rows.map((r) => r.usuario_id) } },
+            select: { id: true, conta_anterior_id: true, conta_anterior_vinculada_em: true },
+        });
+        const vinculoPor = new Map(vinculos.map((v) => [v.id, v]));
+        const candidatas = new Map();
+        for (const r of rows) {
+            if (r.status === 'rejeitada')
+                continue;
+            candidatas.set(r.usuario_id, await contaAnteriorService_1.ContaAnteriorService.candidata(r.usuario_id));
+        }
         return rows.map((r) => ({
             id: r.id,
             usuario: perfis.get(r.usuario_id) ?? { id: r.usuario_id, nome: null },
@@ -66,7 +80,16 @@ class IdentidadeService {
             reviewed_at: r.reviewed_at,
             rejection_reason: r.rejection_reason,
             arquivo_url: `/auth/moderacao/identidades/${r.id}/arquivo`,
+            conta_anterior_candidata: candidatas.get(r.usuario_id) ?? null,
+            conta_anterior_vinculada_em: vinculoPor.get(r.usuario_id)?.conta_anterior_vinculada_em ?? null,
         }));
+    }
+    /** Liga a conta nova à apagada (D57). O service de conta anterior exige identidade aprovada. */
+    static async vincularContaAnterior(id, moderadorId, ip) {
+        const r = await prismaClient_1.prisma.usuarioIdentidade.findUnique({ where: { id }, select: { usuario_id: true } });
+        if (!r)
+            throw new errorHandler_1.NotFoundError('Identidade');
+        return contaAnteriorService_1.ContaAnteriorService.vincular(r.usuario_id, moderadorId, ip);
     }
     static async aprovar(id, moderadorId) {
         const r = await prismaClient_1.prisma.usuarioIdentidade.findUnique({ where: { id }, select: { usuario_id: true, status: true } });

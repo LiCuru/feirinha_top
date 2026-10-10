@@ -10,11 +10,12 @@ import { LoginAttemptService } from '../services/auth/loginAttemptService';
 import { handleServiceError, ValidationError } from '../middleware/errorHandler';
 import { createEmailVerifyToken, verifyEmailVerifyToken, marcaDoCadastro, marcaDoCadastroConfere } from '../services/auth/emailVerificationService';
 import { verifyPasswordResetToken, consumeToken, revokeAllUserPasswordResetTokens } from '../services/auth/passwordResetService';
-import { sendVerificationEmail, sendTwoFactorOtpEmail, sendLoginAlertEmail } from '../services/infra/emailService';
+import { sendVerificationEmail, sendTwoFactorOtpEmail, sendLoginAlertEmail, sendExclusaoAgendadaEmail } from '../services/infra/emailService';
 import { prisma } from '../prismaClient';
 import { TwoFactorService } from '../services/auth/twoFactorService';
 import { ActivityLogService } from '../services/security/activityLogService';
 import { TermsService } from '../services/user/termsService';
+import { ContaExclusaoService } from '../services/user/contaExclusaoService';
 import { getClientIP } from '../utils/getClientIP';
 import {
     getTwoFactorEnabled,
@@ -345,6 +346,7 @@ async function responderLogin(
         }).catch(() => { /* non-fatal */ });
 
         const consentStatus = await TermsService.getUserConsentStatus(String(result.user!.id));
+        const exclusaoPendente = await ContaExclusaoService.status(String(result.user!.id));
 
         res.status(200).json({
             message: 'Login realizado com sucesso',
@@ -360,6 +362,7 @@ async function responderLogin(
             hasRevisorBotanicoAccess,
             hasFinanceiroAccess,
             consentStatus,
+            exclusaoPendente,
         });
     } else {
         // 2FA required
@@ -498,7 +501,9 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
         // Avatar atual (foto "on display") — o seletor de lente mostra a pessoa, não só a inicial.
         const avatarUrl = await UserProfileService.getCurrentAvatarUrl(String(req.user.id)).catch(() => null);
 
-        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus });
+        const exclusaoPendente = req.user.exclusao_solicitada_em ? ContaExclusaoService.descreverPedido(req.user.exclusao_solicitada_em) : null;
+
+        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus, exclusaoPendente });
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -696,11 +701,11 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
 };
 
 /**
- * Apaga a conta do próprio titular (LGPD, direito à eliminação).
  * DELETE /auth/me — exige autenticação.
- * Anonimiza a conta e apaga os dados pessoais diretos, contatos, credenciais e
- * documentos; retém logs de segurança sob legítimo interesse. Ver
- * UserService.deleteUser e docs/TERMOS_E_PRIVACIDADE.md.
+ * Registra o PEDIDO de exclusão (carência de 30 dias, D57): encerra as sessões,
+ * tira os anúncios da vitrine e avisa por e-mail. O apagamento de verdade
+ * (UserService.deleteUser, que retém dados fiscais por 6 anos e logs por
+ * 2 anos) acontece na varredura diária do ContaExclusaoService.
  */
 export const deleteMyAccount = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -708,16 +713,30 @@ export const deleteMyAccount = async (req: Request, res: Response): Promise<void
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
+        const pedido = await ContaExclusaoService.solicitar(String(req.user.id), getClientIP(req) ?? null);
 
-        const usuario = await UserService.deleteUser(String(req.user!.id));
-
-        // Invalidate all user sessions after account deletion
-        await SecureSessionService.deleteAllUserSessions(String(req.user!.id));
+        const base = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/+$/, '');
+        sendExclusaoAgendadaEmail(req.user.email, { executaEm: pedido.executa_em, loginUrl: `${base}/login` })
+            .catch(() => { /* non-fatal */ });
 
         res.status(200).json({
-            message: 'Sua conta e seus dados pessoais foram apagados',
-            usuario
+            message: `Sua conta será apagada em ${pedido.executa_em.toLocaleDateString('pt-BR')}. Para desistir, entre de novo até lá.`,
+            exclusao: pedido,
         });
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
+/** POST /auth/me/exclusao/cancelar — desfaz o pedido dentro da carência. */
+export const cancelMyAccountDeletion = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        await ContaExclusaoService.cancelar(String(req.user.id), getClientIP(req) ?? null);
+        res.status(200).json({ message: 'Pedido de exclusão cancelado. Sua conta continua.' });
     } catch (error) {
         handleServiceError(error, res);
     }

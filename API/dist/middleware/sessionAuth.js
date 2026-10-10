@@ -6,6 +6,7 @@ const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const getClientIP_1 = require("../utils/getClientIP");
 const termsService_1 = require("../services/user/termsService");
 const passwordService_1 = require("../services/auth/passwordService");
+const contaExclusaoService_1 = require("../services/user/contaExclusaoService");
 // Paths that bypass the consent check (so users can still log out, read/sign
 // docs, and admins can publish new versions even if their own consent lapsed).
 //
@@ -18,7 +19,7 @@ const passwordService_1 = require("../services/auth/passwordService");
 /** Rotas que uma sessão aberta com senha temporária ainda pode chamar. */
 const PASSWORD_CHANGE_EXEMPT = new Set(['/auth/force-change-password', '/auth/logout', '/auth/logout-all', '/auth/me']);
 const CONSENT_EXEMPT_EXACT = new Set([
-    '/auth/logout', '/auth/logout-all', '/auth/me', '/auth/me/dados',
+    '/auth/logout', '/auth/logout-all', '/auth/me', '/auth/me/dados', '/auth/me/exclusao/cancelar',
     '/auth/profile', '/auth/change-password', '/auth/force-change-password',
     '/auth/trust-device', '/auth/security-info',
 ]);
@@ -104,6 +105,18 @@ const authenticateSession = async (req, res, next) => {
                 });
                 return;
             }
+        }
+        // Conta com exclusão pedida (carência de 30 dias): a sessão só serve
+        // para ver a situação, cancelar o pedido, baixar os dados ou sair. O
+        // app leva a pessoa à tela de cancelar; a API garante que nada mais
+        // passa. Mesma lista de isenção do consentimento.
+        if (req.user?.exclusao_solicitada_em && !isConsentExempt(req.path)) {
+            res.status(403).json({
+                error: 'Exclusão da conta pendente',
+                code: 'ACCOUNT_DELETION_PENDING',
+                details: contaExclusaoService_1.ContaExclusaoService.descreverPedido(req.user.exclusao_solicitada_em),
+            });
+            return;
         }
         // Block any authenticated action when the user has not signed a
         // currently-valid Termos de Uso or Política de Privacidade, except on

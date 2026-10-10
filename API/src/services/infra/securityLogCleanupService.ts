@@ -19,9 +19,13 @@ export class SecurityLogCleanupService {
   private intervalId: NodeJS.Timeout | null = null;
   private readonly intervalMs: number;
 
-  // Behavioural logs: default 90 days. Admin-action audit is kept longer.
-  private readonly logRetentionDays   = envDays('SECURITY_LOG_RETENTION_DAYS', 90);
-  private readonly auditRetentionDays = envDays('ADMIN_AUDIT_RETENTION_DAYS', 365);
+  // Logs de acesso e segurança: 2 anos (730 dias), por decisão da operadora
+  // (D57) — cobre os 6 meses do Marco Civil (art. 15) com folga. A auditoria
+  // das ações de administração segue o mesmo prazo. A Política de
+  // Privacidade (item 5.2) declara exatamente estes números.
+  static readonly LOG_RETENTION_DAYS_DEFAULT = 730;
+  readonly logRetentionDays   = envDays('SECURITY_LOG_RETENTION_DAYS', SecurityLogCleanupService.LOG_RETENTION_DAYS_DEFAULT);
+  readonly auditRetentionDays = envDays('ADMIN_AUDIT_RETENTION_DAYS', SecurityLogCleanupService.LOG_RETENTION_DAYS_DEFAULT);
 
   constructor(intervalMs = 24 * 60 * 60 * 1000) { // Default: daily
     this.intervalMs = intervalMs;

@@ -1,6 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.baixarDocumentoVendedor = exports.enviarDocumentoVendedor = exports.baixarIdentidadeArquivo = exports.rejeitarIdentidade = exports.aprovarIdentidade = exports.listIdentidades = exports.getIdentidade = exports.enviarDocumentoIdentidade = void 0;
+exports.baixarDocumentoVendedor = exports.enviarDocumentoVendedor = exports.baixarIdentidadeArquivo = exports.rejeitarIdentidade = exports.getMinhaContaAnterior = exports.getHistoricoExclusaoUsuario = exports.vincularContaAnterior = exports.aprovarIdentidade = exports.listIdentidades = exports.getIdentidade = exports.enviarDocumentoIdentidade = void 0;
+const getClientIP_1 = require("../utils/getClientIP");
+const contaAnteriorService_1 = require("../services/user/contaAnteriorService");
+const contaExclusaoHistoricoService_1 = require("../services/user/contaExclusaoHistoricoService");
 const identidadeService_1 = require("../services/user/identidadeService");
 const vendedorAutorizacaoService_1 = require("../services/marketplace/vendedorAutorizacaoService");
 const imageService_1 = require("../services/content/imageService");
@@ -95,6 +98,45 @@ const aprovarIdentidade = async (req, res) => {
     }
 };
 exports.aprovarIdentidade = aprovarIdentidade;
+/** Moderação liga a conta nova à conta apagada com o mesmo CPF/CNPJ (D57). */
+const vincularContaAnterior = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await identidadeService_1.IdentidadeService.vincularContaAnterior(req.params.id, userId, (0, getClientIP_1.getClientIP)(req) ?? null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.vincularContaAnterior = vincularContaAnterior;
+/** Moderação: trilha de exclusão/recuperação de uma conta (D57). */
+const getHistoricoExclusaoUsuario = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await contaExclusaoHistoricoService_1.ContaExclusaoHistoricoService.listar(req.params.usuarioId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getHistoricoExclusaoUsuario = getHistoricoExclusaoUsuario;
+/** A própria pessoa: o que foi recuperado da conta anterior (ou null). */
+const getMinhaContaAnterior = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await contaAnteriorService_1.ContaAnteriorService.dadosRecuperados(userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.getMinhaContaAnterior = getMinhaContaAnterior;
 const rejeitarIdentidade = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

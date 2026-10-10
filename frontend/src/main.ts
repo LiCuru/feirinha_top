@@ -25,6 +25,13 @@ window.addEventListener('app:consent-required', () => {
     router.push({ name: 'termos' });
   }
 });
+// Conta com pedido de exclusão pendente (D57): a API recusa tudo fora da
+// lista de conta; o app leva à tela que mostra a data e permite cancelar.
+window.addEventListener('app:exclusao-pendente', () => {
+  if (router.currentRoute.value.name !== 'conta-em-exclusao') {
+    router.push({ name: 'conta-em-exclusao' });
+  }
+});
 
 app.mount("#app");
 

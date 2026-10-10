@@ -122,6 +122,7 @@ const validationPerfil_2 = require("./middleware/validationPerfil");
 const baixaLembreteService_1 = require("./services/marketplace/baixaLembreteService");
 const repasseLembreteService_1 = require("./services/marketplace/repasseLembreteService");
 const securityLogCleanupService_1 = require("./services/infra/securityLogCleanupService");
+const contaExclusaoService_1 = require("./services/user/contaExclusaoService");
 const securityAlertHistoricoService_1 = require("./services/infra/securityAlertHistoricoService");
 const push_controllers_1 = require("./controllers/push.controllers");
 const configGuard_1 = require("./utils/configGuard");
@@ -710,6 +711,10 @@ taskRouter.get('/auth/identidade', ...A, identidade_controllers_1.getIdentidade)
 taskRouter.get('/auth/moderacao/identidades', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.listIdentidades);
 taskRouter.post('/auth/moderacao/identidades/:id/aprovar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.aprovarIdentidade);
 taskRouter.post('/auth/moderacao/identidades/:id/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.rejeitarIdentidade);
+// D57: recuperar o histórico de uma conta apagada com o mesmo CPF/CNPJ — só após identidade aprovada.
+taskRouter.post('/auth/moderacao/identidades/:id/vincular-conta-anterior', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.vincularContaAnterior);
+taskRouter.get('/auth/perfil/conta-anterior', ...A, identidade_controllers_1.getMinhaContaAnterior);
+taskRouter.get('/auth/moderacao/usuarios/:usuarioId/historico-exclusao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), identidade_controllers_1.getHistoricoExclusaoUsuario);
 taskRouter.get('/auth/moderacao/identidades/:id/arquivo', ...A, identidade_controllers_1.baixarIdentidadeArquivo);
 taskRouter.post('/auth/vendedor/autorizacao/documento', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), identidade_controllers_1.enviarDocumentoVendedor);
 taskRouter.get('/auth/vendedor/autorizacao/:id/documentos/:docId/arquivo', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.baixarDocumentoVendedor);
@@ -980,7 +985,9 @@ taskRouter.put('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1
 taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGasto);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.forceChangePasswordSchema), auth_controllers_1.forceChangePassword);
+// Pedido de exclusão com carência de 30 dias (D57); cancelar dentro do prazo.
 taskRouter.delete('/auth/me', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, deleteAccountLimiter, auth_controllers_1.deleteMyAccount);
+taskRouter.post('/auth/me/exclusao/cancelar', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.cancelMyAccountDeletion);
 // Cópia dos dados pessoais (LGPD art. 18 — acesso/portabilidade). Mesma guarda
 // do apagamento: sessão + limite, porque a resposta concentra tudo que sabemos
 // sobre a pessoa.
@@ -1447,6 +1454,8 @@ if (process.env.NODE_ENV !== 'test') {
         repasseLembreteService_1.repasseLembreteService.start();
         // Retention/pruning for security log tables (daily).
         securityLogCleanupService_1.securityLogCleanupService.start();
+        // Exclusão de conta após a carência de 30 dias + purga fiscal de 6 anos (D57) — diário.
+        contaExclusaoService_1.contaExclusaoService.start();
         // Recalcula os alertas de segurança periodicamente para alimentar o
         // histórico (auditoria) mesmo sem ninguém abrir o painel.
         securityAlertHistoricoService_1.securityAlertHistoricoService.start();

@@ -19,9 +19,8 @@ function envDays(name, def) {
 class SecurityLogCleanupService {
     constructor(intervalMs = 24 * 60 * 60 * 1000) {
         this.intervalId = null;
-        // Behavioural logs: default 90 days. Admin-action audit is kept longer.
-        this.logRetentionDays = envDays('SECURITY_LOG_RETENTION_DAYS', 90);
-        this.auditRetentionDays = envDays('ADMIN_AUDIT_RETENTION_DAYS', 365);
+        this.logRetentionDays = envDays('SECURITY_LOG_RETENTION_DAYS', SecurityLogCleanupService.LOG_RETENTION_DAYS_DEFAULT);
+        this.auditRetentionDays = envDays('ADMIN_AUDIT_RETENTION_DAYS', SecurityLogCleanupService.LOG_RETENTION_DAYS_DEFAULT);
         this.intervalMs = intervalMs;
     }
     start() {
@@ -71,5 +70,10 @@ class SecurityLogCleanupService {
     }
 }
 exports.SecurityLogCleanupService = SecurityLogCleanupService;
+// Logs de acesso e segurança: 2 anos (730 dias), por decisão da operadora
+// (D57) — cobre os 6 meses do Marco Civil (art. 15) com folga. A auditoria
+// das ações de administração segue o mesmo prazo. A Política de
+// Privacidade (item 5.2) declara exatamente estes números.
+SecurityLogCleanupService.LOG_RETENTION_DAYS_DEFAULT = 730;
 exports.securityLogCleanupService = new SecurityLogCleanupService();
 //# sourceMappingURL=securityLogCleanupService.js.map

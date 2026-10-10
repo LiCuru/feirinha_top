@@ -374,5 +374,18 @@ describe('UserService — read / update / delete', () => {
       expect(row).not.toBeNull();
       expect(row!.deleted_at).not.toBeNull();
     });
+
+    it('anonimiza contatos e Pix, mas mantém os dados fiscais (retenção de 6 anos, D57)', async () => {
+      const user = await track(UserService.createUser({ email: uniqueEmail('del'), senha: 'TestPass123@' }));
+      await prisma.usuario.update({ where: { id: user.id }, data: { cpf: '123.456.789-09', pix_key: 'chave@pix', perfil_fiscal: 'nao_contribuinte' } });
+      await UserService.deleteUser(user.id);
+      const row = await prisma.usuario.findUniqueOrThrow({ where: { id: user.id } });
+      expect(row.email).toMatch(/@feirinha\.invalido$/);
+      expect(row.pix_key).toBeNull();
+      expect(row.cpf).toBeNull(); // coluna viva livre (índice único); retrato no histórico
+      const hist = await prisma.cadastroFiscalHistorico.findMany({ where: { usuario_id: user.id } });
+      expect(hist).toHaveLength(1);
+      expect(hist[0].snapshot).toMatchObject({ cpf: '123.456.789-09', motivo: 'exclusao_de_conta' });
+    });
   });
 });

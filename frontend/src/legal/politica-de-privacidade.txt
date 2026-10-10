@@ -202,32 +202,63 @@ adequadas, como é o caso dos serviços abaixo.
 
 5. POR QUANTO TEMPO GUARDAMOS, E COMO VOCÊ EXCLUI
 5.1. Guardamos seus dados enquanto sua conta existir e pelo tempo necessário
-     aos fins acima.
-5.2. Registros de segurança (atividade, acessos suspeitos, ações automáticas,
-     tentativas de login, códigos e redefinições, sessões encerradas) são
-     apagados automaticamente após 90 dias. O registro das ações da
-     administração fica por 365 dias.
-5.3. Registros de pedidos (linha do tempo, comprovantes, recusas,
-     contestações, notas, fotos de conferência) são mantidos pelo prazo de
-     prescrição das relações de consumo (cinco anos, art. 27 do Código de
-     Defesa do Consumidor), porque são o que protege as duas partes numa
-     disputa, e por obrigações fiscais quando houver nota. Depois disso
-     podem ser descartados.
+     aos fins acima. Os prazos abaixo são fixos e valem mesmo depois de a
+     conta ser apagada.
+5.2. REGISTROS DE ACESSO E DE SEGURANÇA — 2 ANOS. Registro de cada requisição
+     autenticada, tentativas de login, códigos e redefinições de senha,
+     acessos suspeitos, ações automáticas e as ações da administração são
+     apagados automaticamente quando completam 2 anos. Esse prazo cobre com
+     folga a guarda de registros de acesso que o Marco Civil da Internet
+     (Lei 12.965/2014, art. 15) exige. Sessões encerradas são removidas
+     após 90 dias.
+5.3. DADOS FISCAIS E REGISTROS DE PEDIDO — 6 ANOS. O cadastro fiscal (CPF ou
+     CNPJ, razão social, inscrição estadual, condição de MEI, perfil fiscal e
+     seu histórico), o retrato fiscal guardado em cada pedido, as chaves e
+     arquivos de nota fiscal e os registros das compras e vendas (linha do
+     tempo, comprovantes, recusas, contestações, reembolsos, fotos de
+     conferência) ficam guardados por 6 anos. É o prazo em que a Fazenda pode
+     exigir esses documentos (Código Tributário Nacional, arts. 173 e 174:
+     cinco anos contados do ano seguinte) e em que uma disputa de consumo
+     ainda pode ser levada à Justiça (Código de Defesa do Consumidor, art.
+     27). Depois disso são apagados. Pelo mesmo prazo fica o registro de
+     quem pediu o apagamento da conta, quem o cancelou, quando foi executado,
+     o que ficou retido e quem na moderação ligou uma conta nova ao histórico
+     (data, pessoa e endereço IP), para que cada passo possa ser conferido.
 5.4. Muitas informações ficam em histórico (mudanças de nome, de @, de preço
      de anúncio, de chave Pix, de estoque) para manter a integridade dos
-     registros.
-5.5. Você pode APAGAR SUA CONTA a qualquer momento, pela tela de perfil
-     ("Apagar minha conta") ou pedindo pelo contato do item 1.2. Ao fazer
-     isso: seu nome, e-mail, contatos, endereços, senha, verificação em duas
-     etapas, documentos enviados, dados fiscais e chave Pix são removidos, e
-     a conta deixa de identificar você; seus lançamentos pessoais de
-     finanças são retirados; todas as sessões são encerradas.
-5.6. O que permanece, e por quê: (a) registros de segurança, até a poda do
-     item 5.2; (b) registros que pertencem também a outras pessoas ou a um
-     grupo (uma compra ou venda em que você foi a outra parte, mensagens que
-     você enviou num pedido, lançamentos que você fez no caixa de um grupo),
-     que continuam existindo com "Conta removida" no seu lugar, pelos prazos
-     do item 5.3; (c) o que a lei obrigue a guardar.
+     registros, pelo tempo em que o registro principal existir.
+5.5. Você pode PEDIR O APAGAMENTO DA SUA CONTA a qualquer momento, pela tela
+     de perfil ("Apagar minha conta") ou pelo contato do item 1.2. O pedido
+     tem uma CARÊNCIA DE 30 DIAS: na hora, você é desconectada de todos os
+     aparelhos e seus anúncios saem da vitrine; se entrar de novo dentro dos
+     30 dias e escolher "Manter minha conta", o pedido é cancelado e nada é
+     apagado. Enviamos um e-mail com a data marcada.
+5.6. Passados os 30 dias, apagamos: nome, e-mail, nome de usuário, bio, foto,
+     contatos, endereços, senha e verificação em duas etapas, documentos
+     enviados (inclusive o arquivo do documento de identidade), chave Pix e
+     preferências; seus lançamentos pessoais de finanças são retirados; a
+     conta deixa de identificar você e passa a aparecer como "Conta removida"
+     onde outras pessoas a veem.
+5.7. O que permanece depois do apagamento, e por quê:
+     (a) registros de acesso e de segurança, até completarem os 2 anos do
+         item 5.2;
+     (b) dados fiscais e registros de pedido, até completarem os 6 anos do
+         item 5.3, contados do apagamento no caso do cadastro fiscal;
+     (c) registros que pertencem também a outras pessoas ou a um grupo (uma
+         compra ou venda em que você foi a outra parte, mensagens que você
+         enviou num pedido, lançamentos que você fez no caixa de um grupo),
+         que continuam existindo com "Conta removida" no seu lugar, pelos
+         prazos acima;
+     (d) a prova do seu aceite destes documentos (data e resumo do texto),
+         sem IP nem navegador;
+     (e) o que a lei obrigue a guardar.
+5.8. Uma conta nova criada com o mesmo CPF ou CNPJ NÃO é ligada aos dados
+     guardados da conta apagada. Saber o CPF de alguém não dá acesso ao
+     histórico dessa pessoa. Se você quiser recuperar o seu histórico (o
+     cadastro fiscal e os registros de compras e vendas da conta antiga),
+     envie o documento de identidade pela tela de perfil; depois de a
+     moderação aprovar o documento, ela faz a ligação, que fica registrada.
+     Cada conta apagada só pode ser recuperada por uma conta nova.
 
 6. SEUS DIREITOS (LGPD)
 6.1. Você pode, a qualquer momento: confirmar se tratamos seus dados e

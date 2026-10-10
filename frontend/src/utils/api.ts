@@ -94,6 +94,10 @@ export async function apiRequest(
       if (body?.code === 'CONSENT_REQUIRED') {
         window.dispatchEvent(new CustomEvent('app:consent-required'));
       }
+      // Conta com exclusão pedida (carência de 30 dias): só a tela de cancelar.
+      if (body?.code === 'ACCOUNT_DELETION_PENDING') {
+        window.dispatchEvent(new CustomEvent('app:exclusao-pendente', { detail: body?.details ?? null }));
+      }
     } catch { /* not JSON or no body — ignore */ }
   }
 

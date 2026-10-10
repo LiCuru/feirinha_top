@@ -370,7 +370,8 @@ class SecureSessionService {
                             email_validado: true,
                             username_slug: true,
                             banned: true,
-                            deleted_at: true
+                            deleted_at: true,
+                            exclusao_solicitada_em: true
                         }
                     },
                     device_detail: {
@@ -668,6 +669,7 @@ class SecureSessionService {
                             username_slug: true,
                             banned: true,
                             deleted_at: true,
+                            exclusao_solicitada_em: true,
                         },
                     },
                 },

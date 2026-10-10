@@ -43,7 +43,7 @@ export function faixaDeRede(ip: string): string {
 }
 
 /** Mínimo de faixas de rede distintas para alertar (env CONCURRENT_SESSION_MIN_NETWORKS, padrão 3, mínimo 2). */
-function minimoDeFaixas(): number {
+export function minimoDeFaixas(): number {
   const n = Number.parseInt(process.env.CONCURRENT_SESSION_MIN_NETWORKS ?? '', 10);
   return Number.isFinite(n) && n >= 2 ? n : 3;
 }
@@ -94,6 +94,24 @@ export class SessionThreatDetector {
     }
 
     return { threatDetected: false, riskScore: 0 };
+  }
+
+  /**
+   * A anomalia de sessões simultâneas ainda vale para este usuário AGORA?
+   * Mesma régua do detector: sessões ativas (não revogadas, não expiradas)
+   * em `minimoDeFaixas()` faixas de rede distintas ou mais. Serve para o
+   * painel deixar de mostrar um alerta cuja condição passou (a pessoa trocou
+   * a senha e encerrou as outras sessões, por exemplo) sem exigir que a
+   * moderação marque como revisado um fato que já se resolveu.
+   */
+  static async anomaliaDeSessoesPersiste(usuarioId: string): Promise<boolean> {
+    const ativas = await prisma.sessao.findMany({
+      where: { usuario_id: usuarioId, revoked: false, expires_at: { gt: new Date() } },
+      select: { ip_address: true },
+    });
+    if (ativas.length < 2) return false;
+    const faixas = new Set(ativas.filter((s) => s.ip_address).map((s) => faixaDeRede(s.ip_address!)));
+    return faixas.size >= minimoDeFaixas();
   }
 
   /**

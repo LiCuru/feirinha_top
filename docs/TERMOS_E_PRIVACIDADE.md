@@ -29,7 +29,7 @@
      reclamações.
    - `[CIDADE/UF]` — o foro para quem não é consumidor.
 4. Se publicar noutro dia, ajuste a linha "Versão de ..." no topo.
-5. **Publicar**. A partir daí todo mundo que entrar passa pelo portão de aceite
+5. **Publicar**. O navegador recarrega na tela de aceite: você aceita a versão que acabou de publicar e volta para publicar o outro documento. A partir daí todo mundo que entrar passa pelo portão de aceite
    (`/termos`, um clique para os dois documentos), e as páginas públicas
    `/privacidade` e `/termos-de-uso` passam a mostrar a versão publicada.
 
@@ -63,7 +63,7 @@ republicado:
 | Efí desligada | variáveis de ambiente ausentes |
 | Apagar conta: o que some e o que fica com "Conta removida" | `userService` (apagar conta) |
 | Aceite guarda IP, navegador, hash | `termsService.signDocumentos` |
-| Mudança de versão → reaceite com 30 dias de tolerância | `termsService.publish*` |
+| Mudança de versão → reaceite imediato de todo mundo, inclusive de quem publicou (o `data_limite` de 30 dias fica só no histórico) | `termsService.getUserConsentStatus`, `DocSection.vue` recarrega em `/termos` após publicar (D58) |
 
 ## Pendências jurídicas que os textos NÃO resolvem (para o advogado, 2027)
 

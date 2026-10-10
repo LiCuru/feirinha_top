@@ -1,315 +1,113 @@
 TERMOS DE USO — FEIRINHA TOP
 Versão de 10 de outubro de 2026.
 
-Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia
-estes termos com calma: ao aceitar, você concorda com as regras abaixo. Se
-algo não estiver claro, fale com a gente antes de aceitar (contato no item 17).
+Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia estes termos com calma: ao aceitar, você concorda com as regras abaixo. Se algo não estiver claro, fale com a gente antes de aceitar (contato no item 17).
 
 1. O QUE É A FEIRINHA TOP, E EM QUE FASE ELA ESTÁ
-1.1. A Feirinha Top reúne duas coisas: um caderno de produção e finanças para
-     quem planta ou produz (plantas, produtos artesanais, atividades, gastos,
-     receitas e horas de trabalho) e uma vitrine regional onde quem produz
-     anuncia e quem mora perto compra.
-1.2. O dinheiro das compras NUNCA passa pela Feirinha Top. Quem compra paga
-     por Pix direto para quem vende, ou para o grupo que vende. A plataforma
-     é um software que organiza o combinado e registra o que aconteceu.
-1.3. NESTE MOMENTO o aplicativo está em PILOTO: gratuito, oferecido a um grupo
-     pequeno de pessoas convidadas, com o objetivo de testar o funcionamento
-     e ouvir a opinião de quem usa. Não é um serviço comercial acabado.
-1.4. Por estar em piloto, o aplicativo pode apresentar erros, ficar fora do
-     ar, mudar de funcionamento ou ter dados corrigidos. Fazemos cópias de
-     segurança diárias, mas você não deve tratar o aplicativo como o único
-     lugar onde suas informações importantes estão guardadas.
+1.1. A Feirinha Top reúne duas coisas: um caderno de produção e finanças para quem planta ou produz (plantas, produtos artesanais, atividades, gastos, receitas e horas de trabalho) e uma vitrine regional onde quem produz anuncia e quem mora perto compra.
+1.2. O dinheiro das compras NUNCA passa pela Feirinha Top. Quem compra paga por Pix direto para quem vende, ou para o grupo que vende. A plataforma é um software que organiza o combinado e registra o que aconteceu.
+1.3. NESTE MOMENTO o aplicativo está em PILOTO: gratuito, oferecido a um grupo pequeno de pessoas convidadas, com o objetivo de testar o funcionamento e ouvir a opinião de quem usa. Não é um serviço comercial acabado.
+1.4. Por estar em piloto, o aplicativo pode apresentar erros, ficar fora do ar, mudar de funcionamento ou ter dados corrigidos. Fazemos cópias de segurança diárias, mas você não deve tratar o aplicativo como o único lugar onde suas informações importantes estão guardadas.
 
 2. QUEM OPERA
-2.1. O aplicativo é operado por [NOME COMPLETO DA RESPONSÁVEL], pessoa física,
-     ainda sem empresa constituída (sem CNPJ). Quando houver formalização,
-     estes termos serão atualizados e você será avisada.
+2.1. O aplicativo é operado por [NOME COMPLETO DA RESPONSÁVEL], pessoa física, ainda sem empresa constituída (sem CNPJ). Quando houver formalização, estes termos serão atualizados e você será avisada.
 2.2. Contato: [E-MAIL DE CONTATO].
 
 3. SUA CONTA
-3.1. Para usar, você cria uma conta com um e-mail válido e uma senha, ou entra
-     com a sua conta Google. O e-mail precisa ser confirmado.
-3.2. Cada pessoa tem uma única conta, em nome próprio. As informações que você
-     cadastra devem ser verdadeiras e suas, ou de alguém que autorizou você a
-     usá-las.
+3.1. Para usar, você cria uma conta com um e-mail válido e uma senha, ou entra com a sua conta Google. O e-mail precisa ser confirmado.
+3.2. Cada pessoa tem uma única conta, em nome próprio. As informações que você cadastra devem ser verdadeiras e suas, ou de alguém que autorizou você a usá-las.
 3.3. Você deve ter 18 anos ou mais para usar o aplicativo.
-3.4. Você é responsável por manter sua senha em segredo e pelo que acontece na
-     sua conta. O aplicativo oferece verificação em duas etapas (código por
-     aplicativo autenticador ou por e-mail); recomendamos ativar. Avise a
-     gente se desconfiar de acesso indevido.
-3.5. Por segurança, a sua sessão fica vinculada ao aparelho em que você
-     entrou. O sistema pode encerrar sessões, pedir que você entre de novo ou
-     limitar um aparelho quando detectar sinais de uso indevido, como troca
-     excessiva de rede ou tentativas repetidas de login.
+3.4. Você é responsável por manter sua senha em segredo e pelo que acontece na sua conta. O aplicativo oferece verificação em duas etapas (código por aplicativo autenticador ou por e-mail); recomendamos ativar. Avise a gente se desconfiar de acesso indevido.
+3.5. Por segurança, a sua sessão fica vinculada ao aparelho em que você entrou. O sistema pode encerrar sessões, pedir que você entre de novo ou limitar um aparelho quando detectar sinais de uso indevido, como troca excessiva de rede ou tentativas repetidas de login.
 
 4. COMO VOCÊ DEVE USAR
 4.1. Use o aplicativo de forma honesta e respeitosa com as outras pessoas.
-4.2. É proibido: publicar conteúdo ilegal, ofensivo ou que não seja seu;
-     anunciar o que você não pode vender; usar chave Pix de outra pessoa como
-     se fosse sua; enviar comprovante falso, alterado ou de outra transação;
-     tentar invadir, sobrecarregar ou burlar o sistema; usar os dados de outras
-     pessoas fora do propósito do aplicativo.
-4.3. Qualquer pessoa pode DENUNCIAR um anúncio, uma conta, uma atividade, uma
-     planta ou uma mensagem (motivos: conteúdo ofensivo, sementes ilegais,
-     assédio, spam, golpe ou outro). A denúncia vai para a moderação.
-4.4. A moderação pode SUSPENDER uma conta, com motivo registrado, quando houver
-     descumprimento destes termos ou indícios de golpe, como comprovantes
-     recusados por mais de um vendedor, contestações ou denúncias repetidas.
-     A suspensão é reversível e você pode responder pelo contato do item 17.
-     Uma conta suspensa não entra, não anuncia e tem seus pedidos pendentes
-     cancelados.
-4.5. O sistema também aplica freios automáticos e reversíveis, por exemplo
-     colocar em quarentena de compra quem teve comprovantes recusados por
-     vendedores diferentes em pouco tempo, até a moderação avaliar. Os
-     critérios exatos não são publicados, para não servirem de manual.
+4.2. É proibido: publicar conteúdo ilegal, ofensivo ou que não seja seu; anunciar o que você não pode vender; usar chave Pix de outra pessoa como se fosse sua; enviar comprovante falso, alterado ou de outra transação; tentar invadir, sobrecarregar ou burlar o sistema; usar os dados de outras pessoas fora do propósito do aplicativo.
+4.3. Qualquer pessoa pode DENUNCIAR um anúncio, uma conta, uma atividade, uma planta ou uma mensagem (motivos: conteúdo ofensivo, sementes ilegais, assédio, spam, golpe ou outro). A denúncia vai para a moderação.
+4.4. A moderação pode SUSPENDER uma conta, com motivo registrado, quando houver descumprimento destes termos ou indícios de golpe, como comprovantes recusados por mais de um vendedor, contestações ou denúncias repetidas. A suspensão é reversível e você pode responder pelo contato do item 17. Uma conta suspensa não entra, não anuncia e tem seus pedidos pendentes cancelados.
+4.5. O sistema também aplica freios automáticos e reversíveis, por exemplo colocar em quarentena de compra quem teve comprovantes recusados por vendedores diferentes em pouco tempo, até a moderação avaliar. Os critérios exatos não são publicados, para não servirem de manual.
 
 5. VENDER NA FEIRINHA TOP
-5.1. Para anunciar, você precisa ser autorizada como vendedora pela moderação,
-     que pode pedir documentos, e preencher o CADASTRO FISCAL (CPF ou CNPJ,
-     e, quando houver, inscrição estadual ou condição de MEI). Um grupo que
-     vende precisa, além disso, de autorização de venda do grupo.
-5.2. A chave Pix cadastrada para receber deve ser SUA (ou do grupo, nas vendas
-     do grupo). Cadastrar chave de terceiro é violação destes termos.
-5.3. O anúncio deve descrever o produto com verdade: título, descrição, preço,
-     unidade, estoque, se é perecível e se pode ir pelos Correios. Você pode
-     ligar o anúncio às atividades de origem (plantio, colheita, fabricação);
-     ao fazer isso, essas atividades ficam públicas para quem compra. Anunciar
-     como "semente crioula" exige autorização da moderação.
-5.4. Você define a sua área de entrega (seu município e cidades próximas),
-     a taxa de entrega e se oferece retirada. O que aparece ao comprador é o
-     que será cobrado.
-5.5. NOTA FISCAL É SUA RESPONSABILIDADE. A Feirinha Top não emite nota, não
-     calcula e não recolhe imposto. A partir do seu cadastro fiscal, o
-     aplicativo avisa, em cada venda, quando a lei exige nota (por exemplo,
-     comprador com CNPJ, comprador que pediu nota, envio pelos Correios ou o
-     seu próprio perfil fiscal) e oferece o lugar para informar a chave da
-     nota ou anexar o arquivo. O aviso não impede a entrega; o sistema apenas
-     registra que avisou. Cumprir a obrigação é seu dever.
-5.6. Todo acerto num anúncio (preço, estoque, texto, pausa, exclusão) fica no
-     histórico do anúncio, com quem fez e quando.
+5.1. Para anunciar, você precisa ser autorizada como vendedora pela moderação, que pode pedir documentos, e preencher o CADASTRO FISCAL (CPF ou CNPJ, e, quando houver, inscrição estadual ou condição de MEI). Um grupo que vende precisa, além disso, de autorização de venda do grupo.
+5.2. A chave Pix cadastrada para receber deve ser SUA (ou do grupo, nas vendas do grupo). Cadastrar chave de terceiro é violação destes termos.
+5.3. O anúncio deve descrever o produto com verdade: título, descrição, preço, unidade, estoque, se é perecível e se pode ir pelos Correios. Você pode ligar o anúncio às atividades de origem (plantio, colheita, fabricação); ao fazer isso, essas atividades ficam públicas para quem compra. Anunciar como "semente crioula" exige autorização da moderação.
+5.4. Você define a sua área de entrega (seu município e cidades próximas), a taxa de entrega e se oferece retirada. O que aparece ao comprador é o que será cobrado.
+5.5. NOTA FISCAL É SUA RESPONSABILIDADE. A Feirinha Top não emite nota, não calcula e não recolhe imposto. A partir do seu cadastro fiscal, o aplicativo avisa, em cada venda, quando a lei exige nota (por exemplo, comprador com CNPJ, comprador que pediu nota, envio pelos Correios ou o seu próprio perfil fiscal) e oferece o lugar para informar a chave da nota ou anexar o arquivo. O aviso não impede a entrega; o sistema apenas registra que avisou. Cumprir a obrigação é seu dever.
+5.6. Todo acerto num anúncio (preço, estoque, texto, pausa, exclusão) fica no histórico do anúncio, com quem fez e quando.
 
 6. COMPRAR: PAGAMENTO POR PIX MANUAL
-6.1. No fechamento do pedido, o aplicativo gera um código Pix (BR Code) com a
-     chave de quem vende, ou do grupo que vende. Você paga no aplicativo do
-     seu banco e ANEXA O COMPROVANTE ao pedido. A cobrança vale por 24 horas.
-     Enquanto o comprovante não entra, o pedido continua no seu carrinho.
-6.2. O COMPROVANTE É UMA DECLARAÇÃO SUA, não uma confirmação da plataforma. A
-     Feirinha Top não verifica comprovantes e não tem como fazê-lo. Só o
-     extrato bancário de quem vende confirma que o dinheiro chegou.
-6.3. Quem vende confirma o recebimento ("Confirmar pagamento recebido") sob a
-     própria responsabilidade. Despachar sem conferir o extrato é risco de
-     quem vende.
-6.4. Quem vende pode marcar um comprovante como "Não confere", com motivo
-     (valor diferente, favorecido errado, não está no extrato, ilegível). A
-     recusa fica registrada e visível a quem comprou, que pode enviar um novo
-     comprovante. Sem comprovante novo em 48 horas, o pedido é cancelado e o
-     estoque volta. Isso não gera indenização para nenhuma das partes.
-6.5. Quem vende pode BLOQUEAR um comprador ao recusar um comprovante; os
-     pedidos pendentes entre os dois são cancelados e uma denúncia é aberta
-     para a moderação, que pode ver os comprovantes envolvidos.
-6.6. Enviar comprovante falso, alterado ou de outra transação é violação destes
-     termos, leva à suspensão da conta e pode configurar crime (estelionato,
-     art. 171 do Código Penal). O identificador do Pix (E2E), quando informado,
-     é único: um E2E já usado em outro pedido é recusado automaticamente.
-6.7. A Feirinha Top não intermedeia o dinheiro. Problemas com o pagamento em si
-     (Pix para chave errada, valor errado, Pix não recebido) se resolvem no
-     seu banco, pelo Mecanismo Especial de Devolução (MED) do Pix, no
-     consumidor.gov.br ou no Procon. A plataforma fornece os registros do
-     pedido às partes, mediante pedido fundamentado, e às autoridades.
-6.8. Existe no sistema uma integração opcional com uma instituição de pagamento
-     (Efí) para Pix dinâmico. Ela está DESLIGADA no piloto. Se um dia for
-     ligada, estes termos serão atualizados antes.
+6.1. No fechamento do pedido, o aplicativo gera um código Pix (BR Code) com a chave de quem vende, ou do grupo que vende. Você paga no aplicativo do seu banco e ANEXA O COMPROVANTE ao pedido. A cobrança vale por 24 horas. Enquanto o comprovante não entra, o pedido continua no seu carrinho.
+6.2. O COMPROVANTE É UMA DECLARAÇÃO SUA, não uma confirmação da plataforma. A Feirinha Top não verifica comprovantes e não tem como fazê-lo. Só o extrato bancário de quem vende confirma que o dinheiro chegou.
+6.3. Quem vende confirma o recebimento ("Confirmar pagamento recebido") sob a própria responsabilidade. Despachar sem conferir o extrato é risco de quem vende.
+6.4. Quem vende pode marcar um comprovante como "Não confere", com motivo (valor diferente, favorecido errado, não está no extrato, ilegível). A recusa fica registrada e visível a quem comprou, que pode enviar um novo comprovante. Sem comprovante novo em 48 horas, o pedido é cancelado e o estoque volta. Isso não gera indenização para nenhuma das partes.
+6.5. Quem vende pode BLOQUEAR um comprador ao recusar um comprovante; os pedidos pendentes entre os dois são cancelados e uma denúncia é aberta para a moderação, que pode ver os comprovantes envolvidos.
+6.6. Enviar comprovante falso, alterado ou de outra transação é violação destes termos, leva à suspensão da conta e pode configurar crime (estelionato, art. 171 do Código Penal). O identificador do Pix (E2E), quando informado, é único: um E2E já usado em outro pedido é recusado automaticamente.
+6.7. A Feirinha Top não intermedeia o dinheiro. Problemas com o pagamento em si (Pix para chave errada, valor errado, Pix não recebido) se resolvem no seu banco, pelo Mecanismo Especial de Devolução (MED) do Pix, no consumidor.gov.br ou no Procon. A plataforma fornece os registros do pedido às partes, mediante pedido fundamentado, e às autoridades.
+6.8. Existe no sistema uma integração opcional com uma instituição de pagamento (Efí) para Pix dinâmico. Ela está DESLIGADA no piloto. Se um dia for ligada, estes termos serão atualizados antes.
 
 7. ENTREGA E FRETE
-7.1. A entrega pode ser NA CIDADE (taxa fixa definida por quem vende ou pelo
-     grupo), por RETIRADA (sem frete) ou pelos CORREIOS (só para itens não
-     perecíveis e vendedores cujo perfil fiscal emite nota).
-7.2. O frete mostrado no fechamento é o frete cobrado. Se o valor dos Correios
-     for uma estimativa e o custo real for maior, a diferença é de quem vende.
-7.3. Nos Correios, "entregar" significa "postar": quem vende informa o código de
-     rastreio, o valor pago no balcão e anexa o recibo de postagem, que fica
-     disponível a quem comprou. O rastreio é a prova de envio.
-7.4. Na entrega feita por uma pessoa do grupo, ela age por conta do grupo, e o
-     grupo responde pela entrega perante quem comprou. A Feirinha Top não é
-     transportadora e não garante entrega.
-7.5. Quem vende pode registrar uma foto de conferência do pedido antes de
-     despachar. Ela serve como registro do estado dos itens e pode ser usada
-     numa eventual disputa.
+7.1. A entrega pode ser NA CIDADE (taxa fixa definida por quem vende ou pelo grupo), por RETIRADA (sem frete) ou pelos CORREIOS (só para itens não perecíveis e vendedores cujo perfil fiscal emite nota).
+7.2. O frete mostrado no fechamento é o frete cobrado. Se o valor dos Correios for uma estimativa e o custo real for maior, a diferença é de quem vende.
+7.3. Nos Correios, "entregar" significa "postar": quem vende informa o código de rastreio, o valor pago no balcão e anexa o recibo de postagem, que fica disponível a quem comprou. O rastreio é a prova de envio.
+7.4. Na entrega feita por uma pessoa do grupo, ela age por conta do grupo, e o grupo responde pela entrega perante quem comprou. A Feirinha Top não é transportadora e não garante entrega.
+7.5. Quem vende pode registrar uma foto de conferência do pedido antes de despachar. Ela serve como registro do estado dos itens e pode ser usada numa eventual disputa.
 
 8. ARREPENDIMENTO, DEVOLUÇÃO E REEMBOLSO
-8.1. Para itens NÃO perecíveis, você pode desistir da compra em até 7 dias
-     corridos a partir da entrega (ou antes dela), nos termos do art. 49 do
-     Código de Defesa do Consumidor. Quem vende não pode recusar; se não
-     responder em 3 dias, o sistema aceita sozinho. O reembolso é integral e
-     inclui o frete pago. O reembolso depende da devolução do item no estado
-     em que foi entregue.
-8.2. Itens PERECÍVEIS (hortifrúti, alimentos frescos) não têm prazo de
-     arrependimento, por se deteriorarem; por isso o aplicativo considera a
-     venda liberada no momento da entrega. Problemas de qualidade devem ser
-     tratados diretamente com quem vendeu, e persistindo, pelos canais do
-     item 6.7.
-8.3. O REEMBOLSO é uma transferência direta de quem vende para quem comprou,
-     fora da plataforma. Quem vende anexa o comprovante do reembolso. Você
-     tem 7 dias para contestar ("Não recebi"); sem contestação, o reembolso
-     é considerado recebido. A contestação é um registro, não uma decisão:
-     a plataforma não arbitra.
-8.4. Compra feita EM NOME DE UM GRUPO COM CNPJ (comprador empresarial) não tem
-     direito de arrependimento, por não ser relação de consumo; o fechamento
-     avisa antes. Devolução por vício ou defeito continua possível.
-8.5. "Não recebi o produto" informado por quem comprou é um registro que avisa
-     quem vendeu, que pode responder com comprovante de postagem ou rastreio.
+8.1. Para itens NÃO perecíveis, você pode desistir da compra em até 7 dias corridos a partir da entrega (ou antes dela), nos termos do art. 49 do Código de Defesa do Consumidor. Quem vende não pode recusar; se não responder em 3 dias, o sistema aceita sozinho. O reembolso é integral e inclui o frete pago. O reembolso depende da devolução do item no estado em que foi entregue.
+8.2. Itens PERECÍVEIS (hortifrúti, alimentos frescos) não têm prazo de arrependimento, por se deteriorarem; por isso o aplicativo considera a venda liberada no momento da entrega. Problemas de qualidade devem ser tratados diretamente com quem vendeu, e persistindo, pelos canais do item 6.7.
+8.3. O REEMBOLSO é uma transferência direta de quem vende para quem comprou, fora da plataforma. Quem vende anexa o comprovante do reembolso. Você tem 7 dias para contestar ("Não recebi"); sem contestação, o reembolso é considerado recebido. A contestação é um registro, não uma decisão: a plataforma não arbitra.
+8.4. Compra feita EM NOME DE UM GRUPO COM CNPJ (comprador empresarial) não tem direito de arrependimento, por não ser relação de consumo; o fechamento avisa antes. Devolução por vício ou defeito continua possível.
+8.5. "Não recebi o produto" informado por quem comprou é um registro que avisa quem vendeu, que pode responder com comprovante de postagem ou rastreio.
 
 9. GRUPOS
-9.1. O aplicativo permite agir EM NOME DE UM GRUPO (uma associação, um
-     coletivo, uma cooperativa), conforme as permissões que o próprio grupo
-     concede a cada membro (produção, anúncios, financeiro, entregas,
-     compras, perfil). Quem criou o grupo pode tudo e é quem dá e tira o
-     acesso total.
-9.2. Para agir em nome de um grupo, o aplicativo exige que você envie um
-     documento de identidade, conferido pela moderação (ver Política de
-     Privacidade, item 3.5).
-9.3. Quem gere um grupo pode cadastrar "pessoas do grupo" sem conta (nome e,
-     se quiser, chave Pix) para registrar de quem é cada planta, produto,
-     anúncio ou lançamento. Quem cadastra declara ter autorização dessas
-     pessoas para informar esses dados. Tudo o que é do grupo fica separado
-     do que é pessoal: a lente do grupo nunca mostra o que é seu, e a sua
-     lente pessoal nunca mostra o que é do grupo.
-9.4. Nas vendas feitas em nome de um grupo, o dinheiro de quem compra vai
-     DIRETO para a chave Pix do grupo. A Feirinha Top não recebe, não guarda
-     e não repassa esses valores.
-9.5. A divisão do que foi vendido entre o grupo e as pessoas que produziram
-     (o "repasse") é um acordo interno do grupo, regido pelas regras do
-     próprio grupo. O aplicativo calcula o quinhão de cada pessoa a partir do
-     responsável de cada anúncio, registra o que foi pago (um Pix por pessoa,
-     com comprovante) e avisa quando há atraso. QUEM DEVE O REPASSE É O
-     GRUPO. A Feirinha Top não garante, não adianta e não responde por esse
-     pagamento.
-9.6. O grupo escolhe, no aplicativo, o DIA DO REPASSE (toda semana ou todo
-     mês); sem isso o grupo não publica anúncio. Cada venda do grupo vence no
-     primeiro dia de repasse depois de liberada. Só a pessoa favorecida
-     confirma que recebeu o repasse, e pode marcar um comprovante como
-     inválido; um comprovante recusado faz o valor voltar a contar como
-     devido. Pessoa sem conta não confirma: vale o comprovante.
-9.7. Se um repasse ficar sem pagamento registrado por mais de 15 dias depois do
-     vencimento, o aplicativo avisa a pessoa, quem gere o grupo e a moderação,
-     e SUSPENDE as vendas do grupo (anunciar, aprovar, aparecer na vitrine e
-     receber pedidos) até que a parcela vencida seja paga. Pedidos já feitos
-     seguem normalmente. Essas medidas são de organização e transparência:
-     elas não transferem para a Feirinha Top a obrigação de pagar nem a de
-     cobrar.
-9.8. Os avisos de repasse chegam pelo aplicativo, por notificação no aparelho
-     (se você ativar) e por E-MAIL. Cada e-mail traz um link para parar de
-     receber e-mails daquela categoria; os avisos no aplicativo continuam.
-     A tela de Repasses de cada grupo mostra, no "i", o dia do repasse, quem
-     responde por ele e quando cada aviso é enviado.
-9.9. Ao aceitar fazer parte de um grupo que vende pelo aplicativo, você
-     declara que leu e entendeu os itens 9.4 a 9.8, e aceita que o grupo
-     enxergue, pela lente do grupo, os seus lotes, confirmações e recusas de
-     repasse. Quem recebe acesso de gerenciar o financeiro de um grupo assume,
-     perante o grupo, registrar o repasse no dia definido e anexar o
-     comprovante.
+9.1. O aplicativo permite agir EM NOME DE UM GRUPO (uma associação, um coletivo, uma cooperativa), conforme as permissões que o próprio grupo concede a cada membro (produção, anúncios, financeiro, entregas, compras, perfil). Quem criou o grupo pode tudo e é quem dá e tira o acesso total.
+9.2. Para agir em nome de um grupo, o aplicativo exige que você envie um documento de identidade, conferido pela moderação (ver Política de Privacidade, item 3.5).
+9.3. Quem gere um grupo pode cadastrar "pessoas do grupo" sem conta (nome e, se quiser, chave Pix) para registrar de quem é cada planta, produto, anúncio ou lançamento. Quem cadastra declara ter autorização dessas pessoas para informar esses dados. Tudo o que é do grupo fica separado do que é pessoal: a lente do grupo nunca mostra o que é seu, e a sua lente pessoal nunca mostra o que é do grupo.
+9.4. Nas vendas feitas em nome de um grupo, o dinheiro de quem compra vai DIRETO para a chave Pix do grupo. A Feirinha Top não recebe, não guarda e não repassa esses valores.
+9.5. A divisão do que foi vendido entre o grupo e as pessoas que produziram (o "repasse") é um acordo interno do grupo, regido pelas regras do próprio grupo. O aplicativo calcula o quinhão de cada pessoa a partir do responsável de cada anúncio, registra o que foi pago (um Pix por pessoa, com comprovante) e avisa quando há atraso. QUEM DEVE O REPASSE É O GRUPO. A Feirinha Top não garante, não adianta e não responde por esse pagamento.
+9.6. O grupo escolhe, no aplicativo, o DIA DO REPASSE (toda semana ou todo mês); sem isso o grupo não publica anúncio. Cada venda do grupo vence no primeiro dia de repasse depois de liberada. Só a pessoa favorecida confirma que recebeu o repasse, e pode marcar um comprovante como inválido; um comprovante recusado faz o valor voltar a contar como devido. Pessoa sem conta não confirma: vale o comprovante.
+9.7. Se um repasse ficar sem pagamento registrado por mais de 15 dias depois do vencimento, o aplicativo avisa a pessoa, quem gere o grupo e a moderação, e SUSPENDE as vendas do grupo (anunciar, aprovar, aparecer na vitrine e receber pedidos) até que a parcela vencida seja paga. Pedidos já feitos seguem normalmente. Essas medidas são de organização e transparência: elas não transferem para a Feirinha Top a obrigação de pagar nem a de cobrar.
+9.8. Os avisos de repasse chegam pelo aplicativo, por notificação no aparelho (se você ativar) e por E-MAIL. Cada e-mail traz um link para parar de receber e-mails daquela categoria; os avisos no aplicativo continuam. A tela de Repasses de cada grupo mostra, no "i", o dia do repasse, quem responde por ele e quando cada aviso é enviado.
+9.9. Ao aceitar fazer parte de um grupo que vende pelo aplicativo, você declara que leu e entendeu os itens 9.4 a 9.8, e aceita que o grupo enxergue, pela lente do grupo, os seus lotes, confirmações e recusas de repasse. Quem recebe acesso de gerenciar o financeiro de um grupo assume, perante o grupo, registrar o repasse no dia definido e anexar o comprovante.
 
 10. ASSINATURA
-10.1. A única receita da Feirinha Top é uma ASSINATURA MENSAL de quem vende
-      (pessoa ou grupo, por faixa de tamanho). Quem compra nunca paga. Não há
-      comissão sobre vendas. Os valores são divulgados no aplicativo.
-10.2. DURANTE O PILOTO a assinatura não é cobrada. Quando a cobrança for
-      ligada, você será avisada antes, e o pagamento será por Pix manual à
-      chave da plataforma, com comprovante anexado no aplicativo e conferido
-      pela administração.
-10.3. A assinatura compra capacidade de anunciar, nunca confiança: nenhum selo,
-      destaque ou reputação é vendido. Anúncio já publicado não sai do ar por
-      vencimento da assinatura; o que a falta de assinatura impede é publicar
-      anúncios novos.
+10.1. A única receita da Feirinha Top é uma ASSINATURA MENSAL de quem vende (pessoa ou grupo, por faixa de tamanho). Quem compra nunca paga. Não há comissão sobre vendas. Os valores são divulgados no aplicativo.
+10.2. DURANTE O PILOTO a assinatura não é cobrada. Quando a cobrança for ligada, você será avisada antes, e o pagamento será por Pix manual à chave da plataforma, com comprovante anexado no aplicativo e conferido pela administração.
+10.3. A assinatura compra capacidade de anunciar, nunca confiança: nenhum selo, destaque ou reputação é vendido. Anúncio já publicado não sai do ar por vencimento da assinatura; o que a falta de assinatura impede é publicar anúncios novos.
 
 11. SEUS CONTEÚDOS, DICAS E SABER
-11.1. O que você cadastra (suas finanças, seus anúncios, suas fotos, seus
-      textos) continua sendo seu. Você nos autoriza a armazenar e exibir esse
-      conteúdo dentro do aplicativo na medida necessária para ele funcionar
-      (mostrar seu anúncio a quem procura, seu contato quando você o marca
-      como público, a sua atividade de origem a quem compra).
-11.2. Anúncios e vitrines têm um botão "Compartilhar", que gera um link com
-      prévia (foto, título e preço) para redes e mensageiros. A foto da
-      prévia leva a logo da Feirinha Top no canto.
-11.3. Toda imagem enviada passa por uma análise automática de conteúdo
-      impróprio antes de ser publicada, e pode ser recusada.
-11.4. Dicas de cultivo que você publicar devem declarar a origem: experiência
-      pessoal ou fonte publicada (com a citação). O aplicativo não aceita
-      dicas registradas como "conhecimento tradicional", porque não consegue
-      verificar o consentimento prévio informado que a Lei 13.123/2015 exige
-      para esse tipo de saber. Revisores botânicos podem confirmar ou
-      desconfirmar uma dica; dicas sem selo continuam visíveis.
-11.5. Uma planta com mais de um contribuidor só fica pública se todos os
-      contribuidores concordarem.
+11.1. O que você cadastra (suas finanças, seus anúncios, suas fotos, seus textos) continua sendo seu. Você nos autoriza a armazenar e exibir esse conteúdo dentro do aplicativo na medida necessária para ele funcionar (mostrar seu anúncio a quem procura, seu contato quando você o marca como público, a sua atividade de origem a quem compra).
+11.2. Anúncios e vitrines têm um botão "Compartilhar", que gera um link com prévia (foto, título e preço) para redes e mensageiros. A foto da prévia leva a logo da Feirinha Top no canto.
+11.3. Toda imagem enviada passa por uma análise automática de conteúdo impróprio antes de ser publicada, e pode ser recusada.
+11.4. Dicas de cultivo que você publicar devem declarar a origem: experiência pessoal ou fonte publicada (com a citação). O aplicativo não aceita dicas registradas como "conhecimento tradicional", porque não consegue verificar o consentimento prévio informado que a Lei 13.123/2015 exige para esse tipo de saber. Revisores botânicos podem confirmar ou desconfirmar uma dica; dicas sem selo continuam visíveis.
+11.5. Uma planta com mais de um contribuidor só fica pública se todos os contribuidores concordarem.
 
 12. O QUE A FEIRINHA TOP NÃO FAZ, E O QUE ELA OFERECE NO LUGAR
-12.1. Não segura dinheiro, não faz custódia nem escrow. Não verifica
-      comprovantes. Não arbitra disputas. Não garante pagamento, entrega nem
-      repasse. Não emite nota de produto, não calcula nem retém imposto. Não
-      cobra comissão. Não vende visibilidade nem reputação. Não gera etiqueta
-      dos Correios.
-12.2. O que ela oferece é REGISTRO: cada pedido tem uma linha do tempo com
-      autor e data de cada passo, os comprovantes enviados e recusados, as
-      contestações, os reembolsos, as fotos de conferência e os avisos de
-      nota fiscal. Esses registros ficam disponíveis às partes do pedido e
-      são fornecidos a autoridades mediante ordem judicial ou requisição
-      legal. Isso protege quem age com honestidade.
-12.3. Cada parte confere o que só ela consegue conferir: quem vende confere o
-      extrato; quem compra confere o produto na entrega; quem produz confere
-      o repasse. Quem não confere assume o risco.
+12.1. Não segura dinheiro, não faz custódia nem escrow. Não verifica comprovantes. Não arbitra disputas. Não garante pagamento, entrega nem repasse. Não emite nota de produto, não calcula nem retém imposto. Não cobra comissão. Não vende visibilidade nem reputação. Não gera etiqueta dos Correios.
+12.2. O que ela oferece é REGISTRO: cada pedido tem uma linha do tempo com autor e data de cada passo, os comprovantes enviados e recusados, as contestações, os reembolsos, as fotos de conferência e os avisos de nota fiscal. Esses registros ficam disponíveis às partes do pedido e são fornecidos a autoridades mediante ordem judicial ou requisição legal. Isso protege quem age com honestidade.
+12.3. Cada parte confere o que só ela consegue conferir: quem vende confere o extrato; quem compra confere o produto na entrega; quem produz confere o repasse. Quem não confere assume o risco.
 
 13. AVISOS E COMUNICAÇÕES
-13.1. O aplicativo avisa você pelo sino (dentro do app), por notificação no
-      aparelho (só se você ativar, pelo botão "Ativar avisos") e por e-mail.
-      As notificações no aparelho ficam em silêncio entre 21h e 7h.
-13.2. E-mails de aviso (como os de repasse) trazem link para parar de receber
-      aquela categoria. E-mails de conta (confirmação de e-mail, redefinição
-      de senha, códigos de verificação, alertas de segurança) são necessários
-      ao funcionamento e não podem ser desligados enquanto a conta existir.
+13.1. O aplicativo avisa você pelo sino (dentro do app), por notificação no aparelho (só se você ativar, pelo botão "Ativar avisos") e por e-mail. As notificações no aparelho ficam em silêncio entre 21h e 7h.
+13.2. E-mails de aviso (como os de repasse) trazem link para parar de receber aquela categoria. E-mails de conta (confirmação de e-mail, redefinição de senha, códigos de verificação, alertas de segurança) são necessários ao funcionamento e não podem ser desligados enquanto a conta existir.
 
 14. DISPONIBILIDADE E LIMITE DE RESPONSABILIDADE
-14.1. O aplicativo é oferecido "como está", sem garantia de que estará sempre
-      disponível, livre de erros ou adequado a um fim específico.
-14.2. Por ser um piloto gratuito operado por uma pessoa física, não há
-      garantia de continuidade. Avisaremos com antecedência razoável se o
-      piloto for encerrado, e você poderá baixar uma cópia dos seus dados ou
-      pedir o apagamento.
-14.3. Na medida permitida por lei, a operadora não se responsabiliza por
-      perdas decorrentes de indisponibilidade, de erros do aplicativo ou de
-      negócios combinados entre as pessoas que usam o aplicativo.
-14.4. Nada nestes termos afasta direitos que a lei garante a você como
-      consumidora ou como titular de dados.
+14.1. O aplicativo é oferecido "como está", sem garantia de que estará sempre disponível, livre de erros ou adequado a um fim específico.
+14.2. Por ser um piloto gratuito operado por uma pessoa física, não há garantia de continuidade. Avisaremos com antecedência razoável se o piloto for encerrado, e você poderá baixar uma cópia dos seus dados ou pedir o apagamento.
+14.3. Na medida permitida por lei, a operadora não se responsabiliza por perdas decorrentes de indisponibilidade, de erros do aplicativo ou de negócios combinados entre as pessoas que usam o aplicativo.
+14.4. Nada nestes termos afasta direitos que a lei garante a você como consumidora ou como titular de dados.
 
 15. ENCERRAMENTO
-15.1. Você pode parar de usar e pedir o APAGAMENTO DA SUA CONTA quando quiser,
-      pela tela de perfil ("Apagar minha conta").
-15.2. O pedido tem uma CARÊNCIA DE 30 DIAS, para você poder voltar atrás. Na
-      hora do pedido, você é desconectada de todos os aparelhos, seus anúncios
-      saem da vitrine e a conta não pode ser usada. Se, dentro dos 30 dias,
-      você entrar de novo e escolher "Manter minha conta", tudo volta como
-      estava. Passado o prazo, o apagamento acontece e não pode ser desfeito.
-      A Política de Privacidade (item 5) explica o que é apagado, o que
-      permanece por obrigação legal e como recuperar o histórico numa conta
-      nova (só com documento de identidade aprovado pela moderação).
-15.3. Pedidos em andamento não são cancelados pelo pedido de apagamento: eles
-      seguem o fluxo normal até o fim, e os registros deles permanecem pelos
-      prazos da Política de Privacidade.
-15.4. Podemos suspender ou encerrar o acesso de quem descumprir estes termos ou
-      colocar em risco outras pessoas ou o sistema (ver item 4.4).
+15.1. Você pode parar de usar e pedir o APAGAMENTO DA SUA CONTA quando quiser, pela tela de perfil ("Apagar minha conta").
+15.2. O pedido tem uma CARÊNCIA DE 30 DIAS, para você poder voltar atrás. Na hora do pedido, você é desconectada de todos os aparelhos, seus anúncios saem da vitrine e a conta não pode ser usada. Se, dentro dos 30 dias, você entrar de novo e escolher "Manter minha conta", tudo volta como estava. Passado o prazo, o apagamento acontece e não pode ser desfeito. A Política de Privacidade (item 5) explica o que é apagado, o que permanece por obrigação legal e como recuperar o histórico numa conta nova (só com documento de identidade aprovado pela moderação).
+15.3. Pedidos em andamento não são cancelados pelo pedido de apagamento: eles seguem o fluxo normal até o fim, e os registros deles permanecem pelos prazos da Política de Privacidade.
+15.4. Podemos suspender ou encerrar o acesso de quem descumprir estes termos ou colocar em risco outras pessoas ou o sistema (ver item 4.4).
 
 16. MUDANÇAS NOS TERMOS
-16.1. Estes termos podem mudar conforme o aplicativo evolui. Cada versão é
-      publicada com data; quando a versão mudar, pediremos seu aceite
-      novamente antes de continuar, e a versão anterior continua valendo por
-      30 dias para esse aceite.
-16.2. Ao aceitar, guardamos a data, o seu IP, o seu navegador e um resumo
-      (hash) do texto exato que você leu, como prova do aceite.
+16.1. Estes termos podem mudar conforme o aplicativo evolui. Cada versão é publicada com data; quando a versão mudar, pediremos seu aceite novamente antes de continuar a usar o aplicativo.
+30 dias para esse aceite.
+16.2. Ao aceitar, guardamos a data, o seu IP, o seu navegador e um resumo (hash) do texto exato que você leu, como prova do aceite.
 
 17. CONTATO, RECLAMAÇÕES, LEI E FORO
-17.1. Dúvidas e reclamações sobre estes termos ou sobre um pedido:
-      [E-MAIL DE CONTATO]. A plataforma ENCAMINHA reclamações à outra parte
-      e fornece os registros; ela não decide quem tem razão.
-17.2. Aplica-se a lei brasileira. Para quem usa o aplicativo como consumidor,
-      vale o foro do seu próprio domicílio. Nos demais casos, fica eleito o
-      foro de [CIDADE/UF].
+17.1. Dúvidas e reclamações sobre estes termos ou sobre um pedido: [E-MAIL DE CONTATO]. A plataforma ENCAMINHA reclamações à outra parte e fornece os registros; ela não decide quem tem razão.
+17.2. Aplica-se a lei brasileira. Para quem usa o aplicativo como consumidor, vale o foro do seu próprio domicílio. Nos demais casos, fica eleito o foro de [CIDADE/UF].

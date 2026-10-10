@@ -89,6 +89,43 @@ describe('SecurityAlertService', () => {
       expect(result.summary.critical).toBeGreaterThan(0);
     });
 
+    it('sessões simultâneas: o card some sozinho quando a pessoa fica com uma sessão só; a linha segue no log', async () => {
+      // Três sessões ativas de redes públicas distintas + a de teste (rede local): a anomalia vale.
+      const extras = await prisma.$queryRaw<Array<{ id: string }>>`
+        INSERT INTO sessao (usuario_id, token, expires_at, ip_address, device_detail_id)
+        VALUES (${testUsuarioId}::uuid, 'tok-sim-1', NOW() + INTERVAL '1 day', '200.10.1.1', ${testDeviceDetailId}::uuid),
+               (${testUsuarioId}::uuid, 'tok-sim-2', NOW() + INTERVAL '1 day', '177.20.2.2', ${testDeviceDetailId}::uuid),
+               (${testUsuarioId}::uuid, 'tok-sim-3', NOW() + INTERVAL '1 day', '189.30.3.3', ${testDeviceDetailId}::uuid)
+        RETURNING id
+      `;
+      try {
+        await prisma.$executeRaw`
+          INSERT INTO suspicious_activity_log (sessao_id, device_detail_id, risk_score, reason, reviewed_by)
+          VALUES (${testSessaoId}::uuid, ${testDeviceDetailId}::uuid, 8, 'concurrent_session_anomaly', NULL),
+                 (${testSessaoId}::uuid, ${testDeviceDetailId}::uuid, 8, 'outra_razao', NULL)
+        `;
+        const temCard = (alerts: Array<{ type: string; metadata?: any }>, reason: string) =>
+          alerts.some(a => a.type === 'critical_unreviewed' && a.metadata?.reason === reason);
+
+        let r = await SecurityAlertService.getSecurityAlerts();
+        expect(temCard(r.alerts, 'concurrent_session_anomaly')).toBe(true);
+
+        // Trocou a senha e encerrou as outras sessões: só a de teste continua.
+        await prisma.$executeRaw`UPDATE sessao SET revoked = true WHERE id = ANY(${extras.map(e => e.id)}::uuid[])`;
+        r = await SecurityAlertService.getSecurityAlerts();
+        expect(temCard(r.alerts, 'concurrent_session_anomaly')).toBe(false);
+        expect(temCard(r.alerts, 'outra_razao')).toBe(true); // as outras razões continuam pedindo revisão
+
+        // A linha não foi "revisada" por ninguém — continua no log para consulta.
+        const linha = await prisma.$queryRaw<Array<{ reviewed_by: string | null }>>`
+          SELECT reviewed_by FROM suspicious_activity_log WHERE reason = 'concurrent_session_anomaly'
+        `;
+        expect(linha[0].reviewed_by).toBeNull();
+      } finally {
+        await prisma.$executeRaw`DELETE FROM sessao WHERE id = ANY(${extras.map(e => e.id)}::uuid[])`;
+      }
+    });
+
     it('should detect failed auto-actions', async () => {
       // Create suspicious activity first
       const activity = await prisma.$queryRaw<Array<{ id: string }>>`

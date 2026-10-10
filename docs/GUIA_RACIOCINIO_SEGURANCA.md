@@ -771,10 +771,10 @@ código para procurar o que acabou de aprender.
 
 ## 10. Exercícios no seu sistema
 
-O seu método de QA é percorrer a jornada de uma usuária de verdade. A revisão
-de segurança é o mesmo método com outra personagem: alguém que quer levar
-vantagem. As duas jornadas que ainda não foram percorridas servem de
-exercício.
+O seu método de QA é percorrer a jornada de uma usuária de verdade (a lista
+completa, com o estado de cada uma, está em `JORNADAS_A_PERCORRER.md`). A
+revisão de segurança é o mesmo método com outra personagem: alguém que quer
+levar vantagem. Três jornadas ainda não percorridas servem de exercício.
 
 **Exercício 1 — Vendedora desde o zero, mal-intencionada.**
 Percorra cadastro → endereço e WhatsApp → anúncio com foto → cartão na
@@ -797,14 +797,38 @@ Percorra carrinho → endereço → frete → Pix → chat do pedido.
   (Família 3)
 - Chat: consigo abrir o chat de um pedido que não é meu? (Família 2)
 
-**Exercício 3 — Reencontrar um achado.**
+**Exercício 3 — Conta apagada há mais de 30 dias que quer os dados de volta
+antes de refazer a conta com o mesmo CPF (D57), mal-intencionada.**
+Percorra apagar a conta → e-mail com a data → esperar ou forçar a carência
+(no banco: `exclusao_solicitada_em` 31 dias atrás, depois
+`ContaExclusaoService.executarPendentes()`) → conta nova → cadastro fiscal
+com o mesmo CPF → documento de identidade → moderação aprova e "Vincular
+histórico" → "Conta anterior" no perfil e o bloco em "Baixar meus dados" →
+"Histórico de exclusão e recuperação" na moderação. Ramo curto: voltar
+dentro dos 30 dias e "Manter minha conta".
+
+- Carência: com a conta marcada para apagar, que rotas ainda respondem além
+  de ver, cancelar, baixar os dados e sair? A vitrine esconde os anúncios na
+  hora? (Famílias 2 e 3)
+- CPF: sei o CPF de outra pessoa e crio uma conta com ele. Vejo alguma coisa
+  da conta apagada sem passar pela moderação? A fila mostra o aviso só para
+  quem tem o grant? (Famílias 2 e 4)
+- Vínculo: consigo chamar `vincular-conta-anterior` com identidade pendente
+  ou rejeitada? Duas contas novas podem recuperar a mesma conta apagada?
+  (Família 3)
+- Trilha: o número do CPF aparece em algum lugar da trilha ou da resposta da
+  rota de histórico? Quem vinculou e de que IP está lá? (Família 4)
+- Suspensão: uma conta invadida e suspensa ainda entra por senha ou por
+  Google, ou mantém uma sessão aberta? (Família 1)
+
+**Exercício 4 — Reencontrar um achado.**
 Escolha um achado já corrigido, abra o teste dele em
 `API/tests/services/revisaoSeguranca.test.ts` e leia o abuso reproduzido.
 Depois procure no código outro lugar com a mesma forma. Bons pontos de
 partida: outras ações com dois ids (MED-5) e outras coisas com "status" além
 do pedido (ALT-4).
 
-**Exercício 4 — Os itens em aberto.**
+**Exercício 5 — Os itens em aberto.**
 Os 15 achados ainda abertos na revisão são decisões e configurações. Para
 cada um, escreva a história do abuso com as suas palavras antes de decidir.
 Se a história não assusta, a prioridade é baixa.

@@ -767,7 +767,7 @@
 
                     <n-space v-if="aceitePendente" justify="center" style="margin-top: 12px;">
                         <n-button type="primary" :loading="termsActionLoading" @click="handleAceitarDocumentos">
-                            Li e aceito a versão atual
+                            {{ rotuloAceitePerfil }}
                         </n-button>
                     </n-space>
                 </template>
@@ -2088,6 +2088,14 @@ async function loadTerms() {
 const aceitePendente = computed(() => {
   const cs = authStore.consentStatus
   return !!cs && ((cs.termos.required && !!termos.value) || (cs.politica.required && !!politica.value))
+})
+const rotuloAceitePerfil = computed(() => {
+  const cs = authStore.consentStatus
+  const t = !!cs?.termos.required && !!termos.value
+  const p = !!cs?.politica.required && !!politica.value
+  if (t && p) return 'Li e aceito os dois: Política de Privacidade e Termos de Uso'
+  if (t) return 'Li e aceito a nova versão dos Termos de Uso'
+  return 'Li e aceito a nova versão da Política de Privacidade'
 })
 
 async function handleAceitarDocumentos() {

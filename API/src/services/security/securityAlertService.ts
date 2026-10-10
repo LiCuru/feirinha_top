@@ -1,5 +1,9 @@
 import { IpLocalidadeService } from './ipLocalidadeService';
 import { prisma } from '../../prismaClient';
+import { SessionThreatDetector } from './threatDetection/detectors/SessionThreatDetector';
+
+/** Razão gravada pelo SessionThreatDetector para sessões simultâneas de redes distintas. */
+const REASON_SESSOES_SIMULTANEAS = 'concurrent_session_anomaly';
 
 export interface SecurityAlert {
   id: string;
@@ -441,12 +445,23 @@ export class SecurityAlertService {
       ?? a.forbidden_activity_log?.usuario
       ?? null;
 
+    // Sessões simultâneas: o card some sozinho quando a condição passou (a
+    // pessoa ficou com uma sessão só, ou todas na mesma rede), como os outros
+    // cards calculados. A linha continua no log, não revisada; o histórico de
+    // alertas encerra o episódio com 'condicao_passou'.
+    const resolvidos = await this.usuariosComSessoesSimultaneasResolvidas(
+      rows.filter(a => a.reason === REASON_SESSOES_SIMULTANEAS).map(a => usuarioDe(a)?.id ?? null),
+    );
+    const condicaoPassou = (reason: string | null, usuarioId: string | null) =>
+      reason === REASON_SESSOES_SIMULTANEAS && !!usuarioId && resolvidos.has(usuarioId);
+
     // Alertas IGUAIS (mesma razão + mesmo usuário; sem sessão, mesmo aparelho)
     // viram UM card com a contagem: revisar um revisa o grupo inteiro. Sem isso,
     // revisar um só trazia o próximo idêntico e parecia que nada acontecia.
     const grupos = await this.contarIguaisNaoRevisados();
     const vistos = new Set<string>();
     const unicos = rows.filter(a => {
+      if (condicaoPassou(a.reason, usuarioDe(a)?.id ?? null)) return false;
       const k = this.chaveDeIgualdade(a.reason, usuarioDe(a)?.id ?? null, a.device_detail_id);
       if (vistos.has(k)) return false;
       vistos.add(k);
@@ -490,6 +505,16 @@ export class SecurityAlertService {
         },
       };
     }));
+  }
+
+  /** Entre os usuários dados, quais NÃO têm mais sessões simultâneas de redes distintas. */
+  private static async usuariosComSessoesSimultaneasResolvidas(usuarioIds: Array<string | null>): Promise<Set<string>> {
+    const ids = [...new Set(usuarioIds.filter((x): x is string => !!x))];
+    const resolvidos = new Set<string>();
+    await Promise.all(ids.map(async (id) => {
+      if (!(await SessionThreatDetector.anomaliaDeSessoesPersiste(id))) resolvidos.add(id);
+    }));
+    return resolvidos;
   }
 
   /** Chave de "atividade igual": razão + usuário da sessão; sem sessão, o aparelho. */

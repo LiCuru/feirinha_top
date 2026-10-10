@@ -1879,5 +1879,8 @@ $tablet: 640px
 
     &::before
       background-color: #7fe7c4
-.conta-anterior { margin: 8px 0; font-size: 0.85rem; }
+
+.conta-anterior
+  margin: 8px 0
+  font-size: 0.85rem
 </style>

@@ -20,15 +20,22 @@ router.afterEach((to) => {
 
 // Global redirect to the consent gate whenever any API call reports that
 // the user must accept the latest Termos / Política.
+// Nas páginas públicas dos documentos (e no próprio portão) não redireciona:
+// quem está logado com aceite pendente precisa poder LER /privacidade e
+// /termos-de-uso — e qualquer chamada de fundo (sino, lente) devolve
+// CONSENT_REQUIRED enquanto o aceite não acontece.
+// Quem publica em /admin/termos vai ao portão logo depois de publicar (o
+// DocSection cuida disso), então a página não precisa de isenção aqui.
+const ROTAS_SEM_REDIRECIONAMENTO = new Set(['termos', 'privacidade', 'termos-de-uso', 'login', 'conta-em-exclusao']);
 window.addEventListener('app:consent-required', () => {
-  if (router.currentRoute.value.name !== 'termos') {
+  if (!ROTAS_SEM_REDIRECIONAMENTO.has(String(router.currentRoute.value.name))) {
     router.push({ name: 'termos' });
   }
 });
 // Conta com pedido de exclusão pendente (D57): a API recusa tudo fora da
 // lista de conta; o app leva à tela que mostra a data e permite cancelar.
 window.addEventListener('app:exclusao-pendente', () => {
-  if (router.currentRoute.value.name !== 'conta-em-exclusao') {
+  if (!ROTAS_SEM_REDIRECIONAMENTO.has(String(router.currentRoute.value.name))) {
     router.push({ name: 'conta-em-exclusao' });
   }
 });

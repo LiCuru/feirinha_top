@@ -49,7 +49,9 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   as sessões na hora.
 - Aceite dos termos em um clique (D54), sem "revogar", conferido com cache
   no `sessionAuth`; `consentCheck.ts` (nunca montado) apagado.
-- Jornadas de QA ainda não percorridas, para os próximos dias: (1) vendedor
+- `docs/JORNADAS_A_PERCORRER.md`: a lista de referência das 40 jornadas do
+  QA, por persona, com caminho, o que conferir e estado. Jornadas ainda não
+  percorridas, para os próximos dias: (1) vendedor
   do zero; (2) checkout e pós-pedido no celular; (3) **conta apagada há mais
   de 30 dias que quer os dados de volta antes de refazer a conta com o mesmo
   CPF** — apagar, esperar/forçar a carência, criar a conta nova, cadastrar o

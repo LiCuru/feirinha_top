@@ -11,7 +11,8 @@
         show-count
       />
       <p class="help">
-        Ao publicar, a versão atual é automaticamente revogada com período de tolerância de 30 dias.
+        Ao publicar, a versão atual é revogada e TODAS as pessoas, inclusive você, precisam aceitar a nova
+        antes de seguir. Você será levada ao aceite logo depois de publicar.
         <span :class="{ 'help-curto': newText.trim().length < DOC_MIN_CHARS }" data-test="doc-min">
           Mínimo {{ DOC_MIN_CHARS }} caracteres ({{ newText.trim().length }}).
         </span>
@@ -47,8 +48,8 @@
                 Publicar
               </n-button>
             </template>
-            Tem certeza? A versão atual será revogada com 30 dias de tolerância e a nova
-            versão exigirá novo aceite de todos os usuários.
+            Tem certeza? A versão atual será revogada e a nova exigirá novo aceite de
+            todas as pessoas na próxima ação delas, inclusive de você, agora.
           </n-popconfirm>
         </n-space>
       </n-space>
@@ -125,6 +126,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
+import { useRoute } from 'vue-router'
 import { api } from '../../utils/api'
 import { placeholdersPendentes } from '../../legal'
 
@@ -155,6 +157,7 @@ const props = defineProps<{
 }>()
 
 const message = useMessage()
+const route = useRoute()
 
 const history = ref<DocVersion[]>([])
 const loading = ref(false)
@@ -213,7 +216,10 @@ async function handlePublish() {
     }
     message.success(`${props.docLabel} publicada com sucesso`)
     newText.value = ''
-    await fetchHistory()
+    // Publicar deixa TODO MUNDO pendente, inclusive quem publicou. Recarrega o
+    // navegador direto no portão de aceite; depois do aceite a tela de Termos
+    // volta para cá (para publicar o outro documento).
+    window.location.assign(`/termos?redirect=${encodeURIComponent(route.fullPath)}`)
   } catch {
     publishError.value = 'Erro de conexão'
   } finally {

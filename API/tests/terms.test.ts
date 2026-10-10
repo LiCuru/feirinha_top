@@ -152,19 +152,13 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       expect(res.body.politica.signedActiveVersionId).toBe(politica.id);
     });
 
-    it('treats a signed-but-revoked-by-system version as still valid while data_limite is in the future', async () => {
+    it('uma versão nova exige aceite novo na hora, mesmo com a anterior "em tolerância"', async () => {
       const inThirtyDays = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
       const oldTermos = await prisma.termosDeUso.create({
-        data: {
-          text: 'Termos antigos',
-          created_by: userId,
-          revoked: true,
-          revoked_at: new Date(),
-          revoked_by: userId,
-          data_limite: inThirtyDays,
-        },
+        data: { text: 'Termos antigos', created_by: userId, revoked: true, revoked_at: new Date(), revoked_by: userId, data_limite: inThirtyDays },
       });
-      // User signed the old version before it was system-revoked.
+      const novo = await prisma.termosDeUso.create({ data: { text: 'Termos novos', created_by: userId } });
+      // A pessoa assinou a versão antiga antes de ela ser substituída.
       await prisma.usuarioTermosDeUso.create({
         data: { termos_de_uso_id: oldTermos.id, usuario_id: userId, signed: true, signed_at: new Date() },
       });
@@ -175,8 +169,9 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
         .set('x-device-info', DEVICE_HEADER)
         .expect(200);
 
-      expect(res.body.termos.required).toBe(false);
-      expect(res.body.termos.signedActiveVersionId).toBe(oldTermos.id);
+      expect(res.body.termos.required).toBe(true);
+      expect(res.body.termos.latestId).toBe(novo.id);
+      expect(res.body.termos.signedActiveVersionId).toBeNull();
     });
 
     it('flags consent required when the only signed version has data_limite in the past', async () => {
@@ -417,37 +412,32 @@ describe('Terms of Use & Privacy Policy Endpoints', () => {
       expect(v1Refreshed!.data_limite).not.toBeNull();
     });
 
-    it('user who signed v1 stays consented during the data_limite grace, becomes required after', async () => {
+    it('publicar v2 deixa o aceite pendente na hora (inclusive para quem publicou); aceitar v2 resolve', async () => {
       const { TermsService } = await import('../src/services/user/termsService');
 
       const v1 = await TermsService.publishTermos(longo('Versão 1'), userId);
       const politica = await TermsService.publishPolitica(longo('Política'), userId);
-      // User signs both (so politica side never trips the check)
       await TermsService.signTermos(userId, v1.id);
       await TermsService.signPolitica(userId, politica.id);
 
-      // Sanity: consented now.
       let status = await TermsService.getUserConsentStatus(userId);
       expect(status.consentRequired).toBe(false);
 
-      // Admin publishes v2 → v1 auto-revoked with data_limite +30d in the future.
-      await TermsService.publishTermos(longo('Versão 2'), userId);
+      const v2 = await TermsService.publishTermos(longo('Versão 2'), userId);
 
-      // Within grace: still consented (v1 valid because data_limite > now).
-      status = await TermsService.getUserConsentStatus(userId);
-      expect(status.consentRequired).toBe(false);
-      expect(status.termos.signedActiveVersionId).toBe(v1.id);
-
-      // Force v1.data_limite into the past to simulate the 30-day clock running out.
-      await prisma.termosDeUso.update({
-        where: { id: v1.id },
-        data: { data_limite: new Date(Date.now() - 1000) },
-      });
-
+      // Sem tolerância no portão: v1 fica no histórico com data_limite, mas a
+      // pessoa deve aceitar v2 antes de seguir.
       status = await TermsService.getUserConsentStatus(userId);
       expect(status.consentRequired).toBe(true);
       expect(status.termos.required).toBe(true);
+      expect(status.politica.required).toBe(false); // a política não mudou
       expect(status.termos.signedActiveVersionId).toBeNull();
+      expect((await prisma.termosDeUso.findUniqueOrThrow({ where: { id: v1.id } })).data_limite).not.toBeNull();
+
+      await TermsService.signTermos(userId, v2.id);
+      status = await TermsService.getUserConsentStatus(userId);
+      expect(status.consentRequired).toBe(false);
+      expect(status.termos.signedActiveVersionId).toBe(v2.id);
     });
   });
 

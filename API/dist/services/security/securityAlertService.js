@@ -3,6 +3,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SecurityAlertService = void 0;
 const ipLocalidadeService_1 = require("./ipLocalidadeService");
 const prismaClient_1 = require("../../prismaClient");
+const SessionThreatDetector_1 = require("./threatDetection/detectors/SessionThreatDetector");
+/** Razão gravada pelo SessionThreatDetector para sessões simultâneas de redes distintas. */
+const REASON_SESSOES_SIMULTANEAS = 'concurrent_session_anomaly';
 /** Campos do usuário que um alerta mostra (id + nome mais recente). */
 const SELECT_USUARIO_DO_ALERTA = {
     id: true,
@@ -363,12 +366,20 @@ class SecurityAlertService {
             ?? a.password_reset_attempt?.usuario
             ?? a.forbidden_activity_log?.usuario
             ?? null;
+        // Sessões simultâneas: o card some sozinho quando a condição passou (a
+        // pessoa ficou com uma sessão só, ou todas na mesma rede), como os outros
+        // cards calculados. A linha continua no log, não revisada; o histórico de
+        // alertas encerra o episódio com 'condicao_passou'.
+        const resolvidos = await this.usuariosComSessoesSimultaneasResolvidas(rows.filter(a => a.reason === REASON_SESSOES_SIMULTANEAS).map(a => usuarioDe(a)?.id ?? null));
+        const condicaoPassou = (reason, usuarioId) => reason === REASON_SESSOES_SIMULTANEAS && !!usuarioId && resolvidos.has(usuarioId);
         // Alertas IGUAIS (mesma razão + mesmo usuário; sem sessão, mesmo aparelho)
         // viram UM card com a contagem: revisar um revisa o grupo inteiro. Sem isso,
         // revisar um só trazia o próximo idêntico e parecia que nada acontecia.
         const grupos = await this.contarIguaisNaoRevisados();
         const vistos = new Set();
         const unicos = rows.filter(a => {
+            if (condicaoPassou(a.reason, usuarioDe(a)?.id ?? null))
+                return false;
             const k = this.chaveDeIgualdade(a.reason, usuarioDe(a)?.id ?? null, a.device_detail_id);
             if (vistos.has(k))
                 return false;
@@ -412,6 +423,16 @@ class SecurityAlertService {
                 },
             };
         }));
+    }
+    /** Entre os usuários dados, quais NÃO têm mais sessões simultâneas de redes distintas. */
+    static async usuariosComSessoesSimultaneasResolvidas(usuarioIds) {
+        const ids = [...new Set(usuarioIds.filter((x) => !!x))];
+        const resolvidos = new Set();
+        await Promise.all(ids.map(async (id) => {
+            if (!(await SessionThreatDetector_1.SessionThreatDetector.anomaliaDeSessoesPersiste(id)))
+                resolvidos.add(id);
+        }));
+        return resolvidos;
     }
     /** Chave de "atividade igual": razão + usuário da sessão; sem sessão, o aparelho. */
     static chaveDeIgualdade(reason, usuarioId, deviceDetailId) {

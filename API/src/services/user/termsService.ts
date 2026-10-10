@@ -81,64 +81,37 @@ export class TermsService {
   }
 
   /**
-   * A user is "consented" for a document type if their latest event (sign or revoke)
-   * for ANY version of that doc is a sign event AND that version is still valid
-   * (data_limite IS NULL or in the future).
+   * A pessoa está "em dia" com um documento se o ÚLTIMO evento dela (sign ou
+   * revoke) para a VERSÃO VIGENTE é um sign. Publicar uma versão nova deixa
+   * todo mundo pendente na hora — inclusive quem publicou. A tolerância de 30
+   * dias (data_limite) fica só como informação de histórico, não afasta o
+   * portão (decisão da operadora, 2026-10-10: "exija o aceite dos novos
+   * termos").
    */
   static async getUserConsentStatus(usuarioId: string): Promise<ConsentStatus> {
-    const now = new Date();
-
     const [latestTermos, latestPolitica, termosRows, politicaRows] = await Promise.all([
       TermsService.getLatestTermos(),
       TermsService.getLatestPolitica(),
-      prisma.usuarioTermosDeUso.findMany({
-        where: { usuario_id: usuarioId },
-        include: { termos_de_uso: true },
-      }),
-      prisma.usuarioPoliticaDePrivacidade.findMany({
-        where: { usuario_id: usuarioId },
-        include: { politica_de_privacidade: true },
-      }),
+      prisma.usuarioTermosDeUso.findMany({ where: { usuario_id: usuarioId } }),
+      prisma.usuarioPoliticaDePrivacidade.findMany({ where: { usuario_id: usuarioId } }),
     ]);
 
-    const findSignedActiveVersion = <
-      DocKey extends string,
-      Row extends EventRow & Record<DocKey, string>,
-      Doc extends { id: string; data_limite: Date | null }
-    >(
+    const assinouVigente = <DocKey extends string, Row extends EventRow & Record<DocKey, string>>(
       rows: Row[],
       docIdKey: DocKey,
-      docExtractor: (row: Row) => Doc,
+      latestId: string | null,
     ): string | null => {
-      const latestPerDoc = new Map<string, Row>();
+      if (!latestId) return null;
+      let ultimo: Row | null = null;
       for (const row of rows) {
-        const docId = row[docIdKey];
-        const existing = latestPerDoc.get(docId);
-        if (!existing || eventTimestamp(row) > eventTimestamp(existing)) {
-          latestPerDoc.set(docId, row);
-        }
+        if (row[docIdKey] !== latestId) continue;
+        if (!ultimo || eventTimestamp(row) > eventTimestamp(ultimo)) ultimo = row;
       }
-
-      for (const row of latestPerDoc.values()) {
-        const isSignEvent = row.signed === true && row.revoked === false;
-        if (!isSignEvent) continue;
-        const doc = docExtractor(row);
-        const stillValid = !doc.data_limite || doc.data_limite.getTime() >= now.getTime();
-        if (stillValid) return doc.id;
-      }
-      return null;
+      return ultimo && ultimo.signed === true && ultimo.revoked === false ? latestId : null;
     };
 
-    const termosSigned = findSignedActiveVersion(
-      termosRows,
-      'termos_de_uso_id',
-      (r) => r.termos_de_uso,
-    );
-    const politicaSigned = findSignedActiveVersion(
-      politicaRows,
-      'politica_de_privacidade_id',
-      (r) => r.politica_de_privacidade,
-    );
+    const termosSigned = assinouVigente(termosRows, 'termos_de_uso_id', latestTermos?.id ?? null);
+    const politicaSigned = assinouVigente(politicaRows, 'politica_de_privacidade_id', latestPolitica?.id ?? null);
 
     const termos: ConsentDocStatus = {
       required: !termosSigned && !!latestTermos,

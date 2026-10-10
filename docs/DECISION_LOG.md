@@ -887,3 +887,14 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   `migracao_2026-10-10_conta_exclusao_historico.sql`.
   Testes: `contaExclusao.test.ts`, `userService.test.ts`.
   → TERMOS_E_PRIVACIDADE.md, D54.
+
+- **D58 — Versão nova dos Termos/Política exige aceite na hora; a tolerância
+  de 30 dias saiu do portão (2026-10-10).** Ao testar a publicação, a
+  operadora publicou uma versão nova e o app não pediu aceite: o aceite da
+  versão anterior seguia valendo pelos 30 dias de `data_limite` (D54). Ela
+  decidiu o contrário: "exija o aceite dos novos termos". Agora
+  `getUserConsentStatus` só considera em dia quem assinou a VERSÃO VIGENTE;
+  `data_limite` continua sendo gravado, mas só como informação no histórico.
+  Em `/admin/termos`, publicar recarrega o navegador em `/termos?redirect=`
+  e a pessoa aceita antes de voltar para publicar o outro documento. Termos
+  16.1 reescrito. Testes em `terms.test.ts` invertidos para a regra nova.

@@ -12,7 +12,7 @@
           abaixo; um único botão aceita os dois.
         </n-alert>
 
-        <n-tabs type="line" animated default-value="termos">
+        <n-tabs v-model:value="aba" type="line" animated>
           <n-tab-pane name="termos" :tab="termosSigned ? 'Termos de Uso ✓' : 'Termos de Uso'">
             <div v-if="!termos" class="center">
               <n-empty description="Nenhum Termos de Uso publicado" />
@@ -42,8 +42,9 @@
           </n-tab-pane>
         </n-tabs>
 
-        <!-- Um clique, os dois documentos (clickwrap). O servidor grava uma
-             linha por documento, com IP, navegador e hash do texto aceito. -->
+        <!-- Um clique, os dois documentos (clickwrap). O que o servidor grava
+             por aceite está nos próprios documentos (Política 3.3, Termos 16.2),
+             não nesta tela: detalhe de prova não se anuncia a quem vai fraudar. -->
         <n-space v-if="algumPendente" vertical align="center" style="margin-top: 1rem;">
           <n-button
             type="primary"
@@ -54,10 +55,7 @@
           >
             {{ rotuloAceite }}
           </n-button>
-          <span class="aceite-nota">
-            Ao aceitar, guardamos a data, o seu IP, o seu navegador e um resumo
-            (hash) do texto que você leu, como prova do aceite.
-          </span>
+          <span class="aceite-nota" data-test="aceite-nota">{{ notaAceite }}</span>
         </n-space>
 
         <n-divider />
@@ -126,6 +124,13 @@ const politicaSigned = computed(() => {
   return !!cs && !cs.politica.required
 })
 
+// A aba aberta é a do documento pendente: quem acabou de publicar a Política
+// (ou só ela mudou) cai direto nela, não nos Termos.
+const aba = ref<'termos' | 'politica'>('termos')
+function abrirAbaPendente() {
+  aba.value = termosPendente.value ? 'termos' : politicaPendente.value ? 'politica' : 'termos'
+}
+
 async function loadAll() {
   loading.value = true
   try {
@@ -136,6 +141,7 @@ async function loadAll() {
     termos.value = termosRes.ok ? await termosRes.json() : null
     politica.value = politicaRes.ok ? await politicaRes.json() : null
     await authStore.refreshConsentStatus()
+    abrirAbaPendente()
     await loadMeusDocs()
   } catch (e: any) {
     message.error(`Erro ao carregar documentos${e?.message ? ` — ${e.message}` : ''}`)
@@ -149,10 +155,17 @@ async function loadAll() {
 const termosPendente = computed(() => !termosSigned.value && !!termos.value)
 const politicaPendente = computed(() => !politicaSigned.value && !!politica.value)
 const algumPendente = computed(() => termosPendente.value || politicaPendente.value)
+// O rótulo diz exatamente o que o clique registra: os dois documentos, ou só o
+// que está pendente (o outro aceite ainda vale pela tolerância de 30 dias).
 const rotuloAceite = computed(() => {
-  if (termosPendente.value && politicaPendente.value) return 'Li e aceito os Termos de Uso e a Política de Privacidade'
+  if (termosPendente.value && politicaPendente.value) return 'Li e aceito os dois: Política de Privacidade e Termos de Uso'
   if (termosPendente.value) return 'Li e aceito a nova versão dos Termos de Uso'
   return 'Li e aceito a nova versão da Política de Privacidade'
+})
+const notaAceite = computed(() => {
+  if (termosPendente.value && politicaPendente.value) return 'Um clique registra DOIS aceites, um para cada documento.'
+  if (termosPendente.value) return 'Só os Termos de Uso estão pendentes; o seu aceite da Política de Privacidade continua válido.'
+  return 'Só a Política de Privacidade está pendente; o seu aceite dos Termos de Uso continua válido.'
 })
 
 async function handleAceitar() {

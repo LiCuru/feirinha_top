@@ -3,7 +3,7 @@
     <!--
       Title + help button teleported into TopMenu's #topmenu-actions-slot,
       same way Mercado.vue teleports its sub-tab strip. The slot is a flex:1
-      zone in TopMenu's iconsRow, to the left of the cart/chat/notifications
+      zone in TopMenu's iconsRow, to the left of the cart/notifications
       icons — putting the Moderação title there reclaims the space the bell
       row was leaving empty on this page and brings the page chrome in line
       with Mercado's pattern.
@@ -503,7 +503,6 @@
                   <div class="item-sub">
                     {{ formatDate(d.created_at) }} · por
                     {{ d.denunciante?.nome ?? d.denunciante?.username_slug ?? '—' }}
-                    <span v-if="d.conversa_id"> · vinda de uma conversa</span>
                   </div>
                 </div>
                 <div class="header-tags">
@@ -785,7 +784,6 @@ interface Denuncia {
   id: string
   produto_id: string
   usuario_id: string | null
-  conversa_id?: string | null
   produto?: { id: string; ativo: boolean } | null
   usuario?: UserRef | null
   usuario_suspenso?: boolean
@@ -1572,7 +1570,7 @@ $tablet: 640px
   padding-bottom: 20px
 
 // Teleported "Moderação ?" pair that lives inside TopMenu's
-// `.topmenu-actions-slot` (a `flex: 1` zone to the left of the cart/chat/
+// `.topmenu-actions-slot` (a `flex: 1` zone to the left of the cart/
 // notif icons). Sized to read as a section label, not a page-title h1 —
 // the bar is ~40px tall and shares space with three icons, so the text is
 // trimmed to fit. "?" sits to its right with subtle hover color.

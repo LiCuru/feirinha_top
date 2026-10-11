@@ -502,7 +502,7 @@ export const blockUserBody = Joi.object({
     reason: Joi.string().trim().max(5000).optional().allow('', null),
 });
 
-// ── Atividades (plantio / colheita / fabricação numa entidade só) ────────────
+// ── Atividades (produção numa entidade só) ────────────
 const uuid = () => Joi.string().guid({ version: ['uuidv4'] });
 const isoDate = (field: string) => Joi.string().isoDate().optional().allow('', null).messages({
     'string.isoDate': `${field} deve estar no formato ISO (YYYY-MM-DD)`,
@@ -527,8 +527,9 @@ export const atividadeComentarioParams = Joi.object({
 }).unknown(true);
 
 export const createAtividadeBody = Joi.object({
-    tipo:                     Joi.string().valid('plantio', 'colheita', 'fabricacao').required().messages({
-        'any.only':     'tipo deve ser plantio, colheita ou fabricacao',
+    // Tipo único desde 2026-10-11 (D60): toda atividade é 'producao'.
+    tipo:                     Joi.string().valid('producao').required().messages({
+        'any.only':     'tipo deve ser producao',
         'any.required': 'tipo é obrigatório',
     }),
     subtipo:                  Joi.string().trim().max(30).optional().allow('', null).messages({
@@ -739,7 +740,7 @@ export const addAtividadeFinanceiraBody = Joi.object({
 
 // Inline "add a new one" on the alvo dropdown (bare atividade, title only).
 export const gastoAlvoAtividadeBody = Joi.object({
-    tipo: Joi.string().valid('plantio', 'colheita', 'fabricacao').optional().default('fabricacao'),
+    tipo: Joi.string().valid('producao').optional().default('producao'),
     titulo: Joi.string().trim().min(1).max(30).required().messages({
         'string.empty': 'Título da atividade não pode ser vazio',
         'string.max':   'Título muito longo (máximo 30 caracteres)',
@@ -1158,27 +1159,10 @@ export const comentarAvaliacaoBody = Joi.object({
     comentario: Joi.string().trim().min(1).max(2000).required(),
 });
 
-// ── Chat (Phase 11b) ────────────────────────────────────────────────────────
-export const conversaIdParams = Joi.object({
-    conversaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
-export const enviarMensagemBody = Joi.object({
-    corpo: Joi.string().trim().min(1).max(4000).required(),
-});
-
-// conversaId + mensagemId — for deleting a message.
-export const mensagemParams = Joi.object({
-    conversaId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-    mensagemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
 // ── Report an abusive user (denúncia de usuário) ─────────────────────────────
 export const reportUserBody = Joi.object({
     motivo:      Joi.string().valid('ofensivo', 'assedio', 'spam', 'golpe', 'outro').required(),
     detalhe:     Joi.string().trim().max(2000).allow('', null),
-    mensagem_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
-    conversa_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     compra_id:   Joi.string().guid({ version: ['uuidv4'] }).allow(null),
 });
 

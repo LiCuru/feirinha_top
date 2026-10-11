@@ -4,7 +4,6 @@ import { ResourceAuthService } from '../auth/resourceAuthService';
 import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
-import { ZarcService } from '../geo/zarcService';
 import { GastoService } from '../gasto/gastoService';
 
 /**
@@ -232,7 +231,7 @@ export class AtividadeService {
     /** `grupoLenteId` = lente ativa (header x-grupo-contexto), já autorizada
      *  pelo controller via resolveGrupoContexto — nunca vem do body. */
     static async create(creatorId: string, input: CreateAtividadeInput, grupoLenteId: string | null = null) {
-        if (!isAtividadeTipo(input.tipo)) throw new ValidationError('tipo deve ser plantio, colheita ou fabricacao');
+        if (!isAtividadeTipo(input.tipo)) throw new ValidationError('tipo deve ser producao');
         const imagemIds = await this.ownImagemIds(creatorId, input);
         const parents = await this.resolveParents(creatorId, input, grupoLenteId);
         const data = this.parseDate(input.data);
@@ -469,13 +468,10 @@ export class AtividadeService {
         });
         if (!a) throw new NotFoundError('Atividade');
 
-        // ZARC — só faz sentido no plantio; nunca bloqueia a leitura.
-        const zarc = a.tipo === 'plantio'
-            ? await ZarcService.assessAtividade(atividadeId).catch((err) => {
-                console.error('AtividadeService.getById: ZARC assessment failed', err);
-                return null;
-            })
-            : null;
+        // ZARC saiu do detalhe da atividade com o tipo único (D60, 2026-10-11):
+        // "dentro/fora da janela de PLANTIO" só fazia sentido quando a
+        // atividade era um plantio. As janelas continuam em "O que plantar".
+        const zarc = null;
 
         const { planta_ou_semente, public_changes, trabalho_registros, origem, variedade, ...rest } = a;
         const summary = this.toSummary({ ...rest, origem, trabalho_registros });

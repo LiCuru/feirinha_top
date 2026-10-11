@@ -4,7 +4,7 @@ import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 
 /**
  * Lente pedida por uma URL: `?lente=eu` (espaço pessoal) ou `?lente=<grupoId>`.
- * É o que o push e o sino carimbam no deep-link para o pedido/conversa abrir
+ * É o que o push e o sino carimbam no deep-link para o pedido abrir
  * no contexto certo (a lente decide o header x-grupo-contexto de TODA
  * requisição, então um pedido do grupo "não existe" na lente pessoal).
  */

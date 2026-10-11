@@ -27,8 +27,9 @@
 // então o convite ensina o caminho pelo menu do navegador, na mesma cadência.
 // Detecção por capacidade ('onbeforeinstallprompt' in window), não por UA:
 // cobre qualquer navegador nessa situação sem lista de nomes.
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
+import { useBackButtonClose } from '../utils/backButtonClose'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
@@ -48,6 +49,12 @@ const CLIQUES_ENTRE_CONVITES = 10
 
 const message = useMessage()
 const mostrar = ref(false)
+// Voltar do celular fecha o convite (2026-10-10) — mesma pilha dos outros
+// modais, em vez de sair da página com o convite ainda aberto. Fechar por
+// qualquer caminho (Voltar, X, fora, "Agora não") zera a cadência de cliques,
+// como o "Agora não".
+useBackButtonClose(mostrar)
+watch(mostrar, (aberto) => { if (!aberto) cliques = 0 })
 const ehIos = ref(false)
 // Navegador mobile SEM beforeinstallprompt (Firefox Android & cia): convite
 // instrucional — o caminho é o menu do próprio navegador.

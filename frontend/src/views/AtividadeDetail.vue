@@ -2,7 +2,7 @@
   <div class="detail-page">
     <n-button text size="small" class="back-btn" @click="goBack">← Voltar</n-button>
 
-    <!-- Página compartilhável de uma atividade (plantio / colheita / fabricação).
+    <!-- Página compartilhável de uma atividade (produção).
          Mesmo card do modal de MinhasPlantas; logado, o dono edita aqui também.
          Sem o slot #gastos — finanças nunca aparecem fora de Minhas plantas. -->
     <AtividadeDetailView

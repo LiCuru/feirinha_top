@@ -37,6 +37,21 @@ export function setGrupoContexto(ctx: GrupoContexto | null): void {
   else localStorage.removeItem(STORAGE_KEY)
 }
 
+/**
+ * Nome ou logo do grupo mudaram numa tela do grupo: se a lente está NESSE
+ * grupo, a tarja "Atuando como <nome>" e o avatar do topo acompanham na hora
+ * (2026-10-10). Antes o contexto guardava o nome de quando a lente foi
+ * ligada e só mudava ao trocar de lente.
+ */
+export function sincronizarContextoDoGrupo(id: string, dados: { nome?: string | null; logo_url?: string | null }): void {
+  const atual = grupoContexto.value
+  if (!atual || atual.id !== id) return
+  const nome = dados.nome?.trim() || atual.nome
+  const logo_url = dados.logo_url !== undefined ? dados.logo_url : atual.logo_url
+  if (nome === atual.nome && logo_url === atual.logo_url) return
+  setGrupoContexto({ ...atual, nome, logo_url })
+}
+
 /** Read straight from the ref — used by the api util to stamp the header. */
 export function getGrupoContextoId(): string | null {
   return grupoContexto.value?.id ?? null

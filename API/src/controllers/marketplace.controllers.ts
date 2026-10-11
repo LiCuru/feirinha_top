@@ -6,7 +6,6 @@ import { CarrinhoService } from '../services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../services/marketplace/avaliacaoVendedorService';
 import { NotificacaoService } from '../services/marketplace/notificacaoService';
-import { ChatService } from '../services/marketplace/chatService';
 import { RealtimeBus, RealtimePayload } from '../services/marketplace/realtimeBus';
 import { EfiPixService } from '../services/marketplace/efiPixService';
 import { PixManualService } from '../services/marketplace/pixManualService';
@@ -1001,72 +1000,6 @@ export const marcarTodasNotificacoesLidas = async (req: Request, res: Response):
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await NotificacaoService.markAllRead(userId));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-// ── Chat (Phase 11b) ────────────────────────────────────────────────────────
-
-export const getOrCreateConversa = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await ChatService.getOrCreateConversa(req.params.compraId, userId));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const listConversas = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await ChatService.listConversas(userId));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-// "Falar com o vendedor" from a product card — opens (or reuses) a direct,
-// orderless thread between the buyer and the seller.
-export const getOrCreateConversaComVendedor = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await ChatService.getOrCreateDirectConversa(userId, req.params.vendedorId));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const deletarMensagem = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await ChatService.deleteMessage(req.params.conversaId, req.params.mensagemId, userId));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const listMensagens = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
-    const beforeRaw = typeof req.query.before === 'string' ? new Date(req.query.before) : null;
-    const before = beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? beforeRaw : null;
-    res.json(await ChatService.listMensagens(req.params.conversaId, userId, {
-      limit: Number.isFinite(limit) ? limit : undefined,
-      before,
-    }));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const enviarMensagem = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.status(201).json(await ChatService.send(req.params.conversaId, userId, req.body?.corpo));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const marcarConversaLida = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await ChatService.markThreadRead(req.params.conversaId, userId));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-export const countMensagens = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json({ unread: await ChatService.unreadTotal(userId) });
   } catch (e) { handleServiceError(e, res); }
 };
 

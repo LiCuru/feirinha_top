@@ -1,10 +1,10 @@
 /**
  * Realtime client (Phase 11c). Owns the single authenticated `EventSource`
  * connection to `/auth/stream` for the lifetime of the session, and dispatches
- * incoming events (`notificacao`, `mensagem`) to whichever stores subscribed.
+ * incoming events (`notificacao`) to whichever stores subscribed.
  *
  * Why not a Pinia store? — the connection is a *singleton shared resource*; the
- * stores (notifications, chat) consume it. Keeping it as a plain module avoids
+ * stores (notifications) consume it. Keeping it as a plain module avoids
  * the boilerplate of a Pinia store that holds a non-serializable EventSource.
  *
  * EventSource can't set custom headers, so the session token is appended as
@@ -17,15 +17,13 @@
 
 import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment';
 
-type EventName = 'notificacao' | 'mensagem' | 'mensagem_deletada';
+type EventName = 'notificacao';
 type Handler = (data: any) => void;
 
 let source: EventSource | null = null;
 let connectedToken: string | null = null;
 const handlers: Record<EventName, Set<Handler>> = {
     notificacao: new Set(),
-    mensagem: new Set(),
-    mensagem_deletada: new Set(),
 };
 
 /**
@@ -57,8 +55,6 @@ export function ensureConnection(token: string | null): void {
     connectedToken = token;
 
     source.addEventListener('notificacao',       (e) => dispatch('notificacao',       (e as MessageEvent).data));
-    source.addEventListener('mensagem',          (e) => dispatch('mensagem',          (e as MessageEvent).data));
-    source.addEventListener('mensagem_deletada', (e) => dispatch('mensagem_deletada', (e as MessageEvent).data));
     // Native error handling is just for logs — EventSource auto-reconnects on
     // transport errors. A persistent 401 means the token went bad; clean up.
     source.addEventListener('error', () => {

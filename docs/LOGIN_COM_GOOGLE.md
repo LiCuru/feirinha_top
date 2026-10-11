@@ -34,8 +34,17 @@ aceita quando `GOOGLE_CLIENT_ID` está preenchido — os dois com o MESMO valor.
    (ex.: `https://SEU-DOMINIO`, `http://localhost:5173`). Não precisa de URI
    de redirecionamento (o botão usa popup).
 5. Copie o **ID do cliente** (termina em `.apps.googleusercontent.com`) para
-   `frontend/.env.development` (`VITE_GOOGLE_CLIENT_ID=`) e para o `.env` da
-   API (`GOOGLE_CLIENT_ID=`). Reinicie os dois.
+   os dois lados, no arquivo que o seu jeito de rodar usa:
+   - **Docker** (`docker compose up`, o caso da dev): `frontend/.env.docker`
+     (`VITE_GOOGLE_CLIENT_ID=`) e `API/.env.docker` (`GOOGLE_CLIENT_ID=`).
+     Depois `docker compose up -d --force-recreate server frontend` — um
+     `restart` não relê o `env_file`.
+   - **Sem Docker** (`pnpm dev` na máquina): `frontend/.env.development` e
+     `API/.env`. Reinicie os dois processos.
+   Em "Origens JavaScript autorizadas" vai só o endereço do FRONTEND
+   (`http://localhost:5173` e, se for testar pelo túnel, o túnel do app, que
+   muda a cada execução do trycloudflare); "URIs de redirecionamento" fica
+   vazio, o botão usa popup.
 6. Enquanto a tela de consentimento estiver em **modo de teste**, só os
    e-mails cadastrados em "Usuários de teste" (até 100) conseguem entrar —
    serve para a amiga e para o grupo. **Publicar** (botão "Publicar app")

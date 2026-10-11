@@ -17,7 +17,6 @@ const LENTE_PESSOAL = 'eu';
  *  - pedido_* → o comprador sai da ansiedade do "meu dinheiro sumiu?";
  *  - baixa_lembrete → resumo matinal do que segue aguardando confirmação;
  *  - repasse_* → produtor confirma / admin é avisado da confirmação;
- *  - nova_mensagem → toda mensagem recebida (quem vende não fica online).
  * O sino recebe tudo; o bolso só o que muda o dia.
  */
 const PUSH_TIPOS = new Set([
@@ -34,7 +33,6 @@ const PUSH_TIPOS = new Set([
     // produtor no vencimento e lembretes para confirmar o lote.
     'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
     'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d',
-    'nova_mensagem',
 ]);
 /**
  * D53: tipos que também saem por E-MAIL — tudo o que é de repasse, porque o
@@ -105,9 +103,6 @@ function urlDe(n, lado) {
             if (lado === 'comprador')
                 return comEvento(n.tipo) ? `/mercado?compra=${id}&evento=${n.tipo}` : `/mercado?compra=${id}`;
             return `/mercado?venda=${id}`;
-        case 'conversa':
-            // `conversaId` abre a conversa direto (pedido ou chat direto).
-            return id ? `/mercado?conversaId=${id}` : '/mercado';
         case 'produto_venda':
             // Anúncio aguardando aprovação / aprovado / reprovado → Mercado (Vender).
             return id ? `/mercado?anuncio=${id}` : '/mercado';
@@ -151,8 +146,8 @@ const idsDe = (rows, refTipo) => Array.from(new Set(rows.filter((r) => r.ref_tip
  *
  * A lente vem de `dados.grupo` quando o emissor a carimbou. Quando não
  * carimbou (avisos antigos, anteriores ao carimbo), deduz pela referência:
- * pedido → grupo do LADO de quem recebe (comprador ou vendedor); conversa →
- * pelo pedido dela; anúncio → grupo vendedor; grupo/lote de repasse/
+ * pedido → grupo do LADO de quem recebe (comprador ou vendedor); anúncio →
+ * grupo vendedor; grupo/lote de repasse/
  * autorização → o grupo da linha. Sem isso todo aviso antigo virava
  * "pessoal", e quem estava na lente do grupo era jogado para fora dela ao
  * clicar — o pedido "sumia".
@@ -161,20 +156,7 @@ const idsDe = (rows, refTipo) => Array.from(new Set(rows.filter((r) => r.ref_tip
  * então fica na lente pessoal mesmo com `dados.grupo` preenchido para o rótulo.
  */
 async function destinosDe(rows) {
-    // Pedidos: diretamente referenciados ou via conversa de pedido.
-    const conversas = new Map();
-    const conversaIds = idsDe(rows, 'conversa');
-    if (conversaIds.length) {
-        for (const c of await prismaClient_1.prisma.conversa.findMany({
-            where: { id: { in: conversaIds } },
-            select: { id: true, compra_id: true, usuario_comprador_id: true },
-        }))
-            conversas.set(c.id, c);
-    }
-    const compraIds = Array.from(new Set([
-        ...idsDe(rows, 'compra'),
-        ...Array.from(conversas.values()).map((c) => c.compra_id).filter((x) => !!x),
-    ]));
+    const compraIds = Array.from(new Set(idsDe(rows, 'compra')));
     const compras = new Map();
     if (compraIds.length) {
         for (const c of await prismaClient_1.prisma.compra.findMany({
@@ -211,14 +193,6 @@ async function destinosDe(rows) {
                 lado = c.usuario_comprador_id === n.usuario_id ? 'comprador' : 'vendedor';
                 grupoDaRef = lado === 'comprador' ? c.grupo_comprador_id : c.grupo_vendedor_id;
             }
-        }
-        else if (n.ref_tipo === 'conversa' && n.ref_id) {
-            const conv = conversas.get(n.ref_id);
-            const c = conv?.compra_id ? compras.get(conv.compra_id) : null;
-            if (conv)
-                lado = conv.usuario_comprador_id === n.usuario_id ? 'comprador' : 'vendedor';
-            if (c)
-                grupoDaRef = lado === 'comprador' ? c.grupo_comprador_id : c.grupo_vendedor_id;
         }
         else if (n.ref_tipo === 'grupo' && n.ref_id) {
             grupoDaRef = n.ref_id;

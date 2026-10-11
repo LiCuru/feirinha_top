@@ -71,7 +71,6 @@ import {
     produtoIdParams, reprovarProdutoBody, compraIdParams, comprovanteArquivoParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
-    conversaIdParams, enviarMensagemBody, mensagemParams,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     addGastoBody, updateGastoBody, gastoRestoreParams, gastoAlvoAtividadeBody, atividadeGastoParams, plantaGastoParams,
     addAtividadeFinanceiraBody, updateAtividadeFinanceiraBody, atividadeFinanceiraParams,
@@ -119,7 +118,7 @@ import {
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
     getCarrinho, setCarrinhoItem, removeCarrinhoItem, clearCarrinho,
     listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
-    getOrCreateConversa, getOrCreateConversaComVendedor, listConversas, listMensagens, enviarMensagem, deletarMensagem, marcarConversaLida, countMensagens, streamEvents,
+    streamEvents,
     requestSementesAutorizacao, listMinhasSementesAutorizacoes, getSementesAutorizacaoStatus,
     listSementesAutorizacoes, approveSementesAutorizacao, rejectSementesAutorizacao, revokeSementesAutorizacao, reactivateSementesAutorizacao,
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
@@ -562,8 +561,6 @@ const passwordChangeLimiter = createUserRateLimiter(60 * 60 * 1000, 3, 'Máximo 
 // Content management limiters
 const deleteImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 exclusões de imagens por minuto');
 
-// Marketplace chat (Phase 11b): 30 messages/min/user.
-const enviarMensagemLimiter = createUserRateLimiter(60 * 1000, 30, 'Máximo 30 mensagens por minuto');
 
 // Account management limiters
 const logoutLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 logouts por minuto');
@@ -799,7 +796,7 @@ taskRouter.post  ('/auth/plantas/:plantaId/imagens',                       ...A,
 taskRouter.put   ('/auth/plantas/:plantaId/imagens/:plantaImagemId/principal', ...A, validateParams(plantaImagemParams),                                     setPlantaImagemPrincipal);
 taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId',       ...A, validateParams(plantaImagemParams),                                        removePlantaImagem);
 
-// Atividades (plantio/colheita/fabricação) de uma planta — ?tipo= filtra.
+// Atividades (produção) de uma planta — ?tipo= filtra.
 taskRouter.get   ('/auth/plantas/:plantaId/atividades',         ...A, validateParams(plantaIdParams),                                       listAtividadesByPlanta);
 taskRouter.get   ('/auth/plantas/:plantaId/atividades/deleted', ...A, validateParams(plantaIdParams),                                       listDeletedAtividadesByPlanta);
 
@@ -1143,8 +1140,8 @@ taskRouter.post  ('/auth/vendedores/:vendedorId/avaliacoes', ...A, validateParam
 
 // ── Bloqueio e denúncia de usuária ──────────────────────────────────────────
 // Estas rotas saíram do arquivo num refactor (2026-08-30) e ficaram só os
-// imports: o frontend (ChatModal, Mercado, Moderação) recebia 404, o bloqueio
-// conferido no chat e no ResourceAuthService nunca podia valer e a "denúncia de
+// imports: o frontend (Mercado, Moderação) recebia 404, o bloqueio
+// conferido no ResourceAuthService nunca podia valer e a "denúncia de
 // usuário" citada acima como remédio para abuso não existia. Seguir/deixar de
 // seguir continua desmontado — nenhuma tela usa.
 const denunciaUsuarioLimiter = createUserRateLimiter(60 * 60 * 1000, 10, 'Máximo 10 denúncias por hora');
@@ -1174,16 +1171,8 @@ taskRouter.get   ('/auth/notificacoes/count',        ...A,                      
 taskRouter.post  ('/auth/notificacoes/ler-todas',    ...A,                                                        marcarTodasNotificacoesLidas);
 taskRouter.post  ('/auth/notificacoes/:notificacaoId/lida', ...A, validateParams(notificacaoIdParams),            marcarNotificacaoLida);
 
-// Chat (Phase 11b)
-taskRouter.get   ('/auth/conversas',                                  ...A,                                                                   listConversas);
-taskRouter.get   ('/auth/conversas/mensagens/count',                  ...A,                                                                   countMensagens);
-taskRouter.get   ('/auth/compras/:compraId/conversa',                 ...A, validateParams(compraIdParams),                                   getOrCreateConversa);
-// Direct (orderless) thread with a seller — "Falar com o vendedor" on a card.
-taskRouter.get   ('/auth/vendedores/:vendedorId/conversa',            ...A, validateParams(vendedorIdParams),                                 getOrCreateConversaComVendedor);
-taskRouter.get   ('/auth/conversas/:conversaId/mensagens',            ...A, validateParams(conversaIdParams),                                 listMensagens);
-taskRouter.post  ('/auth/conversas/:conversaId/mensagens',            ...A, validateParams(conversaIdParams), validateBody(enviarMensagemBody), enviarMensagemLimiter, enviarMensagem);
-taskRouter.delete('/auth/conversas/:conversaId/mensagens/:mensagemId',...A, validateParams(mensagemParams),                                   deletarMensagem);
-taskRouter.post  ('/auth/conversas/:conversaId/ler',                  ...A, validateParams(conversaIdParams),                                 marcarConversaLida);
+// Chat interno removido (2026-10-11): a conversa do pedido vai pelo WhatsApp
+// (número do comprador exigido no checkout; número do vendedor no pedido).
 
 // Realtime SSE (Phase 11c) — uses authenticateStream (token via ?token=) because
 // EventSource can't set custom auth headers.
@@ -1200,7 +1189,7 @@ taskRouter.post  ('/auth/pagamento/:txid/simular',   ...A,                      
 // Efí PIX webhook — no session auth (Efí calls it).
 taskRouter.post  ('/webhooks/efi/pix',               efiPixWebhook);
 
-// ── Atividades (plantio / colheita / fabricação) ─────────────────────────────
+// ── Atividades (produção) ─────────────────────────────
 // LGPD private-by-default + 3-tier visibility + soft-delete. ?tipo= filtra as listas.
 taskRouter.post  ('/auth/atividades',                                ...A, validateBody(createAtividadeBody),                                     createAtividade);
 taskRouter.get   ('/auth/atividades',                                ...A,                                                                       listMyAtividades);

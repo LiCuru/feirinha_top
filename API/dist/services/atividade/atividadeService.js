@@ -7,7 +7,6 @@ const resourceAuthService_1 = require("../auth/resourceAuthService");
 const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 const denunciaService_1 = require("../social/denunciaService");
-const zarcService_1 = require("../geo/zarcService");
 const gastoService_1 = require("../gasto/gastoService");
 /**
  * Atividade — plantio, colheita e fabricação numa entidade só.
@@ -225,7 +224,7 @@ class AtividadeService {
      *  pelo controller via resolveGrupoContexto — nunca vem do body. */
     static async create(creatorId, input, grupoLenteId = null) {
         if (!(0, atividadeRotulo_1.isAtividadeTipo)(input.tipo))
-            throw new errorHandler_1.ValidationError('tipo deve ser plantio, colheita ou fabricacao');
+            throw new errorHandler_1.ValidationError('tipo deve ser producao');
         const imagemIds = await this.ownImagemIds(creatorId, input);
         const parents = await this.resolveParents(creatorId, input, grupoLenteId);
         const data = this.parseDate(input.data);
@@ -454,13 +453,10 @@ class AtividadeService {
         });
         if (!a)
             throw new errorHandler_1.NotFoundError('Atividade');
-        // ZARC — só faz sentido no plantio; nunca bloqueia a leitura.
-        const zarc = a.tipo === 'plantio'
-            ? await zarcService_1.ZarcService.assessAtividade(atividadeId).catch((err) => {
-                console.error('AtividadeService.getById: ZARC assessment failed', err);
-                return null;
-            })
-            : null;
+        // ZARC saiu do detalhe da atividade com o tipo único (D60, 2026-10-11):
+        // "dentro/fora da janela de PLANTIO" só fazia sentido quando a
+        // atividade era um plantio. As janelas continuam em "O que plantar".
+        const zarc = null;
         const { planta_ou_semente, public_changes, trabalho_registros, origem, variedade, ...rest } = a;
         const summary = this.toSummary({ ...rest, origem, trabalho_registros });
         // Quem só VÊ (visitante deslogado, outra conta num registro público)

@@ -568,7 +568,7 @@
                         v-else-if="plantas.length > 0 && filteredPlantas.length === 0"
                         :description="searchQuery.trim()
                             ? `Nenhuma planta encontrada para “${searchQuery}”`
-                            : 'Nenhuma planta com atividade no período — toque em “Tudo” para ver todas'"
+                            : 'Nenhuma planta com produção no período — toque em “Tudo” para ver todas'"
                         style="margin-bottom: 16px;"
                     />
                     <n-space v-else-if="filteredPlantas.length > 0" vertical :size="88" style="margin-bottom: 16px;">
@@ -871,7 +871,7 @@
                                 </template>
                             </div>
 
-                            <!-- Atividades (plantio / colheita / fabricação) — lista ativa OU
+                            <!-- Atividades (produção) — lista ativa OU
                                  excluídas; sempre renderizada para "Ver excluídas" ficar
                                  alcançável. Um só "+ atividade" com seletor de tipo. -->
                             <AtividadesLista
@@ -963,7 +963,7 @@
             </n-card>
         </div>
 
-        <!-- Detalhe da atividade (plantio / colheita / fabricação). O card carrega
+        <!-- Detalhe da atividade (produção). O card carrega
              e edita tudo sozinho (AtividadeDetailView); aqui só a lente, o slot de
              finanças e o recarregar das listas. Origem/derivada clicada troca o
              conteúdo do MESMO modal — nada de empilhar cards. -->
@@ -987,7 +987,7 @@
             </AtividadeDetailView>
         </n-modal>
 
-        <!-- + atividade — um modal, seletor de tipo; só os campos do tipo escolhido. -->
+        <!-- + produção — um modal, os mesmos campos para tudo (tipo único, D60). -->
         <n-modal v-model:show="showAtividadeCreate" :mask-closable="!atividadeCreating" @after-leave="onAtividadeCreateAfterLeave">
             <n-card style="width: 480px" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <template #header>
@@ -1024,29 +1024,16 @@
                         </label>
                     </div>
 
-                    <!-- Tipo — produto artesanal só fabrica. -->
-                    <n-radio-group v-if="!ativEhProduto" v-model:value="ativForm.tipo" :disabled="atividadeCreating" style="display: flex;">
-                        <n-radio-button v-for="t in TIPO_OPTIONS" :key="t.value" :value="t.value" style="flex: 1; text-align: center;">
-                            {{ t.label }}
-                        </n-radio-button>
-                    </n-radio-group>
+                    <!-- Tipo único "Produção" (D60, 2026-10-11): sem seletor —
+                         a pessoa não escolhe produção, só
+                         anota o que fez. Os campos são os mesmos para tudo. -->
+                    <n-date-picker v-model:value="ativForm.data" type="date" :disabled="atividadeCreating" format="dd/MM/yyyy" clearable placeholder="Data da produção" />
 
-                    <!-- Fabricação: o tipo de fabricação vem logo após a foto. -->
-                    <template v-if="ativForm.tipo === 'fabricacao'">
-                        <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Tipo de fabricação</n-text>
-                        <n-select v-model:value="ativForm.subtipo" :options="SUBTIPO_SUGESTOES" :disabled="atividadeCreating" placeholder="Selecione ou digite (opcional)" clearable filterable tag :consistent-menu-width="true" :menu-props="{ class: 'proc-select-menu' }" />
-                    </template>
-
-                    <n-date-picker v-model:value="ativForm.data" type="date" :disabled="atividadeCreating" format="dd/MM/yyyy" clearable :placeholder="`Data ${ativDataLabel}`" />
-
-                    <!-- Colheita: quantidade + unidade -->
-                    <template v-if="ativForm.tipo === 'colheita'">
-                        <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Quantidade colhida (opcional)</n-text>
-                        <div class="qty-row">
-                            <n-input v-model:value="ativForm.quantidade" placeholder="Ex: 1.5" :disabled="atividadeCreating" class="qty-input" />
-                            <n-select v-model:value="ativForm.unidadeId" :options="unidadeSelectOptions" :disabled="atividadeCreating" :loading="unidades.length === 0" placeholder="unidade" clearable filterable class="qty-unit-select" />
-                        </div>
-                    </template>
+                    <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Quantidade (opcional)</n-text>
+                    <div class="qty-row">
+                        <n-input v-model:value="ativForm.quantidade" placeholder="Ex: 1.5" :disabled="atividadeCreating" class="qty-input" />
+                        <n-select v-model:value="ativForm.unidadeId" :options="unidadeSelectOptions" :disabled="atividadeCreating" :loading="unidades.length === 0" placeholder="unidade" clearable filterable class="qty-unit-select" />
+                    </div>
 
                     <!-- Horas só na lente pessoal (D42: o grupo não registra horas). -->
                     <template v-if="!grupoContexto">
@@ -1054,17 +1041,11 @@
                         <InputHorasMinutos v-model:value="ativForm.horas" :disabled="atividadeCreating" />
                     </template>
 
-                    <!-- Fabricação: lote e taxa de germinação (semente — não para produto artesanal) -->
-                    <template v-if="ativForm.tipo === 'fabricacao'">
-                        <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">{{ ativEhProduto ? 'Lote (opcional)' : 'Taxa de germinação (%) e lote (opcional)' }}</n-text>
-                        <n-space :wrap="false" style="gap: 4px;">
-                            <n-input v-if="!ativEhProduto" v-model:value="ativForm.taxa" placeholder="Ex: 95" :disabled="atividadeCreating" />
-                            <n-input v-model:value="ativForm.lote" placeholder="Lote" :disabled="atividadeCreating" />
-                        </n-space>
-                    </template>
+                    <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Lote (opcional)</n-text>
+                    <n-input v-model:value="ativForm.lote" placeholder="Lote" :disabled="atividadeCreating" />
 
-                    <!-- Origem: encadeia com outra atividade do mesmo card -->
-                    <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Origem (opcional) — {{ ativOrigemDica }}</n-text>
+                    <!-- Origem: encadeia com outra produção do mesmo card -->
+                    <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Origem (opcional) — de qual produção esta vem</n-text>
                     <n-select v-model:value="ativForm.origemId" :options="ativOrigemOptions" :disabled="atividadeCreating" placeholder="Sem origem" clearable filterable :consistent-menu-width="true" :menu-props="{ class: 'proc-select-menu' }" />
 
                     <n-input v-model:value="ativForm.descricao" type="textarea" placeholder="Descrição (opcional)" :disabled="atividadeCreating" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="5000" />
@@ -1308,7 +1289,7 @@
         >
             <p class="compartilhar-explica">
                 {{ compartilharAlvo?.tipo === 'planta' ? 'A planta' : 'O produto' }} passa para a produção do grupo,
-                com o histórico (atividades, gastos e horas). Quem gerencia a produção do grupo poderá editar e
+                com o histórico (produções, gastos e horas). Quem gerencia a produção do grupo poderá editar e
                 registrar {{ compartilharAlvo?.tipo === 'planta' ? 'nela' : 'nele' }}. Você continua como quem
                 cadastrou e pode devolver para a sua conta depois.
             </p>
@@ -1593,7 +1574,7 @@ import { grupoContexto } from '../stores/GrupoContexto'
 
 /**
  * Every mutation control on this screen (cadastrar, editar nome/descrição/
- * variedade, fotos, excluir/restaurar, + atividade (plantio/colheita/fabricação),
+ * variedade, fotos, excluir/restaurar, + produção,
  * comentários) renders against this: always in the personal context, and
  * `plantas / gerenciar` under a grupo lens. A `plantas / visualizar` member
  * reads Nossa Produção without a single button that would 403.
@@ -1621,7 +1602,7 @@ import AtividadesLista from '../components/AtividadesLista.vue'
 import InputHorasMinutos from '../components/InputHorasMinutos.vue'
 import {
   type AtividadeTipo, type AtividadeResumo,
-  TIPO_LABELS, TIPO_OPTIONS, TIPO_ICON_PATHS, SUBTIPO_SUGESTOES,
+  TIPO_LABELS, TIPO_ICON_PATHS,
   atividadeRotulo, ordenarAtividades, fmtDataAtividade,
 } from '../utils/atividade'
 // EspecieProfile lives in its own file but is hosted as a sub-tab here so
@@ -2605,7 +2586,7 @@ async function handleCreateVariedade() {
   }
 }
 
-// ── Atividades (plantio / colheita / fabricação) por planta e por produto ────
+// ── Atividades (produção) por planta e por produto ──────────────────────────
 // Uma entidade só — `atividade` com `tipo` — listada por card. As chaves dos
 // mapas são o id da planta ou do produto artesanal (UUIDs distintos).
 type AtivPai = { kind: 'planta' | 'produto'; id: string; nome: string | null }
@@ -2711,13 +2692,13 @@ async function loadAtividadesDe(pai: AtivPai) {
 function garantirCardVisivel(paiId: string) {
   if (passaPeriodo(paiId)) return
   applyAtivFiltroPreset('all')
-  message.info('A última atividade fica fora do período filtrado — mostrando "Tudo" para o card aparecer')
+  message.info('A última produção fica fora do período filtrado — mostrando "Tudo" para o card aparecer')
 }
 async function loadAtividadesExcluidasDe(pai: AtivPai): Promise<boolean> {
   atividadesExcluidasLoading.value = [...atividadesExcluidasLoading.value, pai.id]
   try {
     const res = await api.get(`${ativBase(pai)}/deleted`)
-    if (!res.ok) { message.error('Erro ao carregar atividades excluídas'); return false }
+    if (!res.ok) { message.error('Erro ao carregar produções excluídas'); return false }
     atividadesExcluidasPor.value = { ...atividadesExcluidasPor.value, [pai.id]: ordenarAtividades(await res.json()) }
     return true
   } catch { message.error('Erro de conexão'); return false }
@@ -2833,14 +2814,14 @@ function onAtividadeDeleted() {
   if (pai) refreshAtividadesDe(pai)
 }
 
-// ── + atividade (um modal, seletor de tipo) ──────────────────────────────────
+// ── + produção (um modal; tipo único 'producao' desde 2026-10-11, D60) ──────
 interface AtivForm {
-  tipo: AtividadeTipo; subtipo: string | null; data: number | null
-  quantidade: string; unidadeId: string | null; lote: string; taxa: string
+  tipo: AtividadeTipo; data: number | null
+  quantidade: string; unidadeId: string | null; lote: string
   descricao: string; origemId: string | null; horas: number | null
 }
-function ativFormVazio(tipo: AtividadeTipo = 'plantio'): AtivForm {
-  return { tipo, subtipo: null, data: null, quantidade: '', unidadeId: null, lote: '', taxa: '', descricao: '', origemId: null, horas: null }
+function ativFormVazio(tipo: AtividadeTipo = 'producao'): AtivForm {
+  return { tipo, data: null, quantidade: '', unidadeId: null, lote: '', descricao: '', origemId: null, horas: null }
 }
 const showAtividadeCreate = ref(false)
 const atividadeCreating   = ref(false)
@@ -2850,9 +2831,6 @@ const ativFiles           = ref<File[]>([])
 const ativFilePreviews    = ref<string[]>([])
 
 const ativPaiNome   = computed(() => ativCreatePai.value?.nome ?? null)
-const ativEhProduto = computed(() => ativCreatePai.value?.kind === 'produto')
-const ativDataLabel = computed(() =>
-  ativForm.value.tipo === 'plantio' ? 'do plantio' : ativForm.value.tipo === 'colheita' ? 'da colheita' : 'da fabricação')
 /** Candidatas a origem: as atividades ativas do mesmo card. */
 const ativOrigemOptions = computed(() => {
   const pai = ativCreatePai.value
@@ -2861,25 +2839,12 @@ const ativOrigemOptions = computed(() => {
     label: `${atividadeRotulo(a)} · ${fmtDataAtividade(a.data, 'sem data')}`, value: a.id,
   }))
 })
-const ativOrigemDica = computed(() =>
-  ativForm.value.tipo === 'colheita' ? 'uma colheita costuma vir de um plantio'
-  : ativForm.value.tipo === 'fabricacao' ? 'uma fabricação costuma vir de uma colheita'
-  : 'de qual atividade esta vem')
-
-// Produto artesanal só fabrica; a lente pode ter mudado o pai depois de aberto.
-watch(ativEhProduto, (v) => { if (v) ativForm.value.tipo = 'fabricacao' })
 
 function openAtividadeCreate(pai: AtivPai | null, origem: { id: string; tipo: AtividadeTipo } | null = null) {
-  if (!pai) { message.warning('Não foi possível identificar a planta ou o produto desta atividade'); return }
+  if (!pai) { message.warning('Não foi possível identificar a planta ou o produto desta produção'); return }
   closingDetailModalViaBack = false
   ativCreatePai.value = pai
-  // Tipo sugerido: produto → fabricação; derivada de plantio → colheita; de
-  // colheita → fabricação; senão plantio.
-  const tipo: AtividadeTipo = pai.kind === 'produto' ? 'fabricacao'
-    : origem?.tipo === 'plantio' ? 'colheita'
-    : origem?.tipo === 'colheita' ? 'fabricacao'
-    : 'plantio'
-  ativForm.value = ativFormVazio(tipo)
+  ativForm.value = ativFormVazio('producao')
   ativForm.value.origemId = origem?.id ?? null
   clearAtivFiles()
   showAtividadeCreate.value = true
@@ -2930,10 +2895,8 @@ async function handleCreateAtividade() {
   const pai = ativCreatePai.value
   if (!pai) return
   const f = ativForm.value
-  const numero = (s: string) => s.trim().replace(',', '.')
-  const q = numero(f.quantidade), t = numero(f.taxa)
+  const q = f.quantidade.trim().replace(',', '.')
   if (q && !/^\d+(\.\d+)?$/.test(q)) { message.warning('Quantidade deve ser um número (ex: 1.5)'); return }
-  if (t && !/^\d+(\.\d+)?$/.test(t)) { message.warning('Taxa de germinação deve ser um número (ex: 95)'); return }
   atividadeCreating.value = true
   try {
     let imagemIds: string[] = []
@@ -2945,15 +2908,9 @@ async function handleCreateAtividade() {
     else body.produto_artesanal_id = pai.id
     if (f.origemId) body.origem_id = f.origemId
     if (f.data) body.data = localISO(f.data)
-    if (f.tipo === 'colheita') {
-      if (q) body.quantidade = q
-      if (f.unidadeId) body.unidade_id = f.unidadeId
-    }
-    if (f.tipo === 'fabricacao') {
-      if (f.subtipo) body.subtipo = f.subtipo
-      if (f.lote.trim()) body.lote = f.lote.trim()
-      if (t && pai.kind === 'planta') body.taxa_germinacao = t
-    }
+    if (q) body.quantidade = q
+    if (f.unidadeId) body.unidade_id = f.unidadeId
+    if (f.lote.trim()) body.lote = f.lote.trim()
     if (f.descricao.trim()) body.descricao = f.descricao.trim()
     if (f.horas && !grupoContexto.value) body.horas = f.horas
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
@@ -2961,7 +2918,7 @@ async function handleCreateAtividade() {
     const res = await api.post('/auth/atividades', body)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
-      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar atividade')
+      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produção')
       return
     }
     message.success(`${TIPO_LABELS[f.tipo]} cadastrada!`)
@@ -3126,7 +3083,7 @@ async function devolverDoGrupo(tipo: ProducaoTipo, item: PlantaListItem | Produt
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
       title:        'Devolver para a sua conta?',
-      content:      'Sai da produção do grupo e volta para a sua lente pessoal, com o histórico (atividades, gastos e horas). Os outros membros deixam de editar e registrar aqui.',
+      content:      'Sai da produção do grupo e volta para a sua lente pessoal, com o histórico (produções, gastos e horas). Os outros membros deixam de editar e registrar aqui.',
       positiveText: 'Devolver',
       negativeText: 'Cancelar',
       onPositiveClick: () => resolve(true),

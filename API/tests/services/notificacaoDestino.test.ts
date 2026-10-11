@@ -7,7 +7,7 @@ import { NotificacaoService, destinosDe } from '../../src/services/marketplace/n
 import { PushService } from '../../src/services/infra/pushService';
 
 // Cada notificação sai da API com a LENTE em que o destino existe e a URL que
-// o clique abre — resolvidas pela referência (pedido, conversa, anúncio…)
+// o clique abre — resolvidas pela referência (pedido, anúncio…)
 // quando o emissor não carimbou `dados.grupo` (avisos antigos), e pelo lado
 // de quem recebe (comprador × vendedor) para o mesmo tipo abrir a aba certa.
 

@@ -222,10 +222,10 @@ describe('lens finanças — strict ledger partition', () => {
 describe('lens produção — pertencimento das atividades', () => {
     it('atividade criada sob a lente nasce do grupo; sem lente, pessoal — e listMine particiona estrito', async () => {
         const daLente: any = await AtividadeService.create(criadorId, {
-            tipo: 'plantio', especie_id: especieId, data: '2026-02-01',
+            tipo: 'producao', especie_id: especieId, data: '2026-02-01',
         }, grupoId);
         const pessoal: any = await AtividadeService.create(criadorId, {
-            tipo: 'plantio', especie_id: especieId, data: '2026-02-02',
+            tipo: 'producao', especie_id: especieId, data: '2026-02-02',
         });
         expect(daLente.grupo_id).toBe(grupoId);
         expect(pessoal.grupo_id).toBeNull();
@@ -247,36 +247,36 @@ describe('lens produção — pertencimento das atividades', () => {
 
         // Na lente certa, herda o pertencimento da planta.
         const naLente: any = await AtividadeService.create(criadorId, {
-            tipo: 'plantio', planta_ou_semente_id: plantaGrupo.id,
+            tipo: 'producao', planta_ou_semente_id: plantaGrupo.id,
         }, grupoId);
         expect(naLente.grupo_id).toBe(grupoId);
 
         // Lente errada é recusada nos dois sentidos — sem misturar ledger.
         await expect(AtividadeService.create(criadorId, {
-            tipo: 'plantio', planta_ou_semente_id: plantaGrupo.id,
+            tipo: 'producao', planta_ou_semente_id: plantaGrupo.id,
         })).rejects.toThrow(/lente do grupo/);
         await expect(AtividadeService.create(criadorId, {
-            tipo: 'plantio', planta_ou_semente_id: plantaPessoal.id,
+            tipo: 'producao', planta_ou_semente_id: plantaPessoal.id,
         }, grupoId)).rejects.toThrow(/fora da lente/);
     });
 
     it('derivada herda o grupo da origem; a cadeia não cruza de lente', async () => {
         const plantio: any = await AtividadeService.create(criadorId, {
-            tipo: 'plantio', especie_id: especieId,
+            tipo: 'producao', especie_id: especieId,
         }, grupoId);
         const colheita: any = await AtividadeService.create(criadorId, {
-            tipo: 'colheita', origem_id: plantio.id,
+            tipo: 'producao', origem_id: plantio.id,
         }, grupoId);
         expect(colheita.grupo_id).toBe(grupoId);
         // Criar derivada de origem do grupo fora da lente → recusado.
         await expect(AtividadeService.create(criadorId, {
-            tipo: 'colheita', origem_id: plantio.id,
+            tipo: 'producao', origem_id: plantio.id,
         })).rejects.toThrow(/lente do grupo/);
     });
 
     it('sob a lente, horas são ignoradas na criação e recusadas em addHoras (D42: sem horas no grupo)', async () => {
         const comHoras: any = await AtividadeService.create(criadorId, {
-            tipo: 'plantio', especie_id: especieId, horas: 2.5,
+            tipo: 'producao', especie_id: especieId, horas: 2.5,
         }, grupoId);
         const registro = await prisma.trabalhoRegistro.findFirst({
             where: { atividade_id: comHoras.id },
@@ -289,7 +289,7 @@ describe('lens produção — pertencimento das atividades', () => {
             .rejects.toThrow(/lente pessoal/);
         // Na lente pessoal continua funcionando.
         const pessoal: any = await AtividadeService.create(criadorId, {
-            tipo: 'plantio', especie_id: especieId, horas: 2.5,
+            tipo: 'producao', especie_id: especieId, horas: 2.5,
         }, null);
         const registroPessoal = await prisma.trabalhoRegistro.findFirst({
             where: { atividade_id: pessoal.id }, select: { grupo_id: true, created_by: true },
@@ -347,8 +347,8 @@ describe('lens produção — compartilhar planta/produto com o grupo (2026-09-0
 
     it('compartilhar move a planta E o histórico (atividades, cadeia, lançamentos, horas) para o grupo; devolver traz tudo de volta', async () => {
         const planta = await PlantaService.create(criadorId, { especie_id: especieId, nome: 'Pé a compartilhar', descricao: null } as any);
-        const plantio: any = await AtividadeService.create(criadorId, { tipo: 'plantio', planta_ou_semente_id: planta.id, horas: 1.5 });
-        const colheita: any = await AtividadeService.create(criadorId, { tipo: 'colheita', origem_id: plantio.id });
+        const plantio: any = await AtividadeService.create(criadorId, { tipo: 'producao', planta_ou_semente_id: planta.id, horas: 1.5 });
+        const colheita: any = await AtividadeService.create(criadorId, { tipo: 'producao', origem_id: plantio.id });
         const gasto = await prisma.atividadeFinanceira.create({
             data: { tipo: 'gasto', nome: 'adubo do pé', valor: 12, planta_ou_semente_id: planta.id, created_by: criadorId },
             select: { id: true },
@@ -375,7 +375,7 @@ describe('lens produção — compartilhar planta/produto com o grupo (2026-09-0
         // Outro membro com producao/gerenciar registra nela sob a lente (o
         // motivo do compartilhamento) — e essa atividade também pertence à
         // cadeia que volta junto no devolver.
-        const doMembro: any = await AtividadeService.create(membroGerenciarId, { tipo: 'colheita', planta_ou_semente_id: planta.id }, grupoId);
+        const doMembro: any = await AtividadeService.create(membroGerenciarId, { tipo: 'producao', planta_ou_semente_id: planta.id }, grupoId);
         expect(doMembro.grupo_id).toBe(grupoId);
         expect(doMembro.created_by ?? (await prisma.atividade.findUnique({ where: { id: doMembro.id }, select: { created_by: true } }))?.created_by).toBe(membroGerenciarId);
 
@@ -403,7 +403,7 @@ describe('lens produção — compartilhar planta/produto com o grupo (2026-09-0
     it('quem cadastrou mas já não cuida da produção do grupo não devolve', async () => {
         const planta = await PlantaService.create(membroGerenciarId, { especie_id: especieId, nome: 'Pé de quem vai sair', descricao: null } as any);
         await ProducaoGrupoService.compartilhar('planta', planta.id, membroGerenciarId, grupoId);
-        const doGrupo: any = await AtividadeService.create(criadorId, { tipo: 'colheita', planta_ou_semente_id: planta.id }, grupoId);
+        const doGrupo: any = await AtividadeService.create(criadorId, { tipo: 'producao', planta_ou_semente_id: planta.id }, grupoId);
 
         // Perde os acessos (saiu/foi removida do grupo).
         const acessos = await prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
@@ -421,7 +421,7 @@ describe('lens produção — compartilhar planta/produto com o grupo (2026-09-0
 
     it('anúncio do Mercado apontando proveniência para a produção bloqueia mover', async () => {
         const planta = await PlantaService.create(criadorId, { especie_id: especieId, nome: 'Pé anunciado', descricao: null } as any);
-        const colheita: any = await AtividadeService.create(criadorId, { tipo: 'colheita', planta_ou_semente_id: planta.id });
+        const colheita: any = await AtividadeService.create(criadorId, { tipo: 'producao', planta_ou_semente_id: planta.id });
         await ProdutoVendaService.create(criadorId, {
             titulo: 'Cesta do pé anunciado',
             unidades_tipo: [{ unidade: 'un', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 1 }],
@@ -437,11 +437,11 @@ describe('lens produção — compartilhar planta/produto com o grupo (2026-09-0
         expect(doGrupo.grupo_id).toBe(grupoId);
         expect(pessoal.grupo_id).toBeNull();
 
-        const fab: any = await AtividadeService.create(membroGerenciarId, { tipo: 'fabricacao', produto_artesanal_id: doGrupo.id }, grupoId);
+        const fab: any = await AtividadeService.create(membroGerenciarId, { tipo: 'producao', produto_artesanal_id: doGrupo.id }, grupoId);
         expect(fab.grupo_id).toBe(grupoId);
-        await expect(AtividadeService.create(criadorId, { tipo: 'fabricacao', produto_artesanal_id: doGrupo.id }))
+        await expect(AtividadeService.create(criadorId, { tipo: 'producao', produto_artesanal_id: doGrupo.id }))
             .rejects.toThrow(/lente do grupo/);
-        await expect(AtividadeService.create(criadorId, { tipo: 'fabricacao', produto_artesanal_id: pessoal.id }, grupoId))
+        await expect(AtividadeService.create(criadorId, { tipo: 'producao', produto_artesanal_id: pessoal.id }, grupoId))
             .rejects.toThrow(/fora da lente/);
 
         const lista = (await ProdutoArtesanalService.listMine(criadorId)).map((x: any) => x.id);
@@ -456,7 +456,7 @@ describe('lens produção — compartilhar planta/produto com o grupo (2026-09-0
         expect(fabs).toContain(fab.id);
 
         // Compartilhar o pessoal move produto + fabricações (e horas presas ao produto).
-        const fabPessoal: any = await AtividadeService.create(criadorId, { tipo: 'fabricacao', produto_artesanal_id: pessoal.id, horas: 2 });
+        const fabPessoal: any = await AtividadeService.create(criadorId, { tipo: 'producao', produto_artesanal_id: pessoal.id, horas: 2 });
         await ProducaoGrupoService.compartilhar('produto_artesanal', pessoal.id, criadorId, grupoId);
         expect((await prisma.produtoArtesanal.findUnique({ where: { id: pessoal.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
         expect((await prisma.atividade.findUnique({ where: { id: fabPessoal.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
@@ -473,7 +473,7 @@ describe('lens produção — compartilhar planta/produto com o grupo (2026-09-0
 describe('lens produção — visibilidade em dois degraus', () => {
     it('public abre para qualquer um (deslogado incluso); private fica na lente', async () => {
         const atividade: any = await AtividadeService.create(criadorId, {
-            tipo: 'colheita', especie_id: especieId,
+            tipo: 'producao', especie_id: especieId,
         }, grupoId);
         // Privada: estranho e visitante deslogado não abrem.
         await expect(AtividadeService.getById(atividade.id, estranhoId)).rejects.toThrow();
@@ -489,7 +489,7 @@ describe('lens produção — visibilidade em dois degraus', () => {
 
     it('o legado super_public é normalizado para public; valor inventado é recusado', async () => {
         const atividade: any = await AtividadeService.create(criadorId, {
-            tipo: 'plantio', especie_id: especieId,
+            tipo: 'producao', especie_id: especieId,
         });
         const res = await AtividadeService.setVisibility(atividade.id, criadorId, 'super_public');
         expect(res.visibility).toBe('public');
@@ -922,7 +922,7 @@ describe('lens produção/finanças — responsável (D42: "de quem é", pessoa 
         const planta: any = await PlantaService.create(criadorId, {
             especie_id: especieId, grupo_id: grupoId, nome: 'Mandioca herdada', descricao: null, responsavel_pessoa_id: cidaId,
         } as any);
-        const colheita: any = await AtividadeService.create(criadorId, { tipo: 'colheita', planta_ou_semente_id: planta.id }, grupoId);
+        const colheita: any = await AtividadeService.create(criadorId, { tipo: 'producao', planta_ou_semente_id: planta.id }, grupoId);
         const herdado: any = await ProdutoVendaService.create(criadorId, {
             titulo: 'Farinha herdada',
             unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 14, quantidade_inicial: 3 }],

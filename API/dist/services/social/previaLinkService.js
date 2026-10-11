@@ -117,7 +117,8 @@ class PreviaLinkService {
         }
         if (!g)
             return null;
-        const caminho = `/g/${encodeURIComponent(slug)}`;
+        // @ antigo (grupo trocou de nome): a prévia já sai apontando para o atual.
+        const caminho = `/g/${encodeURIComponent(g.username_slug ?? slug)}`;
         if (!g.perfil_publico) {
             return { titulo: `@${slug}`, descricao: `Grupo com vitrine privada na ${exports.NOME_DO_SITE}`, imagem: null, caminho };
         }

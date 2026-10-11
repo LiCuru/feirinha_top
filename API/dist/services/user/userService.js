@@ -1023,14 +1023,14 @@ class UserService {
      * portabilidade). Devolve um objeto JSON com tudo que o sistema guarda
      * SOBRE a pessoa e o que ela mesma produziu: conta, contatos, endereços,
      * aceites, cadastro fiscal, grupos de que participa, conteúdo criado,
-     * compras/vendas/anúncios, mensagens enviadas, notificações e o rastro de
+     * compras/vendas/anúncios, notificações e o rastro de
      * segurança (sessões, tentativas de login, acessos).
      *
      * O que fica de fora, de propósito:
      *  - segredos e credenciais (hash de senha, segredo/códigos de 2FA, tokens
      *    de sessão, chaves da push subscription) — não são "dados pessoais"
      *    no sentido de portabilidade e expô-los só cria risco;
-     *  - dados de TERCEIROS (mensagens recebidas, nomes de contrapartes,
+     *  - dados de TERCEIROS (nomes de contrapartes,
      *    denúncias recebidas com quem denunciou) — o direito é sobre os dados
      *    do titular, não sobre os dos outros;
      *  - o ledger financeiro de GRUPO (só o pessoal, grupo_id null — a lente de
@@ -1063,7 +1063,7 @@ class UserService {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         const own = { usuario_id: userId };
         const mine = { created_by: userId };
-        const [nomes, bios, whatsapps, socialProfiles, enderecos, imagensPerfil, identidade, aceitesTermos, aceitesPolitica, cadastroFiscalHistorico, grupos, autorizacoesSementes, autorizacoesVendedor, plantas, produtosArtesanais, atividades, trabalhoRegistros, atividadesFinanceiras, atividadesAvulsas, anuncios, compras, vendas, assinaturas, conversas, mensagensEnviadas, notificacoes, seguindo, bloqueios, denunciasFeitas, sessoes, tentativasLogin, dispositivosConfiaveis, pushSubscriptions, totalAcessos, acessos,] = await Promise.all([
+        const [nomes, bios, whatsapps, socialProfiles, enderecos, imagensPerfil, identidade, aceitesTermos, aceitesPolitica, cadastroFiscalHistorico, grupos, autorizacoesSementes, autorizacoesVendedor, plantas, produtosArtesanais, atividades, trabalhoRegistros, atividadesFinanceiras, atividadesAvulsas, anuncios, compras, vendas, assinaturas, notificacoes, seguindo, bloqueios, denunciasFeitas, sessoes, tentativasLogin, dispositivosConfiaveis, pushSubscriptions, totalAcessos, acessos,] = await Promise.all([
             prismaClient_1.prisma.usuarioNome.findMany({ where: own, orderBy: { timestamp: 'asc' }, select: { nome: true, timestamp: true } }),
             prismaClient_1.prisma.usuarioBio.findMany({ where: own, orderBy: { created_at: 'asc' }, select: { bio: true, created_at: true } }),
             prismaClient_1.prisma.usuarioWhatsapp.findMany({ where: own, select: { whatsapp_number: true, on_display: true, publico: true, added_at: true, deleted_at: true } }),
@@ -1124,8 +1124,6 @@ class UserService {
                 },
             }),
             prismaClient_1.prisma.assinatura.findMany({ where: own, orderBy: { valido_de: 'asc' }, select: { plano: true, tipo: true, valor_centavos: true, valido_de: true, valido_ate: true, motivo: true, created_at: true } }),
-            prismaClient_1.prisma.conversa.findMany({ where: { OR: [{ usuario_comprador_id: userId }, { usuario_vendedor_id: userId }] }, select: { id: true, compra_id: true, created_at: true, last_message_at: true } }),
-            prismaClient_1.prisma.mensagem.findMany({ where: { remetente_id: userId }, orderBy: { created_at: 'asc' }, select: { conversa_id: true, corpo: true, created_at: true, lida_at: true, deleted: true } }),
             prismaClient_1.prisma.notificacao.findMany({ where: own, orderBy: { created_at: 'asc' }, select: { tipo: true, titulo: true, corpo: true, lida: true, lida_at: true, created_at: true } }),
             prismaClient_1.prisma.usuarioFollow.findMany({ where: { follower_id: userId }, select: { followed_id: true, created_at: true } }),
             prismaClient_1.prisma.usuarioBlock.findMany({ where: { blocker_id: userId }, select: { blocked_id: true, reason: true, created_at: true } }),
@@ -1142,7 +1140,7 @@ class UserService {
             formato: 'feirinha-da-esquina/dados-pessoais/v1',
             observacoes: [
                 'Cópia dos dados pessoais do titular (LGPD, art. 18). Senhas, segredos de 2FA e tokens de sessão não são exportados.',
-                'Dados de outras pessoas (mensagens recebidas, nomes de contrapartes) não fazem parte desta cópia.',
+                'Dados de outras pessoas (nomes de contrapartes) não fazem parte desta cópia.',
                 'Registros financeiros feitos em nome de um grupo pertencem ao grupo e ficam de fora; só o ledger pessoal está aqui.',
                 `Rastro de segurança limitado aos ${LOG_LIMIT} registros mais recentes de cada tipo; o total de acessos registrados está em seguranca.total_acessos.`,
             ],
@@ -1168,7 +1166,6 @@ class UserService {
             producao: { plantas_ou_sementes: plantas, produtos_artesanais: produtosArtesanais, atividades, horas_de_trabalho: trabalhoRegistros },
             financas_pessoais: { atividades_financeiras: atividadesFinanceiras, atividades_avulsas: atividadesAvulsas },
             marketplace: { anuncios, compras, vendas, assinaturas },
-            conversas: { conversas, mensagens_enviadas: mensagensEnviadas },
             notificacoes,
             relacoes: { seguindo, bloqueios, denuncias_feitas: denunciasFeitas },
             seguranca: {

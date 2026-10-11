@@ -13,7 +13,7 @@
 
     Opt-outs: slides marked `data-sem-lightbox`, and the produto card's
     provenance slides (`.produto-prov-slide`) — those are labelled "Ver
-    atividade" (plantio / colheita / fabricação) CTAs whose click must keep
+    atividade" (produção) CTAs whose click must keep
     navigating.
   -->
   <Teleport to="body">

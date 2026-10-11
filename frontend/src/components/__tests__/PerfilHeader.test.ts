@@ -1,0 +1,67 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import naive from 'naive-ui'
+import PerfilHeader from '../PerfilHeader.vue'
+
+// Remover um contato do perfil (WhatsApp, rede social, endereço) sempre passa
+// por um modal de confirmação: o X sozinho não emite nada; "Remover" emite;
+// "Cancelar" descarta.
+
+function montar() {
+    return mount(PerfilHeader, {
+        props: {
+            nome: 'Maria', slug: 'maria', bio: '', editavel: true, comContatos: true,
+            whatsapps: [{ id: 'w1', numero: '11999998888', publico: false }],
+            redesSociais: [{ id: 's1', perfil: 'instagram.com/maria', publico: false }],
+            enderecos: [{ id: 'e1', texto: 'Praça da Sé, Sé, São Paulo/SP', publico: false, principal: false }],
+        },
+        global: { plugins: [naive] },
+        attachTo: document.body,
+    })
+}
+
+const dialogo = () => document.body.querySelector('.n-dialog')
+function botaoDoDialogo(texto: string): HTMLButtonElement {
+    const b = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.n-dialog button')).find((x) => x.textContent?.trim() === texto)
+    if (!b) throw new Error(`botão "${texto}" não encontrado`)
+    return b
+}
+
+describe('PerfilHeader — remoção de contatos pede confirmação', () => {
+    beforeEach(() => { document.body.innerHTML = '' })
+
+    it('o X do WhatsApp abre o diálogo com o número e só emite em "Remover"', async () => {
+        const w = montar()
+        await flushPromises()
+        const xs = w.findAll('button.ph-editar[title="Remover"]')
+        expect(xs.length).toBe(3)
+        await xs[0].trigger('click')
+        await flushPromises()
+        expect(w.emitted('remover-whatsapp')).toBeUndefined()
+        expect(dialogo()?.textContent).toContain('Remover este WhatsApp?')
+        expect(dialogo()?.textContent).toContain('(11) 99999-8888')
+        botaoDoDialogo('Remover').click()
+        await flushPromises()
+        expect(w.emitted('remover-whatsapp')).toEqual([['w1']])
+    })
+
+    it('"Cancelar" fecha sem emitir; endereço e rede social usam o mesmo diálogo', async () => {
+        const w = montar()
+        await flushPromises()
+        const xs = w.findAll('button.ph-editar[title="Remover"]')
+        await xs[2].trigger('click')
+        await flushPromises()
+        expect(dialogo()?.textContent).toContain('Remover este endereço?')
+        expect(dialogo()?.textContent).toContain('Praça da Sé')
+        botaoDoDialogo('Cancelar').click()
+        await flushPromises()
+        expect(w.emitted('remover-endereco')).toBeUndefined()
+
+        await xs[1].trigger('click')
+        await flushPromises()
+        expect(dialogo()?.textContent).toContain('Remover esta rede social?')
+        botaoDoDialogo('Remover').click()
+        await flushPromises()
+        expect(w.emitted('remover-social')).toEqual([['s1']])
+    })
+})

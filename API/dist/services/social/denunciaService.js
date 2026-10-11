@@ -65,25 +65,6 @@ class DenunciaService {
         const exists = await prismaClient_1.prisma[ALVO_MODEL[tipo]].findUnique({ where: { id: alvoId }, select: { id: true } });
         if (!exists)
             throw new errorHandler_1.NotFoundError('Alvo da denúncia');
-        // Optional cited chat message — only kept when it's genuinely the
-        // reported user's message in a thread the reporter takes part in.
-        let mensagemId = null;
-        let conversaId = input.conversaId ?? null;
-        if (input.mensagemId) {
-            const m = await prismaClient_1.prisma.mensagem.findUnique({
-                where: { id: input.mensagemId },
-                select: {
-                    id: true, remetente_id: true, conversa_id: true,
-                    conversa: { select: { usuario_comprador_id: true, usuario_vendedor_id: true } },
-                },
-            });
-            const participa = m?.conversa
-                && (m.conversa.usuario_comprador_id === denuncianteId || m.conversa.usuario_vendedor_id === denuncianteId);
-            if (m && participa && (tipo !== 'usuario' || m.remetente_id === alvoId)) {
-                mensagemId = m.id;
-                conversaId = m.conversa_id;
-            }
-        }
         // D56: pedido de onde a denúncia saiu — só quem é parte dele (comprador
         // ou lado vendedor) o anexa, e o denunciado tem que ser a outra parte.
         // Com isso a moderação abre pedido e comprovantes direto da fila.
@@ -111,8 +92,6 @@ class DenunciaService {
                 data: {
                     [ALVO_FIELD[tipo]]: alvoId,
                     denunciante_id: denuncianteId,
-                    mensagem_id: mensagemId,
-                    conversa_id: conversaId,
                     compra_id: compraId,
                     motivo: input.motivo,
                     detalhe,

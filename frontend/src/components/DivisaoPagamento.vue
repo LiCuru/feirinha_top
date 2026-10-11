@@ -1,7 +1,7 @@
 <template>
   <!--
     Divisão do dinheiro de uma compra — transparência do checkout e do
-    "Compras feitas": quanto vai para a plataforma (Feirinha), quanto para o
+    "Minhas Compras": quanto vai para a plataforma (Feirinha), quanto para o
     grupo, quanto é frete (e por qual método/para quem), a estimativa de
     impostos (informativa — nada é retido) e quanto chega a cada produtor.
     Renderiza a partir de `compra.divisao` (congelada no momento da compra);
@@ -10,7 +10,7 @@
     (nome + valor), para o comprador saber exatamente para onde vai o dinheiro.
   -->
   <div v-if="divisao" class="divisao">
-    <div class="divisao-titulo">Para onde vai o seu dinheiro</div>
+    <div class="divisao-titulo">{{ titulo ?? 'Para onde vai o seu dinheiro' }}</div>
     <div class="divisao-linha">
       <span>Produtos</span>
       <span>{{ brl(divisao.subtotal_produtos) }}</span>
@@ -90,7 +90,8 @@ export interface Divisao {
   produtores?: DivisaoProdutor[]
 }
 
-const props = defineProps<{ divisao: Divisao | null }>()
+// `titulo`: o padrão fala com o comprador; Vendas feitas passa o seu.
+const props = defineProps<{ divisao: Divisao | null; titulo?: string }>()
 
 const produtores = computed<DivisaoProdutor[]>(() => props.divisao?.produtores ?? [])
 
@@ -131,7 +132,7 @@ function pct(p: number | null | undefined): string {
   border: 1px solid rgba(128, 128, 128, 0.25)
   border-radius: 8px
   font-size: 0.82rem
-  // Branco explícito: dentro do batch-card de "Compras feitas" o bloco não
+  // Branco explícito: dentro do batch-card de "Minhas Compras" o bloco não
   // herda o texto claro do tema e ficava ilegível no fundo escuro.
   color: #fff
 

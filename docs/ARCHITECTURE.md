@@ -108,7 +108,7 @@ API/src/
 │   ├── produtoArtesanal/, colheita/ (unidadeService), especie/ (especie, variedade, discussão, unificação)
 │   ├── marketplace/ produtoVendaService, compraService, carrinhoService, pixManualService, efiPixService,
 │   │                freteService/correios*, repasseService, grupoRepasseService, assinaturaService,
-│   │                chatService, notificacaoService, realtimeBus (SSE), vendedor/grupo autorização…
+│   │                notificacaoService, realtimeBus (SSE), vendedor/grupo autorização…
 │   ├── fiscal/      fiscalService, documentos (cadastro fiscal, nota fiscal, CSV)
 │   ├── geo/         climaService, zarcService, observacaoLocalizacaoService, coordUtils…
 │   ├── content/     imageService, contentModerationService, moderationService
@@ -143,7 +143,7 @@ All routes live in `API/src/index.ts` on a single Express `Router` (`taskRouter`
 | POST | `/auth/resend-verification` | Resend the verification link |
 | POST | `/auth/reset-password-request` | Request password reset |
 | POST | `/auth/reset-password` | Confirm password reset |
-| GET | `/auth/stream` | Server-Sent Events (notifications, chat) |
+| GET | `/auth/stream` | Server-Sent Events (notifications) |
 
 **Two-Factor Authentication** (`/auth/2fa/*`)
 | Method | Path | Description |
@@ -173,7 +173,7 @@ All routes live in `API/src/index.ts` on a single Express `Router` (`taskRouter`
 | `/auth/especies/*` · `/auth/discussao` · `/auth/zarc/*` · `/auth/clima/*` · `/auth/geo/*` · `/auth/localizacoes/*` · `/auth/previsao-tempo` | 12+ | Species profile, botanical discussion, ZARC planting risk, climate/soil lookups |
 | `/auth/vendedor/*` · `/auth/vendedores/*` · `/auth/grupo-vendedor/*` · `/auth/sementes/*` | 10 · 3 · 5 · 8 | Seller onboarding/authorization (user and group), seed (crioula) compliance flag |
 | `/auth/financeiro/*` · `/auth/repasses-lote/*` · `/auth/assinatura/*` · `/auth/pagamento/*` | 9 · 6 · 4 · 3 | Platform finance view, group payout batches (`repasse`), seller subscription, Pix QR |
-| `/auth/carrinho/*` · `/auth/conversas/*` · `/auth/notificacoes/*` · `/auth/push/*` · `/auth/avaliacoes` · `/auth/denuncias/*` | 4 · 6 · 4 · 3 · 1 · 2 | Cart, chat, notifications, web push subscriptions, reviews, reports |
+| `/auth/carrinho/*` · `/auth/notificacoes/*` · `/auth/push/*` · `/auth/avaliacoes` · `/auth/denuncias/*` | 4 · 4 · 3 · 1 · 2 | Cart, notifications, web push subscriptions, reviews, reports (chat removido em 2026-10-11: conversa do pedido vai pelo WhatsApp) |
 | `/auth/moderacao/*` · `/auth/identidade/*` | 5 · 2 | Moderation queue (users, listings, identity documents); identity upload for the group lens |
 | `/terms/*` · `/usuarios/*` · `/imagens/*` · `/cep/*` · `/me/ceps` | 8 · 6 · 4 · 2 · 1 | Terms/privacy signing, users (public list, by slug, perfil público), image/video upload, CEP lookup |
 | `/debug/*` (dev only) · `/health` · `/ping` · `/__debug/*` (dev only) | — | Diagnostics |
@@ -202,12 +202,12 @@ frontend/src/
 │   Mercado, ProdutoDetalhe, ComprovanteCompartilhado, OQuePlantar, RiscoZarcEspecie, AjudaNotaFiscal,
 │   UserProfile (/u/:slug), GrupoPublico (/g/:slug),
 │   SecurityDashboard (/seguranca), Moderacao, AdminFinanceiro, AdminTermos, PlantaAdmin, NaoEncontrado
-├── components/                # ~59 reusable components (TopMenu, ProdutoCard, ChatModal, CartIcon,
+├── components/                # ~59 reusable components (TopMenu, ProdutoCard, CartIcon,
 │                              #  GastosSection, RepassesGrupo, GrupoPessoasPainel, GrupoAcessoPainel,
 │                              #  IdentidadeGate, VendedorOnboarding, CadastroFiscalForm, NotaFiscalBloco,
 │                              #  GoogleLoginButton, Botao*/Input* primitives…)
 ├── stores/                    # 13 Pinia stores
-│   AuthStore, ProdutosStore, ProdutosMercadoStore, CartStore, ChatStore, NotificacoesStore,
+│   AuthStore, ProdutosStore, ProdutosMercadoStore, CartStore, NotificacoesStore,
 │   ImagensStore, GrupoContexto (active group lens → `x-grupo-contexto` header), GrupoPermissoes,
 │   GrupoPessoas, LocalizacaoCompradorStore, TelaPrincipalStore, SecurityDashboardStore
 └── utils/                     # api.ts (axios wrapper), atividade.ts, chaveNfe.ts, clipboard.ts…
@@ -275,7 +275,7 @@ Canonical DDL: `API/banco_de_dados/criacao_das_tabelas.sql` (138 tables); `API/p
 | `PagamentoPix` / `PagamentoPixComprovante` | Pix charge (manual receipt or Efí) |
 | `Repasse`, `GrupoRepasseLote`, `GrupoRepasseComprovante` | Payouts to sellers / people of the group |
 | `AvaliacaoProduto`, `AvaliacaoProdutoComentario`, `AvaliacaoVendedor` | Reviews |
-| `Conversa`, `Mensagem`, `Notificacao`, `PushSubscription` | Chat, notifications, web push |
+| `Notificacao`, `PushSubscription` | Notifications, web push |
 | `Denuncia`, `Imagem`, `DocumentoImagem`, `VendedorDocumentoImagem` | Reports and media |
 
 ### Permissions & Ops

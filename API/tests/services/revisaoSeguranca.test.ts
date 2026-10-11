@@ -283,7 +283,7 @@ describe('MED-3 — o aceite dos termos volta a valer para compra e venda', () =
         for (const p of ['/auth/logout', '/auth/me', '/auth/me/dados', '/auth/2fa/status', '/auth/change-password', '/terms/sign', '/admin/terms/termos']) {
             expect(isConsentExempt(p)).toBe(true);
         }
-        for (const p of ['/auth/compras', '/auth/compras/carrinho', '/auth/produtos', '/auth/grupos', '/auth/conversas', '/auth/plantas', '/imagens', '/auth/mexer']) {
+        for (const p of ['/auth/compras', '/auth/compras/carrinho', '/auth/produtos', '/auth/grupos', '/auth/plantas', '/imagens', '/auth/mexer']) {
             expect(isConsentExempt(p)).toBe(false);
         }
     });

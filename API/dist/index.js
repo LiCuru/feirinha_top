@@ -371,8 +371,6 @@ const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
 // Content management limiters
 const deleteImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 exclusões de imagens por minuto');
-// Marketplace chat (Phase 11b): 30 messages/min/user.
-const enviarMensagemLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 30, 'Máximo 30 mensagens por minuto');
 // Account management limiters
 const logoutLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 10, 'Máximo 10 logouts por minuto');
 const logoutAllLimiter = (0, validation_1.createUserRateLimiter)(5 * 60 * 1000, 3, 'Máximo 3 logouts de todas as sessões a cada 5 minutos');
@@ -538,7 +536,7 @@ taskRouter.get('/auth/plantas/:plantaId/imagens', ...A, (0, validation_1.validat
 taskRouter.post('/auth/plantas/:plantaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addPlantaImagemBody), planta_controllers_1.addPlantaImagem);
 taskRouter.put('/auth/plantas/:plantaId/imagens/:plantaImagemId/principal', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaImagemParams), planta_controllers_1.setPlantaImagemPrincipal);
 taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaImagemParams), planta_controllers_1.removePlantaImagem);
-// Atividades (plantio/colheita/fabricação) de uma planta — ?tipo= filtra.
+// Atividades (produção) de uma planta — ?tipo= filtra.
 taskRouter.get('/auth/plantas/:plantaId/atividades', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), atividade_controllers_1.listAtividadesByPlanta);
 taskRouter.get('/auth/plantas/:plantaId/atividades/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), atividade_controllers_1.listDeletedAtividadesByPlanta);
 // ── Produtos artesanais (handmade products; no species, only fabricações) ──
@@ -862,8 +860,8 @@ taskRouter.get('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1
 taskRouter.post('/auth/vendedores/:vendedorId/avaliacoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), (0, validation_1.validateBody)(validationPerfil_1.avaliarProdutoBody), marketplace_controllers_1.avaliarVendedor);
 // ── Bloqueio e denúncia de usuária ──────────────────────────────────────────
 // Estas rotas saíram do arquivo num refactor (2026-08-30) e ficaram só os
-// imports: o frontend (ChatModal, Mercado, Moderação) recebia 404, o bloqueio
-// conferido no chat e no ResourceAuthService nunca podia valer e a "denúncia de
+// imports: o frontend (Mercado, Moderação) recebia 404, o bloqueio
+// conferido no ResourceAuthService nunca podia valer e a "denúncia de
 // usuário" citada acima como remédio para abuso não existia. Seguir/deixar de
 // seguir continua desmontado — nenhuma tela usa.
 const denunciaUsuarioLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 10, 'Máximo 10 denúncias por hora');
@@ -891,16 +889,8 @@ taskRouter.get('/auth/notificacoes', ...A, marketplace_controllers_1.listNotific
 taskRouter.get('/auth/notificacoes/count', ...A, marketplace_controllers_1.countNotificacoes);
 taskRouter.post('/auth/notificacoes/ler-todas', ...A, marketplace_controllers_1.marcarTodasNotificacoesLidas);
 taskRouter.post('/auth/notificacoes/:notificacaoId/lida', ...A, (0, validation_1.validateParams)(validationPerfil_1.notificacaoIdParams), marketplace_controllers_1.marcarNotificacaoLida);
-// Chat (Phase 11b)
-taskRouter.get('/auth/conversas', ...A, marketplace_controllers_1.listConversas);
-taskRouter.get('/auth/conversas/mensagens/count', ...A, marketplace_controllers_1.countMensagens);
-taskRouter.get('/auth/compras/:compraId/conversa', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.getOrCreateConversa);
-// Direct (orderless) thread with a seller — "Falar com o vendedor" on a card.
-taskRouter.get('/auth/vendedores/:vendedorId/conversa', ...A, (0, validation_1.validateParams)(validationPerfil_1.vendedorIdParams), marketplace_controllers_1.getOrCreateConversaComVendedor);
-taskRouter.get('/auth/conversas/:conversaId/mensagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), marketplace_controllers_1.listMensagens);
-taskRouter.post('/auth/conversas/:conversaId/mensagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), (0, validation_1.validateBody)(validationPerfil_1.enviarMensagemBody), enviarMensagemLimiter, marketplace_controllers_1.enviarMensagem);
-taskRouter.delete('/auth/conversas/:conversaId/mensagens/:mensagemId', ...A, (0, validation_1.validateParams)(validationPerfil_1.mensagemParams), marketplace_controllers_1.deletarMensagem);
-taskRouter.post('/auth/conversas/:conversaId/ler', ...A, (0, validation_1.validateParams)(validationPerfil_1.conversaIdParams), marketplace_controllers_1.marcarConversaLida);
+// Chat interno removido (2026-10-11): a conversa do pedido vai pelo WhatsApp
+// (número do comprador exigido no checkout; número do vendedor no pedido).
 // Realtime SSE (Phase 11c) — uses authenticateStream (token via ?token=) because
 // EventSource can't set custom auth headers.
 taskRouter.get('/auth/stream', sessionAuth_1.authenticateStream, marketplace_controllers_1.streamEvents);
@@ -914,7 +904,7 @@ taskRouter.get('/auth/pagamento/modo', ...A, marketplace_controllers_1.getPagame
 taskRouter.post('/auth/pagamento/:txid/simular', ...A, marketplace_controllers_1.simularPagamento);
 // Efí PIX webhook — no session auth (Efí calls it).
 taskRouter.post('/webhooks/efi/pix', marketplace_controllers_1.efiPixWebhook);
-// ── Atividades (plantio / colheita / fabricação) ─────────────────────────────
+// ── Atividades (produção) ─────────────────────────────
 // LGPD private-by-default + 3-tier visibility + soft-delete. ?tipo= filtra as listas.
 taskRouter.post('/auth/atividades', ...A, (0, validation_1.validateBody)(validationPerfil_1.createAtividadeBody), atividade_controllers_1.createAtividade);
 taskRouter.get('/auth/atividades', ...A, atividade_controllers_1.listMyAtividades);

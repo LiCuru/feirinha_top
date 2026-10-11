@@ -11,19 +11,17 @@
 // saiu do ar — nesse caso a página mostra o STATUS (pausado / aguardando
 // aprovação / fora do horário / sem estoque) e trava o carrinho e a compra.
 import { ref, computed, onMounted, watch } from 'vue'
-import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
 import { useCartStore } from '../stores/CartStore'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
 import { compartilharLink, precoBRL } from '../utils/compartilhar'
-import { useChatStore } from '../stores/ChatStore'
 import { useAuthStore } from '../stores/AuthStore'
 import NavVisitante from '../components/NavVisitante.vue'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import StepperCarrinho from '../components/StepperCarrinho.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
-import ChatModal from '../components/ChatModal.vue'
 import IconeAba from '../components/IconeAba.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
@@ -48,9 +46,9 @@ interface Produto {
   fora_da_janela?: boolean;
   aprovacao_pendente?: boolean;
 }
-/** Proveniência: as atividades (plantio/colheita/fabricação) de que o produto veio (N:N). */
+/** Proveniência: as atividades (produção) de que o produto veio (N:N). */
 interface AtividadeRef {
-  id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null;
+  id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null;
   especie_nome: string | null; imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
 }
 
@@ -61,7 +59,6 @@ const cartStore = useCartStore()
 // Localização pinada na vitrine — reaproveitada aqui para os selos de entrega
 // local / retirada refletirem a mesma área atendida.
 const localizacao = useLocalizacaoComprador()
-const chatStore = useChatStore()
 // A página é pública: deslogado mostra o card com "Entrar para comprar" (é
 // para cá que o link compartilhado de um anúncio manda); logado, o card
 // completo com stepper e carrinho.
@@ -76,7 +73,6 @@ const produto = ref<Produto | null>(null)
 const loading = ref(true)
 const notFound = ref(false)
 const variantSelId = ref<string | null>(null)
-const showChat = ref(false)
 
 function formatBRL(v: number | null | undefined): string {
   return v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -98,14 +94,8 @@ function onMercadoSubtab(v: string | number) {
 const themeVars = useThemeVars()
 const estiloSinal = computed(() => ({ color: themeVars.value.infoColor }))
 // Uma rota para qualquer tipo de atividade (pública — o vínculo a promoveu).
-function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
+function onVerProvenancia(payload: { kind: 'producao'; id: string }) {
   router.push(`/atividades/${payload.id}`)
-}
-async function conversar(p: { vendedor?: { id: string } | null }) {
-  if (!p.vendedor?.id) return
-  const conv = await chatStore.openComVendedor(p.vendedor.id)
-  if (!conv) { message.error('Não foi possível abrir a conversa'); return }
-  showChat.value = true
 }
 
 const variantSel = computed<ProdutoVariante | null>(() => {
@@ -229,8 +219,6 @@ onMounted(() => { void carregar(String(route.params.id)) })
 // Support client-side navigation between two product pages.
 watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
 
-// Phone/browser Back closes these modals instead of navigating away.
-useBackButtonClose(showChat)
 </script>
 
 <template>
@@ -257,7 +245,7 @@ useBackButtonClose(showChat)
         </n-tab-pane>
         <n-tab-pane name="compras">
           <template #tab>
-            <n-icon :size="20" title="Compras feitas" style="vertical-align: middle;">
+            <n-icon :size="20" title="Minhas Compras" style="vertical-align: middle;">
               <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
             </n-icon>
           </template>
@@ -287,7 +275,6 @@ useBackButtonClose(showChat)
       @go-vendedor="verVendedor"
       @go-grupo="goToGrupo"
       @ver-provenancia="onVerProvenancia"
-      @conversar="conversar"
     >
       <template #title-action>
         <BotaoCompartilhar titulo="Compartilhar este anúncio" @click="compartilhar" />
@@ -332,22 +319,13 @@ useBackButtonClose(showChat)
 
         <!-- Add to cart — same stepper layout as the Mercado card. -->
         <div class="produto-acoes-inline">
-          <n-input-number
+          <StepperCarrinho
             :value="cartQty"
-            :min="0"
             :max="Math.max(0, estoque)"
             :disabled="estoque < 1 || !podeComprar"
-            :show-button="true"
-            button-placement="both"
-            :input-props="noKeyboardInput"
-            size="small"
-            style="width: 140px;"
+            readonly
             @update:value="setCartQty"
-          >
-            <!-- Mesmos sinais dos outros cards: texto em negrito, azul, em círculo. -->
-            <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
-            <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
-          </n-input-number>
+          />
         </div>
 
         <!-- Sem checkout aqui: o fechamento (endereço, frete, Pix) é do
@@ -371,7 +349,6 @@ useBackButtonClose(showChat)
       </template>
     </ProdutoCard>
 
-    <ChatModal v-if="authStore.isAuthenticated" v-model:show="showChat" />
   </div>
 </template>
 
@@ -430,21 +407,6 @@ useBackButtonClose(showChat)
   // só quando o stepper inteiro está desabilitado (sem estoque / indisponível).
   :deep(.n-input-number .n-input:not(.n-input--disabled) .n-button--disabled)
     opacity: 1
-
-// Mesmo desenho dos sinais do ProdutoCard: círculo da própria cor em volta
-// do + e do −, texto em negrito.
-.stepper-sinal
-  display: inline-flex
-  align-items: center
-  justify-content: center
-  width: 20px
-  height: 20px
-  border-radius: 50%
-  border: 1.5px solid currentColor
-  box-sizing: border-box
-  font-weight: 700
-  font-size: 1rem
-  line-height: 1
 
 // "Ir para o carrinho" (logado) e "Entrar para comprar" (deslogado) no mesmo
 // esquema dos cards das vitrines: fundo preto, letras e borda azuis, largura

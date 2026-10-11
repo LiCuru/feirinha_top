@@ -186,7 +186,6 @@
         <div v-if="authStore.isAuthenticated" class="iconsRow">
           <div id="topmenu-actions-slot" class="topmenu-actions-slot"></div>
           <CartIcon />
-          <ChatIcon />
           <NotificacoesIcon />
         </div>
       </div>
@@ -274,10 +273,8 @@ import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
-import { useChatStore } from '../stores/ChatStore'
 import { useCartStore } from '../stores/CartStore'
 import { ensureConnection, disconnect } from '../utils/realtime'
-import ChatIcon from './ChatIcon.vue'
 import NotificacoesIcon from './NotificacoesIcon.vue'
 import CartIcon from './CartIcon.vue'
 
@@ -353,12 +350,10 @@ function trocarContexto(g: GrupoResumo | null) {
   }
 }
 
-// Realtime lifecycle (Phase 11c) — owned by TopMenu now that the bell + chat
-// are split into two tab-pane icons. TopMenu is the natural owner because it
+// Realtime lifecycle (Phase 11c) — owned by TopMenu, where the bell lives. TopMenu is the natural owner because it
 // is mounted whenever the user is authenticated; the original NotificacoesBell
 // held this for the same reason.
 const notifStore = useNotificacoesStore()
-const chatStore = useChatStore()
 const cartStore = useCartStore()
 
 const router = useRouter()
@@ -567,7 +562,6 @@ watch(
     } else {
       disconnect()
       notifStore.reset()
-      chatStore.reset()
       cartStore.reset()
     }
   },
@@ -580,10 +574,9 @@ onMounted(async () => {
 
   // Idempotent — `init()` wires the realtime handlers exactly once per store.
   notifStore.init()
-  chatStore.init()
   if (authStore.sessionToken) {
     ensureConnection(authStore.sessionToken)
-    await Promise.all([notifStore.refreshCount(), chatStore.refreshUnread(), cartStore.hydrate()])
+    await Promise.all([notifStore.refreshCount(), cartStore.hydrate()])
   }
 
   // Lens self-heal: the persisted context can outlive the grupo (deleted, or
@@ -728,7 +721,7 @@ $desktop: 900px
   width: 50%
   margin: auto
 
-// Phase 11 — chat + bell live in a fixed bar directly under the tab strip.
+// Phase 11 — cart + bell live in a fixed bar directly under the tab strip.
 // Hosted by `.containerDoContainer` (already fixed, full-width, dark), so the
 // row inherits the menu's geometry and pins to the top of the viewport. No
 // separator — visually flows straight from the tab strip into this row. The

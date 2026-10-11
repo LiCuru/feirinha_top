@@ -111,7 +111,7 @@
           <n-tag v-if="editavel && contatosPublicaveis" size="tiny" :bordered="false" :type="w.publico ? 'success' : 'default'">
             {{ w.publico ? 'público' : 'privado' }}
           </n-tag>
-          <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="emit('remover-whatsapp', w.id)">
+          <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="pedirRemocao('whatsapp', w.id, formatarTelefone(w.numero))">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" /></svg>
           </button>
         </a>
@@ -132,7 +132,7 @@
           <n-tag v-if="editavel && contatosPublicaveis" size="tiny" :bordered="false" :type="s.publico ? 'success' : 'default'">
             {{ s.publico ? 'público' : 'privado' }}
           </n-tag>
-          <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="emit('remover-social', s.id)">
+          <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click.prevent.stop="pedirRemocao('social', s.id, s.perfil)">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" /></svg>
           </button>
         </component>
@@ -158,7 +158,7 @@
           >
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z" /></svg>
           </button>
-          <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click="emit('remover-endereco', e.id)">
+          <button v-if="editavel" class="ph-editar" type="button" title="Remover" :disabled="salvando" @click="pedirRemocao('endereco', e.id, e.texto)">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" /></svg>
           </button>
         </div>
@@ -429,6 +429,24 @@
       negative-text="Cancelar"
       @positive-click="confirmarPublico"
     />
+
+    <!--
+      Remover um contato (WhatsApp, rede social, endereço) sempre pede
+      confirmação (2026-10-10): o X fica colado ao texto e um toque em falso
+      no celular apagava o dado na hora, sem volta. O emit só sai no
+      positive-click; o pai continua sendo quem chama a API.
+    -->
+    <n-modal
+      v-model:show="confirmRemocaoOpen"
+      preset="dialog"
+      type="error"
+      :title="tituloRemocao"
+      :content="removendo?.rotulo"
+      positive-text="Remover"
+      negative-text="Cancelar"
+      data-test="confirm-remocao"
+      @positive-click="confirmarRemocao"
+    />
   </div>
 </template>
 
@@ -645,6 +663,31 @@ const confirmPublicoOpen = computed<boolean>({
   set: (v) => { if (!v) confirmandoPublico.value = null },
 })
 useBackButtonClose(confirmPublicoOpen)
+
+// Confirmação de remoção — um só modal para os três tipos de contato.
+const removendo = ref<{ tipo: TipoContato; id: string; rotulo: string } | null>(null)
+const confirmRemocaoOpen = computed<boolean>({
+  get: () => removendo.value !== null,
+  set: (v) => { if (!v) removendo.value = null },
+})
+useBackButtonClose(confirmRemocaoOpen)
+const tituloRemocao = computed(() => {
+  const t = removendo.value?.tipo
+  return t === 'whatsapp' ? 'Remover este WhatsApp?'
+    : t === 'social' ? 'Remover esta rede social?'
+    : 'Remover este endereço?'
+})
+function pedirRemocao(tipo: TipoContato, id: string, rotulo: string) {
+  removendo.value = { tipo, id, rotulo }
+}
+function confirmarRemocao() {
+  const r = removendo.value
+  removendo.value = null
+  if (!r) return
+  if (r.tipo === 'whatsapp') emit('remover-whatsapp', r.id)
+  else if (r.tipo === 'social') emit('remover-social', r.id)
+  else emit('remover-endereco', r.id)
+}
 
 function onTogglePublico(tipo: TipoContato, valor: boolean) {
   if (!valor) {

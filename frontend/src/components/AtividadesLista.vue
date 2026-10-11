@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Lista "Atividades" de um card (planta ou produto artesanal) em MinhasPlantas:
-// linhas com chip do tipo (Plantio / Colheita / Fabricação (subtipo)), ordenadas
+// linhas com chip do tipo (Produção / Produção (subtipo)), ordenadas
 // por data desc, alternando entre ativas e excluídas (restaurar). Presentational
 // — o pai carrega e faz as chamadas.
 import {
@@ -37,7 +37,7 @@ const emit = defineEmits<{
     <div class="plantios-list-header">
       <span style="display: flex; align-items: center; gap: 6px;">
         <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M19,3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3M19,19H5V5H19V19M17,17H7V15H17V17M17,13H7V11H17V13M17,9H7V7H17V9Z"/></svg>
-        <span>Atividades{{ vendoExcluidas ? ' excluídas' : '' }} ({{ vendoExcluidas ? excluidas.length : atividades.length }})</span>
+        <span>Produções{{ vendoExcluidas ? ' excluídas' : '' }} ({{ vendoExcluidas ? excluidas.length : atividades.length }})</span>
       </span>
       <n-button text size="tiny" :loading="excluidasLoading" @click="emit('toggle-excluidas')">
         {{ vendoExcluidas ? '↩ Ver ativas' : '🗑 Ver excluídas' }}
@@ -47,7 +47,7 @@ const emit = defineEmits<{
     <!-- ATIVAS -->
     <template v-if="!vendoExcluidas">
       <n-spin v-if="loading" size="small" />
-      <n-empty v-else-if="atividades.length === 0" description="Nenhuma atividade cadastrada" size="small" style="padding: 8px 0;" />
+      <n-empty v-else-if="atividades.length === 0" description="Nenhuma produção cadastrada" size="small" style="padding: 8px 0;" />
       <div
         v-for="a in atividades"
         :key="a.id"
@@ -63,8 +63,8 @@ const emit = defineEmits<{
           <div class="plantio-row-meta">
             <n-tag size="tiny" :bordered="false" class="atividade-chip">{{ atividadeRotulo(a) }}</n-tag>
             <span class="plantio-row-date">{{ fmtDate(a.data, 'Data não informada') }}</span>
-            <span v-if="a.tipo === 'colheita' && a.quantidade != null" class="atividade-qty">{{ a.quantidade }}{{ a.unidade ? ` ${a.unidade.unidade}` : '' }}</span>
-            <span v-if="a.tipo === 'fabricacao' && a.lote" class="atividade-qty">lote {{ a.lote }}</span>
+            <span v-if="a.quantidade != null" class="atividade-qty">{{ a.quantidade }}{{ a.unidade ? ` ${a.unidade.unidade}` : '' }}</span>
+            <span v-if="a.lote" class="atividade-qty">lote {{ a.lote }}</span>
             <span v-if="!grupoContexto && a.horas" class="atividade-qty" title="Horas trabalhadas">{{ a.horas }} h</span>
             <UserChip v-if="a.creator" :user="a.creator" />
           </div>
@@ -75,7 +75,7 @@ const emit = defineEmits<{
         </svg>
         <n-button
           v-if="podeEditar" text size="tiny" type="error" class="plantio-row-action"
-          title="Excluir atividade" :loading="actionId === a.id" @click.stop="emit('delete', a)"
+          title="Excluir produção" :loading="actionId === a.id" @click.stop="emit('delete', a)"
         >
           <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
         </n-button>
@@ -84,7 +84,7 @@ const emit = defineEmits<{
 
     <!-- EXCLUÍDAS -->
     <template v-else>
-      <n-empty v-if="excluidas.length === 0" description="Nenhuma atividade excluída" size="small" style="padding: 8px 0;" />
+      <n-empty v-if="excluidas.length === 0" description="Nenhuma produção excluída" size="small" style="padding: 8px 0;" />
       <div v-for="a in excluidas" :key="a.id" class="plantio-row plantio-row-deleted">
         <div v-if="a.imagem_url" class="plantio-row-thumb"><img :src="a.imagem_url" alt="" /></div>
         <n-icon v-else :size="20" style="align-self: center; flex-shrink: 0; opacity: 0.5;"><svg viewBox="0 0 24 24"><path fill="currentColor" :d="TIPO_ICON_PATHS[a.tipo]" /></svg></n-icon>
@@ -104,10 +104,10 @@ const emit = defineEmits<{
       </div>
     </template>
 
-    <!-- + atividade (centrado, preso à seção) -->
+    <!-- + produção (centrado, preso à seção) -->
     <div v-if="podeEditar && !vendoExcluidas" style="display: flex; justify-content: center; margin-top: 8px;">
       <n-button type="primary" style="width: max-content;" @click="emit('create')">
-        <span style="font-weight: bold;">+ atividade</span>
+        <span style="font-weight: bold;">+ produção</span>
       </n-button>
     </div>
   </div>

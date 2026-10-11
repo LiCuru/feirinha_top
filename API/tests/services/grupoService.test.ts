@@ -212,6 +212,31 @@ describe('GrupoService', () => {
     });
   });
 
+  describe('getPublicBySlug com @ antigo', () => {
+    it('resolve um @ antigo pelo histórico e devolve o @ atual', async () => {
+      const created = await GrupoService.create(creatorId, { nome: 'Assoc', slug: 'assoc-antiga' });
+      await GrupoService.update(created.id, creatorId, { slug: 'assoc-nova' });
+
+      // Link espalhado antes da troca (bio do Instagram) continua chegando.
+      const porAntigo = await GrupoService.getPublicBySlug('assoc-antiga');
+      expect(porAntigo.id).toBe(created.id);
+      expect(porAntigo.username_slug).toBe('assoc-nova');
+    });
+
+    it('o dono atual de um @ ganha de quem já o teve', async () => {
+      const a = await GrupoService.create(creatorId, { nome: 'Grupo A', slug: 'slug-disputado' });
+      await GrupoService.update(a.id, creatorId, { slug: 'slug-liberado' });
+      const b = await GrupoService.create(creatorId, { nome: 'Grupo B', slug: 'slug-disputado' });
+
+      expect((await GrupoService.getPublicBySlug('slug-disputado')).id).toBe(b.id);
+      expect((await GrupoService.getPublicBySlug('slug-liberado')).id).toBe(a.id);
+    });
+
+    it('@ que nunca existiu continua 404', async () => {
+      await expect(GrupoService.getPublicBySlug('nunca-existiu-xyz')).rejects.toThrow('Grupo');
+    });
+  });
+
   describe('update', () => {
     it('updates editable fields and returns refreshed data', async () => {
       const created = await GrupoService.create(creatorId, { nome: 'TestG' });

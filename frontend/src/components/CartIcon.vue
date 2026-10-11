@@ -1,6 +1,6 @@
 <template>
   <!--
-    Shopping-cart icon for the top menu — same affordance as the chat +
+    Shopping-cart icon for the top menu — same affordance as the
     notification icons. Clicking opens the cart modal that lives in
     `Mercado.vue`; if the user is on a different route we navigate to
     `/mercado` first so the modal has a host to mount into.
@@ -11,7 +11,7 @@
     inside the badge root — so taps landing on the badge (or a few pixels off
     the glyph) hit nothing and the cart appeared not to open.
     `.topmenu-icon-hit` (style.css) grows the target and makes the bubble
-    click-through; the chat + notification icons wear the same class.
+    click-through; the notification icon wears the same class.
   -->
   <button
     type="button"

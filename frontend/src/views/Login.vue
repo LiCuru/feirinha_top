@@ -58,6 +58,17 @@
         :rules="rules"
         @submit.prevent="handleLogin"
       >
+        <!-- Entrar com Google vem PRIMEIRO (2026-10-10): no celular ele caía
+             abaixo da dobra, atrás do captcha e do botão Entrar. É o caminho
+             de menor atrito — um toque, sem captcha — e cria a conta se não
+             existir (e-mail já chega verificado). Só aparece com
+             VITE_GOOGLE_CLIENT_ID. -->
+        <n-form-item>
+          <GoogleLoginButton :disabled="authStore.isLoading" @credential="handleGoogle" />
+        </n-form-item>
+
+        <n-divider>ou</n-divider>
+
         <n-form-item label="Email" path="email">
           <n-input
             v-model:value="formData.email"
@@ -89,10 +100,13 @@
 
         <n-form-item>
           <!-- Azul `info`, o mesmo do "Entrar para comprar" das vitrines. -->
+          <!-- Mesmo esquema do "Pagar com PIX" do carrinho: fundo preto, letras
+               e borda azuis (info ghost), largura do texto, centrado. -->
           <n-button
             type="info"
+            ghost
             size="large"
-            block
+            class="cta-entrar"
             :loading="authStore.isLoading"
             :disabled="!captchaToken"
             @click="handleLogin"
@@ -102,21 +116,18 @@
         </n-form-item>
 
         <n-space justify="end" style="margin-top:-8px; margin-bottom: 8px">
-          <n-button text size="small" @click="showForgot = true">Esqueceu sua senha?</n-button>
+          <!-- Azul info, a mesma cor do botão Entrar (2026-10-11). -->
+          <n-button text type="info" size="small" @click="showForgot = true">Esqueceu sua senha?</n-button>
         </n-space>
 
-        <!-- Entrar com Google (só aparece com VITE_GOOGLE_CLIENT_ID). Cria a
-             conta se não existir; e-mail já chega verificado. -->
         <n-form-item>
-          <GoogleLoginButton :disabled="authStore.isLoading" @credential="handleGoogle" />
-        </n-form-item>
-
-        <n-divider>ou</n-divider>
-
-        <n-form-item>
+          <!-- Mesmo estilo do botão Entrar (2026-10-11): info ghost, fundo
+               preto, largura do texto, centrado. -->
           <n-button
+            type="info"
+            ghost
             size="large"
-            block
+            class="cta-entrar"
             :disabled="authStore.isLoading"
             @click="showRegister = true"
           >
@@ -143,7 +154,8 @@
         </n-alert>
       </n-form>
       <!-- Páginas públicas (sem login) — exigidas pela LGPD e pela tela de consentimento do Google. -->
-      <div class="legal-links">
+      <!-- Links em azul info, a mesma cor do botão Entrar (2026-10-11). -->
+      <div class="legal-links" :style="estiloLinkInfo">
         <router-link :to="{ name: 'privacidade' }">Política de privacidade</router-link>
         <span>·</span>
         <router-link :to="{ name: 'termos-de-uso' }">Termos de uso</router-link>
@@ -596,12 +608,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMenuRecolhivel } from '../utils/useMenuRecolhivel'
 import { useRoute, useRouter } from 'vue-router'
 import { redirectSeguro } from '../router';
-import { useMessage, darkTheme } from 'naive-ui'
+import { useMessage, darkTheme, useThemeVars } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '../stores/AuthStore'
 import { api } from '../utils/api'
@@ -646,6 +658,9 @@ if (!turnstileSiteKey || turnstileSiteKey === 'undefined') {
 
 const authStore = useAuthStore();
 const message = useMessage();
+// Cor info do tema para os links do rodapé (mesmo azul do botão Entrar).
+const themeVars = useThemeVars()
+const estiloLinkInfo = computed(() => ({ color: themeVars.value.infoColor }))
 
 // Login screen tab: 'entrar' (the form), 'produtos' (public storefront —
 // labeled "Feirinha") or 'usuarios' (public user directory). The storefront is
@@ -659,6 +674,18 @@ const tab = ref<LoginTab>('produtos');
 const topbarEl = ref<HTMLElement | null>(null)
 const { recolhido: topbarRecolhida, mostrar: mostrarTopbar } = useMenuRecolhivel(topbarEl)
 watch(tab, () => mostrarTopbar())
+
+// Abrir a aba Entrar começa no topo (2026-10-10). A rolagem vive em
+// #app-scroll (App.vue) e NÃO é zerada ao trocar de aba nem de rota: quem
+// tocava "Entrar para comprar" no fundo da Feirinha (desta tela ou de uma
+// vitrine pública) chegava ao formulário já rolado e não via o botão do
+// Google, que é o primeiro item do card.
+function rolarParaTopo() {
+  const el = document.getElementById('app-scroll')
+  if (el) el.scrollTo({ top: 0 })
+  else window.scrollTo({ top: 0 })
+}
+watch(tab, (t) => { if (t === 'entrar') rolarParaTopo() })
 
 // ── Swipe between the Entrar/Feirinha/Usuários tabs ────────────────────────
 // Mirrors TopMenu's horizontal-swipe navigation so the logged-out screen feels
@@ -818,7 +845,7 @@ if (route.query.tab === 'entrar' || route.query.tab === 'produtos' || route.quer
 else if (route.query.redirect || route.query.forgot) tab.value = 'entrar';
 
 // Espelha a aba ativa na URL (replace — não empilha histórico): é o que faz o
-// botão Voltar do celular FECHAR uma atividade (plantio/colheita/fabricação) aberta da
+// botão Voltar do celular FECHAR uma atividade (produção) aberta da
 // vitrine e devolver à MESMA aba (Feirinha/Usuários), em vez de aterrissar no
 // formulário de login. Sem isso a aba vivia só num ref local e o histórico só
 // conhecia /login.
@@ -1434,6 +1461,9 @@ function resetCaptcha() {
 onMounted(() => {
   authStore.clearError();
   initCaptcha();
+  // Chegou de outra página já na aba Entrar (?tab=entrar / ?redirect=…):
+  // o watch acima não dispara porque a aba foi lida da query no setup.
+  if (tab.value === 'entrar') rolarParaTopo();
   document.addEventListener('touchstart', onSwipeStart, { passive: true });
   document.addEventListener('touchend', onSwipeEnd, { passive: true });
   
@@ -1473,6 +1503,15 @@ useBackButtonClose(showTwoFactor)
 </script>
 
 <style scoped lang="sass">
+// Botões Entrar e Criar Nova Conta no esquema dos CTAs do Mercado (.cta-pix):
+// fundo preto, borda e letras na cor info, largura do texto, centrado.
+.cta-entrar
+  display: flex
+  margin: 0 auto
+  width: max-content
+  min-width: 160px
+  background-color: rgb(24, 24, 28)
+
 .tab-pane :deep(.tab-pane)
   max-width: 100% !important
 
@@ -1622,11 +1661,13 @@ useBackButtonClose(showTwoFactor)
     margin: 0 auto
 
 // Links públicos (política / termos) no rodapé do card de login.
+// A cor vem de `estiloLinkInfo` (info do tema, igual ao botão Entrar).
 .legal-links
   display: flex
   justify-content: center
   gap: 8px
   margin-top: 10px
   font-size: 0.8rem
-  opacity: 0.8
+  a
+    color: inherit
 </style>

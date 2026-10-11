@@ -898,3 +898,42 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   Em `/admin/termos`, publicar recarrega o navegador em `/termos?redirect=`
   e a pessoa aceita antes de voltar para publicar o outro documento. Termos
   16.1 reescrito. Testes em `terms.test.ts` invertidos para a regra nova.
+
+- **D59 — Chat interno removido; a conversa do pedido vai pelo WhatsApp, e
+  comprar exige o WhatsApp do comprador (2026-10-11).** A operadora avaliou
+  que manter um mensageiro próprio era engenharia demais para quem não vai
+  usar ("a maioria dos usuários não vai usar o mensageiro online"); a
+  pré-venda já ia pelo WhatsApp desde 2026-10-05 e o chat estava congelado.
+  Saíram `ChatModal`/`ChatIcon`/`ChatStore`, as rotas `/auth/conversas*`,
+  `chatService`, as tabelas `conversa`/`mensagem` e as colunas
+  `denuncia.mensagem_id/conversa_id` (migração
+  `migracao_2026-10-11_remocao_do_chat.sql`). No lugar: (1) a porta do
+  carrinho (`EnderecoObrigatorioModal`) pede o WhatsApp junto do endereço
+  quando a pessoa não tem número, e `CompraService.create/createFromCart`
+  recusam a compra sem número (`assertCompradorTemWhatsapp`); (2) o pedido
+  carrega `contato_whatsapp_vendedor` (número público do grupo, ou o número
+  de quem vende) e `contato_whatsapp_comprador`, e os botões "Conversar com
+  o vendedor/comprador" abrem o wa.me com o texto do pedido. O número do
+  comprador é privado (`publico=false`) e só circula dentro do pedido. Custo
+  assumido: a moderação deixa de ver a conversa em disputa — fica com
+  comprovantes, linha do tempo e prints. Vendedor sem número não mostra o
+  botão ao comprador (pendência: exigir número de quem vende ao anunciar).
+
+- **D60 — Produção com tipo ÚNICO: acabou a escolha plantio / colheita /
+  fabricação (2026-10-11).** A operadora: "as pessoas vão se atrapalhar com
+  todos esses tipos. Coloque apenas produção." `atividade.tipo` passa a
+  aceitar só `producao` (CHECK no banco; as 63 linhas da dev migradas por
+  `migracao_2026-10-11_producao_tipo_unico.sql`); a validação e o rótulo da
+  API (`atividadeRotulo.ts`) só conhecem "Produção" (+ `subtipo` livre entre
+  parênteses, quando houver). Na tela "+ produção" não há seletor: data,
+  quantidade + unidade, tempo trabalhado, lote, origem, descrição e fotos —
+  os mesmos campos para tudo; taxa de germinação e "tipo de fabricação"
+  saíram do cadastro (seguem editáveis só nos registros antigos que os têm).
+  A aba "Plantios" da página da planta virou "Produções" e lista todas as
+  atividades da planta. Proveniência nos cards: um só rótulo ("Ver
+  produção") e um só ícone (folha). Custo assumido: o veredito ZARC saiu do
+  detalhe da atividade — "dentro/fora da janela de plantio" só fazia sentido
+  num plantio; as janelas continuam em "O que plantar". Finanças agrupa
+  gastos por atividade como antes (um grupo por registro), só que todos com
+  o rótulo "Produção".
+

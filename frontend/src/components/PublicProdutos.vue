@@ -8,7 +8,7 @@
 // explicit path in — Login turns `comprar` into a post-login redirect to the
 // product's dedicated page.
 import { ref, onMounted, nextTick } from 'vue'
-import { darkTheme, useMessage } from 'naive-ui'
+import { darkTheme } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
 import ProdutoCard from './ProdutoCard.vue'
@@ -22,7 +22,7 @@ interface Variante {
   rotulo: string | null; preco: number | null; disponivel: number; ativo: boolean;
 }
 interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
-interface AtividadeRef { id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null; especie_nome?: string | null; imagem_url?: string | null }
+interface AtividadeRef { id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null; especie_nome?: string | null; imagem_url?: string | null }
 interface PublicProduto {
   id: string
   titulo: string | null
@@ -52,7 +52,6 @@ interface PublicProduto {
 // Sem vitrine pública (sem slug), a página do anúncio.
 const emit = defineEmits<{ comprar: [id: string, redirect: string] }>()
 const router = useRouter()
-const message = useMessage()
 const produtos = ref<PublicProduto[]>([])
 const loading = ref(true)
 const erro = ref(false)
@@ -69,7 +68,7 @@ const localizacao = useLocalizacaoComprador()
 // este componente remonta na volta — a lista voltava ao topo. Guarda o produto
 // de origem (sessionStorage: sobrevive ao teardown) e rola de volta até ele.
 const VOLTAR_KEY = 'feirinha-publica:voltarParaProduto'
-type ProvKind = 'plantio' | 'colheita' | 'fabricacao'
+type ProvKind = 'producao'
 interface VoltarAlvo { id: string; kind?: ProvKind }
 function lembrar(produtoId: string, kind?: ProvKind) {
   try { sessionStorage.setItem(VOLTAR_KEY, JSON.stringify({ id: produtoId, kind })) } catch { /* sem storage — só não restaura */ }
@@ -141,8 +140,6 @@ function verGrupo(g: GrupoRef | null, produtoId: string) {
   lembrar(produtoId)
   router.push({ name: 'grupo-publico', params: { slug: g.username_slug } })
 }
-// Chat requires an account — same message the logged-out public profile shows.
-function conversar() { message.info('Faça login para mandar mensagem') }
 // Provenance detail pages are public for `public` records (everything
 // linked to a listing is promoted on link), so the tap opens the record
 // directly — same visual as the logged-in area, read-only.
@@ -203,7 +200,6 @@ onMounted(carregar)
           @ver-provenancia="(payload) => verProvenancia(payload, p.id)"
           @go-vendedor="(u) => verVendedor(u, p.id)"
           @go-grupo="(g) => verGrupo(g, p.id)"
-          @conversar="conversar"
         >
           <template #footer>
             <n-button size="small" type="info" ghost class="cta-entrar" @click="comprar(p)">

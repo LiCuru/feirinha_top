@@ -19,6 +19,116 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-10-11 — produção com tipo único (D60); chat interno removido, conversa do pedido pelo WhatsApp (D59); link antigo do grupo volta a abrir; cards de pedido alinhados
+`sem commit ainda` · migração `remocao_do_chat` · `compraService.ts`, `EnderecoObrigatorioModal.vue`, `Mercado.vue`, `grupoService.ts`, `previaLinkService.ts`, `GrupoPublico.vue`, `Login.vue`
+
+- **Produção com tipo único (D60).** Saiu o seletor plantio / colheita /
+  fabricação do "+ atividade" — a usuária viu que as pessoas se atrapalhariam
+  com os três. Tudo é "Produção": no banco (`tipo` só aceita `producao`,
+  migração aplicada na dev com 63 linhas), na API (validação e rótulos), na
+  tela de criação (data, quantidade, tempo, lote, origem, descrição, fotos),
+  no detalhe, na aba da planta ("Produções") e na proveniência dos cards
+  ("Ver produção", ícone de folha). Taxa de germinação e tipo de fabricação
+  saíram do cadastro (ficam editáveis só onde já existiam). ZARC saiu do
+  detalhe da atividade (continua em "O que plantar"). Testes da API e do
+  front ajustados (177 + 73 passam).
+- Em Minhas plantas (e na lista/detalhe que ela usa), a palavra "atividade"
+  virou "produção" em todos os textos da tela: título da seção, "+ produção",
+  vazios, avisos, confirmações e "+ produção derivada".
+- **Chat interno removido (D59).** Decisão da usuária ao ler o diagnóstico:
+  o mensageiro era engenharia demais para quem não vai usar (10 conversas e
+  9 mensagens em 33 contas na dev; a pré-venda já ia pelo WhatsApp). Saíram
+  `ChatModal`/`ChatIcon`/`ChatStore`, as 8 rotas `/auth/conversas*`,
+  `chatService`, o evento `mensagem` do SSE, as tabelas `conversa`/`mensagem`
+  e as colunas da denúncia que citavam mensagem (migração aplicada na dev;
+  SQL canônico conferido pelo `check-schema-sql.sh`, que também ganhou o
+  índice `idx_usuario_exclusao_pendente` de ontem, esquecido no arquivo).
+- **WhatsApp obrigatório para comprar.** A porta do carrinho agora pede o
+  WhatsApp junto do endereço quando a pessoa não tem número (modal com as
+  duas partes, título conforme o que falta); o botão "Pagar com PIX" fica
+  desativado sem número; o servidor recusa a compra
+  (`assertCompradorTemWhatsapp`, também em compra pelo grupo). O número é
+  privado e só circula dentro do pedido.
+- **Conversa do pedido pelo WhatsApp.** O pedido carrega o número de cada
+  lado (`contato_whatsapp_vendedor`: número público do grupo ou o de quem
+  vende; `contato_whatsapp_comprador`); "Conversar com o vendedor/comprador"
+  abre o wa.me com o texto do pedido. Vendedor sem número: sem botão
+  (pendência: exigir número de quem vende ao anunciar). O card de produto só
+  mostra "Falar no WhatsApp" quando há número público.
+- Porta do carrinho refeita com UM botão só ("Cadastrar WhatsApp e
+  endereço"; a usuária: "as pessoas não vão clicar nos 2 botões"): grava na
+  ordem WhatsApp → endereço, com a confirmação por extenso listando os dois.
+  Campos em bloco compacto logo abaixo do título. Teclado do celular: o
+  cartão fica ancorado no TOPO (no navegador do Instagram a página não
+  encolhe com o teclado aberto e o campo ficava atrás do teclado — foto das
+  16:55) e, pelo `visualViewport`, sobe o que for preciso para o campo em
+  foco aparecer acima do teclado. 7 testes.
+- Modal "Pagamento PIX": cada pagamento virou o mesmo cartão de Minhas
+  Compras (vendedor + status, resumo, endereço de entrega, lista com a
+  entrega e os itens, total a pagar, divisão) com o QR, o copia e cola e o
+  comprovante logo abaixo — o que se vê ao pagar é o que se reencontra na aba.
+- Comprovante enviado → o app fecha o Pix e o carrinho e vai para Minhas
+  Compras com o card daquele pedido aberto e rolado para a vista. Com mais de
+  um Pix na tela (um por vendedor) só sai quando todos têm comprovante.
+- Usuários de teste (`createUserWithPassword`) e do seed nascem com WhatsApp;
+  4 testes novos do modal, 1 da regra no checkout. Suítes de compra, denúncia
+  e notificação passam; ficam 4 falhas ANTERIORES a hoje em `auth.test.ts`
+  (exclusão imediata × carência de 30 dias do D57) e `notificacaoDestino`
+  (URL de repasse com `?face=&lote=`) — não são deste trabalho.
+
+- **"Grupo não encontrado" ao abrir o link da bio do Instagram.** Causa: a bio
+  aponta para `/g/associacao-feirinha-da-esquina`, mas o @ do grupo foi
+  trocado na véspera (passou por `feirinha-muito-top` e ficou
+  `feirinha-da-esquina`); o link espalhado ficou órfão. Não era o navegador do
+  Instagram: o mesmo link falhava em qualquer lugar.
+- **Conserto:** um @ antigo passa a resolver pelo histórico
+  (`grupo_username_slug`, que já existia para auditoria). A API devolve o
+  grupo com o @ atual, a página `/g/` troca o endereço da barra pelo atual
+  (mantendo utm/produto) e a prévia do WhatsApp/Instagram já sai com o link
+  certo. Quem tem o @ hoje sempre ganha de quem já o teve. 3 testes novos.
+- Pendência da usuária: trocar o link da bio para `/g/feirinha-da-esquina`
+  (o antigo continua funcionando, mas o atual é o que vale).
+- **Carrinho:** o botão por vendedor passou de "Finalizar com PIX" para
+  "Pagar com PIX" (mesmo nome do botão que reabre o Pix em Compras). Saíram
+  o "Total geral" e o aviso do CDC do rodapé do carrinho; o aviso de
+  arrependimento/perecíveis continua na confirmação de frete, antes de gerar
+  o Pix.
+- Menu de baixo do Mercado: "Compra" e "Venda" viraram "Comprar" e "Vender"
+  (verbo no infinitivo, como os outros CTAs).
+- Título da aba de compras: "Compras feitas" virou "Minhas Compras" (sob a
+  lente do grupo continua "Compras do grupo").
+- Card do pedido em Minhas Compras, aberto: saiu a linha "Vendedor: …" (o
+  nome já é o título); a quantidade dos itens perdeu a unidade; a entrega
+  virou a primeira linha da própria lista ("Entrega · tipo · valor", sem emoji, antes dos itens); o
+  endereço ganhou o título em negrito "Endereço de entrega" (é o do
+  comprador, escolhido no checkout — a usuária pediu "do vendedor", mas o
+  dado é o de entrega; o endereço do vendedor não vem no pedido).
+- Vendas feitas: a tag do Pix manual com comprovante anexado passou de
+  "comprovante enviado" para "comprovante recebido" (o verbo do lado de quem
+  vende); o filtro de status acompanha. Minhas Compras continua "enviado".
+- Card de Vendas feitas alinhado ao de Minhas Compras: "Endereço de
+  entrega" em negrito, linha "Entrega" antes dos itens, quantidade sem
+  unidade, divisão do pagamento ("Para onde vai o dinheiro"), comprovantes
+  do Pix abertos e centrados antes do reembolso, foto da conferência, e no
+  rodapé os dois botões grandes (Conversar com o comprador · Linha do tempo
+  do pedido — o modal de auditoria) com o Cancelar sozinho no fim. O link
+  "🕓 Ver histórico do pedido" virou esse botão.
+- Botões do card de Vendas no padrão dos demais: "Confirmar pagamento
+  recebido" (verde) e "Comprovante não confere" (vermelho, 25px acima) no
+  esquema do "Pagar com PIX"; "Cancelar pedido" e "Conversar com o
+  comprador" no estilo do "Linha do tempo do pedido", cada um na sua cor.
+  "Denunciar comprador" virou um botão só, por último no card, no estilo do
+  "Cancelar pedido" e com o símbolo de denúncia do card de produto no
+  lugar do emoji.
+
+- Na aba Entrar, o botão **Criar Nova Conta** deixou de ser o botão cinza de
+  largura total e passou a ter o mesmo esquema do **Entrar**: borda e letras
+  azuis (info ghost), fundo preto, largura do texto, centrado. Os dois CTAs da
+  tela agora seguem a mesma convenção dos CTAs do Mercado (`.cta-pix`).
+- "Esqueceu sua senha?" e os links do rodapé (Política de privacidade,
+  Termos de uso) passaram para o mesmo azul `info` do botão Entrar: na tela
+  de login, azul agora quer dizer "dá para clicar", sem exceção.
+
 ## 2026-10-10 — termos e política redigidos; apagar a conta ganha 30 dias, retenção e trilha (D57)
 `sem commit ainda` · migrações `exclusao_de_conta_30_dias`, `conta_anterior`,
 `conta_exclusao_historico` · novos `contaExclusaoService`,
@@ -47,6 +157,118 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 - **Conta suspensa não entra**: o login por senha não conferia `banned` (só
   a chamada seguinte derrubava a sessão); agora recusa, e suspender encerra
   as sessões na hora.
+- **Botão do Google visível sem rolar, no celular.** Na tela de login ele
+  vinha depois do captcha e do "Entrar" e caía abaixo da dobra. Agora é o
+  primeiro item do card, seguido de "ou" e depois e-mail/senha — o caminho de
+  menor atrito primeiro (um toque, sem captcha, cria a conta se não existir).
+  E a aba Entrar passa a abrir sempre no topo: "Entrar para comprar" no fundo
+  da Feirinha (ou de uma vitrine pública) chegava ao formulário já rolado,
+  porque o `#app-scroll` não zera ao trocar de aba nem de rota.
+- **Carrinho pede endereço na frente.** Sem endereço cadastrado (fora da
+  lente do grupo), abrir o carrinho abre por cima dele o modal "Adicione seu
+  endereço para poder receber delivery" com CEP → prévia → "Adicionar
+  endereço" (mesmo desenho do "Pagar com PIX"); salvo, o modal sai da frente
+  e o carrinho já está com o endereço marcado. Novo
+  `EnderecoObrigatorioModal.vue`, com teste. "Adicionar endereço" abre antes
+  um "Confirmar endereço?" com o endereço por extenso, complemento e CEP; só
+  o "Cadastrar" (mesmo desenho do "Pagar com PIX") grava. Sair da porta sem
+  cadastrar (Voltar do celular, X, toque fora) fecha o carrinho junto — a
+  porta é estado derivado do carrinho e não tem marcador próprio no
+  histórico, então o Voltar cai no marcador do carrinho; o Voltar no
+  "Confirmar endereço?" fecha só o diálogo. **Congelamento depois do Voltar**
+  (reproduzido com Chromium headless dirigido por CDP, login pelo formulário
+  real): trocar `trap-focus` do carrinho no instante do fechamento remontava
+  a Transition do naive, o afterLeave não disparava e sobrava um invólucro
+  vazio de tela inteira engolindo toques, com o html em overflow:hidden.
+  Corrigido deixando a prop fixa — a ordem no template já dá o foco à porta.
+- **Remover contato do perfil pede confirmação.** O X de WhatsApp, rede
+  social e endereço (no perfil da pessoa e nos do grupo, que usam o mesmo
+  cabeçalho) abre um diálogo com o dado por extenso e "Remover"/"Cancelar";
+  antes apagava no toque. Teste novo em `PerfilHeader.test.ts`.
+- **Botão de aceite dos termos vazava da tela no celular.** O rótulo "Li e
+  aceito os dois: …" é longo e o n-button não quebra linha; agora ocupa a
+  largura do cartão e o texto quebra em duas linhas (conferido no Chromium
+  em 412px de largura). A tela de termos "sem botão" relatada antes não era
+  defeito: era uma aba antiga presa a duas cópias do Vue depois do reinício
+  do servidor de desenvolvimento — recarregar resolveu.
+- **Cidades de entrega do perfil gravam na hora.** Marcar ou tirar uma
+  cidade em "Cidades onde eu entrego" já faz o PUT (só `entrega_cidades`;
+  taxa, Correios e retirada seguem no botão). Em falha a lista volta; resposta
+  antiga que chegue depois de uma nova é descartada. Conferido no Chromium:
+  escolher Londrina/PR gravou em `entrega_local_cidade` sem apertar Salvar.
+  O mesmo vale nas configurações do grupo (`AtualizarGrupo.vue`, PUT parcial
+  em /auth/grupos/:id): era lá que o teste real estava sendo feito, com a
+  lente da Associação Feirinha da Esquina. Conferido no Chromium: toque real
+  em Guarujá/SP gravou em `entrega_local_cidade` do grupo e sobreviveu ao
+  refresh com a caixa marcada.
+  E o Voltar do celular com a lista de cidades aberta fecha a lista, não a
+  tela (`show` controlado no `EntregaCidadesPicker` + a pilha do Voltar dos
+  modais) — vale no perfil e no grupo, que usam o mesmo seletor.
+  Digitar "Londrina" e apertar Ir/Enter no teclado do celular agora adiciona
+  a cidade que apareceu na lista (Londrina/PR), em vez de criar a tag crua
+  sem UF e só avisar o formato; com nome repetido em UFs diferentes, ou sem
+  sugestão, continua pedindo para escolher na lista.
+  Ao gravar uma cidade vai junto a taxa de entrega na cidade: sem isso, com
+  "Faço entrega na cidade" marcado mas nunca salvo, o refresh escondia o
+  seletor (taxa NULL → caixa desmarcada) e a cidade gravada parecia perdida.
+- **Caixas, seletores e taxa de entrega gravam na hora, no perfil e no
+  grupo.** Entrega na cidade, taxa (700 ms depois de parar de digitar),
+  Correios, retirada, cidades, tipo de chave PIX, perfil público do grupo e
+  dia do repasse (ciclo + dia juntos; trocar o ciclo só zera o dia) vão para
+  o PUT parcial sem botão; em falha o campo volta. Saíram os botões "Salvar
+  entregas e retiradas" (perfil e grupo) e "Salvar dia do repasse". Ficam
+  com botão só os campos digitados (CPF, chave PIX, comissão) e os
+  formulários de modal. Conferido no Chromium, nas duas telas, com refresh e
+  leitura do banco a cada campo. **Cadastro fiscal também sem botão:** grava
+  sozinho assim que fica válido — "Nenhum" e a UF na hora, CNPJ/IE/razão
+  social 700 ms depois da última tecla; opção incompleta (MEI sem CNPJ) não
+  grava e mostra o que falta; trocar para "Nenhum" não apaga o que foi
+  digitado na tela.
+  **Dados financeiros idem:** CPF grava quando fica válido (ou no Enter),
+  chave PIX só no Enter, tipo ao escolher, comissão do grupo 700 ms após a
+  última mudança; saíram "Salvar dados financeiros", "Salvar dados básicos"
+  e "Salvar comissão". A razão social grava só no Enter (texto livre; a
+  cada pausa mandava o nome pela metade). O campo de CNPJ (e o de IE) deixou de reescrever o valor a cada tecla —
+  máscara só ao sair do campo: no Android o IME recompunha o texto por cima
+  do valor trocado e sobrava um CNPJ embaralhado, "inválido" sem a pessoa
+  ter errado (00.000.001/0001-95 na tela com 12.345.678/0001-95 no banco).
+- **Tarja "Atuando como" acompanha o nome e a logo do grupo.** O contexto
+  da lente guardava o nome de quando a lente foi ligada; renomear o grupo
+  (configurações ou "Nosso perfil") não mudava a tarja nem o avatar do topo
+  até trocar de lente. Agora as duas telas sincronizam o contexto ao mudar
+  nome/logo (`sincronizarContextoDoGrupo`, com teste).
+- **Voltar do celular fecha o convite "Instalar a Feirinha?"** (modal do
+  PWA no navegador): entrou na pilha do Voltar dos modais; fechar por
+  qualquer caminho zera a cadência de reconvite, como o "Agora não".
+- **Sair da tela de termos logo no aceite.** A saída dependia de um
+  observador do consentStatus (só numa mudança pendente → ok) com 600 ms de
+  atraso; agora acontece direto no clique de aceitar, com uma segunda
+  checagem 500 ms depois se o servidor ainda disser "pendente" (cache do
+  consentimento) e aviso para recarregar se persistir.
+- **Stepper do carrinho virou componente (`StepperCarrinho.vue`)** com dois
+  n-buttons iguais ao "Ir para o carrinho" (ghost, fundo preto): "Remover − 1"
+  em vermelho e "Comprar + 1" em azul, e o ícone do carrinho à esquerda da
+  quantidade (ainda digitável). Substitui os cinco steppers (card simples,
+  card com opções, picker de opções, página do produto, linhas do carrinho);
+  o CSS global do stepper rotulado saiu. Teste do componente.
+- **Stepper do card com rótulos (versão anterior, substituída acima):** "Remover − 1" e "Comprar + 1" no lugar
+  dos sinais − e +, no card, no card de várias opções e no picker de
+  opções; o controle ocupa a linha (até 360px). Precisou liberar a casca do
+  ícone do botão de texto do Naive (largura fixa de 18px e posicionada em
+  absoluto, com translateY(-50%) que sobrava e subia a pílula 11px), senão o
+  rótulo saía cortado e desalinhado do número; campo com 36px (o inline do
+  Naive só cede com !important). O desenho virou GLOBAL em `style.css`
+  (`.stepper-rotulado`/`.stepper-sinal`) e vale também nas linhas do
+  carrinho e na página do produto — os perfis de pessoa e grupo já herdavam
+  pelo ProdutoCard. Em CSS global o Naive (injetado depois) vencia o empate
+  de especificidade; seletores com `.n-input-number.stepper-rotulado` e
+  `width: auto !important` na moldura do ícone. Conferido no Chromium nos
+  três lugares: ~100px por botão, pílulas e número no mesmo centro, nada
+  cortado (carrinho a 285px de largura inclusive).
+- **Complemento do endereço aparecia em lugar nenhum.** A API já o devolvia,
+  mas o carrinho, o cabeçalho do perfil e os resumos de endereço dos pedidos
+  (comprador, vendedor e entregador) montavam o texto sem ele. Agora entra
+  logo depois do logradouro em todos.
 - Aceite dos termos em um clique (D54), sem "revogar", conferido com cache
   no `sessionAuth`; `consentCheck.ts` (nunca montado) apagado.
 - `docs/JORNADAS_A_PERCORRER.md`: a lista de referência das 40 jornadas do

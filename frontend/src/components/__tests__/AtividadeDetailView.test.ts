@@ -27,7 +27,7 @@ const router = createRouter({
 const ok = (body: unknown = {}) => ({ ok: true, status: 200, json: async () => body })
 
 const BASE = {
-    id: 'a1', tipo: 'fabricacao', subtipo: 'secagem', data: '2026-03-01T00:00:00.000Z',
+    id: 'a1', tipo: 'producao', subtipo: 'secagem', data: '2026-03-01T00:00:00.000Z',
     descricao: null, visibility: 'private', denounced: false, is_owner: true,
     especie_id: 'esp1', planta_ou_semente_id: 'pl1', produto_artesanal_id: null, origem_id: null,
     quantidade: null, unidade_id: null, unidade: null, lote: null, taxa_germinacao: null,
@@ -130,7 +130,7 @@ describe('AtividadeDetailView — campos opcionais da fabricação', () => {
 
     it('rotula pelo tipo + subtipo', async () => {
         const w = await mountAtiv({})
-        expect(w.text()).toContain('Fabricação (Secagem)')
+        expect(w.text()).toContain('Produção (Secagem)')
         w.unmount()
     })
 })
@@ -186,16 +186,16 @@ describe('AtividadeDetailView — edição, horas e origem', () => {
     })
 
     it('mostra a origem como link e emite open-atividade ao clicar', async () => {
-        const w = await mountAtiv({ origem: { id: 'o1', tipo: 'colheita', subtipo: null, data: '2026-02-01', descricao: null, visibility: 'private' } })
+        const w = await mountAtiv({ origem: { id: 'o1', tipo: 'producao', subtipo: null, data: '2026-02-01', descricao: null, visibility: 'private' } })
         expect(w.text()).toContain('Origem (1)')
-        expect(w.text()).toContain('Colheita')
+        expect(w.text()).toContain('Produção')
         await w.find('.plantio-row-clickable').trigger('click')
         expect(w.emitted('open-atividade')?.[0]).toEqual(['o1'])
         w.unmount()
     })
 
     it('lista as derivadas', async () => {
-        const w = await mountAtiv({}, {}, { derivadas: [{ id: 'd1', tipo: 'colheita', subtipo: null, data: '2026-04-01', descricao: 'primeira', visibility: 'private', quantidade: '3', unidade: { id: 'u1', unidade: 'kg' } }] })
+        const w = await mountAtiv({}, {}, { derivadas: [{ id: 'd1', tipo: 'producao', subtipo: null, data: '2026-04-01', descricao: 'primeira', visibility: 'private', quantidade: '3', unidade: { id: 'u1', unidade: 'kg' } }] })
         expect(w.text()).toContain('Derivadas (1)')
         expect(w.text()).toContain('primeira')
         expect(w.text()).toContain('3 kg')

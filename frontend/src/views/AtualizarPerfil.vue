@@ -125,7 +125,10 @@
             <n-card class="perfil-card" size="small">
                 <n-space vertical size="medium">
                     <div class="grupo-campo-titulo sem-topo">Entrega na cidade</div>
-                    <n-checkbox v-model:checked="entregaForm.local_ativa" :disabled="entregaSaving">
+                    <!-- Tudo nesta seção grava NA HORA (2026-10-10): caixa marcada
+                         ou desmarcada, taxa alterada, cidade escolhida — sem botão.
+                         Ver gravarEntrega. -->
+                    <n-checkbox v-model:checked="entregaForm.local_ativa" data-test="entrega-local-ativa" @update:checked="onLocalAtiva">
                         Faço entrega na cidade
                     </n-checkbox>
                     <n-form-item v-if="entregaForm.local_ativa" label="Taxa de entrega na cidade" :show-feedback="false">
@@ -133,23 +136,31 @@
                             v-model:value="entregaForm.local_valor"
                             :min="0"
                             :step="0.5"
-                            :disabled="entregaSaving"
                             placeholder="0 = grátis"
                             style="width: 140px;"
+                            data-test="entrega-taxa"
+                            @update:value="onTaxaEntrega"
                         >
                             <template #prefix>R$</template>
                         </n-input-number>
                     </n-form-item>
+                    <!-- As cidades gravam NA HORA, a cada tag marcada ou tirada
+                         (onCidadesEntrega) — não dependem do botão lá embaixo. -->
                     <n-form-item v-if="entregaForm.local_ativa" label="Cidades onde eu entrego" :show-feedback="false">
-                        <EntregaCidadesPicker v-model="entregaForm.cidades" :disabled="entregaSaving" />
+                        <EntregaCidadesPicker
+                            :model-value="entregaForm.cidades"
+                            data-test="entrega-cidades"
+                            @update:model-value="onCidadesEntrega"
+                        />
                     </n-form-item>
                     <p v-if="entregaForm.local_ativa" class="campo-explicacao">
                         Além do seu próprio município (do seu endereço). O comprador só vê
-                        a entrega na cidade se estiver numa delas.
+                        a entrega na cidade se estiver numa delas. As cidades são salvas
+                        na hora, ao marcar ou tirar uma.
                     </p>
 
                     <div class="grupo-campo-titulo">Despacho pelos correios</div>
-                    <n-checkbox v-model:checked="entregaForm.correios" :disabled="entregaSaving || correiosBloqueado">
+                    <n-checkbox v-model:checked="entregaForm.correios" :disabled="correiosBloqueado" data-test="entrega-correios" @update:checked="onCorreios">
                         Despacho pelos Correios (produtos não perecíveis)
                     </n-checkbox>
                     <!-- Correios exige emitir nota: informal (só CPF) não despacha. -->
@@ -161,7 +172,7 @@
                     <!-- Retirada: frete 0, na MESMA área da entrega na cidade
                          (seu município + as cidades declaradas). -->
                     <div class="grupo-campo-titulo">Retirada no local</div>
-                    <n-checkbox v-model:checked="entregaForm.retirada" :disabled="entregaSaving">
+                    <n-checkbox v-model:checked="entregaForm.retirada" data-test="entrega-retirada" @update:checked="onRetirada">
                         Aceito retirada no local (o comprador busca no meu endereço)
                     </n-checkbox>
                     <p v-if="entregaForm.retirada" class="campo-explicacao">
@@ -169,12 +180,6 @@
                         você atende. Seu endereço aparece para o comprador na hora de
                         escolher a entrega.
                     </p>
-
-                    <div class="salvar-centro">
-                        <n-button type="primary" :loading="entregaSaving" @click="salvarEntrega">
-                            Salvar entregas e retiradas
-                        </n-button>
-                    </div>
                 </n-space>
             </n-card>
         </div>
@@ -252,36 +257,43 @@
                         {{ vendedorStatusTexto }}
                     </p>
 
+                    <!-- Dados financeiros sem botão (2026-10-10): o CPF grava quando
+                         fica válido (11 dígitos certos) ou no Enter; o tipo de chave,
+                         ao escolher; a chave PIX, texto livre, só no Enter. -->
                     <n-form-item label="CPF" :show-feedback="false">
                         <n-input
                             v-model:value="recebForm.cpf"
                             placeholder="Somente números"
-                            :disabled="recebSaving"
+                            inputmode="numeric"
+                            :allow-input="permiteCpf"
                             maxlength="14"
+                            data-test="receb-cpf"
+                            @update:value="onCpfInput"
+                            @keydown.enter.prevent="salvarCpf"
                         />
                     </n-form-item>
+                    <p v-if="cpfErro" class="campo-explicacao campo-erro" data-test="receb-cpf-erro">{{ cpfErro }}</p>
                     <n-form-item label="Tipo de chave PIX" :show-feedback="false">
+                        <!-- O tipo grava na hora (é um seletor); CPF e chave,
+                             digitados, continuam no botão abaixo. -->
                         <n-select
                             v-model:value="recebForm.pix_key_type"
                             :options="pixTypeOptions"
                             placeholder="Selecione o tipo"
-                            :disabled="recebSaving"
                             clearable
+                            data-test="pix-tipo"
+                            @update:value="onPixTipo"
                         />
                     </n-form-item>
                     <n-form-item label="Chave PIX" :show-feedback="false">
                         <n-input
                             v-model:value="recebForm.pix_key"
-                            placeholder="A chave que recebe suas vendas"
-                            :disabled="recebSaving"
+                            placeholder="A chave que recebe suas vendas (Enter para salvar)"
                             maxlength="255"
+                            data-test="receb-pix-key"
+                            @keydown.enter.prevent="salvarPixKey"
                         />
                     </n-form-item>
-                    <div class="salvar-centro">
-                        <n-button type="primary" :loading="recebSaving" @click="salvarRecebimento">
-                            Salvar dados financeiros
-                        </n-button>
-                    </div>
                 </n-space>
             </n-card>
         </div>
@@ -926,6 +938,7 @@ import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaC
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import AssinaturaSituacao, { type AssinaturaResumo } from '../components/AssinaturaSituacao.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
+import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
 const authStore = useAuthStore()
@@ -1143,7 +1156,6 @@ const pixTypeOptions = [
 ]
 
 const recebForm = ref({ cpf: '', pix_key: '', pix_key_type: null as string | null })
-const recebSaving = ref(false)
 
 const entregaForm = ref({
   local_ativa: false,
@@ -1152,7 +1164,6 @@ const entregaForm = ref({
   retirada: false,
   cidades: [] as EntregaCidade[],
 })
-const entregaSaving = ref(false)
 
 // ── Cadastro fiscal ──────────────────────────────────────────────────────────
 // Vem em /auth/profile/full (`cadastro_fiscal`); o form grava e devolve o
@@ -1236,36 +1247,144 @@ function onToggleVendedor(v: boolean) {
   if (v) showVendedorAutorizacao.value = true
 }
 
-async function salvarRecebimento() {
-  recebSaving.value = true
+// ── Dados financeiros: gravam sem botão (2026-10-10) ────────────────────────
+// PUT /auth/profile/recebimento parcial, um campo por vez. O CPF grava quando
+// fica válido (700 ms depois da última tecla) ou no Enter; a chave PIX, texto
+// livre, só no Enter; o tipo, ao escolher (onPixTipo). Em falha o campo volta.
+let cpfSalvo = ''
+let pixKeySalva = ''
+const cpfErro = ref<string | null>(null)
+function permiteCpf(v: string): boolean {
+  return /^[\d.-]*$/.test(v) && somenteDigitos(v).length <= 11
+}
+async function gravarRecebimento(patch: Record<string, unknown>, reverter: () => void, okMsg: string): Promise<boolean> {
   try {
-    const r = await api.put('/auth/profile/recebimento', {
-      cpf: recebForm.value.cpf.trim() || null,
-      pix_key: recebForm.value.pix_key.trim() || null,
-      pix_key_type: recebForm.value.pix_key_type || null,
-    })
+    const r = await api.put('/auth/profile/recebimento', patch)
     const data = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(data?.error ?? 'Falha ao salvar dados financeiros'); return }
-    message.success('Dados financeiros salvos')
-  } catch { message.error('Erro de conexão') }
-  finally { recebSaving.value = false }
+    if (!r.ok) { reverter(); message.error(data?.error ?? 'Falha ao salvar dados financeiros'); return false }
+    message.success(okMsg)
+    return true
+  } catch { reverter(); message.error('Erro de conexão'); return false }
+}
+async function salvarCpf() {
+  const d = somenteDigitos(recebForm.value.cpf)
+  if (d && !isValidCpf(d)) { cpfErro.value = 'CPF inválido (confira os dígitos)'; return }
+  cpfErro.value = null
+  if (d === cpfSalvo) return
+  const antes = cpfSalvo
+  if (await gravarRecebimento({ cpf: d || null }, () => { recebForm.value.cpf = antes }, d ? 'CPF salvo' : 'CPF removido')) cpfSalvo = d
+}
+let cpfTimer: ReturnType<typeof setTimeout> | null = null
+function onCpfInput() {
+  cpfErro.value = null
+  if (cpfTimer) clearTimeout(cpfTimer)
+  cpfTimer = setTimeout(() => {
+    cpfTimer = null
+    const d = somenteDigitos(recebForm.value.cpf)
+    if (d.length === 11) void salvarCpf()
+  }, 700)
+}
+async function salvarPixKey() {
+  const v = recebForm.value.pix_key.trim()
+  if (v === pixKeySalva) return
+  const antes = pixKeySalva
+  if (await gravarRecebimento({ pix_key: v || null }, () => { recebForm.value.pix_key = antes }, v ? 'Chave PIX salva' : 'Chave PIX removida')) pixKeySalva = v
 }
 
-async function salvarEntrega() {
-  entregaSaving.value = true
+// Cidades de entrega gravam NA HORA (2026-10-10): marcar ou tirar uma tag já
+// vai para o backend, num PUT /auth/profile/entrega parcial (o servidor
+// substitui a lista inteira). Vai junto a taxa de entrega na cidade: o
+// seletor só aparece com "Faço entrega na cidade" marcado, e se essa marca
+// ainda não foi salva (taxa NULL no banco), depois do refresh a caixa volta
+// desmarcada, o seletor some e a cidade gravada fica invisível — parecia
+// que "não adicionou". Correios e retirada continuam no botão "Salvar
+// entregas e retiradas". Em falha, a lista volta ao que estava.
+// `sequencia` descarta a resposta de um PUT antigo que chegue depois de um
+// mais novo (duas tags em sequência).
+let sequenciaCidades = 0
+async function onCidadesEntrega(cidades: EntregaCidade[]) {
+  const anterior = entregaForm.value.cidades
+  entregaForm.value.cidades = cidades
+  const minha = ++sequenciaCidades
   try {
     const r = await api.put('/auth/profile/entrega', {
-      // null = não faço entrega na cidade; 0 = faço de graça.
+      entrega_cidades: cidades,
       entrega_local_valor: entregaForm.value.local_ativa ? (entregaForm.value.local_valor ?? 0) : null,
-      envio_correios: entregaForm.value.correios,
-      retirada_local: entregaForm.value.retirada,
-      entrega_cidades: entregaForm.value.cidades,
     })
     const data = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(data?.error ?? 'Falha ao salvar entregas'); return }
-    message.success('Entregas e retiradas salvas')
-  } catch { message.error('Erro de conexão') }
-  finally { entregaSaving.value = false }
+    if (minha !== sequenciaCidades) return
+    if (!r.ok) {
+      entregaForm.value.cidades = anterior
+      message.error(data?.error ?? 'Falha ao salvar as cidades de entrega')
+      return
+    }
+    if (Array.isArray(data.entrega_cidades)) entregaForm.value.cidades = data.entrega_cidades
+    message.success(cidades.length ? 'Cidades de entrega salvas' : 'Entrega só no seu município')
+  } catch {
+    if (minha !== sequenciaCidades) return
+    entregaForm.value.cidades = anterior
+    message.error('Erro de conexão ao salvar as cidades')
+  }
+}
+
+// ── Entrega: cada campo grava na hora (2026-10-10) ──────────────────────────
+// Caixa marcada/desmarcada e taxa alterada vão para o PUT /auth/profile/entrega
+// (parcial) sem botão — o mesmo que já valia para as cidades. Em falha o
+// campo volta ao que estava. `sequenciaEntrega` descarta a resposta de um PUT
+// antigo que chegue depois de um mais novo (duas mudanças em sequência).
+let sequenciaEntrega = 0
+async function gravarEntrega(patch: Record<string, unknown>, reverter: () => void, okMsg: string) {
+  const minha = ++sequenciaEntrega
+  try {
+    const r = await api.put('/auth/profile/entrega', patch)
+    const data = await r.json().catch(() => ({}))
+    if (minha !== sequenciaEntrega) return
+    if (!r.ok) { reverter(); message.error(data?.error ?? 'Falha ao salvar entregas'); return }
+    message.success(okMsg)
+  } catch {
+    if (minha !== sequenciaEntrega) return
+    reverter(); message.error('Erro de conexão')
+  }
+}
+// null = não faço entrega na cidade; 0 = faço de graça.
+function onLocalAtiva(v: boolean) {
+  void gravarEntrega(
+    { entrega_local_valor: v ? (entregaForm.value.local_valor ?? 0) : null },
+    () => { entregaForm.value.local_ativa = !v },
+    v ? 'Entrega na cidade ligada' : 'Entrega na cidade desligada',
+  )
+}
+// A taxa é digitada: espera a pessoa parar de digitar (700 ms) antes de gravar.
+let taxaTimer: ReturnType<typeof setTimeout> | null = null
+let taxaAnterior: number | null = null
+function onTaxaEntrega(v: number | null) {
+  if (taxaTimer) clearTimeout(taxaTimer)
+  else taxaAnterior = entregaForm.value.local_valor
+  taxaTimer = setTimeout(() => {
+    taxaTimer = null
+    if (!entregaForm.value.local_ativa) return
+    const antes = taxaAnterior
+    void gravarEntrega({ entrega_local_valor: v ?? 0 }, () => { entregaForm.value.local_valor = antes }, 'Taxa de entrega salva')
+  }, 700)
+}
+function onCorreios(v: boolean) {
+  void gravarEntrega({ envio_correios: v }, () => { entregaForm.value.correios = !v }, v ? 'Despacho pelos Correios ligado' : 'Despacho pelos Correios desligado')
+}
+function onRetirada(v: boolean) {
+  void gravarEntrega({ retirada_local: v }, () => { entregaForm.value.retirada = !v }, v ? 'Retirada no local ligada' : 'Retirada no local desligada')
+}
+// Tipo de chave PIX: seletor, grava na hora (PUT parcial). CPF e chave,
+// digitados, continuam no "Salvar dados financeiros".
+let pixTipoAnterior: string | null = null
+async function onPixTipo(v: string | null) {
+  const antes = pixTipoAnterior
+  pixTipoAnterior = v
+  try {
+    const r = await api.put('/auth/profile/recebimento', { pix_key_type: v || null })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { recebForm.value.pix_key_type = antes; pixTipoAnterior = antes; message.error(data?.error ?? 'Falha ao salvar o tipo da chave'); return }
+    message.success('Tipo de chave PIX salvo')
+  } catch { recebForm.value.pix_key_type = antes; pixTipoAnterior = antes; message.error('Erro de conexão') }
 }
 
 // ── Privacidade ──────────────────────────────────────────────────────────────
@@ -1390,6 +1509,9 @@ async function loadProfile() {
       pix_key: data.pix_key ?? '',
       pix_key_type: data.pix_key_type ?? null,
     }
+    pixTipoAnterior = recebForm.value.pix_key_type
+    cpfSalvo = somenteDigitos(recebForm.value.cpf)
+    pixKeySalva = recebForm.value.pix_key.trim()
     entregaForm.value = {
       local_ativa: data.entrega_local_valor != null,
       local_valor: data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0,
@@ -1495,6 +1617,7 @@ function formatCep(cep: string | null | undefined): string {
 function formatEndereco(end: Partial<EnderecoItem>): string {
   const parts = [
     end.logradouro,
+    end.complemento,
     end.bairro,
     end.localidade && end.uf ? `${end.localidade}/${end.uf}` : (end.localidade || end.uf),
   ].filter(Boolean)
@@ -2366,4 +2489,7 @@ $desktop: 900px
     max-width: 150px
     text-align: right
     line-height: 1.25
+
+.campo-erro
+  color: #d03050
 </style>

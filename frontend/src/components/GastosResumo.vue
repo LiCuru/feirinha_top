@@ -512,7 +512,7 @@
                                                 <span class="proc-badge" :class="'proc-' + (p.atividade_tipo ?? p.tipo)">{{ rotuloTipo(p.atividade_tipo ?? p.tipo) }}</span>
                                                 <span class="proc-rotulo">{{ p.rotulo }}</span>
                                                 <span v-if="p.data" class="proc-data">{{ fmtDate(p.data) }}</span>
-                                                <!-- Atividade real (plantio/colheita/fabricação): abre o detalhe. -->
+                                                <!-- Atividade real (produção): abre o detalhe. -->
                                                 <router-link
                                                     v-if="p.tipo === 'atividade'"
                                                     :to="`/atividades/${p.alvo_id}`"
@@ -965,7 +965,7 @@
              individual lançamentos, so the empty category lives client-side
              until its first "+ Gasto"/"+ Ganho" is saved from the drawer. -->
         <!-- Modal: visão financeira de um pedido do extrato de frete. Sem
-             comprador/endereço/conversa de propósito — acesso a finanças não
+             comprador/endereço/WhatsApp de propósito — acesso a finanças não
              é acesso operacional (esse vive em Entregas/Vendas). -->
         <n-modal
             v-model:show="showPedidoFrete"
@@ -1287,7 +1287,7 @@
                     placeholder="O que fez (opcional — ex.: capina, embalar)"
                     maxlength="255"
                 />
-                <!-- Vínculo opcional com uma atividade (plantio/colheita/fabricação)
+                <!-- Vínculo opcional com uma atividade (produção)
                      da mesma espécie/produto: as horas aparecem também no detalhe dela. -->
                 <n-select
                     v-model:value="horasForm.atividadeId"
@@ -1347,7 +1347,7 @@
                     :options="alvoOptions"
                     :loading="alvosLoading"
                     :placeholder="lancForm.contexto === 'grupo'
-                        ? 'Atividade — plantio/colheita/fabricação (escolha ou digite uma nova)'
+                        ? 'Atividade — produção (escolha ou digite uma nova)'
                         : 'Fabricação (escolha ou digite uma nova)'"
                 />
                 <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc" />
@@ -1490,7 +1490,7 @@
                     :options="alvoOptions"
                     :loading="alvosLoading"
                     :placeholder="lancForm.contexto === 'grupo'
-                        ? 'Atividade — plantio/colheita/fabricação (escolha ou digite uma nova)'
+                        ? 'Atividade — produção (escolha ou digite uma nova)'
                         : 'Fabricação (escolha ou digite uma nova)'"
                 />
                 <n-input
@@ -1711,7 +1711,7 @@ interface CadastroPor { id: string; username_slug: string | null; nome: string |
 interface ResponsavelRef { id: string; nome: string; sem_conta: boolean }
 interface GastoItem { id: string; nome: string; valor: number; descricao: string | null; data_gasto: string | null; created_at?: string; creator?: CadastroPor | null; responsavel?: ResponsavelRef | null }
 interface PorProcesso {
-    /** 'atividade' (plantio/colheita/fabricação — ver atividade_tipo) ou 'planta'. */
+    /** 'atividade' (produção — ver atividade_tipo) ou 'planta'. */
     tipo: 'atividade' | 'planta'
     alvo_id: string
     atividade_tipo?: AtividadeTipo | null
@@ -1750,7 +1750,7 @@ interface PorEspecie {
     valor_hora?: number | null
     registros_horas?: HorasRegistro[]
 }
-type AtividadeTipo = 'plantio' | 'colheita' | 'fabricacao'
+type AtividadeTipo = 'producao'
 /** Resumo da atividade a que um registro de horas está ligado. */
 interface HorasAtividade { id: string; tipo: AtividadeTipo; subtipo: string | null; data: string | null }
 interface HorasRegistro {
@@ -1861,7 +1861,7 @@ function movimentoLabel(m: FreteMovimento): string {
 }
 // Modal do pedido — a visão FINANCEIRA da venda (itens, total, frete), servida
 // pelo próprio resumo e portanto já dentro da lente de finanças. A visão
-// operacional (endereço, rastreio, conversa) fica em Entregas/Vendas.
+// operacional (endereço, rastreio, WhatsApp) fica em Entregas/Vendas.
 const showPedidoFrete = ref(false)
 const pedidoFrete = ref<FretePedido | null>(null)
 useBackButtonClose(showPedidoFrete)
@@ -2019,7 +2019,7 @@ const SEGMENT: Record<string, string> = {
     planta: 'plantas',
 }
 function rotuloTipo(t: string): string {
-    return { plantio: 'Plantio', colheita: 'Colheita', fabricacao: 'Fabricação', atividade: 'Atividade', planta: 'Planta' }[t] ?? t
+    return { producao: 'Produção', atividade: 'Atividade', planta: 'Planta' }[t] ?? t
 }
 /** "Colheita · 12/08/26" / "Fabricação (secagem) · 03/09/26" — como o back rotula. */
 function rotuloAtividade(a: { tipo: string; subtipo?: string | null; data?: string | null }): string {
@@ -2473,7 +2473,7 @@ async function removerFotoEdicao(i: number) {
 
 // ── "Novo gasto" / "Novo ganho" — one dedicated modal per side ──────────────
 // Opened from a species/produto row ("grupo": lançamento can attach to a real
-// atividade — plantio/colheita/fabricação, picked or created inline) or from an
+// atividade — produção, picked or created inline) or from an
 // atividade avulsa ("categoria": free-text sub-label, picked
 // from the category's existing labels or typed new).
 interface AlvoOption { tipo: string; id: string; rotulo: string; data: string | null }
@@ -2565,7 +2565,7 @@ const horasAlvoNome = ref<string | null>(null)
 const horasForm = ref<{ editId: string | null; especieId: string | null; produtoArtesanalId: string | null; horas: number | null; data: number | null; nota: string | null; atividadeId: string | null }>(
     { editId: null, especieId: null, produtoArtesanalId: null, horas: null, data: null, nota: null, atividadeId: null },
 )
-/** Atividades (plantio/colheita/fabricação) da espécie/produto da linha, para
+/** Atividades (produção) da espécie/produto da linha, para
  *  o seletor opcional do formulário de horas. Mesma fonte dos alvos de gasto,
  *  filtrada a tipo 'atividade' (plantas não recebem horas). */
 const horasAtividadeOptions = ref<{ label: string; value: string }[]>([])
@@ -3736,9 +3736,7 @@ onMounted(load)
     background: rgba(255, 255, 255, 0.1);
     white-space: nowrap;
 }
-.proc-plantio { background: rgba(54, 173, 106, 0.25); }
-.proc-colheita { background: rgba(230, 126, 34, 0.25); }
-.proc-fabricacao { background: rgba(91, 141, 239, 0.25); }
+.proc-producao { background: rgba(54, 173, 106, 0.25); }
 .proc-atividade { background: rgba(91, 141, 239, 0.25); }
 .proc-link { font-size: 0.78rem; color: #63e2b7; text-decoration: none; margin-left: 2px; }
 .proc-link:hover { text-decoration: underline; }

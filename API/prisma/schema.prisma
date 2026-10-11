@@ -1848,8 +1848,6 @@ model Denuncia {
   atividade_id         String?   @db.Uuid
   planta_ou_semente_id String?   @db.Uuid
   denunciante_id       String    @db.Uuid
-  mensagem_id          String?   @db.Uuid
-  conversa_id          String?   @db.Uuid
   // D56: pedido de onde a denúncia saiu (contexto, não alvo) — a moderação
   // abre pedido e comprovantes direto da fila.
   compra_id            String?   @db.Uuid
@@ -2545,43 +2543,6 @@ model PushSubscription {
   @@map("push_subscription")
 }
 
-// Chat (Phase 11b). One thread per compra (compra_id UNIQUE, nullable for a
-// future produto_venda-scoped pre-sale thread). Participants are scalars
-// hydrated via userProfileSelect (same pattern as compra/avaliacao_vendedor).
-model Conversa {
-  id                   String    @id @default(uuid()) @db.Uuid
-  compra_id            String?   @unique @db.Uuid
-  usuario_comprador_id String    @db.Uuid
-  usuario_vendedor_id  String    @db.Uuid
-  last_message_at      DateTime? @db.Timestamp(3)
-  created_at           DateTime  @default(now()) @db.Timestamp(3)
-
-  mensagens Mensagem[]
-
-  @@index([usuario_comprador_id, last_message_at])
-  @@index([usuario_vendedor_id, last_message_at])
-  @@map("conversa")
-}
-
-model Mensagem {
-  id           String    @id @default(uuid()) @db.Uuid
-  conversa_id  String    @db.Uuid
-  remetente_id String    @db.Uuid
-  corpo        String    @db.Text
-  lida         Boolean   @default(false)
-  lida_at      DateTime? @db.Timestamp(3)
-  created_at   DateTime  @default(now()) @db.Timestamp(3)
-  // Soft-delete (sender-only, within 15 min). Scalar FK like remetente_id.
-  deleted      Boolean   @default(false)
-  deleted_at   DateTime? @db.Timestamp(3)
-  deleted_by   String?   @db.Uuid
-
-  conversa Conversa @relation(fields: [conversa_id], references: [id], onDelete: Cascade)
-
-  @@index([conversa_id, created_at])
-  @@map("mensagem")
-}
-
 // =============================================================================
 // PLANTS — Stage 1: planta_ou_semente + sub-resources
 // =============================================================================
@@ -2697,7 +2658,7 @@ model PlantaOuSementePublic {
 // ─────────────────────────────────────────────────────────────────────────────
 model Atividade {
   id                   String    @id @default(uuid()) @db.Uuid
-  // plantio | colheita | fabricacao
+  // 'producao' (tipo único desde 2026-10-11, D60)
   tipo                 String    @db.VarChar(20)
   // Rótulo livre da fabricação (secagem, extracao, fermentacao…).
   subtipo              String?   @db.VarChar(30)

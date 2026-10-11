@@ -51,7 +51,7 @@ export const useCartStore = defineStore('cart', () => {
     const syncing = ref(false)
 
     // Variantes que já viraram pedido nesta sessão (checkout do carrinho). O
-    // "Finalizar com PIX" recusa gerar um segundo Pix para elas enquanto a
+    // "Pagar com PIX" recusa gerar um segundo Pix para elas enquanto a
     // pessoa não as recolocar de propósito no carrinho (setQuantity limpa a
     // marca) — barreira contra pagamento em duplicidade por linha velha.
     const compradasNestaSessao = ref<Set<string>>(new Set())

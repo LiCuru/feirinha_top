@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Detalhe de UMA atividade (plantio / colheita / fabricação) — o mesmo card no
+// Detalhe de UMA atividade (produção) — o mesmo card no
 // modal de MinhasPlantas.vue e na página compartilhável AtividadeDetail.vue.
 //
 // Autossuficiente: recebe só o id, carrega o registro, fotos, anotações,
@@ -127,8 +127,8 @@ const derivadasLoading = ref(false)
 // Só o dono edita — `editable` vem da lente; `is_owner` do backend fecha a porta
 // para um registro alheio que apareça por visibilidade.
 const podeEditar = computed(() => props.editable && atividade.value?.is_owner !== false)
-const tipo = computed<AtividadeTipo>(() => atividade.value?.tipo ?? 'plantio')
-const rotulo = computed(() => atividade.value ? atividadeRotulo(atividade.value) : 'Atividade')
+const tipo = computed<AtividadeTipo>(() => atividade.value?.tipo ?? 'producao')
+const rotulo = computed(() => atividade.value ? atividadeRotulo(atividade.value) : 'Produção')
 const ehArtesanal = computed(() => !!atividade.value?.produto_artesanal_id)
 /** Primeira letra maiúscula ("milho da horta" → "Milho da horta"). */
 const capitalizar = (s: string | null | undefined): string | null =>
@@ -166,9 +166,9 @@ async function loadAll() {
   try {
     const res = await getJson(`/atividades/${id}`)
     if (!res.ok) {
-      if (res.status === 404) message.error('Atividade não encontrada')
-      else if (res.status === 403) message.error('Você não tem permissão para ver esta atividade')
-      else message.error('Erro ao carregar atividade')
+      if (res.status === 404) message.error('Produção não encontrada')
+      else if (res.status === 403) message.error('Você não tem permissão para ver esta produção')
+      else message.error('Erro ao carregar produção')
       atividade.value = null
       notFound.value = true
       emit('not-found')
@@ -355,7 +355,7 @@ async function enviarFotos() {
       const body = { imagem_id: imagemId, data_da_imagem: localISO(fotoDate.value ?? Date.now()) }
       const link = await api.post(`/auth/atividades/${a.id}/imagens`, body)
       if (link.ok) added++
-      else message.error(`"${f.name}": falha ao vincular à atividade`)
+      else message.error(`"${f.name}": falha ao vincular à produção`)
     }
     clearFotos()
     await loadImagens()
@@ -369,7 +369,7 @@ async function enviarFotos() {
 async function removeImagem(imagemId: string) {
   const a = atividade.value
   if (!a) return
-  const ok = await confirmar('Excluir foto?', 'Esta foto será removida da atividade. Esta ação não pode ser desfeita.', 'Excluir')
+  const ok = await confirmar('Excluir foto?', 'Esta foto será removida da produção. Esta ação não pode ser desfeita.', 'Excluir')
   if (!ok) return
   imagemDeletingId.value = imagemId
   try {
@@ -411,7 +411,7 @@ function startEdit() {
     descricao: a.descricao ?? '',
   }
   editing.value = true
-  if (a.tipo === 'colheita') loadUnidades()
+  loadUnidades()
 }
 function cancelEdit() { editing.value = false }
 async function saveEdit() {
@@ -421,20 +421,19 @@ async function saveEdit() {
   const patch: Record<string, unknown> = {}
   patch.data = f.data ? localISO(f.data) : null
   patch.descricao = f.descricao.trim() || null
-  if (a.tipo === 'colheita') {
-    const q = f.quantidade.trim().replace(',', '.')
-    if (q && !/^\d+(\.\d+)?$/.test(q)) { message.warning('Quantidade deve ser um número (ex: 1.5)'); return }
-    patch.quantidade = q || null
-    patch.unidade_id = f.unidadeId
-  }
-  if (a.tipo === 'fabricacao') {
-    patch.subtipo = f.subtipo || null
-    patch.lote = f.lote.trim() || null
-    if (!ehArtesanal.value) {
-      const t = f.taxa.trim().replace(',', '.')
-      if (t && !/^\d+(\.\d+)?$/.test(t)) { message.warning('Taxa de germinação deve ser um número (ex: 95)'); return }
-      patch.taxa_germinacao = t || null
-    }
+  // Tipo único (D60): quantidade, unidade e lote valem para toda produção.
+  // Subtipo e taxa de germinação só seguem editáveis onde já existiam
+  // (registros antigos) — o formulário de criação não os pede mais.
+  const q = f.quantidade.trim().replace(',', '.')
+  if (q && !/^\d+(\.\d+)?$/.test(q)) { message.warning('Quantidade deve ser um número (ex: 1.5)'); return }
+  patch.quantidade = q || null
+  patch.unidade_id = f.unidadeId
+  patch.lote = f.lote.trim() || null
+  if (a.subtipo) patch.subtipo = f.subtipo || null
+  if (mostraTaxa.value) {
+    const t = f.taxa.trim().replace(',', '.')
+    if (t && !/^\d+(\.\d+)?$/.test(t)) { message.warning('Taxa de germinação deve ser um número (ex: 95)'); return }
+    patch.taxa_germinacao = t || null
   }
   saving.value = true
   try {
@@ -443,7 +442,7 @@ async function saveEdit() {
     if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
     atividade.value = { ...a, ...data }
     editing.value = false
-    message.success('Atividade atualizada')
+    message.success('Produção atualizada')
     emit('changed', atividade.value!)
   } catch { message.error('Erro de conexão') }
   finally { saving.value = false }
@@ -527,7 +526,7 @@ async function salvarHoras() {
   finally { horasSaving.value = false }
 }
 async function removerHoras(r: RegistroHoras) {
-  const ok = await confirmar('Remover registro de horas?', `${r.horas} h serão removidas desta atividade e das suas finanças.`, 'Remover')
+  const ok = await confirmar('Remover registro de horas?', `${r.horas} h serão removidas desta produção e das suas finanças.`, 'Remover')
   if (!ok) return
   horasRemovingId.value = r.id
   try {
@@ -621,7 +620,7 @@ onBeforeUnmount(() => { window.removeEventListener('resize', syncViewport); clea
 
 const mostraTaxa = computed(() => {
   const a = atividade.value
-  return !!a && a.tipo === 'fabricacao' && !ehArtesanal.value && a.taxa_germinacao != null && a.taxa_germinacao !== ''
+  return !!a && !ehArtesanal.value && a.taxa_germinacao != null && a.taxa_germinacao !== ''
 })
 </script>
 
@@ -650,7 +649,7 @@ const mostraTaxa = computed(() => {
     </template>
 
     <n-spin v-if="loading && !atividade" size="large" style="margin: 24px auto; display: block;" />
-    <n-empty v-else-if="!atividade" description="Atividade não encontrada" style="margin: 24px 0;">
+    <n-empty v-else-if="!atividade" description="Produção não encontrada" style="margin: 24px 0;">
       <template #extra><slot name="not-found-extra" /></template>
     </n-empty>
 
@@ -678,24 +677,6 @@ const mostraTaxa = computed(() => {
 
       <div v-if="atividade.descricao && !editing" class="atividade-detail-desc">{{ atividade.descricao }}</div>
 
-      <!-- Veredito ZARC (só plantio, só quando há veredito real). -->
-      <n-alert
-        v-if="atividade.tipo === 'plantio' && atividade.zarc && (atividade.zarc.reason === 'ok' || atividade.zarc.reason === 'out_of_window')"
-        :type="atividade.zarc.reason === 'ok' ? 'success' : 'warning'"
-        :title="atividade.zarc.reason === 'ok' ? '✅ Dentro da janela de plantio ZARC' : '⚠️ Fora da janela de plantio ZARC'"
-      >
-        <div>
-          Plantado no {{ atividade.zarc.decendio_label }} em
-          {{ atividade.zarc.municipio_nome }}<span v-if="atividade.zarc.uf">/{{ atividade.zarc.uf }}</span>.
-        </div>
-        <div v-if="atividade.zarc.reason === 'ok'" style="margin-top: 4px;">
-          Risco climático: <strong>{{ atividade.zarc.risco_pct }}%</strong> (safra {{ atividade.zarc.safra }}).
-        </div>
-        <div v-else style="margin-top: 4px;">
-          Esta data não consta nas janelas recomendadas pelo ZARC para esta cultura, município e solo (safra {{ atividade.zarc.safra }}).
-        </div>
-      </n-alert>
-
       <!-- Galeria -->
       <n-spin v-if="imagensLoading" />
       <template v-else>
@@ -717,7 +698,7 @@ const mostraTaxa = computed(() => {
           </n-carousel>
         </div>
         <div v-else class="atividade-detail-photo-empty">
-          {{ tipo === 'plantio' ? '🌱' : tipo === 'colheita' ? '🌾' : '🧪' }} Nenhuma foto ainda
+          🌱 Nenhuma foto ainda
         </div>
       </template>
 
@@ -769,27 +750,25 @@ const mostraTaxa = computed(() => {
             <template #icon><n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/></svg></n-icon></template>
           </n-button>
         </div>
-        <div v-if="atividade.tipo === 'colheita'" class="modal-date-stamp" style="justify-content: flex-start;">
-          <span class="modal-date-stamp-label">Quantidade colhida:</span>
+        <!-- Cada linha some sozinha quando nunca foi preenchida — nada de "—". -->
+        <div v-if="atividade.quantidade != null && atividade.quantidade !== ''" class="modal-date-stamp" style="justify-content: flex-start;">
+          <span class="modal-date-stamp-label">Quantidade:</span>
           <span class="atividade-detail-value">
-            {{ atividade.quantidade ?? '—' }}<span v-if="atividade.unidade" style="margin-left: 4px;">{{ atividade.unidade.unidade }}</span>
+            {{ atividade.quantidade }}<span v-if="atividade.unidade" style="margin-left: 4px;">{{ atividade.unidade.unidade }}</span>
           </span>
         </div>
-        <template v-if="atividade.tipo === 'fabricacao'">
-          <div v-if="atividade.subtipo" class="modal-date-stamp" style="justify-content: flex-start;">
-            <span class="modal-date-stamp-label">Tipo:</span>
-            <span class="atividade-detail-value">{{ subtipoLabel(atividade.subtipo) }}</span>
-          </div>
-          <!-- Cada linha some sozinha quando nunca foi preenchida — nada de "—". -->
-          <div v-if="mostraTaxa" class="modal-date-stamp" style="justify-content: flex-start;">
-            <span class="modal-date-stamp-label">Taxa de germinação:</span>
-            <span class="atividade-detail-value">{{ atividade.taxa_germinacao }}%</span>
-          </div>
-          <div v-if="atividade.lote" class="modal-date-stamp" style="justify-content: flex-start;">
-            <span class="modal-date-stamp-label">Lote:</span>
-            <span class="atividade-detail-value">{{ atividade.lote }}</span>
-          </div>
-        </template>
+        <div v-if="atividade.subtipo" class="modal-date-stamp" style="justify-content: flex-start;">
+          <span class="modal-date-stamp-label">Tipo:</span>
+          <span class="atividade-detail-value">{{ subtipoLabel(atividade.subtipo) }}</span>
+        </div>
+        <div v-if="mostraTaxa" class="modal-date-stamp" style="justify-content: flex-start;">
+          <span class="modal-date-stamp-label">Taxa de germinação:</span>
+          <span class="atividade-detail-value">{{ atividade.taxa_germinacao }}%</span>
+        </div>
+        <div v-if="atividade.lote" class="modal-date-stamp" style="justify-content: flex-start;">
+          <span class="modal-date-stamp-label">Lote:</span>
+          <span class="atividade-detail-value">{{ atividade.lote }}</span>
+        </div>
         <div v-if="!grupoContexto && atividade.horas != null && Number(atividade.horas) > 0" class="modal-date-stamp" style="justify-content: flex-start;">
           <span class="modal-date-stamp-label">Horas trabalhadas:</span>
           <span class="atividade-detail-value">{{ atividade.horas }} h</span>
@@ -797,17 +776,15 @@ const mostraTaxa = computed(() => {
       </template>
       <div v-else class="atividade-edit-form">
         <n-date-picker v-model:value="form.data" type="date" :disabled="saving" format="dd/MM/yyyy" clearable placeholder="Data" />
-        <div v-if="atividade.tipo === 'colheita'" class="qty-row">
+        <div class="qty-row">
           <n-input v-model:value="form.quantidade" size="small" placeholder="Quantidade (ex: 1.5)" :disabled="saving" class="qty-input" />
           <n-select v-model:value="form.unidadeId" size="small" :options="unidadeOptions" :disabled="saving" placeholder="unidade" clearable filterable class="qty-unit-select" />
         </div>
-        <template v-if="atividade.tipo === 'fabricacao'">
-          <n-select v-model:value="form.subtipo" :options="SUBTIPO_SUGESTOES" size="small" placeholder="Tipo de fabricação" clearable filterable tag :disabled="saving" />
-          <n-space :wrap="false" style="gap: 4px;">
-            <n-input v-if="!ehArtesanal" v-model:value="form.taxa" size="small" placeholder="Germinação % (ex: 95)" :disabled="saving" />
-            <n-input v-model:value="form.lote" size="small" placeholder="Lote" :disabled="saving" />
-          </n-space>
-        </template>
+        <n-select v-if="atividade.subtipo" v-model:value="form.subtipo" :options="SUBTIPO_SUGESTOES" size="small" placeholder="Tipo" clearable filterable tag :disabled="saving" />
+        <n-space :wrap="false" style="gap: 4px;">
+          <n-input v-if="mostraTaxa" v-model:value="form.taxa" size="small" placeholder="Germinação % (ex: 95)" :disabled="saving" />
+          <n-input v-model:value="form.lote" size="small" placeholder="Lote" :disabled="saving" />
+        </n-space>
         <n-input v-model:value="form.descricao" type="textarea" size="small" placeholder="Descrição (opcional)" :disabled="saving" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="5000" />
         <n-space justify="center" style="gap: 4px;">
           <n-button size="tiny" type="primary" :loading="saving" @click="saveEdit">Salvar</n-button>
@@ -912,7 +889,7 @@ const mostraTaxa = computed(() => {
           <n-button size="small" type="primary" @click="abrirOrigemPick">vincular origem</n-button>
         </div>
         <div v-if="podeEditar && origemPickAberto" class="atividade-edit-form">
-          <n-select v-model:value="origemSelecionadaId" :options="origemCandidatasOptions" :loading="origemCandidatasLoading" size="small" placeholder="Escolha a atividade de origem" filterable clearable />
+          <n-select v-model:value="origemSelecionadaId" :options="origemCandidatasOptions" :loading="origemCandidatasLoading" size="small" placeholder="Escolha a produção de origem" filterable clearable />
           <n-space justify="center" style="gap: 4px;">
             <n-button size="tiny" type="primary" :disabled="!origemSelecionadaId" :loading="origemSaving" @click="salvarOrigem">Vincular</n-button>
             <n-button size="tiny" :disabled="origemSaving" @click="origemPickAberto = false">Cancelar</n-button>
@@ -929,7 +906,7 @@ const mostraTaxa = computed(() => {
       </div>
       <n-spin v-if="derivadasLoading" size="small" />
       <template v-else>
-        <n-empty v-if="derivadas.length === 0" description="Nenhuma atividade derivada" size="small" />
+        <n-empty v-if="derivadas.length === 0" description="Nenhuma produção derivada" size="small" />
         <div v-else>
           <div v-for="d in derivadas" :key="d.id" class="plantio-row plantio-row-clickable" role="button" tabindex="0" @click="emit('open-atividade', d.id)" @keyup.enter="emit('open-atividade', d.id)">
             <div class="plantio-row-thumb">
@@ -940,7 +917,7 @@ const mostraTaxa = computed(() => {
               <div class="plantio-row-meta">
                 <n-tag size="tiny" :bordered="false">{{ atividadeRotulo(d) }}</n-tag>
                 <span class="plantio-row-date">{{ fmtDate(d.data, 'Data não informada') }}</span>
-                <span v-if="d.tipo === 'colheita' && d.quantidade != null" class="colheita-qty">{{ d.quantidade }}{{ d.unidade ? ` ${d.unidade.unidade}` : '' }}</span>
+                <span v-if="d.quantidade != null" class="colheita-qty">{{ d.quantidade }}{{ d.unidade ? ` ${d.unidade.unidade}` : '' }}</span>
                 <UserChip v-if="d.creator" :user="d.creator" />
               </div>
               <div v-if="d.descricao" class="plantio-row-desc">{{ d.descricao }}</div>
@@ -951,7 +928,7 @@ const mostraTaxa = computed(() => {
           </div>
         </div>
         <div v-if="podeEditar" style="display: flex; justify-content: center; margin-top: 8px;">
-          <n-button size="small" type="primary" @click="emit('create-derivada', atividade)">+ atividade derivada</n-button>
+          <n-button size="small" type="primary" @click="emit('create-derivada', atividade)">+ produção derivada</n-button>
         </div>
       </template>
 

@@ -1,5 +1,7 @@
 # Atividade — plantio, colheita e fabricação numa entidade só
 
+> **2026-10-11 (D60): o tipo virou ÚNICO — `producao`.** O seletor plantio / colheita / fabricação saiu da tela e todas as linhas foram migradas (`migracao_2026-10-11_producao_tipo_unico.sql`). O que segue abaixo descreve o modelo com os três rótulos como era até então; `subtipo` continua como rótulo livre opcional, e o ZARC saiu do detalhe da atividade (fica em "O que plantar").
+
 > Revisado em 2026-09-11: horas passaram a ser só da lente pessoal (D42), proveniência do anúncio é N:N (D44), filtro de período de Minhas plantas seleciona cards pela última atividade (2026-09-08), a tabela `gasto` não existe mais e não há staging.
 
 **Decisão D41 (2026-08-30).** As tabelas `plantio`, `colheita` e `processamento`

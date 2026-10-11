@@ -86,14 +86,15 @@
                     <!--
                       Privacidade da vitrine no canto superior direito do
                       cabeçalho — só para quem administra; membro sem gerência
-                      não muda o estado do grupo. É campo do formulário: vale
-                      depois de "Salvar dados básicos".
+                      não muda o estado do grupo. Grava na hora (gravarCampoGrupo).
                     -->
                     <template v-if="grupo.can_manage" #acoes>
                         <n-switch
                             v-model:value="basicForm.perfil_publico"
                             :disabled="basicSaving"
                             size="small"
+                            data-test="grupo-perfil-publico"
+                            @update:value="(v: boolean) => gravarCampoGrupo({ perfil_publico: v }, ['perfil_publico'], () => { basicForm.perfil_publico = !v }, v ? 'Perfil do grupo público' : 'Perfil do grupo privado')"
                         >
                             <template #checked>Público</template>
                             <template #unchecked>Privado</template>
@@ -372,7 +373,9 @@
                         <!-- Primeiro do cartão: sem o respiro de cima, que só
                              existe para separar de um bloco anterior. -->
                         <div class="grupo-campo-titulo sem-topo">Entrega na cidade</div>
-                        <n-checkbox v-model:checked="basicForm.entrega_local_ativa" :disabled="!grupo.can_manage || basicSaving">
+                        <!-- Tudo nesta seção grava NA HORA (2026-10-10): caixas, taxa e
+                             cidades — sem botão. Ver gravarCampoGrupo. -->
+                        <n-checkbox v-model:checked="basicForm.entrega_local_ativa" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-local-ativa" @update:checked="onLocalAtivaGrupo">
                             Fazemos entrega na cidade
                         </n-checkbox>
                         <n-form-item v-if="basicForm.entrega_local_ativa" label="Taxa de entrega na cidade" :show-feedback="false">
@@ -383,6 +386,8 @@
                                 :disabled="!grupo.can_manage || basicSaving"
                                 placeholder="0 = grátis"
                                 style="width: 140px;"
+                                data-test="grupo-entrega-taxa"
+                                @update:value="onTaxaEntregaGrupo"
                             >
                                 <template #prefix>R$</template>
                             </n-input-number>
@@ -392,18 +397,23 @@
                             label="Cidades onde o grupo entrega"
                             :show-feedback="false"
                         >
+                            <!-- Grava NA HORA a cada cidade marcada/tirada
+                                 (onCidadesEntregaGrupo) — não espera o Salvar. -->
                             <EntregaCidadesPicker
-                                v-model="basicForm.entrega_cidades"
+                                :model-value="basicForm.entrega_cidades"
                                 :disabled="!grupo.can_manage || basicSaving"
+                                data-test="entrega-cidades-grupo"
+                                @update:model-value="onCidadesEntregaGrupo"
                             />
                         </n-form-item>
                         <p v-if="basicForm.entrega_local_ativa" class="split-explicacao" style="margin: 0;">
                             Além do próprio município (do endereço do grupo). O comprador
-                            só vê a entrega na cidade se estiver numa delas.
+                            só vê a entrega na cidade se estiver numa delas. As cidades
+                            são salvas na hora, ao marcar ou tirar uma.
                         </p>
 
                         <div class="grupo-campo-titulo">Despacho pelos correios</div>
-                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || correiosBloqueado">
+                        <n-checkbox v-model:checked="basicForm.envio_correios" :disabled="!grupo.can_manage || basicSaving || correiosBloqueado" data-test="grupo-entrega-correios" @update:checked="(v: boolean) => gravarCampoGrupo({ envio_correios: v }, ['envio_correios'], () => { basicForm.envio_correios = !v }, v ? 'Despacho pelos Correios ligado' : 'Despacho pelos Correios desligado')">
                             Despachamos pelos Correios (produtos não perecíveis)
                         </n-checkbox>
                         <p v-if="correiosBloqueado" class="campo-explicacao">
@@ -415,7 +425,7 @@
                              (município do grupo + cidades declaradas) — cobre
                              até os perecíveis de quem está nessa região. -->
                         <div class="grupo-campo-titulo">Retirada no local</div>
-                        <n-checkbox v-model:checked="basicForm.retirada_local" :disabled="!grupo.can_manage || basicSaving">
+                        <n-checkbox v-model:checked="basicForm.retirada_local" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-retirada" @update:checked="(v: boolean) => gravarCampoGrupo({ retirada_local: v }, ['retirada_local'], () => { basicForm.retirada_local = !v }, v ? 'Retirada no local ligada' : 'Retirada no local desligada')">
                             Aceitamos retirada no local (o comprador busca no endereço do grupo)
                         </n-checkbox>
                         <p v-if="basicForm.retirada_local" class="split-explicacao" style="margin: 0;">
@@ -423,17 +433,6 @@
                             cidades que vocês atendem. O endereço do grupo aparece
                             para o comprador na hora de escolher a entrega.
                         </p>
-
-                        <div v-if="grupo.can_manage" class="salvar-centro">
-                            <n-button
-                                type="primary"
-                                :loading="basicSaving"
-                                :disabled="!basicChanged"
-                                @click="handleSaveBasic"
-                            >
-                                Salvar entregas e retiradas
-                            </n-button>
-                        </div>
                     </n-space>
                 </n-card>
             </div>
@@ -474,6 +473,9 @@
                                 data-test="repasse-ciclo"
                                 @update:value="repasseForm.dia = null"
                             />
+                            <!-- Escolher o dia grava na hora (ciclo + dia juntos);
+                                 trocar o ciclo só zera o dia, e nada grava até
+                                 escolher o dia novo. -->
                             <n-select
                                 v-if="repasseForm.ciclo === 'semanal'"
                                 v-model:value="repasseForm.dia"
@@ -482,6 +484,7 @@
                                 :disabled="!grupo.can_manage || repasseSaving"
                                 style="width: 180px;"
                                 data-test="repasse-dia"
+                                @update:value="handleSaveRepasse"
                             />
                             <n-select
                                 v-else-if="repasseForm.ciclo === 'mensal'"
@@ -491,6 +494,7 @@
                                 :disabled="!grupo.can_manage || repasseSaving"
                                 style="width: 140px;"
                                 data-test="repasse-dia"
+                                @update:value="handleSaveRepasse"
                             />
                         </div>
                         <p class="split-explicacao" style="margin: 0;">
@@ -499,17 +503,6 @@
                             do bloqueio; avisa quem produziu no dia do vencimento. Passados 15 dias do vencimento sem
                             pagamento registrado, o grupo para de vender até pagar. Detalhes no "i" da tela de Repasses.
                         </p>
-                        <div v-if="grupo.can_manage" class="salvar-centro">
-                            <n-button
-                                type="primary"
-                                :loading="repasseSaving"
-                                :disabled="!repasseChanged || (repasseForm.ciclo !== null && repasseForm.dia === null)"
-                                data-test="repasse-salvar"
-                                @click="handleSaveRepasse"
-                            >
-                                Salvar dia do repasse
-                            </n-button>
-                        </div>
                     </n-space>
                 </n-card>
             </div>
@@ -582,32 +575,29 @@
                         <!-- O CNPJ do grupo saiu daqui: mora no bloco "Cadastro
                              fiscal" acima, que deriva o perfil fiscal. -->
                         <n-form-item label="Tipo de chave PIX" :show-feedback="false">
+                            <!-- O tipo grava na hora (seletor); a chave, digitada,
+                                 continua no "Salvar dados básicos". -->
                             <n-select
                                 v-model:value="basicForm.pix_key_type"
                                 :options="pixTypeOptions"
                                 placeholder="Selecione o tipo"
                                 :disabled="!grupo.can_manage || basicSaving"
                                 clearable
+                                data-test="grupo-pix-tipo"
+                                @update:value="onPixTipoGrupo"
                             />
                         </n-form-item>
                         <n-form-item label="Chave PIX" :show-feedback="false">
+                            <!-- Chave PIX é texto livre: grava só no Enter. -->
                             <n-input
                                 v-model:value="basicForm.pix_key"
-                                placeholder="A chave que recebe os repasses do grupo"
-                                :disabled="!grupo.can_manage || basicSaving"
+                                placeholder="A chave que recebe os repasses do grupo (Enter para salvar)"
+                                :disabled="!grupo.can_manage"
                                 maxlength="255"
+                                data-test="grupo-pix-key"
+                                @keydown.enter.prevent="salvarPixKeyGrupo"
                             />
                         </n-form-item>
-                        <div v-if="grupo.can_manage" class="salvar-centro">
-                            <n-button
-                                type="primary"
-                                :loading="basicSaving"
-                                :disabled="!basicChanged"
-                                @click="handleSaveBasic"
-                            >
-                                Salvar dados básicos
-                            </n-button>
-                        </div>
                         </template>
                         <p v-else class="split-explicacao">
                             A chave Pix e o CNPJ do grupo ficam visíveis para quem gerencia
@@ -658,6 +648,7 @@
                             vendas passadas.
                         </p>
                         <div class="comissao-linha">
+                            <!-- Grava 700 ms depois da última mudança (onComissaoInput). -->
                             <n-input-number
                                 v-model:value="comissaoForm"
                                 :min="0"
@@ -665,21 +656,13 @@
                                 :step="0.5"
                                 :disabled="!podeGerirComissao || comissaoSaving"
                                 style="width: 140px;"
+                                data-test="grupo-comissao"
+                                @update:value="onComissaoInput"
                             >
                                 <template #suffix>%</template>
                             </n-input-number>
                             <n-tag type="info">Grupo: {{ comissaoForm ?? 0 }}%</n-tag>
                             <n-tag type="success">Produtor: {{ (100 - (comissaoForm ?? 0)).toFixed(1).replace(/\.0$/, '') }}%</n-tag>
-                        </div>
-                        <div v-if="podeGerirComissao" class="salvar-centro">
-                            <n-button
-                                type="primary"
-                                :loading="comissaoSaving"
-                                :disabled="comissaoForm === comissaoOriginal || comissaoForm == null"
-                                @click="salvarComissao"
-                            >
-                                Salvar comissão
-                            </n-button>
                         </div>
                     </n-space>
                 </n-card>
@@ -731,14 +714,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import CompradoresBloqueados from '../components/CompradoresBloqueados.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { persistRef } from '../utils/persistState'
 import { useAuthStore } from '../stores/AuthStore'
-import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
+import { grupoContexto, setGrupoContexto, sincronizarContextoDoGrupo } from '../stores/GrupoContexto'
 import { acessoDe, rotuloGrant, rotuloFuncionalidade } from '../stores/GrupoPermissoes'
 import { invalidarPessoas } from '../stores/GrupoPessoas'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
@@ -906,8 +889,67 @@ const DIAS_MES = Array.from({ length: 28 }, (_, i) => ({ label: `Dia ${i + 1}`, 
 const repasseForm = ref<{ ciclo: 'semanal' | 'mensal' | null; dia: number | null }>({ ciclo: null, dia: null })
 const repasseOriginal = ref({ ...repasseForm.value })
 const repasseSaving = ref(false)
-const repasseChanged = computed(() => JSON.stringify(repasseForm.value) !== JSON.stringify(repasseOriginal.value))
 const repasseDefinido = computed(() => repasseOriginal.value.ciclo !== null && repasseOriginal.value.dia !== null)
+
+// ── Campos que gravam na hora (2026-10-10) ──────────────────────────────────
+// Caixas, seletores e a taxa de entrega vão para o PUT /auth/grupos/:id
+// (parcial) sem botão. `chaves` são os campos de basicForm que a resposta
+// confirma: originalBasic acompanha, para o "Salvar dados básicos" não
+// reenviar o que já foi gravado. Em falha, `reverter` devolve o campo.
+// `sequenciaCampo` descarta a resposta de um PUT antigo que chegue depois
+// de um mais novo (duas mudanças em sequência).
+type ChaveBasic = keyof typeof basicForm.value
+let sequenciaCampo = 0
+async function gravarCampoGrupo(patch: Record<string, unknown>, chaves: ChaveBasic[], reverter: () => void, okMsg: string) {
+  const minha = ++sequenciaCampo
+  try {
+    const res = await api.put(`/auth/grupos/${grupoId.value}`, patch)
+    const data = await res.json().catch(() => ({}))
+    if (minha !== sequenciaCampo) return
+    if (!res.ok) { reverter(); message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
+    if (grupo.value && data.grupo) Object.assign(grupo.value, data.grupo)
+    const orig = { ...originalBasic.value } as Record<string, unknown>
+    for (const k of chaves) orig[k] = (basicForm.value as Record<string, unknown>)[k]
+    originalBasic.value = orig as typeof originalBasic.value
+    message.success(okMsg)
+  } catch {
+    if (minha !== sequenciaCampo) return
+    reverter(); message.error('Erro de conexão')
+  }
+}
+// null = o grupo não entrega na cidade; 0 = entrega de graça.
+function onLocalAtivaGrupo(v: boolean) {
+  void gravarCampoGrupo(
+    { entrega_local_valor: v ? (basicForm.value.entrega_local_valor ?? 0) : null },
+    ['entrega_local_ativa', 'entrega_local_valor'],
+    () => { basicForm.value.entrega_local_ativa = !v },
+    v ? 'Entrega na cidade ligada' : 'Entrega na cidade desligada',
+  )
+}
+// A taxa é digitada: espera a pessoa parar (700 ms) antes de gravar.
+let taxaTimerGrupo: ReturnType<typeof setTimeout> | null = null
+let taxaAnteriorGrupo: number | null = null
+function onTaxaEntregaGrupo(v: number | null) {
+  if (taxaTimerGrupo) clearTimeout(taxaTimerGrupo)
+  else taxaAnteriorGrupo = originalBasic.value.entrega_local_valor
+  taxaTimerGrupo = setTimeout(() => {
+    taxaTimerGrupo = null
+    if (!basicForm.value.entrega_local_ativa) return
+    const antes = taxaAnteriorGrupo
+    void gravarCampoGrupo({ entrega_local_valor: v ?? 0 }, ['entrega_local_valor'], () => { basicForm.value.entrega_local_valor = antes }, 'Taxa de entrega salva')
+  }, 700)
+}
+function salvarPixKeyGrupo() {
+  const v = basicForm.value.pix_key.trim()
+  if (v === (originalBasic.value.pix_key ?? '').trim()) return
+  const antes = originalBasic.value.pix_key
+  basicForm.value.pix_key = v
+  void gravarCampoGrupo({ pix_key: v || null }, ['pix_key'], () => { basicForm.value.pix_key = antes }, v ? 'Chave PIX salva' : 'Chave PIX removida')
+}
+function onPixTipoGrupo(v: string | null) {
+  const antes = originalBasic.value.pix_key_type
+  void gravarCampoGrupo({ pix_key_type: v || null }, ['pix_key_type'], () => { basicForm.value.pix_key_type = antes }, 'Tipo de chave PIX salvo')
+}
 
 async function handleSaveRepasse() {
   repasseSaving.value = true
@@ -931,7 +973,6 @@ function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
   perfilFiscalGrupo.value = dto.perfil_fiscal
   if (dto.perfil_fiscal === 'nao_contribuinte') basicForm.value.envio_correios = false
 }
-const basicChanged = computed(() => JSON.stringify(basicForm.value) !== JSON.stringify(originalBasic.value))
 
 // ── "Vendedor" → autorização ────────────────────────────────────────────────
 // O toggle sozinho não libera venda nenhuma: anunciar depende da aprovação da
@@ -985,6 +1026,11 @@ const pixTypeOptions = [
 
 // ── Logo ──
 const logoUrl    = ref<string | null>(null)
+// Nome ou logo mudaram aqui (salvar o nome, trocar/remover a logo, recarregar):
+// a tarja "Atuando como" acompanha quando a lente está neste grupo.
+watch(() => [grupo.value?.nome ?? null, logoUrl.value] as const, ([nome, logo]) => {
+  if (grupo.value) sincronizarContextoDoGrupo(grupo.value.id, { nome, logo_url: logo })
+})
 const logoSaving = ref(false)
 
 // ── Contatos (endereços / redes sociais / WhatsApp) ──
@@ -1048,7 +1094,7 @@ function onFuncionalidadeChange() {
 }
 function explicacaoFuncionalidade(nome: string): string {
   switch (nome) {
-    case 'producao': return 'Produção do grupo: visualizar lê plantas e atividades (plantios, colheitas, fabricações) do grupo; gerenciar cria e edita.'
+    case 'producao': return 'Produção do grupo: visualizar lê plantas e produções do grupo; gerenciar cria e edita.'
     case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
     case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
     case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, e também produção, anúncios, finanças e entregas. Só o criador concede ou remove. Dê a quem coordena o grupo com você, não a quem só cuida da página.'
@@ -1115,6 +1161,16 @@ const comissaoForm = ref<number | null>(0)
 const comissaoOriginal = ref<number | null>(0)
 const comissaoSaving = ref(false)
 
+// A comissão é digitada: espera a pessoa parar (700 ms) antes de gravar.
+let comissaoTimer: ReturnType<typeof setTimeout> | null = null
+function onComissaoInput() {
+  if (comissaoTimer) clearTimeout(comissaoTimer)
+  comissaoTimer = setTimeout(() => {
+    comissaoTimer = null
+    if (comissaoForm.value == null || comissaoForm.value === comissaoOriginal.value) return
+    void salvarComissao()
+  }, 700)
+}
 async function salvarComissao() {
   if (comissaoForm.value == null) return
   comissaoSaving.value = true
@@ -1207,47 +1263,48 @@ async function handleSaveSlug(valor: string) {
   finally  { slugSaving.value = false }
 }
 
-async function handleSaveBasic() {
-  basicSaving.value = true
+// Cidades de entrega do grupo gravam NA HORA (2026-10-10), igual ao perfil
+// da pessoa: marcar ou tirar uma tag já faz o PUT, parcial, com a lista e a
+// taxa de entrega na cidade (sem a taxa, "Entrega na cidade" marcada mas
+// nunca salva voltava desmarcada no refresh e escondia as cidades gravadas).
+// O resto do formulário continua no Salvar. `originalBasic` acompanha, para
+// o Salvar não reenviar o que já foi gravado. Em falha, a lista volta.
+let sequenciaCidadesGrupo = 0
+async function onCidadesEntregaGrupo(cidades: EntregaCidade[]) {
+  const anterior = basicForm.value.entrega_cidades
+  basicForm.value.entrega_cidades = cidades
+  const minha = ++sequenciaCidadesGrupo
   try {
-    const body: Record<string, unknown> = {}
-    if (basicForm.value.cnpj         !== originalBasic.value.cnpj)         body.cnpj         = basicForm.value.cnpj.trim()         || null
-    if (basicForm.value.pix_key      !== originalBasic.value.pix_key)      body.pix_key      = basicForm.value.pix_key.trim()      || null
-    if (basicForm.value.pix_key_type !== originalBasic.value.pix_key_type) body.pix_key_type = basicForm.value.pix_key_type        || null
-    if (basicForm.value.is_vendedor  !== originalBasic.value.is_vendedor)  body.is_vendedor  = basicForm.value.is_vendedor
-    if (basicForm.value.perfil_publico !== originalBasic.value.perfil_publico) body.perfil_publico = basicForm.value.perfil_publico
-    // Entrega: desmarcar "entrega local" grava null (não oferece).
-    if (basicForm.value.entrega_local_ativa !== originalBasic.value.entrega_local_ativa
-        || basicForm.value.entrega_local_valor !== originalBasic.value.entrega_local_valor) {
-      body.entrega_local_valor = basicForm.value.entrega_local_ativa ? (basicForm.value.entrega_local_valor ?? 0) : null
-    }
-    if (basicForm.value.envio_correios !== originalBasic.value.envio_correios) body.envio_correios = basicForm.value.envio_correios
-    if (basicForm.value.retirada_local !== originalBasic.value.retirada_local) body.retirada_local = basicForm.value.retirada_local
-    if (JSON.stringify(basicForm.value.entrega_cidades) !== JSON.stringify(originalBasic.value.entrega_cidades)) {
-      body.entrega_cidades = basicForm.value.entrega_cidades
-    }
-
-    const res = await api.put(`/auth/grupos/${grupoId.value}`, body)
+    const res = await api.put(`/auth/grupos/${grupoId.value}`, {
+      entrega_cidades: cidades,
+      entrega_local_valor: basicForm.value.entrega_local_ativa ? (basicForm.value.entrega_local_valor ?? 0) : null,
+    })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao salvar'); return }
-    if (grupo.value) Object.assign(grupo.value, data.grupo)
-    basicForm.value = {
-      cnpj:         data.grupo.cnpj ?? '',
-      pix_key:      data.grupo.pix_key ?? '',
-      pix_key_type: data.grupo.pix_key_type ?? null,
-      is_vendedor:  Boolean(data.grupo.is_vendedor),
-      perfil_publico: data.grupo.perfil_publico !== false,
-      entrega_local_ativa: data.grupo.entrega_local_valor != null,
-      entrega_local_valor: data.grupo.entrega_local_valor != null ? Number(data.grupo.entrega_local_valor) : 0,
-      envio_correios: Boolean(data.grupo.envio_correios),
-      retirada_local: Boolean(data.grupo.retirada_local),
-      entrega_cidades: Array.isArray(data.grupo.entrega_cidades) ? data.grupo.entrega_cidades : [],
+    if (minha !== sequenciaCidadesGrupo) return
+    if (!res.ok) {
+      basicForm.value.entrega_cidades = anterior
+      message.error(data?.error ?? data?.details?.[0] ?? 'Falha ao salvar as cidades de entrega')
+      return
     }
-    originalBasic.value = { ...basicForm.value }
-    message.success('Dados atualizados')
-  } catch { message.error('Erro de conexão') }
-  finally  { basicSaving.value = false }
+    if (grupo.value && data.grupo) Object.assign(grupo.value, data.grupo)
+    const g = data.grupo ?? {}
+    basicForm.value.entrega_cidades = Array.isArray(g.entrega_cidades) ? g.entrega_cidades : cidades
+    basicForm.value.entrega_local_ativa = g.entrega_local_valor != null
+    basicForm.value.entrega_local_valor = g.entrega_local_valor != null ? Number(g.entrega_local_valor) : 0
+    originalBasic.value = {
+      ...originalBasic.value,
+      entrega_cidades: basicForm.value.entrega_cidades,
+      entrega_local_ativa: basicForm.value.entrega_local_ativa,
+      entrega_local_valor: basicForm.value.entrega_local_valor,
+    }
+    message.success(cidades.length ? 'Cidades de entrega salvas' : 'Entrega só no município do grupo')
+  } catch {
+    if (minha !== sequenciaCidadesGrupo) return
+    basicForm.value.entrega_cidades = anterior
+    message.error('Erro de conexão ao salvar as cidades')
+  }
 }
+
 
 // ── Logo ──
 // Picking the file IS the save action (same one-click flow AtualizarPerfil's

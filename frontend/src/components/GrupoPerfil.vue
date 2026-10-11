@@ -5,6 +5,7 @@
 // full-width cards the logged-out "Usuários" directory uses (avatar, name,
 // @slug, bio — tapping opens the member's /u/:slug profile).
 import { ref, computed, onMounted, watch } from 'vue'
+import { sincronizarContextoDoGrupo } from '../stores/GrupoContexto'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
@@ -66,6 +67,12 @@ function initialsMembro(m: MembroPerfil): string {
 function verMembro(m: MembroPerfil) {
   if (m.username_slug) router.push({ name: 'user-profile', params: { slug: m.username_slug } })
 }
+
+// Nome ou logo mudaram aqui: a tarja "Atuando como" acompanha quando a lente
+// está neste grupo.
+watch(() => [grupo.value?.nome ?? null, logoUrl.value] as const, ([nome, logo]) => {
+  if (grupo.value) sincronizarContextoDoGrupo(grupo.value.id, { nome, logo_url: logo })
+})
 
 async function load() {
   loading.value = true

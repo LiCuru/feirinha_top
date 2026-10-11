@@ -6,7 +6,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
 
 /**
  * Generic authorization for the owner-visibility resources (atividade —
- * plantio/colheita/fabricação —, planta_ou_semente, produto artesanal). They share the same
+ * produção —, planta_ou_semente, produto artesanal). They share the same
  * authorization shape — a `created_by` owner, a `visibility` tier
  * (private / public) and an active-denúncia flag — so the policy
  * lives here once instead of being copy-pasted into four near-identical

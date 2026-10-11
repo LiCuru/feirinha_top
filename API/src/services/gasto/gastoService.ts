@@ -13,7 +13,7 @@ import { rotuloAtividade, isAtividadeTipo } from '../atividade/atividadeRotulo';
  * money movement; two shapes coexist, told apart by attribution columns:
  *
  *   PRODUCTION EXPENSE (the former `gasto` table): tipo='gasto', pinned to an
- *   atividade (plantio/colheita/fabricação) or a planta_ou_semente, and NONE
+ *   atividade (produção) or a planta_ou_semente, and NONE
  *   of especie_id / produto_artesanal_id / atividade_avulsa_id set. The
  *   /auth/atividades/:id/gastos + /auth/plantas/:id/gastos endpoints (and
  *   their response shape, `data_gasto` included) are unchanged — only the

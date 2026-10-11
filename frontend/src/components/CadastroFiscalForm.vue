@@ -20,17 +20,32 @@
     </n-radio-group>
 
     <div v-if="opcao === 'mei' || opcao === 'cnpj'" class="campos">
+      <!-- Máscara só ao SAIR do campo (2026-10-10). Reescrever o valor a cada
+           tecla (campo controlado + máscara) embaralhava dígitos com o teclado
+           do Android — o IME recompunha o texto por cima do valor trocado e
+           sobrava um CNPJ "inválido" que a pessoa não tinha digitado. Enquanto
+           digita, entra só dígito e separador, até 14 dígitos. -->
       <n-form-item label="CNPJ" :show-feedback="false">
         <n-input
-          :value="cnpj"
+          v-model:value="cnpj"
           placeholder="00.000.000/0000-00"
           inputmode="numeric"
+          :allow-input="permiteCnpj"
           :disabled="somenteLeitura || saving"
-          @update:value="(v: string) => cnpj = mascararCnpjInput(v)"
+          data-test="fiscal-cnpj"
+          @blur="cnpj = mascararCnpjInput(cnpj)"
         />
       </n-form-item>
+      <!-- A razão social grava só no Enter (2026-10-10): é texto livre, e
+           gravar a cada pausa mandava nomes pela metade. -->
       <n-form-item :label="opcao === 'mei' ? 'Nome do MEI (razão social)' : 'Razão social'" :show-feedback="false">
-        <n-input v-model:value="razaoSocial" :maxlength="120" :disabled="somenteLeitura || saving" />
+        <n-input
+          v-model:value="razaoSocial"
+          :maxlength="120"
+          :disabled="somenteLeitura || saving"
+          data-test="fiscal-razao"
+          @keydown.enter.prevent="agendarSalvar(0)"
+        />
       </n-form-item>
     </div>
 
@@ -40,11 +55,13 @@
       </n-form-item>
       <n-form-item label="Inscrição Estadual" :show-feedback="false">
         <n-input
-          :value="ie"
+          v-model:value="ie"
           placeholder="só números"
           inputmode="numeric"
+          :allow-input="permiteIe"
           :disabled="somenteLeitura || saving"
-          @update:value="(v: string) => ie = somenteDigitos(v).slice(0, 14)"
+          data-test="fiscal-ie"
+          @blur="ie = somenteDigitos(ie).slice(0, 14)"
         />
       </n-form-item>
     </div>
@@ -62,11 +79,12 @@
       <router-link :to="{ name: 'ajuda-nota-fiscal' }" class="ajuda-link">O que é isso?</router-link>
     </p>
 
+    <!-- Sem botão (2026-10-10): grava sozinho assim que o cadastro fica
+         válido — a opção e a UF na hora, os números digitados logo depois
+         de a pessoa parar de digitar. Ver `agendarSalvar`. -->
     <div v-if="!somenteLeitura" class="acoes">
-      <n-button type="primary" size="small" :loading="saving" :disabled="!opcao || !!erroLocal" @click="salvar">
-        {{ respondido ? 'Atualizar cadastro fiscal' : 'Salvar cadastro fiscal' }}
-      </n-button>
-      <span v-if="respondido && respondidoEm" class="respondido">Respondido em {{ respondidoEm }}</span>
+      <span v-if="saving" class="respondido" data-test="fiscal-salvando">Salvando…</span>
+      <span v-else-if="respondido && respondidoEm" class="respondido">Respondido em {{ respondidoEm }}</span>
     </div>
     </template>
   </div>
@@ -121,19 +139,46 @@ const respondido = ref(false)
 const respondidoEm = ref<string | null>(null)
 
 const ufOptions = UFS.map((u) => ({ label: u, value: u }))
+/** Enquanto digita: dígitos e separadores do CNPJ, no máximo 14 dígitos. */
+function permiteCnpj(v: string): boolean {
+  return /^[\d./-]*$/.test(v) && somenteDigitos(v).length <= 14
+}
+/** Inscrição Estadual: só dígitos, no máximo 14. */
+function permiteIe(v: string): boolean {
+  return /^\d*$/.test(v) && v.length <= 14
+}
+
+/** O corpo do PUT que corresponde a um cadastro já gravado (para não regravar igual). */
+function payloadDeDto(dto: CadastroFiscalDto) {
+  const cnpjDigitos = dto.cnpj ? somenteDigitos(dto.cnpj) : ''
+  const ieDigitos = dto.inscricao_estadual ? somenteDigitos(dto.inscricao_estadual) : ''
+  return {
+    cnpj: cnpjDigitos || null,
+    razao_social: dto.razao_social?.trim() || null,
+    mei: cnpjDigitos ? !!dto.mei : null,
+    inscricao_estadual: ieDigitos || null,
+    inscricao_estadual_uf: ieDigitos ? (dto.inscricao_estadual_uf ?? null) : null,
+  }
+}
+/** JSON do último cadastro gravado; null = nunca respondeu (marcar "Nenhum" já é resposta). */
+let ultimoSalvo: string | null = null
 
 function aplicar(dto: CadastroFiscalDto | null) {
   if (!dto) return
   carregando.value = false
   respondido.value = dto.respondido
   respondidoEm.value = dto.perfil_fiscal_em ? new Date(dto.perfil_fiscal_em).toLocaleDateString('pt-BR') : null
-  cnpj.value = dto.cnpj ? mascararCnpjInput(dto.cnpj) : ''
-  razaoSocial.value = dto.razao_social ?? ''
-  ie.value = dto.inscricao_estadual ? somenteDigitos(dto.inscricao_estadual) : ''
-  uf.value = dto.inscricao_estadual_uf ?? 'PR'
+  // Só sobrescreve o que o servidor TEM: trocar para "Nenhum" (que zera os
+  // documentos no servidor) não apaga o CNPJ/IE digitados — um toque errado
+  // no rádio se desfaz marcando a opção de volta.
+  if (dto.cnpj) cnpj.value = mascararCnpjInput(dto.cnpj)
+  if (dto.razao_social) razaoSocial.value = dto.razao_social
+  if (dto.inscricao_estadual) ie.value = somenteDigitos(dto.inscricao_estadual)
+  if (dto.inscricao_estadual_uf) uf.value = dto.inscricao_estadual_uf
   if (dto.cnpj) opcao.value = dto.mei ? 'mei' : 'cnpj'
   else if (dto.inscricao_estadual) opcao.value = 'ie'
   else opcao.value = dto.respondido ? 'nenhum' : null
+  ultimoSalvo = dto.respondido ? JSON.stringify(payloadDeDto(dto)) : null
 }
 
 watch(() => props.inicial, (v) => aplicar(v), { immediate: true })
@@ -182,26 +227,55 @@ const erroLocal = computed<string | null>(() => {
   return null
 })
 
+function payloadAtual() {
+  const d = docs.value
+  return {
+    cnpj: d.cnpj || null,
+    razao_social: d.razaoSocial || null,
+    mei: d.cnpj ? d.mei : null,
+    inscricao_estadual: d.inscricaoEstadual || null,
+    inscricao_estadual_uf: d.uf || null,
+  }
+}
+
+// Grava sozinho, sem botão (2026-10-10): só quando o cadastro está válido
+// (erroLocal nulo) e diferente do último gravado. Opção e UF disparam na
+// hora; CNPJ e IE esperam 700 ms depois da última tecla; a razão social só
+// grava no Enter (texto livre: a cada pausa mandava o nome pela metade).
+// `sequencia` descarta a resposta de um PUT antigo que chegue depois de um
+// mais novo. Em falha, o erro fica inline e os campos ficam como estão —
+// a próxima mudança tenta de novo.
+let sequencia = 0
+let salvarTimer: ReturnType<typeof setTimeout> | null = null
+function agendarSalvar(atrasoMs: number) {
+  if (carregando.value || props.somenteLeitura) return
+  if (salvarTimer) clearTimeout(salvarTimer)
+  salvarTimer = setTimeout(() => { salvarTimer = null; void salvar() }, atrasoMs)
+}
+watch([opcao, uf], () => agendarSalvar(0))
+watch([cnpj, ie], () => agendarSalvar(700))
+
 async function salvar() {
-  if (erroLocal.value) return
+  if (!opcao.value || erroLocal.value) return
+  const payload = payloadAtual()
+  const chave = JSON.stringify(payload)
+  if (chave === ultimoSalvo) return
+  const minha = ++sequencia
   saving.value = true
   erroServidor.value = null
   try {
-    const d = docs.value
-    const r = await api.put(props.endpoint, {
-      cnpj: d.cnpj || null,
-      razao_social: d.razaoSocial || null,
-      mei: d.cnpj ? d.mei : null,
-      inscricao_estadual: d.inscricaoEstadual || null,
-      inscricao_estadual_uf: d.uf || null,
-    })
+    const r = await api.put(props.endpoint, payload)
     const body = await r.json().catch(() => ({}))
+    if (minha !== sequencia) return
     if (!r.ok) { erroServidor.value = body?.error ?? 'Falha ao salvar o cadastro fiscal'; return }
     aplicar(body)
     message.success('Cadastro fiscal salvo')
     emit('salvo', body)
-  } catch { erroServidor.value = 'Erro de conexão' }
-  finally { saving.value = false }
+  } catch {
+    if (minha === sequencia) erroServidor.value = 'Erro de conexão'
+  } finally {
+    if (minha === sequencia) saving.value = false
+  }
 }
 
 defineExpose({ perfilDerivado, erroLocal, respondido })

@@ -114,8 +114,6 @@ const reportUser = async (req, res) => {
         const r = await denunciaService_1.DenunciaService.file(userId, 'usuario', req.params.targetUserId, {
             motivo: b.motivo,
             detalhe: typeof b.detalhe === 'string' ? b.detalhe : null,
-            mensagemId: typeof b.mensagem_id === 'string' ? b.mensagem_id : null,
-            conversaId: typeof b.conversa_id === 'string' ? b.conversa_id : null,
             // D56: denúncia saída de um pedido (vendedor ↔ comprador).
             compraId: typeof b.compra_id === 'string' ? b.compra_id : null,
         });

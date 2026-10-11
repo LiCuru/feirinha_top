@@ -6,7 +6,7 @@ const errorHandler_1 = require("../../middleware/errorHandler");
 const resourceAuthService_1 = require("../auth/resourceAuthService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 /**
- * Imagens de uma atividade (plantio / colheita / fabricação). Soft-delete via
+ * Imagens de uma atividade (produção). Soft-delete via
  * deleted/deleted_by/deleted_at; uma principal por vez. Espelha PlantaImagemService.
  */
 class AtividadeImagemService {

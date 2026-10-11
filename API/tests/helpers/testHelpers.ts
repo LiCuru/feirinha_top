@@ -59,6 +59,8 @@ export async function createUserWithPassword(data: {
   email_validado?: boolean;
   two_factor_enabled?: boolean;
   two_factor_required?: boolean;
+  /** false = sem WhatsApp (para testar a exigência do checkout). Padrão: com. */
+  whatsapp?: boolean;
 }) {
   // Step 1: Create user
   const user = await prisma.usuario.create({
@@ -68,6 +70,13 @@ export async function createUserWithPassword(data: {
       email_validado: data.email_validado ?? false,
     }
   });
+  // Comprar exige WhatsApp (2026-10-11): o usuário de teste já nasce com um,
+  // como o checkout real garante, para os testes de compra não tropeçarem.
+  if (data.whatsapp !== false) {
+    await prisma.usuarioWhatsapp.create({
+      data: { usuario_id: user.id, whatsapp_number: '5543999990000', publico: false, added_by: user.id },
+    });
+  }
 
   // Step 2: Write history rows for two_factor_enabled / two_factor_required if provided
   if (data.two_factor_enabled !== undefined && data.two_factor_enabled !== false) {

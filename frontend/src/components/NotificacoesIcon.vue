@@ -12,7 +12,7 @@
       <!--
         The trigger is a button wrapping the badge, not the bare 20px `n-icon`:
         `.topmenu-icon-hit` (style.css) grows it to a ~36px touch target without
-        changing the icon row's layout — same treatment the cart and chat icons
+        changing the icon row's layout — same treatment the cart icon
         get. No `@click` here on purpose: n-popover appends its own toggle
         handler to the first vnode of this slot, which is now the button, so the
         whole padded area opens the list.
@@ -48,7 +48,7 @@
           <n-button size="tiny" text @click="notif.markAllRead()" :disabled="notif.unread === 0">Ler todas</n-button>
           <!--
             Refresh icon replaces the "Atualizar" text label. Same circular-
-            arrow glyph used in ChatIcon.vue's modal header, so both refresh
+            arrow glyph used elsewhere in the app, so refresh
             affordances stay visually identical. `title` preserves the hover
             tooltip + screen-reader name now that the visible text is gone.
           -->

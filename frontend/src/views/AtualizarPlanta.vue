@@ -194,9 +194,9 @@
                 </n-card>
             </div>
 
-            <!-- ── Plantios ────────────────────────────────────────────────── -->
+            <!-- ── Produções ────────────────────────────────────────────────── -->
             <div class="container">
-                <h2 class="subtitulo">Plantios</h2>
+                <h2 class="subtitulo">Produções</h2>
             </div>
             <div class="container">
                 <n-card size="small" style="max-width: 600px;">
@@ -204,7 +204,7 @@
                     <template v-else>
                         <n-empty
                             v-if="plantios.length === 0"
-                            description="Nenhum plantio cadastrado"
+                            description="Nenhuma produção cadastrada"
                             style="margin-bottom: 12px;"
                         />
                         <n-space v-else vertical size="small" style="margin-bottom: 12px;">
@@ -256,20 +256,20 @@
                             </n-card>
                         </n-space>
 
-                        <n-divider style="margin: 12px 0;">Cadastrar plantio</n-divider>
+                        <n-divider style="margin: 12px 0;">Cadastrar produção</n-divider>
                         <n-button type="primary" block @click="openPlantioModal">
-                            + Cadastrar plantio
+                            + Cadastrar produção
                         </n-button>
                     </template>
                 </n-card>
             </div>
 
-            <!-- Plantio create modal -->
+            <!-- Produção create modal -->
             <n-modal v-model:show="showPlantioModal" :mask-closable="!plantioCreating">
-                <n-card style="width: 480px" title="Cadastrar plantio" :bordered="false" size="huge" role="dialog" aria-modal="true">
+                <n-card style="width: 480px" title="Cadastrar produção" :bordered="false" size="huge" role="dialog" aria-modal="true">
                     <n-space vertical size="medium">
                         <n-text depth="3" style="font-size: 0.85rem;">
-                            Data do plantio (opcional)
+                            Data da produção (opcional)
                         </n-text>
                         <n-date-picker
                             v-model:value="plantioForm.data"
@@ -282,7 +282,7 @@
                         <n-input
                             v-model:value="plantioForm.descricao"
                             type="textarea"
-                            placeholder="Descrição do plantio (opcional)"
+                            placeholder="Descrição da produção (opcional)"
                             :disabled="plantioCreating"
                             :autosize="{ minRows: 3, maxRows: 6 }"
                             maxlength="5000"
@@ -290,7 +290,7 @@
                         />
 
                         <!-- Photos -->
-                        <n-divider style="margin: 4px 0;">Fotos do plantio (opcional)</n-divider>
+                        <n-divider style="margin: 4px 0;">Fotos da produção (opcional)</n-divider>
                         <input
                             ref="plantioFileInputRef"
                             type="file"
@@ -321,7 +321,7 @@
                         </n-button>
 
                         <n-alert type="info" :show-icon="false" style="font-size: 0.8rem;">
-                            Plantios começam <strong>privados</strong>. Você pode torná-los públicos depois.
+                            Produções começam <strong>privadas</strong>. Você pode torná-las públicas depois.
                         </n-alert>
 
                         <n-space justify="end">
@@ -689,13 +689,13 @@ function goBack() {
   router.push({ name: 'plantas' })
 }
 
-// ── Plantios (Stage 2) ──────────────────────────────────────────────────────
-// Plantios are `atividade` rows of tipo 'plantio' hanging off this planta
-// (GET /auth/plantas/:id/atividades?tipo=plantio). The other tipos (colheita,
-// fabricação) are managed from Minha produção.
+// ── Produções (Stage 2) ─────────────────────────────────────────────────────
+// Produções are `atividade` rows (tipo único 'producao', D60) hanging off
+// this planta (GET /auth/plantas/:id/atividades). The same records appear
+// in Minha produção.
 interface PlantioListItem {
   id: string
-  tipo?: 'plantio'
+  tipo?: 'producao'
   data: string | null
   descricao: string | null
   public: boolean
@@ -719,7 +719,7 @@ const plantioFilePreviews    = ref<string[]>([])
 async function loadPlantios() {
   plantiosLoading.value = true
   try {
-    const res = await api.get(`/auth/plantas/${plantaId.value}/atividades?tipo=plantio`)
+    const res = await api.get(`/auth/plantas/${plantaId.value}/atividades`)
     if (res.ok) plantios.value = await res.json()
   } catch {
     /* silent */
@@ -819,7 +819,7 @@ async function handleCreatePlantio() {
       return
     }
 
-    const body: Record<string, unknown> = { tipo: 'plantio', planta_ou_semente_id: plantaId.value }
+    const body: Record<string, unknown> = { tipo: 'producao', planta_ou_semente_id: plantaId.value }
     if (plantioForm.value.data) {
       // n-date-picker yields an epoch at local midnight — build YYYY-MM-DD from
       // LOCAL components; toISOString() (UTC) can shift the calendar day.
@@ -835,7 +835,7 @@ async function handleCreatePlantio() {
       message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar plantio')
       return
     }
-    message.success('Plantio cadastrado!')
+    message.success('Produção cadastrada!')
     cancelPlantioCreate()
     await loadPlantios()
   } catch {
@@ -850,7 +850,7 @@ async function togglePlantioPublic(p: PlantioListItem) {
   const confirmAction = () =>
     new Promise<boolean>((resolve) => {
       dialog.warning({
-        title: next ? 'Tornar plantio público?' : 'Tornar plantio privado?',
+        title: next ? 'Tornar produção pública?' : 'Tornar produção privada?',
         content: next
           ? 'Outros usuários poderão ver este plantio. Você pode reverter a qualquer momento.'
           : 'Outros usuários não poderão mais ver este plantio.',
@@ -872,7 +872,7 @@ async function togglePlantioPublic(p: PlantioListItem) {
       return
     }
     p.public = !!data.public
-    message.success(next ? 'Plantio agora é público' : 'Plantio agora é privado')
+    message.success(next ? 'Produção agora é pública' : 'Produção agora é privada')
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -902,7 +902,7 @@ async function confirmDeletePlantio(plantioId: string) {
       message.error('Erro ao excluir plantio')
       return
     }
-    message.success('Plantio excluído')
+    message.success('Produção excluída')
     await loadPlantios()
   } catch {
     message.error('Erro de conexão')

@@ -1,5 +1,5 @@
 /**
- * Relative-time formatter used by the chat thread and notification list.
+ * Relative-time formatter used by the notification list.
  * Same shape as Twitter/WhatsApp-style timestamps:
  *
  *   < 1 minute    → "agora"

@@ -37,7 +37,7 @@ const DENUNCIADO = { id: 'u-den', username_slug: 'fulano', nome: 'Fulano Denunci
 const DENUNCIANTE = { id: 'u-rep', username_slug: 'beltrana', nome: 'Beltrana', avatar_url: null }
 
 const DENUNCIA_USUARIO = {
-    id: 'den-u-1', produto_id: '', usuario_id: DENUNCIADO.id, conversa_id: 'c1',
+    id: 'den-u-1', produto_id: '', usuario_id: DENUNCIADO.id,
     usuario: DENUNCIADO, usuario_suspenso: false, denunciante: DENUNCIANTE,
     motivo: 'assedio', detalhe: 'mensagens insistentes', created_at: '2026-08-20T10:00:00.000Z',
     status: 'pendente', reviewer: null, reviewed_at: null, action_taken: null, review_nota: null,

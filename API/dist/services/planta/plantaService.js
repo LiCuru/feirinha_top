@@ -524,7 +524,7 @@ PlantaService.summarySelect = {
             creator: { select: userProfileSelect_1.userProfileSelect },
         },
     },
-    // Inline atividades (plantio/colheita/fabricação) for the list view.
+    // Inline atividades (produção) for the list view.
     // Capped at 10 to bound payload size; newest first by data. Soft-deleted
     // ones are hidden — the recovery view uses /auth/plantas/:id/atividades/deleted.
     atividades: {

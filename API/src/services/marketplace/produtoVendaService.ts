@@ -66,7 +66,7 @@ interface CreateProdutoInput {
     /** D42: pessoa do grupo de quem é o anúncio. `undefined` → herda da produção vinculada; null → do grupo. */
     responsavel_pessoa_id?: string | null;
     /**
-     * Optional provenance link: an atividade (plantio/colheita/fabricação) the
+     * Optional provenance link: an atividade (produção) the
      * seller manages; linking promotes the record to public so buyers
      * can open it.
      */
@@ -188,7 +188,7 @@ const listingSelect = {
     denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_at: true,
     // Provenance links (N:N) — id + tipo + date + species name so the card can
-    // render readable "Ver plantio/colheita/fabricação" slides without a second query.
+    // render readable "Ver produção" slides without a second query.
     atividades: {
         orderBy: { vinculado_em: 'asc' as const },
         select: {

@@ -84,7 +84,7 @@ onMounted(async () => {
       itp_support: true,
     })
     gis.renderButton(alvo.value, {
-      type: 'standard', theme: 'outline', size: 'large', shape: 'pill',
+      type: 'standard', theme: 'filled_black', size: 'large', shape: 'pill',
       text: props.texto, logo_alignment: 'left', width: 300, locale: 'pt-BR',
     })
   } catch {
@@ -94,7 +94,16 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.google-login { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.google-login-alvo { min-height: 44px; display: flex; justify-content: center; }
-.google-login-erro { font-size: 0.8rem; }
+/* Ocupa a largura do form-item e centraliza o botão; nenhum fundo próprio —
+   o que se vê é só o botão do Google (tema filled_black). O wrapper que o GIS
+   injeta em volta do iframe também fica transparente. */
+.google-login { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; background: transparent; }
+.google-login-alvo { width: 100%; min-height: 44px; display: flex; justify-content: center; background: transparent; }
+.google-login-alvo :deep(div) { background: transparent !important; }
+/* A página declara color-scheme: dark (index.html); o iframe do Google é um
+   documento claro. Esquemas diferentes fazem o navegador renderizar o iframe
+   OPACO, com fundo branco em volta da pílula. Igualar o esquema no elemento
+   do iframe devolve a transparência. */
+.google-login-alvo :deep(iframe) { color-scheme: light; background: transparent !important; }
+.google-login-erro { font-size: 0.8rem; text-align: center; }
 </style>

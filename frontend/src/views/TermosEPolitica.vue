@@ -45,10 +45,17 @@
         <!-- Um clique, os dois documentos (clickwrap). O que o servidor grava
              por aceite está nos próprios documentos (Política 3.3, Termos 16.2),
              não nesta tela: detalhe de prova não se anuncia a quem vai fraudar. -->
-        <n-space v-if="algumPendente" vertical align="center" style="margin-top: 1rem;">
+        <!-- O rótulo é longo ("Li e aceito os dois: …") e o n-button não quebra
+             linha: no celular ele vazava para fora do cartão. `block` + a classe
+             `aceite-botao` (largura do cartão, altura livre, texto em várias
+             linhas) resolvem; n-space trocado por um div, porque o n-space
+             encolhe o filho à largura do conteúdo. -->
+        <div v-if="algumPendente" class="aceite-bloco">
           <n-button
             type="primary"
             size="large"
+            block
+            class="aceite-botao"
             :loading="signing"
             data-test="aceitar-documentos"
             @click="handleAceitar"
@@ -56,7 +63,7 @@
             {{ rotuloAceite }}
           </n-button>
           <span class="aceite-nota" data-test="aceite-nota">{{ notaAceite }}</span>
-        </n-space>
+        </div>
 
         <n-divider />
         <!-- Meus aceites (C2): a pessoa vê a própria trilha de consentimento — prova LGPD do lado dela. -->
@@ -168,6 +175,19 @@ const notaAceite = computed(() => {
   return 'Só a Política de Privacidade está pendente; o seu aceite dos Termos de Uso continua válido.'
 })
 
+// Sai da tela assim que o aceite é confirmado (2026-10-10): direto no clique,
+// sem esperar o observador do consentStatus (que só dispara numa MUDANÇA de
+// pendente → ok) nem os 600 ms que havia. `saindo` evita duas navegações
+// quando o observador também dispara.
+let saindo = false
+function sairDepoisDoAceite() {
+  if (saindo) return
+  saindo = true
+  message.success('Aceites confirmados!')
+  const destino = redirectSeguro(route.query.redirect)
+  void router.push(destino ?? { name: 'perfil' })
+}
+
 async function handleAceitar() {
   if (!algumPendente.value) return
   signing.value = true
@@ -176,8 +196,15 @@ async function handleAceitar() {
       termosId: termosPendente.value ? termos.value!.id : undefined,
       politicaId: politicaPendente.value ? politica.value!.id : undefined,
     })
-    if (!r.ok) message.error(r.error ?? 'Erro ao aceitar os documentos')
-    else await loadMeusDocs()
+    if (!r.ok) { message.error(r.error ?? 'Erro ao aceitar os documentos'); return }
+    if (!authStore.consentStatus?.consentRequired) { sairDepoisDoAceite(); return }
+    // O servidor ainda devolveu "pendente" (cache do consentimento): confere
+    // de novo antes de deixar a pessoa presa aqui.
+    await new Promise((r) => setTimeout(r, 500))
+    await authStore.refreshConsentStatus()
+    if (!authStore.consentStatus?.consentRequired) { sairDepoisDoAceite(); return }
+    await loadMeusDocs()
+    message.warning('Aceite registrado, mas o servidor ainda mostra pendência. Recarregue a página.')
   } finally {
     signing.value = false
   }
@@ -193,12 +220,9 @@ async function handleLogout() {
 // exemplo a vitrine com o anúncio que ela tocou) ou, sem destino, ao perfil.
 watch(
   () => authStore.consentStatus?.consentRequired,
-  (required) => {
-    if (required === false) {
-      message.success('Aceites confirmados!')
-      const destino = redirectSeguro(route.query.redirect)
-      setTimeout(() => router.push(destino ?? { name: 'perfil' }), 600)
-    }
+  (required, antes) => {
+    // Só a transição pendente → ok (não o carregamento inicial já em ok).
+    if (required === false && antes === true) sairDepoisDoAceite()
   },
 )
 
@@ -212,5 +236,9 @@ onMounted(loadAll)
 .doc-text { white-space: pre-wrap; font-size: 0.875rem; line-height: 1.6; font-family: inherit; margin: 0; padding: 0.5rem; }
 .aceite-linha { font-size: 0.85rem; padding: 3px 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .aceite-hash { opacity: 0.6; font-family: monospace; font-size: 0.75rem; }
+.aceite-bloco { margin-top: 1rem; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+/* Botão com texto em várias linhas: o naive fixa altura e nowrap. */
+.aceite-botao { height: auto; min-height: 44px; padding: 10px 16px; white-space: normal; }
+.aceite-botao :deep(.n-button__content) { white-space: normal; text-align: center; line-height: 1.35; }
 .aceite-nota { font-size: 0.8rem; opacity: 0.7; text-align: center; max-width: 480px; }
 </style>

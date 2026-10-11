@@ -1,5 +1,5 @@
 <!--
-  "Add a YouTube video" control for an atividade (plantio / colheita / fabricação).
+  "Add a YouTube video" control for an atividade (produção).
 
   Clicking reveals an input to paste a link. On submit it creates a video-backed
   `imagem` row (POST /imagens/video) and attaches it to the post via `attachUrl`

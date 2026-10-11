@@ -47,7 +47,7 @@
         </n-tab-pane>
         <n-tab-pane name="compras">
           <template #tab>
-            <n-icon :size="20" title="Compras feitas" style="vertical-align: middle;">
+            <n-icon :size="20" title="Minhas Compras" style="vertical-align: middle;">
               <!-- Stacked-cash glyph — same one Mercado's "Compras"/"Minhas
                    vendas" sub-tabs use. -->
               <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
@@ -346,7 +346,7 @@ function goToVendedor(v: { username_slug?: string | null } | null) {
 // Plantio / colheita / fabricação do anúncio: a mesma rota pública das outras
 // vitrines (/atividades/:id) — sem este handler o toque na lâmina não ia a lugar
 // nenhum na vitrine deslogada do grupo.
-function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
+function onVerProvenancia(payload: { kind: 'producao'; id: string }) {
   router.push({ name: 'atividade-detail', params: { atividadeId: payload.id } })
 }
 
@@ -358,6 +358,16 @@ async function carregar() {
     grupo.value = r.ok ? await r.json() : null
   } catch {
     grupo.value = null
+  }
+
+  // @ antigo (o grupo trocou de nome depois de o link ser espalhado — bio do
+  // Instagram, WhatsApp): a API resolve pelo histórico e devolve o @ atual.
+  // Troca o endereço da barra pelo atual, mantendo a query (utm, produto);
+  // o `watch(slug)` recarrega tudo com o @ certo, e o `loading` segue até lá.
+  const atual = grupo.value?.username_slug
+  if (atual && atual !== slug.value) {
+    router.replace({ name: 'grupo-publico', params: { slug: atual }, query: route.query })
+    return
   }
 
   try {

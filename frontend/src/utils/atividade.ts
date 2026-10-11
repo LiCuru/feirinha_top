@@ -1,9 +1,13 @@
-// Vocabulário e tipos da entidade única `atividade` (plantio / colheita /
-// fabricação). Compartilhado pela lista em MinhasPlantas.vue e pelo detalhe
-// (AtividadeDetailView.vue) para que rótulo, ícone e formatação de data sejam
-// os mesmos em todo lugar.
+// Vocabulário e tipos da entidade única `atividade`. Compartilhado pela lista
+// em MinhasPlantas.vue e pelo detalhe (AtividadeDetailView.vue) para que
+// rótulo, ícone e formatação de data sejam os mesmos em todo lugar.
+//
+// Tipo ÚNICO desde 2026-10-11 (D60): "Produção". Os três tipos antigos
+// (produção) faziam a pessoa escolher uma categoria
+// antes de anotar o que fez — e ela se atrapalhava. O servidor migrou tudo
+// para 'producao'; `subtipo` segue como rótulo livre opcional.
 
-export type AtividadeTipo = 'plantio' | 'colheita' | 'fabricacao'
+export type AtividadeTipo = 'producao'
 export type Visibility = 'private' | 'public'
 
 export interface UserChipShape { id: string; username_slug: string | null; nome: string | null }
@@ -34,9 +38,7 @@ export interface AtividadeResumo {
 }
 
 export const TIPO_LABELS: Record<AtividadeTipo, string> = {
-  plantio: 'Plantio',
-  colheita: 'Colheita',
-  fabricacao: 'Fabricação',
+  producao: 'Produção',
 }
 
 /** Opções do seletor de tipo (criação). */
@@ -66,9 +68,9 @@ export function subtipoLabel(s: string | null | undefined): string | null {
   return SUBTIPO_LABELS[s] ?? s
 }
 
-/** "Plantio" / "Colheita" / "Fabricação (secagem)". */
+/** "Produção" / "Produção (secagem)". */
 export function atividadeRotulo(a: { tipo: AtividadeTipo; subtipo?: string | null }): string {
-  const base = TIPO_LABELS[a.tipo] ?? a.tipo
+  const base = TIPO_LABELS[a.tipo] ?? 'Produção'
   const sub = subtipoLabel(a.subtipo)
   return sub ? `${base} (${sub})` : base
 }
@@ -99,14 +101,9 @@ export function ordenarAtividades<T extends { data: string | null; created_at?: 
   })
 }
 
-/** Caminhos dos ícones SVG (viewBox 0 0 24 24) por tipo. */
+/** Caminho do ícone SVG (viewBox 0 0 24 24) — folha, o mesmo para toda produção. */
 export const TIPO_ICON_PATHS: Record<AtividadeTipo, string> = {
-  // folha
-  plantio: 'M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z',
-  // cesta
-  colheita: 'M5.5,21C4.72,21 4.04,20.55 3.71,19.86L1.25,11H22.75L20.29,19.86C19.96,20.55 19.28,21 18.5,21H5.5M22,10H2V8H4.11L7.5,2.5L9.21,3.5L6.5,8H17.5L14.79,3.5L16.5,2.5L19.89,8H22V10M9,13V17H11V13H9M13,13V17H15V13H13Z',
-  // frasco
-  fabricacao: 'M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z',
+  producao: 'M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z',
 }
 
 export const VIS_LABELS: Record<Visibility, string> = {

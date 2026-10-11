@@ -1558,6 +1558,12 @@ CREATE TABLE usuario_sementes_autorizacao (
     rejection_reason TEXT
 );
 
+-- Exclusão de conta com carência (D57, 2026-10-10): a varredura diária busca
+-- os pedidos pendentes por aqui.
+CREATE INDEX idx_usuario_exclusao_pendente
+    ON usuario (exclusao_solicitada_em)
+    WHERE exclusao_solicitada_em IS NOT NULL AND deleted = FALSE;
+
 CREATE INDEX idx_usuario_sementes_autorizacao_user_status
     ON usuario_sementes_autorizacao (usuario_id, status);
 CREATE INDEX idx_usuario_sementes_autorizacao_pending
@@ -1798,8 +1804,7 @@ COMMENT ON TABLE vendedor_documento_imagem IS 'Documentos anexados a uma solicit
 -- the old denuncia_produto + denuncia_usuario. Exactly one target FK is set
 -- (exclusive arc): produto / usuario / atividade / planta_ou_semente. There is NO inline denounced/allowed column on those
 -- tables anymore — a target is "denounced" while it has a denúncia row with
--- status pendente|procedente (derived in the services). mensagem_id/conversa_id
--- optionally cite the offending chat message for user reports.
+-- status pendente|procedente (derived in the services).
 CREATE TABLE denuncia (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     produto_id UUID,
@@ -1807,8 +1812,6 @@ CREATE TABLE denuncia (
     atividade_id UUID,
     planta_ou_semente_id UUID,
     denunciante_id UUID NOT NULL,
-    mensagem_id UUID,
-    conversa_id UUID,
     -- Pedido de onde a denúncia saiu (D56): o vendedor denuncia o comprador a
     -- partir de um comprovante que não confere, e a moderação abre o pedido
     -- e os comprovantes direto da fila. Não é alvo (o arco exclusivo acima
@@ -1868,9 +1871,11 @@ COMMENT ON TABLE denuncia IS 'Generic moderation reports. Exactly one target FK 
 -- Horas trabalhadas NÃO ficam aqui — vivem em trabalho_registro.atividade_id.
 CREATE TABLE atividade (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Tipo ÚNICO desde 2026-10-11 (D60): 'producao'. Os antigos plantio /
+    -- colheita / fabricacao foram migrados.
     tipo VARCHAR(20) NOT NULL
-        CHECK (tipo IN ('plantio', 'colheita', 'fabricacao')),
-    -- Rótulo livre da fabricação (secagem, extracao, fermentacao, …).
+        CHECK (tipo IN ('producao')),
+    -- Rótulo livre (secagem, extracao, fermentacao, …), opcional.
     subtipo VARCHAR(30),
     especie_id UUID,
     variedade_id UUID,
@@ -2659,7 +2664,7 @@ COMMENT ON TABLE carrinho_item IS 'Persistent shopping cart — one row per (usu
 
 -- notificacao (Phase 11a) — one row per notification delivered to one user.
 -- ref_tipo/ref_id are a soft link (no FK) to the originating entity, which
--- varies by tipo: compra | produto_venda | avaliacao | conversa.
+-- varies by tipo: compra | produto_venda | avaliacao.
 CREATE TABLE notificacao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
@@ -2691,54 +2696,6 @@ CREATE TABLE usuario_email_opt_out (
 );
 
 COMMENT ON TABLE usuario_email_opt_out IS 'Descadastro de e-mail por categoria de aviso (linha presente = não enviar).';
-
--- conversa (Phase 11b) — one chat thread per order (compra). Participants are the
--- order's buyer and seller; compra_id is nullable to allow future product-question
--- threads (produto_venda-scoped) reusing the same table.
-CREATE TABLE conversa (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    compra_id UUID,
-    usuario_comprador_id UUID NOT NULL,
-    usuario_vendedor_id UUID NOT NULL,
-    last_message_at TIMESTAMP(3),
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT conversa_compra_unica UNIQUE (compra_id)
-);
-
-COMMENT ON TABLE conversa IS 'Buyer<->seller chat thread scoped to an order (one per compra).';
-
-CREATE INDEX idx_conversa_comprador ON conversa (usuario_comprador_id, last_message_at DESC);
-CREATE INDEX idx_conversa_vendedor  ON conversa (usuario_vendedor_id, last_message_at DESC);
--- Direct (orderless) buyer<->seller threads have compra_id IS NULL. Allow only
--- one such thread per (buyer, seller) pair so "message the seller" from a
--- product card is get-or-create and race-safe. Order-scoped threads keep their
--- own uniqueness via conversa_compra_unica.
-CREATE UNIQUE INDEX uq_conversa_direct
-    ON conversa (usuario_comprador_id, usuario_vendedor_id)
-    WHERE compra_id IS NULL;
-
--- mensagem (Phase 11b) — one chat message; remetente_id is one of the thread's two
--- participants; `lida` is set when the recipient reads it.
-CREATE TABLE mensagem (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    conversa_id UUID NOT NULL,
-    remetente_id UUID NOT NULL,
-    corpo TEXT NOT NULL,
-    lida BOOLEAN NOT NULL DEFAULT FALSE,
-    lida_at TIMESTAMP(3),
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- Soft-delete. The sender may delete their own message within 15 minutes of
-    -- sending it (enforced in ChatService); the row stays so the thread keeps a
-    -- placeholder ("mensagem removida") instead of leaving a gap.
-    deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    deleted_at TIMESTAMP(3),
-    deleted_by UUID
-);
-
-COMMENT ON TABLE mensagem IS 'A single chat message within a conversa.';
-COMMENT ON COLUMN mensagem.deleted IS 'Soft-deleted by the sender (only allowed within 15 min of created_at).';
-
-CREATE INDEX idx_mensagem_conversa ON mensagem (conversa_id, created_at);
 
 -- (User reports now live in the generic `denuncia` table via usuario_id.)
 
@@ -4199,8 +4156,7 @@ ADD CONSTRAINT fk_repasse_pago_por
     ON DELETE RESTRICT;
 
 -- denuncia FKs — one per possible target, all ON DELETE CASCADE so a denúncia
--- disappears with its target. Plus denunciante/reviewer (usuario) and the
--- optional cited message/conversa.
+-- disappears with its target. Plus denunciante/reviewer (usuario).
 ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_produto_id
     FOREIGN KEY (produto_id) REFERENCES produto_venda(id) ON DELETE CASCADE;
@@ -4219,12 +4175,6 @@ ADD CONSTRAINT fk_denuncia_planta_ou_semente_id
 ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_denunciante_id
     FOREIGN KEY (denunciante_id) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE denuncia
-ADD CONSTRAINT fk_denuncia_mensagem_id
-    FOREIGN KEY (mensagem_id) REFERENCES mensagem(id) ON DELETE SET NULL;
-ALTER TABLE denuncia
-ADD CONSTRAINT fk_denuncia_conversa_id
-    FOREIGN KEY (conversa_id) REFERENCES conversa(id) ON DELETE SET NULL;
 ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_reviewed_by
     FOREIGN KEY (reviewed_by) REFERENCES usuario(id) ON DELETE SET NULL;
@@ -4770,31 +4720,6 @@ ADD CONSTRAINT fk_notificacao_usuario_id
 ALTER TABLE notificacao
 ADD CONSTRAINT fk_notificacao_created_by
     FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
-
--- conversa / mensagem FKs (Phase 11b)
-ALTER TABLE conversa
-ADD CONSTRAINT fk_conversa_compra_id
-    FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL;
-
-ALTER TABLE conversa
-ADD CONSTRAINT fk_conversa_usuario_comprador_id
-    FOREIGN KEY (usuario_comprador_id) REFERENCES usuario(id) ON DELETE CASCADE;
-
-ALTER TABLE conversa
-ADD CONSTRAINT fk_conversa_usuario_vendedor_id
-    FOREIGN KEY (usuario_vendedor_id) REFERENCES usuario(id) ON DELETE CASCADE;
-
-ALTER TABLE mensagem
-ADD CONSTRAINT fk_mensagem_conversa_id
-    FOREIGN KEY (conversa_id) REFERENCES conversa(id) ON DELETE CASCADE;
-
-ALTER TABLE mensagem
-ADD CONSTRAINT fk_mensagem_remetente_id
-    FOREIGN KEY (remetente_id) REFERENCES usuario(id) ON DELETE CASCADE;
-
-ALTER TABLE mensagem
-ADD CONSTRAINT fk_mensagem_deleted_by
-    FOREIGN KEY (deleted_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 ALTER TABLE user_activity_log
 ADD CONSTRAINT fk_user_activity_log_sessao_detail_id

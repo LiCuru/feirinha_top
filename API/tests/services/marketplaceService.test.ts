@@ -10,7 +10,6 @@ import { CarrinhoService } from '../../src/services/marketplace/carrinhoService'
 import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../../src/services/marketplace/avaliacaoVendedorService';
 import { NotificacaoService } from '../../src/services/marketplace/notificacaoService';
-import { ChatService } from '../../src/services/marketplace/chatService';
 import { RealtimeBus } from '../../src/services/marketplace/realtimeBus';
 import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 import request from 'supertest';
@@ -67,10 +66,6 @@ async function cleanMarketplace(ids: string[]): Promise<void> {
     await prisma.usuarioEndereco.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.endereco.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
-    // conversa cascades mensagem; participants drop when the user does.
-    await prisma.conversa.deleteMany({
-        where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
-    });
 }
 
 // Grant a seller standing authorization to list sementes crioulas. Crioula is
@@ -266,7 +261,7 @@ describe('ProdutoVendaService', () => {
 
     // Pré-venda pelo WhatsApp: o card recebe o número PÚBLICO de quem vende, e
     // só com o perfil público ligado (mesma porta da vitrine /u). Sem número,
-    // o botão do card cai no chat interno.
+    // o card não mostra o botão de falar.
     it('search traz contato_whatsapp só com número público E perfil público', async () => {
         const p = await novoProduto();
         const antes = await prisma.usuario.findUnique({ where: { id: vendedor.id }, select: { perfil_publico: true } });
@@ -472,12 +467,12 @@ describe('ProdutoVendaService', () => {
 describe('Provenance link (atividade)', () => {
     it('links a plantio on create and promotes it to public', async () => {
         const plantio: any = await AtividadeService.create(vendedor.id, {
-            tipo: 'plantio', especie_nome_cientifico: 'Zea mays', data: '2026-01-10',
+            tipo: 'producao', especie_nome_cientifico: 'Zea mays', data: '2026-01-10',
         });
         const p = await novoProduto({ atividade_ids: [plantio.id] } as any);
         expect((p as any).atividade_ids).toEqual([plantio.id]);
         expect((p as any).atividades?.[0]?.id).toBe(plantio.id);
-        expect((p as any).atividades?.[0]?.tipo).toBe('plantio');
+        expect((p as any).atividades?.[0]?.tipo).toBe('producao');
         // Linking must make the record viewable to buyers (non-owners).
         const after = await prisma.atividade.findUnique({ where: { id: plantio.id }, select: { visibility: true } });
         expect(after?.visibility).toBe('public');
@@ -486,7 +481,7 @@ describe('Provenance link (atividade)', () => {
     it('rejects linking an atividade the seller does not manage', async () => {
         const outro = await createUserWithPassword({ email: `outro-${randomUUID()}@example.com`, senha: 'Senha123!' });
         try {
-            const alheio: any = await AtividadeService.create(outro.id, { tipo: 'plantio', especie_nome_cientifico: 'Phaseolus vulgaris' });
+            const alheio: any = await AtividadeService.create(outro.id, { tipo: 'producao', especie_nome_cientifico: 'Phaseolus vulgaris' });
             await expect(novoProduto({ atividade_ids: [alheio.id] } as any)).rejects.toThrow();
         } finally {
             await prisma.usuario.deleteMany({ where: { id: outro.id } });
@@ -494,12 +489,12 @@ describe('Provenance link (atividade)', () => {
     });
 
     it('update links and then unlinks a colheita (legacy single `atividade_id` still accepted)', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Cucurbita moschata' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Cucurbita moschata' });
         const p = await novoProduto();
         await ProdutoVendaService.update(p.id, vendedor.id, { atividade_id: colheita.id } as any);
         let r: any = await ProdutoVendaService.getById(p.id);
         expect(r.atividade_ids).toEqual([colheita.id]);
-        expect(r.atividades?.[0]?.rotulo).toBe('Colheita');
+        expect(r.atividades?.[0]?.rotulo).toBe('Produção');
         await ProdutoVendaService.update(p.id, vendedor.id, { atividade_id: null } as any);
         r = await ProdutoVendaService.getById(p.id);
         expect(r.atividade_ids).toEqual([]);
@@ -507,12 +502,12 @@ describe('Provenance link (atividade)', () => {
     });
 
     it('links more than one atividade (plantio + colheita + fabricação), diffs on update and logs each change', async () => {
-        const plantio: any = await AtividadeService.create(vendedor.id, { tipo: 'plantio', especie_nome_cientifico: 'Manihot esculenta', data: '2026-02-01' });
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', origem_id: plantio.id });
-        const fab: any = await AtividadeService.create(vendedor.id, { tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'farinha' });
+        const plantio: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Manihot esculenta', data: '2026-02-01' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', origem_id: plantio.id });
+        const fab: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', origem_id: colheita.id, subtipo: 'farinha' });
         const p: any = await novoProduto({ atividade_ids: [plantio.id, colheita.id] } as any);
         expect(p.atividade_ids).toEqual([plantio.id, colheita.id]);
-        expect(p.atividades.map((a: any) => a.tipo)).toEqual(['plantio', 'colheita']);
+        expect(p.atividades.map((a: any) => a.tipo)).toEqual(['producao', 'producao']);
         // Both promoted to public.
         const vis = await prisma.atividade.findMany({ where: { id: { in: [plantio.id, colheita.id] } }, select: { visibility: true } });
         expect(vis.every((v) => v.visibility === 'public')).toBe(true);
@@ -537,17 +532,17 @@ describe('Provenance link (atividade)', () => {
         const vinc = hist.filter((e) => e.tipo === 'producao_vinculada').map((e) => e.detalhe).sort();
         const desv = hist.filter((e) => e.tipo === 'producao_desvinculada').map((e) => e.detalhe);
         // 2 from creation (row stamps) + 1 from the update (fabricação).
-        expect(vinc).toEqual(['colheita', 'fabricacao', 'plantio']);
-        expect(desv).toEqual(['plantio']);
+        expect(vinc).toEqual(['producao', 'producao', 'producao']);
+        expect(desv).toEqual(['producao']);
     });
 
     it('links a fabricação (with its origem chain) and exposes lote/taxa', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Solanum lycopersicum' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Solanum lycopersicum' });
         const proc: any = await AtividadeService.create(vendedor.id, {
-            tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
+            tipo: 'producao', origem_id: colheita.id, subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
         });
         const p: any = await novoProduto({ atividade_ids: [proc.id] } as any);
-        expect(p.atividades?.[0]?.rotulo).toBe('Fabricação (fermentacao)');
+        expect(p.atividades?.[0]?.rotulo).toBe('Produção (fermentacao)');
         expect(Number(p.atividades?.[0]?.taxa_germinacao)).toBe(95);
         expect(p.atividades?.[0]?.lote).toBe('L1');
         const after = await prisma.atividade.findUnique({ where: { id: proc.id }, select: { visibility: true, origem_id: true } });
@@ -558,31 +553,31 @@ describe('Provenance link (atividade)', () => {
 
 describe('AtividadeService (fabricação)', () => {
     it('creates a fabricação under a colheita and inherits its espécie', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Zea mays' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Zea mays' });
         const proc: any = await AtividadeService.create(vendedor.id, {
-            tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
+            tipo: 'producao', origem_id: colheita.id, subtipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
         });
         expect(proc.origem_id).toBe(colheita.id);
         expect(proc.especie_id).toBe(colheita.especie_id);
         expect(Number(proc.taxa_germinacao)).toBe(88);
         expect(proc.visibility).toBe('private');
-        expect(proc.rotulo).toBe('Fabricação (secagem)');
+        expect(proc.rotulo).toBe('Produção (secagem)');
     });
 
     it('lists derivadas of a colheita and rejects an out-of-range germination rate', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Phaseolus vulgaris' });
-        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'limpeza' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Phaseolus vulgaris' });
+        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', origem_id: colheita.id, subtipo: 'limpeza' });
         const list = await AtividadeService.listDerivadas(vendedor.id, colheita.id);
         expect(list.some((x: any) => x.id === proc.id)).toBe(true);
         await expect(AtividadeService.create(vendedor.id, {
-            tipo: 'fabricacao', origem_id: colheita.id, taxa_germinacao: 150,
+            tipo: 'producao', origem_id: colheita.id, taxa_germinacao: 150,
         })).rejects.toThrow();
         await expect(AtividadeService.create(vendedor.id, { tipo: 'outro' as any })).rejects.toThrow();
     });
 
     it('soft-deletes a fabricação (drops it from listDerivadas) and patches fields', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'colheita', especie_nome_cientifico: 'Daucus carota' });
-        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'fabricacao', origem_id: colheita.id, subtipo: 'tratamento' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Daucus carota' });
+        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', origem_id: colheita.id, subtipo: 'tratamento' });
         const patched: any = await AtividadeService.update(proc.id, vendedor.id, { lote: 'B2', quantidade: '3.5' });
         expect(patched.lote).toBe('B2');
         expect(Number(patched.quantidade)).toBe(3.5);
@@ -1411,77 +1406,6 @@ describe('Recibo da postagem nos Correios (frete_comprovante)', () => {
     });
 });
 
-describe('Chat (Phase 11b)', () => {
-    it('getOrCreate is participant-only and idempotent per order', async () => {
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-
-        // Buyer creates it; seller's subsequent call returns the same thread.
-        const c1 = await ChatService.getOrCreateConversa(compra.id, comprador.id);
-        const c2 = await ChatService.getOrCreateConversa(compra.id, vendedor.id);
-        expect(c1.id).toBe(c2.id);
-        // Each side sees the *other* participant in `outro_participante`.
-        expect(c1.outro_participante?.id).toBe(vendedor.id);
-        expect(c2.outro_participante?.id).toBe(comprador.id);
-
-        // Non-participant is rejected even with a valid compraId.
-        const estranho = await createUserWithPassword({ email: `est-${randomUUID()}@example.com`, senha: 'Senha123!' });
-        try {
-            await expect(ChatService.getOrCreateConversa(compra.id, estranho.id)).rejects.toThrow();
-        } finally {
-            await prisma.usuario.deleteMany({ where: { id: estranho.id } });
-        }
-    });
-
-    it('send + listMensagens marks the counterpart read and emits nova_mensagem', async () => {
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
-
-        await ChatService.send(conv.id, comprador.id, 'Oi, posso retirar amanhã?');
-        await ChatService.send(conv.id, vendedor.id, 'Claro, te aguardo!');
-
-        // From the seller's perspective: the buyer's message is unread until they
-        // open the thread; listing it both returns the page and marks it read.
-        expect(await ChatService.unreadTotal(vendedor.id)).toBe(1);
-        const msgsForSeller = await ChatService.listMensagens(conv.id, vendedor.id, {});
-        expect(msgsForSeller.length).toBe(2);
-        expect(await ChatService.unreadTotal(vendedor.id)).toBe(0);
-
-        // The buyer still has the seller's reply as unread (until they list it).
-        expect(await ChatService.unreadTotal(comprador.id)).toBe(1);
-        await ChatService.listMensagens(conv.id, comprador.id, {});
-        expect(await ChatService.unreadTotal(comprador.id)).toBe(0);
-
-        // listConversas surfaces the thread + last-message preview + unread count.
-        const threadsForSeller = await ChatService.listConversas(vendedor.id);
-        const t = threadsForSeller.find((x) => x.id === conv.id);
-        expect(t).toBeTruthy();
-        expect(t?.ultima_mensagem?.corpo).toBe('Claro, te aguardo!');
-        expect(t?.nao_lidas).toBe(0);
-
-        // Each send emits a `nova_mensagem` notification to the recipient.
-        const sellerNotifs = await NotificacaoService.list(vendedor.id, {});
-        expect(sellerNotifs.some((n: any) => n.tipo === 'nova_mensagem')).toBe(true);
-    });
-
-    it('rejects empty and oversized messages, and non-participants on send', async () => {
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
-
-        await expect(ChatService.send(conv.id, comprador.id, '   ')).rejects.toThrow();
-        await expect(ChatService.send(conv.id, comprador.id, 'x'.repeat(4001))).rejects.toThrow();
-
-        const estranho = await createUserWithPassword({ email: `est-${randomUUID()}@example.com`, senha: 'Senha123!' });
-        try {
-            await expect(ChatService.send(conv.id, estranho.id, 'oi')).rejects.toThrow();
-        } finally {
-            await prisma.usuario.deleteMany({ where: { id: estranho.id } });
-        }
-    });
-});
-
 describe('RealtimeBus (Phase 11c)', () => {
     it('emits to a registered listener and stops after unsubscribe', () => {
         const got: any[] = [];
@@ -1492,24 +1416,8 @@ describe('RealtimeBus (Phase 11c)', () => {
         expect(got).toEqual([{ event: 'notificacao', data: { hello: 'world' } }]);
 
         unsubscribe();
-        RealtimeBus.emit('user-1', 'mensagem', { not: 'received' });
+        RealtimeBus.emit('user-1', 'notificacao', { not: 'received' });
         expect(got.length).toBe(1);
-    });
-
-    it('a real send fans out to both notificacao and mensagem on the bus', async () => {
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
-
-        const seen: { event: string; data: any }[] = [];
-        const unsub = RealtimeBus.subscribe(vendedor.id, (e) => seen.push(e as any));
-        try {
-            await ChatService.send(conv.id, comprador.id, 'realtime check');
-        } finally {
-            unsub();
-        }
-        expect(seen.find((e) => e.event === 'mensagem')).toBeTruthy();
-        expect(seen.find((e) => e.event === 'notificacao')).toBeTruthy();
     });
 });
 
@@ -2014,84 +1922,6 @@ describe('Notifications — listing & marking semantics (Phase 11a)', () => {
     });
 });
 
-describe('Chat — threads listing & mark-read (Phase 11b)', () => {
-    it('listConversas surfaces both sides of a thread with previews + per-side unread', async () => {
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
-        await ChatService.send(conv.id, comprador.id, 'oi');
-        await ChatService.send(conv.id, vendedor.id, 'oi de volta');
-
-        const buyerThreads = await ChatService.listConversas(comprador.id);
-        const sellerThreads = await ChatService.listConversas(vendedor.id);
-        const buyerThread  = buyerThreads.find((x) => x.id === conv.id)!;
-        const sellerThread = sellerThreads.find((x) => x.id === conv.id)!;
-
-        // Each side sees the *other* party in `outro_participante`.
-        expect(buyerThread.outro_participante?.id).toBe(vendedor.id);
-        expect(sellerThread.outro_participante?.id).toBe(comprador.id);
-
-        // The last message is the most recent ('oi de volta'); buyer hasn't opened
-        // the thread since the seller's reply, so it counts as unread for them.
-        expect(buyerThread.ultima_mensagem?.corpo).toBe('oi de volta');
-        expect(buyerThread.nao_lidas).toBe(1);
-        // Seller already saw the buyer's message before replying? No — they
-        // also haven't called listMensagens, so 'oi' is still unread for them too.
-        expect(sellerThread.nao_lidas).toBe(1);
-    });
-
-    it('markThreadRead flips only the *other* side\'s messages to lida', async () => {
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
-        await ChatService.send(conv.id, comprador.id, 'mine 1');
-        await ChatService.send(conv.id, vendedor.id, 'theirs 1');
-        await ChatService.send(conv.id, vendedor.id, 'theirs 2');
-
-        const res = await ChatService.markThreadRead(conv.id, comprador.id);
-        expect(res.atualizadas).toBe(2);
-
-        const rows = await prisma.mensagem.findMany({ where: { conversa_id: conv.id } });
-        for (const r of rows) {
-            if (r.remetente_id === comprador.id) expect(r.lida).toBe(false);
-            else expect(r.lida).toBe(true);
-        }
-    });
-
-    it('listMensagens with `before` walks back through history', async () => {
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        const conv = await ChatService.getOrCreateConversa(compra.id, comprador.id);
-        for (let i = 0; i < 4; i++) await ChatService.send(conv.id, comprador.id, `m${i}`);
-
-        const first = await ChatService.listMensagens(conv.id, comprador.id, { limit: 2 });
-        const before = first[1].created_at;
-        const next = await ChatService.listMensagens(conv.id, comprador.id, { limit: 10, before: new Date(before) });
-        for (const m of next) expect(new Date(m.created_at).getTime()).toBeLessThan(new Date(before).getTime());
-    });
-
-    it('rejects starting a chat on an order that has no individual vendedor (group seller)', async () => {
-        // Synthesize the un-reachable-by-UI case directly: a compra row whose
-        // usuario_vendedor_id is null (would correspond to a grupo seller). The
-        // ChatService must refuse rather than create a half-shaped thread.
-        const orphan = await prisma.compra.create({
-            data: {
-                usuario_comprador_id: comprador.id,
-                usuario_vendedor_id: null,
-                status: 'pending',
-                payment_method: 'pix',
-                total_amount: 1,
-            },
-            select: { id: true },
-        });
-        try {
-            await expect(ChatService.getOrCreateConversa(orphan.id, comprador.id)).rejects.toThrow();
-        } finally {
-            await prisma.compra.delete({ where: { id: orphan.id } });
-        }
-    });
-});
-
 describe('RealtimeBus — fan-in/fan-out (Phase 11c)', () => {
     it('multiple subscribers for the same user all receive the event', async () => {
         const a: any[] = [];
@@ -2114,7 +1944,32 @@ describe('RealtimeBus — fan-in/fan-out (Phase 11c)', () => {
     });
 
     it('emit on a user-id with no subscribers is a silent no-op (never throws)', () => {
-        expect(() => RealtimeBus.emit('nobody-home', 'mensagem', { x: 1 })).not.toThrow();
+        expect(() => RealtimeBus.emit('nobody-home', 'notificacao', { x: 1 })).not.toThrow();
         expect(RealtimeBus.listenerCount('nobody-home')).toBe(0);
+    });
+});
+
+// Comprar exige WhatsApp (2026-10-11): sem chat interno, é por ele que o
+// vendedor combina a entrega. O usuário de teste padrão já nasce com um
+// (testHelpers); este nasce sem.
+describe('Checkout exige WhatsApp do comprador', () => {
+    it('recusa a compra de quem não cadastrou WhatsApp e aceita depois de cadastrar', async () => {
+        const semZap = await createUserWithPassword({ email: `sem-zap-${Date.now()}@example.com`, senha: 'Senha@123', email_validado: true, whatsapp: false });
+        try {
+            const endereco = await enderecoNoMunicipioPadrao(semZap.id);
+            const p = await novoProduto();
+            await expect(CompraService.create(semZap.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: endereco.id }))
+                .rejects.toThrow(/WhatsApp/);
+            await prisma.usuarioWhatsapp.create({ data: { usuario_id: semZap.id, whatsapp_number: '5543999990001', publico: false, added_by: semZap.id } });
+            const compra: any = await CompraService.create(semZap.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: endereco.id });
+            // Os dois lados do pedido recebem o WhatsApp um do outro.
+            expect(compra.contato_whatsapp_comprador).toBe('5543999990001');
+            const vendas: any[] = await CompraService.listSales(vendedor.id);
+            expect(vendas.find((v) => v.id === compra.id)?.contato_whatsapp_comprador).toBe('5543999990001');
+        } finally {
+            await cleanMarketplace([semZap.id]);
+            await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: semZap.id } });
+            await prisma.usuario.delete({ where: { id: semZap.id } }).catch(() => {});
+        }
     });
 });

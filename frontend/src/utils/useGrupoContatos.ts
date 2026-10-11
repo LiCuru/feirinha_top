@@ -42,6 +42,7 @@ export function formatCep(cep: string | null | undefined): string {
 export function formatEndereco(end: Partial<EnderecoItem>): string {
     const parts = [
         end.logradouro,
+        end.complemento,
         end.bairro,
         end.localidade && end.uf ? `${end.localidade}/${end.uf}` : (end.localidade || end.uf),
     ].filter(Boolean)

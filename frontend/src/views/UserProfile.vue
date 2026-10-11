@@ -35,7 +35,7 @@
         </n-tab-pane>
         <n-tab-pane name="compras">
           <template #tab>
-            <n-icon :size="20" title="Compras feitas" style="vertical-align: middle;">
+            <n-icon :size="20" title="Minhas Compras" style="vertical-align: middle;">
               <!-- Stacked-cash glyph — same one Mercado's "Compras"/"Minhas
                    vendas" sub-tabs use. -->
               <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
@@ -179,7 +179,6 @@
           :compartilhar-pagina="!authStore.isAuthenticated"
           @ver-produto="abrirNoMercado"
           @ver-provenancia="onVerProvenancia"
-          @conversar="conversar"
           @go-grupo="goToGrupo"
         >
           <!-- Deslogado: convite para entrar — depois do login a pessoa volta
@@ -215,21 +214,17 @@
       </div>
       </Teleport>
     </template>
-    <ChatModal v-model:show="showChat" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { useBackButtonClose } from '../utils/backButtonClose'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
-import { useChatStore } from '../stores/ChatStore'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import BotaoCompartilhar from '../components/BotaoCompartilhar.vue'
-import ChatModal from '../components/ChatModal.vue'
 import NavVisitante from '../components/NavVisitante.vue'
 import API_BASE from '../environment/environment'
 import { formatarTelefone, linkWhatsapp, linkSocial } from '../utils/contatoFormat'
@@ -256,29 +251,17 @@ interface Produto {
   imagens: ProdutoImg[]
   avaliacao_media: number | null
   avaliacao_count: number
-  // Provenance (N:N): the atividades (plantio/colheita/fabricação) this product came from.
+  // Provenance (N:N): the atividades (produção) this product came from.
   atividade_ids: string[]
   atividades: AtividadeRef[]
 }
-interface AtividadeRef { id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null; especie_nome: string | null; imagem_url?: string | null }
+interface AtividadeRef { id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null; especie_nome: string | null; imagem_url?: string | null }
 
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const authStore = useAuthStore()
-const chatStore = useChatStore()
 
-// Direct chat thread with this seller, opened from a card's "Falar com
-// vendedor" button. Reuses the same ChatModal drawer as the rest of the app.
-const showChat = ref(false)
-async function conversar(produto: { vendedor?: { id: string } | null }) {
-  if (!produto.vendedor?.id) return
-  // Logged-out visitor (public profile) — chat requires an account.
-  if (!authStore.isAuthenticated) { message.info('Faça login para mandar mensagem'); return }
-  const conv = await chatStore.openComVendedor(produto.vendedor.id)
-  if (!conv) { message.error('Não foi possível abrir a conversa'); return }
-  showChat.value = true
-}
 
 // Public-profile state. `perfilPublico` is this profile's opt-in flag (fetched
 // from the public by-slug endpoint). Logged-out visitors only see the storefront
@@ -482,7 +465,7 @@ function irConfiguracoes() {
 }
 
 // The card's provenance slide opens the atividade page (one route for every tipo).
-function onVerProvenancia(payload: { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string }) {
+function onVerProvenancia(payload: { kind: 'producao'; id: string }) {
   router.push(`/atividades/${payload.id}`)
 }
 /** Depois do login, de volta a esta vitrine com o anúncio tocado na tela (ver `rolarAteProdutoDaQuery`). */
@@ -511,8 +494,6 @@ watch(slug, init)
 onMounted(init)
 
 
-// Phone/browser Back closes these modals instead of navigating away.
-useBackButtonClose(showChat)
 </script>
 
 <style scoped lang="sass">

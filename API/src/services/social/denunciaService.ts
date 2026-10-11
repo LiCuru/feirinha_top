@@ -68,7 +68,7 @@ export class DenunciaService {
         denuncianteId: string,
         tipo: AlvoTipo,
         alvoId: string,
-        input: { motivo: string; detalhe?: string | null; mensagemId?: string | null; conversaId?: string | null; compraId?: string | null },
+        input: { motivo: string; detalhe?: string | null; compraId?: string | null },
     ) {
         if (!alvoId) throw new ValidationError('Alvo inválido');
         if (!(MOTIVOS as readonly string[]).includes(input.motivo)) {
@@ -85,26 +85,6 @@ export class DenunciaService {
         // Target must exist (and not be soft-deleted, where applicable).
         const exists = await (prisma[ALVO_MODEL[tipo]] as any).findUnique({ where: { id: alvoId }, select: { id: true } });
         if (!exists) throw new NotFoundError('Alvo da denúncia');
-
-        // Optional cited chat message — only kept when it's genuinely the
-        // reported user's message in a thread the reporter takes part in.
-        let mensagemId: string | null = null;
-        let conversaId: string | null = input.conversaId ?? null;
-        if (input.mensagemId) {
-            const m = await prisma.mensagem.findUnique({
-                where: { id: input.mensagemId },
-                select: {
-                    id: true, remetente_id: true, conversa_id: true,
-                    conversa: { select: { usuario_comprador_id: true, usuario_vendedor_id: true } },
-                },
-            });
-            const participa = m?.conversa
-                && (m.conversa.usuario_comprador_id === denuncianteId || m.conversa.usuario_vendedor_id === denuncianteId);
-            if (m && participa && (tipo !== 'usuario' || m.remetente_id === alvoId)) {
-                mensagemId = m.id;
-                conversaId = m.conversa_id;
-            }
-        }
 
         // D56: pedido de onde a denúncia saiu — só quem é parte dele (comprador
         // ou lado vendedor) o anexa, e o denunciado tem que ser a outra parte.
@@ -130,8 +110,6 @@ export class DenunciaService {
                 data: {
                     [ALVO_FIELD[tipo]]: alvoId,
                     denunciante_id: denuncianteId,
-                    mensagem_id: mensagemId,
-                    conversa_id: conversaId,
                     compra_id: compraId,
                     motivo: input.motivo,
                     detalhe,

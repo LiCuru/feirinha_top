@@ -28,11 +28,11 @@ beforeAll(async () => {
     plantaId = planta.id;
     especieId = (planta as any).especie_id ?? (planta as any).especie?.id;
 
-    const plantio = await AtividadeService.create(owner.id, { tipo: 'plantio', planta_ou_semente_id: plantaId, data: '2026-01-10' });
+    const plantio = await AtividadeService.create(owner.id, { tipo: 'producao', planta_ou_semente_id: plantaId, data: '2026-01-10' });
     plantioId = plantio.id;
-    const colheita = await AtividadeService.create(owner.id, { tipo: 'colheita', origem_id: plantioId, data: '2026-03-15' });
+    const colheita = await AtividadeService.create(owner.id, { tipo: 'producao', origem_id: plantioId, data: '2026-03-15' });
     colheitaId = colheita.id;
-    const processamento = await AtividadeService.create(owner.id, { tipo: 'fabricacao', origem_id: colheitaId, subtipo: 'secagem', data: '2026-03-20' });
+    const processamento = await AtividadeService.create(owner.id, { tipo: 'producao', origem_id: colheitaId, subtipo: 'secagem', data: '2026-03-20' });
     processamentoId = processamento.id;
 });
 
@@ -95,10 +95,10 @@ describe('GastoService.resumo', () => {
 
         // Processes are nested inside their species now; one group per process.
         const procs = resumo.por_especie[0].processos;
-        const tipos = procs.map((p) => p.atividade_tipo).sort();
-        expect(tipos).toEqual(['colheita', 'fabricacao', 'plantio']);
+        // Tipo único (D60): todos 'producao'; cada atividade segue sendo um grupo.
+        expect(procs.map((p) => p.atividade_tipo)).toEqual(['producao', 'producao', 'producao']);
         expect(procs.every((p) => p.tipo === 'atividade')).toBe(true);
-        const plantioGroup = procs.find((p) => p.atividade_tipo === 'plantio')!;
+        const plantioGroup = procs.find((p) => p.alvo_id === plantioId)!;
         expect(plantioGroup.total).toBeCloseTo(30, 4);
         expect(plantioGroup.itens.map((i) => i.nome)).toContain('Sementes');
     });
@@ -110,8 +110,8 @@ describe('GastoService.resumo', () => {
         expect(only.total_geral).toBeCloseTo(12.5, 4);
         const procs = only.por_especie[0]?.processos ?? [];
         expect(procs.length).toBe(1);
-        expect(procs[0].atividade_tipo).toBe('fabricacao');
-        expect(procs[0].rotulo).toBe('Fabricação (secagem)');
+        expect(procs[0].atividade_tipo).toBe('producao');
+        expect(procs[0].rotulo).toBe('Produção (secagem)');
 
         // A window entirely before any expense yields no amounts — but the
         // species row itself stays (the planta exists in Minha produção
@@ -148,12 +148,12 @@ describe('Horas trabalhadas por atividade', () => {
         expect(detalhe.horas).toBeCloseTo(2.5, 2);
         const resumo = await GastoService.resumo(owner.id);
         const reg = resumo.por_especie[0].registros_horas.find((r) => r.id === h.id)!;
-        expect(reg.atividade?.rotulo).toBe('Colheita');
+        expect(reg.atividade?.rotulo).toBe('Produção');
         expect(resumo.por_especie[0].horas).toBeCloseTo(2.5, 2);
     });
 
     it('cria a atividade já com horas e recusa horas de quem não gere', async () => {
-        const a = await AtividadeService.create(owner.id, { tipo: 'plantio', planta_ou_semente_id: plantaId, horas: 1 });
+        const a = await AtividadeService.create(owner.id, { tipo: 'producao', planta_ou_semente_id: plantaId, horas: 1 });
         expect(a.horas).toBeCloseTo(1, 2);
         await expect(AtividadeService.addHoras(other.id, a.id, { horas: 1 })).rejects.toThrow();
     });

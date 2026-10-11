@@ -51,13 +51,13 @@ const todayISO = () => {
 // null, nome doubles as category) → gasto 10 + ganho 40 → saldo +30; and
 // "Frete" is a lone negative category (gasto 25 → saldo −25).
 const PROCESSO = {
-    tipo: 'atividade', atividade_tipo: 'plantio', alvo_id: 'pl1', especie_id: 'esp1', especie_nome: 'Solanum lycopersicum',
-    data: '2026-01-05', rotulo: 'Plantio', total: 30,
+    tipo: 'atividade', atividade_tipo: 'producao', alvo_id: 'pl1', especie_id: 'esp1', especie_nome: 'Solanum lycopersicum',
+    data: '2026-01-05', rotulo: 'Produção', total: 30,
     itens: [{ id: 'g1', nome: 'sementes', valor: 30, descricao: null, data_gasto: '2026-01-06' }],
 }
 const LANC_ESPECIE = {
     id: 'atv-esp-1', tipo: 'ganho', nome: 'venda direta', categoria: null,
-    processo_rotulo: 'Colheita', processo_data: '2026-02-01', valor: 100, data_atividade: '2026-02-02',
+    processo_rotulo: 'Produção', processo_data: '2026-02-01', valor: 100, data_atividade: '2026-02-02',
 }
 const LANC_FEIRA_NOVA = {
     id: 'atv1', tipo: 'gasto', nome: 'barraca', categoria: 'Feira', atividade_avulsa_id: 'av-feira',
@@ -94,8 +94,8 @@ const RESUMO = {
     atividades_avulsas: AVULSAS,
 }
 const ALVOS = [
-    { tipo: 'atividade', atividade_tipo: 'plantio', id: 'pl1', rotulo: 'Plantio', data: '2026-01-05T12:00:00.000Z' },
-    { tipo: 'atividade', atividade_tipo: 'colheita', id: 'co1', rotulo: 'Colheita', data: null },
+    { tipo: 'atividade', atividade_tipo: 'producao', id: 'pl1', rotulo: 'Produção', data: '2026-01-05T12:00:00.000Z' },
+    { tipo: 'atividade', atividade_tipo: 'producao', id: 'co1', rotulo: 'Produção', data: null },
     { tipo: 'planta', id: 'pt1', rotulo: 'Tomateiro do quintal', data: null },
 ]
 const EXCLUIDOS = {
@@ -901,7 +901,7 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
     it('a typed-new alvo first creates a fabricação (atividade), then attaches the gasto to it', async () => {
         const { state } = await mountResumo()
         apiMock.post.mockImplementation(async (url: string) =>
-            url === '/auth/gastos/alvos/atividades' ? ok({ tipo: 'atividade', atividade_tipo: 'fabricacao', id: 'proc-novo', rotulo: 'Fabricação (Secagem)', data: null }) : ok({ id: 'novo' }),
+            url === '/auth/gastos/alvos/atividades' ? ok({ tipo: 'atividade', atividade_tipo: 'producao', id: 'proc-novo', rotulo: 'Produção (Secagem)', data: null }) : ok({ id: 'novo' }),
         )
         state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
         await flushPromises()
@@ -982,7 +982,7 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         por_especie: [{
             ...RESUMO.por_especie[0], horas: 8, valor_hora: 8.75,
             registros_horas: [
-                { id: 'h1', horas: 5, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: 'co1', atividade: { id: 'co1', tipo: 'colheita', subtipo: null, data: '2026-08-12T12:00:00.000Z' } },
+                { id: 'h1', horas: 5, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: 'co1', atividade: { id: 'co1', tipo: 'producao', subtipo: null, data: '2026-08-12T12:00:00.000Z' } },
                 { id: 'h2', horas: 3, nota: null, data_trabalho: null, atividade_id: null, atividade: null },
             ],
         }],
@@ -1077,7 +1077,7 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/horas/h1', { horas: 6, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: 'co1' })
     })
 
-    it('o registro ligado a uma atividade mostra "Colheita · data" com link para /atividades/:id', async () => {
+    it('o registro ligado a uma atividade mostra "Produção · data" com link para /atividades/:id', async () => {
         comResumo(COM_HORAS)
         const { wrapper } = await mountResumo()
         await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
@@ -1088,7 +1088,7 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         const itens = wrapper.findAll('.horas-item')
         const link = itens[0]!.find('[data-test="horas-atividade"]')
         expect(link.exists()).toBe(true)
-        expect(link.text()).toBe('Colheita · 12/08/26')
+        expect(link.text()).toBe('Produção · 12/08/26')
         expect(link.attributes('href')).toBe('/atividades/co1')
         expect(itens[1]!.find('[data-test="horas-atividade"]').exists()).toBe(false)
     })
@@ -1099,8 +1099,8 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         await flushPromises()
         expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/alvos?especie_id=esp1')
         expect(state.horasAtividadeOptions).toEqual([
-            { label: 'Plantio · 05/01/26', value: 'pl1' },
-            { label: 'Colheita', value: 'co1' },
+            { label: 'Produção · 05/01/26', value: 'pl1' },
+            { label: 'Produção', value: 'co1' },
         ])
     })
 

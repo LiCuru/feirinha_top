@@ -47,8 +47,7 @@
  *     ratings from buyers.
  *   • Phase 11a — notifications are emitted as a *side-effect* of all of the
  *     above (paid → seller, delivery → buyer, refund → buyer, etc.).
- *   • Phase 11b — chat threads with a few back-and-forth messages on three
- *     orders (one pending, one paid, one delivered).
+ *   • (chat interno removido em 2026-10-11 — a conversa do pedido vai pelo WhatsApp)
  *   • Histórico de entregas — 3 entregadores da Associação (Carlos 🛵, Duda
  *     🏠📦, Rafa 🛵🏠) com grants `entrega_* / entregar|gerenciar`, dando
  *     baixa em 12 compras do grupo espalhadas de hoje até ~40 dias atrás,
@@ -159,7 +158,6 @@ import { CompraService } from '../src/services/marketplace/compraService';
 import type { FreteMetodo } from '../src/services/marketplace/freteService';
 import { AvaliacaoService } from '../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../src/services/marketplace/avaliacaoVendedorService';
-import { ChatService } from '../src/services/marketplace/chatService';
 import { EfiPixService } from '../src/services/marketplace/efiPixService';
 import { PixManualService } from '../src/services/marketplace/pixManualService';
 import { normalizeName } from '../src/services/geo/zarcUtils';
@@ -314,7 +312,6 @@ const counters = {
     entregas_historico: 0, repasses_pendencias: 0, repasses_lotes: 0,
     postagens_por_postar: 0, recibos_postagem: 0,
     reviews_produto: 0, reviews_vendedor: 0, comentarios: 0,
-    chats: 0, mensagens: 0,
     grupos: 0, grupo_grants: 0, grupo_lancamentos: 0,
     grupo_anuncios_aprovados: 0, grupo_anuncios_pendentes: 0,
     membros_multi_grupo: 0,
@@ -413,6 +410,16 @@ async function completarUsuario(usuarioId: string, u: SeedUser, novo: boolean): 
         await prisma.usuarioBio.create({ data: { usuario_id: usuarioId, bio: u.bio } });
         counters.bios++;
         faltando.push('bio');
+    }
+    // Comprar exige WhatsApp (2026-10-11): sem chat interno, é por ele que o
+    // vendedor combina a entrega. Número fictício, privado, por usuário.
+    const zap = await prisma.usuarioWhatsapp.findFirst({ where: { usuario_id: usuarioId, deleted_at: null }, select: { id: true } });
+    if (!zap) {
+        const sufixo = String(Math.abs([...u.email].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7))).padStart(8, '0').slice(-8);
+        await prisma.usuarioWhatsapp.create({
+            data: { usuario_id: usuarioId, whatsapp_number: `439${sufixo}`, publico: false, added_by: usuarioId },
+        });
+        faltando.push('whatsapp');
     }
     if (!novo) {
         substep(faltando.length
@@ -1520,15 +1527,6 @@ async function seedBatchOrder(opts: {
     });
 }
 
-async function seedChat(compraId: string, buyerId: string, sellerId: string, script: Array<{ from: 'buyer' | 'seller'; msg: string }>): Promise<void> {
-    const conv = await ChatService.getOrCreateConversa(compraId, buyerId);
-    counters.chats++;
-    for (const turn of script) {
-        await ChatService.send(conv.id, turn.from === 'buyer' ? buyerId : sellerId, turn.msg);
-        counters.mensagens++;
-    }
-}
-
 // ─── Reset ────────────────────────────────────────────────────────────────────
 // ─── Lens / grupo — Associação com produção, finanças e anúncios coletivos ───
 const GRUPO_NOME = 'Associação Feirinha da Esquina';
@@ -2501,13 +2499,6 @@ async function resetSeed(): Promise<FotoPreservada[]> {
     console.log(`[seed-marketplace] --reset: dropping data for ${ids.length} user(s)…`);
     // Mirrors the cleanMarketplace helper in marketplaceService.test.ts: order
     // matters because some FKs are SET NULL, not CASCADE.
-    //
-    // conversas BEFORE compras: deleting a compra SET-NULLs conversa.compra_id,
-    // and two threads for the same buyer/seller pair then collide on the
-    // conversa unique constraint mid-cascade.
-    await prisma.conversa.deleteMany({
-        where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
-    });
     await prisma.compra.deleteMany({
         where: { OR: [{ usuario_comprador_id: { in: ids } }, { usuario_vendedor_id: { in: ids } }] },
     });
@@ -2668,7 +2659,7 @@ async function main(): Promise<void> {
     // Quantas compras JÁ existiam antes desta execução. Medido AQUI, e não
     // junto do bail lá embaixo, porque a fase da lente (logo abaixo) cria
     // pedidos nos anúncios do grupo: contar depois dela fazia o `jaTem` nascer
-    // > 0 num banco limpo e pular todo o bloco de pedidos/avaliações/chat.
+    // > 0 num banco limpo e pular todo o bloco de pedidos/avaliações.
     const comprasAntes = await prisma.compra.count({
         where: { usuario_comprador_id: { in: [pedro, lia] } },
     });
@@ -2710,7 +2701,7 @@ async function main(): Promise<void> {
     step('Entrega local: endereços dos grupos + cidades atendidas…');
     await ensureEntregaGrupos();
 
-    // Bail out of the order/review/chat block if any compra already existed for
+    // Bail out of the order/review block if any compra already existed for
     // these buyers ANTES desta execução — aí uma run anterior já cobriu tudo.
     // (Os pedidos criados agora pela fase da lente não contam; ver comentário
     // em `comprasAntes` acima.)
@@ -2886,7 +2877,7 @@ async function main(): Promise<void> {
         console.log(`[seed-marketplace] ${comprasAntes} compra(s) já existentes — --force-orders: semeando a matriz por cima.`);
     }
     if (comprasAntes > 0 && !FORCE_ORDERS) {
-        console.log(`[seed-marketplace] ${comprasAntes} compra(s) já existentes — pulando orders/reviews/chat.`);
+        console.log(`[seed-marketplace] ${comprasAntes} compra(s) já existentes — pulando orders/reviews.`);
         console.log('[seed-marketplace] (use --force-orders para semear a matriz de pedidos sem apagar nada)');
         // Mesmo saindo cedo, as fotos reais guardadas pelo --reset voltam.
         await restaurarFotosReais(fotosPreservadas);
@@ -3165,20 +3156,7 @@ async function main(): Promise<void> {
     await AvaliacaoVendedorService.rate(pedro, { vendedorId: maria, nota: 4 }); counters.reviews_vendedor++;
     await AvaliacaoVendedorService.rate(lia,   { vendedorId: ana,   nota: 3 }); counters.reviews_vendedor++;
 
-    // Phase 11b — chat threads on three orders.
-    step('Fase 11b: conversas (chat)…');
-    await seedChat(pendingId, pedro, maria, [
-        { from: 'buyer',  msg: 'Oi Maria, posso retirar amanhã às 10h?' },
-        { from: 'seller', msg: 'Claro Pedro! Vou separar e te aviso quando estiver pronto.' },
-        { from: 'buyer',  msg: 'Combinado, obrigado!' },
-    ]);
-    await seedChat(pagoId, pedro, maria, [
-        { from: 'seller', msg: 'Pagamento confirmado, já está separado!' },
-    ]);
-    await seedChat(entregueId, pedro, jose, [
-        { from: 'buyer',  msg: 'O café chegou ótimo, recomendo!' },
-        { from: 'seller', msg: 'Obrigado, Pedro! Volte sempre.' },
-    ]);
+    // (Chat interno removido em 2026-10-11: a conversa do pedido vai pelo WhatsApp.)
 
     // Ana's earnings across many species (Finanças → ganhos por espécie).
     step(`Ganhos da Ana por espécie (${ANA_EARNINGS.length} lotes)…`);
@@ -3233,8 +3211,6 @@ function printSummary(): void {
     console.log(`    avaliações de produto   : ${counters.reviews_produto}`);
     console.log(`    avaliações de vendedor  : ${counters.reviews_vendedor}`);
     console.log(`    comentários em review   : ${counters.comentarios}`);
-    console.log(`    conversas (chat)        : ${counters.chats}`);
-    console.log(`    mensagens enviadas      : ${counters.mensagens}`);
     console.log( '    grupo (lente):');
     console.log(`       grupos criados       : ${counters.grupos}  ("${GRUPO_NOME}", "${GRUPO2_NOME}")`);
     console.log(`       membros multi-grupo  : ${counters.membros_multi_grupo}  (José vende pelos dois — veja /u/jose-vendedor)`);
@@ -3248,7 +3224,7 @@ function printSummary(): void {
     console.log(`    Senha para todos: ${PASS}`);
     console.log('');
     console.log('    Notificações da fase 11a são geradas como efeito colateral dos');
-    console.log('    fluxos acima (pagamento, separação, entrega, reembolso, chat…)');
+    console.log('    fluxos acima (pagamento, separação, entrega, reembolso…)');
     console.log('    — abra o sino no TopMenu para vê-las.');
     console.log('');
 }

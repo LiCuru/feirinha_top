@@ -416,7 +416,7 @@ describe('Authentication Endpoints', () => {
       expect(body.formato).toBe('feirinha-da-esquina/dados-pessoais/v1');
       expect(body.conta.id).toBe(user.id);
       expect(body.conta.email).toBe(user.email);
-      for (const k of ['perfil', 'aceites', 'grupos', 'producao', 'financas_pessoais', 'marketplace', 'conversas', 'seguranca']) {
+      for (const k of ['perfil', 'aceites', 'grupos', 'producao', 'financas_pessoais', 'marketplace', 'seguranca']) {
         expect(body).toHaveProperty(k);
       }
       // A sessão criada no teste aparece no rastro; o token, nunca.

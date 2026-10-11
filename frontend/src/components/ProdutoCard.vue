@@ -4,7 +4,7 @@
 // ProdutoDetalhe (the dedicated product page). Self-contained for the card's own
 // affordances — cart stepper, inline reviews accordion, the denúncia modal and
 // the "avaliar" modal — so a parent only needs to drop it in and wire the few
-// navigation emits (+ "Falar com vendedor", which opens the global ChatModal the
+// navigation emits (+ "Falar no WhatsApp", which opens the seller's WhatsApp the
 // parent already owns).
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useMessage, useThemeVars } from 'naive-ui'
@@ -18,6 +18,7 @@ import { useCartStore } from '../stores/CartStore'
 import { useAuthStore } from '../stores/AuthStore'
 import BotaoCompartilhar from './BotaoCompartilhar.vue'
 import IconeAba from './IconeAba.vue'
+import StepperCarrinho from './StepperCarrinho.vue'
 import { compartilharLink } from '../utils/compartilhar'
 import { linkWhatsapp } from '../utils/contatoFormat'
 
@@ -27,10 +28,10 @@ interface ProdutoVariante {
   id: string; unidade: string | null; quantidade_por_unidade: number | null;
   rotulo: string | null; preco: number | null; disponivel: number; ativo: boolean;
 }
-/** Atividade (plantio/colheita/fabricação) de que o produto veio — a cadeia
+/** Atividade (produção) de que o produto veio — a cadeia
  *  (colheita ← plantio) aparece pela `origem` na página da atividade. */
 interface AtividadeRef {
-  id: string; tipo: 'plantio' | 'colheita' | 'fabricacao'; subtipo?: string | null; data?: string | null;
+  id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null;
   especie_nome?: string | null; imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
 }
 /** Public identity of the grupo a listing was published under. */
@@ -48,7 +49,7 @@ interface Produto {
   /** Entrega: true = não perecível, pode ir pelos Correios; false/ausente =
    *  perecível, só entrega local do vendedor. */
   // Pré-venda pelo WhatsApp: número público de quem vende (grupo antes da
-  // pessoa), já filtrado pelo backend; null → o botão cai no chat interno.
+  // pessoa), já filtrado pelo backend; null → sem botão de falar.
   contato_whatsapp?: string | null;
   enviavel_correios?: boolean | null;
   /** Perecível (CDC art. 49): sem janela de arrependimento. */
@@ -68,7 +69,7 @@ interface Produto {
   atividades?: AtividadeRef[];
 }
 /** `kind` = tipo da atividade; a navegação vai sempre para /atividades/:id. */
-interface ProvSlide { kind: 'plantio' | 'colheita' | 'fabricacao'; id: string; imagem_url: string | null; label: string }
+interface ProvSlide { kind: 'producao'; id: string; imagem_url: string | null; label: string }
 interface AvalComentario { id: string; comentario: string; autor: UserRef | null }
 interface AvalItem { id: string; nota: number; autor: UserRef | null; comentarios: AvalComentario[] }
 interface Avaliacoes { media: number | null; total: number; avaliacoes: AvalItem[] }
@@ -116,7 +117,7 @@ const props = withDefaults(defineProps<{
   clickable?: boolean
   // Slide the carousel opens on (0-based, photos first, then provenance
   // slides). Used by the storefront's return-to-card restore so coming back
-  // from an atividade (plantio/colheita/fabricação) shows the slide that was tapped.
+  // from an atividade (produção) shows the slide that was tapped.
   initialSlide?: number
 }>(), {
   comprou: false,
@@ -141,7 +142,6 @@ const emit = defineEmits<{
   (e: 'ver-provenancia', payload: { kind: ProvSlide['kind']; id: string }): void
   (e: 'go-vendedor', vendedor: UserRef | null): void
   (e: 'go-grupo', grupo: GrupoRef | null): void
-  (e: 'conversar', produto: Produto): void
   // Fired after a successful rating so the parent can re-seed any list it holds.
   (e: 'avaliado', payload: { id: string; media: number | null; total: number; nota: number }): void
 }>()
@@ -239,7 +239,7 @@ onMounted(() => {
 
 // Provenance entries rendered as extra carousel slides (each previews the linked
 // record's first photo under a shaded overlay).
-const ROTULO_ATIVIDADE: Record<ProvSlide['kind'], string> = { plantio: 'Ver plantio', colheita: 'Ver colheita', fabricacao: 'Ver fabricação' }
+const ROTULO_ATIVIDADE: Record<ProvSlide['kind'], string> = { producao: 'Ver produção' }
 const provSlides = computed<ProvSlide[]>(() =>
   (props.produto.atividades ?? []).map((a) => ({ kind: a.tipo, id: a.id, imagem_url: a.imagem_url ?? null, label: ROTULO_ATIVIDADE[a.tipo] ?? 'Ver atividade' })),
 )
@@ -252,15 +252,13 @@ const podeFalar = computed(() =>
 )
 const variantesCount = computed(() => props.produto.variantes?.length ?? 0)
 
-// ── Pré-venda: WhatsApp primeiro, chat interno como reserva ────────────────
+// ── Pré-venda: só WhatsApp (o chat interno saiu em 2026-10-11) ─────────────
 // É onde as pessoas estão, e a conversa de antes da venda ("tem amanhã?")
-// não precisa de registro. A conversa DO PEDIDO (Compras/Vendas feitas)
-// continua no chat interno: é a prova que a moderação lê em contestação e
-// denúncia. Sem número público, o botão abre o chat interno como antes.
+// não precisa de registro. Sem número público, o card não mostra o botão.
 const whatsappVendedor = computed(() => props.produto.contato_whatsapp?.trim() || null)
 function falarComVendedor() {
   const numero = whatsappVendedor.value
-  if (!numero) { emit('conversar', props.produto); return }
+  if (!numero) return
   const titulo = props.produto.titulo ?? 'seu anúncio'
   const link = `${window.location.origin}/produto/${encodeURIComponent(props.produto.id)}`
   const texto = `Oi! Vi "${titulo}" na Feirinha Top e queria saber mais: ${link}`
@@ -649,8 +647,8 @@ async function confirmarAvaliacao() {
         <div v-else class="produto-prov-noimg" />
         <div class="produto-prov-overlay">
           <n-icon :size="52" class="produto-prov-icon">
-            <svg v-if="s.kind === 'plantio'" viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
-            <svg v-else viewBox="0 0 24 24"><path fill="currentColor" d="M5,19A1,1 0 0,0 6,20H18A1,1 0 0,0 19,19C19,18.79 18.93,18.59 18.82,18.43L13,8.35V4H11V8.35L5.18,18.43C5.07,18.59 5,18.79 5,19M6,22A3,3 0 0,1 3,19C3,18.4 3.18,17.84 3.5,17.37L9,7.81V6A1,1 0 0,1 8,5V4A2,2 0 0,1 10,2H14A2,2 0 0,1 16,4V5A1,1 0 0,1 15,6V7.81L20.5,17.37C20.82,17.84 21,18.4 21,19A3,3 0 0,1 18,22H6Z"/></svg>
+            <!-- Folha: o único ícone de produção (tipo único, D60). -->
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
           </n-icon>
           <span class="produto-prov-label">{{ s.label }}</span>
         </div>
@@ -663,25 +661,22 @@ async function confirmarAvaliacao() {
     <div class="produto-info">
       <!-- Linha de ações acima do título: "Falar com vendedor" à esquerda,
            "Compartilhar" (e a ação extra da página de detalhe) à direita. -->
-      <div v-if="podeFalar || (showCompartilhar && linkCompartilhar) || $slots['title-action']" class="produto-acoes-row">
+      <div v-if="(podeFalar && whatsappVendedor) || (showCompartilhar && linkCompartilhar) || $slots['title-action']" class="produto-acoes-row">
         <!-- Mesma cor e peso do Compartilhar ao lado (azul quaternário): as
              duas são ações do anúncio; a principal do card é o carrinho. -->
         <n-button
-          v-if="podeFalar"
+          v-if="podeFalar && whatsappVendedor"
           size="small"
           type="info"
           quaternary
           class="falar-vendedor"
-          :title="whatsappVendedor ? 'Abre o WhatsApp de quem vende com o link deste anúncio' : 'Conversar pelo app'"
+          title="Abre o WhatsApp de quem vende com o link deste anúncio"
           @click.stop="falarComVendedor"
         >
           <template #icon>
-            <!-- Com número público: o símbolo do WhatsApp. Sem: o mesmo balão
-                 do ChatIcon no menu de cima e dos "Conversar com…" dos pedidos. -->
-            <n-icon v-if="whatsappVendedor"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2m.01 1.67c4.55 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01"/></svg></n-icon>
-            <n-icon v-else><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
+            <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2m.01 1.67c4.55 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01"/></svg></n-icon>
           </template>
-          {{ whatsappVendedor ? 'Falar no WhatsApp' : 'Falar com vendedor' }}
+          Falar no WhatsApp
         </n-button>
         <div class="produto-acoes-direita">
           <div v-if="showCompartilhar && linkCompartilhar" class="produto-compartilhar">
@@ -807,21 +802,12 @@ async function confirmarAvaliacao() {
       -->
       <div v-if="showStepper" class="produto-acoes-inline">
         <div v-if="variantesCount > 1" class="variantes-trigger">
-          <n-input-number
+          <StepperCarrinho
             :value="totalNoCarrinho"
-            :min="0"
             :max="Math.max(0, produto.quantidade_disponivel)"
             :disabled="produto.quantidade_disponivel < 1"
-            :show-button="true"
-            button-placement="both"
-            :input-props="numericKeypadInput"
             readonly
-            size="small"
-            style="width: 130px;"
-          >
-            <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
-            <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
-          </n-input-number>
+          />
           <!--
             Transparent hit target over the whole control. Covering it outright
             beats relying on clicks bubbling out of n-input-number's internals:
@@ -837,24 +823,13 @@ async function confirmarAvaliacao() {
             @click="abrirVariantes"
           />
         </div>
-        <n-input-number
+        <StepperCarrinho
           v-else
           :value="stepperValue"
-          :min="0"
           :max="Math.max(0, produto.quantidade_disponivel)"
           :disabled="produto.quantidade_disponivel < 1"
-          :show-button="true"
-          button-placement="both"
-          v-stepper-buttons-no-focus
-          :input-props="numericKeypadInput"
-          size="small"
-          style="width: 130px;"
-          @focus="selectOnFocus"
           @update:value="onStepperChange"
-        >
-          <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
-          <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
-        </n-input-number>
+        />
       </div>
 
       <!-- Logado: o mesmo "Ir para o carrinho" da página do anúncio, no esquema
@@ -905,23 +880,12 @@ async function confirmarAvaliacao() {
               {{ v.disponivel > 0 ? `${v.disponivel} disponíveis` : 'esgotado' }}
             </span>
           </div>
-          <n-input-number
+          <StepperCarrinho
             :value="quantidadeDe(v)"
-            :min="0"
             :max="Math.max(0, v.disponivel)"
             :disabled="v.disponivel < 1"
-            :show-button="true"
-            button-placement="both"
-            v-stepper-buttons-no-focus
-            :input-props="numericKeypadInput"
-            size="small"
-            style="width: 130px;"
-            @focus="selectOnFocus"
             @update:value="(n: number | null) => setQuantidadeVariante(v, n)"
-          >
-            <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
-            <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
-          </n-input-number>
+          />
         </div>
       </div>
       <template #footer>
@@ -1208,31 +1172,8 @@ async function confirmarAvaliacao() {
 .produto-estoque-esgotado
   color: #f0a020
 
-// Sinais + e − dos steppers (card e picker de opções): texto em negrito em
-// vez dos ícones SVG finos. A cor (azul `info`, igual ao Compartilhar) vem
-// inline de `estiloSinal`.
-// Cada sinal dentro de um círculo da própria cor (borda em currentColor, que é
-// o azul inline de estiloSinal), centrado; o botão do Naive continua sendo o
-// alvo do toque, o círculo é só o desenho.
-.stepper-sinal
-  display: inline-flex
-  align-items: center
-  justify-content: center
-  width: 20px
-  height: 20px
-  border-radius: 50%
-  border: 1.5px solid currentColor
-  box-sizing: border-box
-  font-weight: 700
-  font-size: 1rem
-  line-height: 1
-
-// No limite (quantidade 0 → "−" não faz nada; estoque cheio → "+" idem) o
-// Naive desabilita só aquele botão e o apaga por opacidade, e o "−" ficava
-// quase sempre mais fraco que o "+". Os dois ficam no mesmo tom; o
-// esmaecimento vale só quando o stepper inteiro está desabilitado (esgotado).
-:deep(.n-input-number .n-input:not(.n-input--disabled) .n-button--disabled)
-  opacity: 1
+// Stepper do carrinho: componente StepperCarrinho.vue (botões iguais ao
+// "Ir para o carrinho", Remover em vermelho, ícone do carrinho + quantidade).
 
 // Multi-variant stepper: the real control underneath, with a transparent hit
 // target on top so any tap routes to the picker.

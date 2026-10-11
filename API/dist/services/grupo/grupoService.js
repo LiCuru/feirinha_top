@@ -292,6 +292,22 @@ class GrupoService {
         };
     }
     /**
+     * Grupo dono de um @: o atual primeiro; se nenhum grupo tem esse @ hoje,
+     * o último grupo que o teve (histórico `grupo_username_slug`). Um @
+     * liberado e depois tomado por outro grupo resolve para o novo dono.
+     */
+    static async resolverIdPorSlug(slug) {
+        const atual = await prismaClient_1.prisma.grupo.findFirst({ where: { username_slug: slug }, select: { id: true } });
+        if (atual)
+            return atual.id;
+        const antigo = await prismaClient_1.prisma.grupoUsernameSlug.findFirst({
+            where: { username_slug: slug },
+            orderBy: { timestamp: 'desc' },
+            select: { grupo_id: true },
+        });
+        return antigo?.grupo_id ?? null;
+    }
+    /**
      * Public grupo profile by slug — no auth, mirroring
      * UserService.getUserByUsernameSlug.
      *
@@ -301,8 +317,15 @@ class GrupoService {
      * product cards, so it is readable by anyone who can see a listing.
      */
     static async getPublicBySlug(slug) {
-        const grupo = await prismaClient_1.prisma.grupo.findFirst({
-            where: { username_slug: slug },
+        // O @ atual sempre ganha. Se ninguém tem esse @ hoje, pode ser um @
+        // ANTIGO de um grupo que trocou de nome (link na bio do Instagram,
+        // cartão impresso, mensagem antiga no WhatsApp): o histórico aponta o
+        // grupo e a resposta sai com o @ atual, para a página redirecionar.
+        // Caso real (2026-10-11): a bio do @feirinha.top apontava para
+        // /g/associacao-feirinha-da-esquina, trocado na véspera.
+        const id = await this.resolverIdPorSlug(slug);
+        const grupo = id ? await prismaClient_1.prisma.grupo.findUnique({
+            where: { id },
             select: {
                 id: true,
                 username_slug: true,
@@ -318,7 +341,7 @@ class GrupoService {
                     select: { imagem: { select: { imagem_url: true, deleted: true } } },
                 },
             },
-        });
+        }) : null;
         if (!grupo)
             throw new errorHandler_1.NotFoundError('Grupo');
         const { grupo_nomes, grupo_bios, grupo_imagens, ...rest } = grupo;

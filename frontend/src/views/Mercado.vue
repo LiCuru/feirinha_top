@@ -18,13 +18,13 @@
       <template v-if="modo === 'comprar'">
         <!--
           The 🛒 button used to live here; it moved into TopMenu's icons row
-          (alongside chat + notifications) where the CartIcon component now
+          (alongside notifications) where the CartIcon component now
           renders the count badge and opens this view's cart modal.
         -->
         <!--
           Teleported into TopMenu's `#topmenu-actions-slot` so the
           Produtos/Minhas-compras sub-tabs live in the *remaining space to
-          the left of the cart/chat/notif icons* — instead of taking their
+          the left of the cart/notif icons* — instead of taking their
           own strip beneath the menu. The teleport target sits inside the
           already-fixed `.containerDoContainer` from TopMenu.vue, so this
           strip pins to the top of the viewport for free; no separate
@@ -50,7 +50,7 @@
               <template #tab>
                 <n-icon :size="20" title="Produtos" style="vertical-align: middle;">
                   <!-- Icon version of /favicon.png — same brand mark as the
-                       Mercado top-tab and the bottom "Compra" button. -->
+                       Mercado top-tab and the bottom "Comprar" button. -->
                   <svg viewBox="0 0 24 24">
                     <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
                   </svg>
@@ -128,7 +128,6 @@
                 @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
                 @go-vendedor="goToVendedor"
                 @go-grupo="goToGrupo"
-                @conversar="conversarVendedor"
               />
             </div>
             <p v-if="produtos.length > 0 && produtosOcultos > 0" class="fora-da-area">
@@ -144,7 +143,7 @@
         </template>
 
         <div v-else class="container">
-          <TituloSticky :texto="grupoContexto ? 'Compras do grupo' : 'Compras feitas'" icone="compras" />
+          <TituloSticky :texto="grupoContexto ? 'Compras do grupo' : 'Minhas Compras'" icone="compras" />
           <!-- Sob a lente a lista é a do GRUPO (compras em nome dele): porta
                sempre visível, trancada e explicada sem compras/visualizar. -->
           <AcessoTag v-if="grupoContexto" :nivel="acessoDe('compras')" :sem-acesso="semAcessoCompras" />
@@ -198,13 +197,14 @@
               hold many units (groceries are bought in mixed quantities/units).
               The header is the tap-target and always shows the seller, amount
               paid, date and the batch's state; expanding it reveals the whole
-              item listing plus the per-order actions (incl. Conversar).
+              item listing plus the per-order actions (incl. WhatsApp).
             -->
             <div
               v-for="c in comprasVisiveis"
               :key="c.id"
               class="batch-card"
               :class="{ aberto: comprasExpandidas[c.id] }"
+              :data-compra-id="c.id"
             >
               <div
                 class="batch-header"
@@ -217,7 +217,7 @@
               >
                 <div class="pedido-topo">
                   <span class="pedido-titulo">{{ nomeVendedorCompra(c) }}</span>
-                  <!-- Compras feitas: nenhuma tag azul — azul aqui é ação
+                  <!-- Minhas Compras: nenhuma tag azul — azul aqui é ação
                        (botões/links); "comprovante enviado" vai em verde. -->
                   <n-tag size="small" :type="compraStatusTypeComprador(c)" round>{{ compraStatusLabel(c) }}</n-tag>
                 </div>
@@ -231,11 +231,13 @@
               </div>
 
               <div v-if="comprasExpandidas[c.id]" class="batch-body">
-                <div class="pedido-sub">Vendedor: {{ nomeVendedorCompra(c) }}</div>
-                <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
-                <!-- Como o pedido chega: retirada no local aparece aqui como o
-                     combinado (frete 0), não como uma linha de frete. -->
-                <div v-if="c.frete" class="pedido-sub">{{ freteResumo(c) }}</div>
+                <!-- Sem "Vendedor: …" aqui: o nome já é o título do card. -->
+                <!-- Endereço de ENTREGA (o do comprador, escolhido no checkout):
+                     título em negrito em cima, endereço embaixo, sem emoji. -->
+                <template v-if="c.endereco">
+                  <div class="pedido-sub pedido-sub-titulo">Endereço de entrega</div>
+                  <div class="pedido-sub">{{ c.endereco.resumo }}</div>
+                </template>
                 <!-- Código de rastreio informado por quem postou — a resposta
                      de "cadê meu pedido?" sem precisar perguntar ao vendedor. -->
                 <div v-if="c.frete?.rastreio" class="pedido-sub">
@@ -247,6 +249,13 @@
                      the listing is no longer live); numa compra de grupo cada
                      item também credita seu produtor. -->
                 <ul class="batch-itens">
+                  <!-- Como o pedido chega, antes dos itens e no mesmo estilo:
+                       "Entrega", o tipo e o valor (retirada = R$ 0,00). -->
+                  <li v-if="c.frete" class="batch-item">
+                    <span class="batch-item-nome">Entrega</span>
+                    <span class="batch-item-qtd">{{ entregaTipo(c) }}</span>
+                    <span class="batch-item-sub">{{ formatBRL(c.frete.valor ?? 0) }}</span>
+                  </li>
                   <li v-for="it in c.itens" :key="it.id" class="batch-item">
                     <a
                       class="batch-item-nome batch-item-link"
@@ -259,8 +268,10 @@
                     <span v-if="c.grupo_vendedor && it.vendedor" class="batch-item-produtor">
                       de {{ nomeUser(it.vendedor) }}
                     </span>
+                    <!-- Só a quantidade (sem unidade): a unidade já está no
+                         título do anúncio. -->
                     <span class="batch-item-qtd">
-                      {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
+                      {{ it.quantidade }} × {{ formatBRL(it.preco_unitario) }}
                     </span>
                     <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
                     <n-tag v-if="it.nao_entregue" size="tiny" type="error" round>não recebido</n-tag>
@@ -394,7 +405,7 @@
                      desistir, nota): sob a lente só com compras/gerenciar —
                      quem só visualiza lê a compra e conversa/vê a linha do
                      tempo. Sem lente, sempre. -->
-                <!-- Mesmo esquema do "Finalizar com PIX" do carrinho: fundo
+                <!-- Mesmo esquema do "Pagar com PIX" do carrinho: fundo
                      preto, letras e borda azuis, largura do texto, centrado. -->
                 <!-- Some enquanto o comprovante enviado espera a conferência do
                      vendedor: pagar de novo ali seria pagar em dobro. Volta
@@ -437,30 +448,24 @@
                   Você pode visualizar esta compra; agir nela (pagar, cancelar, comprovante, contestar) pede <em>compras / gerenciar</em>.
                 </div>
                 <!-- Os dois toques que o comprador mais procura no pedido:
-                     falar com quem vende e ver a linha do tempo (mesma do
-                     modal dos avisos). Grandes, centralizados, lado a lado. -->
+                     falar com quem vende (WhatsApp) e ver a linha do tempo
+                     (mesma do modal dos avisos). Grandes, centralizados. -->
                 <div class="pedido-cta">
-                  <!-- Mesmo azul quaternário (sem fundo) do "Compartilhar" e do
-                       "Falar com vendedor" do ProdutoCard: um só estilo para
-                       conversar no app todo. -->
-                  <!-- Venda de grupo: não há chat interno (sem usuário vendedor
-                       para endereçar) — o botão vira "Falar no WhatsApp" com o
-                       número público do grupo, como no ProdutoCard; grupo sem
-                       número não mostra botão. -->
+                  <!-- Conversa do pedido pelo WhatsApp de quem vende (número
+                       público do grupo, ou o de quem vende). Sem número, sem
+                       botão — o chat interno saiu em 2026-10-11. -->
                   <n-button
-                    v-if="conversaPedidoModo(c) !== 'indisponivel'"
+                    v-if="c.contato_whatsapp_vendedor"
                     size="medium"
                     type="info"
-                    quaternary
-                    :title="conversaPedidoModo(c) === 'whatsapp' ? 'Abre o WhatsApp do grupo que vendeu' : 'Conversar pelo app'"
-                    @click="conversarPedido(c)"
+                    secondary
+                    title="Abre o WhatsApp de quem vendeu"
+                    @click="conversarPedido(c, 'vendedor')"
                   >
                     <template #icon>
-                      <n-icon v-if="conversaPedidoModo(c) === 'whatsapp'"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2m.01 1.67c4.55 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01"/></svg></n-icon>
-                      <!-- Mesmo balão do ChatIcon no menu de cima. -->
-                      <n-icon v-else><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2m.01 1.67c4.55 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01"/></svg></n-icon>
                     </template>
-                    {{ conversaPedidoModo(c) === 'whatsapp' ? 'Falar no WhatsApp' : 'Conversar com o vendedor' }}
+                    Conversar com o vendedor
                   </n-button>
                   <n-button size="medium" type="info" secondary @click="abrirHistoricoCompra(c)">
                     <template #icon>
@@ -617,7 +622,7 @@
             the seller's own listings: the buy stepper, "avaliar", denúncia and
             "Falar com vendedor" are hidden (you don't buy/rate/report/message
             your own anúncio). Title, price, the seller header and the
-            atividade (plantio/colheita/fabricação) provenance link stay; the listing-
+            atividade (produção) provenance link stay; the listing-
             management actions live in the card's footer slot. The provenance
             slides navigate to the detail pages exactly like the storefront.
 
@@ -800,7 +805,6 @@
               @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
               @go-vendedor="goToVendedor"
               @go-grupo="goToGrupo"
-              @conversar="conversarVendedor"
             >
               <template #title-action>
                 <div class="anuncio-title-acoes">
@@ -1309,7 +1313,7 @@
               <strong>{{ formatBRL(totalVendasRecorte) }}</strong> no recorte
             </div>
             <!--
-              Same batch layout as "Compras feitas": each sale is one Compra
+              Same batch layout as "Minhas Compras": each sale is one Compra
               (a batch of units bought together by one buyer). The header is the
               tap-target showing buyer, total, date, state — and a batch-level
               "Comprador não recebeu" tag whenever any unit is flagged, so a
@@ -1335,10 +1339,10 @@
                 <div class="pedido-topo">
                   <span class="pedido-titulo">{{ c.comprador_grupo ? `🏢 ${c.comprador_grupo.razao_social ?? c.comprador_grupo.nome}` : nomeUser(c.comprador) }}</span>
                   <span class="status-tags">
-                    <!-- Jornada do Pix manual (mesmo rótulo dos dois lados):
-                         aguardando comprovante → comprovante enviado →
+                    <!-- Jornada do Pix manual, no verbo de quem vende:
+                         aguardando comprovante → comprovante recebido →
                          pagamento confirmado. -->
-                    <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c) }}</n-tag>
+                    <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c, 'vendedor') }}</n-tag>
                     <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
                   </span>
                 </div>
@@ -1366,20 +1370,14 @@
                   <div v-if="c.comprador_grupo.endereco_completo" class="pedido-sub">{{ c.comprador_grupo.endereco_completo }}</div>
                   <n-button size="tiny" tertiary @click="copiarDestinatarioNota(c)">Copiar destinatário da nota</n-button>
                 </div>
-                <div v-if="c.endereco" class="pedido-sub">📦 {{ c.endereco.resumo }}</div>
-                <!-- O combinado de entrega — o vendedor precisa saber se leva,
-                     posta ou se o comprador vem buscar. -->
-                <div v-if="c.frete" class="pedido-sub">{{ freteResumo(c) }}</div>
-                <!-- Linha do tempo completa (mesma do lado do comprador): cada
-                     etapa, comprovante, quem fez e quando. -->
-                <div class="pedido-sub">
-                  <a
-                    class="batch-item-link"
-                    role="link"
-                    tabindex="0"
-                    @click.stop="abrirAuditoria(c)"
-                    @keydown.enter.prevent="abrirAuditoria(c)"
-                  >🕓 Ver histórico do pedido</a>
+                <!-- Mesmo bloco do card de Minhas Compras (2026-10-11): título
+                     em negrito, endereço de entrega do comprador embaixo. -->
+                <template v-if="c.endereco">
+                  <div class="pedido-sub pedido-sub-titulo">Endereço de entrega</div>
+                  <div class="pedido-sub">{{ c.endereco.resumo }}</div>
+                </template>
+                <div v-if="c.frete?.rastreio" class="pedido-sub">
+                  📮 Rastreio: <strong>{{ c.frete.rastreio }}</strong>
                 </div>
 
                 <!-- One warn line per flagged unit, so the seller sees exactly
@@ -1397,6 +1395,13 @@
                      when the listing is gone); numa venda de grupo cada item
                      credita seu produtor. -->
                 <ul class="batch-itens">
+                  <!-- O combinado de entrega — leva, posta ou o comprador vem
+                       buscar — como primeira linha da lista, igual em Compras. -->
+                  <li v-if="c.frete" class="batch-item">
+                    <span class="batch-item-nome">Entrega</span>
+                    <span class="batch-item-qtd">{{ entregaTipo(c) }}</span>
+                    <span class="batch-item-sub">{{ formatBRL(c.frete.valor ?? 0) }}</span>
+                  </li>
                   <li v-for="it in c.itens" :key="it.id" class="batch-item">
                     <a
                       class="batch-item-nome batch-item-link"
@@ -1410,7 +1415,7 @@
                       de {{ nomeUser(it.vendedor) }}
                     </span>
                     <span class="batch-item-qtd">
-                      {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
+                      {{ it.quantidade }} × {{ formatBRL(it.preco_unitario) }}
                     </span>
                     <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
                     <n-tag v-if="it.nao_entregue" size="tiny" type="error" round>não recebido</n-tag>
@@ -1421,6 +1426,10 @@
                   <span>Total</span>
                   <strong>{{ formatBRL(c.total) }}</strong>
                 </div>
+
+                <!-- Divisão do pagamento (plataforma × grupo × frete × produtor),
+                     a mesma do card de Minhas Compras, no verbo de quem vende. -->
+                <DivisaoPagamento :divisao="(c as any).divisao ?? null" titulo="Para onde vai o dinheiro" />
 
                 <!--
                   Workflow tick row. Reached steps are checked; the next
@@ -1464,6 +1473,21 @@
                   </template>
                 </div>
 
+                <!--
+                  Comprovantes do Pix (modo manual) — histórico append-only,
+                  SEMPRE presente quando há algum, em qualquer status: mesmo
+                  depois da baixa a venda mantém os documentos à mão (disputa,
+                  conferência tardia, auditoria). O conferido na baixa fica
+                  marcado; anexos posteriores aparecem datados. Aberto, centrado
+                  e com título, igual ao card de Minhas Compras.
+                -->
+                <ComprovantesPix
+                  :comprovantes="c.pix?.comprovantes ?? []"
+                  :pago="c.pix?.status === 'paid'"
+                  sem-dropdown
+                  centralizado
+                  titulo="Pagamento"
+                />
                 <!--
                   Reembolso por fora (modo manual): o vendedor devolve o Pix
                   pelo banco e anexa a prova aqui; o comprador recebe o aviso,
@@ -1526,17 +1550,6 @@
                   </template>
                 </div>
 
-                <!--
-                  Comprovantes do Pix (modo manual) — histórico append-only,
-                  SEMPRE presente quando há algum, em qualquer status: mesmo
-                  depois da baixa a venda mantém os documentos à mão (disputa,
-                  conferência tardia, auditoria). O conferido na baixa fica
-                  marcado; anexos posteriores aparecem datados.
-                -->
-                <ComprovantesPix
-                  :comprovantes="c.pix?.comprovantes ?? []"
-                  :pago="c.pix?.status === 'paid'"
-                />
                 <!-- Nota fiscal (vendedor): pendente/anexada + chave/arquivo.
                      Só em pedidos pagos (antes disso não há venda). -->
                 <NotaFiscalBloco
@@ -1547,6 +1560,15 @@
                   :form-aberto="!!notaVendaAberta[c.id]"
                   @atualizado="(nova: any) => { aplicarCompraAtualizada(nova); notaVendaAberta[c.id] = false }"
                 />
+                <!-- Foto da conferência registrada no passo "Conferido" — a
+                     mesma que o comprador vê no card dele. -->
+                <div v-if="c.workflow?.conferido?.imagem_url" class="conferir-foto-registro">
+                  <span class="pedido-sub">📷 Foto do pedido na conferência:</span>
+                  <a :href="c.workflow.conferido.imagem_url" target="_blank" rel="noopener" class="audit-row-foto">
+                    <img :src="c.workflow.conferido.imagem_url" alt="Foto do pedido na conferência" />
+                  </a>
+                </div>
+
                 <!--
                   Modo manual: a venda espera a AÇÃO do vendedor — conferir o
                   comprovante acima (ou o extrato/WhatsApp) e dar a baixa.
@@ -1562,54 +1584,39 @@
                   <div v-else-if="c.pix.comprovante.e2e_id" class="pedido-sub">
                     Procure o identificador <code>{{ c.pix.comprovante.e2e_id }}</code> no extrato do seu banco.
                   </div>
+                  <!-- Mesmo esquema do "Pagar com PIX" (fundo preto, borda e
+                       letras na cor, largura do texto, centrado), mantendo a
+                       cor: verde para confirmar, vermelho para "não confere". -->
                   <n-button
-                    size="small"
                     type="primary"
-                    block
-                    style="margin-bottom: 8px;"
+                    ghost
+                    size="small"
+                    class="cta-pix"
                     :loading="acaoVendaPendente === c.id"
                     :disabled="acaoVendaPendente !== null"
-                    strong
                     @click="pedirConfirmarPagamento(c)"
                   >
-                    <template #icon>
-                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></n-icon>
-                    </template>
                     Confirmar pagamento recebido
                   </n-button>
                   <!-- "Não confere" (D37): só sobre o comprovante mais recente
-                       ainda não recusado. O pedido continua pendente.
-                       Cores invertidas (fundo vermelho, letra preta) e 35px
-                       de respiro por baixo, para separar da fileira de ações. -->
+                       ainda não recusado. O pedido continua pendente. 20px de
+                       respiro por cima para não colar no confirmar. -->
                   <n-button
                     v-if="c.pix?.comprovante && !c.pix.comprovante.rejeitado_em"
+                    type="error"
+                    ghost
                     size="small"
-                    color="#d03050"
-                    text-color="#000"
-                    block
-                    style="margin-bottom: 35px;"
-                    strong
+                    class="cta-pix"
+                    style="margin-top: 20px;"
                     :disabled="acaoVendaPendente !== null"
                     @click="pedirRecusarComprovante(c)"
                   >
-                    <template #icon>
-                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></n-icon>
-                    </template>
                     Comprovante não confere
                   </n-button>
-                  <!-- D56: canal direto para a moderação a partir do pedido
-                       (a denúncia leva o id do pedido; a moderação abre os
-                       comprovantes). O bloqueio fica no modal do "não confere". -->
-                  <n-button size="tiny" tertiary style="margin: -27px 0 12px;" @click="abrirDenunciaComprador(c)">🚩 Denunciar comprador</n-button>
+                  <!-- "Denunciar comprador" (D56) fica por último no card. -->
                 </template>
 
-                <div class="pedido-acoes">
-                  <!-- Cancelar pelo vendedor (D37): só enquanto o pedido
-                       aguarda pagamento — depois da baixa o caminho é
-                       Reembolsar. Motivo obrigatório (sem estoque / outro);
-                       com comprovante pendente o natural é "não confere"
-                       primeiro, mas o cancelamento direto continua aberto. -->
-                  <n-button v-if="c.status === 'pending'" size="tiny" color="#d03050" text-color="#000" strong :disabled="acaoVendaPendente !== null" @click="cancelarVenda(c)">Cancelar pedido</n-button>
+                <div v-if="['pago', 'separado', 'conferido'].includes(c.status) || c.status === 'devolucao_solicitada'" class="pedido-acoes">
                   <n-button v-if="['pago', 'separado', 'conferido'].includes(c.status)" size="tiny" type="error" tertiary @click="abrirReembolso(c, false)">Reembolsar</n-button>
                   <!--
                     Devolução solicitada (CDC art. 49): o arrependimento é
@@ -1620,24 +1627,54 @@
                   -->
                   <template v-if="c.status === 'devolucao_solicitada'">
                     <n-button size="tiny" type="primary" :loading="devolucaoBusy === c.id" @click="abrirReembolso(c, true)">Aceitar devolução</n-button>
-                    <n-button size="tiny" tertiary @click="abrirDenunciaComprador(c)">🚩 Denunciar comprador</n-button>
                     <n-tag v-if="devolucaoAutoAceiteDias" size="tiny" type="warning" round>
                       aceite automático em {{ devolucaoAutoAceiteDias }} dia(s) sem resposta
                     </n-tag>
                   </template>
-                  <!-- Mesmo azul quaternário (sem fundo) do "Compartilhar" e
-                       do "Falar com vendedor" do ProdutoCard: um só estilo
-                       para conversar no app todo. Rótulo em duas linhas,
-                       balão maior à esquerda — mesmo balão do ChatIcon do
-                       menu de cima. -->
-                  <n-button size="small" type="info" quaternary class="btn-conversar-comprador" @click="conversarPedido(c)">
+                </div>
+                <!-- Os dois toques de sempre, iguais ao card de Minhas Compras:
+                     falar com o comprador (WhatsApp) e ver a linha do tempo (o
+                     modal de auditoria do vendedor: cada etapa, quem fez e quando). -->
+                <div class="pedido-cta">
+                  <n-button
+                    v-if="c.contato_whatsapp_comprador"
+                    size="medium"
+                    type="info"
+                    secondary
+                    title="Abre o WhatsApp de quem comprou"
+                    @click="conversarPedido(c, 'comprador')"
+                  >
                     <template #icon>
-                      <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Z"/></svg></n-icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2m.01 1.67c4.55 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01"/></svg></n-icon>
                     </template>
-                    <span class="btn-conversar-rotulo">
-                      <span>Conversar com</span>
-                      <span>o comprador</span>
-                    </span>
+                    Conversar com o comprador
+                  </n-button>
+                  <n-button size="medium" type="info" secondary @click="abrirAuditoria(c)">
+                    <template #icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3"/></svg></n-icon>
+                    </template>
+                    Linha do tempo do pedido
+                  </n-button>
+                </div>
+                <!-- Cancelar pelo vendedor (D37): só enquanto o pedido aguarda
+                     pagamento — depois da baixa o caminho é Reembolsar. Motivo
+                     obrigatório (sem estoque / outro). Sozinho e centrado no
+                     fim, como o Cancelar do comprador. -->
+                <div v-if="c.status === 'pending'" class="pedido-acao-centro">
+                  <n-button size="medium" type="error" secondary :disabled="acaoVendaPendente !== null" @click="cancelarVenda(c)">Cancelar pedido</n-button>
+                </div>
+                <!-- D56: canal direto para a moderação a partir do pedido (a
+                     denúncia leva o id do pedido; a moderação abre os
+                     comprovantes). Por último no card, no estilo do "Cancelar
+                     pedido", com o mesmo símbolo do "denunciar" do canto do
+                     card de produto. Aparece quando o vendedor tem motivo para
+                     denunciar: Pix manual aguardando baixa ou devolução pedida. -->
+                <div v-if="(pagamentoManual && c.status === 'pending') || c.status === 'devolucao_solicitada'" class="pedido-acao-centro">
+                  <n-button size="medium" type="error" secondary @click="abrirDenunciaComprador(c)">
+                    <template #icon>
+                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M13,14H11V10H13M13,18H11V16H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z"/></svg></n-icon>
+                    </template>
+                    Denunciar comprador
                   </n-button>
                 </div>
               </div>
@@ -1675,7 +1712,7 @@
               <path fill="currentColor" fill-rule="evenodd" d="M2.84,1.50 3.05,1.48 3.30,1.69 3.40,2.34 3.77,2.91 6.38,5.04 7.34,6.14 7.52,6.61 7.52,7.27 7.24,8.16 7.27,9.02 8.74,7.12 10.36,5.74 11.86,4.90 12.75,4.57 12.98,4.52 13.36,4.76 19.17,9.87 19.34,10.12 19.22,10.48 18.54,10.78 19.48,11.62 19.52,12.00 19.31,12.21 18.84,12.35 17.58,13.05 16.01,14.39 16.83,13.99 17.67,14.04 18.75,14.51 21.47,16.24 22.12,16.48 23.02,16.38 23.32,16.64 23.32,16.88 22.85,17.67 22.22,18.30 21.47,18.73 20.91,18.87 20.25,18.87 20.55,19.22 20.55,19.45 20.16,19.95 19.69,20.27 19.08,20.51 18.33,20.55 17.25,20.18 17.32,20.72 16.97,20.98 16.17,20.93 15.28,20.51 14.37,19.45 13.69,18.02 13.20,19.08 12.59,19.97 11.72,20.88 10.97,21.45 9.98,21.96 8.77,22.34 7.73,22.48 6.52,22.38 0.82,16.22 1.08,15.82 1.76,15.89 0.68,14.72 0.63,14.44 0.84,14.18 2.62,14.27 3.52,14.04 4.69,13.34 5.32,12.70 5.93,11.81 5.88,11.58 5.25,11.13 4.41,10.95 3.42,10.90 2.20,10.52 1.29,9.75 0.96,9.14 0.91,8.58 1.17,8.37 1.62,8.39 1.05,7.78 0.77,7.22 0.68,6.89 0.73,5.86 1.17,4.99 1.41,4.90 1.80,5.06 1.62,4.41 1.71,3.09 2.23,2.11 2.84,1.50ZM2.77,2.70 2.37,3.56 2.37,4.36 2.70,5.16 3.45,6.05 3.49,6.33 3.38,6.54 3.05,6.63 1.55,5.84 1.43,6.14 1.43,6.80 1.71,7.41 2.25,7.95 3.52,8.60 3.68,9.00 3.38,9.30 1.80,9.19 2.16,9.59 2.81,9.96 3.52,10.15 5.25,10.34 6.38,10.95 6.87,9.89 6.49,9.05 6.49,8.06 6.77,7.17 6.73,6.61 6.14,5.84 3.89,4.05 3.12,3.28 2.77,2.70ZM12.75,5.37 11.79,5.81 12.47,6.02 13.45,6.02 13.57,5.95 13.50,5.88 12.89,5.37 12.75,5.37ZM10.97,6.26 9.52,7.43 8.27,8.91 7.48,10.27 6.40,12.52 5.79,13.31 4.95,14.06 4.85,14.81 4.52,15.61 4.03,16.20 3.45,16.55 5.58,18.87 6.98,18.82 7.50,18.91 8.58,19.29 9.28,19.76 9.94,19.43 10.85,18.56 11.41,17.77 12.49,15.47 13.48,13.92 15.14,12.12 16.48,11.11 16.34,10.41 16.38,9.84 16.85,8.86 16.59,8.60 14.30,6.59 13.50,6.77 12.42,6.77 11.53,6.54 10.97,6.26ZM11.88,9.23 12.70,9.30 13.24,9.94 13.29,10.45 13.10,10.92 12.47,11.37 12.19,11.41 11.58,11.23 11.27,10.92 11.09,10.50 11.18,9.80 11.53,9.40 11.88,9.23ZM17.44,9.35 17.13,9.94 17.16,10.66 18.26,10.08 17.44,9.35ZM12.05,9.96 11.84,10.17 11.84,10.41 12.19,10.66 12.49,10.45 12.54,10.22 12.33,9.96 12.05,9.96ZM9.16,11.16 9.70,11.13 9.89,11.23 10.01,11.62 9.75,11.88 9.09,11.98 8.70,12.33 8.60,12.52 8.65,13.03 8.81,13.20 9.19,13.15 10.03,12.59 10.69,12.30 11.44,12.40 11.84,12.80 11.98,13.12 11.98,13.55 11.70,14.16 12.21,14.67 12.21,14.91 12.05,15.12 11.72,15.16 11.20,14.74 10.78,15.02 10.17,15.12 9.84,15.02 9.54,14.77 9.54,14.44 9.75,14.23 10.41,14.37 10.99,13.92 11.23,13.45 11.23,13.22 11.06,13.05 10.78,13.05 9.19,13.95 8.53,13.90 8.09,13.55 7.85,13.08 7.85,12.38 7.99,12.00 7.76,11.77 7.71,11.53 7.97,11.23 8.20,11.23 8.53,11.46 9.16,11.16ZM17.77,11.18 15.66,12.68 14.65,13.69 14.04,14.48 14.72,14.74 15.40,13.92 16.50,12.91 17.34,12.30 18.42,11.74 17.77,11.18ZM4.03,14.60 3.09,14.93 1.99,15.05 2.86,15.96 3.33,15.77 3.77,15.38 4.05,14.86 4.03,14.60ZM7.38,14.72 7.88,14.74 8.16,14.88 8.46,15.19 8.65,15.66 8.51,16.36 8.25,16.66 7.78,16.90 7.31,16.90 6.89,16.71 6.45,16.03 6.59,15.23 6.94,14.88 7.38,14.72ZM16.92,14.74 15.94,15.35 15.09,15.54 14.34,15.45 13.59,15.12 12.91,16.31 12.94,16.43 13.45,16.62 13.99,17.11 15.16,19.31 15.70,19.90 16.22,20.18 16.38,20.16 15.77,18.84 15.77,18.61 15.98,18.35 16.36,18.40 17.53,19.48 18.00,19.71 18.75,19.80 19.41,19.57 19.62,19.36 18.40,18.23 18.35,17.95 18.47,17.74 18.80,17.65 19.83,18.07 20.86,18.12 21.52,17.88 22.20,17.30 20.77,16.71 17.95,14.93 17.39,14.74 16.92,14.74ZM7.45,15.45 7.24,15.61 7.20,15.94 7.41,16.15 7.64,16.15 7.85,15.98 7.90,15.75 7.69,15.49 7.45,15.45ZM2.25,16.66 6.94,21.73 8.81,21.59 9.98,21.16 10.83,20.65 12.12,19.36 13.15,17.44 13.08,17.27 12.61,17.13 11.51,18.94 10.83,19.66 10.08,20.23 8.91,20.74 7.31,20.93 6.33,20.74 3.02,17.20 2.48,16.66 2.25,16.66ZM6.28,19.57 6.70,20.09 6.89,20.13 8.02,20.18 8.41,20.06 7.22,19.62 6.28,19.57Z" />
             </svg>
           </n-icon>
-          <span>Compra</span>
+          <span>Comprar</span>
         </button>
         <!-- Doors visible, locked doors explain themselves: under a grupo
              lens the Venda button is there for every member; without produtos
@@ -1698,7 +1735,7 @@
           <n-icon :size="20">
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7,15H9C9,16.08 10.37,17 12,17C13.63,17 15,16.08 15,15C15,13.9 13.96,13.5 11.76,12.97C9.64,12.44 7,11.78 7,9C7,7.21 8.47,5.69 10.5,5.18V3H13.5V5.18C15.53,5.69 17,7.21 17,9H15C15,7.92 13.63,7 12,7C10.37,7 9,7.92 9,9C9,10.1 10.04,10.5 12.24,11.03C14.36,11.56 17,12.22 17,15C17,16.79 15.53,18.31 13.5,18.82V21H10.5V18.82C8.47,18.31 7,16.79 7,15Z"/></svg>
           </n-icon>
-          <span>Venda</span>
+          <span>Vender</span>
         </button>
       </div>
       </Teleport>
@@ -1707,7 +1744,7 @@
       <!-- ══════════════ PIX MODAL ══════════════ -->
       <!-- "O que aconteceu com meu pedido": aberto ao tocar numa notificação
            de mudança de status. Explica a etapa e mostra o pedido por trás,
-           já expandido na lista de Compras feitas. -->
+           já expandido na lista de Minhas Compras. -->
       <!-- Título sem emoji e centrado. Aberto do card ("Histórico do pedido")
            vai direto à linha do tempo: sem texto explicativo e sem a linha do
            item; aberto de um aviso mantém a explicação da etapa e o item. -->
@@ -2326,7 +2363,7 @@
           Pelo <strong>art. 49 do Código de Defesa do Consumidor</strong> você
           pode desistir da compra em até <strong>7 dias após o recebimento</strong>
           (produtos perecíveis não têm essa janela). O reembolso é integral —
-          produtos e frete. Combine a entrega de volta com o vendedor pelo chat;
+          produtos e frete. Combine a entrega de volta com o vendedor pelo WhatsApp;
           o custo do retorno é do vendedor.
         </p>
         <p v-if="devolucaoTarget && (devolucaoTarget as any).devolucao?.ate" class="modal-sub" style="margin-bottom: 8px;">
@@ -2535,6 +2572,14 @@
       </n-modal>
 
       <!-- ══════════════ CARRINHO MODAL ══════════════ -->
+      <!-- NÃO trocar `trap-focus` (nem outra prop) deste modal em função da
+           porta do endereço: mudar a prop no instante em que os dois fecham
+           remonta a Transition interna do naive, o afterLeave nunca dispara,
+           e sobra um invólucro vazio de tela inteira (com o html travado em
+           overflow:hidden) engolindo todos os toques — o app "congelava"
+           depois do Voltar (reproduzido no Chromium em 2026-10-10). A trava
+           de foco da porta vence a deste modal só pela ORDEM: ela vem depois
+           no template e ativa por último. -->
       <n-modal v-model:show="showCartModal" preset="card" style="width: 92vw; max-width: 460px;">
         <!--
           Custom header — same shopping-cart SVG used in TopMenu's Mercado tab
@@ -2554,7 +2599,7 @@
         <template v-else>
           <!--
             Address selector lifted above the seller groups: it's a single
-            shared choice that applies to every per-seller "Finalizar com PIX"
+            shared choice that applies to every per-seller "Pagar com PIX"
             click below.
           -->
           <!-- Em nome de quem: a LENTE decide. Sob a lente do grupo a compra
@@ -2601,13 +2646,20 @@
             Cadastre um endereço no seu perfil para finalizar — é por ele que
             conferimos se cada vendedor entrega ou aceita retirada na sua região.
           </n-alert>
+          <!-- WhatsApp obrigatório (2026-10-11): sem chat interno, é por ele
+               que o vendedor combina a entrega. A porta por cima pede o
+               número; se a pessoa a fechou, fica este aviso. -->
+          <n-alert v-if="carrinhoSemWhatsapp" type="warning" :show-icon="false" style="margin-top: 10px;">
+            Cadastre seu WhatsApp no perfil para finalizar — é por ele que o
+            vendedor combina a entrega com você.
+          </n-alert>
           <div v-if="!pixConfigurado" class="modal-sub" style="margin-top: 10px;">
             Pagamento PIX não configurado neste servidor.
           </div>
 
           <!--
             One block per seller — header + their items + per-seller subtotal +
-            per-seller "Finalizar com PIX" button. The backend `createFromCart`
+            per-seller "Pagar com PIX" button. The backend `createFromCart`
             already groups by seller; here we slice the cart locally so each
             click only sends that seller's items.
           -->
@@ -2723,22 +2775,11 @@
                 </span>
               </button>
               <div class="cart-stepper">
-                <n-input-number
+                <StepperCarrinho
                   :value="item.quantidade"
-                  :min="0"
                   :max="Math.max(0, item.variante.disponivel)"
-                  :show-button="true"
-                  button-placement="both"
-                  :input-props="numericKeypadInput"
-                  size="small"
-                  style="width: 130px;"
-                  @focus="selectOnFocus"
                   @update:value="(v: number | null) => cartStore.setQuantity(item.produto, item.variante, v)"
-                >
-                  <!-- Mesmos sinais do ProdutoCard: texto em negrito, azul, em círculo. -->
-                  <template #minus-icon><span class="stepper-sinal" :style="estiloSinal">−</span></template>
-                  <template #add-icon><span class="stepper-sinal" :style="estiloSinal">+</span></template>
-                </n-input-number>
+                />
               </div>
             </div>
 
@@ -2751,29 +2792,25 @@
               size="small"
               class="cta-pix"
               :loading="finalizandoVendedorKey === grupo.vendedorKey"
-              :disabled="!pixConfigurado || !enderecoAtivoId || (!!grupoContexto && !compraGrupoPronta) || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
+              :disabled="!pixConfigurado || !enderecoAtivoId || carrinhoSemWhatsapp || (!!grupoContexto && !compraGrupoPronta) || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
               @click="finalizarVendedor(grupo)"
             >
-              Finalizar com PIX · {{ formatBRL(grupo.total) }}
+              Pagar com PIX · {{ formatBRL(grupo.total) }}
             </n-button>
           </div>
-
-          <div class="pix-total" style="margin-top: 35px;">
-            Total geral: {{ formatBRL(cartStore.cartTotal) }}
-          </div>
-          <p v-if="grupoContexto" class="modal-sub cdc-linha">
-            Compra em nome de empresa (CNPJ) não tem direito de arrependimento (CDC art. 49). Devolução por defeito continua valendo.
-          </p>
-          <p v-else class="modal-sub cdc-linha">
-            Você tem 7 dias após receber para se arrepender da compra (CDC art. 49).
-            <template v-if="itensPereciveisCarrinho.length">
-              Os seguintes itens são perecíveis e não estão na janela de arrependimento do CDC:
-              <strong>{{ itensPereciveisCarrinho.join(', ') }}</strong>.
-            </template>
-          </p>
+          <!-- Sem "Total geral" nem aviso do CDC aqui (2026-10-11): cada
+               vendedor tem o seu Pix, e o aviso de arrependimento/perecíveis
+               fica na confirmação de frete, logo antes de gerar o Pix. -->
           </template>
         </template>
       </n-modal>
+
+      <!-- Porta do carrinho: sem endereço cadastrado (fora da lente do
+           grupo) este modal abre POR CIMA do carrinho, com o aviso e os
+           campos para cadastrar; o carrinho fica visível atrás. Fica DEPOIS
+           do carrinho no template para ativar o foco por último quando os
+           dois abrem no mesmo tick. Ver `carrinhoSemEndereco`. -->
+      <EnderecoObrigatorioModal :show="showEnderecoGate" :precisa-endereco="carrinhoSemEndereco" :precisa-whatsapp="carrinhoSemWhatsapp" @update:show="(v: boolean) => { if (!v) fecharPortaDoEndereco() }" @adicionado="onEnderecoAdicionado" @whatsapp-adicionado="onWhatsappAdicionado" />
 
       <!--
         Confirmation dialog for removing a cart line. `indexToRemove` tracks
@@ -2796,7 +2833,7 @@
       />
 
       <!--
-        Confirmar cancelamento de um pedido (Compras feitas → "Cancelar").
+        Confirmar cancelamento de um pedido (Minhas Compras → "Cancelar").
         Card em vez do preset `dialog` porque os botões ficam numa linha
         space-around (mesma forma do confirm de reprovar anúncio); o Back do
         celular fecha pelo bridge `compraCancelOpen`.
@@ -3427,23 +3464,58 @@
         <!-- D55: reserva aberta ainda é carrinho — a pessoa precisa saber onde
              reencontrar este Pix se fechar o modal sem anexar o comprovante. -->
         <p v-if="checkoutCompras.some(ehReservaAberta)" class="modal-sub" style="padding: 0 6px;">
-          Os itens continuam no carrinho até você anexar o comprovante. Para ver este Pix de novo, abra o carrinho e toque em Finalizar com PIX.
+          Os itens continuam no carrinho até você anexar o comprovante. Para ver este Pix de novo, abra o carrinho e toque em Pagar com PIX.
         </p>
-        <div v-for="c in checkoutCompras" :key="c.id" class="pedido-row checkout-pix-row" style="margin-bottom: 12px;">
-          <div class="pedido-topo">
-            <span class="pedido-titulo">{{ tituloPedido(c) }}</span>
-            <span style="white-space: nowrap; flex: 0 0 auto;">{{ formatBRL(c.total) }}</span>
+        <!-- Cada pagamento no MESMO cartão de Minhas Compras (2026-10-11):
+             cabeçalho (vendedor + status), resumo, endereço de entrega,
+             lista com a entrega e os itens, total e divisão — e só então o
+             Pix (QR, copia e cola, comprovante). Assim o que a pessoa vê ao
+             pagar é o que vai reencontrar na aba de compras. -->
+        <div v-for="c in checkoutCompras" :key="c.id" class="batch-card aberto checkout-pix-card">
+          <div class="batch-header checkout-pix-header">
+            <div class="pedido-topo">
+              <span class="pedido-titulo">{{ nomeVendedorCompra(c) }}</span>
+              <n-tag size="small" :type="compraStatusTypeComprador(c)" round>{{ compraStatusLabel(c) }}</n-tag>
+            </div>
+            <div class="pedido-sub">
+              {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
+              {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
+              <span v-if="c.comprador_grupo?.por"> · por {{ c.comprador_grupo.por }}</span>
+            </div>
           </div>
-          <div class="pedido-sub">Vendedor: {{ nomeVendedorCompra(c) }}</div>
-          <!-- Transparência: para onde vai cada parte do pagamento. -->
-          <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
+          <div class="batch-body">
+            <template v-if="c.endereco">
+              <div class="pedido-sub pedido-sub-titulo">Endereço de entrega</div>
+              <div class="pedido-sub">{{ c.endereco.resumo }}</div>
+            </template>
+            <ul class="batch-itens">
+              <li v-if="c.frete" class="batch-item">
+                <span class="batch-item-nome">Entrega</span>
+                <span class="batch-item-qtd">{{ entregaTipo(c) }}</span>
+                <span class="batch-item-sub">{{ formatBRL(c.frete.valor ?? 0) }}</span>
+              </li>
+              <li v-for="it in c.itens" :key="it.id" class="batch-item">
+                <span class="batch-item-nome">{{ it.titulo || 'Item' }}</span>
+                <span v-if="c.grupo_vendedor && it.vendedor" class="batch-item-produtor">
+                  de {{ nomeUser(it.vendedor) }}
+                </span>
+                <span class="batch-item-qtd">{{ it.quantidade }} × {{ formatBRL(it.preco_unitario) }}</span>
+                <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
+              </li>
+            </ul>
+            <div class="batch-total-linha">
+              <span>Total a pagar</span>
+              <strong>{{ formatBRL(c.total) }}</strong>
+            </div>
+            <!-- Transparência: para onde vai cada parte do pagamento. -->
+            <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
           <div class="pix-copiar">
             <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
           </div>
           <n-input :value="c.pix?.copia_cola ?? ''" type="textarea" readonly :autosize="{ minRows: 2, maxRows: 3 }" />
           <!-- O que o comprador já anexou, visível inline (histórico
-               append-only) — mesma visão do card de Compras feitas. -->
+               append-only) — mesma visão do card de Minhas Compras. -->
           <ComprovantesPix
             v-if="pagamentoManual"
             :comprovantes="c.pix?.comprovantes ?? []"
@@ -3505,11 +3577,9 @@
               Já paguei — atualizar status
             </n-button>
           </n-space>
+          </div>
         </div>
       </n-modal>
-
-      <!-- Phase 11b — chat for the selected order. -->
-      <ChatModal v-model:show="showChat" />
 
       <!--
         Phase 8 — workflow audit. Opens when the seller taps a venda row.
@@ -3594,15 +3664,15 @@ import { api, getDeviceInfo } from '../utils/api'
 import { comprimirParaUpload } from '../utils/imageCompression'
 import { ativarPush, pushPermissao } from '../utils/push'
 import { useAuthStore } from '../stores/AuthStore'
-import { useChatStore } from '../stores/ChatStore'
-import ChatModal from '../components/ChatModal.vue'
 import { linkWhatsapp } from '../utils/contatoFormat'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import StepperCarrinho from '../components/StepperCarrinho.vue'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
 import AcessoTag from '../components/AcessoTag.vue'
+import EnderecoObrigatorioModal from '../components/EnderecoObrigatorioModal.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import ArrependimentoAcao from '../components/ArrependimentoAcao.vue'
 import NotaFiscalBloco, { type NotaFiscalDto } from '../components/NotaFiscalBloco.vue'
@@ -3681,7 +3751,7 @@ interface AtividadeRef {
   especie_nome: string | null; imagem_url?: string | null;
   taxa_germinacao?: number | string | null; lote?: string | null
 }
-type AtividadeTipo = 'plantio' | 'colheita' | 'fabricacao'
+type AtividadeTipo = 'producao'
 // One provenance "slide" appended to a product card's gallery (kind = tipo da atividade).
 interface ProvSlide { kind: AtividadeTipo; id: string; imagem_url: string | null; label: string }
 // One selectable record in the link picker (from GET /auth/atividades).
@@ -3746,9 +3816,11 @@ interface Compra {
   // Grupo dono da venda (anúncio grupo-branded). Numa compra de grupo com
   // vários produtores `vendedor` é null e este é o nome exibido.
   grupo_vendedor: { id: string; nome: string | null; username_slug: string | null } | null;
-  // Venda de grupo: WhatsApp público do grupo (o chat interno não existe
-  // nesse caso). Null em venda individual ou grupo sem número público.
-  contato_whatsapp_grupo?: string | null;
+  // WhatsApp de cada lado do pedido (o chat interno saiu em 2026-10-11):
+  // o do vendedor (número público do grupo, ou o número de quem vende) e o
+  // do comprador (exigido no checkout). Null em pedido antigo / sem número.
+  contato_whatsapp_vendedor?: string | null;
+  contato_whatsapp_comprador?: string | null;
   endereco: EnderecoResumo | null;
   // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
   // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
@@ -3781,55 +3853,24 @@ interface ReembolsoInfo {
 
 const message = useMessage()
 const authStore = useAuthStore()
-const chatStore = useChatStore()
 const route = useRoute()
 const router = useRouter()
 
-// Phase 11b — chat modal state. `conversarPedido` opens the thread for an
-// order; the deep-link from the bell uses `?conversa=<compraId>` to do the
-// same thing from outside this view.
-const showChat = ref(false)
-// Mobile/system back closes the chat modal instead of leaving Mercado.
-useBackButtonClose(showChat)
-/** Como o comprador fala com quem vendeu este pedido: chat interno (venda
- *  individual), WhatsApp público (venda de grupo com número) ou nada. */
-function conversaPedidoModo(c: Compra): 'chat' | 'whatsapp' | 'indisponivel' {
-  // Venda de GRUPO: o vendedor é o grupo — fala-se com o grupo (número
-  // público), nunca com o produtor por chat interno.
-  if (c.grupo_vendedor) return c.contato_whatsapp_grupo?.trim() ? 'whatsapp' : 'indisponivel'
-  if (c.vendedor) return 'chat'
-  return 'indisponivel'
-}
-async function conversarPedido(c: Compra) {
-  const modo = conversaPedidoModo(c)
-  if (modo === 'whatsapp') {
-    // Venda de grupo: não há chat interno (o servidor recusa com "pedido sem
-    // vendedor individual"); o caminho é o número público do grupo.
-    const texto = `Olá! Sobre o meu pedido de ${formatBRL(c.total)} (${formatData(c.criado_em)}) na Feirinha Top: `
-    window.open(`${linkWhatsapp(c.contato_whatsapp_grupo!)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
+/** Conversa do pedido pelo WhatsApp (o chat interno saiu em 2026-10-11):
+ *  o comprador abre o número de quem vende; o vendedor, o de quem comprou.
+ *  O texto já diz de que pedido se trata. */
+function conversarPedido(c: Compra, lado: 'vendedor' | 'comprador') {
+  const numero = lado === 'vendedor' ? c.contato_whatsapp_vendedor : c.contato_whatsapp_comprador
+  if (!numero?.trim()) {
+    message.info(lado === 'vendedor'
+      ? 'Quem vendeu não tem WhatsApp cadastrado — não há como abrir a conversa por aqui.'
+      : 'Este pedido é antigo e não tem o WhatsApp do comprador.')
     return
   }
-  if (modo === 'indisponivel') {
-    message.info('Este pedido é de um grupo sem número público cadastrado — não há como abrir a conversa por aqui.')
-    return
-  }
-  const conv = await chatStore.openCompra(c.id)
-  if (!conv) {
-    message.error('Não foi possível abrir a conversa')
-    return
-  }
-  showChat.value = true
-}
-// "Falar com o vendedor" from a product card — opens a direct (orderless)
-// thread with the seller. Hidden for the seller's own listings.
-async function conversarVendedor(p: { vendedor?: UserRef | null }) {
-  if (!p.vendedor?.id) return
-  const conv = await chatStore.openComVendedor(p.vendedor.id)
-  if (!conv) {
-    message.error('Não foi possível abrir a conversa')
-    return
-  }
-  showChat.value = true
+  const texto = lado === 'vendedor'
+    ? `Olá! Sobre o meu pedido de ${formatBRL(c.total)} (${formatData(c.criado_em)}) na Feirinha Top: `
+    : `Olá! Sobre o seu pedido de ${formatBRL(c.total)} (${formatData(c.criado_em)}) na Feirinha Top: `
+  window.open(`${linkWhatsapp(numero)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
 }
 
 // Same two modes with or without the lens: under a grupo lens Compra is the
@@ -3901,8 +3942,8 @@ const compras = ref<Compra[]>([])
 /**
  * D55 — reserva aberta = pedido de Pix manual aguardando pagamento e SEM
  * comprovante. Para quem compra ela ainda é carrinho (as linhas continuam
- * lá, e "Finalizar com PIX" reabre o mesmo Pix), então não aparece como
- * pedido em Compras feitas. `pix.chave` só vem preenchida no modo manual e
+ * lá, e "Pagar com PIX" reabre o mesmo Pix), então não aparece como
+ * pedido em Minhas Compras. `pix.chave` só vem preenchida no modo manual e
  * enquanto o pedido não foi pago.
  */
 function ehReservaAberta(c: Compra): boolean {
@@ -3954,7 +3995,7 @@ const meusAnuncios = ref<Produto[]>([])
 const loadingPedidos = ref(false)
 const loadingAnuncios = ref(false)
 
-// "Compras feitas" shows each order as a collapsible *batch* (one purchase from
+// "Minhas Compras" shows each order as a collapsible *batch* (one purchase from
 // a vendor, holding many units). Tapping a batch header expands its full item
 // listing + the per-order actions. Keyed by compra id; several can be open.
 const comprasExpandidas = ref<Record<string, boolean>>({})
@@ -3987,7 +4028,7 @@ useBackButtonClose(vendaBatchAberto)
 // Sair da rota com um lote AINDA expandido dispararia a limpeza do
 // useBackButtonClose (history.back() no unmount, para não vazar a entrada do
 // Back) — o que desfazia a navegação que acabou de acontecer: era exatamente
-// isso que impedia o link do produto em "Compras feitas" de abrir a página do
+// isso que impedia o link do produto em "Minhas Compras" de abrir a página do
 // anúncio. Colapsar antes de sair zera o `open` que essa limpeza consulta.
 // Os ids ficam guardados para reabrir o mesmo lote na volta.
 const LOTES_ABERTOS_KEY = 'mercado:lotesAbertos'
@@ -4018,32 +4059,40 @@ function restaurarLotesAbertos() {
 }
 
 
-// PIX modal ("Ver PIX" de um pedido pendente em Compras feitas). Back fecha o
+// PIX modal ("Ver PIX" de um pedido pendente em Minhas Compras). Back fecha o
 // modal em vez de sair do Mercado.
 // "Pagar com PIX" de Minhas compras reabre o MESMO modal do checkout
 // (showCheckoutModal) com um pedido só — a tela de pagamento é uma.
 const atualizandoPixId = ref<string | null>(null)
 
 // Delivery address (Phase 7)
-interface Endereco { id: string; cep: string; logradouro: string | null; bairro: string | null; localidade: string | null; uf: string | null }
+interface Endereco { id: string; cep: string; logradouro: string | null; complemento?: string | null; bairro: string | null; localidade: string | null; uf: string | null }
 const enderecos = ref<Endereco[]>([])
+// WhatsApp do comprador (2026-10-11): obrigatório para comprar — sem chat
+// interno, é por ele que o vendedor combina a entrega. Só a contagem importa
+// aqui; o número vai para o vendedor dentro do pedido.
+interface WhatsappItem { id: string; whatsapp_number: string; publico: boolean }
+const whatsapps = ref<WhatsappItem[]>([])
+const whatsappsOk = ref(false) // GET /auth/profile/whatsapp respondeu 2xx
+async function loadWhatsapps() {
+  try {
+    const r = await api.get('/auth/profile/whatsapp')
+    if (r.ok) { whatsapps.value = await r.json(); whatsappsOk.value = true }
+  } catch { /* ignore */ }
+}
 const enderecoSel = ref<string | null>(null)
-/** Endereço inteiro, com CEP — é o que cada radio do carrinho mostra. */
+/** Endereço inteiro, com complemento e CEP — é o que cada radio do carrinho mostra. */
 function enderecoCompleto(e: Endereco): string {
   const cidade = e.localidade && e.uf ? `${e.localidade}/${e.uf}` : e.localidade ?? ''
-  return [e.logradouro, e.bairro, cidade, e.cep ? `CEP ${e.cep}` : null].filter(Boolean).join(', ') || e.cep
+  return [e.logradouro, e.complemento, e.bairro, cidade, e.cep ? `CEP ${e.cep}` : null].filter(Boolean).join(', ') || e.cep
 }
 // Sem a opção "sem endereço": a retirada no local é regional como a entrega
 // local, e aferir isso exige um destino — o backend recusa a compra sem
 // endereco_id (ver CompraService.createFromCart).
-/** Títulos dos itens perecíveis no carrinho — alimenta o aviso do CDC no rodapé. */
-const itensPereciveisCarrinho = computed(() =>
-  cartStore.items.filter((i) => i.produto.perecivel === true).map((i) => i.produto.titulo ?? 'item'),
-)
 async function loadEnderecos() {
   try {
     const r = await api.get('/auth/profile/enderecos')
-    if (r.ok) enderecos.value = await r.json()
+    if (r.ok) { enderecos.value = await r.json(); enderecosOk.value = true }
     // Endereço padrão = o primeiro do comprador: sem isso o checkout nascia
     // em "sem endereço" e pulava o frete SILENCIOSAMENTE — um vendedor/grupo
     // com taxa de entrega configurada nunca a recebia. Retirada continua
@@ -4160,8 +4209,46 @@ function parseNumberLoose(input: string): number | null {
 }
 const { showModal: showCartModal } = storeToRefs(cartStore)
 // Mobile back button / browser back closes the cart instead of navigating away,
-// using the same composable that handles the bell + chat popovers.
+// using the same composable that handles the bell popover.
 useBackButtonClose(showCartModal)
+
+// ── Porta do carrinho: endereço e WhatsApp obrigatórios ─────────────────────
+// Sem endereço cadastrado (2026-10-10) ou sem WhatsApp (2026-10-11), abrir o
+// carrinho abre também, POR CIMA dele, o EnderecoObrigatorioModal (aviso +
+// campos para cadastrar o que falta); o carrinho fica visível atrás e só
+// fica usável depois que a pessoa cadastra ou fecha a porta (aí vale o aviso
+// interno e o botão de pagar desativado). Sob a lente do grupo a compra usa
+// o endereço do grupo (CompraPeloGrupoBloco), então a parte do endereço não
+// se aplica — a do WhatsApp sim: quem clica é quem o vendedor vai chamar. Se
+// a consulta falhar, não travamos: nada abre por cima.
+const enderecosOk = ref(false) // GET /auth/profile/enderecos respondeu 2xx
+const carrinhoSemEndereco = computed(() =>
+  enderecosOk.value && !grupoContexto.value && enderecos.value.length === 0,
+)
+const carrinhoSemWhatsapp = computed(() => whatsappsOk.value && whatsapps.value.length === 0)
+// A porta é DERIVADA: aberta enquanto o carrinho está aberto e não há
+// endereço. Cobre os dois caminhos — abrir o carrinho já sem endereço, ou a
+// consulta terminar com o carrinho já aberto (CartIcon liga `showModal`
+// antes de o Mercado montar) — e cadastrar fecha a porta sozinho (a lista
+// deixa de estar vazia) com o carrinho ainda aberto.
+const showEnderecoGate = computed(() => showCartModal.value && (carrinhoSemEndereco.value || carrinhoSemWhatsapp.value))
+// Sem useBackButtonClose próprio: carrinho + porta são UMA camada para o
+// Voltar do celular. A porta não empilha marcador de histórico, então o
+// Voltar cai no marcador do carrinho e fecha os dois de uma vez. Pelo X ou
+// toque fora, fechar a porta fecha o carrinho pelo mesmo motivo: ele não
+// serve para nada sem endereço, e deixá-lo aberto atrás só fazia a pessoa
+// apertar Voltar duas vezes. O "Confirmar endereço?" dentro do modal tem o
+// próprio marcador, por isso o Voltar nele fecha só o diálogo.
+function fecharPortaDoEndereco() {
+  showCartModal.value = false
+}
+function onEnderecoAdicionado(e: Endereco) {
+  enderecos.value = [e, ...enderecos.value]
+  enderecoSel.value = e.id
+}
+function onWhatsappAdicionado(w: WhatsappItem) {
+  whatsapps.value = [w, ...whatsapps.value]
+}
 
 // Modal de pagamento aberto pelo "Confirmar e gerar Pix" (um Pix por
 // vendedor/grupo). Back fecha em vez de navegar para fora do Mercado.
@@ -4224,9 +4311,20 @@ async function anexarComprovante(c: Compra, e: Event) {
     const i = checkoutCompras.value.findIndex((x) => x.id === c.id)
     if (i >= 0) checkoutCompras.value[i] = atualizado
     // D55: com o comprovante o pedido deixou de ser carrinho (o servidor
-    // tirou as linhas) e passa a aparecer em Compras feitas.
+    // tirou as linhas) e passa a aparecer em Minhas Compras.
     void cartStore.hydrate(true)
-    await loadMinhasCompras()
+    // Comprovante enviado → Minhas Compras, no card deste pedido (2026-10-11):
+    // o que resta à pessoa é acompanhar a confirmação, e é lá que ela está.
+    // Com mais de um Pix na tela (um por vendedor), só sai quando TODOS já
+    // têm comprovante — senão a pessoa perderia o QR do outro pagamento.
+    const faltaPagar = checkoutCompras.value.some((x) => x.pix?.status !== 'paid' && !x.pix?.comprovante)
+    if (faltaPagar) { await loadMinhasCompras(); return }
+    showCheckoutModal.value = false
+    fecharFluxoDoCarrinho()
+    modo.value = 'comprar'
+    comprasExpandidas.value[c.id] = true
+    await irMinhasCompras()
+    void rolarAteCompra(c.id)
   } catch (err) {
     message.error(ehTimeout(err)
       ? 'O envio demorou demais e foi cancelado — verifique a conexão e tente de novo.'
@@ -4317,7 +4415,7 @@ function doRemoveConfirmed() {
 /**
  * Cart sliced by seller for per-vendor checkout. Each entry carries the
  * vendor (for the header), the items belonging to them, and a subtotal so
- * the button label can show `Finalizar com PIX · R$ X` without an extra
+ * the button label can show `Pagar com PIX · R$ X` without an extra
  * pass. Grupo-sellers (no individual vendedor.id) collapse into one bucket
  * keyed by '__grupo__'.
  */
@@ -4367,7 +4465,7 @@ const carrinhoPorVendedor = computed<CartGrupo[]>(() => {
   return Array.from(map.values())
 })
 
-// Per-seller "Finalizar com PIX" state. While one seller is checking out the
+// Per-seller "Pagar com PIX" state. While one seller is checking out the
 // other groups' buttons disable so the user can't race two requests.
 const finalizandoVendedorKey = ref<string | null>(null)
 
@@ -4553,7 +4651,7 @@ async function executarCheckout(
     // o pagamento.
     fecharFluxoDoCarrinho()
     // D55 — Pix MANUAL: o pedido continua no carrinho até o comprovante entrar
-    // (o servidor não apagou as linhas; "Finalizar com PIX" de novo devolve o
+    // (o servidor não apagou as linhas; "Pagar com PIX" de novo devolve o
     // mesmo Pix). Só se ressincroniza o carrinho. No PSP o que virou pedido
     // sai do carrinho na hora, como antes.
     const manual = checkoutCompras.value.some((c) => !!c.pix?.chave)
@@ -4582,7 +4680,7 @@ function fecharFluxoDoCarrinho() {
 }
 // Fechar o pagamento (Back do celular, X, clique fora) fecha o fluxo INTEIRO:
 // depois de pagar/anexar o comprovante a pessoa cai no Mercado, não de volta
-// no carrinho com um "Finalizar com PIX" armado para o mesmo pedido.
+// no carrinho com um "Pagar com PIX" armado para o mesmo pedido.
 watch(showCheckoutModal, (aberto) => {
   if (!aberto) fecharFluxoDoCarrinho()
 })
@@ -4919,15 +5017,13 @@ function nomeVendedorCompra(c: Compra): string {
   return 'vendedor'
 }
 /** Como o pedido foi combinado: entrega local, Correios ou retirada. */
-function freteResumo(c: Compra): string {
+/** Tipo de entrega sem emoji, para a linha "Entrega" dos cards de Compras e Vendas. */
+function entregaTipo(c: Compra): string {
   const f = c.frete
   if (!f) return ''
-  if (f.metodo === 'retirada') return '🏠 Retirada no local (sem frete)'
-  if (f.metodo === 'correios') {
-    const servico = f.servico && f.servico !== 'estimado' ? ` (${f.servico})` : ''
-    return `📦 Correios${servico} · ${formatBRL(f.valor)}`
-  }
-  return `🛵 Entrega · ${f.valor === 0 ? 'grátis' : formatBRL(f.valor)}`
+  if (f.metodo === 'retirada') return 'Retirada no local'
+  if (f.metodo === 'correios') return f.servico && f.servico !== 'estimado' ? `Correios (${f.servico})` : 'Correios'
+  return 'Entrega local'
 }
 // Cada item de "Compras/Vendas feitas" linka para a página do produto — que
 // mostra o status quando o anúncio saiu do ar (pausado/aprovação/horário).
@@ -5044,7 +5140,7 @@ async function loadProdutos() {
 function verProduto(id: string) {
   router.push({ name: 'produto', params: { id } })
 }
-// One page for every tipo of atividade (plantio/colheita/fabricação).
+// One page for every tipo of atividade (produção).
 function verAtividade(id: string) {
   router.push(`/atividades/${id}`)
 }
@@ -5174,6 +5270,19 @@ async function loadMinhasCompras() {
 async function irMinhasCompras() {
   comprarView.value = 'compras'
   await loadMinhasCompras()
+}
+/** Rola até o card de um pedido em Minhas Compras (espera a lista renderizar). */
+async function rolarAteCompra(compraId: string): Promise<boolean> {
+  for (let tentativa = 0; tentativa < 20; tentativa++) {
+    await nextTick()
+    const el = document.querySelector(`[data-compra-id="${CSS.escape(compraId)}"]`)
+    if (el) {
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      return true
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  return false
 }
 // A lista de compras muda de dona com a lente (pessoal ↔ "Compras do grupo",
 // nunca união): trocar a lente dentro do Mercado recarrega.
@@ -5307,7 +5416,7 @@ function dispensarConvitePush() {
   convitePushDispensado.value = true
   try { sessionStorage.setItem(CONVITE_PUSH_DISPENSADO, '1') } catch { /* sem storage, volta a oferecer */ }
 }
-// ── Cancelar pedido (Compras feitas) ────────────────────────────────────────
+// ── Cancelar pedido (Minhas Compras) ────────────────────────────────────────
 // Cancelar libera o estoque reservado e encerra o pedido, então passa por uma
 // confirmação — mesmo padrão dos outros confirms do view. Ref nullable
 // bridgeada para um boolean writable para o Back do celular fechar o modal.
@@ -5629,16 +5738,20 @@ function cancelarWorkflow() { workflowShow.value = false }
 
 // ── Status de pedidos do modo manual (Compras E Vendas feitas) ──────────────
 // A jornada real do Pix manual é a mesma para os dois lados: aguardando
-// comprovante → comprovante enviado → pagamento confirmado. Um rótulo só,
-// idêntico nas duas telas, para comprador e vendedor falarem do pedido com as
-// mesmas palavras. Pedidos de outros modos (Efí/fake antigos) mantêm os
-// rótulos originais — a chave é o split do próprio pedido.
+// comprovante → comprovante enviado/recebido → pagamento confirmado. O passo
+// do meio muda de verbo conforme o lado (2026-10-11): o comprador vê
+// "comprovante enviado", o vendedor vê "comprovante recebido". Pedidos de
+// outros modos (Efí/fake antigos) mantêm os rótulos originais — a chave é o
+// split do próprio pedido.
 function compraManual(c: Compra): boolean {
   return (c.pix as any)?.split?.modo === 'manual' || pagamentoManual.value
 }
-function compraStatusLabel(c: Compra): string {
+function compraStatusLabel(c: Compra, lado: 'comprador' | 'vendedor' = 'comprador'): string {
   if (compraManual(c)) {
-    if (c.status === 'pending') return c.pix?.comprovante ? 'comprovante enviado' : 'aguardando comprovante'
+    if (c.status === 'pending') {
+      if (!c.pix?.comprovante) return 'aguardando comprovante'
+      return lado === 'vendedor' ? 'comprovante recebido' : 'comprovante enviado'
+    }
     if (c.status === 'pago') return 'pagamento confirmado'
   }
   return statusLabel(c.status)
@@ -5647,7 +5760,7 @@ function compraStatusType(c: Compra): 'success' | 'warning' | 'error' | 'info' |
   if (compraManual(c) && c.status === 'pending' && c.pix?.comprovante) return 'info'
   return statusType(c.status)
 }
-/** Card de Compras feitas: sem tag azul (azul é cor de ação na tela) — o que
+/** Card de Minhas Compras: sem tag azul (azul é cor de ação na tela) — o que
  *  seria azul ("comprovante enviado") sai verde. Vendas feitas mantém o azul. */
 function compraStatusTypeComprador(c: Compra): 'success' | 'warning' | 'error' | 'default' {
   const t = compraStatusType(c)
@@ -5786,7 +5899,7 @@ const vendasStatusFiltro = ref<string | null>(null)
 // do vendedor no modo manual ("tem Pix esperando minha conferência").
 const VENDAS_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: string | null }> = [
   { label: 'Todos',                 value: null },
-  { label: 'Comprovante enviado',   value: 'comprovante' },
+  { label: 'Comprovante recebido',  value: 'comprovante' },
   { label: 'Pagamento confirmado',  value: 'pago' },
   { label: 'Separado',              value: 'separado' },
   { label: 'Conferido',             value: 'conferido' },
@@ -7226,7 +7339,7 @@ async function salvarEdicao() {
 
 // ── Modo / init ──────────────────────────────────────────────────────────────
 // ── Gate do modo Venda ──────────────────────────────────────────────────────
-// O primeiro toque em "Venda" de quem ainda não vende abre a SOLICITAÇÃO de
+// O primeiro toque em "Vender" de quem ainda não vende abre a SOLICITAÇÃO de
 // autorização (VendedorOnboarding → fila de moderação, aba Vendedores do
 // /moderacao) em vez da área de venda. Libera:
 //   • vendedor com cadastro APROVADO (tier anunciar); ou
@@ -7461,6 +7574,7 @@ onMounted(async () => {
   void carregarModoPagamento()
   loadProdutos()
   loadEnderecos()
+  loadWhatsapps()
   loadMeusGruposCompra()
   // Silent — feeds `produtosComprados` so the "Sua nota" widget shows up on
   // the card grid without waiting for the user to open the Compras tab.
@@ -7604,11 +7718,6 @@ const eventoPedidoRowAtual = computed(() => {
 })
 
 async function handleDeepLink() {
-  const conversaCompraId = typeof route.query.conversa === 'string' ? route.query.conversa : null
-  // `?conversaId=<id>` opens any thread by its conversa id (chat list rows,
-  // including orderless direct chats). `?conversa=<compraId>` is the older
-  // order-keyed link used by bell/notification deep-links — both kept.
-  const conversaId = typeof route.query.conversaId === 'string' ? route.query.conversaId : null
   const compraId = typeof route.query.compra === 'string' ? route.query.compra : null
   // `?evento=pedido_*`: vem junto do `?compra` nas notificações de mudança
   // de status (sino e push). Além de abrir o pedido, mostra um modal
@@ -7623,15 +7732,7 @@ async function handleDeepLink() {
   // `?aba=produtos|compras` opens a specific comprar sub-tab (used by the
   // sub-tab strip the user-profile page teleports into the TopMenu).
   const aba = typeof route.query.aba === 'string' ? route.query.aba : null
-  if (conversaId) {
-    const conv = await chatStore.openConversaById(conversaId)
-    if (conv) showChat.value = true
-    router.replace({ query: { ...route.query, conversaId: undefined } })
-  } else if (conversaCompraId) {
-    const conv = await chatStore.openCompra(conversaCompraId)
-    if (conv) showChat.value = true
-    router.replace({ query: { ...route.query, conversa: undefined } })
-  } else if (compraId) {
+  if (compraId) {
     modo.value = 'comprar'
     comprasExpandidas.value[compraId] = true
     await irMinhasCompras()
@@ -8135,21 +8236,6 @@ $tablet: 640px
   :deep(.n-input-number .n-input:not(.n-input--disabled) .n-button--disabled)
     opacity: 1
 
-// Mesmo desenho dos sinais do ProdutoCard: círculo da própria cor em volta
-// do + e do −, texto em negrito.
-.stepper-sinal
-  display: inline-flex
-  align-items: center
-  justify-content: center
-  width: 20px
-  height: 20px
-  border-radius: 50%
-  border: 1.5px solid currentColor
-  box-sizing: border-box
-  font-weight: 700
-  font-size: 1rem
-  line-height: 1
-
 // Cart modal header — icon + label sit on one line, vertically aligned.
 // O slot #header do n-card é flex com o título à esquerda e o X à direita;
 // o span ocupa a largura toda e centraliza ícone + "Carrinho" dentro dela.
@@ -8205,7 +8291,7 @@ $tablet: 640px
   white-space: normal
   overflow-wrap: anywhere
 
-// "Finalizar com PIX" no esquema do "Entrar para comprar".
+// "Pagar com PIX" no esquema do "Entrar para comprar".
 .cta-pix
   display: flex
   margin: 8px auto 0
@@ -8214,7 +8300,7 @@ $tablet: 640px
 
 // Per-seller block inside the cart modal — light surface to visually separate
 // each seller's items from the next, with a header row showing the seller's
-// avatar + name and the "Finalizar com PIX" button at the bottom.
+// avatar + name and the "Pagar com PIX" button at the bottom.
 .cart-vendedor-grupo
   background-color: rgba(255, 255, 255, 0.02)
   border: 1px solid rgba(255, 255, 255, 0.06)
@@ -8303,6 +8389,13 @@ $tablet: 640px
   font-size: 0.8rem
   color: rgba(255, 255, 255, 0.6)
   margin-top: 2px
+
+// Título de um bloco de metadados ("Endereço de entrega"): mesmo tamanho,
+// em negrito e um pouco mais claro, logo acima do dado.
+.pedido-sub-titulo
+  font-weight: 700
+  color: rgba(255, 255, 255, 0.82)
+  margin-top: 6px
 
 // Warn-tone variant for the "Comprador reportou não recebimento" note on
 // the seller's venda row. Same size + position as `.pedido-sub` so the
@@ -8404,7 +8497,7 @@ $tablet: 640px
   flex-wrap: wrap
 
 // Confirmação com os botões espalhados (space-around) — usada no cancelamento
-// de pedido em Compras feitas.
+// de pedido em Minhas Compras.
 .confirm-form
   display: flex
   flex-direction: column
@@ -8421,7 +8514,7 @@ $tablet: 640px
   align-items: center
   gap: 8px
 
-// Confirm de cancelar pedido (Compras feitas): título centrado e 35px de
+// Confirm de cancelar pedido (Minhas Compras): título centrado e 35px de
 // respiro acima e abaixo do texto explicativo e acima dos botões. Só este
 // confirm — os outros .confirm-form seguem com o gap de 12px.
 // O .confirm-form já separa os filhos com gap de 12px, então as margens
@@ -8584,7 +8677,7 @@ $tablet: 640px
 .responsavel-historico-meta
   color: rgba(255, 255, 255, 0.55)
 
-// "Compras feitas" batch card — same surface as .pedido-row, but the header is
+// "Minhas Compras" batch card — same surface as .pedido-row, but the header is
 // a tap-target that toggles the item listing below it.
 .batch-card
   background-color: rgba(255, 255, 255, 0.04)
@@ -8935,7 +9028,7 @@ $tablet: 640px
   color: rgba(255, 255, 255, 0.55)
   margin: 8px 0 0 26px
 
-// Provenance ("Ver plantio/colheita/fabricação") link row on a product card.
+// Provenance ("Ver produção") link row on a product card.
 .produto-provenancia
   display: flex
   flex-wrap: wrap
@@ -9072,13 +9165,16 @@ $tablet: 640px
   @media (max-width: 480px)
     margin: 0
     border-radius: 0
-.checkout-pix-row
-  padding: 6px 6px
-
-.pix-total
-  text-align: center
-  font-weight: 700
-  margin: 8px 0
+// Cartão de pagamento = cartão de Minhas Compras, sem o toque de abrir/fechar
+// (já nasce aberto) e com o QR logo abaixo da divisão.
+.checkout-pix-card
+  margin: 0 4px 12px
+  .checkout-pix-header
+    cursor: default
+    &:hover
+      background-color: transparent
+  .pix-qr
+    margin-top: 12px
 
 .pix-pago
   text-align: center
@@ -9168,19 +9264,6 @@ $tablet: 640px
 // ── Aba Entregas ────────────────────────────────────────────────────────────
 // The "N entregas pendentes" headline — the number the delivery person opens
 // the tab to see, so it gets the only big digit on the page.
-// "Conversar com / o comprador" em Vendas feitas: rótulo em duas linhas
-// alinhado à esquerda, altura livre para caber as duas, balão centralizado
-// na vertical pelo próprio n-button (align-items: center).
-.btn-conversar-comprador
-  height: auto
-  padding: 4px 12px 4px 10px
-  .btn-conversar-rotulo
-    display: flex
-    flex-direction: column
-    align-items: flex-start
-    line-height: 1.2
-    text-align: left
-
 // "Registrar / entrega ✓" empilhado no botão da fila — duas linhas curtas em
 // vez de uma comprida, para o botão não disputar largura com o card.
 .btn-registrar-entrega

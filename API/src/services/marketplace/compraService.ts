@@ -153,10 +153,33 @@ async function whatsappVendedor(c: any): Promise<string | null> {
     return whatsappPublicoDoVendedor(c);
 }
 
+/** WhatsApp de cada lado do pedido (o chat interno saiu em 2026-10-11).
+ *  Vendedor: o número PÚBLICO do grupo, ou o número de quem vende (o
+ *  primeiro cadastrado, público ou não — quem vende aceitou ser achado por
+ *  quem comprou). Comprador: o primeiro número cadastrado (exigido no
+ *  checkout). Só circula dentro do pedido: cada lado vê o do outro. */
+async function whatsappDoVendedorParaPedido(c: any): Promise<string | null> {
+    if (c.grupo_vendedor_id) return whatsappPublicoDoVendedor(c);
+    if (!c.usuario_vendedor_id) return null;
+    const w = await prisma.usuarioWhatsapp.findFirst({
+        where: { usuario_id: c.usuario_vendedor_id, deleted_at: null },
+        orderBy: { added_at: 'asc' },
+        select: { whatsapp_number: true },
+    });
+    return w?.whatsapp_number ?? null;
+}
+async function whatsappDoComprador(c: any): Promise<string | null> {
+    if (!c.usuario_comprador_id) return null;
+    const w = await prisma.usuarioWhatsapp.findFirst({
+        where: { usuario_id: c.usuario_comprador_id, deleted_at: null },
+        orderBy: { added_at: 'asc' },
+        select: { whatsapp_number: true },
+    });
+    return w?.whatsapp_number ?? null;
+}
+
 /** Número público de quem vende (grupo ou pessoa), sem depender do modo de
- *  pagamento. Pedido vendido por GRUPO não tem chat interno (não há um
- *  usuário vendedor para endereçar a conversa): o "Conversar com o vendedor"
- *  do comprador cai neste número. */
+ *  pagamento. */
 async function whatsappPublicoDoVendedor(c: any): Promise<string | null> {
     if (c.grupo_vendedor_id) {
         const w = await prisma.grupoWhatsapp.findFirst({
@@ -589,11 +612,12 @@ async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: boolean
         // Grupo dono da venda (anúncio grupo-branded). Numa compra de grupo com
         // vários produtores `vendedor` é NULL e este é o "nome do vendedor".
         grupo_vendedor: c.grupo_vendedor_id ? gruposRef.get(c.grupo_vendedor_id) ?? null : null,
-        // Venda de GRUPO: o vendedor que o comprador vê é o grupo (a compra é
-        // do grupo, o reembolso é do grupo), então "Conversar com o vendedor"
-        // abre o WhatsApp público do grupo. Null em venda individual (chat
-        // interno) ou grupo sem número público.
-        contato_whatsapp_grupo: c.grupo_vendedor_id ? await whatsappPublicoDoVendedor(c) : null,
+        // Conversa do pedido pelo WhatsApp: o comprador abre o de quem vende
+        // (grupo = número público; pessoa = o número de quem vende) e o
+        // vendedor abre o de quem comprou (exigido no checkout). Null em
+        // pedido antigo ou vendedor sem número.
+        contato_whatsapp_vendedor: await whatsappDoVendedorParaPedido(c),
+        contato_whatsapp_comprador: await whatsappDoComprador(c),
         // Per-step summary (latest event per status), kept for back-compat with
         // existing consumers. The full ordered timeline — including reverts — is
         // `eventos` below.
@@ -671,7 +695,7 @@ async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: boolean
         endereco: c.endereco
             ? {
                   id: c.endereco.id,
-                  resumo: [c.endereco.logradouro, c.endereco.bairro, c.endereco.localidade, c.endereco.uf]
+                  resumo: [c.endereco.logradouro, c.endereco.complemento, c.endereco.bairro, c.endereco.localidade, c.endereco.uf]
                       .filter(Boolean)
                       .join(', '),
                   cep: c.endereco.cep,
@@ -679,6 +703,17 @@ async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: boolean
               }
             : null,
     };
+}
+
+/** WhatsApp obrigatório para comprar (2026-10-11): sem chat interno, é por
+ *  ele que o vendedor combina a entrega. O front pede o número junto do
+ *  endereço na porta do carrinho; aqui é a garantia. */
+async function assertCompradorTemWhatsapp(userId: string): Promise<void> {
+    const w = await prisma.usuarioWhatsapp.findFirst({
+        where: { usuario_id: userId, deleted_at: null },
+        select: { id: true },
+    });
+    if (!w) throw new ValidationError('Cadastre um WhatsApp para comprar — é por ele que o vendedor combina a entrega com você');
 }
 
 async function assertEnderecoOwned(userId: string, enderecoId: string): Promise<void> {
@@ -1049,6 +1084,7 @@ export class CompraService {
             throw new ValidationError('Quantidade inválida');
         }
         if (input.endereco_id) await assertEnderecoOwned(userId, input.endereco_id);
+        await assertCompradorTemWhatsapp(userId);
         await this.assertLimitePedidosPendentes(userId, 1);
 
         const preco = decToNum(tipo.precos?.[0]?.preco_unitario);
@@ -1492,6 +1528,8 @@ export class CompraService {
             );
         }
         if (!grupoComprador) await assertEnderecoOwned(userId, enderecoId);
+        // Mesmo em compra pelo grupo: quem clica é quem o vendedor vai chamar.
+        await assertCompradorTemWhatsapp(userId);
 
         // Merge duplicate cart lines for the same variant by summing quantities.
         const merged = new Map<string, number>();
@@ -1998,7 +2036,7 @@ export class CompraService {
                 usuario_vendedor_id: true, grupo_vendedor_id: true,
                 vendedor_perfil_fiscal: true, comprador_documento: true, nota_fiscal_solicitada_em: true,
                 nota_fiscal_chave: true, nota_fiscal_modelo: true, nota_fiscal_imagem_id: true, nota_fiscal_anexada_em: true,
-                endereco: { select: { id: true, cep: true, logradouro: true, bairro: true, localidade: true, uf: true, nome: true } },
+                endereco: { select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true } },
                 _count: { select: { itens: true } },
             },
         });
@@ -2014,7 +2052,7 @@ export class CompraService {
             endereco: r.endereco
                 ? {
                       id: r.endereco.id,
-                      resumo: [r.endereco.logradouro, r.endereco.bairro, r.endereco.localidade, r.endereco.uf]
+                      resumo: [r.endereco.logradouro, r.endereco.complemento, r.endereco.bairro, r.endereco.localidade, r.endereco.uf]
                           .filter(Boolean)
                           .join(', '),
                       cep: r.endereco.cep,
@@ -2054,7 +2092,7 @@ export class CompraService {
                 frete_custo_real: true,
                 frete_comprovante_imagem_id: true,
                 frete_comprovante_em: true,
-                endereco: { select: { id: true, cep: true, logradouro: true, bairro: true, localidade: true, uf: true, nome: true } },
+                endereco: { select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true } },
                 itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true } },
                 // Todos os passos do workflow, não só a baixa: o histórico
                 // mostra quem separou / conferiu / entregou cada pedido.
@@ -2095,7 +2133,7 @@ export class CompraService {
                 endereco: r.endereco
                     ? {
                           id: r.endereco.id,
-                          resumo: [r.endereco.logradouro, r.endereco.bairro, r.endereco.localidade, r.endereco.uf]
+                          resumo: [r.endereco.logradouro, r.endereco.complemento, r.endereco.bairro, r.endereco.localidade, r.endereco.uf]
                               .filter(Boolean)
                               .join(', '),
                           cep: r.endereco.cep,

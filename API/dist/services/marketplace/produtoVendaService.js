@@ -95,7 +95,7 @@ const listingSelect = {
     denuncias: { where: denunciaService_1.DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_at: true,
     // Provenance links (N:N) — id + tipo + date + species name so the card can
-    // render readable "Ver plantio/colheita/fabricação" slides without a second query.
+    // render readable "Ver produção" slides without a second query.
     atividades: {
         orderBy: { vinculado_em: 'asc' },
         select: {

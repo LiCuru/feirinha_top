@@ -22,6 +22,7 @@ vi.mock('vue-router', () => ({
 vi.mock('../../stores/AuthStore', () => ({ useAuthStore: () => ({ sessionToken: 't', user: { id: 'u1' } }) }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const fail = (error: string, status = 422) => ({ ok: false, status, json: async () => ({ error }) })
 
 const VAZIO = { perfil_fiscal: 'nao_contribuinte', perfil_fiscal_em: null, respondido: false, cnpj: null, razao_social: null, mei: null, inscricao_estadual: null, inscricao_estadual_uf: null }
@@ -49,17 +50,23 @@ async function escolher(wrapper: ReturnType<typeof mount>, value: string) {
 beforeEach(() => { vi.clearAllMocks(); apiMock.get.mockResolvedValue(ok(VAZIO)) })
 
 describe('CadastroFiscalForm', () => {
-    it('sem resposta: nenhuma opção marcada, botão desabilitado, orientação para marcar', async () => {
+    it('sem resposta: nenhuma opção marcada, nada gravado, orientação para marcar; marcar "Nenhum" grava na hora', async () => {
+        apiMock.put.mockResolvedValue(ok({ ...VAZIO, respondido: true, perfil_fiscal_em: '2026-10-10T12:00:00Z' }))
         const w = await mountForm()
         expect(w.findAll('input[type="radio"]').some((r) => (r.element as HTMLInputElement).checked)).toBe(false)
         expect(w.text()).toContain('Marque uma opção')
         expect(w.text()).not.toContain('No site você fica como')
-        const btn = w.findAll('button').find((b) => /Salvar cadastro fiscal/.test(b.text()))
-        expect(btn?.attributes('disabled')).toBeDefined()
+        expect(w.findAll('button').some((b) => /cadastro fiscal/.test(b.text()))).toBe(false)
+        expect(apiMock.put).not.toHaveBeenCalled()
         await escolher(w, 'nenhum')
         await nextTick()
         expect(w.text()).toContain('Sem nota fiscal (só CPF)')
-        expect(btn?.attributes('disabled')).toBeUndefined()
+        await esperar(50)
+        expect(apiMock.put).toHaveBeenCalledTimes(1)
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/perfil/cadastro-fiscal', {
+            cnpj: null, razao_social: null, mei: null, inscricao_estadual: null, inscricao_estadual_uf: null,
+        })
+        expect(w.text()).toContain('Respondido em')
     })
 
     it('deriva o perfil ao vivo conforme a opção e os documentos', async () => {
@@ -78,20 +85,21 @@ describe('CadastroFiscalForm', () => {
         expect(w.text()).toContain('Produtor rural com Inscrição Estadual')
     })
 
-    it('valida DV do CNPJ localmente e não chama o PUT com erro', async () => {
+    it('valida DV do CNPJ localmente e não chama o PUT com erro (nem opção incompleta)', async () => {
         const w = await mountForm()
         await escolher(w, 'cnpj')
         await nextTick()
+        await esperar(50)
+        expect(apiMock.put).not.toHaveBeenCalled() // CNPJ em branco: cadastro incompleto, nada grava
         const inputs = w.findAll('input.n-input__input-el')
         await inputs[0]!.setValue('11222333000182')
         await nextTick()
         expect(w.text()).toContain('CNPJ inválido')
-        const botao = w.findAll('button').find((b) => b.text().includes('cadastro fiscal'))!
-        expect((botao.element as HTMLButtonElement).disabled).toBe(true)
+        await esperar(800)
         expect(apiMock.put).not.toHaveBeenCalled()
     })
 
-    it('envia só dígitos + razão social e mostra o erro do servidor inline', async () => {
+    it('com CNPJ válido + razão social grava sozinho depois de parar de digitar; erro do servidor inline', async () => {
         apiMock.put.mockResolvedValue(fail('CNPJ já cadastrado em outra conta'))
         const w = await mountForm()
         await escolher(w, 'mei')
@@ -100,21 +108,38 @@ describe('CadastroFiscalForm', () => {
         await inputs[0]!.setValue('11.222.333/0001-81')
         await inputs[1]!.setValue('Maria MEI')
         await nextTick()
-        const botao = w.findAll('button').find((b) => b.text().includes('cadastro fiscal'))!
-        expect((botao.element as HTMLButtonElement).disabled).toBe(false)
-        await botao.trigger('click')
+        expect(apiMock.put).not.toHaveBeenCalled() // ainda digitando
+        await esperar(800)
         await flushPromises()
+        expect(apiMock.put).toHaveBeenCalledTimes(1)
         expect(apiMock.put).toHaveBeenCalledWith('/auth/perfil/cadastro-fiscal', {
             cnpj: '11222333000181', razao_social: 'Maria MEI', mei: true, inscricao_estadual: null, inscricao_estadual_uf: null,
         })
         expect(w.text()).toContain('CNPJ já cadastrado em outra conta')
     })
 
+    it('razão social só grava no Enter', async () => {
+        const salvo = { ...VAZIO, respondido: true, perfil_fiscal: 'mei_dispensado_pf', cnpj: '11.222.333/0001-81', razao_social: 'Maria MEI', mei: true, perfil_fiscal_em: '2026-08-22T12:00:00Z' }
+        apiMock.put.mockResolvedValue(ok({ ...salvo, razao_social: 'Maria MEI Nova' }))
+        const w = await mountForm(salvo)
+        const razao = w.find('[data-test="fiscal-razao"] input')
+        await razao.setValue('Maria MEI Nova')
+        await esperar(900)
+        expect(apiMock.put).not.toHaveBeenCalled() // digitou e parou: nada grava
+        await razao.trigger('keydown', { key: 'Enter' })
+        await esperar(50)
+        await flushPromises()
+        expect(apiMock.put).toHaveBeenCalledTimes(1)
+        expect(apiMock.put.mock.calls[0]![1]).toMatchObject({ cnpj: '11222333000181', razao_social: 'Maria MEI Nova', mei: true })
+    })
+
     it('carrega um cadastro existente (CNPJ sem MEI → opção cnpj)', async () => {
         const w = await mountForm({ ...VAZIO, respondido: true, perfil_fiscal: 'obrigado_sempre', cnpj: '11.222.333/0001-81', razao_social: 'Coop X', mei: false, perfil_fiscal_em: '2026-08-22T12:00:00Z' })
         const radio = w.findAll('input[type="radio"]').find((r) => (r.element as HTMLInputElement).value === 'cnpj')!
         expect((radio.element as HTMLInputElement).checked).toBe(true)
-        expect(w.text()).toContain('Atualizar cadastro fiscal')
+        expect(w.text()).toContain('Respondido em')
+        await esperar(800)
+        expect(apiMock.put).not.toHaveBeenCalled() // carregar não regrava
     })
 })
 

@@ -3,7 +3,7 @@ import { EventEmitter } from 'events';
 /**
  * In-process pub/sub keyed by usuario_id (Phase 11c). The SSE controller
  * subscribes a user's response stream; marketplace services call `emit` after
- * persisting a notification or chat message to push the payload to whichever
+ * persisting a notification to push the payload to whichever
  * sessions of that user happen to be connected to *this* Node instance.
  *
  * Scaling seam: single-instance deploys need nothing more. To go horizontal,
@@ -12,7 +12,7 @@ import { EventEmitter } from 'events';
  * locally — every SSE stream then receives the event regardless of which node
  * persisted it.
  */
-export type RealtimeEventName = 'notificacao' | 'mensagem' | 'mensagem_deletada';
+export type RealtimeEventName = 'notificacao';
 
 export interface RealtimePayload {
     event: RealtimeEventName;

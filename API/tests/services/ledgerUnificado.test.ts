@@ -42,12 +42,12 @@ beforeAll(async () => {
     // Duas atividades da mesma espécie, uma em cada ledger — o palco da
     // partição. Criadas direto (o CRUD de atividade tem suíte própria).
     const pessoal = await prisma.atividade.create({
-        data: { tipo: 'plantio', especie_id: especieId, created_by: donoId, realizado_por: donoId },
+        data: { tipo: 'producao', especie_id: especieId, created_by: donoId, realizado_por: donoId },
         select: { id: true },
     });
     atividadePessoalId = pessoal.id;
     const doGrupo = await prisma.atividade.create({
-        data: { tipo: 'plantio', especie_id: especieId, grupo_id: grupoId, created_by: donoId, realizado_por: donoId },
+        data: { tipo: 'producao', especie_id: especieId, grupo_id: grupoId, created_by: donoId, realizado_por: donoId },
         select: { id: true },
     });
     atividadeGrupoId = doGrupo.id;
@@ -261,7 +261,7 @@ describe('resumo: totais, processos × lançamentos, avulsa vazia', () => {
         // Usuária limpa — a aritmética não depende do que as suítes acima criaram.
         dona2 = await makeUser('dona2');
         const ativ = await prisma.atividade.create({
-            data: { tipo: 'colheita', especie_id: especieId, created_by: dona2, realizado_por: dona2 },
+            data: { tipo: 'producao', especie_id: especieId, created_by: dona2, realizado_por: dona2 },
             select: { id: true },
         });
         await GastoService.add(dona2, 'atividade', ativ.id, { nome: 'caixas', valor: 12.5 });

@@ -19,63 +19,16 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
-## 2026-10-12 — Vendas feitas: título segue a lente; status em lista
-`sem commit ainda` · `Mercado.vue`, `InputDecimalMascara.vue`, `compraService.ts`, `AdminFinanceiro.vue`
+## 2026-10-12 — Sem PSP: a Efí sai; reembolso da postagem; cards de entrega; Dicas de cultivo sai
+`sem commit ainda` · API (compraService, grupoRepasseService, controllers, 3 migrações), front (Mercado, MinhasPlantas, RiscoZarcEspecie, OQuePlantar, AdminFinanceiro, RepassesGrupo), docs (D61–D63)
 
-- **Título de Vendas feitas segue a lente.** Sob a lente do grupo a faixa
-  diz "Nossas Vendas"; sem lente, "Minhas Vendas" — mesmo idioma de
-  "Compras do grupo / Minhas Compras" e "Anúncios do grupo / Meus anúncios".
-- **Um status por linha.** Os chips de status abaixo do título (Todos, Pago,
-  Separado…) deixaram de embaralhar em nuvem e passam a descer um por linha,
-  lidos como lista. Só nessa tela; as outras linhas de chips (Mercado,
-  Compras, Entregas) continuam como estavam.
-- **Chip "Sem nota fiscal".** Logo abaixo de "Com nota fiscal": lista as
-  vendas em que a nota é exigida pela regra do servidor e ainda não foi
-  anexada — só pedidos vivos (pago em diante); cancelado e reembolsado não
-  entram. Mesma regra do aviso 🧾 da fileira do workflow. Chip em amarelo,
-  como "Aguardando comprovante": é trabalho pendente.
-- Os cinco chips do caminho da venda ganharam número: 1. Comprovante
-  recebido, 2. Pagamento confirmado, 3. Separado, 4. Conferido,
-  5. Entregue. O número diz em que passo a venda está sem a pessoa ter que
-  decorar a sequência.
-- **Foto da conferência no card de venda, no desenho do comprovante.** Antes
-  era uma miniatura de 96px com um link que abria em outra aba. Agora segue
-  o comprovante aberto logo acima: título "Conferência" centrado, linhas
-  "Foto do pedido", "Data da conferência" e "Conferido por", imagem centrada
-  com teto de 320px e toque para ampliar no lightbox do app. O card do
-  comprador continua com a miniatura de antes.
-- **Reembolsar por último, no desenho do WhatsApp.** O botão "Reembolsar"
-  saiu da linha pequena ao lado de "Aceitar devolução" e foi para o fim do
-  card de venda, sozinho e centrado, no mesmo tamanho e estilo do botão de
-  conversar, só que em vermelho. "Conversar com o comprador" virou
-  "Conversar com o cliente".
-- **"Delivery" no app inteiro.** A entrega feita pelo próprio vendedor
-  deixou de se chamar "Entrega local" / "Entrega na cidade" / "Entrega pelo
-  vendedor" nas telas e passa a ser "Delivery": opção do checkout, linha
-  "Entrega" dos cards de compra e venda, chips de Entregas pendentes e do
-  histórico, card de Frete e extrato em Finanças, seção de perfil e de
-  grupo ("Faço Delivery", "Taxa do Delivery"), textos de permissão
-  (entregar/gerenciar) e mensagens do servidor. Nomes de campo e
-  identificadores (`entrega_local`, `frete_metodo = 'local'`) não mudaram.
-- **Valor pago nos Correios com máscara de centavos.** O campo "Quanto
-  você pagou nos Correios?" dos dois modais de baixa da postagem (fila de
-  Entregas pendentes e workflow do card de venda) trocou o campo numérico
-  cru pelo mesmo campo com máscara dos preços do anúncio: sempre vírgula e
-  duas casas, preenchido pela direita ("1250" → 12,50), prefixo "R$" e
-  teclado numérico no celular. O `InputDecimalMascara` ganhou a prop `size`
-  para caber no modal pequeno da fila.
-- **Toda aba do Mercado abre com dados de agora.** Ao selecionar qualquer
-  sub-aba (Produtos, Compras, Anúncios, Vendas, Aprovar, Entregas,
-  Histórico) a lista é buscada de novo no servidor. Fechava três buracos:
-  voltar para Produtos não recarregava; os botões Comprar / Vender de baixo
-  só recarregavam quando a sub-aba lembrada era a padrão (cair em Vendas ou
-  Entregas mostrava a lista da visita anterior); e tocar na aba já aberta
-  não fazia nada — agora recarrega (puxar para atualizar, sem gesto).
-- **Modal de reembolso (Vendas feitas) sem o campo de E2E.** O campo
-  "Identificador Pix (E2E) — opcional" e sua explicação saíram do modal de
-  reembolsar / aceitar devolução. Fica só o comprovante da transferência. O
-  servidor continua aceitando o reembolso sem E2E; o card do comprador só
-  mostra a linha "Identificador Pix" quando há um (vindo do comprovante).
+Dia de **tirar e arrumar**, andando o sistema como usuária: três decisões de
+produto (D61 a D63), duas funcionalidades inteiras removidas, uma nova com
+teste, três migrações de banco e uma dúzia de ajustes de tela. A API ficou
+no ar o dia todo. Agrupado por tema, não pela ordem em que aconteceu.
+
+### Decisões e remoções
+
 - **Efí removida: a plataforma não intermedeia dinheiro (D61).** A pedido da
   operadora, saiu do código toda a integração com a Efí — cobrança Pix
   dinâmica, split nativo, envio de Pix, reembolso pelo PSP, webhook, sandbox
@@ -106,6 +59,93 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   quem pagou. Venda pessoal não pergunta. Banco: `compra.frete_custo_pago_por`
   (`migracao_2026-10-12_postagem_pago_por.sql`, aplicada na dev). Teste
   novo: `grupoRepassePostagem.test.ts`.
+- **Dicas de cultivo removidas (D63).** Saíram a tela do perfil da espécie
+  e sua sub-aba em Plantas, as dicas por espécie, a discussão botânica, o
+  revisor botânico (grant de plataforma, flag no login, script de concessão)
+  e o link "ver perfil da espécie" no card da planta. Banco: caem
+  `especie_dicas_cultivo`, `botanical_discussao` e a funcionalidade
+  `revisor_botanico` (`migracao_2026-10-12_remocao_dicas_cultivo.sql`,
+  aplicada na dev; `criacao_das_tabelas.sql` conferido). A unificação de
+  espécies deixou de mover essas tabelas. Docs: Explicador, Arquitetura,
+  Permissões, Jornadas (E6 riscada) e a política de conhecimento tradicional
+  (arquivo removido; a posição fica no D63). Testes das duas suítes
+  removidas; a suíte de unificação e a da matriz de grants ajustadas.
+
+### Vendas feitas
+
+- **Título de Vendas feitas segue a lente.** Sob a lente do grupo a faixa
+  diz "Nossas Vendas"; sem lente, "Minhas Vendas" — mesmo idioma de
+  "Compras do grupo / Minhas Compras" e "Anúncios do grupo / Meus anúncios".
+- **Um status por linha.** Os chips de status abaixo do título (Todos, Pago,
+  Separado…) deixaram de embaralhar em nuvem e passam a descer um por linha,
+  lidos como lista. Só nessa tela; as outras linhas de chips (Mercado,
+  Compras, Entregas) continuam como estavam.
+- **Chip "Sem nota fiscal".** Logo abaixo de "Com nota fiscal": lista as
+  vendas em que a nota é exigida pela regra do servidor e ainda não foi
+  anexada — só pedidos vivos (pago em diante); cancelado e reembolsado não
+  entram. Mesma regra do aviso 🧾 da fileira do workflow. Chip em amarelo,
+  como "Aguardando comprovante": é trabalho pendente.
+- Os cinco chips do caminho da venda ganharam número: 1. Comprovante
+  recebido, 2. Pagamento confirmado, 3. Separado, 4. Conferido,
+  5. Entregue. O número diz em que passo a venda está sem a pessoa ter que
+  decorar a sequência.
+- **Foto da conferência no card de venda, no desenho do comprovante.** Antes
+  era uma miniatura de 96px com um link que abria em outra aba. Agora segue
+  o comprovante aberto logo acima: título "Conferência" centrado, linhas
+  "Foto do pedido", "Data da conferência" e "Conferido por", imagem centrada
+  com teto de 320px e toque para ampliar no lightbox do app. O card do
+  comprador continua com a miniatura de antes.
+- **Reembolsar por último, no desenho do WhatsApp.** O botão "Reembolsar"
+  saiu da linha pequena ao lado de "Aceitar devolução" e foi para o fim do
+  card de venda, sozinho e centrado, no mesmo tamanho e estilo do botão de
+  conversar, só que em vermelho. "Conversar com o comprador" virou
+  "Conversar com o cliente".
+- **Modal de reembolso (Vendas feitas) sem o campo de E2E.** O campo
+  "Identificador Pix (E2E) — opcional" e sua explicação saíram do modal de
+  reembolsar / aceitar devolução. Fica só o comprovante da transferência. O
+  servidor continua aceitando o reembolso sem E2E; o card do comprador só
+  mostra a linha "Identificador Pix" quando há um (vindo do comprovante).
+- **Modal "Confirmar etapa?" da conferência.** O botão "Tirar foto do
+  pedido" ficou no desenho do "Pagar com PIX" (fundo preto, borda e letras
+  azuis), centrado e com 20px de ar em cima. Os botões Cancelar / Sim,
+  confirmar ganharam 20px de ar e ficaram espalhados na linha
+  (space-around). O aviso da foto diz "protege você caso o cliente aja de
+  má fé" em vez de "em caso de disputa".
+- **Nota fiscal saiu do modal de baixa da entrega.** Ao registrar a entrega
+  (Delivery, Correios ou retirada) o modal "Confirmar entrega?" não mostra
+  mais o bloco de anexar nota nem o aviso de nota exigida. A nota continua
+  em Vendas feitas (bloco 🧾 de cada venda) e o aviso de pendência no topo
+  de Entregas pendentes passou a apontar só para lá. O servidor continua
+  registrando `entregue_sem_nota` quando for o caso.
+- **Período de Vendas feitas pela última alteração.** O filtro de período
+  (7 dias, 30 dias, Tudo, intervalo) passou a olhar a data do evento mais
+  recente da linha do tempo do pedido (pagamento, separação, conferência,
+  entrega, reembolso, cancelamento…), e não mais a data do pagamento ou da
+  criação. Uma venda antiga que foi entregue ontem aparece nos "7 dias".
+  Compras feitas continua pela data da compra.
+
+### Entregas e Correios
+
+- **Valor pago nos Correios com máscara de centavos.** O campo "Quanto
+  você pagou nos Correios?" dos dois modais de baixa da postagem (fila de
+  Entregas pendentes e workflow do card de venda) trocou o campo numérico
+  cru pelo mesmo campo com máscara dos preços do anúncio: sempre vírgula e
+  duas casas, preenchido pela direita ("1250" → 12,50), prefixo "R$" e
+  teclado numérico no celular. O `InputDecimalMascara` ganhou a prop `size`
+  para caber no modal pequeno da fila.
+- **Valor pago nos Correios: teclado numérico, sem +/-.** Nos dois modais
+  de baixa (Entregas pendentes e Vendas feitas) o campo abre o teclado de
+  números no celular e perdeu os botões de mais/menos.
+- **Recibo dos Correios nos cards de compra e de venda.** O comprovante da
+  postagem aparece abaixo do bloco "Pagamento", no mesmo visor dos
+  comprovantes (título "Correios", data do envio, imagem centrada com toque
+  para ampliar; PDF vira botão de baixar). Sem linha de estado: recibo não
+  passa por conferência. O pedido passou a trazer o recibo no campo
+  `frete.comprovante`, e o comprador ganhou permissão de abrir o arquivo
+  (antes só quem entrega). Ao anexar o recibo no modal de Vendas feitas o
+  card já mostra a imagem sem recarregar.
+- Verificado que `criacao_das_tabelas.sql` está fiel à dev (script
+  `check-schema-sql.sh`: schema idêntico, seeds conferem).
 - **Código de rastreio dos Correios, copiável.** Nos cards de Compras
   feitas, Vendas feitas e Histórico de entregas, o bloco ganhou o título
   "Código de rastreio dos Correios" (mesmo desenho de "Endereço de entrega")
@@ -125,12 +165,6 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   A data da baixa saiu da linha do tipo e ficou só no histórico. Títulos e
   conteúdo centrados; só a lista de itens mantém nome à esquerda e
   quantidade à direita. Cada título com 30px de ar acima.
-- **"Conversar com o cliente" no card de registrar a entrega.** O card da
-  fila de Entregas pendentes ganhou o botão de WhatsApp do card de Vendas
-  feitas (azul, com o ícone), abaixo do endereço: abre a conversa com quem
-  comprou com o pedido já no texto ("Sobre a entrega do seu pedido de R$ X
-  (data)"). A API passou a devolver na fila o número de quem comprou e o
-  total do pedido; sem número o botão não aparece.
 - **Cards do Histórico de entregas colapsáveis.** Cada card abre fechado,
   mostrando só quem comprou, o tipo de entrega, a data da baixa e o chevron;
   tocar no cabeçalho abre os blocos (tipo, valor, endereço, rastreio, itens,
@@ -142,12 +176,33 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   A fila de Entregas pendentes continua como estava. O chip que abre cada
   fileira diz o que abrange ("Todos os tipos de entrega", "Todos os tipos de
   pagamento", "Todos os entregadores") e tem 30px de ar acima.
-- **Período de Vendas feitas pela última alteração.** O filtro de período
-  (7 dias, 30 dias, Tudo, intervalo) passou a olhar a data do evento mais
-  recente da linha do tempo do pedido (pagamento, separação, conferência,
-  entrega, reembolso, cancelamento…), e não mais a data do pagamento ou da
-  criação. Uma venda antiga que foi entregue ontem aparece nos "7 dias".
-  Compras feitas continua pela data da compra.
+- **"Conversar com o cliente" no card de registrar a entrega.** O card da
+  fila de Entregas pendentes ganhou o botão de WhatsApp do card de Vendas
+  feitas (azul, com o ícone), abaixo do endereço: abre a conversa com quem
+  comprou com o pedido já no texto ("Sobre a entrega do seu pedido de R$ X
+  (data)"). A API passou a devolver na fila o número de quem comprou e o
+  total do pedido; sem número o botão não aparece.
+
+### Geral
+
+- **"Delivery" no app inteiro.** A entrega feita pelo próprio vendedor
+  deixou de se chamar "Entrega local" / "Entrega na cidade" / "Entrega pelo
+  vendedor" nas telas e passa a ser "Delivery": opção do checkout, linha
+  "Entrega" dos cards de compra e venda, chips de Entregas pendentes e do
+  histórico, card de Frete e extrato em Finanças, seção de perfil e de
+  grupo ("Faço Delivery", "Taxa do Delivery"), textos de permissão
+  (entregar/gerenciar) e mensagens do servidor. Nomes de campo e
+  identificadores (`entrega_local`, `frete_metodo = 'local'`) não mudaram.
+- **Toda aba do Mercado abre com dados de agora.** Ao selecionar qualquer
+  sub-aba (Produtos, Compras, Anúncios, Vendas, Aprovar, Entregas,
+  Histórico) a lista é buscada de novo no servidor. Fechava três buracos:
+  voltar para Produtos não recarregava; os botões Comprar / Vender de baixo
+  só recarregavam quando a sub-aba lembrada era a padrão (cair em Vendas ou
+  Entregas mostrava a lista da visita anterior); e tocar na aba já aberta
+  não fazia nada — agora recarrega (puxar para atualizar, sem gesto).
+
+### ZARC
+
 - **Risco ZARC X tempo: dropdowns fecham no Back; O que plantar com o
   mesmo layout de solo e manejo.** Na tela Risco ZARC X tempo, os dropdowns
   de espécie e de safra entraram na pilha do botão voltar: com um aberto, o
@@ -173,42 +228,6 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   (Qualquer, Sequeiro, Irrigado). O gráfico desenha o produto das duas
   escolhas: "Qualquer" nos dois mostra as seis linhas; solo + manejo
   definidos, uma só. O aviso "Sem dados ZARC para esta seleção" continua.
-- **Dicas de cultivo removidas (D63).** Saíram a tela do perfil da espécie
-  e sua sub-aba em Plantas, as dicas por espécie, a discussão botânica, o
-  revisor botânico (grant de plataforma, flag no login, script de concessão)
-  e o link "ver perfil da espécie" no card da planta. Banco: caem
-  `especie_dicas_cultivo`, `botanical_discussao` e a funcionalidade
-  `revisor_botanico` (`migracao_2026-10-12_remocao_dicas_cultivo.sql`,
-  aplicada na dev; `criacao_das_tabelas.sql` conferido). A unificação de
-  espécies deixou de mover essas tabelas. Docs: Explicador, Arquitetura,
-  Permissões, Jornadas (E6 riscada) e a política de conhecimento tradicional
-  (arquivo removido; a posição fica no D63). Testes das duas suítes
-  removidas; a suíte de unificação e a da matriz de grants ajustadas.
-- **Modal "Confirmar etapa?" da conferência.** O botão "Tirar foto do
-  pedido" ficou no desenho do "Pagar com PIX" (fundo preto, borda e letras
-  azuis), centrado e com 20px de ar em cima. Os botões Cancelar / Sim,
-  confirmar ganharam 20px de ar e ficaram espalhados na linha
-  (space-around). O aviso da foto diz "protege você caso o cliente aja de
-  má fé" em vez de "em caso de disputa".
-- **Nota fiscal saiu do modal de baixa da entrega.** Ao registrar a entrega
-  (Delivery, Correios ou retirada) o modal "Confirmar entrega?" não mostra
-  mais o bloco de anexar nota nem o aviso de nota exigida. A nota continua
-  em Vendas feitas (bloco 🧾 de cada venda) e o aviso de pendência no topo
-  de Entregas pendentes passou a apontar só para lá. O servidor continua
-  registrando `entregue_sem_nota` quando for o caso.
-- **Valor pago nos Correios: teclado numérico, sem +/-.** Nos dois modais
-  de baixa (Entregas pendentes e Vendas feitas) o campo abre o teclado de
-  números no celular e perdeu os botões de mais/menos.
-- **Recibo dos Correios nos cards de compra e de venda.** O comprovante da
-  postagem aparece abaixo do bloco "Pagamento", no mesmo visor dos
-  comprovantes (título "Correios", data do envio, imagem centrada com toque
-  para ampliar; PDF vira botão de baixar). Sem linha de estado: recibo não
-  passa por conferência. O pedido passou a trazer o recibo no campo
-  `frete.comprovante`, e o comprador ganhou permissão de abrir o arquivo
-  (antes só quem entrega). Ao anexar o recibo no modal de Vendas feitas o
-  card já mostra a imagem sem recarregar.
-- Verificado que `criacao_das_tabelas.sql` está fiel à dev (script
-  `check-schema-sql.sh`: schema idêntico, seeds conferem).
 
 ## 2026-10-11 — produção com tipo único (D60); chat interno removido, conversa do pedido pelo WhatsApp (D59); link antigo do grupo volta a abrir; cards de pedido alinhados
 `1530ed7` · migração `remocao_do_chat` · `compraService.ts`, `EnderecoObrigatorioModal.vue`, `Mercado.vue`, `grupoService.ts`, `previaLinkService.ts`, `GrupoPublico.vue`, `Login.vue`

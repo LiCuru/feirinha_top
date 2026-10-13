@@ -97,26 +97,27 @@ consumo (5 anos, CDC art. 27) ou o que o advogado disser; depois, descarte.
 
 ---
 
-## 2. Pagamento da compra (Efí — cobrança com webhook, split "ledger" ou PSP)
+## 2. Pagamento da compra (Pix manual direto ao vendedor — sem PSP)
 
-**Golpes a cobrir:** webhook forjado; replay de webhook; "paguei na Efí mas
-o site não atualizou" (engenharia social sobre o vendedor); estorno via
-chargeback-like (Pix não tem chargeback, mas tem MED).
+> 2026-10-12 (D61): a integração com a Efí saiu do código. Esta seção
+> cobria o pagamento por PSP (webhook, split); hoje não existe. O que vale
+> está na §1 (comprovante e baixa pelo vendedor).
+
+**Golpes a cobrir:** "paguei mas o site não atualizou" (engenharia social
+sobre o vendedor); estorno via MED (Pix não tem chargeback, mas tem MED).
 
 **Cláusulas:**
-- Quando o pagamento passa por PSP, a confirmação é a do PSP, e **somente**
-  ela. Nenhum print, e-mail ou mensagem substitui o status no sistema.
-- A plataforma pode atrasar a liberação do pedido até a confirmação do PSP
-  mesmo que o comprador apresente comprovante.
+- A confirmação do pagamento é a **baixa do vendedor**, feita por quem vê o
+  dinheiro na própria conta. Nenhum print, e-mail ou mensagem substitui o
+  status no sistema; a plataforma não verifica comprovantes.
 - MED/devolução iniciada pelo banco do comprador **depois** da entrega é
   disputa entre comprador e vendedor; a plataforma fornece os registros
   (pedido, entrega, fotos de conferência) a quem de direito mediante pedido.
-- Split/repasse pelo PSP obedece às regras do PSP; a plataforma não é
-  responsável por atrasos, bloqueios ou retenções do PSP.
+- A plataforma não recebe, não retém e não repassa o dinheiro da venda.
 
-**Apoio no sistema:** validação de assinatura do webhook, `webhook_count` e
-`last_webhook_payload` guardados, idempotência, `EFI_FAKE` bloqueado em
-produção.
+**Apoio no sistema:** baixa com ator na auditoria (`compra_status_evento`),
+histórico append-only dos comprovantes, recusa "não confere" com cancelamento
+automático.
 
 ---
 

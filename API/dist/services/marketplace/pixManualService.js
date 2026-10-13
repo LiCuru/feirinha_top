@@ -1,17 +1,18 @@
 "use strict";
 /**
- * Modo de pagamento MANUAL (`PAGAMENTO_MANUAL=true`) — o marketplace sem PSP.
+ * Pagamento Pix MANUAL — o único modo do marketplace (D40, 2026-10-12: a
+ * integração com PSP foi removida; a plataforma não é intermediadora
+ * financeira).
  *
- * Para operar sem CNPJ (e portanto sem contrato Efí), o dinheiro nunca passa
- * pela plataforma: a cobrança é um BR Code Pix ESTÁTICO apontando direto para
- * a chave do vendedor (venda pessoal) ou do grupo (venda grupo-branded). O
- * comprador paga pelo app do banco dele, manda o comprovante ao vendedor por
- * fora (WhatsApp), e o VENDEDOR dá a baixa em "Vendas feitas" — a confirmação
- * entra pelo mesmo caminho do webhook Efí (markPaidByTxid), só que com ator.
+ * O dinheiro nunca passa pela plataforma: a cobrança é um BR Code Pix
+ * ESTÁTICO apontando direto para a chave do vendedor (venda pessoal) ou do
+ * grupo (venda grupo-branded). O comprador paga pelo app do banco dele,
+ * anexa o comprovante ao pedido (ou manda pelo WhatsApp), e o VENDEDOR dá a
+ * baixa em "Vendas feitas" (markPaidByTxid, com ator na auditoria).
  *
- * Diferente do EFI_FAKE (sandbox de dev, bloqueado em produção), este modo é
- * um fluxo real e honesto: não existe "pagar de graça" porque só o vendedor —
- * quem veria o dinheiro cair na própria conta — confirma o pagamento.
+ * Não existe "pagar de graça": só o vendedor — quem veria o dinheiro cair na
+ * própria conta — confirma o pagamento. A confirmação de Pix recebido pela
+ * PLATAFORMA existe só para a mensalidade de quem vende (assinaturaService).
  *
  * O BR Code segue o padrão EMV®-QRCPS do Bacen (Manual de Padrões para
  * Iniciação do Pix): payload estático, GUI br.gov.bcb.pix, CRC16-CCITT.
@@ -22,7 +23,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PixManualService = void 0;
-const efiPixService_1 = require("./efiPixService");
+const crypto_1 = require("crypto");
 const qrcode_1 = __importDefault(require("qrcode"));
 /** Um campo TLV do EMV: id (2 dígitos) + tamanho (2 dígitos) + valor. */
 function emv(id, value) {
@@ -55,13 +56,9 @@ function sanitizeTexto(s, max, fallback) {
     return limpo || fallback;
 }
 class PixManualService {
-    /**
-     * Liga o modo manual. Sem restrição de NODE_ENV de propósito: ao contrário
-     * do EFI_FAKE, isto não abre nenhum "pagar sem pagar" — a baixa é do
-     * vendedor, que só confirma o que caiu na conta dele.
-     */
-    static isEnabled() {
-        return process.env.PAGAMENTO_MANUAL === 'true';
+    /** Identificador interno da cobrança: 32 hex (nunca vai ao Bacen). */
+    static newTxid() {
+        return (0, crypto_1.randomUUID)().replace(/-/g, '');
     }
     /**
      * BR Code Pix estático (copia-e-cola). `ref` vira o campo 62-05 (até 25
@@ -85,8 +82,7 @@ class PixManualService {
     }
     /**
      * Renderiza um copia-e-cola (BR Code) como PNG data-URL para exibir o QR
-     * escaneável direto no app — mesma forma do `qr_code_base64` das cobranças
-     * Efí, para o front reusar o `<img class="pix-qr">`. Retorna null em falha
+     * escaneável direto no app (`qr_code_base64`, `<img class="pix-qr">`). Retorna null em falha
      * (o copia-e-cola de texto continua servindo).
      */
     static async montarQrCodeBase64(copiaCola) {
@@ -99,15 +95,14 @@ class PixManualService {
         }
     }
     /**
-     * "Cobrança" manual com a mesma forma da cobrança Efí, para o CompraService
-     * tratar os dois modos por um caminho só. O txid é nosso (nunca vai ao
-     * Bacen) — serve de chave interna para a baixa do vendedor.
+     * "Cobrança" manual: o txid é nosso (nunca vai ao Bacen) — serve de chave
+     * interna para a baixa do vendedor.
      *
      * Expiração longa (24h): a confirmação depende de gente — comprovante no
      * WhatsApp, vendedor conferir o extrato — não de webhook.
      */
     static criarCobranca(args) {
-        const txid = efiPixService_1.EfiPixService.newTxid();
+        const txid = this.newTxid();
         return {
             txid,
             locId: null,

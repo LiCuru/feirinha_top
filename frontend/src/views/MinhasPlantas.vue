@@ -2,16 +2,16 @@
     <n-dialog-provider>
         <!--
           Sub-tab strip teleported into TopMenu's icons row (same #topmenu-
-          actions-slot Mercado uses for its Produtos/Compras tabs). Four
-          views share this host component, in strip order:
-            • plantas        → the original Minhas plantas content below
-            • gastos         → the embedded `<GastosResumo />` component
-            • perfil-especie → the embedded `<EspecieProfile />` component
-            • zarc           → the ZARC hub further down
-          All four routes map to MinhasPlantas in router.ts; `activeSubTab`
-          reads `route.name` so clicking a tab is a real route push (and direct
-          deep-links to `/perfil-especie/<id>` open with the correct tab
-          pre-selected).
+          actions-slot Mercado uses for its Produtos/Compras tabs). The views
+          share this host component, in strip order:
+            • plantas  → the original Minhas plantas content below
+            • gastos   → the embedded `<GastosResumo />` component
+            • repasses → group payouts (group lens only)
+            • zarc     → the ZARC hub further down
+          All routes map to MinhasPlantas in router.ts; `activeSubTab` reads
+          `route.name` so clicking a tab is a real route push (and direct
+          deep-links open with the correct tab pre-selected). "Dicas de
+          cultivo" was removed on 2026-10-12 (D63).
         -->
         <Teleport to="#topmenu-actions-slot">
             <n-tabs
@@ -58,13 +58,6 @@
                         </n-icon>
                     </template>
                 </n-tab-pane>
-                <n-tab-pane name="perfil-especie">
-                    <template #tab>
-                        <n-icon :size="20" title="Dicas de cultivo" style="vertical-align: middle;">
-                            <span class="planta-especie-icon" />
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
                 <n-tab-pane name="zarc">
                     <template #tab>
                         <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
@@ -77,15 +70,9 @@
             </n-tabs>
         </Teleport>
 
-        <!--
-          Sub-tab "perfil-especie" → render the EspecieProfile component
-          and *only* that. Everything below the v-if is the original
-          Minhas plantas content; wrapping the whole tree in `v-if` keeps
-          the two sub-views fully separate (no shared state leaks, no
-          stale DOM left over from a previous tab).
-        -->
-        <EspecieProfile v-if="activeSubTab === 'perfil-especie'" />
-        <template v-else-if="activeSubTab === 'gastos'">
+        <!-- Each sub-view renders alone: wrapping each tree in v-if keeps
+             them fully separate (no shared state leaks, no stale DOM). -->
+        <template v-if="activeSubTab === 'gastos'">
           <!-- Planta/produto cadastrados pelo "+ Atividade econômica" do ledger
                entram em Minha produção também — recarrega as listas na hora
                (loadPlantas já encadeia loadProdutos). -->
@@ -583,9 +570,6 @@
                                 <div
                                     v-if="editingNomeForId !== p.id"
                                     class="produto-seller titulo-topo"
-                                    :class="{ 'is-link': !!p.especie_id }"
-                                    title="Ver perfil da espécie (dados colaborativos)"
-                                    @click="goToEspecieProfile(p.especie_id)"
                                 >
                                     <n-avatar round :size="36" class="seller-avatar especie-avatar">
                                         <n-icon :size="32">
@@ -1605,11 +1589,6 @@ import {
   TIPO_LABELS, TIPO_ICON_PATHS,
   atividadeRotulo, ordenarAtividades, fmtDataAtividade,
 } from '../utils/atividade'
-// EspecieProfile lives in its own file but is hosted as a sub-tab here so
-// the two views share TopMenu's icons-row teleport slot. Vue Router reuses
-// MinhasPlantas across both `/plantas` and `/perfil-especie/:especieId?`,
-// so this child mounts/unmounts only when the user switches sub-tabs.
-import EspecieProfile from './EspecieProfile.vue'
 import GastosSection from '../components/GastosSection.vue'
 import GastosResumo from '../components/GastosResumo.vue'
 import RepassesGrupo from '../components/RepassesGrupo.vue'
@@ -1733,15 +1712,14 @@ const dialog    = useDialog()
 // tab @update:value handler below. Direct deep-links to either route open
 // with the correct sub-tab pre-selected because the computed reads from
 // `route` reactively, same way Mercado's `comprarView` works.
-const activeSubTab = computed<'plantas' | 'gastos' | 'repasses' | 'perfil-especie' | 'zarc'>(() =>
-    route.name === 'perfil-especie' ? 'perfil-especie'
-        : route.name === 'zarc' ? 'zarc'
+const activeSubTab = computed<'plantas' | 'gastos' | 'repasses' | 'zarc'>(() =>
+    route.name === 'zarc' ? 'zarc'
         : route.name === 'gastos' ? 'gastos'
         : route.name === 'repasses' ? 'repasses'
         : 'plantas',
 )
 function onSubTabChange(name: string | number) {
-    const target = String(name) as 'plantas' | 'gastos' | 'repasses' | 'perfil-especie' | 'zarc'
+    const target = String(name) as 'plantas' | 'gastos' | 'repasses' | 'zarc'
     if (target === activeSubTab.value) return  // already there
     router.push({ name: target })
 }
@@ -1770,8 +1748,8 @@ watch([mostrarRepasses, activeSubTab], () => {
 // to the neighbouring top-level tab.
 useSubTabSwipe({
     subViews: () => (mostrarRepasses.value
-        ? ['plantas', 'gastos', 'repasses', 'perfil-especie', 'zarc']
-        : ['plantas', 'gastos', 'perfil-especie', 'zarc']),
+        ? ['plantas', 'gastos', 'repasses', 'zarc']
+        : ['plantas', 'gastos', 'zarc']),
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
@@ -2928,15 +2906,6 @@ async function handleCreateAtividade() {
   } catch { message.error('Erro de conexão') }
   finally { atividadeCreating.value = false }
 }
-/** Open the crowdsourced botanical profile for a plant's species. */
-function goToEspecieProfile(especieId: string | null | undefined) {
-  if (!especieId) {
-    message.warning('Esta planta ainda não está vinculada a uma espécie')
-    return
-  }
-  router.push({ name: 'perfil-especie', params: { especieId } })
-}
-
 /**
  * Builds the 3-option dropdown for the visibility selector. The current
  * level is shown but disabled so the user knows what's active.
@@ -4201,7 +4170,7 @@ h1
     font-weight: bold
     font-size: 1.3rem
     // 28px clearance to the icons row above — same effective gap
-    // EspecieProfile achieves via `padding: 20px` on its root + the
+    // the detail pages achieve via `padding: 20px` on their root + the
     // h1's 0.5rem margin. Needed because MinhasPlantas teleports a sub-
     // tab strip into the icons row, which inflates it past the App.vue
     // `.filler` allowance and clipped the title against the bottom of
@@ -4287,11 +4256,6 @@ h1
     padding: 8px 10px
     background-color: rgba(255, 255, 255, 0.03)
     border-radius: 6px
-
-    &.is-link
-        cursor: pointer
-        &:hover
-            background-color: rgba(255, 255, 255, 0.06)
 
 // Title placed inside the top-actions row (left corner, same line as the
 // visibility / delete icons): fill the left, let the name truncate, and drop
@@ -4691,14 +4655,6 @@ h1
     -webkit-mask: url('/handmade.png') no-repeat center / contain
     mask: url('/handmade.png') no-repeat center / contain
 
-.planta-especie-icon
-    display: inline-block
-    width: 100%
-    height: 100%
-    background-color: currentColor
-    -webkit-mask: url('/planta_especie.svg') no-repeat center / contain
-    mask: url('/planta_especie.svg') no-repeat center / contain
-
 // Teleported sub-tab strip — same shape Mercado uses for its Comprar /
 // Vender sub-tabs (see `.mercado-subtabs` in Mercado.vue). The class lives
 // in scoped CSS but applies through the Teleport because Vue stamps the
@@ -4778,7 +4734,7 @@ h1
 </style>
 
 <!--
-  Global override for the + atividade modal's select dropdowns. EspecieProfile.vue
+  Global override for the + atividade modal's select dropdowns. A former view
   ships an unscoped `.n-base-select-menu { min-width: 320px }` that leaks app-wide
   and forces every select menu to ≥320px, so these dropdowns rendered wider than
   their (narrower) triggers. The teleported menu can't be reached from a scoped

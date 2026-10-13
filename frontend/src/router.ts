@@ -8,7 +8,7 @@ import { aplicarLente } from './utils/lente'
 // becomes its own chunk that Vite fetches only when the route is first visited,
 // keeping the initial bundle small. Components shared by multiple routes (e.g.
 // AtualizarPerfil for /perfil + /grupos, MinhasPlantas for /plantas +
-// /perfil-especie) reuse the same dynamic import, so Vite emits one shared
+// /zarc) reuse the same dynamic import, so Vite emits one shared
 // chunk for them rather than duplicating.
 
 declare module 'vue-router' {
@@ -60,15 +60,10 @@ const routes: RouteRecordRaw[] = [
   { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: () => import('./views/AtualizarGrupo.vue'),    meta: { requiresAuth: true, grupoScoped: true } },
   // The grupo's profile ("Nosso perfil") — same host component as the settings
   // view; AtualizarGrupo switches on `route.name` (mirrors how MinhasPlantas
-  // hosts perfil-especie/gastos).
+  // hosts gastos/zarc).
   { path: '/grupos/:grupoId/perfil', name: 'grupo-perfil', component: () => import('./views/AtualizarGrupo.vue'), meta: { requiresAuth: true, grupoScoped: true } },
   { path: '/plantas',           name: 'plantas',           component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   { path: '/plantas/:plantaId', name: 'atualizar-planta',  component: () => import('./views/AtualizarPlanta.vue'),  meta: { requiresAuth: true } },
-  // perfil-especie now lives as a sub-tab inside MinhasPlantas — same host
-  // component, the `route.name` determines which sub-view renders. Keeping
-  // the URL shape (and the `:especieId?` param) preserves existing deep
-  // links (e.g. from `goToEspecieProfile` in Mercado/UserProfile).
-  { path: '/perfil-especie/:especieId?', name: 'perfil-especie', component: () => import('./views/MinhasPlantas.vue'), meta: { requiresAuth: true } },
   // Finanças (gastos/ganhos report) — sub-tab hosted inside MinhasPlantas,
   // second in its strip, immediately right of Minhas plantas itself.
   { path: '/gastos',            name: 'gastos',            component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },

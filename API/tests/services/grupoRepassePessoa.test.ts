@@ -135,7 +135,6 @@ describe('D42 — quinhão por pessoa do grupo', () => {
         expect(joana).toMatchObject({ id: joanaId, nome: 'Joana Produtora', pix_key: 'joana@pix', amount: 20 });
         const legado = split.splits.produtores.find((p: any) => !p.pessoa_id);
         expect(legado).toMatchObject({ id: gestoraId, amount: 5 });
-        expect(split.repasses).toBeNull(); // pessoa sem conta → ledger/manual, nunca PSP
     });
 
     it('venda do grupo não exige Pix do produtor (dinheiro entra no grupo); venda pessoal continua exigindo', async () => {

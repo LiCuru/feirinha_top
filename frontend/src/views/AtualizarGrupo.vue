@@ -372,13 +372,13 @@
                     <n-space vertical size="medium">
                         <!-- Primeiro do cartão: sem o respiro de cima, que só
                              existe para separar de um bloco anterior. -->
-                        <div class="grupo-campo-titulo sem-topo">Entrega na cidade</div>
+                        <div class="grupo-campo-titulo sem-topo">Delivery</div>
                         <!-- Tudo nesta seção grava NA HORA (2026-10-10): caixas, taxa e
                              cidades — sem botão. Ver gravarCampoGrupo. -->
                         <n-checkbox v-model:checked="basicForm.entrega_local_ativa" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-local-ativa" @update:checked="onLocalAtivaGrupo">
-                            Fazemos entrega na cidade
+                            Fazemos Delivery
                         </n-checkbox>
-                        <n-form-item v-if="basicForm.entrega_local_ativa" label="Taxa de entrega na cidade" :show-feedback="false">
+                        <n-form-item v-if="basicForm.entrega_local_ativa" label="Taxa do Delivery" :show-feedback="false">
                             <n-input-number
                                 v-model:value="basicForm.entrega_local_valor"
                                 :min="0"
@@ -408,7 +408,7 @@
                         </n-form-item>
                         <p v-if="basicForm.entrega_local_ativa" class="split-explicacao" style="margin: 0;">
                             Além do próprio município (do endereço do grupo). O comprador
-                            só vê a entrega na cidade se estiver numa delas. As cidades
+                            só vê o Delivery se estiver numa delas. As cidades
                             são salvas na hora, ao marcar ou tirar uma.
                         </p>
 
@@ -923,7 +923,7 @@ function onLocalAtivaGrupo(v: boolean) {
     { entrega_local_valor: v ? (basicForm.value.entrega_local_valor ?? 0) : null },
     ['entrega_local_ativa', 'entrega_local_valor'],
     () => { basicForm.value.entrega_local_ativa = !v },
-    v ? 'Entrega na cidade ligada' : 'Entrega na cidade desligada',
+    v ? 'Delivery ligado' : 'Delivery desligado',
   )
 }
 // A taxa é digitada: espera a pessoa parar (700 ms) antes de gravar.
@@ -1098,7 +1098,7 @@ function explicacaoFuncionalidade(nome: string): string {
     case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
     case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
     case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, e também produção, anúncios, finanças e entregas. Só o criador concede ou remove. Dê a quem coordena o grupo com você, não a quem só cuida da página.'
-    case 'entrega_local': return 'Entregas na cidade: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
+    case 'entrega_local': return 'Delivery: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
     case 'entrega_correios': return 'Postagens nos Correios: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
     case 'entrega_retirada': return 'Retiradas no local: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
     case 'compras': return 'Compras do grupo: visualizar vê as compras feitas em nome do grupo (sob a lente); gerenciar fecha pedidos no CNPJ do grupo, anexa comprovante, contesta e pede nota. O grupo precisa ter CNPJ no cadastro fiscal.'

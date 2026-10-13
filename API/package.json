@@ -70,8 +70,7 @@
     "seed:marketplace": "ts-node scripts/seed-marketplace.ts",
     "seed:marketplace:docker": "ts-node scripts/seed-marketplace.ts --env docker",
     "map:zarc": "ts-node scripts/map-especie-zarc.ts",
-    "calibrar:frete": "ts-node scripts/calibrar-frete-correios.ts",
-    "webhook:efi": "ts-node scripts/register-efi-webhook.ts"
+    "calibrar:frete": "ts-node scripts/calibrar-frete-correios.ts"
   },
   "devDependencies": {
     "@jest/globals": "30.4.1",

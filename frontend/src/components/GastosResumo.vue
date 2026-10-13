@@ -209,7 +209,7 @@
                     </div>
 
                     <div v-if="minhaParte.entregas.length" class="frete-card">
-                        <div class="frete-titulo">🚚 Minhas entregas na cidade</div>
+                        <div class="frete-titulo">🚚 Minhas entregas por Delivery</div>
                         <div v-for="e in minhaParte.entregas" :key="e.compra_id" class="frete-linha">
                             <span>
                                 {{ e.data ? fmtDate(e.data) : '—' }} — Pedido #{{ e.compra_id.slice(0, 8) }}
@@ -291,7 +291,7 @@
                         <strong class="val-earn">{{ brl(freteResumo.recebido_correios) }}</strong>
                     </div>
                     <div v-if="freteResumo.recebido_local > 0" class="frete-linha">
-                        <span>Recebido — entrega na cidade</span>
+                        <span>Recebido — Delivery</span>
                         <strong class="val-earn">{{ brl(freteResumo.recebido_local) }}</strong>
                     </div>
                     <div v-if="freteResumo.pago_correios > 0" class="frete-linha">
@@ -321,7 +321,7 @@
                                 @click="abrirPedidoFrete(g.compra_id)"
                             >
                                 <span class="frete-extrato-info">
-                                    {{ fmtDate(g.data) }} — <u>Pedido #{{ g.compra_id.slice(0, 8) }}</u> — {{ g.metodo === 'local' ? 'entrega na cidade' : 'Correios' }}
+                                    {{ fmtDate(g.data) }} — <u>Pedido #{{ g.compra_id.slice(0, 8) }}</u> — {{ g.metodo === 'local' ? 'Delivery' : 'Correios' }}
                                 </span>
                                 <span v-for="m in g.movimentos" :key="`${m.tipo}-${m.metodo}`" class="frete-extrato-mov">
                                     <span>
@@ -976,7 +976,7 @@
             <div v-if="pedidoFrete" class="pedido-frete">
                 <div class="pedido-frete-meta">
                     <span>{{ fmtDate(pedidoFrete.data) }}</span>
-                    <span>{{ pedidoFrete.metodo === 'local' ? 'entrega na cidade' : 'Correios' }}</span>
+                    <span>{{ pedidoFrete.metodo === 'local' ? 'Delivery' : 'Correios' }}</span>
                     <span class="pedido-frete-status">{{ statusPedidoLabel(pedidoFrete) }}</span>
                 </div>
                 <div class="pedido-frete-itens">

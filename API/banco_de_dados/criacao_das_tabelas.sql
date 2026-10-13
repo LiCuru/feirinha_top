@@ -36,10 +36,6 @@ CREATE TABLE usuario (
     perfil_fiscal VARCHAR(24) NOT NULL DEFAULT 'nao_contribuinte'
         CHECK (perfil_fiscal IN ('nao_contribuinte', 'mei_dispensado_pf', 'produtor_ie', 'obrigado_sempre')),
     perfil_fiscal_em TIMESTAMP(3),
-    -- Número da conta Efí do usuário — favorecido do split nativo Pix (o split
-    -- da Efí só funciona entre contas Efí). NULL = repasse via ledger (o valor
-    -- fica registrado em pagamento_pix.splits e é repassado manualmente).
-    efi_conta VARCHAR(20),
     -- Configuração de entrega do vendedor: taxa fixa da entrega local feita
     -- por ele mesmo (0 = grátis; NULL = não oferece entrega local) e opt-in
     -- de despacho pelos Correios (só vale para produtos enviavel_correios).
@@ -212,8 +208,6 @@ CREATE TABLE grupo (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     pix_key VARCHAR(255),
     pix_key_type VARCHAR(20),
-    -- Conta Efí do grupo — favorecido do split nativo Pix. NULL = ledger.
-    efi_conta VARCHAR(20),
     -- Configuração de entrega — mesma semântica das colunas do usuario
     -- (sem DEFAULT: nasce NULL = não oferece).
     entrega_local_valor DECIMAL(14,2),
@@ -594,14 +588,6 @@ CREATE TABLE funcionalidade (
 --                     to access /moderacao in the frontend. Gated by the
 --                     `requireGrant('moderacao', 'gerenciar')` middleware on
 --                     every moderation endpoint.
---     revisor_botanico → credentialed reviewer of crowdsourced botanical
---                     contributions (Phase 4 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md).
---                     Granted to agronomists, extension agents (EMATER), university
---                     extension professors (UFV/UFRRJ/ESALQ), EMBRAPA researchers,
---                     and agroecology cooperative representatives. Reviewer
---                     confirmation surfaces as a badge on the entry; non-confirmed
---                     entries still display. Gated by
---                     `requireGrant('revisor_botanico', 'gerenciar')`.
 --   Group-scoped delivery surfaces (one per frete_metodo of a compra):
 --     entrega_local     → entrega na cidade (frete_metodo 'local')
 --     entrega_correios  → postagem nos Correios (frete_metodo 'correios')
@@ -621,7 +607,6 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('seguranca'),
     ('compliance'),
     ('moderacao'),
-    ('revisor_botanico'),
     ('entrega_local'),
     ('entrega_correios'),
     ('entrega_retirada'),
@@ -1069,103 +1054,6 @@ CREATE TABLE especie_nome_popular (
 );
 
 COMMENT ON TABLE especie_nome_popular IS 'Popular/common names for species';
-
--- especie_dicas_cultivo (crowdsourced cultivation tips — a YouTube video link
--- and/or a free-text tip on how to grow this species/variety). Unlike the other
--- especie_* tables this is how-to guidance rather than a geo-located observation,
--- so it carries no localizacao_id. Marco Legal taxonomy applies like every other
--- contribution. At least one of (video_url, texto) must be present.
-CREATE TABLE especie_dicas_cultivo (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id UUID NOT NULL,
-    variedade_id UUID,
-    video_url TEXT,
-    texto TEXT,
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    -- Marco Legal da Biodiversidade taxonomy. See politica_conhecimento_tradicional.md.
-    tipo_conhecimento      VARCHAR(40) NOT NULL DEFAULT 'experiencia_pessoal'
-        CHECK (tipo_conhecimento IN ('experiencia_pessoal', 'fonte_publicada')),
-    fonte_citacao          TEXT,
-    declaracao_marco_legal BOOLEAN NOT NULL DEFAULT FALSE,
-    attestation_at         TIMESTAMP(3),
-
-    -- Reviewer hierarchy (Phase 4 — revisor_botanico funcionalidade).
-    revisor_id           UUID,
-    revisor_validated_at TIMESTAMP(3),
-    revisor_nota         TEXT,
-
-    -- A dica must carry a video link, a text tip, or both — never empty.
-    CONSTRAINT chk_especie_dicas_cultivo_has_content
-        CHECK (video_url IS NOT NULL OR texto IS NOT NULL)
-);
-
-COMMENT ON TABLE especie_dicas_cultivo IS 'Crowdsourced cultivation tips (YouTube video and/or free text)';
-
--- =============================================================================
--- BOTANICAL DISCUSSION THREADS (Phase 6 of CROWDSOURCING_BOTANICAL_DATA_STRATEGY)
--- =============================================================================
--- One thread per "cell": (especie, dimensao_tipo, optional regiao_chave). A
--- cell maps to a categoria key of EspecieProfileService — since the July-2026
--- de-scope, dicas_cultivo is the only one. The dimensao_tipo
--- enum is NOT enforced in the schema — service-side validation
--- (DiscussaoBotanicaService) is the source of truth, matching the rest of
--- the especie_* tables where the categoria registry lives in TypeScript.
---
--- regiao_chave is the same UF granularity used by the Phase 5 consensus
--- rollup. NULL means "any region" (cross-UF discussion).
---
--- Soft-delete (`removido` + `removido_por` + `removido_em`) keeps the audit
--- trail intact and preserves reply threading; the corpo is redacted at the
--- service layer when reading. Moderators (`moderacao / gerenciar`) are the
--- only callers permitted to flip removido on someone else's message.
-CREATE TABLE botanical_discussao (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id    UUID NOT NULL,
-    dimensao_tipo VARCHAR(40) NOT NULL,
-    regiao_chave  VARCHAR(40),
-    criado_por    UUID NOT NULL,
-    criado_em     TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    corpo         TEXT NOT NULL,
-    em_resposta_a UUID,
-    removido      BOOLEAN NOT NULL DEFAULT FALSE,
-    removido_por  UUID,
-    removido_em   TIMESTAMP(3)
-);
-
-CREATE INDEX idx_botanical_discussao_cell
-    ON botanical_discussao (especie_id, dimensao_tipo, regiao_chave, criado_em);
-CREATE INDEX idx_botanical_discussao_em_resposta_a
-    ON botanical_discussao (em_resposta_a)
-    WHERE em_resposta_a IS NOT NULL;
-CREATE INDEX idx_botanical_discussao_criado_por
-    ON botanical_discussao (criado_por);
--- Moderation queue feed: pending (non-removido) messages ordered by recency.
-CREATE INDEX idx_botanical_discussao_pending_moderation
-    ON botanical_discussao (criado_em DESC)
-    WHERE removido = FALSE;
-
-ALTER TABLE botanical_discussao
-ADD CONSTRAINT fk_botanical_discussao_especie_id
-    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
-ALTER TABLE botanical_discussao
-ADD CONSTRAINT fk_botanical_discussao_criado_por
-    FOREIGN KEY (criado_por) REFERENCES usuario(id) ON DELETE CASCADE;
--- Self-reference for reply threading. ON DELETE CASCADE would cascade through
--- a thread when the root is deleted; with soft-delete the actual DB-level
--- delete is rare, so the cascade is acceptable (and keeps orphaned replies
--- from accumulating in pathological cases).
-ALTER TABLE botanical_discussao
-ADD CONSTRAINT fk_botanical_discussao_em_resposta_a
-    FOREIGN KEY (em_resposta_a) REFERENCES botanical_discussao(id) ON DELETE CASCADE;
-ALTER TABLE botanical_discussao
-ADD CONSTRAINT fk_botanical_discussao_removido_por
-    FOREIGN KEY (removido_por) REFERENCES usuario(id) ON DELETE SET NULL;
-
-COMMENT ON TABLE botanical_discussao IS 'Phase 6 threaded discussion per (especie, dimensao_tipo, optional regiao_chave). See API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md.';
-COMMENT ON COLUMN botanical_discussao.regiao_chave IS 'UF code (e.g. SP, RJ). NULL = cross-region discussion. Matches the Phase 5 consensus granularity.';
-COMMENT ON COLUMN botanical_discussao.removido IS 'Soft-delete flag. corpo is redacted at the service layer when removido=TRUE. Moderators (moderacao/gerenciar) are the only callers permitted to remove others'' messages.';
 
 -- =============================================================================
 -- MARKETPLACE SYSTEM (MVP)
@@ -2325,6 +2213,11 @@ CREATE TABLE compra (
     -- informado na baixa da entrega. Card de Frete do Gastos — fora dos
     -- totais de produção/produto.
     frete_custo_real DECIMAL(14,2),
+    -- Venda de GRUPO pelos Correios: quem pagou a postagem no balcão —
+    -- 'membro' (do próprio bolso: pendência de reembolso em Repasses do
+    -- grupo, papel 'entrega') ou 'grupo' (dinheiro do grupo). Perguntado na
+    -- baixa; NULL em venda pessoal e nos outros métodos.
+    frete_custo_pago_por VARCHAR(6) CHECK (frete_custo_pago_por IN ('grupo', 'membro')),
     -- Recibo da postagem nos Correios (imagem PRIVADA, pasta 'comprovantes'),
     -- anexado por quem postou junto com o valor pago — ou depois, pelo
     -- Histórico de entregas. Um por pedido (reenviar substitui). Servido só
@@ -2469,11 +2362,9 @@ CREATE TABLE pagamento_pix (
     seller_amount DECIMAL(14,4),
     platform_amount DECIMAL(14,4),
     splits JSONB,
-    -- Como a divisão foi executada: 'ledger' = registrada em `splits` e
-    -- repassada manualmente; 'psp' = split nativo Efí vinculado à cobrança
-    -- (exige conta Efí de todos os favorecidos).
+    -- Sempre 'manual' (2026-10-12: a integração com PSP saiu — a plataforma
+    -- não intermedeia o dinheiro): a divisão em `splits` é informativa.
     split_mode VARCHAR(10),
-    split_config_id VARCHAR(60),
     last_webhook_type VARCHAR(50),
     last_webhook_payload JSONB,
     last_webhook_at TIMESTAMP(3),
@@ -2493,7 +2384,7 @@ COMMENT ON COLUMN pagamento_pix.qr_code_image_url IS 'KEY (não URL) do PNG do Q
 COMMENT ON COLUMN pagamento_pix.txid IS 'PIX transaction ID from payment provider';
 COMMENT ON COLUMN pagamento_pix.end_to_end_id IS 'PIX end-to-end transaction identifier';
 COMMENT ON COLUMN pagamento_pix.splits IS 'JSON object containing payment split details for marketplace commission';
-COMMENT ON COLUMN pagamento_pix.split_mode IS 'ledger = divisão registrada em `splits` (repasse manual); psp = split nativo Efí vinculado à cobrança.';
+COMMENT ON COLUMN pagamento_pix.split_mode IS 'Sempre manual: o comprador paga direto na chave do vendedor/grupo; a divisão em `splits` é informativa.';
 
 -- pagamento_pix_comprovante
 -- Histórico APPEND-ONLY dos comprovantes do Pix manual: cada anexo do
@@ -2570,7 +2461,7 @@ CREATE TABLE repasse (
     valor DECIMAL(14,2) NOT NULL,
     -- Snapshot da chave no momento do repasse (a do perfil pode mudar depois).
     pix_key VARCHAR(255),
-    -- pix_manual | efi_envio | simulado (EFI_FAKE em dev)
+    -- pix_manual (repasse grupo→pessoa pago por fora, com comprovante)
     metodo VARCHAR(20) NOT NULL,
     e2e_id VARCHAR(100),
     observacao TEXT,
@@ -2596,7 +2487,6 @@ CREATE INDEX idx_repasse_compra ON repasse (compra_id);
 CREATE INDEX idx_repasse_pago_em ON repasse (pago_em DESC);
 
 COMMENT ON TABLE repasse IS 'Ledger append-only dos repasses executados (um por compra × favorecido). Fila de pendências é derivada, não armazenada.';
-COMMENT ON COLUMN pagamento_pix.split_config_id IS 'ID da configuração de split na Efí (/v2/gn/split/config) quando split_mode=psp.';
 COMMENT ON COLUMN pagamento_pix.last_webhook_payload IS 'Last webhook payload received from payment provider';
 COMMENT ON COLUMN pagamento_pix.webhook_count IS 'Total number of webhooks received for this payment';
 
@@ -3570,16 +3460,6 @@ ADD CONSTRAINT fk_especie_nome_popular_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
     ON DELETE CASCADE;
-
-ALTER TABLE especie_dicas_cultivo
-ADD CONSTRAINT fk_especie_dicas_cultivo_especie_id
-    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
-ALTER TABLE especie_dicas_cultivo
-ADD CONSTRAINT fk_especie_dicas_cultivo_variedade_id
-    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
-ALTER TABLE especie_dicas_cultivo
-ADD CONSTRAINT fk_especie_dicas_cultivo_created_by
-    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
 
 ALTER TABLE sessao_ip_log
 ADD CONSTRAINT fk_sessao_ip_log_sessao_id
@@ -5169,12 +5049,8 @@ CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(
 CREATE INDEX IF NOT EXISTS idx_usuario_forbidden_device_usuario_unforbidden ON usuario_forbidden_device(usuario_id, unforbidden);
 
 
--- especie_dicas_cultivo indexes
-CREATE INDEX IF NOT EXISTS idx_especie_dicas_cultivo_especie_id ON especie_dicas_cultivo(especie_id);
-
 -- variedade indexes
 CREATE INDEX IF NOT EXISTS idx_variedade_especie_id ON variedade(especie_id);
-CREATE INDEX IF NOT EXISTS idx_especie_dicas_cultivo_variedade_id            ON especie_dicas_cultivo(variedade_id)            WHERE variedade_id IS NOT NULL;
 
 -- produto_artesanal indexes
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_created_by ON produto_artesanal(created_by);
@@ -5286,7 +5162,6 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('perfil'),
     ('planta_admin'),
     ('moderacao'),
-    ('revisor_botanico'),
     ('entrega_local'),
     ('entrega_correios'),
     ('entrega_retirada'),

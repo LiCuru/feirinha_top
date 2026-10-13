@@ -4,9 +4,7 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
-import { RepasseService } from '../../src/services/marketplace/repasseService';
 import { DenunciaService } from '../../src/services/social/denunciaService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // Arrependimento do comprador (CDC art. 49):
@@ -104,14 +102,6 @@ beforeEach(async () => {
     await limpar([vendedor.id, comprador.id]);
     await criarEndereco(vendedor.id, '30110-002');
     enderecoComprador = await criarEndereco(comprador.id, '30110-001');
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
-        txid: 'tx' + randomUUID().replace(/-/g, ''),
-        locId: null,
-        pixCopiaCola: '00020126BRPIX' + a.valorCentavos,
-        qrcodeImagem: null,
-        expiracaoSegundos: 3600,
-    })) as any);
-    jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'ref', status: 'DEVOLVIDO' } as any);
 });
 
 describe('elegibilidade', () => {
@@ -195,7 +185,7 @@ describe('elegibilidade', () => {
 });
 
 describe('fluxo solicitar → aceitar / recusar', () => {
-    it('solicitar trava o workflow e tira da fila de repasses; aceitar reembolsa integral', async () => {
+    it('solicitar trava o workflow; aceitar reembolsa integral', async () => {
         const compraId = await pedidoEntregue(await novoProduto(true));
         const c: any = await CompraService.solicitarDevolucao(compraId, comprador.id, 'Mudei de ideia');
         expect(c.status).toBe('devolucao_solicitada');
@@ -203,10 +193,6 @@ describe('fluxo solicitar → aceitar / recusar', () => {
 
         // Workflow do vendedor travado durante a análise.
         await expect(CompraService.marcarEntregue(compraId, vendedor.id)).rejects.toThrow(/não pode ser alterada/i);
-        // Fora da fila de repasses (nem liberados nem aguardando).
-        const fila = await RepasseService.fila();
-        expect([...fila.liberados, ...fila.aguardando].some((r) => r.compra_id === compraId)).toBe(false);
-
         await prisma.pagamentoPix.update({ where: { compra_id: compraId }, data: { end_to_end_id: 'E2E-TEST' } });
         const done: any = await CompraService.aceitarDevolucao(compraId, vendedor.id, await comprovanteDoVendedor());
         expect(done.status).toBe('reembolsado');
@@ -302,13 +288,10 @@ describe('fluxo solicitar → aceitar / recusar', () => {
                 where: { acao: 'solicitar_devolucao', compra_id: { in: [quebradoId, okId] } },
                 data: { criado_em: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000) },
             });
-            // Com PSP configurado, um pedido sem endToEndId não tem como ser
-            // devolvido pela Efí → executarReembolso lança e é pulado; o outro
-            // segue normalmente. (Sem PSP a devolução é manual e nunca falha,
-            // então forçamos o caminho Efí para exercitar a resiliência.)
-            jest.spyOn(EfiPixService, 'isConfigured').mockReturnValue(true);
-            await prisma.pagamentoPix.update({ where: { compra_id: quebradoId }, data: { end_to_end_id: null, split_mode: 'efi' } });
-            await prisma.pagamentoPix.update({ where: { compra_id: okId }, data: { end_to_end_id: 'E2E-TEST', split_mode: 'efi' } });
+            // Um pedido "quebrado" (sem a linha do pagamento) faz o reembolso
+            // lançar e ser pulado; o outro segue normalmente — a varredura não
+            // para no primeiro erro.
+            await prisma.pagamentoPix.delete({ where: { compra_id: quebradoId } });
 
             process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS = '3';
             const { aceitas } = await CompraService.autoAceitarDevolucoesSilenciosas();

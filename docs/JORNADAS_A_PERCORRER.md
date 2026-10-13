@@ -62,7 +62,7 @@
 | E3 | Verificar as finanças do grupo | financeiro do grupo | `[ ]` |
 | E4 | Compartilhar uma planta com o grupo e devolver | produtora | `[ ]` |
 | E5 | Olhar o risco ZARC | produtora | `[ ]` |
-| E6 | Cadastrar dicas de cultivo | produtora, revisor botânico | `[ ]` |
+| E6 | ~~Cadastrar dicas de cultivo~~ | — | removida em 2026-10-12 (D63) |
 | F1 | Aceitar que um perfil vire vendedor | moderação | `[x]` 2026-10-08 |
 | F2 | Aceitar a identidade (e vincular a conta anterior) | moderação | `[~]` 2026-10-08, sem o vínculo (novo em 10/10) |
 | F3 | As outras moderações | moderação | `[x]` 2026-10-08 |
@@ -389,14 +389,9 @@ atividade.
 app ainda não anexa localização à atividade, então o banner mostra isso.
 **Estado:** `[ ]`
 
-### E6 — Cadastrar dicas de cultivo
-**Quem:** produtora; depois um revisor botânico.
-**Caminho:** `/perfil-especie/:id` → dica (vídeo e/ou texto) com o tipo
-(experiência pessoal ou fonte publicada com citação) → discussão → revisor
-confirma ou desconfirma → ordem de exibição.
-**Conferir:** "conhecimento tradicional" é recusado com a explicação; dica
-sem selo continua visível.
-**Estado:** `[ ]`
+### E6 — ~~Cadastrar dicas de cultivo~~
+Funcionalidade removida em 2026-10-12 (D63): dicas, revisor botânico,
+discussão e o perfil da espécie saíram do sistema.
 
 ## F. Operadora
 

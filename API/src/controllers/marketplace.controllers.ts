@@ -7,14 +7,11 @@ import { AvaliacaoService } from '../services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../services/marketplace/avaliacaoVendedorService';
 import { NotificacaoService } from '../services/marketplace/notificacaoService';
 import { RealtimeBus, RealtimePayload } from '../services/marketplace/realtimeBus';
-import { EfiPixService } from '../services/marketplace/efiPixService';
-import { PixManualService } from '../services/marketplace/pixManualService';
 import { ImageService } from '../services/content/imageService';
 import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
 import { GrupoRepasseService } from '../services/marketplace/grupoRepasseService';
-import { RepasseService } from '../services/marketplace/repasseService';
 import { FreteService } from '../services/marketplace/freteService';
 import { DenunciaService } from '../services/social/denunciaService';
 import { handleServiceError } from '../middleware/errorHandler';
@@ -286,28 +283,14 @@ export const avaliarFrete = async (req: Request, res: Response): Promise<void> =
   } catch (e) { handleServiceError(e, res); }
 };
 
-/**
- * Confirma um pagamento simulado (só com EFI_FAKE=true, nunca em produção).
- * É o "botão de pagar" do sandbox local: dispara o mesmo fluxo do webhook Efí.
- */
-export const simularPagamento = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await CompraService.simularPagamento(req.params.txid, userId));
-  } catch (e) { handleServiceError(e, res); }
-};
-
-/** O front usa isto para saber se mostra o botão "Simular pagamento" e para
- *  escrever o prazo do aceite automático de devoluções nas telas. */
+/** O front usa isto para escrever o prazo do aceite automático de devoluções
+ *  nas telas. `manual` fica em true para compatibilidade: o Pix manual (direto
+ *  para a chave do vendedor, baixa pelo vendedor) é o único modo. */
 export const getPagamentoModo = async (_req: Request, res: Response): Promise<void> => {
   const dias = Number(process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS ?? 3);
   res.json({
-    simulado: EfiPixService.isFake(),
-    // Modo manual (sem PSP): comprador paga direto na chave do vendedor e o
-    // vendedor dá a baixa — o front troca as instruções do modal do Pix e
-    // mostra o "Confirmar pagamento" em Vendas feitas.
-    manual: PixManualService.isEnabled(),
-    configurado: EfiPixService.isConfigured() || PixManualService.isEnabled(),
+    manual: true,
+    configurado: true,
     devolucao_auto_aceite_dias: Number.isFinite(dias) && dias > 0 ? dias : null,
   });
 };
@@ -334,32 +317,6 @@ export const aceitarDevolucao = async (req: Request, res: Response): Promise<voi
   } catch (e) { handleServiceError(e, res); }
 };
 
-
-// ── Repasses (admin financeiro) ─────────────────────────────────────────────
-
-/** Fila de repasses (liberados + aguardando janela) + histórico executado. */
-export const listRepasses = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    res.json(await RepasseService.fila());
-  } catch (e) { handleServiceError(e, res); }
-};
-
-/** Executa/registra um repasse: automatico=true → Envio Pix; false → manual. */
-export const pagarRepasse = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    const b = req.body ?? {};
-    res.json(await RepasseService.pagar(userId, {
-      compra_id: b.compra_id,
-      favorecido_tipo: b.favorecido_tipo,
-      favorecido_id: typeof b.favorecido_id === 'string' ? b.favorecido_id : null,
-      automatico: b.automatico === true,
-      e2e_id: typeof b.e2e_id === 'string' && b.e2e_id.trim() ? b.e2e_id.trim() : null,
-      observacao: typeof b.observacao === 'string' ? b.observacao : null,
-    }));
-  } catch (e) { handleServiceError(e, res); }
-};
 
 // ── Persistent shopping cart (distinct from `createCarrinho`, which is the
 // checkout-from-cart bulk-order endpoint). These four operate on
@@ -792,7 +749,9 @@ export const entregarCompra = async (req: Request, res: Response): Promise<void>
     // correios) — validação no service.
     const rastreio = typeof req.body?.rastreio === 'string' ? req.body.rastreio : null;
     const custoFrete = typeof req.body?.frete_custo_real === 'number' ? req.body.frete_custo_real : null;
-    res.json(await CompraService.marcarEntregue(req.params.compraId, userId, rastreio, custoFrete));
+    // Venda de grupo pelos Correios: quem pagou a postagem ('membro' | 'grupo').
+    const custoPagoPor = typeof req.body?.frete_custo_pago_por === 'string' ? req.body.frete_custo_pago_por : null;
+    res.json(await CompraService.marcarEntregue(req.params.compraId, userId, rastreio, custoFrete, custoPagoPor));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -1057,38 +1016,13 @@ export const streamEvents = async (req: Request, res: Response): Promise<void> =
   req.on('aborted', cleanup);
 };
 
-// ── Pagamento (status + webhook) ────────────────────────────────────────────
+// ── Pagamento (status) ────────────────────────────────────────────
 
 export const getPagamentoStatus = async (_req: Request, res: Response): Promise<void> => {
-  // `pix_configurado` é o que o checkout consulta: pagamento disponível via
-  // Efí OU via modo manual (piloto) — no manual a cobrança é um BR Code
-  // estático direto para a chave do vendedor/grupo, sem PSP, então a Efí não
-  // é requisito. `pix_efi_configurado` segue reportando só a Efí.
-  res.json({
-    pix_configurado: PixManualService.isEnabled() || EfiPixService.isConfigured(),
-    pix_efi_configurado: EfiPixService.isConfigured(),
-  });
-};
-
-// Efí PIX webhook — no session auth (Efí calls it). Inbound is authorized by an
-// optional shared secret (Phase 10) carried in the registered URL; the real
-// guarantee is the per-txid read-back inside handleWebhook. Returns 200 so Efí
-// stops retrying once accepted; 401 only when a configured secret mismatches.
-export const efiPixWebhook = async (req: Request, res: Response): Promise<void> => {
-  const provided =
-    (req.headers['x-webhook-secret'] as string | undefined) ??
-    (typeof req.query.secret === 'string' ? req.query.secret : undefined);
-  if (!EfiPixService.isWebhookAuthorized(provided ?? null)) {
-    res.status(401).json({ error: 'webhook não autorizado' });
-    return;
-  }
-  try {
-    const result = await CompraService.handleWebhook(req.body);
-    res.status(200).json({ ok: true, ...result });
-  } catch (e) {
-    console.error('efiPixWebhook: erro ao processar', e);
-    res.status(200).json({ ok: true, confirmados: 0 });
-  }
+  // O checkout consulta isto antes de habilitar "Finalizar com PIX". O Pix
+  // manual (BR Code estático para a chave do vendedor/grupo) não depende de
+  // configuração do servidor — sempre disponível.
+  res.json({ pix_configurado: true });
 };
 
 // ── Sementes — autorização de vendedor (Lei 10.711/2003) ───────────────────

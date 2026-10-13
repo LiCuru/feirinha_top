@@ -178,14 +178,9 @@ Uma espécie nasce de três jeitos: escolhida no autocomplete (ordenado por quan
 
 Duplicatas são **unificadas** por quem tem `planta_admin` na tela `/admin/plantas`: a duplicata vira uma lápide apontando para a canônica, todos os filhos são reapontados, e a operação fica registrada com o que foi movido, para desfazer sem perda. Nada é apagado.
 
-### 6.2 O que sobrou do saber colaborativo
+### 6.2 O saber colaborativo não existe mais
 
-Houve desenhos ambiciosos de uma base botânica colaborativa com votos, reputação e badges. Foram abandonados antes de existir (ver catálogo, seção 13.4), e a "coleção" de onze categorias foi removida em julho de 2026. O que existe hoje é enxuto e vale a pena conhecer:
-
-- **Dicas de cultivo** por espécie ou variedade: um vídeo do YouTube e/ou um texto. Toda dica exige declarar o tipo de conhecimento, `experiencia_pessoal` ou `fonte_publicada` (com citação); o tipo `conhecimento_tradicional` é recusado pelo servidor por decisão de política, explicada em `API/docs/politica_conhecimento_tradicional.md` (Lei 13.123/2015: a plataforma não consegue verificar consentimento prévio informado com seriedade).
-- **Revisor botânico**: um grant de plataforma dado à mão a agrônomos e extensionistas; permite confirmar ou desconfirmar uma dica, o que vira um selo. Dicas sem selo continuam visíveis. A ordem de exibição é confirmadas, depois mesma UF do leitor, depois recentes.
-- **Discussão** por espécie, com remoção suave pelo autor ou pela moderação.
-- O **perfil da espécie** mostra dicas, discussão e até sete fotos de plantas públicas daquela espécie.
+Houve desenhos ambiciosos de uma base botânica colaborativa com votos, reputação e badges. Foram abandonados antes de existir (ver catálogo, seção 13.4); a "coleção" de onze categorias foi removida em julho de 2026 e o que sobrou — **Dicas de cultivo** por espécie, o **revisor botânico** (grant de plataforma `revisor_botanico`), a **discussão** por espécie e a tela de **perfil da espécie** — foi removido em 2026-10-12 (D63): zero contribuições em meses, atrito alto para quem produz, dependência de um papel que nunca foi recrutado. O catálogo de espécies (busca, variedades, nomes populares, unificação de duplicatas) continua.
 
 ### 6.3 Clima, solo e ZARC
 
@@ -215,7 +210,7 @@ A vitrine é regional: entrega e retirada só valem na área que o vendedor decl
 
 O checkout gera um **BR Code Pix estático** (padrão do Banco Central) apontando para a chave do vendedor, ou do grupo quando a venda é do grupo. O comprador paga no aplicativo do banco e **anexa o comprovante** ao pedido; o arquivo vai para um cofre privado e só pode ser lido por quem faz parte daquela compra, por um proxy autenticado que registra cada leitura. A cobrança expira em 24 horas.
 
-Quem confirma é sempre quem vê o dinheiro na própria conta: o vendedor clica "Confirmar pagamento recebido" (reversível), ou marca **"Não confere"** com um motivo enumerado (valor diferente, favorecido errado, não está no extrato, ilegível). O pedido continua pendente, o comprador reenvia; sem comprovante novo em 48 horas, o sistema cancela e devolve o estoque. Há uma integração opcional com a Efí (Pix dinâmico, split entre contas), atrás de variáveis de ambiente, mas o modo manual é o do piloto e é permanente.
+Quem confirma é sempre quem vê o dinheiro na própria conta: o vendedor clica "Confirmar pagamento recebido" (reversível), ou marca **"Não confere"** com um motivo enumerado (valor diferente, favorecido errado, não está no extrato, ilegível). O pedido continua pendente, o comprador reenvia; sem comprovante novo em 48 horas, o sistema cancela e devolve o estoque. Não há provedor de pagamento: o Pix manual é o único modo (a integração com a Efí foi removida em 2026-10-12) e a plataforma nunca toca no dinheiro da venda.
 
 ### 7.4 Separar, entregar, e a janela do arrependimento
 
@@ -245,7 +240,7 @@ A assinatura de quem vende é uma tabela append-only por pessoa ou grupo, com pl
 
 Não segura dinheiro nem faz escrow. Não verifica comprovantes. Não arbitra disputas. Não emite nota de produto, não calcula nem retém imposto. Não cobra comissão. Não vende visibilidade nem teto de preço (reputação e teto seguem em desenho). Não cota por agregadores nem gera etiqueta dos Correios.
 
-Documentos: `docs/PAGAMENTO_MANUAL.md`, `docs/FRETE_E_POSTAGEM.md`, `docs/NOTA_FISCAL.md`, `docs/COMPROVANTES_PRIVADOS.md`, `docs/MONETIZACAO.md`, `docs/AUTORIZACAO_VENDA_GRUPO.md`, `API/EFI_SANDBOX.md` (todos atualizados); `docs/COMPROVANTE_PIX_RECUSA.md` e `docs/REEMBOLSO_CONTESTACAO.md` (planos executados, históricos).
+Documentos: `docs/PAGAMENTO_MANUAL.md`, `docs/FRETE_E_POSTAGEM.md`, `docs/NOTA_FISCAL.md`, `docs/COMPROVANTES_PRIVADOS.md`, `docs/MONETIZACAO.md`, `docs/AUTORIZACAO_VENDA_GRUPO.md`, `API/REGRAS_DO_MARKETPLACE.md` (todos atualizados); `docs/COMPROVANTE_PIX_RECUSA.md` e `docs/REEMBOLSO_CONTESTACAO.md` (planos executados, históricos).
 
 ---
 
@@ -326,10 +321,10 @@ A API lê 89 variáveis (87 por `process.env.X` e duas de retenção por nome di
 - **Banco e servidor**: `DATABASE_URL`, `PORT`, `NODE_ENV`, `FRONTEND_BASE_URL` (endereço público do app: links de e-mail e, desde 2026-09-15, o `og:url` da prévia de link), `PRISMA_TX_*`.
 - **Segredos de senha e sessão**: `PASSWORD_PEPPER`, `SESSION_TOKEN_PEPPER`, `ARGON2_PEPPER`, `EMAIL_VERIFY_SECRET`. Perder o primeiro impede qualquer login; trocar o segundo desloga todo mundo.
 - **Login e proteção**: `GOOGLE_CLIENT_ID`, `TURNSTILE_SECRET_KEY`, `IDENTIDADE_EXIGIR`, `IP_ROTATION_*`, `IP_GEO_LOOKUP`, `DISABLE_RATE_LIMIT`, `SESSION_CLEANUP_INTERVAL_MS`, `SECURITY_LOG_RETENTION_DAYS`, `ADMIN_AUDIT_RETENTION_DAYS`.
-- **Pagamento e marketplace**: `PAGAMENTO_MANUAL`, `EFI_*` (11 variáveis), `MARKETPLACE_EXIGIR_VENDEDOR_APROVADO`, `MARKETPLACE_EXIGIR_PIX_VENDEDOR`, `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`, `MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS`, `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS`, `MARKETPLACE_COMMISSION_PCT` (só dev), `FRETE_CORREIOS_MARGEM_PCT`, `CORREIOS_*`.
+- **Pagamento e marketplace**: `MARKETPLACE_EXIGIR_VENDEDOR_APROVADO`, `MARKETPLACE_EXIGIR_PIX_VENDEDOR`, `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`, `MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS`, `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS`, `MARKETPLACE_COMMISSION_PCT` (só dev), `FRETE_CORREIOS_MARGEM_PCT`, `CORREIOS_*`.
 - **Fiscal e cobrança**: `FISCAL_EXIGIR_CADASTRO`, `FISCAL_GRACE_ATE`, `FISCAL_PRODUTOR_IE_DISPENSA_PF`, `COBRANCA_ATIVA`, `COBRANCA_PIX_CHAVE`, `COBRANCA_PIX_NOME`.
 - **Serviços externos**: `SPACES_*` (armazenamento, bucket público e privado, CDN), `SMTP_*` ou `RESEND_API_KEY`, `VAPID_*` (push), `SIGHTENGINE_*` (moderação de imagem), `LOCATIONIQ_*`, `CLIMAPI_*`, `PRONASOLOS_WFS_URL`, `KOPPEN_RASTER_PATH`.
-- **Só desenvolvimento**: `ALLOW_LAN`, `LAN_PORT_FLEX`, `PERMISSIVE_DEV_CORS`, `DEV_CORS_ALLOW_ORIGINS`, `CORS_DEBUG`, `DEBUG_HTTP`, `DEBUG_FORCE_PERMISSIVE`, `DISABLE_HTTP_CACHE`, `EFI_FAKE`.
+- **Só desenvolvimento**: `ALLOW_LAN`, `LAN_PORT_FLEX`, `PERMISSIVE_DEV_CORS`, `DEV_CORS_ALLOW_ORIGINS`, `CORS_DEBUG`, `DEBUG_HTTP`, `DEBUG_FORCE_PERMISSIVE`, `DISABLE_HTTP_CACHE`.
 
 O modelo comentado, com as 89 e o padrão de cada uma, é `API/exemplo.env.docker` (reescrito em 2026-09-11); o de testes, `API/exemplo.env.test`, sem peppers de propósito.
 
@@ -363,14 +358,13 @@ Igual ao do usuário: `grupo_username_slug` grava uma linha por valor assumido, 
 - **Permissões**: `funcionalidade`, `acesso`, `usuario_funcionalidade_acesso`, `grupo_usuario_funcionalidade_acesso`, `tabela`/`tabela_modificada` (índice de tabelas para o log).
 - **Grupo**: `grupo`, `grupo_nome`, `grupo_username_slug`, `grupo_bio`, `grupo_endereco`, `grupo_imagem`, `grupo_whatsapp`, `grupo_social_profile`, `grupo_pessoa`, `grupo_pessoa_pix_historico`, `grupo_commission`, `grupo_ou_usuario_fornece`, `entrega_local_cidade`, `grupo_vendedor_autorizacao` e seu `_evento`.
 - **Produção**: `planta_ou_semente`, `_public`, `planta_nome`, `planta_descricao`, `planta_imagem`, `planta_visibility_proposal`, `planta_visibility_vote`, `produto_artesanal`, `_public`, `_nome`, `_descricao`, `_imagem`, `atividade`, `atividade_public`, `atividade_imagem`, `atividade_comentario`, `atividade_avulsa`, `atividade_avulsa_imagem`, `atividade_financeira`, `atividade_financeira_imagem`, `trabalho_registro`, `unidade`.
-- **Catálogo e geo**: `especie`, `especie_unificacao`, `especie_nome_popular`, `variedade`, `especie_dicas_cultivo`, `botanical_discussao`, `clima`, `solo`, `clima_lookup_cache`, `solo_lookup_cache`, `solo_deteccao`, `clima_previsao_cache`, `municipio`, `municipio_lookup_cache`, `zarc_recomendacao`, `observacao_localizacao`, `endereco`.
+- **Catálogo e geo**: `especie`, `especie_unificacao`, `especie_nome_popular`, `variedade`, `clima`, `solo`, `clima_lookup_cache`, `solo_lookup_cache`, `solo_deteccao`, `clima_previsao_cache`, `municipio`, `municipio_lookup_cache`, `zarc_recomendacao`, `observacao_localizacao`, `endereco`.
 - **Marketplace**: `produto_venda`, `produto_titulo`, `produto_descricao`, `produto_preco_unitario`, `produto_unidade_tipo`, `produto_unidade`, `produto_imagem`, `produto_evento`, `produto_venda_responsavel_historico`, `produto_venda_atividade`, `carrinho_item`, `compra`, `compra_status_evento`, `compra_produto`, `compra_produto_imagem_snapshot`, `pagamento_pix`, `pagamento_pix_comprovante`, `repasse`, `grupo_repasse_lote`, `grupo_repasse_comprovante`, `avaliacao_produto`, `avaliacao_produto_comentario`, `avaliacao_vendedor`, `conversa`, `mensagem`, `notificacao`, `plataforma_comissao`, `usuario_commission`.
 - **Autorizações, fiscal e cobrança**: `usuario_vendedor_autorizacao` e `_evento`, `vendedor_documento_imagem`, `usuario_sementes_autorizacao` e `_evento`, `documento_imagem`, `cadastro_fiscal_historico`, `assinatura`, `assinatura_comprovante`, `denuncia`, `imagem`.
 - **Termos e segurança**: `termos_de_uso`, `usuario_termos_de_uso`, `politica_de_privacidade`, `usuario_politica_de_privacidade`, `suspicious_activity_log`, `auto_action_log`, `ip_block`, `user_activity_log`.
 
 ### 12.12 Miudezas que enganam
 
-- O "consenso" das dicas de cultivo é degenerado: cada dica é um agrupamento de um contribuidor só, então o sinal "N pessoas em SP dizem isso" que o desenho prometia não existe.
 - As rotas de clima, localização e previsão do tempo existem só no servidor; nenhuma tela as chama.
 - `API/.env` está rastreado pelo git (só com uma URL de banco local, com senha antiga); `API/.env.docker`, o arquivo real, não está. O runbook das pendências diz como fechar isso.
 - `DIARIO_DE_BORDO.md` para em 2026-08-22; o `DECISION_LOG.md` já tem D41 a D45.
@@ -408,7 +402,7 @@ Cada entrada diz o caminho, a etiqueta (**Atual**, **Atualizado** em 2026-09-11,
 - `docs/COMPROVANTES_PRIVADOS.md` — **Atualizado.** Por que um comprovante nunca tem URL pública: dois buckets, o banco guarda só a chave, proxy autenticado com log. Ganhou a lista das outras famílias de documento que usam o mesmo cofre.
 - `docs/MONETIZACAO.md` — **Atualizado.** Assinatura de quem vende, nunca comissão; os preços do D40; sem plano grátis; piloto grátis com preço dito; três meses de aviso; assinatura compra capacidade, nunca confiança; piso de custo e break-even. As seções de plano grátis e de preços antigos foram marcadas como superadas.
 - `docs/AUTORIZACAO_VENDA_GRUPO.md` — **Atualizado.** Como um grupo passa a poder vender: o criador solicita, a moderação decide, vale a última linha aprovada. Ganhou a exigência de cadastro fiscal, a rota de reativar e a cadeia de gates que vem depois.
-- `API/EFI_SANDBOX.md` — **Atualizado.** O manual dos modos de pagamento (simulado, sem Efí, sandbox, split, manual), do onboarding do vendedor em camadas, dos gates do anúncio, do frete e da janela do CDC. Ganhou a linha do modo manual, os gates novos e o parágrafo dos repasses em lote com atraso.
+- `API/REGRAS_DO_MARKETPLACE.md` (era `EFI_SANDBOX.md`) — **Atualizado 2026-10-12.** Onboarding do vendedor em camadas, gates do anúncio, frete, janela do CDC e split do grupo. As seções da Efí (simulado, sandbox, split nativo, webhook) saíram com a integração.
 - `API/docs/MARKETPLACE_SEED.md` — **Atualizado.** O script que enche o banco de dev com um elenco de teste (oito usuários, dois grupos em Londrina, pedidos em todos os status, repasses, conversas), idempotente, com opção de reset. Corrigidas as contagens e o modo de pagamento padrão.
 - `docs/COMPROVANTE_PIX_RECUSA.md` — **Histórico.** O plano do "não confere", executado em 2026-08-21; os cinco mecanismos estão no ar como descritos.
 - `docs/REEMBOLSO_CONTESTACAO.md` — **Histórico.** O plano da contestação de reembolso, executado na mesma data.
@@ -437,9 +431,9 @@ Cada entrada diz o caminho, a etiqueta (**Atual**, **Atualizado** em 2026-09-11,
 - `API/docs/ZARC_PLANTING_RISK.md` — **Atualizado.** O ZARC explicado para leigos e a implementação: decêndios, riscos, solo, manejo, importador, LocationIQ, as duas telas. Corrigidos o nome da coluna de localização, o cron (não instalado), e a lista de rotas e telas criadas depois; anotada a porta pendente do banner no detalhe da atividade.
 - `API/docs/ZARC_IMPORT_GUIDE.md` — **Atual.** Como carregar a Tábua de Risco do MAPA, safra a safra, de forma idempotente.
 - `API/docs/ZARC_REGULATORY_CONTEXT.md` — **Atual.** Por que o ZARC é exigência de crédito, Proagro e seguro, com fontes; o próprio texto avisa que muda a cada Plano Safra.
-- `API/docs/politica_conhecimento_tradicional.md` — **Atual.** A posição vinculante sobre conhecimento tradicional (Lei 13.123/2015) e os compromissos da operadora sobre a base de dicas.
+- `API/docs/politica_conhecimento_tradicional.md` — **Removido em 2026-10-12** junto com as dicas de cultivo (D63); a posição sobre conhecimento tradicional fica registrada no DECISION_LOG.
 - `API/docs/CROWDSOURCED_BOTANICAL_DATA_WITH_VOTING.md` — **Atualizado** (já era superado; ganhou a nota de que o sucessor também virou histórico e de que a única votação do sistema é a de visibilidade de planta).
-- `API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md` — **Histórico.** O plano em fases que substituiu os votos; sobreviveram a taxonomia das dicas, o revisor credenciado, a ordenação por UF e a discussão.
+- `API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md` — **Histórico.** O plano em fases que substituiu os votos; o que dele sobreviveu (dicas, revisor, discussão) saiu em 2026-10-12 (D63).
 - `API/docs/DATA_QUALITY_CROWDSOURCING_SYSTEM.md`, `API/docs/GEOGRAPHIC_DATA_ENHANCEMENTS.md`, `API/banco_de_dados/DADO_BOTANICO_CROWDSOURCING.md` — **Históricos.** Desenhos de base colaborativa com confiança, reputação e geografia por contribuição; nunca saíram do papel. O contexto geográfico que existe é outro (seção 6.3).
 
 ### 13.5 Infraestrutura, deploy e backup

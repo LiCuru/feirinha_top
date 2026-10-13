@@ -57,8 +57,8 @@
       <n-tag v-else type="error" size="small">Você não tem acesso a {{ rotuloFuncionalidade(funcionalidade) }} neste grupo</n-tag>
       <p v-if="funcionalidade === 'entregas-historico'" class="sub">
         {{ nivel === 'visualizar'
-          ? 'Você já pode entregar pelo grupo, mas o histórico (quem entregou o quê e os repasses de frete) pede mais: alguém que gerencia o grupo precisa te dar “gerenciar” em pelo menos um tipo de entrega — entrega na cidade, Correios ou retirada.'
-          : 'Para ver quem entregou o quê e os repasses de frete, alguém que gerencia o grupo precisa te dar “gerenciar” em pelo menos um tipo de entrega — entrega na cidade, Correios ou retirada.' }}
+          ? 'Você já pode entregar pelo grupo, mas o histórico (quem entregou o quê e os repasses de frete) pede mais: alguém que gerencia o grupo precisa te dar “gerenciar” em pelo menos um tipo de entrega — Delivery, Correios ou retirada.'
+          : 'Para ver quem entregou o quê e os repasses de frete, alguém que gerencia o grupo precisa te dar “gerenciar” em pelo menos um tipo de entrega — Delivery, Correios ou retirada.' }}
       </p>
       <!-- Entregas: the grant is per method ("entregar" on entrega na cidade /
            Correios / retirada), not "visualizar" on one funcionalidade — say
@@ -66,7 +66,7 @@
       <p v-else-if="funcionalidade === 'entregas'" class="sub">
         {{ nivel === 'visualizar'
           ? 'Para ver quem entregou o quê e os repasses de frete, alguém que gerencia o grupo precisa te dar “gerenciar” em algum tipo de entrega.'
-          : 'Para ver a fila e registrar entregas, alguém que gerencia o grupo precisa te dar “entregar” em pelo menos um tipo de entrega — entrega na cidade, Correios ou retirada.' }}
+          : 'Para ver a fila e registrar entregas, alguém que gerencia o grupo precisa te dar “entregar” em pelo menos um tipo de entrega — Delivery, Correios ou retirada.' }}
       </p>
       <p v-else class="sub">
         {{ nivel === 'visualizar'
@@ -163,7 +163,7 @@ const descricaoSuperficie = computed(() =>
     : props.funcionalidade === 'compras'
     ? `Comprar pelo grupo é fechar um pedido em nome de ${nomeGrupo.value} — no CNPJ do grupo, entregue no endereço do grupo, com nota fiscal em nome do grupo. A pessoa que clica continua registrada; o comprador é o grupo. As compras do grupo só aparecem sob a lente, em Compras do grupo.`
     : props.funcionalidade === 'entregas'
-    ? `Entregas pendentes do grupo é a fila dos pedidos de ${nomeGrupo.value} que ainda faltam sair — retirada, Correios ou entrega na cidade — com o nome e o endereço de quem comprou; quem entrega registra a saída aqui. As suas próprias entregas você já vê em Entregas pendentes fora da lente do grupo.`
+    ? `Entregas pendentes do grupo é a fila dos pedidos de ${nomeGrupo.value} que ainda faltam sair — retirada, Correios ou Delivery — com o nome e o endereço de quem comprou; quem entrega registra a saída aqui. As suas próprias entregas você já vê em Entregas pendentes fora da lente do grupo.`
     : `Finanças do grupo e Repasses do grupo são o caixa de ${nomeGrupo.value}: gastos, ganhos, os repasses pagos a cada produtor e a comissão do grupo. A sua parte (o que você vendeu, entregou e recebeu) você já vê em Minhas finanças e Meus repasses.`,
 )
 const verboVer = computed(() =>

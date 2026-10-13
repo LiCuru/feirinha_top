@@ -34,7 +34,7 @@ oferece — só pares que significam algo).
 
 `pessoas` existe no catálogo de funcionalidades mas **não é concedível em
 grupo** (nada lê; membros vivem em `perfil`). `seguranca`, `compliance`,
-`moderacao`, `planta_admin`, `revisor_botanico` são de plataforma e, desde
+`moderacao`, `planta_admin` são de plataforma e, desde
 2026-09-09, têm matriz própria — `PLATAFORMA_GRANT_MATRIX` em
 `services/security/accessGrantService.ts` (`seguranca` visualizar/gerenciar;
 as demais só `gerenciar`). O painel de segurança (aba "Gerenciar Acessos")
@@ -83,7 +83,7 @@ serviço de compras.
   removidos / restaurados por quem tem `financeiro / gerenciar`, não só pelo
   autor — a mesma regra que os anúncios do grupo já tinham
   (`ProdutoVendaService.assertCanManage`). Quem saiu do grupo não toca mais.
-- **Dinheiro atrás de `financeiro`.** Pix, conta Efí e CNPJ do grupo só vão ao
+- **Dinheiro atrás de `financeiro`.** Pix e CNPJ do grupo só vão ao
   cliente para `canManage` ou `financeiro / visualizar` (`pode_ver_financeiro`
   no payload); a comissão do grupo é definida por `financeiro / gerenciar`.
   O percentual em si continua visível a todo membro (é o acordo de cada

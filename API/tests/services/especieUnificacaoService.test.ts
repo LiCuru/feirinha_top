@@ -11,7 +11,7 @@ import { ValidationError, NotFoundError, ConflictError } from '../../src/middlew
 // gate of its own (the route layer handles that), so a plain user id is used
 // as the admin. All test users use @example.com so the global clearDatabase
 // scope reaps anything missed; especies and their children are cleaned in
-// afterAll (child rows cascade on especie delete, except dicas, which has no
+// afterAll (child rows cascade on especie delete, which has no
 // FK relation and is removed explicitly).
 
 const TEST_EMAIL = (label: string) =>
@@ -53,16 +53,10 @@ async function makeChildren(especieId: string) {
     const nome = await prisma.especieNomePopular.create({
         data: { especie_id: especieId, nome_popular: 'nome teste', created_by: adminId },
     });
-    const dica = await prisma.especieDicasCultivo.create({
-        data: {
-            especie_id: especieId, texto: 'dica teste', created_by: adminId,
-            tipo_conhecimento: 'experiencia_pessoal', declaracao_marco_legal: true,
-        },
-    });
-    return { variedadeId: variedade.id, plantaId: planta.id, nomeId: nome.id, dicaId: dica.id };
+    return { variedadeId: variedade.id, plantaId: planta.id, nomeId: nome.id };
 }
 
-async function especieIdOf(table: 'variedade' | 'plantaOuSemente' | 'especieNomePopular' | 'especieDicasCultivo', id: string) {
+async function especieIdOf(table: 'variedade' | 'plantaOuSemente' | 'especieNomePopular', id: string) {
     const row = await (prisma as any)[table].findUnique({ where: { id }, select: { especie_id: true } });
     return row?.especie_id ?? null;
 }
@@ -80,7 +74,6 @@ describe('EspecieUnificacaoService — merge / unmerge / history', () => {
                     { especie_canonica_id: { in: especieIds } },
                 ] },
             }).catch(() => {});
-            await prisma.especieDicasCultivo.deleteMany({ where: { created_by: { in: userIds } } }).catch(() => {});
             // Especies recreated by unmerge (snapshot path) are not in especieIds;
             // reap by creator-less rows referenced via unificacao is not possible
             // after the rows above are gone, so clean the tracked ones plus any
@@ -117,7 +110,6 @@ describe('EspecieUnificacaoService — merge / unmerge / history', () => {
         expect(movidas.variedade).toEqual([dup.variedadeId]);
         expect(movidas.planta_ou_semente).toEqual([dup.plantaId]);
         expect(movidas.especie_nome_popular).toEqual([dup.nomeId]);
-        expect(movidas.especie_dicas_cultivo).toEqual([dup.dicaId]);
         // Tables with no rows are not listed
         expect(movidas.plantio).toBeUndefined();
         expect(movidas.produto_venda).toBeUndefined();
@@ -126,7 +118,6 @@ describe('EspecieUnificacaoService — merge / unmerge / history', () => {
         expect(await especieIdOf('variedade', dup.variedadeId)).toBe(canonica);
         expect(await especieIdOf('plantaOuSemente', dup.plantaId)).toBe(canonica);
         expect(await especieIdOf('especieNomePopular', dup.nomeId)).toBe(canonica);
-        expect(await especieIdOf('especieDicasCultivo', dup.dicaId)).toBe(canonica);
         // Canonical's own children untouched
         expect(await especieIdOf('plantaOuSemente', can.plantaId)).toBe(canonica);
 
@@ -167,7 +158,6 @@ describe('EspecieUnificacaoService — merge / unmerge / history', () => {
         expect(await especieIdOf('variedade', dup.variedadeId)).toBe(duplicada);
         expect(await especieIdOf('plantaOuSemente', dup.plantaId)).toBe(duplicada);
         expect(await especieIdOf('especieNomePopular', dup.nomeId)).toBe(duplicada);
-        expect(await especieIdOf('especieDicasCultivo', dup.dicaId)).toBe(duplicada);
         // Canonical's own rows stay
         expect(await especieIdOf('plantaOuSemente', can.plantaId)).toBe(canonica);
 

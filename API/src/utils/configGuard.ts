@@ -14,7 +14,6 @@ export function problemasDeConfiguracao(env: NodeJS.ProcessEnv = process.env): s
     if (!exposto) return [];
 
     const vazio = (nome: string) => !(env[nome] ?? '').trim();
-    const ligado = (nome: string) => (env[nome] ?? '').trim().toLowerCase() === 'true';
     const problemas: string[] = [];
 
     if (vazio('TURNSTILE_SECRET_KEY')) {
@@ -25,9 +24,6 @@ export function problemasDeConfiguracao(env: NodeJS.ProcessEnv = process.env): s
     }
     if (vazio('EMAIL_VERIFY_SECRET')) {
         problemas.push('EMAIL_VERIFY_SECRET ausente: os tokens de verificação de e-mail e da etapa de 2FA não podem ser assinados');
-    }
-    if (ligado('EFI_FAKE')) {
-        problemas.push('EFI_FAKE=true: pagamento simulado não pode estar ligado neste ambiente');
     }
     const r2 = /r2\.cloudflarestorage\.com/i.test(env.SPACES_ENDPOINT ?? '');
     if (r2 && vazio('SPACES_PRIVATE_BUCKET')) {

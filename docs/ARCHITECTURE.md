@@ -5,7 +5,7 @@
 
 ## Overview
 
-Feirinha de Sementes is a farmer's market / agribusiness platform supporting user accounts, production records (plants, activities, hours, expenses), group management (people, permissions, payouts), product listings, marketplace transactions (manual Pix / Efí), and admin security/moderation tooling. It is built as a monorepo (pnpm workspace) containing a Node.js REST API and a Vue 3 SPA.
+Feirinha de Sementes is a farmer's market / agribusiness platform supporting user accounts, production records (plants, activities, hours, expenses), group management (people, permissions, payouts), product listings, marketplace transactions (manual Pix, no PSP), and admin security/moderation tooling. It is built as a monorepo (pnpm workspace) containing a Node.js REST API and a Vue 3 SPA.
 
 ---
 
@@ -20,7 +20,7 @@ Feirinha de Sementes is a farmer's market / agribusiness platform supporting use
 | File storage | S3-compatible bucket via `@aws-sdk/client-s3` — Cloudflare R2 today (env vars keep the `SPACES_*` names; path-style forced for R2); private bucket for identity documents / receipts |
 | Email | Nodemailer (SMTP), Resend |
 | Content moderation | Sightengine AI (images), Cloudflare Turnstile (CAPTCHA) |
-| Payments | Manual Pix with receipt upload (`pixManualService`) + optional Efí Pix (`efiPixService`, webhook `POST /webhooks/efi/pix`); seller monthly subscription (`assinatura`) instead of commission |
+| Payments | Manual Pix with receipt upload (`pixManualService`) — the only mode; the platform never holds the money (Efí integration removed 2026-10-12); seller monthly subscription (`assinatura`) instead of commission |
 | Push / realtime | web-push (VAPID) and Server-Sent Events (`GET /auth/stream`) |
 | Frontend framework | Vue 3.5, Vite 6.4, TypeScript 5.9, Vue Router 4 |
 | State management | Pinia 3 |
@@ -106,8 +106,8 @@ API/src/
 │   ├── gasto/       gastoService → unified ledger `atividade_financeira` (+ atividade_avulsa, hours)
 │   ├── producao/    producaoGrupoService (group production lens)
 │   ├── produtoArtesanal/, colheita/ (unidadeService), especie/ (especie, variedade, discussão, unificação)
-│   ├── marketplace/ produtoVendaService, compraService, carrinhoService, pixManualService, efiPixService,
-│   │                freteService/correios*, repasseService, grupoRepasseService, assinaturaService,
+│   ├── marketplace/ produtoVendaService, compraService, carrinhoService, pixManualService,
+│   │                freteService/correios*, grupoRepasseService, assinaturaService,
 │   │                notificacaoService, realtimeBus (SSE), vendedor/grupo autorização…
 │   ├── fiscal/      fiscalService, documentos (cadastro fiscal, nota fiscal, CSV)
 │   ├── geo/         climaService, zarcService, observacaoLocalizacaoService, coordUtils…
@@ -170,7 +170,7 @@ All routes live in `API/src/index.ts` on a single Express `Router` (`taskRouter`
 | `/auth/produtos-artesanais/*` | 20 | Artisanal products + history/images |
 | `/auth/gastos/*` | 20 | Unified financial ledger: `atividade_financeira`, `atividade_avulsa`, hours (`trabalho_registro`) |
 | `/auth/profile/*` · `/auth/perfil/*` | 19 · 2 | Profile sub-resources; cadastro fiscal |
-| `/auth/especies/*` · `/auth/discussao` · `/auth/zarc/*` · `/auth/clima/*` · `/auth/geo/*` · `/auth/localizacoes/*` · `/auth/previsao-tempo` | 12+ | Species profile, botanical discussion, ZARC planting risk, climate/soil lookups |
+| `/auth/especies/*` · `/auth/zarc/*` · `/auth/clima/*` · `/auth/geo/*` · `/auth/localizacoes/*` · `/auth/previsao-tempo` | 10+ | Species catalog, ZARC planting risk, climate/soil lookups |
 | `/auth/vendedor/*` · `/auth/vendedores/*` · `/auth/grupo-vendedor/*` · `/auth/sementes/*` | 10 · 3 · 5 · 8 | Seller onboarding/authorization (user and group), seed (crioula) compliance flag |
 | `/auth/financeiro/*` · `/auth/repasses-lote/*` · `/auth/assinatura/*` · `/auth/pagamento/*` | 9 · 6 · 4 · 3 | Platform finance view, group payout batches (`repasse`), seller subscription, Pix QR |
 | `/auth/carrinho/*` · `/auth/notificacoes/*` · `/auth/push/*` · `/auth/avaliacoes` · `/auth/denuncias/*` | 4 · 4 · 3 · 1 · 2 | Cart, notifications, web push subscriptions, reviews, reports (chat removido em 2026-10-11: conversa do pedido vai pelo WhatsApp) |
@@ -197,8 +197,8 @@ frontend/src/
 ├── views/                     # 27 page components
 │   Login, VerifyEmail, ResetPassword, TwoFactorRecovery, Privacidade, TermosEPolitica,
 │   AtualizarPerfil (/perfil, /grupos), MeusGrupos, AtualizarGrupo (/grupos/:grupoId),
-│   MinhasPlantas (/plantas, /gastos, /repasses, /zarc, /perfil-especie), AtualizarPlanta,
-│   EspecieProfile, AtividadeDetail (/atividades/:id; /plantios|/colheitas|/processamentos redirect here),
+│   MinhasPlantas (/plantas, /gastos, /repasses, /zarc), AtualizarPlanta,
+│   AtividadeDetail (/atividades/:id; /plantios|/colheitas|/processamentos redirect here),
 │   Mercado, ProdutoDetalhe, ComprovanteCompartilhado, OQuePlantar, RiscoZarcEspecie, AjudaNotaFiscal,
 │   UserProfile (/u/:slug), GrupoPublico (/g/:slug),
 │   SecurityDashboard (/seguranca), Moderacao, AdminFinanceiro, AdminTermos, PlantaAdmin, NaoEncontrado
@@ -262,7 +262,7 @@ Canonical DDL: `API/banco_de_dados/criacao_das_tabelas.sql` (138 tables); `API/p
 | `AtividadeFinanceira` (+ `AtividadeFinanceiraImagem`) | **Unified financial ledger** (expenses/revenues, `responsavel_pessoa_id`) |
 | `AtividadeAvulsa`, `TrabalhoRegistro` | Stand-alone activities and hours worked |
 | `ProdutoArtesanal` (+ nome/descricao/imagem/public) | Artisanal products (may belong to a group) |
-| `Especie`, `Variedade`, `EspecieNomePopular`, `EspecieUnificacao`, `EspecieDicasCultivo`, `BotanicalDiscussao` | Species catalog, tips and discussion |
+| `Especie`, `Variedade`, `EspecieNomePopular`, `EspecieUnificacao` | Species catalog (tips and discussion removed 2026-10-12) |
 | `Municipio`, `ZarcRecomendacao`, `Clima`, `Solo`, `ObservacaoLocalizacao`, `*LookupCache` | Geo/climate/ZARC data |
 
 ### Marketplace
@@ -272,8 +272,8 @@ Canonical DDL: `API/banco_de_dados/criacao_das_tabelas.sql` (138 tables); `API/p
 | `ProdutoVendaResponsavelHistorico`, `ProdutoVendaAtividade` | Responsible person per listing; link listing → activity |
 | `CarrinhoItem` | Cart |
 | `Compra`, `CompraStatusEvento`, `CompraProduto`, `CompraProdutoImagemSnapshot` | Orders with status timeline, item snapshots, frete, refund and nota fiscal fields |
-| `PagamentoPix` / `PagamentoPixComprovante` | Pix charge (manual receipt or Efí) |
-| `Repasse`, `GrupoRepasseLote`, `GrupoRepasseComprovante` | Payouts to sellers / people of the group |
+| `PagamentoPix` / `PagamentoPixComprovante` | Pix charge (manual, with the buyer's receipts) |
+| `Repasse`, `GrupoRepasseLote`, `GrupoRepasseComprovante` | Group → member payouts (the platform itself pays nobody) |
 | `AvaliacaoProduto`, `AvaliacaoProdutoComentario`, `AvaliacaoVendedor` | Reviews |
 | `Notificacao`, `PushSubscription` | Notifications, web push |
 | `Denuncia`, `Imagem`, `DocumentoImagem`, `VendedorDocumentoImagem` | Reports and media |

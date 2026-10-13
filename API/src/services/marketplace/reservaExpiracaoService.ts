@@ -1,8 +1,8 @@
 import { CompraService } from './compraService';
 
 /**
- * Relógio da expiração de pedidos não pagos: a regra (prazos, quem entra, a
- * releitura na Efí antes de cancelar) vive em
+ * Relógio da expiração de pedidos não pagos: a regra (prazos, quem entra)
+ * vive em
  * CompraService.expirarPedidosNaoPagos; aqui é só o intervalo. Mesmo shape do
  * comprovanteRecusadoService.
  */

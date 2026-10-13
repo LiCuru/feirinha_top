@@ -88,7 +88,7 @@
                 📮 <strong>Enviar pelos Correios exige emitir nota fiscal</strong> — ou
                 seja, ter ao menos <strong>MEI</strong> (é o CNPJ mais simples; sai na
                 hora e de graça no site do governo). Quem vende só com CPF (informal)
-                entrega na cidade ou por retirada, sem Correios. Tendo MEI, declare-o
+                entrega por Delivery ou por retirada, sem Correios. Tendo MEI, declare-o
                 no cadastro fiscal abaixo e ligue os Correios no perfil.
               </p>
               <n-button size="small" type="primary" :loading="salvandoPasso === 'entrega'" :disabled="!entregaRetiradaForm && !entregaLocalForm" style="align-self: flex-start;" @click="salvarEntregaRapida">Salvar</n-button>

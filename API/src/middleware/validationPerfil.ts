@@ -139,12 +139,11 @@ export const whatsappBody = Joi.object({
     publico: Joi.boolean().optional(),
 });
 
-// Dados de recebimento do vendedor (CPF + Pix + conta Efí para split nativo).
+// Dados de recebimento do vendedor (CPF + chave Pix).
 export const updateRecebimentoBody = Joi.object({
     cpf: Joi.string().trim().max(18).allow('', null).optional(),
     pix_key: Joi.string().trim().max(255).allow('', null).optional(),
     pix_key_type: Joi.string().trim().lowercase().valid('cpf', 'cnpj', 'email', 'telefone', 'aleatoria').allow('', null).optional(),
-    efi_conta: Joi.string().trim().max(25).allow('', null).optional(),
 }).min(1).messages({
     'object.min': 'Ao menos um campo deve ser informado',
 });
@@ -225,7 +224,6 @@ export const updateGrupoBody = Joi.object({
     cnpj: Joi.string().trim().max(18).allow('', null).optional(),
     pix_key: Joi.string().trim().max(255).allow('', null).optional(),
     pix_key_type: Joi.string().trim().lowercase().valid(...PIX_TYPES).allow('', null).optional(),
-    efi_conta: Joi.string().trim().max(25).allow('', null).optional(),
     is_vendedor: Joi.boolean().optional(),
     // Vitrine pública em /g/<slug> (opt-out: o grupo nasce visível).
     perfil_publico: Joi.boolean().optional(),
@@ -1115,20 +1113,6 @@ export const avaliarFreteBody = Joi.object({
 // denúncia de usuário, não bloqueio do reembolso.
 export const solicitarDevolucaoBody = Joi.object({
     motivo: Joi.string().trim().max(2000).allow('', null),
-});
-
-// Admin financeiro: executar/registrar um repasse da fila.
-export const pagarRepasseBody = Joi.object({
-    compra_id: Joi.string().guid({ version: ['uuidv4'] }).required(),
-    favorecido_tipo: Joi.string().valid('produtor', 'grupo').required(),
-    // Desambigua o produtor numa compra de grupo com vários produtores (o
-    // serviço exige; sem a chave aqui o Joi descartava o campo e a rota
-    // nunca conseguia pagar esses pedidos).
-    favorecido_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
-    automatico: Joi.boolean(),
-    observacao: Joi.string().trim().max(500).allow('', null),
-    // E2E do Pix feito por fora (pagamento manual) — fica no histórico.
-    e2e_id: Joi.string().trim().max(64).allow('', null),
 });
 
 // Configuração de entrega do vendedor (perfil pessoal). null em

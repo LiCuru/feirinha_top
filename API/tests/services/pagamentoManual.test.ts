@@ -4,7 +4,6 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
 import { CompraBloqueioService } from '../../src/services/marketplace/compraBloqueioService';
 import { CompraQuarentenaService } from '../../src/services/marketplace/compraQuarentenaService';
@@ -12,9 +11,9 @@ import { UsuarioSuspensaoService } from '../../src/services/user/usuarioSuspensa
 import { ProdutoVendaService as PVS } from '../../src/services/marketplace/produtoVendaService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
-// Modo de pagamento MANUAL (PAGAMENTO_MANUAL=true) — o marketplace sem PSP:
+// Pix MANUAL (o único modo) — o marketplace sem PSP:
 //   - checkout: cobrança é um BR Code estático para a CHAVE DO VENDEDOR
-//     (nunca a EFI_PIX_KEY), sem nenhuma chamada à Efí;
+//     sem PSP nenhum;
 //   - baixa: só um seller party confirma (é na conta dele que o dinheiro cai);
 //     comprador/terceiro tomam 403. A confirmação percorre o mesmo caminho do
 //     webhook (status pago + unidades vendidas), mas com ator na auditoria;
@@ -73,7 +72,6 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-    process.env.PAGAMENTO_MANUAL = 'true';
     await limpar([vendedor.id, comprador.id]);
     await enderecoEm(vendedor.id, '01310-200');
     endereco = await enderecoEm(comprador.id, '01310-100');
@@ -81,18 +79,10 @@ beforeEach(async () => {
         where: { id: vendedor.id },
         data: { pix_key: PIX_VENDEDOR, pix_key_type: 'email', retirada_local: true },
     });
-    // Se algo escapar para a Efí, o teste deve QUEBRAR — não mascarar.
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation(() => {
-        throw new Error('modo manual não deveria chamar a Efí');
-    });
-});
-
-afterEach(() => {
-    delete process.env.PAGAMENTO_MANUAL;
 });
 
 describe('checkout no modo manual', () => {
-    it('gera BR Code estático para a chave do vendedor, sem tocar a Efí', async () => {
+    it('gera BR Code estático para a chave do vendedor', async () => {
         const p = await novoProdutoComum();
         const c: any = await CompraService.create(comprador.id, {
             produto_unidade_tipo_id: p.default_tipo_id,
@@ -104,7 +94,6 @@ describe('checkout no modo manual', () => {
         expect(c.pix.copia_cola).toContain('br.gov.bcb.pix');
         expect(c.pix.copia_cola).toContain(PIX_VENDEDOR);
         expect(c.pix.split.modo).toBe('manual');
-        expect(EfiPixService.createCharge).not.toHaveBeenCalled();
 
         const pag = await prisma.pagamentoPix.findUnique({ where: { compra_id: c.id } });
         expect(pag?.pix_key).toBe(PIX_VENDEDOR);
@@ -132,7 +121,6 @@ describe('checkout no modo manual', () => {
         // E o mesmo QR fica arquivado para auditoria também no caminho do carrinho.
         expect(c.pix.qr_code_arquivado).toBe(true);
         expect(c.pix.split.modo).toBe('manual');
-        expect(EfiPixService.createCharge).not.toHaveBeenCalled();
         // E a baixa do vendedor fecha o ciclo igual à compra direta.
         const pago: any = await CompraService.confirmarPagamento(c.id, vendedor.id);
         expect(pago.status).toBe('pago');
@@ -523,10 +511,7 @@ describe('baixa manual', () => {
         await expect(CompraService.confirmarPagamento(c.id, vendedor.id)).rejects.toThrow(/já foi confirmado/i);
     });
 
-    it('reembolso de pedido manual fecha sem chamar a Efí (transferência por fora)', async () => {
-        jest.spyOn(EfiPixService, 'refund').mockImplementation(() => {
-            throw new Error('reembolso manual não deveria chamar a Efí');
-        });
+    it('reembolso fecha como transferência por fora (comprovante obrigatório)', async () => {
         const p = await novoProdutoComum();
         const c: any = await CompraService.create(comprador.id, {
             produto_unidade_tipo_id: p.default_tipo_id,
@@ -538,22 +523,11 @@ describe('baixa manual', () => {
         const prova = await prisma.imagem.create({ data: { imagem_url: `/uploads/imagens/reembolso-${randomUUID()}.jpg`, uploaded_by: vendedor.id }, select: { id: true } });
         const r: any = await CompraService.refund(c.id, vendedor.id, prova.id);
         expect(r.status).toBe('reembolsado');
-        expect(EfiPixService.refund).not.toHaveBeenCalled();
         const pag = await prisma.pagamentoPix.findUnique({ where: { compra_id: c.id }, select: { pix_status: true, splits: true } });
         expect(pag?.pix_status).toBe('refunded');
         expect((pag?.splits as any)?.refund?.status).toBe('MANUAL');
     });
 
-    it('fora do modo manual a baixa não existe (403)', async () => {
-        const p = await novoProdutoComum();
-        const c: any = await CompraService.create(comprador.id, {
-            produto_unidade_tipo_id: p.default_tipo_id,
-            quantidade: 1,
-            endereco_id: endereco.id,
-        });
-        delete process.env.PAGAMENTO_MANUAL;
-        await expect(CompraService.confirmarPagamento(c.id, vendedor.id)).rejects.toThrow(/PAGAMENTO_MANUAL/);
-    });
 });
 
 // ── Revisão de segurança 2026-10-06 — ALT-4, ALT-5, MED-16 ───────────────────

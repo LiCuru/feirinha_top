@@ -166,7 +166,7 @@ em que dinheiro pediu para andar:
 
 | Momento | Pasta / nome | Pointer no banco |
 |---|---|---|
-| Checkout (compra direta e carrinho; modo manual e Efí) | `qrcodes/pagamentos/compra-<compra_id>.png` | `pagamento_pix.qr_code_image_url` (é a **key**, apesar do nome) |
+| Checkout (compra direta e carrinho) | `qrcodes/pagamentos/compra-<compra_id>.png` | `pagamento_pix.qr_code_image_url` (é a **key**, apesar do nome) |
 | Lote de repasse grupo→produtor/entregador | `qrcodes/repasses/lote-<lote_id>.png` | `grupo_repasse_lote.qr_code_key` (+ `qr_code_text`, o copia-e-cola do lote, que antes não era persistido) |
 
 Por quê, se o copia-e-cola em texto já estava no banco e o QR é só a
@@ -190,9 +190,9 @@ GET /auth/repasses-lote/:loteId/qrcode/arquivo      # produtor favorecido ou fin
 Os payloads só sinalizam a existência (`pix.qr_code_arquivado`,
 `lote.qr_code_arquivado`); 404 quando não há arquivo. O que NÃO se arquiva:
 o QR da tela de **pendências** do grupo (é um preview regenerado a cada
-visita, com os mesmos insumos que o lote congela na hora do pagamento) e os
-repasses da **plataforma** (`/financeiro`), que não geram QR nenhum — o admin
-paga por Envio Pix da Efí ou registra o pagamento feito por fora.
+visita, com os mesmos insumos que o lote congela na hora do pagamento). A
+plataforma não repassa nada (a fila de repasses do `/financeiro` saiu em
+2026-10-12 com a Efí).
 
 Serviço: `API/src/services/marketplace/pixQrArquivoService.ts`. Migração:
 `API/banco_de_dados/migracao_qrcode_auditoria.sql` (duas colunas novas no

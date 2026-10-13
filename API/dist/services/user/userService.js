@@ -987,7 +987,7 @@ class UserService {
                     cpf: null, cnpj: null, razao_social: null, mei: null,
                     inscricao_estadual: null, inscricao_estadual_uf: null,
                     perfil_fiscal: 'nao_contribuinte', perfil_fiscal_em: null,
-                    pix_key: null, pix_key_type: null, efi_conta: null,
+                    pix_key: null, pix_key_type: null,
                     two_factor_secret: null, two_factor_backup_codes: null,
                     two_factor_used_backup_codes: null, two_factor_recovery_token: null,
                     two_factor_recovery_expires: null,
@@ -1047,7 +1047,7 @@ class UserService {
             select: {
                 id: true, email: true, email_validado: true, username_slug: true,
                 cpf: true, genero: true, data_de_nascimento: true, website: true,
-                pix_key: true, pix_key_type: true, efi_conta: true,
+                pix_key: true, pix_key_type: true,
                 cnpj: true, razao_social: true, mei: true,
                 inscricao_estadual: true, inscricao_estadual_uf: true,
                 perfil_fiscal: true, perfil_fiscal_em: true,

@@ -104,7 +104,7 @@ const updateEntrega = async (req, res) => {
     }
 };
 exports.updateEntrega = updateEntrega;
-/** Dados de recebimento do vendedor: CPF + chave Pix + conta Efí (split nativo). */
+/** Dados de recebimento do vendedor: CPF + chave Pix. */
 const updateRecebimento = async (req, res) => {
     try {
         if (!req.user) {

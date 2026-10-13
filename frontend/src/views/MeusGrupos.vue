@@ -329,7 +329,7 @@ h1
     font-weight: bold
     font-size: 1.3rem
     // 28px clearance to the icons row above — same effective gap
-    // EspecieProfile achieves via `padding: 20px` on its root + the
+    // AtualizarPlanta achieves via `padding: 20px` on its root + the
     // h1's 0.5rem margin. Doing it all on margin-top here (vs adding a
     // wrapper div) keeps the existing flat template unchanged.
     margin-top: 1.75rem

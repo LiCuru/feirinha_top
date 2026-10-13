@@ -114,7 +114,7 @@ const freteLabel = computed(() => {
     const prazo = f.prazo_dias ? `, ${f.prazo_dias} dia(s)` : ''
     return `${servico}${est}${prazo}`
   }
-  return 'entrega do vendedor'
+  return 'Delivery'
 })
 
 function brl(v: number | null | undefined): string {

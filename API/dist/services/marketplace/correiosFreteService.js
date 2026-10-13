@@ -8,7 +8,7 @@ const axios_1 = __importDefault(require("axios"));
 const correiosTabelaPac_1 = require("./correiosTabelaPac");
 /**
  * Cotação de frete dos Correios — **env-gated seam** (mesmo padrão dos geo
- * services e do EfiPixService).
+ * services).
  *
  * O webservice público antigo (CalcPrecoPrazo.aspx) foi DESLIGADO pelos
  * Correios; a API oficial atual (CWS, api.correios.com.br) exige contrato com

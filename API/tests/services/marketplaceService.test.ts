@@ -11,7 +11,6 @@ import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoServic
 import { AvaliacaoVendedorService } from '../../src/services/marketplace/avaliacaoVendedorService';
 import { NotificacaoService } from '../../src/services/marketplace/notificacaoService';
 import { RealtimeBus } from '../../src/services/marketplace/realtimeBus';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 import request from 'supertest';
 import { app } from '../test-app';
 
@@ -87,7 +86,7 @@ async function autorizarSementes(userId: string): Promise<void> {
 /** Pedido do comprador JÁ PAGO (Pix confirmado pelo webhook) — é o que dá direito a avaliar. */
 async function compraPaga(p: { default_tipo_id: string }, quantidade = 1) {
     const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade, endereco_id: enderecoComprador.id });
-    await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+    await pagarPix(compra.pix!.txid!);
     return compra;
 }
 
@@ -129,9 +128,16 @@ async function novoProduto(extra: Record<string, unknown> = {}) {
     } as any;
 }
 
+/** Baixa do Pix como o vendedor daria (mesma transição da confirmação manual). */
+async function pagarPix(txid: string | null | undefined, e2e: string = 'E2E-TEST'): Promise<boolean> {
+    return (CompraService as any).markPaidByTxid(txid, e2e, {});
+}
+
 beforeAll(async () => {
     vendedor = await createUserWithPassword({ email: `vend-${randomUUID()}@example.com`, senha: 'Senha123!' });
     comprador = await createUserWithPassword({ email: `comp-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    // Pix manual é o único modo: o BR Code aponta para a chave do vendedor.
+    await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: 'vend@pix.test', pix_key_type: 'email' } });
     // The suite's default listing is crioula, so the vendedor needs the
     // authorization grant. cleanMarketplace (beforeEach) doesn't touch
     // authorization rows, so this single grant persists across the whole suite.
@@ -152,15 +158,6 @@ beforeEach(async () => {
     await enderecoNoMunicipioPadrao(vendedor.id, '01310-200');
     enderecoComprador = await enderecoNoMunicipioPadrao(comprador.id);
     await prisma.usuario.update({ where: { id: vendedor.id }, data: { retirada_local: true } });
-    // EFI mocked (restoreMocks:true → must re-spy each test).
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
-        txid: 'tx' + randomUUID().replace(/-/g, ''),
-        locId: null,
-        pixCopiaCola: '00020126BRPIX' + a.valorCentavos,
-        qrcodeImagem: null,
-        expiracaoSegundos: 3600,
-    })) as any);
-    jest.spyOn(EfiPixService, 'isCharguePaid').mockResolvedValue(true as any);
 });
 
 describe('ProdutoVendaService', () => {
@@ -246,7 +243,7 @@ describe('ProdutoVendaService', () => {
         // The buyer needs a (non-cancelled) compra on the produto to be allowed
         // to rate it, so the "minha_nota" path has something to surface.
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+        await pagarPix(compra.pix!.txid!);
         await AvaliacaoService.rate(comprador.id, { produto_id: p.id, nota: 5 });
 
         // Public storefront path: no viewer → no personal rating leaked.
@@ -596,7 +593,9 @@ describe('CompraService + PIX', () => {
 
         expect(compra.total).toBe(21);
         expect(compra.status).toBe('pending');
-        expect(compra.pix?.copia_cola).toContain('BRPIX');
+        // BR Code estático (padrão Bacen) apontando para a chave do vendedor.
+        expect(compra.pix?.copia_cola).toContain('br.gov.bcb.pix');
+        expect(compra.pix?.copia_cola).toContain('vend@pix.test');
         expect(compra.pix?.qr_code_base64).toMatch(/^data:image\/png;base64,/);
 
         expect((await CompraService.listMine(comprador.id)).some((c) => c.id === compra.id)).toBe(true);
@@ -608,22 +607,20 @@ describe('CompraService + PIX', () => {
         await expect(CompraService.create(vendedor.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id })).rejects.toThrow();
     });
 
-    it('webhook marks the order paid and decrements stock (idempotent)', async () => {
+    it('a baixa do Pix marca o pedido pago e baixa o estoque (idempotente)', async () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2, endereco_id: enderecoComprador.id });
         const txid = compra.pix!.txid!;
 
-        const r1 = await CompraService.handleWebhook({ pix: [{ txid }] });
-        expect(r1.confirmados).toBe(1);
+        expect(await pagarPix(txid)).toBe(true);
 
         const paid = await CompraService.getById(compra.id, comprador.id);
         expect(paid.status).toBe('pago');
         expect(paid.pix?.status).toBe('paid');
         expect((await ProdutoVendaService.getById(p.id)).quantidade_disponivel_total).toBe(3);
 
-        // Re-delivery is a no-op.
-        const r2 = await CompraService.handleWebhook({ pix: [{ txid }] });
-        expect(r2.confirmados).toBe(0);
+        // Segunda baixa é no-op.
+        expect(await pagarPix(txid)).toBe(false);
     });
 
     it('runs the seller workflow and allows cancelling an unpaid order', async () => {
@@ -633,7 +630,7 @@ describe('CompraService + PIX', () => {
         // As etapas da vendedora só começam depois do pagamento (ALT-4).
         await expect(CompraService.marcarSeparado(compra.id, vendedor.id)).rejects.toThrow(/não se aplica/i);
         await expect(CompraService.marcarEntregue(compra.id, vendedor.id)).rejects.toThrow(/não se aplica/i);
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+        await pagarPix(compra.pix!.txid!);
 
         expect((await CompraService.marcarSeparado(compra.id, vendedor.id)).status).toBe('separado');
         expect((await CompraService.marcarConferido(compra.id, vendedor.id)).status).toBe('conferido');
@@ -646,7 +643,7 @@ describe('CompraService + PIX', () => {
     it('records a status event for every transition and supports undo (reverter)', async () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
+        await pagarPix(compra.pix!.txid!);
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         expect((await CompraService.marcarConferido(compra.id, vendedor.id)).status).toBe('conferido');
 
@@ -666,25 +663,12 @@ describe('CompraService + PIX', () => {
         expect(eventos[4]).toMatchObject({
             acao: 'reverter', de_status: 'conferido', para_status: 'separado', ator_id: vendedor.id,
         });
-        // The payment event is system-driven (PIX webhook), so it has no actor.
+        // Baixa sem ator (sistema) — o evento de pagamento fica sem ator.
         expect(eventos.find((e) => e.acao === 'pagar')?.ator_id).toBeNull();
 
         // getById exposes the same ordered timeline to buyer/seller clients.
         const payload: any = await CompraService.getById(compra.id, vendedor.id);
         expect(payload.eventos.map((e: any) => e.acao)).toEqual(['criar', 'pagar', 'separar', 'conferir', 'reverter', 'conferir', 'entregar']);
-    });
-
-    it('refuses to undo a webhook-confirmed pago, and only the seller may undo', async () => {
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid! }] });
-
-        // pago by webhook belongs to the PSP — only a MANUAL baixa can be undone.
-        await expect(CompraService.reverterStatus(compra.id, vendedor.id)).rejects.toThrow(/banco/i);
-
-        // After advancing, a non-seller cannot undo.
-        await CompraService.marcarSeparado(compra.id, vendedor.id);
-        await expect(CompraService.reverterStatus(compra.id, comprador.id)).rejects.toThrow();
     });
 
     // ── SKIP LOCKED concurrency ─────────────────────────────────────────────
@@ -736,8 +720,6 @@ describe('CompraService + PIX', () => {
         const cedo = await CompraService.expirarPedidosNaoPagos();
         expect(cedo.expirados).toBe(0);
 
-        // Antes de cancelar, a cobrança é relida no PSP: aqui ela não foi paga.
-        jest.spyOn(EfiPixService, 'isCharguePaid').mockResolvedValue(false as any);
         const muitoDepois = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
         const { expirados } = await CompraService.expirarPedidosNaoPagos(muitoDepois);
         expect(expirados).toBeGreaterThanOrEqual(1);
@@ -746,35 +728,6 @@ describe('CompraService + PIX', () => {
         expect(row?.status).toBe('cancelado');
         const afterRefresh: any = await ProdutoVendaService.getById(p.id);
         expect(afterRefresh.quantidade_disponivel_total).toBe(1);
-    });
-
-    // Webhook perdido: a cobrança venceu no nosso relógio mas consta paga no
-    // PSP. A varredura confirma o pedido em vez de cancelar o que foi pago.
-    it('expirarPedidosNaoPagos confirms (never cancels) an order whose charge reads as paid', async () => {
-        const p = await novoProduto({ quantidade_disponivel: 1 });
-        const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-
-        const muitoDepois = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-        const { expirados } = await CompraService.expirarPedidosNaoPagos(muitoDepois);
-        expect(expirados).toBe(0);
-
-        const row = await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true, paid_at: true } });
-        expect(row?.status).toBe('pago');
-        expect(row?.paid_at).not.toBeNull();
-    });
-
-    // Sem resposta do PSP não se cancela às cegas: fica para a próxima rodada.
-    it('expirarPedidosNaoPagos leaves the order alone when the PSP cannot be read', async () => {
-        const p = await novoProduto({ quantidade_disponivel: 1 });
-        const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-
-        jest.spyOn(EfiPixService, 'isCharguePaid').mockRejectedValue(new Error('PSP fora do ar'));
-        const muitoDepois = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-        const { expirados } = await CompraService.expirarPedidosNaoPagos(muitoDepois);
-        expect(expirados).toBe(0);
-
-        const row = await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true } });
-        expect(row?.status).toBe('pending');
     });
 
     // MED-6: pedir não custa nada e reserva estoque na hora — sem teto, uma
@@ -790,13 +743,15 @@ describe('CompraService + PIX', () => {
             await expect(pedir()).rejects.toThrow(/aguardando pagamento/i);
             // The refused order reserved nothing.
             expect((await ProdutoVendaService.getById(p.id)).quantidade_disponivel_total).toBe(8);
-            // Same limit on the cart checkout.
+            // Same limit on the cart checkout (outro anúncio: as mesmas linhas
+            // de uma reserva aberta seriam reaproveitadas, D55, não recusadas).
+            const p2 = await novoProduto({ quantidade_disponivel: 3 });
             await expect(
-                CompraService.createFromCart(comprador.id, [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }], enderecoComprador.id),
+                CompraService.createFromCart(comprador.id, [{ produto_unidade_tipo_id: p2.default_tipo_id, quantidade: 1 }], enderecoComprador.id),
             ).rejects.toThrow(/aguardando pagamento/i);
 
             // Paying one frees a slot…
-            await CompraService.handleWebhook({ pix: [{ txid: a.pix!.txid! }] });
+            await pagarPix(a.pix!.txid!);
             const c = await pedir();
             await expect(pedir()).rejects.toThrow(/aguardando pagamento/i);
             // …and so does cancelling.
@@ -1017,7 +972,7 @@ describe('Multi-item cart (Phase 6)', () => {
         // Mesmo município do comprador + retirada ligada: sem isso o checkout
         // recusa os itens deste vendedor por falta de método de entrega.
         await enderecoNoMunicipioPadrao(vendedor2.id, '01310-300');
-        await prisma.usuario.update({ where: { id: vendedor2.id }, data: { retirada_local: true } });
+        await prisma.usuario.update({ where: { id: vendedor2.id }, data: { retirada_local: true, pix_key: 'vend2@pix.test', pix_key_type: 'email' } });
         try {
             const pA = await ProdutoVendaService.create(vendedor.id, { titulo: 'Alface', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 10, quantidade_inicial: 5 }] });
             const pB = await ProdutoVendaService.create(vendedor.id, { titulo: 'Beterraba', semente_crioula: true, compliance_attested: true, unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 5, quantidade_inicial: 5 }] });
@@ -1036,7 +991,7 @@ describe('Multi-item cart (Phase 6)', () => {
             expect(fromV1.itens.length).toBe(2);
             expect(fromV2.total).toBe(21); // 7*3
             expect(fromV2.itens.length).toBe(1);
-            expect(fromV1.pix?.copia_cola).toContain('BRPIX');
+            expect(fromV1.pix?.copia_cola).toContain('br.gov.bcb.pix');
         } finally {
             await prisma.compra.deleteMany({ where: { OR: [{ usuario_vendedor_id: vendedor2.id }, { usuario_comprador_id: vendedor2.id }] } });
             await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: vendedor2.id } });
@@ -1065,18 +1020,23 @@ describe('Multi-item cart (Phase 6)', () => {
         ).rejects.toThrow();
     });
 
-    it('checkout removes the purchased lines from the cart and leaves the rest', async () => {
-        // Linha paga que ficava no carrinho era caminho para gerar um segundo
-        // Pix do mesmo pedido — agora o servidor a apaga na transação do checkout.
+    it('a baixa do Pix tira do carrinho as linhas pagas e deixa o resto', async () => {
+        // D55: o pedido ainda é carrinho até o comprovante entrar ou o vendedor
+        // dar a baixa — a reserva aberta é reaproveitada, então não há segundo
+        // Pix do mesmo pedido. Na baixa, as linhas pagas saem do carrinho.
         const pago = await novoProduto({ preco: 10, quantidade_disponivel: 5 });
         const fica = await novoProduto({ preco: 4, quantidade_disponivel: 5 });
         await CarrinhoService.setItem(comprador.id, pago.default_tipo_id, 2);
         await CarrinhoService.setItem(comprador.id, fica.default_tipo_id, 1);
 
-        await CompraService.createFromCart(comprador.id, [
+        const [compra] = await CompraService.createFromCart(comprador.id, [
             { produto_unidade_tipo_id: pago.default_tipo_id, quantidade: 2 },
         ], enderecoComprador.id);
+        // Antes da baixa as duas linhas continuam no carrinho.
+        expect((await CarrinhoService.get(comprador.id)).map((i) => i.variante.id).sort())
+            .toEqual([pago.default_tipo_id, fica.default_tipo_id].sort());
 
+        await pagarPix(compra!.pix!.txid);
         const cart = await CarrinhoService.get(comprador.id);
         expect(cart.map((i) => i.variante.id)).toEqual([fica.default_tipo_id]);
     });
@@ -1195,7 +1155,7 @@ describe('Notifications (Phase 11a)', () => {
     it('notifies seller on payment + buyer on delivery; list/count/markRead/markAllRead', async () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
+        await pagarPix(compra.pix!.txid, 'E1');
 
         const vend = await NotificacaoService.list(vendedor.id, {});
         expect(vend.some((n: any) => n.tipo === 'pagamento_recebido')).toBe(true);
@@ -1230,30 +1190,12 @@ describe('Notifications (Phase 11a)', () => {
     });
 });
 
-describe('EFI webhook authorization (Phase 10)', () => {
-    it('accepts any when no secret is configured, enforces match when set', () => {
-        delete process.env.EFI_WEBHOOK_SECRET;
-        expect(EfiPixService.isWebhookAuthorized(null)).toBe(true);
-        expect(EfiPixService.isWebhookAuthorized('anything')).toBe(true);
-
-        process.env.EFI_WEBHOOK_SECRET = 's3cr3t';
-        try {
-            expect(EfiPixService.isWebhookAuthorized('s3cr3t')).toBe(true);
-            expect(EfiPixService.isWebhookAuthorized('wrong')).toBe(false);
-            expect(EfiPixService.isWebhookAuthorized(null)).toBe(false);
-        } finally {
-            delete process.env.EFI_WEBHOOK_SECRET;
-        }
-    });
-});
-
 describe('Refund (Phase 9)', () => {
     it('refunds a paid order: marks refunded, restocks, seller-only, idempotent', async () => {
-        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf' + randomUUID().replace(/-/g, ''), status: 'DEVOLVIDO' } as any);
 
         const p = await novoProduto({ quantidade_disponivel: 5 });
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E12345678' }] });
+        await pagarPix(compra.pix!.txid, 'E12345678');
         expect((await ProdutoVendaService.getById(p.id)).quantidade_disponivel_total).toBe(3);
 
         // Only the seller may refund.
@@ -1292,7 +1234,6 @@ describe('Refund (Phase 9)', () => {
     });
 
     it('rejects refunding an unpaid order', async () => {
-        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
@@ -1303,7 +1244,7 @@ describe('Non-delivery dispute (Phase 8)', () => {
     it('lets the buyer flag an item as not delivered after delivery', async () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
+        await pagarPix(compra.pix!.txid);
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
         await CompraService.marcarEntregue(compra.id, vendedor.id);
@@ -1328,7 +1269,7 @@ describe('Recibo da postagem nos Correios (frete_comprovante)', () => {
     async function compraCorreiosPaga() {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
+        await pagarPix(compra.pix!.txid);
         // Método correios estampado direto: o que está em teste é o anexo, não a cotação.
         await prisma.compra.update({ where: { id: compra.id }, data: { frete_metodo: 'correios', frete_valor: 25 } });
         return compra;
@@ -1383,11 +1324,17 @@ describe('Recibo da postagem nos Correios (frete_comprovante)', () => {
         expect(e.frete_comprovante?.imagem_url).toBe(`/auth/compras/${compra.id}/frete-comprovante/arquivo`);
         expect(e.frete_comprovante?.is_pdf).toBe(false);
 
-        // O arquivo sai pelo proxy: vendedor lê; comprador não (é conta interna da entrega).
+        // O arquivo sai pelo proxy: vendedor e comprador leem; um terceiro não.
         const arq = await CompraService.getComprovanteFreteArquivo(compra.id, vendedor.id);
         expect(arq.contentType).toBe('image/png');
         expect(arq.buffer?.length).toBeGreaterThan(0);
-        await expect(CompraService.getComprovanteFreteArquivo(compra.id, comprador.id)).rejects.toThrow(/acesso/);
+        expect((await CompraService.getComprovanteFreteArquivo(compra.id, comprador.id)).contentType).toBe('image/png');
+        const terceiro = await createUserWithPassword({ email: `terc-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            await expect(CompraService.getComprovanteFreteArquivo(compra.id, terceiro.id)).rejects.toThrow(/acesso/);
+        } finally {
+            await prisma.usuario.deleteMany({ where: { id: terceiro.id } });
+        }
     });
 
     it('recusa quem não pode dar baixa, imagem alheia e pedido que não é Correios', async () => {
@@ -1597,7 +1544,7 @@ describe('Non-delivery dispute — guards (Phase 8)', () => {
         await expect(CompraService.reportarNaoEntregue(compra.id, itemId, comprador.id, 'cedo demais')).rejects.toThrow();
 
         // Now deliver, then try with a bogus item id.
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
+        await pagarPix(compra.pix!.txid);
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
         await CompraService.marcarEntregue(compra.id, vendedor.id);
@@ -1609,10 +1556,9 @@ describe('Reembolso por fora — contestação, E2E e encerramento', () => {
     const E2E_OK = 'E12345678202608211200ABCDEFGHIJK';
 
     async function pedidoReembolsado(e2e: string | null = null) {
-        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf' + randomUUID().replace(/-/g, ''), status: 'DEVOLVIDO' } as any);
         const p = await novoProduto({ quantidade_disponivel: 3 });
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 8) }] });
+        await pagarPix(compra.pix!.txid, 'E' + randomUUID().replace(/-/g, '').slice(0, 8));
         const prova = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id, mime_type: 'image/png' } });
         return { compra: await CompraService.refund(compra.id, vendedor.id, prova.id, e2e), prova };
     }
@@ -1624,7 +1570,7 @@ describe('Reembolso por fora — contestação, E2E e encerramento', () => {
         // Formato errado não passa.
         const p2 = await novoProduto();
         const c2 = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p2.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: c2.pix!.txid, endToEndId: 'E-ORIG-' + randomUUID() }] });
+        await pagarPix(c2.pix!.txid, 'E-ORIG-' + randomUUID());
         const prova2 = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
         await expect(CompraService.refund(c2.id, vendedor.id, prova2.id, 'abc123')).rejects.toThrow(/E2E/i);
         // Minúsculas + espaços são normalizados.
@@ -1634,7 +1580,7 @@ describe('Reembolso por fora — contestação, E2E e encerramento', () => {
         // O mesmo E2E em outro pedido é rejeitado (comprovante reciclado).
         const p3 = await novoProduto();
         const c3 = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p3.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: c3.pix!.txid, endToEndId: 'E-ORIG-' + randomUUID() }] });
+        await pagarPix(c3.pix!.txid, 'E-ORIG-' + randomUUID());
         const prova3 = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
         await expect(CompraService.refund(c3.id, vendedor.id, prova3.id, E2E_OK)).rejects.toThrow(/já foi usado/i);
         // E2E do PAGAMENTO original de qualquer pedido também não serve.
@@ -1772,7 +1718,6 @@ describe('Reembolso por fora — contestação, E2E e encerramento', () => {
 
 describe('Refund — state guards (Phase 9)', () => {
     it('cannot refund an order that has already been cancelled', async () => {
-        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         await CompraService.cancelar(compra.id, comprador.id);
@@ -1780,35 +1725,22 @@ describe('Refund — state guards (Phase 9)', () => {
     });
 
     it('cannot refund an order that was already marked entregue', async () => {
-        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
+        await pagarPix(compra.pix!.txid, 'E1');
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
         await CompraService.marcarEntregue(compra.id, vendedor.id);
         await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow();
     });
 
-    it('requires the original endToEndId from the webhook to refund (PSP configurado)', async () => {
-        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf', status: 'DEVOLVIDO' } as any);
-        // O guard do endToEndId só vale quando EXISTE PSP para devolver por
-        // ele — sem Efí configurada (o default do ambiente de teste) o refund
-        // cai no caminho sem-PSP e fecha como 'MANUAL' de propósito.
-        jest.spyOn(EfiPixService, 'isConfigured').mockReturnValue(true);
-        const p = await novoProduto();
-        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        // Webhook arrives without an e2e id — that field is what /devolucao expects to anchor to.
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
-        await expect(CompraService.refund(compra.id, vendedor.id)).rejects.toThrow(/endToEndId/i);
-    });
 });
 
 describe('Notification fan-out — every emission point (Phase 11a)', () => {
     it('walks an order through the workflow and asserts each side gets the right tipo', async () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
+        await pagarPix(compra.pix!.txid, 'E1');
 
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
@@ -1841,10 +1773,9 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
     });
 
     it('refund emits pedido_reembolsado to the buyer', async () => {
-        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf' + randomUUID().slice(0,8), status: 'DEVOLVIDO' } as any);
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid, endToEndId: 'E1' }] });
+        await pagarPix(compra.pix!.txid, 'E1');
         const prova = await prisma.imagem.create({ data: { imagem_url: `http://x/${randomUUID()}.jpg`, uploaded_by: vendedor.id } });
         await CompraService.refund(compra.id, vendedor.id, prova.id);
 
@@ -1858,7 +1789,7 @@ describe('Notification fan-out — every emission point (Phase 11a)', () => {
     it('reportarNaoEntregue emits pedido_nao_entregue to the seller', async () => {
         const p = await novoProduto();
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        await CompraService.handleWebhook({ pix: [{ txid: compra.pix!.txid }] });
+        await pagarPix(compra.pix!.txid);
         await CompraService.marcarSeparado(compra.id, vendedor.id);
         await CompraService.marcarConferido(compra.id, vendedor.id);
         await CompraService.marcarEntregue(compra.id, vendedor.id);

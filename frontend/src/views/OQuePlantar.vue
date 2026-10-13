@@ -73,13 +73,32 @@
           />
         </div>
 
+        <!-- Solo e manejo no mesmo layout das combinações do "Risco ZARC X
+             tempo" (RiscoZarcEspecie): uma opção por linha, com a cor do
+             solo ao lado — em vez de dois dropdowns. Escolha única; o
+             "Qualquer" (valor nulo no filtro) usa um sentinela no rádio. -->
         <div class="campo">
           <label class="campo-label">Tipo de solo (opcional)</label>
-          <n-select v-model:value="soloTipo" :options="soloOptions" />
+          <n-radio-group :value="soloTipo ?? 0" class="radios-azuis" @update:value="(v: number) => soloTipo = v === 0 ? null : v">
+            <div class="combos-grid">
+              <n-radio v-for="o in soloOptions" :key="String(o.value)" :value="o.value ?? 0">
+                <span class="combo-item">
+                  <span v-if="o.cor" class="combo-swatch" :style="{ backgroundColor: o.cor }" />
+                  {{ o.label }}
+                </span>
+              </n-radio>
+            </div>
+          </n-radio-group>
         </div>
         <div class="campo">
           <label class="campo-label">Manejo (opcional)</label>
-          <n-select v-model:value="manejo" :options="manejoOptions" />
+          <n-radio-group :value="manejo ?? ''" class="radios-azuis" @update:value="(v: string) => manejo = v || null">
+            <div class="combos-grid">
+              <n-radio v-for="o in manejoOptions" :key="String(o.value)" :value="o.value ?? ''">
+                <span class="combo-item">{{ o.label }}</span>
+              </n-radio>
+            </div>
+          </n-radio-group>
         </div>
 
         <n-button
@@ -181,6 +200,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage, useThemeVars } from 'naive-ui'
 import { api } from '../utils/api'
+import { useVoltarPara } from '../utils/voltarPara'
 
 interface ZarcCropOption {
   risco_pct: number
@@ -206,6 +226,9 @@ interface ZarcRecommendResult {
 }
 
 const router = useRouter()
+// Back do celular e "← Voltar": de volta ao hub do ZARC (a tela que escolhe
+// entre "Risco ZARC X tempo" e "Risco ZARC das espécies").
+useVoltarPara({ name: 'zarc' })
 const message = useMessage()
 const themeVars = useThemeVars()
 
@@ -241,13 +264,15 @@ const dataConsultada = ref('')
 
 const temLocal = computed(() => lat.value !== null && lon.value !== null)
 
-const soloOptions = [
+// Cores dos solos = as das linhas do gráfico "Risco ZARC X tempo" (âmbar,
+// verde, azul), para a mesma textura ler igual nas duas telas.
+const soloOptions: Array<{ label: string; value: number | null; cor?: string }> = [
   { label: 'Qualquer', value: null },
-  { label: 'Arenoso (textura leve)', value: 1 },
-  { label: 'Médio (textura média)', value: 2 },
-  { label: 'Argiloso (textura pesada)', value: 3 },
+  { label: 'Arenoso (textura leve)', value: 1, cor: '#f0a020' },
+  { label: 'Médio (textura média)', value: 2, cor: '#36ad6a' },
+  { label: 'Argiloso (textura pesada)', value: 3, cor: '#4098fc' },
 ]
-const manejoOptions = [
+const manejoOptions: Array<{ label: string; value: string | null }> = [
   { label: 'Qualquer', value: null },
   { label: 'Sequeiro (chuva)', value: 'sequeiro' },
   { label: 'Irrigado', value: 'irrigado' },
@@ -351,8 +376,7 @@ watch([dataTs, soloTipo, manejo, municipioIbge], () => {
 })
 
 function goBack() {
-  if (window.history.length > 1) router.back()
-  else router.push('/plantas')
+  router.replace({ name: 'zarc' })
 }
 </script>
 
@@ -371,7 +395,7 @@ function goBack() {
   // Mirror RiscoZarcEspecie.vue: override Naive UI's default n-card-header
   // style (left-aligned, semi-bold) so the page title reads as the same
   // bold-white-centered heading the rest of the app uses (RiscoZarcEspecie,
-  // MeusGrupos, MinhasPlantas, EspecieProfile). `:deep()` is required because
+  // MeusGrupos, MinhasPlantas, AtualizarPlanta). `:deep()` is required because
   // `.n-card-header__main` is rendered by n-card and lives behind its scope.
   :deep(.n-card-header__main)
     text-align: center
@@ -420,6 +444,41 @@ function goBack() {
 .campo-hint
   font-size: 0.78rem
   color: rgba(255, 255, 255, 0.5)
+
+// Opções de solo e manejo — mesmo layout das combinações do Risco ZARC X
+// tempo (RiscoZarcEspecie.vue): grade de duas colunas no desktop, uma por
+// linha no celular, cor do solo numa amostra ao lado do rótulo.
+.combos-grid
+  display: grid
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+  gap: 10px
+
+@media (max-width: 640px)
+  .combos-grid
+    grid-template-columns: 1fr
+
+.combo-item
+  display: inline-flex
+  align-items: center
+  gap: 6px
+
+.combo-swatch
+  display: inline-block
+  width: 12px
+  height: 12px
+  border-radius: 3px
+  flex-shrink: 0
+
+// Bullet marcado em azul (--cor-link), como nos rádios do Mercado: o Naive
+// injeta as cores do radio inline, então miramos o círculo em si.
+.radios-azuis
+  :deep(.n-radio:hover .n-radio__dot),
+  :deep(.n-radio__dot.n-radio__dot--checked)
+    box-shadow: inset 0 0 0 1px var(--cor-link)
+  :deep(.n-radio--focus:not(:active) .n-radio__dot)
+    box-shadow: inset 0 0 0 1px var(--cor-link), 0 0 0 2px rgba(112, 192, 232, 0.3)
+  :deep(.n-radio__dot.n-radio__dot--checked::before)
+    background: var(--cor-link)
 
 // Let the button label wrap to multiple lines on small/mobile screens instead
 // of overflowing — n-button is single-line / fixed-height by default.

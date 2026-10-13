@@ -70,12 +70,11 @@ require("../middleware/sessionAuth");
  * grant: seguranca → admin, compliance → legal, planta_admin → species catalog.
  */
 async function resolveAccessFlags(userId) {
-    const [segurancaFunc, complianceFunc, plantaAdminFunc, moderacaoFunc, revisorBotanicoFunc, financeiroFunc, gerenciarAcesso] = await Promise.all([
+    const [segurancaFunc, complianceFunc, plantaAdminFunc, moderacaoFunc, financeiroFunc, gerenciarAcesso] = await Promise.all([
         prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
         prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
         prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'planta_admin' } }),
         prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' } }),
-        prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'revisor_botanico' } }),
         prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'financeiro' } }),
         prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
@@ -93,15 +92,14 @@ async function resolveAccessFlags(userId) {
         });
         return grant !== null;
     };
-    const [isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess] = await Promise.all([
+    const [isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasFinanceiroAccess] = await Promise.all([
         hasGrant(segurancaFunc),
         hasGrant(complianceFunc),
         hasGrant(plantaAdminFunc),
         hasGrant(moderacaoFunc),
-        hasGrant(revisorBotanicoFunc),
         hasGrant(financeiroFunc),
     ]);
-    return { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess };
+    return { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasFinanceiroAccess };
 }
 /**
  * Parse raw device info out of a request without touching the database.
@@ -342,10 +340,9 @@ async function responderLogin(req, res, result, email, deviceInfo) {
         let hasLegalAccess = false;
         let hasPlantaAdminAccess = false;
         let hasModerationAccess = false;
-        let hasRevisorBotanicoAccess = false;
         let hasFinanceiroAccess = false;
         if (result.user?.id) {
-            ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(result.user.id)));
+            ({ isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(result.user.id)));
         }
         (0, activityLogger_1.logAuthenticatedAction)(String(result.user.id), req, 200, { deviceDetailId: result.deviceDetailId ?? null }).catch(() => { });
         (0, emailService_1.sendLoginAlertEmail)(email, {
@@ -366,7 +363,6 @@ async function responderLogin(req, res, result, email, deviceInfo) {
             hasLegalAccess,
             hasPlantaAdminAccess,
             hasModerationAccess,
-            hasRevisorBotanicoAccess,
             hasFinanceiroAccess,
             consentStatus,
             exclusaoPendente,
@@ -493,12 +489,12 @@ const getCurrentUser = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(req.user.id));
+        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasFinanceiroAccess } = await resolveAccessFlags(String(req.user.id));
         const consentStatus = await termsService_1.TermsService.getUserConsentStatus(req.user.id);
         // Avatar atual (foto "on display") — o seletor de lente mostra a pessoa, não só a inicial.
         const avatarUrl = await userProfileService_1.UserProfileService.getCurrentAvatarUrl(String(req.user.id)).catch(() => null);
         const exclusaoPendente = req.user.exclusao_solicitada_em ? contaExclusaoService_1.ContaExclusaoService.descreverPedido(req.user.exclusao_solicitada_em) : null;
-        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess, hasFinanceiroAccess, consentStatus, exclusaoPendente });
+        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasFinanceiroAccess, consentStatus, exclusaoPendente });
     }
     catch (error) {
         (0, errorHandler_1.handleServiceError)(error, res);
@@ -1161,8 +1157,8 @@ const verifyLogin2FA = async (req, res) => {
             userService_1.UserService.getUsuarioById(user.id),
         ]);
         const requiresPasswordChange = latestPassword?.is_one_time ?? false;
-        // Resolve admin / legal / planta-admin / moderation / revisor-botanico status
-        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess, hasRevisorBotanicoAccess } = await resolveAccessFlags(String(user.id));
+        // Resolve admin / legal / planta-admin / moderation status
+        const { isAdmin, hasLegalAccess, hasPlantaAdminAccess, hasModerationAccess } = await resolveAccessFlags(String(user.id));
         // Check if this device is already trusted
         let deviceAlreadyTrusted = false;
         if (deviceDetailId) {
@@ -1191,7 +1187,6 @@ const verifyLogin2FA = async (req, res) => {
             hasLegalAccess,
             hasPlantaAdminAccess,
             hasModerationAccess,
-            hasRevisorBotanicoAccess,
             deviceAlreadyTrusted,
         });
     }

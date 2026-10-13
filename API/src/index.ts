@@ -47,7 +47,7 @@ import {
     updateNomeBody, updateSlugBody, setAvatarBody, updateGrupoBioBody, updateHorariosBody, updateRecebimentoBody,
     cepPreviewBody, addEnderecoBody, socialProfileBody, whatsappBody,
     createGrupoBody, updateGrupoBody, setGrupoComissaoBody,
-    avaliarFreteBody, updateEntregaBody, pagarRepasseBody, confirmarComprovanteAssinaturaBody, recusarComprovanteAssinaturaBody, comprovanteAssinaturaIdParams,
+    avaliarFreteBody, updateEntregaBody, confirmarComprovanteAssinaturaBody, recusarComprovanteAssinaturaBody, comprovanteAssinaturaIdParams,
     solicitarDevolucaoBody,
     grupoGrantParams, grantAccessBody,
     grupoPessoaParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody,
@@ -96,10 +96,6 @@ import {
 import {
     searchEspecies, createEspecie, listVariedadesForEspecie, createVariedade,
     mergeEspecies, listEspecieUnificacoes, desfazerUnificacao,
-    getEspecieProfile, getEspecieProfileFotos,
-    addEspecieProfileEntry, deleteEspecieProfileEntry,
-    confirmEspecieProfileEntry, unconfirmEspecieProfileEntry,
-    listBotanicalDiscussao, postBotanicalDiscussao, removeBotanicalDiscussao,
 } from './controllers/especie.controllers';
 import {
     listClimas, classifyClima, getClimaByCode,
@@ -113,7 +109,7 @@ import {
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
     separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
-    listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus, efiPixWebhook,
+    listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus,
     getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
     getCarrinho, setCarrinhoItem, removeCarrinhoItem, clearCarrinho,
@@ -128,8 +124,7 @@ import {
     confirmarGrupoRepasse, contestarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao,
     avaliarFrete,
-    simularPagamento, getPagamentoModo,
-    listRepasses, pagarRepasse,
+    getPagamentoModo,
     solicitarDevolucao, aceitarDevolucao,
     fileDenunciaProduto, listDenuncias, reviewDenuncia,
 } from './controllers/marketplace.controllers';
@@ -561,7 +556,6 @@ const passwordChangeLimiter = createUserRateLimiter(60 * 60 * 1000, 3, 'Máximo 
 // Content management limiters
 const deleteImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 exclusões de imagens por minuto');
 
-
 // Account management limiters
 const logoutLimiter = createUserRateLimiter(60 * 1000, 10, 'Máximo 10 logouts por minuto');
 const logoutAllLimiter = createUserRateLimiter(5 * 60 * 1000, 3, 'Máximo 3 logouts de todas as sessões a cada 5 minutos');
@@ -664,7 +658,7 @@ taskRouter.put('/auth/profile/bio',                      ...A, updateBio);
 taskRouter.put('/auth/profile/slug',                     ...A, validateBody(updateSlugBody), updateSlug);
 // Horário dos pedidos (gates the user's listings in the feirinha) + entregas.
 taskRouter.put('/auth/profile/horarios',                 ...A, validateBody(updateHorariosBody), updateHorarios);
-// Dados de recebimento do vendedor (CPF + chave Pix + conta Efí p/ split).
+// Dados de recebimento do vendedor (CPF + chave Pix).
 taskRouter.put('/auth/profile/recebimento',              ...A, validateBody(updateRecebimentoBody), updateRecebimento);
 // Configuração de entrega do vendedor (taxa local fixa + opt-in Correios).
 taskRouter.put('/auth/profile/entrega',                  ...A, validateBody(updateEntregaBody), updateEntrega);
@@ -834,27 +828,6 @@ taskRouter.post  ('/auth/especies',                                       ...A, 
 taskRouter.get   ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams),                                      listVariedadesForEspecie);
 taskRouter.post  ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams), validateBody(createVariedadeBody),   createVariedade);
 
-// Espécie profile — crowdsourced "Dicas de cultivo" (the wider botanical-data
-// collection was de-scoped in July 2026; dicas_cultivo is the only categoria).
-taskRouter.get   ('/auth/especies/:especieId/profile',                    ...A, validateParams(especieIdParams),                                      getEspecieProfile);
-taskRouter.get   ('/auth/especies/:especieId/profile/fotos',              ...A, validateParams(especieIdParams),                                      getEspecieProfileFotos);
-taskRouter.post  ('/auth/especies/:especieId/profile/:categoria',         ...A, validateParams(especieIdParams),                                      addEspecieProfileEntry);
-taskRouter.delete('/auth/especies/:especieId/profile/:categoria/:entryId',...A, validateParams(especieIdParams),                                      deleteEspecieProfileEntry);
-
-// Phase 4 reviewer hierarchy — gated by `revisor_botanico/gerenciar`. The
-// grant is issued one-on-one to vetted reviewers (agronomists, extension
-// agents, university extension professors, EMBRAPA researchers). See
-// CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md.
-taskRouter.post  ('/auth/especies/:especieId/profile/:categoria/:entryId/confirm',   ...A, requireGrant('revisor_botanico', 'gerenciar'), validateParams(especieIdParams), confirmEspecieProfileEntry);
-taskRouter.post  ('/auth/especies/:especieId/profile/:categoria/:entryId/unconfirm', ...A, requireGrant('revisor_botanico', 'gerenciar'), validateParams(especieIdParams), unconfirmEspecieProfileEntry);
-
-// Phase 6 — threaded discussion per cell (especie, categoria, optional UF).
-// Reads + posts are auth-gated only; removal is gated in-controller (author
-// OR moderacao grant).
-taskRouter.get   ('/auth/especies/:especieId/discussao/:dimensao',          ...A, validateParams(especieIdParams), listBotanicalDiscussao);
-taskRouter.post  ('/auth/especies/:especieId/discussao/:dimensao',          ...A, validateParams(especieIdParams), postBotanicalDiscussao);
-taskRouter.delete('/auth/discussao/:messageId',                              ...A,                                  removeBotanicalDiscussao);
-
 
 // Planta-admin: species deduplication. Gated by the planta_admin/gerenciar grant.
 taskRouter.get   ('/admin/especies/unificacoes', authenticateSession, requireGrant('planta_admin', 'gerenciar'),                          listEspecieUnificacoes);
@@ -896,7 +869,7 @@ taskRouter.get   ('/geo/municipio/sugerido',                geoSugeridoPublicoLi
 taskRouter.get   ('/auth/zarc/culturas',                    ...A,                                          searchZarcCulturas);
 taskRouter.get   ('/auth/zarc/risco-anual',                 ...A,                                          getZarcRiscoAnual);
 
-// ── Marketplace (produto_venda + compra + pagamento PIX via Efí + avaliações) ─
+// ── Marketplace (produto_venda + compra + Pix manual + avaliações) ─
 // Public storefront — no auth, so logged-out visitors can browse on the login
 // screen. Buying still requires login (the client routes the buy through auth).
 taskRouter.get   ('/produtos',                       searchProdutosPublic);
@@ -1061,11 +1034,6 @@ taskRouter.get   ('/auth/financeiro/assinaturas/comprovantes',       ...A, requi
 taskRouter.get   ('/auth/financeiro/assinaturas/comprovantes/:id/arquivo', ...A, requireGrant('financeiro', 'gerenciar'), validateParams(comprovanteAssinaturaIdParams), baixarComprovanteAssinaturaFinanceiro);
 taskRouter.post  ('/auth/financeiro/assinaturas/comprovantes/:id/confirmar', ...A, requireGrant('financeiro', 'gerenciar'), validateParams(comprovanteAssinaturaIdParams), validateBody(confirmarComprovanteAssinaturaBody), confirmarComprovanteAssinatura);
 taskRouter.post  ('/auth/financeiro/assinaturas/comprovantes/:id/recusar',   ...A, requireGrant('financeiro', 'gerenciar'), validateParams(comprovanteAssinaturaIdParams), validateBody(recusarComprovanteAssinaturaBody),   recusarComprovanteAssinatura);
-// Repasses aos vendedores/grupos — fila derivada (pagas + entregues +
-// liberacao_prevista vencida − repasses executados) e execução manual ou via
-// Envio Pix da Efí. Mesmo grant do resto do painel financeiro.
-taskRouter.get   ('/auth/financeiro/repasses',       ...A, requireGrant('financeiro', 'gerenciar'),               listRepasses);
-taskRouter.post  ('/auth/financeiro/repasses/pagar', ...A, requireGrant('financeiro', 'gerenciar'), validateBody(pagarRepasseBody), pagarRepasse);
 
 // Persistent shopping cart (frontend `CartStore` write-through). Distinct
 // from `/auth/compras/carrinho` above, which is the *checkout* endpoint that
@@ -1179,15 +1147,8 @@ taskRouter.post  ('/auth/notificacoes/:notificacaoId/lida', ...A, validateParams
 taskRouter.get   ('/auth/stream',                                     authenticateStream,                                                     streamEvents);
 
 taskRouter.get   ('/auth/pagamento/status',          ...A,                                                        getPagamentoStatus);
-// Modo do provedor de pagamento — o front usa para exibir (ou não) o botão
-// "Simular pagamento" no modal do Pix.
+// Prazo do aceite automático de devoluções (o front escreve nas telas).
 taskRouter.get   ('/auth/pagamento/modo',            ...A,                                                        getPagamentoModo);
-// Sandbox local: confirma um pagamento fake pelo mesmo caminho do webhook.
-// O service recusa quando EFI_FAKE não está ligado (e NODE_ENV=production
-// desliga o modo simulado por completo).
-taskRouter.post  ('/auth/pagamento/:txid/simular',   ...A,                                                        simularPagamento);
-// Efí PIX webhook — no session auth (Efí calls it).
-taskRouter.post  ('/webhooks/efi/pix',               efiPixWebhook);
 
 // ── Atividades (produção) ─────────────────────────────
 // LGPD private-by-default + 3-tier visibility + soft-delete. ?tipo= filtra as listas.
@@ -1222,7 +1183,6 @@ taskRouter.delete('/auth/atividades/:atividadeId/comentarios/:atividadeComentari
 // Horas trabalhadas na atividade (fonte única: trabalho_registro; edição em /auth/gastos/horas/:registroId)
 taskRouter.get   ('/auth/atividades/:atividadeId/horas',                                     ...A, validateParams(atividadeIdParams),                                           listAtividadeHoras);
 taskRouter.post  ('/auth/atividades/:atividadeId/horas',                                     ...A, validateParams(atividadeIdParams),     validateBody(addAtividadeHorasBody),     addAtividadeHoras);
-
 
 // ── Gastos (expenses) — owner-only, attached to an atividade/planta ──────────
 taskRouter.get   ('/auth/gastos/resumo',                                                             ...A,                                                                              getGastosResumo);
@@ -1662,7 +1622,6 @@ taskRouter.get('/me/ceps',
 );
 */
 
-
 // ═══════════════════════════════════════════════════════════════════════════
 // IP BLOCK MANAGEMENT ROUTES (Admin)
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1694,7 +1653,6 @@ taskRouter.get('/admin/security/ip-blocks/history',
     monitorThreats,
     getAllIPBlockHistory
 );
-
 
 // Use the taskRouter for paths starting with '/api'
 app.use(taskRouter);

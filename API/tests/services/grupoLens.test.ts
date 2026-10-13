@@ -794,7 +794,7 @@ describe('grupo profile — money-side gates', () => {
         expect(r2.percentual_grupo).toBe(10);
     });
 
-    it('getById hides Pix/Efí/CNPJ from members without financeiro, keeps the split visible', async () => {
+    it('getById hides Pix/CNPJ from members without financeiro, keeps the split visible', async () => {
         await GrupoService.update(grupoId, criadorId, { pix_key: '11999990000', pix_key_type: 'telefone' } as any);
         // A plantas-only member: sees the grupo, not its bank details.
         const plantasOnly = await makeUser('plantas-only');
@@ -803,7 +803,6 @@ describe('grupo profile — money-side gates', () => {
             const semFin = await GrupoService.getById(grupoId, plantasOnly) as any;
             expect(semFin.pode_ver_financeiro).toBe(false);
             expect(semFin.pix_key).toBeNull();
-            expect(semFin.efi_conta).toBeNull();
             expect(semFin.cnpj).toBeNull();
             expect(typeof semFin.comissao_percent).toBe('number');
             const comFin = await GrupoService.getById(grupoId, membroVisualizarId) as any;

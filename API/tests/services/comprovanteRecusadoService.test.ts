@@ -5,7 +5,6 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { ComprovanteRecusadoService } from '../../src/services/marketplace/comprovanteRecusadoService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // Varredura do estoque refém (D37). O service é o RELÓGIO em volta de
@@ -13,7 +12,7 @@ import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 // própria em pagamentoManual.test.ts). Aqui:
 //   • relógio: start roda na hora e repete no intervalo; stop encerra; erro
 //     é engolido e logado (relógio falso, delegado mockado);
-//   • ponta a ponta: um pedido manual (Pix do vendedor, sem Efí) com
+//   • ponta a ponta: um pedido (Pix do vendedor) com
 //     comprovante recusado há mais tempo que o prazo é cancelado por run();
 //     recusa recente e prazo desligado (0) não cancelam.
 
@@ -68,7 +67,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-    delete process.env.PAGAMENTO_MANUAL;
     delete process.env.MARKETPLACE_COMPROVANTE_RECUSADO_HORAS;
     await limpar([vendedor.id, comprador.id]);
     await prisma.usuario.deleteMany({ where: { id: { in: [vendedor.id, comprador.id] } } });
@@ -118,13 +116,10 @@ describe('ComprovanteRecusadoService — relógio', () => {
 
 describe('ComprovanteRecusadoService.run — ponta a ponta no banco (Pix manual)', () => {
     beforeEach(async () => {
-        process.env.PAGAMENTO_MANUAL = 'true';
         process.env.MARKETPLACE_COMPROVANTE_RECUSADO_HORAS = '48';
-        jest.spyOn(EfiPixService, 'createCharge').mockImplementation(() => { throw new Error('modo manual não chama a Efí'); });
         await prisma.compra.deleteMany({ where: { usuario_vendedor_id: vendedor.id } });
     });
     afterEach(() => {
-        delete process.env.PAGAMENTO_MANUAL;
         delete process.env.MARKETPLACE_COMPROVANTE_RECUSADO_HORAS;
     });
 

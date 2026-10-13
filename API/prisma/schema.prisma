@@ -37,9 +37,6 @@ model Usuario {
   inscricao_estadual_uf        String?   @db.Char(2)
   perfil_fiscal                String    @default("nao_contribuinte") @db.VarChar(24)
   perfil_fiscal_em             DateTime? @db.Timestamp(3)
-  // Conta Efí do usuário — favorecido do split nativo Pix (o split da Efí só
-  // funciona entre contas Efí). NULL = repasse via ledger.
-  efi_conta                    String?   @db.VarChar(20)
   // Entrega: taxa fixa da entrega local feita pelo vendedor (0 = grátis,
   // NULL = não oferece) + opt-in de despacho pelos Correios + opt-in de
   // retirada no local (o comprador busca no endereço do vendedor, frete 0).
@@ -909,8 +906,6 @@ model Grupo {
   created_at              DateTime  @default(now()) @db.Timestamp(3)
   pix_key                 String?   @db.VarChar(255)
   pix_key_type            String?   @db.VarChar(20)
-  // Conta Efí do grupo — favorecido do split nativo Pix. NULL = ledger.
-  efi_conta               String?   @db.VarChar(20)
   // Entrega — mesma semântica das colunas do Usuario (opt-in, sem default).
   entrega_local_valor     Decimal?  @db.Decimal(14, 2)
   envio_correios          Boolean   @default(false)
@@ -2041,6 +2036,11 @@ model Compra {
   // informado na baixa da entrega. Alimenta o card de Frete do Gastos —
   // fora dos totais de gastos/ganhos, que são só de produção e produto.
   frete_custo_real                Decimal?  @db.Decimal(14, 2)
+  // Venda de GRUPO pelos Correios: quem pagou a postagem no balcão — 'membro'
+  // (do próprio bolso: vira pendência de reembolso na tela Repasses do grupo,
+  // papel 'entrega') ou 'grupo' (dinheiro do grupo: nada a reembolsar).
+  // Perguntado na baixa; NULL em venda pessoal e nos outros métodos.
+  frete_custo_pago_por            String?   @db.VarChar(6)
   // Comprovante da postagem (recibo do balcão dos Correios), anexado por quem
   // postou junto com o valor pago — bucket PRIVADO, servido só pelo proxy
   // autenticado (/auth/compras/:id/frete-comprovante/arquivo). Um por pedido:
@@ -2194,10 +2194,10 @@ model PagamentoPix {
   seller_amount          Decimal?  @db.Decimal(14, 4)
   platform_amount        Decimal?  @db.Decimal(14, 4)
   splits                 Json?
-  // 'ledger' = divisão registrada em `splits`, repasse manual; 'psp' = split
-  // nativo Efí vinculado à cobrança (split_config_id = config na Efí).
+  // Sempre 'manual' (2026-10-12: a integração com PSP saiu — a plataforma não
+  // intermedeia o dinheiro): a divisão em `splits` é informativa; o comprador
+  // paga direto na chave do vendedor/grupo.
   split_mode             String?   @db.VarChar(10)
-  split_config_id        String?   @db.VarChar(60)
   last_webhook_type      String?   @db.VarChar(50)
   last_webhook_payload   Json?
   last_webhook_at        DateTime? @db.Timestamp(3)
@@ -2283,7 +2283,7 @@ model Repasse {
   valor      Decimal  @db.Decimal(14, 2)
   // Snapshot da chave no momento do repasse.
   pix_key    String?  @db.VarChar(255)
-  // pix_manual | efi_envio | simulado (EFI_FAKE em dev)
+  // pix_manual (repasse grupo→pessoa pago por fora, com comprovante)
   metodo     String   @db.VarChar(20)
   e2e_id     String?  @db.VarChar(100)
   observacao String?  @db.Text
@@ -3526,28 +3526,6 @@ model UsuarioPoliticaDePrivacidade {
 // hydrate creators/reviewers. @@map keeps the snake_case table names.
 // ============================================================================
 
-// ── Contribution table — "Dicas de cultivo" (Marco Legal + reviewer cols) ────
-// The other 10 botanical-data categories, their vocabularies and the
-// dado_botanico activity-log catalog were removed in the July-2026 de-scope.
-model EspecieDicasCultivo {
-  id                     String    @id @default(uuid()) @db.Uuid
-  especie_id             String    @db.Uuid
-  variedade_id           String?   @db.Uuid
-  video_url              String?   @db.Text
-  texto                  String?   @db.Text
-  created_by             String    @db.Uuid
-  created_at             DateTime  @default(now()) @db.Timestamp(3)
-  tipo_conhecimento      String    @default("experiencia_pessoal") @db.VarChar(40)
-  fonte_citacao          String?   @db.Text
-  declaracao_marco_legal Boolean   @default(false)
-  attestation_at         DateTime? @db.Timestamp(3)
-  revisor_id             String?   @db.Uuid
-  revisor_validated_at   DateTime? @db.Timestamp(3)
-  revisor_nota           String?   @db.Text
-
-  @@map("especie_dicas_cultivo")
-}
-
 // ── Privileged operator action audit (BE-04 / BE-14) ────────────────────────────────────
 model AdminActionLog {
   id          String   @id @default(uuid()) @db.Uuid
@@ -3566,23 +3544,6 @@ model AdminActionLog {
   @@index([target_type, target_id])
   @@index([created_at(sort: Desc)])
   @@map("admin_action_log")
-}
-
-// ── Discussion threads (kept with dicas) ────────────────────────────────────────────────
-model BotanicalDiscussao {
-  id            String    @id @default(uuid()) @db.Uuid
-  especie_id    String    @db.Uuid
-  dimensao_tipo String    @db.VarChar(40)
-  regiao_chave  String?   @db.VarChar(40)
-  criado_por    String    @db.Uuid
-  criado_em     DateTime  @default(now()) @db.Timestamp(3)
-  corpo         String    @db.Text
-  em_resposta_a String?   @db.Uuid
-  removido      Boolean   @default(false)
-  removido_por  String?   @db.Uuid
-  removido_em   DateTime? @db.Timestamp(3)
-
-  @@map("botanical_discussao")
 }
 
 /// Trilha append-only de exclusão/recuperação de conta (D57). FKs no banco,

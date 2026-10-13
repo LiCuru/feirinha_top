@@ -232,8 +232,10 @@ class GrupoRepasseService {
     }
     /**
      * O mesmo, para quem ENTREGOU: cada compra do grupo entregue na cidade
-     * rende ao entregador o frete daquela entrega. O favorecido é o ator do
-     * último evento `entregar` — baixa sem ator (sistema/webhook) não gera
+     * rende ao entregador o frete daquela entrega; cada postagem nos Correios
+     * paga DO BOLSO do membro (`frete_custo_pago_por = 'membro'`) rende a ele
+     * o reembolso do que pagou no balcão (`frete_custo_real`). O favorecido é
+     * o ator do último evento `entregar` — baixa sem ator (sistema) não gera
      * dívida com ninguém.
      *
      * A janela do CDC vale aqui também: se o comprador desiste dentro dela, o
@@ -247,8 +249,10 @@ class GrupoRepasseService {
             where: {
                 grupo_vendedor_id: grupoId,
                 status: 'entregue',
-                frete_metodo: 'local',
-                frete_valor: { gt: 0 },
+                OR: [
+                    { frete_metodo: 'local', frete_valor: { gt: 0 } },
+                    { frete_metodo: 'correios', frete_custo_pago_por: 'membro', frete_custo_real: { gt: 0 } },
+                ],
                 liberacao_prevista: {
                     not: null,
                     lte: teto,
@@ -258,7 +262,9 @@ class GrupoRepasseService {
             },
             select: {
                 id: true,
+                frete_metodo: true,
                 frete_valor: true,
+                frete_custo_real: true,
                 liberacao_prevista: true,
                 repasses: { where: { papel: 'entrega' }, select: { usuario_id: true } },
                 eventos: {
@@ -282,7 +288,8 @@ class GrupoRepasseService {
             // segundo repasse do mesmo frete.
             if (c.repasses.length)
                 continue;
-            const valor = (0, marketplaceUtils_1.decToNum)(c.frete_valor) ?? 0;
+            const postagem = c.frete_metodo === 'correios';
+            const valor = (postagem ? (0, marketplaceUtils_1.decToNum)(c.frete_custo_real) : (0, marketplaceUtils_1.decToNum)(c.frete_valor)) ?? 0;
             if (valor <= 0)
                 continue;
             const entry = porEntregador.get(entregadorId) ?? { pix_key: null, total: 0, compras: [] };
@@ -290,6 +297,7 @@ class GrupoRepasseService {
             entry.compras.push({
                 compra_id: c.id,
                 valor,
+                tipo: postagem ? 'postagem' : 'entrega',
                 entregue_em: c.eventos[0]?.criado_em ?? null,
                 liberado_em: c.liberacao_prevista,
                 vence_em: (0, repasseCiclo_1.vencimentoDe)(c.liberacao_prevista, cicloEntrega),
@@ -1093,7 +1101,7 @@ class GrupoRepasseService {
             where: { id: { in: compraIds }, grupo_vendedor_id: grupoId },
             select: {
                 id: true, status: true, usuario_vendedor_id: true, liberacao_prevista: true,
-                frete_metodo: true, frete_valor: true,
+                frete_metodo: true, frete_valor: true, frete_custo_real: true, frete_custo_pago_por: true,
                 pagamento: { select: { pix_status: true, splits: true } },
                 repasses: {
                     select: {
@@ -1143,13 +1151,19 @@ class GrupoRepasseService {
                     : `Compra ${c.id.slice(0, 8)} já tem repasse para este produtor`);
             }
             if (papel === 'entrega') {
-                if (c.frete_metodo !== 'local') {
-                    throw new errorHandler_1.ValidationError(`Compra ${c.id.slice(0, 8)} não é entrega na cidade — só essa gera repasse de entrega`);
+                // Delivery: o frete da entrega. Correios: só a postagem paga
+                // DO BOLSO do membro, e o que se repassa é o que ele pagou no
+                // balcão (reembolso), não o frete cobrado do comprador.
+                const postagemDoBolso = c.frete_metodo === 'correios' && c.frete_custo_pago_por === 'membro';
+                if (c.frete_metodo !== 'local' && !postagemDoBolso) {
+                    throw new errorHandler_1.ValidationError(c.frete_metodo === 'correios'
+                        ? `Compra ${c.id.slice(0, 8)}: postagem paga com dinheiro do grupo — nada a reembolsar`
+                        : `Compra ${c.id.slice(0, 8)} não é Delivery nem postagem — não gera repasse de entrega`);
                 }
                 if (c.eventos[0]?.ator_id !== produtorId) {
                     throw new errorHandler_1.ValidationError(`Compra ${c.id.slice(0, 8)} não foi entregue por esta pessoa`);
                 }
-                const valor = (0, marketplaceUtils_1.decToNum)(c.frete_valor) ?? 0;
+                const valor = (postagemDoBolso ? (0, marketplaceUtils_1.decToNum)(c.frete_custo_real) : (0, marketplaceUtils_1.decToNum)(c.frete_valor)) ?? 0;
                 if (valor <= 0)
                     throw new errorHandler_1.ValidationError(`Compra ${c.id.slice(0, 8)} não tem frete a repassar`);
                 linhas.push({ compra_id: c.id, valor, pix_key: pixDoEntregador });
@@ -1561,7 +1575,7 @@ class GrupoRepasseService {
                     where: { id: { in: compraIds } },
                     select: {
                         id: true, usuario_comprador_id: true, timestamp: true,
-                        total_amount: true, status: true,
+                        total_amount: true, status: true, frete_metodo: true,
                         itens: {
                             select: {
                                 titulo_snapshot: true, rotulo_snapshot: true, unidade_snapshot: true,
@@ -1613,6 +1627,9 @@ class GrupoRepasseService {
                 return {
                     compra_id: r.compra_id,
                     valor: (0, marketplaceUtils_1.decToNum)(r.valor), // quinhão DESTE produtor nesta venda (destaque)
+                    // Lote de entrega: frete do Delivery ou reembolso da postagem
+                    // nos Correios paga do bolso do membro.
+                    ...(l.papel === 'entrega' ? { tipo: c?.frete_metodo === 'correios' ? 'postagem' : 'entrega' } : {}),
                     comprador: c ? (perfis.get(c.usuario_comprador_id) ?? null) : null,
                     data: c?.timestamp ?? null,
                     total: c ? (0, marketplaceUtils_1.decToNum)(c.total_amount) : null,

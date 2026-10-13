@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from '@jest/globals';
 import { PixManualService } from '../../src/services/marketplace/pixManualService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
-// BR Code Pix estático do modo manual (PAGAMENTO_MANUAL). Puro — sem DB, sem
+// BR Code Pix estático do Pix manual (o único modo). Puro — sem DB, sem
 // rede. Valida a estrutura EMV (TLV navegável), o CRC16-CCITT do campo 63 e a
 // sanitização dos campos de texto — um BR Code malformado falharia no app do
 // banco do comprador, longe de qualquer stack trace nosso.
@@ -79,29 +79,12 @@ describe('PixManualService.montarCopiaCola', () => {
 });
 
 describe('PixManualService.criarCobranca', () => {
-    it('devolve a mesma forma da cobrança Efí, com txid embutido como ref', () => {
+    it('devolve a cobrança com txid embutido como ref', () => {
         const c = PixManualService.criarCobranca({ valorCentavos: 2550, chave: 'maria@example.com', nome: 'Maria' });
         expect(c.txid).toMatch(/^[A-Za-z0-9]{26,35}$/);
         expect(c.expiracaoSegundos).toBe(24 * 3600);
         const tlv = parseTlv(c.pixCopiaCola);
         expect(tlv.get('54')).toBe('25.50');
         expect(parseTlv(tlv.get('62')!).get('05')).toBe(c.txid.slice(0, 25));
-    });
-});
-
-describe('PixManualService.isEnabled', () => {
-    const original = process.env.PAGAMENTO_MANUAL;
-    afterEach(() => {
-        if (original === undefined) delete process.env.PAGAMENTO_MANUAL;
-        else process.env.PAGAMENTO_MANUAL = original;
-    });
-
-    it('liga só com PAGAMENTO_MANUAL=true', () => {
-        process.env.PAGAMENTO_MANUAL = 'true';
-        expect(PixManualService.isEnabled()).toBe(true);
-        process.env.PAGAMENTO_MANUAL = 'false';
-        expect(PixManualService.isEnabled()).toBe(false);
-        delete process.env.PAGAMENTO_MANUAL;
-        expect(PixManualService.isEnabled()).toBe(false);
     });
 });

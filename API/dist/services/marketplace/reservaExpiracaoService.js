@@ -3,8 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.reservaExpiracaoService = exports.ReservaExpiracaoService = void 0;
 const compraService_1 = require("./compraService");
 /**
- * Relógio da expiração de pedidos não pagos: a regra (prazos, quem entra, a
- * releitura na Efí antes de cancelar) vive em
+ * Relógio da expiração de pedidos não pagos: a regra (prazos, quem entra)
+ * vive em
  * CompraService.expirarPedidosNaoPagos; aqui é só o intervalo. Mesmo shape do
  * comprovanteRecusadoService.
  */

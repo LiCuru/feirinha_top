@@ -17,16 +17,13 @@ npm run seed:marketplace                            # idempotent re-run
 npx ts-node scripts/seed-marketplace.ts --reset     # wipe seeded users and reseed
 npx ts-node scripts/seed-marketplace.ts --env prod  # against .env instead of .env.test
 npm run seed:marketplace:docker                     # --env docker: against .env.docker (the compose DB)
-npx ts-node scripts/seed-marketplace.ts --with-efi  # use real EfiPixService (needs EFI_* env vars)
 ```
 
-The seed runs in the pilot's **manual Pix mode** by default (`PAGAMENTO_MANUAL=true`
-is forced by the script unless `--with-efi`): every payment confirmation is the
-seller's own baixa (with an actor in the audit log), and extra orders cover each
-state of a Pix with a buyer-attached comprovante (awaiting baixa, paid, delivered,
-refunded) plus one already-expired pending charge. With `--with-efi`, EFI PIX is
-stubbed in-process — no real credentials needed; stub `txid` / `qr_code_text`
-are recognisable by their `seedtx…` / `BRPIX<centavos>` prefixes.
+Payments are **manual Pix** (the only mode since 2026-10-12 — the Efí
+integration and its `--with-efi` flag are gone): every payment confirmation is
+the seller's own baixa (with an actor in the audit log), and extra orders cover
+each state of a Pix with a buyer-attached comprovante (awaiting baixa, paid,
+delivered, refunded) plus one already-expired pending charge.
 `MARKETPLACE_COMMISSION_PCT` defaults to 10 inside the script (dev/test only —
 in production the platform takes no commission, D40).
 

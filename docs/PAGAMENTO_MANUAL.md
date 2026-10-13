@@ -1,16 +1,17 @@
-# Pagamento manual (piloto sem CNPJ)
+# Pagamento manual (o único modo)
 
-> Revisado em 2026-09-11: o modo manual deixou de ser ponte pré-CNPJ e virou a arquitetura permanente (D40); a comissão da plataforma não existe mais por decisão (a env é só de dev); a baixa ganhou a recusa "não confere" com cancelamento automático em 48h; venda do grupo não exige Pix do produtor; o rateio interno do grupo agora é feito no sistema (quinhão por pessoa + repasses em lote).
+> Revisado em 2026-10-12: a integração com a Efí (PSP) foi removida do código — o Pix manual deixou de ser um modo atrás de `PAGAMENTO_MANUAL` e passou a ser **o único** (D61). Antes, 2026-09-11: o modo manual deixou de ser ponte pré-CNPJ e virou a arquitetura permanente (D40); a comissão da plataforma não existe mais por decisão (a env é só de dev); a baixa ganhou a recusa "não confere" com cancelamento automático em 48h; venda do grupo não exige Pix do produtor; o rateio interno do grupo agora é feito no sistema (quinhão por pessoa + repasses em lote).
 
-`PAGAMENTO_MANUAL=true` liga o marketplace **sem PSP**: nenhum contrato Efí,
-nenhum CNPJ, nenhum dinheiro passando pela plataforma. Nasceu para o piloto
-com vendedores reais antes da formalização e virou a **arquitetura permanente**
-(D40, `MONETIZACAO.md`): a receita é a assinatura de quem vende, não comissão;
-o split Efí fica como opção atrás de env, não como dependência.
+O marketplace roda **sem PSP**: nenhum contrato com provedor de pagamento,
+nenhum dinheiro passando pela plataforma. Nasceu para o piloto com vendedores
+reais antes da formalização e virou a **arquitetura permanente** (D40,
+`MONETIZACAO.md`): a receita é a assinatura de quem vende, não comissão. A
+plataforma **não é intermediadora financeira**; a única confirmação de Pix
+recebido por ela é a da mensalidade (comprovante conferido no /financeiro).
 
 ## Como funciona
 
-1. **Checkout** — em vez de uma cobrança Efí, o sistema gera um **BR Code Pix
+1. **Checkout** — o sistema gera um **BR Code Pix
    estático** (QR + copia e cola, padrão Bacen) apontando direto para a chave
    Pix de quem vende: a do **grupo** numa venda grupo-branded, senão a do
    **produtor**. A chave também aparece em texto no modal, com botão de copiar.
@@ -36,9 +37,9 @@ o split Efí fica como opção atrás de env, não como dependência.
    pagamento", e ele pode dar a baixa pelo extrato.
 4. **Baixa** — em **Vendas feitas**, pedidos "aguardando pagamento" mostram o
    botão **Confirmar pagamento recebido**. O vendedor confere comprovante ×
-   extrato e confirma (com modal de confirmação). A baixa percorre o MESMO
-   caminho do webhook Efí — status `pago`, estoque `vendido`, comprador
-   notificado — mas registra o **ator** na auditoria (`pagar` por fulano).
+   extrato e confirma (com modal de confirmação). A baixa muda o status para
+   `pago`, marca o estoque `vendido`, avisa o comprador e registra o **ator**
+   na auditoria (`pagar` por fulano).
    O vendedor é avisado no celular quando o comprovante chega (e lembrado de
    manhã se a baixa ficar pendente) — ver `AVISOS_PUSH.md`.
 5. **Recusa** — se o comprovante não bate com o extrato, o vendedor marca
@@ -68,20 +69,14 @@ o split Efí fica como opção atrás de env, não como dependência.
   de itens do pedido ou quem tem `produtos / gerenciar`). Comprador e
   terceiros tomam 403 — não existe "confirmar de graça": quem confirma é quem
   veria o dinheiro na própria conta.
-- Fora do modo manual o endpoint de baixa responde 403 sempre.
-- Diferente do `EFI_FAKE` (sandbox de dev, bloqueado em produção), este modo
-  pode rodar em produção — é um fluxo real, só que humano.
+- Não há "pagar de graça" nem simulação: a única porta para `pago` é a baixa
+  de quem vê o dinheiro na própria conta.
 
-## Ligando (piloto)
+## Configuração
 
-```bash
-# API/.env.docker (ou o env do deploy)
-PAGAMENTO_MANUAL=true     # e REMOVA/comente o EFI_FAKE
-# MARKETPLACE_COMMISSION_PCT: deixe ausente/0 — a plataforma NÃO retém comissão
-# por decisão (D40); a env só existe para exercitar a matemática do split em dev.
-```
-
-Depois `docker restart api` (dev) ou redeploy.
+Não há variável para ligar ou desligar: o Pix manual é o único modo.
+`MARKETPLACE_COMMISSION_PCT` fica ausente/0 — a plataforma NÃO retém comissão
+por decisão (D40); a env só existe para exercitar a matemática do split em dev.
 
 Requisitos do vendedor: **chave Pix** cadastrada no perfil (o checkout já
 exige na venda pessoal) e, idealmente, um **WhatsApp público** para receber
@@ -100,5 +95,5 @@ produtor **não** bloqueia a venda do grupo (o repasse a ele é interno, D42).
   quinhão liberado há mais de 30 dias sem repasse trava anúncio novo do grupo.
 - Cobrança expira em 24h (não 1h): a confirmação depende de gente, não de
   webhook.
-- Reembolso continua sendo transferência manual do vendedor (como no modo
-  ledger).
+- Reembolso é transferência manual do vendedor, com o comprovante anexado ao
+  pedido.

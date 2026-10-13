@@ -62,7 +62,7 @@ A few more bits before things actually run:
   `SESSION_TOKEN_PEPPER` (Argon2id peppers — never rotate on a live DB),
   `FRONTEND_BASE_URL`, `SMTP_*`/`RESEND_API_KEY` (e-mail), `SPACES_*` (R2/S3,
   only if you upload images), `TURNSTILE_SECRET_KEY`, `GOOGLE_CLIENT_ID`,
-  `PAGAMENTO_MANUAL=true` or `EFI_*` (Pix), `VAPID_*` (push).
+  `VAPID_*` (push). Payments are manual Pix only — nothing to configure.
 - A reachable Postgres at `DATABASE_URL`. Locally, `docker compose up db`
   (service `db`, container `database`, port 5432; password from
   `API/secrets/db-password.txt`).

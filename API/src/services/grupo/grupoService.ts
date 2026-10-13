@@ -30,7 +30,6 @@ interface UpdateGrupoInput {
     cnpj?: string | null;
     pix_key?: string | null;
     pix_key_type?: string | null;
-    efi_conta?: string | null;
     is_vendedor?: boolean;
     perfil_publico?: boolean;
     // D53: dia do repasse — os dois juntos (null nos dois = sem ciclo).
@@ -266,7 +265,6 @@ export class GrupoService {
                 created_at: true,
                 pix_key: true,
                 pix_key_type: true,
-                efi_conta: true,
                 entrega_local_valor: true,
                 envio_correios: true,
                 retirada_local: true,
@@ -305,7 +303,7 @@ export class GrupoService {
         if (!grupo) throw new NotFoundError('Grupo');
 
         const canManage = await GrupoAuthService.canManage(viewerId, grupoId);
-        // Money-side fields (Pix key, Efí account, CNPJ, the group↔produtor
+        // Money-side fields (Pix key, CNPJ, the group↔produtor
         // split) are for whoever runs the grupo or its finances — not for a
         // member who only tends the plantas. canManage already implies it.
         const podeVerFinanceiro = canManage
@@ -315,13 +313,12 @@ export class GrupoService {
             orderBy: [{ uf: 'asc' }, { cidade: 'asc' }],
             select: { cidade: true, uf: true, ibge_code: true },
         });
-        const { grupo_nomes, grupo_bios, grupo_commissions, cnpj, pix_key, pix_key_type, efi_conta, ...rest } = grupo;
+        const { grupo_nomes, grupo_bios, grupo_commissions, cnpj, pix_key, pix_key_type, ...rest } = grupo;
         return {
             ...rest,
             cnpj: podeVerFinanceiro ? cnpj : null,
             pix_key: podeVerFinanceiro ? pix_key : null,
             pix_key_type: podeVerFinanceiro ? pix_key_type : null,
-            efi_conta: podeVerFinanceiro ? efi_conta : null,
             nome: grupo_nomes[0]?.nome ?? null,
             bio: grupo_bios[0]?.bio ?? null,
             // The split itself stays visible to every member — it is the deal
@@ -592,12 +589,6 @@ export class GrupoService {
         }
         if (input.pix_key_type !== undefined) {
             data.pix_key_type = input.pix_key_type === null ? null : this.normalizePixType(input.pix_key_type);
-        }
-        if (input.efi_conta !== undefined) {
-            // Conta Efí do grupo (favorecido do split nativo Pix) — só dígitos.
-            const digits = (input.efi_conta ?? '').replace(/\D/g, '');
-            if (digits.length > 20) throw new ValidationError('Conta Efí inválida (máximo 20 dígitos)');
-            data.efi_conta = digits || null;
         }
         if (input.is_vendedor !== undefined) {
             data.is_vendedor = input.is_vendedor;

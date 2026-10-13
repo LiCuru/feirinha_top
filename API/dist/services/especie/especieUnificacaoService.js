@@ -16,13 +16,9 @@ const ESPECIE_CHILD_MODELS = {
     especie_nome_popular: 'especieNomePopular',
     // The July-2026 de-scope removed the 11-category botanical-data collection
     // (especie_habitat_natural, especie_luz, especie_mes_evento, …) and its
-    // activity log. Only "Dicas de cultivo" survived — plus the tables that
-    // gained an especie_id since the registry was written: the per-categoria
-    // discussion threads and manual finance lançamentos. Old audit rows that
-    // still name the dropped tables are skipped gracefully on unmerge (the
-    // CHILD_TABLE_SET guard).
-    especie_dicas_cultivo: 'especieDicasCultivo',
-    botanical_discussao: 'botanicalDiscussao',
+    // activity log; "Dicas de cultivo" and the discussion threads followed in
+    // 2026-10 (D63). Old audit rows that still name dropped tables are skipped
+    // gracefully on unmerge (the CHILD_TABLE_SET guard).
     atividade_financeira: 'atividadeFinanceira',
 };
 const ESPECIE_CHILD_TABLES = Object.keys(ESPECIE_CHILD_MODELS);

@@ -135,7 +135,6 @@ class UserProfileService {
                 cpf: true,
                 pix_key: true,
                 pix_key_type: true,
-                efi_conta: true,
                 // A edição do perfil é onde o toggle público/privado vive agora.
                 perfil_publico: true,
                 entrega_local_valor: true,
@@ -202,8 +201,7 @@ class UserProfileService {
     /**
      * Dados de recebimento do vendedor: CPF (Tier 0 — exigido pela fila de
      * aprovação), chave Pix (Tier 1 — sem ela os compradores não fecham
-     * pedido) e conta Efí (opcional — habilita o split nativo no PSP).
-     * Campos ausentes ficam intocados; string vazia/null limpa.
+     * pedido). Campos ausentes ficam intocados; string vazia/null limpa.
      */
     static async updateRecebimento(usuarioId, input) {
         const data = {};
@@ -243,12 +241,6 @@ class UserProfileService {
             }
             data.pix_key_type = lowered || null;
         }
-        if (input.efi_conta !== undefined) {
-            const digits = (input.efi_conta ?? '').replace(/\D/g, '');
-            if (digits.length > 20)
-                throw new errorHandler_1.ValidationError('Conta Efí inválida (máximo 20 dígitos)');
-            data.efi_conta = digits || null;
-        }
         if (Object.keys(data).length === 0) {
             throw new errorHandler_1.ValidationError('Ao menos um campo deve ser informado');
         }
@@ -256,7 +248,7 @@ class UserProfileService {
             return await prismaClient_1.prisma.usuario.update({
                 where: { id: usuarioId },
                 data,
-                select: { cpf: true, pix_key: true, pix_key_type: true, efi_conta: true },
+                select: { cpf: true, pix_key: true, pix_key_type: true },
             });
         }
         catch (e) {

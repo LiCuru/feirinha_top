@@ -12,7 +12,6 @@ import { PasswordService } from '../../src/services/auth/passwordService';
 import { marcaDoCadastro, marcaDoCadastroConfere, createEmailVerifyToken, verifyEmailVerifyToken } from '../../src/services/auth/emailVerificationService';
 import { problemasDeConfiguracao } from '../../src/utils/configGuard';
 import { verifyCaptcha } from '../../src/services/infra/captchaService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 import { PushService } from '../../src/services/infra/pushService';
 import { ImageService } from '../../src/services/content/imageService';
 import { getClientIP } from '../../src/utils/getClientIP';
@@ -229,7 +228,7 @@ describe('ALT-6 — o IP do cliente não vem de cabeçalho', () => {
     });
 });
 
-describe('ALT-7 / MED-4 / MED-21 / BAI-6 — configuração insegura não passa em silêncio', () => {
+describe('ALT-7 / MED-4 / BAI-6 — configuração insegura não passa em silêncio', () => {
     const base = { NODE_ENV: 'production', TURNSTILE_SECRET_KEY: 'k', FRONTEND_BASE_URL: 'https://x.example', EMAIL_VERIFY_SECRET: 's' } as NodeJS.ProcessEnv;
 
     it('em development nada é exigido; em production/staging cada falta é apontada', () => {
@@ -237,7 +236,6 @@ describe('ALT-7 / MED-4 / MED-21 / BAI-6 — configuração insegura não passa 
         expect(problemasDeConfiguracao(base)).toEqual([]);
         expect(problemasDeConfiguracao({ ...base, NODE_ENV: 'staging', TURNSTILE_SECRET_KEY: '  ' }).join()).toMatch(/TURNSTILE_SECRET_KEY/);
         expect(problemasDeConfiguracao({ ...base, FRONTEND_BASE_URL: undefined }).join()).toMatch(/FRONTEND_BASE_URL/);
-        expect(problemasDeConfiguracao({ ...base, EFI_FAKE: 'true' }).join()).toMatch(/EFI_FAKE/);
         const r2 = { ...base, SPACES_ENDPOINT: 'abc.r2.cloudflarestorage.com' };
         expect(problemasDeConfiguracao(r2).join()).toMatch(/SPACES_PRIVATE_BUCKET/);
         expect(problemasDeConfiguracao({ ...r2, SPACES_PRIVATE_BUCKET: 'privado' })).toEqual([]);
@@ -252,30 +250,6 @@ describe('ALT-7 / MED-4 / MED-21 / BAI-6 — configuração insegura não passa 
         });
     });
 
-    it('pagamento simulado não liga em staging nem em production', async () => {
-        await comEnv({ EFI_FAKE: 'true', NODE_ENV: 'staging' }, () => { expect(EfiPixService.isFake()).toBe(false); });
-        await comEnv({ EFI_FAKE: 'true', NODE_ENV: 'production' }, () => { expect(EfiPixService.isFake()).toBe(false); });
-        await comEnv({ EFI_FAKE: 'true', NODE_ENV: 'development' }, () => { expect(EfiPixService.isFake()).toBe(true); });
-    });
-
-    it('webhook da Efí: sem segredo configurado só passa em teste/simulado; com segredo, só o segredo certo', async () => {
-        await comEnv({ EFI_WEBHOOK_SECRET: undefined, EFI_FAKE: undefined, NODE_ENV: 'production' }, () => {
-            expect(EfiPixService.isWebhookAuthorized(null)).toBe(false);
-            expect(EfiPixService.isWebhookAuthorized('qualquer')).toBe(false);
-        });
-        await comEnv({ EFI_WEBHOOK_SECRET: 'segredo-certo', NODE_ENV: 'production' }, () => {
-            expect(EfiPixService.isWebhookAuthorized('segredo-certo')).toBe(true);
-            expect(EfiPixService.isWebhookAuthorized('segredo-errad')).toBe(false);
-            expect(EfiPixService.isWebhookAuthorized(null)).toBe(false);
-        });
-    });
-
-    it('txid só vai à URL da Efí com formato de txid', () => {
-        expect(EfiPixService.isTxidValido(EfiPixService.newTxid())).toBe(true);
-        for (const ruim of ['', 'curto', '../v2/gn/config', 'a'.repeat(36), 'abc?x=1'.padEnd(30, 'a'), 42, null]) {
-            expect(EfiPixService.isTxidValido(ruim)).toBe(false);
-        }
-    });
 });
 
 describe('MED-3 — o aceite dos termos volta a valer para compra e venda', () => {

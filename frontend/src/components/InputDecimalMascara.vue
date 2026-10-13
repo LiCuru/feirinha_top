@@ -5,6 +5,7 @@
     type="text"
     :placeholder="placeholder"
     :disabled="disabled"
+    :size="size"
     :status="status"
     :input-props="inputProps"
     @update:value="onInput"
@@ -38,11 +39,13 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   placeholder?: string
   status?: 'success' | 'warning' | 'error'
+  size?: 'tiny' | 'small' | 'medium' | 'large'
 }>(), {
   min: null,
   disabled: false,
   placeholder: '0,00',
   status: undefined,
+  size: 'medium',
 })
 
 const emit = defineEmits<{

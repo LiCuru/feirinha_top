@@ -67,6 +67,12 @@ const props = defineProps<{
    * modo com dropdown já tem o título do próprio collapse.
    */
   titulo?: string
+  /**
+   * Sem a linha "Estado:" nem a etiqueta sobre a imagem. O recibo da postagem
+   * nos Correios não passa por conferência/recusa — mostrar "aguardando
+   * confirmação" nele seria mentira; só a data do envio importa.
+   */
+  semEstado?: boolean
 }>()
 
 function formatData(s: string): string {
@@ -190,7 +196,7 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
             <dt>Data do envio:</dt>
             <dd>{{ formatData(cp.enviado_em) }}</dd>
           </div>
-          <div v-if="estadoDe(cp, i)" class="cp-dado">
+          <div v-if="!semEstado && estadoDe(cp, i)" class="cp-dado">
             <dt>Estado:</dt>
             <dd>{{ estadoDe(cp, i) }}</dd>
           </div>
@@ -216,11 +222,11 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
         <!-- O wrapper encolhe até o tamanho do comprovante (inline-block), para
              a etiqueta de estado pousar no canto da IMAGEM e não da coluna. -->
         <div class="cp-midia">
-          <n-tag v-if="semDropdown && cp.rejeitado_em" size="small" type="error" round class="cp-tag-estado">
+          <n-tag v-if="semDropdown && !semEstado && cp.rejeitado_em" size="small" type="error" round class="cp-tag-estado">
             inválido em {{ formatData(cp.rejeitado_em) }}
           </n-tag>
           <n-tag
-            v-else-if="semDropdown && i === idxEmAvaliacao && !pago"
+            v-else-if="semDropdown && !semEstado && i === idxEmAvaliacao && !pago"
             size="small"
             type="warning"
             round

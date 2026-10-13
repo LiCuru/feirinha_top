@@ -53,7 +53,7 @@ function resolveRange(range = {}) {
 // recebimento, corpo de mensagem de chat e as chaves de push — o visualizador
 // de registros serve para auditar O QUE foi tocado, não para ler o conteúdo
 // pessoal de qualquer tabela catalogada com o grant de leitura.
-const SENSITIVE_COLUMN_PATTERN = /(^|_)(senha|password|secret|token|hash|backup_?codes?|recovery|otp|cpf|cnpj|documento|pix|efi_conta|whatsapp|telefone|corpo|p256dh|auth)(_|$)/i;
+const SENSITIVE_COLUMN_PATTERN = /(^|_)(senha|password|secret|token|hash|backup_?codes?|recovery|otp|cpf|cnpj|documento|pix|whatsapp|telefone|corpo|p256dh|auth)(_|$)/i;
 const EXPLICIT_HIDDEN_COLUMNS = {
     usuario: [
         'two_factor_secret',

@@ -47,7 +47,6 @@ export const PLATAFORMA_GRANT_MATRIX: Readonly<Record<string, readonly string[]>
   moderacao:        ['gerenciar'],
   compliance:       ['gerenciar'],
   planta_admin:     ['gerenciar'],
-  revisor_botanico: ['gerenciar'],
 };
 export const PLATAFORMA_FUNCIONALIDADES = Object.keys(PLATAFORMA_GRANT_MATRIX) as readonly string[];
 

@@ -31,8 +31,8 @@ interface GrantInput {
  * `pessoas` exists in the funcionalidade catalogue but is NOT grupo-grantable:
  * no code path reads it, and offering it would let a coordinator believe they
  * delegated member management when they did not (that lives in `perfil`).
- * `seguranca`, `compliance`, `moderacao`, `planta_admin`, `revisor_botanico`
- * are platform-scoped and never group-grantable.
+ * `seguranca`, `compliance`, `moderacao`, `planta_admin` are platform-scoped
+ * and never group-grantable.
  */
 export const GRUPO_GRANT_MATRIX: Readonly<Record<string, readonly string[]>> = {
     producao: ['visualizar', 'gerenciar'],
@@ -115,7 +115,7 @@ export class GrupoMemberService {
         const NOMES: Record<string, string> = {
             compras: 'Compras do grupo', produtos: 'Mercado do grupo', producao: 'Produção do grupo',
             financeiro: 'Finanças do grupo', perfil: 'gestão do grupo',
-            entrega_local: 'Entregas na cidade', entrega_correios: 'Postagens nos Correios', entrega_retirada: 'Retiradas no local',
+            entrega_local: 'Delivery', entrega_correios: 'Postagens nos Correios', entrega_retirada: 'Retiradas no local',
         };
         return NOMES[funcionalidade] ?? funcionalidade;
     }
@@ -789,7 +789,7 @@ export class GrupoMemberService {
             ? `${quem} pediu para registrar entregas`
             : `${quem} pediu acesso a ${this.rotuloFuncionalidade(funcionalidade)}`;
         const corpo = superficieEntregas
-            ? `${quem} pediu permissão para registrar entregas do grupo ${nome} (entrega na cidade, Correios ou retirada). Conceda na página do grupo, em Membros — "entregar" no(s) tipo(s) que a pessoa faz.`
+            ? `${quem} pediu permissão para registrar entregas do grupo ${nome} (Delivery, Correios ou retirada). Conceda na página do grupo, em Membros — "entregar" no(s) tipo(s) que a pessoa faz.`
             : `${quem} pediu permissão em "${this.rotuloFuncionalidade(funcionalidade)}" no grupo ${nome}. Conceda na página do grupo, em Membros.`;
         for (const gestorId of gestores) {
             await NotificacaoService.emit({

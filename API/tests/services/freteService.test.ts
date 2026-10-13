@@ -8,7 +8,6 @@ import { ProdutoVendaService } from '../../src/services/marketplace/produtoVenda
 import { PlataformaComissaoService } from '../../src/services/marketplace/plataformaComissaoService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // Frete + comissão da plataforma:
@@ -18,7 +17,7 @@ import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 //   - checkout com frete: total = subtotal + frete, frete 100% do produtor
 //     (fora da base de comissão), colunas frete_* na compra;
 //   - PlataformaComissaoService: 0% salvo env de dev/teste (D40: mensalidade).
-// Efí é mockada; tier gates globais estão OFF (tests/test-environment.ts).
+// Tier gates globais estão OFF (tests/test-environment.ts).
 
 let vendedor: any;
 let comprador: any;
@@ -66,6 +65,8 @@ async function novoProduto(extra: Record<string, unknown> = {}) {
 beforeAll(async () => {
     vendedor = await createUserWithPassword({ email: `frete-vend-${randomUUID()}@example.com`, senha: 'Senha123!' });
     comprador = await createUserWithPassword({ email: `frete-comp-${randomUUID()}@example.com`, senha: 'Senha123!' });
+    // Pix manual: o BR Code aponta para a chave de quem vende.
+    await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: 'frete@pix.test', pix_key_type: 'email' } });
 });
 
 afterAll(async () => {
@@ -82,13 +83,6 @@ beforeEach(async () => {
         where: { id: vendedor.id },
         data: { entrega_local_valor: 0, envio_correios: false, retirada_local: false },
     });
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
-        txid: 'tx' + randomUUID().replace(/-/g, ''),
-        locId: null,
-        pixCopiaCola: '00020126BRPIX' + a.valorCentavos,
-        qrcodeImagem: null,
-        expiracaoSegundos: 3600,
-    })) as any);
 });
 
 describe('CorreiosFreteService.estimar (fallback sem contrato)', () => {
@@ -185,7 +179,7 @@ describe('Checkout com frete', () => {
             frete_metodo: 'local',
         });
         expect((compra as any).total).toBeCloseTo(60, 2);       // 50 + 10 frete
-        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null, rastreio: null, custo_real: null, comprovante_postagem: false });
+        expect((compra as any).frete).toEqual({ metodo: 'local', valor: 10, servico: 'local', prazo_dias: null, rastreio: null, custo_real: null, comprovante_postagem: false, custo_pago_por: null, comprovante: null });
 
         const pag = await prisma.pagamentoPix.findFirst({
             where: { compra: { usuario_comprador_id: comprador.id } },
@@ -207,7 +201,7 @@ describe('Checkout com frete', () => {
         // Grupo com comissão de 20%, entrega local de R$8 e endereço em BH.
         const g = await GrupoService.create(vendedor.id, { nome: `Grupo Frete ${randomUUID().slice(0, 8)}`, repasse_ciclo: 'semanal', repasse_dia: 5 });
         await GrupoService.setComissao(g.id, vendedor.id, 20);
-        await prisma.grupo.update({ where: { id: g.id }, data: { entrega_local_valor: 8 } });
+        await prisma.grupo.update({ where: { id: g.id }, data: { entrega_local_valor: 8, pix_key: 'grupo-frete@pix.test', pix_key_type: 'email' } });
         const e = await prisma.endereco.create({
             data: { cep: CEP_BH, localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200', created_by: vendedor.id },
             select: { id: true },

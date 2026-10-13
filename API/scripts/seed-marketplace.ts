@@ -37,8 +37,7 @@
  *   • Phase 9 + 8 + workflow — orders are placed across every reachable status:
  *     pending, pago, separado, conferido, entregue, entregue+não-recebi,
  *     reembolsado, cancelado.
- *   • Matriz de pagamento — o seed roda no modo manual do piloto
- *     (PAGAMENTO_MANUAL=true, a menos de --with-efi): toda confirmação de
+ *   • Matriz de pagamento — Pix manual (o único modo): toda confirmação de
  *     pagamento é a BAIXA DO VENDEDOR (com ator na auditoria), e pedidos
  *     extras cobrem cada estado do Pix com comprovante anexado pelo
  *     comprador — aguardando baixa, pago, entregue, reembolsado — mais uma
@@ -72,11 +71,6 @@
  *     and Ana every day 07:00–19:00 (pedidos), the Associação seg–sex
  *     08:00–18:00; José and the Rede have none, so their listings show around
  *     the clock (the "not set" path).
- *
- * EFI PIX is *stubbed in-process* (the same shape the Jest suite uses) so this
- * runs without real credentials and never hits Efí. Pass `--with-efi` to leave
- * the real `EfiPixService` calls in place — only useful if `EFI_*` env vars are
- * actually set.
  *
  * Usage (from API/):
  *   npx ts-node scripts/seed-marketplace.ts               # uses .env.test (default)
@@ -158,8 +152,6 @@ import { CompraService } from '../src/services/marketplace/compraService';
 import type { FreteMetodo } from '../src/services/marketplace/freteService';
 import { AvaliacaoService } from '../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../src/services/marketplace/avaliacaoVendedorService';
-import { EfiPixService } from '../src/services/marketplace/efiPixService';
-import { PixManualService } from '../src/services/marketplace/pixManualService';
 import { normalizeName } from '../src/services/geo/zarcUtils';
 import { PlantaService } from '../src/services/planta/plantaService';
 import { PlantioService } from '../src/services/plantio/plantioService';
@@ -181,7 +173,6 @@ const DROP_IMAGES = process.argv.includes('--drop-images');
 // meio semeado: nada é apagado, então fotos, anúncios e histórico de login
 // ficam intactos. Os pedidos antigos continuam lá — a matriz é somada.
 const FORCE_ORDERS = process.argv.includes('--force-orders');
-const WITH_EFI = process.argv.includes('--with-efi');
 const PASS = 'Senha123!';
 
 // ─── Cast — well-known accounts kept stable across re-runs ────────────────────
@@ -333,30 +324,6 @@ function substep(msg: string): void {
     console.log(`[seed ${elapsed()}]    • ${msg}`);
 }
 
-// ─── EFI stubs ─────────────────────────────────────────────────────────────────
-// Same shape as `jest.spyOn` in marketplaceService.test.ts. Direct assignment is
-// fine here because the script is the only consumer for its lifetime.
-function stubEfi(): void {
-    if (WITH_EFI) {
-        console.log('[seed-marketplace] --with-efi: leaving EfiPixService alone');
-        return;
-    }
-    // Piloto: as compras nascem no modo manual (split_mode 'manual'), como em
-    // staging — BR Code direto para a chave do vendedor/grupo, comprovante do
-    // comprador e baixa do vendedor. Os stubs abaixo cobrem os caminhos que
-    // ainda tocam a Efí (isCharguePaid no webhook das entregas históricas).
-    process.env.PAGAMENTO_MANUAL = 'true';
-    (EfiPixService as any).createCharge = async (args: { valorCentavos: number }) => ({
-        txid: 'seedtx' + randomUUID().replace(/-/g, ''),
-        locId: null,
-        pixCopiaCola: `00020126BRPIX${args.valorCentavos}`,
-        qrcodeImagem: null,
-        expiracaoSegundos: 3600,
-    });
-    (EfiPixService as any).isCharguePaid = async () => true;
-    (EfiPixService as any).refund = async () => ({ id: 'seedrf' + randomUUID().replace(/-/g, ''), status: 'DEVOLVIDO' });
-    console.log('[seed-marketplace] EfiPixService stubbed (no real PIX calls)');
-}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 async function findOrCreateUser(u: SeedUser): Promise<string> {
@@ -1317,7 +1284,7 @@ type SeedTarget = 'pending' | 'pago' | 'separado' | 'conferido' | 'entregue' | '
  * matching status counter. Shared by single-item (`seedOrder`) and multi-item
  * batch (`seedBatchOrder`) seeding so the workflow logic lives in one place.
  */
-async function advanceOrder(compraId: string, pixTxid: string | null, opts: {
+async function advanceOrder(compraId: string, _pixTxid: string | null, opts: {
     buyerId: string; sellerId: string; target: SeedTarget; comprovante?: boolean;
     /** O que o vendedor pagou no balcão ao postar (método correios) — vai em
      *  marcarEntregue e alimenta o card de Frete do Gastos. */
@@ -1328,9 +1295,6 @@ async function advanceOrder(compraId: string, pixTxid: string | null, opts: {
     // conferência do vendedor; nos alvos pagos ele persiste no card depois da
     // confirmação, como um pedido real do piloto.
     if (opts.comprovante) {
-        if (!PixManualService.isEnabled()) {
-            throw new Error('seed: comprovante exige o modo manual — rode sem --with-efi');
-        }
         const [imagemId] = await seedImagens(opts.buyerId, ['receipt'], 9100 + counters.comprovantes);
         await CompraService.anexarComprovante(compraId, opts.buyerId, imagemId);
         counters.comprovantes++;
@@ -1341,15 +1305,10 @@ async function advanceOrder(compraId: string, pixTxid: string | null, opts: {
         counters.compras_cancelado++; return compraId;
     }
 
-    // Everything else needs to walk forward from 'pago'. No modo manual a
-    // confirmação é a BAIXA DO VENDEDOR (confirmarPagamento — mesma transição
-    // do webhook, mas com ator na auditoria); com --with-efi, webhook Efí.
-    if (PixManualService.isEnabled()) {
-        await CompraService.confirmarPagamento(compraId, opts.sellerId);
-        counters.baixas_manuais++;
-    } else {
-        await CompraService.handleWebhook({ pix: [{ txid: pixTxid!, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }] });
-    }
+    // Everything else needs to walk forward from 'pago': a confirmação é a
+    // BAIXA DO VENDEDOR (confirmarPagamento, com ator na auditoria).
+    await CompraService.confirmarPagamento(compraId, opts.sellerId);
+    counters.baixas_manuais++;
     if (opts.target === 'pago') { counters.compras_paid++; return compraId; }
     if (opts.target === 'reembolsado') {
         await CompraService.refund(compraId, opts.sellerId);
@@ -2591,7 +2550,6 @@ async function main(): Promise<void> {
 
     // Fotos reais preservadas pelo --reset; recriadas e re-vinculadas no fim.
     const fotosPreservadas = RESET ? await resetSeed() : [];
-    stubEfi();
 
     // Phase 0 — users
     step(`Fase 0: usuários (${USERS.length})…`);

@@ -28,6 +28,8 @@ interface PendenciaCompra {
   valor: number
   entregue_em?: string | null
   liberado_em?: string | null
+  /** Papel 'entrega': 'entrega' = frete do Delivery; 'postagem' = reembolso do que pagou nos Correios. */
+  tipo?: 'entrega' | 'postagem'
 }
 interface Pendencia {
   produtor: { id: string | null; nome: string | null } | null
@@ -72,6 +74,8 @@ interface VendaItem {
 interface Venda {
   compra_id: string
   valor: number           // quinhão deste produtor nesta venda (destaque)
+  /** Papel 'entrega': 'entrega' = frete do Delivery; 'postagem' = reembolso do que pagou nos Correios. */
+  tipo?: 'entrega' | 'postagem'
   comprador: { id: string; nome: string | null } | null
   data: string | null
   total: number | null
@@ -170,6 +174,15 @@ const lotes = ref<Lote[]>([])
 const porPessoa = ref<PorPessoaLinha[]>([])
 const atraso = ref<Atraso | null>(null)
 /** Nome do favorecido de uma pendência/lote: pessoa (com ou sem conta) ou conta. */
+/** Título do dropdown de entrega: separa entregas na cidade de reembolsos de postagem. */
+function tituloEntregas(compras: Array<{ tipo?: 'entrega' | 'postagem' }>): string {
+  const postagens = compras.filter((c) => c.tipo === 'postagem').length
+  const entregas = compras.length - postagens
+  const partes: string[] = []
+  if (entregas > 0) partes.push(`${entregas} entrega${entregas > 1 ? 's' : ''} na cidade`)
+  if (postagens > 0) partes.push(`${postagens} reembolso${postagens > 1 ? 's' : ''} de postagem`)
+  return partes.join(' + ')
+}
 function nomeFavorecido(x: { nome?: string | null; produtor?: { nome: string | null } | null; papel?: string }): string {
   return x.nome ?? x.produtor?.nome ?? (x.papel === 'entrega' ? 'Entregador' : 'Produtor')
 }
@@ -763,12 +776,12 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
             <n-collapse class="repasse-vendas">
               <n-collapse-item
                 :title="p.papel === 'entrega'
-                  ? `${p.compras.length} entrega${p.compras.length > 1 ? 's' : ''} na cidade`
+                  ? tituloEntregas(p.compras)
                   : `${p.compras.length} venda${p.compras.length > 1 ? 's' : ''} liberada${p.compras.length > 1 ? 's' : ''}`"
               >
                 <div v-for="(c, i) in p.compras" :key="c.compra_id" class="repasse-venda-linha">
                   <span>
-                    {{ p.papel === 'entrega' ? 'Entrega' : 'Venda' }} {{ i + 1 }}<template v-if="c.liberado_em"> · liberada {{ formatData(c.liberado_em) }}</template>
+                    {{ p.papel === 'entrega' ? (c.tipo === 'postagem' ? 'Reembolso da postagem' : 'Entrega') : 'Venda' }} {{ i + 1 }}<template v-if="c.liberado_em"> · liberada {{ formatData(c.liberado_em) }}</template>
                   </span>
                   <span class="repasse-valor">{{ formatBRL(c.valor) }}</span>
                 </div>
@@ -922,7 +935,10 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
               <n-collapse-item v-for="v in l.compras" :key="v.compra_id">
                 <template #header>
                   <div class="venda-header">
-                    <span class="venda-comprador">{{ nomeComprador(v.comprador) }}</span>
+                    <span class="venda-comprador">
+                      {{ nomeComprador(v.comprador) }}
+                      <n-tag v-if="v.tipo === 'postagem'" size="tiny" round type="warning">reembolso da postagem</n-tag>
+                    </span>
                     <span class="repasse-valor destaque">{{ formatBRL(v.valor) }}</span>
                   </div>
                 </template>

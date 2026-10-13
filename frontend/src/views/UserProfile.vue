@@ -510,7 +510,7 @@ onMounted(init)
 $tablet: 640px
 
 .user-profile-page
-  // 20px top padding matches EspecieProfile's `.especie-profile` so the
+  // 20px top padding matches AtualizarPlanta's `.especie-profile` so the
   // seller header (the visible "title" of this view) sits clear of the
   // icons row in the fixed TopMenu — same clearance every view in the
   // app aims for.
@@ -532,7 +532,7 @@ $tablet: 640px
   gap: 14px
   // 8px top padding gives the visible seller name ~28px of clearance to
   // the icons row above (root padding 20px + this 8px) — same effective
-  // offset EspecieProfile's h1 lands at via `padding: 20px` + the h1's
+  // offset AtualizarPlanta's h1 lands at via `padding: 20px` + the h1's
   // own `margin-top: 0.5rem`.
   padding: 8px 4px 16px
 

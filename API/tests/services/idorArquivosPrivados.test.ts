@@ -4,7 +4,6 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 import { IdentidadeService } from '../../src/services/user/identidadeService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
@@ -94,20 +93,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-    process.env.PAGAMENTO_MANUAL = 'true';
     await limpar([vendedor.id, comprador.id, atacante.id]);
     await enderecoEm(vendedor.id, '01310-200');
     await prisma.usuario.update({
         where: { id: vendedor.id },
         data: { pix_key: PIX_VENDEDOR, pix_key_type: 'email', retirada_local: true },
     });
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation(() => {
-        throw new Error('modo manual não deveria chamar a Efí');
-    });
-});
-
-afterEach(() => {
-    delete process.env.PAGAMENTO_MANUAL;
 });
 
 describe('IDOR — comprovante de compra', () => {

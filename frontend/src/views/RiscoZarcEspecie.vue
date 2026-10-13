@@ -46,6 +46,7 @@
             v-model:value="cropCode"
             class="especie-select"
             :menu-props="{ class: 'especie-menu' }"
+            :show="especieAberta"
             filterable
             remote
             clearable
@@ -55,6 +56,7 @@
             :clear-filter-after-select="false"
             :filter="alwaysShow"
             @search="onCulturaSearch"
+            @update:show="(v: boolean) => especieAberta = v"
           />
         </div>
 
@@ -78,26 +80,36 @@
         <!-- ── Safra ──────────────────────────────────────────────────── -->
         <div class="campo" v-if="safraOptions.length > 0">
           <label class="campo-label">Safra</label>
-          <n-select v-model:value="safra" :options="safraOptions" />
+          <n-select v-model:value="safra" :options="safraOptions" :show="safraAberta" @update:show="(v: boolean) => safraAberta = v" />
         </div>
 
-        <!-- ── Combinações solo × manejo (uma linha cada) ─────────────── -->
+        <!-- ── Solo, depois manejo (2026-10-12) — mesmo desenho de "Risco
+             ZARC das espécies" (OQuePlantar): duas listas de escolha única,
+             bullets azuis, cor do solo ao lado. "Qualquer" desenha todas as
+             linhas daquela dimensão; as combinações que vão ao gráfico são o
+             produto solo × manejo. ─────────────────────────────────────── -->
         <div class="campo">
-          <label class="campo-label">Combinações (solo × manejo)</label>
-          <n-checkbox-group v-model:value="combosVisiveis">
+          <label class="campo-label">Tipo de solo</label>
+          <n-radio-group :value="soloSel ?? 0" class="radios-azuis" @update:value="(v: number) => soloSel = v === 0 ? null : v">
             <div class="combos-grid">
-              <n-checkbox
-                v-for="c in COMBOS"
-                :key="c.key"
-                :value="c.key"
-              >
+              <n-radio v-for="o in SOLO_OPCOES" :key="String(o.value)" :value="o.value ?? 0">
                 <span class="combo-item">
-                  <span class="combo-swatch" :style="{ backgroundColor: COMBO_COLORS[c.key] }" />
-                  {{ c.label }}
+                  <span v-if="o.cor" class="combo-swatch" :style="{ backgroundColor: o.cor }" />
+                  {{ o.label }}
                 </span>
-              </n-checkbox>
+              </n-radio>
             </div>
-          </n-checkbox-group>
+          </n-radio-group>
+        </div>
+        <div class="campo">
+          <label class="campo-label">Manejo</label>
+          <n-radio-group :value="manejoSel ?? ''" class="radios-azuis" @update:value="(v: string) => manejoSel = v || null">
+            <div class="combos-grid">
+              <n-radio v-for="o in MANEJO_OPCOES" :key="String(o.value)" :value="o.value ?? ''">
+                <span class="combo-item">{{ o.label }}</span>
+              </n-radio>
+            </div>
+          </n-radio-group>
           <div v-if="combosSemDados.length > 0" class="campo-hint">
             Sem dados ZARC para esta seleção: {{ combosSemDados.join(', ') }}
           </div>
@@ -200,6 +212,8 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage, useThemeVars, type SelectOption } from 'naive-ui'
 import { api } from '../utils/api'
+import { useBackButtonClose } from '../utils/backButtonClose'
+import { useVoltarPara } from '../utils/voltarPara'
 
 import { use } from 'echarts/core'
 import { LineChart } from 'echarts/charts'
@@ -249,6 +263,9 @@ interface RiscoAnualResult {
 const router = useRouter()
 const message = useMessage()
 const themeVars = useThemeVars()
+// Back do celular (com nenhum dropdown aberto) e "← Voltar": de volta ao hub
+// do ZARC, a tela que escolhe entre "X tempo" e "das espécies".
+useVoltarPara({ name: 'zarc' })
 
 const MESES_CURTOS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
 
@@ -284,12 +301,37 @@ const geoLoading = ref(false)
 const temLocal = computed(() => lat.value !== null && lon.value !== null)
 
 const safra = ref<string | null>(null)
-// Empty by default so the user explicitly opts into the combos they care
-// about — six pre-checked lines on first render was a noisy chart that
-// most users immediately had to uncheck. The chart's empty state ("no
-// lines drawn") reads as "tick what you want to see" rather than as a
-// bug.
-const combosVisiveis = ref<string[]>([])
+// Dropdowns (espécie, safra) fecham com o Back do celular em vez de sair da
+// tela — o `show` do n-select é controlado e entra na pilha do Back.
+const especieAberta = ref(false)
+const safraAberta = ref(false)
+useBackButtonClose(especieAberta)
+useBackButtonClose(safraAberta)
+// Solo e manejo escolhidos um de cada vez (mesmo desenho de "Risco ZARC das
+// espécies"); `null` = qualquer. As combinações desenhadas são o produto das
+// duas escolhas — "Qualquer" nos dois desenha as seis linhas.
+const SOLO_OPCOES: Array<{ label: string; value: number | null; cor?: string }> = [
+  { label: 'Qualquer', value: null },
+  { label: 'Arenoso (textura leve)', value: 1, cor: '#f0a020' },
+  { label: 'Médio (textura média)', value: 2, cor: '#36ad6a' },
+  { label: 'Argiloso (textura pesada)', value: 3, cor: '#4098fc' },
+]
+const MANEJO_OPCOES: Array<{ label: string; value: string | null }> = [
+  { label: 'Qualquer', value: null },
+  { label: 'Sequeiro (chuva)', value: 'sequeiro' },
+  { label: 'Irrigado', value: 'irrigado' },
+]
+const soloSel = ref<number | null>(null)
+const manejoSel = ref<string | null>(null)
+const combosVisiveis = computed<string[]>(() =>
+  COMBOS
+    .filter((c) => {
+      const [solo, manejo] = c.key.split('-')
+      return (soloSel.value == null || String(soloSel.value) === solo)
+        && (manejoSel.value == null || manejoSel.value === manejo)
+    })
+    .map((c) => c.key),
+)
 
 const resultado = ref<RiscoAnualResult | null>(null)
 const loading = ref(false)
@@ -524,8 +566,7 @@ const chartOption = computed<EChartsOption>(() => {
 })
 
 function goBack() {
-  if (window.history.length > 1) router.back()
-  else router.push('/plantas')
+  router.replace({ name: 'zarc' })
 }
 </script>
 
@@ -544,7 +585,7 @@ function goBack() {
   // Override Naive UI's default n-card-header style (left-aligned, semi-
   // bold) so the page title "Risco ZARC X tempo" reads as the same
   // bold-white-centered heading the rest of the app uses on its h1
-  // (MeusGrupos, MinhasPlantas, EspecieProfile). `:deep()` is required
+  // (MeusGrupos, MinhasPlantas, OQuePlantar). `:deep()` is required
   // because `.n-card-header__main` is rendered by the n-card component
   // itself and lives behind that component's scope.
   :deep(.n-card-header__main)
@@ -617,6 +658,18 @@ function goBack() {
   .combos-grid
     grid-template-columns: 1fr
 
+// Bullet marcado em azul (--cor-link), como nos rádios do Mercado e de "Risco
+// ZARC das espécies": o Naive injeta as cores do radio inline, então miramos
+// o círculo em si.
+.radios-azuis
+  :deep(.n-radio:hover .n-radio__dot),
+  :deep(.n-radio__dot.n-radio__dot--checked)
+    box-shadow: inset 0 0 0 1px var(--cor-link)
+  :deep(.n-radio--focus:not(:active) .n-radio__dot)
+    box-shadow: inset 0 0 0 1px var(--cor-link), 0 0 0 2px rgba(112, 192, 232, 0.3)
+  :deep(.n-radio__dot.n-radio__dot--checked::before)
+    background: var(--cor-link)
+
 // Let the geolocation button's label wrap on small screens instead of overflowing
 // — mirrors the same pattern OQuePlantar.vue uses on its "Onde?" button.
 .btn-mobile-wrap
@@ -687,15 +740,10 @@ function goBack() {
 }
 
 /*
- * EspecieProfile.vue ships an unscoped `.n-base-select-menu { min-width: 320px }`
- * rule that leaks into every other view that mounts after it (Vue's unscoped
- * `<style>` is appended once and persists). For RiscoZarcEspecie the espécie
- * picker is now constrained to 400px wide and centered in the card — but
- * that leaked min-width forces the dropdown to ≥320px, which on narrow
- * phones overflows and misaligns. Override with `min-width: 0 !important`
- * so Naive UI's default `consistent-menu-width` behavior (menu width =
- * trigger width) wins, putting the dropdown exactly under and the same
- * size as the centered input.
+ * Keep Naive UI's `consistent-menu-width` behavior (menu width = trigger
+ * width) so the dropdown sits exactly under the centered 400px input, even
+ * if some other view leaks an unscoped `.n-base-select-menu` min-width.
+ * (The view that used to leak one was removed on 2026-10-12.)
  */
 .especie-menu {
   min-width: 0 !important;

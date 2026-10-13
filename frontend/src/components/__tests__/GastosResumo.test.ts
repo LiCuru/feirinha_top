@@ -456,7 +456,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             expect(compra.text()).toContain('meu quinhão')
 
             // Entregas: paga com "+", pendente com "a receber".
-            const entregas = wrapper.findAll('.frete-card').find((c) => c.text().includes('Minhas entregas na cidade'))!
+            const entregas = wrapper.findAll('.frete-card').find((c) => c.text().includes('Minhas entregas por Delivery'))!
             expect(entregas).toBeDefined()
             expect(entregas.text()).toContain('Pedido #d2222222')
             expect(entregas.text()).toContain('a receber')
@@ -575,7 +575,7 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
         expect(movsCorreios[1]!.find('strong').classes()).toContain('val-gasto')
         // Local: recebido pareado com o repasse ao entregador.
         expect(pedidos[1]!.find('.frete-extrato-info').text()).toContain('Pedido #c1111111')
-        expect(pedidos[1]!.find('.frete-extrato-info').text()).toContain('entrega na cidade')
+        expect(pedidos[1]!.find('.frete-extrato-info').text()).toContain('Delivery')
         const movsLocal = pedidos[1]!.findAll('.frete-extrato-mov')
         expect(movsLocal).toHaveLength(2)
         expect(movsLocal[0]!.find('strong').text()).toBe(`+${brl(5)}`)

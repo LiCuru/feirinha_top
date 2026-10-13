@@ -114,7 +114,7 @@ Sobre a criação de cada Docker image:
 
 **Setembro de 2026** (revisão de 11 SET 2026)
 
-O sistema está funcional de ponta a ponta: cadastro/login (senha Argon2id, 2FA, Google), perfil e grupos com lente de grupo e permissões, produção (`atividade` unificada, plantas/sementes, horas, ledger financeiro `atividade_financeira`), marketplace (anúncios, carrinho, compras, Pix manual ou Efí, frete, nota fiscal, repasses), moderação e painel de segurança. A API tem ~452 rotas e o banco 138 tabelas. Não existe staging nem produção: o único ambiente é a dev local, exposta a primeiros usuários por túnel Cloudflare; o VPS do piloto está planejado para 2027. Os parágrafos abaixo são histórico.
+O sistema está funcional de ponta a ponta: cadastro/login (senha Argon2id, 2FA, Google), perfil e grupos com lente de grupo e permissões, produção (`atividade` unificada, plantas/sementes, horas, ledger financeiro `atividade_financeira`), marketplace (anúncios, carrinho, compras, Pix manual direto ao vendedor, frete, nota fiscal, repasses do grupo), moderação e painel de segurança. A API tem ~452 rotas e o banco 138 tabelas. Não existe staging nem produção: o único ambiente é a dev local, exposta a primeiros usuários por túnel Cloudflare; o VPS do piloto está planejado para 2027. Os parágrafos abaixo são histórico.
 
 **Últimos meses** (03 FEV 2026)
 

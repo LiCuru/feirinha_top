@@ -417,7 +417,6 @@ export class VendedorAutorizacaoService {
                 select: {
                     cpf: true,
                     pix_key: true,
-                    efi_conta: true,
                     // Formas de entrega (perfil → "Forma de entrega"): pelo
                     // menos uma precisa estar ativa para o checklist do
                     // onboarding marcar o item.
@@ -484,8 +483,6 @@ export class VendedorAutorizacaoService {
             receber: {
                 liberado: pixConfigurado,
                 pix_configurado: pixConfigurado,
-                // Split nativo no PSP (opcional): precisa de conta Efí.
-                efi_conta_configurada: Boolean(usuario.efi_conta),
             },
             // Cadastro fiscal: perfil derivado + grace (banner do perfil).
             fiscal: {

@@ -4,17 +4,15 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
-import { RepasseService } from '../../src/services/marketplace/repasseService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
-// Liberação de repasse (CDC art. 49) + fila/execução de repasses:
+// Liberação (CDC art. 49) estampada na entrega — o relógio que o repasse do
+// grupo e o arrependimento do comprador usam:
 //   • entrega de pedido SÓ perecível → liberacao_prevista imediata;
 //   • pedido com item não perecível → entrega + 7 dias;
-//   • reverter a entrega zera o relógio;
-//   • fila derivada: só compras pagas+entregues+liberadas; reembolso sai;
-//   • pagar() manual grava o ledger e é idempotente por favorecido.
-// Efí mockada; EFI_FAKE dirige o envio simulado.
+//   • a entrega não se desfaz; conferido ainda reverte.
+// (A fila de repasses da PLATAFORMA saiu em 2026-10-12: o dinheiro da venda
+// vai direto ao vendedor/grupo, não há o que a plataforma repassar.)
 
 let vendedor: any;
 let comprador: any;
@@ -61,7 +59,7 @@ async function novoProduto(enviavel: boolean) {
     return (created as any).variantes[0].id as string;
 }
 
-/** compra → paga (webhook simulado) → separada → conferida → entregue. */
+/** compra → paga (baixa) → separada → conferida → entregue. */
 async function pedidoEntregue(tipoId: string): Promise<string> {
     const compra: any = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
     await (CompraService as any).markPaidByTxid(compra.pix.txid, 'E2E-TEST', {});
@@ -86,14 +84,6 @@ beforeEach(async () => {
     await limpar([vendedor.id, comprador.id]);
     await criarEndereco(vendedor.id, '30110-002');
     enderecoComprador = await criarEndereco(comprador.id, '30110-001');
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
-        txid: 'tx' + randomUUID().replace(/-/g, ''),
-        locId: null,
-        pixCopiaCola: '00020126BRPIX' + a.valorCentavos,
-        qrcodeImagem: null,
-        expiracaoSegundos: 3600,
-    })) as any);
-    jest.spyOn(EfiPixService, 'isCharguePaid').mockResolvedValue(true as any);
 });
 
 describe('liberacao_prevista (CDC art. 49)', () => {
@@ -122,73 +112,5 @@ describe('liberacao_prevista (CDC art. 49)', () => {
         const c = await prisma.compra.findUnique({ where: { id: compraId }, select: { liberacao_prevista: true, status: true } });
         expect(c!.status).toBe('entregue');
         expect(c!.liberacao_prevista).not.toBeNull();
-    });
-});
-
-describe('RepasseService — fila e execução', () => {
-    it('perecível entregue aparece em liberados; não perecível fica aguardando', async () => {
-        const perecivelId = await pedidoEntregue(await novoProduto(false));
-        const enviavelId = await pedidoEntregue(await novoProduto(true));
-        const fila = await RepasseService.fila();
-        expect(fila.liberados.some((r) => r.compra_id === perecivelId && r.favorecido_tipo === 'produtor')).toBe(true);
-        expect(fila.aguardando.some((r) => r.compra_id === enviavelId)).toBe(true);
-        expect(fila.liberados.some((r) => r.compra_id === enviavelId)).toBe(false);
-    });
-
-    it('pagar() manual grava o ledger, tira da fila e recusa duplicata', async () => {
-        const compraId = await pedidoEntregue(await novoProduto(false));
-        const res = await RepasseService.pagar(vendedor.id, {
-            compra_id: compraId, favorecido_tipo: 'produtor', automatico: false,
-        });
-        expect(res.ok).toBe(true);
-        expect(res.metodo).toBe('pix_manual');
-        expect(res.valor).toBeCloseTo(40 * (1 - 0.0), 0); // comissão 0 no env de teste
-
-        const fila = await RepasseService.fila();
-        expect(fila.liberados.some((r) => r.compra_id === compraId)).toBe(false);
-        expect(fila.historico.some((h) => h.compra_id === compraId)).toBe(true);
-
-        await expect(RepasseService.pagar(vendedor.id, {
-            compra_id: compraId, favorecido_tipo: 'produtor', automatico: false,
-        })).rejects.toThrow(/já registrado/i);
-    });
-
-    it('pagar() automatico no modo EFI_FAKE registra metodo simulado com e2e', async () => {
-        const prev = process.env.EFI_FAKE;
-        process.env.EFI_FAKE = 'true';
-        try {
-            const compraId = await pedidoEntregue(await novoProduto(false));
-            const res = await RepasseService.pagar(vendedor.id, {
-                compra_id: compraId, favorecido_tipo: 'produtor', automatico: true,
-            });
-            expect(res.metodo).toBe('simulado');
-            expect(res.e2e_id).toMatch(/^E2E-FAKE-ENVIO-/);
-        } finally {
-            process.env.EFI_FAKE = prev;
-        }
-    });
-
-    it('recusa pagar antes da janela vencer e some da fila após reembolso', async () => {
-        // Não perecível: janela de 7 dias em curso.
-        const compraId = await pedidoEntregue(await novoProduto(true));
-        await expect(RepasseService.pagar(vendedor.id, {
-            compra_id: compraId, favorecido_tipo: 'produtor', automatico: false,
-        })).rejects.toThrow(/não liberado/i);
-
-        // Reembolso dentro da janela: a entrega não se desfaz — o caminho é o
-        // arrependimento (CDC art. 49): comprador solicita, vendedor aceita
-        // com o comprovante, e a compra sai da fila derivada por status.
-        await CompraService.solicitarDevolucao(compraId, comprador.id, null);
-        await prisma.pagamentoPix.update({
-            where: { compra_id: compraId }, data: { end_to_end_id: 'E2E-TEST' },
-        });
-        const img = await prisma.imagem.create({
-            data: { imagem_url: 'data:image/png;base64,iVBORw0KGgo=', mime_type: 'image/png', uploaded_by: vendedor.id },
-            select: { id: true },
-        });
-        await CompraService.aceitarDevolucao(compraId, vendedor.id, img.id);
-        const fila = await RepasseService.fila();
-        expect(fila.aguardando.some((r) => r.compra_id === compraId)).toBe(false);
-        expect(fila.liberados.some((r) => r.compra_id === compraId)).toBe(false);
     });
 });

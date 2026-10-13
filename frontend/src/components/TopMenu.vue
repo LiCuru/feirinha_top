@@ -84,13 +84,6 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <!--
-              Perfil-da-espécie no longer lives as a top-level tab — it's
-              now a sub-tab inside MinhasPlantas (see MinhasPlantas.vue's
-              Teleport into #topmenu-actions-slot). Deep-links to
-              `/perfil-especie/:especieId?` still work; they just open
-              MinhasPlantas with the perfil-especie sub-tab selected.
-            -->
             <n-tab-pane name="mercado">
               <template #tab>
                 <!-- Numa vitrine (/u/:slug, /g/:slug) ou na página do anúncio
@@ -374,11 +367,11 @@ const activeTab = computed(() => {
   if (route.name === 'financeiro') return 'financeiro'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
-  // `gastos` (Finanças), `repasses`, `perfil-especie` and `zarc` are sub-tabs
-  // inside MinhasPlantas, so the top-level tab that highlights for `/plantas`,
-  // `/gastos`, `/repasses`, `/perfil-especie/*` and `/zarc` is the same: "plantas".
+  // `gastos` (Finanças), `repasses` and `zarc` are sub-tabs inside
+  // MinhasPlantas, so the top-level tab that highlights for `/plantas`,
+  // `/gastos`, `/repasses` and `/zarc` is the same: "plantas".
   if (route.name === 'plantas' || route.name === 'atualizar-planta'
-      || route.name === 'perfil-especie' || route.name === 'gastos'
+      || route.name === 'gastos'
       || route.name === 'repasses' || route.name === 'zarc') return 'plantas'
   // Your own profile lives under the Perfil cluster (reached via the "Meu
   // perfil" bottom-menu option), so the Perfil tab highlights there. Other
@@ -499,7 +492,7 @@ function onSwipeStart(e: TouchEvent) {
 // *backward* swipes (right swipe, new view enters from the left edge). The
 // app's hosts + sub-tabs lay out as one flat strip:
 //
-//   [Perfil | Grupos] [Plantas | Finanças | Repasses? | Dicas | ZARC] [Mercado]
+//   [Perfil | Grupos] [Plantas | Finanças | Repasses? | ZARC] [Mercado]
 //   (Repasses appears only in group lens or when a produtor has repasses.)
 //
 // and the user expects each swipe to step ±1 position along that strip,
@@ -693,11 +686,6 @@ $desktop: 900px
   background-color: currentColor
   -webkit-mask: url('/clipboard.svg') no-repeat center / contain
   mask: url('/clipboard.svg') no-repeat center / contain
-
-// `.planta-especie-icon` lived here for the "Perfil da espécie" top-tab
-// that was removed when perfil-especie became a sub-tab inside
-// MinhasPlantas. The matching rule was moved to MinhasPlantas.vue's
-// scoped block where it now drives the sub-tab icon.
 
 // Plain plant icon for the "Minhas plantas" tab — same mask technique so the
 // stroke colour follows the active/inactive tab state.

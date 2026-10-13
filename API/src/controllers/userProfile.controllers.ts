@@ -79,7 +79,7 @@ export const updateEntrega = async (req: Request, res: Response): Promise<void> 
     }
 };
 
-/** Dados de recebimento do vendedor: CPF + chave Pix + conta Efí (split nativo). */
+/** Dados de recebimento do vendedor: CPF + chave Pix. */
 export const updateRecebimento = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }

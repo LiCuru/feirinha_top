@@ -133,7 +133,13 @@ O frete soma no total do Pix mas fica **fora da base de comissão**
 - `local` → é o **repasse** de quem entrega (aparece em Entregas →
   Histórico como "a receber" por entregador).
 - `correios` → é o **dinheiro da postagem**: quem posta paga o balcão com
-  ele. Não é repasse de ninguém — o histórico soma separado ("em Correios").
+  ele. Na venda pessoal não é repasse de ninguém — o histórico soma separado
+  ("pagos nos Correios"). Na venda de **grupo** (2026-10-12) a baixa pergunta
+  **quem pagou a postagem**: "do meu bolso" (`frete_custo_pago_por =
+  'membro'`) vira pendência de **reembolso** em Repasses do grupo — papel
+  `entrega`, valor = `frete_custo_real`, favorecido = quem deu a baixa —;
+  "dinheiro do grupo" (`'grupo'`) não gera nada. O histórico mostra a
+  resposta numa tag e filtra por ela.
 - `retirada` → sem frete.
 
 **Invariante central do domínio** (aparece três vezes nesta arquitetura):
@@ -170,7 +176,8 @@ Para `correios`, **"entregar" significa POSTADO**:
    coisas** (validadas ANTES da transição de status): o código de rastreio
    (`AA123456789BR`; A–Z/0–9, ≤30, uppercase — `frete_rastreio`), o **valor
    pago no balcão** (`frete_custo_real`, que alimenta o card de Frete do
-   Gastos) e o **recibo da postagem** anexado ao pedido
+   Gastos), numa venda de grupo **quem pagou** (`frete_custo_pago_por`,
+   bolso do membro × caixa do grupo) e o **recibo da postagem** anexado ao pedido
    (`POST /auth/compras/:id/frete-comprovante/arquivo`, imagem privada,
    também anexável depois pelo Histórico de entregas). Se a nota fiscal for
    obrigatória para aquela venda (Correios sempre exige de quem emite; ver

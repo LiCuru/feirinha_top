@@ -6,7 +6,6 @@ import { ProdutoVendaService } from '../../src/services/marketplace/produtoVenda
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { FiscalService } from '../../src/services/fiscal/fiscalService';
 import { montarChaveNFe } from '../../src/services/fiscal/documentos';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 
@@ -106,9 +105,6 @@ beforeEach(async () => {
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [gestor.id, leitor.id, criador.id, vendedor.id] } } });
     // CNPJ do grupo válido por padrão; testes específicos zeram.
     await prisma.grupo.update({ where: { id: grupoId }, data: { cnpj: CNPJ_GRUPO, razao_social: 'Associação Compradora Ltda' } });
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
-        txid: 'tx' + randomUUID().replace(/-/g, ''), locId: null, pixCopiaCola: '00020126BRPIX' + a.valorCentavos, qrcodeImagem: null, expiracaoSegundos: 3600,
-    })) as any);
 });
 
 describe('checkout em nome do grupo — validações', () => {

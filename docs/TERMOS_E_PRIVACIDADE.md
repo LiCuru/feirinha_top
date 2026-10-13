@@ -60,7 +60,7 @@ republicado:
 | Conta nova com o mesmo CPF não herda o histórico; só a moderação vincula, após identidade aprovada | `ContaAnteriorService` (candidata/vincular), `POST /auth/moderacao/identidades/:id/vincular-conta-anterior`, `GET /auth/perfil/conta-anterior` (D57) |
 | Dados fiscais ficam 6 anos após a exclusão, depois são apagados | `UserService.deleteUser` (retrato final em `cadastro_fiscal_historico`, colunas vivas zeradas para liberar o CPF único) + `ContaExclusaoService.purgarFiscalExpirado` (D57) |
 | PostHog sem autocapture/gravação, só id interno | `frontend/src/posthog.ts` |
-| Efí desligada | variáveis de ambiente ausentes |
+| Sem provedor de pagamento (plataforma não toca no dinheiro da venda) | integração com a Efí removida do código (2026-10-12) |
 | Apagar conta: o que some e o que fica com "Conta removida" | `userService` (apagar conta) |
 | Aceite guarda IP, navegador, hash | `termsService.signDocumentos` |
 | Mudança de versão → reaceite imediato de todo mundo, inclusive de quem publicou (o `data_limite` de 30 dias fica só no histórico) | `termsService.getUserConsentStatus`, `DocSection.vue` recarrega em `/termos` após publicar (D58) |

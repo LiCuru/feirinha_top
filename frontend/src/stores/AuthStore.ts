@@ -88,12 +88,6 @@ export const useAuthStore = defineStore('auth', () => {
   // gerenciar` funcionalidade-acesso pair, same shape the security dashboard
   // uses for `seguranca / gerenciar`.
   const hasModerationAccess = ref(false)
-  // revisor_botanico grant — controls visibility of Confirm/Unconfirm buttons
-  // on crowdsourced botanical contributions (EspecieProfile.vue). Granted via
-  // the `revisor_botanico / gerenciar` funcionalidade-acesso pair to
-  // agronomists, extension agents, EMBRAPA researchers and university
-  // extension professors per CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md Phase 4.
-  const hasRevisorBotanicoAccess = ref(false)
   // `financeiro / gerenciar` — admin financeiro (mensalidades + repasses).
   const hasFinanceiroAccess = ref(false)
   const requiresPasswordChange = ref(false)
@@ -106,7 +100,6 @@ export const useAuthStore = defineStore('auth', () => {
   const pendingHasLegalAccess = ref(false)
   const pendingHasPlantaAdminAccess = ref(false)
   const pendingHasModerationAccess = ref(false)
-  const pendingHasRevisorBotanicoAccess = ref(false)
   const pendingHasFinanceiroAccess = ref(false)
   // Holds the email while 2FA verification is pending
   const pendingTwoFactorEmail = ref<string | null>(null)
@@ -161,7 +154,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.autenticar] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasRevisorBotanicoAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus; exclusaoPendente?: ExclusaoPendente | null } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus; exclusaoPendente?: ExclusaoPendente | null } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -192,7 +185,6 @@ export const useAuthStore = defineStore('auth', () => {
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
           pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
           pendingHasModerationAccess.value = data.hasModerationAccess === true;
-          pendingHasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
           pendingHasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
           requiresPasswordChange.value = true;
           return { success: true, requiresPasswordChange: true };
@@ -206,7 +198,6 @@ export const useAuthStore = defineStore('auth', () => {
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
           pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
           pendingHasModerationAccess.value = data.hasModerationAccess === true;
-          pendingHasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
           pendingHasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
           return { success: true, requiresTwoFactorSetup: true };
         }
@@ -218,7 +209,6 @@ export const useAuthStore = defineStore('auth', () => {
         hasLegalAccess.value = data.hasLegalAccess === true;
         hasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
         hasModerationAccess.value = data.hasModerationAccess === true;
-        hasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
         hasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         exclusaoPendente.value = data.exclusaoPendente ?? null;
@@ -366,7 +356,6 @@ export const useAuthStore = defineStore('auth', () => {
       hasLegalAccess.value = false;
       hasPlantaAdminAccess.value = false;
       hasModerationAccess.value = false;
-      hasRevisorBotanicoAccess.value = false;
       hasFinanceiroAccess.value = false;
       consentStatus.value = null;
       exclusaoPendente.value = null;
@@ -447,7 +436,6 @@ export const useAuthStore = defineStore('auth', () => {
         hasLegalAccess.value = data.hasLegalAccess === true;
         hasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
         hasModerationAccess.value = data.hasModerationAccess === true;
-        hasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
         hasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         exclusaoPendente.value = data.exclusaoPendente ?? null;
@@ -460,7 +448,6 @@ export const useAuthStore = defineStore('auth', () => {
         hasLegalAccess.value = false;
         hasPlantaAdminAccess.value = false;
         hasModerationAccess.value = false;
-        hasRevisorBotanicoAccess.value = false;
         hasFinanceiroAccess.value = false;
         consentStatus.value = null;
       exclusaoPendente.value = null;
@@ -650,7 +637,6 @@ export const useAuthStore = defineStore('auth', () => {
       pendingHasLegalAccess.value = data.hasLegalAccess === true;
       pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
       pendingHasModerationAccess.value = data.hasModerationAccess === true;
-      pendingHasRevisorBotanicoAccess.value = data.hasRevisorBotanicoAccess === true;
           pendingHasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
       return { success: true, deviceAlreadyTrusted: data.deviceAlreadyTrusted === true };
     } catch {
@@ -682,7 +668,6 @@ export const useAuthStore = defineStore('auth', () => {
     hasLegalAccess.value = pendingHasLegalAccess.value;
     hasPlantaAdminAccess.value = pendingHasPlantaAdminAccess.value;
     hasModerationAccess.value = pendingHasModerationAccess.value;
-    hasRevisorBotanicoAccess.value = pendingHasRevisorBotanicoAccess.value;
     hasFinanceiroAccess.value = pendingHasFinanceiroAccess.value;
     // Cookie-only (prod): não persiste o token (sessão no cookie httpOnly).
     if (!AUTENTICA_POR_COOKIE) localStorage.setItem('sessionToken', pendingSessionToken.value);
@@ -694,7 +679,6 @@ export const useAuthStore = defineStore('auth', () => {
     pendingHasLegalAccess.value = false;
     pendingHasPlantaAdminAccess.value = false;
     pendingHasModerationAccess.value = false;
-    pendingHasRevisorBotanicoAccess.value = false;
     requiresPasswordChange.value = false;
     if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
   };
@@ -746,7 +730,6 @@ export const useAuthStore = defineStore('auth', () => {
     hasLegalAccess: readonly(hasLegalAccess),
     hasPlantaAdminAccess: readonly(hasPlantaAdminAccess),
     hasModerationAccess: readonly(hasModerationAccess),
-    hasRevisorBotanicoAccess: readonly(hasRevisorBotanicoAccess),
     hasFinanceiroAccess: readonly(hasFinanceiroAccess),
     requiresPasswordChange: readonly(requiresPasswordChange),
     

@@ -18,7 +18,7 @@ import { onMounted, onBeforeUnmount } from 'vue'
  * "do nothing" outcome it'd reach on its own anyway.
  */
 export interface UseSubTabSwipeOptions {
-    /** Ordered list of sub-view ids (e.g. ['plantas', 'perfil-especie']). */
+    /** Ordered list of sub-view ids (e.g. ['plantas', 'gastos', 'zarc']). */
     subViews: () => readonly string[]
     /** Current sub-view id; read on each gesture so reactivity follows route changes. */
     current: () => string

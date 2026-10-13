@@ -5,7 +5,6 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { ReembolsoEncerramentoService } from '../../src/services/marketplace/reembolsoEncerramentoService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // Encerramento por silêncio do comprador. O service é o RELÓGIO em volta de
@@ -75,7 +74,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-    delete process.env.PAGAMENTO_MANUAL;
     delete process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS;
     await limpar([vendedor.id, comprador.id]);
     await prisma.usuario.deleteMany({ where: { id: { in: [vendedor.id, comprador.id] } } });
@@ -125,13 +123,10 @@ describe('ReembolsoEncerramentoService — relógio', () => {
 
 describe('ReembolsoEncerramentoService.run — ponta a ponta no banco', () => {
     beforeEach(async () => {
-        process.env.PAGAMENTO_MANUAL = 'true';
         process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS = '7';
-        jest.spyOn(EfiPixService, 'createCharge').mockImplementation(() => { throw new Error('modo manual não chama a Efí'); });
         await prisma.compra.deleteMany({ where: { usuario_vendedor_id: vendedor.id } });
     });
     afterEach(() => {
-        delete process.env.PAGAMENTO_MANUAL;
         delete process.env.MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS;
     });
 

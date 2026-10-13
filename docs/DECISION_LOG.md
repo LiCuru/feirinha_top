@@ -937,3 +937,79 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   gastos por atividade como antes (um grupo por registro), só que todos com
   o rótulo "Produção".
 
+## Pagamento: sem PSP, a plataforma não intermedeia dinheiro (acrescentado 2026-10-12)
+
+- **D61 — A integração com a Efí saiu do código; o Pix manual é o único
+  modo; a plataforma não é intermediadora financeira (2026-10-12).**
+  A operadora: "retire toda a parte do Efí, já que vai ser tudo feito pelo
+  Pix e a plataforma não vai ser intermediadora financeira. Use a confirmação
+  de que o Pix chegou apenas para receber os pagamentos dos assinantes deste
+  SaaS, e não para intermediar dinheiro dos produtores. Todo o dinheiro vai
+  direto para eles via Pix." O D40 já dizia que o manual era permanente; a
+  Efí sobrevivia "atrás de env" como opção. Opção que ninguém ligaria (ver
+  `RESPONSABILIDADE_LEGAL_PLATAFORMA.md` §6: ligar o split `ledger` faria a
+  plataforma virar facilitadora de pagamento perante o Bacen e marketplace
+  que intermedeia perante o CDC) é código morto com custo jurídico latente.
+  Saíram: `efiPixService` (cobrança dinâmica, split nativo, envio de Pix,
+  reembolso pelo PSP, webhook `/webhooks/efi/pix`), o sandbox `EFI_FAKE` com
+  o botão "Simular pagamento", a fila de **repasses da plataforma** no
+  `/financeiro` (`repasseService`, rotas `/auth/financeiro/repasses*`) — não
+  há o que a plataforma repassar quando ela nunca recebeu —, as colunas
+  `usuario.efi_conta`, `grupo.efi_conta` e `pagamento_pix.split_config_id`
+  (`migracao_2026-10-12_remocao_efi.sql`), as 11 variáveis `EFI_*` e a
+  própria `PAGAMENTO_MANUAL` (não há mais o que ligar). Ficam: o BR Code
+  estático para a chave do vendedor/grupo, o comprovante do comprador, a
+  baixa do vendedor, a divisão informativa em `splits` (sempre `manual`), a
+  janela do CDC (`liberacao_prevista`) como relógio do repasse interno do
+  grupo e do arrependimento, e a tabela `repasse` (ledger do repasse
+  grupo→pessoa). A **única** confirmação de Pix recebido pela plataforma é a
+  da mensalidade de quem vende (`assinaturaService`: chave da plataforma,
+  comprovante, operador confirma). Custo assumido: nenhum caminho automático
+  de confirmação de pagamento de compra — é a baixa humana, por desenho.
+
+## Postagem nos Correios: quem pagou, e o reembolso pelo grupo (acrescentado 2026-10-12)
+
+- **D62 — Numa venda de grupo pelos Correios, a baixa pergunta quem pagou a
+  postagem; do bolso do membro vira reembolso na tela Repasses (2026-10-12).**
+  Antes, o frete dos Correios entrava na chave do grupo e quem postava pagava
+  o balcão com dinheiro próprio sem o sistema registrar que o grupo lhe devia
+  — o repasse de entrega recusava Correios de propósito ("só Delivery").
+  Agora a baixa da postagem (fila de Entregas e workflow de Vendas feitas)
+  pergunta **"Quem pagou a postagem?"** — *do meu bolso* ou *dinheiro do
+  grupo* — e grava `compra.frete_custo_pago_por` ('membro' | 'grupo'), só em
+  venda de grupo (a pessoal ignora: o frete já entrou na conta de quem
+  postou). 'membro' entra na fila de Repasses do grupo como pendência de
+  **reembolso**: papel `entrega`, valor = `frete_custo_real` (o que saiu do
+  bolso, não o frete cobrado do comprador — a diferença fica com o grupo),
+  favorecido = quem deu a baixa, mesma regra de um repasse de entrega por
+  pedido; 'grupo' não gera nada. O Histórico de entregas mostra a resposta
+  numa tag no card ("do bolso de Fulano" / "dinheiro do grupo"), soma o
+  reembolso em "a repassar" e ganha chips para filtrar por quem pagou. Custo
+  assumido: mais uma pergunta obrigatória na baixa dos Correios do grupo.
+
+## Dicas de cultivo removidas (acrescentado 2026-10-12)
+
+- **D63 — "Dicas de cultivo", revisor botânico, discussão por espécie e o
+  perfil da espécie saem do sistema (2026-10-12).** A operadora: "desconfio
+  fortemente que não vai ser usada" — e os dados concordam: zero dicas e zero
+  discussões no banco em meses de uso, nenhum revisor jamais concedido. Era o
+  resto do desenho de base botânica colaborativa abandonado em julho de 2026,
+  com atrito alto para quem produz (declarar tipo de conhecimento, citar
+  fonte), dependência de um papel a recrutar (agrônomos como revisores) e
+  partida fria inevitável num piloto de dezenas de pessoas. Saem: a tela
+  `EspecieProfile` e a sub-aba de Plantas, a rota `/perfil-especie`, as
+  rotas `/auth/especies/:id/profile*` e `/auth/especies/:id/discussao*`, os
+  services `especieProfileService` e `discussaoBotanicaService`, as tabelas
+  `especie_dicas_cultivo` e `botanical_discussao`, a funcionalidade de
+  plataforma `revisor_botanico` (matriz de grants, flag no login/`/auth/me`,
+  script de concessão), a política de conhecimento tradicional
+  (`API/docs/politica_conhecimento_tradicional.md`) e o link "ver perfil da
+  espécie" no card da planta (`migracao_2026-10-12_remocao_dicas_cultivo.sql`).
+  Fica o catálogo de espécies: busca, variedades, nomes populares e a
+  unificação de duplicatas (`planta_admin`). A posição sobre conhecimento
+  tradicional (Lei 13.123/2015) que a política registrava continua valendo
+  como princípio: a plataforma não coleta nem publica conhecimento
+  tradicional associado, porque não tem como verificar consentimento prévio
+  informado. Custo assumido: nenhum lugar para quem quer explicar como
+  cultivar — o grupo do WhatsApp e o YouTube já fazem isso melhor.
+

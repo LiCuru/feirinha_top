@@ -6,7 +6,6 @@ import { VendedorAutorizacaoService } from '../../src/services/marketplace/vende
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 import { isValidCpf } from '../../src/services/marketplace/marketplaceUtils';
 
 // ── About this suite ─────────────────────────────────────────────────────────
@@ -16,7 +15,7 @@ import { isValidCpf } from '../../src/services/marketplace/marketplaceUtils';
 //   Tier 1 — Pix key required at checkout (env MARKETPLACE_EXIGIR_PIX_VENDEDOR);
 //   grupo split — GrupoService.setComissao feeding CompraService.computeSplit
 //            (platform % + grupo % + produtor residual, frozen in pagamento_pix).
-// Runs against the real test database; Efí is mocked. The global test env
+// Runs against the real test database. The global test env
 // turns both gates OFF (tests/test-environment.ts); the gate tests flip them
 // ON locally and restore in finally.
 
@@ -60,7 +59,8 @@ async function habilitarRetiradaDoGrupo(grupoId: string, userId: string) {
     await prisma.grupoEndereco.create({
         data: { grupo_id: grupoId, endereco_id: e.id, principal: true, created_by: userId },
     });
-    await prisma.grupo.update({ where: { id: grupoId }, data: { retirada_local: true } });
+    // Venda do grupo: o Pix vai para a chave do grupo.
+    await prisma.grupo.update({ where: { id: grupoId }, data: { retirada_local: true, pix_key: 'grupo-vaut@pix.test', pix_key_type: 'email' } });
 }
 
 async function limpar(ids: string[]): Promise<void> {
@@ -96,14 +96,6 @@ beforeEach(async () => {
     await criarEndereco(vendedor.id, '30110-002');
     enderecoComprador = await criarEndereco(comprador.id, '30110-001');
     await prisma.usuario.update({ where: { id: vendedor.id }, data: { retirada_local: true } });
-    // restoreMocks: true → re-spy every test.
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
-        txid: 'tx' + randomUUID().replace(/-/g, ''),
-        locId: null,
-        pixCopiaCola: '00020126BRPIX' + a.valorCentavos,
-        qrcodeImagem: null,
-        expiracaoSegundos: 3600,
-    })) as any);
 });
 
 describe('isValidCpf', () => {
@@ -315,8 +307,8 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
             // seller_amount keeps its historical meaning: everything that is
             // not the platform's (produtor + grupo).
             expect(Number(pag!.seller_amount)).toBeCloseTo(90, 2);
-            // No Efí contas configured → ledger split.
-            expect(pag!.split_mode).toBe('ledger');
+            // Pix manual direto para a chave do grupo — a divisão é informativa.
+            expect(pag!.split_mode).toBe('manual');
             // The compra carries the grupo lens for the sales partition.
             expect((compra as any).id).toBeTruthy();
             const compraRow = await prisma.compra.findUnique({
@@ -331,6 +323,7 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
     it('personal listings split only produtor × plataforma (no grupo cut)', async () => {
         const prevPct = process.env.MARKETPLACE_COMMISSION_PCT;
         process.env.MARKETPLACE_COMMISSION_PCT = '5';
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: CPF_VALIDO, pix_key_type: 'cpf' } });
         try {
             const { tipoId } = await novoProdutoDoGrupo(null);
             await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
@@ -344,6 +337,7 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
             expect(splits.produtor.amount).toBeCloseTo(95, 2);
         } finally {
             process.env.MARKETPLACE_COMMISSION_PCT = prevPct;
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: null, pix_key_type: null } });
         }
     });
 

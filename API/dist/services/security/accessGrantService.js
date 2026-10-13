@@ -17,7 +17,6 @@ exports.PLATAFORMA_GRANT_MATRIX = {
     moderacao: ['gerenciar'],
     compliance: ['gerenciar'],
     planta_admin: ['gerenciar'],
-    revisor_botanico: ['gerenciar'],
 };
 exports.PLATAFORMA_FUNCIONALIDADES = Object.keys(exports.PLATAFORMA_GRANT_MATRIX);
 /** Funcionalidades de GRUPO — nunca como grant de plataforma (lista espelho da GRUPO_GRANT_MATRIX). */

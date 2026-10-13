@@ -138,7 +138,6 @@ export class UserProfileService {
                 cpf: true,
                 pix_key: true,
                 pix_key_type: true,
-                efi_conta: true,
                 // A edição do perfil é onde o toggle público/privado vive agora.
                 perfil_publico: true,
                 entrega_local_valor: true,
@@ -207,12 +206,11 @@ export class UserProfileService {
     /**
      * Dados de recebimento do vendedor: CPF (Tier 0 — exigido pela fila de
      * aprovação), chave Pix (Tier 1 — sem ela os compradores não fecham
-     * pedido) e conta Efí (opcional — habilita o split nativo no PSP).
-     * Campos ausentes ficam intocados; string vazia/null limpa.
+     * pedido). Campos ausentes ficam intocados; string vazia/null limpa.
      */
     static async updateRecebimento(
         usuarioId: string,
-        input: { cpf?: string | null; pix_key?: string | null; pix_key_type?: string | null; efi_conta?: string | null },
+        input: { cpf?: string | null; pix_key?: string | null; pix_key_type?: string | null },
     ) {
         const data: Record<string, string | null> = {};
         if (input.cpf !== undefined) {
@@ -248,11 +246,6 @@ export class UserProfileService {
             }
             data.pix_key_type = lowered || null;
         }
-        if (input.efi_conta !== undefined) {
-            const digits = (input.efi_conta ?? '').replace(/\D/g, '');
-            if (digits.length > 20) throw new ValidationError('Conta Efí inválida (máximo 20 dígitos)');
-            data.efi_conta = digits || null;
-        }
         if (Object.keys(data).length === 0) {
             throw new ValidationError('Ao menos um campo deve ser informado');
         }
@@ -260,7 +253,7 @@ export class UserProfileService {
             return await prisma.usuario.update({
                 where: { id: usuarioId },
                 data,
-                select: { cpf: true, pix_key: true, pix_key_type: true, efi_conta: true },
+                select: { cpf: true, pix_key: true, pix_key_type: true },
             });
         } catch (e) {
             // Corrida entre a checagem acima e o UPDATE: o índice único fala.

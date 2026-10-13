@@ -4,7 +4,6 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../../src/services/marketplace/compraService';
-import { EfiPixService } from '../../src/services/marketplace/efiPixService';
 import { GrupoRepasseService } from '../../src/services/marketplace/grupoRepasseService';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
@@ -90,7 +89,8 @@ beforeAll(async () => {
     // o método de entrega mínimo para o checkout aceitar a compra.
     const e = await prisma.endereco.create({ data: { cep: '80010-003', logradouro: 'Rua do Estoque, 1', ...MUNICIPIO, created_by: criador.id }, select: { id: true } });
     await prisma.grupoEndereco.create({ data: { grupo_id: grupoId, endereco_id: e.id, principal: true, created_by: criador.id } });
-    await prisma.grupo.update({ where: { id: grupoId }, data: { retirada_local: true } });
+    // Venda do grupo: o Pix vai para a chave do grupo.
+    await prisma.grupo.update({ where: { id: grupoId }, data: { retirada_local: true, pix_key: 'grupo-estoque@pix.test', pix_key_type: 'email' } });
 
     await grant(gerente.id, 'produtos', 'gerenciar');
     await grant(leitor.id, 'produtos', 'visualizar');
@@ -115,10 +115,6 @@ afterAll(async () => {
 
 beforeEach(async () => {
     await prisma.compra.deleteMany({ where: { usuario_comprador_id: { in: [comprador.id, comprador2.id] } } });
-    // EFI mocked (restoreMocks:true → re-spy a cada teste).
-    jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
-        txid: 'tx' + randomUUID().replace(/-/g, ''), locId: null, pixCopiaCola: '00020126BRPIX' + a.valorCentavos, qrcodeImagem: null, expiracaoSegundos: 3600,
-    })) as any);
 });
 
 describe('estoque de anúncio do grupo — quem mexe', () => {
@@ -220,7 +216,6 @@ describe('estoque de anúncio do grupo — quando vende', () => {
     });
 
     it('5. gestora cancela → volta à prateleira; Pix confirmado → vendido; reembolso → devolvido (não volta à prateleira)', async () => {
-        jest.spyOn(EfiPixService, 'refund').mockResolvedValue({ id: 'rf' + randomUUID().replace(/-/g, ''), status: 'DEVOLVIDO' } as any);
         const { id, tipoId } = await anuncioDoGrupo(5);
 
         // Cancelamento pela gestora (grant produtos/gerenciar, não é a autora).
@@ -324,9 +319,6 @@ describe('estoque de anúncio do grupo — quando vende', () => {
 
         // Pagou o atraso: tudo volta.
         jest.restoreAllMocks();
-        jest.spyOn(EfiPixService, 'createCharge').mockImplementation((async (a: any) => ({
-            txid: 'tx' + randomUUID().replace(/-/g, ''), locId: null, pixCopiaCola: '00020126BRPIX' + a.valorCentavos, qrcodeImagem: null, expiracaoSegundos: 3600,
-        })) as any);
         await ProdutoVendaService.aprovar(criador.id, grupoId, id);
         expect((await ProdutoVendaService.search({})).items.some((p: any) => p.id === id)).toBe(true);
         expect((await GrupoService.getPublicBySlug(slug)).vendas_suspensas).toBe(false);

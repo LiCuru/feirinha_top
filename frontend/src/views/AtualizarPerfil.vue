@@ -124,14 +124,14 @@
         <div class='container'>
             <n-card class="perfil-card" size="small">
                 <n-space vertical size="medium">
-                    <div class="grupo-campo-titulo sem-topo">Entrega na cidade</div>
+                    <div class="grupo-campo-titulo sem-topo">Delivery</div>
                     <!-- Tudo nesta seção grava NA HORA (2026-10-10): caixa marcada
                          ou desmarcada, taxa alterada, cidade escolhida — sem botão.
                          Ver gravarEntrega. -->
                     <n-checkbox v-model:checked="entregaForm.local_ativa" data-test="entrega-local-ativa" @update:checked="onLocalAtiva">
-                        Faço entrega na cidade
+                        Faço Delivery
                     </n-checkbox>
-                    <n-form-item v-if="entregaForm.local_ativa" label="Taxa de entrega na cidade" :show-feedback="false">
+                    <n-form-item v-if="entregaForm.local_ativa" label="Taxa do Delivery" :show-feedback="false">
                         <n-input-number
                             v-model:value="entregaForm.local_valor"
                             :min="0"
@@ -155,7 +155,7 @@
                     </n-form-item>
                     <p v-if="entregaForm.local_ativa" class="campo-explicacao">
                         Além do seu próprio município (do seu endereço). O comprador só vê
-                        a entrega na cidade se estiver numa delas. As cidades são salvas
+                        o Delivery se estiver numa delas. As cidades são salvas
                         na hora, ao marcar ou tirar uma.
                     </p>
 
@@ -1351,7 +1351,7 @@ function onLocalAtiva(v: boolean) {
   void gravarEntrega(
     { entrega_local_valor: v ? (entregaForm.value.local_valor ?? 0) : null },
     () => { entregaForm.value.local_ativa = !v },
-    v ? 'Entrega na cidade ligada' : 'Entrega na cidade desligada',
+    v ? 'Delivery ligado' : 'Delivery desligado',
   )
 }
 // A taxa é digitada: espera a pessoa parar de digitar (700 ms) antes de gravar.

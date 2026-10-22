@@ -139,6 +139,16 @@ export function metodosDeSegundoFator(f: { mobileEnabled: boolean; mobileRequire
     return metodos;
 }
 
+/** Os métodos de 2º fator que a conta aceita hoje (ver metodosDeSegundoFator). */
+export async function getMetodosDeSegundoFator(usuarioId: string): Promise<('mobile' | 'email')[]> {
+    const [mobileEnabled, mobileRequired, emailEnabled] = await Promise.all([
+        getMobileEnabled(usuarioId),
+        getMobileRequired(usuarioId),
+        getEmailTwoFactorEnabled(usuarioId),
+    ]);
+    return metodosDeSegundoFator({ mobileEnabled, mobileRequired, emailEnabled });
+}
+
 // ── Email OTP ─────────────────────────────────────────────────────────────────
 
 export async function getEmailTwoFactorEnabled(usuarioId: string): Promise<boolean> {

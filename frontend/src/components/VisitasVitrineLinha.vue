@@ -5,10 +5,12 @@
     cara dele (azul quaternário, sem fundo). Serve a UMA decisão: onde mandar
     o link. Tocar abre o detalhe: gráfico das visitas no tempo (uma linha por
     origem, mesma montagem ECharts do Risco ZARC), o filtro de período de
-    Minhas finanças (7 / 30 dias / Tudo + início → fim), uma tabela por dia e
-    outra por origem na janela escolhida. Sem comparação com outras vitrines,
-    sem meta (POSICIONAMENTO §3). Some para quem não pode ver (o servidor
-    responde 403) e enquanto não há resposta.
+    Minhas finanças (Hoje / 7 / 30 dias / Tudo + início → fim), uma tabela por
+    dia e outra por origem na janela escolhida. Janela de um dia só (Hoje, ou
+    Início = Fim) vira hora a hora: o gráfico e a tabela mostram as visitas
+    conforme as horas passam. Sem comparação com outras vitrines, sem meta
+    (POSICIONAMENTO §3). Some para quem não pode ver (o servidor responde 403)
+    e enquanto não há resposta.
   -->
   <n-button
     v-if="resumo"
@@ -38,6 +40,7 @@
          no meio de uma seleção. -->
     <div class="gastos-filtro">
       <div class="filtro-presets">
+        <n-button size="small" :type="preset === '1' ? 'primary' : 'default'" @click="applyPreset(1)">Hoje</n-button>
         <n-button size="small" :type="preset === '7' ? 'primary' : 'default'" @click="applyPreset(7)">7 dias</n-button>
         <n-button size="small" :type="preset === '30' ? 'primary' : 'default'" @click="applyPreset(30)">30 dias</n-button>
         <n-button size="small" :type="preset === 'all' ? 'primary' : 'default'" @click="applyPreset('all')">Tudo</n-button>
@@ -79,8 +82,11 @@
       <n-empty v-if="serie.total === 0" description="Nenhuma visita neste período" size="small" />
       <template v-else>
         <!-- Gráfico: uma linha por origem, cor fixa por origem (a mesma em
-             todo gráfico e nas duas tabelas), legenda em cima. -->
-        <v-chart class="grafico" :option="chartOption" autoresize />
+             todo gráfico e nas duas tabelas), legenda em cima. notMerge:
+             sem ele o ECharts FUNDE a opção nova na antiga e as linhas de
+             origens que saíram da janela ficam no gráfico até fechar o modal
+             — era o "gráfico não atualiza" ao trocar o período. -->
+        <v-chart class="grafico" :option="chartOption" :update-options="{ notMerge: true }" autoresize />
 
         <!-- Tabela por origem na janela: quantas visitas cada canal trouxe. -->
         <h3 class="serie-titulo">Por origem</h3>
@@ -102,13 +108,14 @@
           </tbody>
         </n-table>
 
-        <!-- Tabela por dia (mais recente primeiro): total e cada origem. -->
-        <h3 class="serie-titulo">Por dia</h3>
+        <!-- Tabela por dia — ou por hora, na janela de um dia — (mais
+             recente primeiro): total e cada origem. -->
+        <h3 class="serie-titulo">{{ porHora ? 'Por hora' : 'Por dia' }}</h3>
         <div class="serie-tabela-rolagem">
           <n-table size="small" :single-line="false" class="serie-tabela">
             <thead>
               <tr>
-                <th>Dia</th>
+                <th>{{ porHora ? 'Hora' : 'Dia' }}</th>
                 <th class="num">Total</th>
                 <th v-for="o in origensPresentes" :key="o" class="num">
                   <span class="origem-cor" :style="{ background: corDe(o) }" />{{ rotulo(o) }}
@@ -116,16 +123,20 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="d in diasComVisita" :key="d.dia">
-                <td>{{ fmtDia(d.dia) }}</td>
+              <tr v-for="d in pontosComVisita" :key="d.chave">
+                <td>{{ d.rotulo }}</td>
                 <td class="num"><strong>{{ d.total }}</strong></td>
                 <td v-for="o in origensPresentes" :key="o" class="num" :class="{ zero: !d.origens[o] }">{{ d.origens[o] ?? 0 }}</td>
               </tr>
             </tbody>
           </n-table>
         </div>
-        <p v-if="diasSemVisita > 0" class="serie-nota">
-          {{ diasSemVisita }} {{ diasSemVisita === 1 ? 'dia sem visita não aparece' : 'dias sem visita não aparecem' }} na tabela (aparecem no gráfico, em zero).
+        <p v-if="pontosSemVisita > 0" class="serie-nota">
+          {{ pontosSemVisita }}
+          {{ porHora
+            ? (pontosSemVisita === 1 ? 'hora sem visita não aparece' : 'horas sem visita não aparecem')
+            : (pontosSemVisita === 1 ? 'dia sem visita não aparece' : 'dias sem visita não aparecem') }}
+          na tabela (aparecem no gráfico, em zero).
         </p>
       </template>
     </template>
@@ -184,12 +195,17 @@ const rotulo = (o: string) => POR_ORIGEM.get(o)?.rotulo ?? o
 const corDe = (o: string) => POR_ORIGEM.get(o)?.cor ?? '#9a9a92'
 
 // ── Detalhe (modal) ────────────────────────────────────────────────────────
+interface Ponto { total: number; origens: Record<string, number> }
 interface Serie {
   desde: string
   ate: string
+  // 'hora' quando a janela é de um dia só: aí vem `por_hora`, da 0h até a
+  // hora de agora (ou 23h num dia passado), e o gráfico desenha ela.
+  granularidade: 'dia' | 'hora'
   total: number
   por_origem: { origem: string; total: number }[]
-  por_dia: { dia: string; total: number; origens: Record<string, number> }[]
+  por_dia: ({ dia: string } & Ponto)[]
+  por_hora?: ({ hora: string } & Ponto)[]
 }
 const aberto = ref(false)
 // Botão voltar do celular (Android / gesto) fecha o modal em vez de sair da
@@ -205,14 +221,15 @@ function abrir() {
 
 // Filtro de período: mesma lógica de Minhas finanças (GastosResumo) —
 // presets rápidos + dois seletores simples (Início / Fim). Padrão: 30 dias.
-type Preset = '7' | '30' | 'all' | 'custom'
+// "Hoje" (1 dia) é a janela hora a hora.
+type Preset = '1' | '7' | '30' | 'all' | 'custom'
 const preset = ref<Preset>('30')
 const _fim30 = new Date(); _fim30.setHours(0, 0, 0, 0)
 const _ini30 = new Date(); _ini30.setHours(0, 0, 0, 0); _ini30.setDate(_ini30.getDate() - 29)
 const fromDate = ref<number | null>(_ini30.getTime())
 const toDate = ref<number | null>(_fim30.getTime())
 
-function applyPreset(p: 7 | 30 | 'all') {
+function applyPreset(p: 1 | 7 | 30 | 'all') {
   if (p === 'all') {
     preset.value = 'all'
     fromDate.value = null
@@ -234,9 +251,14 @@ function onDateChange() {
 
 // `desde`/`ate` vão como instantes exatos (ms): o início do dia de Início e
 // o fim do dia de Fim — o servidor não precisa adivinhar fuso.
+// Cada pedido leva um número; só a resposta do ÚLTIMO pedido entra na tela.
+// Sem isso, tocar "7 dias" e logo "Tudo" podia terminar mostrando a
+// resposta de 7 dias (a mais lenta chegava por último).
 const DIA_MS = 24 * 3600_000
+let pedidoAtual = 0
 async function carregarSerie() {
   if (!props.slug) return
+  const meuPedido = ++pedidoAtual
   carregando.value = true
   try {
     const params = new URLSearchParams()
@@ -244,9 +266,11 @@ async function carregarSerie() {
     if (toDate.value) params.set('ate', String(toDate.value + DIA_MS - 1))
     const q = params.toString()
     const r = await api.get(`/auth/vitrines/${props.tipo}/${encodeURIComponent(props.slug)}/visitas/serie${q ? `?${q}` : ''}`)
-    serie.value = r.ok ? ((await r.json()) as Serie) : null
-  } catch { serie.value = null }
-  finally { carregando.value = false }
+    const dados = r.ok ? ((await r.json()) as Serie) : null
+    if (meuPedido !== pedidoAtual) return
+    serie.value = dados
+  } catch { if (meuPedido === pedidoAtual) serie.value = null }
+  finally { if (meuPedido === pedidoAtual) carregando.value = false }
 }
 
 /** "AAAA-MM-DD" → "dd/mm/aa". */
@@ -258,11 +282,34 @@ function fmtDiaCurto(dia: string): string {
   const [, m, d] = dia.split('-')
   return `${d}/${m}`
 }
+/** "AAAA-MM-DDTHH" → "08h". */
+function fmtHora(hora: string): string {
+  return `${hora.slice(11, 13)}h`
+}
+/** "AAAA-MM-DDTHH" → "08h–09h" (a faixa que a barra da hora cobre). */
+function fmtFaixaHora(hora: string): string {
+  const h = Number(hora.slice(11, 13))
+  return `${String(h).padStart(2, '0')}h–${String((h + 1) % 24).padStart(2, '0')}h`
+}
+
+const porHora = computed(() => serie.value?.granularidade === 'hora' && !!serie.value.por_hora)
+
+// Os pontos do gráfico e da tabela, já com rótulo: horas na janela de um
+// dia, dias nas demais. `chave` é única na lista; `curto` vai no eixo X.
+interface PontoRotulado extends Ponto { chave: string; rotulo: string; curto: string }
+const pontos = computed<PontoRotulado[]>(() => {
+  if (!serie.value) return []
+  if (porHora.value) {
+    return (serie.value.por_hora ?? []).map((h) => ({ ...h, chave: h.hora, rotulo: fmtFaixaHora(h.hora), curto: fmtHora(h.hora) }))
+  }
+  return serie.value.por_dia.map((d) => ({ ...d, chave: d.dia, rotulo: fmtDia(d.dia), curto: fmtDiaCurto(d.dia) }))
+})
 
 const descricaoJanela = computed(() => {
   if (!serie.value) return ''
   const dias = serie.value.por_dia
   if (dias.length === 0) return ''
+  if (preset.value === '1') return 'hoje'
   if (preset.value === '7' || preset.value === '30') return `nos últimos ${preset.value} dias`
   const a = fmtDia(dias[0].dia)
   const b = fmtDia(dias[dias.length - 1].dia)
@@ -281,16 +328,16 @@ function pct(n: number): string {
   const t = serie.value?.total ?? 0
   return t ? `${Math.round((n / t) * 100)}%` : '0%'
 }
-const diasComVisita = computed(() => [...(serie.value?.por_dia ?? [])].filter((d) => d.total > 0).reverse())
-const diasSemVisita = computed(() => (serie.value?.por_dia ?? []).filter((d) => d.total === 0).length)
+const pontosComVisita = computed(() => [...pontos.value].filter((d) => d.total > 0).reverse())
+const pontosSemVisita = computed(() => pontos.value.filter((d) => d.total === 0).length)
 
 // ── Opção do ECharts (mesma montagem do gráfico do Risco ZARC) ─────────────
 const chartOption = computed<EChartsOption>(() => {
-  const dias = serie.value?.por_dia ?? []
+  const dias = pontos.value
   const origens = origensPresentes.value
   const axis = 'rgba(255,255,255,0.55)'
   const split = 'rgba(255,255,255,0.08)'
-  // Com muitos dias, um rótulo a cada tantos para não amontoar.
+  // Com muitos pontos, um rótulo a cada tantos para não amontoar.
   const passo = Math.max(1, Math.ceil(dias.length / 8))
 
   return {
@@ -308,7 +355,7 @@ const chartOption = computed<EChartsOption>(() => {
         const arr = Array.isArray(params) ? params : [params]
         if (arr.length === 0) return ''
         const idx = arr[0].dataIndex
-        const head = dias[idx] ? fmtDia(dias[idx].dia) : ''
+        const head = dias[idx] ? dias[idx].rotulo : ''
         const lines = arr
           .filter((p: any) => Number(p.value) > 0)
           .map((p: any) => `${p.marker} ${p.seriesName}: ${p.value}`)
@@ -317,12 +364,11 @@ const chartOption = computed<EChartsOption>(() => {
     },
     xAxis: {
       type: 'category',
-      data: dias.map((d) => d.dia),
+      data: dias.map((d) => d.curto),
       boundaryGap: false,
       axisLabel: {
         color: axis,
         interval: passo - 1,
-        formatter: (val: string) => fmtDiaCurto(val),
       },
       axisLine: { lineStyle: { color: split } },
       axisTick: { show: false },

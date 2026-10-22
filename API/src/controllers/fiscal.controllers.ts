@@ -134,7 +134,7 @@ function responderCsv(res: Response, linhas: Array<Record<string, unknown>>, nom
     // texto literal); números de verdade (ex.: -12,50) passam intactos.
     const esc = (v: unknown) => {
         let s = String(v ?? '');
-        if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = `'${s}`;
+        if (typeof v !== 'number' && /^[=+\-@|\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = `'${s}`;
         return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const csv = [cols.join(';'), ...linhas.map((l) => cols.map((c) => esc(l[c])).join(';'))].join('\n');

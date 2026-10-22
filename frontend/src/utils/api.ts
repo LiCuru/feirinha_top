@@ -122,6 +122,10 @@ export const api = {
   postForm: (endpoint: string, form: FormData, options?: RequestOptions) =>
     apiRequest(endpoint, { ...options, method: 'POST', body: form }),
 
+  /** PUT multipart (FormData) — credenciais da conta bancária com certificado (2026-10-21). */
+  putForm: (endpoint: string, form: FormData, options?: RequestOptions) =>
+    apiRequest(endpoint, { ...options, method: 'PUT', body: form }),
+
   put: (endpoint: string, body?: any, options?: RequestOptions) =>
     apiRequest(endpoint, {
       ...options,

@@ -63,8 +63,10 @@ interface CreateProdutoInput {
     unidades_tipo: VariantInput[];
     /** ids of already-uploaded `imagem` rows to link, in display order. */
     imagem_ids?: string[] | null;
-    /** D42: pessoa do grupo de quem é o anúncio. `undefined` → herda da produção vinculada; null → do grupo. */
+    /** D42: pessoa do grupo de quem é o anúncio. Vazio → automático (produção vinculada; senão quem anuncia). */
     responsavel_pessoa_id?: string | null;
+    /** 2026-10-20: anúncio DO GRUPO — sem produtor; a venda não gera repasse. Só sob a lente. */
+    do_grupo?: boolean;
     /**
      * Optional provenance link: an atividade (produção) the
      * seller manages; linking promotes the record to public so buyers
@@ -109,8 +111,10 @@ interface UpdateProdutoInput {
     /** Proveniência N:N (2026-09-06): conjunto completo de atividades. `atividade_id` (legado) = um item. */
     atividade_ids?: string[] | null;
     atividade_id?: string | null;
-    /** D42: pessoa do grupo de quem é o anúncio; null → do grupo. */
+    /** D42: pessoa do grupo de quem é o anúncio; null → volta para quem publicou. */
     responsavel_pessoa_id?: string | null;
+    /** 2026-10-20: true → anúncio do grupo (sem produtor); false → volta a ter produtor. */
+    do_grupo?: boolean;
 }
 
 /**
@@ -170,6 +174,7 @@ const listingSelect = {
     // D42: de quem é o anúncio (pessoa do grupo).
     responsavel_pessoa_id: true,
     responsavel: { select: responsavelEmbedSelect },
+    do_grupo: true,
     aprovado_por: true,
     aprovado_em: true,
     especie_id: true,
@@ -311,6 +316,7 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         id: p.id,
         responsavel_pessoa_id: p.responsavel_pessoa_id ?? null,
         responsavel: toResponsavelEmbed(p.responsavel),
+        do_grupo: p.do_grupo === true,
         titulo: p.titulos?.[0]?.titulo ?? null,
         descricao: p.descricoes?.[0]?.descricao ?? null,
         variantes,
@@ -575,10 +581,16 @@ export class ProdutoVendaService {
         const atividadeIds = this.atividadeIdsDe(input) ?? [];
         await this.linkProvenance(userId, atividadeIds);
         // D42: "de quem é" — explícito no body (validado contra a lente) ou
-        // herdado da planta/produto da produção vinculada.
-        const responsavelId = input.responsavel_pessoa_id !== undefined
-            ? await GrupoPessoaService.resolverResponsavel(grupoId, input.responsavel_pessoa_id)
-            : await this.responsavelHerdado(grupoId, atividadeIds);
+        // herdado da planta/produto da produção vinculada; sem produção com
+        // dona, é de quem anuncia (2026-10-20). Um anúncio de grupo é sempre
+        // de alguém: null/vazio no body vale como "automático", não "do grupo".
+        // Exceção: anúncio DO GRUPO (do_grupo) — sem produtor; a venda não gera repasse.
+        const doGrupo = !!grupoId && input.do_grupo === true;
+        const responsavelEscolhido = !doGrupo && !!input.responsavel_pessoa_id;
+        const responsavelId = doGrupo ? null
+            : responsavelEscolhido
+                ? await GrupoPessoaService.resolverResponsavel(grupoId, input.responsavel_pessoa_id)
+                : await this.responsavelHerdado(grupoId, atividadeIds, userId);
 
         // Resolve each variant's unidade label to its id ahead of the
         // transaction so the tx body stays short.
@@ -600,6 +612,7 @@ export class ProdutoVendaService {
                     // of record for order handling and audit.
                     grupo_vendedor_id: grupoId,
                     responsavel_pessoa_id: responsavelId,
+                    do_grupo: doGrupo,
                     especie_id: input.especie_id || null,
                     variedade_id: input.variedade_id || null,
                     ativo: true,
@@ -631,7 +644,7 @@ export class ProdutoVendaService {
             // (mesmo "do grupo"), marcando se veio do formulário ou herdado.
             if (grupoId) {
                 await this.registrarResponsavel(
-                    tx, produto.id, responsavelId, input.responsavel_pessoa_id !== undefined ? 'criacao' : 'herdado', userId,
+                    tx, produto.id, responsavelId, responsavelEscolhido || doGrupo ? 'criacao' : 'herdado', userId,
                 );
             }
             await tx.produtoTitulo.create({ data: { produto_id: produto.id, titulo, created_by: userId } });
@@ -745,7 +758,11 @@ export class ProdutoVendaService {
         );
         const map = await fetchUserProfiles(rows.map((r) => r.usuario_vendedor_id));
         const grupos = await fetchGrupoRefs(rows.map((r) => r.grupo_vendedor_id));
-        const items = await attachVendedorRatings(rows.map((r) => summarize(r, map, counts, grupos)));
+        // 2026-10-20: estoque esgotado sai da prateleira e vai para "Anúncios
+        // excluídos" (listExcluidos, motivo 'esgotado'), onde se edita o
+        // estoque para voltar — a prateleira mostra só o que pode vender.
+        const comEstoque = rows.filter((r) => r.unidades_tipo.reduce((s, t) => s + (counts.get(t.id) ?? 0), 0) > 0);
+        const items = await attachVendedorRatings(comEstoque.map((r) => summarize(r, map, counts, grupos)));
         await attachEntregaDisponivel(items);
         return attachMinhaNota(items, userId);
     }
@@ -1045,6 +1062,8 @@ export class ProdutoVendaService {
         pageSize?: number | null;
         vendedorSlug?: string | null;
         grupoSlug?: string | null;
+        /** Prateleira de um grupo pelo id (perfil do grupo sob a lente — o grupo pode ainda não ter @). */
+        grupoId?: string | null;
         forUserId?: string | null;
         /**
          * Localização pinada do comprador (device, endereço salvo ou seleção
@@ -1077,6 +1096,7 @@ export class ProdutoVendaService {
             }
             grupoId = g.id;
         }
+        if (args.grupoId) grupoId = args.grupoId;
 
         // Vendedor suspenso pela moderação: os anúncios dele saem da vitrine.
         const suspensos = await UsuarioSuspensaoService.bannedSellerIds();
@@ -1221,7 +1241,8 @@ export class ProdutoVendaService {
      * `usuario_vendedor_id` stays the seller of record for order handling and
      * audit; it just no longer doubles as the permission check.
      */
-    private static async assertCanManage(id: string, userId: string): Promise<{ grupoVendedorId: string | null }> {
+    /** Público desde 2026-10-16: a produção criada a partir do anúncio (ProducaoDoAnuncioService) confere o mesmo direito. */
+    static async assertCanManage(id: string, userId: string): Promise<{ grupoVendedorId: string | null }> {
         const row = await prisma.produtoVenda.findUnique({
             where: { id },
             select: { usuario_vendedor_id: true, grupo_vendedor_id: true },
@@ -1377,11 +1398,26 @@ export class ProdutoVendaService {
     }
 
     /**
-     * D42: responsável herdado da cadeia de proveniência (atividade → planta ou
-     * produto artesanal; um degrau de origem). Só faz sentido sob a lente.
+     * D42: responsável herdado da proveniência (atividade → planta ou
+     * produto artesanal). Só faz sentido sob a lente.
      */
-    private static async responsavelHerdado(grupoId: string | null, atividadeIds: string[]): Promise<string | null> {
-        if (!grupoId || atividadeIds.length === 0) return null;
+    /**
+     * "De quem é" quando o formulário não escolheu ninguém ("Automático"):
+     * a dona da planta/produto da produção vinculada; sem produção com dona,
+     * a pessoa do grupo de quem está anunciando. Antes (até 2026-10-20) caía
+     * em "do grupo", e a farinha que a Maria anunciou aparecia como do grupo
+     * nas Finanças. Todo anúncio tem quem o produziu; "do grupo" não existe
+     * para anúncio (só para planta, produto artesanal e lançamento).
+     */
+    private static async responsavelHerdado(grupoId: string | null, atividadeIds: string[], anuncianteId: string): Promise<string | null> {
+        if (!grupoId) return null;
+        return (await this.responsavelDaProducao(grupoId, atividadeIds))
+            ?? (await GrupoPessoaService.pessoaIdsDoUsuario(grupoId, anuncianteId))[0]
+            ?? null;
+    }
+
+    private static async responsavelDaProducao(grupoId: string, atividadeIds: string[]): Promise<string | null> {
+        if (atividadeIds.length === 0) return null;
         const sel = { planta_ou_semente: { select: { responsavel_pessoa_id: true } }, produto_artesanal: { select: { responsavel_pessoa_id: true } } } as const;
         const de = (x: { planta_ou_semente: { responsavel_pessoa_id: string | null } | null; produto_artesanal: { responsavel_pessoa_id: string | null } | null } | null | undefined) =>
             x?.planta_ou_semente?.responsavel_pessoa_id ?? x?.produto_artesanal?.responsavel_pessoa_id ?? null;
@@ -1389,10 +1425,10 @@ export class ProdutoVendaService {
         for (const atividadeId of atividadeIds) {
             const a = await prisma.atividade.findUnique({
                 where: { id: atividadeId },
-                select: { grupo_id: true, ...sel, origem: { select: { ...sel, origem: { select: sel } } } },
+                select: { grupo_id: true, ...sel },
             });
             if (!a || a.grupo_id !== grupoId) continue;
-            const id = de(a) ?? de(a.origem) ?? de(a.origem?.origem);
+            const id = de(a);
             if (!id) continue;
             const ativa = await prisma.grupoPessoa.findFirst({ where: { id, grupo_id: grupoId, deleted_at: null }, select: { id: true } });
             if (ativa) return id;
@@ -1408,9 +1444,26 @@ export class ProdutoVendaService {
     static async update(id: string, userId: string, input: UpdateProdutoInput) {
         const { grupoVendedorId } = await this.assertCanManage(id, userId);
         // D42: responsável só em anúncio do grupo; pessoa do grupo do anúncio.
-        const responsavelPatch = input.responsavel_pessoa_id !== undefined
-            ? await GrupoPessoaService.resolverResponsavel(grupoVendedorId ?? null, input.responsavel_pessoa_id)
-            : undefined;
+        // Limpar (null) não deixa o anúncio "do grupo": volta para quem o
+        // publicou (2026-10-20) — todo anúncio tem quem o produziu.
+        // 2026-10-20: `do_grupo: true` → anúncio DO GRUPO (sem produtor; a venda
+        // não gera repasse). Apontar uma pessoa desfaz isso.
+        if (input.do_grupo !== undefined && typeof input.do_grupo !== 'boolean') throw new ValidationError('do_grupo inválido');
+        if (input.do_grupo === true && !grupoVendedorId) throw new ValidationError('Só anúncio de grupo pode ser do grupo');
+        let doGrupoPatch: boolean | undefined = grupoVendedorId && input.do_grupo !== undefined ? input.do_grupo : undefined;
+        let responsavelPatch = doGrupoPatch === true
+            ? null
+            : input.responsavel_pessoa_id !== undefined
+                ? await GrupoPessoaService.resolverResponsavel(grupoVendedorId ?? null, input.responsavel_pessoa_id)
+                : undefined;
+        if (responsavelPatch && grupoVendedorId) doGrupoPatch = false;
+        if (responsavelPatch === null && grupoVendedorId && doGrupoPatch !== true) {
+            doGrupoPatch = false;
+            const dono = await prisma.produtoVenda.findUnique({ where: { id }, select: { usuario_vendedor_id: true } });
+            responsavelPatch = dono?.usuario_vendedor_id
+                ? await GrupoPessoaService.pessoaIdDoUsuario(grupoVendedorId, dono.usuario_vendedor_id)
+                : null;
+        }
 
         // Provenance links (N:N) — `undefined` leaves them untouched; a list is
         // the complete new set (added ones get promoted to public, removed ones
@@ -1426,7 +1479,7 @@ export class ProdutoVendaService {
             where: { id },
             select: {
                 ativo: true, destaque: true, aprovado_em: true,
-                responsavel_pessoa_id: true,
+                responsavel_pessoa_id: true, do_grupo: true,
                 atividades: { select: { atividade_id: true } },
                 enviavel_correios: true, peso_gramas: true, perecivel: true,
             },
@@ -1485,6 +1538,7 @@ export class ProdutoVendaService {
             if (input.ativo != null) patch.ativo = input.ativo;
             if (input.destaque != null) patch.destaque = input.destaque;
             if (responsavelPatch !== undefined) patch.responsavel_pessoa_id = responsavelPatch;
+            if (doGrupoPatch !== undefined) patch.do_grupo = doGrupoPatch;
             // Frete — undefined deixa como está; null limpa peso/dimensões.
             if (input.enviavel_correios != null) patch.enviavel_correios = input.enviavel_correios;
             if (input.perecivel != null) patch.perecivel = input.perecivel;
@@ -1526,8 +1580,10 @@ export class ProdutoVendaService {
             }
             // D42: troca do responsável ("de quem é") — trilha própria + evento
             // legível no histórico do anúncio. Só quando muda de fato.
-            if (responsavelPatch !== undefined && antes && responsavelPatch !== (antes.responsavel_pessoa_id ?? null)) {
-                await this.registrarResponsavel(tx, id, responsavelPatch, 'edicao', userId);
+            const mudouResponsavel = responsavelPatch !== undefined && antes && responsavelPatch !== (antes.responsavel_pessoa_id ?? null);
+            const mudouDoGrupo = doGrupoPatch !== undefined && antes && doGrupoPatch !== antes.do_grupo;
+            if (mudouResponsavel || mudouDoGrupo) {
+                await this.registrarResponsavel(tx, id, responsavelPatch !== undefined ? responsavelPatch : antes?.responsavel_pessoa_id ?? null, 'edicao', userId);
             }
             if (grupoVendedorId && antes?.aprovado_em) {
                 await this.registrarEvento(tx, id, 'enviado_para_aprovacao', userId);
@@ -1728,53 +1784,95 @@ export class ProdutoVendaService {
      * quando e por quê. Mais recente primeiro.
      */
     static async listExcluidos(userId: string, grupoId: string | null = null) {
-        const rows = await prisma.produtoVenda.findMany({
+        // 2026-10-20: a lixeira junta três saídas da prateleira — excluído
+        // (carimbo), reprovado pelo grupo e estoque esgotado (anúncio
+        // aprovado/pessoal sem unidade disponível). O pendente de aprovação
+        // sem estoque fica na fila, não aqui. Cada item diz por que está aqui
+        // (`motivo_lixeira`) e pode ser editado antes de voltar.
+        const candidatos = await prisma.produtoVenda.findMany({
             where: grupoId
-                ? { grupo_vendedor_id: grupoId, excluido_em: { not: null } }
-                : { usuario_vendedor_id: userId, grupo_vendedor_id: null, excluido_em: { not: null } },
-            orderBy: { excluido_em: 'desc' },
-            select: { ...listingSelect, excluido_em: true, excluido_motivo: true, excluidor: { select: userProfileSelect } },
+                ? { grupo_vendedor_id: grupoId }
+                : { usuario_vendedor_id: userId, grupo_vendedor_id: null },
+            select: {
+                ...listingSelect, updated_at: true,
+                excluido_em: true, excluido_motivo: true, excluidor: { select: userProfileSelect },
+                reprovado_em: true, reprovado_motivo: true, reprovado_por: true,
+            },
         });
-        const counts = await countDisponivelPerTipo(rows.flatMap((r) => r.unidades_tipo.map((t) => t.id)));
-        const map = await fetchUserProfiles(rows.map((r) => r.usuario_vendedor_id));
+        const counts = await countDisponivelPerTipo(candidatos.flatMap((r) => r.unidades_tipo.map((t) => t.id)));
+        type Motivo = 'excluido' | 'reprovado' | 'esgotado';
+        const classificados = candidatos.flatMap((r) => {
+            const estoque = r.unidades_tipo.reduce((s, t) => s + (counts.get(t.id) ?? 0), 0);
+            let motivo: Motivo | null = null;
+            let quando: Date = r.updated_at;
+            if (r.excluido_em) { motivo = 'excluido'; quando = r.excluido_em; }
+            else if (grupoId && r.reprovado_em) { motivo = 'reprovado'; quando = r.reprovado_em; }
+            else if (estoque === 0 && (!grupoId || r.aprovado_em)) motivo = 'esgotado';
+            return motivo ? [{ r, motivo, quando }] : [];
+        });
+        classificados.sort((a, b) => b.quando.getTime() - a.quando.getTime());
+        const rows = classificados.map((c) => c.r);
+        // Sem relação Prisma para `reprovado_por` (coluna solta): o perfil de
+        // quem reprovou vem pelo mesmo lote de perfis dos vendedores.
+        const map = await fetchUserProfiles([...rows.map((r) => r.usuario_vendedor_id), ...rows.map((r) => r.reprovado_por)]);
         const grupos = await fetchGrupoRefs(rows.map((r) => r.grupo_vendedor_id));
-        return rows.map((r) => ({
+        return classificados.map(({ r, motivo, quando }) => ({
             ...summarize(r, map, counts, grupos),
+            motivo_lixeira: motivo,
+            lixeira_em: quando,
             excluido_em: r.excluido_em,
             excluido_motivo: r.excluido_motivo,
             excluido_por: toUserProfile(r.excluidor),
+            reprovado_em: r.reprovado_em,
+            reprovado_motivo: r.reprovado_motivo,
+            reprovado_por: r.reprovado_por ? map.get(r.reprovado_por) ?? null : null,
         }));
     }
 
     /**
-     * Recuperar um anúncio excluído: limpa o carimbo e o anúncio volta à
-     * prateleira PAUSADO (ativo=false) — quem recupera decide quando ele
-     * volta a vender, em vez de reaparecer no mercado sem ninguém olhar.
-     * Anúncio do grupo volta com o carimbo de aprovação que tinha.
+     * Recuperar um anúncio da lixeira.
+     *
+     * Excluído: limpa o carimbo e o anúncio volta PAUSADO (ativo=false) —
+     * quem recupera decide quando ele volta a vender. Anúncio de grupo volta
+     * pela FILA DE APROVAÇÃO (2026-10-20): o carimbo de aprovado/reprovado é
+     * zerado, como numa edição — ninguém mais olhou o que ficou parado.
+     *
+     * Reprovado pelo grupo (2026-10-20): zera a reprovação e o anúncio volta
+     * à fila — o mesmo caminho que a edição já abria.
+     *
+     * Estoque esgotado não se "recupera": é editar e repor o estoque.
      *
      * Se a exclusão veio da remoção da pessoa responsável, ela não existe
-     * mais no grupo: o anúncio volta como "do grupo" (registrado no
+     * mais no grupo: o anúncio volta para quem publicou (registrado no
      * histórico do responsável), e a gestora aponta outra pessoa se quiser.
      */
     static async restaurar(id: string, userId: string) {
-        await this.assertCanManage(id, userId);
+        const { grupoVendedorId } = await this.assertCanManage(id, userId);
         const row = await prisma.produtoVenda.findUnique({
             where: { id },
-            select: { excluido_em: true, responsavel_pessoa_id: true, responsavel: { select: { deleted_at: true } } },
+            select: { excluido_em: true, reprovado_em: true, usuario_vendedor_id: true, responsavel_pessoa_id: true, responsavel: { select: { deleted_at: true } } },
         });
         if (!row) throw new NotFoundError('Produto');
-        if (!row.excluido_em) throw new ValidationError('Este anúncio não está excluído');
+        if (!row.excluido_em && !(grupoVendedorId && row.reprovado_em)) {
+            throw new ValidationError('Este anúncio não está excluído nem reprovado — se o estoque acabou, edite o anúncio e reponha o estoque');
+        }
         const responsavelSumiu = !!row.responsavel_pessoa_id && !!row.responsavel?.deleted_at;
+        const novaDona = responsavelSumiu && grupoVendedorId && row.usuario_vendedor_id
+            ? await GrupoPessoaService.pessoaIdDoUsuario(grupoVendedorId, row.usuario_vendedor_id)
+            : null;
         await prisma.$transaction(async (tx) => {
             await tx.produtoVenda.update({
                 where: { id },
                 data: {
                     excluido_em: null, excluido_por: null, excluido_motivo: null, updated_at: new Date(),
-                    ...(responsavelSumiu ? { responsavel_pessoa_id: null } : {}),
+                    ...(responsavelSumiu ? { responsavel_pessoa_id: novaDona } : {}),
+                    // Volta pela fila de aprovação (só anúncio de grupo).
+                    ...this.aprovacaoResetPatch(grupoVendedorId),
                 },
             });
-            await this.registrarEvento(tx, id, 'restaurado', userId);
-            if (responsavelSumiu) await this.registrarResponsavel(tx, id, null, 'edicao', userId);
+            if (row.excluido_em) await this.registrarEvento(tx, id, 'restaurado', userId);
+            if (grupoVendedorId) await this.registrarEvento(tx, id, 'enviado_para_aprovacao', userId);
+            if (responsavelSumiu) await this.registrarResponsavel(tx, id, novaDona, 'edicao', userId);
         });
         return this.getById(id);
     }

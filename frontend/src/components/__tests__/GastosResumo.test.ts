@@ -3,17 +3,24 @@ import { defineComponent, nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import naive, { NMessageProvider } from 'naive-ui'
+import { createPinia } from 'pinia'
 import GastosResumo from '../GastosResumo.vue'
 import { setGrupoContexto } from '../../stores/GrupoContexto'
 
 // Router mínimo: o componente usa useRouter() para levar ao perfil público do
-// entregador (/u/:slug). Memory history — nada de URL real no jsdom.
+// entregador (/u/:slug) e lê em useRoute() qual face mostrar — /gastos é o
+// ledger, /minhas-financas (só sob a lente) é a parte do membro; as duas são
+// sub-abas de MinhasPlantas. Memory history — nada de URL real no jsdom.
 const router = createRouter({
     history: createMemoryHistory(),
     routes: [
         { path: '/', component: { template: '<div />' } },
+        { path: '/gastos', name: 'gastos', component: { template: '<div />' } },
+        { path: '/minhas-financas', name: 'minhas-financas', component: { template: '<div />' } },
         { path: '/u/:slug', name: 'user-profile', component: { template: '<div />' } },
         { path: '/atividades/:atividadeId', name: 'atividade-detail', component: { template: '<div />' } },
+        // Venda clicável (2026-10-17): abre o pedido em Vendas pelo deep link ?venda=.
+        { path: '/mercado', name: 'mercado', component: { template: '<div />' } },
     ],
 })
 
@@ -81,7 +88,8 @@ const AVULSAS = [
 // mesmo idioma da face "minhas" da lente de grupo.
 const VENDA_PRODUTO = {
     produto_id: 'pv1', titulo: 'Tomate fresco', unidades: 3, receita: 60,
-    compras: [{ compra_id: 'e1111111-0000-0000-0000-000000000000', data: '2026-08-03T12:00:00.000Z', quantidade: 3, receita: 60 }],
+    // `status` (2026-10-17): separado = pago e ainda não entregue → a linha marca a etapa.
+    compras: [{ compra_id: 'e1111111-0000-0000-0000-000000000000', data: '2026-08-03T12:00:00.000Z', quantidade: 3, receita: 60, status: 'separado', cliente: 'Dona Cida' }],
 }
 const RESUMO = {
     total_geral: 65, total_earned: 140, from: null, to: null,
@@ -89,6 +97,12 @@ const RESUMO = {
         especie_id: 'esp1', especie_nome: 'Solanum lycopersicum', especie_nome_popular: 'Tomate',
         produto_artesanal_id: null, total: 30, count: 1, earned: 100,
         processos: [PROCESSO], vendas: [VENDA_PRODUTO], atividades: [LANC_ESPECIE],
+        // Donos da linha (só a lente mostra): uma pessoa com conta e foto, e
+        // uma sem conta — vira iniciais.
+        responsaveis: [
+            { id: 'gp-joana', nome: 'Joana Produtora', sem_conta: false, usuario: { id: 'u-joana', username_slug: 'joana', nome: 'Joana Produtora', avatar_url: 'https://cdn/joana.jpg' } },
+            { id: 'gp-cida', nome: 'Dona Cida', sem_conta: true, usuario: null },
+        ],
     }],
     atividades: [LANC_FEIRA_NOVA, LANC_FEIRA_LEGADA, LANC_FRETE],
     atividades_avulsas: AVULSAS,
@@ -109,7 +123,8 @@ const Host = defineComponent({
 })
 
 async function mountResumo(): Promise<{ wrapper: VueWrapper; state: any }> {
-    const wrapper = mount(Host, { global: { plugins: [naive, router] } })
+    // Pinia: o cabeçalho de dono dos cards lê o usuário logado na lente pessoal.
+    const wrapper = mount(Host, { global: { plugins: [createPinia(), naive, router] } })
     await flushPromises()
     const state = (wrapper.findComponent(GastosResumo).vm as any).$.setupState
     return { wrapper, state }
@@ -144,6 +159,12 @@ beforeEach(() => {
     const slot = document.createElement('div')
     slot.id = 'app-bottom-slot'
     document.body.appendChild(slot)
+})
+
+// Cada teste começa no ledger (/gastos) — a face "Minhas finanças" da lente
+// é a rota /minhas-financas, que os testes abrem de propósito.
+beforeEach(async () => {
+    await router.push({ name: 'gastos' })
 })
 
 describe('GastosResumo — lens (contexto de grupo)', () => {
@@ -316,13 +337,15 @@ describe('GastosResumo — totais do período (cabeçalho)', () => {
 
 describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
     const MINHA_PARTE = {
+        // O anúncio vendido é o da linha do ledger (pv1, "Tomate fresco"): desde
+        // 2026-10-17 a venda entra no card do produto, não num card à parte.
         produtos: [{
-            post_id: 'p1111111-0000-0000-0000-000000000000', titulo: 'Queijo colonial', unidades: 2,
+            post_id: 'pv1', titulo: 'Tomate fresco', unidades: 2,
             vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0, gastos_producao: 12, saldo: 22,
             imagens: ['https://x/queijo.jpg'],
             compras: [{
                 compra_id: 'd1111111-0000-0000-0000-000000000000', data: '2026-08-09T12:00:00.000Z',
-                quantidade: 2, vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0,
+                quantidade: 2, vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0, status: 'pago',
             }],
         }],
         totais: { vendido: 40, quinhao: 34, grupo: 6, plataforma: 0, gastos: 12, saldo: 22 },
@@ -345,50 +368,219 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             return fail({})
         })
     }
-    const barra = () => document.querySelector('#app-bottom-slot .bottom-action-bar')
+    // Montagens anteriores re-teleportam a barra delas para o slot novo quando
+    // a lente muda — lê só a barra mais recente (a desta montagem).
+    const barra = () => {
+        const todas = document.querySelectorAll('#app-bottom-slot .bottom-action-bar')
+        return todas[todas.length - 1] ?? null
+    }
 
-    it('personal lens: bottom bar carries the three add buttons and each opens the modal in its tipo', async () => {
+    // "+ produção" (2026-10-13; simplificado em 2026-10-14): um botão na barra
+    // que abre DIRETO o cadastro de uma produção — sem escolha de tipo.
+    it('personal lens: bottom bar carries one "+ produção" button that opens the produção modal directly', async () => {
         const { state } = await mountResumo()
         const bar = barra()!
         expect(bar).not.toBeNull()
         expect(bar.classList.contains('lens-grupo')).toBe(false)
         const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
-        expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ produto', '+ atividade', '+ espécie cultivada'])
-        ;(botoes[1] as HTMLElement).click()
-        await nextTick()
-        expect(state.showNovaAtividade).toBe(true)
-        expect(state.novaAtividadeTipo).toBe('avulsa')
+        expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ produção'])
+        expect(document.querySelector('.escolha-producao')).toBeNull()
         ;(botoes[0] as HTMLElement).click()
         await nextTick()
-        expect(state.novaAtividadeTipo).toBe('produto')
+        expect(state.showNovaAtividade).toBe(true)
+        expect(state.novoProdutoNome).toBe('')
     })
 
-    it('grupo lens: toggle pair + the lens-permitted add buttons, Finanças do grupo active', async () => {
+    it('grupo lens: bottom bar carries only the lens-permitted add button (the Nossas/Minhas toggle is a top sub-tab now)', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
-            await mountResumo()
+            const { state } = await mountResumo()
             const bar = barra()!
             expect(bar).not.toBeNull()
             expect(bar.classList.contains('lens-grupo')).toBe(true)
             const botoes = [...bar.querySelectorAll('.bottom-action-btn')]
-            // Gestor (can_manage): além da alternância, os cadastros que a lente
-            // permite — produto e espécie nascem do grupo (producao/gerenciar).
-            expect(botoes.map((b) => b.textContent!.trim()))
-                .toEqual(['Finanças do grupo', 'Minhas finanças', '+ produto', '+ atividade', '+ espécie cultivada'])
-            expect(botoes[0]!.classList.contains('active')).toBe(true)
-            expect(botoes[1]!.classList.contains('active')).toBe(false)
+            // Nada de alternância: Finanças do grupo / Minhas finanças são abas
+            // do top menu (MinhasPlantas) desde 2026-10-13. Gestor (can_manage):
+            // a produção nasce do grupo (producao/gerenciar).
+            expect(botoes.map((b) => b.textContent!.trim())).toEqual(['+ produção'])
+            ;(botoes[0] as HTMLElement).click()
+            await nextTick()
+            expect(state.showNovaAtividade).toBe(true)
         } finally {
             setGrupoContexto(null)
         }
     })
 
-    it('switching to Minhas finanças fetches the member slice and renders it', async () => {
+    // Visões de Finanças do grupo (2026-10-13): Produção / Comissão / Frete.
+    it('grupo lens: the Produção/Comissão/Frete chips switch the view; Comissão fetches the group share', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            const COMISSAO = {
+                produtos: [{ post_id: 'p1', titulo: 'Couve da Joana', unidades: 1, vendido: 20, parte_grupo: 2, parte_plataforma: 0, quinhao: 18, imagens: [], compras: [] }],
+                pessoas: [{ chave: 'pessoa:j', nome: 'Joana Produtora', vendido: 20, parte_grupo: 2, quinhao: 18, compras: 1 }],
+                totais: { vendido: 20, grupo: 2, plataforma: 0, quinhoes: 18, compras: 1, sem_divisao: 0 },
+            }
+            apiMock.get.mockImplementation(async (url: string) => {
+                if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+                if (url.startsWith('/auth/gastos/resumo-comissao')) return ok(COMISSAO)
+                if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+                if (url.startsWith('/auth/gastos/resumo')) return ok(RESUMO)
+                if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+                if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+                return fail({})
+            })
+            const { wrapper } = await mountResumo()
+            const fichas = () => wrapper.findAll('.visao-linha button')
+            expect(fichas().map((f) => f.text())).toEqual(['Produção', 'Comissão', 'Frete'])
+            // Produção: o ledger de sempre, sem o card de frete (ele tem visão própria).
+            expect(wrapper.find('.resumo-total').exists()).toBe(true)
+            expect(wrapper.find('.frete-card').exists()).toBe(false)
+
+            await fichas()[1]!.trigger('click')
+            await flushPromises()
+            expect(apiMock.get).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/gastos\/resumo-comissao\?from=/))
+            expect(wrapper.findAll('.resumo-total .resumo-cap').map((c) => c.text())).toEqual(['Vendido', 'Para o grupo', 'Quinhões'])
+            expect(wrapper.text()).toContain('Joana Produtora')
+            expect(wrapper.text()).toContain('Couve da Joana')
+
+            await fichas()[2]!.trigger('click')
+            await flushPromises()
+            // Sem frete no resumo da fixture: estado vazio da visão, sem o ledger.
+            expect(wrapper.find('.resumo-total').exists()).toBe(false)
+            expect(wrapper.text()).toContain('Nenhum frete neste período.')
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('every card carries its owner(s) on top: the person(s) under the lens (photo or initials), the grupo when none, you on the personal lens', async () => {
+        // Lente pessoal: você em todo card (sem usuário carregado no teste → "Você").
+        const pessoal = await mountResumo()
+        const meus = pessoal.wrapper.findAll('[data-test="donos-linha"]')
+        expect(meus.length).toBeGreaterThan(0)
+        expect(meus.every((d) => d.text().includes('Você'))).toBe(true)
+        pessoal.wrapper.unmount()
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            const { wrapper } = await mountResumo()
+            const todos = wrapper.findAll('[data-test="donos-linha"]')
+            // A categoria "Feira" não tem dono definido: o card é do grupo.
+            expect(todos.some((d) => d.text().includes('Associação Teste'))).toBe(true)
+            const donos = todos[0]!
+            const avatares = donos.findAll('.pessoa-avatar')
+            expect(avatares.map((a) => a.attributes('title'))).toEqual(['Joana Produtora', 'Dona Cida'])
+            expect(avatares[0]!.find('img').attributes('src')).toBe('https://cdn/joana.jpg')
+            expect(avatares[0]!.element.tagName).toBe('A')
+            expect(avatares[0]!.text()).toContain('Joana Produtora')
+            expect(avatares[1]!.find('.n-avatar').text()).toBe('DC')
+            expect(avatares[1]!.text()).toContain('Dona Cida')
+            expect(avatares[1]!.element.tagName).toBe('SPAN')
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    // Comprovante (2026-10-13): sob a lente, cada gasto diz se tem foto; o
+    // resumo conta os que não têm e "ver só esses" lista só eles.
+    it('grupo lens: marks each gasto without a receipt, counts them, and can list only those', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            const { wrapper } = await mountResumo()
+            const resumo = wrapper.find('[data-test="sem-comprovante-resumo"]')
+            expect(resumo.exists()).toBe(true)
+            // g1 sementes (30, produção) + atv1 barraca (10) + atv3 caminhão (25): 3 gastos sem foto, R$ 65.
+            expect(resumo.text()).toContain('3 gastos sem comprovante')
+            expect(resumo.text()).toContain(brl(65))
+            // Os itens vivem em gavetas fechadas (Detalhes → processo): abre todas.
+            for (const h of wrapper.findAll('.especie-processos-wrap > .n-collapse-item > .n-collapse-item__header .n-collapse-item__header-main')) await h.trigger('click')
+            await flushPromises()
+            for (const h of wrapper.findAll('.especie-processos .n-collapse-item__header-main')) await h.trigger('click')
+            await flushPromises()
+            const marcas = wrapper.findAll('[data-test="comprovante"]')
+            expect(marcas.length).toBeGreaterThan(0)
+            expect(marcas.some((m) => m.text().includes('sem comprovante'))).toBe(true)
+
+            await wrapper.find('[data-test="sem-comprovante-toggle"]').trigger('click')
+            await flushPromises()
+            const lista = wrapper.find('[data-test="sem-comprovante-lista"]')
+            expect(lista.exists()).toBe(true)
+            expect(lista.findAll('.comissao-linha')).toHaveLength(3)
+            expect(lista.text()).toContain('sementes')
+            expect(wrapper.find('.ordenar-linha').exists()).toBe(false)
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    // 2026-10-16: com "ver só esses" ligado, um período em que todos têm
+    // comprovante apagava o botão "ver tudo" — e os cards não voltavam mais.
+    it('grupo lens: "ver tudo" stays reachable when the new period has no missing receipts', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            const { wrapper } = await mountResumo()
+            await wrapper.find('[data-test="sem-comprovante-toggle"]').trigger('click')
+            await flushPromises()
+            expect(wrapper.find('[data-test="sem-comprovante-lista"]').exists()).toBe(true)
+            // Novo período: todo gasto com foto (e nenhum lançamento de gasto).
+            const comFoto = {
+                ...RESUMO,
+                por_especie: [{ ...RESUMO.por_especie[0], processos: [{ ...PROCESSO, itens: [{ ...PROCESSO.itens[0], imagens: [{ id: 'f1', url: 'https://cdn/nota.jpg' }] }] }] }],
+                atividades: [LANC_FEIRA_LEGADA],
+            }
+            apiMock.get.mockImplementation(async (url: string) => {
+                if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+                if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+                if (url.startsWith('/auth/gastos/resumo')) return ok(comFoto)
+                if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+                return fail({})
+            })
+            await wrapper.findAll('.filtro-presets button').find((b) => b.text() === '7 dias')!.trigger('click')
+            await flushPromises()
+            const lista = wrapper.find('[data-test="sem-comprovante-lista"]')
+            expect(lista.exists()).toBe(true)
+            expect(lista.text()).toContain('Nenhum gasto sem comprovante')
+            const toggle = wrapper.find('[data-test="sem-comprovante-toggle"]')
+            expect(toggle.exists()).toBe(true)
+            expect(toggle.text()).toBe('ver tudo')
+            await toggle.trigger('click')
+            await flushPromises()
+            expect(wrapper.find('[data-test="sem-comprovante-lista"]').exists()).toBe(false)
+            expect(wrapper.find('.ordenar-linha').exists()).toBe(true)
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('personal lens: no receipt marks or summary — that check belongs to the grupo ledger', async () => {
+        const { wrapper } = await mountResumo()
+        expect(wrapper.find('[data-test="sem-comprovante-resumo"]').exists()).toBe(false)
+        expect(wrapper.findAll('[data-test="comprovante"]')).toHaveLength(0)
+    })
+
+    // 2026-10-14: a face "Minhas finanças" passou a ter o ledger próprio
+    // (dono = eu) — e, com ele, a barra "+ produção" para cadastrar o que é
+    // meu (produção com producao/gerenciar — o gestor do beforeEach tem).
+    it('grupo lens: the Minhas finanças face (/minhas-financas) carries the "+ produção" bar — the member registers what is theirs', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            mockMinhaParte()
+            await mountResumo()
+            await router.push({ name: 'minhas-financas' })
+            await flushPromises()
+            expect(barra()).not.toBeNull()
+            expect(barra()!.textContent).toContain('+ produção')
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('switching to Minhas finanças (route /minhas-financas) fetches the member slice and renders it', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             mockMinhaParte()
             const { wrapper } = await mountResumo()
 
-            ;(barra()!.querySelectorAll('.bottom-action-btn')[1] as HTMLButtonElement).click()
+            await router.push({ name: 'minhas-financas' })
             await flushPromises()
 
             // Default de 30 dias: a chamada leva o período na query.
@@ -398,62 +590,61 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             // Totais em duas linhas: a divisão da venda e, embaixo, a economia
             // pessoal do produtor (gastos contados + saldo), como na lente
             // pessoal.
+            // …e, desde 2026-10-14, abaixo delas os totais do ledger PRÓPRIO
+            // (o resumo pedido com dono=eu: gastos 65 / saldo 75 / ganhos 140).
             const caps = wrapper.findAll('.resumo-total .resumo-cap').map((c) => c.text())
-            expect(caps).toEqual(['Vendido', 'Para o grupo', 'Meu quinhão', 'Gastos', 'Saldo'])
+            expect(caps).toEqual(['Vendido', 'Para o grupo', 'Meu quinhão', 'Gastos', 'Saldo', 'Gastos', 'Saldo', 'Ganhos'])
             const cols = wrapper.findAll('.resumo-total .resumo-col strong')
-            expect(cols.map((c) => c.text())).toEqual([brl(40), brl(6), brl(34), brl(12), brl(22)])
+            expect(cols.map((c) => c.text())).toEqual([brl(40), brl(6), brl(34), brl(12), brl(22), brl(65), brl(75), brl(140)])
             // Saldo positivo (34 − 12) em verde.
             expect(cols[4]!.classes()).toContain('val-earn')
 
-            // Uma LINHA POR PRODUTO no idioma das linhas de espécie: título,
-            // contagem de unidades, barras e totais rotulados.
-            const linha = wrapper.find('.especie-row')
-            expect(linha.find('.especie-titulo').text()).toBe('Queijo colonial')
-            expect(linha.find('.especie-sci').text()).toBe('2 unidades vendidas')
-            // Duas linhas de totais no produto: a divisão da venda e a
-            // economia pessoal (gastos + saldo), como na lente pessoal.
-            const capsProduto = linha.findAll('.totais-cap').map((c) => c.text())
-            expect(capsProduto).toEqual(['Vendido', 'Grupo', 'Quinhão', 'Gastos', 'Saldo'])
-
-            // Barras: grupo × quinhão (a divisão) e gasto × saldo (a economia
-            // pessoal), escala pelo maior valor (40) — 6/40 → 15%, 34/40 →
-            // 85%, 12/40 → 30% e saldo 22/40 → 55%.
-            const barras = linha.findAll('.bar-linha')
-            expect(barras).toHaveLength(4)
-            expect(barras.map((b) => b.find('.bar-rotulo').text())).toEqual(['Grupo', 'Quinhão', 'Gasto', 'Saldo'])
-            const fillGrupo = barras[0]!.find('.bar-fill')
-            expect(fillGrupo.classes()).toContain('bar-gasto')
-            expect(fillGrupo.attributes('style')).toContain('width: 15%')
-            const fillQuinhao = barras[1]!.find('.bar-fill')
-            expect(fillQuinhao.classes()).toContain('bar-earn')
-            expect(fillQuinhao.attributes('style')).toContain('width: 85%')
-            const fillGasto = barras[2]!.find('.bar-fill')
-            expect(fillGasto.classes()).toContain('bar-gasto')
-            expect(fillGasto.attributes('style')).toContain('width: 30%')
-            const fillSaldo = barras[3]!.find('.bar-fill')
-            expect(fillSaldo.classes()).toContain('bar-earn')
-            expect(fillSaldo.attributes('style')).toContain('width: 55%')
-
+            // 2026-10-17: UM card por produto. A venda da minha parte entra no
+            // card do ledger que vende o anúncio (pv1 → linha "Tomate"), com o
+            // "+ gasto / + ganho" dentro — nada de segundo card quase igual.
+            const linhas = wrapper.findAll('[data-test="card-produto"]')
+            expect(linhas).toHaveLength(1)
+            const linha = linhas[0]!
+            expect(linha.find('.especie-titulo').text()).toBe('Tomate')
+            const bloco = linha.find('[data-test="minhas-vendas-bloco"]')
+            expect(bloco.exists()).toBe(true)
+            expect(bloco.text()).toContain('Minhas vendas no grupo')
+            expect(bloco.text()).toContain('2 unidades vendidas')
+            expect(bloco.findAll('.totais-cap').map((c) => c.text())).toEqual(['Vendido', 'Grupo', 'Quinhão'])
+            expect(bloco.findAll('.totais-col strong').map((c) => c.text())).toEqual([brl(34)])
             // Sem sobreposição de produção no fixture — nada de aviso.
             expect(wrapper.find('.minha-parte-aviso').exists()).toBe(false)
-
-            // Foto do anúncio no card do produto (o carrossel com loop duplica
-            // slides — basta A foto estar lá).
+            // Foto do anúncio no card do produto.
             const srcs = linha.findAll('.planta-carousel-slide img').map((i) => i.attributes('src'))
             expect(srcs).toContain('https://x/queijo.jpg')
 
-            // As compras discriminadas vivem no "Detalhes" colapsável — mesmo
-            // gesto das linhas de espécie da lente pessoal.
-            expect(linha.find('.processos-toggle').text()).toBe('Detalhes (1 compra)')
-            expect(linha.find('.minha-parte-pedido').exists()).toBe(false)
-            await linha.find('.processos-toggle').trigger('click')
-            await nextTick()
-            const compra = linha.find('.minha-parte-pedido')
+            // As compras discriminadas, à vista no bloco, cada uma clicável:
+            // abre o pedido em Nossas vendas (Mercado, ?venda=<id>).
+            const compra = bloco.find('[data-test="minha-venda-link"]')
             expect(compra.exists()).toBe(true)
             expect(compra.text()).toContain('Pedido #d1111111')
             expect(compra.text()).toContain('2×')
             expect(compra.text()).toContain('separado para o grupo')
             expect(compra.text()).toContain('meu quinhão')
+            expect(compra.find('[data-test="venda-etapa"]').text()).toBe('pago, a entregar')
+            expect(compra.text()).toContain('ver em Nossas Vendas')
+            await compra.trigger('click')
+            await flushPromises()
+            expect(router.currentRoute.value.name).toBe('mercado')
+            expect(router.currentRoute.value.query.venda).toBe('d1111111-0000-0000-0000-000000000000')
+            await router.push({ name: 'minhas-financas' })
+            await flushPromises()
+
+            // O card continua trazendo o ledger: "Detalhes" com o
+            // "+ gasto / + ganho" do produto. (Re-lê o card: a ida e volta de
+            // rota re-renderiza a face.)
+            const card = wrapper.findAll('[data-test="card-produto"]')[0]!
+            await card.find('.processos-toggle').trigger('click')
+            await nextTick()
+            await flushPromises()
+            expect(card.find('.atv-add-row').exists()).toBe(true)
+            expect(card.find('.atv-add-row').text()).toContain('+ gasto')
+            expect(card.find('.atv-add-row').text()).toContain('+ venda')
 
             // Entregas: paga com "+", pendente com "a receber".
             const entregas = wrapper.findAll('.frete-card').find((c) => c.text().includes('Minhas entregas por Delivery'))!
@@ -463,13 +654,284 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             const saldo = entregas.find('.frete-saldo strong')
             expect(saldo.text()).toBe(brl(5))
 
-            // O ledger do grupo (linhas de espécie) não está nesta face.
-            expect(wrapper.find('.especie-saldo').exists()).toBe(false)
+            // O ledger desta face é o PRÓPRIO (dono=eu), sob o título da seção —
+            // as linhas de espécie do resumo aparecem abaixo da minha parte.
+            expect(apiMock.get).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/gastos\/resumo\?.*dono=eu/))
+            expect(wrapper.find('[data-test="minhas-ledger-titulo"]').exists()).toBe(true)
+            expect(wrapper.find('.especie-saldo').exists()).toBe(true)
         } finally {
             setGrupoContexto(null)
         }
     }, 20000)
 })
+
+// ── Minhas finanças (lente): um card por produto (2026-10-17) ────────────────
+describe('GastosResumo — Minhas finanças da lente: um card por produto', () => {
+    const PRODUTO_SEM_VENDA = {
+        especie_id: null, especie_nome: null, especie_nome_popular: 'Geleia de amora',
+        produto_artesanal_id: 'pa-geleia', total: 8, count: 1, earned: 0,
+        processos: [], vendas: [], atividades: [{ ...LANC_ESPECIE, id: 'atv-geleia', tipo: 'gasto', nome: 'potes', valor: 8 }],
+        responsaveis: [],
+    }
+    function mockFace(minhaParte: unknown) {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(minhaParte)
+            if (url.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, por_especie: [...RESUMO.por_especie, PRODUTO_SEM_VENDA] })
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+    }
+
+    it('o produto sem venda no período continua no ledger e diz que não houve venda', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            mockFace(MINHA_PARTE_VAZIA)
+            const { wrapper } = await mountResumo()
+            await router.push({ name: 'minhas-financas' })
+            await flushPromises()
+            const linhas = wrapper.findAll('[data-test="card-produto"]')
+            expect(linhas.map((l) => l.find('.especie-titulo').text())).toEqual(['Tomate', 'Geleia de amora'])
+            for (const l of linhas) {
+                expect(l.find('[data-test="minhas-vendas-bloco"]').exists()).toBe(true)
+                expect(l.find('[data-test="minhas-vendas-vazio"]').text()).toBe('Nenhuma venda sua deste produto no período.')
+            }
+            // "Tudo": a frase muda — não é o período, é que nunca vendeu.
+            await wrapper.findAll('.filtro-presets button').find((b) => b.text() === 'Tudo')!.trigger('click')
+            await flushPromises()
+            expect(wrapper.find('[data-test="minhas-vendas-vazio"]').text()).toBe('Nenhuma venda sua deste produto no grupo ainda.')
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('fora da lente o card não ganha o bloco de vendas do grupo', async () => {
+        const { wrapper } = await mountResumo()
+        expect(wrapper.find('[data-test="minhas-vendas-bloco"]').exists()).toBe(false)
+    })
+
+    it('produto vendido sem linha no ledger ainda aparece (card da minha parte), com a venda clicável', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            const orfao = {
+                ...MINHA_PARTE_VAZIA,
+                produtos: [{
+                    post_id: 'pv-orfao', titulo: 'Mel do vizinho', unidades: 1,
+                    vendido: 20, quinhao: 17, parte_grupo: 3, parte_plataforma: 0, gastos_producao: 0, saldo: 17, imagens: [],
+                    compras: [{ compra_id: 'f1111111-0000-0000-0000-000000000000', data: '2026-08-09T12:00:00.000Z', quantidade: 1, vendido: 20, quinhao: 17, parte_grupo: 3, parte_plataforma: 0, status: 'entregue' }],
+                }],
+                totais: { vendido: 20, quinhao: 17, grupo: 3, plataforma: 0, gastos: 0, saldo: 17 },
+            }
+            mockFace(orfao)
+            const { wrapper } = await mountResumo()
+            await router.push({ name: 'minhas-financas' })
+            await flushPromises()
+            const titulos = wrapper.findAll('[data-test="card-produto"]').map((l) => l.find('.especie-titulo').text())
+            expect(titulos).toEqual(['Mel do vizinho', 'Tomate', 'Geleia de amora'])
+            const mel = wrapper.findAll('[data-test="card-produto"]')[0]!
+            await mel.find('.processos-toggle').trigger('click')
+            await nextTick()
+            const link = mel.find('[data-test="minha-venda-link"]')
+            expect(link.exists()).toBe(true)
+            // Entregue: nada a marcar.
+            expect(link.find('[data-test="venda-etapa"]').exists()).toBe(false)
+            await link.trigger('click')
+            await flushPromises()
+            expect(router.currentRoute.value.query.venda).toBe('f1111111-0000-0000-0000-000000000000')
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+})
+
+// ── "De quem é" nas finanças (2026-10-14) ────────────────────────────────────
+// Filtro por dono na face do grupo; a face "Minhas finanças" lança em nome
+// próprio; "trocar dono" nos cards; "+ produção" com responsável.
+describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-14)', () => {
+    const PESSOAS = [
+        { id: 'p-cida', nome: 'Dona Cida', sem_conta: true, usuario_id: null, usuario: null },
+        { id: 'p-eu', nome: 'Eu Mesma', sem_conta: false, usuario_id: 'u-eu', usuario: { id: 'u-eu', username_slug: 'eu', nome: 'Eu Mesma', avatar_url: null } },
+    ]
+    const EU = { id: 'p-eu', nome: 'Eu Mesma', sem_conta: false, usuario: PESSOAS[1]!.usuario }
+    const RESUMO_LENTE = {
+        ...RESUMO,
+        minha_pessoa_id: 'p-eu',
+        por_especie: [{
+            ...RESUMO.por_especie[0],
+            responsaveis: [EU],
+            plantas: [{ id: 'pl-a', nome: 'Roça A', responsavel: EU }, { id: 'pl-b', nome: 'Roça B', responsavel: null }],
+            atividades_producao: [{ id: 'at-solta', rotulo: 'Produção', data: null, responsavel: null }],
+            atividades: [{ ...LANC_ESPECIE, responsavel: EU }],
+        }, {
+            // Linha de anúncio vendido sem produção por trás: troca a dona do anúncio.
+            especie_id: null, especie_nome: null, especie_nome_popular: 'Bolo de fubá', produto_artesanal_id: null, produto_row_id: 'pv9',
+            total: 0, count: 0, earned: 20, processos: [], vendas: [{ produto_id: 'pv9', titulo: 'Bolo de fubá', unidades: 1, receita: 20, compras: [] }], atividades: [],
+            responsaveis: [{ id: 'p-cida', nome: 'Dona Cida', sem_conta: true, usuario: null }],
+        }],
+        atividades_avulsas: [{ id: 'av-feira', nome: 'Feira', imagens: [], responsavel: { id: 'p-cida', nome: 'Dona Cida', sem_conta: true }, responsaveis: [] }, AVULSAS[1]],
+    }
+    const chamadasResumo = () => apiMock.get.mock.calls.map((c) => c[0] as string).filter((u) => u.startsWith('/auth/gastos/resumo?') || u === '/auth/gastos/resumo')
+    const ultimaChamadaResumo = () => { const c = chamadasResumo(); return c[c.length - 1] }
+
+    function mockLente(permissoes: unknown = PERMISSOES_GESTOR, gid = 'g1') {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.includes('/minhas-permissoes')) return ok(permissoes)
+            if (url === `/auth/grupos/${gid}/pessoas`) return ok(PESSOAS)
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+            if (url.startsWith('/auth/gastos/resumo')) return ok(RESUMO_LENTE)
+            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
+            if (url.startsWith('/auth/gastos/excluidos')) return ok(EXCLUIDOS)
+            return fail({})
+        })
+    }
+
+    it('face do grupo: o seletor "De quem é" lista as pessoas e "do grupo"; escolher recarrega com dono=<id>, limpar volta sem dono', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            mockLente()
+            const { wrapper, state } = await mountResumo()
+            expect(wrapper.find('[data-test="filtro-dono"]').exists()).toBe(true)
+            expect(state.donoOptions.map((o: any) => o.value)).toEqual(['p-cida', 'p-eu', 'grupo'])
+            // Sem filtro: a primeira chamada não leva dono.
+            expect(ultimaChamadaResumo()).not.toMatch(/dono=/)
+            state.donoFiltro = 'p-cida'
+            state.onDonoChange()
+            await flushPromises()
+            expect(ultimaChamadaResumo()).toMatch(/dono=p-cida/)
+            state.donoFiltro = 'grupo'
+            state.onDonoChange()
+            await flushPromises()
+            expect(ultimaChamadaResumo()).toMatch(/dono=grupo/)
+            state.donoFiltro = null
+            state.onDonoChange()
+            await flushPromises()
+            expect(ultimaChamadaResumo()).not.toMatch(/dono=/)
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('face do grupo: "trocar dono" na plantação PUTa cada planta da espécie; na atividade avulsa PUTa a categoria', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            mockLente()
+            const { wrapper, state } = await mountResumo()
+            const botoes = wrapper.findAll('[data-test="trocar-dono"]')
+            // Linha de espécie (2 plantas + 1 produção solta) + linha de anúncio + 2 categorias avulsas.
+            expect(botoes.length).toBe(4)
+            state.abrirTrocarDono(RESUMO_LENTE.por_especie[0])
+            // Um item por produção da linha, cada um com o produtor atual —
+            // e o anúncio vendido da linha, pela dona dele.
+            expect(state.trocarDono).toMatchObject({
+                kind: 'producao',
+                itens: [
+                    { seg: 'plantas', id: 'pl-a', rotulo: 'Plantação · Roça A', value: 'p-eu' },
+                    { seg: 'plantas', id: 'pl-b', rotulo: 'Plantação · Roça B', value: null },
+                    { seg: 'atividades', id: 'at-solta', rotulo: 'Produção', value: null },
+                    { seg: 'produtos', id: VENDA_PRODUTO.produto_id, rotulo: `Anúncio · ${VENDA_PRODUTO.titulo}`, value: null },
+                ],
+            })
+            // "Aplicar a todos" preenche os quatro; salvar grava cada um.
+            state.aplicarDonoTodos('p-cida')
+            await state.salvarTrocarDono()
+            expect(apiMock.put).toHaveBeenCalledWith('/auth/plantas/pl-a/responsavel', { responsavel_pessoa_id: 'p-cida' })
+            expect(apiMock.put).toHaveBeenCalledWith('/auth/plantas/pl-b/responsavel', { responsavel_pessoa_id: 'p-cida' })
+            expect(apiMock.put).toHaveBeenCalledWith('/auth/atividades/at-solta/responsavel', { responsavel_pessoa_id: 'p-cida' })
+            expect(apiMock.put).toHaveBeenCalledWith(`/auth/produtos/${VENDA_PRODUTO.produto_id}`, { responsavel_pessoa_id: 'p-cida', do_grupo: false })
+            // Produtor diferente por produção: só a atividade muda → um PUT só.
+            apiMock.put.mockClear()
+            state.abrirTrocarDono(RESUMO_LENTE.por_especie[0])
+            state.trocarDono.itens[2].value = 'p-cida'
+            await state.salvarTrocarDono()
+            expect(apiMock.put).toHaveBeenCalledTimes(1)
+            expect(apiMock.put).toHaveBeenCalledWith('/auth/atividades/at-solta/responsavel', { responsavel_pessoa_id: 'p-cida' })
+            // Anúncio vendido: a dona do anúncio, pela rota de edição do anúncio.
+            state.abrirTrocarDono(RESUMO_LENTE.por_especie[1])
+            expect(state.trocarDono).toMatchObject({ kind: 'anuncio', itens: [{ seg: 'produtos', id: 'pv9', value: 'p-cida' }] })
+            state.trocarDono.itens[0].value = 'p-eu'
+            await state.salvarTrocarDono()
+            expect(apiMock.put).toHaveBeenLastCalledWith('/auth/produtos/pv9', { responsavel_pessoa_id: 'p-eu', do_grupo: false })
+            // Categoria: abre com a dona atual; null devolve ao grupo.
+            const feira = state.atividadeCategorias.find((c: any) => c.nome === 'Feira')
+            state.abrirTrocarDonoCategoria(feira)
+            expect(state.trocarDono).toMatchObject({ kind: 'avulsa', itens: [{ seg: 'gastos/atividades-avulsas', id: 'av-feira', value: 'p-cida' }] })
+            state.trocarDono.itens[0].value = null
+            await state.salvarTrocarDono()
+            expect(apiMock.put).toHaveBeenLastCalledWith('/auth/gastos/atividades-avulsas/av-feira/responsavel', { responsavel_pessoa_id: null })
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('face do grupo: "+ produção" sob a lente manda responsavel_pessoa_id', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
+            mockLente()
+            const { state } = await mountResumo()
+            state.abrirNovaAtividade()
+            expect(state.novaProducaoResponsavelId).toBeNull()
+            state.novaProducaoResponsavelId = 'p-cida'
+            state.novoProdutoNome = 'Geleia'
+            await state.criarProdutoArtesanal()
+            expect(apiMock.post).toHaveBeenLastCalledWith('/auth/produtos-artesanais', expect.objectContaining({ nome: 'Geleia', responsavel_pessoa_id: 'p-cida' }))
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+
+    it('face "Minhas finanças": o ledger vem com dono=eu, os cards têm + gasto/+ ganho em MEU nome e o gasto com atividade vai como lançamento manual', async () => {
+        try {
+            // Outra lente (g2): o store de permissões guarda as da g1 (gestor)
+            // entre testes — aqui a pessoa é membro SEM financeiro: só a face
+            // própria existe para ela.
+            // O mock vem ANTES da lente: o store busca as permissões no
+            // instante em que a lente muda (o default do beforeEach é gestor).
+            mockLente({ can_manage: false, is_creator: false, permissoes: [{ funcionalidade: 'producao', acesso: 'visualizar' }] }, 'g2')
+            setGrupoContexto({ id: 'g2', nome: 'Associação Membro' })
+
+
+            const { wrapper, state } = await mountResumo()
+            await router.push({ name: 'minhas-financas' })
+            await flushPromises()
+            expect(state.modoProprio).toBe(true)
+            expect(state.minhaPessoaId).toBe('p-eu')
+            expect(ultimaChamadaResumo()).toMatch(/dono=eu/)
+            expect(wrapper.find('[data-test="minhas-ledger-titulo"]').exists()).toBe(true)
+            // Nada de "trocar dono" nem filtro aqui.
+            expect(wrapper.find('[data-test="trocar-dono"]').exists()).toBe(false)
+            expect(wrapper.find('[data-test="filtro-dono"]').exists()).toBe(false)
+            // Lápis/lixeira: no lançamento em meu nome, sim.
+            expect(state.podeGerirLanc({ responsavel: EU })).toBe(true)
+            expect(state.podeGerirLanc({ responsavel: { id: 'p-cida' } })).toBe(false)
+            // + gasto no card da espécie: responsável travado em mim; com alvo
+            // (atividade), vai como lançamento manual ligado a ela — não como
+            // gasto de produção (que pediria gerenciar a produção do grupo).
+            state.abrirLancamentoGrupo(RESUMO_LENTE.por_especie[0], 'gasto')
+            await flushPromises()
+            expect(state.lancForm.responsavelPessoaId).toBe('p-eu')
+            state.lancForm.alvo = 'atividade:pl1'
+            state.lancForm.titulo = 'adubo'
+            state.lancForm.valor = 9
+            await state.salvarLancamento()
+            expect(apiMock.post).toHaveBeenLastCalledWith('/auth/gastos/atividades', expect.objectContaining({
+                tipo: 'gasto', nome: 'adubo', valor: 9, especie_id: 'esp1', atividade_id: 'pl1', responsavel_pessoa_id: 'p-eu',
+            }))
+            // + ganho numa categoria: idem, em meu nome.
+            const feira = state.atividadeCategorias.find((c: any) => c.nome === 'Feira')
+            state.abrirLancamentoCategoria(feira, 'ganho')
+            expect(state.lancForm.responsavelPessoaId).toBe('p-eu')
+            // "+ produção" nesta face nasce em meu nome (a barra em si some:
+            // sem producao/gerenciar não há o que cadastrar).
+            state.abrirNovaAtividade()
+            expect(state.novaProducaoResponsavelId).toBe('p-eu')
+            expect(document.querySelector('#app-bottom-slot .bottom-action-bar')).toBeNull()
+        } finally {
+            setGrupoContexto(null)
+        }
+    }, 20000)
+})
+
 
 describe('GastosResumo — card de frete: saldo e extrato', () => {
     // Recebido 30 (Correios) + 5 (local) − pago 21,50 = saldo +13,50. O pedido
@@ -689,22 +1151,67 @@ describe('GastosResumo — card de frete: saldo e extrato', () => {
 })
 
 describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
-    it('lists one line per compra inside the venda drawer', async () => {
+    // 2026-10-19: um drawer POR VENDA (compra), não por produto — o cabeçalho
+    // antigo repetia o título do anúncio logo abaixo do nome do card.
+    it('one drawer per compra: header = data · cliente · unidades · valor; body opens the pedido', async () => {
         const { wrapper } = await mountResumo()
         // Abre o "Detalhes" da linha da espécie…
         await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
         await nextTick()
-        // …e o drawer da venda (o header com a badge "vendas").
-        const vendaHeader = wrapper.findAll('.proc-header').find((h) => h.find('.proc-venda').exists())!
-        expect(vendaHeader).toBeDefined()
-        await vendaHeader.trigger('click')
-        await nextTick()
+        // …o rótulo conta gastos e vendas, não processos nem produtos.
+        expect(wrapper.findAll('.processos-toggle')[0]!.text()).toContain('1 gasto · 1 venda')
+        const drawers = wrapper.findAll('[data-test="venda-drawer"]')
+        expect(drawers).toHaveLength(1)
+        const header = drawers[0]!.find('.proc-header')
+        expect(header.find('.proc-venda').text()).toBe('venda')
+        // Título = data da venda; embaixo, o cliente (2026-10-19). Timestamp real
+        // → mesma conversão local do componente.
+        expect(header.find('.proc-rotulo').text()).toBe(new Date('2026-08-03T12:00:00.000Z').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }))
+        // Cliente numa linha própria; unidades/etapa na seguinte.
+        expect(header.find('[data-test="venda-cliente"]').text()).toBe('Cliente Dona Cida')
+        expect(header.findAll('.proc-data')[1]!.text()).not.toContain('Cliente')
+        expect(header.text()).not.toContain('Pedido #')
+        expect(header.text()).toContain('3 unidades')
+        // O título do produto NÃO aparece mais no drawer.
+        expect(header.text()).not.toContain(VENDA_PRODUTO.titulo)
+        expect(drawers[0]!.find('.proc-total').text()).toBe(brl(60))
+        // Pago e ainda não entregue: a etapa aparece no cabeçalho.
+        expect(header.find('[data-test="venda-etapa"]').text()).toBe('separado, a entregar')
 
-        const linhas = wrapper.findAll('.venda-compra-linha')
+        await header.trigger('click')
+        await nextTick()
+        const corpo = drawers[0]!.find('.proc-itens')
+        expect(corpo.text()).toContain('ClienteDona Cida')
+        expect(corpo.text()).toContain('Unidades vendidas3')
+        expect(corpo.text()).toContain('Preço por unidade' + brl(20))
+        expect(corpo.text()).toContain('Total recebido' + brl(60))
+        // 2026-10-17: a linha é clicável e abre o pedido em Vendas (?venda=).
+        const linhas = corpo.findAll('.venda-compra-linha')
         expect(linhas).toHaveLength(1)
-        expect(linhas[0]!.text()).toContain('Pedido #e1111111')
-        expect(linhas[0]!.text()).toContain('3×')
-        expect(linhas[0]!.find('.val-earn').text()).toBe(brl(60))
+        expect(linhas[0]!.text()).toContain('Abrir em Minhas Vendas — Pedido #e1111111')
+        await linhas[0]!.trigger('click')
+        await flushPromises()
+        expect(router.currentRoute.value.name).toBe('mercado')
+        expect(router.currentRoute.value.query.venda).toBe('e1111111-0000-0000-0000-000000000000')
+    })
+
+    it('one drawer per gasto: header = nome · data · valor; body names the processo it hangs on', async () => {
+        const { wrapper } = await mountResumo()
+        await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
+        await nextTick()
+        const drawers = wrapper.findAll('[data-test="gasto-drawer"]')
+        expect(drawers).toHaveLength(1)
+        const header = drawers[0]!.find('.proc-header')
+        expect(header.find('.proc-badge').text()).toBe('gasto')
+        expect(header.find('.proc-rotulo').text()).toBe('sementes')
+        expect(header.find('.proc-data').text()).toBe('06/01/26')
+        expect(drawers[0]!.find('.proc-total').text()).toBe(brl(30))
+        await header.trigger('click')
+        await nextTick()
+        const vinculo = drawers[0]!.find('[data-test="gasto-vinculo"]')
+        expect(vinculo.text()).toContain('Produção')
+        expect(vinculo.text()).toContain('05/01/26')
+        expect(vinculo.find('[data-test="proc-link"]').attributes('href')).toBe('/atividades/pl1')
     })
 
     it('a produto sold without species link gets its own bar-graph row', async () => {
@@ -739,11 +1246,12 @@ describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
         // Barras completas, como qualquer linha de espécie.
         expect(linha.findAll('.bar-linha')).toHaveLength(3)
         expect(linha.findAll('.bar-linha')[2]!.find('.bar-fill').classes()).toContain('bar-earn')
-        // Sem espécie/PA não há onde pendurar lançamentos manuais — os botões
-        // "+ Gasto/+ Ganho" da linha não aparecem.
+        // D67: a linha do anúncio recebe "+ gasto / + ganho" (lançamento no
+        // próprio anúncio); horas não — elas pedem espécie ou produto.
         await linha.find('.processos-toggle').trigger('click')
         await nextTick()
-        expect(linha.find('.atv-add-row').exists()).toBe(false)
+        expect(linha.find('.atv-add-row').exists()).toBe(true)
+        expect(linha.find('[data-test="btn-horas"]').exists()).toBe(false)
     })
 })
 
@@ -831,43 +1339,6 @@ describe('GastosResumo — renomear atividade: carrossel de fotos', () => {
     })
 })
 
-describe('GastosResumo — "+ Atividade" cria a categoria como entidade', () => {
-    it('POSTa a atividade avulsa e a linha (zerada) vem do resumo', async () => {
-        const { wrapper, state } = await mountResumo()
-        state.abrirNovaAtividade()
-        state.novaAtividadeNome = 'Transporte'
-        // O reload pós-criação devolve a entidade nova no resumo.
-        apiMock.get.mockImplementation(async (url: string) => {
-            if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
-            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
-            if (url.startsWith('/auth/gastos/resumo')) return ok({
-                ...RESUMO,
-                atividades_avulsas: [...AVULSAS, { id: 'av-novo', nome: 'Transporte', imagens: [] }],
-            })
-            if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
-            return fail({})
-        })
-        await state.criarAtividade()
-        await flushPromises()
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades-avulsas', {
-            nome: 'Transporte', imagem_ids: undefined,
-        })
-        const nova = state.atividadeCategorias.find((c: any) => c.nome === 'Transporte')
-        expect(nova).toMatchObject({ nome: 'Transporte', avulsaId: 'av-novo', gasto: 0, ganho: 0, entries: [] })
-        expect(wrapper.text()).toContain('Transporte')
-    })
-
-    it('does not duplicate an existing category (case-insensitive)', async () => {
-        const { state } = await mountResumo()
-        state.abrirNovaAtividade()
-        state.novaAtividadeNome = 'FEIRA'
-        await state.criarAtividade()
-        await flushPromises()
-        const feiras = state.atividadeCategorias.filter((c: any) => c.nome.toLowerCase() === 'feira')
-        expect(feiras).toHaveLength(1)
-    })
-})
-
 describe('GastosResumo — Novo gasto / Novo ganho', () => {
     it('gasto linked to an existing processo POSTs a real gasto row on it', async () => {
         const { state } = await mountResumo()
@@ -880,6 +1351,27 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         await state.salvarLancamento()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades/pl1/gastos', {
             nome: 'adubo', valor: 15, data_gasto: todayISO(),
+        })
+        expect(state.showNovoGasto).toBe(false)
+    })
+
+    // 2026-10-19: o gasto não precisa pendurar em produção nenhuma. A lista
+    // de alvos abre com "Sem atividade — só no produto"; escolhê-la vira alvo
+    // nulo (lançamento manual na espécie) e NUNCA cria uma atividade "sem".
+    it('"Sem atividade" é a primeira opção e salva o gasto só no produto, sem criar atividade', async () => {
+        const { state } = await mountResumo()
+        state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
+        await flushPromises()
+        expect(state.alvoOptions[0]).toEqual({ label: 'Sem atividade — só no produto', value: 'sem:atividade' })
+        state.lancForm.alvo = 'sem:atividade'
+        state.lancForm.titulo = 'sacaria'
+        state.lancForm.valor = 9
+        await state.salvarLancamento()
+        expect(apiMock.post).not.toHaveBeenCalledWith('/auth/gastos/alvos/atividades', expect.anything())
+        expect(apiMock.post).toHaveBeenCalledTimes(1)
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', {
+            tipo: 'gasto', nome: 'sacaria', valor: 9, data_atividade: todayISO(),
+            especie_id: 'esp1', produto_artesanal_id: null, produto_venda_id: null,
         })
         expect(state.showNovoGasto).toBe(false)
     })
@@ -910,7 +1402,7 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         state.lancForm.valor = 5
         await state.salvarLancamento()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/alvos/atividades', {
-            titulo: 'Secagem', especie_id: 'esp1', produto_artesanal_id: null,
+            titulo: 'Secagem', especie_id: 'esp1', produto_artesanal_id: null, produto_venda_id: null,
         })
         expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades/proc-novo/gastos', {
             nome: 'lenha', valor: 5, data_gasto: todayISO(),
@@ -1339,7 +1831,9 @@ describe('GastosResumo — lente de grupo: responsável ("de quem é", D42)', ()
             await nextTick(); await nextTick()
             const tags = wrapper.findAll('[data-test="responsavel-tag"]')
             expect(tags.length).toBe(1)
-            expect(tags[0]!.text()).toBe('DeDona Cida')
+            // Foto (iniciais, sem conta) + nome — o mesmo avatar do cabeçalho do card.
+            expect(tags[0]!.find('.pessoa-avatar').exists()).toBe(true)
+            expect(tags[0]!.text()).toContain('Dona Cida')
         } finally {
             setGrupoContexto(null)
         }

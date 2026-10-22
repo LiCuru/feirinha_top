@@ -60,42 +60,99 @@ export const permissoesProntas = computed(
   () => permissoesCarregadas.value && carregadoPara.value === (grupoContexto.value?.id ?? null),
 )
 
+/**
+ * Só uma resposta do servidor decide o acesso. Um 401 (sessão expirada ou
+ * ainda não validada neste aparelho), um 5xx/429 (API reiniciando) ou falha
+ * de rede NÃO viram "você não tem acesso": antes (até 2026-10-17) qualquer
+ * erro fechava a porta e marcava a lente como resolvida, e nada recarregava
+ * até trocar de lente — a criadora do grupo abria o app com a lente salva,
+ * a sessão tinha caído, ela entrava de novo (sem reload) e ficava sem os
+ * controles de produção do próprio grupo, com a tarja "Você não tem acesso".
+ *
+ *  - 401/403 de sessão: fica "não sei" (permissoesProntas false); o login
+ *    chama `recarregarPermissoes()` e aí a resposta de verdade decide;
+ *  - 5xx/429/rede: tenta de novo em 0 / 0,4 / 2 / 5 s (mesmo ritmo do
+ *    checkAuth, que cobre o reinício da API no dev); esgotadas, fica "não sei";
+ *  - 403 de permissão (membro sem grant) e 404: fecha, como sempre.
+ */
+const ESPERAS_MS = [0, 400, 2000, 5000]
+let carregamentoAtual = 0
+
+function limpar(): void {
+  permissoes.value = []
+  canManage.value = false
+  isCreator.value = false
+}
+
 async function carregar(grupoId: string | null): Promise<void> {
+  const meu = ++carregamentoAtual
   if (!grupoId) {
-    permissoes.value = []
-    canManage.value = false
-    isCreator.value = false
+    limpar()
     carregadoPara.value = null
     permissoesCarregadas.value = true
+    permissoesLoading.value = false
     return
   }
   permissoesLoading.value = true
   permissoesCarregadas.value = false
+  let decidiu = false
   try {
-    const res = await api.get(`/auth/grupos/${grupoId}/minhas-permissoes`)
-    if (res.ok) {
-      const data = await res.json()
-      permissoes.value = Array.isArray(data?.permissoes) ? data.permissoes : []
-      canManage.value = data?.can_manage === true
-      isCreator.value = data?.is_creator === true
-    } else {
-      // A failed read must not read as "you may manage this" — fail closed.
-      permissoes.value = []
-      canManage.value = false
-      isCreator.value = false
+    for (const espera of ESPERAS_MS) {
+      if (espera) await new Promise((r) => setTimeout(r, espera))
+      // Outra carga (troca de lente, login) começou enquanto esperávamos.
+      if (meu !== carregamentoAtual) return
+      let res: Response
+      try {
+        res = await api.get(`/auth/grupos/${grupoId}/minhas-permissoes`)
+      } catch {
+        continue // rede: tenta de novo
+      }
+      if (meu !== carregamentoAtual) return
+      if (res.ok) {
+        const data = await res.json()
+        permissoes.value = Array.isArray(data?.permissoes) ? data.permissoes : []
+        canManage.value = data?.can_manage === true
+        isCreator.value = data?.is_creator === true
+        decidiu = true
+        break
+      }
+      if (res.status === 401) {
+        // Sessão inválida/expirada: não é "sem acesso", é "ainda não sei".
+        limpar()
+        break
+      }
+      if (res.status >= 500 || res.status === 429) continue
+      // 403 (não é membro / consentimento pendente), 404 (grupo sumiu)…:
+      // resposta de verdade — fecha a porta.
+      limpar()
+      decidiu = true
+      break
     }
-  } catch {
-    permissoes.value = []
-    canManage.value = false
-    isCreator.value = false
   } finally {
-    // A slower, older load must not overwrite a newer lens's answer.
-    if ((grupoContexto.value?.id ?? null) === grupoId) {
-      carregadoPara.value = grupoId
+    if (meu === carregamentoAtual && (grupoContexto.value?.id ?? null) === grupoId) {
       permissoesLoading.value = false
-      permissoesCarregadas.value = true
+      if (decidiu) {
+        carregadoPara.value = grupoId
+        permissoesCarregadas.value = true
+      } else {
+        // Sem resposta que decida: as telas seguem em "carregando" em vez de
+        // cravar "Você não tem acesso" para quem talvez seja a criadora.
+        limpar()
+        carregadoPara.value = null
+        permissoesCarregadas.value = false
+      }
     }
   }
+}
+
+/**
+ * Refaz a leitura das permissões da lente atual. O AuthStore chama depois de
+ * um login bem-sucedido (sem reload de página): a lente persistida no
+ * localStorage sobrevive à sessão que caiu, e a carga feita no boot com a
+ * sessão velha não vale para a sessão nova.
+ */
+export function recarregarPermissoes(): void {
+  void carregar(grupoContexto.value?.id ?? null)
 }
 
 /**

@@ -42,6 +42,8 @@ async function grant(granterId: string, grupoId: string, targetUserId: string, f
     if (created.pending) await GrupoMemberService.acceptInvite(targetUserId, grupoId);
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 describe('D42 — quinhão por pessoa do grupo', () => {
     let gestoraId: string; let joanaId: string; let pedroId: string;
     let grupoId: string;
@@ -55,7 +57,7 @@ describe('D42 — quinhão por pessoa do grupo', () => {
 
     /** Compra paga, entregue e liberada, com o split real congelado. */
     async function compraFabricada(itens: Array<{ produto: any; preco: number; qtd: number }>) {
-        const produtores = itens.map((i) => ({ sellerId: i.produto.usuario_vendedor_id ?? gestoraId, pessoaId: i.produto.responsavel_pessoa_id ?? null, subtotal: i.preco * i.qtd }));
+        const produtores = itens.map((i) => ({ sellerId: i.produto.usuario_vendedor_id ?? gestoraId, pessoaId: i.produto.responsavel_pessoa_id ?? null, subtotal: i.preco * i.qtd, doGrupo: i.produto.do_grupo === true, postId: i.produto.id }));
         const split = await (CompraService as any).computeSplit(produtores, grupoId, 0);
         const antes = new Date(Date.now() - 3 * 24 * 3600 * 1000);
         const c = await prisma.compra.create({
@@ -95,6 +97,9 @@ describe('D42 — quinhão por pessoa do grupo', () => {
         anuncioCida = await novo('Farinha da Cida', 10, cidaId);
         anuncioJoana = await novo('Couve da Joana', 20, joanaPessoaId);
         anuncioGrupo = await novo('Cesta do grupo', 5);
+        // Legado (anterior ao D42): anúncio sem responsável gravado. A API não cria mais assim
+        // (2026-10-20: sem escolha, é de quem anuncia), então o teste força o estado antigo.
+        await prisma.produtoVenda.update({ where: { id: anuncioGrupo.id }, data: { responsavel_pessoa_id: null } });
         const rows = await prisma.produtoVenda.findMany({ where: { id: { in: [anuncioCida.id, anuncioJoana.id, anuncioGrupo.id] } }, select: { id: true, usuario_vendedor_id: true, responsavel_pessoa_id: true } });
         const byId = new Map(rows.map((r) => [r.id, r]));
         for (const a of [anuncioCida, anuncioJoana, anuncioGrupo]) Object.assign(a, byId.get(a.id));
@@ -168,15 +173,19 @@ describe('D42 — quinhão por pessoa do grupo', () => {
         expect(cidaAntes).toMatchObject({ vendido: 10, quinhao: 10, repassado: 0, pendente: 10, compras: 1 });
         expect(cidaAntes.favorecido).toMatchObject({ nome: 'Dona Cida', sem_conta: true, usuario_id: null });
 
+        // Troca a dona do anúncio DEPOIS da venda: o lote e o destaque "meu"
+        // seguem o split congelado (2026-10-20), não a dona atual.
+        await ProdutoVendaService.update(anuncioCida.id, gestoraId, { responsavel_pessoa_id: joanaPessoaId } as any);
         const lote: any = await GrupoRepasseService.pagar(grupoId, gestoraId, { pessoa_id: cidaId, compra_ids: [compraA] });
         expect(lote.pessoa).toMatchObject({ id: cidaId, nome: 'Dona Cida', sem_conta: true });
         expect(lote.produtor).toBeNull();
         expect(lote.favorecido_nome).toBe('Dona Cida');
         expect(lote.valor).toBe(10);
-        // Só o item da Cida é "meu" no detalhe da compra.
+        // Só o item da Cida é "meu" no detalhe da compra — mesmo com a dona trocada.
         const itens = lote.compras[0].itens as Array<{ titulo: string; meu: boolean }>;
         expect(itens.find((i) => i.titulo === 'Farinha da Cida')?.meu).toBe(true);
         expect(itens.find((i) => i.titulo === 'Couve da Joana')?.meu).toBe(false);
+        await ProdutoVendaService.update(anuncioCida.id, gestoraId, { responsavel_pessoa_id: cidaId } as any);
         const row = await prisma.grupoRepasseLote.findUnique({ where: { id: lote.id }, select: { produtor_id: true, pessoa_id: true } });
         expect(row).toEqual({ produtor_id: null, pessoa_id: cidaId });
         const rep = await prisma.repasse.findFirst({ where: { compra_id: compraA, pessoa_id: cidaId }, select: { usuario_id: true, valor: true } });
@@ -204,6 +213,32 @@ describe('D42 — quinhão por pessoa do grupo', () => {
         // Aviso de repasse pago foi para a conta da Joana.
         const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: joanaId, tipo: 'repasse_pago', ref_id: lote.id } });
         expect(aviso).toBeTruthy();
+    });
+
+    it('anúncio DO GRUPO (2026-10-20): a venda fica inteira com o grupo — sem produtor no split, nada em Repasses', async () => {
+        const doGrupo: any = await ProdutoVendaService.create(gestoraId, {
+            titulo: 'Cesta coletiva do mutirão', unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 30, quantidade_inicial: 9 }],
+            do_grupo: true,
+        } as any, grupoId);
+        const row = await prisma.produtoVenda.findUnique({ where: { id: doGrupo.id }, select: { id: true, usuario_vendedor_id: true, responsavel_pessoa_id: true, do_grupo: true } });
+        expect(row).toMatchObject({ responsavel_pessoa_id: null, do_grupo: true });
+        // Split direto: nada para produtor, tudo para o grupo (inclusive na compra mista).
+        const split = await (CompraService as any).computeSplit([
+            { sellerId: gestoraId, pessoaId: cidaId, subtotal: 10, doGrupo: false, postId: anuncioCida.id },
+            { sellerId: gestoraId, pessoaId: null, subtotal: 30, doGrupo: true, postId: doGrupo.id },
+        ], grupoId, 0);
+        expect(split.total).toBe(40);
+        expect(split.splits.subtotal_produtos).toBe(40);
+        expect(split.splits.produtores).toHaveLength(1);
+        expect(split.splits.produtores[0]).toMatchObject({ pessoa_id: cidaId, subtotal: 10 });
+        expect(split.splits.grupo).toMatchObject({ proprio: 30, proprios: [{ post_id: doGrupo.id, subtotal: 30 }] });
+        expect(round2(split.splits.grupo.amount + split.splits.produtores[0].amount + split.splits.platform.amount)).toBe(40);
+        // Venda só do anúncio do grupo: nenhum favorecido, nenhuma pendência nova.
+        const antes = await GrupoRepasseService.pendencias(grupoId, gestoraId);
+        const totalAntes = antes.reduce((s: number, p: any) => s + p.total, 0);
+        await compraFabricada([{ produto: { ...row, titulo: 'Cesta coletiva' }, preco: 30, qtd: 2 }]);
+        const depois = await GrupoRepasseService.pendencias(grupoId, gestoraId);
+        expect(depois.reduce((s: number, p: any) => s + p.total, 0)).toBe(totalAntes);
     });
 
     it('legado: anúncio sem responsável paga quem publicou, pelo produtor_id', async () => {

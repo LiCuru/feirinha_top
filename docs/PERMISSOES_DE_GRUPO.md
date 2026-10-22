@@ -25,7 +25,7 @@ oferece — só pares que significam algo).
 
 | funcionalidade | acessos válidos | superfície |
 |---|---|---|
-| `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais** e as **atividades** — plantio, colheita, fabricação — numa tabela só, `atividade`, desde D41 2026-08-30). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
+| `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais** e as **atividades** — plantio, colheita, fabricação — numa tabela só, `atividade`, desde D41 2026-08-30). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). Desde 2026-10-16 vale também na **tela de detalhe da produção**: `GET /auth/atividades/:id` devolve `pode_gerenciar` (= `canManage`) e o front liga os controles por ele, não mais por `is_owner`. *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
 | `produtos` | visualizar, gerenciar, **aprovar** | Mercado lado vendedor; `aprovar` = fila de anúncios do grupo |
 | `financeiro` | visualizar, gerenciar | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
 | `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
@@ -280,16 +280,44 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   (`sem_conta: true`, sem e-mail nem perfil) para todo membro, **não** na
   página pública do grupo.
 - **Responsável** (`responsavel_pessoa_id`, "de quem é"): em
-  `planta_ou_semente`, `produto_artesanal`, `produto_venda` e
-  `atividade_financeira`. `NULL` = do grupo. **Distinto de `created_by`**,
+  `planta_ou_semente`, `produto_artesanal`, `produto_venda`,
+  `atividade_financeira` e, desde 2026-10-14, `atividade_avulsa` (a
+  categoria do ledger) e `atividade` (a produção: nasce herdando a dona da
+  planta / do produto em que pendura, aceita valor no body e troca por
+  `PUT /atividades/:id/responsavel`, `producao / gerenciar`, lente do grupo
+  dono). `NULL` = do grupo.
+ **Distinto de `created_by`**,
   que continua sendo o humano que digitou (a tag "Cadastrado por" mostra a
   autoria; a tag "De:" mostra a responsável). Só existe com lente ativa e só
   aceita pessoa do grupo do header (`GrupoPessoaService.resolverResponsavel`);
   fora da lente, valor no body é `ValidationError`. Troca em planta/produto:
-  `PUT …/responsavel`, pela lente do grupo dono, `producao / gerenciar`.
+  `PUT …/responsavel`, pela lente do grupo dono, `producao / gerenciar`; na
+  atividade avulsa, `PUT /gastos/atividades-avulsas/:id/responsavel`,
+  `financeiro / gerenciar`. Em Finanças do grupo o "trocar dono" do card de
+  espécie troca em TODAS as plantas daquela espécie na lente.
   Anúncio sem valor no body herda o responsável da produção vinculada
   (D44: com várias atividades vinculadas, vale a primeira, na ordem
   escolhida, que tenha dona).
+- **Filtro "de quem é" e a porta do próprio** (2026-10-14).
+  `GET /gastos/resumo?dono=<pessoa|grupo|eu>` recorta o ledger do grupo por
+  ITEM (o dono de um gasto, venda ou lançamento é o responsável dele ou, sem
+  ele, o da planta / do produto / da atividade avulsa em que pendura) e
+  recalcula os totais; o frete fica fora. `dono=eu` é a face "Minhas
+  finanças" da lente e abre a **porta do próprio**
+  (`resolveGrupoContextoFinanceiro`): o membro **sem** grant `financeiro` lê
+  a própria fatia (sem exigir identidade, como `resumo-minha-parte`) e, com
+  identidade aprovada, lança (`POST /gastos/atividades`,
+  `POST /gastos/atividades-avulsas`) **só** no que é dele — plantação da
+  espécie, produto ou atividade cuja responsável é a pessoa vinculada à
+  conta dele — e **sempre em nome próprio** (responsável forçado; devolver ao
+  grupo ou passar a outra pessoa é `Forbidden`). Edita/apaga o que lançou em
+  seu nome (`assertPodeGerirAtividade` → `recorteProprioDe`: autor = ele,
+  responsável = pessoa dele, ainda membro); renomeia/fotografa/apaga a
+  atividade avulsa que criou em seu nome; **não** troca dono de nada. Sem
+  pessoa vinculada à conta, nada é dele. `GET /gastos/alvos` sob a porta do
+  próprio lista só os processos de planta/produto dele. A regra "pessoa não
+  confere permissão" continua: a pessoa só abre a fatia DELA.
+
 - **Histórico do responsável do anúncio** (2026-09-06,
   `produto_venda_responsavel_historico`): todo anúncio criado sob a lente
   abre a trilha (origem `criacao` se veio do formulário, `herdado` se veio
@@ -416,8 +444,16 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   ou não) — botão "🗑 Anúncios excluídos" abaixo da grade, como em Minhas
   plantas. `POST /produtos/:id/restaurar` (`gerenciar`) limpa o carimbo e o
   anúncio volta PAUSADO (quem recupera decide quando reativa); se a
-  responsável tinha sido removida do grupo, volta "do grupo" (linha no
+  responsável tinha sido removida do grupo, volta para quem publicou (linha no
   histórico do responsável). Evento `restaurado` no histórico do anúncio.
+  **2026-10-20:** a lixeira junta três saídas da prateleira — excluído,
+  **reprovado** pelo grupo e **estoque esgotado** (`motivo_lixeira`); cada
+  item tem "Editar" (o mesmo modal de Meus anúncios) antes de voltar.
+  Recuperar um anúncio de grupo (excluído ou reprovado) zera o carimbo de
+  aprovação e ele volta pela **fila de aprovação** (evento
+  `enviado_para_aprovacao`); esgotado não se recupera — repõe-se o estoque
+  editando, e ele volta sozinho. `listMine` não lista mais anúncio sem
+  estoque; o pendente de aprovação sem estoque continua na fila.
 - **Fora, de propósito:** pessoas sem conta não contam no plano (D40) e não
   vão para a página pública; nome/Pix de pessoa sem conta entram no
   mapeamento LGPD de 2027 (dado mínimo; a gestora responde por ele — e o

@@ -56,6 +56,21 @@ function favorecidoDe(p, usuarioVendedorId) {
         return null;
     return { key: `u:${uid}`, usuario_id: uid, pessoa_id: null, nome: null, pix_key: p.pix_key ?? null };
 }
+/**
+ * O item da compra é do favorecido do lote? Lê o split CONGELADO na compra
+ * (`produtores[].post_ids`, 2026-10-20): a dona do anúncio pode ter trocado
+ * depois da venda, e o dinheiro seguiu quem era a dona na hora. Compra antiga
+ * sem `post_ids` cai na dona atual do anúncio (como era antes).
+ */
+function itemDoFavorecido(sp, item, lote) {
+    const produtores = Array.isArray(sp?.produtores) ? sp.produtores : [];
+    const congelado = produtores.find((p) => lote.pessoa_id ? p?.pessoa_id === lote.pessoa_id : (!p?.pessoa_id && p?.id === lote.produtor_id));
+    if (congelado && Array.isArray(congelado.post_ids))
+        return congelado.post_ids.includes(item.post_id);
+    return lote.pessoa_id
+        ? item.tipo?.produto?.responsavel_pessoa_id === lote.pessoa_id
+        : (item.tipo?.produto?.responsavel_pessoa_id == null && item.tipo?.produto?.usuario_vendedor_id === lote.produtor_id);
+}
 /** A linha de repasse é deste favorecido (papel produtor)? */
 function repasseDe(r, f) {
     return (r.papel === undefined || r.papel === 'produtor')
@@ -1576,8 +1591,10 @@ class GrupoRepasseService {
                     select: {
                         id: true, usuario_comprador_id: true, timestamp: true,
                         total_amount: true, status: true, frete_metodo: true,
+                        pagamento: { select: { splits: true } },
                         itens: {
                             select: {
+                                post_id: true,
                                 titulo_snapshot: true, rotulo_snapshot: true, unidade_snapshot: true,
                                 quantidade: true, preco_unitario_snapshot: true,
                                 tipo: { select: { produto: { select: { usuario_vendedor_id: true, responsavel_pessoa_id: true } } } },
@@ -1640,9 +1657,7 @@ class GrupoRepasseService {
                         unidade: i.unidade_snapshot,
                         quantidade: i.quantidade,
                         preco_unitario: (0, marketplaceUtils_1.decToNum)(i.preco_unitario_snapshot),
-                        meu: l.pessoa_id
-                            ? i.tipo?.produto?.responsavel_pessoa_id === l.pessoa_id
-                            : (i.tipo?.produto?.responsavel_pessoa_id == null && i.tipo?.produto?.usuario_vendedor_id === l.produtor_id),
+                        meu: itemDoFavorecido(c?.pagamento?.splits, i, l),
                     })),
                 };
             }),

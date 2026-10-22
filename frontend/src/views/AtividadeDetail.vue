@@ -10,7 +10,6 @@
       class="detail-card"
       :atividade-id="atividadeId"
       :editable="authStore.isAuthenticated"
-      @open-atividade="goToAtividade"
       @deleted="goToPlantas"
     >
       <template #not-found-extra>
@@ -43,9 +42,6 @@ function goBack() {
 function goToPlantas() {
   if (authStore.isAuthenticated) router.push('/plantas')
   else router.push({ name: 'login', query: { tab: 'produtos' } })
-}
-function goToAtividade(id: string) {
-  router.push({ name: 'atividade-detail', params: { atividadeId: id } })
 }
 </script>
 

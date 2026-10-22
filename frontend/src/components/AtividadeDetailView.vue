@@ -3,13 +3,12 @@
 // modal de MinhasPlantas.vue e na página compartilhável AtividadeDetail.vue.
 //
 // Autossuficiente: recebe só o id, carrega o registro, fotos, anotações,
-// horas e derivadas, e — quando `editable` — traz os controles do dono
-// (visibilidade, fotos/vídeo, campos, anotações, horas, origem, excluir).
+// horas, e — quando `editable` — traz os controles do dono
+// (visibilidade, fotos/vídeo, campos, anotações, horas, excluir).
 // Deslogado (vitrine pública) usa os endpoints públicos GET /atividades/:id…,
 // que o backend só abre para registros public.
 //
-// O pai só precisa reagir a `changed` (recarregar listas) e a
-// `open-atividade` (navegar para origem/derivada). Finanças entram pelo slot
+// O pai só precisa reagir a `changed` (recarregar listas). Finanças entram pelo slot
 // #gastos — só o modal de MinhasPlantas fornece; a página pública não.
 import { ref, computed, watch, onMounted, onBeforeUnmount, h } from 'vue'
 import { useRouter } from 'vue-router'
@@ -40,7 +39,6 @@ interface ZarcAssessment {
   risco_pct: number | null
   safra: string | null
 }
-interface AtividadeRef extends AtividadeResumo {}
 interface RegistroHoras {
   id: string
   horas: number | string
@@ -50,9 +48,10 @@ interface RegistroHoras {
 }
 export interface AtividadeFull extends AtividadeResumo {
   is_owner?: boolean
+  /** Dona, admin ou membro com `producao / gerenciar` do grupo dono (API). */
+  pode_gerenciar?: boolean
   visibility_creator?: UserChipShape | null
   zarc?: ZarcAssessment | null
-  origem?: AtividadeRef | null
   planta?: { id: string; nome: string | null } | null
   produto_artesanal?: { id: string; nome: string } | null
   especie?: { id: string; nome_cientifico: string | null; nomes_populares?: { nome_popular: string }[] } | null
@@ -88,8 +87,6 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'changed', atividade: AtividadeFull): void
   (e: 'deleted', id: string): void
-  (e: 'open-atividade', id: string): void
-  (e: 'create-derivada', atividade: AtividadeFull): void
   (e: 'not-found'): void
 }>()
 
@@ -121,12 +118,13 @@ const imagens = ref<ImagemShape[]>([])
 const imagensLoading = ref(false)
 const comentarios = ref<ComentarioShape[]>([])
 const comentariosLoading = ref(false)
-const derivadas = ref<AtividadeRef[]>([])
-const derivadasLoading = ref(false)
 
-// Só o dono edita — `editable` vem da lente; `is_owner` do backend fecha a porta
-// para um registro alheio que apareça por visibilidade.
-const podeEditar = computed(() => props.editable && atividade.value?.is_owner !== false)
+// Quem GERE edita — `editable` vem da lente; `pode_gerenciar` do backend (dona,
+// admin ou membro com `producao / gerenciar` do grupo dono) fecha a porta para
+// um registro alheio que apareça só por visibilidade. 2026-10-16: antes era
+// `is_owner` (só quem cadastrou), o que escondia os controles de quem tem o
+// grant de gerenciar a produção do grupo, embora a API já aceitasse a edição.
+const podeEditar = computed(() => props.editable && atividade.value?.pode_gerenciar !== false)
 const tipo = computed<AtividadeTipo>(() => atividade.value?.tipo ?? 'producao')
 const rotulo = computed(() => atividade.value ? atividadeRotulo(atividade.value) : 'Produção')
 const ehArtesanal = computed(() => !!atividade.value?.produto_artesanal_id)
@@ -162,7 +160,6 @@ async function loadAll() {
   notFound.value = false
   imagens.value = []
   comentarios.value = []
-  derivadas.value = []
   try {
     const res = await getJson(`/atividades/${id}`)
     if (!res.ok) {
@@ -175,7 +172,7 @@ async function loadAll() {
       return
     }
     atividade.value = await res.json()
-    void Promise.all([loadImagens(), loadComentarios(), loadDerivadas()])
+    void Promise.all([loadImagens(), loadComentarios()])
   } catch {
     message.error('Erro de conexão')
     notFound.value = true
@@ -207,14 +204,6 @@ async function loadComentarios() {
     if (res.ok) comentarios.value = await res.json()
   } catch { /* silencioso */ }
   finally { comentariosLoading.value = false }
-}
-async function loadDerivadas() {
-  derivadasLoading.value = true
-  try {
-    const res = await getJson(`/atividades/${props.atividadeId}/derivadas`)
-    if (res.ok) derivadas.value = await res.json()
-  } catch { /* silencioso */ }
-  finally { derivadasLoading.value = false }
 }
 
 watch(() => props.atividadeId, (id, old) => {
@@ -538,61 +527,6 @@ async function removerHoras(r: RegistroHoras) {
   finally { horasRemovingId.value = null }
 }
 
-// ── Origem (encadeamento) ────────────────────────────────────────────────────
-const origemPickAberto = ref(false)
-const origemCandidatas = ref<AtividadeRef[]>([])
-const origemCandidatasLoading = ref(false)
-const origemSelecionadaId = ref<string | null>(null)
-const origemSaving = ref(false)
-const origemCandidatasOptions = computed(() =>
-  origemCandidatas.value.map((c) => ({ label: `${atividadeRotulo(c)} · ${fmtDate(c.data, 'sem data')}`, value: c.id })),
-)
-async function abrirOrigemPick() {
-  const a = atividade.value
-  if (!a) return
-  origemPickAberto.value = true
-  origemSelecionadaId.value = null
-  origemCandidatasLoading.value = true
-  try {
-    // Candidatas: as atividades da mesma planta / do mesmo produto, exceto esta
-    // e as que já descendem dela (evita ciclo).
-    const path = a.planta_ou_semente_id
-      ? `/auth/plantas/${a.planta_ou_semente_id}/atividades`
-      : a.produto_artesanal_id ? `/auth/produtos-artesanais/${a.produto_artesanal_id}/atividades` : '/auth/atividades'
-    const res = await api.get(path)
-    const lista: AtividadeRef[] = res.ok ? await res.json() : []
-    const filhas = new Set(derivadas.value.map((d) => d.id))
-    origemCandidatas.value = lista.filter((c) => c.id !== a.id && !filhas.has(c.id))
-  } catch { origemCandidatas.value = [] }
-  finally { origemCandidatasLoading.value = false }
-}
-async function salvarOrigem() {
-  const a = atividade.value
-  if (!a || !origemSelecionadaId.value) return
-  origemSaving.value = true
-  try {
-    const res = await api.put(`/auth/atividades/${a.id}/origem`, { origem_id: origemSelecionadaId.value })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? 'Erro ao vincular origem'); return }
-    message.success('Origem vinculada')
-    origemPickAberto.value = false
-    await refetch()
-  } catch { message.error('Erro de conexão') }
-  finally { origemSaving.value = false }
-}
-async function removerOrigem() {
-  const a = atividade.value
-  if (!a) return
-  origemSaving.value = true
-  try {
-    const res = await api.delete(`/auth/atividades/${a.id}/origem`)
-    if (!res.ok) { message.error('Erro ao desvincular origem'); return }
-    message.success('Origem desvinculada')
-    await refetch()
-  } catch { message.error('Erro de conexão') }
-  finally { origemSaving.value = false }
-}
-
 // ── Excluir (soft) ───────────────────────────────────────────────────────────
 const deleting = ref(false)
 async function excluir() {
@@ -859,79 +793,6 @@ const mostraTaxa = computed(() => {
       <!-- Finanças — só o modal fornece; a página compartilhável não. -->
       <slot name="gastos" :atividade="atividade" :pode-editar="podeEditar" />
 
-      <!-- Origem -->
-      <div class="atividade-section-header">
-        <span>
-          <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.54,8.71 19.54,6.81 18.36,5.64C17.19,4.46 15.29,4.46 14.12,5.64L10.59,9.17C9.41,10.34 9.41,12.24 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.46,15.29 4.46,17.19 5.64,18.36C6.81,19.54 8.71,19.54 9.88,18.36L13.41,14.83C14.59,13.66 14.59,11.76 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z"/></svg>
-          Origem ({{ atividade.origem ? 1 : 0 }})
-        </span>
-      </div>
-      <div v-if="atividade.origem" class="plantio-row plantio-row-clickable" role="button" tabindex="0" @click="emit('open-atividade', atividade.origem!.id)" @keyup.enter="emit('open-atividade', atividade.origem!.id)">
-        <div class="plantio-row-thumb">
-          <img v-if="atividade.origem.imagem_url" :src="atividade.origem.imagem_url" alt="" />
-          <n-icon v-else :size="24" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" :d="TIPO_ICON_PATHS[atividade.origem.tipo]" /></svg></n-icon>
-        </div>
-        <div class="plantio-row-body">
-          <div class="plantio-row-meta">
-            <n-tag size="tiny" :bordered="false">{{ atividadeRotulo(atividade.origem) }}</n-tag>
-            <span class="plantio-row-date">{{ fmtDate(atividade.origem.data, 'Data não informada') }}</span>
-            <UserChip v-if="atividade.origem.creator" :user="atividade.origem.creator" />
-          </div>
-          <div v-if="atividade.origem.descricao" class="plantio-row-desc">{{ atividade.origem.descricao }}</div>
-        </div>
-        <n-button v-if="podeEditar" circle size="tiny" type="error" class="plantio-row-action" title="Desvincular origem" :loading="origemSaving" @click.stop="removerOrigem">
-          <template #icon><n-icon><svg viewBox="0 0 24 24"><path fill="#000" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></n-icon></template>
-        </n-button>
-      </div>
-      <template v-else>
-        <n-empty v-if="!origemPickAberto" description="Sem origem vinculada" size="small" />
-        <div v-if="podeEditar && !origemPickAberto" style="display: flex; justify-content: center; margin-top: 8px;">
-          <n-button size="small" type="primary" @click="abrirOrigemPick">vincular origem</n-button>
-        </div>
-        <div v-if="podeEditar && origemPickAberto" class="atividade-edit-form">
-          <n-select v-model:value="origemSelecionadaId" :options="origemCandidatasOptions" :loading="origemCandidatasLoading" size="small" placeholder="Escolha a produção de origem" filterable clearable />
-          <n-space justify="center" style="gap: 4px;">
-            <n-button size="tiny" type="primary" :disabled="!origemSelecionadaId" :loading="origemSaving" @click="salvarOrigem">Vincular</n-button>
-            <n-button size="tiny" :disabled="origemSaving" @click="origemPickAberto = false">Cancelar</n-button>
-          </n-space>
-        </div>
-      </template>
-
-      <!-- Derivadas -->
-      <div class="atividade-section-header">
-        <span>
-          <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M13,3V9H21V3M13,21H21V11H13M3,21H11V15H3M3,13H11V3H3V13Z"/></svg>
-          Derivadas ({{ derivadas.length }})
-        </span>
-      </div>
-      <n-spin v-if="derivadasLoading" size="small" />
-      <template v-else>
-        <n-empty v-if="derivadas.length === 0" description="Nenhuma produção derivada" size="small" />
-        <div v-else>
-          <div v-for="d in derivadas" :key="d.id" class="plantio-row plantio-row-clickable" role="button" tabindex="0" @click="emit('open-atividade', d.id)" @keyup.enter="emit('open-atividade', d.id)">
-            <div class="plantio-row-thumb">
-              <img v-if="d.imagem_url" :src="d.imagem_url" alt="" />
-              <n-icon v-else :size="24" class="plantio-row-emoji-icon"><svg viewBox="0 0 24 24"><path fill="currentColor" :d="TIPO_ICON_PATHS[d.tipo]" /></svg></n-icon>
-            </div>
-            <div class="plantio-row-body">
-              <div class="plantio-row-meta">
-                <n-tag size="tiny" :bordered="false">{{ atividadeRotulo(d) }}</n-tag>
-                <span class="plantio-row-date">{{ fmtDate(d.data, 'Data não informada') }}</span>
-                <span v-if="d.quantidade != null" class="colheita-qty">{{ d.quantidade }}{{ d.unidade ? ` ${d.unidade.unidade}` : '' }}</span>
-                <UserChip v-if="d.creator" :user="d.creator" />
-              </div>
-              <div v-if="d.descricao" class="plantio-row-desc">{{ d.descricao }}</div>
-            </div>
-            <svg class="plantio-row-action" :title="VIS_LABELS[d.visibility]" viewBox="0 0 24 24" style="width: 14px; height: 14px; opacity: 0.6;">
-              <path fill="currentColor" :d="VIS_PATHS[d.visibility]" />
-            </svg>
-          </div>
-        </div>
-        <div v-if="podeEditar" style="display: flex; justify-content: center; margin-top: 8px;">
-          <n-button size="small" type="primary" @click="emit('create-derivada', atividade)">+ produção derivada</n-button>
-        </div>
-      </template>
-
       <div v-if="podeEditar" style="display: flex; justify-content: center; margin-top: 12px;">
         <n-button size="small" type="error" tertiary :loading="deleting" @click="excluir">Excluir {{ TIPO_LABELS[tipo].toLowerCase() }}</n-button>
       </div>
@@ -1142,13 +1003,6 @@ const mostraTaxa = computed(() => {
 .plantio-row-action
   align-self: center
   flex-shrink: 0
-
-.colheita-qty
-  display: inline-block
-  padding: 1px 6px
-  border-radius: 3px
-  background-color: rgba(255, 255, 255, 0.05)
-  font-size: 0.8rem
 
 .atividade-detail-desc
   font-size: 0.95rem

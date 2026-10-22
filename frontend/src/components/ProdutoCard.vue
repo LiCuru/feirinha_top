@@ -646,11 +646,14 @@ async function confirmarAvaliacao() {
         <img v-if="s.imagem_url" :src="s.imagem_url" :alt="s.label" />
         <div v-else class="produto-prov-noimg" />
         <div class="produto-prov-overlay">
-          <n-icon :size="52" class="produto-prov-icon">
+          <!-- Ícone e rótulo no MESMO azul `info` do botão Compartilhar,
+               lido do tema: é um toque que leva a outra tela. O n-icon não
+               repassa `style` (inheritAttrs: false), por isso a prop `color`. -->
+          <n-icon :size="52" :color="themeVars.infoColor" class="produto-prov-icon">
             <!-- Folha: o único ícone de produção (tipo único, D60). -->
             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
           </n-icon>
-          <span class="produto-prov-label">{{ s.label }}</span>
+          <span class="produto-prov-label" :style="estiloLink">{{ s.label }}</span>
         </div>
       </div>
     </n-carousel>
@@ -1116,12 +1119,12 @@ async function confirmarAvaliacao() {
   text-align: center
   background: rgba(0, 0, 0, 0.5)
 
+// Cor (azul `info`, o mesmo do Compartilhar) vem inline via estiloLink;
+// aqui só a sombra, que mantém a leitura sobre a foto da produção.
 .produto-prov-icon
-  color: #fff
   filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.6))
 
 .produto-prov-label
-  color: #fff
   font-weight: 800
   font-size: 1.7rem
   line-height: 1.1

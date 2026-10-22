@@ -25,8 +25,20 @@
       "node-fetch@<2.6.7": ">=2.6.7",
       "effect@<3.20.0": ">=3.20.0",
       "uuid@<11.1.1": ">=11.1.1",
-      "shell-quote@>=1.1.0 <=1.8.3": ">=1.8.4",
-      "joi@<17.13.4": ">=17.13.4"
+      "joi@<17.13.4": ">=17.13.4",
+      "shell-quote@<1.9.0": ">=1.9.0",
+      "proxy-addr@<2.0.8": ">=2.0.8",
+      "form-data@<4.0.6": ">=4.0.6",
+      "qs@<6.16.0": ">=6.16.0",
+      "follow-redirects@<1.16.1": ">=1.16.1",
+      "body-parser@<1.20.6": ">=1.20.6",
+      "nanoid@<3.3.16": ">=3.3.16",
+      "postcss@<8.5.23": ">=8.5.23",
+      "source-map-js@<1.2.2": ">=1.2.2",
+      "immutable@<5.1.8": ">=5.1.8",
+      "fflate@<0.4.9": ">=0.4.9",
+      "undici@>=7.23.0 <7.28.0": ">=7.28.0"
     }
-  }
+  },
+  "//pnpm-overrides-2026-10-21": "Faixas vulneráveis do pnpm audit de 2026-10-21 (proxy-addr é a crítica: spoofing de IP via IPv6 mapeado sob trust proxy). Tirar cada linha quando o pacote pai subir sozinho."
 }

@@ -142,7 +142,8 @@ All routes live in `API/src/index.ts` on a single Express `Router` (`taskRouter`
 | GET | `/auth/verify-email` | Email verification |
 | POST | `/auth/resend-verification` | Resend the verification link |
 | POST | `/auth/reset-password-request` | Request password reset |
-| POST | `/auth/reset-password` | Confirm password reset |
+| POST | `/auth/reset-password` | Confirm password reset (with the 2FA code when the account has 2FA) |
+| POST | `/auth/reset-password/etapa` · `/auth/reset-password/request-email-otp` | What the reset link requires (2FA methods) · e-mail code for the reset |
 | GET | `/auth/stream` | Server-Sent Events (notifications) |
 
 **Two-Factor Authentication** (`/auth/2fa/*`)
@@ -152,8 +153,9 @@ All routes live in `API/src/index.ts` on a single Express `Router` (`taskRouter`
 | POST | `/auth/2fa/verify-setup` | Confirm TOTP setup |
 | POST | `/auth/2fa/request-email-otp` | Request email OTP |
 | POST | `/auth/2fa/verify-login` | Verify 2FA at login |
-| POST | `/auth/2fa/disable` | Disable 2FA |
-| POST | `/auth/2fa/email/enable` · `/auth/2fa/email/disable` | Toggle email 2FA |
+| POST | `/auth/2fa/disable` | Disable app 2FA (password + app/backup code) |
+| POST | `/auth/2fa/email/enable` · `/auth/2fa/email/disable` | Toggle email 2FA (disable: password + e-mailed code) |
+| POST | `/auth/2fa/email/request-otp` | E-mail code for the logged-in person (before disabling email 2FA) |
 | GET | `/auth/2fa/status` · `/auth/2fa/recovery-status` | Status |
 | POST | `/auth/2fa/regenerate-backup-codes` | Regenerate recovery codes |
 | POST | `/auth/2fa/request-recovery` · `/auth/2fa/verify-recovery` | 2FA account recovery |
@@ -162,7 +164,8 @@ All routes live in `API/src/index.ts` on a single Express `Router` (`taskRouter`
 | Prefix | Count | Domain |
 |---|---|---|
 | `/auth/grupos/*` | 52 | Groups: CRUD, members/invites, grants, people without account (`/pessoas`), addresses, whatsapp, socials, logo, cadastro fiscal, comissão, deleted listings (`/anuncios-excluidos`) |
-| `/auth/compras/*` | 33 | Orders: create, mine/sales, deliveries, status events, Pix receipt (send/confirm/refuse), nota fiscal, cancel, não-entregue, refund contest |
+| `/auth/compras/*` | 35 | Orders: create, mine/sales, deliveries, status events, Pix receipt (send/confirm/refuse), Open Finance payment initiation (start/status), nota fiscal, cancel, não-entregue, refund contest |
+| `/webhooks/open-finance` · `/open-finance/simulador/*` | 3 | Payment-initiation result from the licensed initiator (HMAC-signed) · dev-only fake bank |
 | `/auth/plantas/*` | 30 | Plants/seeds: CRUD, name/description/image history, visibility (private/public) + proposals/votes, move to group, expenses |
 | `/auth/atividades/*` (+4 public `/atividades/*`) | 28 | Unified activities (plantio / colheita / fabricação): CRUD, images, comments, hours, origin links, visibility |
 | `/admin/access/*` · `/admin/security/*` · `/admin/terms/*` · `/admin/especies/*` | 29 · 28 · 4 · 3 | Ops tooling: grants, sessions, devices, lockouts, 2FA admin; dashboard, alerts, IP blocks, activity/auto-action logs, slugs; terms/policy publishing; species admin |
@@ -258,7 +261,7 @@ Canonical DDL: `API/banco_de_dados/criacao_das_tabelas.sql` (138 tables); `API/p
 |---|---|
 | `PlantaOuSemente` (+ `PlantaNome`, `PlantaDescricao`, `PlantaImagem`, `PlantaOuSementePublic`) | Plant/seed batch with versioned metadata; visibility private/public |
 | `PlantaVisibilityProposal` / `PlantaVisibilityVote` | Proposals/votes to change visibility |
-| `Atividade` (+ `AtividadeImagem`, `AtividadeComentario`, `AtividadePublic`) | **Unified** plantio / colheita / fabricação record (`tipo`, `subtipo`, `origem_id` chain) |
+| `Atividade` (+ `AtividadeImagem`, `AtividadeComentario`, `AtividadePublic`) | **Unified** plantio / colheita / fabricação record (`tipo` único `producao` desde D60, `subtipo`; a cadeia `origem_id` saiu em 2026-10-16, D66) |
 | `AtividadeFinanceira` (+ `AtividadeFinanceiraImagem`) | **Unified financial ledger** (expenses/revenues, `responsavel_pessoa_id`) |
 | `AtividadeAvulsa`, `TrabalhoRegistro` | Stand-alone activities and hours worked |
 | `ProdutoArtesanal` (+ nome/descricao/imagem/public) | Artisanal products (may belong to a group) |

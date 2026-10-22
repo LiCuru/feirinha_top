@@ -489,6 +489,57 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   declarada. → docs/SPRINT_GESTORA_PESSOAS_E_RESPONSAVEL.md,
   PERMISSOES_DE_GRUPO.md ("Pessoas do grupo e responsável").
 
+- **D42 (adendo 2026-10-13) — Horas trabalhadas continuam fora da lente de
+  grupo, agora por três motivos, não um.** O motivo original era adoção
+  (produtoras não vão manter diário). Dois outros pesam tanto quanto:
+  (1) **fraude** — em organização, o registro de horas é alvo de má-fé dos
+  dois lados, de quem gere e de quem trabalha, porque mexe em dinheiro e em
+  direito; fazer isso direito pede estrutura (conferência, testemunha,
+  trilha, contestação) que vira overengineering e que uma pessoa só não
+  sustenta; (2) **vínculo** — uma associação que registra horas dos membros
+  com valor por hora produz o documento que caracteriza relação de emprego
+  (habitualidade, subordinação, remuneração por tempo), prova contra ela
+  mesma. Regra que fica: no grupo, o dinheiro se divide pela venda e pelo
+  responsável, nunca pelo tempo; horas são diário da pessoa consigo mesma,
+  na lente pessoal. O servidor recusa horas sob a lente
+  (`GastoService.addHorasTrabalhadas`) e a tela não oferece o botão.
+
+- **D42 (adendo 2026-10-14) — Toda produção tem dono, as finanças filtram
+  por dono, e a face "Minhas finanças" da lente lança em nome próprio.**
+  (1) A atividade avulsa ganha `responsavel_pessoa_id` (planta, produto e
+  lançamento já tinham); "trocar dono" nos cards de Finanças do grupo
+  (plantação = todas as plantas da espécie na lente, `producao/gerenciar`;
+  produto idem; atividade, `financeiro/gerenciar`;
+  `PUT /gastos/atividades-avulsas/:id/responsavel`). (2) `GET /gastos/resumo
+  ?dono=` (pessoa | `grupo` | `eu`) recorta por ITEM — o dono de um gasto,
+  venda ou lançamento é o responsável dele ou, sem ele, o da planta / do
+  produto / da atividade em que pendura — e recalcula totais; a linha fica
+  quando a produção é do dono mesmo zerada. (3) **Porta do próprio**
+  (`resolveGrupoContextoFinanceiro`): membro SEM grant `financeiro` lê
+  (`dono=eu`, sem identidade) e escreve (com identidade) só no que é dele,
+  sempre em nome próprio; edita/apaga o que lançou em seu nome; não troca
+  dono. Por quê: a gestora-cêntrica (D42) continua — mas cada produtora
+  precisa de um lugar para dizer "gastei isto na minha roça" sem receber o
+  financeiro do grupo inteiro; e "pessoa NÃO confere permissão" segue
+  valendo: a pessoa só abre a fatia DELA, nunca a dos outros. O gasto de
+  produção (`/plantas|atividades/:id/gastos`) continua pedindo
+  `producao/gerenciar`; na face própria o gasto com atividade vai como
+  lançamento manual ligado a ela. Junto: sob a lente o produto artesanal é
+  do grupo (`grupo_id`), não do autor — a gestora lança nele e a linha dele
+  entra no resumo da lente. Mesmo dia, segunda rodada: **a atividade de
+  produção também tem dona** (`atividade.responsavel_pessoa_id`): nasce
+  herdando a dona da planta / do produto em que pendura (como o anúncio
+  herda), aceita valor explícito, troca por `PUT /atividades/:id/responsavel`
+  (`producao/gerenciar`, lente do grupo dono). Por quê: "toda produção
+  deve ser atribuível" — a fabricação solta e a atividade criada pelo
+  "vincular a" do + gasto não têm planta, e sem dona própria a linha delas
+  em Finanças não tinha a quem pertencer. O "trocar dono" do card de
+  Finanças troca em toda a produção da linha; a linha de anúncio vendido
+  troca a dona do anúncio. → PERMISSOES_DE_GRUPO.md ("Pessoas do grupo e
+  responsável").
+
+
+
 - **D42 (adendo 2026-09-06) — A pessoa sem conta mora no quadro de membros;
   removê-la exclui os anúncios em nome dela, com auditoria.** O cartão do
   membro sem conta ganha a chave Pix editável (com histórico: chave, quem
@@ -514,6 +565,30 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   "Vincular produção" ganhou o seletor de responsável (antes enviava o valor
   de outro formulário e podia limpar o campo sem ninguém pedir).
   → PERMISSOES_DE_GRUPO.md ("Pessoas do grupo e responsável").
+  **Adendo 2026-10-20 — anúncio de grupo é sempre de alguém.** Todo produto
+  anunciado tem quem o produziu; "do grupo" não existe para anúncio (segue
+  existindo para planta, produto artesanal e lançamento). Regra: pessoa
+  escolhida no seletor → ela; senão a dona da produção vinculada; senão quem
+  publicou (a pessoa do grupo vinculada à conta de quem anunciou). `null` no
+  body vale como "automático", na criação e na edição (limpar volta para quem
+  publicou). Nas Finanças do grupo, anúncio antigo ainda sem responsável
+  gravado é mostrado como de quem publicou — a mesma regra que o repasse e a
+  face "Minhas finanças" já usavam. Por quê: na jornada, a farinha da Maria e
+  o feijão do José apareceram como "Feirinha da Esquina" nas Finanças do
+  grupo. Dados: os 9 anúncios de grupo sem dona (2 criados pelo app, 7 do
+  seed) receberam quem os publicou, com linha `herdado` na trilha; a rede de
+  sementes ganhou suas pessoas (`garantirParaMembros`) para isso.
+  **Adendo 2026-10-20 (2) — anúncio "do grupo", sem repasse.** Existe o
+  produto que é do grupo mesmo (cesta coletiva, mutirão): `produto_venda.do_grupo`
+  (opção "Do grupo" no seletor "De quem é" do anúncio, na criação, na edição,
+  no vincular produção e no "trocar dono" das Finanças). Sem produtor: no
+  split o subtotal dele vai inteiro para o grupo (`splits.grupo.proprio` +
+  `proprios[]` por anúncio), fora da porcentagem e do rateio, sem favorecido,
+  nada em Repasses; a visão Comissão mostra "Do grupo" como linha própria e a
+  porcentagem incide só sobre os anúncios com produtor. Apontar uma pessoa
+  desfaz; limpar sem `do_grupo` volta para quem publicou. Distinto de
+  responsável NULL sem a flag (dado antigo = de quem publicou).
+  → REGRAS_DO_MARKETPLACE.md §5.
 
 - **D44 — Proveniência do anúncio é N:N (2026-09-06).** Um anúncio pode
   apontar mais de uma atividade ao mesmo tempo (o plantio, a colheita e a
@@ -989,6 +1064,94 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
 
 ## Dicas de cultivo removidas (acrescentado 2026-10-12)
 
+- **D67 — O card padrão de Produção e de Finanças é o ANÚNCIO (2026-10-16).**
+  A operadora, olhando Finanças do grupo: "a farinha de mandioca artesanal
+  está listada sob mandioca. Coloque apenas cards referentes aos anúncios,
+  de tal forma que, por padrão, tenha apenas cards dos anúncios na parte de
+  finanças e produção. Daí a pessoa pode adicionar produção". Até aqui
+  Finanças agrupava por ESPÉCIE (a farinha, vinculada a uma produção da
+  mandioca, caía em "mandioca") e Produção mostrava produtos artesanais mais
+  uma seção de anúncios sem produção — telas que não batiam. Regras: (1) todo
+  anúncio da lente é um card nas duas telas, com as produções vinculadas
+  dentro (`GET /auth/produtos/producao`); o "+ produção" do card segue o
+  caminho da D65; (2) o produto artesanal só tem card próprio quando não
+  abastece anúncio nenhum — o criado pela D65 vive dentro do card do anúncio;
+  (3) em Finanças, gasto, venda, hora e lançamento caem na linha do anúncio
+  que a produção abastece, resolvido do vínculo mais direto ao mais largo:
+  a própria produção → a planta dela → o produto artesanal → a espécie; o
+  "+ gasto / + ganho" do card do anúncio grava `produto_venda_id`; (4) a
+  linha de espécie não é mais semeada — só aparece para dado antigo sem
+  anúncio que tenha item no período, e aí ainda lista as plantas e produções
+  da espécie para o "trocar dono". Horas continuam só em espécie/produto.
+  → `gastoService.ts` (resumo), `producaoDoAnuncioService.ts`,
+  `ATIVIDADE_UNIFICADA.md`.
+
+- **D66 — Sai o encadeamento origem → derivada das atividades (2026-10-16).**
+  A operadora: "retire a origem e a derivada das atividades da produção. É
+  overengineering". O `origem_id` nasceu com a D41 para ligar colheita →
+  plantio → fabricação quando os três tipos existiam; com o tipo único (D60)
+  toda atividade é "produção" e já se pendura na planta / no produto
+  artesanal, que é o agrupamento que a tela mostra — a cadeia virou uma
+  segunda árvore que ninguém olhava e que ainda carregava regras próprias
+  (sem ciclo, mesma lente, herança de espécie, fechamento transitivo ao
+  compartilhar com o grupo, dois degraus na herança de responsável e nos
+  gastos por anúncio). Saem: a coluna e a FK, `PUT/DELETE …/origem`,
+  `GET …/derivadas[/deleted]` (autenticado e público), as seções "Origem" e
+  "Derivadas" do detalhe e o "+ produção derivada". O dado antigo é
+  descartado pela migração (37 vínculos no dev, nenhum em produção). →
+  `migracao_2026-10-16_remocao_origem_atividade.sql`, `ATIVIDADE_UNIFICADA.md`.
+
+- **D65 — O anúncio sem produção aparece em Produção, e o "+ produção" dele
+  já nasce vinculado (2026-10-16).** A operadora, caminhando a jornada da
+  venda: "botar cada produto que aparece nas finanças na parte da produção,
+  de tal forma que a pessoa apenas adiciona a atividade vinculada". Antes a
+  pessoa pensava em dois lugares — cadastrava a produção em Produção e ia ao
+  Mercado abrir o anúncio e "Vincular produção" num seletor; Finanças já
+  denunciava a lacuna com a linha "produto do mercado" (anúncio vendido sem
+  produção por trás, 2026-10-14). Mesmo raciocínio da D60: quem produz pensa
+  "meu mel", que é o anúncio; produto artesanal é abstração nossa. Regras:
+  (1) a tela de Produção lista, numa seção própria, os anúncios da lente
+  sem nenhuma produção vinculada (`GET /auth/produtos/sem-producao`, mesma
+  partição do `listMine` do Mercado); (2) o "+ produção" dessa seção envia
+  `produto_venda_id` no `POST /auth/atividades`; a API acha o produto
+  artesanal de alguma produção já vinculada ou **cria um com o título do
+  anúncio** (mesma lente, mesma dona), pendura a produção nele e vincula pelo
+  MESMO caminho do "Vincular produção" (`ProdutoVendaService.update`): a
+  produção vira pública, o histórico do anúncio ganha o evento e, em anúncio
+  do grupo, ele volta para a fila de aprovação como qualquer edição; (3) o
+  formulário avisa antes de salvar que a produção nasce pública e que um
+  produto com aquele nome passa a guardá-la; (4) depois da primeira produção
+  o anúncio sai da seção e vive no card do produto — as duas telas passam a
+  mostrar as mesmas linhas (a venda deixa "produto do mercado" e cai na linha
+  do produto). Gerenciar o anúncio (vendedor, ou produtos/gerenciar no grupo)
+  é conferido além de producao/gerenciar da lente; anúncio pessoal sob a
+  lente do grupo (e vice-versa) é recusado antes de criar qualquer coisa. O
+  modal do Mercado continua existindo para vincular uma produção a mais de um
+  anúncio. Fora da lista de fechamento (congelamento de 2026-10-13); feito
+  por decisão explícita da operadora no mesmo dia da ideia. →
+  `producaoDoAnuncioService.ts`, `ATIVIDADE_UNIFICADA.md`.
+
+- **D64 — Pix pelo Open Finance é a opção padrão de pagamento do pedido; a
+  chave Pix com comprovante é a segunda (2026-10-13).** Por quê: a D61 tirou
+  a plataforma do meio do dinheiro, e o preço foi a confirmação manual
+  (comprovante do comprador, baixa de quem vende). A iniciação de pagamento
+  pelo Open Finance confirma sozinha SEM intermediação: um iniciador
+  licenciado pelo Banco Central dispara o Pix da conta do comprador direto
+  para a chave de quem vende, e a plataforma só recebe o resultado. Custódia
+  é o que define intermediação; confirmação não. Regras: o pedido nasce
+  igual (cobrança manual com txid e chave); "Pagar pelo meu banco" cria uma
+  iniciação (`pagamento_iniciacao`, append-only) e manda ao banco; o
+  resultado (webhook assinado por HMAC, consulta, ou o simulador em dev) dá
+  a baixa pelo MESMO caminho da baixa manual, com ator sistema e o E2E do
+  Pix; recusa/desistência deixa o pedido pendente e a chave Pix visível;
+  uma iniciação em curso nos últimos 30 min segura a expiração do pedido.
+  Quem vende não precisa de nada além da chave Pix que já tem. Pré-condições
+  reais: CNPJ e contrato com um iniciador (`OPEN_FINANCE_PROVEDOR=http`);
+  até lá o banco de mentira (`fake`, nunca em produção) deixa a jornada ser
+  caminhada. A plataforma segue sem conta de pagamento, sem split e sem
+  saldo de terceiros. → `openFinanceService.ts`, `REGRAS_DO_MARKETPLACE.md`
+  §6.
+
 - **D63 — "Dicas de cultivo", revisor botânico, discussão por espécie e o
   perfil da espécie saem do sistema (2026-10-12).** A operadora: "desconfio
   fortemente que não vai ser usada" — e os dados concordam: zero dicas e zero
@@ -1013,3 +1176,28 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   informado. Custo assumido: nenhum lugar para quem quer explicar como
   cultivar — o grupo do WhatsApp e o YouTube já fazem isso melhor.
 
+## Confirmação automática pelo banco de quem vende (acrescentado 2026-10-21)
+
+- **D68 — A vendedora (ou o grupo) pode ligar a PRÓPRIA conta com API Pix e
+  ter os pedidos confirmados pelo banco; a plataforma segue sem receber
+  dinheiro (2026-10-21).** A operadora perguntou se dava para "cadastrar uma
+  conta Efí para receber a confirmação dos Pix automaticamente sem
+  intermediação financeira do aplicativo", e depois: "escolher o banco mais
+  abrangente e mais barato e orientar quem queira a confirmação automática a
+  abrir uma conta naquele banco". Dá, e é o oposto do que saiu na D61: lá a
+  conta era da plataforma (split, envio, repasse — custódia); aqui as
+  credenciais são da vendedora, criadas no painel do banco dela, e só criam
+  e leem cobranças na conta dela. A API Pix é padrão do Banco Central, então
+  o núcleo é agnóstico (`clienteApiPix.ts`) e cada banco é um perfil
+  (`perfisBanco.ts`); a Efí entra primeiro por ser a única com API para
+  pessoa física (Efí Pro), e o guia da tela ensina a abrir e a criar a
+  aplicação SEM a permissão de enviar Pix. Precauções: credenciais cifradas
+  (`COFRE_CHAVE` fora do banco de dados), ativação recusa escopo que mova
+  dinheiro, senha para salvar/ativar/remover, webhook como gatilho com
+  reconsulta no banco antes da baixa, varredura e consulta sob demanda como
+  redundância, banco fora do ar cai no estático. Entra como terceiro caminho
+  atrás do Open Finance e da chave com comprovante, para quem vende com
+  frequência. Custo assumido: a plataforma guarda credenciais de terceiros
+  (daí o cofre) e orienta a abrir conta num banco específico — registrado
+  como recomendação com o porquê, não como exigência do sistema.
+  → `docs/CONFIRMACAO_AUTOMATICA_PIX.md`, `REGRAS_DO_MARKETPLACE.md` §6.

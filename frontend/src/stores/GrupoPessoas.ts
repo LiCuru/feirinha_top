@@ -20,6 +20,10 @@ export interface PessoaDoGrupo {
 /** Embed que planta/produto/anúncio/lançamento carregam. */
 export interface ResponsavelRef { id: string; nome: string; sem_conta: boolean; removida?: boolean }
 
+/** Valor especial do seletor "De quem é" do anúncio (2026-10-20): "Do grupo" —
+ *  sem produtor, a venda não gera repasse. Vai à API como `do_grupo: true`. */
+export const DONO_GRUPO_ANUNCIO = 'grupo'
+
 export const pessoas = ref<PessoaDoGrupo[]>([])
 export const pessoasLoading = ref(false)
 let carregadoPara: string | null = null

@@ -535,7 +535,9 @@ export const createAtividadeBody = Joi.object({
     }),
     planta_ou_semente_id:     uuid().optional().allow(null),
     produto_artesanal_id:     uuid().optional().allow(null),
-    origem_id:                uuid().optional().allow(null),
+    // D65 (2026-10-16): produção criada a partir do anúncio — nasce vinculada
+    // (e pública), pendurada no produto artesanal do anúncio.
+    produto_venda_id:         uuid().optional().allow(null),
     especie_id:               uuid().optional().allow(null),
     especie_nome_cientifico:  Joi.string().trim().min(2).max(255).optional().allow('', null),
     grupo_id:                 uuid().optional().allow(null),
@@ -551,6 +553,9 @@ export const createAtividadeBody = Joi.object({
     imagem_id:                uuid().optional(),
     imagem_ids:               Joi.array().items(uuid()).max(20).optional()
         .messages({ 'array.max': 'Máximo 20 imagens por atividade na criação' }),
+    // D42 (2026-10-14): de quem é a produção (só sob a lente; sem valor herda da planta/produto).
+    responsavel_pessoa_id:    Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+
     horas:                    Joi.number().positive().less(1e6).optional().allow(null).messages({
         'number.positive': 'Horas deve ser maior que zero',
     }),
@@ -573,10 +578,6 @@ export const setAtividadePublicBody = Joi.object({
 
 export const setAtividadeVisibilityBody = Joi.object({
     visibility: Joi.string().valid('private', 'public', 'super_public').required(),
-});
-
-export const linkAtividadeOrigemBody = Joi.object({
-    origem_id: uuid().required(),
 });
 
 export const linkAtividadeProdutoArtesanalBody = Joi.object({
@@ -682,6 +683,8 @@ export const addGastoBody = Joi.object({
         'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
     }),
     responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    // Comprovante (2026-10-13): fotos já enviadas, vinculadas na criação. Opcional.
+    imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(10).optional(),
 });
 
 // Manual finance entry ("+ Atividade" on Minhas finanças): gasto or ganho.
@@ -729,6 +732,10 @@ export const addAtividadeFinanceiraBody = Joi.object({
     atividade_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
         'string.guid': 'atividade_id deve ser um UUID válido',
     }),
+    // D67: lançamento no card do anúncio.
+    produto_venda_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'produto_venda_id deve ser um UUID válido',
+    }),
     // Photos-first create flow: pre-uploaded imagem rows to link to the entry.
     imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(12).optional().allow(null).messages({
         'array.max': 'Máximo de 12 fotos por lançamento',
@@ -750,6 +757,10 @@ export const gastoAlvoAtividadeBody = Joi.object({
     produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
         'string.guid': 'produto_artesanal_id deve ser um UUID válido',
     }),
+    // D67: nova produção a partir do card do anúncio (nasce vinculada, caminho da D65).
+    produto_venda_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null).messages({
+        'string.guid': 'produto_venda_id deve ser um UUID válido',
+    }),
 });
 
 export const atividadeFinanceiraParams = Joi.object({
@@ -768,8 +779,15 @@ export const atividadeAvulsaBody = Joi.object({
     imagem_ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).max(12).optional().allow(null).messages({
         'array.max': 'Máximo de 12 fotos por atividade',
     }),
+    // D42 (2026-10-14): de quem é a categoria (só sob a lente).
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+});
+// PUT …/atividades-avulsas/:id/responsavel — null volta a "do grupo".
+export const atividadeAvulsaResponsavelBody = Joi.object({
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
 });
 export const atividadeAvulsaRenameBody = Joi.object({
+
     nome: Joi.string().trim().min(1).max(255).required().messages({
         'string.empty': 'Nome da atividade não pode ser vazio',
         'string.max':   'Nome muito longo (máximo 255 caracteres)',
@@ -903,6 +921,11 @@ export const reprovarProdutoBody = Joi.object({
 
 export const compraIdParams = Joi.object({
     compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+// Simulador do Open Finance (dev): id da linha de pagamento_iniciacao.
+export const iniciacaoIdParams = Joi.object({
+    iniciacaoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
 export const comprovanteArquivoParams = Joi.object({

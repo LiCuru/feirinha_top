@@ -1,9 +1,12 @@
 <script setup lang="ts">
-// "Nosso perfil" — the grupo's profile view, hosted by AtualizarGrupo.vue and
-// reached via the bottom menu. Header mirrors the public user profile (photo,
-// name, @slug, description); the body lists the grupo's members with the same
-// full-width cards the logged-out "Usuários" directory uses (avatar, name,
-// @slug, bio — tapping opens the member's /u/:slug profile).
+// "Perfil do grupo" — the grupo's profile view, hosted by AtualizarGrupo.vue
+// and reached via the Perfil tab (under the lens) and its top sub-tab strip
+// (Produtos | Membros | Configurações). It is
+// the grupo's storefront as a member sees it: the SAME page a buyer reaches by
+// tapping the grupo's name on a product card (GrupoPublico — header, share
+// line, the grupo's shelf, the members), except the header is editable here
+// (photo, name, @slug, description, contacts, horários) for whoever can
+// manage the grupo. Products / Membros is picked by the host's sub-tab strip.
 import { ref, computed, onMounted, watch } from 'vue'
 import { sincronizarContextoDoGrupo } from '../stores/GrupoContexto'
 import { useRoute, useRouter } from 'vue-router'
@@ -11,6 +14,11 @@ import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import PerfilHeader from './PerfilHeader.vue'
+import ProdutoCard from './ProdutoCard.vue'
+import TituloSticky from './TituloSticky.vue'
+import BotaoCompartilhar from './BotaoCompartilhar.vue'
+import VisitasVitrineLinha from './VisitasVitrineLinha.vue'
+import { compartilharLink } from '../utils/compartilhar'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
 import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
@@ -28,6 +36,8 @@ interface GrupoInfo {
   horario_entregas_inicio?: string | null
   horario_entregas_fim?: string | null
   horario_entregas_dias?: string | null
+  /** D48: repasse atrasado tira os anúncios do grupo da vitrine. */
+  vendas_suspensas?: boolean
 }
 interface MembroPerfil {
   id: string
@@ -38,6 +48,9 @@ interface MembroPerfil {
   bio: string | null
   is_creator: boolean
 }
+
+/** Qual metade da vitrine mostrar — a barra inferior do host (AtualizarGrupo) escolhe. */
+const props = withDefaults(defineProps<{ aba?: 'produtos' | 'membros' }>(), { aba: 'produtos' })
 
 const route = useRoute()
 const router = useRouter()
@@ -55,7 +68,38 @@ const horarios = useGrupoHorarios(grupoId)
 const grupo = ref<GrupoInfo | null>(null)
 const logoUrl = ref<string | null>(null)
 const membros = ref<MembroPerfil[]>([])
+const produtos = ref<any[]>([])
 const loading = ref(true)
+
+const nomeGrupo = computed(() => grupo.value?.nome ?? grupo.value?.username_slug ?? 'Grupo')
+const slugGrupo = computed(() => grupo.value?.username_slug ?? null)
+
+// ── Vitrine: os mesmos cards e rotas da página pública do grupo ──
+function verProduto(id: string) { router.push({ name: 'produto', params: { id } }) }
+function goToVendedor(v: { username_slug?: string | null } | null) {
+  if (v?.username_slug) router.push({ name: 'user-profile', params: { slug: v.username_slug } })
+}
+function onVerProvenancia(payload: { kind: 'producao'; id: string }) {
+  router.push({ name: 'atividade-detail', params: { atividadeId: payload.id } })
+}
+/** Link público da vitrine (/g/@) — o mesmo que a página pública compartilha. Sem @, não há link. */
+async function compartilhar() {
+  if (!slugGrupo.value) return
+  const url = `${window.location.origin}/g/${encodeURIComponent(slugGrupo.value)}`
+  const r = await compartilharLink({ titulo: nomeGrupo.value, url })
+  if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')
+  else if (r === 'falhou') message.info(url, { duration: 10000 })
+}
+/** A prateleira do grupo pelo id (o grupo pode ainda não ter @) — só anúncios aprovados e com estoque, como na vitrine. */
+async function carregarProdutos() {
+  try {
+    const res = await api.get(`/auth/produtos?grupo_id=${encodeURIComponent(grupoId.value)}&page_size=60`)
+    const data = res.ok ? await res.json() : { items: [] }
+    produtos.value = Array.isArray(data?.items) ? data.items : []
+  } catch {
+    produtos.value = []
+  }
+}
 
 function nomeMembro(m: MembroPerfil): string { return m.nome ?? m.username_slug ?? m.email }
 function initialsMembro(m: MembroPerfil): string {
@@ -93,6 +137,7 @@ async function load() {
     // Only managers get the contact editor, but the values are shown to every
     // member, so they load either way.
     void contatos.carregar()
+    void carregarProdutos()
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -194,18 +239,13 @@ async function handleClearLogo() {
     <n-spin v-if="loading" style="display: flex; justify-content: center; padding: 40px;" />
     <n-empty v-else-if="!grupo" description="Grupo não encontrado" style="margin-top: 30px;" />
     <template v-else>
+      <TituloSticky :texto="nomeGrupo" icone="grupos" />
       <!--
         Identity header — the SAME component a person's profile uses
         (PerfilHeader), so viewing and editing a grupo works exactly like
         viewing and editing yourself: avatar with its trocar/remover badges,
         and a pencil per field that swaps the text for an input in place.
-
-        This replaced a bespoke edit card that flipped the whole header into
-        one form (photo picker + three stacked inputs + Cancelar/Salvar). It
-        saved through these very same endpoints, so nothing changed server-side
-        — only that a grupo no longer had its own way of doing it. The grupo's
-        settings screen (AtualizarGrupo) already used PerfilHeader; this view
-        was the odd one out.
+        The public page (GrupoPublico) draws this very header read-only.
       -->
       <div class="container">
         <PerfilHeader
@@ -238,10 +278,52 @@ async function handleClearLogo() {
           @endereco-principal="contatos.handleSetEnderecoPrincipal"
           @salvar-horario="horarios.salvarHorario"
         />
+        <!-- Mesma linha da página pública: visitas (quem gere) à esquerda,
+             Compartilhar à direita. As duas precisam do @ do grupo — sem @
+             não existe link público ainda, e a linha diz isso. -->
+        <div class="grupo-acoes">
+          <template v-if="slugGrupo">
+            <VisitasVitrineLinha v-if="grupo.can_manage" tipo="grupo" :slug="slugGrupo" />
+            <BotaoCompartilhar titulo="Compartilhar a vitrine do grupo" @click="compartilhar" />
+          </template>
+          <span v-else class="grupo-sem-slug" data-test="sem-slug">
+            Defina o @ do grupo para a vitrine ter um link para compartilhar.
+          </span>
+        </div>
       </div>
 
-      <!-- Members — same full-width cards as the logged-out Usuários directory. -->
-      <div class="container">
+      <!-- Anúncios do grupo — os mesmos cards da página pública (com o
+           controle de quantidade, como lá para quem está logado). -->
+      <div v-if="props.aba === 'produtos'" class="container grupo-secao" data-test="secao-produtos">
+        <h2 class="grupo-subtitulo">Anúncios do grupo</h2>
+        <n-empty
+          v-if="produtos.length === 0"
+          :description="grupo.vendas_suspensas
+            ? 'Os anúncios deste grupo estão suspensos no momento'
+            : 'Este grupo ainda não tem anúncios'"
+        />
+        <div v-else class="grupo-produtos">
+          <ProdutoCard
+            v-for="p in produtos"
+            :key="p.id"
+            :produto="p"
+            :data-produto-id="p.id"
+            :show-avaliar="false"
+            :show-reviews="false"
+            :show-denounce="false"
+            :grupo-da-pagina="slugGrupo"
+            show-compartilhar
+            @ver-produto="verProduto"
+            @ver-provenancia="onVerProvenancia"
+            @go-vendedor="goToVendedor"
+            @go-grupo="() => {}"
+          />
+        </div>
+      </div>
+
+      <!-- Membros — same full-width cards as the logged-out Usuários directory. -->
+      <div v-else class="container grupo-secao" data-test="secao-membros">
+        <h2 class="grupo-subtitulo">Membros</h2>
         <n-empty v-if="membros.length === 0" description="Nenhum membro" />
         <div v-else class="membro-lista">
           <div v-for="m in membros" :key="m.id" class="membro-card" @click="verMembro(m)">
@@ -284,8 +366,46 @@ $desktop: 900px
 // Header styling lives in PerfilHeader now — this view no longer draws its
 // own avatar/nome/slug/bio, nor the edit card that replaced them.
 
+// Linha do Compartilhar — igual à página pública: visitas à esquerda (quando
+// há), Compartilhar sempre preso à direita.
+.grupo-acoes
+  display: flex
+  align-items: center
+  justify-content: flex-end
+  gap: 10px
+  padding: 0 4px
+  margin-top: 8px
+  > :last-child
+    margin-left: auto
+
+.grupo-sem-slug
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.55)
+
+.grupo-secao
+  margin-top: 8px
+
+.grupo-subtitulo
+  color: white
+  text-align: center
+  font-weight: bold
+  font-size: 1.1rem
+  margin-bottom: 12px
+
+// Mesma coluna da página pública: cards de produto e de membro na mesma largura.
+.grupo-produtos
+  width: 100%
+  max-width: 600px
+  margin: 0 auto
+  display: flex
+  flex-direction: column
+  gap: 16px
+
 // Member cards — same look as PublicUsuarios' one-per-line cards.
 .membro-lista
+  max-width: 600px
+  margin: 0 auto
+
   display: flex
   flex-direction: column
   gap: 14px

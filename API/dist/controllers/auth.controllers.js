@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.exportMyData = exports.cancelMyAccountDeletion = exports.deleteMyAccount = exports.resetPassword = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.googleLogin = exports.login = exports.resendVerification = exports.register = void 0;
+exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtpAutenticado = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.exportMyData = exports.cancelMyAccountDeletion = exports.deleteMyAccount = exports.resetPassword = exports.resetPasswordRequestEmailOtp = exports.resetPasswordEtapa = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.googleLogin = exports.login = exports.resendVerification = exports.register = void 0;
 const userProfileService_1 = require("../services/user/userProfileService");
 const userService_1 = require("../services/user/userService");
 const googleAuthService_1 = require("../services/auth/googleAuthService");
@@ -56,6 +56,7 @@ const contaExclusaoService_1 = require("../services/user/contaExclusaoService");
 const getClientIP_1 = require("../utils/getClientIP");
 const twoFactorHistoryService_1 = require("../services/auth/twoFactorHistoryService");
 const twoFactorPendingService_1 = require("../services/auth/twoFactorPendingService");
+const validation_1 = require("../middleware/validation");
 const crypto_1 = __importDefault(require("crypto"));
 const activityLogger_1 = require("../middleware/activityLogger");
 // Import 2FA libraries
@@ -272,6 +273,20 @@ async function encerrarOutrasSessoes(userId, sessaoAtualId) {
     await (0, passwordResetService_1.revokeAllUserPasswordResetTokens)(userId, userId);
 }
 /**
+ * Aviso por e-mail de que a senha mudou (2026-10-13) — em toda troca, por
+ * qualquer caminho. Nunca derruba a resposta: a senha já foi gravada.
+ */
+function avisarSenhaAlterada(req, email, origem) {
+    const base = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/+$/, '');
+    (0, emailService_1.sendPasswordChangedEmail)(email, {
+        ip: (0, getClientIP_1.getClientIP)(req) || null,
+        userAgent: req.headers['user-agent'] || null,
+        timestamp: new Date(),
+        origem,
+        recuperarUrl: `${base}/?forgot=1`,
+    }).catch((err) => { console.error('[senha] Falha ao enviar aviso de senha alterada:', err); });
+}
+/**
  * Código de backup do 2FA: 8 caracteres de [A-Z0-9] sorteados com o gerador
  * criptográfico do sistema (crypto.randomInt). Math.random não serve para
  * segredo — a sequência é reconstituível a partir de saídas observadas.
@@ -283,6 +298,39 @@ function gerarCodigoDeBackup() {
         code += ALFABETO_BACKUP[crypto_1.default.randomInt(ALFABETO_BACKUP.length)];
     return code;
 }
+/**
+ * Teto de envio do código 2FA por e-mail, POR CONTA (2026-10-21): 1 envio a
+ * cada 60 s e no máximo 3 a cada 10 min. O limitador por IP não bastava —
+ * cada envio invalida o código anterior, então quem tem a senha e martela
+ * a rota derruba o código que a dona acabou de receber (ela não entra) e
+ * dispara um e-mail por chamada. Em memória, como os outros limitadores.
+ */
+const OTP_EMAIL_INTERVALO_MS = 60000;
+const OTP_EMAIL_JANELA_MS = 10 * 60000;
+const OTP_EMAIL_MAX_NA_JANELA = 3;
+const OTP_EMAIL_LIMITE_MSG = 'Já enviamos um código há pouco. Aguarde um minuto antes de pedir outro.';
+const otpEmailEnvios = new Map();
+function otpPorEmailPermitido(usuarioId) {
+    if ((0, validation_1.isRateLimitingDisabled)())
+        return true;
+    const agora = Date.now();
+    const envios = (otpEmailEnvios.get(usuarioId) ?? []).filter((t) => agora - t < OTP_EMAIL_JANELA_MS);
+    const ultimo = envios[envios.length - 1];
+    if ((ultimo !== undefined && agora - ultimo < OTP_EMAIL_INTERVALO_MS) || envios.length >= OTP_EMAIL_MAX_NA_JANELA) {
+        otpEmailEnvios.set(usuarioId, envios);
+        return false;
+    }
+    envios.push(agora);
+    otpEmailEnvios.set(usuarioId, envios);
+    if (otpEmailEnvios.size > 10000) {
+        for (const [k, v] of otpEmailEnvios)
+            if (!v.some((t) => agora - t < OTP_EMAIL_JANELA_MS))
+                otpEmailEnvios.delete(k);
+    }
+    return true;
+}
+/** Janela em que "confiar neste aparelho" é aceito depois de a sessão nascer. */
+const TRUST_DEVICE_JANELA_MS = 15 * 60000;
 /** Device info do login: body.deviceInfo, senão o header x-device-info, senão só o UA. */
 function deviceInfoDoLogin(req) {
     // Extract device info — prefer body.deviceInfo, then x-device-info header, then UA-only fallback.
@@ -296,9 +344,12 @@ function deviceInfoDoLogin(req) {
             catch { /* ignore */ }
         }
     }
+    // user_agent do cliente: só string e no máximo 512 chars (2026-10-21) —
+    // vai parar no device_detail e nos e-mails de alerta.
+    const uaCliente = typeof clientDeviceInfo.user_agent === 'string' ? clientDeviceInfo.user_agent.slice(0, 512) : undefined;
     const deviceInfo = {
         ip: (0, getClientIP_1.getClientIP)(req),
-        userAgent: clientDeviceInfo.user_agent || req.headers['user-agent'],
+        userAgent: uaCliente || req.headers['user-agent'],
         deviceType: clientDeviceInfo.device_type,
         screenResolution: clientDeviceInfo.screen_resolution,
         screenColorDepth: clientDeviceInfo.screen_color_depth,
@@ -585,6 +636,7 @@ const forceChangePassword = async (req, res) => {
         }
         await passwordService_1.PasswordService.createPassword(String(req.user.id), novaSenha);
         await encerrarOutrasSessoes(String(req.user.id), req.sessionId);
+        avisarSenhaAlterada(req, req.user.email, 'temporaria');
         res.status(200).json({ message: 'Senha alterada com sucesso' });
     }
     catch (error) {
@@ -614,6 +666,7 @@ const changePassword = async (req, res) => {
         // Quem trocou a senha porque desconfia de invasão espera que o invasor
         // caia: as outras sessões morrem; a que fez a troca continua.
         await encerrarOutrasSessoes(String(req.user.id), req.sessionId);
+        avisarSenhaAlterada(req, req.user.email, 'perfil');
         res.status(200).json(result);
     }
     catch (error) {
@@ -642,12 +695,68 @@ const requestPasswordReset = async (req, res) => {
 };
 exports.requestPasswordReset = requestPasswordReset;
 /**
+ * Confere o link de redefinição SEM consumir e diz o que a tela precisa
+ * pedir: só a senha nova, ou também o 2º fator (e quais métodos).
+ * POST /auth/reset-password/etapa { token } (público)
+ *
+ * Desde 2026-10-13 a redefinição por e-mail respeita o 2FA da conta: quem
+ * controla a caixa de e-mail não troca a senha sozinho se a conta tem o
+ * aplicativo configurado. Os métodos são os mesmos do login
+ * (metodosDeSegundoFator): com o aplicativo obrigatório, o e-mail não vale.
+ */
+const resetPasswordEtapa = async (req, res) => {
+    try {
+        const { token } = req.body;
+        const { valid, userId, reason } = await (0, passwordResetService_1.verifyPasswordResetToken)(String(token ?? ''));
+        if (!valid || !userId) {
+            res.status(400).json({ valid: false, error: `Token inválido: ${reason || 'desconhecido'}` });
+            return;
+        }
+        res.status(200).json({ valid: true, metodos: await (0, twoFactorHistoryService_1.getMetodosDeSegundoFator)(userId) });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.resetPasswordEtapa = resetPasswordEtapa;
+/**
+ * Envia o código por e-mail para a redefinição de senha de uma conta cujo
+ * 2FA aceita e-mail. O link de redefinição é a prova de posse da etapa.
+ * POST /auth/reset-password/request-email-otp { token } (público)
+ */
+const resetPasswordRequestEmailOtp = async (req, res) => {
+    try {
+        const { token } = req.body;
+        const { valid, userId } = await (0, passwordResetService_1.verifyPasswordResetToken)(String(token ?? ''));
+        if (!valid || !userId) {
+            res.status(400).json({ error: 'Token inválido ou expirado' });
+            return;
+        }
+        const metodos = await (0, twoFactorHistoryService_1.getMetodosDeSegundoFator)(userId);
+        if (!metodos.includes('email')) {
+            res.status(400).json({ error: 'O código por e-mail não está disponível para esta conta.' });
+            return;
+        }
+        const user = await prismaClient_1.prisma.usuario.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+        if (!user) {
+            res.status(400).json({ error: 'Token inválido ou expirado' });
+            return;
+        }
+        await twoFactorService_1.TwoFactorService.emitirOtpPorEmail(user);
+        res.status(200).json({ message: 'Código enviado para o seu e-mail.' });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.resetPasswordRequestEmailOtp = resetPasswordRequestEmailOtp;
+/**
  * Reset password with token (public endpoint)
- * POST /auth/reset-password
+ * POST /auth/reset-password { token, novaSenha, metodo?, codigo? }
  */
 const resetPassword = async (req, res) => {
     try {
-        const { token, novaSenha } = req.body;
+        const { token, novaSenha, metodo, codigo } = req.body;
         if (!token || !novaSenha) {
             res.status(400).json({ error: 'Token e nova senha são obrigatórios' });
             return;
@@ -660,6 +769,81 @@ const resetPassword = async (req, res) => {
             res.status(400).json({ error: `Token inválido: ${reason || 'desconhecido'}` });
             return;
         }
+        // 2º fator (2026-10-13): o link prova posse do e-mail, não da conta.
+        // Com 2FA ativo, a senha nova só entra com um código válido — e o
+        // código errado conta como tentativa de login, para o mesmo bloqueio
+        // por conta que protege o login (um OTP de 6 dígitos não pode ser
+        // adivinhado à força).
+        const metodos = await (0, twoFactorHistoryService_1.getMetodosDeSegundoFator)(userId);
+        if (metodos.length > 0) {
+            const metodoPedido = metodo === 'email' ? 'email' : 'mobile';
+            if (!codigo) {
+                res.status(400).json({
+                    error: 'Esta conta tem verificação em duas etapas: informe o código para redefinir a senha.',
+                    code: 'TWO_FACTOR_REQUIRED',
+                    metodos,
+                });
+                return;
+            }
+            if (!metodos.includes(metodoPedido)) {
+                res.status(400).json({ error: 'Este método de verificação não está disponível para esta conta.', metodos });
+                return;
+            }
+            const lockout = await loginAttemptService_1.LoginAttemptService.checkLockoutStatus(userId);
+            if (lockout.isLocked) {
+                res.status(429).json({
+                    error: 'Conta temporariamente bloqueada por excesso de tentativas. Tente novamente mais tarde.',
+                    code: 'TOO_MANY_ATTEMPTS',
+                    retryAfter: loginAttemptService_1.LoginAttemptService.secondsUntil(lockout.lockoutUntil),
+                });
+                return;
+            }
+            const { deviceDetailId } = await getDeviceDetailFromRequest(req);
+            const conferido = await twoFactorService_1.TwoFactorService.conferirCodigo(userId, metodoPedido, String(codigo));
+            if (!conferido.ok) {
+                const conta = await prismaClient_1.prisma.usuario.findUnique({ where: { id: userId }, select: { email: true } });
+                await prismaClient_1.prisma.twoFactorAttempt.create({
+                    data: {
+                        usuario_id: userId,
+                        device_detail_id: deviceDetailId,
+                        attempt_type: 'password_reset',
+                        method: metodoPedido === 'email' ? 'email' : 'app',
+                        success: false,
+                        failure_reason: 'Invalid 2FA token',
+                    },
+                });
+                await loginAttemptService_1.LoginAttemptService.recordLoginAttempt({
+                    usuario_id: userId,
+                    email: conta?.email ?? '',
+                    success: false,
+                    failure_reason: 'invalid_2fa_token',
+                    device_detail_id: deviceDetailId || undefined,
+                });
+                const lock = await loginAttemptService_1.LoginAttemptService.lockIfThresholdReached(userId, deviceDetailId, {
+                    ipAddress: (0, getClientIP_1.getClientIP)(req) || null,
+                    endpoint: req.path,
+                });
+                if (lock.locked) {
+                    res.status(429).json({
+                        error: `Muitas tentativas. Conta temporariamente bloqueada por ${loginAttemptService_1.LoginAttemptService.LOCKOUT_DURATION_MINUTES} minutos.`,
+                        code: 'TOO_MANY_ATTEMPTS',
+                        retryAfter: loginAttemptService_1.LoginAttemptService.secondsUntil(lock.lockedUntil),
+                    });
+                    return;
+                }
+                res.status(401).json({ error: 'Código de verificação inválido', code: 'INVALID_2FA_CODE' });
+                return;
+            }
+            await prismaClient_1.prisma.twoFactorAttempt.create({
+                data: {
+                    usuario_id: userId,
+                    device_detail_id: deviceDetailId,
+                    attempt_type: 'password_reset',
+                    method: metodoPedido === 'email' ? 'email' : 'app',
+                    success: true,
+                },
+            });
+        }
         const deviceInfo = getDeviceInfoFromRequest(req);
         await passwordService_1.PasswordService.resetPassword(userId, novaSenha, undefined, deviceInfo, async () => {
             if (!(await (0, passwordResetService_1.consumeToken)(tokenId)))
@@ -670,6 +854,9 @@ const resetPassword = async (req, res) => {
         // de reset pendentes deixam de valer.
         await sessionServiceSecure_1.SecureSessionService.revokeAllUserSessions(userId, userId);
         await (0, passwordResetService_1.revokeAllUserPasswordResetTokens)(userId, userId);
+        const dona = await prismaClient_1.prisma.usuario.findUnique({ where: { id: userId }, select: { email: true } });
+        if (dona?.email)
+            avisarSenhaAlterada(req, dona.email, 'redefinicao');
         res.status(200).json({ message: 'Senha redefinida com sucesso' });
     }
     catch (error) {
@@ -689,6 +876,21 @@ const deleteMyAccount = async (req, res) => {
         if (!req.user) {
             res.status(401).json({ error: 'Não autenticado' });
             return;
+        }
+        // 2026-10-21: a senha prova que é a dona, não só alguém com a sessão
+        // aberta. Conta sem senha (entrou só pelo Google) não tem o que
+        // conferir — segue como antes.
+        const passwordRecord = await passwordService_1.PasswordService.getLatestPassword(String(req.user.id));
+        if (passwordRecord) {
+            const senha = typeof req.body?.senha === 'string' ? req.body.senha : '';
+            if (!senha) {
+                res.status(400).json({ error: 'Senha é obrigatória para pedir o apagamento da conta' });
+                return;
+            }
+            if (!(await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash))) {
+                res.status(401).json({ error: 'Senha incorreta' });
+                return;
+            }
         }
         const pedido = await contaExclusaoService_1.ContaExclusaoService.solicitar(String(req.user.id), (0, getClientIP_1.getClientIP)(req) ?? null);
         const base = (process.env.FRONTEND_BASE_URL || 'http://localhost:5173').replace(/\/+$/, '');
@@ -776,6 +978,26 @@ const setup2FA = async (req, res) => {
             });
             res.status(401).json({ error: 'Senha incorreta' });
             return;
+        }
+        // 2026-10-21: com o TOTP JÁ ativo, reconfigurar é o mesmo que desligar —
+        // esta rota troca o segredo, zera os códigos de backup e grava
+        // enabled=false. Só com a senha, uma sessão roubada contornava a
+        // trava da desativação (senha + código). Exige o código do aparelho
+        // (ou um de backup), como /auth/2fa/disable.
+        if (await (0, twoFactorHistoryService_1.getMobileEnabled)(String(req.user.id))) {
+            const { codigo } = req.body;
+            if (!codigo) {
+                res.status(400).json({ error: 'O 2FA já está ativo: informe o código do aplicativo (ou um código de backup) para reconfigurar' });
+                return;
+            }
+            const conferido = await twoFactorService_1.TwoFactorService.conferirCodigo(String(req.user.id), 'mobile', String(codigo));
+            if (!conferido.ok) {
+                await prismaClient_1.prisma.twoFactorAttempt.create({
+                    data: { usuario_id: String(req.user.id), attempt_type: 'setup', success: false, failure_reason: 'Invalid 2FA token' },
+                });
+                res.status(401).json({ error: 'Código do aplicativo inválido' });
+                return;
+            }
         }
         // Get device detail for audit trail
         const { deviceDetailId } = await getDeviceDetailFromRequest(req);
@@ -951,19 +1173,11 @@ const requestEmailOtp = async (req, res) => {
             res.status(400).json({ error: 'O código por e-mail não está disponível para esta conta.' });
             return;
         }
-        // Invalidate any existing unused OTPs for this user
-        await prismaClient_1.prisma.twoFactorEmailOtp.updateMany({
-            where: { usuario_id: user.id, used_at: null },
-            data: { used_at: new Date() },
-        });
-        // Generate a 6-digit code (CSPRNG — never Math.random for a secret)
-        const code = String(crypto_1.default.randomInt(100000, 1000000));
-        const codeHash = await bcrypt_1.default.hash(code, 10);
-        const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-        await prismaClient_1.prisma.twoFactorEmailOtp.create({
-            data: { usuario_id: user.id, code_hash: codeHash, expires_at: expiresAt },
-        });
-        await (0, emailService_1.sendTwoFactorOtpEmail)(user.email, code);
+        if (!otpPorEmailPermitido(user.id)) {
+            res.status(429).json({ error: OTP_EMAIL_LIMITE_MSG });
+            return;
+        }
+        await twoFactorService_1.TwoFactorService.emitirOtpPorEmail(user);
         res.status(200).json({ message: 'Código enviado para o seu e-mail.' });
     }
     catch (error) {
@@ -971,6 +1185,34 @@ const requestEmailOtp = async (req, res) => {
     }
 };
 exports.requestEmailOtp = requestEmailOtp;
+/**
+ * Código por e-mail para quem JÁ ESTÁ logado e vai desativar o 2FA por
+ * e-mail (2026-10-13). Só para contas com esse método ativo.
+ * POST /auth/2fa/email/request-otp (autenticado)
+ */
+const requestEmailOtpAutenticado = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const userId = String(req.user.id);
+        if (!(await (0, twoFactorHistoryService_1.getEmailTwoFactorEnabled)(userId))) {
+            res.status(400).json({ error: 'O 2FA por e-mail não está ativo nesta conta.' });
+            return;
+        }
+        if (!otpPorEmailPermitido(userId)) {
+            res.status(429).json({ error: OTP_EMAIL_LIMITE_MSG });
+            return;
+        }
+        await twoFactorService_1.TwoFactorService.emitirOtpPorEmail({ id: userId, email: req.user.email });
+        res.status(200).json({ message: 'Código enviado para o seu e-mail.' });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.requestEmailOtpAutenticado = requestEmailOtpAutenticado;
 const verifyLogin2FA = async (req, res) => {
     try {
         const { method: requestedMethod } = req.body;
@@ -1201,9 +1443,16 @@ const disable2FA = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
-        const { senha } = req.body;
+        const { senha, codigo } = req.body;
         if (!senha) {
             res.status(400).json({ error: 'Senha é obrigatória para desativar 2FA' });
+            return;
+        }
+        // 2026-10-13: a senha prova quem está logado; o código prova que a
+        // pessoa ainda tem o aparelho. Sem os dois, uma sessão roubada com a
+        // senha em mãos removia o 2FA antes de qualquer outra coisa.
+        if (!codigo) {
+            res.status(400).json({ error: 'O código do aplicativo (ou um código de backup) é obrigatório para desativar o 2FA' });
             return;
         }
         const usuarioId = String(req.user.id);
@@ -1214,15 +1463,14 @@ const disable2FA = async (req, res) => {
             res.status(404).json({ error: 'Usuário não encontrado' });
             return;
         }
-        const validPassword = await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
-        if (!validPassword) {
+        const registrarFalha = async (motivo) => {
             const failedDisable = await prismaClient_1.prisma.twoFactorAttempt.create({
                 data: {
                     usuario_id: usuarioId,
                     device_detail_id: deviceDetailId,
                     attempt_type: 'disable',
                     success: false,
-                    failure_reason: 'Invalid password'
+                    failure_reason: motivo,
                 }
             });
             activityLogService_1.ActivityLogService.logActivity({
@@ -1233,7 +1481,17 @@ const disable2FA = async (req, res) => {
                 statusCode: 401,
                 touchedTables: [{ tableName: 'two_factor_attempt', rowId: failedDisable.id, operation: 'create' }],
             }).catch(() => { });
+        };
+        const validPassword = await passwordService_1.PasswordService.verifyPassword(senha, passwordRecord.senha_hash);
+        if (!validPassword) {
+            await registrarFalha('Invalid password');
             res.status(401).json({ error: 'Senha incorreta' });
+            return;
+        }
+        const conferido = await twoFactorService_1.TwoFactorService.conferirCodigo(usuarioId, 'mobile', String(codigo));
+        if (!conferido.ok) {
+            await registrarFalha('Invalid 2FA token');
+            res.status(401).json({ error: 'Código do aplicativo inválido' });
             return;
         }
         await twoFactorService_1.TwoFactorService.disableTwoFactor(usuarioId, deviceDetailId || undefined);
@@ -1266,9 +1524,15 @@ const regenerateBackupCodes = async (req, res) => {
             res.status(401).json({ error: 'Não autenticado' });
             return;
         }
-        const { senha } = req.body;
+        const { senha, codigo } = req.body;
         if (!senha) {
             res.status(400).json({ error: 'Senha é obrigatória para gerar novos códigos de backup' });
+            return;
+        }
+        // 2026-10-21: códigos novos passam o 2FA em qualquer login futuro —
+        // valem tanto quanto o aparelho. Senha + código, como na desativação.
+        if (!codigo) {
+            res.status(400).json({ error: 'O código do aplicativo (ou um código de backup) é obrigatório para gerar novos códigos' });
             return;
         }
         const passwordRecord = await passwordService_1.PasswordService.getLatestPassword(String(req.user.id));
@@ -1284,6 +1548,14 @@ const regenerateBackupCodes = async (req, res) => {
         const twoFactorEnabled = await (0, twoFactorHistoryService_1.getTwoFactorEnabled)(String(req.user.id));
         if (!twoFactorEnabled) {
             res.status(400).json({ error: '2FA não está ativado' });
+            return;
+        }
+        const conferido = await twoFactorService_1.TwoFactorService.conferirCodigo(String(req.user.id), 'mobile', String(codigo));
+        if (!conferido.ok) {
+            await prismaClient_1.prisma.twoFactorAttempt.create({
+                data: { usuario_id: String(req.user.id), attempt_type: 'backup_regen', success: false, failure_reason: 'Invalid 2FA token' },
+            });
+            res.status(401).json({ error: 'Código do aplicativo inválido' });
             return;
         }
         // Generate new backup codes
@@ -1398,7 +1670,7 @@ const disableEmail2FA = async (req, res) => {
         }
         const userId = String(req.user.id);
         // Verify current password before allowing disable
-        const { senha } = req.body;
+        const { senha, codigo } = req.body;
         if (!senha) {
             res.status(400).json({ error: 'Senha é obrigatória' });
             return;
@@ -1418,6 +1690,18 @@ const disableEmail2FA = async (req, res) => {
             res.status(409).json({ error: '2FA por email já está desativado' });
             return;
         }
+        // 2026-10-13: além da senha, o código que acabou de chegar ao e-mail
+        // (POST /auth/2fa/email/request-otp) — prova de que a pessoa ainda lê
+        // a caixa que o 2FA protege.
+        if (!codigo) {
+            res.status(400).json({ error: 'O código enviado ao seu e-mail é obrigatório para desativar o 2FA por e-mail' });
+            return;
+        }
+        const conferido = await twoFactorService_1.TwoFactorService.conferirCodigo(userId, 'email', String(codigo));
+        if (!conferido.ok) {
+            res.status(401).json({ error: 'Código de verificação inválido ou expirado' });
+            return;
+        }
         await (0, twoFactorHistoryService_1.setEmailTwoFactorEnabled)(userId, false, userId);
         res.status(200).json({ message: '2FA por email desativado com sucesso' });
     }
@@ -1435,6 +1719,15 @@ const trustDevice = async (req, res) => {
     try {
         if (!req.sessionId) {
             res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        // 2026-10-21: "confiar neste aparelho" é a pergunta feita logo depois
+        // do login (senha + 2FA). Uma sessão roubada mais tarde não pode
+        // gravar o aparelho do atacante como confiável: só vale nos
+        // primeiros minutos da sessão.
+        const sessao = await prismaClient_1.prisma.sessao.findUnique({ where: { id: req.sessionId }, select: { created_at: true } });
+        if (!sessao || Date.now() - sessao.created_at.getTime() > TRUST_DEVICE_JANELA_MS) {
+            res.status(403).json({ error: 'Só dá para confiar no aparelho logo após entrar. Saia e entre de novo.' });
             return;
         }
         await sessionServiceSecure_1.SecureSessionService.trustDevice(req.sessionId);

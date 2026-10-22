@@ -201,6 +201,63 @@ class TwoFactorService {
         };
     }
     /**
+     * Emite um código de uso único por e-mail (6 dígitos, 10 minutos) e
+     * invalida os anteriores ainda não usados. Serve ao login com 2FA por
+     * e-mail, à redefinição de senha e à desativação do 2FA por e-mail — o
+     * mesmo código, conferido por `conferirCodigo('email')`.
+     */
+    static async emitirOtpPorEmail(user) {
+        await prismaClient_1.prisma.twoFactorEmailOtp.updateMany({
+            where: { usuario_id: user.id, used_at: null },
+            data: { used_at: new Date() },
+        });
+        // CSPRNG — nunca Math.random para um segredo.
+        const code = String((0, crypto_1.randomInt)(100000, 1000000));
+        const codeHash = await bcrypt_1.default.hash(code, 10);
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+        await prismaClient_1.prisma.twoFactorEmailOtp.create({
+            data: { usuario_id: user.id, code_hash: codeHash, expires_at: expiresAt },
+        });
+        const { sendTwoFactorOtpEmail } = await Promise.resolve().then(() => __importStar(require('../infra/emailService')));
+        await sendTwoFactorOtpEmail(user.email, code);
+    }
+    /**
+     * Confere um código do 2º fator FORA do login — redefinição de senha e
+     * desativação do 2FA (2026-10-13). `mobile` aceita o código do
+     * aplicativo (TOTP) ou um código de backup, que é consumido; `email`
+     * aceita o último OTP enviado e ainda válido, que é marcado como usado.
+     * Não registra tentativa nem bloqueia: isso é de quem chama.
+     */
+    static async conferirCodigo(usuarioId, metodo, codigo) {
+        const token = String(codigo ?? '').trim();
+        if (!token || token.length > 64)
+            return { ok: false };
+        if (metodo === 'email') {
+            const otp = await prismaClient_1.prisma.twoFactorEmailOtp.findFirst({
+                where: { usuario_id: usuarioId, used_at: null, expires_at: { gt: new Date() } },
+                orderBy: { created_at: 'desc' },
+            });
+            if (!otp || !(await bcrypt_1.default.compare(token, otp.code_hash)))
+                return { ok: false };
+            await prismaClient_1.prisma.twoFactorEmailOtp.update({ where: { id: otp.id }, data: { used_at: new Date() } });
+            return { ok: true, metodoUsado: 'email_otp' };
+        }
+        const user = await prismaClient_1.prisma.usuario.findUnique({
+            where: { id: usuarioId },
+            select: { two_factor_secret: true },
+        });
+        if (!user?.two_factor_secret)
+            return { ok: false };
+        const totpOk = speakeasy_1.default.totp.verify({
+            secret: user.two_factor_secret, encoding: 'base32', token, window: 2,
+        });
+        if (totpOk)
+            return { ok: true, metodoUsado: 'totp' };
+        if (await this.verifyBackupCode(usuarioId, token))
+            return { ok: true, metodoUsado: 'backup_code' };
+        return { ok: false };
+    }
+    /**
      * Verify a backup code and remove it after use
      */
     static async verifyBackupCode(usuarioId, code, deviceDetailId) {
@@ -407,7 +464,9 @@ class TwoFactorService {
         catch (err) {
             console.error('[2FA Recovery] Failed to send recovery email:', err);
         }
-        console.log(`[2FA Recovery] requested for ${email} — link: ${recoveryUrl}`);
+        // Sem o link no log (2026-10-21): o token de recuperação vale uma
+        // desativação do 2FA; quem lê o log não pode usá-lo.
+        console.log(`[2FA Recovery] requested for ${email}`);
     }
     /**
      * Verify a 2FA recovery token and disable 2FA.
@@ -480,9 +539,10 @@ class TwoFactorService {
             await tx.usuarioTwoFactorMobileEnabled.create({
                 data: { usuario_id: userId, enabled: false, cancelled_by: userId, cancelled_at: now2 },
             });
-            await tx.usuarioTwoFactorMobileRequired.create({
-                data: { usuario_id: userId, required: false, cancelled_by: userId, cancelled_at: now2 },
-            });
+            // A EXIGÊNCIA (mobile_required) fica como está (2026-10-21): a
+            // recuperação desliga o 2FA de hoje, não a política da conta.
+            // Com required=true o próximo login cai em requiresTwoFactorSetup
+            // e a pessoa reconfigura — antes a exigência sumia em silêncio.
             await tx.usuarioTwoFactorEmailEnabled.create({
                 data: { usuario_id: userId, enabled: false, cancelled_by: userId, cancelled_at: now2 },
             });

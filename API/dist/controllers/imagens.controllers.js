@@ -122,7 +122,6 @@ const createImagem = async (req, res) => {
         size: req.file.size,
         buffer_length: req.file.buffer?.length
     } : 'NO FILE');
-    console.log('Request body:', req.body);
     // Validate file upload
     if (!req.file) {
         console.log('❌ No file uploaded');

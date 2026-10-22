@@ -427,6 +427,20 @@ describe('ProdutoVendaService', () => {
         })).rejects.toThrow();
     });
 
+    it('estoque esgotado sai de Meus anúncios e aparece em "excluídos" como esgotado; repor o estoque traz de volta (2026-10-20)', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 0 });
+        expect((await ProdutoVendaService.listMine(vendedor.id)).some((x: any) => x.id === p.id)).toBe(false);
+        const na = (await ProdutoVendaService.listExcluidos(vendedor.id)).find((x: any) => x.id === p.id);
+        expect(na).toBeTruthy();
+        expect(na!.motivo_lixeira).toBe('esgotado');
+        expect(na!.excluido_em).toBeNull();
+        // Esgotado não se "recupera": é editar e repor.
+        await expect(ProdutoVendaService.restaurar(p.id, vendedor.id)).rejects.toThrow(/reponha o estoque/);
+        await ProdutoVendaService.update(p.id, vendedor.id, { unidades_tipo_patch: [{ id: p.default_tipo_id, quantidade_disponivel: 4 }] });
+        expect((await ProdutoVendaService.listMine(vendedor.id)).some((x: any) => x.id === p.id)).toBe(true);
+        expect((await ProdutoVendaService.listExcluidos(vendedor.id)).some((x: any) => x.id === p.id)).toBe(false);
+    });
+
     it('remove sets the listing inactive', async () => {
         const p = await novoProduto();
         await ProdutoVendaService.remove(p.id, vendedor.id);
@@ -453,6 +467,7 @@ describe('ProdutoVendaService', () => {
         expect((await ProdutoVendaService.listMine(vendedor.id)).some((x: any) => x.id === p.id)).toBe(true);
         expect((await ProdutoVendaService.listExcluidos(vendedor.id)).some((x: any) => x.id === p.id)).toBe(false);
         await expect(ProdutoVendaService.restaurar(p.id, vendedor.id)).rejects.toThrow(/não está excluído/);
+        expect(na!.motivo_lixeira).toBe('excluido');
         // Histórico do anúncio registra os dois passos.
         const hist = await ProdutoVendaService.historico(vendedor.id, p.id, null);
         const tipos = hist.map((e: any) => e.tipo);
@@ -500,8 +515,8 @@ describe('Provenance link (atividade)', () => {
 
     it('links more than one atividade (plantio + colheita + fabricação), diffs on update and logs each change', async () => {
         const plantio: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Manihot esculenta', data: '2026-02-01' });
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', origem_id: plantio.id });
-        const fab: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', origem_id: colheita.id, subtipo: 'farinha' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_id: plantio.especie_id });
+        const fab: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_id: plantio.especie_id, subtipo: 'farinha' });
         const p: any = await novoProduto({ atividade_ids: [plantio.id, colheita.id] } as any);
         expect(p.atividade_ids).toEqual([plantio.id, colheita.id]);
         expect(p.atividades.map((a: any) => a.tipo)).toEqual(['producao', 'producao']);
@@ -533,56 +548,48 @@ describe('Provenance link (atividade)', () => {
         expect(desv).toEqual(['producao']);
     });
 
-    it('links a fabricação (with its origem chain) and exposes lote/taxa', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Solanum lycopersicum' });
+    it('links a fabricação and exposes lote/taxa', async () => {
         const proc: any = await AtividadeService.create(vendedor.id, {
-            tipo: 'producao', origem_id: colheita.id, subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
+            tipo: 'producao', especie_nome_cientifico: 'Solanum lycopersicum', subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
         });
         const p: any = await novoProduto({ atividade_ids: [proc.id] } as any);
         expect(p.atividades?.[0]?.rotulo).toBe('Produção (fermentacao)');
         expect(Number(p.atividades?.[0]?.taxa_germinacao)).toBe(95);
         expect(p.atividades?.[0]?.lote).toBe('L1');
-        const after = await prisma.atividade.findUnique({ where: { id: proc.id }, select: { visibility: true, origem_id: true } });
+        const after = await prisma.atividade.findUnique({ where: { id: proc.id }, select: { visibility: true } });
         expect(after?.visibility).toBe('public');
-        expect(after?.origem_id).toBe(colheita.id);
     });
 });
 
 describe('AtividadeService (fabricação)', () => {
-    it('creates a fabricação under a colheita and inherits its espécie', async () => {
+    it('creates a fabricação with espécie, subtipo, lote and taxa', async () => {
         const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Zea mays' });
         const proc: any = await AtividadeService.create(vendedor.id, {
-            tipo: 'producao', origem_id: colheita.id, subtipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
+            tipo: 'producao', especie_id: colheita.especie_id, subtipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
         });
-        expect(proc.origem_id).toBe(colheita.id);
         expect(proc.especie_id).toBe(colheita.especie_id);
         expect(Number(proc.taxa_germinacao)).toBe(88);
         expect(proc.visibility).toBe('private');
         expect(proc.rotulo).toBe('Produção (secagem)');
     });
 
-    it('lists derivadas of a colheita and rejects an out-of-range germination rate', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Phaseolus vulgaris' });
-        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', origem_id: colheita.id, subtipo: 'limpeza' });
-        const list = await AtividadeService.listDerivadas(vendedor.id, colheita.id);
-        expect(list.some((x: any) => x.id === proc.id)).toBe(true);
+    it('rejects an out-of-range germination rate and an unknown tipo', async () => {
         await expect(AtividadeService.create(vendedor.id, {
-            tipo: 'producao', origem_id: colheita.id, taxa_germinacao: 150,
+            tipo: 'producao', especie_nome_cientifico: 'Phaseolus vulgaris', taxa_germinacao: 150,
         })).rejects.toThrow();
         await expect(AtividadeService.create(vendedor.id, { tipo: 'outro' as any })).rejects.toThrow();
     });
 
-    it('soft-deletes a fabricação (drops it from listDerivadas) and patches fields', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Daucus carota' });
-        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', origem_id: colheita.id, subtipo: 'tratamento' });
+    it('soft-deletes a fabricação (drops it from listMine) and patches fields', async () => {
+        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Daucus carota', subtipo: 'tratamento' });
         const patched: any = await AtividadeService.update(proc.id, vendedor.id, { lote: 'B2', quantidade: '3.5' });
         expect(patched.lote).toBe('B2');
         expect(Number(patched.quantidade)).toBe(3.5);
         await AtividadeService.remove(proc.id, vendedor.id);
-        const list = await AtividadeService.listDerivadas(vendedor.id, colheita.id);
+        const list = await AtividadeService.listMine(vendedor.id, null);
         expect(list.some((x: any) => x.id === proc.id)).toBe(false);
         await AtividadeService.restore(proc.id, vendedor.id);
-        expect((await AtividadeService.listDerivadas(vendedor.id, colheita.id)).some((x: any) => x.id === proc.id)).toBe(true);
+        expect((await AtividadeService.listMine(vendedor.id, null)).some((x: any) => x.id === proc.id)).toBe(true);
     });
 });
 

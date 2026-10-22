@@ -131,7 +131,6 @@ export const createImagem = async (req: Request, res: Response): Promise<void> =
     size: req.file.size,
     buffer_length: req.file.buffer?.length
   } : 'NO FILE');
-  console.log('Request body:', req.body);
   
   // Validate file upload
   if (!req.file) {

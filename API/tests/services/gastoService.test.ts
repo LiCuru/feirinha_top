@@ -30,9 +30,9 @@ beforeAll(async () => {
 
     const plantio = await AtividadeService.create(owner.id, { tipo: 'producao', planta_ou_semente_id: plantaId, data: '2026-01-10' });
     plantioId = plantio.id;
-    const colheita = await AtividadeService.create(owner.id, { tipo: 'producao', origem_id: plantioId, data: '2026-03-15' });
+    const colheita = await AtividadeService.create(owner.id, { tipo: 'producao', planta_ou_semente_id: plantaId, data: '2026-03-15' });
     colheitaId = colheita.id;
-    const processamento = await AtividadeService.create(owner.id, { tipo: 'producao', origem_id: colheitaId, subtipo: 'secagem', data: '2026-03-20' });
+    const processamento = await AtividadeService.create(owner.id, { tipo: 'producao', planta_ou_semente_id: plantaId, subtipo: 'secagem', data: '2026-03-20' });
     processamentoId = processamento.id;
 });
 
@@ -69,6 +69,45 @@ describe('GastoService.add', () => {
 
     it('forbids a non-owner from adding an expense', async () => {
         await expect(GastoService.add(other.id, 'atividade', plantioId, { nome: 'Hack', valor: 1 })).rejects.toThrow();
+    });
+});
+
+// Comprovante (2026-10-13): o gasto de produção aceita foto na criação e
+// depois; a foto é opcional e o resumo diz quem tem e quem não tem.
+describe('GastoService — comprovante do gasto de produção', () => {
+    async function imagemDe(userId: string, url: string) {
+        return (await prisma.imagem.create({ data: { uploaded_by: userId, imagem_url: url }, select: { id: true } })).id;
+    }
+
+    it('links own pre-uploaded photos at creation; another user\'s image is ignored', async () => {
+        const minha = await imagemDe(owner.id, 'https://cdn/nota-adubo.jpg');
+        const alheia = await imagemDe(other.id, 'https://cdn/nao-e-minha.jpg');
+        const g = await GastoService.add(owner.id, 'atividade', plantioId, { nome: 'Adubo', valor: 40, imagem_ids: [minha, alheia] });
+        expect(g.imagens.map((i: any) => i.url)).toEqual(['https://cdn/nota-adubo.jpg']);
+        const listado = (await GastoService.list(owner.id, 'atividade', plantioId)).find((x: any) => x.id === g.id) as any;
+        expect(listado.imagens).toHaveLength(1);
+        // Não deixa o gasto nos totais das suítes seguintes.
+        await GastoService.remove(owner.id, 'atividade', plantioId, g.id);
+    });
+
+    it('attaches and removes a photo later; the resumo item carries imagens (empty = sem comprovante)', async () => {
+        const semFoto = await GastoService.add(owner.id, 'atividade', plantioId, { nome: 'Lona', valor: 15 });
+        expect(semFoto.imagens).toEqual([]);
+        const img = await imagemDe(owner.id, 'https://cdn/recibo-lona.jpg');
+        const link = await GastoService.addImagemGasto(owner.id, 'atividade', plantioId, semFoto.id, img);
+        expect(link.url).toBe('https://cdn/recibo-lona.jpg');
+
+        const r: any = await GastoService.resumo(owner.id, {});
+        const itens = r.por_especie.flatMap((e: any) => e.processos.flatMap((p: any) => p.itens));
+        expect(itens.find((i: any) => i.id === semFoto.id).imagens.map((i: any) => i.url)).toEqual(['https://cdn/recibo-lona.jpg']);
+
+        await GastoService.removeImagemGasto(owner.id, 'atividade', plantioId, semFoto.id, link.id);
+        const r2: any = await GastoService.resumo(owner.id, {});
+        const depois = r2.por_especie.flatMap((e: any) => e.processos.flatMap((p: any) => p.itens)).find((i: any) => i.id === semFoto.id);
+        expect(depois.imagens).toEqual([]);
+        // Outra pessoa não anexa no gasto alheio.
+        await expect(GastoService.addImagemGasto(other.id, 'atividade', plantioId, semFoto.id, img)).rejects.toThrow();
+        await GastoService.remove(owner.id, 'atividade', plantioId, semFoto.id);
     });
 });
 
@@ -113,16 +152,12 @@ describe('GastoService.resumo', () => {
         expect(procs[0].atividade_tipo).toBe('producao');
         expect(procs[0].rotulo).toBe('Produção (secagem)');
 
-        // A window entirely before any expense yields no amounts — but the
-        // species row itself stays (the planta exists in Minha produção
-        // regardless of period), so there is always a card to add to.
+        // A window entirely before any expense yields no amounts. D67
+        // (2026-10-16): o card padrão é o anúncio; a espécie sem anúncio só
+        // tem linha quando algum item dela cai no período — aqui, nenhuma.
         const none = await GastoService.resumo(owner.id, { from: '2020-01-01', to: '2020-12-31' });
         expect(none.total_geral).toBe(0);
-        expect(none.por_especie.length).toBe(1);
-        expect(none.por_especie[0].especie_nome).toBe(NOME_CIENTIFICO);
-        expect(none.por_especie[0].total).toBe(0);
-        expect(none.por_especie[0].earned).toBe(0);
-        expect(none.por_especie[0].processos.length).toBe(0);
+        expect(none.por_especie.length).toBe(0);
     });
 });
 

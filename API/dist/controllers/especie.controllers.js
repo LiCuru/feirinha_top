@@ -98,8 +98,9 @@ const listEspecieUnificacoes = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const limit = Number(req.query.limit) || 50;
-        const offset = Number(req.query.offset) || 0;
+        // Teto (2026-10-21): ?limit=1e9 por quem tem o grant não pode varrer a tabela.
+        const limit = Math.min(Math.max(Math.floor(Number(req.query.limit)) || 50, 1), 200);
+        const offset = Math.max(Math.floor(Number(req.query.offset)) || 0, 0);
         res.json(await especieUnificacaoService_1.EspecieUnificacaoService.listHistory(limit, offset));
     }
     catch (e) {

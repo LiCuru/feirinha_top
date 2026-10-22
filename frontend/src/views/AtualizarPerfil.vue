@@ -294,6 +294,10 @@
                             @keydown.enter.prevent="salvarPixKey"
                         />
                     </n-form-item>
+                    <!-- Confirmação automática pelo banco (2026-10-21): a
+                         pessoa liga a própria conta com API Pix e os pedidos
+                         são confirmados pelo banco, sem comprovante nem baixa. -->
+                    <ContaBancariaPix :can-manage="true" />
                 </n-space>
             </n-card>
         </div>
@@ -389,8 +393,8 @@
                 <n-spin v-if="statusLoading" />
 
                 <template v-else>
-                    <n-space class="twofa-status-row" align="center" justify="space-between" style="flex-wrap: wrap; gap: 12px;">
-                        <n-space class="twofa-status-info" align="center">
+                    <n-space class="twofa-status-row" vertical align="center" justify="center" style="gap: 12px;">
+                        <n-space class="twofa-status-info" align="center" justify="center">
                             <n-tag :type="mobileEnabled ? 'success' : 'warning'" size="large">
                                 {{ mobileEnabled ? '2FA via celular ativado' : '2FA via celular desativado' }}
                             </n-tag>
@@ -398,7 +402,7 @@
                                 {{ backupCodesRemaining }} código(s) de backup restante(s)
                             </n-text>
                         </n-space>
-                        <n-space class="twofa-status-actions">
+                        <n-space class="twofa-status-actions" justify="center">
                             <n-button
                                 v-if="!mobileEnabled"
                                 type="primary"
@@ -450,13 +454,13 @@
                 <n-spin v-if="statusLoading" />
 
                 <template v-else>
-                    <n-space class="twofa-status-row" align="center" justify="space-between" style="flex-wrap: wrap; gap: 12px;">
-                        <n-space class="twofa-status-info" align="center">
+                    <n-space class="twofa-status-row" vertical align="center" justify="center" style="gap: 12px;">
+                        <n-space class="twofa-status-info" align="center" justify="center">
                             <n-tag :type="emailEnabled ? 'success' : 'warning'" size="large">
                                 {{ emailEnabled ? '2FA via email ativado' : '2FA via email desativado' }}
                             </n-tag>
                         </n-space>
-                        <n-space class="twofa-status-actions">
+                        <n-space class="twofa-status-actions" justify="center">
                             <n-button
                                 v-if="!emailEnabled"
                                 type="primary"
@@ -612,8 +616,10 @@
                 <n-space vertical size="large">
                     <n-alert type="warning" title="Atenção">
                         Desativar o 2FA reduz a segurança da sua conta.
-                        Confirme sua senha para continuar.
+                        Confirme sua senha e o código do aplicativo para continuar.
                     </n-alert>
+                    <!-- 2026-10-13: senha E código. A senha prova quem está logado;
+                         o código prova que a pessoa ainda tem o aparelho. -->
                     <n-form ref="disableFormRef" :model="disableData" :rules="disableRules" @submit.prevent="confirmDisable">
                         <n-form-item label="Sua senha" path="senha">
                             <n-input
@@ -621,13 +627,20 @@
                                 type="password"
                                 show-password-on="click"
                                 placeholder="Digite sua senha atual"
+                            />
+                        </n-form-item>
+                        <n-form-item label="Código do aplicativo ou código de backup" path="codigo">
+                            <n-input
+                                v-model:value="disableData.codigo"
+                                placeholder="000000 ou XXXXXXXX"
+                                maxlength="8"
                                 @keyup.enter="confirmDisable"
                             />
                         </n-form-item>
                     </n-form>
                     <n-alert v-if="disableError" type="error" :title="disableError" closable @close="disableError = null" />
                     <n-space justify="end">
-                        <n-button :disabled="disableLoading" @click="showDisableModal = false; disableData.senha = ''; disableError = null">Cancelar</n-button>
+                        <n-button :disabled="disableLoading" @click="showDisableModal = false; disableData.senha = ''; disableData.codigo = ''; disableError = null">Cancelar</n-button>
                         <n-button type="error" :loading="disableLoading" @click="confirmDisable">Desativar 2FA</n-button>
                     </n-space>
                 </n-space>
@@ -657,7 +670,12 @@
                 <n-space vertical size="large">
                     <n-alert type="warning" title="Atenção">
                         Desativar o 2FA por email reduz a segurança da sua conta.
-                        Confirme sua senha para continuar.
+                        Confirme sua senha e o código que acabamos de enviar ao seu email.
+                    </n-alert>
+                    <!-- 2026-10-13: senha E o código enviado ao e-mail ao abrir este
+                         modal (prova de que a pessoa ainda lê a caixa protegida). -->
+                    <n-alert v-if="disableEmailOtpEnviado" type="success" :show-icon="false">
+                        Um código de 6 dígitos foi enviado para o email da sua conta. Ele expira em 10 minutos.
                     </n-alert>
                     <n-form ref="disableEmailFormRef" :model="disableEmailData" :rules="disableEmailRules" @submit.prevent="confirmDisableEmail">
                         <n-form-item label="Sua senha" path="senha">
@@ -666,13 +684,23 @@
                                 type="password"
                                 show-password-on="click"
                                 placeholder="Digite sua senha atual"
+                            />
+                        </n-form-item>
+                        <n-form-item label="Código recebido por email" path="codigo">
+                            <n-input
+                                v-model:value="disableEmailData.codigo"
+                                placeholder="000000"
+                                maxlength="6"
                                 @keyup.enter="confirmDisableEmail"
                             />
                         </n-form-item>
                     </n-form>
+                    <n-button text size="small" :loading="disableEmailOtpEnviando" @click="enviarOtpDesativarEmail">
+                        Reenviar código
+                    </n-button>
                     <n-alert v-if="disableEmailError" type="error" :title="disableEmailError" closable @close="disableEmailError = null" />
                     <n-space justify="end">
-                        <n-button :disabled="emailActionLoading" @click="showDisableEmailModal = false; disableEmailData.senha = ''; disableEmailError = null">Cancelar</n-button>
+                        <n-button :disabled="emailActionLoading" @click="showDisableEmailModal = false; disableEmailData.senha = ''; disableEmailData.codigo = ''; disableEmailError = null">Cancelar</n-button>
                         <n-button type="error" :loading="emailActionLoading" @click="confirmDisableEmail">Desativar 2FA via email</n-button>
                     </n-space>
                 </n-space>
@@ -685,7 +713,7 @@
                 <n-space vertical size="large">
                     <n-alert type="warning" :show-icon="true">
                         Gerar novos códigos <n-text strong>invalida todos os códigos anteriores</n-text>.
-                        Confirme sua senha para continuar.
+                        Confirme sua senha e o código do aplicativo para continuar.
                     </n-alert>
                     <n-form ref="regenFormRef" :model="regenData" :rules="regenRules" @submit.prevent="confirmRegen">
                         <n-form-item label="Sua senha" path="senha">
@@ -694,13 +722,23 @@
                                 type="password"
                                 show-password-on="click"
                                 placeholder="Digite sua senha atual"
+                            />
+                        </n-form-item>
+                        <!-- Senha + código (2026-10-21): códigos novos valem tanto
+                             quanto o aparelho; só a senha deixava uma sessão
+                             roubada trocar todos. -->
+                        <n-form-item label="Código do aplicativo" path="codigo">
+                            <n-input
+                                v-model:value="regenData.codigo"
+                                placeholder="6 dígitos do app (ou um código de backup)"
+                                :maxlength="16"
                                 @keyup.enter="confirmRegen"
                             />
                         </n-form-item>
                     </n-form>
                     <n-alert v-if="regenError" type="error" :title="regenError" closable @close="regenError = null" />
                     <n-space justify="end">
-                        <n-button :disabled="regenLoading" @click="showBackupConfirmModal = false; regenData.senha = ''; regenError = null">Cancelar</n-button>
+                        <n-button :disabled="regenLoading" @click="showBackupConfirmModal = false; regenData.senha = ''; regenData.codigo = ''; regenError = null">Cancelar</n-button>
                         <n-button type="primary" :loading="regenLoading" @click="confirmRegen">Gerar novos códigos</n-button>
                     </n-space>
                 </n-space>
@@ -823,8 +861,9 @@
                     o histórico de acessos. É o seu direito de acesso e portabilidade
                     previsto na LGPD. Senhas e códigos de segurança não vão no arquivo.
                 </p>
+                <!-- Mesmo desenho dos botões "Ativar 2FA" acima (primary, small). -->
                 <n-space justify="center">
-                    <n-button :loading="baixandoDados" @click="baixarMeusDados">
+                    <n-button type="primary" size="small" :loading="baixandoDados" @click="baixarMeusDados">
                         Baixar meus dados
                     </n-button>
                 </n-space>
@@ -869,9 +908,20 @@
                 dentro desse prazo, entre de novo e escolha "Manter minha conta".
             </n-alert>
             <p style="margin: 0 0 8px 0; font-size: 13px;">
-                Para confirmar, digite <strong>APAGAR</strong> abaixo.
+                Para confirmar, digite <strong>APAGAR</strong> abaixo e a sua senha.
             </p>
             <n-input v-model:value="confirmacaoApagar" placeholder="APAGAR" :disabled="apagandoConta" />
+            <!-- Senha (2026-10-21): prova que é a dona, não só alguém com a
+                 sessão aberta. Quem entrou só pelo Google não tem senha e o
+                 servidor dispensa o campo. -->
+            <n-input
+                v-model:value="senhaApagar"
+                type="password"
+                show-password-on="click"
+                placeholder="Sua senha (quem entra só pelo Google deixa em branco)"
+                :disabled="apagandoConta"
+                style="margin-top: 8px;"
+            />
             <template #footer>
                 <n-space justify="end">
                     <n-button :disabled="apagandoConta" @click="showApagarConta = false">Cancelar</n-button>
@@ -938,8 +988,10 @@ import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaC
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import AssinaturaSituacao, { type AssinaturaResumo } from '../components/AssinaturaSituacao.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
+import ContaBancariaPix from '../components/ContaBancariaPix.vue'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
+import { SUBABAS_PERFIL } from '../utils/subabas'
 
 const authStore = useAuthStore()
 const message = useMessage()
@@ -985,12 +1037,13 @@ async function baixarMeusDados() {
 // template) para não apagar por toque acidental.
 const showApagarConta = ref(false)
 const confirmacaoApagar = ref('')
+const senhaApagar = ref('')
 const apagandoConta = ref(false)
 async function apagarMinhaConta() {
   if (confirmacaoApagar.value.trim().toUpperCase() !== 'APAGAR') return
   apagandoConta.value = true
   try {
-    const r = await api.delete('/auth/me')
+    const r = await api.delete('/auth/me', { body: JSON.stringify({ senha: senhaApagar.value }) })
     if (!r.ok) {
       const body = await r.json().catch(() => ({}))
       message.error(body?.error ?? 'Não foi possível apagar a conta')
@@ -1029,14 +1082,17 @@ const activeSubTab = computed<'perfil' | 'grupos'>(() => {
 })
 
 // Lens: in grupo context the personal perfil cluster (/perfil, /grupos)
-// doesn't exist — the group is already "selected" by the lens, so both
-// routes land straight on the grupo's own page (AtualizarGrupo, whose
-// bottom bar is Configurações / Nosso perfil). replace (not push) keeps
-// Back from bouncing through the redirect.
+// doesn't exist — the group is already "selected" by the lens. /perfil lands
+// on the grupo's profile (its storefront with the editable header) and
+// /grupos on the grupo's settings (AtualizarGrupo, whose top sub-tab strip
+// is Produtos / Membros / Configurações). replace (not push) keeps Back from
+// bouncing through the redirect.
 watch(
     () => [grupoContexto.value?.id, route.name] as const,
     ([ctxId, name]) => {
-        if (ctxId && (name === 'perfil' || name === 'grupos')) {
+        if (ctxId && name === 'perfil') {
+            router.replace({ name: 'grupo-perfil', params: { grupoId: ctxId } })
+        } else if (ctxId && name === 'grupos') {
             router.replace({ name: 'atualizar-grupo', params: { grupoId: ctxId } })
         }
     },
@@ -1053,7 +1109,7 @@ function onSubTabChange(name: string | number) {
 // (`atualizar-grupo`) is treated as the grupos sub-tab too — swipe right
 // from there steps to perfil, same as on the grupos list.
 useSubTabSwipe({
-    subViews: () => ['perfil', 'grupos'] as const,
+    subViews: () => SUBABAS_PERFIL,
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
@@ -1954,7 +2010,7 @@ const showDisableModal = ref(false)
 const disableLoading   = ref(false)
 const disableError     = ref<string | null>(null)
 const disableFormRef   = ref<FormInst | null>(null)
-const disableData      = ref({ senha: '' })
+const disableData      = ref({ senha: '', codigo: '' })
 
 // Enable/disable email 2FA modals
 const showEnableEmailModal  = ref(false)
@@ -1962,9 +2018,15 @@ const enableEmailError      = ref<string | null>(null)
 const showDisableEmailModal = ref(false)
 const disableEmailError     = ref<string | null>(null)
 const disableEmailFormRef   = ref<FormInst | null>(null)
-const disableEmailData      = ref({ senha: '' })
+const disableEmailData      = ref({ senha: '', codigo: '' })
+const disableEmailOtpEnviado  = ref(false)
+const disableEmailOtpEnviando = ref(false)
 const disableEmailRules: FormRules = {
-  senha: [{ required: true, message: 'Senha é obrigatória', trigger: 'blur' }],
+  senha:  [{ required: true, message: 'Senha é obrigatória', trigger: 'blur' }],
+  codigo: [
+    { required: true, message: 'Código é obrigatório', trigger: 'blur' },
+    { pattern: /^\d{6}$/, message: 'O código deve ter 6 dígitos numéricos', trigger: ['blur', 'input'] },
+  ],
 }
 
 // Backup codes password-confirm modal
@@ -1972,9 +2034,10 @@ const showBackupConfirmModal = ref(false)
 const regenLoading           = ref(false)
 const regenError             = ref<string | null>(null)
 const regenFormRef           = ref<FormInst | null>(null)
-const regenData              = ref({ senha: '' })
+const regenData              = ref({ senha: '', codigo: '' })
 const regenRules: FormRules  = {
   senha: [{ required: true, message: 'Senha é obrigatória', trigger: 'blur' }],
+  codigo: [{ required: true, message: 'O código do aplicativo é obrigatório', trigger: 'blur' }],
 }
 
 // Backup codes result modal
@@ -1991,6 +2054,17 @@ const codeRules: FormRules = {
 const disableRules: FormRules = {
   senha: [
     { required: true, message: 'Senha é obrigatória', trigger: 'blur' },
+  ],
+  codigo: [
+    { required: true, message: 'Código é obrigatório', trigger: 'blur' },
+    {
+      validator: (_rule, value: string) => {
+        if (/^\d{6}$/.test(value)) return true           // app: 6 dígitos
+        if (/^[A-Z0-9]{8}$/i.test(value)) return true    // backup: 8 caracteres
+        return new Error('Digite um código de 6 dígitos ou um código de backup de 8 caracteres')
+      },
+      trigger: ['blur', 'input'],
+    },
   ],
 }
 
@@ -2075,9 +2149,10 @@ function copyBackupCodes() {
 // ── Disable flow ──────────────────────────────────────────────────────────────
 
 function startDisable() {
-  disableData.value.senha = ''
-  disableError.value      = null
-  showDisableModal.value  = true
+  disableData.value.senha  = ''
+  disableData.value.codigo = ''
+  disableError.value       = null
+  showDisableModal.value   = true
 }
 
 async function confirmDisable() {
@@ -2085,7 +2160,7 @@ async function confirmDisable() {
   try { await disableFormRef.value.validate() } catch { return }
   disableLoading.value = true
   disableError.value   = null
-  const result = await authStore.disable2FA(disableData.value.senha)
+  const result = await authStore.disable2FA(disableData.value.senha, disableData.value.codigo.trim())
   disableLoading.value = false
   if (!result.ok) {
     disableError.value = result.error ?? 'Erro ao desativar 2FA'
@@ -2093,6 +2168,7 @@ async function confirmDisable() {
   }
   showDisableModal.value     = false
   disableData.value.senha    = ''
+  disableData.value.codigo   = ''
   mobileEnabled.value        = false
   backupCodesRemaining.value = 0
   message.success('2FA via celular desativado com sucesso')
@@ -2120,9 +2196,24 @@ async function confirmEnableEmail() {
 }
 
 function startDisableEmail() {
-  disableEmailData.value.senha = ''
-  disableEmailError.value      = null
-  showDisableEmailModal.value  = true
+  disableEmailData.value.senha  = ''
+  disableEmailData.value.codigo = ''
+  disableEmailError.value       = null
+  disableEmailOtpEnviado.value  = false
+  showDisableEmailModal.value   = true
+  // O código vai para o e-mail assim que o modal abre; "Reenviar" repete.
+  void enviarOtpDesativarEmail()
+}
+
+async function enviarOtpDesativarEmail() {
+  disableEmailOtpEnviando.value = true
+  const r = await authStore.requestEmailOtpAutenticado()
+  disableEmailOtpEnviando.value = false
+  if (!r.ok) {
+    disableEmailError.value = r.error ?? 'Erro ao enviar o código por e-mail'
+    return
+  }
+  disableEmailOtpEnviado.value = true
 }
 
 async function confirmDisableEmail() {
@@ -2130,14 +2221,15 @@ async function confirmDisableEmail() {
   try { await disableEmailFormRef.value.validate() } catch { return }
   emailActionLoading.value    = true
   disableEmailError.value     = null
-  const result = await authStore.disableEmail2FA(disableEmailData.value.senha)
+  const result = await authStore.disableEmail2FA(disableEmailData.value.senha, disableEmailData.value.codigo.trim())
   emailActionLoading.value    = false
   if (!result.ok) {
     disableEmailError.value = result.error ?? 'Erro ao desativar 2FA por email'
     return
   }
-  showDisableEmailModal.value  = false
-  disableEmailData.value.senha = ''
+  showDisableEmailModal.value   = false
+  disableEmailData.value.senha  = ''
+  disableEmailData.value.codigo = ''
   emailEnabled.value           = false
   message.success('2FA via email desativado com sucesso')
 }
@@ -2145,8 +2237,9 @@ async function confirmDisableEmail() {
 // ── Regenerate backup codes ───────────────────────────────────────────────────
 
 function startRegenBackup() {
-  regenData.value.senha = ''
-  regenError.value      = null
+  regenData.value.senha  = ''
+  regenData.value.codigo = ''
+  regenError.value       = null
   showBackupConfirmModal.value = true
 }
 
@@ -2155,7 +2248,7 @@ async function confirmRegen() {
   try { await regenFormRef.value.validate() } catch { return }
   regenLoading.value = true
   regenError.value   = null
-  const result = await authStore.regenerateBackupCodes(regenData.value.senha)
+  const result = await authStore.regenerateBackupCodes(regenData.value.senha, regenData.value.codigo.trim())
   regenLoading.value = false
   if (!result.ok) {
     regenError.value = result.error ?? 'Erro ao gerar códigos de backup'
@@ -2163,6 +2256,7 @@ async function confirmRegen() {
   }
   showBackupConfirmModal.value = false
   regenData.value.senha        = ''
+  regenData.value.codigo       = ''
   newBackupCodes.value         = result.backupCodes!
   showBackupModal.value        = true
 }
@@ -2271,11 +2365,15 @@ useBackButtonClose(showBackupConfirmModal)
 .subtitulo
     display: flex
     align-items: center
+    justify-content: center
     gap: 12px
     width: 100%
     max-width: 600px
     box-sizing: border-box
     padding: 0 16px
+    // Título longo quebra em duas linhas no celular ("Autenticação em dois
+    // fatores (2FA)"): sem isto a segunda linha encosta à esquerda da caixa.
+    text-align: center
     color: white
     font-weight: bold
     font-size: 1.45rem
@@ -2318,6 +2416,16 @@ $desktop: 900px
 .twofa-card
     width: 100%
     max-width: 600px
+    // 2026-10-13: a seção inteira é centralizada em qualquer largura — o
+    // cabeçalho do card, a linha de status (tag em cima, botões embaixo) e os
+    // avisos. Antes só o celular centralizava; no desktop o status ficava à
+    // esquerda e os botões à direita.
+    :deep(.n-card-header__main)
+        text-align: center
+    :deep(.n-alert-body)
+        text-align: center
+    :deep(.n-alert-body__content)
+        text-align: center
 
 .terms-card
     width: 100%
@@ -2343,23 +2451,6 @@ $desktop: 900px
     .container
         width: 100vw
         margin-bottom: 1rem
-
-    // 2FA card layout on phones: stack status above buttons (was status-left,
-    // buttons-right via flex-wrap+space-between, which on a phone leaves the
-    // status pinned to the left edge and the buttons to the right edge of the
-    // wrapped row). Forcing the outer to column + centering its children gives
-    // both lines the same horizontal centerline; the inner spaces also center
-    // their own content so a multi-button action strip (Gerar / Desativar)
-    // sits centered instead of leaning into one edge. `!important` because
-    // Naive UI applies the n-space `justify` prop as an inline style and we
-    // need to override it for this breakpoint only.
-    .twofa-status-row
-        flex-direction: column !important
-        align-items: center !important
-        justify-content: center !important
-    .twofa-status-info,
-    .twofa-status-actions
-        justify-content: center !important
 
 //tablet
 @media (min-width: $tablet)

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import naive, { NMessageProvider } from 'naive-ui'
 import GrupoPerfil from '../GrupoPerfil.vue'
 import PerfilHeader from '../PerfilHeader.vue'
@@ -84,6 +85,81 @@ describe('GrupoPerfil — contact block', () => {
         expect(wrapper.findAll('.ph-add-btn')).toHaveLength(0)
         // The values themselves stay visible — only editing is gated.
         expect(wrapper.text()).toContain('@assoc')
+    })
+})
+
+// ── The profile IS the storefront ────────────────────────────────────────────
+// "Perfil do grupo" shows what a buyer sees tapping the grupo on a product card
+// (GrupoPublico): share line, the grupo's shelf, the members — with the header
+// editable above it. The host's top sub-tab strip picks Produtos | Membros via `aba`.
+describe('GrupoPerfil — vitrine do grupo', () => {
+    const PRODUTO = {
+        id: 'p1', titulo: 'Farinha de Mandioca', descricao: null, imagens: [],
+        variantes: [{ id: 'v1', unidade: 'kg', quantidade_por_unidade: 1, rotulo: null, preco: 12, disponivel: 5, ativo: true }],
+        vendedor: { id: 'u1', nome: 'Maria', username_slug: 'maria', avatar_url: null },
+        grupo_vendedor: { id: 'g1', nome: 'Associação Teste', username_slug: 'assoc' },
+    }
+    function mockComProdutos(grupo: Record<string, unknown> = GRUPO, itens: unknown[] = [PRODUTO]) {
+        mockApi(grupo)
+        const base = apiMock.get.getMockImplementation()!
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/produtos?')) return ok({ items: itens, total: itens.length })
+            return base(url)
+        })
+    }
+    const mountCom = async (aba: 'produtos' | 'membros' = 'produtos') => {
+        const wrapper = mount(defineComponent({
+            components: { NMessageProvider, GrupoPerfil },
+            props: { aba: { type: String, default: 'produtos' } },
+            template: '<n-message-provider><grupo-perfil :aba="aba" /></n-message-provider>',
+        // ProdutoCard reads the cart store, hence the Pinia.
+        }), { props: { aba }, global: { plugins: [naive, createPinia()] } })
+        await flushPromises()
+        return wrapper
+    }
+
+    it('loads the grupo shelf by id (the grupo may have no @ yet)', async () => {
+        mockComProdutos()
+        await mountCom()
+        const urls = apiMock.get.mock.calls.map((c: unknown[]) => String(c[0]))
+        expect(urls.some((u) => u.startsWith('/auth/produtos?grupo_id=g1'))).toBe(true)
+    })
+
+    it('shows the anúncios under "Anúncios do grupo" with the header still editable', async () => {
+        mockComProdutos()
+        const wrapper = await mountCom('produtos')
+        const secao = wrapper.find('[data-test="secao-produtos"]')
+        expect(secao.exists()).toBe(true)
+        expect(secao.text()).toContain('Anúncios do grupo')
+        expect(secao.text()).toContain('Farinha de Mandioca')
+        expect(wrapper.find('[data-test="secao-membros"]').exists()).toBe(false)
+        // The manager's pencils are still there — this is the editable header.
+        expect(wrapper.findAll('.ph-add-btn').length).toBeGreaterThan(0)
+    })
+
+    it('says the grupo has no anúncios yet when the shelf is empty', async () => {
+        mockComProdutos(GRUPO, [])
+        const wrapper = await mountCom('produtos')
+        expect(wrapper.text()).toContain('Este grupo ainda não tem anúncios')
+    })
+
+    it('shows the members half when the sub-tab strip picks Membros', async () => {
+        mockComProdutos()
+        const wrapper = await mountCom('membros')
+        expect(wrapper.find('[data-test="secao-membros"]').exists()).toBe(true)
+        expect(wrapper.find('[data-test="secao-produtos"]').exists()).toBe(false)
+        expect(wrapper.text()).toContain('Membros')
+    })
+
+    it('offers the share button when the grupo has an @, and explains when it has none', async () => {
+        mockComProdutos()
+        let wrapper = await mountCom()
+        expect(wrapper.text()).toContain('Compartilhar')
+        expect(wrapper.find('[data-test="sem-slug"]').exists()).toBe(false)
+
+        mockComProdutos({ ...GRUPO, username_slug: null })
+        wrapper = await mountCom()
+        expect(wrapper.find('[data-test="sem-slug"]').exists()).toBe(true)
     })
 })
 

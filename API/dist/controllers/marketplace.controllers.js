@@ -33,10 +33,11 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.rejeitarComprovanteRepasse = exports.contestarGrupoRepasse = exports.confirmarGrupoRepasse = exports.enviarComprovanteRepasse = exports.pagarGrupoRepasse = exports.listGrupoRepasses = exports.listRepassesAtrasadosModeracao = exports.getGrupoRepassePolitica = exports.getGrupoRepasseAtraso = exports.getGrupoRepassesPorPessoa = exports.getGrupoRepassePendencias = exports.baixarQrCodeCompra = exports.baixarComprovanteCompra = exports.enviarComprovanteCompra = exports.recusarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.getProdutoResponsavelHistorico = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.restaurarProduto = exports.listProdutosExcluidos = exports.updateProduto = exports.getProdutoPublico = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.reactivateVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.reactivateSementesAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.getPagamentoStatus = exports.streamEvents = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.contestarReembolsoCompra = exports.confirmarReembolsoCompra = exports.baixarComprovanteReembolso = exports.baixarComprovanteReembolsoPorImagem = exports.enviarComprovanteReembolso = exports.baixarComprovanteFrete = exports.enviarComprovanteFrete = exports.entregarCompra = exports.conferirCompra = exports.confirmarPagamentoCompra = exports.baixarQrCodeRepasse = exports.baixarComprovanteRepasse = exports.meusRepasses = void 0;
-exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.reactivateGrupoVendedorAutorizacao = void 0;
+exports.contestarGrupoRepasse = exports.confirmarGrupoRepasse = exports.enviarComprovanteRepasse = exports.pagarGrupoRepasse = exports.listGrupoRepasses = exports.listRepassesAtrasadosModeracao = exports.getGrupoRepassePolitica = exports.getGrupoRepasseAtraso = exports.getGrupoRepassesPorPessoa = exports.getGrupoRepassePendencias = exports.baixarQrCodeCompra = exports.baixarComprovanteCompra = exports.enviarComprovanteCompra = exports.recusarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.getProdutoResponsavelHistorico = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.restaurarProduto = exports.listProdutosExcluidos = exports.updateProduto = exports.getProdutoPublico = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listProdutosProducao = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.rejectGrupoVendedorAutorizacao = exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.reactivateVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.reactivateSementesAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.getPagamentoStatus = exports.streamEvents = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.contestarReembolsoCompra = exports.confirmarReembolsoCompra = exports.baixarComprovanteReembolso = exports.baixarComprovanteReembolsoPorImagem = exports.enviarComprovanteReembolso = exports.baixarComprovanteFrete = exports.enviarComprovanteFrete = exports.entregarCompra = exports.conferirCompra = exports.confirmarPagamentoCompra = exports.baixarQrCodeRepasse = exports.baixarComprovanteRepasse = exports.meusRepasses = exports.rejeitarComprovanteRepasse = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.reactivateGrupoVendedorAutorizacao = exports.revokeGrupoVendedorAutorizacao = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
+const producaoDoAnuncioService_1 = require("../services/atividade/producaoDoAnuncioService");
 const compraService_1 = require("../services/marketplace/compraService");
 const sessionServiceSecure_1 = require("../services/auth/sessionServiceSecure");
 const carrinhoService_1 = require("../services/marketplace/carrinhoService");
@@ -144,6 +145,22 @@ const listMeusProdutos = async (req, res) => {
     }
 };
 exports.listMeusProdutos = listMeusProdutos;
+/** D65 (2026-10-16): anúncios da lente sem produção vinculada — a tela de
+ *  Produção os lista com um "+ produção" que já nasce vinculado. Mesma lente
+ *  e mesmo grant de leitura da tela de Produção (`producao / visualizar`). */
+const listProdutosProducao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'visualizar');
+        res.json(await producaoDoAnuncioService_1.ProducaoDoAnuncioService.listarAnuncios(userId, grupoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listProdutosProducao = listProdutosProducao;
 const searchProdutos = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -161,6 +178,7 @@ const searchProdutos = async (req, res) => {
             pageSize: num(req.query.page_size),
             vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
             grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
+            grupoId: typeof req.query.grupo_id === 'string' ? req.query.grupo_id : null,
             // Surface this viewer's own rating per item so the Mercado card can
             // pre-fill the "Sua nota" stars (upsert obviousness — see service).
             forUserId: userId,

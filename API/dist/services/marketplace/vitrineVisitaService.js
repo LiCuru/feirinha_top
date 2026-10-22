@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.VitrineVisitaService = exports.diaLocal = void 0;
+exports.VitrineVisitaService = exports.horaLocal = exports.diaLocal = void 0;
 exports.navegadorEmbutidoDoUA = navegadorEmbutidoDoUA;
 exports.classificarOrigem = classificarOrigem;
 const prismaClient_1 = require("../../prismaClient");
@@ -92,6 +92,11 @@ function classificarOrigem(e, userAgent) {
 const FMT_DIA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
 const diaLocal = (d) => FMT_DIA.format(d);
 exports.diaLocal = diaLocal;
+// Hora cheia (0–23) do instante em America/Sao_Paulo. h23 e não hour12:false
+// porque este último devolve "24" à meia-noite em alguns Node.
+const FMT_HORA = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' });
+const horaLocal = (d) => Number(FMT_HORA.format(d)) % 24;
+exports.horaLocal = horaLocal;
 class VitrineVisitaService {
     /**
      * Quem pode ver o resumo da vitrine: a própria dona (vitrine de pessoa) ou
@@ -126,6 +131,13 @@ class VitrineVisitaService {
      * sem `desde` ("Tudo"), começa no dia da primeira visita; sem `ate`,
      * termina hoje. Dias sem visita entram com zero para a linha não ter
      * buracos. O dia é o de America/Sao_Paulo — o fuso do app inteiro.
+     *
+     * Janela de UM dia (desde e ate caem no mesmo dia local): além de
+     * `por_dia` (um ponto só, inútil num gráfico) vem `por_hora`, hora a hora
+     * desde a 0h daquele dia — até a hora atual se o dia é hoje (a linha vai
+     * crescendo conforme o dia passa), até as 23h se já passou. Horas sem
+     * visita vêm zeradas, como os dias. `granularidade` diz qual lista o
+     * gráfico deve desenhar.
      */
     static async serieDaVitrine(tipo, slug, janela = {}) {
         const ate = janela.ate ?? new Date();
@@ -139,14 +151,19 @@ class VitrineVisitaService {
         });
         // Sem `desde`, a janela começa na primeira visita (ou hoje, se não há nenhuma).
         const desde = janela.desde ?? linhas[0]?.created_at ?? ate;
+        const chaveHora = (d) => `${(0, exports.diaLocal)(d)}T${String((0, exports.horaLocal)(d)).padStart(2, '0')}`;
         const porDia = new Map();
+        const porHora = new Map();
         const porOrigem = new Map();
+        const somar = (mapa, chave, origem) => {
+            const p = mapa.get(chave) ?? { total: 0, origens: {} };
+            p.total += 1;
+            p.origens[origem] = (p.origens[origem] ?? 0) + 1;
+            mapa.set(chave, p);
+        };
         for (const l of linhas) {
-            const dia = (0, exports.diaLocal)(l.created_at);
-            const d = porDia.get(dia) ?? { total: 0, origens: {} };
-            d.total += 1;
-            d.origens[l.origem] = (d.origens[l.origem] ?? 0) + 1;
-            porDia.set(dia, d);
+            somar(porDia, (0, exports.diaLocal)(l.created_at), l.origem);
+            somar(porHora, chaveHora(l.created_at), l.origem);
             porOrigem.set(l.origem, (porOrigem.get(l.origem) ?? 0) + 1);
         }
         // Todos os dias da janela, com zero onde não houve visita (no máximo
@@ -162,12 +179,29 @@ class VitrineVisitaService {
             if (dia === ultimo)
                 break;
         }
+        // Um dia só: hora a hora, da 0h até a última hora que já começou
+        // (a hora de agora, se o dia é hoje e a janela termina no futuro).
+        const granularidade = por_dia.length === 1 ? 'hora' : 'dia';
+        let por_hora;
+        if (granularidade === 'hora') {
+            const dia = por_dia[0].dia;
+            const fim = ate.getTime() > Date.now() ? new Date() : ate;
+            const ultimaHora = (0, exports.diaLocal)(fim) === dia ? (0, exports.horaLocal)(fim) : 23;
+            por_hora = [];
+            for (let h = 0; h <= ultimaHora; h++) {
+                const hora = `${dia}T${String(h).padStart(2, '0')}`;
+                const p = porHora.get(hora) ?? { total: 0, origens: {} };
+                por_hora.push({ hora, total: p.total, origens: p.origens });
+            }
+        }
         return {
             desde: desde.toISOString(),
             ate: ate.toISOString(),
+            granularidade,
             total: linhas.length,
             por_origem: [...porOrigem.entries()].map(([origem, total]) => ({ origem, total })).sort((a, b) => b.total - a.total),
             por_dia,
+            ...(por_hora ? { por_hora } : {}),
         };
     }
     /** Grava uma visita. Nunca lança por dado ruim: o registro é melhor-esforço e não pode atrapalhar a vitrine. */

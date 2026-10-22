@@ -67,6 +67,11 @@ const routes: RouteRecordRaw[] = [
   // Finanças (gastos/ganhos report) — sub-tab hosted inside MinhasPlantas,
   // second in its strip, immediately right of Minhas plantas itself.
   { path: '/gastos',            name: 'gastos',            component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
+  // Minhas finanças SOB A LENTE DE GRUPO — a parte do membro (quinhão e
+  // entregas) como sub-aba própria, à direita de Finanças do grupo (até
+  // 2026-10-13 era uma alternância no menu inferior). Fora da lente,
+  // MinhasPlantas devolve para /gastos, que já é "Minhas finanças".
+  { path: '/minhas-financas',   name: 'minhas-financas',   component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
   // Repasses do grupo — its own sub-tab hosted inside MinhasPlantas, immediately
   // right of Finanças (was rendered inside the Finanças tab until 2026-08-10).
   { path: '/repasses',          name: 'repasses',          component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { AtividadeService, isAtividadeTipo, AtividadeTipo } from '../services/atividade/atividadeService';
+import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
 import { AtividadeImagemService } from '../services/atividade/atividadeImagemService';
 import { AtividadeComentarioService } from '../services/atividade/atividadeComentarioService';
 import { UnidadeService } from '../services/colheita/unidadeService';
@@ -30,12 +31,11 @@ export const createAtividade = async (req: Request, res: Response): Promise<void
         // grupo alheio. O serviço confere que o pai está na mesma lente.
         const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
         const b = req.body ?? {};
-        const atividade = await AtividadeService.create(userId, {
+        const input = {
             tipo: b.tipo,
             subtipo: strOrNull(b.subtipo),
             planta_ou_semente_id: str(b.planta_ou_semente_id) ?? null,
             produto_artesanal_id: str(b.produto_artesanal_id) ?? null,
-            origem_id: str(b.origem_id) ?? null,
             especie_id: str(b.especie_id) ?? null,
             especie_nome_cientifico: str(b.especie_nome_cientifico) ?? null,
             localizacao_id: str(b.localizacao_id) ?? null,
@@ -48,10 +48,32 @@ export const createAtividade = async (req: Request, res: Response): Promise<void
             imagem_id: str(b.imagem_id),
             imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : undefined,
             horas: b.horas ?? null,
-        }, grupoId);
+            responsavel_pessoa_id: b.responsavel_pessoa_id,
+        };
+        // D65 (2026-10-16): "+ produção" no anúncio sem produção — nasce
+        // vinculada e pública, pendurada no produto artesanal do anúncio
+        // (criado na hora se não existir).
+        const produtoVendaId = str(b.produto_venda_id);
+        if (produtoVendaId) {
+            const r = await ProducaoDoAnuncioService.criar(userId, produtoVendaId, input, grupoId);
+            res.status(201).json({ message: 'Produção criada e vinculada ao anúncio', ...r });
+            return;
+        }
+        const atividade = await AtividadeService.create(userId, input, grupoId);
         res.status(201).json({ message: 'Atividade criada com sucesso', atividade });
     } catch (e) { handleServiceError(e, res); }
 };
+
+/** D42 (2026-10-14): PUT /atividades/:id/responsavel — troca "de quem é" (lente do grupo dono, producao/gerenciar). */
+export const setAtividadeResponsavel = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoLente = await resolveGrupoContexto(req, userId, 'producao', 'gerenciar');
+        res.json(await AtividadeService.setResponsavel(req.params.atividadeId, userId, grupoLente, req.body?.responsavel_pessoa_id ?? null));
+    } catch (e) { handleServiceError(e, res); }
+};
+
 
 export const listMyAtividades = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -106,24 +128,6 @@ export const setAtividadeVisibility = async (req: Request, res: Response): Promi
         const userId = requireAuth(req, res);
         if (!userId) return;
         res.json(await AtividadeService.setVisibility(req.params.atividadeId, userId, req.body?.visibility));
-    } catch (e) { handleServiceError(e, res); }
-};
-
-export const linkAtividadeOrigem = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        await AtividadeService.setOrigem(req.params.atividadeId, userId, req.body?.origem_id);
-        res.status(204).end();
-    } catch (e) { handleServiceError(e, res); }
-};
-
-export const unlinkAtividadeOrigem = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        await AtividadeService.unlinkOrigem(req.params.atividadeId, userId);
-        res.status(204).end();
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -203,22 +207,6 @@ export const listDeletedAtividadesByProdutoArtesanal = async (req: Request, res:
         const userId = requireAuth(req, res);
         if (!userId) return;
         res.json(await AtividadeService.listDeletedByProdutoArtesanal(userId, req.params.produtoArtesanalId));
-    } catch (e) { handleServiceError(e, res); }
-};
-
-export const listAtividadeDerivadas = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        res.json(await AtividadeService.listDerivadas(userId, req.params.atividadeId));
-    } catch (e) { handleServiceError(e, res); }
-};
-
-export const listDeletedAtividadeDerivadas = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        res.json(await AtividadeService.listDeletedDerivadas(userId, req.params.atividadeId));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -331,7 +319,3 @@ export const listAtividadeComentariosPublic = async (req: Request, res: Response
     catch (e) { handleServiceError(e, res); }
 };
 
-export const listAtividadeDerivadasPublic = async (req: Request, res: Response): Promise<void> => {
-    try { res.json(await AtividadeService.listDerivadas(null, req.params.atividadeId)); }
-    catch (e) { handleServiceError(e, res); }
-};

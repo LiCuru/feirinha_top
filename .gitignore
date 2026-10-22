@@ -46,3 +46,18 @@ API/test-*.txt
 API/.env
 API/.env.*
 !API/.env.example
+
+# Chaves e segredos em arquivo — nunca entram no git (2026-10-21).
+*.pem
+*.key
+*.p12
+*.pfx
+API/secrets/
+frontend/.env.*
+!frontend/.env.example
+# Binários de terceiros e uploads de usuárias não são código.
+*.deb
+API/public/uploads/
+
+# Estado do Banco de Mentira da API Pix (dev)
+API/data/pix-simulador.json

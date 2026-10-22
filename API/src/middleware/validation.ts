@@ -524,7 +524,23 @@ export const passwordResetSchema = Joi.object({
             'string.min': 'Nova senha deve ter pelo menos 8 caracteres',
             'string.max': 'Nova senha deve ter no máximo 128 caracteres',
             'string.pattern.base': 'Nova senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
-        })
+        }),
+    // 2º fator da redefinição (2026-10-13): só para contas com 2FA; o
+    // controller decide se são obrigatórios. 6 dígitos (app ou e-mail) ou
+    // 8 caracteres (código de backup).
+    metodo: Joi.string().valid('mobile', 'email').optional(),
+    codigo: Joi.string().trim().pattern(/^[A-Za-z0-9]{6,8}$/).optional().messages({
+        'string.pattern.base': 'Código de verificação inválido'
+    }),
+});
+
+/** Etapa da redefinição / pedido de código por e-mail: só o link. */
+export const passwordResetTokenSchema = Joi.object({
+    token: Joi.string().min(16).max(2048).required().messages({
+        'string.empty': 'Token é obrigatório',
+        'string.min': 'Token inválido',
+        'string.max': 'Token muito longo'
+    }),
 });
 
 /** Entrar com Google: só o ID token do Google Identity Services. */
@@ -697,7 +713,7 @@ export const sanitizeBody = (req: Request, res: Response, next: NextFunction): v
 // Helper to check if rate limiting is disabled
 // Em production/staging o interruptor DISABLE_RATE_LIMIT não vale: um flag
 // esquecido no .env do servidor tiraria todo freio de força bruta de uma vez.
-const isRateLimitingDisabled = (): boolean => {
+export const isRateLimitingDisabled = (): boolean => {
     const forceEnable = (process.env.ENABLE_RATE_LIMIT || '').toLowerCase() === 'true';
     if (forceEnable) return false;
     if (process.env.NODE_ENV === 'test') return true;

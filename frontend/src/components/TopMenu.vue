@@ -264,6 +264,7 @@ import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
+import { subabaMaisAEsquerda, subabaMaisADireita } from '../utils/subabas'
 import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
 import { useCartStore } from '../stores/CartStore'
@@ -367,11 +368,12 @@ const activeTab = computed(() => {
   if (route.name === 'financeiro') return 'financeiro'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
-  // `gastos` (Finanças), `repasses` and `zarc` are sub-tabs inside
-  // MinhasPlantas, so the top-level tab that highlights for `/plantas`,
-  // `/gastos`, `/repasses` and `/zarc` is the same: "plantas".
+  // `gastos` (Finanças), `minhas-financas`, `repasses` and `zarc` are
+  // sub-tabs inside MinhasPlantas, so the top-level tab that highlights for
+  // `/plantas`, `/gastos`, `/minhas-financas`, `/repasses` and `/zarc` is
+  // the same: "plantas".
   if (route.name === 'plantas' || route.name === 'atualizar-planta'
-      || route.name === 'gastos'
+      || route.name === 'gastos' || route.name === 'minhas-financas'
       || route.name === 'repasses' || route.name === 'zarc') return 'plantas'
   // Your own profile lives under the Perfil cluster (reached via the "Meu
   // perfil" bottom-menu option), so the Perfil tab highlights there. Other
@@ -409,11 +411,12 @@ function irParaFeirinhaGeral() {
 }
 
 function handleTabChange(name: string) {
-  // Lens: in grupo context the leftmost tab opens the GRUPO's settings
-  // (AtualizarGrupo, whose bottom bar offers Configurações / Nosso perfil)
-  // instead of the personal /perfil.
+  // Lens: in grupo context the leftmost tab opens the GRUPO's profile — its
+  // storefront with the editable header (GrupoPerfil, hosted by
+  // AtualizarGrupo, whose top sub-tab strip offers Produtos / Membros /
+  // Configurações) — instead of the personal /perfil.
   if (name === 'perfil' && grupoContexto.value) {
-    router.push({ name: 'atualizar-grupo', params: { grupoId: grupoContexto.value.id } })
+    router.push({ name: 'grupo-perfil', params: { grupoId: grupoContexto.value.id } })
     return
   }
   router.push({ name })
@@ -488,34 +491,14 @@ function onSwipeStart(e: TouchEvent) {
     || !!document.querySelector('.n-modal-mask')
 }
 
-// Per top-tab: the rightmost sub-route within that tab's host view. Used on
-// *backward* swipes (right swipe, new view enters from the left edge). The
-// app's hosts + sub-tabs lay out as one flat strip:
-//
-//   [Perfil | Grupos] [Plantas | Finanças | Repasses? | ZARC] [Mercado]
-//   (Repasses appears only in group lens or when a produtor has repasses.)
-//
-// and the user expects each swipe to step ±1 position along that strip,
-// crossing host boundaries seamlessly. The composable in each host already
-// handles within-host steps; at a host edge the swipe propagates here, so
-// TopMenu owns the *cross-host* step.
-//
-// Forward swipes (left swipe, new page enters from the right) already land
-// on the next host's leftmost sub-route via `router.push({ name: nextTab })`
-// — every host's top-tab name happens to be its leftmost sub-route, so no
-// symmetric map is needed. Backward swipes need this map to find the
-// previous host's rightmost sub.
-//
-// Tabs without sub-routes (mercado, admin tabs) aren't in the map and fall
-// through to their own name via the `??` below.
-const SUB_RIGHTMOST: Record<string, string> = {
-  perfil: 'grupos',
-  // `zarc`, not `gastos`: Finanças sits second in MinhasPlantas' strip (right
-  // after Plantas), so ZARC is the rightmost sub — that's what a swipe back off
-  // Mercado has to land on.
-  plantas: 'zarc',
-}
-
+// Cruzar de uma aba principal para a vizinha pelo swipe: as telas com faixa
+// de sub-abas (Perfil | Grupos; ZARC | Repasses? | Produção | Minhas
+// finanças? | Finanças) formam com as demais uma fita única, e cada gesto
+// anda ±1 posição nela. O composable de cada tela anda DENTRO da faixa; na
+// ponta o gesto sobe até aqui, e o TopMenu dá o passo entre abas:
+//   - para a direita (swipe para a esquerda): sub-aba mais à ESQUERDA da próxima;
+//   - para a esquerda (swipe para a direita): sub-aba mais à DIREITA da anterior.
+// A ordem vive em utils/subabas.ts (a mesma que as telas usam).
 function onSwipeEnd(e: TouchEvent) {
   if (swipeBlocked) return
   const t = e.changedTouches[0]
@@ -526,17 +509,15 @@ function onSwipeEnd(e: TouchEvent) {
   const tabs = visibleTabs.value
   const idx = tabs.indexOf(activeTab.value)
   if (idx === -1) return
+  const lente = !!grupoContexto.value
   if (dx < 0 && idx < tabs.length - 1) {
-    // Forward swipe — page enters from the right; next host's leftmost
-    // (= the tab's own name).
-    router.push({ name: tabs[idx + 1] })
+    const next = tabs[idx + 1]
+    if (!next) return
+    router.push({ name: subabaMaisAEsquerda(next, lente) })
   } else if (dx > 0 && idx > 0) {
-    // Backward swipe — page enters from the left; previous host's
-    // rightmost sub (`SUB_RIGHTMOST` lookup). Tabs not in the map fall
-    // back to the tab's own name (e.g. mercado, admin tabs).
     const prev = tabs[idx - 1]
     if (!prev) return
-    router.push({ name: SUB_RIGHTMOST[prev] ?? prev })
+    router.push({ name: subabaMaisADireita(prev, lente) })
   }
 }
 

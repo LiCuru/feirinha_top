@@ -9,6 +9,18 @@
   <span class="icone-aba" :class="`icone-aba-${nome}`" aria-hidden="true">
     <span v-if="nome === 'plantas'" class="icone-aba-mascara" style="--icone-aba-svg: url('/planta_solo.svg')" />
     <span v-else-if="nome === 'especie'" class="icone-aba-mascara" style="--icone-aba-svg: url('/planta_especie.svg')" />
+    <!-- Finanças do grupo / Minhas finanças: o glifo de pessoas (ou de uma
+         pessoa) em cima à esquerda e um cifrão menor embaixo à direita, no
+         mesmo viewBox. Reaparecem nas sub-abas de MinhasPlantas e no
+         TituloSticky de GastosResumo. -->
+    <svg v-else-if="nome === 'financas-grupo'" viewBox="0 0 24 24">
+      <path fill="currentColor" transform="translate(-0.7 -0.5) scale(0.7)" :d="PATHS.grupos" />
+      <path fill="currentColor" transform="translate(10.5 8.5) scale(0.6)" :d="CIFRAO" />
+    </svg>
+    <svg v-else-if="nome === 'financas-minhas'" viewBox="0 0 24 24">
+      <path fill="currentColor" transform="translate(-1 1) scale(0.72)" :d="PATHS.perfil" />
+      <path fill="currentColor" transform="translate(9 8) scale(0.6)" :d="CIFRAO" />
+    </svg>
     <svg v-else-if="nome === 'zarc'" viewBox="0 0 15 15" fill="none">
       <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
     </svg>
@@ -21,10 +33,15 @@
 <script setup lang="ts">
 /** Nomes das abas cujo glifo este componente conhece. */
 export type NomeIconeAba =
-  | 'perfil' | 'grupos' | 'plantas' | 'financas' | 'repasses' | 'especie' | 'zarc'
+  | 'perfil' | 'grupos' | 'plantas' | 'financas-grupo' | 'financas-minhas' | 'repasses' | 'especie' | 'zarc'
   | 'mercado' | 'compras' | 'aprovar' | 'entregas' | 'historico' | 'carrinho'
 
 defineProps<{ nome: NomeIconeAba }>()
+
+// Cifrão (viewBox 0 0 24 24) — parte dos glifos compostos de finanças:
+// `financas-grupo` (cifrão + grupo) e `financas-minhas` (cifrão + pessoa),
+// sub-abas de MinhasPlantas desde 2026-10-13 (antes, um cifrão só).
+const CIFRAO = 'M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4Z'
 
 // viewBox 0 0 24 24, preenchidos com currentColor.
 const PATHS: Partial<Record<NomeIconeAba, string>> = {
@@ -32,8 +49,6 @@ const PATHS: Partial<Record<NomeIconeAba, string>> = {
   perfil: 'M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z',
   // TopMenu "perfil" (lente de grupo) e sub-aba Meus grupos.
   grupos: 'M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z',
-  // MinhasPlantas sub-aba Finanças.
-  financas: 'M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4Z',
   // MinhasPlantas sub-aba Repasses do grupo.
   repasses: 'M2 7h13v3l5-4-5-4v3H2v2Zm20 8H9v-3l-5 4 5 4v-3h13v-2Z',
   // TopMenu "mercado", sub-abas Produtos / Meus anúncios (marca do app).

@@ -258,7 +258,12 @@ export const authenticateStream = async (req: Request, res: Response, next: Next
         if (authHeader && authHeader.startsWith('Bearer ')) {
             sessionToken = authHeader.substring(7);
         }
-        if (!sessionToken && typeof req.query.token === 'string' && req.query.token) {
+        // Token na query string só em development/test (2026-10-21): em
+        // produção a sessão viaja no cookie httpOnly, que o EventSource
+        // manda sozinho; um token na URL cai em logs de acesso (Caddy,
+        // Cloudflare) e no histórico do navegador.
+        const queryTokenPermitido = process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'staging';
+        if (!sessionToken && queryTokenPermitido && typeof req.query.token === 'string' && req.query.token) {
             sessionToken = req.query.token;
         }
         if (!sessionToken && req.cookies && req.cookies.session) {

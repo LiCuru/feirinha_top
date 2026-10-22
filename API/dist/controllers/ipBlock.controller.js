@@ -182,8 +182,9 @@ async function unblockIP(req, res) {
  */
 async function getAllIPBlockHistory(req, res) {
     try {
-        const page = parseInt(req.query.page) || 1;
-        const pageSize = parseInt(req.query.pageSize) || 25;
+        const page = Math.max(parseInt(req.query.page) || 1, 1);
+        // Teto (2026-10-21), como em accessGrant.controllers.
+        const pageSize = Math.min(Math.max(parseInt(req.query.pageSize) || 25, 1), 200);
         const startDate = req.query.startDate;
         const endDate = req.query.endDate;
         const skip = (page - 1) * pageSize;

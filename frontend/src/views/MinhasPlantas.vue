@@ -4,10 +4,14 @@
           Sub-tab strip teleported into TopMenu's icons row (same #topmenu-
           actions-slot Mercado uses for its Produtos/Compras tabs). The views
           share this host component, in strip order:
-            • plantas  → the original Minhas plantas content below
-            • gastos   → the embedded `<GastosResumo />` component
-            • repasses → group payouts (group lens only)
-            • zarc     → the ZARC hub further down
+            • plantas         → the original Minhas plantas content below
+            • gastos          → the embedded `<GastosResumo />` component
+                                (Finanças do grupo under the lens; Minhas
+                                finanças on the personal lens)
+            • minhas-financas → the same component, "Minhas finanças" face
+                                of the group lens (group lens only)
+            • repasses        → group payouts (group lens only)
+            • zarc            → the ZARC hub further down
           All routes map to MinhasPlantas in router.ts; `activeSubTab` reads
           `route.name` so clicking a tab is a real route push (and direct
           deep-links open with the correct tab pre-selected). "Dicas de
@@ -21,26 +25,17 @@
                 class="plantas-subtabs"
                 @update:value="onSubTabChange"
             >
-                <!-- Doors visible under the lens: the production tab exists
-                     for every member; without a `producao` grant the screen
-                     explains itself (empty state + "Pedir acesso"). -->
-                <n-tab-pane name="plantas">
+                <!-- Ordem (2026-10-17, pedido da operadora): Finanças do grupo é
+                     a aba mais à direita; à esquerda dela, Minhas finanças; à
+                     esquerda, Produção. Igual nas duas lentes — na pessoal a
+                     aba "gastos" JÁ É Minhas finanças e fica na ponta direita.
+                     ZARC e Repasses (só lente) ficam à esquerda de Produção.
+                     A ordem do swipe (useSubTabSwipe) espelha esta faixa. -->
+                <n-tab-pane name="zarc">
                     <template #tab>
-                        <n-icon :size="20" :title="grupoContexto ? 'Produção do grupo' : 'Minhas plantas'" style="vertical-align: middle;">
-                            <span class="planta-solo-icon" />
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <!-- Finanças sits immediately right of Minhas plantas: it totals
-                     the gastos/ganhos recorded against the plantios, colheitas
-                     and processamentos on that first tab, so the two belong
-                     side by side. (It was the last tab in this strip until
-                     2026-07-29.) -->
-                <n-tab-pane name="gastos">
-                    <template #tab>
-                        <n-icon :size="20" :title="grupoContexto ? 'Finanças do grupo' : 'Minhas finanças'" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24">
-                                <path fill="currentColor" d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4Z"/>
+                        <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
+                            <svg viewBox="0 0 15 15" fill="none">
+                                <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
                             </svg>
                         </n-icon>
                     </template>
@@ -58,12 +53,41 @@
                         </n-icon>
                     </template>
                 </n-tab-pane>
-                <n-tab-pane name="zarc">
+                <!-- Doors visible under the lens: the production tab exists
+                     for every member; without a `producao` grant the screen
+                     explains itself (empty state + "Pedir acesso"). -->
+                <n-tab-pane name="plantas">
                     <template #tab>
-                        <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
-                            <svg viewBox="0 0 15 15" fill="none">
-                                <path d="M7.5 15V7M7.5 7.5V10.5M7.5 7.5C7.5 5.29086 5.70914 3.5 3.5 3.5H0.5V6.5C0.5 8.70914 2.29086 10.5 4.5 10.5H7.5M7.5 7.5H10.5C12.7091 7.5 14.5 5.70914 14.5 3.5V0.5H11.5C9.29086 0.5 7.5 2.29086 7.5 4.5V7.5ZM7.5 7.5L11.5 3.5M7.5 10.5L3.5 6.5" stroke="currentColor" />
-                            </svg>
+                        <n-icon :size="20" :title="grupoContexto ? 'Produção do grupo' : 'Minhas plantas'" style="vertical-align: middle;">
+                            <span class="planta-solo-icon" />
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+                <!-- Minhas finanças SOB A LENTE — the member's own slice of the
+                     group (quinhão + entregas), right of Finanças do grupo.
+                     Every member has one, so the door is always there under
+                     the lens; it replaced the Nossas/Minhas toggle that lived
+                     in GastosResumo's bottom bar until 2026-10-13. -->
+                <n-tab-pane v-if="grupoContexto" name="minhas-financas">
+                    <template #tab>
+                        <n-icon :size="20" title="Minhas finanças" style="vertical-align: middle;">
+                            <IconeAba nome="financas-minhas" />
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+                <!-- Finanças sits immediately right of Minhas plantas: it totals
+                     the gastos/ganhos recorded against the plantios, colheitas
+                     and processamentos on that first tab, so the two belong
+                     side by side. (It was the last tab in this strip until
+                     2026-07-29.)
+                     Under the group lens the glyph is cifrão + grupo ("Finanças
+                     do grupo"); on the personal lens, cifrão + pessoa ("Minhas
+                     finanças"). Glyphs live in IconeAba so the TituloSticky
+                     draws the same ones. -->
+                <n-tab-pane name="gastos">
+                    <template #tab>
+                        <n-icon :size="20" :title="grupoContexto ? 'Finanças do grupo' : 'Minhas finanças'" style="vertical-align: middle;">
+                            <IconeAba :nome="grupoContexto ? 'financas-grupo' : 'financas-minhas'" />
                         </n-icon>
                     </template>
                 </n-tab-pane>
@@ -72,11 +96,15 @@
 
         <!-- Each sub-view renders alone: wrapping each tree in v-if keeps
              them fully separate (no shared state leaks, no stale DOM). -->
-        <template v-if="activeSubTab === 'gastos'">
+        <!-- `gastos` and `minhas-financas` share ONE GastosResumo instance:
+             the component reads which face to show from `route.name`, and a
+             single v-if keeps it mounted across the switch (filters, loaded
+             data and modals survive). -->
+        <template v-if="activeSubTab === 'gastos' || activeSubTab === 'minhas-financas'">
           <!-- Planta/produto cadastrados pelo "+ Atividade econômica" do ledger
                entram em Minha produção também — recarrega as listas na hora
-               (loadPlantas já encadeia loadProdutos). -->
-          <GastosResumo @producao-criada="loadPlantas" />
+               (loadProducao recarrega a produção). -->
+          <GastosResumo @producao-criada="loadProducao" />
         </template>
         <!-- Repasses do grupo — own sub-tab (moved out of Finanças 2026-08-10).
              Rateio grupo→produtor (Pix manual): admin registra e anexa
@@ -126,13 +154,13 @@
             <TituloSticky :texto="grupoContexto ? 'Produção do grupo' : 'Minha produção'" icone="plantas" />
         </div>
 
-        <!-- Search bar — sticky at the top of the tab so users can find a plant
-             quickly without scrolling through the whole list. -->
-        <div v-if="!loading && (plantas.length > 0 || produtos.length > 0)" class="container search-container">
+        <!-- Search bar — sticky at the top of the tab so users can find a
+             produção quickly without scrolling through the whole list. -->
+        <div v-if="!loading && (produtos.length > 0 || anunciosProducao.length > 0)" class="container search-container">
             <n-input
                 v-model:value="searchQuery"
                 size="large"
-                placeholder="🔎 Buscar plantas (nome popular ou científico)"
+                placeholder="🔎 Buscar produção"
                 clearable
                 class="search-input"
             />
@@ -186,48 +214,21 @@
                         <n-icon :size="20" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
                         </n-icon>
-                        <span>Espécie cultivada ou produto excluído</span>
+                        <span>Produção excluída</span>
                     </span>
                 </template>
                 <n-spin v-if="deletedLoading" />
-                <n-empty v-else-if="deletedPlantas.length === 0 && deletedProdutos.length === 0" description="Nenhuma espécie cultivada ou produto excluído" />
+                <n-empty v-else-if="deletedProdutos.length === 0" description="Nenhuma produção excluída" />
                 <n-space v-else vertical size="small">
-                    <!-- Espécies cultivadas e produtos artesanais na mesma lixeira:
-                         cada linha leva um rótulo pequeno dizendo qual é qual. -->
-                    <div
-                        v-for="p in deletedPlantas"
-                        :key="'planta-' + p.id"
-                        style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; background-color: rgba(255,255,255,0.04); border-radius: 6px;"
-                    >
-                        <div style="display: flex; flex-direction: column; min-width: 0;">
-                            <span style="font-size: 0.72rem; opacity: 0.55; text-transform: uppercase; letter-spacing: 0.04em;">Espécie cultivada</span>
-                            <span style="font-weight: 600; font-size: 0.9rem;">
-                                {{ p.nome ?? p.especie?.nome_cientifico ?? 'Planta sem nome' }}
-                            </span>
-                            <span
-                                v-if="p.especie?.nome_cientifico"
-                                style="font-size: 0.78rem; opacity: 0.6;"
-                            >{{ p.especie.nome_cientifico }}</span>
-                        </div>
-                        <n-button v-if="podeEditar"
-                            size="small"
-                            type="primary"
-                            tertiary
-                            :loading="plantaRestoringId === p.id"
-                            @click="restorePlantaCard(p)"
-                        >
-                            Recuperar
-                        </n-button>
-                    </div>
                     <div
                         v-for="pr in deletedProdutos"
                         :key="'produto-' + pr.id"
                         style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; background-color: rgba(255,255,255,0.04); border-radius: 6px;"
                     >
                         <div style="display: flex; flex-direction: column; min-width: 0;">
-                            <span style="font-size: 0.72rem; opacity: 0.55; text-transform: uppercase; letter-spacing: 0.04em;">Produto</span>
+                            <span style="font-size: 0.72rem; opacity: 0.55; text-transform: uppercase; letter-spacing: 0.04em;">Produção</span>
                             <span style="font-weight: 600; font-size: 0.9rem;">
-                                {{ pr.nome ?? 'Produto sem nome' }}
+                                {{ pr.nome ?? 'Produção sem nome' }}
                             </span>
                             <span
                                 v-if="pr.descricao"
@@ -261,7 +262,7 @@
                          + intervalo personalizado. Recorta, no cliente, os CARDS
                          (plantas e produtos) pela última data de atividade de cada um;
                          abre nos últimos 30 dias — 'Tudo' fica a um toque. -->
-                    <div v-if="plantas.length > 0 || produtos.length > 0" class="atividades-filtro">
+                    <div v-if="produtos.length > 0 || anunciosProducao.length > 0" class="atividades-filtro">
                         <div class="filtro-presets">
                             <n-button size="small" :type="ativFiltroPreset === '7' ? 'primary' : 'default'" @click="applyAtivFiltroPreset(7)">7 dias</n-button>
                             <n-button size="small" :type="ativFiltroPreset === '30' ? 'primary' : 'default'" @click="applyAtivFiltroPreset(30)">30 dias</n-button>
@@ -294,11 +295,107 @@
                         </div>
                     </div>
 
-                    <!-- ── Produtos artesanais — handmade-product cards. Same card
-                         chrome as a planta, but without espécie: only photos, name,
-                         description, visibility + atividades (fabricações). -->
+                    <!-- ── Cards de anúncio (D65 → D67, 2026-10-16): TODO anúncio do
+                         Mercado é um card aqui, com as produções vinculadas dentro —
+                         o mesmo card que Finanças mostra. O "+ produção" já nasce
+                         vinculado ao anúncio. O produto artesanal só tem card próprio
+                         (abaixo) quando não abastece anúncio nenhum. -->
+                    <div v-if="anunciosVisiveis.length > 0" class="anuncios-sem-producao" data-test="anuncios-producao">
+                        <div class="asp-titulo">
+                            <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.06 3C4.63 3 4.22 3.14 3.88 3.4L2 5.25V7h20V5.25L18.12 3.4C17.78 3.14 17.37 3 16.94 3H5.06M2 9v2h1v10h18V11h1V9H2m3 2h6v4H5v-4Z"/></svg></n-icon>
+                            <span>Produtos do mercado</span>
+                        </div>
+                        <n-text depth="3" class="asp-explica">
+                            Cada anúncio do Mercado é um card, com a produção dele dentro — o mesmo card de Finanças.
+                            <template v-if="podeEditar">Toque em “+ produção” para registrar: a produção nasce vinculada ao anúncio.</template>
+                        </n-text>
+                        <!-- Um card por anúncio, no mesmo molde do card de produção abaixo
+                             (dona no topo, título com avatar, fotos, descrição e a seção
+                             de produções com o "+ produção"). O que muda: nada aqui é
+                             editável — o anúncio se edita no Mercado — e a lista de
+                             produções nasce vazia. -->
+                        <n-space vertical :size="88" style="margin-bottom: 88px;">
+                            <n-card v-for="an in anunciosVisiveis" :key="an.id" :id="`anuncio-card-${an.id}`" class="planta-card anuncio-card" size="small" :bordered="true" data-test="anuncio-producao">
+                                <div v-if="grupoContexto" class="card-donos" data-test="donos-linha">
+                                    <PessoaAvatar :pessoa="donoOuGrupo(an.responsavel ?? null)" :size="28" com-nome class="card-dono" />
+                                </div>
+                                <div class="planta-card-top-actions">
+                                    <div class="produto-seller titulo-topo">
+                                        <n-avatar round :size="36" class="seller-avatar produto-avatar">
+                                            <n-icon :size="32"><span class="produto-artesanal-icon" /></n-icon>
+                                        </n-avatar>
+                                        <div class="titulo-texto">
+                                            <div class="titulo-linha">
+                                                <span class="produto-seller-nome titulo-nome">{{ an.titulo ?? '(sem título)' }}</span>
+                                            </div>
+                                            <span class="titulo-autor anuncio-sub">{{ an.especie_nome_popular ?? an.especie_nome ?? 'produto do mercado' }}</span>
+                                        </div>
+                                    </div>
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <n-tag v-if="!an.ativo" size="small" :bordered="false">pausado</n-tag>
+                                        <router-link :to="`/produto/${an.id}`" class="anuncio-link" title="Ver o anúncio no Mercado">
+                                            <n-button text size="small">
+                                                <template #icon>
+                                                    <n-icon :size="16"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M5.06 3C4.63 3 4.22 3.14 3.88 3.4L2 5.25V7h20V5.25L18.12 3.4C17.78 3.14 17.37 3 16.94 3H5.06M2 9v2h1v10h18V11h1V9H2m3 2h6v4H5v-4Z"/></svg></n-icon>
+                                                </template>
+                                                anúncio
+                                            </n-button>
+                                        </router-link>
+                                    </div>
+                                </div>
+
+                                <n-carousel
+                                    v-if="an.imagens.length > 0"
+                                    :show-dots="an.imagens.length > 1"
+                                    :show-arrow="an.imagens.length > 1"
+                                    :autoplay="false"
+                                    class="planta-carousel carousel-fit"
+                                >
+                                    <div v-for="img in an.imagens" :key="img.id" class="planta-carousel-slide carousel-fit-slide">
+                                        <img :src="img.url" :alt="an.titulo ?? 'Anúncio'" />
+                                    </div>
+                                </n-carousel>
+                                <div v-else class="planta-carousel planta-carousel-empty">
+                                    <span class="planta-emoji">🧺</span>
+                                </div>
+
+                                <div v-if="an.descricao" style="margin-top: 8px;">
+                                    <n-text style="font-size: 0.9rem; white-space: pre-wrap;">{{ an.descricao }}</n-text>
+                                </div>
+
+                                <AtividadesLista
+                                    :atividades="an.atividades"
+                                    :pode-editar="podeEditar"
+                                    :action-id="atividadeActionId"
+                                    ocultar-excluidas
+                                    @open="(a) => openAtividadeDetail(paiAnuncio(an), a)"
+                                    @delete="(a) => confirmDeleteAtividade(paiAnuncio(an), a)"
+                                    @trocar-dono="(a) => abrirTrocarResponsavel('atividade', a.id, a.responsavel?.id ?? null)"
+                                    @create="openAtividadeCreate(paiAnuncio(an))"
+                                />
+                            </n-card>
+                        </n-space>
+                    </div>
+
+                    <!-- ── Cards de produção (produto artesanal): fotos, nome,
+                         descrição, visibilidade + atividades. Os cards de planta
+                         (espécie) saíram desta aba em 2026-10-14. -->
                     <n-space v-if="filteredProdutos.length > 0" vertical :size="88" style="margin-bottom: 88px;">
                         <n-card v-for="pr in filteredProdutos" :key="pr.id" :id="`produto-card-${pr.id}`" class="planta-card" size="small" :bordered="true">
+                            <!-- Dono no topo do card (2026-10-14): foto + nome de quem é esta
+                                 produção (ou o grupo, quando não tem dona), como o cabeçalho de
+                                 vendedor do card do Mercado. Atribuir/trocar dono fica no canto
+                                 superior direito da faixa (producao/gerenciar). -->
+                            <div v-if="grupoContexto" class="card-donos" data-test="donos-linha">
+                                <PessoaAvatar :pessoa="donoOuGrupo(pr.responsavel)" :size="28" com-nome class="card-dono" />
+                                <div v-if="podeEditar" class="card-topo-acoes">
+                                    <n-button text size="small" class="trocar-dono-topo" :title="pr.responsavel ? 'Trocar dono' : 'Atribuir dono'" data-test="trocar-dono-topo" @click="abrirTrocarResponsavel('produto_artesanal', pr.id, pr.responsavel?.id ?? null)">
+                                        <template #icon>
+                                            <n-icon :size="20"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </div>
+                            </div>
                             <!--
                               Top row: main title at the left corner (name), on the same line as the
                               visibility / delete icons at the right. Produtos artesanais have no
@@ -408,22 +505,21 @@
                                 <span>Cadastrado por</span>
                                 <UserChip :user="pr.creator" />
                             </div>
-                            <div v-if="grupoContexto" class="cadastrado-por responsavel-tag" data-test="responsavel-tag">
-                                <span>De</span>
-                                <strong>{{ pr.responsavel?.nome ?? 'do grupo' }}</strong>
-                                <n-button v-if="podeEditar" text size="tiny" title="Trocar de quem é" @click="abrirTrocarResponsavel('produto_artesanal', pr.id, pr.responsavel?.id ?? null)">trocar</n-button>
-                            </div>
                             <div v-if="pr.visibility_creator ?? pr.creator" style="display: flex; justify-content: flex-end; margin-top: -4px; margin-bottom: 4px;">
                                 <span class="visibility-creator-chip" title="Quem definiu a visibilidade atual">
                                     <UserChip :user="(pr.visibility_creator ?? pr.creator)!" />
                                 </span>
                             </div>
 
-                            <!-- Photo carousel with per-slide delete buttons -->
+                            <!-- Photo carousel with per-slide delete buttons. Depois das
+                                 fotos próprias entram as dos ANÚNCIOS do Mercado ligados ao
+                                 produto (2026-10-16): o produto criado pelo "+ produção" do
+                                 anúncio nasce sem foto, mas o anúncio tem. As do anúncio
+                                 não se apagam aqui — editam-se no Mercado. -->
                             <n-carousel
-                                v-if="pr.imagens.length > 0"
-                                :show-dots="pr.imagens.length > 1"
-                                :show-arrow="pr.imagens.length > 1"
+                                v-if="pr.imagens.length + (pr.anuncio_imagens?.length ?? 0) > 0"
+                                :show-dots="pr.imagens.length + (pr.anuncio_imagens?.length ?? 0) > 1"
+                                :show-arrow="pr.imagens.length + (pr.anuncio_imagens?.length ?? 0) > 1"
                                 :autoplay="false"
                                 class="planta-carousel carousel-fit"
                             >
@@ -452,6 +548,10 @@
                                             </n-icon>
                                         </template>
                                     </n-button>
+                                </div>
+                                <div v-for="(url, i) in pr.anuncio_imagens ?? []" :key="'anuncio-' + i" class="planta-carousel-slide carousel-fit-slide" data-test="foto-anuncio">
+                                    <img :src="url" :alt="pr.nome ?? 'Produto'" />
+                                    <div class="planta-carousel-author"><n-tag size="tiny" :bordered="false">foto do anúncio</n-tag></div>
                                 </div>
                             </n-carousel>
                             <div v-else class="planta-carousel planta-carousel-empty">
@@ -530,6 +630,7 @@
                                 @open="(a) => openAtividadeDetail(paiProduto(pr), a)"
                                 @delete="(a) => confirmDeleteAtividade(paiProduto(pr), a)"
                                 @restore="(a) => restoreAtividade(paiProduto(pr), a)"
+                                @trocar-dono="(a) => abrirTrocarResponsavel('atividade', a.id, a.responsavel?.id ?? null)"
                                 @toggle-excluidas="toggleExcluidasDe(paiProduto(pr))"
                                 @create="openAtividadeCreate(paiProduto(pr))"
                             />
@@ -543,404 +644,23 @@
                          visualizar-only member of an empty grupo (no buttons to
                          point at), and the personal/gerenciar case that can act. -->
                     <n-empty
-                        v-if="plantas.length === 0 && produtos.length === 0 && !semAcessoPlantas"
+                        v-if="produtos.length === 0 && !semAcessoPlantas && anunciosProducao.length === 0"
                         :description="grupoContexto
                             ? (podeEditar
-                                ? 'O grupo ainda não tem plantas nem produtos — cadastre aqui, ou compartilhe uma planta ou produto seu pela lente pessoal (ícone de grupo no card)'
-                                : 'O grupo ainda não cadastrou nenhuma planta ou produto')
-                            : 'Você ainda não cadastrou nenhuma planta — use os botões abaixo para adicionar uma espécie cultivada ou um produto'"
+                                ? 'O grupo ainda não tem produção — cadastre no botão “+ produção” abaixo, ou compartilhe uma produção sua pela lente pessoal (ícone de grupo no card)'
+                                : 'O grupo ainda não cadastrou nenhuma produção')
+                            : 'Você ainda não cadastrou nenhuma produção — use o botão “+ produção” abaixo'"
                         style="margin-bottom: 16px;"
                     />
                     <n-empty
-                        v-else-if="plantas.length > 0 && filteredPlantas.length === 0"
-                        :description="searchQuery.trim()
-                            ? `Nenhuma planta encontrada para “${searchQuery}”`
-                            : 'Nenhuma planta com produção no período — toque em “Tudo” para ver todas'"
+                        v-else-if="filteredProdutos.length === 0 && anunciosVisiveis.length === 0"
+                        :description="'Nenhuma produção com atividade no período — toque em “Tudo” para ver todas'"
                         style="margin-bottom: 16px;"
                     />
-                    <n-space v-else-if="filteredPlantas.length > 0" vertical :size="88" style="margin-bottom: 16px;">
-                        <n-card v-for="p in filteredPlantas" :key="p.id" :id="`planta-card-${p.id}`" class="planta-card" size="small" :bordered="true">
-                            <!--
-                              Top row: main title at the left corner (espécie avatar + name, linking
-                              to the espécie profile), on the same line as the visibility / delete
-                              icons at the right. The edit pencil / name-creator chip stop propagation
-                              so they don't trigger the navigation.
-                            -->
-                            <div class="planta-card-top-actions">
-                                <div
-                                    v-if="editingNomeForId !== p.id"
-                                    class="produto-seller titulo-topo"
-                                >
-                                    <n-avatar round :size="36" class="seller-avatar especie-avatar">
-                                        <n-icon :size="32">
-                                            <span class="planta-solo-icon" />
-                                        </n-icon>
-                                    </n-avatar>
-                                    <div class="titulo-texto">
-                                        <div class="titulo-linha">
-                                            <span class="produto-seller-nome titulo-nome">{{ p.nome ?? '(sem nome)' }}</span>
-                                            <n-button v-if="podeEditar"
-                                                text
-                                                size="tiny"
-                                                class="inline-edit-pencil"
-                                                title="Editar nome"
-                                                @click.stop="startEditNome(p)"
-                                            >
-                                                <template #icon>
-                                                    <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                                </template>
-                                            </n-button>
-                                        </div>
-                                        <span v-if="p.nome_creator" class="titulo-autor" @click.stop>
-                                            <UserChip :user="p.nome_creator" />
-                                        </span>
-                                    </div>
-                                </div>
-                                <div v-else class="produto-seller titulo-topo titulo-editing">
-                                    <n-input
-                                        v-model:value="nomeEditInput"
-                                        size="small"
-                                        :disabled="savingNomeId === p.id"
-                                        maxlength="255"
-                                        @keyup.enter="saveNome(p)"
-                                        @keyup.escape="cancelEditNome"
-                                        style="max-width: 320px;"
-                                    />
-                                    <n-space style="margin-top: 4px; gap: 4px;">
-                                        <n-button v-if="podeEditar"
-                                            size="tiny"
-                                            type="primary"
-                                            :loading="savingNomeId === p.id"
-                                            :disabled="!nomeEditInput.trim() || nomeEditInput.trim().length < 2"
-                                            @click="saveNome(p)"
-                                        >
-                                            Salvar
-                                        </n-button>
-                                        <n-button size="tiny" :disabled="savingNomeId === p.id" @click="cancelEditNome">
-                                            Cancelar
-                                        </n-button>
-                                    </n-space>
-                                </div>
-                                <div style="display: flex; align-items: center; gap: 8px;">
-                                <n-tag v-if="p.denounced" type="error" size="small">Denunciada</n-tag>
-                                <n-dropdown
-                                    trigger="click"
-                                    :options="visibilityMenuOptions(p.visibility, p.can_share)"
-                                    @select="(level: string) => changeVisibility(p, level as Visibility)"
-                                >
-                                    <n-button
-                                        text
-                                        size="small"
-                                        :loading="publicSavingId === p.id"
-                                    >
-                                        <template #icon>
-                                            <n-icon :size="16">
-                                                <svg v-if="p.visibility === 'private'" viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z"/></svg>
-                                                <svg v-else viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-13c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
-                                            </n-icon>
-                                        </template>
-                                    </n-button>
-                                </n-dropdown>
-                                <n-button v-if="podeMoverParaGrupo(p)"
-                                    text
-                                    size="small"
-                                    :loading="movendoId === p.id"
-                                    :title="grupoContexto ? 'Devolver para minha conta' : 'Compartilhar com grupo'"
-                                    @click="grupoContexto ? devolverDoGrupo('planta', p) : abrirCompartilhar('planta', p)"
-                                >
-                                    <template #icon>
-                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></n-icon>
-                                    </template>
-                                </n-button>
-                                <n-button v-if="podeEditar"
-                                    text
-                                    size="small"
-                                    type="error"
-                                    :loading="plantaDeletingId === p.id"
-                                    title="Excluir planta"
-                                    @click="confirmDeletePlanta(p)"
-                                >
-                                    <template #icon>
-                                        <n-icon :size="16">
-                                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg>
-                                        </n-icon>
-                                    </template>
-                                </n-button>
-                                </div>
-                            </div>
-                            <div v-if="grupoContexto && p.creator" class="cadastrado-por">
-                                <span>Cadastrada por</span>
-                                <UserChip :user="p.creator" />
-                            </div>
-                            <div v-if="grupoContexto" class="cadastrado-por responsavel-tag" data-test="responsavel-tag">
-                                <span>De</span>
-                                <strong>{{ p.responsavel?.nome ?? 'do grupo' }}</strong>
-                                <n-button v-if="podeEditar" text size="tiny" title="Trocar de quem é" @click="abrirTrocarResponsavel('planta', p.id, p.responsavel?.id ?? null)">trocar</n-button>
-                            </div>
-                            <div v-if="p.visibility_creator ?? p.creator" style="display: flex; justify-content: flex-end; margin-top: -4px; margin-bottom: 4px;">
-                                <span class="visibility-creator-chip" title="Quem definiu a visibilidade atual">
-                                    <UserChip :user="(p.visibility_creator ?? p.creator)!" />
-                                </span>
-                            </div>
-
-                            <!-- Photo carousel with per-slide delete buttons -->
-                            <n-carousel
-                                v-if="p.imagens.length > 0"
-                                :show-dots="p.imagens.length > 1"
-                                :show-arrow="p.imagens.length > 1"
-                                :autoplay="false"
-                                class="planta-carousel carousel-fit"
-                            >
-                                <div v-for="img in p.imagens" :key="img.id" class="planta-carousel-slide carousel-fit-slide">
-                                    <img :src="img.url" :alt="p.nome ?? 'Planta'" />
-                                    <div v-if="img.creator" class="planta-carousel-author">
-                                        <UserChip :user="img.creator" />
-                                    </div>
-                                    <n-button v-if="podeEditar"
-                                        circle
-                                        size="small"
-                                        type="error"
-                                        class="planta-carousel-delete"
-                                        :loading="plantaImagemDeletingId === img.id"
-                                        title="Excluir foto"
-                                        @click="confirmDeletePlantaImagem(p, img.id)"
-                                    >
-                                        <template #icon>
-                                            <n-icon>
-                                                <svg viewBox="0 0 24 24">
-                                                    <path
-                                                        fill="currentColor"
-                                                        d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"
-                                                    />
-                                                </svg>
-                                            </n-icon>
-                                        </template>
-                                    </n-button>
-                                </div>
-                            </n-carousel>
-                            <div v-else class="planta-carousel planta-carousel-empty">
-                                <span class="planta-emoji">🌱</span>
-                            </div>
-
-                            <!-- Add photo (hidden input + button per plant) -->
-                            <input
-                                :ref="(el) => setPlantaPhotoInputRef(p.id, el as HTMLInputElement | null)"
-                                type="file"
-                                accept="image/*"
-                                multiple
-                                style="display: none;"
-                                @change="(e) => onPlantaPhotoSelected(p, e)"
-                            />
-                            <div style="display: flex; justify-content: center; margin-bottom: 50px; margin-top: 6px;">
-                                <n-button v-if="podeEditar" type="primary" :loading="plantaPhotoUploadingId === p.id" @click="triggerPlantaPhotoPicker(p.id)">
-                                    <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>  <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
-                                </n-button>
-                            </div>
-
-                            <!-- Scientific name — read-only (shared botanical data) -->
-                            <div style="margin-top: 4px;">
-                                <n-text depth="3" style="font-size: 0.85rem;">
-                                    <em>{{ p.especie?.nome_cientifico ?? 'Sem nome científico' }}</em>
-                                </n-text>
-                            </div>
-
-                            <!-- Variedade picker (dropdown + "+ cadastrar nova" at the bottom) -->
-                            <div style="margin-top: 4px;">
-                                <template v-if="editVariedadePlantaId !== p.id">
-                                    <n-text depth="3" style="font-size: 0.85rem;">
-                                        <em>{{ p.especie?.variedade ?? 'Sem variedade registrada' }}</em>
-                                    </n-text>
-                                    <n-button v-if="podeEditar"
-                                        text
-                                        size="tiny"
-                                        class="inline-edit-pencil"
-                                        title="Editar variedade"
-                                        @click="startEditPlantaVariedade(p)"
-                                    >
-                                        <template #icon>
-                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                        </template>
-                                    </n-button>
-                                </template>
-                                <template v-else>
-                                    <div :ref="(el) => plantaVariedadeWrapRefs[p.id] = el as HTMLElement | null" class="picker-input-wrap" style="max-width: 320px;">
-                                        <n-input
-                                            :value="plantaVariedadeSearch"
-                                            size="small"
-                                            placeholder="Buscar variedade existente"
-                                            :disabled="plantaVariedadeSaving"
-                                            @update:value="onPlantaVariedadeSearchInput"
-                                            @focus="plantaVariedadeDropdownOpen = true"
-                                        />
-                                        <div v-if="plantaVariedadeDropdownOpen" class="picker-dropdown">
-                                            <div v-if="plantaVariedadeLoading" class="picker-empty">Buscando…</div>
-                                            <template v-else>
-                                                <div
-                                                    v-for="v in plantaVariedadeResults"
-                                                    :key="v.id"
-                                                    class="plantio-row plantio-row-clickable"
-                                                    style="padding: 8px 10px;"
-                                                    @click="selectPlantaVariedade(p, v)"
-                                                >
-                                                    <div class="plantio-row-body">
-                                                        <div style="font-weight: 600;">
-                                                            {{ v.nome ?? 'Variedade sem nome' }}
-                                                            <span v-if="v.is_crioula" style="color: #7fe7c4; font-size: 0.72rem; margin-left: 6px;">crioula</span>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <div v-if="plantaVariedadeResults.length === 0" class="picker-empty">
-                                                    Nenhuma variedade cadastrada para esta espécie.
-                                                </div>
-                                                <div
-                                                    class="plantio-row plantio-row-clickable picker-create-row"
-                                                    style="flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7fe7c4; border-top: 1px dashed rgba(255,255,255,0.1); padding: 8px 0; margin-top: 4px;"
-                                                    @click="openCreateVariedadeForPlanta(p)"
-                                                >
-                                                    <n-icon :size="18" style="color: #7fe7c4;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/></svg></n-icon>
-                                                    <span style="font-size: 0.72rem;">cadastrar nova variedade</span>
-                                                </div>
-                                            </template>
-                                        </div>
-                                    </div>
-                                    <n-space style="margin-top: 4px; gap: 4px;">
-                                        <n-button size="tiny" :disabled="plantaVariedadeSaving" @click="cancelEditPlantaVariedade">
-                                            Cancelar
-                                        </n-button>
-                                    </n-space>
-                                </template>
-                            </div>
-
-                            <!-- Editable description -->
-                            <div style="margin-top: 8px;">
-                                <template v-if="editingDescricaoForId !== p.id">
-                                    <n-text style="font-size: 0.9rem; white-space: pre-wrap;">{{ p.descricao ?? '' }}</n-text>
-                                    <n-button v-if="podeEditar"
-                                        text
-                                        size="tiny"
-                                        class="inline-edit-pencil"
-                                        title="Editar descrição"
-                                        @click="startEditDescricao(p)"
-                                    >
-                                        <template #icon>
-                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                        </template>
-                                    </n-button>
-                                </template>
-                                <template v-else>
-                                    <n-input
-                                        v-model:value="descricaoEditInput"
-                                        type="textarea"
-                                        size="small"
-                                        :disabled="savingDescricaoId === p.id"
-                                        maxlength="1000"
-                                        show-count
-                                        placeholder="Descrição (opcional)"
-                                        @keyup.escape="cancelEditDescricao"
-                                        style="max-width: 480px;"
-                                    />
-                                    <n-space style="margin-top: 4px; gap: 4px;">
-                                        <n-button
-                                            size="tiny"
-                                            type="primary"
-                                            :loading="savingDescricaoId === p.id"
-                                            @click="saveDescricao(p)"
-                                        >
-                                            Salvar
-                                        </n-button>
-                                        <n-button size="tiny" :disabled="savingDescricaoId === p.id" @click="cancelEditDescricao">
-                                            Cancelar
-                                        </n-button>
-                                    </n-space>
-                                </template>
-                            </div>
-
-                            <!-- Atividades (produção) — lista ativa OU
-                                 excluídas; sempre renderizada para "Ver excluídas" ficar
-                                 alcançável. Um só "+ atividade" com seletor de tipo. -->
-                            <AtividadesLista
-                                :atividades="atividadesPor[p.id] ?? []"
-                                :excluidas="atividadesExcluidasPor[p.id] ?? []"
-                                :vendo-excluidas="vendoExcluidasDe.includes(p.id)"
-                                :loading="atividadesLoading.includes(p.id)"
-                                :excluidas-loading="atividadesExcluidasLoading.includes(p.id)"
-                                :pode-editar="podeEditar"
-                                :action-id="atividadeActionId"
-                                @open="(a) => openAtividadeDetail(paiPlanta(p), a)"
-                                @delete="(a) => confirmDeleteAtividade(paiPlanta(p), a)"
-                                @restore="(a) => restoreAtividade(paiPlanta(p), a)"
-                                @toggle-excluidas="toggleExcluidasDe(paiPlanta(p))"
-                                @create="openAtividadeCreate(paiPlanta(p))"
-                            />
-                            <!-- LGPD voting panel — shown when an open proposal exists -->
-                            <n-alert
-                                v-if="visibilityProposalsByPlanta[p.id]"
-                                type="info"
-                                :show-icon="false"
-                                style="margin-top: 12px;"
-                            >
-                                <div class="vote-panel">
-                                    <div class="vote-panel-header">
-                                        🗳 Votação:
-                                        <strong>{{ VIS_LABELS[visibilityProposalsByPlanta[p.id]!.proposed_visibility] }}</strong>
-                                        — proposto
-                                        <UserChip :user="visibilityProposalsByPlanta[p.id]!.proposer" />
-                                    </div>
-                                    <div class="vote-panel-tally">
-                                        ✓ {{ visibilityProposalsByPlanta[p.id]!.yes_votes }}
-                                        / ✗ {{ visibilityProposalsByPlanta[p.id]!.no_votes }}
-                                        / ⏳ {{ visibilityProposalsByPlanta[p.id]!.pending_count }}
-                                        de {{ visibilityProposalsByPlanta[p.id]!.contributors_count }} contribuintes
-                                    </div>
-                                    <div
-                                        v-if="visibilityProposalsByPlanta[p.id]!.i_am_contributor && visibilityProposalsByPlanta[p.id]!.my_vote === null"
-                                        class="vote-panel-actions"
-                                    >
-                                        <n-button
-                                            size="tiny"
-                                            type="success"
-                                            :loading="visibilityProposalLoadingId === p.id"
-                                            @click="castVisibilityVote(p.id, visibilityProposalsByPlanta[p.id]!.id, 'yes')"
-                                        >
-                                            ✓ Aprovar
-                                        </n-button>
-                                        <n-button
-                                            size="tiny"
-                                            type="error"
-                                            :loading="visibilityProposalLoadingId === p.id"
-                                            @click="castVisibilityVote(p.id, visibilityProposalsByPlanta[p.id]!.id, 'no')"
-                                        >
-                                            ✗ Rejeitar
-                                        </n-button>
-                                    </div>
-                                    <div
-                                        v-else-if="visibilityProposalsByPlanta[p.id]!.my_vote"
-                                        class="vote-panel-mine"
-                                    >
-                                        Seu voto:
-                                        <strong>{{ visibilityProposalsByPlanta[p.id]!.my_vote === 'yes' ? '✓ aprovado' : '✗ rejeitado' }}</strong>
-                                    </div>
-                                    <div
-                                        v-if="visibilityProposalsByPlanta[p.id]!.i_am_proposer"
-                                        class="vote-panel-actions"
-                                    >
-                                        <n-button
-                                            size="tiny"
-                                            :loading="visibilityProposalLoadingId === p.id"
-                                            @click="cancelVisibilityProposal(p.id, visibilityProposalsByPlanta[p.id]!.id)"
-                                        >
-                                            Cancelar votação
-                                        </n-button>
-                                    </div>
-                                </div>
-                            </n-alert>
-
-                        </n-card>
-                    </n-space>
 
                     <div style="display: flex; justify-content: center; margin-top: 50px;">
                         <n-button v-if="podeEditar" text size="small" @click="openDeletedModal">
-                            🗑 Espécie cultivada ou produto excluído
+                            🗑 Produção excluída
                         </n-button>
                     </div>
                 </template>
@@ -949,8 +669,7 @@
 
         <!-- Detalhe da atividade (produção). O card carrega
              e edita tudo sozinho (AtividadeDetailView); aqui só a lente, o slot de
-             finanças e o recarregar das listas. Origem/derivada clicada troca o
-             conteúdo do MESMO modal — nada de empilhar cards. -->
+             finanças e o recarregar das listas. -->
         <n-modal v-model:show="showAtividadeDetail" @after-leave="onAtividadeDetailAfterLeave">
             <AtividadeDetailView
                 v-if="atividadeDetailId"
@@ -961,8 +680,6 @@
                 @close="showAtividadeDetail = false"
                 @changed="onAtividadeChanged"
                 @deleted="onAtividadeDeleted"
-                @open-atividade="trocarAtividadeDetail"
-                @create-derivada="(a) => openAtividadeCreate(paiDaAtividade(a) ?? atividadeDetailPai, a)"
             >
                 <!-- Finanças — só no modal (a página compartilhável não recebe o slot). -->
                 <template #gastos="{ atividade: a, podeEditar: dono }">
@@ -1008,29 +725,18 @@
                         </label>
                     </div>
 
-                    <!-- Tipo único "Produção" (D60, 2026-10-11): sem seletor —
-                         a pessoa não escolhe produção, só
-                         anota o que fez. Os campos são os mesmos para tudo. -->
+                    <!-- D65: produção a partir do anúncio — dizer ANTES de salvar o
+                         que muda (nasce pública; ganha um produto em Produção). -->
+                    <n-text v-if="ativCreatePai?.kind === 'anuncio'" depth="3" class="asp-aviso" data-test="aviso-anuncio">
+                        Esta produção fica <strong>vinculada ao anúncio</strong> e nasce <strong>pública</strong>:
+                        quem compra poderá vê-la em “Ver produção”. Um produto chamado
+                        “{{ ativPaiNome }}” passa a guardar as produções deste anúncio aqui em Produção.
+                    </n-text>
+
+                    <!-- Só data e descrição (2026-10-16): o cadastro é um rascunho
+                         rápido. Quantidade, lote e horas se completam depois,
+                         no detalhe da produção. -->
                     <n-date-picker v-model:value="ativForm.data" type="date" :disabled="atividadeCreating" format="dd/MM/yyyy" clearable placeholder="Data da produção" />
-
-                    <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Quantidade (opcional)</n-text>
-                    <div class="qty-row">
-                        <n-input v-model:value="ativForm.quantidade" placeholder="Ex: 1.5" :disabled="atividadeCreating" class="qty-input" />
-                        <n-select v-model:value="ativForm.unidadeId" :options="unidadeSelectOptions" :disabled="atividadeCreating" :loading="unidades.length === 0" placeholder="unidade" clearable filterable class="qty-unit-select" />
-                    </div>
-
-                    <!-- Horas só na lente pessoal (D42: o grupo não registra horas). -->
-                    <template v-if="!grupoContexto">
-                        <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Tempo trabalhado (opcional)</n-text>
-                        <InputHorasMinutos v-model:value="ativForm.horas" :disabled="atividadeCreating" />
-                    </template>
-
-                    <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Lote (opcional)</n-text>
-                    <n-input v-model:value="ativForm.lote" placeholder="Lote" :disabled="atividadeCreating" />
-
-                    <!-- Origem: encadeia com outra produção do mesmo card -->
-                    <n-text depth="3" class="campo-label" style="font-size: 0.85rem;">Origem (opcional) — de qual produção esta vem</n-text>
-                    <n-select v-model:value="ativForm.origemId" :options="ativOrigemOptions" :disabled="atividadeCreating" placeholder="Sem origem" clearable filterable :consistent-menu-width="true" :menu-props="{ class: 'proc-select-menu' }" />
 
                     <n-input v-model:value="ativForm.descricao" type="textarea" placeholder="Descrição (opcional)" :disabled="atividadeCreating" :autosize="{ minRows: 2, maxRows: 6 }" maxlength="5000" />
 
@@ -1040,226 +746,6 @@
                 </n-space>
             </n-card>
         </n-modal>
-        <!-- Create modal -->
-        <n-modal v-model:show="showCreate" :mask-closable="!creating">
-            <n-card style="width: 480px" :bordered="false" size="huge" role="dialog" aria-modal="true">
-                <!-- Título no desenho dos botões do menu inferior: ícone grande
-                     em cima, dizeres menores embaixo; ✕ no canto superior direito. -->
-                <template #header>
-                    <div class="modal-titulo-menu">
-                        <n-icon :size="34"><span class="planta-solo-icon" /></n-icon>
-                        <span class="modal-titulo-menu-texto">+ espécie cultivada</span>
-                    </div>
-                </template>
-                <template #header-extra>
-                    <n-button text :disabled="creating" @click="cancelCreate">
-                        <span style="font-size: 2rem; line-height: 1; font-weight: 300;">✕</span>
-                    </n-button>
-                </template>
-                <n-space vertical size="medium">
-                    <!-- Fotos — no topo, mesmo carrossel dos modais de lançamento
-                         de Minhas finanças (GastosResumo). Locais (object URL)
-                         até o Cadastrar subir tudo junto. -->
-                    <n-carousel
-                        v-if="files.length > 0"
-                        :show-dots="files.length > 1"
-                        :show-arrow="files.length > 1"
-                        :autoplay="false"
-                        class="novo-foto-carousel carousel-fit"
-                    >
-                        <div v-for="(url, i) in filePreviews" :key="url" class="novo-foto-slide carousel-fit-slide">
-                            <img :src="url" alt="Pré-visualização" />
-                            <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="creating" @click="removeFileAt(i)">×</button>
-                        </div>
-                    </n-carousel>
-                    <div style="display: flex; justify-content: center;">
-                        <label class="foto-add-atividade">
-                            <input type="file" accept="image/*" multiple hidden :disabled="creating" @change="onFileSelected" />
-                            <span>+ foto</span>
-                        </label>
-                    </div>
-
-                    <!-- Espécie picker -->
-                    <div class="picker-block">
-                        <label class="picker-label">Espécie *</label>
-                        <div v-if="selectedEspecie" class="picker-chip">
-                            <div class="picker-chip-body">
-                                <div class="picker-chip-primary">{{ selectedEspecie.nomes_populares?.[0] ?? selectedEspecie.nome_cientifico ?? 'Espécie selecionada' }}</div>
-                                <div class="picker-chip-secondary"><i>{{ selectedEspecie.nome_cientifico }}</i><span v-if="selectedEspecie.familia"> · {{ selectedEspecie.familia }}</span></div>
-                            </div>
-                            <n-button text :disabled="creating" @click="clearSelectedEspecie" title="Trocar espécie">
-                                <template #icon><n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></n-icon></template>
-                            </n-button>
-                        </div>
-                        <div v-else ref="especiePickerWrapRef" class="picker-input-wrap">
-                            <n-input
-                                ref="especieInputRef"
-                                :value="especieSearch"
-                                placeholder="Buscar por nome popular ou científico"
-                                :disabled="creating"
-                                @update:value="onEspecieSearchInput"
-                                @focus="especieDropdownOpen = true"
-                            />
-                            <div v-if="especieDropdownVisivel" class="picker-dropdown">
-                                <div v-if="especieSearchLoading" class="picker-empty">Buscando…</div>
-                                <template v-else>
-                                    <div
-                                        v-for="e in especieResults"
-                                        :key="e.id"
-                                        class="plantio-row plantio-row-clickable"
-                                        style="padding: 8px 10px;"
-                                        @click="selectEspecie(e)"
-                                    >
-                                        <div class="plantio-row-body">
-                                            <div style="font-weight: 600;">{{ e.nomes_populares?.[0] ?? e.nome_cientifico ?? 'Sem nome' }}</div>
-                                            <div style="font-size: 0.78rem; color: rgba(255,255,255,0.55);">
-                                                <i>{{ e.nome_cientifico }}</i>
-                                                <span v-if="e.familia"> · {{ e.familia }}</span>
-                                            </div>
-                                            <div v-if="e.planta_count > 0 || e.has_observations" style="font-size: 0.72rem; color: rgba(127,231,196,0.85); margin-top: 2px;">
-                                                <span v-if="e.planta_count > 0">{{ e.planta_count }} {{ e.planta_count === 1 ? 'pessoa planta' : 'pessoas plantam' }}</span>
-                                                <span v-if="e.has_observations">{{ e.planta_count > 0 ? ' · ' : '' }}com observações</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div v-if="especieResults.length === 0 && especieSearch.trim().length >= 2" class="picker-empty">
-                                        Nenhuma espécie encontrada.
-                                    </div>
-                                    <div v-if="gbifLoading" class="picker-empty">Buscando sugestões no GBIF…</div>
-                                    <template v-else-if="gbifSuggestions.length > 0">
-                                        <div class="picker-empty" style="border-top: 1px dashed rgba(255,255,255,0.1); color: rgba(127,231,196,0.85);">
-                                            Sugestões do GBIF — confirme antes de cadastrar
-                                        </div>
-                                        <div
-                                            v-for="(s, i) in gbifSuggestions"
-                                            :key="'gbif-' + i"
-                                            class="plantio-row plantio-row-clickable"
-                                            style="padding: 8px 10px;"
-                                            @click="selectGbifSuggestion(s)"
-                                        >
-                                            <div class="plantio-row-body">
-                                                <div style="font-weight: 600;">{{ s.nome_popular ?? s.scientific_name }}</div>
-                                                <div style="font-size: 0.78rem; color: rgba(255,255,255,0.55);">
-                                                    <i>{{ s.scientific_name }}</i>
-                                                    <span v-if="s.familia"> · {{ s.familia }}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </template>
-                                    <div
-                                        class="plantio-row plantio-row-clickable picker-create-row"
-                                        style="flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7fe7c4; border-top: 1px dashed rgba(255,255,255,0.1); padding: 8px 0; margin-top: 6px;"
-                                        @click="openNovaEspecieModal"
-                                    >
-                                        <n-icon :size="20" style="color: #7fe7c4;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/></svg></n-icon>
-                                        <span style="font-size: 0.72rem;">cadastrar nova espécie</span>
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!--
-                      Variedade picker — same Cadastrar-Planta pattern as the
-                      espécie picker above: chip when selected, otherwise a
-                      search input with a custom dropdown that ends in a
-                      "+ cadastrar nova variedade" row. Clicking that row
-                      opens a dedicated modal (was an inline form taking up
-                      the bottom half of the add-planta modal; the modal
-                      keeps the form out of the way until the user actually
-                      wants to register a new variety). No external lookup
-                      (the equivalent of espécie's GBIF suggestions doesn't
-                      apply to varieties).
-                    -->
-                    <div v-if="selectedEspecie" class="picker-block">
-                        <label class="picker-label">Variedade (opcional)</label>
-                        <div v-if="selectedVariedade" class="picker-chip">
-                            <div class="picker-chip-body">
-                                <div class="picker-chip-primary">
-                                    {{ selectedVariedade.nome ?? 'Variedade sem nome' }}
-                                    <span v-if="selectedVariedade.is_crioula" style="color: #7fe7c4; font-size: 0.72rem; margin-left: 6px;">crioula</span>
-                                </div>
-                            </div>
-                            <n-button text :disabled="creating" @click="selectVariedade(null)" title="Remover variedade">
-                                <template #icon><n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></n-icon></template>
-                            </n-button>
-                        </div>
-                        <div v-else ref="variedadePickerWrapRef" class="picker-input-wrap">
-                            <n-input
-                                ref="variedadeInputRef"
-                                :value="variedadeSearch"
-                                placeholder="Buscar variedade existente"
-                                :disabled="creating"
-                                @update:value="onVariedadeSearchInput"
-                                @focus="openVariedadeDropdown"
-                            />
-                            <div v-if="variedadeDropdownOpen" class="picker-dropdown">
-                                <div v-if="variedadeSearchLoading" class="picker-empty">Buscando…</div>
-                                <template v-else>
-                                    <div
-                                        v-for="v in variedadeResults"
-                                        :key="v.id"
-                                        class="plantio-row plantio-row-clickable"
-                                        style="padding: 8px 10px;"
-                                        @click="selectVariedade(v)"
-                                    >
-                                        <div class="plantio-row-body">
-                                            <div style="font-weight: 600;">
-                                                {{ v.nome ?? 'Variedade sem nome' }}
-                                                <span v-if="v.is_crioula" style="color: #7fe7c4; font-size: 0.72rem; margin-left: 6px;">crioula</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div v-if="variedadeResults.length === 0" class="picker-empty">
-                                        Nenhuma variedade cadastrada para esta espécie.
-                                    </div>
-                                    <!-- + Cadastrar nova variedade — same visual treatment as the espécie picker's row above -->
-                                    <div
-                                        class="plantio-row plantio-row-clickable picker-create-row"
-                                        style="flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #7fe7c4; border-top: 1px dashed rgba(255,255,255,0.1); padding: 8px 0; margin-top: 6px;"
-                                        @click="openNovaVariedadeModal"
-                                    >
-                                        <n-icon :size="20" style="color: #7fe7c4;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/></svg></n-icon>
-                                        <span style="font-size: 0.72rem;">cadastrar nova variedade</span>
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </div>
-
-                    <ResponsavelSelect v-model="form.responsavel_pessoa_id" :disabled="creating" />
-                    <n-input
-                        v-model:value="form.nome"
-                        placeholder="Apelido da sua planta (opcional, ex: Tomatinha do canto)"
-                        :disabled="creating"
-                        maxlength="255"
-                        show-count
-                    />
-                    <n-input
-                        v-model:value="form.descricao"
-                        type="textarea"
-                        placeholder="Descrição (opcional)"
-                        :disabled="creating"
-                        :autosize="{ minRows: 3, maxRows: 6 }"
-                        maxlength="5000"
-                        show-count
-                    />
-
-                    <n-space justify="space-around" class="modal-acoes">
-                        <n-button :disabled="creating" @click="cancelCreate">Cancelar</n-button>
-                        <n-button
-                            type="primary"
-                            :loading="creating"
-                            :disabled="!canSubmit"
-                            @click="handleCreate"
-                        >
-                            Cadastrar
-                        </n-button>
-                    </n-space>
-                </n-space>
-            </n-card>
-        </n-modal>
-
         <!-- ── Compartilhar com grupo — escolha do grupo ─────────────────────
              "Compartilhar" MOVE a planta/produto (e o histórico) para a
              partição do grupo, mantendo quem cadastrou. Não é união de listas:
@@ -1296,7 +782,7 @@
             </n-space>
         </n-modal>
 
-        <!-- ── Cadastrar produto artesanal modal ─────────────────────────── -->
+        <!-- ── Cadastrar produção (produto artesanal) ────────────────────── -->
         <n-modal v-model:show="showProdutoCreate" :mask-closable="!produtoCreating">
             <n-card style="width: 92vw; max-width: 460px;" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <!-- Título no desenho dos botões do menu inferior: ícone grande
@@ -1304,7 +790,7 @@
                 <template #header>
                     <div class="modal-titulo-menu">
                         <n-icon :size="34"><span class="produto-artesanal-icon" /></n-icon>
-                        <span class="modal-titulo-menu-texto">+ produto</span>
+                        <span class="modal-titulo-menu-texto">+ produção</span>
                     </div>
                 </template>
                 <template #header-extra>
@@ -1338,7 +824,7 @@
                     <ResponsavelSelect v-model="produtoForm.responsavel_pessoa_id" :disabled="produtoCreating" />
                     <n-input
                         v-model:value="produtoForm.nome"
-                        placeholder="Nome do produto (ex: Geleia de pitanga)"
+                        placeholder="Nome da produção (ex: tomate, geleia de pitanga)"
                         :disabled="produtoCreating"
                         maxlength="255"
                         show-count
@@ -1368,183 +854,21 @@
             </n-card>
         </n-modal>
 
-        <!-- ── New species modal ─────────────────────────────────────────── -->
-        <n-modal v-model:show="showNovaEspecieModal" :mask-closable="!novaEspecieCreating">
-            <n-card style="width: 460px" title="Cadastrar nova espécie" :bordered="false" size="huge" role="dialog" aria-modal="true">
-                <n-space vertical size="medium">
-                    <div class="plantios-list-header">
-                        <span style="display: flex; align-items: center; gap: 6px;">
-                            <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M13,9H18.5L13,3.5V9M6,2H14L20,8V20A2,2 0 0,1 18,22H6C4.89,22 4,21.1 4,20V4C4,2.89 4.89,2 6,2M15,18V16H6V18H15M18,14V12H6V14H18Z"/></svg>
-                            Você está contribuindo com o banco compartilhado
-                        </span>
-                    </div>
-                    <div style="font-size: 0.78rem; color: rgba(255,255,255,0.65); line-height: 1.4;">
-                        Verifique se a espécie já existe antes de cadastrar. Dados incorretos afetam outros usuários.
-                    </div>
-
-                    <div>
-                        <label class="picker-label">Nome popular *</label>
-                        <n-input
-                            v-model:value="novaEspecieForm.nome_popular"
-                            placeholder="ex: Tomate, Alface, Mandioca"
-                            :disabled="novaEspecieCreating"
-                            maxlength="255"
-                        />
-                    </div>
-                    <div>
-                        <label class="picker-label">Nome científico *</label>
-                        <n-input
-                            v-model:value="novaEspecieForm.nome_cientifico"
-                            placeholder="Gênero espécie (ex: Solanum lycopersicum)"
-                            :disabled="novaEspecieCreating"
-                            maxlength="255"
-                        />
-                    </div>
-                    <div>
-                        <label class="picker-label">Família (opcional)</label>
-                        <n-input
-                            v-model:value="novaEspecieForm.familia"
-                            placeholder="ex: Solanaceae"
-                            :disabled="novaEspecieCreating"
-                            maxlength="100"
-                        />
-                    </div>
-                    <div>
-                        <label class="picker-label">Gênero (opcional)</label>
-                        <n-input
-                            v-model:value="novaEspecieForm.genero"
-                            placeholder="ex: Solanum"
-                            :disabled="novaEspecieCreating"
-                            maxlength="100"
-                        />
-                    </div>
-
-                    <n-space justify="space-around" class="modal-acoes">
-                        <n-button :disabled="novaEspecieCreating" @click="cancelNovaEspecie">Cancelar</n-button>
-                        <n-button
-                            type="primary"
-                            :loading="novaEspecieCreating"
-                            :disabled="novaEspecieForm.nome_cientifico.trim().length < 3 || novaEspecieForm.nome_popular.trim().length < 2"
-                            @click="handleCreateEspecie"
-                        >
-                            Cadastrar e usar
-                        </n-button>
-                    </n-space>
-                </n-space>
-            </n-card>
-        </n-modal>
-
-        <!-- ── Cadastrar nova variedade (add-planta context) ─────────────── -->
-        <!--
-          Sibling of the "nova espécie" modal above — opened from the
-          variedade picker's "+ cadastrar nova variedade" row. The variety
-          is created against the currently-selected `selectedEspecie` and
-          gets selected immediately on success (see `handleCreateVariedade`).
-        -->
-        <n-modal v-model:show="showNovaVariedadeModal" :mask-closable="!novaVariedadeCreating">
-            <n-card style="width: 420px" title="Cadastrar nova variedade" :bordered="false" size="huge" role="dialog" aria-modal="true">
-                <n-space vertical size="medium">
-                    <div style="font-size: 0.78rem; color: rgba(255,255,255,0.65); line-height: 1.4;">
-                        A variedade ficará vinculada à espécie selecionada acima.
-                    </div>
-
-                    <div>
-                        <label class="picker-label">Nome da variedade *</label>
-                        <n-input
-                            v-model:value="novaVariedadeForm.nome"
-                            placeholder="ex: Cereja, Italiano, Roxa"
-                            :disabled="novaVariedadeCreating"
-                            maxlength="255"
-                        />
-                    </div>
-                    <div>
-                        <n-checkbox
-                            v-model:checked="novaVariedadeForm.is_crioula"
-                            :disabled="novaVariedadeCreating"
-                        >
-                            Variedade crioula
-                            <span style="color: rgba(255,255,255,0.5); font-size: 0.78rem; margin-left: 6px;">
-                                (selecionada e mantida por comunidades, adaptada localmente)
-                            </span>
-                        </n-checkbox>
-                    </div>
-
-                    <n-space justify="space-around" class="modal-acoes">
-                        <n-button :disabled="novaVariedadeCreating" @click="cancelNovaVariedade">Cancelar</n-button>
-                        <n-button
-                            type="primary"
-                            :loading="novaVariedadeCreating"
-                            :disabled="novaVariedadeForm.nome.trim().length < 1"
-                            @click="handleCreateVariedade"
-                        >
-                            Cadastrar e usar
-                        </n-button>
-                    </n-space>
-                </n-space>
-            </n-card>
-        </n-modal>
-
-        <!-- ── Cadastrar nova variedade (planta-card context) ────────────── -->
-        <n-modal v-model:show="showPlantaNovaVariedadeModal" :mask-closable="!plantaNovaVariedadeCreating">
-            <n-card style="width: 420px" title="Cadastrar nova variedade" :bordered="false" size="huge" role="dialog" aria-modal="true">
-                <n-space vertical size="medium">
-                    <div style="font-size: 0.78rem; color: rgba(255,255,255,0.65); line-height: 1.4;">
-                        A variedade será vinculada à espécie desta planta e selecionada automaticamente.
-                    </div>
-
-                    <div>
-                        <label class="picker-label">Nome da variedade *</label>
-                        <n-input
-                            v-model:value="plantaNovaVariedadeForm.nome"
-                            placeholder="ex: Cereja, Italiano, Roxa"
-                            :disabled="plantaNovaVariedadeCreating"
-                            maxlength="255"
-                        />
-                    </div>
-                    <div>
-                        <n-checkbox
-                            v-model:checked="plantaNovaVariedadeForm.is_crioula"
-                            :disabled="plantaNovaVariedadeCreating"
-                        >
-                            Variedade crioula
-                            <span style="color: rgba(255,255,255,0.5); font-size: 0.78rem; margin-left: 6px;">
-                                (selecionada e mantida por comunidades, adaptada localmente)
-                            </span>
-                        </n-checkbox>
-                    </div>
-
-                    <n-space justify="space-around" class="modal-acoes">
-                        <n-button :disabled="plantaNovaVariedadeCreating" @click="cancelPlantaNovaVariedade">Cancelar</n-button>
-                        <n-button
-                            type="primary"
-                            :loading="plantaNovaVariedadeCreating"
-                            :disabled="plantaNovaVariedadeForm.nome.trim().length < 1"
-                            @click="handleCreatePlantaVariedade"
-                        >
-                            Cadastrar e usar
-                        </n-button>
-                    </n-space>
-                </n-space>
-            </n-card>
-        </n-modal>
 
 
-        <!-- Global bottom action bar. Creation needs `plantas / gerenciar`
-             under a grupo lens (personal context: always) — same gate as every
-             edit control on this screen (`podeEditar`). -->
+
+        <!-- Menu inferior: UM botão, como em Finanças (2026-10-14). "+ produção"
+             cadastra uma produção (nome, descrição, fotos); as atividades dela
+             entram pelo card. Precisa de `producao / gerenciar` sob a lente
+             (contexto pessoal: sempre) — mesmo gate de todo controle de edição
+             desta tela (`podeEditar`). -->
         <Teleport v-if="podeEditar" to="#app-bottom-slot">
         <div class="bottom-action-bar">
-            <button class="bottom-action-btn" @click="openProdutoCreateModal">
+            <button class="bottom-action-btn" data-test="nova-producao" @click="openProdutoCreateModal">
                 <n-icon :size="20">
                     <span class="produto-artesanal-icon" />
                 </n-icon>
-                <span>+ produto</span>
-            </button>
-            <button class="bottom-action-btn" @click="openCreateModal">
-                <n-icon :size="20">
-                    <span class="planta-solo-icon" />
-                </n-icon>
-                <span>+ espécie cultivada</span>
+                <span>+ produção</span>
             </button>
         </div>
         </Teleport>
@@ -1567,30 +891,33 @@ const podeEditar = computed(() => podeGerenciar('producao'))
 /** Under a grupo lens without any `plantas` grant: the list is a 403, not "empty". */
 const semAcessoPlantas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('producao'))
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
+import { SUBABAS_PLANTAS_LENTE, SUBABAS_PLANTAS_PESSOAL } from '../utils/subabas'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose, topoPilhaBackClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
 import { useRouter, useRoute } from 'vue-router'
-import { useDialog, useMessage, type InputInst } from 'naive-ui'
+import { useDialog, useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { comprimirParaUpload } from '../utils/imageCompression'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import UserChip from '../components/UserChip.vue'
+import PessoaAvatar from '../components/PessoaAvatar.vue'
+import { donoOuGrupo } from '../utils/dono'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
 import { carregarPessoas } from '../stores/GrupoPessoas'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
 import AtividadesLista from '../components/AtividadesLista.vue'
-import InputHorasMinutos from '../components/InputHorasMinutos.vue'
 import {
   type AtividadeTipo, type AtividadeResumo,
   TIPO_LABELS, TIPO_ICON_PATHS,
-  atividadeRotulo, ordenarAtividades, fmtDataAtividade,
+  ordenarAtividades,
 } from '../utils/atividade'
 import GastosSection from '../components/GastosSection.vue'
 import GastosResumo from '../components/GastosResumo.vue'
+import IconeAba from '../components/IconeAba.vue'
 import RepassesGrupo from '../components/RepassesGrupo.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 
@@ -1626,39 +953,6 @@ interface PlantaImagemItem {
   creator: { id: string; username_slug: string | null; nome: string | null } | null
 }
 
-interface PlantaListItem {
-  id: string
-  /** Lente: null = pessoal; id do grupo quando é (ou foi compartilhada com) o grupo. */
-  grupo_id: string | null
-  /** Quem cadastrou — preservado ao compartilhar; só essa pessoa move a planta entre lentes. */
-  created_by: string
-  nome: string | null
-  /** Whoever set the current popular name (most-recent planta_nomes row). */
-  nome_creator: { id: string; username_slug: string | null; nome: string | null } | null
-  descricao: string | null
-  imagem_url: string | null
-  imagem_urls: string[]
-  imagens: PlantaImagemItem[]
-  especie_id: string
-  especie: { id: string; nome_cientifico: string | null; variedade: string | null; genero: string | null; familia: string | null } | null
-  visibility: Visibility
-  /** @deprecated derived from visibility — kept for back-compat in some helpers */
-  public: boolean
-  denounced: boolean
-  created_at: string
-  /** Plant owner — used to attribute scientific-name (Especie has no creator). */
-  creator: { id: string; username_slug: string | null; nome: string | null } | null
-  /** Whoever last changed visibility — falls back to plant creator on the backend. */
-  visibility_creator: { id: string; username_slug: string | null; nome: string | null } | null
-  responsavel?: { id: string; nome: string; sem_conta: boolean; removida?: boolean } | null
-  responsavel_pessoa_id?: string | null
-  /**
-   * False when other users have contributed to this plant's data — in that case
-   * sharing it publicly would expose third-party data without consent (LGPD /
-   * Marco Civil), so the visibility dropdown locks to `private`.
-   */
-  can_share: boolean
-}
 
 /**
  * Handmade product ("produto artesanal") card — same collaborative shape as a
@@ -1677,6 +971,10 @@ interface ProdutoArtesanalListItem {
   imagem_url: string | null
   imagem_urls: string[]
   imagens: PlantaImagemItem[]
+  /** Fotos dos anúncios do Mercado ligados ao produto pela proveniência (2026-10-16); não se apagam aqui. */
+  anuncio_imagens?: string[]
+  /** D67: anúncios ligados ao produto. Com anúncio, o produto vive no card do anúncio e não tem card próprio. */
+  anuncio_ids?: string[]
   visibility: Visibility
   /** @deprecated derived from visibility — kept for back-compat in some helpers */
   public: boolean
@@ -1686,7 +984,7 @@ interface ProdutoArtesanalListItem {
   creator: { id: string; username_slug: string | null; nome: string | null } | null
   /** Whoever last changed visibility — falls back to product creator on the backend. */
   visibility_creator: { id: string; username_slug: string | null; nome: string | null } | null
-  responsavel?: { id: string; nome: string; sem_conta: boolean; removida?: boolean } | null
+  responsavel?: { id: string; nome: string; sem_conta: boolean; removida?: boolean; usuario?: { id?: string; username_slug: string | null; nome: string | null; avatar_url: string | null } | null } | null
   responsavel_pessoa_id?: string | null
   /** Locks visibility to `private` when other users have contributed (LGPD). */
   can_share: boolean
@@ -1712,14 +1010,16 @@ const dialog    = useDialog()
 // tab @update:value handler below. Direct deep-links to either route open
 // with the correct sub-tab pre-selected because the computed reads from
 // `route` reactively, same way Mercado's `comprarView` works.
-const activeSubTab = computed<'plantas' | 'gastos' | 'repasses' | 'zarc'>(() =>
+type SubTab = 'plantas' | 'gastos' | 'minhas-financas' | 'repasses' | 'zarc'
+const activeSubTab = computed<SubTab>(() =>
     route.name === 'zarc' ? 'zarc'
         : route.name === 'gastos' ? 'gastos'
+        : route.name === 'minhas-financas' ? 'minhas-financas'
         : route.name === 'repasses' ? 'repasses'
         : 'plantas',
 )
 function onSubTabChange(name: string | number) {
-    const target = String(name) as 'plantas' | 'gastos' | 'repasses' | 'zarc'
+    const target = String(name) as SubTab
     if (target === activeSubTab.value) return  // already there
     router.push({ name: target })
 }
@@ -1733,23 +1033,25 @@ const mostrarRepasses = computed(() => !!grupoContexto.value?.id)
 // (podeVer é sempre true no contexto pessoal). Enquanto os grants ainda não
 // chegaram (`permissoesProntas` false) a aba fica — sumir e voltar piscaria.
 // Deep link /repasses fora da lente de grupo cai em Plantas em vez de numa
-// aba que não existe. (Nossa Produção sem grant NÃO redireciona mais: a porta
-// fica visível e se explica — estado vazio + "Pedir acesso".)
+// aba que não existe; /minhas-financas fora da lente cai em /gastos, que na
+// lente pessoal JÁ É "Minhas finanças". (Nossa Produção sem grant NÃO
+// redireciona mais: a porta fica visível e se explica — estado vazio +
+// "Pedir acesso".)
 watch([mostrarRepasses, activeSubTab], () => {
     if (activeSubTab.value === 'repasses' && !mostrarRepasses.value) {
         router.replace({ name: 'plantas' })
+    } else if (activeSubTab.value === 'minhas-financas' && !grupoContexto.value) {
+        router.replace({ name: 'gastos' })
     }
 }, { immediate: true })
 // Sideways swipe between the sub-tabs — same gesture Mercado uses for
 // Comprar/Vender, just route-driven here. Capture-phase listener so it
 // pre-empts TopMenu's bubble-phase route swipe. Order MUST mirror the strip
-// above, so `gastos` sits second and `repasses` (when shown) sits third.
-// Swiping past either end is declined and propagates to TopMenu, which steps
-// to the neighbouring top-level tab.
+// above (2026-10-17): ZARC, Repasses (lente), Produção, Minhas finanças
+// (lente), e Finanças na ponta direita. Swiping past either end is declined and propagates
+// to TopMenu, which steps to the neighbouring top-level tab.
 useSubTabSwipe({
-    subViews: () => (mostrarRepasses.value
-        ? ['plantas', 'gastos', 'repasses', 'zarc']
-        : ['plantas', 'gastos', 'zarc']),
+    subViews: () => (mostrarRepasses.value ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL),
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
@@ -1765,19 +1067,6 @@ function handleMobileViewportResize() {
 onMounted(() => window.addEventListener('resize', handleMobileViewportResize))
 onBeforeUnmount(() => window.removeEventListener('resize', handleMobileViewportResize))
 
-// Close the planta-card variedade dropdown when the user clicks outside of
-// the input wrapper that opened it. Other elements (Cadastrar Planta picker)
-// manage their own state inside the modal.
-function onPlantaVariedadePickerOutside(e: MouseEvent) {
-  const id = editVariedadePlantaId.value
-  if (!id || !plantaVariedadeDropdownOpen.value) return
-  const wrap = plantaVariedadeWrapRefs.value[id]
-  if (wrap && !wrap.contains(e.target as Node)) {
-    plantaVariedadeDropdownOpen.value = false
-  }
-}
-onMounted(() => document.addEventListener('mousedown', onPlantaVariedadePickerOutside))
-onBeforeUnmount(() => document.removeEventListener('mousedown', onPlantaVariedadePickerOutside))
 
 // Map the system / browser back button to "close the open detail modal"
 // instead of leaving the page. We push one history entry per modal open and
@@ -1788,22 +1077,9 @@ let closingDetailModalViaBack = false
 // including refs registered by child components — gets the press instead.
 // Populated after the refs are declared (function hoisting keeps this legal).
 const CHAIN_REFS: import('vue').Ref<boolean>[] = []
-// Set before a programmatic history.back() that must consume its history entry
-// WITHOUT cascade-closing the modal underneath — e.g. creating a species closes
-// the nova-espécie modal but keeps "Cadastrar planta" open.
-let suppressPopstateClose = false
-function handleDetailModalPopstate(e: PopStateEvent) {
-    if (suppressPopstateClose) {
-        suppressPopstateClose = false
-        // Este popstate é o history.back() programático de "espécie criada":
-        // consome a entrada da nova-espécie e NADA mais. Sem esta marca, o
-        // handler de useBackButtonClose (registrado depois deste, no mesmo
-        // componente) via "Cadastrar planta" no topo da pilha e o fechava —
-        // no celular a pessoa cadastrava a espécie e o modal da planta sumia
-        // sem o cadastro acontecer (seis espécies criadas, planta nenhuma).
-        ;(e as PopStateEvent & { __backCloseHandled?: boolean }).__backCloseHandled = true
-        return
-    }
+function handleDetailModalPopstate(_e: PopStateEvent) {
+    // Um dropdown aberto consumiu este Back (dropdownBackClose) — os modais ficam.
+    if ((_e as PopStateEvent & { __backCloseHandled?: boolean }).__backCloseHandled) return
     // A stack-tracked overlay (anotação/gasto modals, the photo lightbox, the
     // YouTube form, a pending photo selection) may sit ABOVE this chain's
     // modals. Yield the press to useBackButtonClose in that case — otherwise
@@ -1812,13 +1088,7 @@ function handleDetailModalPopstate(e: PopStateEvent) {
     const topo = topoPilhaBackClose()
     if (topo && !CHAIN_REFS.includes(topo)) return
     // Close the topmost open modal first — create modals sit on top of detail modals.
-    if (showNovaEspecieModal.value) {
-        closingDetailModalViaBack = true
-        showNovaEspecieModal.value = false
-    } else if (showCreate.value) {
-        closingDetailModalViaBack = true
-        showCreate.value = false
-    } else if (showProdutoCreate.value) {
+    if (showProdutoCreate.value) {
         closingDetailModalViaBack = true
         showProdutoCreate.value = false
     } else if (showAtividadeCreate.value) {
@@ -1832,67 +1102,12 @@ function handleDetailModalPopstate(e: PopStateEvent) {
 onMounted(() => window.addEventListener('popstate', handleDetailModalPopstate))
 onBeforeUnmount(() => window.removeEventListener('popstate', handleDetailModalPopstate))
 
-const plantas        = ref<PlantaListItem[]>([])
 const loading        = ref(true)
-// Soft-delete + recovery of plant cards.
-const plantaDeletingId    = ref<string | null>(null)
-const deletedPlantas      = ref<PlantaListItem[]>([])
+// Soft-delete + recovery of produção cards.
 const deletedModalVisible = ref(false)
 const deletedLoading      = ref(false)
-const plantaRestoringId   = ref<string | null>(null)
 const deletedProdutos     = ref<ProdutoArtesanalListItem[]>([])
 const produtoRestoringId  = ref<string | null>(null)
-const showCreate     = ref(false)
-const creating       = ref(false)
-const publicSavingId = ref<string | null>(null)
-
-// ── Inline name + scientific-name editing on plant cards ────────────────────
-const editingNomeForId        = ref<string | null>(null)
-const nomeEditInput           = ref('')
-const savingNomeId            = ref<string | null>(null)
-
-const editingCientificoForId  = ref<string | null>(null)
-const cientificoEditInput     = ref('')
-
-const editingVariedadeForId   = ref<string | null>(null)
-const variedadeEditInput      = ref('')
-
-// ── Planta-card variedade picker (dropdown + "+ cadastrar nova") ──────────
-// One picker state for the whole list — only one plant's variedade picker is
-// open at a time. Mirrors the Cadastrar-Planta flow but operates directly on
-// an existing plant row.
-const editVariedadePlantaId       = ref<string | null>(null)
-const editVariedadeEspecieId      = ref<string | null>(null)
-const plantaVariedadeSearch       = ref('')
-const plantaVariedadeResults      = ref<VariedadeOption[]>([])
-const plantaVariedadeLoading      = ref(false)
-const plantaVariedadeDropdownOpen = ref(false)
-const plantaVariedadeSaving       = ref(false)
-let plantaVariedadeSearchTimer: ReturnType<typeof setTimeout> | null = null
-// Per-card wrap refs so the global mousedown listener can decide whether the
-// click landed inside the active picker (and therefore shouldn't close it).
-const plantaVariedadeWrapRefs = ref<Record<string, HTMLElement | null>>({})
-
-// "+ cadastrar nova variedade" from the planta-card dropdown opens a small
-// dedicated modal that, after creating the variedade, also writes it onto
-// the originating plant's especie.
-const showPlantaNovaVariedadeModal = ref(false)
-const plantaNovaVariedadeCreating  = ref(false)
-const plantaNovaVariedadeForm      = ref({ nome: '', is_crioula: false })
-
-const editingDescricaoForId   = ref<string | null>(null)
-const descricaoEditInput      = ref('')
-const savingDescricaoId       = ref<string | null>(null)
-
-// ── Photo add / delete on plant cards ──────────────────────────────────────
-const plantaPhotoInputRefs    = ref<Record<string, HTMLInputElement | null>>({})
-const plantaPhotoUploadingId  = ref<string | null>(null)
-const plantaImagemDeletingId  = ref<string | null>(null)
-
-function setPlantaPhotoInputRef(plantaId: string, el: HTMLInputElement | null) {
-  if (el) plantaPhotoInputRefs.value[plantaId] = el
-  else    delete plantaPhotoInputRefs.value[plantaId]
-}
 const searchQuery    = ref('')
 
 // Lente do grupo: filtro por quem cadastrou (created_by). Só faz sentido lá —
@@ -1900,7 +1115,7 @@ const searchQuery    = ref('')
 const autorFiltro = ref<string | null>(null)
 const autoresOptions = computed(() => {
   const m = new Map<string, string>()
-  for (const x of [...plantas.value, ...produtos.value]) {
+  for (const x of produtos.value) {
     if (x.creator) m.set(x.creator.id, x.creator.nome ?? x.creator.username_slug ?? 'Sem nome')
   }
   return [...m].map(([value, label]) => ({ value, label }))
@@ -1914,7 +1129,7 @@ const responsavelFiltro = ref<string | null>(null)
 const responsaveisOptions = computed(() => {
   const m = new Map<string, string>()
   let temDoGrupo = false
-  for (const x of [...plantas.value, ...produtos.value]) {
+  for (const x of produtos.value) {
     if (x.responsavel) m.set(x.responsavel.id, x.responsavel.nome)
     else temDoGrupo = true
   }
@@ -1926,10 +1141,10 @@ const passaResponsavel = (x: { responsavel?: { id: string } | null }) =>
   !grupoContexto.value || !responsavelFiltro.value
   || (responsavelFiltro.value === SEM_RESPONSAVEL ? !x.responsavel : x.responsavel?.id === responsavelFiltro.value)
 
-// ── Trocar "de quem é" num card (planta / produto artesanal) ──
+// ── Trocar "de quem é" num card (produção / atividade) ──
 const showTrocarResp = ref(false)
-const trocarResp = ref<{ kind: 'planta' | 'produto_artesanal'; id: string; value: string | null; salvando: boolean }>({ kind: 'planta', id: '', value: null, salvando: false })
-function abrirTrocarResponsavel(kind: 'planta' | 'produto_artesanal', id: string, atual: string | null) {
+const trocarResp = ref<{ kind: 'produto_artesanal' | 'atividade'; id: string; value: string | null; salvando: boolean }>({ kind: 'produto_artesanal', id: '', value: null, salvando: false })
+function abrirTrocarResponsavel(kind: 'produto_artesanal' | 'atividade', id: string, atual: string | null) {
   trocarResp.value = { kind, id, value: atual, salvando: false }
   void carregarPessoas()
   showTrocarResp.value = true
@@ -1938,229 +1153,35 @@ async function salvarTrocarResponsavel() {
   const t = trocarResp.value
   t.salvando = true
   try {
-    const seg = t.kind === 'planta' ? 'plantas' : 'produtos-artesanais'
+    const seg = t.kind === 'atividade' ? 'atividades' : 'produtos-artesanais'
     const res = await api.put(`/auth/${seg}/${t.id}/responsavel`, { responsavel_pessoa_id: t.value })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Não foi possível trocar'); return }
-    const alvo = t.kind === 'planta'
-      ? plantas.value.find((p) => p.id === t.id)
+    // A atividade (produção) vive dentro das listas por pai — acha a linha onde estiver.
+    const alvo = t.kind === 'atividade'
+      ? Object.values(atividadesPor.value).flat().find((a) => a.id === t.id)
       : produtos.value.find((p) => p.id === t.id)
     if (alvo) { alvo.responsavel = data.responsavel ?? null; alvo.responsavel_pessoa_id = data.responsavel?.id ?? null }
+
     showTrocarResp.value = false
     message.success('Responsável atualizado')
   } catch { message.error('Erro de conexão') }
   finally { t.salvando = false }
 }
 
-const filteredPlantas = computed(() => {
+const filteredProdutos = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  const base = plantas.value.filter(passaAutor).filter(passaResponsavel).filter((p) => passaPeriodo(p.id))
+  // D67: produto com anúncio vive no card do anúncio.
+  const base = produtos.value.filter((pr) => !(pr.anuncio_ids?.length)).filter(passaAutor).filter(passaResponsavel).filter((pr) => passaPeriodo(pr.id))
   if (!q) return base
-  return base.filter((p) => {
-    const popular     = (p.nome ?? '').toLowerCase()
-    const cientifico  = (p.especie?.nome_cientifico ?? '').toLowerCase()
-    return popular.includes(q) || cientifico.includes(q)
-  })
-})
-const filteredProdutos = computed(() => produtos.value.filter(passaAutor).filter(passaResponsavel).filter((pr) => passaPeriodo(pr.id)))
-const form        = ref<{ nome: string; descricao: string; responsavel_pessoa_id: string | null }>({ nome: '', descricao: '', responsavel_pessoa_id: null })
-
-// File state for the optional initial photos (multi).
-const files        = ref<File[]>([])
-const filePreviews = ref<string[]>([])
-
-// ── Species / variety picker state ─────────────────────────────────────────
-// The user must explicitly pick (or create) an Especie before submitting.
-// Variedade is optional and only relevant once Especie is selected.
-interface EspecieOption {
-  id: string
-  nome_cientifico: string | null
-  familia: string | null
-  genero: string | null
-  nomes_populares: string[]
-  planta_count: number
-  has_observations: boolean
-}
-interface VariedadeOption {
-  id: string
-  nome: string | null
-  is_crioula: boolean
-}
-// A "did you mean" suggestion from GBIF, shown when the local catalog has no match.
-interface GbifSuggestion {
-  scientific_name: string
-  nome_popular: string | null
-  familia: string | null
-  genero: string | null
-}
-
-const selectedEspecie   = ref<EspecieOption | null>(null)
-const selectedVariedade = ref<VariedadeOption | null>(null)
-
-const especieSearch     = ref('')
-const especieResults    = ref<EspecieOption[]>([])
-const especieSearchLoading = ref(false)
-const especieDropdownOpen  = ref(false)
-const gbifSuggestions   = ref<GbifSuggestion[]>([])
-const gbifLoading       = ref(false)
-let   especieSearchTimer: ReturnType<typeof setTimeout> | null = null
-
-// O dropdown de espécie só EXISTE com 2+ caracteres digitados ou resultados —
-// esta ponte espelha a visibilidade REAL para o v-if e para a pilha do Voltar
-// (registrar o ref cru consumiria um Voltar com a lista invisível). Fechar pela
-// ponte (Voltar) fecha o ref cru, como o clique fora.
-const especieDropdownVisivel = computed({
-  get: () => especieDropdownOpen.value && (especieSearch.value.trim().length >= 2 || especieResults.value.length > 0),
-  set: (v: boolean) => { if (!v) especieDropdownOpen.value = false },
-})
-useBackButtonClose(especieDropdownVisivel)
-const especieInputRef = ref<InputInst | null>(null)
-// Fechado de fato (Voltar, clique fora, seleção) → desfoca o input, senão o
-// teclado segue aberto. O watch olha o ref CRU: a invisibilidade momentânea
-// enquanto se digita (< 2 caracteres) não pode roubar o foco no meio do texto.
-watch(especieDropdownOpen, (aberto) => { if (!aberto) especieInputRef.value?.blur() })
-// Clique/toque fora do campo fecha — mesmo desenho do picker de variedade.
-const especiePickerWrapRef = ref<HTMLElement | null>(null)
-function onEspeciePickerOutside(e: MouseEvent) {
-  if (!especieDropdownVisivel.value) return
-  const wrap = especiePickerWrapRef.value
-  if (wrap && !wrap.contains(e.target as Node)) especieDropdownOpen.value = false
-}
-onMounted(() => document.addEventListener('mousedown', onEspeciePickerOutside))
-onBeforeUnmount(() => document.removeEventListener('mousedown', onEspeciePickerOutside))
-
-const variedadeSearch   = ref('')
-const variedadeResults  = ref<VariedadeOption[]>([])
-const variedadeSearchLoading = ref(false)
-const variedadeDropdownOpen  = ref(false)
-const variedadeInputRef = ref<InputInst | null>(null)
-// Fechou o dropdown (Voltar, seleção, "+ cadastrar nova") → desfoca o input
-// junto: senão o campo continua selecionado com o teclado aberto e, já focado,
-// um novo toque nele não dispara o @focus que reabre a lista.
-watch(variedadeDropdownOpen, (aberto) => { if (!aberto) variedadeInputRef.value?.blur() })
-// Clique/toque fora do campo também fecha o dropdown — mousedown, como o
-// picker de variedade dos cards (onPlantaVariedadePickerOutside). O wrap
-// contém input E lista, então clicar numa opção não fecha antes do select.
-const variedadePickerWrapRef = ref<HTMLElement | null>(null)
-function onVariedadePickerOutside(e: MouseEvent) {
-  if (!variedadeDropdownOpen.value) return
-  const wrap = variedadePickerWrapRef.value
-  if (wrap && !wrap.contains(e.target as Node)) variedadeDropdownOpen.value = false
-}
-onMounted(() => document.addEventListener('mousedown', onVariedadePickerOutside))
-onBeforeUnmount(() => document.removeEventListener('mousedown', onVariedadePickerOutside))
-let   variedadeSearchTimer: ReturnType<typeof setTimeout> | null = null
-
-// New-species modal state
-const showNovaEspecieModal = ref(false)
-const novaEspecieCreating  = ref(false)
-const novaEspecieForm      = ref({ nome_cientifico: '', nome_popular: '', familia: '', genero: '' })
-
-// New-variety form, opened from the "+ cadastrar nova variedade" row at the
-// bottom of the variedade picker's dropdown (mirrors the nova-espécie flow
-// above). `showNovaVariedadeModal` gates the modal; `handleCreateVariedade`
-// flips it back to false on success.
-const showNovaVariedadeModal = ref(false)
-const novaVariedadeCreating  = ref(false)
-const novaVariedadeForm      = ref({ nome: '', is_crioula: false })
-
-// A selected species is enough to proceed — the nickname is optional and
-// defaults to the species name on submit (see handleCreate). When the user
-// does type a nickname, keep the ≥2-char rule the backend enforces.
-const canSubmit = computed(() => {
-  if (!selectedEspecie.value) return false
-  const nome = form.value.nome.trim()
-  return nome.length === 0 || nome.length >= 2
+  return base.filter((pr) => (pr.nome ?? '').toLowerCase().includes(q) || (pr.descricao ?? '').toLowerCase().includes(q))
 })
 
-async function loadPlantas() {
+/** Recarrega a produção (e as atividades de cada card) do servidor. */
+async function loadProducao() {
   loading.value = true
-  try {
-    const res = await api.get('/auth/plantas')
-    if (!res.ok) {
-      // A 403 under the lens is "no grant on this grupo", which the empty
-      // state already explains — a red toast on top would read as a bug.
-      if (res.status !== 403) message.error('Erro ao carregar plantas')
-      plantas.value = []
-      return
-    }
-    plantas.value = await res.json()
-    // As atividades de cada planta vêm de um endpoint próprio — em paralelo
-    // depois da lista.
-    loadAtividadesForAllPlantas()
-    // Handmade products live alongside the plantas list — load them (and each
-    // product's atividades) on the same pass so both lists populate together.
-    loadProdutos()
-    // For plants with external contributors, peek for an open visibility
-    // proposal so the card can render the voting panel right away.
-    for (const p of plantas.value) {
-      if (!p.can_share) loadVisibilityProposal(p.id)
-    }
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    loading.value = false
-  }
-}
-
-async function onFileSelected(e: Event) {
-  const target = e.target as HTMLInputElement
-  // Snapshot into a static array up front: `target.files` is a *live* FileList in
-  // Chrome, so the `target.value = ''` reset below (which lets the same file be
-  // re-picked) would otherwise empty it before we've read the files.
-  const picked = Array.from(target.files ?? [])
-  if (!picked || picked.length === 0) return
-  target.value = ''
-  for (const arquivo of picked) {
-    try {
-      const compressed = await compressImage(arquivo)
-      files.value.push(compressed)
-      filePreviews.value.push(URL.createObjectURL(compressed))
-    } catch { message.error(`Erro ao processar "${arquivo.name}"`) }
-  }
-}
-
-function removeFileAt(idx: number) {
-  const url = filePreviews.value[idx]
-  if (url) URL.revokeObjectURL(url)
-  files.value.splice(idx, 1)
-  filePreviews.value.splice(idx, 1)
-}
-
-function clearFile() {
-  for (const url of filePreviews.value) URL.revokeObjectURL(url)
-  files.value = []
-  filePreviews.value = []
-}
-
-function openCreateModal() {
-  closingDetailModalViaBack = false
-  form.value = { nome: '', descricao: '', responsavel_pessoa_id: null }
-  selectedEspecie.value = null
-  selectedVariedade.value = null
-  especieSearch.value = ''
-  variedadeSearch.value = ''
-  especieResults.value = []
-  variedadeResults.value = []
-  gbifSuggestions.value = []
-  especieDropdownOpen.value = false
-  variedadeDropdownOpen.value = false
-  novaVariedadeForm.value = { nome: '', is_crioula: false }
-  clearFile()
-  showCreate.value = true
-  history.pushState({ ...history.state, modal: 'create' }, '')
-}
-
-function cancelCreate() {
-  showCreate.value = false
-  form.value = { nome: '', descricao: '', responsavel_pessoa_id: null }
-  selectedEspecie.value = null
-  selectedVariedade.value = null
-  especieSearch.value = ''
-  variedadeSearch.value = ''
-  clearFile()
-  if (closingDetailModalViaBack) closingDetailModalViaBack = false
-  else history.back()
+  try { await Promise.all([loadProdutos(), loadAnunciosProducao()]) }
+  finally { loading.value = false }
 }
 
 /** Reduz antes de enviar (economia de dados) e converte HEIC — util compartilhado. */
@@ -2217,68 +1238,6 @@ async function uploadImagensParalelo(lista: File[], limite = 3): Promise<string[
   return ids
 }
 
-/** Upload all selected photos. Returns the array of imagem_ids so they can be
- *  attached atomically when creating the parent record. */
-async function uploadInitialImages(): Promise<string[]> {
-  return uploadImagensParalelo(files.value)
-}
-
-async function handleCreate() {
-  if (!selectedEspecie.value) {
-    message.warning('Selecione uma espécie antes de cadastrar')
-    return
-  }
-  creating.value = true
-  try {
-    let imagemIds: string[] = []
-    try {
-      imagemIds = await uploadInitialImages()
-    } catch (err) {
-      message.error((err as Error).message ?? 'Erro ao enviar fotos')
-      return
-    }
-
-    // The backend requires a nome (≥2 chars). When the user left the nickname
-    // blank, fall back to the species' popular name (then scientific name) so a
-    // plant can be added with just a species selected.
-    const nome = form.value.nome.trim()
-      || selectedEspecie.value.nomes_populares?.[0]
-      || selectedEspecie.value.nome_cientifico
-      || 'Minha planta'
-    const body: Record<string, unknown> = {
-      nome,
-      especie_id: selectedEspecie.value.id,
-    }
-    if (selectedVariedade.value) body.variedade_id = selectedVariedade.value.id
-    if (form.value.descricao.trim()) body.descricao = form.value.descricao.trim()
-    if (imagemIds.length > 0) body.imagem_ids = imagemIds
-    // D42: "de quem é" — só sob a lente (o servidor recusa fora dela).
-    if (grupoContexto.value && form.value.responsavel_pessoa_id) body.responsavel_pessoa_id = form.value.responsavel_pessoa_id
-
-    const res = await api.post('/auth/plantas', body)
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar planta')
-      return
-    }
-    message.success('Planta cadastrada!')
-    cancelCreate()
-    // O card novo entra na hora (a resposta do POST já é a planta pronta) e a
-    // lista é recarregada por trás; depois a tela rola até ele com um
-    // destaque breve — sem isso ele nascia fora da tela, no topo da seção,
-    // e parecia que não tinha sido cadastrado.
-    // O POST responde { message, planta } — é a planta que entra na lista.
-    const nova = data?.planta ?? null
-    if (nova?.id && !plantas.value.some((x) => x.id === nova.id)) plantas.value = [nova, ...plantas.value]
-    await loadPlantas()
-    await destacarCardNovo(`planta-card-${nova?.id ?? ''}`)
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    creating.value = false
-  }
-}
-
 /**
  * Rola até um card recém-criado e o acende por um instante. Espera a lista
  * re-renderizar (o load troca a lista por um spinner) antes de procurar o
@@ -2300,274 +1259,12 @@ async function destacarCardNovo(elementId: string) {
   }
 }
 
-// ── Species search / select / create ───────────────────────────────────────
-function onEspecieSearchInput(value: string) {
-  especieSearch.value = value
-  especieDropdownOpen.value = true
-  if (especieSearchTimer) clearTimeout(especieSearchTimer)
-  especieSearchTimer = setTimeout(() => { runEspecieSearch(value) }, 250)
-}
-
-async function runEspecieSearch(q: string) {
-  const term = q.trim()
-  if (term.length < 2) {
-    especieResults.value = []
-    gbifSuggestions.value = []
-    especieSearchLoading.value = false
-    return
-  }
-  especieSearchLoading.value = true
-  gbifSuggestions.value = []
-  try {
-    const res = await api.get(`/auth/especies/search?q=${encodeURIComponent(term)}`)
-    if (res.ok) especieResults.value = await res.json()
-    else especieResults.value = []
-  } catch { especieResults.value = [] }
-  finally { especieSearchLoading.value = false }
-  // No match in our shared catalog → ask GBIF for "did you mean" suggestions.
-  if (especieResults.value.length === 0 && term.length >= 3) {
-    runGbifSearch(term)
-  }
-}
-
-// GBIF (Global Biodiversity Information Facility) lookup — public, no API key.
-// highertaxonKey=6 restricts results to kingdom Plantae.
-async function runGbifSearch(term: string) {
-  gbifLoading.value = true
-  gbifSuggestions.value = []
-  try {
-    const url = `https://api.gbif.org/v1/species/search`
-      + `?q=${encodeURIComponent(term)}&rank=SPECIES&highertaxonKey=6&limit=5`
-    const res = await fetch(url)
-    if (!res.ok) return
-    const data = await res.json()
-    const seen = new Set<string>()
-    const out: GbifSuggestion[] = []
-    for (const r of data.results ?? []) {
-      const sci: string | undefined = r.canonicalName || r.species || r.scientificName
-      if (!sci || seen.has(sci)) continue
-      seen.add(sci)
-      const ptName = (r.vernacularNames ?? []).find((v: any) =>
-        ['por', 'pt', 'pt-br'].includes(String(v.language ?? '').toLowerCase()),
-      )?.vernacularName ?? null
-      out.push({
-        scientific_name: sci,
-        nome_popular: ptName,
-        familia: r.family ?? null,
-        genero: r.genus ?? null,
-      })
-      if (out.length >= 5) break
-    }
-    // Guard against a stale response landing after the user typed something else.
-    if (especieSearch.value.trim() === term) gbifSuggestions.value = out
-  } catch {
-    // GBIF unreachable — the manual "cadastrar nova espécie" flow still works.
-  } finally {
-    gbifLoading.value = false
-  }
-}
-
-// Picking a GBIF suggestion opens the "cadastrar nova espécie" modal pre-filled,
-// so the user confirms and contributes the species to the shared catalog.
-function selectGbifSuggestion(s: GbifSuggestion) {
-  closingDetailModalViaBack = false
-  novaEspecieForm.value = {
-    nome_cientifico: s.scientific_name,
-    nome_popular: s.nome_popular ?? especieSearch.value.trim(),
-    familia: s.familia ?? '',
-    genero: s.genero ?? '',
-  }
-  especieDropdownOpen.value = false
-  gbifSuggestions.value = []
-  showNovaEspecieModal.value = true
-  history.pushState({ ...history.state, modal: 'nova-especie' }, '')
-}
-
-function selectEspecie(e: EspecieOption) {
-  selectedEspecie.value = e
-  selectedVariedade.value = null
-  variedadeSearch.value = ''
-  variedadeResults.value = []
-  novaVariedadeForm.value = { nome: '', is_crioula: false }
-  especieDropdownOpen.value = false
-  especieSearch.value = ''
-  gbifSuggestions.value = []
-}
-
-function clearSelectedEspecie() {
-  selectedEspecie.value = null
-  selectedVariedade.value = null
-  variedadeSearch.value = ''
-  variedadeResults.value = []
-}
-
-function openNovaEspecieModal() {
-  closingDetailModalViaBack = false
-  novaEspecieForm.value = {
-    nome_cientifico: '',
-    nome_popular: especieSearch.value.trim(),
-    familia: '',
-    genero: '',
-  }
-  especieDropdownOpen.value = false
-  showNovaEspecieModal.value = true
-  history.pushState({ ...history.state, modal: 'nova-especie' }, '')
-}
-
-function cancelNovaEspecie() {
-  showNovaEspecieModal.value = false
-  novaEspecieForm.value = { nome_cientifico: '', nome_popular: '', familia: '', genero: '' }
-  if (closingDetailModalViaBack) closingDetailModalViaBack = false
-  else history.back()
-}
-
-async function handleCreateEspecie() {
-  const nc = novaEspecieForm.value.nome_cientifico.trim()
-  const np = novaEspecieForm.value.nome_popular.trim()
-  if (nc.length < 3 || np.length < 2) {
-    message.warning('Preencha o nome científico e ao menos um nome popular')
-    return
-  }
-  novaEspecieCreating.value = true
-  try {
-    const body: Record<string, unknown> = {
-      nome_cientifico: nc,
-      nome_popular: np,
-    }
-    const fam = novaEspecieForm.value.familia.trim()
-    const gen = novaEspecieForm.value.genero.trim()
-    if (fam) body.familia = fam
-    if (gen) body.genero  = gen
-    const res = await api.post('/auth/especies', body)
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao cadastrar espécie')
-      return
-    }
-    const created: EspecieOption = {
-      id: data.id,
-      nome_cientifico: nc,
-      familia: fam || null,
-      genero:  gen || null,
-      nomes_populares: [np],
-      planta_count: 0,
-      has_observations: false,
-    }
-    selectEspecie(created)
-    message.success('Espécie cadastrada — agora finalize o cadastro da planta')
-    // Keep the "Cadastrar planta" modal open with the new espécie already
-    // selected. Close only the nova-espécie modal and consume its history entry
-    // without letting the popstate handler cascade-close "Cadastrar planta".
-    showNovaEspecieModal.value = false
-    novaEspecieForm.value = { nome_cientifico: '', nome_popular: '', familia: '', genero: '' }
-    suppressPopstateClose = true
-    history.back()
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    novaEspecieCreating.value = false
-  }
-}
-
-// ── Variety search / select / create ───────────────────────────────────────
-function onVariedadeSearchInput(value: string) {
-  variedadeSearch.value = value
-  variedadeDropdownOpen.value = true
-  if (variedadeSearchTimer) clearTimeout(variedadeSearchTimer)
-  variedadeSearchTimer = setTimeout(() => { runVariedadeSearch(value) }, 250)
-}
-
-async function runVariedadeSearch(q: string) {
-  const esp = selectedEspecie.value
-  if (!esp) { variedadeResults.value = []; return }
-  variedadeSearchLoading.value = true
-  try {
-    const url = `/auth/especies/${esp.id}/variedades${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`
-    const res = await api.get(url)
-    if (res.ok) variedadeResults.value = await res.json()
-    else variedadeResults.value = []
-  } catch { variedadeResults.value = [] }
-  finally { variedadeSearchLoading.value = false }
-}
-
-function selectVariedade(v: VariedadeOption | null) {
-  selectedVariedade.value = v
-  variedadeDropdownOpen.value = false
-  variedadeSearch.value = ''
-}
-
-function openVariedadeDropdown() {
-  if (!selectedEspecie.value) return
-  variedadeDropdownOpen.value = true
-  if (variedadeResults.value.length === 0) runVariedadeSearch('')
-}
-
-function openNovaVariedadeModal() {
-  if (!selectedEspecie.value) {
-    message.warning('Selecione uma espécie antes de cadastrar uma variedade')
-    return
-  }
-  // Pre-fill `nome` with whatever the user already typed into the variedade
-  // search input — same affordance the espécie picker has (see
-  // openNovaEspecieModal: it pre-fills `nome_popular` from `especieSearch`).
-  // Reduces double-typing for the common case where the user searches a
-  // variety, finds no matches, and clicks "+ cadastrar nova variedade" to
-  // register the term they were already searching for.
-  novaVariedadeForm.value = {
-    nome: variedadeSearch.value.trim(),
-    is_crioula: false,
-  }
-  variedadeDropdownOpen.value = false
-  showNovaVariedadeModal.value = true
-}
-
-function cancelNovaVariedade() {
-  if (novaVariedadeCreating.value) return
-  showNovaVariedadeModal.value = false
-  novaVariedadeForm.value = { nome: '', is_crioula: false }
-}
-
-async function handleCreateVariedade() {
-  const esp = selectedEspecie.value
-  if (!esp) return
-  const nm = novaVariedadeForm.value.nome.trim()
-  if (nm.length < 1) {
-    message.warning('Informe o nome da variedade')
-    return
-  }
-  novaVariedadeCreating.value = true
-  try {
-    const res = await api.post(`/auth/especies/${esp.id}/variedades`, {
-      nome: nm,
-      is_crioula: novaVariedadeForm.value.is_crioula,
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao cadastrar variedade')
-      return
-    }
-    const created: VariedadeOption = {
-      id: data.id,
-      nome: nm,
-      is_crioula: novaVariedadeForm.value.is_crioula,
-    }
-    selectVariedade(created)
-    message.success('Variedade cadastrada e selecionada')
-    // Close the modal + reset the form so the next "+ cadastrar nova
-    // variedade" click starts clean.
-    showNovaVariedadeModal.value = false
-    novaVariedadeForm.value = { nome: '', is_crioula: false }
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    novaVariedadeCreating.value = false
-  }
-}
-
-// ── Atividades (produção) por planta e por produto ──────────────────────────
+// ── Atividades por produção ─────────────────────────────────────────────────
 // Uma entidade só — `atividade` com `tipo` — listada por card. As chaves dos
-// mapas são o id da planta ou do produto artesanal (UUIDs distintos).
-type AtivPai = { kind: 'planta' | 'produto'; id: string; nome: string | null }
+// mapas são o id do produto artesanal.
+/** Card dono de uma produção: o produto artesanal ou, só na criação (D65),
+ *  o anúncio do Mercado ainda sem produção. */
+type AtivPai = { kind: 'produto' | 'anuncio'; id: string; nome: string | null }
 
 const atividadesPor              = ref<Record<string, AtividadeResumo[]>>({})
 const atividadesLoading          = ref<string[]>([])
@@ -2637,10 +1334,10 @@ function passaPeriodo(paiId: string): boolean {
 }
 
 function ativBase(pai: AtivPai) {
-  return pai.kind === 'planta' ? `/auth/plantas/${pai.id}/atividades` : `/auth/produtos-artesanais/${pai.id}/atividades`
+  return `/auth/produtos-artesanais/${pai.id}/atividades`
 }
-function paiPlanta(p: PlantaListItem): AtivPai { return { kind: 'planta', id: p.id, nome: p.nome } }
 function paiProduto(pr: ProdutoArtesanalListItem): AtivPai { return { kind: 'produto', id: pr.id, nome: pr.nome } }
+function paiAnuncio(an: AnuncioProducao): AtivPai { return { kind: 'anuncio', id: an.id, nome: an.titulo } }
 
 // Sequência por card: um load novo sempre dispara (antes, um load em voo
 // fazia o seguinte ser DESCARTADO — cadastrar uma atividade logo depois de
@@ -2649,6 +1346,8 @@ function paiProduto(pr: ProdutoArtesanalListItem): AtivPai { return { kind: 'pro
 // trocam de ordem.
 const atividadesSeq: Record<string, number> = {}
 async function loadAtividadesDe(pai: AtivPai) {
+  // D67: as produções do card de anúncio vêm com a lista de anúncios.
+  if (pai.kind === 'anuncio') { await loadAnunciosProducao(); return }
   const seq = (atividadesSeq[pai.id] = (atividadesSeq[pai.id] ?? 0) + 1)
   if (!atividadesLoading.value.includes(pai.id)) atividadesLoading.value = [...atividadesLoading.value, pai.id]
   try {
@@ -2682,7 +1381,6 @@ async function loadAtividadesExcluidasDe(pai: AtivPai): Promise<boolean> {
   } catch { message.error('Erro de conexão'); return false }
   finally { atividadesExcluidasLoading.value = atividadesExcluidasLoading.value.filter((id) => id !== pai.id) }
 }
-function loadAtividadesForAllPlantas() { return Promise.all(plantas.value.map((p) => loadAtividadesDe(paiPlanta(p)))) }
 function loadAtividadesForAllProdutos() { return Promise.all(produtos.value.map((pr) => loadAtividadesDe(paiProduto(pr)))) }
 /** Recarrega a lista ativa e, se estiver aberta, a de excluídas de um card. */
 async function refreshAtividadesDe(pai: AtivPai) {
@@ -2737,16 +1435,12 @@ async function restoreAtividade(pai: AtivPai, a: AtividadeResumo) {
 }
 
 /** Card dono de uma atividade — pelos ids do registro ou varrendo os mapas. */
-function paiDaAtividade(a: { id: string; planta_ou_semente_id?: string | null; produto_artesanal_id?: string | null }): AtivPai | null {
-  if (a.planta_ou_semente_id) {
-    const p = plantas.value.find((x) => x.id === a.planta_ou_semente_id)
-    if (p) return paiPlanta(p)
-  }
+function paiDaAtividade(a: { id: string; produto_artesanal_id?: string | null }): AtivPai | null {
+  for (const an of anunciosProducao.value) if (an.atividades.some((x) => x.id === a.id)) return paiAnuncio(an)
   if (a.produto_artesanal_id) {
     const pr = produtos.value.find((x) => x.id === a.produto_artesanal_id)
     if (pr) return paiProduto(pr)
   }
-  for (const p of plantas.value) if ((atividadesPor.value[p.id] ?? []).some((x) => x.id === a.id)) return paiPlanta(p)
   for (const pr of produtos.value) if ((atividadesPor.value[pr.id] ?? []).some((x) => x.id === a.id)) return paiProduto(pr)
   return null
 }
@@ -2766,11 +1460,6 @@ function openAtividadeDetail(pai: AtivPai, a: AtividadeResumo) {
   showAtividadeDetail.value = true
   // Entrada no histórico para o Voltar do sistema fechar o modal primeiro.
   history.pushState({ ...history.state, detailModal: 'atividade' }, '')
-}
-// Origem / derivada clicada dentro do detalhe: troca o conteúdo do mesmo modal.
-function trocarAtividadeDetail(id: string) {
-  atividadeDetailInicial.value = null
-  atividadeDetailId.value = id
 }
 function onAtividadeDetailAfterLeave() {
   void restaurarScrollDaLista()
@@ -2793,13 +1482,13 @@ function onAtividadeDeleted() {
 }
 
 // ── + produção (um modal; tipo único 'producao' desde 2026-10-11, D60) ──────
+/** Só data e descrição no cadastro. */
 interface AtivForm {
   tipo: AtividadeTipo; data: number | null
-  quantidade: string; unidadeId: string | null; lote: string
-  descricao: string; origemId: string | null; horas: number | null
+  descricao: string
 }
 function ativFormVazio(tipo: AtividadeTipo = 'producao'): AtivForm {
-  return { tipo, data: null, quantidade: '', unidadeId: null, lote: '', descricao: '', origemId: null, horas: null }
+  return { tipo, data: null, descricao: '' }
 }
 const showAtividadeCreate = ref(false)
 const atividadeCreating   = ref(false)
@@ -2809,33 +1498,21 @@ const ativFiles           = ref<File[]>([])
 const ativFilePreviews    = ref<string[]>([])
 
 const ativPaiNome   = computed(() => ativCreatePai.value?.nome ?? null)
-/** Candidatas a origem: as atividades ativas do mesmo card. */
-const ativOrigemOptions = computed(() => {
-  const pai = ativCreatePai.value
-  if (!pai) return []
-  return (atividadesPor.value[pai.id] ?? []).map((a) => ({
-    label: `${atividadeRotulo(a)} · ${fmtDataAtividade(a.data, 'sem data')}`, value: a.id,
-  }))
-})
-
-function openAtividadeCreate(pai: AtivPai | null, origem: { id: string; tipo: AtividadeTipo } | null = null) {
+function openAtividadeCreate(pai: AtivPai | null) {
   if (!pai) { message.warning('Não foi possível identificar a planta ou o produto desta produção'); return }
   closingDetailModalViaBack = false
   ativCreatePai.value = pai
   ativForm.value = ativFormVazio('producao')
-  ativForm.value.origemId = origem?.id ?? null
   clearAtivFiles()
   showAtividadeCreate.value = true
   history.pushState({ ...history.state, modal: 'atividade-create' }, '')
-  if (unidades.value.length === 0) loadUnidades()
-  loadAtividadesDe(pai) // opções de origem
 }
 function onAtividadeCreateAfterLeave() {
   ativCreatePai.value = null
   ativForm.value = ativFormVazio()
   clearAtivFiles()
   if (closingDetailModalViaBack) { closingDetailModalViaBack = false; return }
-  // Aberto por cima do detalhe ("+ atividade derivada"): NÃO desfaz a entrada —
+  // Aberto por cima do detalhe: NÃO desfaz a entrada —
   // o popstate resultante seria consumido pelo useBackButtonClose do detalhe
   // (topo da pilha) e fecharia o card de baixo junto. A entrada extra é
   // consumida invisivelmente no próximo Voltar (mesmo trade-off documentado
@@ -2873,30 +1550,40 @@ async function handleCreateAtividade() {
   const pai = ativCreatePai.value
   if (!pai) return
   const f = ativForm.value
-  const q = f.quantidade.trim().replace(',', '.')
-  if (q && !/^\d+(\.\d+)?$/.test(q)) { message.warning('Quantidade deve ser um número (ex: 1.5)'); return }
   atividadeCreating.value = true
   try {
     let imagemIds: string[] = []
     try { imagemIds = await uploadImagensParalelo(ativFiles.value) }
     catch (err) { message.error((err as Error).message ?? 'Erro ao enviar fotos'); return }
 
-    const body: Record<string, unknown> = { tipo: f.tipo }
-    if (pai.kind === 'planta') body.planta_ou_semente_id = pai.id
-    else body.produto_artesanal_id = pai.id
-    if (f.origemId) body.origem_id = f.origemId
+    // D65: pelo anúncio, a API acha/cria o produto e vincula; pelo card, o produto é o pai.
+    const body: Record<string, unknown> = pai.kind === 'anuncio'
+      ? { tipo: f.tipo, produto_venda_id: pai.id }
+      : { tipo: f.tipo, produto_artesanal_id: pai.id }
     if (f.data) body.data = localISO(f.data)
-    if (q) body.quantidade = q
-    if (f.unidadeId) body.unidade_id = f.unidadeId
-    if (f.lote.trim()) body.lote = f.lote.trim()
     if (f.descricao.trim()) body.descricao = f.descricao.trim()
-    if (f.horas && !grupoContexto.value) body.horas = f.horas
     if (imagemIds.length > 0) body.imagem_ids = imagemIds
 
     const res = await api.post('/auth/atividades', body)
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
       message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produção')
+      return
+    }
+    if (pai.kind === 'anuncio') {
+      message.success(data?.produto_artesanal_criado
+        ? `Produção vinculada ao anúncio — o produto “${pai.nome ?? 'sem nome'}” foi criado aqui em Produção`
+        : 'Produção cadastrada e vinculada ao anúncio')
+      showAtividadeCreate.value = false
+      // O anúncio sai da lista de "sem produção"; o produto (novo ou já
+      // existente) ganha a produção — recarrega os dois lados.
+      await Promise.all([loadProdutos(), loadAnunciosProducao()])
+      const paId = typeof data?.produto_artesanal_id === 'string' ? data.produto_artesanal_id : null
+      if (paId) {
+        await nextTick()
+        garantirCardVisivel(paId)
+        document.getElementById(`produto-card-${paId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
       return
     }
     message.success(`${TIPO_LABELS[f.tipo]} cadastrada!`)
@@ -2928,61 +1615,16 @@ function visibilityMenuOptions(current: Visibility, canShare: boolean = true) {
   })
 }
 
-async function changeVisibility(p: PlantaListItem, next: Visibility) {
-  if (publicSavingId.value) return
-  if (next === p.visibility) return
-
-  // Multi-contributor plants need a vote; route through the proposal flow.
-  const sharingMore = p.visibility === 'private' && next === 'public'
-  if (sharingMore && !p.can_share) {
-    return openVisibilityProposal(p, next)
-  }
-
-  // Confirmation only when sharing more (private → friends, anything → super).
-  // Going more private (super → friends, friends → private) is one-tap.
-  if (sharingMore) {
-    const ok = await new Promise<boolean>((resolve) => {
-      dialog.warning({
-        title:        `Mudar visibilidade para "${VIS_LABELS[next]}"?`,
-        content:      VIS_DESCRIPTIONS[next] + ' Você pode reverter a qualquer momento.',
-        positiveText: 'Confirmar',
-        negativeText: 'Cancelar',
-        onPositiveClick: () => resolve(true),
-        onNegativeClick: () => resolve(false),
-        onClose:         () => resolve(false),
-      })
-    })
-    if (!ok) return
-  }
-
-  publicSavingId.value = p.id
-  try {
-    const res  = await api.put(`/auth/plantas/${p.id}/visibility`, { visibility: next })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao alterar visibilidade')
-      return
-    }
-    p.visibility = data.visibility ?? next
-    p.public     = p.visibility === 'public'
-    message.success(`Planta agora é ${VIS_LABELS[p.visibility].toLowerCase()}`)
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    publicSavingId.value = null
-  }
-}
-
 // ── Compartilhar com o grupo / devolver (2026-09-01) ───────────────────────
 // Modelo: a planta/produto está SEMPRE em uma partição só (pessoal ou de um
 // grupo). Compartilhar = mover para a do grupo, com o histórico, mantendo
 // created_by; devolver = caminho inverso. Só quem cadastrou move. Sob a
 // lente, gestores editam e registram — o motivo do compartilhamento: quem
 // cadastra nem sempre é quem mantém o app em dia.
-type ProducaoTipo = 'planta' | 'produto_artesanal'
+type ProducaoTipo = 'produto_artesanal'
 interface GrupoParaCompartilhar { id: string; nome: string | null; producao_acesso: 'gerenciar' | 'visualizar' | null }
 const showCompartilharModal = ref(false)
-const compartilharAlvo = ref<{ tipo: ProducaoTipo; item: PlantaListItem | ProdutoArtesanalListItem } | null>(null)
+const compartilharAlvo = ref<{ tipo: ProducaoTipo; item: ProdutoArtesanalListItem } | null>(null)
 const gruposParaCompartilhar = ref<GrupoParaCompartilhar[]>([])
 const gruposCarregando = ref(false)
 let gruposCarregados = false
@@ -2995,14 +1637,13 @@ function podeMoverParaGrupo(item: { created_by: string }): boolean {
   return !!authStore.user && String(item.created_by) === String(authStore.user.id)
 }
 
-const baseDe = (tipo: ProducaoTipo) => tipo === 'planta' ? '/auth/plantas' : '/auth/produtos-artesanais'
+const baseDe = (_tipo: ProducaoTipo) => '/auth/produtos-artesanais'
 
-function removerDaLista(tipo: ProducaoTipo, id: string) {
-  if (tipo === 'planta') plantas.value = plantas.value.filter((p) => p.id !== id)
-  else produtos.value = produtos.value.filter((p) => p.id !== id)
+function removerDaLista(_tipo: ProducaoTipo, id: string) {
+  produtos.value = produtos.value.filter((p) => p.id !== id)
 }
 
-async function abrirCompartilhar(tipo: ProducaoTipo, item: PlantaListItem | ProdutoArtesanalListItem) {
+async function abrirCompartilhar(tipo: ProducaoTipo, item: ProdutoArtesanalListItem) {
   compartilharAlvo.value = { tipo, item }
   showCompartilharModal.value = true
   if (gruposCarregados) return
@@ -3038,7 +1679,7 @@ async function compartilharCom(g: GrupoParaCompartilhar) {
     showCompartilharModal.value = false
     message.success(`Agora está na produção de ${g.nome ?? 'grupo'} — troque para a lente do grupo para ver`)
     // Mesmo gesto do devolver: a lista pessoal é refeita do servidor.
-    await loadPlantas()
+    await loadProducao()
   } catch {
     message.error('Erro de conexão')
   } finally {
@@ -3047,7 +1688,7 @@ async function compartilharCom(g: GrupoParaCompartilhar) {
   }
 }
 
-async function devolverDoGrupo(tipo: ProducaoTipo, item: PlantaListItem | ProdutoArtesanalListItem) {
+async function devolverDoGrupo(tipo: ProducaoTipo, item: ProdutoArtesanalListItem) {
   if (movendoId.value) return
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
@@ -3074,478 +1715,11 @@ async function devolverDoGrupo(tipo: ProducaoTipo, item: PlantaListItem | Produt
     // O card some na hora (acima) e a lista é refeita do servidor: "Nossa
     // Produção" passa a ser exatamente o que o grupo ainda tem, sem depender
     // do estado local (contagens, filtros de autor/responsável, atividades).
-    await loadPlantas()
+    await loadProducao()
   } catch {
     message.error('Erro de conexão')
   } finally {
     movendoId.value = null
-  }
-}
-
-// ── LGPD-consent voting flow ───────────────────────────────────────────────
-interface VoterEntry {
-  voter: { id: string; username_slug: string | null; nome: string | null } | null
-  vote: 'yes' | 'no'
-  voted_at: string
-}
-interface VisibilityProposal {
-  id: string
-  planta_ou_semente_id: string
-  proposed_visibility: Visibility
-  proposed_by: string
-  proposed_at: string
-  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'superseded'
-  proposer: { id: string; username_slug: string | null; nome: string | null } | null
-  contributors_count: number
-  yes_votes: number
-  no_votes: number
-  pending_count: number
-  my_vote: 'yes' | 'no' | null
-  i_am_contributor: boolean
-  i_am_proposer: boolean
-  voters: VoterEntry[]
-}
-
-const visibilityProposalsByPlanta = ref<Record<string, VisibilityProposal | null>>({})
-const visibilityProposalLoadingId = ref<string | null>(null)
-
-async function loadVisibilityProposal(plantaId: string) {
-  try {
-    const res = await api.get(`/auth/plantas/${plantaId}/visibility-proposal`)
-    if (res.ok) {
-      visibilityProposalsByPlanta.value = {
-        ...visibilityProposalsByPlanta.value,
-        [plantaId]: await res.json(),
-      }
-    }
-  } catch { /* silent — UI just hides the panel */ }
-}
-
-async function openVisibilityProposal(p: PlantaListItem, next: Visibility) {
-  if (next !== 'public') return
-  const ok = await new Promise<boolean>((resolve) => {
-    dialog.warning({
-      title:   `Abrir votação para tornar a planta "${VIS_LABELS[next]}"?`,
-      content: 'Outros usuários contribuíram com dados desta planta. '
-             + 'Por LGPD/Marco Civil, todos precisam aprovar antes de ela ficar visível.',
-      positiveText: 'Abrir votação',
-      negativeText: 'Cancelar',
-      onPositiveClick: () => resolve(true),
-      onNegativeClick: () => resolve(false),
-      onClose:         () => resolve(false),
-    })
-  })
-  if (!ok) return
-
-  visibilityProposalLoadingId.value = p.id
-  try {
-    const res = await api.post(`/auth/plantas/${p.id}/visibility-proposal`, { visibility: next })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao abrir votação')
-      return
-    }
-    visibilityProposalsByPlanta.value = {
-      ...visibilityProposalsByPlanta.value,
-      [p.id]: data,
-    }
-    message.success('Votação aberta — aguardando consentimento dos contribuintes.')
-  } catch { message.error('Erro de conexão') }
-  finally { visibilityProposalLoadingId.value = null }
-}
-
-async function castVisibilityVote(plantaId: string, proposalId: string, vote: 'yes' | 'no') {
-  visibilityProposalLoadingId.value = plantaId
-  try {
-    const res = await api.post(
-      `/auth/plantas/${plantaId}/visibility-proposal/${proposalId}/vote`,
-      { vote },
-    )
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao registrar voto')
-      return
-    }
-    visibilityProposalsByPlanta.value = {
-      ...visibilityProposalsByPlanta.value,
-      [plantaId]: data,
-    }
-    if (data === null) {
-      // Proposal was approved/rejected — reload plant to pick up new visibility.
-      await loadPlantas()
-      message.success(vote === 'yes' ? 'Voto a favor registrado' : 'Voto contrário registrado — proposta rejeitada.')
-    } else {
-      message.success('Voto registrado')
-    }
-  } catch { message.error('Erro de conexão') }
-  finally { visibilityProposalLoadingId.value = null }
-}
-
-async function cancelVisibilityProposal(plantaId: string, proposalId: string) {
-  visibilityProposalLoadingId.value = plantaId
-  try {
-    const res = await api.delete(`/auth/plantas/${plantaId}/visibility-proposal/${proposalId}`)
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      message.error(data?.error ?? 'Erro ao cancelar votação')
-      return
-    }
-    visibilityProposalsByPlanta.value = {
-      ...visibilityProposalsByPlanta.value,
-      [plantaId]: null,
-    }
-    message.success('Votação cancelada')
-  } catch { message.error('Erro de conexão') }
-  finally { visibilityProposalLoadingId.value = null }
-}
-
-// ── Inline name editing ─────────────────────────────────────────────────────
-function startEditNome(p: PlantaListItem) {
-  cancelEditCientifico() // only one inline editor open at a time
-  editingNomeForId.value = p.id
-  nomeEditInput.value = p.nome ?? ''
-}
-
-function cancelEditNome() {
-  editingNomeForId.value = null
-  nomeEditInput.value = ''
-}
-
-async function saveNome(p: PlantaListItem) {
-  const trimmed = nomeEditInput.value.trim()
-  if (trimmed.length < 2) {
-    message.warning('Nome deve ter ao menos 2 caracteres')
-    return
-  }
-  if (trimmed === (p.nome ?? '').trim()) {
-    cancelEditNome()
-    return
-  }
-  savingNomeId.value = p.id
-  try {
-    const res = await api.put(`/auth/plantas/${p.id}/nome`, { nome: trimmed })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao salvar nome')
-      return
-    }
-    p.nome = data.nome
-    message.success('Nome atualizado')
-    cancelEditNome()
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    savingNomeId.value = null
-  }
-}
-
-function cancelEditCientifico() {
-  editingCientificoForId.value = null
-  cientificoEditInput.value = ''
-}
-
-function cancelEditVariedade() {
-  editingVariedadeForId.value = null
-  variedadeEditInput.value = ''
-}
-
-// ── Planta-card variedade picker handlers ─────────────────────────────────
-function startEditPlantaVariedade(p: PlantaListItem) {
-  cancelEditNome()
-  cancelEditCientifico()
-  cancelEditVariedade()
-  cancelEditDescricao()
-  const especieId = p.especie?.id ?? p.especie_id ?? null
-  if (!especieId) {
-    message.warning('Esta planta ainda não está vinculada a uma espécie')
-    return
-  }
-  editVariedadePlantaId.value  = p.id
-  editVariedadeEspecieId.value = especieId
-  plantaVariedadeSearch.value      = ''
-  plantaVariedadeResults.value     = []
-  plantaVariedadeDropdownOpen.value = true
-  runPlantaVariedadeSearch('')
-}
-
-function cancelEditPlantaVariedade() {
-  editVariedadePlantaId.value  = null
-  editVariedadeEspecieId.value = null
-  plantaVariedadeSearch.value       = ''
-  plantaVariedadeResults.value      = []
-  plantaVariedadeDropdownOpen.value = false
-  if (plantaVariedadeSearchTimer) clearTimeout(plantaVariedadeSearchTimer)
-}
-
-function onPlantaVariedadeSearchInput(v: string) {
-  plantaVariedadeSearch.value      = v
-  plantaVariedadeDropdownOpen.value = true
-  if (plantaVariedadeSearchTimer) clearTimeout(plantaVariedadeSearchTimer)
-  plantaVariedadeSearchTimer = setTimeout(() => runPlantaVariedadeSearch(v), 250)
-}
-
-async function runPlantaVariedadeSearch(q: string) {
-  const eid = editVariedadeEspecieId.value
-  if (!eid) { plantaVariedadeResults.value = []; return }
-  plantaVariedadeLoading.value = true
-  try {
-    const url = `/auth/especies/${eid}/variedades${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`
-    const res = await api.get(url)
-    if (res.ok) {
-      const data = await res.json()
-      plantaVariedadeResults.value = (data ?? []).map((v: any) => ({
-        id: v.id, nome: v.nome ?? null, is_crioula: !!v.is_crioula,
-      }))
-    } else {
-      plantaVariedadeResults.value = []
-    }
-  } catch {
-    plantaVariedadeResults.value = []
-  } finally {
-    plantaVariedadeLoading.value = false
-  }
-}
-
-async function selectPlantaVariedade(p: PlantaListItem, v: VariedadeOption) {
-  if (editVariedadePlantaId.value !== p.id) return
-  plantaVariedadeSaving.value = true
-  try {
-    const res = await api.put(`/auth/plantas/${p.id}/variedade`, {
-      variedade_id: v.id,
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      const detail = Array.isArray(data?.details) ? data.details.join(', ') : null
-      message.error(detail ?? data?.error ?? 'Erro ao salvar variedade')
-      return
-    }
-    if (p.especie) {
-      p.especie.id = data.especie_id ?? p.especie.id
-      p.especie.variedade = data.variedade
-    } else {
-      p.especie = { id: data.especie_id, variedade: data.variedade, nome_cientifico: null, genero: null, familia: null }
-    }
-    message.success('Variedade atualizada')
-    cancelEditPlantaVariedade()
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    plantaVariedadeSaving.value = false
-  }
-}
-
-function openCreateVariedadeForPlanta(_p: PlantaListItem) {
-  plantaNovaVariedadeForm.value = { nome: '', is_crioula: false }
-  showPlantaNovaVariedadeModal.value = true
-}
-
-function cancelPlantaNovaVariedade() {
-  if (plantaNovaVariedadeCreating.value) return
-  showPlantaNovaVariedadeModal.value = false
-  plantaNovaVariedadeForm.value = { nome: '', is_crioula: false }
-}
-
-async function handleCreatePlantaVariedade() {
-  const eid = editVariedadeEspecieId.value
-  const plantaId = editVariedadePlantaId.value
-  if (!eid || !plantaId) return
-  const nm = plantaNovaVariedadeForm.value.nome.trim()
-  if (nm.length < 1) {
-    message.warning('Informe o nome da variedade')
-    return
-  }
-  plantaNovaVariedadeCreating.value = true
-  try {
-    // 1. Create the new variedade scoped to this plant's especie.
-    const res = await api.post(`/auth/especies/${eid}/variedades`, {
-      nome: nm,
-      is_crioula: plantaNovaVariedadeForm.value.is_crioula,
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao cadastrar variedade')
-      return
-    }
-    // 2. Assign it to the plant by writing the variedade name through the
-    //    existing /auth/plantas/:id/especie endpoint (which dedupes on name).
-    const plantaItem = plantas.value.find((pl) => pl.id === plantaId)
-    if (plantaItem) {
-      await selectPlantaVariedade(plantaItem, { id: data.id, nome: nm, is_crioula: plantaNovaVariedadeForm.value.is_crioula })
-    }
-    showPlantaNovaVariedadeModal.value = false
-    plantaNovaVariedadeForm.value = { nome: '', is_crioula: false }
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    plantaNovaVariedadeCreating.value = false
-  }
-}
-
-function startEditDescricao(p: PlantaListItem) {
-  cancelEditNome()
-  cancelEditCientifico()
-  cancelEditVariedade()
-  editingDescricaoForId.value = p.id
-  descricaoEditInput.value = p.descricao ?? ''
-}
-
-function cancelEditDescricao() {
-  editingDescricaoForId.value = null
-  descricaoEditInput.value = ''
-}
-
-async function saveDescricao(p: PlantaListItem) {
-  const trimmed = descricaoEditInput.value.trim()
-  if (trimmed === (p.descricao ?? '').trim()) {
-    cancelEditDescricao()
-    return
-  }
-  savingDescricaoId.value = p.id
-  try {
-    // The backend exposes a dedicated /descricao sub-route — the validator
-    // requires `descricao` as a string (empty allowed, but not `null`).
-    const res = await api.put(`/auth/plantas/${p.id}/descricao`, { descricao: trimmed })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      const detail = Array.isArray(data?.details) ? data.details.join(', ') : null
-      message.error(detail ?? data?.error ?? 'Erro ao salvar descrição')
-      return
-    }
-    p.descricao = data.descricao ?? (trimmed || null)
-    message.success('Descrição atualizada')
-    cancelEditDescricao()
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    savingDescricaoId.value = null
-  }
-}
-
-// ── Plant photo: add ───────────────────────────────────────────────────────
-function triggerPlantaPhotoPicker(plantaId: string) {
-  plantaPhotoInputRefs.value[plantaId]?.click()
-}
-
-async function onPlantaPhotoSelected(p: PlantaListItem, e: Event) {
-  const target = e.target as HTMLInputElement
-  // Snapshot into a static array up front: `target.files` is a *live* FileList in
-  // Chrome, so the `target.value = ''` reset below (which lets the same file be
-  // re-picked) would otherwise empty it before we've read the files.
-  const picked = Array.from(target.files ?? [])
-  if (picked.length === 0) return
-
-  target.value = ''
-  const validFiles: File[] = []
-  for (const arquivo of picked) {
-    try { validFiles.push(await compressImage(arquivo)) }
-    catch { message.error(`Erro ao processar "${arquivo.name}"`) }
-  }
-  if (validFiles.length === 0) return
-
-  plantaPhotoUploadingId.value = p.id
-  let added = 0
-  try {
-    for (const f of validFiles) {
-      let imagemId: string
-      try {
-        imagemId = await uploadOneImage(f)
-      } catch (err) {
-        message.error(`"${f.name}": ${(err as Error).message ?? 'falha no envio'}`)
-        continue
-      }
-      const linkRes = await api.post(`/auth/plantas/${p.id}/imagens`, { imagem_id: imagemId })
-      if (linkRes.ok) added++
-      else message.error(`"${f.name}": falha ao vincular à planta`)
-    }
-    if (added > 0) {
-      message.success(`${added} ${added === 1 ? 'foto adicionada' : 'fotos adicionadas'}`)
-      // loadPlantas swaps the list for a spinner while it refetches, which
-      // collapses the page and drops the scroll to the top — bring the card
-      // that was just edited back into view once the list is re-rendered.
-      await loadPlantas()
-      await nextTick()
-      document.getElementById(`planta-card-${p.id}`)?.scrollIntoView({ block: 'start' })
-    }
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    plantaPhotoUploadingId.value = null
-  }
-}
-
-// ── Plant photo: delete ────────────────────────────────────────────────────
-async function confirmDeletePlantaImagem(p: PlantaListItem, plantaImagemId: string) {
-  const ok = await new Promise<boolean>((resolve) => {
-    dialog.warning({
-      title:        'Excluir foto?',
-      content:      'Esta foto será removida da planta. Esta ação não pode ser desfeita.',
-      positiveText: 'Excluir',
-      negativeText: 'Cancelar',
-      onPositiveClick: () => resolve(true),
-      onNegativeClick: () => resolve(false),
-      onClose:         () => resolve(false),
-    })
-  })
-  if (!ok) return
-
-  plantaImagemDeletingId.value = plantaImagemId
-  try {
-    const res = await api.delete(`/auth/plantas/${p.id}/imagens/${plantaImagemId}`)
-    if (!res.ok) {
-      message.error('Erro ao excluir foto')
-      return
-    }
-    message.success('Foto excluída')
-    await loadPlantas()
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    plantaImagemDeletingId.value = null
-  }
-}
-
-// ── Soft-delete + recovery of plant cards ──────────────────────────────────
-async function confirmDeletePlanta(p: PlantaListItem) {
-  const nome = p.nome ?? p.especie?.nome_cientifico ?? 'esta planta'
-  const ok = await new Promise<boolean>((resolve) => {
-    dialog.warning({
-      title:        'Excluir planta?',
-      content:      `“${nome}” será movida para “Espécie cultivada ou produto excluído”. Você pode recuperá-la depois.`,
-      positiveText: 'Excluir',
-      negativeText: 'Cancelar',
-      onPositiveClick: () => resolve(true),
-      onNegativeClick: () => resolve(false),
-      onClose:         () => resolve(false),
-    })
-  })
-  if (!ok) return
-
-  plantaDeletingId.value = p.id
-  try {
-    const res = await api.delete(`/auth/plantas/${p.id}`)
-    if (!res.ok) {
-      message.error('Erro ao excluir planta')
-      return
-    }
-    message.success('Espécie excluída — recuperável em “Espécie cultivada ou produto excluído”')
-    await loadPlantas()
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    plantaDeletingId.value = null
-  }
-}
-
-async function loadDeletedPlantas() {
-  try {
-    const res = await api.get('/auth/plantas/deleted')
-    if (!res.ok) {
-      message.error('Erro ao carregar espécies excluídas')
-      return
-    }
-    deletedPlantas.value = await res.json()
-  } catch {
-    message.error('Erro de conexão')
   }
 }
 
@@ -3562,10 +1736,9 @@ async function loadDeletedProdutos() {
   }
 }
 
-/** A lixeira é uma só: espécies cultivadas e produtos artesanais juntos. */
 async function loadDeleted() {
   deletedLoading.value = true
-  try { await Promise.all([loadDeletedPlantas(), loadDeletedProdutos()]) }
+  try { await loadDeletedProdutos() }
   finally { deletedLoading.value = false }
 }
 
@@ -3580,6 +1753,39 @@ function openDeletedModal() {
 //  description, a visibility selector and an atividades (fabricações) section.
 // ═══════════════════════════════════════════════════════════════════════════
 const produtos               = ref<ProdutoArtesanalListItem[]>([])
+
+// ── Cards de anúncio (D65 → D67, 2026-10-16) ────────────────────────────────
+// Forma de GET /auth/produtos/producao (ProducaoDoAnuncioService): TODO anúncio
+// da lente, com as produções vinculadas. É o card padrão da tela; o produto
+// artesanal só tem card próprio quando não tem anúncio.
+interface AnuncioProducao {
+  id: string
+  titulo: string | null
+  descricao: string | null
+  imagem_url: string | null
+  imagens: { id: string; url: string }[]
+  especie_nome: string | null
+  especie_nome_popular: string | null
+  ativo: boolean
+  responsavel: ProdutoArtesanalListItem['responsavel']
+  atividades: AtividadeResumo[]
+}
+const anunciosProducao = ref<AnuncioProducao[]>([])
+/** Cards de anúncio visíveis: busca e filtro "de quem é" (o período não se aplica — o anúncio existe independentemente dele). */
+const anunciosVisiveis = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return anunciosProducao.value
+    .filter(passaResponsavel)
+    .filter((an) => !q || (an.titulo ?? '').toLowerCase().includes(q) || (an.descricao ?? '').toLowerCase().includes(q))
+})
+async function loadAnunciosProducao() {
+  try {
+    const res = await api.get('/auth/produtos/producao')
+    if (!res.ok) { anunciosProducao.value = []; return }
+    const data = await res.json()
+    anunciosProducao.value = Array.isArray(data) ? data : []
+  } catch { anunciosProducao.value = [] }
+}
 const produtoDeletingId      = ref<string | null>(null)
 const produtoPublicSavingId  = ref<string | null>(null)
 
@@ -3921,7 +2127,7 @@ async function confirmDeleteProduto(pr: ProdutoArtesanalListItem) {
   const ok = await new Promise<boolean>((resolve) => {
     dialog.warning({
       title:        'Excluir produto?',
-      content:      `“${nome}” será movido para “Espécie cultivada ou produto excluído”. Você pode recuperá-lo depois.`,
+      content:      `“${nome}” será movido para “Produção excluída”. Você pode recuperá-lo depois.`,
       positiveText: 'Excluir',
       negativeText: 'Cancelar',
       onPositiveClick: () => resolve(true),
@@ -3938,29 +2144,12 @@ async function confirmDeleteProduto(pr: ProdutoArtesanalListItem) {
       message.error('Erro ao excluir produto')
       return
     }
-    message.success('Produto excluído — recuperável em “Espécie cultivada ou produto excluído”')
+    message.success('Produção excluída — recuperável em “Produção excluída”')
     await loadProdutos()
   } catch {
     message.error('Erro de conexão')
   } finally {
     produtoDeletingId.value = null
-  }
-}
-
-async function restorePlantaCard(p: PlantaListItem) {
-  plantaRestoringId.value = p.id
-  try {
-    const res = await api.post(`/auth/plantas/${p.id}/restaurar`, {})
-    if (!res.ok) {
-      message.error('Erro ao recuperar planta')
-      return
-    }
-    message.success('Espécie cultivada recuperada')
-    await Promise.all([loadDeletedPlantas(), loadPlantas()])
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    plantaRestoringId.value = null
   }
 }
 
@@ -3981,29 +2170,6 @@ async function restoreProdutoCard(pr: ProdutoArtesanalListItem) {
   }
 }
 
-// Catálogo de unidades de medida (colheita). Carregado uma vez na montagem.
-interface UnidadeOption { id: string; unidade: string }
-const unidades             = ref<UnidadeOption[]>([])
-const unidadeSelectOptions = computed(() => unidades.value.map((u) => ({ label: u.unidade, value: u.id })))
-
-async function loadUnidades() {
-  try {
-    const res = await api.get('/auth/unidades')
-    if (!res.ok) {
-      console.error('[unidades] HTTP', res.status, await res.text().catch(() => ''))
-      message.warning(`Não foi possível carregar a lista de unidades (HTTP ${res.status})`)
-      return
-    }
-    unidades.value = await res.json()
-    if (unidades.value.length === 0) {
-      console.warn('[unidades] backend returned empty list — seed may have failed')
-    }
-  } catch (err) {
-    console.error('[unidades] network error', err)
-    message.warning('Erro de conexão ao carregar unidades')
-  }
-}
-
 // ── Sobreviver a um F5 (sessionStorage) ─────────────────────────────────────
 // Mantém o modal que o usuário tinha aberto — e o que digitou nele — através
 // de um reload. As entradas de histórico correspondentes são re-empurradas em
@@ -4015,19 +2181,8 @@ persistRef('mp:ativDetail:pai', atividadeDetailPai)
 persistRef('mp:ativCreate:show', showAtividadeCreate)
 persistRef('mp:ativCreate:pai', ativCreatePai)
 persistRef('mp:ativCreate:form', ativForm)
-// Criar / editar + formulário + contexto:
-persistRef('mp:create:show', showCreate)
-persistRef('mp:create:form', form)
-persistRef('mp:create:especie', selectedEspecie)
-persistRef('mp:create:variedade', selectedVariedade)
 persistRef('mp:produtoCreate:show', showProdutoCreate)
 persistRef('mp:produtoCreate:form', produtoForm)
-persistRef('mp:novaEspecie:show', showNovaEspecieModal)
-persistRef('mp:novaEspecie:form', novaEspecieForm)
-persistRef('mp:novaVariedade:show', showNovaVariedadeModal)
-persistRef('mp:novaVariedade:form', novaVariedadeForm)
-persistRef('mp:plantaNovaVariedade:show', showPlantaNovaVariedadeModal)
-persistRef('mp:plantaNovaVariedade:form', plantaNovaVariedadeForm)
 persistRef('mp:deleted:show', deletedModalVisible)
 
 // Cada open() empurra uma entrada de histórico que o close() consome via
@@ -4036,8 +2191,7 @@ persistRef('mp:deleted:show', deletedModalVisible)
 function restoreOpenModalHistory() {
   const openCount = [
     deletedModalVisible.value,
-    showCreate.value, showProdutoCreate.value, showNovaEspecieModal.value, showNovaVariedadeModal.value,
-    showPlantaNovaVariedadeModal.value,
+    showProdutoCreate.value,
     showAtividadeCreate.value, showAtividadeDetail.value,
   ].filter(Boolean).length
   for (let i = 0; i < openCount; i++) {
@@ -4047,21 +2201,12 @@ function restoreOpenModalHistory() {
 onMounted(restoreOpenModalHistory)
 
 onMounted(() => {
-  loadPlantas()
-  loadUnidades()
+  loadProducao()
 })
 
 // O Voltar do celular/navegador fecha estes modais em vez de sair da tela.
-// O dropdown de variedade do "Cadastrar planta" entra na mesma pilha: aberto
-// (cobrindo os campos abaixo), o Voltar fecha SÓ ele — a cadeia manual cede a
-// vez porque ele não está em CHAIN_REFS, e o modal continua aberto.
-useBackButtonClose(variedadeDropdownOpen)
-useBackButtonClose(showCreate)
 useBackButtonClose(showProdutoCreate)
 useBackButtonClose(showCompartilharModal)
-useBackButtonClose(showNovaEspecieModal)
-useBackButtonClose(showNovaVariedadeModal)
-useBackButtonClose(showPlantaNovaVariedadeModal)
 useBackButtonClose(showAtividadeCreate)
 useBackButtonClose(showAtividadeDetail)
 useBackButtonClose(deletedModalVisible)
@@ -4094,7 +2239,7 @@ async function restaurarScrollDaLista() {
 
 // Tudo que a cadeia manual de popstate fecha sozinha — ver CHAIN_REFS acima.
 CHAIN_REFS.push(
-    showNovaEspecieModal, showCreate, showProdutoCreate,
+    showProdutoCreate,
     showAtividadeCreate, showAtividadeDetail,
 )
 </script>
@@ -4233,6 +2378,63 @@ h1
     flex-wrap: wrap
     margin-bottom: 8px
 
+// Faixa da dona no topo do card (2026-10-14) — mesma faixa levemente clara do
+// cabeçalho de vendedor do Mercado (.produto-seller): foto + nome, clicável
+// quando tem conta. O botão de atribuir/trocar dono fica ancorado no canto
+// superior direito da faixa (position: relative aqui, absolute nele).
+// Anúncios do Mercado sem produção (D65): uma lista compacta dentro de um
+// card, no mesmo desenho translúcido dos cards de produto.
+.anuncios-sem-producao
+    margin-bottom: 24px
+.asp-titulo
+    display: flex
+    align-items: center
+    gap: 8px
+    font-weight: 600
+    font-size: 1rem
+    margin-bottom: 4px
+.asp-explica
+    display: block
+    font-size: 0.85rem
+    margin-bottom: 16px
+.anuncio-sub
+    font-size: 0.8rem
+    opacity: 0.75
+.anuncio-link
+    text-decoration: none
+.asp-aviso
+    display: block
+    font-size: 0.85rem
+    line-height: 1.4
+    text-align: left
+
+.card-donos
+    position: relative
+    display: flex
+    flex-direction: column
+    margin-bottom: 8px
+    border-radius: 6px
+    background-color: rgba(255, 255, 255, 0.03)
+    text-align: left
+.card-dono
+    padding: 8px 44px 8px 10px
+    gap: 10px
+.card-dono.pessoa-avatar-link:hover
+    background-color: rgba(255, 255, 255, 0.06)
+    border-radius: 6px
+.card-topo-acoes
+    position: absolute
+    top: 50%
+    right: 6px
+    transform: translateY(-50%)
+    display: flex
+    align-items: center
+    z-index: 2
+.trocar-dono-topo
+    opacity: 0.9
+.trocar-dono-topo:hover
+    opacity: 1
+
 // On phones the plant card's default inner padding (and rounded border) eats
 // a chunk of the already-narrow viewport. Drop borders and padding so content
 // uses the full screen width.
@@ -4313,7 +2515,7 @@ h1
     color: #7fe7c4
 
 // Generic handmade-product avatar (produto artesanal cards) — same mask
-// icon as the bottom bar's "+ produto" button, tinted via currentColor.
+// icon as the bottom bar's "+ produção" button, tinted via currentColor.
 .produto-avatar
     background-color: rgba(255, 255, 255, 0.08)
     color: rgba(255, 255, 255, 0.85)
@@ -4473,21 +2675,6 @@ h1
         width: 50vw
         margin: auto
 
-// ── Species / variety picker (planta create modal) ─────────────────────────
-.picker-block
-    display: flex
-    flex-direction: column
-    gap: 4px
-
-.picker-label
-    font-size: 0.75rem
-    font-weight: 600
-    color: rgba(255, 255, 255, 0.7)
-    margin-bottom: 2px
-    // 30px acima do rótulo — separa o campo do input anterior no modal
-    // (soma ao gap do n-space / do .picker-block).
-    margin-top: 30px
-
 // Título dos modais de cadastro no desenho dos botões do menu inferior
 // (.bottom-action-btn): ícone grande em cima, dizeres menores embaixo,
 // centralizados na largura do cabeçalho; o ✕ segue no header-extra.
@@ -4515,56 +2702,6 @@ h1
 .campo-label
     display: block
     margin-top: 30px
-
-.picker-chip
-    display: flex
-    align-items: center
-    gap: 8px
-    padding: 8px 10px
-    background-color: rgba(127, 231, 196, 0.08)
-    border: 1px solid rgba(127, 231, 196, 0.3)
-    border-radius: 4px
-
-.picker-chip-body
-    flex: 1
-    min-width: 0
-    overflow: hidden
-
-.picker-chip-primary
-    font-weight: 600
-    font-size: 0.9rem
-    color: rgba(255, 255, 255, 0.92)
-
-.picker-chip-secondary
-    font-size: 0.78rem
-    color: rgba(255, 255, 255, 0.55)
-    margin-top: 2px
-
-.picker-input-wrap
-    position: relative
-
-.picker-dropdown
-    position: absolute
-    top: calc(100% + 4px)
-    left: 0
-    right: 0
-    z-index: 10
-    max-height: 260px
-    overflow-y: auto
-    background-color: #18181c
-    border: 1px solid rgba(255, 255, 255, 0.1)
-    border-radius: 4px
-    padding: 4px
-
-.picker-empty
-    padding: 12px
-    text-align: center
-    font-size: 0.85rem
-    color: rgba(255, 255, 255, 0.5)
-
-.picker-create-row
-    &:hover
-        background-color: rgba(127, 231, 196, 0.08) !important
 
 .bottom-action-bar
     width: 100%

@@ -19,7 +19,7 @@
 import { computed, onMounted } from 'vue'
 import { NSelect, NText } from 'naive-ui'
 import { grupoContexto } from '../stores/GrupoContexto'
-import { pessoasLoading, pessoasOptions, carregarPessoas } from '../stores/GrupoPessoas'
+import { pessoasLoading, pessoasOptions, carregarPessoas, DONO_GRUPO_ANUNCIO } from '../stores/GrupoPessoas'
 
 const props = withDefaults(defineProps<{
   modelValue: string | null | undefined
@@ -29,18 +29,26 @@ const props = withDefaults(defineProps<{
   size?: 'small' | 'medium' | 'large'
   /** Rótulo da opção vazia: "Do grupo" (padrão) ou, no anúncio novo, "Automático". */
   vazioLabel?: string
+  /** Anúncio (2026-10-20): oferece "Do grupo" — sem produtor, a venda não gera
+   *  repasse. Emite o valor especial 'grupo'; quem usa manda `do_grupo: true`. */
+  grupoOpcao?: boolean
 }>(), {
   disabled: false,
   label: 'De quem é',
   placeholder: 'Do grupo',
   size: 'medium',
   vazioLabel: 'Do grupo (sem responsável)',
+  grupoOpcao: false,
 })
 const emit = defineEmits<{ (e: 'update:modelValue', v: string | null): void }>()
 
 const VAZIO = ''
 const valorInterno = computed(() => props.modelValue ?? VAZIO)
-const opcoes = computed(() => [{ label: props.vazioLabel, value: VAZIO }, ...pessoasOptions.value])
+const opcoes = computed(() => [
+  { label: props.vazioLabel, value: VAZIO },
+  ...(props.grupoOpcao ? [{ label: 'Do grupo (sem produtor)', value: DONO_GRUPO_ANUNCIO }] : []),
+  ...pessoasOptions.value,
+])
 
 function onUpdate(v: string | null) {
   emit('update:modelValue', v ? v : null)

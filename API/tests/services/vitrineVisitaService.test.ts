@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
-import { classificarOrigem, navegadorEmbutidoDoUA, diaLocal, VitrineVisitaService } from '../../src/services/marketplace/vitrineVisitaService';
+import { classificarOrigem, navegadorEmbutidoDoUA, diaLocal, horaLocal, VitrineVisitaService } from '../../src/services/marketplace/vitrineVisitaService';
 
 // ── Classificação (pura, sem banco) ─────────────────────────────────────────
 const UA_IG = 'Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36 Instagram 330.0.0.40.92 Android';
@@ -117,6 +117,40 @@ describe('VitrineVisitaService (banco)', () => {
     const v = await VitrineVisitaService.serieDaVitrine('usuario', slug);
     expect(v.total).toBe(0);
     expect(v.por_dia).toEqual([{ dia: hoje, total: 0, origens: {} }]);
+
+    // Janela de vários dias não traz por_hora.
+    expect(j.granularidade).toBe('dia');
+    expect(j.por_hora).toBeUndefined();
+  });
+
+  it('serieDaVitrine: janela de um dia vem hora a hora, da 0h até a hora de agora', async () => {
+    const agora = new Date();
+    const hoje = diaLocal(agora);
+    const h = horaLocal(agora);
+    const inicio = new Date(agora); inicio.setHours(0, 0, 0, 0);
+    const fim = new Date(agora); fim.setHours(23, 59, 59, 999);
+    const r = await VitrineVisitaService.serieDaVitrine('grupo', slug, { desde: inicio, ate: fim });
+    expect(r.granularidade).toBe('hora');
+    expect(r.total).toBe(3);
+    expect(r.por_dia).toHaveLength(1);
+    // Da 0h até a hora atual (inclusive): as horas que ainda não começaram não entram.
+    expect(r.por_hora).toHaveLength(h + 1);
+    expect(r.por_hora![0].hora).toBe(`${hoje}T00`);
+    expect(r.por_hora![h]).toEqual({ hora: `${hoje}T${String(h).padStart(2, '0')}`, total: 3, origens: { instagram: 1, whatsapp: 1, direto: 1 } });
+    expect(r.por_hora!.slice(0, h).every((p) => p.total === 0)).toBe(true);
+
+    // "Tudo" com todas as visitas hoje também é um dia só → hora a hora.
+    const t = await VitrineVisitaService.serieDaVitrine('grupo', slug);
+    expect(t.granularidade).toBe('hora');
+    expect(t.por_hora![0].hora).toBe(`${hoje}T00`);
+
+    // Dia inteiro já passado: as 24 horas, zeradas.
+    const ontemFim = new Date(inicio.getTime() - 1);
+    const ontemIni = new Date(inicio.getTime() - 24 * 3600_000);
+    const o = await VitrineVisitaService.serieDaVitrine('grupo', slug, { desde: ontemIni, ate: ontemFim });
+    expect(o.granularidade).toBe('hora');
+    expect(o.por_hora).toHaveLength(24);
+    expect(o.por_hora!.every((p) => p.total === 0)).toBe(true);
   });
 
   it('podeVerResumo: slug inexistente → nao_encontrado', async () => {

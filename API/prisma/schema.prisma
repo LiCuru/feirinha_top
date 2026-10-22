@@ -1474,6 +1474,10 @@ model ProdutoVenda {
   // D42: de quem é o anúncio (pessoa do grupo); NULL = do grupo. Decide o
   // quinhão do split. Distinto de usuario_vendedor_id (quem publicou).
   responsavel_pessoa_id  String?   @db.Uuid
+  // 2026-10-20: anúncio DO GRUPO — sem produtor: a venda inteira fica com o
+  // grupo e não gera quinhão nem repasse. Distinto de responsavel NULL
+  // (dado antigo = de quem publicou).
+  do_grupo               Boolean   @default(false)
   grupo_origem_id        String?   @db.Uuid
   usuario_origem_id      String?   @db.Uuid
   especie_id             String?   @db.Uuid
@@ -1535,6 +1539,7 @@ model ProdutoVenda {
   eventos               ProdutoEvento[]
   responsavel_historico ProdutoVendaResponsavelHistorico[]
   atividades            ProdutoVendaAtividade[]
+  atividades_financeiras AtividadeFinanceira[]   @relation("AtividadeFinanceiraProdutoVenda")
 
   responsavel GrupoPessoa? @relation("ProdutoVendaResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
 
@@ -2099,12 +2104,42 @@ model Compra {
   denuncias Denuncia[]                @relation("DenunciaCompra")
   bloqueios CompraBloqueioComprador[]
   reembolso_comprovantes CompraReembolsoComprovante[]
+  // Pix pelo Open Finance (2026-10-13): iniciações de pagamento desta compra.
+  iniciacoes_pagamento PagamentoIniciacao[]
 
   @@index([usuario_comprador_id])
   @@index([usuario_vendedor_id])
   @@index([reembolso_e2e_id])
   @@index([status])
   @@map("compra")
+}
+
+// Pix pelo Open Finance (2026-10-13): a plataforma NÃO recebe o dinheiro — um
+// iniciador de pagamento licenciado dispara o Pix da conta do comprador
+// direto para a chave do vendedor/grupo e nos devolve o resultado. Cada
+// tentativa é uma linha; a confirmação dá a baixa pelo mesmo caminho da
+// baixa manual (markPaidByTxid). Append-only: nunca se apaga uma tentativa.
+model PagamentoIniciacao {
+  id                String    @id @default(uuid()) @db.Uuid
+  compra_id         String    @db.Uuid
+  provedor          String    @db.VarChar(20)
+  iniciacao_id      String?   @db.VarChar(100)
+  status            String    @default("criada") @db.VarChar(20)
+  url_autorizacao   String?   @db.VarChar(1000)
+  chave_destino     String    @db.VarChar(255)
+  valor             Decimal   @db.Decimal(14, 4)
+  end_to_end_id     String?   @db.VarChar(100)
+  payload_resultado Json?
+  criado_por        String    @db.Uuid
+  created_at        DateTime  @default(now()) @db.Timestamp(3)
+  updated_at        DateTime  @default(now()) @updatedAt @db.Timestamp(3)
+  concluida_em      DateTime? @db.Timestamp(3)
+
+  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+
+  @@unique([provedor, iniciacao_id])
+  @@index([compra_id, created_at(sort: Desc)])
+  @@map("pagamento_iniciacao")
 }
 
 // Append-only audit log of compra status transitions (forward steps, payment,
@@ -2207,12 +2242,62 @@ model PagamentoPix {
   // resolvida no service (toCompra).
   comprovante_imagem_id  String?   @db.Uuid
   comprovante_enviado_em DateTime? @db.Timestamp(3)
+  // Cobrança criada na API Pix do banco de quem vende (2026-10-21): aponta a
+  // conta cujas credenciais criaram a `cob` com este txid — é com ELAS que o
+  // webhook e a varredura conferem o pagamento. NULL = BR Code estático
+  // (confirmação pelo comprovante). FK no banco (SET NULL) sem relação Prisma.
+  conta_bancaria_api_id  String?   @db.Uuid
   created_at             DateTime? @default(now()) @db.Timestamp(3)
 
   compra       Compra                    @relation(fields: [compra_id], references: [id], onDelete: Cascade)
   comprovantes PagamentoPixComprovante[]
 
+  @@index([conta_bancaria_api_id, pix_status])
   @@map("pagamento_pix")
+}
+
+// Conta bancária com API Pix (2026-10-21): credenciais da API Pix do banco da
+// PRÓPRIA vendedora (usuario_id) ou do grupo (grupo_id) — exatamente um dos
+// dois. Com ela a cobrança do pedido nasce no banco dela (QR dinâmico com o
+// nosso txid) e o pagamento é confirmado pelo banco, sem comprovante. O
+// dinheiro continua indo direto para a conta dela (D61): a plataforma só
+// automatiza o que ela faria no app do banco. Segredos cifrados pelo Cofre
+// (AES-256-GCM, chave fora do banco, AAD = id da linha). `banco` é o perfil
+// do adaptador (hoje só 'efi'); o núcleo segue a API Pix do Banco Central,
+// comum a todos os bancos. FKs no banco sem relação Prisma.
+model ContaBancariaApi {
+  id                        String    @id @default(uuid()) @db.Uuid
+  usuario_id                String?   @unique @db.Uuid
+  grupo_id                  String?   @unique @db.Uuid
+  banco                     String    @db.VarChar(20)
+  // 'producao' | 'homologacao' (sandbox do banco; só fora de produção)
+  ambiente                  String    @default("producao") @db.VarChar(15)
+  // Chave Pix registrada NESSE banco — é nela que a cobrança dinâmica nasce.
+  chave_pix                 String    @db.VarChar(255)
+  client_id_cifrado         String    @db.Text
+  client_secret_cifrado     String    @db.Text
+  // Certificado mTLS (.p12/.pem) em base64, cifrado. Nunca volta para a tela.
+  certificado_cifrado       String    @db.Text
+  certificado_senha_cifrada String?   @db.Text
+  certificado_nome          String?   @db.VarChar(120)
+  // Últimos 4 caracteres do client id, só para a pessoa reconhecer qual colou.
+  client_id_final           String?   @db.VarChar(8)
+  // Segredo aleatório que vai na URL do webhook desta conta (/webhooks/pix/:token).
+  webhook_token             String    @unique @db.VarChar(64)
+  webhook_url               String?   @db.VarChar(500)
+  webhook_registrado_em     DateTime? @db.Timestamp(3)
+  // 'pendente' (salva, não testada) | 'ativa' (teste passou e webhook registrado)
+  status                    String    @default("pendente") @db.VarChar(20)
+  // Escopos que o banco concedeu no token (conferimos que 'pix.send' NÃO está).
+  escopos                   String?   @db.VarChar(500)
+  ultimo_teste_em           DateTime? @db.Timestamp(3)
+  ultimo_erro               String?   @db.VarChar(500)
+  ultimo_erro_em            DateTime? @db.Timestamp(3)
+  criado_por                String    @db.Uuid
+  created_at                DateTime  @default(now()) @db.Timestamp(3)
+  updated_at                DateTime  @default(now()) @updatedAt @db.Timestamp(3)
+
+  @@map("conta_bancaria_api")
 }
 
 // Histórico APPEND-ONLY dos comprovantes do Pix manual: cada anexo do
@@ -2380,7 +2465,11 @@ model GrupoPessoa {
   produtos_artesanais ProdutoArtesanal[]                 @relation("ProdutoArtesanalResponsavel")
   anuncios            ProdutoVenda[]                     @relation("ProdutoVendaResponsavel")
   lancamentos         AtividadeFinanceira[]              @relation("AtividadeFinanceiraResponsavel")
+  atividades_avulsas  AtividadeAvulsa[]                  @relation("AtividadeAvulsaResponsavel")
+  atividades          Atividade[]                        @relation("AtividadeResponsavel")
+
   repasses            Repasse[]                          @relation("RepassePessoa")
+
   repasse_lotes       GrupoRepasseLote[]                 @relation("GrupoRepasseLotePessoa")
   pix_historico       GrupoPessoaPixHistorico[]
   anuncios_historico  ProdutoVendaResponsavelHistorico[] @relation("ProdutoVendaResponsavelHistoricoPessoa")
@@ -2650,10 +2739,9 @@ model PlantaOuSementePublic {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ATIVIDADE — plantio, colheita e fabricação numa entidade só.
-// `tipo` distingue; os poucos campos por tipo são opcionais; `origem_id`
-// encadeia (colheita → plantio, fabricação → colheita). Privacidade por
-// padrão (LGPD), soft-delete, 3 degraus de visibilidade auditados em
+// ATIVIDADE — produção (tipo único desde D60). Os poucos campos por
+// subtipo são opcionais. Sem encadeamento origem → derivada (removido em
+// 2026-10-16: era overengineering). Privacidade por padrão (LGPD), soft-delete, 3 degraus de visibilidade auditados em
 // atividade_public. Horas trabalhadas ficam em TrabalhoRegistro.atividade_id.
 // ─────────────────────────────────────────────────────────────────────────────
 model Atividade {
@@ -2668,13 +2756,15 @@ model Atividade {
   planta_ou_semente_id String?   @db.Uuid
   produto_artesanal_id String?   @db.Uuid
   localizacao_id       String?   @db.Uuid
-  origem_id            String?   @db.Uuid
   data                 DateTime? @db.Date
   quantidade           Decimal?  @db.Decimal(14, 4)
   unidade_id           String?   @db.Uuid
   lote                 String?   @db.VarChar(120)
   taxa_germinacao      Decimal?  @db.Decimal(5, 2)
   realizado_por        String?   @db.Uuid
+  // D42 (2026-10-14): de quem é a produção (pessoa do grupo); NULL = do
+  // grupo. Nasce herdando a dona da planta / do produto; trocável depois.
+  responsavel_pessoa_id String?  @db.Uuid
   descricao            String?   @db.Text
   visibility           String    @default("private") @db.VarChar(20)
   deleted              Boolean   @default(false)
@@ -2683,14 +2773,13 @@ model Atividade {
   created_by           String    @db.Uuid
   created_at           DateTime  @default(now()) @db.Timestamp(3)
 
+  responsavel            GrupoPessoa?            @relation("AtividadeResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
   especie                Especie?                @relation(fields: [especie_id], references: [id], onDelete: SetNull)
   variedade              Variedade?              @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   grupo                  Grupo?                  @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   planta_ou_semente      PlantaOuSemente?        @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
   produto_artesanal      ProdutoArtesanal?       @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
   localizacao            ObservacaoLocalizacao?  @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
-  origem                 Atividade?              @relation("AtividadeOrigem", fields: [origem_id], references: [id], onDelete: SetNull)
-  derivadas              Atividade[]             @relation("AtividadeOrigem")
   unidade                PostUnidade?            @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
   creator                Usuario                 @relation("AtividadeCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter                Usuario?                @relation("AtividadeDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
@@ -2710,7 +2799,7 @@ model Atividade {
   @@index([planta_ou_semente_id])
   @@index([produto_artesanal_id])
   @@index([localizacao_id])
-  @@index([origem_id])
+  @@index([responsavel_pessoa_id])
   @@map("atividade")
 }
 
@@ -2930,6 +3019,10 @@ model AtividadeAvulsa {
   nome       String    @db.VarChar(255)
   grupo_id   String?   @db.Uuid
   created_by String    @db.Uuid
+  // D42 (2026-10-14): de quem é a atividade (pessoa do grupo); NULL = do
+  // grupo. Só existe com grupo_id. Os lançamentos sem responsável próprio
+  // herdam este no filtro "de quem é" das finanças.
+  responsavel_pessoa_id String? @db.Uuid
   created_at DateTime  @default(now()) @db.Timestamp(3)
   deleted    Boolean   @default(false)
   deleted_by String?   @db.Uuid
@@ -2938,6 +3031,7 @@ model AtividadeAvulsa {
   grupo       Grupo?                  @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   creator     Usuario                 @relation("AtividadeAvulsaCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter     Usuario?                @relation("AtividadeAvulsaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
+  responsavel GrupoPessoa?            @relation("AtividadeAvulsaResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
   lancamentos AtividadeFinanceira[]
   imagens     AtividadeAvulsaImagem[]
 
@@ -2945,6 +3039,7 @@ model AtividadeAvulsa {
   // expression indexes uq_atividade_avulsa_nome_* — Prisma can't express them).
   @@index([created_by])
   @@index([grupo_id])
+  @@index([responsavel_pessoa_id])
   @@map("atividade_avulsa")
 }
 
@@ -3008,6 +3103,9 @@ model AtividadeFinanceira {
   atividade_id          String?   @db.Uuid
   // Production rows only: the planta the expense hangs on.
   planta_ou_semente_id  String?   @db.Uuid
+  // D67 (2026-10-16): lançamento manual feito no card do ANÚNCIO (o card
+  // padrão de Finanças). Exclusivo com especie_id / produto_artesanal_id.
+  produto_venda_id      String?   @db.Uuid
   // Lens: set when the lançamento was written while acting as a grupo — it
   // belongs to the grupo's shared ledger, not the member's personal one.
   // created_by still names the human (audit trail).
@@ -3025,6 +3123,7 @@ model AtividadeFinanceira {
   atividade_avulsa  AtividadeAvulsa?            @relation(fields: [atividade_avulsa_id], references: [id], onDelete: SetNull)
   atividade         Atividade?                  @relation(fields: [atividade_id], references: [id], onDelete: SetNull)
   planta_ou_semente PlantaOuSemente?            @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
+  produto_venda     ProdutoVenda?               @relation("AtividadeFinanceiraProdutoVenda", fields: [produto_venda_id], references: [id], onDelete: SetNull)
   grupo             Grupo?                      @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   creator           Usuario                     @relation("AtividadeFinanceiraCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter           Usuario?                    @relation("AtividadeFinanceiraDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
@@ -3038,6 +3137,7 @@ model AtividadeFinanceira {
   @@index([atividade_avulsa_id])
   @@index([atividade_id])
   @@index([planta_ou_semente_id])
+  @@index([produto_venda_id])
   @@index([grupo_id])
   @@map("atividade_financeira")
 }

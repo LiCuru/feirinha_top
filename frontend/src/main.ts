@@ -6,6 +6,7 @@ import { createPinia } from 'pinia'
 import { router } from './router'
 import { initPostHog, capturePageview } from './posthog'
 import { setupDevConsole } from './utils/devConsole'
+import { installDropdownBackClose } from './utils/dropdownBackClose'
 const pinia = createPinia()
 const app = createApp(App);
 
@@ -39,6 +40,11 @@ window.addEventListener('app:exclusao-pendente', () => {
     router.push({ name: 'conta-em-exclusao' });
   }
 });
+
+// Botão Voltar do celular fecha o dropdown aberto (select, date picker,
+// menu) em vez de sair da tela ou fechar o modal de baixo. Antes do mount,
+// para que este tratador de popstate rode antes dos dos modais.
+installDropdownBackClose()
 
 app.mount("#app");
 

@@ -10,7 +10,10 @@
             :nivel="acessoDe('financeiro')"
             :sem-acesso="!!grupoContexto && permissoesProntas && !podeVer('financeiro')"
         />
-        <TituloSticky :texto="grupoContexto ? (modo === 'minhas' ? 'Minhas finanças' : 'Finanças do grupo') : 'Minhas finanças'" icone="financas" />
+        <TituloSticky
+            :texto="grupoContexto && modo === 'grupo' ? 'Finanças do grupo' : 'Minhas finanças'"
+            :icone="grupoContexto && modo === 'grupo' ? 'financas-grupo' : 'financas-minhas'"
+        />
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.
              Fica SEMPRE montado (fora do v-if de loading) — senão o date-picker
@@ -46,6 +49,33 @@
                     @update:value="onDateChange"
                 />
             </div>
+            <!-- "De quem é" (2026-10-14): filtra o ledger do grupo pelo dono da
+                 plantação / produto / atividade — ou "do grupo" (sem dono). O
+                 servidor recorta por item e recalcula os totais. Só na face
+                 do grupo: a face "Minhas finanças" já é o filtro "eu". -->
+            <n-select
+                v-if="grupoContexto && modo === 'grupo'"
+                v-model:value="donoFiltro"
+                :options="donoOptions"
+                :loading="pessoasLoading"
+                clearable
+                filterable
+                size="small"
+                placeholder="De quem é"
+                class="filtro-dono"
+                data-test="filtro-dono"
+                @update:value="onDonoChange"
+            />
+        </div>
+
+        <!-- Visões de Finanças do grupo (2026-10-13), no desenho dos presets:
+             Produção (gastos e ganhos do ledger, sem comissão), Comissão (a
+             parte do grupo nas vendas dos membros) e Frete (o card de frete).
+             Só sob a lente, na face do grupo, com acesso ao financeiro. -->
+        <div v-if="mostrarVisoes" class="visao-linha">
+            <n-button size="small" :type="visao === 'producao' ? 'primary' : 'default'" @click="setVisao('producao')">Produção</n-button>
+            <n-button size="small" :type="visao === 'comissao' ? 'primary' : 'default'" @click="setVisao('comissao')">Comissão</n-button>
+            <n-button size="small" :type="visao === 'frete' ? 'primary' : 'default'" @click="setVisao('frete')">Frete</n-button>
         </div>
 
         <!-- ═════ MINHA PARTE (lente de grupo, face "Minhas finanças") ═════
@@ -97,12 +127,13 @@
                         cada gasto uma vez.
                     </div>
 
-                    <!-- Uma linha por PRODUTO, no idioma das linhas de espécie
-                         da lente pessoal: título, barras (grupo × quinhão),
-                         totais com rótulo e as compras discriminadas num
-                         "Detalhes" colapsável. -->
-                    <div v-if="minhaParte.produtos.length" class="especie-list">
-                        <div v-for="p in minhaParte.produtos" :key="p.post_id" class="especie-row">
+                    <!-- 2026-10-17: a venda de cada produto vive no CARD DO PRODUTO
+                         do ledger próprio (abaixo) — um card por produto, com as
+                         vendas e o "+ gasto / + ganho" juntos. Aqui ficam só os
+                         produtos vendidos que não têm linha no ledger (anúncio
+                         sem produção nem lançamento meu), para nada sumir. -->
+                    <div v-if="minhaParteSemLinha.length" class="especie-list">
+                        <div v-for="p in minhaParteSemLinha" :key="p.post_id" class="especie-row" data-test="card-produto">
                             <div class="especie-nome">
                                 <div class="especie-titulo">{{ p.titulo }}</div>
                                 <div class="especie-sci">{{ p.unidades }} {{ p.unidades === 1 ? 'unidade vendida' : 'unidades vendidas' }}</div>
@@ -184,8 +215,8 @@
                                             Detalhes ({{ p.compras.length }} {{ p.compras.length === 1 ? 'compra' : 'compras' }})
                                         </span>
                                     </template>
-                                    <div v-for="l in p.compras" :key="l.compra_id" class="minha-parte-pedido">
-                                        <span class="frete-extrato-info">{{ fmtDate(l.data) }} — Pedido #{{ l.compra_id.slice(0, 8) }} — {{ l.quantidade }}×</span>
+                                    <div v-for="l in p.compras" :key="l.compra_id" class="minha-parte-pedido minha-parte-pedido--link" role="button" tabindex="0" data-test="minha-venda-link" @click="abrirVendaNoMercado(l.compra_id)" @keyup.enter="abrirVendaNoMercado(l.compra_id)">
+                                        <span class="frete-extrato-info"><span class="venda-link-texto">{{ fmtDate(l.data) }} — Pedido #{{ l.compra_id.slice(0, 8) }}</span> — {{ l.quantidade }}×<em v-if="etapaPendente(l.status)" class="venda-etapa" data-test="venda-etapa">{{ etapaPendente(l.status) }}</em></span>
                                         <span class="frete-extrato-mov">
                                             <span>vendido</span>
                                             <strong>{{ brl(l.vendido) }}</strong>
@@ -231,17 +262,86 @@
         </template>
 
         <!-- ═════ Ledger (pessoal, ou a face "Nossas Finanças" do grupo) ═════ -->
-        <template v-else>
+        <!-- Desde 2026-10-14 também na face "Minhas finanças" da lente, abaixo
+             da minha parte das vendas: o MESMO ledger do grupo recortado ao
+             que é meu (dono = eu), com "+ gasto" / "+ ganho" em cada card —
+             o membro registra o que gastou e ganhou na própria produção e
+             nas próprias atividades, em nome próprio, sem precisar do
+             acesso ao financeiro do grupo. -->
+        <div v-if="grupoContexto && modo === 'minhas'" class="secao-titulo minhas-ledger-titulo" data-test="minhas-ledger-titulo">
+            Minha produção e atividades no grupo
+        </div>
+        <template v-if="modo === 'grupo' || grupoContexto">
         <!-- Locked door, explained in place (no financeiro grant under the lens). -->
-        <GrupoAcessoPainel v-if="semAcessoFinanceiro" funcionalidade="financeiro" titulo="Finanças do grupo" />
+        <GrupoAcessoPainel v-if="modo === 'grupo' && semAcessoFinanceiro" funcionalidade="financeiro" titulo="Finanças do grupo" />
         <n-spin v-else-if="loading" style="display: block; margin: 40px auto;" />
 
         <template v-else>
+            <!-- ═════ Visão Comissão: a parte do grupo nas vendas dos membros ═════ -->
+            <template v-if="mostrarVisoes && visao === 'comissao'">
+                <n-spin v-if="loadingComissao" style="display: block; margin: 40px auto;" />
+                <template v-else-if="comissao">
+                    <n-empty
+                        v-if="comissao.totais.compras === 0"
+                        :description="preset === 'all'
+                            ? 'O grupo ainda não tem vendas pagas. A comissão nasce das vendas dos membros no Mercado.'
+                            : 'Nenhuma venda do grupo neste período.'"
+                        style="margin-top: 30px;"
+                    />
+                    <template v-else>
+                        <div class="resumo-total">
+                            <span v-if="preset !== 'all'" class="resumo-periodo">no período selecionado</span>
+                            <span class="resumo-col">
+                                <span class="resumo-cap">Vendido</span>
+                                <strong>{{ brl(comissao.totais.vendido) }}</strong>
+                            </span>
+                            <span class="resumo-col resumo-col-center">
+                                <span class="resumo-cap">Para o grupo</span>
+                                <strong class="val-earn">{{ brl(comissao.totais.grupo) }}</strong>
+                            </span>
+                            <span class="resumo-col resumo-col-right">
+                                <span class="resumo-cap">Quinhões</span>
+                                <strong>{{ brl(comissao.totais.quinhoes) }}</strong>
+                            </span>
+                        </div>
+                        <div class="minha-producao-sub minha-parte-aviso">
+                            {{ comissao.totais.compras }} {{ comissao.totais.compras === 1 ? 'venda paga' : 'vendas pagas' }}<template v-if="comissao.totais.plataforma > 0"> · comissão da plataforma {{ brl(comissao.totais.plataforma) }}</template><template v-if="comissao.totais.sem_divisao > 0"> · {{ comissao.totais.sem_divisao }} sem divisão registrada (só o bruto conta)</template>
+                        </div>
+
+                        <div v-if="comissao.pessoas.length" class="frete-card">
+                            <div class="frete-titulo">👥 Por pessoa</div>
+                            <div v-for="p in comissao.pessoas" :key="p.chave" class="frete-linha comissao-linha">
+                                <span>{{ p.nome }} <em class="comissao-sub">vendeu {{ brl(p.vendido) }}</em></span>
+                                <strong class="val-earn">{{ brl(p.parte_grupo) }}</strong>
+                            </div>
+                        </div>
+
+                        <div v-if="comissao.produtos.length" class="frete-card">
+                            <div class="frete-titulo">🧺 Por produto</div>
+                            <div v-for="p in comissao.produtos" :key="p.post_id" class="frete-linha comissao-linha">
+                                <PessoaAvatar v-if="p.responsavel" :pessoa="p.responsavel" :size="24" class="comissao-dono" />
+                                <span>{{ p.titulo }} <em class="comissao-sub">{{ p.unidades }} un. · {{ brl(p.vendido) }}</em></span>
+                                <strong class="val-earn">{{ p.parte_grupo == null ? '—' : brl(p.parte_grupo) }}</strong>
+                            </div>
+                        </div>
+                        <div class="frete-nota">
+                            A comissão é a porcentagem do grupo em cada venda, congelada no momento do pagamento.
+                            O que fica para cada pessoa aparece em Repasses do grupo.
+                        </div>
+                    </template>
+                </template>
+            </template>
+
+            <template v-else>
             <n-empty
-                v-if="!data || (data.por_especie.length === 0 && atividadeCategorias.length === 0)"
-                :description="preset === 'all'
-                    ? 'Você ainda não registrou nenhum gasto. Abra uma atividade (plantio, colheita ou fabricação) e use o botão “+ gasto”, ou cadastre uma planta, um produto ou uma atividade avulsa com o botão “+ Atividade econômica” abaixo.'
-                    : 'Nenhum gasto neste período.'"
+                v-if="!(mostrarVisoes && visao === 'frete') && (!data || (data.por_especie.length === 0 && atividadeCategorias.length === 0))"
+                :description="modoProprio
+                    ? (minhaPessoaId
+                        ? 'Nada é seu ainda neste grupo. Peça a quem gerencia o grupo para marcar uma produção como sua (“de quem é”), ou cadastre uma produção sua no botão “+ produção” abaixo.'
+                        : 'Sua conta ainda não está no quadro de pessoas deste grupo — peça a quem gerencia o grupo para vincular.')
+                    : preset === 'all'
+                        ? 'Você ainda não registrou nenhum gasto. Cadastre uma produção com o botão “+ produção” abaixo e use o “+ gasto” no card dela.'
+                        : 'Nenhum gasto neste período.'"
                 style="margin-top: 30px;"
             />
 
@@ -253,6 +353,7 @@
                   takes its colour from its sign, red in the red and green in
                   the black, matching those rows too.
                 -->
+                <template v-if="!(mostrarVisoes && visao === 'frete')">
                 <div class="resumo-total">
                     <!--
                       The period qualifier used to be repeated inside each
@@ -264,7 +365,7 @@
                     <span v-if="preset !== 'all'" class="resumo-periodo">no período selecionado</span>
                     <span class="resumo-col">
                         <span class="resumo-cap">Gastos</span>
-                        <strong class="val-gasto">{{ brl(data.total_geral) }}</strong>
+                        <strong class="val-gasto">{{ brl(data?.total_geral ?? 0) }}</strong>
                     </span>
                     <span class="resumo-col resumo-col-center">
                         <span class="resumo-cap">Saldo</span>
@@ -272,10 +373,25 @@
                     </span>
                     <span class="resumo-col resumo-col-right">
                         <span class="resumo-cap">Ganhos</span>
-                        <strong class="val-earn">{{ brl(data.total_earned) }}</strong>
+                        <strong class="val-earn">{{ brl(data?.total_earned ?? 0) }}</strong>
                     </span>
                 </div>
+                <!-- Conferência simples (2026-10-13): quantos gastos do período
+                     estão sem foto, e um toque para ver só esses. -->
+                <div v-if="grupoContexto" class="sem-comprovante-resumo" :class="{ ok: !gastosSemComprovante.length }" data-test="sem-comprovante-resumo">
+                    <span v-if="gastosSemComprovante.length">
+                        ⚠ {{ gastosSemComprovante.length }} {{ gastosSemComprovante.length === 1 ? 'gasto sem comprovante' : 'gastos sem comprovante' }} · {{ brl(gastosSemComprovante.reduce((t, g) => t + g.valor, 0)) }}
+                    </span>
+                    <span v-else>✓ todos os gastos do período têm comprovante</span>
+                    <!-- O botão fica enquanto o recorte estiver ligado, mesmo quando a
+                         lista esvazia (outro período, outro dono): sem isto a saída
+                         sumia e os cards não voltavam (2026-10-16). -->
+                    <n-button v-if="gastosSemComprovante.length || soSemComprovante" text size="small" data-test="sem-comprovante-toggle" @click="soSemComprovante = !soSemComprovante">
+                        {{ soSemComprovante ? 'ver tudo' : 'ver só esses' }}
+                    </n-button>
+                </div>
 
+                </template>
 
                 <!--
                   Frete — card PRÓPRIO, fora dos totais acima: os totais são
@@ -284,7 +400,12 @@
                   frete cobrado nas vendas (Correios ou entrega na cidade);
                   pago = o que o vendedor informou na baixa da postagem.
                 -->
-                <div v-if="temFrete && freteResumo" class="frete-card">
+                <n-empty
+                    v-if="mostrarVisoes && visao === 'frete' && !(temFrete && freteResumo)"
+                    :description="preset === 'all' ? 'Nenhum frete recebido ou pago nas vendas do grupo.' : 'Nenhum frete neste período.'"
+                    style="margin-top: 30px;"
+                />
+                <div v-if="temFrete && freteResumo && (!mostrarVisoes || visao === 'frete')" class="frete-card">
                     <div class="frete-titulo">📦 Frete</div>
                     <div v-if="freteResumo.recebido_correios > 0" class="frete-linha">
                         <span>Recebido — Correios</span>
@@ -341,6 +462,23 @@
                     </div>
                 </div>
 
+                <!-- Só os gastos sem comprovante, em lista chapada: card de
+                     origem, atividade, nome, valor e data. Para anexar, "ver
+                     tudo" e o lápis do item. -->
+                <template v-if="grupoContexto && soSemComprovante && !(mostrarVisoes && visao === 'frete')">
+                    <div class="frete-card sem-comprovante-lista" data-test="sem-comprovante-lista">
+                        <div class="frete-titulo">⚠ Gastos sem comprovante</div>
+                        <div v-for="g in gastosSemComprovante" :key="g.chave" class="frete-linha comissao-linha">
+                            <span>{{ g.nome }} <em class="comissao-sub">{{ g.card }}{{ g.origem ? ' · ' + g.origem : '' }}{{ g.data ? ' · ' + fmtDate(g.data) : '' }}</em></span>
+                            <strong class="val-gasto">{{ brl(g.valor) }}</strong>
+                        </div>
+                        <div v-if="!gastosSemComprovante.length" class="frete-nota">
+                            Nenhum gasto sem comprovante neste período.
+                            <n-button text size="small" data-test="sem-comprovante-ver-tudo" @click="soSemComprovante = false">ver tudo</n-button>
+                        </div>
+                    </div>
+                </template>
+                <template v-else-if="!(mostrarVisoes && visao === 'frete')">
                 <!-- Ordenação: campo (saldo/gastos/ganhos) + direção — same
                      row shape as the 7 dias / 30 dias / Tudo presets above. -->
                 <div class="ordenar-linha">
@@ -375,11 +513,41 @@
                      interno intacto. -->
                 <div class="especie-list">
                     <template v-for="linha in linhasOrdenadas" :key="linha.chave">
-                    <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'" class="especie-row">
+                    <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'" class="especie-row" data-test="card-produto">
                         <!-- Nome popular como título, científico como subtítulo abaixo.
                              Produto-artesanal rows carry the product name as título
                              and identify themselves in the subtitle slot. -->
                         <div class="especie-nome">
+                            <!-- Dono(s) no topo do card, SEMPRE, como o cabeçalho de
+                                 vendedor do card de produto do Mercado: foto + nome,
+                                 clicável quando tem conta; iniciais para quem não tem
+                                 conta ou foto. Lente: todos os donos, ou o grupo quando a
+                                 linha não tem dono definido; fora da lente, você. -->
+                            <div class="card-donos" data-test="donos-linha">
+                                <PessoaAvatar v-for="r in donosDoCard(e.responsaveis)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
+                            </div>
+                            <!-- Canto superior direito do card: trocar dono (2026-10-14 —
+                                 plantação = todas as plantas da espécie nesta lente, produto
+                                 = a entidade; producao/gerenciar) e, no produto, a lixeira. -->
+                            <div class="card-topo-acoes">
+                                <n-button v-if="podeTrocarDonoLinha(e)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDono(e)">
+                                    <template #icon>
+                                        <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
+                                    </template>
+                                </n-button>
+                                <n-button
+                                    v-if="e.produto_artesanal_id && podeGerenciar('financeiro')"
+                                    text size="small" type="error"
+                                    class="pa-excluir-topo"
+                                    title="Excluir produto"
+                                    data-test="pa-excluir"
+                                    @click="abrirConfirmRemoverProduto(e)"
+                                >
+                                    <template #icon>
+                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                    </template>
+                                </n-button>
+                            </div>
                             <!-- Produto artesanal: o nome edita NO LUGAR — o
                                  lápis troca o título por um input; Enter/Salvar
                                  grava em PUT /produtos-artesanais/:id/nome. -->
@@ -405,20 +573,6 @@
                                         </template>
                                     </n-button>
                                 </span>
-                                <!-- Lixeira no canto superior direito do card
-                                     (posição absoluta em .especie-row). -->
-                                <n-button
-                                    v-if="e.produto_artesanal_id && podeGerenciar('financeiro')"
-                                    text size="small" type="error"
-                                    class="pa-excluir-topo"
-                                    title="Excluir produto"
-                                    data-test="pa-excluir"
-                                    @click="abrirConfirmRemoverProduto(e)"
-                                >
-                                    <template #icon>
-                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
-                                    </template>
-                                </n-button>
                             </div>
                             <div v-if="e.produto_artesanal_id" class="especie-sci">produto</div>
                             <div v-else-if="e.produto_row_id" class="especie-sci">produto do mercado</div>
@@ -439,6 +593,71 @@
                                 <img :src="url" :alt="e.especie_nome_popular ?? e.especie_nome ?? ''" />
                             </div>
                         </n-carousel>
+
+                        <!-- Face "Minhas finanças" da lente (2026-10-17): as MINHAS
+                             vendas deste produto no grupo, no próprio card — antes
+                             era um segundo card, quase igual, acima do ledger. Sem
+                             venda no período o card continua e diz isso. Cada
+                             venda abre o pedido em Nossas vendas (Mercado). -->
+                        <div v-if="modoProprio" class="minhas-vendas-bloco" data-test="minhas-vendas-bloco">
+                            <template v-if="minhasVendasDaLinha(e).length">
+                                <div v-for="p in minhasVendasDaLinha(e)" :key="p.post_id" class="minhas-vendas-produto">
+                                    <div class="minhas-vendas-cab">
+                                        <span class="minhas-vendas-titulo">Minhas vendas no grupo<template v-if="minhasVendasDaLinha(e).length > 1"> · {{ p.titulo }}</template></span>
+                                        <span class="minhas-vendas-unidades">{{ p.unidades }} {{ p.unidades === 1 ? 'unidade vendida' : 'unidades vendidas' }}</span>
+                                    </div>
+                                    <div class="especie-totais minhas-vendas-totais">
+                                        <span class="totais-col">
+                                            <span class="totais-cap">Vendido</span>
+                                            <span>{{ brl(p.vendido) }}</span>
+                                        </span>
+                                        <span class="totais-col totais-col-center">
+                                            <span class="totais-cap">Grupo</span>
+                                            <span v-if="p.parte_grupo != null" class="val-gasto">{{ brl(p.parte_grupo) }}</span>
+                                            <span v-else>—</span>
+                                        </span>
+                                        <span class="totais-col totais-col-right">
+                                            <span class="totais-cap">Quinhão</span>
+                                            <strong v-if="p.quinhao != null" class="val-earn">{{ brl(p.quinhao) }}</strong>
+                                            <span v-else>—</span>
+                                        </span>
+                                    </div>
+                                    <div
+                                        v-for="l in p.compras"
+                                        :key="l.compra_id"
+                                        class="minha-parte-pedido minha-parte-pedido--link"
+                                        role="button"
+                                        tabindex="0"
+                                        data-test="minha-venda-link"
+                                        title="Abrir este pedido em Nossas Vendas"
+                                        @click="abrirVendaNoMercado(l.compra_id)"
+                                        @keyup.enter="abrirVendaNoMercado(l.compra_id)"
+                                    >
+                                        <span class="frete-extrato-info"><span class="venda-link-texto">{{ fmtDate(l.data) }} — Pedido #{{ l.compra_id.slice(0, 8) }}</span> — {{ l.quantidade }}×<em v-if="etapaPendente(l.status)" class="venda-etapa" data-test="venda-etapa">{{ etapaPendente(l.status) }}</em></span>
+                                        <span class="frete-extrato-mov">
+                                            <span>vendido</span>
+                                            <strong>{{ brl(l.vendido) }}</strong>
+                                        </span>
+                                        <span v-if="l.parte_grupo != null" class="frete-extrato-mov">
+                                            <span>separado para o grupo</span>
+                                            <strong class="val-gasto">−{{ brl(l.parte_grupo) }}</strong>
+                                        </span>
+                                        <span v-if="l.parte_plataforma" class="frete-extrato-mov">
+                                            <span>comissão da plataforma</span>
+                                            <strong class="val-gasto">−{{ brl(l.parte_plataforma) }}</strong>
+                                        </span>
+                                        <span v-if="l.quinhao != null" class="frete-extrato-mov">
+                                            <span>meu quinhão</span>
+                                            <strong class="val-earn">+{{ brl(l.quinhao) }}</strong>
+                                        </span>
+                                        <span class="minha-venda-abrir">ver em Nossas Vendas ›</span>
+                                    </div>
+                                </div>
+                            </template>
+                            <div v-else class="minhas-vendas-vazio" data-test="minhas-vendas-vazio">
+                                {{ preset === 'all' ? 'Nenhuma venda sua deste produto no grupo ainda.' : 'Nenhuma venda sua deste produto no período.' }}
+                            </div>
+                        </div>
 
                         <!-- Barras: gasto (vermelho), ganho (verde) e saldo (cor pelo sinal).
                              Each is labelled on the left, in a fixed-width column so all
@@ -501,96 +720,129 @@
                                     </span>
                                 </template>
                                 <n-collapse v-if="e.processos.length || e.vendas.length || e.atividades?.length || e.registros_horas?.length" class="especie-processos">
-                                    <!-- Drawers de gastos -->
-                                    <n-collapse-item
-                                        v-for="p in e.processos"
-                                        :key="p.tipo + ':' + p.alvo_id"
-                                        :name="p.tipo + ':' + p.alvo_id"
-                                    >
-                                        <template #header>
-                                            <div class="proc-header">
-                                                <span class="proc-badge" :class="'proc-' + (p.atividade_tipo ?? p.tipo)">{{ rotuloTipo(p.atividade_tipo ?? p.tipo) }}</span>
-                                                <span class="proc-rotulo">{{ p.rotulo }}</span>
-                                                <span v-if="p.data" class="proc-data">{{ fmtDate(p.data) }}</span>
-                                                <!-- Atividade real (produção): abre o detalhe. -->
-                                                <router-link
-                                                    v-if="p.tipo === 'atividade'"
-                                                    :to="`/atividades/${p.alvo_id}`"
-                                                    class="proc-link"
-                                                    data-test="proc-link"
-                                                    @click.stop
-                                                >ver</router-link>
-                                            </div>
-                                        </template>
-                                        <template #header-extra>
-                                            <strong class="proc-total val-gasto">{{ brl(p.total) }}</strong>
-                                        </template>
-                                        <div class="proc-itens">
-                                            <div v-for="it in p.itens" :key="it.id" class="proc-item">
-                                                <div class="proc-item-main">
-                                                    <span class="proc-item-nome">{{ it.nome }}</span>
-                                                    <div class="proc-item-line">
-                                                        <span v-if="it.data_gasto" class="proc-item-data">{{ fmtDate(it.data_gasto) }}</span>
-                                                        <span class="proc-item-valor val-gasto">{{ brl(it.valor) }}</span>
+                                    <!-- Drawers de gastos — UM POR GASTO (2026-10-19). Antes era um
+                                         drawer por processo (planta / atividade), cujo cabeçalho repetia
+                                         o nome do produto ou "Produção" e só dentro apareciam os gastos.
+                                         Agora o cabeçalho é o próprio gasto (nome · data · valor) e o
+                                         corpo traz os dados dele — inclusive a atividade a que pertence,
+                                         com o link "ver". -->
+                                    <template v-for="p in e.processos" :key="p.tipo + ':' + p.alvo_id">
+                                        <n-collapse-item
+                                            v-for="it in p.itens"
+                                            :key="p.tipo + ':' + p.alvo_id + ':' + it.id"
+                                            :name="p.tipo + ':' + p.alvo_id + ':' + it.id"
+                                            data-test="gasto-drawer"
+                                        >
+                                            <template #header>
+                                                <div class="proc-header">
+                                                    <span class="proc-badge atv-gasto">gasto</span>
+                                                    <span class="proc-rotulo">{{ it.nome }}</span>
+                                                    <span v-if="it.data_gasto" class="proc-data">{{ fmtDate(it.data_gasto) }}</span>
+                                                </div>
+                                            </template>
+                                            <template #header-extra>
+                                                <strong class="proc-total val-gasto">{{ brl(it.valor) }}</strong>
+                                            </template>
+                                            <div class="proc-itens">
+                                                <div class="proc-item">
+                                                    <!-- A que processo o gasto pertence: atividade real (produção)
+                                                         abre o detalhe; planta só nomeia. -->
+                                                    <div class="proc-item-main gasto-vinculo" data-test="gasto-vinculo">
+                                                        <span class="proc-badge" :class="'proc-' + (p.atividade_tipo ?? p.tipo)">{{ rotuloTipo(p.atividade_tipo ?? p.tipo) }}</span>
+                                                        <span class="proc-item-nome">{{ p.rotulo }}{{ p.data ? ' · ' + fmtDate(p.data) : '' }}</span>
+                                                        <router-link
+                                                            v-if="p.tipo === 'atividade'"
+                                                            :to="`/atividades/${p.alvo_id}`"
+                                                            class="proc-link"
+                                                            data-test="proc-link"
+                                                        >ver</router-link>
+                                                    </div>
+                                                    <div v-if="it.descricao" class="proc-item-descricao">{{ it.descricao }}</div>
+                                                    <!-- Comprovante (2026-10-13): sob a lente, todo gasto diz se tem foto.
+                                                         Sem bloquear nada: a marca é o que torna a falta visível. -->
+                                                    <div v-if="grupoContexto" class="comprovante-linha" :class="{ 'sem-comprovante': !it.imagens?.length }" data-test="comprovante">
+                                                        <template v-if="it.imagens?.length">
+                                                            <n-image v-for="f in it.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="comprovante-thumb" />
+                                                            <span>comprovante</span>
+                                                        </template>
+                                                        <span v-else>⚠ sem comprovante</span>
+                                                    </div>
+                                                    <div v-if="grupoContexto && it.creator" class="cadastrado-por" data-test="cadastrado-por">
+                                                        <span>Cadastrado por</span>
+                                                        <UserChip :user="it.creator" />
+                                                        <span v-if="it.created_at">· {{ fmtDateTime(it.created_at) }}</span>
+                                                    </div>
+                                                    <div v-if="grupoContexto && it.responsavel" class="cadastrado-por" data-test="responsavel-tag">
+                                                        <span>De</span><PessoaAvatar :pessoa="it.responsavel" :size="20" com-nome />
+                                                    </div>
+                                                    <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
+                                                        <n-button text size="tiny" class="inline-edit-pencil" title="Editar este gasto" @click="abrirEditarGasto(p, it)">
+                                                            <template #icon>
+                                                                <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                                            </template>
+                                                        </n-button>
+                                                        <n-button text size="small" type="error" title="Remover este gasto" @click="abrirConfirmRemoverGasto(p, it)">
+                                                            <template #icon>
+                                                                <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
+                                                            </template>
+                                                        </n-button>
                                                     </div>
                                                 </div>
-                                                <div v-if="it.descricao" class="proc-item-descricao">{{ it.descricao }}</div>
-                                                <div v-if="grupoContexto && it.creator" class="cadastrado-por" data-test="cadastrado-por">
-                                                    <span>Cadastrado por</span>
-                                                    <UserChip :user="it.creator" />
-                                                    <span v-if="it.created_at">· {{ fmtDateTime(it.created_at) }}</span>
-                                                </div>
-                                                <div v-if="grupoContexto && it.responsavel" class="cadastrado-por" data-test="responsavel-tag">
-                                                    <span>De</span><strong>{{ it.responsavel.nome }}</strong>
-                                                </div>
-                                                <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
-                                                    <n-button text size="tiny" class="inline-edit-pencil" title="Editar este gasto" @click="abrirEditarGasto(p, it)">
-                                                        <template #icon>
-                                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                                        </template>
-                                                    </n-button>
-                                                    <n-button text size="small" type="error" title="Remover este gasto" @click="abrirConfirmRemoverGasto(p, it)">
-                                                        <template #icon>
-                                                            <n-icon :size="16"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
-                                                        </template>
-                                                    </n-button>
-                                                </div>
                                             </div>
-                                        </div>
-                                    </n-collapse-item>
+                                        </n-collapse-item>
+                                    </template>
 
-                                    <!-- Drawer de vendas (um por produto vendido) -->
-                                    <n-collapse-item
-                                        v-for="v in e.vendas"
-                                        :key="'venda:' + v.produto_id"
-                                        :name="'venda:' + v.produto_id"
-                                    >
-                                        <template #header>
-                                            <div class="proc-header">
-                                                <span class="proc-badge proc-venda">vendas</span>
-                                                <span class="proc-rotulo">{{ v.titulo }}</span>
-                                            </div>
-                                        </template>
-                                        <template #header-extra>
-                                            <strong class="proc-total val-earn">{{ brl(v.receita) }}</strong>
-                                        </template>
-                                        <div class="proc-itens">
-                                            <div class="proc-item">
-                                                <div class="venda-line"><span>Unidades vendidas</span><span class="val-earn">{{ v.unidades }}</span></div>
-                                                <div class="venda-line"><span>Preço médio</span><span class="val-earn">{{ brl(v.receita / v.unidades) }}</span></div>
-                                                <div class="venda-line"><span>Total recebido</span><span class="val-earn">{{ brl(v.receita) }}</span></div>
-                                                <!-- As vendas discriminadas, uma linha por
-                                                     compra — mesmo idioma da face "minhas"
-                                                     da lente de grupo. -->
-                                                <div v-if="v.compras?.length" class="venda-compras">
-                                                    <div v-for="l in v.compras" :key="l.compra_id" class="venda-line venda-compra-linha">
-                                                        <span>{{ fmtDate(l.data) }} — Pedido #{{ l.compra_id.slice(0, 8) }} — {{ l.quantidade }}×</span>
-                                                        <span class="val-earn">{{ brl(l.receita) }}</span>
+                                    <!-- Drawers de vendas — UMA POR VENDA (2026-10-19). O drawer por
+                                         produto repetia o título do anúncio logo abaixo do nome do card;
+                                         agora cada compra é um drawer: "venda · Pedido #… · data · valor"
+                                         no cabeçalho, e dentro os dados daquela venda (unidades, preço,
+                                         etapa, dona do anúncio) com o link para abrir o pedido. -->
+                                    <template v-for="v in e.vendas" :key="'venda:' + v.produto_id">
+                                        <n-collapse-item
+                                            v-for="l in vendasDoProduto(v)"
+                                            :key="'venda:' + v.produto_id + ':' + l.compra_id"
+                                            :name="'venda:' + v.produto_id + ':' + l.compra_id"
+                                            data-test="venda-drawer"
+                                        >
+                                            <template #header>
+                                                <div class="proc-header">
+                                                    <span class="proc-badge proc-venda">venda</span>
+                                                    <!-- Título = data da venda; linha de baixo = o cliente (pedido da
+                                                         operadora, 2026-10-19). O nº do pedido fica no corpo, no link. -->
+                                                    <span class="proc-rotulo">{{ l.data ? fmtDate(l.data) : v.titulo }}</span>
+                                                    <!-- Cliente numa linha só; unidades e etapa na seguinte. -->
+                                                    <span v-if="l.cliente" class="proc-data" data-test="venda-cliente">Cliente {{ l.cliente }}</span>
+                                                    <span class="proc-data">
+                                                        {{ l.quantidade }} {{ l.quantidade === 1 ? 'unidade' : 'unidades' }}<em v-if="etapaPendente(l.status)" class="venda-etapa" data-test="venda-etapa">{{ etapaPendente(l.status) }}</em>
+                                                    </span>
+                                                </div>
+                                            </template>
+                                            <template #header-extra>
+                                                <strong class="proc-total val-earn">{{ brl(l.receita) }}</strong>
+                                            </template>
+                                            <div class="proc-itens">
+                                                <div class="proc-item">
+                                                    <div v-if="l.cliente" class="venda-line"><span>Cliente</span><span>{{ l.cliente }}</span></div>
+                                                    <div class="venda-line"><span>Unidades vendidas</span><span class="val-earn">{{ l.quantidade }}</span></div>
+                                                    <div class="venda-line"><span>Preço por unidade</span><span class="val-earn">{{ brl(l.quantidade ? l.receita / l.quantidade : l.receita) }}</span></div>
+                                                    <div class="venda-line"><span>Total recebido</span><span class="val-earn">{{ brl(l.receita) }}</span></div>
+                                                    <div v-if="etapaPendente(l.status)" class="venda-line"><span>Etapa do pedido</span><em class="venda-etapa">{{ etapaPendente(l.status) }}</em></div>
+                                                    <!-- Dona do anúncio (2026-10-14): foto + nome com link ao perfil. -->
+                                                    <div v-if="grupoContexto && v.responsavel" class="cadastrado-por" data-test="venda-responsavel">
+                                                        <span>De</span><PessoaAvatar :pessoa="v.responsavel" :size="20" com-nome />
+                                                    </div>
+                                                    <!-- Abre o pedido em Vendas (Nossas vendas sob a lente, Minhas
+                                                         vendas fora dela) — mesmo deep link do push. -->
+                                                    <div v-if="l.compra_id" class="venda-compras">
+                                                        <div class="venda-line venda-compra-linha venda-compra-linha--link" role="button" tabindex="0" :title="grupoContexto ? 'Abrir este pedido em Nossas Vendas' : 'Abrir este pedido em Minhas Vendas'" @click="abrirVendaNoMercado(l.compra_id)" @keyup.enter="abrirVendaNoMercado(l.compra_id)">
+                                                            <span><span class="venda-link-texto">{{ grupoContexto ? 'Abrir em Nossas Vendas' : 'Abrir em Minhas Vendas' }}</span> — Pedido #{{ l.compra_id.slice(0, 8) }}</span>
+                                                            <span class="val-earn">{{ brl(l.receita) }}</span>
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </div>
-                                        </div>
-                                    </n-collapse-item>
+                                        </n-collapse-item>
+                                    </template>
 
                                     <!-- Lançamentos manuais atribuídos a esta espécie —
                                          one drawer each, exactly like the processo/venda
@@ -628,15 +880,22 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
+                                                <div v-if="grupoContexto && a.tipo === 'gasto'" class="comprovante-linha" :class="{ 'sem-comprovante': !a.imagens?.length }" data-test="comprovante">
+                                                    <template v-if="a.imagens?.length">
+                                                        <n-image v-for="f in a.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="comprovante-thumb" />
+                                                        <span>comprovante</span>
+                                                    </template>
+                                                    <span v-else>⚠ sem comprovante</span>
+                                                </div>
                                                 <div v-if="grupoContexto && a.creator" class="cadastrado-por" data-test="cadastrado-por">
                                                     <span>Cadastrado por</span>
                                                     <UserChip :user="a.creator" />
                                                     <span v-if="a.created_at">· {{ fmtDateTime(a.created_at) }}</span>
                                                 </div>
                                                 <div v-if="grupoContexto && a.responsavel" class="cadastrado-por" data-test="responsavel-tag">
-                                                    <span>De</span><strong>{{ a.responsavel.nome }}</strong>
+                                                    <span>De</span><PessoaAvatar :pessoa="a.responsavel" :size="20" com-nome />
                                                 </div>
-                                                <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
+                                                <div v-if="podeGerirLanc(a)" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar este lançamento" @click="abrirEditarAtividade(a)">
                                                         <template #icon>
                                                             <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
@@ -708,19 +967,20 @@
                                      lançado ainda — diz o que fazer em vez de
                                      abrir um drawer vazio. -->
                                 <div v-else class="especie-sem-lancamento">
-                                    Nada registrado ainda para {{ e.especie_nome_popular || e.especie_nome || 'este produto' }} — use “+ Gasto” ou “+ Ganho” abaixo.
+                                    Nada registrado ainda para {{ e.especie_nome_popular || e.especie_nome || 'este produto' }} — use “+ Gasto” ou “+ Venda” abaixo.
                                 </div>
 
                                 <!-- Add a manual gasto (red), ganho (green) or hours
                                      (neutral) to this species or produto artesanal -->
-                                <div v-if="e.especie_id || e.produto_artesanal_id" class="atv-add-row">
+                                <!-- D67: a linha do anúncio (produto_row_id) também recebe gasto/ganho. -->
+                <div v-if="e.especie_id || e.produto_artesanal_id || e.produto_row_id" class="atv-add-row">
                                     <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'gasto')">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
                                             <span>+ gasto</span>
                                         </span>
                                     </n-button>
-                                    <n-button v-if="!grupoContexto" size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
+                                    <n-button v-if="!grupoContexto && (e.especie_id || e.produto_artesanal_id)" size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
                                             <span>+ hr trabalhada</span>
@@ -729,7 +989,7 @@
                                     <n-button size="small" secondary color="#63e2b7" class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'ganho')">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z"/></svg></n-icon>
-                                            <span>+ ganho</span>
+                                            <span>+ venda</span>
                                         </span>
                                     </n-button>
                                 </div>
@@ -744,9 +1004,22 @@
                     -->
                     <div v-for="c in (linha.atividade ? [linha.atividade] : [])" :key="'atv-' + c.nome" class="especie-row">
                         <div class="especie-nome">
+                            <!-- Dono(s) no topo do card, como o cabeçalho de vendedor do
+                                 card de produto: foto + nome, clicável quando tem conta. -->
+                            <div class="card-donos" data-test="donos-linha">
+                                <PessoaAvatar v-for="r in donosDoCard(c.responsaveis)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
+                            </div>
+                            <!-- Canto superior direito: trocar dono da atividade (financeiro/gerenciar). -->
+                            <div v-if="podeTrocarDonoCategoria(c)" class="card-topo-acoes">
+                                <n-button text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDonoCategoria(c)">
+                                    <template #icon>
+                                        <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
+                                    </template>
+                                </n-button>
+                            </div>
                             <div class="categoria-titulo-row">
                                 <div class="especie-titulo">{{ c.nome }}</div>
-                                <span class="categoria-acoes">
+                                <span v-if="podeGerirCategoria(c)" class="categoria-acoes">
                                     <n-button text size="tiny" class="inline-edit-pencil" title="Renomear atividade" @click="abrirRenomearCategoria(c)">
                                         <template #icon>
                                             <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
@@ -847,15 +1120,22 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
+                                                <div v-if="grupoContexto && a.tipo === 'gasto'" class="comprovante-linha" :class="{ 'sem-comprovante': !a.imagens?.length }" data-test="comprovante">
+                                                    <template v-if="a.imagens?.length">
+                                                        <n-image v-for="f in a.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="comprovante-thumb" />
+                                                        <span>comprovante</span>
+                                                    </template>
+                                                    <span v-else>⚠ sem comprovante</span>
+                                                </div>
                                                 <div v-if="grupoContexto && a.creator" class="cadastrado-por" data-test="cadastrado-por">
                                                     <span>Cadastrado por</span>
                                                     <UserChip :user="a.creator" />
                                                     <span v-if="a.created_at">· {{ fmtDateTime(a.created_at) }}</span>
                                                 </div>
                                                 <div v-if="grupoContexto && a.responsavel" class="cadastrado-por" data-test="responsavel-tag">
-                                                    <span>De</span><strong>{{ a.responsavel.nome }}</strong>
+                                                    <span>De</span><PessoaAvatar :pessoa="a.responsavel" :size="20" com-nome />
                                                 </div>
-                                                <div v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
+                                                <div v-if="podeGerirLanc(a)" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar este lançamento" @click="abrirEditarAtividade(a)">
                                                         <template #icon>
                                                             <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
@@ -892,78 +1172,69 @@
                     </div>
                     </template>
                 </div>
+                </template>
             </template>
 
             <!-- Trash: recover soft-deleted gastos e lançamentos. -->
-            <div v-if="podeGerenciar('financeiro')" class="excluidos-link">
+            <div v-if="podeGerenciar('financeiro') && !(mostrarVisoes && visao !== 'producao')" class="excluidos-link">
                 <n-button text size="small" @click="abrirExcluidos">
                     <n-icon :size="14" style="margin-right: 4px;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z"/></svg></n-icon>
                     ver excluídos
                 </n-button>
             </div>
+            </template>
         </template>
         </template>
 
-        <!-- Menu inferior. Lente pessoal: os três cadastros do antigo botão
-             "+ Atividade econômica" — cada um abre o MESMO modal, já no tipo.
-             Lente de grupo: a alternância Nossas/Minhas (idioma do
-             RepassesGrupo) + os cadastros que a lente permite (produto e
-             espécie nascem do grupo e exigem producao/gerenciar; todos exigem
-             o financeiro/gerenciar que o botão antigo exigia). -->
-        <Teleport v-if="grupoContexto || podeGerenciar('financeiro')" to="#app-bottom-slot">
+        <!-- Menu inferior: UM botão de cadastro (2026-10-13; simplificado em
+             2026-10-14). "+ produção" abre direto o cadastro de uma produção —
+             nome, descrição e fotos; as atividades dela vivem na aba Produção.
+             Fora da lente: sempre; na lente, exige producao/gerenciar (a
+             produção nasce do grupo). A escolha entre plantação / produto /
+             atividade que existia aqui foi removida: produção é uma só. -->
+        <Teleport v-if="podeCadastrarProducao" to="#app-bottom-slot">
             <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
-                <template v-if="grupoContexto">
-                    <!-- Door visible for every member; without financeiro the group
-                         face shows the locked-door panel in place. -->
-                    <button class="bottom-action-btn" :class="{ active: modo === 'grupo' }" @click="setModo('grupo')">
-                        <n-icon :size="20">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3Zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
-                        </n-icon>
-                        <span>Finanças do grupo</span>
-                    </button>
-                    <button class="bottom-action-btn" :class="{ active: modo === 'minhas' }" @click="setModo('minhas')">
-                        <n-icon :size="20">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4Zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4Z"/></svg>
-                        </n-icon>
-                        <span>Minhas finanças</span>
-                    </button>
-                    <button v-if="modo === 'grupo' && podeGerenciar('financeiro') && podeGerenciar('producao')" class="bottom-action-btn" @click="abrirNovaAtividade('produto')">
-                        <n-icon :size="20"><span class="produto-artesanal-icon" /></n-icon>
-                        <span>+ produto</span>
-                    </button>
-                    <button v-if="modo === 'grupo' && podeGerenciar('financeiro')" class="bottom-action-btn" @click="abrirNovaAtividade('avulsa')">
-                        <n-icon :size="20">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
-                        </n-icon>
-                        <span>+ atividade</span>
-                    </button>
-                    <button v-if="modo === 'grupo' && podeGerenciar('financeiro') && podeGerenciar('producao')" class="bottom-action-btn" @click="abrirNovaAtividade('planta')">
-                        <n-icon :size="20"><span class="planta-solo-icon" /></n-icon>
-                        <span>+ espécie cultivada</span>
-                    </button>
-                </template>
-                <template v-else>
-                    <button class="bottom-action-btn" @click="abrirNovaAtividade('produto')">
-                        <n-icon :size="20"><span class="produto-artesanal-icon" /></n-icon>
-                        <span>+ produto</span>
-                    </button>
-                    <button class="bottom-action-btn" @click="abrirNovaAtividade('avulsa')">
-                        <n-icon :size="20">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
-                        </n-icon>
-                        <span>+ atividade</span>
-                    </button>
-                    <button class="bottom-action-btn" @click="abrirNovaAtividade('planta')">
-                        <n-icon :size="20"><span class="planta-solo-icon" /></n-icon>
-                        <span>+ espécie cultivada</span>
-                    </button>
-                </template>
+                <button class="bottom-action-btn" data-test="nova-producao" @click="abrirNovaAtividade">
+                    <n-icon :size="20"><span class="produto-artesanal-icon" /></n-icon>
+                    <span>+ produção</span>
+                </button>
             </div>
         </Teleport>
+
+        <!-- Modal: trocar "de quem é" num card (2026-10-14) — plantação (cada
+             planta da espécie nesta lente), produto artesanal ou atividade
+             avulsa. Mesmo gesto do "trocar" da aba Produção. -->
+        <n-modal v-model:show="showTrocarDono" preset="card" :title="trocarDono.titulo" style="width: 92vw; max-width: 420px;">
+            <p v-if="trocarDono.kind === 'anuncio'" class="trocar-dono-nota">
+                Esta linha só tem anúncio vendido no Mercado, sem produção por trás: aqui troca a dona do anúncio.
+            </p>
+            <!-- Um item só: um seletor. Vários (as produções da linha): "aplicar
+                 a todos" em cima e um seletor por produção embaixo — cada
+                 plantação e cada atividade pode ter o seu produtor. -->
+            <template v-if="trocarDono.itens.length === 1">
+                <ResponsavelSelect :model-value="trocarDono.itens[0]!.value" :label="null" :disabled="trocarDono.salvando" :grupo-opcao="trocarDono.itens[0]!.seg === 'produtos'" @update:model-value="(v) => { trocarDono.itens[0]!.value = v }" />
+            </template>
+            <template v-else>
+                <div class="trocar-dono-todos" data-test="trocar-dono-todos">
+                    <ResponsavelSelect :model-value="trocarDono.todos" label="Aplicar a todos" placeholder="Escolher um produtor para tudo" :disabled="trocarDono.salvando" :grupo-opcao="trocarDono.itens.every((i) => i.seg === 'produtos')" @update:model-value="aplicarDonoTodos" />
+                </div>
+                <div class="trocar-dono-lista">
+                    <div v-for="i in trocarDono.itens" :key="i.seg + ':' + i.id" class="trocar-dono-item" data-test="trocar-dono-item">
+                        <span class="trocar-dono-item-rotulo">{{ i.rotulo }}</span>
+                        <ResponsavelSelect :model-value="i.value" :label="null" size="small" :disabled="trocarDono.salvando" :grupo-opcao="i.seg === 'produtos'" @update:model-value="(v) => { i.value = v }" />
+                    </div>
+                </div>
+            </template>
+            <n-space justify="space-around" style="margin-top: 12px;">
+                <n-button :disabled="trocarDono.salvando" @click="showTrocarDono = false">Cancelar</n-button>
+                <n-button type="primary" :loading="trocarDono.salvando" data-test="trocar-dono-salvar" @click="salvarTrocarDono">Salvar</n-button>
+            </n-space>
+        </n-modal>
 
         <!-- Modal: create a new atividade (name only). The backend only stores
              individual lançamentos, so the empty category lives client-side
              until its first "+ Gasto"/"+ Ganho" is saved from the drawer. -->
+
         <!-- Modal: visão financeira de um pedido do extrato de frete. Sem
              comprador/endereço/WhatsApp de propósito — acesso a finanças não
              é acesso operacional (esse vive em Entregas/Vendas). -->
@@ -1038,12 +1309,8 @@
                  o tipo agora é escolhido LÁ, não num seletor interno. -->
             <template #header>
                 <div class="modal-titulo-menu">
-                    <n-icon :size="34">
-                        <span v-if="novaAtividadeTipo === 'produto'" class="produto-artesanal-icon" />
-                        <span v-else-if="novaAtividadeTipo === 'planta'" class="planta-solo-icon" />
-                        <svg v-else viewBox="0 0 24 24"><path fill="currentColor" d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
-                    </n-icon>
-                    <span class="modal-titulo-menu-texto">{{ novaAtividadeTipo === 'produto' ? '+ produto' : novaAtividadeTipo === 'planta' ? '+ espécie cultivada' : '+ atividade' }}</span>
+                    <n-icon :size="34"><span class="produto-artesanal-icon" /></n-icon>
+                    <span class="modal-titulo-menu-texto">+ produção</span>
                 </div>
             </template>
             <!-- ✕ igual ao dos outros modais (+ gasto etc.): grande, no canto
@@ -1054,11 +1321,9 @@
                 </n-button>
             </template>
             <div class="atividade-form">
-                <!-- Fotos — compartilhadas pelos três tipos, em cima do seletor.
-                     Sobem na hora (linhas de imagem avulsas); os imagem_ids vão
-                     no POST da planta / do produto artesanal (mesmo campo que
-                     Minha produção manda) ou, na atividade avulsa, esperam o
-                     primeiro lançamento da categoria. -->
+                <!-- Fotos — sobem na hora (linhas de imagem avulsas); os
+                     imagem_ids vão no POST da produção (mesmo campo que a aba
+                     Produção manda). -->
                 <n-carousel
                     v-if="novaAtividadeFotos.length > 0"
                     :show-dots="novaAtividadeFotos.length > 1"
@@ -1078,45 +1343,14 @@
                     </label>
                 </div>
 
-                <!-- O tipo (planta / produto / atividade avulsa) é escolhido no
-                     menu inferior — cada botão abre este modal já na cara certa.
-                     Os gates de lente vivem nos botões da barra: planta e
-                     produto exigem `producao / gerenciar` no grupo (o
-                     pertencimento vem do header da lente, nunca do body). -->
+                <!-- "De quem é" (2026-10-14) — só sob a lente. Na face
+                     "Minhas finanças" fica travado em mim. -->
+                <ResponsavelSelect v-model="novaProducaoResponsavelId" :disabled="criandoProducao || modoProprio" />
 
-                <!-- ── Planta: espécie (busca no catálogo) + apelido opcional ── -->
-                <template v-if="novaAtividadeTipo === 'planta'">
-                    <n-select
-                        v-model:value="novaPlantaEspecieId"
-                        filterable
-                        remote
-                        clearable
-                        :options="especieOpcoes"
-                        :loading="especieBuscando"
-                        placeholder="Buscar espécie (ex.: tomate, mandioca)"
-                        @search="buscarEspecie"
-                    />
-                    <n-input
-                        v-model:value="novaPlantaNome"
-                        placeholder="Apelido da planta (opcional)"
-                        maxlength="255"
-                        @keyup.enter="criarPlanta"
-                    />
-                    <div class="nova-producao-dica">
-                        Espécie nova, variedade ou fotos: cadastre em
-                        <a href="#" @click.prevent="irParaProducao">{{ grupoContexto ? 'Produção do grupo' : 'Minha produção' }}</a>.
-                    </div>
-                    <n-space justify="space-around" class="modal-acoes">
-                        <n-button :disabled="criandoProducao" @click="showNovaAtividade = false">Cancelar</n-button>
-                        <n-button type="primary" :loading="criandoProducao" :disabled="!novaPlantaEspecieId || novaAtividadeEnviandoFoto" @click="criarPlanta">Cadastrar espécie cultivada</n-button>
-                    </n-space>
-                </template>
-
-                <!-- ── Produto artesanal: nome + descrição opcional ── -->
-                <template v-else-if="novaAtividadeTipo === 'produto'">
+                <!-- ── Produção: nome + descrição opcional ── -->
                     <n-input
                         v-model:value="novoProdutoNome"
-                        placeholder="Nome do produto (ex.: geleia de amora, sabão)"
+                        placeholder="Nome da produção (ex.: tomate, geleia de amora, sabão)"
                         maxlength="255"
                         @keyup.enter="criarProdutoArtesanal"
                     />
@@ -1132,23 +1366,8 @@
                     </div>
                     <n-space justify="space-around" class="modal-acoes">
                         <n-button :disabled="criandoProducao" @click="showNovaAtividade = false">Cancelar</n-button>
-                        <n-button type="primary" :loading="criandoProducao" :disabled="novoProdutoNome.trim().length < 2 || novaAtividadeEnviandoFoto" @click="criarProdutoArtesanal">Cadastrar produto</n-button>
+                        <n-button type="primary" :loading="criandoProducao" :disabled="novoProdutoNome.trim().length < 2 || novaAtividadeEnviandoFoto" @click="criarProdutoArtesanal">Cadastrar produção</n-button>
                     </n-space>
-                </template>
-
-                <!-- ── Atividade avulsa (categoria só deste ledger) ── -->
-                <template v-else>
-                <n-input
-                    v-model:value="novaAtividadeNome"
-                    placeholder="Nome da atividade (ex.: feira, insumos, transporte)"
-                    maxlength="255"
-                    @keyup.enter="criarAtividade"
-                />
-                <n-space justify="space-around" class="modal-acoes">
-                    <n-button @click="showNovaAtividade = false">Cancelar</n-button>
-                    <n-button type="primary" :disabled="!novaAtividadeNome?.trim()" @click="criarAtividade">Criar</n-button>
-                </n-space>
-                </template>
             </div>
         </n-modal>
 
@@ -1231,7 +1450,7 @@
                     placeholder="Data"
                     style="width: 100%;"
                 />
-                <ResponsavelSelect v-model="atividadeForm.responsavelPessoaId" :disabled="salvandoAtividade" />
+                <ResponsavelSelect v-model="atividadeForm.responsavelPessoaId" :disabled="salvandoAtividade || modoProprio" />
                 <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoAtividade" @click="showAtividadeModal = false">Cancelar</n-button>
                     <n-button
@@ -1347,10 +1566,15 @@
                     :options="alvoOptions"
                     :loading="alvosLoading"
                     :placeholder="lancForm.contexto === 'grupo'
-                        ? 'Atividade — produção (escolha ou digite uma nova)'
+                        ? 'Atividade (opcional — escolha, digite uma nova ou deixe sem)'
                         : 'Fabricação (escolha ou digite uma nova)'"
                 />
-                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc" />
+                <!-- 2026-10-19: o gasto não precisa pendurar em produção
+                     nenhuma — a opção "Sem atividade" da lista diz isso. -->
+                <div v-if="lancForm.contexto === 'grupo'" class="horas-dica">
+                    Sem atividade, o gasto fica só no produto deste card.
+                </div>
+                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc || modoProprio" />
                 <n-input
                     v-model:value="lancForm.titulo"
                     placeholder="Título do gasto (ex.: adubo, ferramenta, frete)"
@@ -1468,7 +1692,7 @@
                         maxlength="255"
                     />
                 </label>
-                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc" />
+                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc || modoProprio" />
                 <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoLanc" @click="showNovoGanho = false">Cancelar</n-button>
                     <n-button
@@ -1515,7 +1739,7 @@
                     placeholder="Data"
                     style="width: 100%;"
                 />
-                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc" />
+                <ResponsavelSelect v-model="lancForm.responsavelPessoaId" :disabled="salvandoLanc || modoProprio" />
                 <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoLanc" @click="showNovoGanho = false">Cancelar</n-button>
                     <n-button
@@ -1538,6 +1762,26 @@
             style="width: 92vw; max-width: 420px;"
         >
             <div class="atividade-form">
+                <!-- Comprovante (2026-10-13): fotos do gasto de produção — anexar e
+                     remover gravam na hora, como no lançamento. Sempre opcional. -->
+                <n-carousel
+                    v-if="gastoForm.fotos.length > 0"
+                    :show-dots="gastoForm.fotos.length > 1"
+                    :show-arrow="gastoForm.fotos.length > 1"
+                    :autoplay="false"
+                    class="novo-foto-carousel carousel-fit"
+                >
+                    <div v-for="(f, i) in gastoForm.fotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
+                        <img :src="f.url" alt="" />
+                        <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="gastoFotoOcupada" @click="removerFotoGasto(i)">×</button>
+                    </div>
+                </n-carousel>
+                <div style="display: flex; justify-content: center;">
+                    <label class="foto-add-atividade">
+                        <input type="file" accept="image/*" multiple hidden :disabled="gastoFotoOcupada" @change="onFotoGasto" />
+                        <span>{{ gastoFotoOcupada ? '…' : (gastoForm.fotos.length ? '+ foto' : '+ comprovante (opcional)') }}</span>
+                    </label>
+                </div>
                 <n-input
                     v-model:value="gastoForm.nome"
                     placeholder="Em que foi gasto (ex.: sementes, adubo, frete)"
@@ -1690,16 +1934,19 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
+import { pessoasLoading, pessoasOptions, carregarPessoas } from '../stores/GrupoPessoas'
 import AcessoTag from './AcessoTag.vue'
 import UserChip from './UserChip.vue'
+import PessoaAvatar, { type PessoaAvatarRef } from './PessoaAvatar.vue'
 import ResponsavelSelect from './ResponsavelSelect.vue'
+import { DONO_GRUPO_ANUNCIO } from '../stores/GrupoPessoas'
 import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import TituloSticky from './TituloSticky.vue'
 import InputDecimalMascara from './InputDecimalMascara.vue'
@@ -1708,8 +1955,8 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 
 /** Quem cadastrou — a lente de grupo mostra a tag "Cadastrado por" em cada item. */
 interface CadastroPor { id: string; username_slug: string | null; nome: string | null }
-interface ResponsavelRef { id: string; nome: string; sem_conta: boolean }
-interface GastoItem { id: string; nome: string; valor: number; descricao: string | null; data_gasto: string | null; created_at?: string; creator?: CadastroPor | null; responsavel?: ResponsavelRef | null }
+interface ResponsavelRef { id: string; nome: string; sem_conta: boolean; usuario?: { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null } | null }
+interface GastoItem { id: string; nome: string; valor: number; descricao: string | null; data_gasto: string | null; created_at?: string; creator?: CadastroPor | null; responsavel?: ResponsavelRef | null; imagens?: { id: string; url: string }[] }
 interface PorProcesso {
     /** 'atividade' (produção — ver atividade_tipo) ou 'planta'. */
     tipo: 'atividade' | 'planta'
@@ -1722,8 +1969,8 @@ interface PorProcesso {
     total: number
     itens: GastoItem[]
 }
-interface VendaCompraLinha { compra_id: string; data: string; quantidade: number; receita: number }
-interface VendaItem { produto_id: string; titulo: string; unidades: number; receita: number; compras?: VendaCompraLinha[] }
+interface VendaCompraLinha { compra_id: string; data: string; quantidade: number; receita: number; /** Etapa do pedido (2026-10-17): pago mas não entregue ganha uma marca. */ status?: string; /** Quem comprou (2026-10-19) — pessoa ou grupo comprador. */ cliente?: string | null }
+interface VendaItem { produto_id: string; titulo: string; unidades: number; receita: number; compras?: VendaCompraLinha[]; /** Dona do anúncio (2026-10-14) — o "trocar dono" troca nela. */ responsavel?: ResponsavelRef | null; /** Anúncio do grupo (2026-10-20): sem produtor, sem repasse. */ do_grupo?: boolean }
 interface PorEspecie {
     especie_id: string | null
     especie_nome: string | null
@@ -1737,6 +1984,12 @@ interface PorEspecie {
     imagem_url?: string | null
     /** Row photos: production (plantas of the species / produto artesanal) followed by the sold listings' photos. */
     imagens?: string[]
+    /** Donos da linha (pessoas do grupo, com ou sem conta) — a foto no card; vazio fora da lente. */
+    responsaveis?: ResponsavelRef[]
+    /** As plantações da espécie nesta lente — o "trocar dono" troca em cada uma (2026-10-14). */
+    plantas?: { id: string; nome: string | null; responsavel: ResponsavelRef | null }[]
+    /** As produções (atividades) da espécie / do produto nesta lente — idem. */
+    atividades_producao?: { id: string; rotulo: string; data: string | null; responsavel: ResponsavelRef | null }[]
     total: number
     count: number
     earned: number
@@ -1798,15 +2051,22 @@ interface FreteEntregador { nome: string | null; username_slug: string | null }
 interface FretePedido { compra_id: string; data: string; status: string; metodo: string; total: number; frete_recebido: number; frete_pago: number | null; frete_pago_entregador?: number | null; entregador?: FreteEntregador | null; itens: FretePedidoItem[] }
 interface ResumoFrete { recebido_correios: number; recebido_local: number; pago_correios: number; pago_entregador?: number; extrato?: FreteMovimento[]; pedidos?: FretePedido[] }
 /** Categoria do ledger (entidade) — vem do resumo mesmo vazia, com as fotos próprias. */
-interface AtividadeAvulsaResumo { id: string; nome: string; imagens: { id: string; url: string }[] }
-interface Resumo { total_geral: number; total_earned: number; frete?: ResumoFrete | null; from: string | null; to: string | null; por_especie: PorEspecie[]; atividades: AtividadeManual[]; atividades_avulsas?: AtividadeAvulsaResumo[] }
+interface AtividadeAvulsaResumo { id: string; nome: string; imagens: { id: string; url: string }[]; responsaveis?: ResponsavelRef[]; /** Dona da própria categoria (2026-10-14); null = do grupo. */ responsavel?: ResponsavelRef | null }
+interface Resumo {
+    total_geral: number; total_earned: number; frete?: ResumoFrete | null; from: string | null; to: string | null
+    por_especie: PorEspecie[]; atividades: AtividadeManual[]; atividades_avulsas?: AtividadeAvulsaResumo[]
+    /** Filtro "de quem é" aplicado pelo servidor ('eu' | 'grupo' | id de pessoa | null). */
+    dono?: string | null
+    /** Minha pessoa no quadro do grupo (sob a lente) — trava o "de quem é" na face "Minhas finanças". */
+    minha_pessoa_id?: string | null
+}
 
 const message = useMessage()
 const router = useRouter()
-// Planta / produto artesanal cadastrados pelo "+ Atividade econômica" também
-// vivem na aba Minha produção — o pai (MinhasPlantas) recarrega a lista ao
-// receber isto, para a nova linha já estar lá quando o usuário trocar de aba.
-const emit = defineEmits<{ (e: 'producao-criada', tipo: 'planta' | 'produto'): void }>()
+// A produção cadastrada pelo "+ produção" também vive na aba Produção — o pai
+// (MinhasPlantas) recarrega a lista ao receber isto, para o card novo já estar
+// lá quando o usuário trocar de aba.
+const emit = defineEmits<{ (e: 'producao-criada', tipo: 'produto'): void }>()
 const loading = ref(true)
 const data = ref<Resumo | null>(null)
 const atividades = computed(() => data.value?.atividades ?? [])
@@ -1902,6 +2162,10 @@ interface AtividadeCategoria {
     nome: string
     /** Id da entidade atividade_avulsa — renomear/excluir/fotos operam por ele. */
     avulsaId: string | null
+    /** Donos: da entidade (lançamentos dela no servidor) e dos lançamentos carregados. */
+    responsaveis: ResponsavelRef[]
+    /** Dona da PRÓPRIA categoria (2026-10-14); null = do grupo. */
+    responsavelId: string | null
     gasto: number
     ganho: number
     entries: AtividadeManual[]
@@ -1918,6 +2182,15 @@ function fotosDaLinha(e: PorEspecie): string[] {
             if (foto.url && urls.length < 8 && !urls.includes(foto.url)) urls.push(foto.url)
         }
     }
+    // Face "Minhas finanças" da lente (2026-10-17): o card do produto também
+    // mostra as fotos do anúncio que vendi — vinham no card da minha parte.
+    if (modoProprio.value) {
+        for (const p of minhasVendasDaLinha(e)) {
+            for (const url of p.imagens ?? []) {
+                if (url && urls.length < 8 && !urls.includes(url)) urls.push(url)
+            }
+        }
+    }
     return urls
 }
 
@@ -1932,6 +2205,8 @@ const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
             nome: av.nome, avulsaId: av.id, gasto: 0, ganho: 0, entries: [],
             imagens: av.imagens.map((f) => f.url).slice(0, 8),
             imagensEntidade: [...av.imagens],
+            responsaveis: [...(av.responsaveis ?? [])],
+            responsavelId: av.responsavel?.id ?? null,
         })
     }
     for (const a of atividades.value) {
@@ -1940,7 +2215,8 @@ const atividadeCategorias = computed<AtividadeCategoria[]>(() => {
         const catNome = (a.categoria ?? a.nome).trim()
         const key = catNome.toLocaleLowerCase('pt-BR')
         let c = map.get(key)
-        if (!c) { c = { nome: catNome, avulsaId: a.atividade_avulsa_id ?? null, gasto: 0, ganho: 0, entries: [], imagens: [], imagensEntidade: [] }; map.set(key, c) }
+        if (!c) { c = { nome: catNome, avulsaId: a.atividade_avulsa_id ?? null, gasto: 0, ganho: 0, entries: [], imagens: [], imagensEntidade: [], responsaveis: [], responsavelId: null }; map.set(key, c) }
+        if (a.responsavel && !c.responsaveis.some((r) => r.id === a.responsavel!.id)) c.responsaveis.push(a.responsavel)
         if (a.tipo === 'gasto') c.gasto += a.valor
         else c.ganho += a.valor
         for (const foto of a.imagens ?? []) {
@@ -2126,6 +2402,10 @@ async function load() {
         const params = new URLSearchParams()
         if (fromDate.value) params.set('from', localISO(fromDate.value))
         if (toDate.value) params.set('to', localISO(toDate.value))
+        // "De quem é" (2026-10-14): a face "Minhas finanças" da lente é o
+        // ledger recortado a mim; a face do grupo filtra pelo seletor.
+        if (grupoContexto.value && modo.value === 'minhas') params.set('dono', 'eu')
+        else if (grupoContexto.value && donoFiltro.value) params.set('dono', donoFiltro.value)
         const qs = params.toString()
         const res = await api.get(`/auth/gastos/resumo${qs ? `?${qs}` : ''}`)
         if (res.ok) data.value = await res.json()
@@ -2137,15 +2417,189 @@ async function load() {
     // A face "Minhas finanças" da lente de grupo compartilha o filtro de
     // período — recarrega junto quando é a face visível.
     if (grupoContexto.value && modo.value === 'minhas') loadMinhaParte()
+    if (mostrarVisoes.value && visao.value === 'comissao') loadComissao()
+}
+
+// ── Dono(s) no topo de cada card (2026-10-13) ────────────────────────────────
+// Sempre há um cabeçalho: sob a lente, todos os donos da linha (pessoas do
+// grupo, com ou sem conta) ou, sem dono definido, o próprio grupo (logo e
+// nome); fora da lente, você — o dono de tudo que está na lente pessoal.
+function donosDoCard(responsaveis?: ResponsavelRef[] | null): PessoaAvatarRef[] {
+    if (!grupoContexto.value) {
+        const u = useAuthStore().user
+        const nome = u?.nome?.trim() || (u?.username_slug ? `@${u.username_slug}` : 'Você')
+        return [{ id: 'eu', nome, usuario: { username_slug: u?.username_slug ?? null, avatar_url: u?.avatar_url ?? null, nome } }]
+    }
+    if (responsaveis?.length) return responsaveis
+    const g = grupoContexto.value
+    return [{ id: 'grupo', nome: g.nome, usuario: { username_slug: null, avatar_url: g.logo_url ?? null, nome: g.nome } }]
+}
+
+// ── "De quem é": filtro, face própria e atribuição de dono (2026-10-14) ──────
+// Filtro da face do grupo: uma pessoa, ou "do grupo" (sem responsável). Vai
+// ao servidor como `dono`, que recorta por item e recalcula os totais.
+const donoFiltro = ref<string | null>(null)
+const DONO_GRUPO = 'grupo'
+const donoOptions = computed(() => [...pessoasOptions.value, { label: 'Do grupo (sem responsável)', value: DONO_GRUPO }])
+function onDonoChange() { void load() }
+/** Minha pessoa no quadro do grupo (vem do resumo, sob a lente). */
+const minhaPessoaId = computed(() => data.value?.minha_pessoa_id ?? null)
+/** A face "Minhas finanças" da lente: tudo em nome próprio, só no que é meu. */
+const modoProprio = computed(() => !!grupoContexto.value && modo.value === 'minhas')
+/** Lápis/lixeira num lançamento: quem gerencia o financeiro, ou, na face própria, o lançamento em meu nome. */
+function podeGerirLanc(a: { responsavel?: ResponsavelRef | null }): boolean {
+    if (podeGerenciar('financeiro')) return true
+    return modoProprio.value && !!minhaPessoaId.value && a.responsavel?.id === minhaPessoaId.value
+}
+/** Renomear/excluir uma atividade avulsa: idem, pela dona da categoria. */
+function podeGerirCategoria(c: AtividadeCategoria): boolean {
+    if (podeGerenciar('financeiro')) return true
+    return modoProprio.value && !!minhaPessoaId.value && c.responsavelId === minhaPessoaId.value
+}
+/** "trocar dono" na linha: há o que atribuir e eu posso — plantação (cada
+ *  planta e cada produção da espécie) e produto pedem producao/gerenciar; o
+ *  anúncio vendido (cada um da linha) pede produtos/gerenciar. Só na face do
+ *  grupo. Toda linha de Finanças nasce de ao menos uma dessas coisas, então
+ *  quem tem as duas permissões vê o botão em todas (2026-10-14). */
+function podeTrocarDonoLinha(e: PorEspecie): boolean {
+    if (!grupoContexto.value || modo.value !== 'grupo') return false
+    return itensDonoLinha(e).length > 0
+}
+/** "trocar dono" na atividade avulsa: financeiro/gerenciar, face do grupo. */
+function podeTrocarDonoCategoria(c: AtividadeCategoria): boolean {
+    return !!grupoContexto.value && modo.value === 'grupo' && podeGerenciar('financeiro') && !!c.avulsaId
+}
+const showTrocarDono = ref(false)
+useBackButtonClose(showTrocarDono)
+/** Um alvo do "trocar dono": o segmento da rota e o id. 'produtos' é o anúncio
+ *  (PUT /auth/produtos/:id com responsavel_pessoa_id); os demais têm
+ *  PUT /auth/<seg>/:id/responsavel. */
+/** Um item do "trocar dono": o segmento da rota, o id, o rótulo mostrado e o
+ *  produtor escolhido (`value`) × o atual (`original`, para só gravar o que
+ *  mudou). 'produtos' é o anúncio (PUT /auth/produtos/:id com
+ *  responsavel_pessoa_id); os demais têm PUT /auth/<seg>/:id/responsavel. */
+interface ItemDono { seg: 'plantas' | 'atividades' | 'produtos-artesanais' | 'gastos/atividades-avulsas' | 'produtos'; id: string; rotulo: string; value: string | null; original: string | null }
+const trocarDono = ref<{ kind: 'producao' | 'avulsa' | 'anuncio'; itens: ItemDono[]; todos: string | null; titulo: string; salvando: boolean }>(
+    { kind: 'producao', itens: [], todos: null, titulo: 'De quem é', salvando: false },
+)
+/** Tudo que se atribui numa linha, com o produtor atual de cada coisa
+ *  (2026-10-14): o produto, cada planta, cada atividade (producao/gerenciar)
+ *  e cada anúncio vendido da linha (produtos/gerenciar). Uma linha que só
+ *  tem anúncio (sem produção por trás) atribui pelo anúncio — antes ficava
+ *  sem botão. */
+function itensDonoLinha(e: PorEspecie): ItemDono[] {
+    const nome = e.especie_nome_popular || e.especie_nome || 'este produto'
+    const item = (seg: ItemDono['seg'], id: string, rotulo: string, atual: string | null): ItemDono => ({ seg, id, rotulo, value: atual, original: atual })
+    const itens: ItemDono[] = []
+    if (podeGerenciar('producao')) {
+        if (e.produto_artesanal_id) itens.push(item('produtos-artesanais', e.produto_artesanal_id, 'Produto', e.responsaveis?.[0]?.id ?? null))
+        for (const p of e.plantas ?? []) itens.push(item('plantas', p.id, `Plantação · ${p.nome ?? nome}`, p.responsavel?.id ?? null))
+        for (const a of e.atividades_producao ?? []) itens.push(item('atividades', a.id, a.data ? `${a.rotulo} · ${fmtDate(a.data)}` : a.rotulo, a.responsavel?.id ?? null))
+    }
+    if (podeGerenciar('produtos')) {
+        const vistos = new Set<string>()
+        for (const v of e.vendas ?? []) {
+            if (vistos.has(v.produto_id)) continue
+            vistos.add(v.produto_id)
+            // Linha de um anúncio só: a dona é a do cabeçalho quando a venda não a traz.
+            const atual = v.do_grupo ? DONO_GRUPO_ANUNCIO : v.responsavel?.id ?? (e.produto_row_id === v.produto_id ? e.responsaveis?.[0]?.id ?? null : null)
+            itens.push(item('produtos', v.produto_id, `Anúncio · ${v.titulo}`, atual))
+        }
+        if (e.produto_row_id && !vistos.has(e.produto_row_id)) itens.push(item('produtos', e.produto_row_id, 'Anúncio', e.responsaveis?.[0]?.id ?? null))
+    }
+    return itens
+}
+/** Abre o "De quem é" da linha: um seletor por item, mais "aplicar a todos". */
+function abrirTrocarDono(e: PorEspecie) {
+    const nome = e.especie_nome_popular || e.especie_nome || 'este produto'
+    const itens = itensDonoLinha(e)
+    const soAnuncio = itens.length > 0 && itens.every((i) => i.seg === 'produtos')
+    trocarDono.value = { kind: soAnuncio ? 'anuncio' : 'producao', itens, todos: null, titulo: `De quem é — ${nome}`, salvando: false }
+    void carregarPessoas()
+    showTrocarDono.value = true
+}
+function abrirTrocarDonoCategoria(c: AtividadeCategoria) {
+    if (!c.avulsaId) return
+    trocarDono.value = { kind: 'avulsa', itens: [{ seg: 'gastos/atividades-avulsas', id: c.avulsaId, rotulo: 'Atividade', value: c.responsavelId, original: c.responsavelId }], todos: null, titulo: `De quem é — ${c.nome}`, salvando: false }
+    void carregarPessoas()
+    showTrocarDono.value = true
+}
+/** "Aplicar a todos": o mesmo produtor em cada item da linha. */
+function aplicarDonoTodos(v: string | null) {
+    trocarDono.value.todos = v
+    for (const i of trocarDono.value.itens) i.value = v
+}
+async function salvarTrocarDono() {
+    const t = trocarDono.value
+    t.salvando = true
+    try {
+        // Só o que mudou vai ao servidor — um PUT por produção alterada.
+        for (const i of t.itens) {
+            if (i.value === i.original) continue
+            // Anúncio: 'grupo' = do grupo (sem produtor, sem repasse); null = quem publicou.
+            const res = i.seg === 'produtos'
+                ? await api.put(`/auth/produtos/${i.id}`, i.value === DONO_GRUPO_ANUNCIO ? { responsavel_pessoa_id: null, do_grupo: true } : { responsavel_pessoa_id: i.value, do_grupo: false })
+                : await api.put(`/auth/${i.seg}/${i.id}/responsavel`, { responsavel_pessoa_id: i.value === DONO_GRUPO_ANUNCIO ? null : i.value })
+            if (!(await respostaOk(res))) return
+        }
+        showTrocarDono.value = false
+        message.success('Produtor atualizado')
+        await load()
+    } catch { message.error('Erro de conexão') }
+    finally { t.salvando = false }
+}
+// Pessoas do grupo: o filtro e os seletores "de quem é" leem do store.
+watch(() => grupoContexto.value?.id ?? null, (gid) => { donoFiltro.value = null; if (gid) void carregarPessoas() }, { immediate: true })
+/** "De quem é" do "+ produção" — só sob a lente. */
+const novaProducaoResponsavelId = ref<string | null>(null)
+
+// ── Visões de Finanças do grupo (2026-10-13) ─────────────────────────────────
+// Produção = o ledger (sem comissão); Comissão = a parte do grupo nas vendas
+// dos membros (endpoint próprio); Frete = o card de frete. Só sob a lente,
+// na face do grupo, com acesso ao financeiro — fora disso a tela é a de
+// sempre, com o frete dentro do ledger.
+type Visao = 'producao' | 'comissao' | 'frete'
+const visao = ref<Visao>('producao')
+const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value)
+interface ComissaoCompra { compra_id: string; data: string; quantidade: number; vendido: number; parte_grupo: number | null; parte_plataforma: number | null; quinhao: number | null; status?: string }
+interface ComissaoProduto { post_id: string; titulo: string; unidades: number; vendido: number; parte_grupo: number | null; parte_plataforma: number | null; quinhao: number | null; imagens: string[]; responsavel?: ResponsavelRef | null; compras: ComissaoCompra[] }
+interface ComissaoPessoa { chave: string; nome: string; vendido: number; parte_grupo: number; quinhao: number; compras: number }
+interface Comissao { produtos: ComissaoProduto[]; pessoas: ComissaoPessoa[]; totais: { vendido: number; grupo: number; plataforma: number; quinhoes: number; compras: number; sem_divisao: number } }
+const comissao = ref<Comissao | null>(null)
+const loadingComissao = ref(false)
+async function loadComissao() {
+    loadingComissao.value = true
+    try {
+        const params = new URLSearchParams()
+        if (fromDate.value) params.set('from', localISO(fromDate.value))
+        if (toDate.value) params.set('to', localISO(toDate.value))
+        const qs = params.toString()
+        const res = await api.get(`/auth/gastos/resumo-comissao${qs ? `?${qs}` : ''}`)
+        if (res.ok) comissao.value = await res.json()
+    } catch {
+        /* silent */
+    } finally {
+        loadingComissao.value = false
+    }
+}
+function setVisao(v: Visao) {
+    if (visao.value === v) return
+    visao.value = v
+    if (v === 'comissao' && !comissao.value) loadComissao()
 }
 
 // ── Minha parte (lente de grupo) ────────────────────────────────────────────
 // A face pessoal da tela do grupo: o que EU vendi sob o grupo (quinhão × o que
 // ficou para o grupo) e as entregas na cidade que EU fiz. O endpoint valida no
 // backend que só o dono vê a própria fatia (deriva tudo do token).
+// A face é a ROTA: /gastos é o ledger (do grupo sob a lente; o pessoal fora
+// dela) e /minhas-financas, só sob a lente, é a parte do membro. As duas são
+// sub-abas de MinhasPlantas (top menu) desde 2026-10-13 — antes eram uma
+// alternância no menu inferior desta tela.
 type ModoFinancas = 'grupo' | 'minhas'
-const modo = ref<ModoFinancas>('grupo')
-interface MinhaCompraLinha { compra_id: string; data: string; quantidade: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null }
+const route = useRoute()
+const modo = computed<ModoFinancas>(() => (grupoContexto.value && route.name === 'minhas-financas' ? 'minhas' : 'grupo'))
+interface MinhaCompraLinha { compra_id: string; data: string; quantidade: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null; status?: string }
 interface MinhaVendaProduto { post_id: string; titulo: string; unidades: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null; gastos_producao: number; saldo: number; imagens?: string[]; compras: MinhaCompraLinha[] }
 interface MinhaEntrega { compra_id: string; data: string | null; valor: number; pago: boolean }
 interface MinhaParte {
@@ -2174,9 +2628,14 @@ async function loadMinhaParte() {
 }
 function setModo(m: ModoFinancas) {
     if (modo.value === m) return
-    modo.value = m
-    if (m === 'minhas') loadMinhaParte()
+    router.replace({ name: m === 'minhas' ? 'minhas-financas' : 'gastos' })
 }
+// Carrega a parte do membro ao entrar na face (pela aba, pelo swipe ou por
+// deep link em /minhas-financas); o filtro de período recarrega em `load`.
+watch(modo, (m) => { if (m === 'minhas') loadMinhaParte() }, { immediate: true })
+// Trocar de face recarrega o ledger: o recorte "eu" da face "Minhas
+// finanças" vive no servidor (`dono=eu`), não num filtro de tela.
+watch(modo, () => { void load() })
 /** Under the lens with no financeiro grant: the group face is a locked door, explained in place. */
 const semAcessoFinanceiro = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('financeiro'))
 // A member without any `financeiro` grant still has a "minha parte" (their
@@ -2184,6 +2643,7 @@ const semAcessoFinanceiro = computed(() => !!grupoContexto.value && permissoesPr
 // the screen lands on. Decided once the grants are known (they load async
 // with the lens), not at setup — before that, podeVer() reads as "no".
 // Declared after loadMinhaParte/setModo: `immediate` runs it right here.
+// (setModo troca a rota; o watch de `modo` acima carrega a parte do membro.)
 watch(
     () => [permissoesProntas.value, grupoContexto.value?.id ?? null] as const,
     ([prontas]) => {
@@ -2191,6 +2651,51 @@ watch(
     },
     { immediate: true },
 )
+/**
+ * 2026-10-17: um card por produto na face "Minhas finanças". As vendas da minha
+ * parte entram no card do ledger que vende aquele anúncio — pelo id do anúncio
+ * (as vendas da linha, ou a própria linha quando ela É o anúncio).
+ */
+function postIdsDaLinha(e: PorEspecie): string[] {
+    const ids = e.vendas.map((v) => v.produto_id)
+    if (e.produto_row_id) ids.push(e.produto_row_id)
+    return ids
+}
+function minhasVendasDaLinha(e: PorEspecie): MinhaVendaProduto[] {
+    const produtos = minhaParte.value?.produtos ?? []
+    if (!produtos.length) return []
+    const ids = new Set(postIdsDaLinha(e))
+    return produtos.filter((p) => ids.has(p.post_id))
+}
+/** Produtos vendidos sem card no ledger próprio — ficam no desenho antigo, para nada sumir. */
+const minhaParteSemLinha = computed<MinhaVendaProduto[]>(() => {
+    const produtos = minhaParte.value?.produtos ?? []
+    if (!produtos.length || !data.value) return []
+    const comLinha = new Set(data.value.por_especie.flatMap((e) => postIdsDaLinha(e)))
+    return produtos.filter((p) => !comLinha.has(p.post_id))
+})
+/**
+ * Etapa de um pedido já contado nas finanças (2026-10-17): o dinheiro entrou
+ * na baixa do Pix, mas a obrigação de entregar pode estar aberta. Entregue
+ * não marca nada; as outras etapas dizem onde o pedido está.
+ */
+function etapaPendente(status: string | undefined | null): string | null {
+    if (!status || status === 'entregue') return null
+    const nome: Record<string, string> = { pago: 'pago', separado: 'separado', conferido: 'conferido' }
+    return `${nome[status] ?? status}, a entregar`
+}
+/** Uma linha por VENDA para os drawers do card (2026-10-19): as compras do
+ *  produto; sem compras discriminadas (payload antigo), uma linha só com o
+ *  agregado do produto — compra_id vazio = sem pedido para abrir. */
+type VendaLinhaDrawer = { compra_id: string; data: string | null; quantidade: number; receita: number; status?: string; cliente?: string | null }
+function vendasDoProduto(v: VendaItem): VendaLinhaDrawer[] {
+    if (v.compras?.length) return v.compras
+    return [{ compra_id: '', data: null, quantidade: v.unidades, receita: v.receita }]
+}
+/** Abre o pedido em Vendas (Nossas vendas sob a lente; Minhas vendas fora dela) — mesmo deep link do push. */
+function abrirVendaNoMercado(compraId: string): void {
+    void router.push({ name: 'mercado', query: { venda: compraId } })
+}
 // Escala das barras da face "minhas": o teto é o maior valor em jogo entre os
 // PRODUTOS (bruto vendido ou gasto de produção — dá para gastar mais do que
 // vendeu), então grupo × quinhão do mesmo produto somam ao comprimento da
@@ -2205,76 +2710,16 @@ function pctMinha(v: number): number {
     return Math.max(2, Math.round((v / maxMinha.value) * 100))
 }
 
-// ── "+ Atividade econômica" ──────────────────────────────────────────────────
-// Um botão, três cadastros: planta ou produto artesanal (os mesmos POSTs da
-// aba Minha produção — a linha aparece aqui porque o resumo semeia toda a
-// produção) ou uma atividade avulsa (categoria só deste ledger).
+// ── "+ produção" ─────────────────────────────────────────────────────────────
+// Um botão, um cadastro (2026-10-14): a produção é o produto artesanal — o
+// mesmo POST da aba Produção; a linha aparece aqui porque o resumo semeia toda
+// a produção. Fora da lente: sempre; na lente, exige producao/gerenciar.
 const showNovaAtividade = ref(false)
-const novaAtividadeNome = ref<string | null>(null)
+const podeCadastrarProducao = computed(() => !grupoContexto.value || podeGerenciar('producao'))
 useBackButtonClose(showNovaAtividade)
-type NovaAtividadeTipo = 'planta' | 'produto' | 'avulsa'
-const novaAtividadeTipo = ref<NovaAtividadeTipo>('planta')
 const criandoProducao = ref(false)
 
-// Planta: busca de espécie no catálogo compartilhado (mesmo endpoint do picker
-// de Minha produção; espécie nova / variedade / GBIF ficam lá).
-interface EspecieBusca { id: string; nome_cientifico: string | null; nomes_populares: string[] }
-const novaPlantaEspecieId = ref<string | null>(null)
-const novaPlantaNome = ref('')
-const especieOpcoes = ref<{ label: string; value: string; especie: EspecieBusca }[]>([])
-const especieBuscando = ref(false)
-let especieBuscaTimer: ReturnType<typeof setTimeout> | null = null
-function buscarEspecie(q: string) {
-    if (especieBuscaTimer) clearTimeout(especieBuscaTimer)
-    const termo = q.trim()
-    if (termo.length < 2) { especieOpcoes.value = []; return }
-    especieBuscaTimer = setTimeout(async () => {
-        especieBuscando.value = true
-        try {
-            const res = await api.get(`/auth/especies/search?q=${encodeURIComponent(termo)}`)
-            const lista: EspecieBusca[] = res.ok ? await res.json() : []
-            especieOpcoes.value = lista.map((e) => ({
-                value: e.id,
-                especie: e,
-                label: e.nomes_populares?.[0]
-                    ? `${e.nomes_populares[0]}${e.nome_cientifico ? ` (${e.nome_cientifico})` : ''}`
-                    : (e.nome_cientifico ?? e.id),
-            }))
-        } catch { especieOpcoes.value = [] }
-        finally { especieBuscando.value = false }
-    }, 250)
-}
-async function criarPlanta() {
-    const opt = especieOpcoes.value.find((o) => o.value === novaPlantaEspecieId.value)
-    if (!opt) return
-    criandoProducao.value = true
-    try {
-        // Mesmo fallback de nome que Minha produção: apelido em branco → nome
-        // popular → científico (o backend exige nome ≥ 2).
-        const nome = novaPlantaNome.value.trim()
-            || opt.especie.nomes_populares?.[0]
-            || opt.especie.nome_cientifico
-            || 'Minha planta'
-        const body: Record<string, unknown> = { nome, especie_id: opt.value }
-        if (novaAtividadeFotos.value.length) body.imagem_ids = novaAtividadeFotos.value.map((f) => f.id)
-        const res = await api.post('/auth/plantas', body)
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar planta'); return }
-        showNovaAtividade.value = false
-        novaPlantaEspecieId.value = null
-        novaPlantaNome.value = ''
-        novaAtividadeFotos.value = []
-        message.success(`Planta cadastrada — ela já aparece aqui e em ${grupoContexto.value ? 'Produção do grupo' : 'Minha produção'}.`)
-        emit('producao-criada', 'planta')
-        await load()
-    } catch {
-        message.error('Erro de conexão')
-    } finally {
-        criandoProducao.value = false
-    }
-}
-
-// Produto artesanal: nome (≥ 2) + descrição opcional.
+// Produção: nome (≥ 2) + descrição opcional.
 const novoProdutoNome = ref('')
 const novoProdutoDescricao = ref('')
 async function criarProdutoArtesanal() {
@@ -2285,14 +2730,15 @@ async function criarProdutoArtesanal() {
         const body: Record<string, unknown> = { nome }
         if (novoProdutoDescricao.value.trim()) body.descricao = novoProdutoDescricao.value.trim()
         if (novaAtividadeFotos.value.length) body.imagem_ids = novaAtividadeFotos.value.map((f) => f.id)
+        if (grupoContexto.value) body.responsavel_pessoa_id = novaProducaoResponsavelId.value ?? null
         const res = await api.post('/auth/produtos-artesanais', body)
         const data = await res.json().catch(() => ({}))
-        if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produto'); return }
+        if (!res.ok) { message.error(data?.error ?? data?.details?.[0] ?? 'Erro ao cadastrar produção'); return }
         showNovaAtividade.value = false
         novoProdutoNome.value = ''
         novoProdutoDescricao.value = ''
         novaAtividadeFotos.value = []
-        message.success(`Produto cadastrado — ele já aparece aqui e em ${grupoContexto.value ? 'Produção do grupo' : 'Minha produção'}.`)
+        message.success(`Produção cadastrada — ela já aparece aqui e em ${grupoContexto.value ? 'Produção do grupo' : 'Minha produção'}.`)
         emit('producao-criada', 'produto')
         await load()
     } catch {
@@ -2354,46 +2800,12 @@ async function onFotoNovaAtividade(e: Event) {
 }
 function removerFotoNovaAtividade(i: number) { novaAtividadeFotos.value.splice(i, 1) }
 
-function abrirNovaAtividade(tipo?: NovaAtividadeTipo) {
-    novaAtividadeNome.value = null
+function abrirNovaAtividade() {
     novaAtividadeFotos.value = []
-    novaPlantaEspecieId.value = null
-    novaPlantaNome.value = ''
-    especieOpcoes.value = []
+    novaProducaoResponsavelId.value = modoProprio.value ? minhaPessoaId.value : null
     novoProdutoNome.value = ''
     novoProdutoDescricao.value = ''
-    // O tipo vem do botão do menu inferior que abriu o modal. Sem argumento
-    // (chamada legada/testes): planta — salvo na lente de grupo sem
-    // `producao / gerenciar`, onde só a atividade avulsa está disponível.
-    novaAtividadeTipo.value = tipo ?? ((!grupoContexto.value || podeGerenciar('producao')) ? 'planta' : 'avulsa')
     showNovaAtividade.value = true
-}
-
-async function criarAtividade() {
-    const nome = novaAtividadeNome.value?.trim()
-    if (!nome) return
-    const key = nome.toLocaleLowerCase('pt-BR')
-    const jaExiste = atividadeCategorias.value.some((c) => c.nome.toLocaleLowerCase('pt-BR') === key)
-    // A categoria nasce como ENTIDADE no backend (find-or-create) — nada de
-    // estado pendente no cliente; as fotos do modal colam direto nela.
-    criandoProducao.value = true
-    try {
-        const res = await api.post('/auth/gastos/atividades-avulsas', {
-            nome,
-            imagem_ids: novaAtividadeFotos.value.length ? novaAtividadeFotos.value.map((f) => f.id) : undefined,
-        })
-        if (!(await respostaOk(res))) return
-        novaAtividadeFotos.value = []
-        showNovaAtividade.value = false
-        message.success(jaExiste
-            ? 'Essa atividade já existe — use “+ Gasto” ou “+ Ganho” no card dela.'
-            : 'Atividade criada — abra “Detalhes” nela para registrar um gasto ou ganho.')
-        await load()
-    } catch {
-        message.error('Erro de conexão')
-    } finally {
-        criandoProducao.value = false
-    }
 }
 
 // ── Edit modal for manual lançamentos (add flows live in Novo gasto/ganho) ──
@@ -2477,6 +2889,12 @@ async function removerFotoEdicao(i: number) {
 // atividade avulsa ("categoria": free-text sub-label, picked
 // from the category's existing labels or typed new).
 interface AlvoOption { tipo: string; id: string; rotulo: string; data: string | null }
+/** Opção explícita "sem atividade" do seletor do + gasto (2026-10-19): o gasto
+ *  fica só no produto/planta do card, sem pendurar em nenhuma produção. Vira
+ *  alvo nulo ao salvar — nunca pode cair no caminho que cria uma atividade
+ *  nova com o texto digitado. */
+const SEM_ATIVIDADE = 'sem:atividade'
+const OPCAO_SEM_ATIVIDADE = { label: 'Sem atividade — só no produto', value: SEM_ATIVIDADE }
 const showNovoGasto = ref(false)
 const showNovoGanho = ref(false)
 useBackButtonClose(showNovoGasto)
@@ -2496,6 +2914,8 @@ const lancForm = ref<{
     contexto: 'grupo' | 'categoria'
     especieId: string | null
     produtoArtesanalId: string | null
+    /** D67: lançamento no card do anúncio. */
+    produtoVendaId?: string | null
     categoria: string | null
     /** 'atividade:<id>' | 'planta:<id>' for real targets; free label in categoria context. */
     alvo: string | null
@@ -2538,9 +2958,11 @@ function abrirLancamentoGrupo(e: PorEspecie, tipo: 'gasto' | 'ganho') {
     lancForm.value = {
         tipo, contexto: 'grupo',
         especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id,
+        produtoVendaId: e.produto_row_id ?? null,
         categoria: null, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
         quantidade: tipo === 'ganho' ? 1 : null, valorUnitario: null,
-        responsavelPessoaId: null,
+        // Face "Minhas finanças": em meu nome, sempre.
+        responsavelPessoaId: modoProprio.value ? minhaPessoaId.value : null,
     }
     lancAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
     ;(tipo === 'gasto' ? showNovoGasto : showNovoGanho).value = true
@@ -2648,6 +3070,7 @@ function abrirLancamentoCategoria(c: AtividadeCategoria, tipo: 'gasto' | 'ganho'
         especieId: null, produtoArtesanalId: null,
         categoria: c.nome, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
         quantidade: null, valorUnitario: null,
+        responsavelPessoaId: modoProprio.value ? minhaPessoaId.value : null,
     }
     lancAlvoNome.value = c.nome
     // Options: sub-labels already used in this category.
@@ -2658,20 +3081,22 @@ function abrirLancamentoCategoria(c: AtividadeCategoria, tipo: 'gasto' | 'ganho'
 
 async function carregarAlvos() {
     const f = lancForm.value
-    alvoOptions.value = []
-    if (!f.especieId && !f.produtoArtesanalId) return
+    // "Sem atividade" existe mesmo antes da lista chegar (ou se ela falhar).
+    alvoOptions.value = [OPCAO_SEM_ATIVIDADE]
+    if (!f.especieId && !f.produtoArtesanalId && !f.produtoVendaId) return
     alvosLoading.value = true
     try {
         const params = new URLSearchParams()
         if (f.especieId) params.set('especie_id', f.especieId)
         else if (f.produtoArtesanalId) params.set('produto_artesanal_id', f.produtoArtesanalId)
+        else if (f.produtoVendaId) params.set('produto_venda_id', f.produtoVendaId)
         const res = await api.get(`/auth/gastos/alvos?${params}`)
         if (res.ok) {
             const alvos: AlvoOption[] = await res.json()
-            alvoOptions.value = alvos.map((a) => ({
+            alvoOptions.value = [OPCAO_SEM_ATIVIDADE, ...alvos.map((a) => ({
                 label: a.data ? `${a.rotulo} · ${fmtDate(a.data)}` : a.rotulo,
                 value: `${a.tipo}:${a.id}`,
-            }))
+            }))]
         }
     } catch {
         /* silent — the dropdown just stays empty */
@@ -2709,6 +3134,7 @@ async function salvarLancamento() {
                 data_atividade: f.data ? localISO(f.data) : null,
                 especie_id: f.especieId,
                 produto_artesanal_id: f.produtoArtesanalId,
+                produto_venda_id: f.produtoVendaId ?? null,
                 ...resp,
             }))
         } else if (f.contexto === 'categoria') {
@@ -2726,7 +3152,9 @@ async function salvarLancamento() {
             // fabricação title (creates a bare atividade), or none at all.
             let alvoTipo: string | null = null
             let alvoId: string | null = null
-            const alvo = f.alvo?.trim() || null
+            const alvoBruto = f.alvo?.trim() || null
+            // "Sem atividade — só no produto" = nenhum alvo (nunca cria atividade).
+            const alvo = alvoBruto === SEM_ATIVIDADE ? null : alvoBruto
             if (alvo) {
                 const m = alvo.match(/^(atividade|planta):(.+)$/)
                 if (m && alvoOptions.value.some((o) => o.value === alvo)) {
@@ -2736,13 +3164,17 @@ async function salvarLancamento() {
                         titulo: alvo,
                         especie_id: f.especieId,
                         produto_artesanal_id: f.produtoArtesanalId,
+                        produto_venda_id: f.produtoVendaId ?? null,
                     })
                     if (!(await respostaOk(res))) return
                     const novo = await res.json()
                     alvoTipo = 'atividade'; alvoId = novo.id
                 }
             }
-            if (alvoTipo && alvoId && f.tipo === 'gasto') {
+            // Face "Minhas finanças" (próprio): o gasto de produção pede
+            // gerenciar a produção do grupo; o membro lança como lançamento
+            // manual ligado à atividade (mesmo card, mesmo total).
+            if (alvoTipo && alvoId && f.tipo === 'gasto' && !modoProprio.value) {
                 // A gasto on a concrete processo is a real gasto row — it lands
                 // inside that processo's drawer with the other gasto items.
                 ok = await respostaOk(await api.post(`/auth/${SEGMENT[alvoTipo]}/${alvoId}/gastos`, {
@@ -2759,6 +3191,7 @@ async function salvarLancamento() {
                     data_atividade: f.data ? localISO(f.data) : null,
                     especie_id: f.especieId,
                     produto_artesanal_id: f.produtoArtesanalId,
+                    produto_venda_id: f.produtoVendaId ?? null,
                     ...resp,
                 }
                 if (alvoTipo && alvoId) body[`${alvoTipo}_id`] = alvoId
@@ -2777,11 +3210,15 @@ async function salvarLancamento() {
     }
 }
 
-/** Header label for a species drawer: "2 processos · 1 venda · 3 lançamentos · 2 horas". */
+/** Header label for a species drawer: "2 gastos · 1 venda · 3 lançamentos · 2 horas".
+ *  Conta os GASTOS (não os processos) e as VENDAS (compras, não produtos) —
+ *  é o que os drawers de Detalhes listam desde 2026-10-19. */
 function detalheLabel(e: PorEspecie): string {
     const parts: string[] = []
-    if (e.processos.length) parts.push(`${e.processos.length} ${e.processos.length === 1 ? 'processo' : 'processos'}`)
-    if (e.vendas.length) parts.push(`${e.vendas.length} ${e.vendas.length === 1 ? 'venda' : 'vendas'}`)
+    const g = e.processos.reduce((n, p) => n + p.itens.length, 0)
+    if (g) parts.push(`${g} ${g === 1 ? 'gasto' : 'gastos'}`)
+    const v = e.vendas.reduce((n, x) => n + vendasDoProduto(x).length, 0)
+    if (v) parts.push(`${v} ${v === 1 ? 'venda' : 'vendas'}`)
     const n = e.atividades?.length ?? 0
     if (n) parts.push(`${n} ${n === 1 ? 'lançamento' : 'lançamentos'}`)
     // Lente de grupo: sem horas (D42).
@@ -2824,8 +3261,8 @@ async function salvarAtividade() {
 const showGastoModal = ref(false)
 const salvandoGasto = ref(false)
 useBackButtonClose(showGastoModal)
-const gastoForm = ref<{ tipo: string; alvoId: string; id: string; nome: string | null; valor: number | null; data: number | null; descricao: string | null }>(
-    { tipo: 'atividade', alvoId: '', id: '', nome: null, valor: null, data: null, descricao: null },
+const gastoForm = ref<{ tipo: string; alvoId: string; id: string; nome: string | null; valor: number | null; data: number | null; descricao: string | null; fotos: { id: string; url: string }[] }>(
+    { tipo: 'atividade', alvoId: '', id: '', nome: null, valor: null, data: null, descricao: null, fotos: [] },
 )
 
 function abrirEditarGasto(p: PorProcesso, it: GastoItem) {
@@ -2837,9 +3274,76 @@ function abrirEditarGasto(p: PorProcesso, it: GastoItem) {
         valor: it.valor,
         data: it.data_gasto ? dateMs(it.data_gasto) : null,
         descricao: it.descricao,
+        fotos: [...(it.imagens ?? [])],
     }
     showGastoModal.value = true
 }
+
+// ── Comprovante do gasto de produção (2026-10-13) ────────────────────────────
+const gastoFotoOcupada = ref(false)
+function sincronizarFotosDoGasto(gastoId: string, fotos: { id: string; url: string }[]) {
+    for (const e of data.value?.por_especie ?? []) {
+        for (const p of e.processos) {
+            const it = p.itens.find((i) => i.id === gastoId)
+            if (it) it.imagens = [...fotos]
+        }
+    }
+}
+async function onFotoGasto(e: Event) {
+    const input = e.target as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    const f = gastoForm.value
+    if (!files.length || !f.id) return
+    gastoFotoOcupada.value = true
+    try {
+        for (const file of files) {
+            try {
+                const enviada = await uploadFotoAtividade(file)
+                const res = await api.post(`/auth/${SEGMENT[f.tipo]}/${f.alvoId}/gastos/${f.id}/imagens`, { imagem_id: enviada.id })
+                const link = await res.json().catch(() => ({}))
+                if (!res.ok) { message.error(link?.error ?? 'Falha ao anexar o comprovante'); continue }
+                f.fotos.push({ id: link.id, url: link.url ?? enviada.url })
+            } catch (err) { message.error((err as Error).message) }
+        }
+        sincronizarFotosDoGasto(f.id, f.fotos)
+    } finally { gastoFotoOcupada.value = false }
+}
+async function removerFotoGasto(i: number) {
+    const f = gastoForm.value
+    const foto = f.fotos[i]
+    if (!f.id || !foto) return
+    gastoFotoOcupada.value = true
+    try {
+        const res = await api.delete(`/auth/${SEGMENT[f.tipo]}/${f.alvoId}/gastos/${f.id}/imagens/${foto.id}`)
+        if (!res.ok && res.status !== 204) { message.error('Falha ao remover a foto'); return }
+        f.fotos.splice(i, 1)
+        sincronizarFotosDoGasto(f.id, f.fotos)
+    } catch { message.error('Erro de conexão') }
+    finally { gastoFotoOcupada.value = false }
+}
+
+// Conferência: todo gasto do período (produção e lançamentos) sem foto.
+const soSemComprovante = ref(false)
+interface GastoSemComprovante { chave: string; card: string; origem: string | null; nome: string; valor: number; data: string | null }
+const gastosSemComprovante = computed<GastoSemComprovante[]>(() => {
+    const out: GastoSemComprovante[] = []
+    for (const e of data.value?.por_especie ?? []) {
+        const card = e.especie_nome_popular || e.especie_nome || 'outros produtos'
+        for (const p of e.processos) {
+            for (const it of p.itens) {
+                if (!it.imagens?.length) out.push({ chave: `g:${it.id}`, card, origem: p.rotulo, nome: it.nome, valor: it.valor, data: it.data_gasto })
+            }
+        }
+        for (const a of e.atividades ?? []) {
+            if (a.tipo === 'gasto' && !a.imagens?.length) out.push({ chave: `a:${a.id}`, card, origem: a.processo_rotulo, nome: a.nome, valor: a.valor, data: a.data_atividade })
+        }
+    }
+    for (const a of atividades.value) {
+        if (a.tipo === 'gasto' && !a.imagens?.length) out.push({ chave: `a:${a.id}`, card: a.categoria ?? a.nome, origem: a.processo_rotulo, nome: a.nome, valor: a.valor, data: a.data_atividade })
+    }
+    return out.sort((x, y) => y.valor - x.valor)
+})
 
 async function salvarGasto() {
     const f = gastoForm.value
@@ -3321,6 +3825,72 @@ onMounted(load)
     margin: -16px 0 18px;
     text-align: center;
 }
+/* Venda clicável (2026-10-17): abre o pedido em Vendas. Azul info = ação,
+   como em todo link da tela (convenção de 2026-10-05). */
+.minha-parte-pedido--link,
+.venda-compra-linha--link {
+    cursor: pointer;
+    border-radius: 6px;
+}
+.minha-parte-pedido--link:hover,
+.minha-parte-pedido--link:focus-visible,
+.venda-compra-linha--link:hover,
+.venda-compra-linha--link:focus-visible {
+    background: rgba(112, 192, 232, 0.08);
+    outline: none;
+}
+.venda-link-texto { color: var(--cor-link, #70c0e8); }
+/* Etapa do pedido pago e ainda não entregue — mesma voz do "a receber" do frete. */
+.venda-etapa {
+    margin-left: 6px;
+    font-style: italic;
+    font-size: 0.74rem;
+    color: #e8a24a;
+}
+.minha-venda-abrir {
+    display: block;
+    text-align: right;
+    font-size: 0.72rem;
+    color: var(--cor-link, #70c0e8);
+    padding-top: 2px;
+}
+/* Bloco "Minhas vendas no grupo" dentro do card do produto (face própria). */
+.minhas-vendas-bloco {
+    margin: 8px 0 4px;
+    padding: 8px 10px;
+    border: 1px dashed rgba(128, 128, 128, 0.3);
+    border-radius: 8px;
+}
+.minhas-vendas-produto + .minhas-vendas-produto {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dotted rgba(128, 128, 128, 0.25);
+}
+.minhas-vendas-cab {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.minhas-vendas-titulo {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.75;
+}
+.minhas-vendas-unidades {
+    font-size: 0.78rem;
+    opacity: 0.7;
+}
+.minhas-vendas-totais {
+    margin: 4px 0 2px;
+}
+.minhas-vendas-vazio {
+    font-size: 0.8rem;
+    opacity: 0.7;
+    text-align: center;
+}
 /* Vendas discriminadas no drawer da lente pessoal — separadas do resumo. */
 .venda-compras {
     margin-top: 6px;
@@ -3335,6 +3905,7 @@ onMounted(load)
 /* Menu inferior — mesmo desenho/cores do RepassesGrupo e do Mercado: toggle de
    duas opções, ativo em verde (#7fe7c4) com risco de 2px na borda superior;
    sob a lente de grupo o acento vira o âmbar do topo (#e8a24a). */
+
 .bottom-action-bar {
     width: 100%;
     background-color: rgb(24, 24, 28);
@@ -3457,11 +4028,65 @@ onMounted(load)
     /* Same breathing room as the Saldo/Gastos/Ganhos row (.ordenar-linha). */
     margin: 14px 0 20px;
 }
+/* Fichas Produção / Comissão / Frete — mesmo desenho dos presets acima. */
+.visao-linha {
+    display: flex;
+    gap: 8px;
+    justify-content: space-around;
+    margin: -8px 0 20px;
+}
+.comissao-linha > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Comprovante do gasto: miniaturas + "comprovante", ou o aviso âmbar. */
+.comprovante-linha { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.78rem; color: rgba(255, 255, 255, 0.6); }
+.comprovante-linha.sem-comprovante { color: #e8a24a; }
+.comprovante-thumb { border-radius: 4px; overflow: hidden; }
+.sem-comprovante-resumo {
+    display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+    margin: 10px 0 4px; padding: 8px 12px; border-radius: 8px;
+    background: rgba(232, 162, 74, 0.1); color: #e8a24a; font-size: 0.85rem;
+}
+.sem-comprovante-resumo.ok { background: rgba(127, 231, 196, 0.08); color: #7fe7c4; }
+.sem-comprovante-lista { margin-top: 12px; }
+.comissao-linha > span:first-of-type { flex: 1; }
+.comissao-dono { margin-right: 8px; flex: none; }
+/* Dono(s) no topo do card — o mesmo cabeçalho de vendedor do card de produto
+   (.produto-seller): faixa levemente clara, foto + nome, um dono por linha.
+   As margens negativas levam a faixa até as bordas do card (.especie-row:
+   padding 12px 16px). */
+.card-donos {
+    display: flex;
+    flex-direction: column;
+    margin: -12px -16px 10px;
+    border-radius: 8px 8px 0 0;
+    background-color: rgba(255, 255, 255, 0.03);
+    text-align: left;
+}
+.card-dono { padding: 8px 10px; gap: 10px; }
+.card-dono.pessoa-avatar-link:hover { background-color: rgba(255, 255, 255, 0.06); }
+.comissao-sub { font-style: normal; font-size: 0.78rem; color: rgba(255, 255, 255, 0.55); }
 .filtro-datas {
     display: flex;
     align-items: center;
     gap: 8px;
 }
+/* Filtro "De quem é" (2026-10-14) — abaixo das datas, mesma largura. */
+.filtro-dono { width: 100%; }
+/* Ações no canto superior direito do card (sobre a faixa de donos): trocar
+   dono e, no produto, a lixeira. Âncora: .especie-row (position: relative). */
+.card-topo-acoes { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 2px; z-index: 2; }
+.trocar-dono-topo { opacity: 0.9; }
+.trocar-dono-topo:hover { opacity: 1; }
+.trocar-dono-nota { margin: 0 0 10px; font-size: 0.85rem; opacity: 0.75; }
+/* Modal "De quem é" com várias produções: "aplicar a todos" destacado em
+   cima, lista de itens (rótulo + seletor) embaixo, rolável. */
+.trocar-dono-todos { padding: 10px; margin-bottom: 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); }
+.trocar-dono-lista { display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow-y: auto; }
+.trocar-dono-item { display: flex; flex-direction: column; gap: 4px; }
+.trocar-dono-item-rotulo { font-size: 0.85rem; opacity: 0.85; }
+
+/* Título do ledger próprio na face "Minhas finanças" da lente. */
+.minhas-ledger-titulo { margin-top: 30px; text-align: center; }
+
 .filtro-sep {
     opacity: 0.5;
     flex-shrink: 0;
@@ -3483,12 +4108,7 @@ onMounted(load)
     /* Âncora da lixeira do produto (.pa-excluir-topo). */
     position: relative;
 }
-/* Excluir produto — canto superior direito do card. */
-.pa-excluir-topo {
-    position: absolute;
-    top: 10px;
-    right: 12px;
-}
+
 @media (max-width: 640px) {
     .especie-row {
         padding: 8px 0 8px;
@@ -3854,6 +4474,17 @@ onMounted(load)
 .proc-item-data { font-size: 0.8em; opacity: 0.6; }
 .proc-item-valor { font-variant-numeric: tabular-nums; margin-left: auto; }
 .proc-item-descricao { margin-top: 4px; font-size: 0.86em; opacity: 0.78; white-space: pre-wrap; }
+/* Drawer de gasto (um por gasto): a linha "a que processo pertence" —
+   badge do tipo + rótulo da atividade/planta + "ver", lado a lado. */
+.gasto-vinculo {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.86em;
+    opacity: 0.85;
+}
+.gasto-vinculo .proc-item-nome { width: auto; }
 
 /* Atividades avulsas (manual "+ Atividade" entries) — the category rows reuse
    the .especie-row/.especie-bars classes above; these rules cover the

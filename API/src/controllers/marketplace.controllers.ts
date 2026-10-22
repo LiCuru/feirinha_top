@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { ProdutoVendaService } from '../services/marketplace/produtoVendaService';
+import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
 import { CompraService } from '../services/marketplace/compraService';
 import { SecureSessionService } from '../services/auth/sessionServiceSecure';
 import { CarrinhoService } from '../services/marketplace/carrinhoService';
@@ -100,6 +101,17 @@ export const listMeusProdutos = async (req: Request, res: Response): Promise<voi
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** D65 (2026-10-16): anúncios da lente sem produção vinculada — a tela de
+ *  Produção os lista com um "+ produção" que já nasce vinculado. Mesma lente
+ *  e mesmo grant de leitura da tela de Produção (`producao / visualizar`). */
+export const listProdutosProducao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContexto(req, userId, 'producao', 'visualizar');
+    res.json(await ProducaoDoAnuncioService.listarAnuncios(userId, grupoId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const searchProdutos = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -115,6 +127,7 @@ export const searchProdutos = async (req: Request, res: Response): Promise<void>
       pageSize: num(req.query.page_size),
       vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
       grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
+      grupoId: typeof req.query.grupo_id === 'string' ? req.query.grupo_id : null,
       // Surface this viewer's own rating per item so the Mercado card can
       // pre-fill the "Sua nota" stars (upsert obviousness — see service).
       forUserId: userId,

@@ -172,6 +172,28 @@ ser? Só o que ela mesma digitou?"
 | BAI-5 | O token de redefinição era consumido antes de validar a senha nova | "A senha nova sempre é válida" |
 | BAI-12 | O stream de eventos continuava aberto depois do logout | "Sair encerra tudo" |
 | BAI-20 | Sessões antigas forçavam uma conferência cara a cada token desconhecido | "Todas as sessões têm o formato novo" |
+| ID-1 (13/10) | Redefinir a senha pelo link do e-mail ignorava o 2FA da conta | "Quem lê o e-mail é a dona da conta" |
+| ID-2 (13/10) | Desativar o 2FA pedia só a senha | "Quem tem a senha tem o aparelho" |
+| ID-3 (13/10) | A senha mudava e ninguém era avisado | "A dona da conta vai perceber" |
+
+**Exemplo comentado (ID-1 a ID-3, 2026-10-13).** A pergunta que levou aos
+três foi "o 2FA devia ser pedido antes de trocar a senha?". A resposta
+honesta foi *não ali*: a troca com login feito já exige a senha atual, e
+quem está logado já passou pelo 2FA. Mas seguir a pergunta pelas outras
+portas de identidade mostrou onde o 2FA faltava de verdade:
+
+1. O link "esqueci a senha" trocava a senha sem código. Para uma conta com
+   2FA, o e-mail tinha virado chave-mestra: quem controla a caixa toma a
+   conta. Correção: o servidor confere os mesmos métodos do login antes de
+   gravar a senha nova, e código errado alimenta o mesmo bloqueio por conta.
+2. Desativar o 2FA pedia só a senha. Uma sessão roubada com a senha em mãos
+   removia o 2FA antes de qualquer outra coisa. Correção: senha **e** código
+   (do aplicativo, de backup, ou o que chegou ao e-mail).
+3. A senha mudava em silêncio. Correção: um e-mail "sua senha foi alterada"
+   em toda troca, com o caminho para retomar a conta.
+
+A lição: uma pergunta de segurança raramente tem a resposta onde foi feita.
+Olhe as portas vizinhas do mesmo fluxo.
 
 **Caminho para procurar.**
 
@@ -839,7 +861,7 @@ Se a história não assusta, a prioridade é baixa.
 
 | Família | Achados |
 |---|---|
-| 1 — Identidade | ALT-1, ALT-2, MED-1, BAI-3, BAI-4, BAI-5, BAI-12, BAI-20 |
+| 1 — Identidade | ALT-1, ALT-2, MED-1, BAI-3, BAI-4, BAI-5, BAI-12, BAI-20, ID-1, ID-2, ID-3 |
 | 2 — Autorização | ALT-5, MED-3, MED-5, MED-11, MED-15, MED-16, MED-20, BAI-7, BAI-8, BAI-10, BAI-11, BAI-16, SUS-1, SUS-2 |
 | 3 — Regras de negócio e estados | ALT-4, MED-7, BAI-15, SUS-3 |
 | 4 — Exposição de dados | ALT-3, MED-8, MED-9, MED-10, BAI-9, BAI-13, BAI-17, BAI-18 |

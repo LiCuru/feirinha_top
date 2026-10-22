@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
+import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
 import { GastoService, GastoAlvoTipo } from '../services/gasto/gastoService';
 import { handleServiceError } from '../middleware/errorHandler';
-import { resolveGrupoContexto } from '../middleware/grupoContexto';
+import { resolveGrupoContexto, resolveGrupoContextoFinanceiro } from '../middleware/grupoContexto';
 import '../middleware/sessionAuth';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -29,13 +30,14 @@ const makeHandlers = (tipo: GastoAlvoTipo, idParam: string, gastoParam: string) 
         try {
             const userId = requireAuth(req, res);
             if (!userId) return;
-            const { nome, valor, descricao, data_gasto, responsavel_pessoa_id } = req.body ?? {};
+            const { nome, valor, descricao, data_gasto, responsavel_pessoa_id, imagem_ids } = req.body ?? {};
             const created = await GastoService.add(userId, tipo, req.params[idParam], {
                 nome: nome ?? '',
                 valor,
                 descricao: typeof descricao === 'string' ? descricao : null,
                 data_gasto: typeof data_gasto === 'string' ? data_gasto : null,
                 responsavel_pessoa_id,
+                imagem_ids,
             });
             res.status(201).json(created);
         } catch (e) { handleServiceError(e, res); }
@@ -61,6 +63,24 @@ const makeHandlers = (tipo: GastoAlvoTipo, idParam: string, gastoParam: string) 
             res.status(204).end();
         } catch (e) { handleServiceError(e, res); }
     },
+    // Comprovante (2026-10-13): anexar / remover foto do gasto de produção.
+    addImagem: async (req: Request, res: Response): Promise<void> => {
+        try {
+            const userId = requireAuth(req, res);
+            if (!userId) return;
+            const imagemId = typeof req.body?.imagem_id === 'string' ? req.body.imagem_id : '';
+            if (!imagemId) { res.status(400).json({ error: 'imagem_id é obrigatório' }); return; }
+            res.status(201).json(await GastoService.addImagemGasto(userId, tipo, req.params[idParam], req.params[gastoParam], imagemId));
+        } catch (e) { handleServiceError(e, res); }
+    },
+    removeImagem: async (req: Request, res: Response): Promise<void> => {
+        try {
+            const userId = requireAuth(req, res);
+            if (!userId) return;
+            await GastoService.removeImagemGasto(userId, tipo, req.params[idParam], req.params[gastoParam], req.params.imagemLinkId);
+            res.status(204).end();
+        } catch (e) { handleServiceError(e, res); }
+    },
 });
 
 const atividade = makeHandlers('atividade', 'atividadeId', 'gastoId');
@@ -70,11 +90,15 @@ export const listAtividadeGastos = atividade.list;
 export const addAtividadeGasto = atividade.add;
 export const updateAtividadeGasto = atividade.update;
 export const removeAtividadeGasto = atividade.remove;
+export const addAtividadeGastoImagem = atividade.addImagem;
+export const removeAtividadeGastoImagem = atividade.removeImagem;
 
 export const listPlantaGastos = planta.list;
 export const addPlantaGasto = planta.add;
 export const updatePlantaGasto = planta.update;
 export const removePlantaGasto = planta.remove;
+export const addPlantaGastoImagem = planta.addImagem;
+export const removePlantaGastoImagem = planta.removeImagem;
 
 /** Undo a soft delete of a gasto (any target type) — author-only. */
 export const restoreGasto = async (req: Request, res: Response): Promise<void> => {
@@ -96,16 +120,18 @@ export const listGastosExcluidos = async (req: Request, res: Response): Promise<
     } catch (e) { handleServiceError(e, res); }
 };
 
-/** Alvos a lançamento can attach to: the user's processos of a species/product. */
+/** Alvos a lançamento can attach to: the user's processos of a species/product.
+ *  Próprio (membro sem grant financeiro): só os processos de planta/produto dele. */
 export const listGastoAlvos = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
+        const ctx = await resolveGrupoContextoFinanceiro(req, userId, 'visualizar');
         res.json(await GastoService.listAlvos(userId, {
             especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
             produtoArtesanalId: typeof req.query.produto_artesanal_id === 'string' ? req.query.produto_artesanal_id : null,
-        }, grupoId));
+            produtoVendaId: typeof req.query.produto_venda_id === 'string' ? req.query.produto_venda_id : null,
+        }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -114,8 +140,14 @@ export const createGastoAlvoAtividade = async (req: Request, res: Response): Pro
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { especie_id, produto_artesanal_id, titulo, tipo } = req.body ?? {};
+        const { especie_id, produto_artesanal_id, produto_venda_id, titulo, tipo } = req.body ?? {};
         const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
+        // D67: no card do anúncio a produção nova nasce vinculada a ele (caminho da D65).
+        if (typeof produto_venda_id === 'string' && produto_venda_id) {
+            const r = await ProducaoDoAnuncioService.criar(userId, produto_venda_id, { tipo: 'producao', subtipo: String(titulo ?? '').trim().slice(0, 30) || null }, grupoId);
+            res.status(201).json({ tipo: 'atividade', id: r.atividade.id, atividade_tipo: r.atividade.tipo, rotulo: r.atividade.rotulo, data: r.atividade.data });
+            return;
+        }
         const created = await GastoService.createAtividadeAlvo(userId, {
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
@@ -133,8 +165,10 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
         if (!userId) return;
         const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, atividade_id, imagem_ids, responsavel_pessoa_id } = req.body ?? {};
         // Lens: writing while in grupo context lands on the grupo's ledger
-        // (requires a `financeiro / gerenciar` grant).
-        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
+        // (requires a `financeiro / gerenciar` grant). Próprio (2026-10-14):
+        // membro sem o grant lança só no que é dele, em nome próprio — a
+        // face "Minhas finanças" da lente.
+        const ctx = await resolveGrupoContextoFinanceiro(req, userId, 'gerenciar');
         const created = await GastoService.addAtividade(userId, {
             tipo,
             responsavel_pessoa_id,
@@ -149,7 +183,7 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
             imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
-        }, grupoId);
+        }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null);
         res.status(201).json(created);
     } catch (e) { handleServiceError(e, res); }
 };
@@ -213,12 +247,23 @@ export const createAtividadeAvulsa = async (req: Request, res: Response): Promis
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { nome, imagem_ids } = req.body ?? {};
-        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
+        const { nome, imagem_ids, responsavel_pessoa_id } = req.body ?? {};
+        const ctx = await resolveGrupoContextoFinanceiro(req, userId, 'gerenciar');
         res.status(201).json(await GastoService.createAtividadeAvulsa(userId, {
             nome: nome ?? '',
             imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
-        }, grupoId));
+            responsavel_pessoa_id,
+        }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** D42 (2026-10-14): PUT /gastos/atividades-avulsas/:id/responsavel — troca "de quem é" (lente do grupo dono, financeiro/gerenciar). */
+export const setAtividadeAvulsaResponsavel = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoLente = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
+        res.json(await GastoService.setResponsavelAvulsa(userId, req.params.avulsaId, grupoLente, req.body?.responsavel_pessoa_id ?? null));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -308,10 +353,40 @@ export const getGastosResumo = async (req: Request, res: Response): Promise<void
         if (!userId) return;
         const from = typeof req.query.from === 'string' ? req.query.from : null;
         const to = typeof req.query.to === 'string' ? req.query.to : null;
+        // Filtro "de quem é" (2026-10-14): 'eu' | 'grupo' | id de pessoa.
+        const dono = typeof req.query.dono === 'string' && req.query.dono.trim() ? req.query.dono.trim() : null;
         // Lens: with x-grupo-contexto the same route serves the grupo's shared
-        // ledger (requires an accepted `financeiro` grant).
+        // ledger (requires an accepted `financeiro` grant). `dono=eu` abre a
+        // porta do próprio: todo membro vê a PRÓPRIA fatia do ledger (a face
+        // "Minhas finanças"), sem grant — o serviço recorta por pessoa.
+        if (dono === 'eu') {
+            const ctx = await resolveGrupoContextoFinanceiro(req, userId, 'visualizar');
+            res.json(await GastoService.resumo(userId, { from, to, dono }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null));
+            return;
+        }
         const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
-        res.json(await GastoService.resumo(userId, { from, to }, grupoId));
+        res.json(await GastoService.resumo(userId, { from, to, dono }, grupoId));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+
+/**
+ * Visão "Comissão" de Finanças do grupo (2026-10-13): a parte do grupo nas
+ * vendas dos membros no período. Mesma autorização do ledger do grupo
+ * (financeiro/visualizar pela lente); fora da lente não existe.
+ */
+export const getGastosResumoComissao = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
+        if (!grupoId) {
+            res.status(400).json({ error: 'Esta visão só existe no contexto de grupo' });
+            return;
+        }
+        const from = typeof req.query.from === 'string' ? req.query.from : null;
+        const to = typeof req.query.to === 'string' ? req.query.to : null;
+        res.json(await GastoService.resumoComissao(grupoId, { from, to }));
     } catch (e) { handleServiceError(e, res); }
 };
 

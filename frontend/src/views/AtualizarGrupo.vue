@@ -1,29 +1,51 @@
 <template>
     <n-dialog-provider>
         <!--
-          Bottom menu — Configurações (this settings view) and Nosso perfil
-          (the grupo's profile). Same layout as AtualizarPerfil's bar; the
-          "Nosso perfil" button reuses the Meus-grupos two-people glyph.
+          Subabas no topo (2026-10-21, pedido da operadora): Produtos | Membros
+          | Configurações na faixa do TopMenu (#topmenu-actions-slot), como
+          Plantas e o Perfil pessoal fazem — antes era um menu de baixo, o
+          único lugar do app em que subviews ficavam embaixo. Produtos e
+          Membros são as duas metades da vitrine do grupo (GrupoPerfil, a
+          mesma página que o comprador abre pelo card do produto, com o
+          cabeçalho editável); Configurações é esta tela. A ordem é a do
+          swipe (useSubTabSwipe) e a do pouso vindo de Plantas (subabas.ts).
         -->
-        <Teleport to="#app-bottom-slot">
-            <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
-                <button class="bottom-action-btn" :class="{ active: !isPerfilView }" @click="irConfiguracoesGrupo">
-                    <n-icon :size="20">
-                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
-                    </n-icon>
-                    <span>Configurações</span>
-                </button>
-                <button class="bottom-action-btn" :class="{ active: isPerfilView }" @click="irNossoPerfil">
-                    <n-icon :size="20">
-                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
-                    </n-icon>
-                    <span>Perfil do grupo</span>
-                </button>
-            </div>
+        <Teleport to="#topmenu-actions-slot">
+            <n-tabs
+                :value="subabaAtiva"
+                type="line"
+                justify-content="space-evenly"
+                class="grupo-subtabs"
+                @update:value="onSubabaChange"
+            >
+                <n-tab-pane name="produtos">
+                    <template #tab>
+                        <!-- O logo da Feirinha Top (o mesmo da aba Mercado):
+                             a vitrine do grupo é a feirinha do grupo. -->
+                        <n-icon :size="20" title="Produtos do grupo" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z"/></svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+                <n-tab-pane name="membros">
+                    <template #tab>
+                        <n-icon :size="20" title="Membros" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+                <n-tab-pane name="configuracoes">
+                    <template #tab>
+                        <n-icon :size="20" title="Configurações do grupo" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+            </n-tabs>
         </Teleport>
 
         <!-- "Nosso perfil" sub-view — everything below is the settings view. -->
-        <GrupoPerfil v-if="isPerfilView" />
+        <GrupoPerfil v-if="isPerfilView" :aba="perfilAba" />
         <template v-else>
         <n-spin v-if="grupoLoading" style="display: flex; justify-content: center; padding: 40px;" />
         <template v-else-if="!grupo">
@@ -598,6 +620,11 @@
                                 @keydown.enter.prevent="salvarPixKeyGrupo"
                             />
                         </n-form-item>
+                        <!-- Confirmação automática pelo banco (2026-10-21): o
+                             grupo liga a própria conta com API Pix e as vendas
+                             do grupo são confirmadas pelo banco. Quem só vê o
+                             financeiro lê a situação; quem gerencia mexe. -->
+                        <ContaBancariaPix :grupo-id="grupoId" :can-manage="!!grupo.can_manage" />
                         </template>
                         <p v-else class="split-explicacao">
                             A chave Pix e o CNPJ do grupo ficam visíveis para quem gerencia
@@ -726,6 +753,8 @@ import { acessoDe, rotuloGrant, rotuloFuncionalidade } from '../stores/GrupoPerm
 import { invalidarPessoas } from '../stores/GrupoPessoas'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
 import { useGrupoHorarios } from '../utils/useGrupoHorarios'
+import { useSubTabSwipe } from '../utils/useSubTabSwipe'
+import { SUBABAS_GRUPO, type SubabaGrupo } from '../utils/subabas'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
 import AcessoTag from '../components/AcessoTag.vue'
@@ -736,6 +765,7 @@ import PerfilHeader from '../components/PerfilHeader.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 import AssinaturaSituacao, { type AssinaturaResumo } from '../components/AssinaturaSituacao.vue'
+import ContaBancariaPix from '../components/ContaBancariaPix.vue'
 
 interface GrupoData {
   id: string
@@ -824,14 +854,29 @@ void carregarAssinaturaGrupo()
 // Both /grupos/:grupoId (settings) and /grupos/:grupoId/perfil (Nosso perfil)
 // map to this component; route.name picks the sub-view.
 const isPerfilView = computed(() => route.name === 'grupo-perfil')
+// Which half of the profile's storefront is open (?aba=membros); Produtos by default.
+const perfilAba = computed<'produtos' | 'membros'>(() => route.query.aba === 'membros' ? 'membros' : 'produtos')
 
-// Bottom menu — flip between the settings and profile sub-views.
-function irConfiguracoesGrupo() {
-    if (route.name !== 'atualizar-grupo') router.push({ name: 'atualizar-grupo', params: { grupoId: grupoId.value } })
+// Faixa de subabas no topo: Produtos | Membros | Configurações. A subaba
+// ativa vem da rota (deep-link e Voltar funcionam sem estado próprio).
+const subabaAtiva = computed<SubabaGrupo>(() => (isPerfilView.value ? perfilAba.value : 'configuracoes'))
+function irSubaba(aba: SubabaGrupo) {
+    if (aba === subabaAtiva.value) return
+    if (aba === 'configuracoes') {
+        router.push({ name: 'atualizar-grupo', params: { grupoId: grupoId.value } })
+        return
+    }
+    router.push({ name: 'grupo-perfil', params: { grupoId: grupoId.value }, query: aba === 'membros' ? { aba } : {} })
 }
-function irNossoPerfil() {
-    if (route.name !== 'grupo-perfil') router.push({ name: 'grupo-perfil', params: { grupoId: grupoId.value } })
-}
+function onSubabaChange(name: string | number) { irSubaba(String(name) as SubabaGrupo) }
+// Deslizar entre as três subabas — mesma montagem de MinhasPlantas /
+// AtualizarPerfil (fase de captura, para passar na frente do swipe de abas
+// principais do TopMenu).
+useSubTabSwipe({
+    subViews: () => SUBABAS_GRUPO,
+    current: () => subabaAtiva.value,
+    onChange: (next) => irSubaba(next as SubabaGrupo),
+})
 
 // ── Grupo core ──
 const grupo        = ref<GrupoData | null>(null)
@@ -1572,9 +1617,13 @@ h1
 .subtitulo
     display: flex
     align-items: center
+    justify-content: center
     gap: 12px
     width: 100%
     max-width: 600px
+    // Título longo quebra em duas linhas no celular: sem isto a segunda
+    // linha encosta à esquerda da caixa (mesma regra de AtualizarPerfil).
+    text-align: center
     // 16px side padding so the flanking lines end where the card content does —
     // the horizontal padding of naive's `.n-card__content` at size="small"
     // (`paddingSmall: 12px 16px 12px`). box-sizing keeps that 16px inside the
@@ -1615,68 +1664,22 @@ h1
     width: 100%
     max-width: 600px
 
-// ── Bottom navbar (mirrors AtualizarPerfil/Mercado's `.bottom-action-bar`) ──
-.bottom-action-bar
-    width: 100%
-    background-color: rgb(24, 24, 28)
-    border-top: 1px solid rgba(255, 255, 255, 0.1)
-    display: flex
-    justify-content: space-evenly
-    align-items: stretch
-    height: 64px
-    @media (min-width: $tablet)
-        max-width: 45rem
-        margin: 0 auto
-
-.bottom-action-btn
-    position: relative
+// Faixa de subabas teleportada ao TopMenu — mesma forma de
+// MinhasPlantas / AtualizarPerfil. CSS escopado chega lá porque o Vue carimba
+// o atributo de escopo antes do Teleport. Sem padding embaixo para caber na
+// altura da linha de ícones; o painel vazio que o n-tabs injeta fica oculto
+// (o conteúdo real é o GrupoPerfil / as configurações abaixo).
+.grupo-subtabs
     flex: 1
-    display: flex
-    flex-direction: column
-    align-items: center
-    justify-content: center
-    gap: 3px
-    background: none
-    border: none
-    cursor: pointer
-    color: rgba(255, 255, 255, 0.75)
-    font-size: 0.72rem
-    font-family: inherit
-    padding: 0
-    transition: background-color 0.15s, color 0.15s
-
-    &::before
-        content: ''
-        position: absolute
-        top: 0
-        left: 0
-        right: 0
-        height: 2px
-        background-color: transparent
-        transition: background-color 0.15s
-
-    &:hover
-        background-color: rgba(255, 255, 255, 0.06)
-        color: #fff
-
-    &:active
-        background-color: rgba(255, 255, 255, 0.1)
-
-    &.active
-        color: #7fe7c4
-
-        &::before
-            background-color: #7fe7c4
-
-// Lens (grupo context): the active accent matches the top menu's amber
-// (App.vue's lens theme override tints the whole app), instead of the brand
-// green — so the bottom bar stops being the one element stuck on green.
-.bottom-action-bar.lens-grupo
-    .bottom-action-btn.active
-        color: #e8a24a
-
-        &::before
-            background-color: #e8a24a
+    min-width: 0
+    :deep(.n-tabs-nav)
+        padding-bottom: 0
+    :deep(.n-tabs-tab)
+        padding-left: 6px
+        padding-right: 6px
+        font-size: 0.82rem
+    :deep(.n-tab-pane)
+        display: none
 
 @media (max-width: $tablet)
     .container

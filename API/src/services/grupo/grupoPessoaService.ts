@@ -3,7 +3,7 @@ import { ValidationError, ConflictError, NotFoundError, ForbiddenError } from '.
 import { GrupoAuthService } from './grupoAuthService';
 import { GrupoMemberService } from './grupoMemberService';
 import { userProfileSelect, toUserProfile, type PublicUserProfile } from '../user/userProfileSelect';
-import { responsavelEmbedSelect, toResponsavelEmbed } from './responsavelEmbed';
+import { responsavelEmbedSelect, toResponsavelEmbed, type ResponsavelEmbed } from './responsavelEmbed';
 
 /**
  * Pessoas do grupo (D42, modelo gestora-cêntrico, 2026-09-03).
@@ -425,6 +425,29 @@ export class GrupoPessoaService {
             select: { id: true },
         });
         return rows.map((r) => r.id);
+    }
+
+    /** A pessoa ativa deste grupo vinculada à conta (a primeira, se houver mais de uma). */
+    static async pessoaIdDoUsuario(grupoId: string, usuarioId: string): Promise<string | null> {
+        return (await this.pessoaIdsDoUsuario(grupoId, usuarioId))[0] ?? null;
+    }
+
+    /**
+     * Pessoas ativas do grupo vinculadas a estas contas, como embed, por
+     * `usuario_id` (2026-10-20). Serve de dona de fallback para o anúncio
+     * antigo sem responsável: ele é de quem publicou, nunca "do grupo".
+     */
+    static async embedsPorUsuario(grupoId: string, usuarioIds: Iterable<string | null | undefined>): Promise<Map<string, ResponsavelEmbed>> {
+        const ids = [...new Set([...usuarioIds].filter((x): x is string => !!x))];
+        const out = new Map<string, ResponsavelEmbed>();
+        if (!ids.length) return out;
+        const rows = await prisma.grupoPessoa.findMany({
+            where: { grupo_id: grupoId, usuario_id: { in: ids }, deleted_at: null },
+            orderBy: { created_at: 'asc' },
+            select: responsavelEmbedSelect,
+        });
+        for (const r of rows) if (r.usuario_id && !out.has(r.usuario_id)) out.set(r.usuario_id, toResponsavelEmbed(r)!);
+        return out;
     }
 
     /** Serialização mínima para embutir em planta/produto/anúncio/lançamento. */

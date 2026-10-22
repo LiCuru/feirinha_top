@@ -115,6 +115,10 @@ const passwordResetTokenCleanupService_1 = require("./services/infra/passwordRes
 const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAutoAceiteService");
 const reembolsoEncerramentoService_1 = require("./services/marketplace/reembolsoEncerramentoService");
 const comprovanteRecusadoService_1 = require("./services/marketplace/comprovanteRecusadoService");
+const openFinance_controllers_1 = require("./controllers/openFinance.controllers");
+const contaBancariaApi_controllers_1 = require("./controllers/contaBancariaApi.controllers");
+const pixBancoVarreduraService_1 = require("./services/marketplace/pixBanco/pixBancoVarreduraService");
+const pixSimulador_controllers_1 = require("./controllers/pixSimulador.controllers");
 const identidade_controllers_1 = require("./controllers/identidade.controllers");
 const moderacaoUsuario_controllers_1 = require("./controllers/moderacaoUsuario.controllers");
 const compraBloqueio_controllers_1 = require("./controllers/compraBloqueio.controllers");
@@ -130,6 +134,9 @@ const reservaExpiracaoService_1 = require("./services/marketplace/reservaExpirac
 require('dotenv').config({ path: __dirname + '/./../../.env' });
 // Create an Express application
 exports.app = (0, express_1.default)();
+// Sem "X-Powered-By: Express" em resposta nenhuma — inclusive no preflight
+// OPTIONS, que o cors() responde antes do middleware de cabeçalhos abaixo.
+exports.app.disable('x-powered-by');
 // Trust proxy configuration
 // SECURITY: the client IP is ONLY ever derived by Express from this list
 // (req.ip) — never from a header the client can write (see utils/getClientIP).
@@ -290,7 +297,10 @@ exports.app.use((req, res, next) => {
     // Security headers
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('X-XSS-Protection', '1; mode=block');
+    // "0" desliga o filtro legado de XSS dos navegadores antigos: o modo
+    // "1; mode=block" abria brechas próprias e os navegadores atuais o
+    // ignoram; a proteção real é a CSP abaixo.
+    res.setHeader('X-XSS-Protection', '0');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     // geolocation=(self): mesma política do documento do frontend
     // (deploy/vps/Caddyfile) — o Mercado usa navigator.geolocation para pinar
@@ -330,6 +340,9 @@ exports.app.use(express_1.default.json({
         // Skip verification for preflight or empty bodies
         if (req.method === 'OPTIONS' || !buf || buf.length === 0)
             return;
+        // Corpo cru para webhooks assinados (Open Finance): o HMAC é sobre os
+        // bytes recebidos, não sobre o JSON re-serializado.
+        req.rawBody = buf.toString('utf8');
         try {
             JSON.parse(buf.toString());
         }
@@ -343,6 +356,12 @@ exports.app.use(express_1.default.urlencoded({
     limit: '1mb',
     parameterLimit: 100 // Limit number of parameters
 }));
+// body-parser ≥ 1.20.6 (2026-10-21) deixa req.body indefinido quando o
+// Content-Type não é dos que ele entende (text/plain etc.); antes era {}.
+// Os controllers desestruturam req.body — sem isto, um POST com tipo errado
+// vira 500 em vez de 400.
+exports.app.use((req, _res, next) => { if (req.body === undefined)
+    req.body = {}; next(); });
 exports.app.use(express_1.default.static('public'));
 // Add cookie parser middleware
 exports.app.use((0, cookie_parser_1.default)());
@@ -358,6 +377,13 @@ exports.app.use(activityLogger_1.initRequestContext);
 // Per-route rate limiters (tighter limits for sensitive endpoints)
 // IP-based limiters for public/unauthenticated endpoints (prevent brute force, account enumeration)
 const registerLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 5, 'Máximo 5 registros por IP a cada 15 minutos');
+// Leituras públicas (2026-10-21): limitadores próprios abaixo do global de
+// 200/min. A busca da feirinha (/produtos) carrega até 500 anúncios com
+// perfis e contagens por chamada; perfis/vitrines/prévias carregam grupos e
+// contatos. Sem teto próprio um IP sozinho vira pressão no Postgres sem
+// tocar em login. A feirinha tem teto mais alto: a tela busca a cada filtro.
+const catalogoPublicoLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 120, 'Muitas buscas deste IP; tente em um minuto');
+const leituraPublicaLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 60, 'Muitas consultas deste IP; tente em um minuto');
 // Failures only: a group onboarding from one shared IP (CGNAT / one hall
 // router) must not lock itself out with successful logins.
 const loginLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 10, 'Máximo 10 tentativas de login por IP a cada 15 minutos', { countOnlyFailures: true });
@@ -366,6 +392,8 @@ const cepLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 20, 'Máximo
 // Consumir um token de reset: a tentativa em si custa um hash, então o teto é
 // baixo; quem erra o link dez vezes numa hora não é a dona da conta.
 const passwordResetConfirmLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 10, 'Máximo 10 tentativas de redefinição de senha por IP a cada hora');
+// Webhook/simulador do Open Finance: público, mas nunca sem teto.
+const openFinanceWebhookLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 120, 'Muitas chamadas deste IP; tente em um minuto');
 // User-based limiters for authenticated endpoints (fair per-user limits)
 const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
@@ -406,6 +434,11 @@ taskRouter.post('/auth/resend-verification', passwordResetRequestLimiter, auth_c
 // Password reset (public endpoint)
 taskRouter.post('/auth/reset-password-request', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetRequestSchema), auth_controllers_1.requestPasswordReset);
 taskRouter.post('/auth/reset-password', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, passwordResetConfirmLimiter, (0, validation_1.validateBody)(validation_1.passwordResetSchema), auth_controllers_1.resetPassword);
+// 2FA na redefinição (2026-10-13): a tela pergunta o que o link exige
+// (senha nova só, ou também o código e por quais métodos) e, para contas com
+// 2FA por e-mail, pede o código. Mesmo teto por IP do consumo do link.
+taskRouter.post('/auth/reset-password/etapa', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, passwordResetConfirmLimiter, (0, validation_1.validateBody)(validation_1.passwordResetTokenSchema), auth_controllers_1.resetPasswordEtapa);
+taskRouter.post('/auth/reset-password/request-email-otp', securityCheck_1.checkSecurityRestrictions, threatDetection_1.detectThreats, passwordResetRequestLimiter, (0, validation_1.validateBody)(validation_1.passwordResetTokenSchema), auth_controllers_1.resetPasswordRequestEmailOtp);
 // Protected authentication routes (authentication required)
 taskRouter.post('/auth/logout', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, logoutLimiter, auth_controllers_1.logout);
 taskRouter.post('/auth/logout-all', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, logoutAllLimiter, auth_controllers_1.logoutAll);
@@ -612,18 +645,19 @@ taskRouter.get('/auth/zarc/risco-anual', ...A, geo_controllers_1.getZarcRiscoAnu
 // ── Marketplace (produto_venda + compra + Pix manual + avaliações) ─
 // Public storefront — no auth, so logged-out visitors can browse on the login
 // screen. Buying still requires login (the client routes the buy through auth).
-taskRouter.get('/produtos', marketplace_controllers_1.searchProdutosPublic);
+taskRouter.get('/produtos', catalogoPublicoLimiter, marketplace_controllers_1.searchProdutosPublic);
 // Página pública do anúncio (card deslogado com "Entrar para comprar").
-taskRouter.get('/produtos/:produtoId', (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProdutoPublico);
+taskRouter.get('/produtos/:produtoId', catalogoPublicoLimiter, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProdutoPublico);
 // Proveniência dos anúncios na vitrine deslogada — leitura sem auth dos
 // registros public (promovidos ao serem vinculados a um anúncio). O
 // ResourceAuthService trata viewer null: privado/denunciado seguem 403.
 taskRouter.get('/atividades/:atividadeId', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.getAtividadePublic);
 taskRouter.get('/atividades/:atividadeId/imagens', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeImagensPublic);
 taskRouter.get('/atividades/:atividadeId/comentarios', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeComentariosPublic);
-taskRouter.get('/atividades/:atividadeId/derivadas', (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeDerivadasPublic);
 taskRouter.get('/auth/produtos', ...A, marketplace_controllers_1.searchProdutos);
 taskRouter.get('/auth/produtos/meus', ...A, marketplace_controllers_1.listMeusProdutos);
+// D67 (2026-10-16): os cards da tela de Produção — todo anúncio da lente com as produções vinculadas.
+taskRouter.get('/auth/produtos/producao', ...A, marketplace_controllers_1.listProdutosProducao);
 // Lixeira de Meus/Nossos anúncios (excluídos, recuperáveis) — antes de /:produtoId.
 taskRouter.get('/auth/produtos/excluidos', ...A, marketplace_controllers_1.listProdutosExcluidos);
 taskRouter.post('/auth/produtos/:produtoId/restaurar', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.restaurarProduto);
@@ -793,6 +827,40 @@ taskRouter.get('/auth/push/vapid-key', ...A, push_controllers_1.getVapidKey);
 taskRouter.post('/auth/push/subscribe', ...A, push_controllers_1.subscribePush);
 taskRouter.delete('/auth/push/subscribe', ...A, push_controllers_1.unsubscribePush);
 taskRouter.post('/auth/compras/:compraId/confirmar-pagamento', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.confirmarPagamentoCompra);
+// Pix pelo Open Finance (2026-10-13) — opção padrão de pagamento do pedido.
+// A plataforma não recebe o dinheiro: um iniciador licenciado dispara o Pix
+// do comprador direto para a chave do vendedor/grupo e avisa o resultado.
+taskRouter.get('/auth/pagamento/config', ...A, openFinance_controllers_1.configPagamento);
+taskRouter.post('/auth/compras/:compraId/pagamento/open-finance', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), openFinance_controllers_1.iniciarOpenFinance);
+taskRouter.get('/auth/compras/:compraId/pagamento/open-finance', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), openFinance_controllers_1.consultarOpenFinance);
+// Webhook do iniciador (público; assinatura HMAC no header X-Assinatura).
+taskRouter.post('/webhooks/open-finance', securityCheck_1.checkSecurityRestrictions, openFinanceWebhookLimiter, openFinance_controllers_1.webhookOpenFinance);
+// Conta bancária com API Pix (2026-10-21): confirmação automática pelo banco
+// de quem vende. A pessoa em /auth/conta-bancaria; o grupo em
+// /auth/grupos/:grupoId/conta-bancaria (quem gerencia o grupo). Salvar,
+// ativar e remover exigem a senha. O webhook é público: o token da URL
+// identifica a conta e o aviso é só gatilho (reconsulta no banco antes da
+// baixa). A Efí chama `<url>/pix`; outras só `<url>` — as duas rotas valem.
+taskRouter.get('/auth/conta-bancaria', ...A, contaBancariaApi_controllers_1.situacaoContaBancaria);
+taskRouter.put('/auth/conta-bancaria', ...A, uploadImageLimiter, contaBancariaApi_controllers_1.uploadCertificadoBanco.single('certificado'), contaBancariaApi_controllers_1.salvarContaBancaria);
+taskRouter.post('/auth/conta-bancaria/ativar', ...A, uploadImageLimiter, contaBancariaApi_controllers_1.ativarContaBancaria);
+taskRouter.delete('/auth/conta-bancaria', ...A, contaBancariaApi_controllers_1.removerContaBancaria);
+taskRouter.get('/auth/grupos/:grupoId/conta-bancaria', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), contaBancariaApi_controllers_1.situacaoContaBancaria);
+taskRouter.put('/auth/grupos/:grupoId/conta-bancaria', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), uploadImageLimiter, contaBancariaApi_controllers_1.uploadCertificadoBanco.single('certificado'), contaBancariaApi_controllers_1.salvarContaBancaria);
+taskRouter.post('/auth/grupos/:grupoId/conta-bancaria/ativar', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), uploadImageLimiter, contaBancariaApi_controllers_1.ativarContaBancaria);
+taskRouter.delete('/auth/grupos/:grupoId/conta-bancaria', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), contaBancariaApi_controllers_1.removerContaBancaria);
+taskRouter.get('/auth/compras/:compraId/pagamento/situacao', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), contaBancariaApi_controllers_1.situacaoPagamentoCompra);
+taskRouter.post('/webhooks/pix/:token', securityCheck_1.checkSecurityRestrictions, openFinanceWebhookLimiter, contaBancariaApi_controllers_1.webhookPixBanco);
+taskRouter.post('/webhooks/pix/:token/pix', securityCheck_1.checkSecurityRestrictions, openFinanceWebhookLimiter, contaBancariaApi_controllers_1.webhookPixBanco);
+// Banco de Mentira da API Pix (só PIX_BANCO_ATIVO fora de produção): a página
+// onde o comprador "paga" a cobrança criada pelo simulador — o QR do pedido
+// aponta para cá. Ao pagar, o simulador avisa o webhook e o pedido fecha.
+taskRouter.get('/pix-simulador/pagar/:txid', openFinanceWebhookLimiter, pixSimulador_controllers_1.paginaPixSimulador);
+taskRouter.post('/pix-simulador/pagar/:txid', openFinanceWebhookLimiter, pixSimulador_controllers_1.pagarPixSimulador);
+// Banco de mentira (só OPEN_FINANCE_PROVEDOR=fake fora de produção): a tela
+// onde o comprador "autoriza" e volta para a feirinha.
+taskRouter.get('/open-finance/simulador/:iniciacaoId', openFinanceWebhookLimiter, (0, validation_1.validateParams)(validationPerfil_1.iniciacaoIdParams), openFinance_controllers_1.simuladorOpenFinance);
+taskRouter.post('/open-finance/simulador/:iniciacaoId/decidir', openFinanceWebhookLimiter, (0, validation_1.validateParams)(validationPerfil_1.iniciacaoIdParams), openFinance_controllers_1.decidirSimuladorOpenFinance);
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
 taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.entregarCompra);
@@ -882,16 +950,14 @@ taskRouter.get('/auth/atividades/public', ...A, atividade_controllers_1.listPubl
 taskRouter.get('/auth/unidades', ...A, atividade_controllers_1.listUnidades);
 taskRouter.get('/auth/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.getAtividade);
 taskRouter.put('/auth/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateAtividadeBody), atividade_controllers_1.updateAtividade);
+// D42 (2026-10-14): "de quem é" a produção — lente do grupo dono, producao/gerenciar.
+taskRouter.put('/auth/atividades/:atividadeId/responsavel', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.responsavelBody), atividade_controllers_1.setAtividadeResponsavel);
 taskRouter.put('/auth/atividades/:atividadeId/public', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.setAtividadePublicBody), atividade_controllers_1.setAtividadePublic);
 taskRouter.put('/auth/atividades/:atividadeId/visibility', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.setAtividadeVisibilityBody), atividade_controllers_1.setAtividadeVisibility);
-taskRouter.put('/auth/atividades/:atividadeId/origem', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkAtividadeOrigemBody), atividade_controllers_1.linkAtividadeOrigem);
-taskRouter.delete('/auth/atividades/:atividadeId/origem', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.unlinkAtividadeOrigem);
 taskRouter.put('/auth/atividades/:atividadeId/produto-artesanal', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.linkAtividadeProdutoArtesanalBody), atividade_controllers_1.linkAtividadeProdutoArtesanal);
 taskRouter.delete('/auth/atividades/:atividadeId/produto-artesanal', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.unlinkAtividadeProdutoArtesanal);
 taskRouter.delete('/auth/atividades/:atividadeId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.removeAtividade);
 taskRouter.put('/auth/atividades/:atividadeId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.restoreAtividade);
-taskRouter.get('/auth/atividades/:atividadeId/derivadas', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeDerivadas);
-taskRouter.get('/auth/atividades/:atividadeId/derivadas/deleted', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listDeletedAtividadeDerivadas);
 // Imagens da atividade
 taskRouter.get('/auth/atividades/:atividadeId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeImagens);
 taskRouter.post('/auth/atividades/:atividadeId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addAtividadeImagemBody), atividade_controllers_1.addAtividadeImagem);
@@ -909,6 +975,7 @@ taskRouter.get('/auth/gastos/resumo', ...A, gasto_controllers_1.getGastosResumo)
 // A parte do próprio membro na lente de grupo — autorização por associação
 // (canView) no service; dados derivados só do token (dono-só por construção).
 taskRouter.get('/auth/gastos/resumo-minha-parte', ...A, gasto_controllers_1.getGastosResumoMinhaParte);
+taskRouter.get('/auth/gastos/resumo-comissao', ...A, gasto_controllers_1.getGastosResumoComissao);
 // Soft-deleted gastos + atividades (recovery modal) and restore by id.
 taskRouter.get('/auth/gastos/excluidos', ...A, gasto_controllers_1.listGastosExcluidos);
 // Alvos a lançamento can attach to (atividades of a species or produto
@@ -920,6 +987,8 @@ taskRouter.post('/auth/gastos/:gastoId/restore', ...A, (0, validation_1.validate
 // renomeia num UPDATE só, exclui junto com os lançamentos dela.
 taskRouter.post('/auth/gastos/atividades-avulsas', ...A, (0, validation_1.validateBody)(validationPerfil_1.atividadeAvulsaBody), gasto_controllers_1.createAtividadeAvulsa);
 taskRouter.put('/auth/gastos/atividades-avulsas/:avulsaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), (0, validation_1.validateBody)(validationPerfil_1.atividadeAvulsaRenameBody), gasto_controllers_1.renameAtividadeAvulsa);
+// D42 (2026-10-14): "de quem é" a atividade avulsa — lente do grupo dono, financeiro/gerenciar.
+taskRouter.put('/auth/gastos/atividades-avulsas/:avulsaId/responsavel', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), (0, validation_1.validateBody)(validationPerfil_1.atividadeAvulsaResponsavelBody), gasto_controllers_1.setAtividadeAvulsaResponsavel);
 taskRouter.delete('/auth/gastos/atividades-avulsas/:avulsaId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), gasto_controllers_1.removeAtividadeAvulsa);
 taskRouter.post('/auth/gastos/atividades-avulsas/:avulsaId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), gasto_controllers_1.addImagemAtividadeAvulsa);
 taskRouter.delete('/auth/gastos/atividades-avulsas/:avulsaId/imagens/:imagemLinkId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeAvulsaParams), gasto_controllers_1.removeImagemAtividadeAvulsa);
@@ -939,10 +1008,15 @@ taskRouter.get('/auth/atividades/:atividadeId/gastos', ...A, (0, validation_1.va
 taskRouter.post('/auth/atividades/:atividadeId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addAtividadeGasto);
 taskRouter.put('/auth/atividades/:atividadeId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updateAtividadeGasto);
 taskRouter.delete('/auth/atividades/:atividadeId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), gasto_controllers_1.removeAtividadeGasto);
+// Comprovante do gasto de produção (2026-10-13): foto opcional, anexada depois do upload em /imagens.
+taskRouter.post('/auth/atividades/:atividadeId/gastos/:gastoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), gasto_controllers_1.addAtividadeGastoImagem);
+taskRouter.delete('/auth/atividades/:atividadeId/gastos/:gastoId/imagens/:imagemLinkId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), gasto_controllers_1.removeAtividadeGastoImagem);
 taskRouter.get('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), gasto_controllers_1.listPlantaGastos);
 taskRouter.post('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantaGasto);
 taskRouter.put('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updatePlantaGasto);
 taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGasto);
+taskRouter.post('/auth/plantas/:plantaId/gastos/:gastoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.addPlantaGastoImagem);
+taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId/imagens/:imagemLinkId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGastoImagem);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.forceChangePasswordSchema), auth_controllers_1.forceChangePassword);
 // Pedido de exclusão com carência de 30 dias (D57); cancelar dentro do prazo.
@@ -957,8 +1031,12 @@ taskRouter.get('/auth/me/dados', sessionAuth_1.authenticateSession, threatDetect
 taskRouter.post('/auth/2fa/setup', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, setup2FALimiter, auth_controllers_1.setup2FA);
 // Verify setup token and enable 2FA (requires authentication)
 taskRouter.post('/auth/2fa/verify-setup', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, verify2FASetupLimiter, auth_controllers_1.verifySetup2FA);
-// Request an email OTP code for 2FA (public — called during login flow)
-taskRouter.post('/auth/2fa/request-email-otp', securityCheck_1.checkSecurityRestrictions, threatDetection_1.monitorThreats, loginLimiter, auth_controllers_1.requestEmailOtp);
+// Request an email OTP code for 2FA (public — called during login flow).
+// 2026-10-21: limitador próprio que conta TODA chamada (o do login só conta
+// falhas, e aqui cada 200 é um e-mail enviado); por conta há ainda o teto
+// de 1/min e 3/10 min no controller.
+const emailOtpLimiter = (0, validation_1.createIPRateLimiter)(15 * 60 * 1000, 6, 'Muitos pedidos de código por e-mail deste IP; tente em 15 minutos');
+taskRouter.post('/auth/2fa/request-email-otp', securityCheck_1.checkSecurityRestrictions, threatDetection_1.monitorThreats, emailOtpLimiter, auth_controllers_1.requestEmailOtp);
 // Verify 2FA during login (no authentication required - called after password verification)
 taskRouter.post('/auth/2fa/verify-login', securityCheck_1.checkSecurityRestrictions, threatDetection_1.monitorThreats, loginLimiter, auth_controllers_1.verifyLogin2FA);
 // Disable 2FA (requires authentication and password)
@@ -967,7 +1045,10 @@ taskRouter.post('/auth/2fa/disable', sessionAuth_1.authenticateSession, threatDe
 taskRouter.post('/auth/2fa/regenerate-backup-codes', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, regenerateBackupCodesLimiter, auth_controllers_1.regenerateBackupCodes);
 // Enable email 2FA (requires authentication)
 taskRouter.post('/auth/2fa/email/enable', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, auth_controllers_1.enableEmail2FA);
-// Disable email 2FA (requires authentication + password)
+// Code by e-mail for the logged-in person about to disable email 2FA
+// (2026-10-13). Same ceiling as the disable itself.
+taskRouter.post('/auth/2fa/email/request-otp', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, disable2FALimiter, auth_controllers_1.requestEmailOtpAutenticado);
+// Disable email 2FA (requires authentication + password + e-mailed code)
 taskRouter.post('/auth/2fa/email/disable', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, disable2FALimiter, auth_controllers_1.disableEmail2FA);
 // Get 2FA status (requires authentication)
 taskRouter.get('/auth/2fa/status', sessionAuth_1.authenticateSession, threatDetection_1.monitorThreats, auth_controllers_1.get2FAStatus);
@@ -987,17 +1068,17 @@ taskRouter.delete('/auth/sessions/:sessionId', sessionAuth_1.authenticateSession
 // Contas só nascem por POST /register (limitador por IP, verificação de
 // e-mail, aceite dos termos). A antiga POST /usuarios criava conta sem nada
 // disso e só não estava aberta porque o limitador "por usuária" respondia 401.
-taskRouter.get('/usuarios', threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarios);
+taskRouter.get('/usuarios', leituraPublicaLimiter, threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarios);
 // Public directory of opted-in public profiles (logged-out "Usuários" tab).
 // Registered before /usuarios/:id so "publicos" isn't captured as an :id.
-taskRouter.get('/usuarios/publicos', threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuariosPublicos);
-taskRouter.get('/usuarios/:id', (0, validation_1.validateParams)(validation_1.uuidSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioById);
-taskRouter.get('/usuarios/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioByUsernameSlug);
+taskRouter.get('/usuarios/publicos', leituraPublicaLimiter, threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuariosPublicos);
+taskRouter.get('/usuarios/:id', leituraPublicaLimiter, (0, validation_1.validateParams)(validation_1.uuidSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioById);
+taskRouter.get('/usuarios/username/:username_slug', leituraPublicaLimiter, (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, usuarios_controllers_1.getUsuarioByUsernameSlug);
 // Public grupo profile — the counterpart of the route above. Unauthenticated on
 // purpose: product cards credit the grupo that listed them, and those cards are
 // visible to logged-out visitors on a seller's storefront. Serves only the
 // public subset (see GrupoService.getPublicBySlug).
-taskRouter.get('/grupos/username/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, grupo_controllers_1.getGrupoPublicoBySlug);
+taskRouter.get('/grupos/username/:username_slug', leituraPublicaLimiter, (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, grupo_controllers_1.getGrupoPublicoBySlug);
 // Origem da visita às vitrines públicas (/u, /g): o app manda um POST por
 // carregamento; o servidor classifica (instagram, whatsapp, …) e grava. Sem
 // login — é o visitante do link que se quer medir. Limite por IP porque é
@@ -1016,9 +1097,9 @@ taskRouter.patch('/usuarios/me/perfil-publico', ...A, usuarios_controllers_1.set
 // /produto/X, /u/X e /g/X para cá quando o User-Agent é de robô. Mesmo
 // portão público das páginas: nada além do que um visitante deslogado vê.
 // Ver previaLink.controllers.ts e docs/EXPLICADOR_GERAL_DO_SISTEMA.md.
-taskRouter.get('/previa/produto/:produtoId', (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), threatDetection_1.monitorThreats, previaLink_controllers_1.previaProduto);
-taskRouter.get('/previa/u/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, previaLink_controllers_1.previaUsuario);
-taskRouter.get('/previa/g/:username_slug', (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, previaLink_controllers_1.previaGrupo);
+taskRouter.get('/previa/produto/:produtoId', leituraPublicaLimiter, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), threatDetection_1.monitorThreats, previaLink_controllers_1.previaProduto);
+taskRouter.get('/previa/u/:username_slug', leituraPublicaLimiter, (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, previaLink_controllers_1.previaUsuario);
+taskRouter.get('/previa/g/:username_slug', leituraPublicaLimiter, (0, validation_1.validateParams)(validation_1.usernameSlugSchema), threatDetection_1.monitorThreats, previaLink_controllers_1.previaGrupo);
 // A foto da prévia com a logo no canto (og:image). Qualquer User-Agent: é o
 // WhatsApp baixando a imagem, não o robô lendo HTML.
 const previaImagemLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 60, 'Muitas prévias pedidas deste IP; tente em um minuto');
@@ -1407,6 +1488,7 @@ if (process.env.NODE_ENV !== 'test') {
         comprovanteRecusadoService_1.comprovanteRecusadoService.start();
         // Pedidos que nunca foram pagos devolvem o estoque reservado.
         reservaExpiracaoService_1.reservaExpiracaoService.start();
+        pixBancoVarreduraService_1.pixBancoVarreduraService.start();
         // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
         baixaLembreteService_1.baixaLembreteService.start();
         // Lembrete semanal de repasses a fazer, para quem cuida do dinheiro do
@@ -1430,6 +1512,7 @@ process.on('SIGTERM', () => {
     reembolsoEncerramentoService_1.reembolsoEncerramentoService.stop();
     comprovanteRecusadoService_1.comprovanteRecusadoService.stop();
     reservaExpiracaoService_1.reservaExpiracaoService.stop();
+    pixBancoVarreduraService_1.pixBancoVarreduraService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
     repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();
@@ -1444,6 +1527,7 @@ process.on('SIGINT', () => {
     reembolsoEncerramentoService_1.reembolsoEncerramentoService.stop();
     comprovanteRecusadoService_1.comprovanteRecusadoService.stop();
     reservaExpiracaoService_1.reservaExpiracaoService.stop();
+    pixBancoVarreduraService_1.pixBancoVarreduraService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
     repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();

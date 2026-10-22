@@ -435,7 +435,7 @@
                      vendedor: pagar de novo ali seria pagar em dobro. Volta
                      se o vendedor recusar (reenvio) — ver podePagarPix. -->
                 <div v-if="podePagarPix(c)" class="pedido-acao-centro">
-                  <n-button type="info" ghost size="small" class="cta-pix" @click="reabrirPix(c)">Pagar com PIX</n-button>
+                  <n-button type="info" ghost size="small" class="cta-pix" @click="reabrirPix(c)">{{ pagamentoConfig.open_finance ? 'Pagar' : 'Pagar com PIX' }}</n-button>
                 </div>
                 <!-- Cancelar não fica aqui: vai sozinho no fim do card, abaixo
                      da linha do tempo (ver .pedido-acao-centro no rodapé). -->
@@ -674,8 +674,8 @@
               @go-grupo="goToGrupo"
             >
               <!-- D42: de quem é o anúncio (pessoa do grupo), à direita do título. -->
-              <template v-if="grupoContexto && p.responsavel" #title-action>
-                <span class="anuncio-responsavel" data-test="anuncio-responsavel">De: {{ p.responsavel.nome }}</span>
+              <template v-if="grupoContexto && (p.responsavel || p.do_grupo)" #title-action>
+                <span class="anuncio-responsavel" data-test="anuncio-responsavel">De: {{ p.do_grupo ? 'Do grupo' : p.responsavel?.nome }}</span>
               </template>
               <!-- Canto superior direito do card: a tag de status (clicável
                    para pausar/reativar) + histórico, editar e excluir. -->
@@ -746,8 +746,11 @@
           </div>
 
           <!-- Lixeira (mesmo gesto de "Espécie cultivada ou produto excluído"
-               em Minhas plantas): excluído sai da prateleira, mas fica aqui e
-               pode ser recuperado — volta pausado. -->
+               em Minhas plantas). Três saídas da prateleira caem aqui
+               (2026-10-20): excluído, reprovado pelo grupo e estoque esgotado.
+               Cada um pode ser editado antes de voltar; "Recuperar" manda o
+               anúncio de grupo para a fila de aprovação (pessoal volta
+               pausado); esgotado volta sozinho quando o estoque é reposto. -->
           <div v-if="!loadingAnuncios && !semAcessoProdutos" style="display: flex; justify-content: center; margin-top: 40px;">
             <n-button text size="small" data-test="anuncios-excluidos-abrir" @click="abrirAnunciosExcluidos">
               🗑 Anúncios excluídos
@@ -773,12 +776,25 @@
               >
                 <div style="display: flex; flex-direction: column; min-width: 0;">
                   <span style="font-weight: 600; font-size: 0.9rem;">{{ a.titulo ?? 'Anúncio sem título' }}</span>
-                  <span v-if="grupoContexto && a.responsavel" style="font-size: 0.78rem; opacity: 0.6;">De: {{ a.responsavel.nome }}</span>
-                  <span style="font-size: 0.75rem; opacity: 0.55;">
-                    Excluído por {{ a.excluido_por?.nome ?? 'conta apagada' }} · {{ fmtDataExclusao(a.excluido_em) }}
-                    <template v-if="a.excluido_motivo === 'pessoa_removida'"> · pessoa removida do grupo</template>
+                  <span v-if="grupoContexto && (a.responsavel || a.do_grupo)" style="font-size: 0.78rem; opacity: 0.6;">De: {{ a.do_grupo ? 'Do grupo' : a.responsavel?.nome }}</span>
+                  <span style="font-size: 0.75rem; opacity: 0.55;" data-test="anuncio-excluido-motivo">
+                    <template v-if="a.motivo_lixeira === 'reprovado'">
+                      Reprovado pelo grupo<template v-if="a.reprovado_por?.nome"> por {{ a.reprovado_por.nome }}</template> · {{ fmtDataExclusao(a.reprovado_em ?? a.lixeira_em) }}
+                      <template v-if="a.reprovado_motivo"> · “{{ a.reprovado_motivo }}”</template>
+                    </template>
+                    <template v-else-if="a.motivo_lixeira === 'esgotado'">
+                      Estoque esgotado · edite e reponha o estoque para voltar à prateleira
+                    </template>
+                    <template v-else>
+                      Excluído por {{ a.excluido_por?.nome ?? 'conta apagada' }} · {{ fmtDataExclusao(a.excluido_em ?? a.lixeira_em) }}
+                      <template v-if="a.excluido_motivo === 'pessoa_removida'"> · pessoa removida do grupo</template>
+                    </template>
                   </span>
                 </div>
+                <!-- Um botão só (2026-10-20): "Recuperar" abre a edição — a
+                     pessoa confere estoque, preço e fotos e, ao salvar, o
+                     anúncio volta: pausado (pessoal) ou pela fila de
+                     aprovação (grupo). -->
                 <n-button
                   v-if="podeGerenciar('produtos')"
                   size="small"
@@ -793,6 +809,7 @@
               </div>
             </n-space>
           </n-modal>
+
         </div>
 
         <!-- Lens: fila de aprovação — anúncios dos membros aguardando o
@@ -834,7 +851,7 @@
               <template #title-action>
                 <div class="anuncio-title-acoes">
                   <!-- D42: de quem é o anúncio (pessoa do grupo). -->
-                  <span v-if="grupoContexto && p.responsavel" class="anuncio-responsavel" data-test="anuncio-responsavel">De: {{ p.responsavel.nome }}</span>
+                  <span v-if="grupoContexto && (p.responsavel || p.do_grupo)" class="anuncio-responsavel" data-test="anuncio-responsavel">De: {{ p.do_grupo ? 'Do grupo' : p.responsavel?.nome }}</span>
                   <n-button text title="Histórico do anúncio" @click="abrirHistorico(p)">
                     <template #icon>
                       <n-icon :size="22">
@@ -1744,7 +1761,13 @@
                   comprovante acima (ou o extrato/WhatsApp) e dar a baixa.
                 -->
                 <template v-if="pagamentoManual && c.status === 'pending'">
-                  <div v-if="!c.pix?.comprovante" class="pedido-sub">
+                  <!-- Conta com API Pix ligada (2026-10-21): o banco confirma
+                       sozinho; a baixa manual fica como saída de emergência. -->
+                  <div v-if="c.pix?.confirmacao_automatica" class="pedido-sub" data-test="venda-auto">
+                    🏦 Confirmação automática: quando o Pix cair na sua conta, o banco avisa e o pedido é
+                    confirmado sozinho. Só confirme à mão se tiver visto o dinheiro no extrato e o aviso não chegar.
+                  </div>
+                  <div v-else-if="!c.pix?.comprovante" class="pedido-sub">
                     Sem comprovante anexado ainda — confira o extrato ou o WhatsApp antes de confirmar.
                   </div>
                   <div v-else-if="c.pix.comprovante.rejeitado_em" class="pedido-sub">
@@ -2249,32 +2272,11 @@
           </n-button>
         </div>
 
-        <!--
-          Provenance link — identical UI to the "Vincular produção" modal opened
-          from a card: the same title, ONE "Atividade" row (plantio, colheita ou
-          fabricação — the chain shows via the atividade's origem) with a 👁 Ver
-          button, and the same public-visibility hint. Linking promotes the
-          chosen record to public.
-        -->
-        <ResponsavelSelect v-model="novoForm.responsavel_pessoa_id" vazio-label="Automático (herda da produção vinculada ou do grupo)" placeholder="Automático" />
-        <div class="vincular-secao-titulo">Vincular produção</div>
-        <div class="campo">
-          <label class="campo-label">Atividade</label>
-          <!-- N:N (2026-09-06): mais de uma atividade por anúncio — plantio +
-               colheita + fabricação juntos. Cada escolhida ganha o 👁 Ver. -->
-          <n-select v-model:value="novoForm.atividade_ids" :options="atividadeOptions" multiple placeholder="Selecione plantios, colheitas ou fabricações seus" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" :render-tag="renderProvTag" style="width: 100%;" />
-          <div v-if="novoForm.atividade_ids.length" class="prov-escolhidas" data-test="prov-escolhidas">
-            <div v-for="id in novoForm.atividade_ids" :key="id" class="vincular-row prov-escolhida">
-              <span class="prov-escolhida-rotulo">{{ rotuloProvenanciaPorId(id) }}</span>
-              <n-button quaternary size="small" title="Ver esta atividade antes de vincular" @click="previewProvenancia(id)">👁 Ver</n-button>
-            </div>
-          </div>
-        </div>
-        <p class="provenancia-hint" style="margin: 20px 0;">
-          Vincular um registro o torna <strong>público</strong> para que compradores
-          possam vê-lo. Limpar o campo desfaz o vínculo (a visibilidade do registro
-          permanece pública).
-        </p>
+        <!-- "Vincular produção" saiu do cadastro (2026-10-20): o vínculo com
+             plantio/colheita/fabricação se faz depois, na aba de produção
+             (ícone do card → modal "Vincular produção"). Sem produção no
+             cadastro, o "Automático" do "De quem é" é sempre quem anuncia. -->
+        <ResponsavelSelect v-model="novoForm.responsavel_pessoa_id" vazio-label="Automático (de quem anuncia)" placeholder="Automático" grupo-opcao style="margin-bottom: 20px;" />
 
         <!-- Erro do servidor que pede ação fora deste modal (assinatura, cadastro
              fiscal): inline, com a porta certa — não um toast que some. -->
@@ -2284,14 +2286,50 @@
             {{ grupoContexto ? 'Ir ao grupo' : 'Ir ao perfil' }}
           </n-button>
         </n-alert>
-        <n-button type="primary" block :loading="criando" :disabled="!podeAnunciar" @click="criarProduto">Publicar anúncio</n-button>
+        <n-button type="primary" block :loading="criando" :disabled="!podeAnunciar" data-test="btn-publicar" @click="pedirConfirmacaoPublicar">Publicar anúncio</n-button>
+      </n-modal>
+
+      <!-- Confirmação do "Publicar anúncio" (2026-10-20): um toque a mais
+           contra o clique sem querer — publicar põe o anúncio na prateleira
+           (ou na fila de aprovação do grupo) na hora. Mesmo desenho dos
+           outros "Confirmar …?" do view. -->
+      <n-modal
+        v-model:show="showConfirmarPublicar"
+        preset="card"
+        title="Publicar anúncio?"
+        style="width: min(92vw, 420px);"
+        size="small"
+        :bordered="false"
+      >
+        <div class="confirm-form">
+          <span class="confirm-hint">
+            <strong>{{ novoForm.titulo.trim() || 'Sem título' }}</strong>
+            <template v-if="grupoContexto"> será anunciado em nome de <strong>{{ grupoContexto.nome }}</strong></template>
+            <template v-else> será publicado na sua vitrine</template>.
+            Dá para pausar ou editar depois, em Meus anúncios.
+          </span>
+          <div class="confirm-acoes">
+            <n-button size="small" secondary :disabled="criando" @click="showConfirmarPublicar = false">Voltar</n-button>
+            <n-button size="small" type="primary" :loading="criando" data-test="btn-publicar-confirmar" @click="confirmarPublicar">Publicar</n-button>
+          </div>
+        </div>
       </n-modal>
 
       <!-- ══════════════ EDITAR PRODUTO MODAL ══════════════ -->
       <!-- Same layout as the Anunciar produto modal, but prefilled and saving via
            PUT /auth/produtos/:id. Photos are added/removed live against the
            existing listing; variants edit in place (existing rows carry an id). -->
-      <n-modal v-model:show="showEditarModal" preset="card" title="Editar produto" style="width: 92vw; max-width: 460px;">
+      <n-modal v-model:show="showEditarModal" preset="card" :title="recuperandoAnuncio ? 'Recuperar anúncio' : 'Editar produto'" style="width: 92vw; max-width: 460px;">
+        <!-- Recuperação pela lixeira (2026-10-20): confere-se tudo aqui e o
+             "Salvar" é o que traz o anúncio de volta. -->
+        <n-alert v-if="recuperandoAnuncio" type="info" :show-icon="false" style="margin-bottom: 12px;" data-test="recuperar-aviso">
+          <template v-if="recuperandoAnuncio.motivo_lixeira === 'esgotado'">
+            Este anúncio está sem estoque. Reponha as unidades abaixo e salve: ele volta à prateleira{{ grupoContexto ? ' pela fila de aprovação do grupo' : '' }}.
+          </template>
+          <template v-else>
+            Confira estoque, preço e fotos. Ao salvar, o anúncio volta {{ grupoContexto ? 'pela fila de aprovação do grupo' : 'pausado — reative quando quiser' }}.
+          </template>
+        </n-alert>
         <div class="campo">
           <label class="campo-label">Fotos</label>
           <!-- `:key` no COUNT: o n-carousel em modo loop clona slides (último
@@ -2402,7 +2440,7 @@
           </div>
         </div>
 
-        <ResponsavelSelect v-model="editForm.responsavel_pessoa_id" />
+        <ResponsavelSelect v-model="editForm.responsavel_pessoa_id" vazio-label="Quem publicou o anúncio" placeholder="Quem publicou" grupo-opcao />
         <!-- D42: trilha do "de quem é" deste anúncio — cada definição/troca,
              quem registrou e quando. Só sob a lente (é onde o campo existe). -->
         <div v-if="grupoContexto && (responsavelHistorico.length > 0 || loadingResponsavelHistorico)" class="responsavel-historico" data-test="responsavel-historico">
@@ -2426,12 +2464,38 @@
           permanece pública).
         </p>
 
-        <n-button type="primary" block :loading="salvandoEdicao" :disabled="!editForm.titulo.trim() || editForm.titulo.trim().length < 2" @click="salvarEdicao">Salvar alterações</n-button>
+        <n-button type="primary" block :loading="salvandoEdicao" :disabled="!editForm.titulo.trim() || editForm.titulo.trim().length < 2" data-test="btn-salvar-edicao" @click="recuperandoAnuncio ? (showConfirmarRecuperar = true) : salvarEdicao()">{{ recuperandoAnuncio ? 'Salvar e recuperar' : 'Salvar alterações' }}</n-button>
+      </n-modal>
+
+      <!-- Confirmação do "Salvar e recuperar" (2026-10-20): recuperar põe o
+           anúncio de volta (na fila do grupo ou pausado na vitrine) — um
+           toque a mais contra o clique sem querer, no desenho dos outros
+           "Confirmar …?" do view. -->
+      <n-modal
+        v-model:show="showConfirmarRecuperar"
+        preset="card"
+        title="Recuperar anúncio?"
+        style="width: min(92vw, 420px);"
+        size="small"
+        :bordered="false"
+      >
+        <div class="confirm-form">
+          <span class="confirm-hint">
+            <strong>{{ editForm.titulo.trim() || recuperandoAnuncio?.titulo || 'O anúncio' }}</strong> sai de "Anúncios excluídos"
+            <template v-if="recuperandoAnuncio?.motivo_lixeira === 'esgotado'">assim que tiver estoque</template>
+            e volta {{ grupoContexto ? 'pela fila de aprovação do grupo' : 'pausado — reative quando quiser' }}.
+            As alterações feitas aqui serão salvas.
+          </span>
+          <div class="confirm-acoes">
+            <n-button size="small" secondary :disabled="salvandoEdicao" @click="showConfirmarRecuperar = false">Voltar</n-button>
+            <n-button size="small" type="primary" :loading="salvandoEdicao" data-test="btn-recuperar-confirmar" @click="confirmarRecuperar">Salvar e recuperar</n-button>
+          </div>
+        </div>
       </n-modal>
 
       <!-- ══════════════ VINCULAR PLANTIO / COLHEITA (edit existing) ══════════════ -->
       <n-modal v-model:show="showVincularModal" preset="card" title="Vincular produção" style="width: 92vw; max-width: 460px;">
-        <ResponsavelSelect v-model="vincularForm.responsavel_pessoa_id" />
+        <ResponsavelSelect v-model="vincularForm.responsavel_pessoa_id" vazio-label="Quem publicou o anúncio" placeholder="Quem publicou" grupo-opcao />
         <div class="campo">
           <label class="campo-label">Atividade</label>
           <!-- N:N (2026-09-06): mais de uma atividade por anúncio — plantio +
@@ -2463,7 +2527,6 @@
           :editable="false"
           closable
           @close="showProvPreview = false"
-          @open-atividade="(id) => { provPreviewId = id }"
         />
       </n-modal>
 
@@ -3284,7 +3347,7 @@
         preset="dialog"
         type="warning"
         title="Excluir anúncio?"
-        :content="`Excluir “${anuncioToRemove?.titulo ?? 'este anúncio'}”? Ele sai do mercado e vai para “Anúncios excluídos”, de onde pode ser recuperado (volta pausado).`"
+        :content="`Excluir “${anuncioToRemove?.titulo ?? 'este anúncio'}”? Ele sai do mercado e vai para “Anúncios excluídos”, de onde pode ser recuperado (${grupoContexto ? 'volta pela fila de aprovação do grupo' : 'volta pausado'}).`"
         positive-text="Excluir"
         negative-text="Cancelar"
         :positive-button-props="{ type: 'error' }"
@@ -3639,7 +3702,7 @@
       <n-modal
         v-model:show="showCheckoutModal"
         preset="card"
-        title="Pagamento PIX"
+        :title="pagamentoConfig.open_finance ? 'Pagamento' : 'Pagamento PIX'"
         class="checkout-pix-modal"
         style="width: 100vw; max-width: 440px;"
         :header-style="{ padding: '10px 12px' }"
@@ -3694,6 +3757,51 @@
             </div>
             <!-- Transparência: para onde vai cada parte do pagamento. -->
             <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
+          <!-- Pix pelo Open Finance (2026-10-13) — a opção PADRÃO: o Pix sai da
+               conta do comprador direto para a chave de quem vende, autorizado
+               no app do banco, e o pedido é confirmado sozinho (sem comprovante,
+               sem baixa). A chave Pix + comprovante fica como 2ª opção, atrás
+               de um toque. -->
+          <template v-if="pagamentoConfig.open_finance && c.pix?.status !== 'paid'">
+            <div class="of-bloco" data-test="of-bloco">
+              <div class="of-titulo">🏦 Pagar pelo meu banco</div>
+              <p class="of-texto">
+                Você escolhe o seu banco, confirma no app dele, e o Pix vai direto para
+                {{ nomeVendedorCompra(c) }}. O pedido é confirmado na hora, sem comprovante.
+              </p>
+              <n-button type="primary" size="large" block :loading="iniciandoBanco === c.id" :disabled="iniciandoBanco !== null" data-test="of-pagar" @click="pagarPeloBanco(c)">
+                Pagar pelo meu banco
+              </n-button>
+              <n-text v-if="pagamentoConfig.simulador" depth="3" style="display:block; margin-top:6px; font-size:0.75rem;">
+                Ambiente de teste: abre um banco de mentira.
+              </n-text>
+            </div>
+            <div class="of-alternativa">
+              <n-button text size="small" data-test="of-alternar" @click="mostrarChavePix[c.id] = !mostrarChavePix[c.id]">
+                {{ mostrarChavePix[c.id] ? 'Esconder a chave Pix' : 'Prefiro pagar com a chave Pix' }}
+              </n-button>
+            </div>
+          </template>
+          <template v-if="!pagamentoConfig.open_finance || c.pix?.status === 'paid' || mostrarChavePix[c.id]">
+          <!-- Confirmação automática pelo banco de quem vende (2026-10-21):
+               o QR é dinâmico, criado no banco da vendedora; quando o Pix cai
+               o banco avisa e o pedido fecha sozinho. A tela pergunta "já
+               caiu?" enquanto o modal está aberto. Comprovante vira opcional. -->
+          <div v-if="c.pix?.confirmacao_automatica && c.pix?.status !== 'paid'" class="cb-auto" data-test="pix-auto">
+            <span class="cb-auto-icone">🏦</span>
+            <span>Pague pelo app do seu banco: o banco de {{ nomeVendedorCompra(c) }} avisa a Feirinha e o pedido é
+              confirmado sozinho, sem comprovante.</span>
+          </div>
+          <!-- Banco de mentira (só em dev): o QR leva à página onde se "paga". -->
+          <div v-if="c.pix?.simulador_url && c.pix?.status !== 'paid'" class="pix-simulador" data-test="pix-simulador">
+            <n-button type="primary" size="small" ghost tag="a" :href="c.pix.simulador_url" target="_blank" rel="noopener">
+              Pagar no banco de mentira
+            </n-button>
+            <n-text depth="3" style="display:block; margin-top:4px; font-size:0.75rem;">Ambiente de teste: nenhum dinheiro anda.</n-text>
+          </div>
+          <p v-else-if="pagamentoConfig.open_finance && c.pix?.status !== 'paid'" class="modal-sub" style="padding: 0 6px;">
+            Pagando com a chave, anexe o comprovante: quem vende confere e dá a baixa.
+          </p>
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
           <div class="pix-copiar">
             <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
@@ -3717,13 +3825,14 @@
             <n-button
               v-if="pagamentoManual && c.pix?.status !== 'paid'"
               size="small"
-              :type="c.pix?.comprovante ? 'default' : 'primary'"
+              :type="c.pix?.comprovante || c.pix?.confirmacao_automatica ? 'default' : 'primary'"
+              :tertiary="!!c.pix?.confirmacao_automatica"
               tag="label"
               :for="'comprovante-' + c.id"
               :loading="enviandoComprovante === c.id"
               :disabled="enviandoComprovante !== null"
             >
-              📎 {{ c.pix?.comprovante ? 'Trocar comprovante' : 'Anexar comprovante' }}
+              📎 {{ c.pix?.comprovante ? 'Trocar comprovante' : c.pix?.confirmacao_automatica ? 'Anexar comprovante (opcional)' : 'Anexar comprovante' }}
             </n-button>
             <n-button
               v-if="pagamentoManual && c.pix?.status !== 'paid' && waComprovanteLink(c)"
@@ -3732,11 +3841,13 @@
               tag="a"
               :href="waComprovanteLink(c)!"
               target="_blank"
+              rel="noopener"
             >
               📱 WhatsApp
             </n-button>
             <n-tag v-if="c.pix?.status === 'paid'" type="success" size="small">Pagamento confirmado</n-tag>
           </n-space>
+          </template>
           </div>
         </div>
       </n-modal>
@@ -3828,6 +3939,7 @@ import { linkWhatsapp } from '../utils/contatoFormat'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import StepperCarrinho from '../components/StepperCarrinho.vue'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
+import { DONO_GRUPO_ANUNCIO } from '../stores/GrupoPessoas'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
 import { grupoContexto } from '../stores/GrupoContexto'
 import { acessoDe, podeAprovar, podeEntregar, podeGerenciar, podeVer, permissoesProntas, ENTREGA_FUNCIONALIDADES, type NivelAcesso } from '../stores/GrupoPermissoes'
@@ -3873,9 +3985,11 @@ interface ProdutoVariante {
 }
 interface Produto {
   id: string; titulo: string | null; descricao: string | null;
-  /** D42: de quem é o anúncio (pessoa do grupo); null = do grupo. */
+  /** D42: de quem é o anúncio (pessoa do grupo). */
   responsavel?: { id: string; nome: string; sem_conta: boolean } | null;
   responsavel_pessoa_id?: string | null;
+  /** 2026-10-20: anúncio do grupo — sem produtor, a venda não gera repasse. */
+  do_grupo?: boolean;
   variantes: ProdutoVariante[];
   preco_min: number | null;      // cheapest variant price (drives card display)
   preco_max: number | null;
@@ -3929,6 +4043,11 @@ interface PixInfo {
   // chave do vendedor/grupo e anexa o comprovante (ou manda no WhatsApp).
   chave?: string | null
   contato_whatsapp?: string | null
+  // Cobrança criada na API do banco de quem vende (2026-10-21): o banco
+  // confirma sozinho — sem comprovante, sem baixa.
+  confirmacao_automatica?: boolean
+  // Banco de mentira (dev): a página onde se "paga" — o QR aponta para ela.
+  simulador_url?: string | null
   comprovante?: ComprovantePix | null
   // Histórico append-only (mais recente primeiro); `conferido` marca o que já
   // existia na hora da baixa — ver ComprovantesPix.vue.
@@ -4844,7 +4963,40 @@ function fecharFluxoDoCarrinho() {
 // no carrinho com um "Pagar com PIX" armado para o mesmo pedido.
 watch(showCheckoutModal, (aberto) => {
   if (!aberto) fecharFluxoDoCarrinho()
+  if (aberto) void vigiarConfirmacaoAutomatica()
 })
+
+/**
+ * Confirmação automática pelo banco (2026-10-21): com o modal do Pix aberto e
+ * alguma cobrança criada na API do banco de quem vende, pergunta "já caiu?"
+ * a cada 3 s (o servidor consulta o banco sob demanda, com freio). Quando o
+ * banco confirma, avisa e recarrega. Para quando o modal fecha.
+ */
+let vigiaCheckout = 0
+async function vigiarConfirmacaoAutomatica() {
+  const minha = ++vigiaCheckout
+  const alvo = checkoutCompras.value.filter((c) => c.pix?.confirmacao_automatica && c.pix?.status !== 'paid')
+  if (alvo.length === 0) return
+  const fim = Date.now() + 15 * 60_000
+  const pendentes = new Set(alvo.map((c) => c.id))
+  while (showCheckoutModal.value && vigiaCheckout === minha && Date.now() < fim && pendentes.size > 0) {
+    await new Promise((r) => setTimeout(r, 3000))
+    if (!showCheckoutModal.value || vigiaCheckout !== minha) return
+    for (const id of [...pendentes]) {
+      try {
+        const r = await api.get(`/auth/compras/${id}/pagamento/situacao`)
+        const d = r.ok ? await r.json() : null
+        if (d?.status === 'paid') {
+          pendentes.delete(id)
+          const c = checkoutCompras.value.find((x) => x.id === id)
+          if (c?.pix) c.pix.status = 'paid'
+          message.success('O banco confirmou o seu Pix — pedido em andamento.')
+          await loadMinhasCompras()
+        }
+      } catch { /* tenta de novo */ }
+    }
+  }
+}
 
 // ── Inline product rating (Phase 2/3, surfaced on the card) ─────────────────
 // Set of product ids the user has bought at least once. Anchors the "Sua
@@ -4887,6 +5039,9 @@ function irResolverPublicar() {
 // Browser/system back closes the Anunciar produto modal instead of leaving Mercado.
 useBackButtonClose(showNovoModal)
 const criando = ref(false)
+/** "Publicar anúncio?" — confirmação contra o clique sem querer (2026-10-20). */
+const showConfirmarPublicar = ref(false)
+useBackButtonClose(showConfirmarPublicar)
 // Phase A multi-variant create form. A listing has 1..N variants — the form
 // state mirrors that as an array. The "+ adicionar variante" button pushes a
 // fresh row; the trash button on a row pops it (disabled when only one row
@@ -5053,9 +5208,21 @@ persistRef('mercado:vincularModal:produto', vincularProduto)
 persistRef('mercado:vincularModal:form', vincularForm)
 persistRef('mercado:prov:atividades', meusAtividades)
 
+/** Valor do seletor "De quem é" a partir do anúncio: a pessoa, 'grupo' ou vazio. */
+function donoDoForm(p: Produto): string | null {
+  if (p.do_grupo) return DONO_GRUPO_ANUNCIO
+  return p.responsavel?.id ?? p.responsavel_pessoa_id ?? null
+}
+/** Corpo do "De quem é" para a API. 'grupo' → do_grupo; pessoa → responsavel;
+ *  vazio → na criação nada (automático), na edição null (volta para quem publicou). */
+function corpoDono(v: string | null, edicao = false): Record<string, unknown> {
+  if (v === DONO_GRUPO_ANUNCIO) return { responsavel_pessoa_id: null, do_grupo: true }
+  if (v) return { responsavel_pessoa_id: v, do_grupo: false }
+  return edicao ? { responsavel_pessoa_id: null, do_grupo: false } : {}
+}
 function abrirVincular(p: Produto) {
   vincularProduto.value = p
-  vincularForm.value = { atividade_ids: [...(p.atividade_ids ?? [])], responsavel_pessoa_id: p.responsavel?.id ?? p.responsavel_pessoa_id ?? null }
+  vincularForm.value = { atividade_ids: [...(p.atividade_ids ?? [])], responsavel_pessoa_id: donoDoForm(p) }
   provenanciaCarregada.value = false
   void carregarProvenancia()
   showVincularModal.value = true
@@ -5066,8 +5233,8 @@ async function salvarVinculo() {
   try {
     const res = await api.put(`/auth/produtos/${vincularProduto.value.id}`, {
       atividade_ids: vincularForm.value.atividade_ids,
-      // D42: null limpa (volta a 'do grupo'); só sob a lente.
-      ...(grupoContexto.value ? { responsavel_pessoa_id: vincularForm.value.responsavel_pessoa_id } : {}),
+      // D42: null limpa (volta para quem publicou); 'grupo' = do grupo; só sob a lente.
+      ...(grupoContexto.value ? corpoDono(vincularForm.value.responsavel_pessoa_id, true) : {}),
     })
     if (res.ok) {
       message.success('Vínculos atualizados!')
@@ -5081,10 +5248,9 @@ async function salvarVinculo() {
 }
 
 // ── Provenance preview (visualize before linking) ───────────────────────────
-// Lets the seller actually SEE the atividade — photos, notes, dates, origem,
-// derivadas — before committing the link. Opens AtividadeDetailView in a
-// modal stacked over the anúncio modal (which stays open, mid-edit, with the
-// selection intact). Origem/derivada clicked inside swaps the same modal.
+// Lets the seller actually SEE the atividade — photos, notes, dates — before
+// committing the link. Opens AtividadeDetailView in a modal stacked over the
+// anúncio modal (which stays open, mid-edit, with the selection intact).
 const showProvPreview = ref(false)
 const provPreviewId = ref<string | null>(null)
 // Abre por cima do modal de vincular: no celular, Back fecha o preview e
@@ -5363,6 +5529,67 @@ function verProvenancia(_kind: ProvSlide['kind'], id: string, produtoId: string 
  *  comprovante em conferência. Comprovante enviado e ainda não recusado pelo
  *  vendedor trava o botão — a pendência é a confirmação, não o pagamento; se
  *  o vendedor recusar, o botão volta para o reenvio. */
+// ── Pix pelo Open Finance (2026-10-13) ───────────────────────────────────────
+// Opção padrão quando o servidor liga PAGAMENTO_OPEN_FINANCE_ATIVO: o pedido
+// manda o comprador autorizar no banco (URL do iniciador), ele volta para
+// /mercado?compra=<id>&of=retorno e a tela consulta a situação até o Pix
+// liquidar. Recusou ou desistiu? O pedido segue pendente e a chave Pix fica.
+const pagamentoConfig = ref<{ open_finance: boolean; simulador: boolean }>({ open_finance: false, simulador: false })
+const mostrarChavePix = ref<Record<string, boolean>>({})
+const iniciandoBanco = ref<string | null>(null)
+async function carregarConfigPagamento() {
+  try {
+    const r = await api.get('/auth/pagamento/config')
+    if (r.ok) {
+      const d = await r.json()
+      pagamentoConfig.value = { open_finance: !!d.open_finance, simulador: !!d.simulador }
+    }
+  } catch { /* fica no Pix com chave */ }
+}
+async function pagarPeloBanco(c: Compra) {
+  iniciandoBanco.value = c.id
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/pagamento/open-finance`, {})
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok || !d?.url_autorizacao) {
+      message.error(d?.error ?? 'Não foi possível abrir o pagamento pelo banco. Você pode pagar com a chave Pix.')
+      mostrarChavePix.value[c.id] = true
+      return
+    }
+    window.location.href = d.url_autorizacao
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    iniciandoBanco.value = null
+  }
+}
+/** De volta do banco: consulta a situação até o Pix liquidar (ou desistir). */
+async function aguardarPagamentoBanco(compraId: string) {
+  const fim = Date.now() + 90_000
+  let aviso = false
+  while (Date.now() < fim) {
+    try {
+      const r = await api.get(`/auth/compras/${compraId}/pagamento/open-finance`)
+      const d = r.ok ? await r.json() : null
+      if (d?.status === 'concluida') {
+        message.success('Pagamento confirmado pelo seu banco — pedido em andamento.')
+        await loadMinhasCompras()
+        return
+      }
+      if (d && ['rejeitada', 'cancelada', 'expirada'].includes(d.status)) {
+        message.warning('O banco não concluiu o pagamento. Tente de novo ou pague com a chave Pix.')
+        await loadMinhasCompras()
+        const c = compras.value.find((x) => x.id === compraId)
+        if (c) { mostrarChavePix.value[c.id] = false; reabrirPix(c) }
+        return
+      }
+      if (!aviso) { message.info('Aguardando a confirmação do seu banco…'); aviso = true }
+    } catch { /* tenta de novo */ }
+    await new Promise((r) => setTimeout(r, 2500))
+  }
+  message.info('Ainda sem confirmação do banco. O pedido fica aguardando; atualize a página mais tarde.')
+}
+
 function podePagarPix(c: Compra): boolean {
   if (!c.pix || c.status !== 'pending' || !podeGerenciar('compras')) return false
   const comprovante = c.pix.comprovante
@@ -5933,10 +6160,13 @@ function compraManual(c: Compra): boolean {
 function compraStatusLabel(c: Compra, lado: 'comprador' | 'vendedor' = 'comprador'): string {
   if (compraManual(c)) {
     if (c.status === 'pending') {
+      // Conta com API Pix ligada (2026-10-21): não se espera comprovante,
+      // espera-se o Pix cair — o banco confirma.
+      if (c.pix?.confirmacao_automatica && !c.pix?.comprovante) return 'aguardando o Pix'
       if (!c.pix?.comprovante) return 'aguardando comprovante'
       return lado === 'vendedor' ? 'comprovante recebido' : 'comprovante enviado'
     }
-    if (c.status === 'pago') return 'pagamento confirmado'
+    if (c.status === 'pago') return c.pix?.confirmacao_automatica ? 'confirmado pelo banco' : 'pagamento confirmado'
   }
   return statusLabel(c.status)
 }
@@ -7201,19 +7431,30 @@ async function enviarSolicitacao() {
   }
 }
 
-async function criarProduto() {
+/** O que falta no formulário antes de publicar — null quando está pronto. */
+function pendenciaPublicar(): string | null {
   const f0 = novoForm.value
   // Mesma regra do backend: Correios cota pelo peso — sem peso declarado o
   // cálculo cairia no default de 500 g e a diferença sai do bolso de quem
   // posta. Barra aqui para o vendedor corrigir sem perder o formulário.
-  if (f0.enviavel_correios && !f0.peso_gramas) {
-    message.error('Para envio pelos Correios, informe o peso do produto — o frete é calculado por ele')
-    return
-  }
-  if (f0.perecivel == null) {
-    message.error('Informe se o produto é perecível — isso decide a janela de arrependimento do comprador')
-    return
-  }
+  if (f0.enviavel_correios && !f0.peso_gramas) return 'Para envio pelos Correios, informe o peso do produto — o frete é calculado por ele'
+  if (f0.perecivel == null) return 'Informe se o produto é perecível — isso decide a janela de arrependimento do comprador'
+  return null
+}
+/** "Publicar anúncio": valida primeiro (o erro aparece sem abrir nada) e só então pede a confirmação. */
+function pedirConfirmacaoPublicar() {
+  const pendencia = pendenciaPublicar()
+  if (pendencia) { message.error(pendencia); return }
+  showConfirmarPublicar.value = true
+}
+async function confirmarPublicar() {
+  if (criando.value) return
+  await criarProduto()
+  showConfirmarPublicar.value = false
+}
+async function criarProduto() {
+  const pendencia = pendenciaPublicar()
+  if (pendencia) { message.error(pendencia); return }
   criando.value = true
   try {
     const f = novoForm.value
@@ -7248,11 +7489,12 @@ async function criarProduto() {
       largura_cm: f.enviavel_correios ? f.largura_cm : null,
       comprimento_cm: f.enviavel_correios ? f.comprimento_cm : null,
       imagem_ids: novoImagemIds.value,
-      // Optional provenance links (N:N). Linking promotes each atividade to
-      // public server-side so buyers can open it from the produto card.
-      atividade_ids: f.atividade_ids,
-      // D42: só quando escolhido; ausente = herda da produção vinculada.
-      ...(grupoContexto.value && f.responsavel_pessoa_id ? { responsavel_pessoa_id: f.responsavel_pessoa_id } : {}),
+      // Vínculo com a produção não se faz no cadastro (2026-10-20) — depois,
+      // pelo modal "Vincular produção" do card.
+      // D42: só quando escolhido; ausente = herda da produção vinculada ou,
+      // sem ela, é de quem anuncia (2026-10-20). "Do grupo" (sem produtor,
+      // sem repasse) vai como do_grupo.
+      ...(grupoContexto.value ? corpoDono(f.responsavel_pessoa_id) : {}),
     })
     if (res.ok) { message.success('Anúncio publicado!'); showNovoModal.value = false; irMeusAnuncios() }
     else {
@@ -7277,9 +7519,15 @@ async function removerAnuncio(p: Produto) {
 // GET /auth/produtos/excluidos segue a mesma lente de /meus; POST
 // …/:id/restaurar exige `produtos / gerenciar` (o mesmo de excluir).
 interface AnuncioExcluido extends Produto {
-  excluido_em: string
+  /** Por que está na lixeira (2026-10-20): carimbo de exclusão, reprovação do grupo ou estoque zerado. */
+  motivo_lixeira: 'excluido' | 'reprovado' | 'esgotado'
+  lixeira_em: string
+  excluido_em: string | null
   excluido_motivo: string | null
   excluido_por: { id: string; nome: string | null; username_slug: string | null } | null
+  reprovado_em: string | null
+  reprovado_motivo: string | null
+  reprovado_por: { id: string; nome: string | null; username_slug: string | null } | null
 }
 const anunciosExcluidos = ref<AnuncioExcluido[]>([])
 const anunciosExcluidosVisivel = ref(false)
@@ -7303,19 +7551,49 @@ function abrirAnunciosExcluidos() {
   anunciosExcluidosVisivel.value = true
   void carregarAnunciosExcluidos()
 }
-async function recuperarAnuncio(a: AnuncioExcluido) {
-  anuncioRestaurandoId.value = a.id
-  try {
-    const r = await api.post(`/auth/produtos/${a.id}/restaurar`, {})
-    if (!r.ok) {
-      const body = await r.json().catch(() => null)
-      message.error(body?.error ?? 'Erro ao recuperar anúncio')
-      return
-    }
-    message.success('Anúncio recuperado — está pausado; reative quando quiser')
-    await Promise.all([carregarAnunciosExcluidos(), recarregarAnuncios()])
-  } catch { message.error('Erro de conexão') }
-  finally { anuncioRestaurandoId.value = null }
+/** Anúncio da lixeira em recuperação: "Recuperar" abre a edição e o "Salvar" conclui (2026-10-20). */
+const recuperandoAnuncio = ref<AnuncioExcluido | null>(null)
+function recuperarAnuncio(a: AnuncioExcluido) {
+  recuperandoAnuncio.value = a
+  abrirEditar(a)
+}
+/**
+ * Conclui a recuperação depois do PUT da edição.
+ *
+ * Só o EXCLUÍDO precisa do `restaurar` (limpa o carimbo de exclusão). O
+ * reprovado não: a própria edição já zera a reprovação e devolve o anúncio à
+ * fila do grupo — chamar `restaurar` depois dava "não está excluído nem
+ * reprovado" como se fosse erro. O esgotado também não: na lente do grupo a
+ * edição o manda à fila; na pessoal ele volta sozinho quando o estoque salvo
+ * é > 0 (sem estoque, segue na lixeira).
+ */
+async function concluirRecuperacao(a: AnuncioExcluido): Promise<void> {
+  const comEstoque = editForm.value.unidades_tipo.some((v) => (v.estoque ?? 0) > 0)
+  if (a.motivo_lixeira === 'excluido') {
+    anuncioRestaurandoId.value = a.id
+    try {
+      const r = await api.post(`/auth/produtos/${a.id}/restaurar`, {})
+      if (!r.ok) {
+        const body = await r.json().catch(() => null)
+        message.error(body?.error ?? 'Alterações salvas, mas não foi possível recuperar o anúncio')
+        return
+      }
+    } catch { message.error('Erro de conexão ao recuperar o anúncio'); return }
+    finally { anuncioRestaurandoId.value = null }
+  }
+  if (grupoContexto.value) {
+    message.success(comEstoque
+      ? 'Anúncio recuperado — foi para a fila de aprovação do grupo'
+      : 'Anúncio recuperado — foi para a fila de aprovação do grupo; ainda sem estoque, não aparece na feirinha até repor')
+    return
+  }
+  if (a.motivo_lixeira === 'esgotado' && !comEstoque) {
+    message.warning('Salvo, mas ainda sem estoque: o anúncio continua em “Anúncios excluídos” até ter unidades')
+    return
+  }
+  message.success(a.motivo_lixeira === 'esgotado'
+    ? 'Anúncio recuperado — está de volta à prateleira'
+    : 'Anúncio recuperado — está pausado; reative quando quiser')
 }
 
 // ── Confirm pausing / removing a listing ────────────────────────────────────
@@ -7382,6 +7660,18 @@ interface EditVariante {
 const showEditarModal = ref(false)
 useBackButtonClose(showEditarModal)
 const salvandoEdicao = ref(false)
+/** "Recuperar anúncio?" — confirmação do "Salvar e recuperar" (2026-10-20). */
+const showConfirmarRecuperar = ref(false)
+useBackButtonClose(showConfirmarRecuperar)
+async function confirmarRecuperar() {
+  if (salvandoEdicao.value) return
+  await salvarEdicao()
+  showConfirmarRecuperar.value = false
+}
+// Fechou a edição sem salvar: não é mais uma recuperação pela lixeira
+// (recuperandoAnuncio é declarado antes, junto da lixeira; o watch fica aqui
+// porque precisa destes refs já criados — const não é içado).
+watch(showEditarModal, (aberto) => { if (!aberto && !salvandoEdicao.value) recuperandoAnuncio.value = null })
 const editandoProdutoId = ref<string | null>(null)
 const editForm = ref<{
   titulo: string; descricao: string;
@@ -7433,7 +7723,7 @@ function abrirEditar(p: Produto) {
       preco: v.preco,
       estoque: v.disponivel,
     })),
-    responsavel_pessoa_id: p.responsavel?.id ?? p.responsavel_pessoa_id ?? null,
+    responsavel_pessoa_id: donoDoForm(p),
   }
   editVariantesRemovidas.value = []
   editImagens.value = [...(p.imagens ?? [])]
@@ -7555,9 +7845,20 @@ async function salvarEdicao() {
       titulo: f.titulo.trim(),
       descricao: f.descricao.trim(),
       unidades_tipo_patch: patch,
+      // "De quem é" (D42): null = quem publicou; 'grupo' = do grupo (2026-10-20).
+      ...(grupoContexto.value ? corpoDono(f.responsavel_pessoa_id, true) : {}),
       // Vínculos de produção não passam por aqui (modal próprio, pelo ícone do card).
     })
-    if (res.ok) { message.success('Anúncio atualizado!'); showEditarModal.value = false; irMeusAnuncios() }
+    if (res.ok) {
+      const recuperando = recuperandoAnuncio.value && recuperandoAnuncio.value.id === editandoProdutoId.value ? recuperandoAnuncio.value : null
+      recuperandoAnuncio.value = null
+      if (recuperando) await concluirRecuperacao(recuperando)
+      else message.success(grupoContexto.value ? 'Anúncio atualizado — foi para a fila de aprovação do grupo' : 'Anúncio atualizado!')
+      showEditarModal.value = false
+      irMeusAnuncios()
+      // Editado a partir da lixeira: a lista de lá muda (recuperado / estoque reposto sai dela).
+      if (anunciosExcluidosVisivel.value) void carregarAnunciosExcluidos()
+    }
     else {
       const body = await res.json().catch(() => ({}))
       message.error(body?.error ?? 'Não foi possível salvar')
@@ -7796,6 +8097,7 @@ onMounted(async () => {
       pixConfigurado.value = d.pix_configurado ?? false
     }
   } catch { /* ignore */ }
+  void carregarConfigPagamento()
   // Prazo do aceite automático de devoluções, escrito nas telas.
   void carregarModoPagamento()
   loadProdutos()
@@ -7959,6 +8261,8 @@ async function handleDeepLink() {
   // sub-tab strip the user-profile page teleports into the TopMenu).
   const aba = typeof route.query.aba === 'string' ? route.query.aba : null
   if (compraId) {
+    // `?of=retorno`: voltou do banco (Open Finance) — consulta até o Pix liquidar.
+    const voltouDoBanco = route.query.of === 'retorno'
     modo.value = 'comprar'
     comprasExpandidas.value[compraId] = true
     await irMinhasCompras()
@@ -7966,7 +8270,8 @@ async function handleDeepLink() {
       eventoPedidoModal.value = { tipo: evento, compraId }
       showEventoPedidoModal.value = true
     }
-    router.replace({ query: { ...route.query, compra: undefined, evento: undefined } })
+    router.replace({ query: { ...route.query, compra: undefined, evento: undefined, of: undefined } })
+    if (voltouDoBanco) void aguardarPagamentoBanco(compraId)
   } else if (vendaId) {
     modo.value = 'vender'
     vendasExpandidas.value[vendaId] = true
@@ -9500,6 +9805,44 @@ $tablet: 640px
   display: flex
   justify-content: center
   margin: -4px 0 8px
+
+// Pix pelo Open Finance — bloco padrão do pagamento, acima da chave.
+.of-bloco
+  margin: 10px 6px 6px
+  padding: 12px
+  border-radius: 10px
+  background: rgba(99, 226, 183, 0.08)
+  border: 1px solid rgba(99, 226, 183, 0.25)
+.of-titulo
+  font-weight: 600
+  margin-bottom: 4px
+.of-texto
+  margin: 0 0 10px
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.75)
+// Confirmação automática pelo banco de quem vende (2026-10-21): aviso no
+// lugar do "anexe o comprovante".
+.cb-auto
+  display: flex
+  gap: 8px
+  align-items: flex-start
+  margin: 6px 6px 10px
+  padding: 10px 12px
+  border-radius: 10px
+  font-size: 0.85rem
+  color: rgba(255, 255, 255, 0.85)
+  background: rgba(99, 226, 183, 0.08)
+  border: 1px solid rgba(99, 226, 183, 0.25)
+.pix-simulador
+  text-align: center
+  margin: 6px 0 2px
+.cb-auto-icone
+  font-size: 1.1rem
+  line-height: 1
+.of-alternativa
+  display: flex
+  justify-content: center
+  margin: 2px 0 8px
 
 // Checkout: ocupa a largura toda do celular e tira o padding do card/linha
 // para a divisão do pagamento caber sem quebrar os valores.

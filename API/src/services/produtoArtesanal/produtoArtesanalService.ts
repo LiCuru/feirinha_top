@@ -118,7 +118,7 @@ export class ProdutoArtesanalService {
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });
-        return produtos.map((p) => this.toSummary(p, true));
+        return this.comFotosDosAnuncios(produtos);
     }
 
     /** Lente do grupo: todo produto do grupo, de qualquer membro (grant no controller). */
@@ -128,7 +128,74 @@ export class ProdutoArtesanalService {
             orderBy: { created_at: 'desc' },
             select: this.summarySelect,
         });
-        return produtos.map((p) => this.toSummary(p, true));
+        return this.comFotosDosAnuncios(produtos);
+    }
+
+    private static async comFotosDosAnuncios(produtos: any[]) {
+        const ids = produtos.map((p) => p.id);
+        const [fotos, anuncios] = await Promise.all([this.anuncioImagensPorProduto(ids), this.anunciosPorProduto(ids)]);
+        return produtos.map((p) => ({ ...this.toSummary(p, true), anuncio_imagens: fotos.get(p.id) ?? [], anuncio_ids: anuncios.get(p.id) ?? [] }));
+    }
+
+    /** D67: anúncios do Mercado ligados ao produto pela proveniência. Produto
+     *  com anúncio vive dentro do card do anúncio nas telas de Produção e
+     *  Finanças; o front esconde o card próprio dele. */
+    static async anunciosPorProduto(produtoIds: string[]): Promise<Map<string, string[]>> {
+        const out = new Map<string, string[]>();
+        if (!produtoIds.length) return out;
+        const vinculos = await prisma.produtoVendaAtividade.findMany({
+            where: { produto: { excluido_em: null }, atividade: { deleted: false, produto_artesanal_id: { in: produtoIds } } },
+            select: { produto_id: true, atividade: { select: { produto_artesanal_id: true } } },
+        });
+        for (const v of vinculos) {
+            const paId = v.atividade.produto_artesanal_id as string;
+            const lista = out.get(paId) ?? [];
+            if (!lista.includes(v.produto_id)) lista.push(v.produto_id);
+            out.set(paId, lista);
+        }
+        return out;
+    }
+
+    /**
+     * Fotos dos anúncios do Mercado ligados ao produto pela proveniência
+     * (produto_venda_atividade → atividade.produto_artesanal_id). O card de
+     * produção mostra-as depois das fotos próprias (2026-10-16): o produto
+     * criado pelo "+ produção" do anúncio (D65) nasce sem foto, mas o anúncio
+     * tem. Anúncio excluído e produção excluída ficam de fora.
+     */
+    static async anuncioImagensPorProduto(produtoIds: string[]): Promise<Map<string, string[]>> {
+        const out = new Map<string, string[]>();
+        if (!produtoIds.length) return out;
+        const MAX = 8;
+        const anuncios = await prisma.produtoVenda.findMany({
+            where: {
+                excluido_em: null,
+                atividades: { some: { atividade: { deleted: false, produto_artesanal_id: { in: produtoIds } } } },
+            },
+            orderBy: { created_at: 'desc' },
+            select: {
+                imagens: {
+                    where: { deleted: false },
+                    orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
+                    take: MAX,
+                    select: { imagem: { select: { imagem_url: true } } },
+                },
+                atividades: { select: { atividade: { select: { produto_artesanal_id: true, deleted: true } } } },
+            },
+        });
+        for (const an of anuncios) {
+            const urls = an.imagens.map((i) => i.imagem?.imagem_url).filter((u): u is string => !!u);
+            if (!urls.length) continue;
+            const pas = new Set(an.atividades
+                .filter((x) => !x.atividade.deleted && x.atividade.produto_artesanal_id)
+                .map((x) => x.atividade.produto_artesanal_id as string));
+            for (const paId of pas) {
+                const lista = out.get(paId) ?? [];
+                for (const u of urls) if (lista.length < MAX && !lista.includes(u)) lista.push(u);
+                out.set(paId, lista);
+            }
+        }
+        return out;
     }
 
     /** Public feed of produtos from other users (public only). */

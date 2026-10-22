@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.listAtividadeDerivadasPublic = exports.listAtividadeComentariosPublic = exports.listAtividadeImagensPublic = exports.getAtividadePublic = exports.addAtividadeHoras = exports.listAtividadeHoras = exports.removeAtividadeComentario = exports.addAtividadeComentario = exports.listAtividadeComentarios = exports.removeAtividadeImagem = exports.setAtividadeImagemPrincipal = exports.addAtividadeImagem = exports.listAtividadeImagens = exports.listDeletedAtividadeDerivadas = exports.listAtividadeDerivadas = exports.listDeletedAtividadesByProdutoArtesanal = exports.listAtividadesByProdutoArtesanal = exports.listDeletedAtividadesByPlanta = exports.listAtividadesByPlanta = exports.listUnidades = exports.restoreAtividade = exports.removeAtividade = exports.unlinkAtividadeProdutoArtesanal = exports.linkAtividadeProdutoArtesanal = exports.unlinkAtividadeOrigem = exports.linkAtividadeOrigem = exports.setAtividadeVisibility = exports.setAtividadePublic = exports.updateAtividade = exports.getAtividade = exports.listPublicAtividades = exports.listMyAtividades = exports.createAtividade = void 0;
+exports.listAtividadeComentariosPublic = exports.listAtividadeImagensPublic = exports.getAtividadePublic = exports.addAtividadeHoras = exports.listAtividadeHoras = exports.removeAtividadeComentario = exports.addAtividadeComentario = exports.listAtividadeComentarios = exports.removeAtividadeImagem = exports.setAtividadeImagemPrincipal = exports.addAtividadeImagem = exports.listAtividadeImagens = exports.listDeletedAtividadesByProdutoArtesanal = exports.listAtividadesByProdutoArtesanal = exports.listDeletedAtividadesByPlanta = exports.listAtividadesByPlanta = exports.listUnidades = exports.restoreAtividade = exports.removeAtividade = exports.unlinkAtividadeProdutoArtesanal = exports.linkAtividadeProdutoArtesanal = exports.setAtividadeVisibility = exports.setAtividadePublic = exports.updateAtividade = exports.getAtividade = exports.listPublicAtividades = exports.listMyAtividades = exports.setAtividadeResponsavel = exports.createAtividade = void 0;
 const atividadeService_1 = require("../services/atividade/atividadeService");
+const producaoDoAnuncioService_1 = require("../services/atividade/producaoDoAnuncioService");
 const atividadeImagemService_1 = require("../services/atividade/atividadeImagemService");
 const atividadeComentarioService_1 = require("../services/atividade/atividadeComentarioService");
 const unidadeService_1 = require("../services/colheita/unidadeService");
@@ -29,12 +30,11 @@ const createAtividade = async (req, res) => {
         // grupo alheio. O serviço confere que o pai está na mesma lente.
         const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'gerenciar');
         const b = req.body ?? {};
-        const atividade = await atividadeService_1.AtividadeService.create(userId, {
+        const input = {
             tipo: b.tipo,
             subtipo: strOrNull(b.subtipo),
             planta_ou_semente_id: str(b.planta_ou_semente_id) ?? null,
             produto_artesanal_id: str(b.produto_artesanal_id) ?? null,
-            origem_id: str(b.origem_id) ?? null,
             especie_id: str(b.especie_id) ?? null,
             especie_nome_cientifico: str(b.especie_nome_cientifico) ?? null,
             localizacao_id: str(b.localizacao_id) ?? null,
@@ -47,7 +47,18 @@ const createAtividade = async (req, res) => {
             imagem_id: str(b.imagem_id),
             imagem_ids: Array.isArray(b.imagem_ids) ? b.imagem_ids : undefined,
             horas: b.horas ?? null,
-        }, grupoId);
+            responsavel_pessoa_id: b.responsavel_pessoa_id,
+        };
+        // D65 (2026-10-16): "+ produção" no anúncio sem produção — nasce
+        // vinculada e pública, pendurada no produto artesanal do anúncio
+        // (criado na hora se não existir).
+        const produtoVendaId = str(b.produto_venda_id);
+        if (produtoVendaId) {
+            const r = await producaoDoAnuncioService_1.ProducaoDoAnuncioService.criar(userId, produtoVendaId, input, grupoId);
+            res.status(201).json({ message: 'Produção criada e vinculada ao anúncio', ...r });
+            return;
+        }
+        const atividade = await atividadeService_1.AtividadeService.create(userId, input, grupoId);
         res.status(201).json({ message: 'Atividade criada com sucesso', atividade });
     }
     catch (e) {
@@ -55,6 +66,20 @@ const createAtividade = async (req, res) => {
     }
 };
 exports.createAtividade = createAtividade;
+/** D42 (2026-10-14): PUT /atividades/:id/responsavel — troca "de quem é" (lente do grupo dono, producao/gerenciar). */
+const setAtividadeResponsavel = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const grupoLente = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'producao', 'gerenciar');
+        res.json(await atividadeService_1.AtividadeService.setResponsavel(req.params.atividadeId, userId, grupoLente, req.body?.responsavel_pessoa_id ?? null));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.setAtividadeResponsavel = setAtividadeResponsavel;
 const listMyAtividades = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -136,32 +161,6 @@ const setAtividadeVisibility = async (req, res) => {
     }
 };
 exports.setAtividadeVisibility = setAtividadeVisibility;
-const linkAtividadeOrigem = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        await atividadeService_1.AtividadeService.setOrigem(req.params.atividadeId, userId, req.body?.origem_id);
-        res.status(204).end();
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.linkAtividadeOrigem = linkAtividadeOrigem;
-const unlinkAtividadeOrigem = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        await atividadeService_1.AtividadeService.unlinkOrigem(req.params.atividadeId, userId);
-        res.status(204).end();
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.unlinkAtividadeOrigem = unlinkAtividadeOrigem;
 const linkAtividadeProdutoArtesanal = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -276,30 +275,6 @@ const listDeletedAtividadesByProdutoArtesanal = async (req, res) => {
     }
 };
 exports.listDeletedAtividadesByProdutoArtesanal = listDeletedAtividadesByProdutoArtesanal;
-const listAtividadeDerivadas = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        res.json(await atividadeService_1.AtividadeService.listDerivadas(userId, req.params.atividadeId));
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.listAtividadeDerivadas = listAtividadeDerivadas;
-const listDeletedAtividadeDerivadas = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        res.json(await atividadeService_1.AtividadeService.listDeletedDerivadas(userId, req.params.atividadeId));
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.listDeletedAtividadeDerivadas = listDeletedAtividadeDerivadas;
 // ── Imagens ──────────────────────────────────────────────────────────────────
 const listAtividadeImagens = async (req, res) => {
     try {
@@ -453,13 +428,4 @@ const listAtividadeComentariosPublic = async (req, res) => {
     }
 };
 exports.listAtividadeComentariosPublic = listAtividadeComentariosPublic;
-const listAtividadeDerivadasPublic = async (req, res) => {
-    try {
-        res.json(await atividadeService_1.AtividadeService.listDerivadas(null, req.params.atividadeId));
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.listAtividadeDerivadasPublic = listAtividadeDerivadasPublic;
 //# sourceMappingURL=atividade.controllers.js.map

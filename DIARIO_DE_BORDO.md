@@ -19,6 +19,762 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-10-21 — Revisão de segurança (2ª rodada); confirmação automática de Pix pelo banco de quem vende (D68); "Ver produção" no azul do Compartilhar; visitas à vitrine hora a hora; subabas do grupo no topo
+`sem commit ainda` · segurança (`auth.controllers.ts`, `emailService.ts`, `twoFactorService.ts`, `sessionAuth.ts`, `configGuard.ts`, `openFinanceService.ts`, `index.ts`, manifests, `.gitignore`, `k8s/staging/ingress.yaml`, testes) · front (`ProdutoCard.vue`, `VisitasVitrineLinha.vue`, `AtualizarGrupo.vue`, `AtualizarPerfil.vue`, `AuthStore.ts`, `subabas.ts`) · back (`vitrineVisitaService.ts`, testes) · conta bancária com API (`pixBanco/*`, `cofre.ts`, `contaBancariaApi.controllers.ts`, `compraService.ts`, migração `migracao_2026-10-21_conta_bancaria_api.sql`, `ContaBancariaPix.vue`, `Mercado.vue`, docs D68)
+
+- **Revisão de segurança do sistema inteiro, com correções no mesmo dia**
+  (`docs/REVISAO_SEGURANCA_2026-10-21.md`). Quatro leituras por área
+  (autenticação, autorização, entrada/injeção, infraestrutura), audit de
+  dependências e um pentest curto na API local. O mais grave: reconfigurar o
+  2FA ou trocar os códigos de backup só pedia a senha — uma sessão roubada
+  desligava o 2FA por fora da trava de 13/10; agora exige o código do
+  aparelho, como a desativação. Também: e-mails de alerta com escape (o
+  user-agent vinha do atacante), teto por conta no código 2FA por e-mail,
+  recuperação de 2FA que não apaga mais a exigência, apagar conta pede a
+  senha, "confiar neste aparelho" só nos 15 min após entrar, token do stream
+  fora da URL em produção, segredo de exemplo do webhook Open Finance
+  tratado como ausente, limitadores nas leituras públicas, `proxy-addr`
+  crítico e mais vinte e tantas dependências atualizadas (API e frontend com 1
+  item residual cada, só em tempo de build), binário, uploads e scripts de
+  depuração fora do git, ingress de staging com HSTS/CSP. Dez testes novos
+  em `revisaoSeguranca2026-10-21.test.ts`; suítes afetadas passam.
+  **O que fica com a operadora** está no início do relatório: derrubar os
+  túneis `cloudflared` (a API de dev continua na internet), trocar os
+  segredos vazados (o do Sightengine em uso ainda é o do histórico), acertar
+  o `.env.docker` e reconstruir as imagens para as dependências novas
+  valerem no container.
+
+- **A aba Perfil sob a lente de grupo ganhou faixa de subabas no topo:
+  Produtos | Membros | Configurações.** Era o menu de baixo "Configurações |
+  Produtos | Membros" — o único lugar do app em que subviews ficavam embaixo;
+  Plantas e o Perfil pessoal já usavam a faixa do TopMenu, que sob a lente
+  ficava vazia. Produtos leva o logo da Feirinha Top (o mesmo da aba Mercado):
+  a vitrine do grupo é a feirinha do grupo. Deslizar entre as três passou a
+  funcionar (mesmo `useSubTabSwipe` das outras telas), a barra de baixo saiu e
+  a tela ganhou a altura dela. Vale também fora da lente, quando se abre um
+  grupo a partir de Meus grupos — uma forma só. O pouso vindo de Plantas
+  continua em Configurações (ponta direita), como a regra do swipe manda;
+  teste em `subabas.test.ts`.
+
+- **Visitas à vitrine: o gráfico passou a trocar junto com o período.** Ao
+  tocar 7 dias / 30 dias / Tudo ou mexer nas datas, as linhas de origens que
+  saíram da janela ficavam no gráfico até fechar o modal — o ECharts fundia a
+  opção nova na antiga. Agora a opção substitui a anterior (`notMerge`), e uma
+  resposta atrasada de um período anterior é descartada em vez de sobrescrever
+  a atual (tocar dois presets em seguida mostrava o errado).
+- **Janela de um dia só mostra as visitas hora a hora.** Novo preset "Hoje"
+  (e Início = Fim nas datas): o servidor devolve `por_hora`, da 0h até a hora
+  de agora — a linha cresce conforme o dia passa — ou até as 23h num dia que
+  já acabou; horas sem visita entram em zero, como os dias. Gráfico e tabela
+  ("Por hora", faixa 08h–09h) seguem a mesma lista; janelas maiores continuam
+  por dia. Testes do serviço cobrem a janela de hoje, "Tudo" com visitas só
+  hoje e um dia inteiro passado (24 horas zeradas).
+
+- **O slide "Ver produção" do card de produto (folha + rótulo) passou do
+  branco para o mesmo azul `info` do botão Compartilhar.** Pedido da operadora,
+  seguindo a convenção de outubro: azul = o que é clicável e leva a outra tela.
+  A cor vem do tema (o `estiloLink` que o card já usava para o nome do grupo e
+  os sinais do carrinho), não de um hex fixo; a sombra sobre a foto ficou.
+- **Confirmação automática de Pix pelo banco de quem vende (D68).** A
+  operadora perguntou se dava para a vendedora cadastrar a própria conta Efí
+  e receber a confirmação dos Pix sem a plataforma intermediar; depois pediu
+  para escolher o banco mais abrangente e barato e orientar quem quiser a
+  abrir conta nele. Pesquisa: a API Pix é padrão do Banco Central (igual em
+  todo banco); a Efí Pro é a única com API para pessoa física; Inter/Cora/
+  Sicoob exigem CNPJ; nenhum confirma de graça pela API (Efí 1,19%, Cora 1%
+  com teto de R$ 0,50). Implementado: tabela `conta_bancaria_api`
+  (credenciais da pessoa OU do grupo, cifradas por `COFRE_CHAVE` com AES-GCM
+  e AAD), cliente agnóstico da API Pix (`clienteApiPix.ts`) + perfil Efí
+  (`perfisBanco.ts`), "Testar e ativar" em 5 etapas legíveis (recusa
+  aplicação com `pix.send`; cobrança de 1 centavo criada e cancelada;
+  webhook registrado e lido de volta), checkout cria a cob no banco da
+  favorecida com o mesmo txid (QR dinâmico; banco fora = estático), três
+  caminhos de confirmação (webhook `/webhooks/pix/:token`, varredura a cada
+  2 min, consulta "já caiu?" da tela) todos reconsultando o banco antes do
+  mesmo `markPaidByTxid`. Tela: caixa `ContaBancariaPix.vue` no perfil e nas
+  configurações do grupo (guia passo a passo da Efí, senha em tudo, segredos
+  nunca voltam); no Mercado o comprador lê "confirmado sozinho" e o modal
+  vigia; a vendedora vê "confirmação automática" com a baixa manual como
+  saída de emergência. `PIX_BANCO_ATIVO` + `COFRE_CHAVE` + `API_BASE_URL`
+  https (trava no boot). 14 testes novos no backend (banco falso em
+  memória), 4 no front; `check-schema-sql` confere. Doc com o raciocínio de
+  cada precaução: `docs/CONFIRMACAO_AUTOMATICA_PIX.md`. Fica para a operadora:
+  confirmar com o suporte da Efí que a Efí Pro libera API Pix com webhook
+  para CPF e se há aprovação; cláusula nos Termos de Uso (mandato para emitir
+  cobranças na conta da vendedora); testar de ponta a ponta no sandbox da
+  Efí com uma conta real atrás de URL https.
+
+- **Banco de Mentira da API Pix: a jornada da confirmação automática dá para
+  percorrer em dev sem conta em banco nenhum.** A operadora pediu a opção
+  pronta, segura, fácil de ligar e preparada para outros bancos — e conhece o
+  sistema andando pelas jornadas; mas testar a conta Efí exigia conta real,
+  sandbox e túnel https. Entrou um segundo perfil em `perfisBanco.ts`, o
+  "Banco de Mentira (só testes)", cujo transporte responde a API Pix do BC em
+  processo (`bancoSimulador.ts`): token com escopos, cob, webhook — sem
+  rede, sem certificado, sem https. Regras de brinquedo no guia da tela:
+  Client ID terminado em `-send` ganha `pix.send` (para ver a ativação ser
+  barrada); chave com "errada" é recusada na cobrança. O QR do pedido vira o
+  endereço de `/pix-simulador/pagar/<txid>` (lido no celular, abre a página
+  do banco; no modal há "Pagar no banco de mentira"); "Pagar com biometria
+  (de mentira)" marca CONCLUIDA e entrega o aviso ao webhook registrado —
+  daí em diante é o caminho de um banco real (reconsulta → `markPaidByTxid`),
+  e o modal do comprador, que já perguntava "já caiu?", fecha o ciclo. O
+  núcleo ganhou o que faltava para um banco "diferente": certificado
+  `nenhum`, webhook sem exigir https por perfil, transporte por perfil — e
+  nada mais mudou, o que é a prova de que trocar de banco é um perfil novo.
+  Em produção o perfil não existe (lista não oferece, linha salva é
+  ignorada no checkout, rotas 404). Estado em `API/data/pix-simulador.json`
+  (fora do git) para sobreviver ao restart do nodemon. 4 testes a mais no
+  backend (18) e 1 no front (5): lista por ambiente, recusa por `-send`,
+  jornada inteira com webhook em processo, produção ignora.
+
+## 2026-10-20 — "+ venda" no card do produto; anúncio é sempre de alguém; anúncio "do grupo" sem repasse; perfil do grupo é a vitrine
+`sem commit ainda` · front (`GastosResumo.vue`, `Mercado.vue`, `ResponsavelSelect.vue`, `GrupoPerfil.vue`, `AtualizarGrupo.vue`, `TopMenu.vue`) · back (`produtoVendaService.ts`, `compraService.ts`, `gastoService.ts`, testes) · banco (`do_grupo`) · dados
+
+- **Perfil do grupo = a vitrine do grupo, com o cabeçalho editável.** Pedido
+  da operadora: sob a lente, a aba Perfil do topo e o menu de baixo do grupo
+  devem mostrar o mesmo que o comprador vê ao tocar o nome do grupo num card
+  de produto (`/g/:slug`), mas com o cabeçalho de hoje (foto, nome, @,
+  descrição, contatos e horários, com lápis para quem gere). `GrupoPerfil.vue`
+  ganhou a linha de Compartilhar (e visitas, para quem gere) e as duas metades
+  da página pública — "Anúncios do grupo" (os mesmos cards, com o controle de
+  quantidade) e "Membros" (todos, como antes). O menu de baixo do grupo passou
+  de "Configurações | Perfil do grupo" para "Configurações | Produtos |
+  Membros", igual à barra da página pública (`?aba=membros` na rota
+  `grupo-perfil`). A aba Perfil do topo sob a lente agora abre esse perfil
+  (`grupo-perfil`), não mais as configurações; `/grupos` sob a lente continua
+  caindo nas configurações. A prateleira é carregada por id
+  (`GET /auth/produtos?grupo_id=`), porque o grupo pode ainda não ter @ — sem
+  @, a linha do Compartilhar diz para definir o @. Testes: `GrupoPerfil.test.ts`
+  (vitrine: carrega por id, mostra anúncios/membros conforme a metade, botão
+  Compartilhar vs. aviso sem @) e `grupoLens.test.ts` (filtro `grupoId`).
+
+- **Lixeira de anúncios: reprovados e esgotados também, com "Editar", e
+  recuperar passa pela aprovação.** "Anúncios excluídos" passou a listar três
+  saídas da prateleira — excluído, reprovado pelo grupo (com o motivo e quem
+  reprovou) e estoque esgotado — cada uma dizendo por que está ali. Todo item
+  tem "Editar" (o mesmo modal de Meus anúncios, com estoque, preço e fotos)
+  antes de voltar. "Recuperar" num anúncio de grupo zera o carimbo de
+  aprovação e manda para a fila ("Recuperar e enviar para aprovação");
+  pessoal volta pausado, como antes. Esgotado não tem "Recuperar": repõe-se o
+  estoque editando e ele volta sozinho — e Meus/Nossos anúncios não mostram
+  mais anúncio sem estoque. "Recuperar" abre direto o modal de edição (título
+  "Recuperar anúncio", aviso do que vai acontecer, botão "Salvar e
+  recuperar"): a pessoa confere estoque e preço e o salvar conclui —
+  só o excluído passa pelo `restaurar` (reprovado e esgotado voltam pela
+  própria edição, que zera a aprovação — chamar `restaurar` neles dava
+  "não está excluído nem reprovado" como erro); na lente do grupo a mensagem
+  é sempre "foi para a fila de aprovação", na pessoal o esgotado volta quando
+  o estoque salvo é maior que zero (sem estoque, avisa que segue na lixeira).
+  Fechar a edição sem salvar não recupera. É o único botão do item (o
+  "Editar" separado saiu a pedido da operadora). O "Salvar e recuperar" pede
+  confirmação ("Recuperar anúncio?"), como o "Publicar anúncio?". Back: `listExcluidos` classifica
+  (`motivo_lixeira`), `listMine` filtra estoque, `restaurar` aceita reprovado
+  e reseta aprovação; testes em marketplaceService e grupoLens.
+- **"Publicar anúncio?" pede confirmação.** No modal "+ Anunciar produto", o
+  botão agora abre um "Publicar anúncio?" com o título e em nome de quem sai
+  (grupo ou vitrine própria), com Voltar/Publicar — contra o clique sem
+  querer. As validações do formulário (peso para Correios, perecível) rodam
+  antes de abrir a confirmação; o Back do celular fecha a confirmação primeiro.
+- **"Vincular produção" saiu do cadastro do anúncio.** O modal "+ Anunciar
+  produto" não oferece mais o seletor de plantios/colheitas/fabricações: o
+  vínculo se faz depois, pelo ícone do card (modal "Vincular produção"), com a
+  produção já cadastrada na aba de produção. Sem produção no cadastro, o
+  "Automático" do "De quem é" é sempre quem anuncia.
+- **Botão Voltar do celular fecha o dropdown aberto.** Pedido da operadora no
+  modal de anunciar produto, estendido ao app todo: com um `n-select`,
+  `n-auto-complete`, `n-date-picker`, `n-time-picker` ou `n-dropdown` aberto,
+  o Back fecha só ele — não sai da tela nem fecha o modal de baixo. Como os
+  menus do Naive UI nascem teleportados no `<body>` (e fecham escondidos com
+  `display: none`), um observador global (`utils/dropdownBackClose.ts`,
+  instalado em `main.ts`) vê o menu aparecer, empurra o marcador de histórico
+  e, no popstate, manda Escape ao menu (ou ao gatilho, no date picker) —
+  marcando o evento para os tratadores dos modais cederem a vez. Teste com
+  componentes reais (select, date picker, select dentro de modal).
+- **Conferência das contas: `pnpm conferir:financas`.** Receio da operadora:
+  "e se o repasse ou as finanças estiverem com erro de cálculo?". Novo script
+  `API/scripts/conferir-financas.ts` percorre todas as vendas pagas e prova
+  três camadas — o split congelado fecha sozinho (itens, frete, plataforma +
+  grupo + produtores, proporção dos quinhões, colunas do pagamento); os
+  repasses batem com os quinhões (ninguém recebe mais, quem recebe recebe
+  inteiro, só quem está no split, lote = soma das linhas, lotes substituídos
+  à parte); e as telas (Repasses por pessoa, pendências, Comissão) somam o
+  que o banco diz. Resultado no dev: 137 vendas, 14 lotes, tudo fecha. Dois
+  falsos alarmes da primeira rodada viraram regra do script: lote substituído
+  após comprovante recusado não tem linhas, e pendências traz o frete dos
+  entregadores além dos quinhões. Guia para a operadora repetir a prova na
+  mão, com uma venda só, em `docs/COMO_CONFERIR_AS_CONTAS.md`.
+- **Trocar a dona não mexe nos repasses passados — e agora nem no destaque.**
+  Pergunta da operadora confirmada: o split é congelado na compra, então
+  pendências, lotes e comissão não mudam quando a dona do anúncio troca; só
+  as vendas seguintes. O único ponto que lia a dona atual era o "meu" de cada
+  item no comprovante do lote; o split passou a guardar os anúncios de cada
+  favorecido (`produtores[].post_ids`) e o destaque lê daí (compra antiga sem
+  o campo cai na dona atual, como antes). Teste: troca a dona depois da venda
+  e o lote continua marcando o item certo.
+- **Anúncio "do grupo" sem repasse.** Pergunta da operadora: "os repasses são
+  vinculados a quem é o dono atribuído do produto?" Sim — e por isso não
+  havia como anunciar algo que é do grupo mesmo (cesta coletiva, mutirão) sem
+  gerar quinhão para alguém. Nova coluna `produto_venda.do_grupo` e a opção
+  **"Do grupo (sem produtor)"** no seletor "De quem
+  é" do anúncio (criar, editar, vincular produção e "trocar dono" das
+  Finanças). No split, o subtotal desse anúncio vai inteiro para o grupo,
+  fora da porcentagem e do rateio; nenhum favorecido, nada em Repasses. A
+  visão Comissão traz "Do grupo" como linha própria. Migração
+  `migracao_2026-10-20_anuncio_do_grupo.sql`; regra em
+  REGRAS_DO_MARKETPLACE.md §5 e no DECISION_LOG (adendo 2 do D42).
+
+- **"+ venda" em vez de "+ ganho"** no card do produto em Finanças. O botão já
+  abria o formulário de venda (quantidade × preço) e o modal já se chamava
+  "+ venda"; só o rótulo do botão ficou para trás. Nas categorias avulsas
+  continua "+ ganho", porque ali o lançamento é um ganho livre.
+- **Anúncio de grupo é sempre de alguém.** Na jornada, a "Farinha de teste"
+  da Maria Vendedora e o "Feijão do Mutirão" do José Vendedor apareciam como
+  **Feirinha da Esquina** nas Finanças do grupo. Causa: o seletor "De quem é"
+  no padrão "Automático" herdava a dona da produção vinculada e, sem produção,
+  deixava o anúncio "do grupo"; os anúncios do seed nasceram assim. Regra
+  nova: pessoa escolhida → ela; senão a dona da produção vinculada; senão
+  **quem publicou**. Vale na criação e na edição (limpar o campo volta para
+  quem publicou), e as Finanças do grupo mostram anúncio antigo sem
+  responsável como de quem publicou — a mesma regra que o repasse já usava
+  para pagar. "Do grupo" continua só para planta, produto artesanal e
+  lançamento. Rótulos dos seletores no anúncio explicam ("Quem publicou o
+  anúncio"); testes de histórico, lente, comissão e repasse ajustados
+  (DECISION_LOG, adendo do D42).
+- **Dados:** os 9 anúncios de grupo sem dona receberam quem os publicou
+  (Farinha de teste e Farinha de Mandioca → Maria; Feijão do Mutirão e Cesta
+  de Couve → José; Bolo e cestas de QA → Gustavo; Semente de Milho → José, na
+  rede de sementes, que ainda não tinha suas pessoas criadas), cada um com
+  uma linha nova na trilha "Histórico de quem é".
+
+## 2026-10-19 — Finanças do grupo: um drawer por venda e por gasto; "+ gasto" sem atividade
+`sem commit ainda` · front (`GastosResumo.vue`, teste) · back (`gastoService.ts`)
+
+Pedido da operadora na jornada: no card do produto em Finanças do grupo, o
+"Detalhes" abria um drawer "vendas" cujo cabeçalho repetia o nome do produto
+logo abaixo do título do card; os gastos tinham o mesmo desenho (um drawer por
+processo, com o nome da planta ou "Produção" no cabeçalho, e só dentro o gasto).
+
+- **Um drawer por venda.** Sob "Detalhes", cada compra é uma linha própria:
+  badge "venda", a **data da venda** como título e, embaixo, "Cliente Fulano
+  de tal", unidades e a etapa ("separado, a entregar"); o valor recebido à
+  direita. (Primeira versão da manhã trazia "Pedido #xxxxxxxx" no título;
+  a operadora pediu data no título e cliente embaixo.) Abrindo: cliente,
+  unidades, preço por unidade, total, etapa, dona do anúncio e o link azul
+  "Abrir em Nossas Vendas — Pedido #…" (Minhas Vendas fora da lente), mesmo
+  deep link de antes. O título do anúncio não aparece mais dentro do card.
+  Back: cada linha de compra do resumo (`/auth/gastos/resumo`) passou a
+  trazer `cliente` — nome do perfil de quem comprou ou, em compra em nome
+  de grupo, a razão social/nome do grupo comprador.
+- **Um drawer por gasto**, no mesmo desenho: badge "gasto", nome, data e
+  valor no cabeçalho; dentro, a que processo ele pertence ("Produção ·
+  05/01 · ver", que abre a atividade; ou o nome da planta), descrição,
+  comprovante, "Cadastrado por", "De" e os botões de editar/remover.
+- **O rótulo do "Detalhes" conta o que está dentro**: "2 gastos · 3 vendas ·
+  1 lançamento" — antes contava processos e produtos.
+- **"+ gasto" sem atividade.** O seletor de atividade do modal abre com a
+  opção "Sem atividade — só no produto" no topo, placeholder "(opcional)" e
+  a frase "Sem atividade, o gasto fica só no produto deste card". Escolher
+  essa opção salva o gasto como lançamento manual da espécie/produto, sem
+  criar nenhuma produção (o texto da opção nunca vira título de atividade
+  nova). O back já aceitava alvo nulo; o que faltava era a porta na tela.
+- Testes: drawer por venda, drawer por gasto e o caminho "Sem atividade"
+  em `GastosResumo.test.ts` (73 passam).
+
+---
+
+## 2026-10-17 — Minhas finanças da lente: um card por produto; abas reordenadas
+`sem commit ainda` · front (`GastosResumo.vue`, `MinhasPlantas.vue`, testes)
+
+Pedido da operadora na jornada: em "Minhas finanças" sob a lente do grupo,
+cada produto aparecia duas vezes — o card da minha parte (vendas, quinhão)
+em cima e, embaixo, o card do ledger próprio com "+ gasto / + ganho".
+
+- **Um card por produto.** O card do ledger (dono = eu) é o único: ganhou o
+  bloco "Minhas vendas no grupo" com unidades, Vendido / Grupo / Quinhão e
+  as compras discriminadas — o anúncio vendido é casado com a linha pelo id
+  do anúncio. As fotos do anúncio entram no carrossel do card. O "+ gasto /
+  + ganho" continua no "Detalhes" do mesmo card. Produto vendido sem linha
+  no ledger (caso raro) segue no desenho antigo, para nada sumir.
+- **Produto sem venda no período continua aparecendo**, com a frase
+  "Nenhuma venda sua deste produto no período" (ou "no grupo ainda", no
+  filtro Tudo).
+- **Cada venda é clicável** e abre o pedido em Vendas (Nossas vendas sob a
+  lente, Minhas vendas fora dela) pelo mesmo deep link do push
+  (`?venda=<id>`). Vale também para as linhas de compra do drawer "vendas"
+  da lente pessoal. Texto do link em azul, como manda a convenção.
+- **Ordem das abas do topo** (igual nas duas lentes): Finanças do grupo na
+  ponta direita; à esquerda dela, Minhas finanças; à esquerda, Produção.
+  ZARC e Repasses (só lente) ficaram à esquerda de Produção — escolha minha,
+  a operadora não falou delas; fácil de mover. O swipe segue a mesma ordem.
+- **Swipe entre abas principais** (mesma tarde): vindo de "Aprovar anúncios"
+  e arrastando para voltar, o gesto caía em Risco ZARC — o TopMenu tinha a
+  ponta direita de Produção fixada em `zarc`. Agora a ordem das sub-abas
+  vive em `utils/subabas.ts`, usada pela faixa, pelo swipe interno e pelo
+  TopMenu: entrar por uma aba vindo da direita cai na sub-aba mais à direita
+  (Finanças do grupo); vindo da esquerda, na mais à esquerda (ZARC). Teste
+  `subabas.test.ts`.
+- **Etapa do pedido nas linhas de venda** (fim do dia). Pergunta da operadora:
+  "as vendas são contabilizadas só depois de entregues?". Não — entram na
+  baixa do Pix (status pago, separado, conferido, entregue; a data é a do
+  pagamento). Decidimos manter a regra (é o dinheiro que entrou; repasse e
+  quinhão já seguem o pagamento; devolução/reembolso tiram da conta) e
+  mostrar a obrigação aberta: cada linha de venda em Finanças (drawer
+  "vendas", bloco "Minhas vendas no grupo", card remanescente) traz
+  "pago, a entregar" / "separado, a entregar" / "conferido, a entregar";
+  entregue não marca nada. A API passou a devolver `status` nas linhas de
+  compra dos três resumos (ledger, comissão, minha parte).
+- Testes: `GastosResumo.test.ts` (card unificado, produto sem venda, produto
+  órfão, clique na venda) e `MinhasPlantas.subabas.test.ts` (ordem nas duas
+  lentes). Pendência conhecida, anterior a hoje: `vue-tsc` acusa duas
+  comparações de tipo em `MinhasPlantas.vue` (modal "Compartilhar com
+  grupo", `compartilharAlvo?.tipo === 'planta'`) vindas do trabalho não
+  commitado de dias anteriores.
+
+## 2026-10-17 — Criadora do grupo "sem acesso" à produção do próprio grupo
+`sem commit ainda` · front (`GrupoPermissoes.ts`, `AuthStore.ts`, teste novo do store)
+
+Relato da jornada: a criadora do grupo não conseguia editar a produção
+porque "não tinha acesso a gerenciar a produção". Dia de diagnóstico mais
+do que de código.
+
+- **O servidor nunca negou.** Conferido pelo container e por login real da
+  conta de teste criadora (`maria.seller`, lente do grupo): `minhas-permissoes`
+  devolve `can_manage: true, is_creator: true`; o detalhe da produção vem com
+  `pode_gerenciar: true`; o PUT da produção e a lista de gastos respondem 200.
+  A regra do backend (criadora = todos os grants, `GrupoAuthService.canManage`)
+  está correta e tem teste.
+- **Quem fechava a porta era o store de permissões do front.** Ele lia as
+  permissões da lente uma vez por troca de lente, e QUALQUER erro (401 de
+  sessão caída, API reiniciando, rede) virava "sem acesso" e marcava a lente
+  como resolvida. Nada recarregava depois. O caminho concreto: app aberto com
+  a lente do grupo salva no aparelho → a sessão tinha expirado (ou o aparelho
+  não foi reconhecido) → a leitura das permissões levou 401 → a tela de login
+  → a pessoa entra de novo (sem recarregar a página) → a lente continua a
+  mesma, as permissões continuam "nenhuma" → a criadora vê "Você não tem
+  acesso" e nenhum controle de edição na produção do grupo. No dev, a API
+  reiniciando (tsc --watch) dava o mesmo efeito.
+- **Correção.** O store só decide "sem acesso" com uma resposta de verdade
+  (403 de permissão, 404). 401 fica "ainda não sei" (as telas ficam em
+  carregando, não em "sem acesso"); 5xx/429/rede tentam de novo em
+  0 / 0,4 / 2 / 5 s, o mesmo ritmo do `checkAuth`. Uma troca de lente ou um
+  login no meio descartam a carga antiga. O AuthStore passa a chamar
+  `recarregarPermissoes()` depois de todo login bem-sucedido (direto e por
+  2FA), porque a lente sobrevive à sessão e a leitura feita no boot não vale
+  para a sessão nova.
+- Teste novo `GrupoPermissoes.test.ts` (5 casos: criadora, 403 real, 401 +
+  login, API reiniciando, troca de lente no meio). Suíte do front rodada
+  inteira.
+- Para a operadora: se a tarja "Você não tem acesso" aparecer de novo para
+  quem criou o grupo, trocar de lente e voltar (ou recarregar a página) já
+  resolvia antes; agora não deve mais acontecer depois de um login.
+
+---
+
+## 2026-10-16 — Anúncio sem produção aparece em Produção; "+ produção" já nasce vinculado (D65)
+`sem commit ainda` · API (`producaoDoAnuncioService.ts` novo, atividade.controllers, marketplace.controllers, index, validationPerfil, produtoVendaService), front (`MinhasPlantas.vue` + teste), docs (DECISION_LOG, ATIVIDADE_UNIFICADA)
+
+A pergunta veio da jornada da venda: "e se cada produto que aparece nas
+finanças aparecesse na produção, e a pessoa só adicionasse a atividade
+vinculada?". Hoje eram dois lugares — cadastrar a produção em Produção,
+depois ir ao Mercado e "Vincular produção" num seletor — e Finanças já
+denunciava a lacuna com a linha "produto do mercado".
+
+- **Seção nova em Produção: "Produtos do mercado sem produção".** Lista os
+  anúncios da lente que não têm nenhuma produção vinculada (foto, título,
+  espécie ou "produto do mercado", dona sob a lente, "pausado" quando for o
+  caso). Mesma partição do Mercado: pessoal = os meus fora de grupo; grupo =
+  os aprovados do grupo. `GET /auth/produtos/sem-producao`, gate
+  `producao / visualizar`.
+- **"+ produção" no anúncio.** Abre o mesmo modal de produção, com um aviso
+  antes de salvar: a produção fica vinculada ao anúncio e nasce **pública**,
+  e um produto com o nome do anúncio passa a guardá-la em Produção. O envio
+  leva `produto_venda_id`; a API acha o produto artesanal de alguma produção
+  já vinculada ou cria um com o título do anúncio (mesma lente, mesma dona),
+  pendura a produção nele e vincula pelo caminho do "Vincular produção" do
+  Mercado — a produção vira pública, o histórico do anúncio registra o evento
+  e, em anúncio do grupo, ele volta para a fila de aprovação como em qualquer
+  edição. Gerenciar o anúncio é conferido além da lente; anúncio pessoal sob
+  a lente do grupo (e vice-versa) é recusado antes de criar qualquer coisa.
+- **As duas telas passam a mostrar as mesmas linhas.** Depois da primeira
+  produção o anúncio sai da seção e vive no card do produto; em Finanças a
+  venda deixa "produto do mercado" e cai na linha do produto. A tela rola
+  até o card novo. O modal do Mercado continua para vincular uma produção a
+  mais de um anúncio.
+- Testes: suíte nova da API (lista, cria produto + produção pública + vínculo,
+  reaproveita o produto na segunda, recusa quem não gerencia e lente errada)
+  e teste do front (seção, aviso, `produto_venda_id` no POST, recarga dos
+  dois lados).
+- Fora da lista de fechamento do congelamento (2026-10-13); feito por decisão
+  explícita da operadora no mesmo dia da ideia.
+- Fechamento (sessão seguinte, mesma manhã): suítes da API `producaoDoAnuncio`,
+  `marketplaceService` e `produtoVendaResponsavelHistorico` verdes (112 testes),
+  teste do front verde, `tsc` da API sem erros, e a listagem conferida contra o
+  banco de dev pelo container (4 anúncios pessoais e 4 do grupo sem produção).
+- **Depois: o anúncio sem produção virou um card igual ao de produção.** A
+  operadora pediu "os cards da produção igual os cards que tinham antes para
+  adicionar as atividades". A seção deixou de ser uma lista de linhas: cada
+  anúncio é um card no molde do card de produto — dona no topo (sob a lente),
+  título com avatar e a espécie (ou "produto do mercado") embaixo, etiqueta
+  "pausado", link "anúncio" para a página dele no Mercado, carrossel com todas
+  as fotos do anúncio, descrição, e a seção "Produções (0)" com o seu
+  "+ produção". Nada no card é editável (o anúncio se edita no Mercado) e o
+  "Ver excluídas" fica escondido (`ocultar-excluidas` em `AtividadesLista`). A
+  API passou a devolver `descricao` e `imagens[]` além da primeira foto.
+- **O modal "+ produção" ficou só com data e descrição (e as fotos).** A
+  operadora pediu: "no modal de cadastrar, cadastre apenas a data e a
+  descrição". Saíram quantidade, unidade, tempo trabalhado, lote e o seletor
+  de origem — tudo isso continua editável depois, no detalhe da produção.
+- **Saiu o encadeamento origem → derivada (D66).** "Retire a origem e a
+  derivada das atividades da produção. É overengineering." Com o tipo único,
+  a produção já se agrupa pela planta / pelo produto; a cadeia era uma segunda
+  árvore com regras próprias que ninguém olhava. Foram embora a coluna
+  `origem_id` (migração aplicada no dev; o SQL canônico confere pelo
+  `check-schema-sql.sh`), as rotas `/origem` e `/derivadas`, as seções
+  "Origem" / "Derivadas" e o "+ produção derivada" do detalhe, e os dois
+  degraus de herança que a cadeia alimentava (responsável do anúncio, gastos
+  por anúncio, fechamento ao compartilhar com o grupo). Testes da API e do
+  front ajustados.
+- **Fotos dos anúncios nos cards de Produção e de Finanças.** O produto
+  criado pelo "+ produção" do anúncio nascia sem foto, com o anúncio cheio
+  delas. Agora o card de produção mostra, depois das fotos próprias, as dos
+  anúncios ligados pela proveniência (etiqueta "foto do anúncio"; não se
+  apagam ali), e a linha de Finanças ganha as mesmas fotos mesmo sem venda no
+  período. Teste da API cobre os dois lados.
+- **"Ver tudo" dos gastos sem comprovante sempre alcançável.** Com "ver só
+  esses" ligado, um período ou dono em que todos tinham comprovante apagava o
+  botão de volta — a lista ficava vazia e os cards não voltavam. O botão fica
+  enquanto o recorte estiver ligado, e a lista vazia também oferece "ver
+  tudo". Teste do front cobre o caminho. Candidato ao relato "depois de
+  consultar os gastos em Finanças do grupo não vejo os cards"; a confirmar
+  com a operadora, porque a extensão do navegador não estava conectada para
+  reproduzir.
+- **O card padrão virou o ANÚNCIO, em Produção e em Finanças (D67).** "A
+  farinha de mandioca artesanal está listada sob mandioca. Coloque apenas
+  cards referentes aos anúncios." Finanças agrupava por espécie; agora cada
+  anúncio da lente é uma linha e gasto, venda e lançamento caem no anúncio
+  que a produção abastece (produção → planta → produto → espécie). Produção
+  lista todo anúncio com as produções dentro; o produto artesanal só tem
+  card próprio sem anúncio. Lançamento no card do anúncio ganhou a coluna
+  `produto_venda_id` (migração aplicada no dev; SQL canônico confere). No
+  grupo feirinha-da-esquina: 9 linhas, todas de anúncio; "mandioca" sumiu e
+  a farinha ficou com a lenha e as vendas dela. Testes da API e do front
+  ajustados à regra nova.
+- **A produção mais recente vem aberta no card.** A operadora perguntou se
+  várias produções por produto era overengineering. No modelo não é (cada
+  lote tem data, fotos e gastos próprios, e a proveniência do comprador é de
+  um lote), mas na tela a lista era um toque a mais. Agora o card mostra a
+  mais recente já aberta (foto grande, data, descrição, quantidade, lote) e
+  as anteriores ficam recolhidas em "lotes anteriores (N)"; o botão vira
+  "+ novo lote" quando já existe uma. Teste do front cobre.
+  **Noite: ficou só a mais recente.** "Faça essa versão da produção mais
+  recente": saíram do card a lista recolhida de lotes anteriores e o contador
+  "· N lotes". O card mostra uma produção, a atual; os lotes antigos continuam
+  no banco, em Finanças e no histórico. O "+ novo lote" fica (cria a próxima,
+  que passa a ser a mostrada). Teste do front ajustado.
+- **Quem gerencia a produção edita qualquer produção do grupo.** "Deixe que
+  quem tem acesso a gerenciar a produção possa editar todas as produções." A
+  API já aceitava (dona, admin raiz ou membro com `producao / gerenciar` do
+  grupo dono passam no `canManage`), mas o detalhe da produção só ligava os
+  controles de edição (lápis, visibilidade, fotos, anotações, horas, excluir)
+  para `is_owner` — quem cadastrou. Agora `GET /auth/atividades/:id` devolve
+  `pode_gerenciar` (o mesmo `canManage`) e a tela liga os controles por ele;
+  `is_owner` segue como autoria. Testes: API (`grupoLens`: membro com o grant
+  vê `pode_gerenciar` true e edita; estranho vê false e é recusado) e front
+  (controles aparecem sem `is_owner`, somem com `pode_gerenciar` false).
+  Fora: "Ver excluídas" e restaurar continuam só de quem cadastrou.
+  Vale para o modal aberto pelo card do produto e pelo anúncio sem produção.
+  Quando se abre por "+ produção derivada" no detalhe, a origem continua indo
+  no envio, só não aparece mais como campo. O catálogo de unidades deixou de
+  ser carregado nesta tela (só servia ao seletor que saiu).
+
+## 2026-10-14 — "De quem é" nas finanças: dono em tudo, filtro por dono e a face "Minhas finanças" passa a lançar
+`sem commit ainda` · API (gastoService, gasto.controllers, grupoContexto, validationPerfil, index, schema + SQL + migração, grupoLens.test), front (GastosResumo + teste), docs (DECISION_LOG, PERMISSOES_DE_GRUPO)
+
+A pergunta do dia foi "como cada pessoa do grupo registra o que gastou e
+ganhou na coisa dela?". A resposta mexe em três lugares da tela de finanças
+sob a lente:
+
+- **Toda produção tem dono.** Plantação e produto já tinham "de quem é"
+  (D42); a **atividade** (a categoria do ledger, terceiro tipo do
+  "+ produção") não tinha — os donos do card eram só os dos lançamentos.
+  Agora a atividade tem a sua pessoa (`atividade_avulsa.responsavel_pessoa_id`,
+  migração `migracao_2026-10-14_atividade_avulsa_responsavel.sql`). O
+  "+ produção" pergunta "de quem é" para os três tipos, e cada card de
+  Finanças do grupo ganhou um botão **"trocar dono"** (ícone de pessoa com
+  lápis) no canto superior direito — o mesmo botão entrou nos cards de
+  plantação e produto de **Nossa produção**, ao lado da visibilidade. Na
+  plantação de Finanças vale para todas as plantas daquela espécie no grupo
+  (o modal avisa quantas); no produto e na atividade vale para a entidade.
+  Plantação e produto pedem `producao / gerenciar`; a atividade,
+  `financeiro / gerenciar`.
+- **Toda produção é atribuível — inclusive a atividade de produção.** Ao
+  testar, havia linhas de Finanças sem o botão: as que nascem de uma
+  atividade sem plantação (fabricação solta, atividade criada pelo
+  "vincular a" do + gasto) e as de anúncio vendido sem produção por trás —
+  e a própria atividade (plantio / colheita / fabricação) não tinha campo de
+  dona. Agora tem (`atividade.responsavel_pessoa_id`, migração
+  `migracao_2026-10-14_atividade_responsavel.sql`, que também preenche o
+  dado existente herdando da planta / do produto): nasce herdando a dona da
+  planta ou do produto em que pendura, aceita valor explícito na criação e
+  troca por `PUT /atividades/:id/responsavel`. O resumo de Finanças semeia a
+  linha também pelas atividades da lente (com a dona), e o "trocar dono" do
+  card abre **um seletor por produção da linha** (produto, cada plantação,
+  cada atividade — com o produtor atual de cada uma) mais um "aplicar a
+  todos"; salvar grava só o que mudou, um PUT por produção. A linha de
+  anúncio vendido troca a dona do anúncio (`produtos / gerenciar`).
+ Em Nossa produção, cada linha de
+  produção dentro do card de plantação/produto ganhou o mesmo botão e a
+  etiqueta "De …".
+- **Tarde: nenhuma linha fica sem "trocar dono", e o dono aparece com
+  foto e link.** Ao caminhar a tela, quatro linhas de Finanças do grupo
+  seguiam sem o botão: as que nascem só de um anúncio vendido no Mercado
+  (sem plantação nem atividade na lente). Duas causas: o resumo não mandava
+  o id do anúncio da linha (`produto_row_id`, declarado mas nunca
+  serializado — por isso também faltava o subtítulo "produto do mercado"),
+  e a linha de espécie semeada só por venda não tinha nada a atribuir. Agora
+  cada venda da linha carrega a dona do anúncio e o "De quem é" lista, além
+  do produto, das plantações e das atividades, **cada anúncio vendido da
+  linha** ("Anúncio · título"), gravando pela rota do anúncio — assim toda
+  linha de Finanças tem ao menos um item atribuível. O botão aparece quando
+  há item que a pessoa pode trocar (`producao / gerenciar` para produção,
+  `produtos / gerenciar` para anúncio). E o "De …" deixou de ser texto: em
+  Nossa produção (card de plantação e de produto, cada linha de produção)
+  e em Finanças (lançamentos e vendas) a dona aparece como foto (ou
+  iniciais) + nome, com link ao perfil quando tem conta; sem dona, o logo e
+  o nome do grupo.
+- **Fim do dia: o dono sobe para o topo do card em Nossa produção.** O
+  card de plantação e o de produto, sob a lente, passam a abrir com a faixa
+  da dona (foto ou iniciais + nome, link ao perfil) acima do título, como o
+  cabeçalho de vendedor do card do Mercado e como Finanças já fazia. O botão
+  de atribuir/trocar dono saiu da fileira de ícones e foi para o canto
+  superior direito dessa faixa (só com `producao / gerenciar`); a linha
+  "De … trocar" abaixo do título foi removida, porque virou redundante.
+- **Noite: produção é uma coisa só — e a espécie saiu da aba Produção.**
+  O "+ produção" de Finanças deixou de perguntar "plantação, produto ou
+  atividade?": abre direto o cadastro de uma produção (nome, descrição,
+  fotos, "de quem é" na lente), que é o antigo produto artesanal com outro
+  nome. Na aba Produção, o menu inferior ficou igual ao de Finanças: um só
+  botão, "+ produção", que abre o mesmo cadastro. Toda produção cadastrada
+  em Finanças é, portanto, um card em Produção com o seu "+ atividade".
+  Saiu da aba Produção, nas duas lentes, o cadastro de plantação com busca
+  de espécie, sugestão do GBIF, "cadastrar nova espécie" e as variedades
+  (picker e modais), e também o nome científico e a variedade exibidos no
+  card da planta — decisão registrada como overengineering. As plantas já
+  cadastradas continuam aparecendo (nome, fotos, descrição, atividades) e
+  as linhas de Finanças que vêm delas também; só não nascem novas. A
+  atividade avulsa de Finanças idem: as existentes seguem, novas não.
+  `MinhasPlantas.vue` perdeu ~1.200 linhas; o cadastro de espécie e
+  variedade na API ficou como está (nada chama mais pela tela).
+- **Em seguida: os cards de planta saíram da aba Produção.** A aba lista
+  só os cards de produção (produto artesanal): a busca, os filtros de autor
+  e "de quem é", o período das atividades e a lixeira ("Produção excluída")
+  passam a olhar só para eles. Saiu com os cards todo o código que só servia
+  a planta: visibilidade com votação LGPD, edição de nome/descrição, fotos,
+  excluir/recuperar e compartilhar/devolver de planta. As plantas antigas
+  continuam no banco e nas linhas de Finanças; na tela, não aparecem mais.
+  `MinhasPlantas.vue` foi de 4.798 para ~2.780 linhas no dia.
+
+
+- **Filtro "De quem é"** abaixo do período, só na face do grupo: uma pessoa
+  ou "do grupo (sem responsável)". O recorte é do servidor (`?dono=`), por
+  **item**: cada gasto, venda e lançamento tem um dono — o responsável dele
+  ou, sem ele, o da planta / do produto / da atividade em que pendura — e os
+  totais são recalculados só com o que passou. A linha fica quando tem item
+  do dono ou quando a própria produção é dele, mesmo zerada, para o
+  "+ gasto" ter onde apertar. O card de frete fica fora de qualquer filtro
+  (frete é do grupo, não de uma pessoa).
+- **"Minhas finanças" sob a lente agora lança.** A face que só mostrava o
+  quinhão das vendas e as entregas ganhou, abaixo disso, o MESMO ledger do
+  grupo recortado a mim (`dono=eu`), com "+ gasto" / "+ ganho" em cada card
+  e a barra "+ produção". É a **porta do próprio**
+  (`resolveGrupoContextoFinanceiro`): o membro **sem** o acesso ao financeiro
+  do grupo lê e escreve só o que é dele — alvo cuja dona é a pessoa
+  vinculada à conta dele (plantação da espécie, produto, atividade) e
+  lançamento sempre em nome próprio (o "de quem é" fica travado; devolver ao
+  grupo ou passar a outra pessoa é recusado). Edita e apaga o que ele mesmo
+  lançou em seu nome; renomeia e fotografa a atividade que criou em seu
+  nome; não troca dono de nada. O gasto com atividade escolhida vai como
+  lançamento manual ligado a ela (o gasto de produção pediria gerenciar a
+  produção do grupo). Escrever pede identidade aprovada, como toda ação
+  pela lente; ler a própria fatia, não.
+- **Correção de partição:** sob a lente, o produto artesanal era checado
+  pelo autor (`created_by`), então a gestora não conseguia lançar num
+  produto cadastrado por outra pessoa, e a linha do produto do grupo nem
+  entrava no resumo da lente. Agora o produto é do grupo (`grupo_id`), como
+  a planta.
+
+Testes: `grupoLens.test.ts` ganhou 5 casos (resolver com a porta do
+próprio; dona da atividade avulsa; filtro por dono com herança e totais;
+próprio lança/edita/apaga só o seu; produto do grupo pela gestora) — 51
+verdes; `GastosResumo.test.ts` ganhou 4 e reescreveu 2 (a face "Minhas"
+agora tem barra e ledger) — 69 verdes. `check-schema-sql.sh` fiel.
+
+---
+
+## 2026-10-13 — Finanças do grupo e Minhas finanças viram abas do top menu; 2FA na redefinição de senha e na desativação; aviso de senha alterada
+
+`sem commit ainda` · front (MinhasPlantas, GastosResumo, IconeAba, TopMenu, router, ResetPassword, AtualizarPerfil, AuthStore), API (auth.controllers, twoFactorService, emailService, validation, index, testes), docs (ARCHITECTURE, GUIA_RACIOCINIO_SEGURANCA)
+
+### Segurança: três buracos em volta do 2FA
+
+A pergunta "o 2FA devia ser pedido antes de trocar a senha?" teve resposta
+*não ali* (a troca já exige a senha atual) e levou a três correções nas
+portas vizinhas:
+
+- **Redefinir senha pelo e-mail respeita o 2FA.** O link "esqueci a senha"
+  trocava a senha de qualquer conta sem pedir código: quem controlasse a
+  caixa de e-mail tomava a conta mesmo com 2FA. Agora a tela de redefinição
+  pergunta à API o que o link exige (`/auth/reset-password/etapa`) e, para
+  contas com 2FA, pede o código do aplicativo (ou de backup) ou o código por
+  e-mail (`/auth/reset-password/request-email-otp`), com os mesmos métodos
+  que o login aceita. Código errado conta como tentativa de login e cai no
+  mesmo bloqueio por conta. O link não é queimado por um código errado.
+- **Desativar o 2FA pede senha e código.** Pelo aplicativo: senha + código
+  do app ou de backup. Por e-mail: senha + código que o sistema manda ao
+  abrir o modal (`/auth/2fa/email/request-otp`, com "Reenviar"). Antes, a
+  senha sozinha bastava: uma sessão roubada com a senha em mãos tirava o 2FA
+  antes de qualquer coisa.
+- **Aviso por e-mail quando a senha muda.** Em toda troca (perfil, senha
+  temporária, link de redefinição) sai "Sua senha foi alterada", com horário,
+  IP, aparelho e o link para redefinir, caso não tenha sido a pessoa.
+
+Limite honesto: para uma conta cujo único 2FA é por e-mail, exigir o código
+por e-mail na redefinição não protege contra quem já controla a caixa; o
+que protege é o aplicativo. Testes: `auth.test.ts` ganhou 12 casos (reset
+com app, backup, e-mail, app obrigatório, bloqueio; desativar sem e com
+código). Os 3 testes de "apagar conta" de `auth.test.ts`, que ainda
+descreviam o apagamento imediato, foram reescritos para a carência de 30
+dias (D57): pedido registrado sem apagar, varredura só depois da carência,
+login durante a carência passa e avisa; a suíte inteira está verde.
+
+### Finanças do grupo: um botão "+ produção" e três visões
+
+- **Um botão só para cadastrar.** A barra inferior de Finanças tinha três
+  botões (+ produto, + atividade, + espécie cultivada). Virou um "+ produção"
+  que abre a escolha entre **atividade**, **produto** e **plantação** — os
+  três abrem o mesmo modal, já no tipo. Sob a lente, produto e plantação só
+  aparecem para quem gerencia a produção; se sobra só a atividade, o botão
+  abre direto nela. "Espécie cultivada" virou "plantação" nos pontos de
+  cadastro (Finanças e Produção); os nomes da lixeira ficaram.
+- **Produção / Comissão / Frete.** Em Finanças do grupo, logo abaixo do
+  filtro de período, três fichas no desenho dos presets. Produção é o ledger
+  de sempre, agora sem o card de frete; Frete é o card de frete sozinho;
+  **Comissão** é novo: quanto o grupo ganhou de comissão nas vendas dos
+  membros no período, com totais (vendido, para o grupo, quinhões), por
+  pessoa e por produto. A decisão de pôr as visões em fichas, e não no menu
+  inferior, segue a regra do dia: embaixo se faz, em cima se vê. A lente
+  pessoal não muda (o frete continua dentro do ledger).
+- **API: `GET /auth/gastos/resumo-comissao`** (lente, financeiro/visualizar).
+  Soma a parte do grupo de cada compra paga (bruto × porcentagem congelada
+  no split), rateada por produto e por pessoa a partir da lista de produtores
+  do split (D42); compras antigas sem divisão contam só o bruto e são
+  avisadas. Teste `gastoResumoComissao.test.ts` (grupo com 10%, três vendas,
+  período). Front: teste das fichas em `GastosResumo.test.ts`.
+
+### Foto de quem é o dono no card das finanças
+
+- **Sob a lente, cada card de Finanças do grupo mostra o dono no topo**, numa
+  faixa igual ao cabeçalho de vendedor do card de produto do Mercado: a foto
+  redonda e o nome, clicáveis para o perfil público quando há conta. Para
+  quem não tem foto ou não tem conta (os "perfis vazios" de pessoa do
+  grupo), as iniciais do nome no lugar da foto. O cabeçalho aparece SEMPRE:
+  sob a lente, todos os donos da linha ou, sem dono definido, o próprio
+  grupo (logo e nome); na lente pessoal, você. Uma linha de espécie pode ter
+  mais de um dono (plantações de pessoas diferentes): aparecem lado a lado,
+  sem repetir. Vale para as linhas de plantação, de produto vendido e de
+  atividade avulsa (os donos dos lançamentos dela), e para a lista por
+  produto da visão Comissão. A lente pessoal não muda: ali o dono é sempre
+  você. API: o resumo passou a devolver `responsaveis` por linha e por
+  categoria avulsa, e a comissão o `responsavel` de cada anúncio.
+  Componente novo `PessoaAvatar`; testes em `grupoLens.test.ts` e
+  `GastosResumo.test.ts`.
+
+### Pix pelo Open Finance: a opção padrão de pagar, sem intermediar (D64)
+
+- **"Pagar pelo meu banco" é o padrão do checkout.** O comprador escolhe o
+  banco, autoriza no app dele, e o Pix sai da conta dele direto para a chave
+  de quem vende. A plataforma não toca no dinheiro — só recebe o resultado e
+  dá a baixa, pelo mesmo caminho da baixa manual, com ator "sistema" e o E2E
+  do Pix gravado. Sem comprovante, sem conferência. A chave Pix com
+  comprovante ficou atrás de "Prefiro pagar com a chave Pix", e volta sozinha
+  quando o banco recusa ou a pessoa desiste.
+- **O que foi construído:** tabela `pagamento_iniciacao` (append-only, uma
+  linha por tentativa; migração aplicada na dev e `criacao_das_tabelas.sql`
+  conferido), `OpenFinanceService` com dois adaptadores — `fake`, um banco
+  de mentira servido pela própria API para caminhar a jornada em dev, e
+  `http`, o contrato REST genérico para o iniciador contratado, único lugar a
+  adaptar —, rotas de iniciar/consultar, webhook assinado por HMAC e
+  idempotente, a volta do banco por `?of=retorno` com consulta até liquidar,
+  e a trava que impede a expiração de um pedido com iniciação em curso.
+- **Pré-condições reais:** CNPJ e contrato com um iniciador. Até lá, o
+  ambiente de dev está ligado com o banco de mentira
+  (`PAGAMENTO_OPEN_FINANCE_ATIVO=true`, `OPEN_FINANCE_PROVEDOR=fake`); o
+  container da API foi recriado no fim do dia e já responde
+  `open_finance: true, simulador: true`. As rotas do simulador ganharam
+  validação do id (UUID): id malformado devolve 400, inexistente 404 — antes
+  caía em 500 do Prisma. Testes: `openFinance.test.ts` (autoriza, recusa, só
+  o comprador, webhook inválido e válido, desligado). Regras em
+  `REGRAS_DO_MARKETPLACE.md` §6.
+
+### Comprovante do gasto: sempre possível, nunca obrigatório
+
+- **Todo gasto aceita foto do comprovante.** O lançamento manual já aceitava;
+  agora o gasto de produção (o "+ gasto" dentro de uma atividade ou
+  plantação) também: na criação, as fotos sobem antes e vão junto; na edição,
+  anexar e remover gravam na hora. Vale na aba Produção e no modal "Editar
+  gasto" de Finanças. A foto é sempre opcional: o gasto entra sem ela.
+- **Em Finanças do grupo, a falta fica à vista.** Sob a lente, cada gasto
+  mostra as miniaturas do comprovante ou a marca âmbar "sem comprovante".
+  Abaixo dos totais, uma faixa diz quantos gastos do período estão sem
+  foto e quanto somam, com "ver só esses" para listá-los numa lista chapada
+  (card de origem, atividade, nome, valor, data). Sem nenhum pendente, a
+  faixa fica verde. A lente pessoal não ganha marca nem faixa: a conferência
+  é do caixa coletivo. Decisão discutida antes: marcar em vez de bloquear,
+  porque metade dos gastos reais não tem papel e bloquear devolveria as
+  pessoas ao caderno; exigir acima de um valor fica para quando um grupo
+  pedir.
+- **API:** `imagens` nos gastos de produção (lista, criação com
+  `imagem_ids`, `POST/DELETE …/gastos/:id/imagens`, itens do resumo).
+  Testes em `gastoService.test.ts` e `GastosResumo.test.ts`.
+
+### Decisão registrada
+
+- **D42, adendo: por que horas não entram na lente do grupo.** Além da
+  adoção (motivo de setembro), ficaram escritos o risco de fraude no
+  registro de horas em organização e o risco de o registro caracterizar
+  vínculo de emprego para a associação. Nada mudou no código: o servidor já
+  recusava e a tela já escondia.
+
+### Telas
+
+- **A alternância Nossas/Minhas saiu do menu inferior.** Sob a lente de grupo,
+  a tela de finanças tinha dois botões embaixo ("Finanças do grupo" /
+  "Minhas finanças") disputando espaço com os cadastros. Agora são duas
+  sub-abas no top menu, ao lado de Produção do grupo: **Finanças do grupo**
+  (cifrão + grupo) e **Minhas finanças** (cifrão + pessoa), cada uma com
+  rota própria (`/gastos` e `/minhas-financas`), então deep link, swipe
+  lateral e botão voltar funcionam como nas outras abas. O menu inferior
+  ficou só com os cadastros (+ produto, + atividade, + espécie) e some na
+  face "Minhas finanças", que não cadastra nada. Fora da lente, a aba única
+  continua "Minhas finanças" (agora com o glifo cifrão + pessoa) e
+  `/minhas-financas` cai em `/gastos`. Quem não tem acesso ao financeiro do
+  grupo continua caindo direto em Minhas finanças. Os dois glifos moram em
+  `IconeAba` e aparecem também na faixa de título. Teste novo
+  (`views/__tests__/MinhasPlantas.subabas.test.ts`) monta a tela inteira sob
+  a lente, clica na aba e confere rota, título, busca da parte do membro e
+  sumiço da barra inferior.
+- **Seção 2FA centralizada em qualquer largura.** Nos dois cards (celular e
+  email), o cabeçalho, a linha de status (tag em cima, botões embaixo) e os
+  avisos ficam no centro; antes só o celular centralizava e, no desktop, o
+  status ia para a esquerda e os botões para a direita. Título de seção
+  longo ("Autenticação em dois fatores (2FA)") quebrava em duas linhas no
+  celular com a segunda encostada à esquerda; agora o texto do título é
+  centralizado, em Perfil e em Configurações do grupo.
+- **"Baixar meus dados" no mesmo desenho dos "Ativar 2FA".** Em Dados
+  pessoais, o botão era o default cinza; passou a primary/small como os
+  botões de ativar 2FA da mesma tela.
+
 ## 2026-10-12 — Sem PSP: a Efí sai; reembolso da postagem; cards de entrega; Dicas de cultivo sai
 `sem commit ainda` · API (compraService, grupoRepasseService, controllers, 3 migrações), front (Mercado, MinhasPlantas, RiscoZarcEspecie, OQuePlantar, AdminFinanceiro, RepassesGrupo), docs (D61–D63)
 

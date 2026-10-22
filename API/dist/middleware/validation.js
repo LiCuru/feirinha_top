@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.googleLoginSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.forceChangePasswordSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.vitrineVisitaBody = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
+exports.globalRateLimiter = exports.createRateLimiter = exports.createHybridRateLimiter = exports.createUserRateLimiter = exports.createIPRateLimiter = exports.isRateLimitingDisabled = exports.sanitizeBody = exports.validateParams = exports.validateBody = exports.registerSchema = exports.googleLoginSchema = exports.passwordResetTokenSchema = exports.passwordResetSchema = exports.passwordResetRequestSchema = exports.forceChangePasswordSchema = exports.changePasswordSchema = exports.loginSchema = exports.usernameSlugSchema = exports.vitrineVisitaBody = exports.postIdSchema = exports.userIdSchema = exports.uuidSchema = exports.idSchema = exports.usuarioUpdateSchema = exports.usuarioSchema = exports.sanitizePhoneE164 = exports.PHONE_E164_REGEX = exports.sanitizeNumeric = exports.sanitizeEmail = exports.validateImageFile = exports.imageUploadSchema = exports.sanitizePrice = exports.sanitizeSlug = exports.sanitizePostName = exports.sanitizeName = exports.sanitizeString = exports.sanitizeText = void 0;
 const joi_1 = __importDefault(require("joi"));
 const validator_1 = __importDefault(require("validator"));
 const getClientIP_1 = require("../utils/getClientIP");
@@ -485,7 +485,22 @@ exports.passwordResetSchema = joi_1.default.object({
         'string.min': 'Nova senha deve ter pelo menos 8 caracteres',
         'string.max': 'Nova senha deve ter no máximo 128 caracteres',
         'string.pattern.base': 'Nova senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
-    })
+    }),
+    // 2º fator da redefinição (2026-10-13): só para contas com 2FA; o
+    // controller decide se são obrigatórios. 6 dígitos (app ou e-mail) ou
+    // 8 caracteres (código de backup).
+    metodo: joi_1.default.string().valid('mobile', 'email').optional(),
+    codigo: joi_1.default.string().trim().pattern(/^[A-Za-z0-9]{6,8}$/).optional().messages({
+        'string.pattern.base': 'Código de verificação inválido'
+    }),
+});
+/** Etapa da redefinição / pedido de código por e-mail: só o link. */
+exports.passwordResetTokenSchema = joi_1.default.object({
+    token: joi_1.default.string().min(16).max(2048).required().messages({
+        'string.empty': 'Token é obrigatório',
+        'string.min': 'Token inválido',
+        'string.max': 'Token muito longo'
+    }),
 });
 /** Entrar com Google: só o ID token do Google Identity Services. */
 exports.googleLoginSchema = joi_1.default.object({
@@ -650,6 +665,7 @@ const isRateLimitingDisabled = () => {
     const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
     return !isProd && (process.env.DISABLE_RATE_LIMIT || '').toLowerCase() === 'true';
 };
+exports.isRateLimitingDisabled = isRateLimitingDisabled;
 // IP-based rate limiter - for public/unauthenticated endpoints
 /**
  * @param opts.countOnlyFailures — a 2xx response gives the slot back. For the
@@ -659,7 +675,7 @@ const isRateLimitingDisabled = () => {
  *   onboarding. Brute force is what this guards, and brute force fails.
  */
 const createIPRateLimiter = (windowMs, max, message, opts = {}) => {
-    if (isRateLimitingDisabled()) {
+    if ((0, exports.isRateLimitingDisabled)()) {
         return (_req, _res, next) => next();
     }
     const requests = new Map();
@@ -692,7 +708,7 @@ const createIPRateLimiter = (windowMs, max, message, opts = {}) => {
 exports.createIPRateLimiter = createIPRateLimiter;
 // User-based rate limiter - for authenticated endpoints
 const createUserRateLimiter = (windowMs, max, message) => {
-    if (isRateLimitingDisabled()) {
+    if ((0, exports.isRateLimitingDisabled)()) {
         return (_req, _res, next) => next();
     }
     const requests = new Map();
@@ -726,7 +742,7 @@ const createUserRateLimiter = (windowMs, max, message) => {
 exports.createUserRateLimiter = createUserRateLimiter;
 // Hybrid rate limiter - checks both IP and user ID limits
 const createHybridRateLimiter = (windowMs, maxPerUser, maxPerIP, messageUser, messageIP) => {
-    if (isRateLimitingDisabled()) {
+    if ((0, exports.isRateLimitingDisabled)()) {
         return (_req, _res, next) => next();
     }
     const userRequests = new Map();

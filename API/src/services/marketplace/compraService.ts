@@ -8,6 +8,7 @@ import { FiscalService, MotivoNota } from '../fiscal/fiscalService';
 import { parseChaveNFe, somenteDigitos, formatarCnpj } from '../fiscal/documentos';
 import { AccessGrantService } from '../security/accessGrantService';
 import { PixManualService } from './pixManualService';
+import { ContaBancariaApiService } from './pixBanco/contaBancariaApiService';
 import { PixQrArquivoService } from './pixQrArquivoService';
 import { NotificacaoService } from './notificacaoService';
 import { PlataformaComissaoService } from './plataformaComissaoService';
@@ -116,6 +117,7 @@ const compraSelect = {
             pix_amount: true,
             expires_at: true,
             paid_at: true,
+            conta_bancaria_api_id: true,
             seller_amount: true,
             platform_amount: true,
             splits: true,
@@ -703,6 +705,12 @@ async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: boolean
                   valor: decToNum(c.pagamento.pix_amount),
                   expira_em: c.pagamento.expires_at,
                   pago_em: c.pagamento.paid_at,
+                  // Cobrança criada na API do banco de quem vende (2026-10-21):
+                  // o banco confirma sozinho — a tela não precisa pedir
+                  // comprovante nem o vendedor dar baixa.
+                  confirmacao_automatica: !!c.pagamento.conta_bancaria_api_id,
+                  // Banco de mentira (dev): o "QR" é a página onde se "paga".
+                  simulador_url: /^https?:\/\/.+\/pix-simulador\/pagar\//.test(c.pagamento.qr_code_text ?? '') ? c.pagamento.qr_code_text : null,
                   // Modo manual: o comprador paga DIRETO nesta chave (a do
                   // vendedor/grupo) e manda o comprovante no WhatsApp abaixo
                   // — o vendedor confirma a baixa em "Vendas feitas".
@@ -1077,6 +1085,7 @@ export class CompraService {
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
                         responsavel_pessoa_id: true,
+                        do_grupo: true,
                         enviavel_correios: true,
                         peso_gramas: true,
                         altura_cm: true,
@@ -1151,12 +1160,12 @@ export class CompraService {
         );
 
         const split = await this.computeSplit(
-            [{ sellerId: tipo.produto.usuario_vendedor_id, pessoaId: tipo.produto.responsavel_pessoa_id, subtotal }],
+            [{ sellerId: tipo.produto.usuario_vendedor_id, pessoaId: tipo.produto.responsavel_pessoa_id, subtotal, doGrupo: tipo.produto.do_grupo, postId: tipo.produto.id }],
             tipo.produto.grupo_vendedor_id,
             frete?.valor ?? 0,
         );
 
-        const { charge, pix_key } = await this.criarCobrancaPix(split, tipo.produto.grupo_vendedor_id);
+        const { charge, pix_key, conta_bancaria_api_id } = await this.criarCobrancaPix(split, tipo.produto.grupo_vendedor_id);
         // Snapshot do emitente esperado (perfil/documento/UF da venda).
         const emitente = await FiscalService.snapshotEmitente(tipo.produto.usuario_vendedor_id, tipo.produto.grupo_vendedor_id);
 
@@ -1214,6 +1223,7 @@ export class CompraService {
                     platform_amount: split.platform_amount,
                     splits: split.splits,
                     split_mode: 'manual',
+                    conta_bancaria_api_id,
                 },
             });
             return c;
@@ -1263,19 +1273,32 @@ export class CompraService {
      * pay the repasse. Skippable in dev via MARKETPLACE_EXIGIR_PIX_VENDEDOR=false.
      */
     private static async computeSplit(
-        produtoresInput: Array<{ sellerId: string | null; pessoaId?: string | null; subtotal: number }>,
+        produtoresInput: Array<{ sellerId: string | null; pessoaId?: string | null; subtotal: number; doGrupo?: boolean | null; postId?: string | null }>,
         grupoId: string | null = null,
         freteValor = 0,
     ) {
         // D42: o quinhão é da PESSOA responsável do anúncio quando há uma
         // (com ou sem conta); sem responsável vale quem publicou. Merge por
         // favorecido (dois itens da mesma pessoa na mesma compra).
-        const porProdutor = new Map<string, { sellerId: string | null; pessoaId: string | null; subtotal: number }>();
+        // 2026-10-20: item de anúncio DO GRUPO não tem produtor — o subtotal
+        // dele vai inteiro para o grupo (`grupo.proprios`), fora do rateio e
+        // da porcentagem; nada dele entra em Repasses.
+        const proprios: { post_id: string | null; subtotal: number }[] = [];
+        // `postIds`: os anúncios que compõem cada favorecido (2026-10-20) — o
+        // comprovante do lote marca "meu" por aqui, não pela dona atual.
+        const porProdutor = new Map<string, { sellerId: string | null; pessoaId: string | null; subtotal: number; postIds: string[] }>();
         for (const p of produtoresInput) {
+            if (grupoId && p.doGrupo) {
+                const cur = proprios.find((x) => x.post_id === (p.postId ?? null));
+                if (cur) cur.subtotal = Math.round((cur.subtotal + p.subtotal) * 100) / 100;
+                else proprios.push({ post_id: p.postId ?? null, subtotal: Math.round(p.subtotal * 100) / 100 });
+                continue;
+            }
             const pessoaId = grupoId ? (p.pessoaId ?? null) : null;
             const key = pessoaId ? `p:${pessoaId}` : `u:${p.sellerId ?? ''}`;
-            const cur = porProdutor.get(key) ?? { sellerId: p.sellerId, pessoaId, subtotal: 0 };
+            const cur = porProdutor.get(key) ?? { sellerId: p.sellerId, pessoaId, subtotal: 0, postIds: [] };
             cur.subtotal += p.subtotal;
+            if (p.postId && !cur.postIds.includes(p.postId)) cur.postIds.push(p.postId);
             porProdutor.set(key, cur);
         }
         const pessoaIds = [...porProdutor.values()].map((e) => e.pessoaId).filter((x): x is string => !!x);
@@ -1295,9 +1318,14 @@ export class CompraService {
                 pessoaId: pessoa ? pessoa.id : null,
                 pessoa,
                 subtotal: Math.round(e.subtotal * 100) / 100,
+                postIds: e.postIds,
             };
         });
+        // `subtotal` = o dos PRODUTORES (base da porcentagem e do rateio);
+        // `proprio` = o dos anúncios do grupo; `subtotal_produtos` = a soma.
         const subtotal = Math.round(entradas.reduce((s, e) => s + e.subtotal, 0) * 100) / 100;
+        const proprio = Math.round(proprios.reduce((s, e) => s + e.subtotal, 0) * 100) / 100;
+        const subtotalProdutos = Math.round((subtotal + proprio) * 100) / 100;
 
         const [vendedoresConta, grupo] = await Promise.all([
             Promise.all(entradas.map((e) =>
@@ -1351,20 +1379,20 @@ export class CompraService {
             : 0;
         // O grupo recebe dinheiro quando tem comissão OU quando há frete numa
         // venda grupo-branded (o frete é dele) — nos dois casos precisa de Pix.
-        if (exigirPix && grupo && !grupo.pix_key && (grupoPct > 0 || (freteValor || 0) > 0)) {
+        if (exigirPix && grupo && !grupo.pix_key && (grupoPct > 0 || proprio > 0 || (freteValor || 0) > 0)) {
             throw new ValidationError(
                 'O grupo deste anúncio ainda não configurou a chave Pix para receber sua parte.',
             );
         }
 
         const frete = Math.round((freteValor || 0) * 100) / 100;
-        const total = Math.round((subtotal + frete) * 100) / 100;
+        const total = Math.round((subtotalProdutos + frete) * 100) / 100;
         // O frete vai para quem organiza a entrega: o GRUPO numa venda
         // grupo-branded, senão o produtor (único, nesse caso).
         const freteDoGrupo = Boolean(grupoId);
         // Comissões incidem só sobre o SUBTOTAL dos produtos.
         const platform_amount = Math.round(subtotal * (platformPct / 100) * 100) / 100;
-        const grupo_amount = Math.round((subtotal * (grupoPct / 100) + (freteDoGrupo ? frete : 0)) * 100) / 100;
+        const grupo_amount = Math.round((subtotal * (grupoPct / 100) + proprio + (freteDoGrupo ? frete : 0)) * 100) / 100;
         // O bolo dos produtores é o residual — as partes sempre somam o total.
         const produtores_total = Math.round((total - platform_amount - grupo_amount) * 100) / 100;
         // Rateio proporcional ao subtotal de cada produtor; o último leva o
@@ -1388,7 +1416,7 @@ export class CompraService {
         // rurais PF não contribuintes. Quando > 0, o valor é exibido como
         // "incluído na parte do produtor/grupo", nunca subtraído do total.
         const impostosPct = Math.min(Math.max(Number(process.env.MARKETPLACE_IMPOSTOS_PCT ?? 0) || 0, 0), 100);
-        const impostos_amount = Math.round(subtotal * (impostosPct / 100) * 100) / 100;
+        const impostos_amount = Math.round(subtotalProdutos * (impostosPct / 100) * 100) / 100;
 
         const unico = entradas.length === 1 ? entradas[0] : null;
         return {
@@ -1398,7 +1426,7 @@ export class CompraService {
             splits: {
                 commission_pct: platformPct,
                 grupo_commission_pct: grupoPct,
-                subtotal_produtos: subtotal,
+                subtotal_produtos: subtotalProdutos,
                 frete: frete > 0 ? { valor: frete, para: freteDoGrupo ? 'grupo' : 'produtor' } : null,
                 // Informativo — nada é retido; estimativa incluída nos repasses.
                 impostos: { pct: impostosPct, valor: impostos_amount, retido: false },
@@ -1416,9 +1444,16 @@ export class CompraService {
                     pix_key: vendedores[i]?.pix_key ?? null,
                     subtotal: e.subtotal,
                     amount: produtor_amounts[i],
+                    // Anúncios deste favorecido na compra (2026-10-20): o destaque
+                    // "meu" do comprovante do lote lê daqui, congelado — trocar a
+                    // dona do anúncio depois não mexe no que já foi vendido.
+                    post_ids: e.postIds,
                 })),
                 grupo: grupoId
-                    ? { id: grupoId, pix_key: grupo?.pix_key ?? null, amount: grupo_amount }
+                    // `proprio`/`proprios` (2026-10-20): o que veio de anúncios do
+                    // grupo — sem produtor, sem repasse; por anúncio, para a
+                    // visão Comissão não ratear isso como quinhão.
+                    ? { id: grupoId, pix_key: grupo?.pix_key ?? null, amount: grupo_amount, proprio, proprios }
                     : null,
                 platform: { amount: platform_amount },
             },
@@ -1441,6 +1476,8 @@ export class CompraService {
     ): Promise<{
         charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number };
         pix_key: string | null;
+        /** Conta com API Pix que criou a cobrança no banco (null = BR Code estático). */
+        conta_bancaria_api_id: string | null;
     }> {
         const chave = grupoId ? split.splits.grupo?.pix_key : split.splits.produtor?.pix_key;
         if (!chave) {
@@ -1465,7 +1502,29 @@ export class CompraService {
             chave,
             nome,
         });
-        return { charge, pix_key: chave };
+        // 2026-10-21: se a favorecida ligou a conta com API Pix, a cobrança
+        // nasce no banco DELA com o MESMO txid (QR dinâmico) e o pagamento é
+        // confirmado pelo banco. A chave passa a ser a registrada nesse banco.
+        // Falha no banco = cai no BR Code estático; a venda não é bloqueada.
+        const conta = await ContaBancariaApiService.contaAtivaDoFavorecido(
+            grupoId ? { grupoId } : { usuarioId: split.splits.produtor?.id ?? '' },
+        );
+        if (conta) {
+            const noBanco = await ContaBancariaApiService.criarCobrancaNoBanco(conta, {
+                txid: charge.txid,
+                valorCentavos: Math.round(split.total * 100),
+                expiracaoSegundos: charge.expiracaoSegundos,
+                descricao: `Feirinha Top — pedido ${charge.txid.slice(0, 8)}`,
+            });
+            if (noBanco) {
+                return {
+                    charge: { ...charge, pixCopiaCola: noBanco.pixCopiaCola },
+                    pix_key: conta.chave_pix,
+                    conta_bancaria_api_id: conta.id,
+                };
+            }
+        }
+        return { charge, pix_key: chave, conta_bancaria_api_id: null };
     }
 
     /**
@@ -1526,6 +1585,7 @@ export class CompraService {
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
                         responsavel_pessoa_id: true,
+                        do_grupo: true,
                         enviavel_correios: true,
                         peso_gramas: true,
                         altura_cm: true,
@@ -1669,6 +1729,7 @@ export class CompraService {
             split: Awaited<ReturnType<typeof CompraService.computeSplit>>;
             charge: { txid: string; pixCopiaCola: string; expiracaoSegundos: number };
             pix_key: string | null;
+            conta_bancaria_api_id: string | null;
             emitente: Awaited<ReturnType<typeof FiscalService.snapshotEmitente>>;
         }> = [];
         for (const { grupoId, ids: groupIds } of gruposParaCriar) {
@@ -1684,6 +1745,9 @@ export class CompraService {
                 sellerId: i.tipo.produto.usuario_vendedor_id,
                 pessoaId: i.tipo.produto.responsavel_pessoa_id,
                 subtotal: Math.round(i.preco * i.quantidade * 100) / 100,
+                // 2026-10-20: anúncio do grupo — sem produtor no split.
+                doGrupo: i.tipo.produto.do_grupo,
+                postId: i.tipo.produto.id,
             }));
             // usuario_vendedor_id da compra: o produtor quando é um só; NULL
             // numa compra de grupo multi-produtor (o "vendedor" é o grupo).
@@ -1709,10 +1773,10 @@ export class CompraService {
             );
 
             const split = await this.computeSplit(produtores, grupoId, frete?.valor ?? 0);
-            const { charge, pix_key } = await this.criarCobrancaPix(split, grupoId);
+            const { charge, pix_key, conta_bancaria_api_id } = await this.criarCobrancaPix(split, grupoId);
             // Snapshot do emitente esperado: o grupo (grupo-branded) ou o produtor.
             const emitente = await FiscalService.snapshotEmitente(grupoId ? null : sellerId, grupoId);
-            plans.push({ sellerId, grupoId, total: split.total, frete, itens, split, charge, pix_key, emitente });
+            plans.push({ sellerId, grupoId, total: split.total, frete, itens, split, charge, pix_key, conta_bancaria_api_id, emitente });
         }
 
         const createdIds = await prisma.$transaction(async (tx) => {
@@ -1791,6 +1855,7 @@ export class CompraService {
                         platform_amount: plan.split.platform_amount,
                         splits: plan.split.splits,
                         split_mode: 'manual',
+                        conta_bancaria_api_id: plan.conta_bancaria_api_id,
                     },
                 });
                 out.push(c.id);
@@ -4069,6 +4134,95 @@ export class CompraService {
      * Só um seller party confirma (assertSeller): é quem vê o dinheiro na
      * própria conta — não existe confirmação de graça por terceiros.
      */
+    /**
+     * Pix pelo Open Finance (2026-10-13): o que o iniciador precisa para
+     * disparar o Pix desta compra — e a prova de que quem pede é quem compra.
+     * Só pedido `pending` com cobrança `pending`; quem fez o pedido (ou gere
+     * as compras do grupo comprador). O nome do recebedor é o mesmo que vai
+     * no copia-e-cola.
+     */
+    static async dadosParaIniciacaoPagamento(compraId: string, userId: string) {
+        const compra = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: {
+                id: true, status: true, usuario_comprador_id: true, grupo_comprador_id: true,
+                usuario_vendedor_id: true, grupo_vendedor_id: true,
+                pagamento: { select: { txid: true, pix_status: true, pix_key: true, pix_amount: true } },
+            },
+        });
+        if (!compra) throw new NotFoundError('Pedido');
+        if (!(await this.podeAtuarComoComprador(compra, userId, 'gerenciar'))) throw new ForbiddenError('Este pedido não é seu');
+        if (compra.status !== 'pending') throw new ValidationError('Este pedido não está aguardando pagamento');
+        const pag = compra.pagamento;
+        if (!pag?.txid || pag.pix_status !== 'pending') throw new ValidationError('A cobrança deste pedido não está aberta');
+        if (!pag.pix_key) throw new ValidationError('A chave Pix de quem vende não está configurada');
+        let nome: string | null = null;
+        if (compra.grupo_vendedor_id) {
+            nome = (await fetchGrupoRefs([compra.grupo_vendedor_id])).get(compra.grupo_vendedor_id)?.nome ?? null;
+        } else if (compra.usuario_vendedor_id) {
+            const perfil = (await fetchUserProfiles([compra.usuario_vendedor_id])).get(compra.usuario_vendedor_id);
+            nome = perfil?.nome ?? perfil?.username_slug ?? null;
+        }
+        return {
+            compraId: compra.id,
+            txid: pag.txid,
+            chave: pag.pix_key,
+            valor: decToNum(pag.pix_amount) ?? 0,
+            nomeRecebedor: nome,
+        };
+    }
+
+    /** Quem pode LER a compra (comprador, ou quem vê as compras do grupo comprador). */
+    static async podeLerCompra(c: { usuario_comprador_id: string; grupo_comprador_id: string | null }, userId: string): Promise<boolean> {
+        return this.podeAtuarComoComprador(c, userId, 'visualizar');
+    }
+
+    /** Baixa vinda do iniciador (Pix liquidado): ator = sistema, E2E do Pix. */
+    static async confirmarPagamentoIniciado(txid: string, e2e: string | null, payload: unknown): Promise<boolean> {
+        const extra = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : { payload };
+        return this.markPaidByTxid(txid, e2e, { origem: 'open_finance', ...extra }, null);
+    }
+
+    /**
+     * Baixa vinda do BANCO de quem vende (2026-10-21): a cobrança criada na
+     * API Pix da favorecida voltou CONCLUIDA na reconsulta. Ator = sistema,
+     * E2E do Pix. Só ContaBancariaApiService chama — depois de conferir no
+     * banco, nunca pelo corpo do webhook.
+     */
+    static async confirmarPagamentoPeloBanco(txid: string, e2e: string | null, payload: Record<string, unknown>): Promise<boolean> {
+        return this.markPaidByTxid(txid, e2e, payload, null);
+    }
+
+    /**
+     * "Já caiu?" — a tela do comprador perguntando pela cobrança do pedido.
+     * Com conta bancária ligada, confere no banco sob demanda (com freio de
+     * 10 s por cobrança) para a confirmação aparecer sem esperar o webhook.
+     */
+    static async situacaoPagamento(compraId: string, userId: string): Promise<{ status: string | null; confirmacao_automatica: boolean; pago_em: Date | null; compra_status: string }> {
+        const compra = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: {
+                status: true, usuario_comprador_id: true, grupo_comprador_id: true,
+                pagamento: { select: { txid: true, pix_amount: true, conta_bancaria_api_id: true, pix_status: true, paid_at: true } },
+            },
+        });
+        if (!compra) throw new NotFoundError('Pedido');
+        if (!(await this.podeLerCompra(compra, userId))) throw new NotFoundError('Pedido');
+        let pag = compra.pagamento;
+        if (pag && pag.conta_bancaria_api_id && pag.pix_status === 'pending' && compra.status === 'pending') {
+            if (await ContaBancariaApiService.conferirSobDemanda(pag)) {
+                const de = await prisma.compra.findUnique({ where: { id: compraId }, select: { status: true, pagamento: { select: { txid: true, pix_amount: true, conta_bancaria_api_id: true, pix_status: true, paid_at: true } } } });
+                if (de) { compra.status = de.status; pag = de.pagamento; }
+            }
+        }
+        return {
+            status: pag?.pix_status ?? null,
+            confirmacao_automatica: !!pag?.conta_bancaria_api_id,
+            pago_em: pag?.paid_at ?? null,
+            compra_status: compra.status,
+        };
+    }
+
     static async confirmarPagamento(id: string, userId: string) {
         await this.assertSeller(id, userId);
         const compra = await prisma.compra.findUnique({
@@ -4222,6 +4376,12 @@ export class CompraService {
                         expires_at: { lt: corte },
                         comprovantes: { none: {} },
                     },
+                },
+                // Open Finance: uma iniciação em curso (autorizada no banco, Pix
+                // a liquidar) nos últimos 30 min segura o pedido — o dinheiro
+                // pode estar a caminho.
+                iniciacoes_pagamento: {
+                    none: { status: { in: ['criada', 'autorizada'] }, updated_at: { gte: new Date(agora.getTime() - 30 * 60 * 1000) } },
                 },
             },
             select: { id: true, status: true },

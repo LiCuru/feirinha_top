@@ -95,5 +95,9 @@ produtor **não** bloqueia a venda do grupo (o repasse a ele é interno, D42).
   quinhão liberado há mais de 30 dias sem repasse trava anúncio novo do grupo.
 - Cobrança expira em 24h (não 1h): a confirmação depende de gente, não de
   webhook.
+- **Exceção (2026-10-21, D68):** quem liga a própria conta com API Pix
+  (hoje: Efí) tem a cobrança criada no banco dela e confirmada pelo banco —
+  o comprovante vira opcional e a baixa manual, saída de emergência. O
+  dinheiro continua indo direto para ela. `docs/CONFIRMACAO_AUTOMATICA_PIX.md`.
 - Reembolso é transferência manual do vendedor, com o comprovante anexado ao
   pedido.

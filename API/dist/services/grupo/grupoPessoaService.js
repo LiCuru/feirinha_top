@@ -371,6 +371,30 @@ class GrupoPessoaService {
         });
         return rows.map((r) => r.id);
     }
+    /** A pessoa ativa deste grupo vinculada à conta (a primeira, se houver mais de uma). */
+    static async pessoaIdDoUsuario(grupoId, usuarioId) {
+        return (await this.pessoaIdsDoUsuario(grupoId, usuarioId))[0] ?? null;
+    }
+    /**
+     * Pessoas ativas do grupo vinculadas a estas contas, como embed, por
+     * `usuario_id` (2026-10-20). Serve de dona de fallback para o anúncio
+     * antigo sem responsável: ele é de quem publicou, nunca "do grupo".
+     */
+    static async embedsPorUsuario(grupoId, usuarioIds) {
+        const ids = [...new Set([...usuarioIds].filter((x) => !!x))];
+        const out = new Map();
+        if (!ids.length)
+            return out;
+        const rows = await prismaClient_1.prisma.grupoPessoa.findMany({
+            where: { grupo_id: grupoId, usuario_id: { in: ids }, deleted_at: null },
+            orderBy: { created_at: 'asc' },
+            select: responsavelEmbed_1.responsavelEmbedSelect,
+        });
+        for (const r of rows)
+            if (r.usuario_id && !out.has(r.usuario_id))
+                out.set(r.usuario_id, (0, responsavelEmbed_1.toResponsavelEmbed)(r));
+        return out;
+    }
 }
 exports.GrupoPessoaService = GrupoPessoaService;
 GrupoPessoaService.select = {

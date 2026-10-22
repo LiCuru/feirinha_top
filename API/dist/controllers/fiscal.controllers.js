@@ -176,7 +176,7 @@ function responderCsv(res, linhas, nomeArquivo) {
     // texto literal); números de verdade (ex.: -12,50) passam intactos.
     const esc = (v) => {
         let s = String(v ?? '');
-        if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s))
+        if (typeof v !== 'number' && /^[=+\-@|\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s))
             s = `'${s}`;
         return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };

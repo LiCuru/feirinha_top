@@ -28,10 +28,10 @@ const ok = (body: unknown = {}) => ({ ok: true, status: 200, json: async () => b
 
 const BASE = {
     id: 'a1', tipo: 'producao', subtipo: 'secagem', data: '2026-03-01T00:00:00.000Z',
-    descricao: null, visibility: 'private', denounced: false, is_owner: true,
-    especie_id: 'esp1', planta_ou_semente_id: 'pl1', produto_artesanal_id: null, origem_id: null,
+    descricao: null, visibility: 'private', denounced: false, is_owner: true, pode_gerenciar: true,
+    especie_id: 'esp1', planta_ou_semente_id: 'pl1', produto_artesanal_id: null,
     quantidade: null, unidade_id: null, unidade: null, lote: null, taxa_germinacao: null,
-    creator: null, origem: null, registros_horas: [], horas: 0,
+    creator: null, registros_horas: [], horas: 0,
 }
 
 function routeGets(atividade: Record<string, unknown>, extra: Record<string, unknown> = {}) {
@@ -39,7 +39,6 @@ function routeGets(atividade: Record<string, unknown>, extra: Record<string, unk
         if (url === '/auth/atividades/a1') return ok({ ...BASE, ...atividade })
         if (url.endsWith('/imagens')) return ok([])
         if (url.endsWith('/comentarios')) return ok([])
-        if (url.endsWith('/derivadas')) return ok(extra.derivadas ?? [])
         if (url === '/auth/unidades') return ok([{ id: 'u1', unidade: 'kg' }])
         return ok([])
     })
@@ -135,7 +134,7 @@ describe('AtividadeDetailView — campos opcionais da fabricação', () => {
     })
 })
 
-describe('AtividadeDetailView — edição, horas e origem', () => {
+describe('AtividadeDetailView — edição e horas', () => {
     it('salva os campos via PUT /auth/atividades/:id (patch)', async () => {
         const w = await mountAtiv({ lote: 'L-1' })
         await w.find('.inline-edit-pencil').trigger('click')
@@ -185,20 +184,20 @@ describe('AtividadeDetailView — edição, horas e origem', () => {
         w.unmount()
     })
 
-    it('mostra a origem como link e emite open-atividade ao clicar', async () => {
-        const w = await mountAtiv({ origem: { id: 'o1', tipo: 'producao', subtipo: null, data: '2026-02-01', descricao: null, visibility: 'private' } })
-        expect(w.text()).toContain('Origem (1)')
-        expect(w.text()).toContain('Produção')
-        await w.find('.plantio-row-clickable').trigger('click')
-        expect(w.emitted('open-atividade')?.[0]).toEqual(['o1'])
+    // 2026-10-16: quem tem `producao / gerenciar` edita qualquer produção do
+    // grupo, não só as que cadastrou — o gate é `pode_gerenciar`, não `is_owner`.
+    it('quem gerencia a produção edita mesmo sem ter cadastrado (pode_gerenciar sem is_owner)', async () => {
+        const w = await mountAtiv({ lote: 'L-1', is_owner: false, pode_gerenciar: true })
+        expect(w.find('.inline-edit-pencil').exists()).toBe(true)
+        expect(w.findAll('button').some((b) => b.text() === '+ horas')).toBe(true)
         w.unmount()
     })
 
-    it('lista as derivadas', async () => {
-        const w = await mountAtiv({}, {}, { derivadas: [{ id: 'd1', tipo: 'producao', subtipo: null, data: '2026-04-01', descricao: 'primeira', visibility: 'private', quantidade: '3', unidade: { id: 'u1', unidade: 'kg' } }] })
-        expect(w.text()).toContain('Derivadas (1)')
-        expect(w.text()).toContain('primeira')
-        expect(w.text()).toContain('3 kg')
+    it('quem só vê (pode_gerenciar false) não ganha controle nenhum, mesmo com `editable`', async () => {
+        const w = await mountAtiv({ lote: 'L-1', is_owner: false, pode_gerenciar: false })
+        expect(w.find('.inline-edit-pencil').exists()).toBe(false)
+        expect(w.findAll('button').some((b) => b.text() === '+ horas')).toBe(false)
+        expect(w.findAll('button').some((b) => b.text().startsWith('Excluir'))).toBe(false)
         w.unmount()
     })
 

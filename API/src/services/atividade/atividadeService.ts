@@ -5,6 +5,8 @@ import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '.
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { GastoService } from '../gasto/gastoService';
+import { GrupoPessoaService } from '../grupo/grupoPessoaService';
+import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
 
 /**
  * Atividade — plantio, colheita e fabricação numa entidade só.
@@ -15,8 +17,8 @@ import { GastoService } from '../gasto/gastoService';
  * gastos. Aqui `tipo`
  * distingue e os poucos campos por tipo são opcionais (quantidade + unidade na
  * colheita; subtipo/lote/taxa de germinação na fabricação; localização no
- * plantio). `origem_id` encadeia — colheita vem de um plantio, fabricação de
- * uma colheita — e os IDs antigos foram preservados na migração.
+ * plantio). Os IDs antigos foram preservados na migração. O encadeamento
+ * origem → derivada (origem_id) saiu em 2026-10-16: era overengineering.
  *
  * Horas trabalhadas NÃO moram aqui: ficam em trabalho_registro (a fonte única
  * do R$/h de Minhas finanças), com `atividade_id` apontando para cá.
@@ -27,12 +29,12 @@ export { AtividadeTipo, ATIVIDADE_TIPOS, isAtividadeTipo, rotuloAtividade } from
 export interface CreateAtividadeInput {
     tipo: AtividadeTipo;
     subtipo?: string | null;
+    /** D42: de quem é (pessoa do grupo, só sob a lente). Sem valor, herda a dona da planta / do produto. */
+    responsavel_pessoa_id?: unknown;
     /** Pendurar numa planta — herda a espécie (precisa gerir a planta). */
     planta_ou_semente_id?: string | null;
     /** Fabricação de um produto artesanal — sem espécie (precisa gerir o produto). */
     produto_artesanal_id?: string | null;
-    /** Atividade de que esta deriva — herda espécie/planta/produto/grupo. */
-    origem_id?: string | null;
     especie_id?: string | null;
     especie_nome_cientifico?: string | null;
     localizacao_id?: string | null;
@@ -144,11 +146,11 @@ export class AtividadeService {
     }
 
     /**
-     * Resolve os "pais" da atividade nova. Prioridade: origem → planta →
+     * Resolve os "pais" da atividade nova. Prioridade: planta →
      * produto artesanal → espécie (id ou nome, search-or-create) → nada.
      *
-     * Pertencimento (lente): a atividade herda o grupo do pai (origem ou
-     * planta) — nunca do body. O pai precisa estar na MESMA lente da
+     * Pertencimento (lente): a atividade herda o grupo do pai (planta ou
+     * produto) — nunca do body. O pai precisa estar na MESMA lente da
      * requisição (`grupoLenteId`, do header x-grupo-contexto já autorizado no
      * controller); registrar produção do grupo fora da lente dele — ou
      * produção pessoal dentro dela — misturaria os ledgers, então é recusado
@@ -160,7 +162,6 @@ export class AtividadeService {
             especie_id: null as string | null,
             planta_ou_semente_id: input.planta_ou_semente_id ?? null,
             produto_artesanal_id: input.produto_artesanal_id ?? null,
-            origem_id: input.origem_id ?? null,
             grupo_id: grupoLenteId,
         };
         const exigirMesmaLente = (grupoDoPai: string | null, rotulo: string) => {
@@ -169,19 +170,6 @@ export class AtividadeService {
                 ? `${rotulo} é do grupo — registre a atividade na lente do grupo`
                 : `${rotulo} é pessoal — registre a atividade fora da lente do grupo`);
         };
-        if (out.origem_id) {
-            await ResourceAuthService.assertCanManage(creatorId, 'atividade', out.origem_id);
-            const origem = await prisma.atividade.findUnique({
-                where: { id: out.origem_id },
-                select: { especie_id: true, planta_ou_semente_id: true, produto_artesanal_id: true, grupo_id: true, deleted: true },
-            });
-            if (!origem || origem.deleted) throw new NotFoundError('Atividade de origem');
-            exigirMesmaLente(origem.grupo_id, 'A atividade de origem');
-            out.especie_id = origem.especie_id;
-            out.planta_ou_semente_id = out.planta_ou_semente_id ?? origem.planta_ou_semente_id;
-            out.produto_artesanal_id = out.produto_artesanal_id ?? origem.produto_artesanal_id;
-            out.grupo_id = origem.grupo_id;
-        }
         if (out.planta_ou_semente_id) {
             await ResourceAuthService.assertCanManage(creatorId, 'planta', out.planta_ou_semente_id);
             const planta = await prisma.plantaOuSemente.findUnique({
@@ -245,12 +233,27 @@ export class AtividadeService {
         const horas = input.horas == null || input.horas === '' ? null : Number(input.horas);
         if (horas != null && (!Number.isFinite(horas) || horas <= 0)) throw new ValidationError('Horas deve ser maior que zero');
 
+        // D42 (2026-10-14): de quem é a produção. Valor no body (pessoa do
+        // grupo da lente) ou, sem ele, a dona da planta / do produto em que
+        // pendura — a mesma regra que o anúncio usa para herdar.
+        let responsavelId: string | null = null;
+        if (input.responsavel_pessoa_id !== undefined && input.responsavel_pessoa_id !== null && input.responsavel_pessoa_id !== '') {
+            responsavelId = await GrupoPessoaService.resolverResponsavel(parents.grupo_id, input.responsavel_pessoa_id);
+        } else if (parents.grupo_id) {
+            responsavelId = parents.planta_ou_semente_id
+                ? (await prisma.plantaOuSemente.findUnique({ where: { id: parents.planta_ou_semente_id }, select: { responsavel_pessoa_id: true } }))?.responsavel_pessoa_id ?? null
+                : parents.produto_artesanal_id
+                    ? (await prisma.produtoArtesanal.findUnique({ where: { id: parents.produto_artesanal_id }, select: { responsavel_pessoa_id: true } }))?.responsavel_pessoa_id ?? null
+                    : null;
+        }
+
         const atividadeId = await prisma.$transaction(async (tx) => {
             const created = await tx.atividade.create({
                 data: {
                     tipo: input.tipo,
                     subtipo,
                     ...parents,
+                    responsavel_pessoa_id: responsavelId,
                     localizacao_id: localizacaoId,
                     data,
                     quantidade,
@@ -302,8 +305,7 @@ export class AtividadeService {
     }
 
     /**
-     * Atividades de uma planta: as penduradas nela (qualquer tipo; herdado pela
-     * cadeia de origem ao criar) e, para quem gere, as avulsas da mesma espécie
+     * Atividades de uma planta: as penduradas nela e, para quem gere, as avulsas da mesma espécie
      * sem planta (colheita extrativista, fabricação solta). Quem não gere só vê
      * o degrau public não denunciado. "Gerir" é o canManage do
      * ResourceAuthService — dono OU membro com grant `producao` do grupo da
@@ -331,6 +333,18 @@ export class AtividadeService {
         }
         const rows = await prisma.atividade.findMany({
             where: { deleted: false, ...(tipo ? { tipo } : {}), OR: orClauses },
+            orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
+            select: this.summarySelect,
+        });
+        return rows.map(this.toSummary);
+    }
+
+    /** Resumo de um conjunto de atividades (não excluídas), na ordem da lista
+     *  de produção. Autorização é do chamador (D67: produções do card do anúncio). */
+    static async listByIds(ids: string[]) {
+        if (!ids.length) return [];
+        const rows = await prisma.atividade.findMany({
+            where: { id: { in: ids }, deleted: false },
             orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
             select: this.summarySelect,
         });
@@ -382,34 +396,6 @@ export class AtividadeService {
         return rows.map(this.toSummary);
     }
 
-    /** Filhas de uma atividade (as colheitas de um plantio, as fabricações de
-     *  uma colheita). Visitante deslogado (viewerId null) só vê public. */
-    static async listDerivadas(viewerId: string | null, origemId: string) {
-        await ResourceAuthService.assertCanView(viewerId, 'atividade', origemId);
-        const rows = await prisma.atividade.findMany({
-            where: {
-                origem_id: origemId, deleted: false,
-                OR: [
-                    ...(viewerId ? [{ created_by: viewerId }] : []),
-                    { visibility: 'public' as const, denuncias: { none: DENUNCIA_ATIVA } },
-                ],
-            },
-            orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
-            select: this.summarySelect,
-        });
-        return rows.map(this.toSummary);
-    }
-
-    static async listDeletedDerivadas(viewerId: string, origemId: string) {
-        await ResourceAuthService.assertCanManage(viewerId, 'atividade', origemId);
-        const rows = await prisma.atividade.findMany({
-            where: { origem_id: origemId, deleted: true, created_by: viewerId },
-            orderBy: { deleted_at: 'desc' },
-            select: this.summarySelect,
-        });
-        return rows.map(this.toSummary);
-    }
-
     /** Feed público — só public; sem as próprias, denunciadas ou apagadas. */
     static async listPublic(viewerId: string, limit = 50, tipo: AtividadeTipo | null = null) {
         const rows = await prisma.atividade.findMany({
@@ -444,17 +430,6 @@ export class AtividadeService {
                         variedade: { select: { id: true, nome: true } },
                     },
                 },
-                origem: {
-                    select: {
-                        id: true, tipo: true, subtipo: true, data: true, descricao: true, visibility: true,
-                        creator: { select: userProfileSelect },
-                        imagens: {
-                            where: { deleted: false },
-                            orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
-                            take: 1, select: { imagem: { select: { imagem_url: true } } },
-                        },
-                    },
-                },
                 public_changes: {
                     orderBy: { public_at: 'desc' },
                     take: 1,
@@ -473,8 +448,8 @@ export class AtividadeService {
         // atividade era um plantio. As janelas continuam em "O que plantar".
         const zarc = null;
 
-        const { planta_ou_semente, public_changes, trabalho_registros, origem, variedade, ...rest } = a;
-        const summary = this.toSummary({ ...rest, origem, trabalho_registros });
+        const { planta_ou_semente, public_changes, trabalho_registros, variedade, ...rest } = a;
+        const summary = this.toSummary({ ...rest, trabalho_registros });
         // Quem só VÊ (visitante deslogado, outra conta num registro público)
         // não recebe o que é de dentro de casa: o id da localização (porta
         // para a coordenada da roça) e, nas horas trabalhadas, a anotação
@@ -492,18 +467,15 @@ export class AtividadeService {
             planta: planta_ou_semente
                 ? { id: planta_ou_semente.id, nome: planta_ou_semente.planta_nomes[0]?.nome ?? null }
                 : null,
-            origem: origem
-                ? {
-                    ...summary.origem!,
-                    visibility: origem.visibility,
-                    imagem_url: origem.imagens[0]?.imagem?.imagem_url ?? null,
-                    creator: toUserProfile(origem.creator),
-                }
-                : null,
             registros_horas: trabalho_registros.map((h) => gerencia
                 ? { ...h, horas: Number(h.horas) }
                 : { id: h.id, horas: Number(h.horas), nota: null, data_trabalho: h.data_trabalho, created_by: null, created_at: h.created_at }),
             is_owner: a.created_by === viewerId,
+            // 2026-10-16: quem pode editar é quem GERE (dona, admin raiz ou membro
+            // com `producao / gerenciar` do grupo dono) — não só quem cadastrou. O
+            // front liga os controles de edição por este campo; `is_owner` segue
+            // como autoria.
+            pode_gerenciar: gerencia,
         };
     }
 
@@ -524,50 +496,22 @@ export class AtividadeService {
         return this.getById(atividadeId, userId);
     }
 
-    /** Encadeia esta atividade a uma origem (herda espécie/planta/produto). */
-    static async setOrigem(atividadeId: string, userId: string, origemId: string) {
-        if (atividadeId === origemId) throw new ValidationError('Uma atividade não pode ser a própria origem');
+    /** D42 (2026-10-14): troca "de quem é" a produção — pela lente do grupo dono, producao/gerenciar. */
+    static async setResponsavel(atividadeId: string, userId: string, grupoLenteId: string | null, pessoaId: unknown) {
         await ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
-        await ResourceAuthService.assertCanManage(userId, 'atividade', origemId);
-        const origem = await prisma.atividade.findUnique({
-            where: { id: origemId },
-            select: { especie_id: true, planta_ou_semente_id: true, produto_artesanal_id: true, origem_id: true, grupo_id: true },
-        });
-        if (!origem) throw new NotFoundError('Atividade de origem');
-        // Mesma lente dos dois lados: cadeia não cruza ledger pessoal ↔ grupo.
-        const alvo = await prisma.atividade.findUnique({ where: { id: atividadeId }, select: { grupo_id: true } });
-        if ((alvo?.grupo_id ?? null) !== (origem.grupo_id ?? null)) {
-            throw new ValidationError(origem.grupo_id
-                ? 'A atividade de origem é do grupo — a cadeia não cruza para a produção pessoal'
-                : 'A atividade de origem é pessoal — a cadeia não cruza para a produção do grupo');
-        }
-        // Sem ciclos: a origem não pode descender desta.
-        let cursor = origem.origem_id;
-        for (let depth = 0; cursor && depth < 50; depth++) {
-            if (cursor === atividadeId) throw new ValidationError('Encadeamento circular de atividades');
-            const next = await prisma.atividade.findUnique({ where: { id: cursor }, select: { origem_id: true } });
-            cursor = next?.origem_id ?? null;
-        }
-        await prisma.atividade.update({
-            where: { id: atividadeId },
-            data: {
-                origem_id: origemId,
-                especie_id: origem.especie_id,
-                planta_ou_semente_id: origem.planta_ou_semente_id,
-                produto_artesanal_id: origem.produto_artesanal_id,
-            },
-        });
-    }
-
-    static async unlinkOrigem(atividadeId: string, userId: string) {
-        await ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
-        await prisma.atividade.update({ where: { id: atividadeId }, data: { origem_id: null } });
+        const a = await prisma.atividade.findUnique({ where: { id: atividadeId }, select: { grupo_id: true, deleted: true } });
+        if (!a || a.deleted) throw new NotFoundError('Atividade');
+        if (!a.grupo_id) throw new ValidationError('Só produção do grupo tem responsável');
+        if (grupoLenteId !== a.grupo_id) throw new ForbiddenError('Troque o responsável pela lente do grupo dono da produção');
+        const responsavel = await GrupoPessoaService.resolverResponsavel(a.grupo_id, pessoaId);
+        await prisma.atividade.update({ where: { id: atividadeId }, data: { responsavel_pessoa_id: responsavel } });
+        return this.getById(atividadeId, userId);
     }
 
     static async setProdutoArtesanal(atividadeId: string, userId: string, produtoId: string) {
         await ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
         await ResourceAuthService.assertCanManage(userId, 'produto_artesanal', produtoId);
-        // Mesma lente dos dois lados (a regra do setOrigem): poder gerenciar
+        // Mesma lente dos dois lados: poder gerenciar
         // os dois não basta — ligar uma atividade pessoal a um produto do
         // grupo (ou de outro grupo) misturaria os ledgers que a lente separa.
         const [ativ, prod] = await Promise.all([
@@ -653,7 +597,6 @@ export class AtividadeService {
         grupo_id: true,
         planta_ou_semente_id: true,
         produto_artesanal_id: true,
-        origem_id: true,
         data: true,
         quantidade: true,
         unidade_id: true,
@@ -664,13 +607,14 @@ export class AtividadeService {
         denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
         created_by: true,
         created_at: true,
+        responsavel_pessoa_id: true,
+        responsavel: { select: responsavelEmbedSelect },
         especie: { select: { id: true, nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' as const }, take: 1, select: { nome_popular: true } } } },
         // Nome mais recente do produto artesanal (histórico append-only).
         produto_artesanal: { select: { id: true, produto_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } },
         // Nome que a pessoa deu à planta (histórico append-only) — é o que ela
         // reconhece ao vincular produção, antes da espécie.
         planta_ou_semente: { select: { id: true, planta_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } } } },
-        origem: { select: { id: true, tipo: true, subtipo: true, data: true, descricao: true } },
         unidade: { select: { id: true, unidade: true } },
         creator: { select: userProfileSelect },
         imagens: {
@@ -692,7 +636,6 @@ export class AtividadeService {
         grupo_id: a.grupo_id,
         planta_ou_semente_id: a.planta_ou_semente_id,
         produto_artesanal_id: a.produto_artesanal_id,
-        origem_id: a.origem_id,
         data: a.data,
         quantidade: a.quantidade,
         unidade_id: a.unidade_id ?? null,
@@ -705,15 +648,15 @@ export class AtividadeService {
         denounced: (a.denuncias?.length ?? 0) > 0,
         created_by: a.created_by,
         created_at: a.created_at,
+        // D42: de quem é a produção; null = do grupo.
+        responsavel_pessoa_id: a.responsavel_pessoa_id ?? null,
+        responsavel: toResponsavelEmbed(a.responsavel ?? null),
         especie: a.especie ?? null,
         produto_artesanal: a.produto_artesanal
             ? { id: a.produto_artesanal.id, nome: a.produto_artesanal.produto_nomes?.[0]?.nome ?? null }
             : null,
         planta: a.planta_ou_semente
             ? { id: a.planta_ou_semente.id, nome: a.planta_ou_semente.planta_nomes?.[0]?.nome ?? null }
-            : null,
-        origem: a.origem
-            ? { id: a.origem.id, tipo: a.origem.tipo, subtipo: a.origem.subtipo ?? null, rotulo: rotuloAtividade(a.origem.tipo, a.origem.subtipo), data: a.origem.data, descricao: a.origem.descricao }
             : null,
         creator: toUserProfile(a.creator),
         imagem_url: a.imagens?.[0]?.imagem?.imagem_url ?? null,

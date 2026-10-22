@@ -9,7 +9,34 @@ import { TwoFactorPendingService } from '../src/services/auth/twoFactorPendingSe
 import { SecureSessionService } from '../src/services/auth/sessionServiceSecure';
 import { createUserWithPassword } from './helpers/testHelpers';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
-import { setTwoFactorEnabled, getTwoFactorEnabled, setEmailTwoFactorEnabled, getEmailTwoFactorEnabled } from '../src/services/auth/twoFactorHistoryService';
+import { setTwoFactorEnabled, getTwoFactorEnabled, setEmailTwoFactorEnabled, getEmailTwoFactorEnabled, setMobileRequired } from '../src/services/auth/twoFactorHistoryService';
+import speakeasy from 'speakeasy';
+import bcrypt from 'bcrypt';
+import { ContaExclusaoService } from '../src/services/user/contaExclusaoService';
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+// 2FA pelo aplicativo nos testes: segredo fixo + o código que o app mostraria
+// agora. Um código de backup conhecido entra em `two_factor_backup_codes`
+// já com hash, como o cadastro grava.
+const TEST_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
+const codigoDoApp = () => speakeasy.totp({ secret: TEST_TOTP_SECRET, encoding: 'base32' });
+async function ativar2FAPeloApp(userId: string, backupCodes: string[] = []) {
+  await setTwoFactorEnabled(userId, true, userId);
+  await prisma.usuario.update({
+    where: { id: userId },
+    data: {
+      two_factor_secret: TEST_TOTP_SECRET,
+      two_factor_backup_codes: JSON.stringify(await Promise.all(backupCodes.map((c) => bcrypt.hash(c, 10)))),
+    },
+  });
+}
+// Um código por e-mail válido, como `emitirOtpPorEmail` grava (hash, 10 min).
+async function semearOtpPorEmail(userId: string, code = '123456') {
+  await prisma.twoFactorEmailOtp.create({
+    data: { usuario_id: userId, code_hash: await bcrypt.hash(code, 10), expires_at: new Date(Date.now() + 10 * 60 * 1000) },
+  });
+  return code;
+}
 
 // Must produce the same fingerprint as TestSetup.createTestSession.
 // Fields map 1-to-1 to sessionServiceSecure.generateDeviceFingerprint inputs.
@@ -730,27 +757,146 @@ describe('Authentication Endpoints', () => {
     });
   });
 
+  // 2026-10-13: a redefinição por e-mail respeita o 2FA da conta. Quem só
+  // tem o link (a caixa de e-mail) não troca a senha de uma conta com o
+  // aplicativo configurado; o código errado alimenta o bloqueio por conta.
+  describe('POST /auth/reset-password — contas com 2FA', () => {
+    const novoToken = async (userId: string) => {
+      const { createPasswordResetToken } = await import('../src/services/auth/passwordResetService');
+      return createPasswordResetToken(userId, 3600);
+    };
+
+    it('etapa: sem 2FA o link pede só a senha nova; com o app, pede o código (metodos)', async () => {
+      const user = testData.users[0];
+      const sem = await request(app).post('/auth/reset-password/etapa').send({ token: await novoToken(user.id) }).expect(200);
+      expect(sem.body).toEqual({ valid: true, metodos: [] });
+
+      await ativar2FAPeloApp(user.id);
+      const com = await request(app).post('/auth/reset-password/etapa').send({ token: await novoToken(user.id) }).expect(200);
+      expect(com.body).toEqual({ valid: true, metodos: ['mobile'] });
+
+      const invalido = await request(app).post('/auth/reset-password/etapa').send({ token: 'a'.repeat(40) }).expect(400);
+      expect(invalido.body.valid).toBe(false);
+    });
+
+    it('with app 2FA, the link alone does not reset the password (TWO_FACTOR_REQUIRED) and the token survives', async () => {
+      const user = testData.users[0];
+      await ativar2FAPeloApp(user.id);
+      const token = await novoToken(user.id);
+
+      const res = await request(app)
+        .post('/auth/reset-password')
+        .send({ token, novaSenha: 'BrandNew123@' })
+        .expect(400);
+      expect(res.body.code).toBe('TWO_FACTOR_REQUIRED');
+      expect(res.body.metodos).toEqual(['mobile']);
+
+      // A senha antiga continua valendo e o link não foi queimado.
+      await request(app).post('/auth/login').set('User-Agent', 'Test-Browser/1.0')
+        .send({ email: user.email, senha: 'TestPass123@' }).expect(200);
+      const ok = await request(app)
+        .post('/auth/reset-password')
+        .send({ token, novaSenha: 'BrandNew123@', metodo: 'mobile', codigo: codigoDoApp() })
+        .expect(200);
+      expect(ok.body.message).toBe('Senha redefinida com sucesso');
+      // Conferência registrada no histórico do 2FA.
+      const attempt = await prisma.twoFactorAttempt.findFirst({ where: { usuario_id: user.id, attempt_type: 'password_reset', success: true } });
+      expect(attempt).not.toBeNull();
+    });
+
+    it('rejects a wrong app code (401), keeps the password, and feeds the per-account lockout', async () => {
+      const user = testData.users[0];
+      await ativar2FAPeloApp(user.id);
+      const token = await novoToken(user.id);
+
+      const res = await request(app)
+        .post('/auth/reset-password')
+        .send({ token, novaSenha: 'BrandNew123@', metodo: 'mobile', codigo: '000000' })
+        .expect(401);
+      expect(res.body.code).toBe('INVALID_2FA_CODE');
+
+      const falha = await prisma.twoFactorAttempt.findFirst({ where: { usuario_id: user.id, attempt_type: 'password_reset', success: false } });
+      expect(falha?.failure_reason).toBe('Invalid 2FA token');
+      const tentativa = await prisma.loginAttempt.findFirst({ where: { usuario_id: user.id, success: false }, orderBy: { attempt_time: 'desc' } });
+      expect(tentativa?.failure_reason).toBe('invalid_2fa_token');
+
+      // A senha antiga continua valendo.
+      await request(app).post('/auth/login').set('User-Agent', 'Test-Browser/1.0')
+        .send({ email: user.email, senha: 'TestPass123@' }).expect(200);
+    });
+
+    it('accepts a backup code in place of the app code', async () => {
+      const user = testData.users[0];
+      await ativar2FAPeloApp(user.id, ['ABCD1234']);
+      const token = await novoToken(user.id);
+      await request(app)
+        .post('/auth/reset-password')
+        .send({ token, novaSenha: 'BrandNew123@', metodo: 'mobile', codigo: 'ABCD1234' })
+        .expect(200);
+    });
+
+    it('email 2FA: the public request-email-otp needs a valid link, and the e-mailed code completes the reset', async () => {
+      const user = testData.users[0];
+      await setEmailTwoFactorEnabled(user.id, true, user.id);
+      const token = await novoToken(user.id);
+
+      await request(app).post('/auth/reset-password/request-email-otp').send({ token: 'a'.repeat(40) }).expect(400);
+      await request(app).post('/auth/reset-password/request-email-otp').send({ token }).expect(200);
+      expect(await prisma.twoFactorEmailOtp.count({ where: { usuario_id: user.id, used_at: null } })).toBe(1);
+
+      // O código de verdade só chega por e-mail; aqui, um semeado com o mesmo formato.
+      const codigo = await semearOtpPorEmail(user.id);
+      await request(app)
+        .post('/auth/reset-password')
+        .send({ token, novaSenha: 'BrandNew123@', metodo: 'email', codigo })
+        .expect(200);
+      // Uso único.
+      const otp = await prisma.twoFactorEmailOtp.findFirst({ where: { usuario_id: user.id }, orderBy: { created_at: 'desc' } });
+      expect(otp?.used_at).not.toBeNull();
+    });
+
+    it('with the app required, the e-mail code is not an accepted method for the reset', async () => {
+      const user = testData.users[0];
+      await ativar2FAPeloApp(user.id);
+      await setMobileRequired(user.id, true, user.id);
+      await setEmailTwoFactorEnabled(user.id, true, user.id);
+      const token = await novoToken(user.id);
+
+      await request(app).post('/auth/reset-password/request-email-otp').send({ token }).expect(400);
+      const codigo = await semearOtpPorEmail(user.id);
+      const res = await request(app)
+        .post('/auth/reset-password')
+        .send({ token, novaSenha: 'BrandNew123@', metodo: 'email', codigo })
+        .expect(400);
+      expect(res.body.metodos).toEqual(['mobile']);
+    });
+  });
+
+  // D57 (2026-10-11): apagar a conta é um PEDIDO com carência de 30 dias.
+  // DELETE /auth/me só marca o pedido e derruba as sessões; o apagamento de
+  // verdade (anonimização, UserService.deleteUser) é a varredura diária do
+  // ContaExclusaoService depois da carência. O detalhe do fluxo está em
+  // tests/services/contaExclusao.test.ts; aqui, o contrato da rota.
   describe('DELETE /auth/me', () => {
-    it('should delete authenticated user account successfully', async () => {
+    it('registers the deletion request (30-day grace) without deleting the account yet', async () => {
       const user = testData.users[0];
       const sessionToken = await TestSetup.createTestSession(user.id);
 
       const response = await request(app)
         .delete('/auth/me')
+        .send({ senha: 'TestPass123@' })
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
-      // LGPD (2026-09-01): a conta é anonimizada e os dados pessoais apagados.
-      expect(response.body).toHaveProperty('message', 'Sua conta e seus dados pessoais foram apagados');
-      expect(response.body).toHaveProperty('usuario');
+      expect(response.body.message).toMatch(/será apagada em/);
+      expect(response.body.exclusao).toMatchObject({ dias_restantes: ContaExclusaoService.CARENCIA_DIAS });
 
-      // Verify user is marked as deleted in the database
-      const deletedUser = await prisma.usuario.findUnique({
-        where: { id: user.id }
-      });
-      expect(deletedUser).not.toBeNull();
-      expect(deletedUser!.deleted_at).not.toBeNull();
+      // Pedido registrado, conta intacta.
+      const u = await prisma.usuario.findUniqueOrThrow({ where: { id: user.id } });
+      expect(u.exclusao_solicitada_em).not.toBeNull();
+      expect(u.deleted).toBe(false);
+      expect(u.deleted_at).toBeNull();
     });
 
     it('should invalidate all user sessions after account deletion', async () => {
@@ -761,6 +907,7 @@ describe('Authentication Endpoints', () => {
       // Delete account
       await request(app)
         .delete('/auth/me')
+        .send({ senha: 'TestPass123@' })
         .set('Authorization', `Bearer ${sessionToken1}`)
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
@@ -784,6 +931,7 @@ describe('Authentication Endpoints', () => {
     it('should require authentication for account deletion', async () => {
       const response = await request(app)
         .delete('/auth/me')
+        .send({ senha: 'TestPass123@' })
         .expect(401);
 
       expect(response.body).toHaveProperty('error', 'Token de sessão não fornecido');
@@ -792,6 +940,7 @@ describe('Authentication Endpoints', () => {
     it('should reject account deletion with invalid session token', async () => {
       const response = await request(app)
         .delete('/auth/me')
+        .send({ senha: 'TestPass123@' })
         .set('Authorization', 'Bearer invalid-token-12345')
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(401);
@@ -800,48 +949,65 @@ describe('Authentication Endpoints', () => {
       expect(response.body.error).toMatch(/Token de sessão inválido/i);
     });
 
-    it('should soft delete user (sets deleted_at instead of hard delete)', async () => {
+    it('soft-deletes (sets deleted_at, keeps the row) only when the sweep runs after the grace period', async () => {
       const user = testData.users[0];
       const sessionToken = await TestSetup.createTestSession(user.id);
 
-      // Delete the user
-      const deleteResponse = await request(app)
-        .delete('/auth/me')
-        .set('Authorization', `Bearer ${sessionToken}`)
-        .set('x-device-info', TEST_DEVICE_INFO)
-        .expect(200);
-
-      // Verify user is soft deleted (deleted_at is set)
-      const { prisma } = require('./testPrismaClient');
-      const deletedUser = await prisma.usuario.findUnique({
-        where: { id: user.id }
-      });
-
-      expect(deletedUser).not.toBeNull();
-      expect(deletedUser.deleted_at).not.toBeNull();
-    });
-
-    it('should prevent deleted user from logging in', async () => {
-      const user = testData.users[0];
-      const sessionToken = await TestSetup.createTestSession(user.id);
-
-      // Delete account
       await request(app)
         .delete('/auth/me')
+        .send({ senha: 'TestPass123@' })
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
         .expect(200);
 
-      // Try to login with deleted account
+      // Dentro da carência a varredura não toca na conta.
+      expect(await ContaExclusaoService.executarPendentes()).toEqual([]);
+      expect((await prisma.usuario.findUniqueOrThrow({ where: { id: user.id } })).deleted_at).toBeNull();
+
+      // Carência vencida: a linha fica (soft delete), com deleted_at marcado.
+      await prisma.usuario.update({
+        where: { id: user.id },
+        data: { exclusao_solicitada_em: new Date(Date.now() - (ContaExclusaoService.CARENCIA_DIAS + 1) * DIA_MS) },
+      });
+      expect(await ContaExclusaoService.executarPendentes()).toEqual([user.id]);
+
+      const deletedUser = await prisma.usuario.findUnique({ where: { id: user.id } });
+      expect(deletedUser).not.toBeNull();
+      expect(deletedUser!.deleted).toBe(true);
+      expect(deletedUser!.deleted_at).not.toBeNull();
+    });
+
+    it('login works during the grace period (and reports the pending deletion); after the sweep it is refused', async () => {
+      const user = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(user.id);
+
+      await request(app)
+        .delete('/auth/me')
+        .send({ senha: 'TestPass123@' })
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .expect(200);
+
+      // Entrar de novo é o jeito de desistir: o login passa e avisa o pedido.
+      const pendente = await request(app)
+        .post('/auth/login')
+        .set('User-Agent', 'Test-Browser/1.0')
+        .send({ email: user.email, senha: 'TestPass123@' })
+        .expect(200);
+      expect(pendente.body.exclusaoPendente).toMatchObject({ dias_restantes: ContaExclusaoService.CARENCIA_DIAS });
+
+      // Apagada de verdade: não entra mais.
+      await prisma.usuario.update({
+        where: { id: user.id },
+        data: { exclusao_solicitada_em: new Date(Date.now() - (ContaExclusaoService.CARENCIA_DIAS + 1) * DIA_MS) },
+      });
+      await ContaExclusaoService.executarPendentes();
+
       const loginResponse = await request(app)
         .post('/auth/login')
         .set('User-Agent', 'Test-Browser/1.0')
-        .send({
-          email: user.email,
-          senha: 'TestPass123@' // Original password from test data
-        })
+        .send({ email: user.email, senha: 'TestPass123@' })
         .expect(401);
-
       expect(loginResponse.body).toHaveProperty('error');
       expect(loginResponse.body.error).toMatch(/desativada|inválidas|deletado/i);
     });
@@ -853,20 +1019,14 @@ describe('Authentication Endpoints', () => {
       const sessionToken = await TestSetup.createTestSession(testUser.id);
 
       // Manually enable 2FA on the user
-      await setTwoFactorEnabled(testUser.id, true, testUser.id);
-      await prisma.usuario.update({
-        where: { id: testUser.id },
-        data: {
-          two_factor_secret: 'JBSWY3DPEHPK3PXP',
-          two_factor_backup_codes: '[]'
-        }
-      });
+      await ativar2FAPeloApp(testUser.id);
 
+      // 2026-10-13: senha E código do aplicativo.
       const response = await request(app)
         .post('/auth/2fa/disable')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ senha: 'TestPass123@' })
+        .send({ senha: 'TestPass123@', codigo: codigoDoApp() })
         .expect(200);
 
       expect(response.body).toHaveProperty('message', '2FA desativado com sucesso');
@@ -893,20 +1053,13 @@ describe('Authentication Endpoints', () => {
       const testUser = testData.users[0];
       const sessionToken = await TestSetup.createTestSession(testUser.id);
 
-      await setTwoFactorEnabled(testUser.id, true, testUser.id);
-      await prisma.usuario.update({
-        where: { id: testUser.id },
-        data: {
-          two_factor_secret: 'JBSWY3DPEHPK3PXP',
-          two_factor_backup_codes: '[]'
-        }
-      });
+      await ativar2FAPeloApp(testUser.id);
 
       await request(app)
         .post('/auth/2fa/disable')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ senha: 'WrongPassword123@' })
+        .send({ senha: 'WrongPassword123@', codigo: codigoDoApp() })
         .expect(401);
 
       // Verify 2FA is still enabled via history table
@@ -930,20 +1083,13 @@ describe('Authentication Endpoints', () => {
       const testUser = testData.users[0];
       const sessionToken = await TestSetup.createTestSession(testUser.id);
 
-      await setTwoFactorEnabled(testUser.id, true, testUser.id);
-      await prisma.usuario.update({
-        where: { id: testUser.id },
-        data: {
-          two_factor_secret: 'JBSWY3DPEHPK3PXP',
-          two_factor_backup_codes: '[]'
-        }
-      });
+      await ativar2FAPeloApp(testUser.id);
 
       await request(app)
         .post('/auth/2fa/disable')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ senha: 'TestPass123@' })
+        .send({ senha: 'TestPass123@', codigo: codigoDoApp() })
         .expect(200);
 
       const attempt = await prisma.twoFactorAttempt.findFirst({
@@ -975,8 +1121,59 @@ describe('Authentication Endpoints', () => {
     it('should reject disable without authentication', async () => {
       await request(app)
         .post('/auth/2fa/disable')
-        .send({ senha: 'TestPass123@' })
+        .send({ senha: 'TestPass123@', codigo: codigoDoApp() })
         .expect(401);
+    });
+
+    // 2026-10-13: a senha sozinha não desativa mais. Uma sessão roubada com
+    // a senha em mãos removia o 2FA antes de qualquer outra coisa.
+    it('should reject disable without the app code (400) and keep 2FA on', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+      await ativar2FAPeloApp(testUser.id);
+
+      const res = await request(app)
+        .post('/auth/2fa/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'TestPass123@' })
+        .expect(400);
+      expect(res.body.error).toMatch(/código/i);
+      expect(await getTwoFactorEnabled(testUser.id)).toBe(true);
+    });
+
+    it('should reject disable with a wrong app code (401), record it, and keep 2FA on', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+      await ativar2FAPeloApp(testUser.id);
+
+      await request(app)
+        .post('/auth/2fa/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'TestPass123@', codigo: '000000' })
+        .expect(401);
+
+      expect(await getTwoFactorEnabled(testUser.id)).toBe(true);
+      const attempt = await prisma.twoFactorAttempt.findFirst({
+        where: { usuario_id: testUser.id, attempt_type: 'disable', success: false },
+        orderBy: { created_at: 'desc' },
+      });
+      expect(attempt?.failure_reason).toBe('Invalid 2FA token');
+    });
+
+    it('should accept a backup code to disable', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+      await ativar2FAPeloApp(testUser.id, ['ZZZZ9999']);
+
+      await request(app)
+        .post('/auth/2fa/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'TestPass123@', codigo: 'ZZZZ9999' })
+        .expect(200);
+      expect(await getTwoFactorEnabled(testUser.id)).toBe(false);
     });
   });
 
@@ -1090,11 +1287,13 @@ describe('Authentication Endpoints', () => {
 
       await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
 
+      // 2026-10-13: senha E o código que chegou ao e-mail.
+      const codigo = await semearOtpPorEmail(testUser.id);
       const res = await request(app)
         .post('/auth/2fa/email/disable')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ senha: 'TestPass123@' })
+        .send({ senha: 'TestPass123@', codigo })
         .expect(200);
 
       expect(res.body).toHaveProperty('message');
@@ -1103,17 +1302,62 @@ describe('Authentication Endpoints', () => {
       expect(enabled).toBe(false);
     });
 
-    it('should return 401 with wrong password', async () => {
+    it('POST /auth/2fa/email/request-otp sends a code to the logged-in person (only with email 2FA on)', async () => {
       const testUser = testData.users[0];
       const sessionToken = await TestSetup.createTestSession(testUser.id);
 
+      await request(app)
+        .post('/auth/2fa/email/request-otp')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({})
+        .expect(400);
+
       await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+      await request(app)
+        .post('/auth/2fa/email/request-otp')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({})
+        .expect(200);
+      expect(await prisma.twoFactorEmailOtp.count({ where: { usuario_id: testUser.id, used_at: null } })).toBe(1);
+
+      await request(app).post('/auth/2fa/email/request-otp').send({}).expect(401);
+    });
+
+    it('should return 400 without the e-mailed code and 401 with a wrong one, keeping email 2FA on', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+      await semearOtpPorEmail(testUser.id, '654321');
 
       await request(app)
         .post('/auth/2fa/email/disable')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ senha: 'WrongPassword123@' })
+        .send({ senha: 'TestPass123@' })
+        .expect(400);
+      await request(app)
+        .post('/auth/2fa/email/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'TestPass123@', codigo: '000000' })
+        .expect(401);
+      expect(await getEmailTwoFactorEnabled(testUser.id)).toBe(true);
+    });
+
+    it('should return 401 with wrong password', async () => {
+      const testUser = testData.users[0];
+      const sessionToken = await TestSetup.createTestSession(testUser.id);
+
+      await setEmailTwoFactorEnabled(testUser.id, true, testUser.id);
+      const codigo = await semearOtpPorEmail(testUser.id);
+
+      await request(app)
+        .post('/auth/2fa/email/disable')
+        .set('Authorization', `Bearer ${sessionToken}`)
+        .set('x-device-info', TEST_DEVICE_INFO)
+        .send({ senha: 'WrongPassword123@', codigo })
         .expect(401);
 
       const enabled = await getEmailTwoFactorEnabled(testUser.id);
@@ -1142,7 +1386,7 @@ describe('Authentication Endpoints', () => {
         .post('/auth/2fa/email/disable')
         .set('Authorization', `Bearer ${sessionToken}`)
         .set('x-device-info', TEST_DEVICE_INFO)
-        .send({ senha: 'TestPass123@' })
+        .send({ senha: 'TestPass123@', codigo: '123456' })
         .expect(409);
     });
 

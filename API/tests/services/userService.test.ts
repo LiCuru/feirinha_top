@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import bcrypt from 'bcrypt';
+import { PasswordService } from '../../src/services/auth/passwordService';
 import { prisma } from '../../src/prismaClient';
 import { UserService } from '../../src/services/user/userService';
 
@@ -63,8 +63,9 @@ describe('UserService.createUser', () => {
 
     // The raw password must never be stored.
     expect(passwords[0].senha_hash).not.toBe(senha);
-    // The stored hash must verify against the original password.
-    expect(await bcrypt.compare(senha, passwords[0].senha_hash)).toBe(true);
+    // The stored hash must verify against the original password (Argon2id +
+    // pepper desde 2026-10: bcrypt.compare direto não serve mais).
+    expect(await PasswordService.verifyPassword(senha, passwords[0].senha_hash)).toBe(true);
     expect(passwords[0].created_by).toBe(result.id);
   });
 

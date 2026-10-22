@@ -1,5 +1,5 @@
 import { Resend } from 'resend';
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 
 // ── Transport selection ────────────────────────────────────────────────────
 
@@ -9,7 +9,7 @@ function getResend(): Resend | null {
   return new Resend(apiKey);
 }
 
-function getSmtpTransport(): nodemailer.Transporter | null {
+function getSmtpTransport(): Transporter | null {
   const host = process.env.SMTP_HOST;
   const user = process.env.SMTP_USER;
   const pass = process.env.SMTP_PASS;
@@ -136,9 +136,12 @@ export async function sendLoginAlertEmail(
   to: string,
   info: { ip: string | null; userAgent: string | null; timestamp: Date },
 ) {
-  const when = info.timestamp.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-  const ip = info.ip || 'desconhecido';
-  const ua = info.userAgent || 'desconhecido';
+  // 2026-10-21: o user-agent vem do corpo do login (deviceInfo.user_agent),
+  // ou seja, do atacante quando o acesso não é da dona — sem escape ele
+  // enfia um link seu no e-mail legítimo de alerta. esc() em tudo que é dado.
+  const when = esc(info.timestamp.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }));
+  const ip = esc(info.ip || 'desconhecido');
+  const ua = esc((info.userAgent || 'desconhecido').slice(0, 200));
 
   await sendEmail(
     to,
@@ -153,6 +156,44 @@ export async function sendLoginAlertEmail(
       </table>
       <p>Se foi você, pode ignorar este email.</p>
       <p>Se <strong>não foi você</strong>, troque sua senha imediatamente e entre em contato com o suporte.</p>
+      <p>Obrigado,<br/>Equipe Feirinha Top</p>
+    `,
+  );
+}
+
+/**
+ * Aviso de senha alterada (2026-10-13): sai em toda troca — pela tela de
+ * perfil, pela senha temporária ou pelo link de redefinição. É o que faz a
+ * dona da conta perceber uma invasão a tempo: quem não trocou tem o caminho
+ * para retomar a conta no próprio e-mail.
+ */
+export async function sendPasswordChangedEmail(
+  to: string,
+  info: { ip: string | null; userAgent: string | null; timestamp: Date; origem: 'perfil' | 'temporaria' | 'redefinicao'; recuperarUrl: string },
+) {
+  const when = esc(info.timestamp.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }));
+  const ip = esc(info.ip || 'desconhecido');
+  const ua = esc((info.userAgent || 'desconhecido').slice(0, 200));
+  const como = {
+    perfil:      'pela tela de perfil, com a senha atual',
+    temporaria:  'no primeiro acesso com a senha temporária',
+    redefinicao: 'pelo link de redefinição enviado por e-mail',
+  }[info.origem];
+
+  await sendEmail(
+    to,
+    'Sua senha foi alterada - Feirinha Top',
+    `
+      <p>Olá!</p>
+      <p>A senha da sua conta foi <strong>alterada</strong> ${como}:</p>
+      <table style="border-collapse:collapse;margin:12px 0;">
+        <tr><td style="padding:4px 12px 4px 0;color:#888">Horário</td><td>${when}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#888">IP</td><td>${ip}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#888">Dispositivo</td><td>${ua}</td></tr>
+      </table>
+      <p>Se foi você, pode ignorar este email.</p>
+      <p>Se <strong>não foi você</strong>, redefina a senha agora mesmo pelo link abaixo — as outras sessões abertas já foram encerradas — e entre em contato com o suporte:</p>
+      <p><a href="${info.recuperarUrl}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Redefinir minha senha</a></p>
       <p>Obrigado,<br/>Equipe Feirinha Top</p>
     `,
   );

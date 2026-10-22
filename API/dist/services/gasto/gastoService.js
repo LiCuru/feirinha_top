@@ -17,6 +17,49 @@ const ALVO_FIELD = {
 const NOME_MAX = 255;
 const DESCRICAO_MAX = 2000;
 class GastoService {
+    static ehMeu(proprio, pessoaId) {
+        return !!proprio && !!pessoaId && proprio.pessoaIds.includes(pessoaId);
+    }
+    /**
+     * Próprio: o responsável do lançamento tem de ser a própria pessoa. Na
+     * CRIAÇÃO (`assumirPropria`), sem valor no body assume a pessoa vinculada;
+     * na EDIÇÃO, valor vazio significa "devolver ao grupo" — recusado.
+     */
+    static async resolverResponsavelProprio(grupoId, proprio, valor, opts = { assumirPropria: true }) {
+        if (!proprio)
+            return grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(grupoId, valor);
+        if (!proprio.pessoaIds.length)
+            throw new errorHandler_1.ForbiddenError(this.SEM_PESSOA_MSG);
+        const vazio = valor === undefined || valor === null || valor === '';
+        const resolvido = await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(grupoId, vazio && opts.assumirPropria ? proprio.pessoaIds[0] : valor);
+        if (!this.ehMeu(proprio, resolvido))
+            throw new errorHandler_1.ForbiddenError(this.SO_O_SEU_MSG);
+        return resolvido;
+    }
+    /** Próprio: a espécie é "minha" quando tenho uma plantação dela no grupo. */
+    static async assertEspecieMinha(grupoId, proprio, especieId) {
+        const n = await prismaClient_1.prisma.plantaOuSemente.count({
+            where: { grupo_id: grupoId, especie_id: especieId, deleted_at: null, responsavel_pessoa_id: { in: proprio.pessoaIds } },
+        });
+        if (!n)
+            throw new errorHandler_1.ForbiddenError('Esta plantação não é sua — só quem gerencia o financeiro lança nela');
+    }
+    /** Próprio: a atividade (produção) é "minha" quando a planta ou o produto dela é meu. */
+    static async assertAtividadeMinha(grupoId, proprio, atividadeId) {
+        const a = await prismaClient_1.prisma.atividade.findUnique({
+            where: { id: atividadeId },
+            select: {
+                grupo_id: true, deleted: true, responsavel_pessoa_id: true,
+                planta_ou_semente: { select: { responsavel_pessoa_id: true } },
+                produto_artesanal: { select: { responsavel_pessoa_id: true } },
+            },
+        });
+        if (!a || a.deleted || a.grupo_id !== grupoId)
+            throw new errorHandler_1.NotFoundError('Atividade');
+        const dono = a.responsavel_pessoa_id ?? a.planta_ou_semente?.responsavel_pessoa_id ?? a.produto_artesanal?.responsavel_pessoa_id ?? null;
+        if (!this.ehMeu(proprio, dono))
+            throw new errorHandler_1.ForbiddenError('Esta atividade não é sua — só quem gerencia o financeiro lança nela');
+    }
     // ── Authorization (owner-only) ──────────────────────────────────────────────
     // A gasto's permission is "can you manage its target", so we defer to the
     // shared ResourceAuthService. GastoAlvoTipo is the same union as ResourceTipo.
@@ -49,10 +92,40 @@ class GastoService {
         // Round to 4 decimal places to match the column scale.
         return Math.round(n * 1e4) / 1e4;
     }
+    static imagensDe(row) {
+        return (row?.imagens ?? [])
+            .map((i) => ({ id: i.id, url: i.imagem?.imagem_url ?? '' }))
+            .filter((i) => !!i.url);
+    }
+    /**
+     * Vincula imagens já enviadas (só as do próprio usuário) a uma linha do
+     * ledger — gasto de produção ou lançamento. A primeira vira principal.
+     */
+    static async vincularImagensProprias(userId, rowId, ids) {
+        const imagemIds = [...new Set((Array.isArray(ids) ? ids : []).filter((v) => typeof v === 'string'))];
+        if (!imagemIds.length)
+            return;
+        const proprias = await prismaClient_1.prisma.imagem.findMany({
+            where: { id: { in: imagemIds }, uploaded_by: userId, deleted: false },
+            select: { id: true },
+        });
+        const validas = new Set(proprias.map((i) => i.id));
+        const jaTem = await prismaClient_1.prisma.atividadeFinanceiraImagem.count({ where: { atividade_financeira_id: rowId, deleted: false } });
+        let primeira = jaTem === 0;
+        for (const id of imagemIds) {
+            if (!validas.has(id))
+                continue;
+            await prismaClient_1.prisma.atividadeFinanceiraImagem.create({
+                data: { atividade_financeira_id: rowId, imagem_id: id, principal: primeira, created_by: userId },
+            });
+            primeira = false;
+        }
+    }
     /** Production rows keep the historical wire shape: `data_gasto`. */
     static serialize(g) {
-        const { data_atividade, ...rest } = g;
+        const { data_atividade, imagens, ...rest } = g;
         return {
+            imagens: this.imagensDe({ imagens }),
             ...rest,
             valor: Number(g.valor),
             data_gasto: data_atividade ?? null,
@@ -86,7 +159,53 @@ class GastoService {
             },
             select: this.gastoSelect,
         });
+        // Comprovante na criação (fotos já enviadas), como o lançamento manual.
+        if (input.imagem_ids) {
+            await this.vincularImagensProprias(userId, row.id, input.imagem_ids);
+            const comFotos = await prismaClient_1.prisma.atividadeFinanceira.findUnique({ where: { id: row.id }, select: this.gastoSelect });
+            return this.serialize(comFotos ?? row);
+        }
         return this.serialize(row);
+    }
+    /**
+     * Comprovante de um gasto de produção (2026-10-13): anexa uma foto já
+     * enviada / remove uma foto. Mesma regra de quem pode editar o gasto
+     * (autora ainda no grupo, ou quem gere o alvo). A foto é sempre
+     * opcional: o gasto entra sem ela e a tela marca "sem comprovante".
+     */
+    static async addImagemGasto(userId, tipo, alvoId, gastoId, imagemId) {
+        const existing = await this.findGastoProducao(gastoId, tipo, alvoId);
+        if (!existing)
+            throw new errorHandler_1.NotFoundError('Gasto');
+        if (!(await this.autoraAindaPode(userId, existing)) && !(await this.canManage(userId, tipo, alvoId))) {
+            await this.assertCanManage(userId, tipo, alvoId);
+        }
+        const imagem = await prismaClient_1.prisma.imagem.findFirst({
+            where: { id: imagemId, uploaded_by: userId, deleted: false },
+            select: { id: true, imagem_url: true },
+        });
+        if (!imagem)
+            throw new errorHandler_1.NotFoundError('Imagem');
+        const jaTem = await prismaClient_1.prisma.atividadeFinanceiraImagem.count({ where: { atividade_financeira_id: gastoId, deleted: false } });
+        const link = await prismaClient_1.prisma.atividadeFinanceiraImagem.create({
+            data: { atividade_financeira_id: gastoId, imagem_id: imagemId, principal: jaTem === 0, created_by: userId },
+            select: { id: true },
+        });
+        return { id: link.id, url: imagem.imagem_url };
+    }
+    static async removeImagemGasto(userId, tipo, alvoId, gastoId, linkId) {
+        const existing = await this.findGastoProducao(gastoId, tipo, alvoId);
+        if (!existing)
+            throw new errorHandler_1.NotFoundError('Gasto');
+        if (!(await this.autoraAindaPode(userId, existing)) && !(await this.canManage(userId, tipo, alvoId))) {
+            await this.assertCanManage(userId, tipo, alvoId);
+        }
+        const result = await prismaClient_1.prisma.atividadeFinanceiraImagem.updateMany({
+            where: { id: linkId, atividade_financeira_id: gastoId, deleted: false },
+            data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
+        });
+        if (result.count === 0)
+            throw new errorHandler_1.NotFoundError('Foto');
     }
     /** Grupo dono do alvo do gasto de produção (atividade ou planta). */
     static async grupoDoAlvo(tipo, alvoId) {
@@ -276,7 +395,11 @@ class GastoService {
     // so authorization is simply "you created it".
     static async addAtividade(userId, input, 
     /** Lens: set (pre-authorized in the controller) when writing to a grupo's ledger. */
-    grupoId = null) {
+    grupoId = null, 
+    /** 2026-10-14: membro sem grant financeiro — só lança no que é dele, como ele. */
+    proprio = null) {
+        if (proprio && !grupoId)
+            throw new errorHandler_1.ValidationError('O recorte próprio só existe na lente do grupo');
         const tipo = input.tipo;
         if (tipo !== 'gasto' && tipo !== 'ganho') {
             throw new errorHandler_1.ValidationError("tipo deve ser 'gasto' ou 'ganho'");
@@ -300,27 +423,56 @@ class GastoService {
         // produto artesanal is private, so it must belong to the caller.
         const especieId = input.especie_id || null;
         const produtoArtesanalId = input.produto_artesanal_id || null;
-        if (especieId && produtoArtesanalId) {
-            throw new errorHandler_1.ValidationError('Informe apenas um alvo: especie_id ou produto_artesanal_id');
+        const produtoVendaId = input.produto_venda_id || null;
+        if ([especieId, produtoArtesanalId, produtoVendaId].filter(Boolean).length > 1) {
+            throw new errorHandler_1.ValidationError('Informe apenas um alvo: especie_id, produto_artesanal_id ou produto_venda_id');
         }
         if (especieId) {
             const especie = await prismaClient_1.prisma.especie.findUnique({ where: { id: especieId }, select: { id: true } });
             if (!especie)
                 throw new errorHandler_1.NotFoundError('Espécie');
+            if (proprio)
+                await this.assertEspecieMinha(grupoId, proprio, especieId);
+        }
+        if (produtoVendaId) {
+            // D67: o anúncio tem de ser da lente (do grupo sob a lente; meu e
+            // sem grupo fora dela) e não excluído. Próprio: anúncio meu.
+            const pv = await prismaClient_1.prisma.produtoVenda.findUnique({
+                where: { id: produtoVendaId },
+                select: { usuario_vendedor_id: true, grupo_vendedor_id: true, excluido_em: true, responsavel_pessoa_id: true },
+            });
+            const daLente = grupoId ? pv?.grupo_vendedor_id === grupoId : (pv?.usuario_vendedor_id === userId && !pv?.grupo_vendedor_id);
+            if (!pv || pv.excluido_em || !daLente)
+                throw new errorHandler_1.NotFoundError('Anúncio');
+            if (proprio && !this.ehMeu(proprio, pv.responsavel_pessoa_id) && pv.usuario_vendedor_id !== userId) {
+                throw new errorHandler_1.ForbiddenError('Este anúncio não é seu — só quem gerencia o financeiro lança nele');
+            }
         }
         if (produtoArtesanalId) {
+            // Partição da lente: sob a lente o produto é DO GRUPO (qualquer
+            // pessoa com o grant lança nele — antes a checagem era por autor,
+            // o que barrava a gestora no produto cadastrado por outra); fora
+            // dela, só o próprio produto pessoal.
             const pa = await prismaClient_1.prisma.produtoArtesanal.findUnique({
                 where: { id: produtoArtesanalId },
-                select: { created_by: true, deleted_at: true },
+                select: { created_by: true, deleted_at: true, grupo_id: true, responsavel_pessoa_id: true },
             });
-            if (!pa || pa.deleted_at || pa.created_by !== userId)
+            const doLedger = grupoId ? pa?.grupo_id === grupoId : (pa?.created_by === userId && !pa?.grupo_id);
+            if (!pa || pa.deleted_at || !doLedger)
                 throw new errorHandler_1.NotFoundError('Produto artesanal');
+            if (proprio && !this.ehMeu(proprio, pa.responsavel_pessoa_id)) {
+                throw new errorHandler_1.ForbiddenError('Este produto não é seu — só quem gerencia o financeiro lança nele');
+            }
         }
         // Optional link to a concrete atividade — the caller must be able to
-        // manage it (same rule as gastos on it).
+        // manage it (same rule as gastos on it). Próprio: basta que a
+        // atividade seja de uma planta/produto meu.
         const atividadeId = input.atividade_id || null;
         if (atividadeId) {
-            await this.assertCanManage(userId, 'atividade', atividadeId);
+            if (proprio)
+                await this.assertAtividadeMinha(grupoId, proprio, atividadeId);
+            else
+                await this.assertCanManage(userId, 'atividade', atividadeId);
             // O lançamento entra no ledger da lente ativa (`grupoId`): a
             // atividade a que ele se prende tem que ser do MESMO ledger.
             const ativ = await prismaClient_1.prisma.atividade.findUnique({ where: { id: atividadeId }, select: { grupo_id: true } });
@@ -328,13 +480,16 @@ class GastoService {
                 throw new errorHandler_1.ValidationError('Esta atividade é de outra conta (pessoal × grupo) — escolha uma atividade da conta em que você está lançando');
             }
         }
+        // D42: de quem é. Próprio: sempre a própria pessoa.
+        const responsavelId = await this.resolverResponsavelProprio(grupoId, proprio, input.responsavel_pessoa_id);
         // Sem espécie/produto o lançamento pertence a uma categoria do ledger
         // (atividade avulsa) — SEMPRE materializada como entidade: `categoria`
         // quando veio, senão o próprio nome (o agrupamento legado). Isso mantém
         // o invariante que separa lançamento manual de gasto de produção.
+        // Próprio: a categoria existente tem de ser minha; a nova nasce minha.
         let avulsaId = null;
-        if (!especieId && !produtoArtesanalId) {
-            avulsaId = await this.resolverAvulsa(userId, grupoId, categoria ?? nome);
+        if (!especieId && !produtoArtesanalId && !produtoVendaId) {
+            avulsaId = await this.resolverAvulsa(userId, grupoId, categoria ?? nome, { proprio, responsavelId: proprio ? responsavelId : null });
         }
         const row = await prismaClient_1.prisma.atividadeFinanceira.create({
             data: {
@@ -348,10 +503,11 @@ class GastoService {
                 data_atividade: this.parseDate(input.data_atividade),
                 especie_id: especieId,
                 produto_artesanal_id: produtoArtesanalId,
+                produto_venda_id: produtoVendaId,
                 atividade_id: atividadeId,
                 grupo_id: grupoId,
                 created_by: userId,
-                responsavel_pessoa_id: await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(grupoId, input.responsavel_pessoa_id),
+                responsavel_pessoa_id: responsavelId,
             },
             select: this.atividadeSelect,
         });
@@ -388,25 +544,46 @@ class GastoService {
      * artesanal). Feeds the pick-or-create dropdown on the Novo gasto/ganho
      * modals.
      */
-    static async listAlvos(userId, opts, grupoId = null) {
+    static async listAlvos(userId, opts, grupoId = null, proprio = null) {
         const especieId = opts.especieId || null;
         const produtoArtesanalId = opts.produtoArtesanalId || null;
-        if (especieId && produtoArtesanalId)
-            throw new errorHandler_1.ValidationError('Informe apenas um: especie_id ou produto_artesanal_id');
-        if (!especieId && !produtoArtesanalId)
-            throw new errorHandler_1.ValidationError('Informe especie_id ou produto_artesanal_id');
+        const produtoVendaId = opts.produtoVendaId || null;
+        if ([especieId, produtoArtesanalId, produtoVendaId].filter(Boolean).length > 1)
+            throw new errorHandler_1.ValidationError('Informe apenas um: especie_id, produto_artesanal_id ou produto_venda_id');
+        if (!especieId && !produtoArtesanalId && !produtoVendaId)
+            throw new errorHandler_1.ValidationError('Informe especie_id, produto_artesanal_id ou produto_venda_id');
         // Lens: in grupo context the dropdown offers the grupo's processos,
         // not the member's personal ones. Pessoal: só processos FORA de grupo
         // — lançamento pessoal não pendura em produção do grupo (partição).
+        // Próprio (2026-10-14): só os processos de planta/produto MEU.
         const dono = grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null };
-        const rows = await prismaClient_1.prisma.atividade.findMany({
+        // D67: no card do anúncio, as produções vinculadas a ele (e as do
+        // produto artesanal que guarda a produção dele).
+        let alvoAnuncio = null;
+        if (produtoVendaId) {
+            const vinculos = await prismaClient_1.prisma.produtoVendaAtividade.findMany({
+                where: { produto_id: produtoVendaId, atividade: { deleted: false } },
+                select: { atividade_id: true, atividade: { select: { produto_artesanal_id: true } } },
+            });
+            const ids = vinculos.map((v) => v.atividade_id);
+            const paIds = [...new Set(vinculos.map((v) => v.atividade.produto_artesanal_id).filter((x) => !!x))];
+            alvoAnuncio = { OR: [{ id: { in: ids } }, ...(paIds.length ? [{ produto_artesanal_id: { in: paIds } }] : [])] };
+        }
+        const rowsTodas = await prismaClient_1.prisma.atividade.findMany({
             where: {
-                ...(produtoArtesanalId ? { produto_artesanal_id: produtoArtesanalId } : { especie_id: especieId }),
+                ...(alvoAnuncio ?? (produtoArtesanalId ? { produto_artesanal_id: produtoArtesanalId } : { especie_id: especieId })),
                 ...dono, deleted: false,
             },
             orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
-            select: { id: true, tipo: true, subtipo: true, data: true },
+            select: {
+                id: true, tipo: true, subtipo: true, data: true, responsavel_pessoa_id: true,
+                planta_ou_semente: { select: { responsavel_pessoa_id: true } },
+                produto_artesanal: { select: { responsavel_pessoa_id: true } },
+            },
         });
+        const rows = proprio
+            ? rowsTodas.filter((a) => this.ehMeu(proprio, a.responsavel_pessoa_id ?? a.planta_ou_semente?.responsavel_pessoa_id ?? a.produto_artesanal?.responsavel_pessoa_id ?? null))
+            : rowsTodas;
         return rows.map((a) => ({
             tipo: 'atividade', id: a.id, atividade_tipo: a.tipo,
             rotulo: (0, atividadeRotulo_1.rotuloAtividade)(a.tipo, a.subtipo), data: a.data,
@@ -439,15 +616,21 @@ class GastoService {
                 throw new errorHandler_1.NotFoundError('Espécie');
         }
         if (produtoArtesanalId) {
+            // Mesma partição de addAtividade: sob a lente, produto do grupo.
             const pa = await prismaClient_1.prisma.produtoArtesanal.findUnique({
                 where: { id: produtoArtesanalId },
-                select: { created_by: true, deleted_at: true },
+                select: { created_by: true, deleted_at: true, grupo_id: true, responsavel_pessoa_id: true },
             });
-            if (!pa || pa.deleted_at || pa.created_by !== userId)
+            const doLedger = grupoId ? pa?.grupo_id === grupoId : (pa?.created_by === userId && !pa?.grupo_id);
+            if (!pa || pa.deleted_at || !doLedger)
                 throw new errorHandler_1.NotFoundError('Produto artesanal');
         }
+        // D42 (2026-10-14): a fabricação solta de um produto do grupo nasce da dona dele.
+        const responsavelId = grupoId && produtoArtesanalId
+            ? (await prismaClient_1.prisma.produtoArtesanal.findUnique({ where: { id: produtoArtesanalId }, select: { responsavel_pessoa_id: true } }))?.responsavel_pessoa_id ?? null
+            : null;
         const row = await prismaClient_1.prisma.atividade.create({
-            data: { tipo, subtipo: titulo, especie_id: especieId, produto_artesanal_id: produtoArtesanalId, grupo_id: grupoId, created_by: userId, realizado_por: userId },
+            data: { tipo, subtipo: titulo, especie_id: especieId, produto_artesanal_id: produtoArtesanalId, grupo_id: grupoId, created_by: userId, realizado_por: userId, responsavel_pessoa_id: responsavelId },
             select: { id: true, tipo: true, subtipo: true, data: true },
         });
         return {
@@ -505,7 +688,9 @@ class GastoService {
      * do ledger, então "Feira" pessoal e "Feira" do grupo são entidades
      * distintas.
      */
-    static async resolverAvulsa(userId, grupoId, nome) {
+    static async resolverAvulsa(userId, grupoId, nome, 
+    /** 2026-10-14: dono da categoria NOVA; próprio exige que a existente seja minha. */
+    opts = {}) {
         const limpo = (nome ?? '').trim();
         if (!limpo)
             throw new errorHandler_1.ValidationError('Nome da atividade não pode ser vazio');
@@ -517,24 +702,29 @@ class GastoService {
                 deleted: false,
                 ...(grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null }),
             },
-            select: { id: true },
+            select: { id: true, responsavel_pessoa_id: true },
         });
-        if (existing)
+        if (existing) {
+            if (opts.proprio && !this.ehMeu(opts.proprio, existing.responsavel_pessoa_id)) {
+                throw new errorHandler_1.ForbiddenError('Já existe uma atividade com esse nome no grupo e ela não é sua — escolha outro nome');
+            }
             return existing.id;
+        }
         const row = await prismaClient_1.prisma.atividadeAvulsa.create({
-            data: { nome: limpo, grupo_id: grupoId, created_by: userId },
+            data: { nome: limpo, grupo_id: grupoId, created_by: userId, responsavel_pessoa_id: grupoId ? (opts.responsavelId ?? null) : null },
             select: { id: true },
         });
         return row.id;
     }
     /** Partial update — only the fields present in `input` are touched. */
     static async updateAtividade(userId, atividadeId, input) {
-        await this.assertPodeGerirAtividade(userId, atividadeId);
+        const perm = await this.assertPodeGerirAtividade(userId, atividadeId);
         const data = {};
         if (input.responsavel_pessoa_id !== undefined) {
             // D42: só lançamento do grupo tem responsável; pessoa do grupo do lançamento.
-            const dono = await prismaClient_1.prisma.atividadeFinanceira.findUniqueOrThrow({ where: { id: atividadeId }, select: { grupo_id: true } });
-            data.responsavel_pessoa_id = await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(dono.grupo_id, input.responsavel_pessoa_id);
+            // Próprio (2026-10-14): o lançamento continua sendo meu — não dá
+            // para passá-lo a outra pessoa nem devolvê-lo ao grupo.
+            data.responsavel_pessoa_id = await this.resolverResponsavelProprio(perm.grupo_id, perm.proprio, input.responsavel_pessoa_id, { assumirPropria: false });
         }
         if (input.quantidade !== undefined || input.valor_unitario !== undefined) {
             // Venda fields are validated against the resulting row, so pull
@@ -617,7 +807,7 @@ class GastoService {
         const existing = await prismaClient_1.prisma.atividadeFinanceira.findUnique({
             where: { id: atividadeId },
             select: {
-                created_by: true, deleted: true, grupo_id: true,
+                created_by: true, deleted: true, grupo_id: true, responsavel_pessoa_id: true,
                 especie_id: true, produto_artesanal_id: true, atividade_avulsa_id: true,
             },
         });
@@ -628,13 +818,33 @@ class GastoService {
         if (!existing || existing.deleted !== wantDeleted || !ehManual)
             throw new errorHandler_1.NotFoundError('Atividade');
         if (existing.grupo_id) {
-            if (!(await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, existing.grupo_id, 'financeiro', 'gerenciar'))) {
-                throw new errorHandler_1.NotFoundError('Atividade');
+            if (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, existing.grupo_id, 'financeiro', 'gerenciar')) {
+                return { grupo_id: existing.grupo_id, proprio: null };
             }
+            // Próprio (2026-10-14): o lançamento que EU fiz, EM MEU NOME, eu
+            // edito e apago pela face "Minhas finanças" — enquanto for membro.
+            const proprio = await this.recorteProprioDe(userId, existing.grupo_id, existing.created_by, existing.responsavel_pessoa_id);
+            if (!proprio)
+                throw new errorHandler_1.NotFoundError('Atividade');
+            return { grupo_id: existing.grupo_id, proprio };
         }
         else if (existing.created_by !== userId) {
             throw new errorHandler_1.NotFoundError('Atividade');
         }
+        return { grupo_id: null, proprio: null };
+    }
+    /**
+     * A porta do próprio num registro do grupo: autor = eu, responsável = uma
+     * pessoa vinculada à minha conta, e eu ainda membro. Devolve o recorte
+     * (para a edição manter a regra) ou null.
+     */
+    static async recorteProprioDe(userId, grupoId, createdBy, responsavelId) {
+        if (createdBy !== userId || !responsavelId)
+            return null;
+        if (!(await grupoAuthService_1.GrupoAuthService.canView(userId, grupoId)))
+            return null;
+        const pessoaIds = await grupoPessoaService_1.GrupoPessoaService.pessoaIdsDoUsuario(grupoId, userId);
+        return pessoaIds.includes(responsavelId) ? { pessoaIds } : null;
     }
     /** Link a pre-uploaded imagem to a lançamento (edit-modal "+ foto"). */
     static async addImagemAtividade(userId, atividadeId, imagemId) {
@@ -687,15 +897,19 @@ class GastoService {
     }
     // ── Atividade avulsa (categoria do ledger com vida própria) ─────────────────
     /** Mesma regra coletiva dos lançamentos: pessoal → autor; grupo → financeiro/gerenciar. */
-    static async assertPodeGerirAvulsa(userId, avulsaId) {
+    static async assertPodeGerirAvulsa(userId, avulsaId, opts = {}) {
         const existing = await prismaClient_1.prisma.atividadeAvulsa.findUnique({
             where: { id: avulsaId },
-            select: { created_by: true, deleted: true, grupo_id: true },
+            select: { created_by: true, deleted: true, grupo_id: true, responsavel_pessoa_id: true },
         });
         if (!existing || existing.deleted)
             throw new errorHandler_1.NotFoundError('Atividade');
         if (existing.grupo_id) {
-            if (!(await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, existing.grupo_id, 'financeiro', 'gerenciar'))) {
+            if (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, existing.grupo_id, 'financeiro', 'gerenciar'))
+                return existing;
+            // Próprio (2026-10-14): a categoria que EU criei EM MEU NOME eu
+            // renomeio, fotografo e apago. Trocar o dono, não — isso é da gestora.
+            if (opts.soGestora || !(await this.recorteProprioDe(userId, existing.grupo_id, existing.created_by, existing.responsavel_pessoa_id))) {
                 throw new errorHandler_1.NotFoundError('Atividade');
             }
         }
@@ -707,10 +921,32 @@ class GastoService {
     static serializeAvulsa(a) {
         return {
             id: a.id, nome: a.nome, grupo_id: a.grupo_id, created_at: a.created_at,
+            // D42 (2026-10-14): de quem é a categoria; null = do grupo.
+            responsavel_pessoa_id: a.responsavel_pessoa_id ?? null,
+            responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(a.responsavel ?? null),
             imagens: a.imagens
                 .map((i) => ({ id: i.id, url: i.imagem?.imagem_url ?? '' }))
                 .filter((i) => !!i.url),
         };
+    }
+    /**
+     * D42 (2026-10-14): troca "de quem é" a atividade avulsa — pela lente do
+     * grupo dono, com `financeiro / gerenciar` (a gestora). O próprio não
+     * passa por aqui: quem lança em nome próprio não repassa a categoria.
+     */
+    static async setResponsavelAvulsa(userId, avulsaId, grupoLenteId, pessoaId) {
+        const existing = await this.assertPodeGerirAvulsa(userId, avulsaId, { soGestora: true });
+        if (!existing.grupo_id)
+            throw new errorHandler_1.ValidationError('Só atividade do grupo tem responsável');
+        if (grupoLenteId !== existing.grupo_id)
+            throw new errorHandler_1.ForbiddenError('Troque o responsável pela lente do grupo dono da atividade');
+        const responsavel = await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(existing.grupo_id, pessoaId);
+        const row = await prismaClient_1.prisma.atividadeAvulsa.update({
+            where: { id: avulsaId },
+            data: { responsavel_pessoa_id: responsavel },
+            select: this.avulsaSelect,
+        });
+        return this.serializeAvulsa(row);
     }
     /**
      * "+ atividade econômica": a categoria nasce como entidade na hora, mesmo
@@ -718,8 +954,15 @@ class GastoService {
      * primeiro gasto/ganho. Idempotente por nome (find-or-create no escopo);
      * fotos pré-enviadas do modal colam direto na entidade.
      */
-    static async createAtividadeAvulsa(userId, input, grupoId = null) {
-        const avulsaId = await this.resolverAvulsa(userId, grupoId, input.nome);
+    static async createAtividadeAvulsa(userId, input, grupoId = null, 
+    /** 2026-10-14: membro sem grant financeiro — a categoria nasce dele. */
+    proprio = null) {
+        if (proprio && !grupoId)
+            throw new errorHandler_1.ValidationError('O recorte próprio só existe na lente do grupo');
+        // D42: de quem é a categoria (só com lente; próprio = a própria pessoa).
+        // Se a categoria já existe, o dono dela fica como está — trocar é PUT …/responsavel.
+        const responsavelId = await this.resolverResponsavelProprio(grupoId, proprio, input.responsavel_pessoa_id);
+        const avulsaId = await this.resolverAvulsa(userId, grupoId, input.nome, { responsavelId, proprio });
         const imagemIds = [...new Set((input.imagem_ids ?? []).filter((v) => typeof v === 'string'))];
         if (imagemIds.length) {
             const proprias = await prismaClient_1.prisma.imagem.findMany({
@@ -957,7 +1200,99 @@ class GastoService {
      * whose target belongs to the grupo, sales of the grupo's listings, and
      * lançamentos carrying grupo_id.
      */
-    static async resumo(userId, opts = {}, grupoId = null) {
+    static async resumo(userId, opts = {}, grupoId = null, 
+    /** 2026-10-14: membro sem grant financeiro — o resumo vira "só o que é meu". */
+    proprio = null) {
+        // ── Filtro "de quem é" (2026-10-14) ──────────────────────────────────
+        // `dono`: 'eu' (as pessoas vinculadas à minha conta — a face "Minhas
+        // finanças" da lente), 'grupo' (só o que não tem responsável) ou o id
+        // de uma pessoa do grupo. Só faz sentido sob a lente; fora dela é
+        // ignorado. Próprio força 'eu' — o membro sem grant nunca vê o resto.
+        // O recorte é por ITEM: cada gasto, venda e lançamento tem um dono
+        // (o próprio responsável ou, sem ele, o da planta / produto /
+        // atividade em que pendura); a linha fica quando tem item do dono ou
+        // quando a própria produção (plantação / produto / atividade avulsa)
+        // é dele — mesmo zerada, para o "+ gasto" ter onde apertar. Os
+        // totais são recalculados só com o que passou.
+        const donoParam = grupoId ? (proprio ? 'eu' : (opts.dono ?? null)) : null;
+        let donoFiltro = { modo: 'nenhum' };
+        if (donoParam === 'grupo')
+            donoFiltro = { modo: 'grupo' };
+        else if (donoParam === 'eu')
+            donoFiltro = { modo: 'pessoas', ids: new Set(proprio?.pessoaIds ?? await grupoPessoaService_1.GrupoPessoaService.pessoaIdsDoUsuario(grupoId, userId)) };
+        else if (donoParam) {
+            await grupoPessoaService_1.GrupoPessoaService.assertPessoaDoGrupo(grupoId, donoParam);
+            donoFiltro = { modo: 'pessoas', ids: new Set([donoParam]) };
+        }
+        const filtrando = donoFiltro.modo !== 'nenhum';
+        const passaDono = (dono) => {
+            if (donoFiltro.modo === 'nenhum')
+                return true;
+            if (donoFiltro.modo === 'grupo')
+                return !dono;
+            return !!dono && donoFiltro.ids.has(dono.id);
+        };
+        // Vendas: o anúncio sem responsável conta para quem publicou — a mesma
+        // regra de resumoMinhaParte, para as duas faces concordarem.
+        const passaDonoVenda = (dono, vendedorId) => passaDono(dono) || (donoParam === 'eu' && !dono && vendedorId === userId);
+        // ── D67 (2026-10-16): o card padrão é o ANÚNCIO ─────────────────────
+        // Todo anúncio da lente vira linha; a produção vinculada a ele (pela
+        // proveniência) entra nessa linha — e, por tabela, a planta / o produto
+        // artesanal / a espécie que essa produção representa. Só o que não tem
+        // anúncio nenhum fica em linha própria (produto artesanal solto) ou
+        // numa linha de espécie sem semente (dado antigo sem anúncio).
+        const anunciosLente = await prismaClient_1.prisma.produtoVenda.findMany({
+            where: {
+                excluido_em: null,
+                ...(grupoId ? { grupo_vendedor_id: grupoId } : { usuario_vendedor_id: userId, grupo_vendedor_id: null }),
+            },
+            orderBy: { created_at: 'asc' },
+            select: {
+                id: true, usuario_vendedor_id: true, do_grupo: true,
+                titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
+                responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
+                atividades: {
+                    orderBy: { vinculado_em: 'asc' },
+                    select: { atividade: { select: { id: true, deleted: true, planta_ou_semente_id: true, produto_artesanal_id: true, especie_id: true } } },
+                },
+            },
+        });
+        const anuncioPorId = new Map();
+        const anuncioPorAtividade = new Map();
+        const anuncioPorPlanta = new Map();
+        const anuncioPorPa = new Map();
+        const anuncioPorEspecie = new Map();
+        // Anúncio antigo sem responsável gravado: é de quem publicou, não "do
+        // grupo" (2026-10-20) — a mesma regra do repasse e de resumoMinhaParte.
+        // Anúncio DO GRUPO (do_grupo) é a exceção: sem dona e sem vendedor.
+        const donaPorPublicador = grupoId
+            ? await grupoPessoaService_1.GrupoPessoaService.embedsPorUsuario(grupoId, anunciosLente.filter((pv) => !pv.responsavel && !pv.do_grupo).map((pv) => pv.usuario_vendedor_id))
+            : new Map();
+        for (const pv of anunciosLente) {
+            const responsavel = pv.do_grupo ? null
+                : (0, responsavelEmbed_1.toResponsavelEmbed)(pv.responsavel) ?? (pv.usuario_vendedor_id ? donaPorPublicador.get(pv.usuario_vendedor_id) ?? null : null);
+            const ref = { id: pv.id, titulo: pv.titulos[0]?.titulo ?? 'Produto do mercado', responsavel, vendedor_id: pv.do_grupo ? null : pv.usuario_vendedor_id, do_grupo: pv.do_grupo };
+            anuncioPorId.set(pv.id, ref);
+            for (const { atividade: a } of pv.atividades) {
+                if (a.deleted)
+                    continue;
+                if (!anuncioPorAtividade.has(a.id))
+                    anuncioPorAtividade.set(a.id, ref);
+                if (a.planta_ou_semente_id && !anuncioPorPlanta.has(a.planta_ou_semente_id))
+                    anuncioPorPlanta.set(a.planta_ou_semente_id, ref);
+                if (a.produto_artesanal_id && !anuncioPorPa.has(a.produto_artesanal_id))
+                    anuncioPorPa.set(a.produto_artesanal_id, ref);
+                if (a.especie_id && !anuncioPorEspecie.has(a.especie_id))
+                    anuncioPorEspecie.set(a.especie_id, ref);
+            }
+        }
+        /** O anúncio de um item, do vínculo mais direto ao mais largo: a própria
+         *  produção → a planta dela → o produto artesanal → a espécie. */
+        const anuncioDe = (x) => (x.atividade_id ? anuncioPorAtividade.get(x.atividade_id) : undefined)
+            ?? (x.planta_id ? anuncioPorPlanta.get(x.planta_id) : undefined)
+            ?? (x.pa_id ? anuncioPorPa.get(x.pa_id) : undefined)
+            ?? (x.especie_id ? anuncioPorEspecie.get(x.especie_id) : undefined)
+            ?? null;
         // Gastos de produção — a forma "antiga tabela gasto" do ledger unificado.
         const rows = await prismaClient_1.prisma.atividadeFinanceira.findMany({
             where: grupoId
@@ -998,10 +1333,19 @@ class GastoService {
                 // "Cadastrado por" em cada item, como a produção faz.
                 creator: { select: userProfileSelect_1.userProfileSelect },
                 responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
-                atividade: { select: { tipo: true, subtipo: true, especie_id: true, data: true, descricao: true, produto_artesanal_id: true, produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } }, especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } } } },
+                // Comprovante do gasto (2026-10-13): a tela marca quem não tem.
+                imagens: {
+                    where: { deleted: false },
+                    orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                    select: { id: true, imagem: { select: { imagem_url: true } } },
+                },
+                // Dono herdado (filtro "de quem é"): a planta / o produto em
+                // que o gasto pendura, quando o gasto não tem responsável próprio.
+                atividade: { select: { tipo: true, subtipo: true, especie_id: true, planta_ou_semente_id: true, data: true, descricao: true, produto_artesanal_id: true, responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect }, produto_artesanal: { select: { responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect }, produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } }, planta_ou_semente: { select: { responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect } } }, especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } } } },
                 planta_ou_semente: {
                     select: {
                         especie_id: true,
+                        responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
                         especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
                         planta_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
                     },
@@ -1032,7 +1376,7 @@ class GastoService {
                     produto_artesanal_id: produtoArtesanalId,
                     produto_row_id: produtoRowId,
                     total: 0, count: 0, processos: new Map(), earned: 0, vendas: new Map(),
-                    atividades: [], horas: 0, registros_horas: [],
+                    atividades: [], horas: 0, registros_horas: [], responsaveis: new Map(), plantas: [], atividades_producao: [],
                 };
                 porEspecie.set(key, e);
             }
@@ -1043,6 +1387,16 @@ class GastoService {
                 if (!e.especie_nome_popular && popular)
                     e.especie_nome_popular = popular;
             }
+            return e;
+        };
+        const addResponsavel = (e, r) => {
+            if (e && r && !r.removida && !e.responsaveis.has(r.id))
+                e.responsaveis.set(r.id, r);
+        };
+        /** Linha do anúncio (D67): título no lugar do nome popular, `produto_row_id` = o anúncio. */
+        const ensureAnuncio = (an) => {
+            const e = ensureEsp(`pv:${an.id}`, null, null, an.titulo, null, an.id);
+            addResponsavel(e, an.responsavel);
             return e;
         };
         // ── Seed: tudo que existe em "Minha produção" vira linha ─────────────
@@ -1060,30 +1414,122 @@ class GastoService {
                 deleted_at: null,
                 ...(grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null }),
             },
+            orderBy: { created_at: 'asc' },
             select: {
+                id: true,
                 especie_id: true,
                 especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
+                planta_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+                responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
             },
         });
+        // D67: os anúncios da lente semeiam as linhas — o card padrão, mesmo
+        // zerado (o "+ gasto" tem onde apertar). Filtro de dono: a dona do
+        // anúncio (ou quem publicou, na face "minhas").
+        const plantasSemAnuncio = new Map();
+        const atividadesSemAnuncio = new Map();
+        for (const ref of anuncioPorId.values()) {
+            if (!passaDonoVenda(ref.responsavel, ref.vendedor_id))
+                continue;
+            ensureAnuncio(ref);
+        }
         for (const pl of plantasProducao) {
             if (!pl.especie_id)
                 continue;
-            ensureEsp(pl.especie_id, pl.especie_id, pl.especie?.nome_cientifico ?? null, pl.especie?.nomes_populares[0]?.nome_popular ?? null);
-        }
-        if (!grupoId) {
-            const pasProducao = await prismaClient_1.prisma.produtoArtesanal.findMany({
-                where: { created_by: userId, deleted_at: null },
-                select: {
-                    id: true,
-                    produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
-                },
-            });
-            for (const pa of pasProducao) {
-                ensureEsp(`pa:${pa.id}`, null, null, pa.produto_nomes[0]?.nome ?? 'Produto artesanal', pa.id);
+            const resp = (0, responsavelEmbed_1.toResponsavelEmbed)(pl.responsavel);
+            // Filtro de dono: a plantação de outra pessoa não semeia a linha
+            // (ela ainda aparece se tiver item do dono filtrado).
+            if (!passaDono(resp))
+                continue;
+            // D67: a planta não semeia linha própria — entra no card do anúncio
+            // que ela abastece (pela proveniência). Sem anúncio, fica guardada
+            // para a linha de espécie que algum item dela ainda criar (dado
+            // antigo): o "trocar dono" continua sabendo as plantas da linha.
+            const an = anuncioDe({ planta_id: pl.id, especie_id: pl.especie_id });
+            const plantaRef = { id: pl.id, nome: pl.planta_nomes[0]?.nome ?? null, responsavel: resp };
+            if (!an) {
+                const lista = plantasSemAnuncio.get(pl.especie_id) ?? [];
+                lista.push(plantaRef);
+                plantasSemAnuncio.set(pl.especie_id, lista);
+                continue;
             }
+            const e = ensureAnuncio(an);
+            addResponsavel(e, resp);
+            e.plantas.push(plantaRef);
+        }
+        // As produções (atividades) da lente também semeiam a linha e levam
+        // a dona — a fabricação solta ou a atividade criada pelo "vincular a"
+        // do + gasto não tem planta, e sem isto a linha ficava sem dono e
+        // sem a quem atribuir.
+        const atividadesProducao = await prismaClient_1.prisma.atividade.findMany({
+            where: {
+                deleted: false,
+                OR: [{ especie_id: { not: null } }, { produto_artesanal_id: { not: null } }],
+                ...(grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null }),
+            },
+            orderBy: [{ data: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
+            select: {
+                id: true, tipo: true, subtipo: true, data: true, especie_id: true, produto_artesanal_id: true, planta_ou_semente_id: true,
+                responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
+                especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
+                produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+            },
+        });
+        for (const at of atividadesProducao) {
+            const resp = (0, responsavelEmbed_1.toResponsavelEmbed)(at.responsavel);
+            if (!passaDono(resp))
+                continue;
+            // D67: a produção entra no card do anúncio dela; sem anúncio, só o
+            // produto artesanal solto tem card (a espécie não semeia mais).
+            const an = anuncioDe({ atividade_id: at.id, planta_id: at.planta_ou_semente_id, pa_id: at.produto_artesanal_id, especie_id: at.especie_id });
+            const ativRef = { id: at.id, rotulo: (0, atividadeRotulo_1.rotuloAtividade)(at.tipo, at.subtipo), data: at.data, responsavel: resp };
+            const e = an
+                ? ensureAnuncio(an)
+                : at.produto_artesanal_id
+                    ? ensureEsp(`pa:${at.produto_artesanal_id}`, null, null, at.produto_artesanal?.produto_nomes[0]?.nome ?? 'Produto artesanal', at.produto_artesanal_id)
+                    : null;
+            if (!e) {
+                if (at.especie_id) {
+                    const lista = atividadesSemAnuncio.get(at.especie_id) ?? [];
+                    lista.push(ativRef);
+                    atividadesSemAnuncio.set(at.especie_id, lista);
+                }
+                continue;
+            }
+            addResponsavel(e, resp);
+            e.atividades_producao.push(ativRef);
+        }
+        // Produto artesanal particiona como a planta (nasce do grupo sob a
+        // lente) — a linha dele entra nas duas lentes, com a dona.
+        const pasProducao = await prismaClient_1.prisma.produtoArtesanal.findMany({
+            where: { deleted_at: null, ...(grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null }) },
+            select: {
+                id: true,
+                produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+                responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
+            },
+        });
+        for (const pa of pasProducao) {
+            // D67: produto com anúncio vive no card do anúncio.
+            if (anuncioPorPa.has(pa.id))
+                continue;
+            const resp = (0, responsavelEmbed_1.toResponsavelEmbed)(pa.responsavel);
+            if (!passaDono(resp))
+                continue;
+            const e = ensureEsp(`pa:${pa.id}`, null, null, pa.produto_nomes[0]?.nome ?? 'Produto artesanal', pa.id);
+            addResponsavel(e, resp);
         }
         for (const g of rows) {
             if (!inRange({ data_gasto: g.data_atividade, created_at: g.created_at }))
+                continue;
+            // Dono do gasto: o responsável dele ou, sem ele, o da planta / do
+            // produto em que pendura.
+            const donoItem = (0, responsavelEmbed_1.toResponsavelEmbed)(g.responsavel)
+                ?? (0, responsavelEmbed_1.toResponsavelEmbed)(g.planta_ou_semente?.responsavel)
+                ?? (0, responsavelEmbed_1.toResponsavelEmbed)(g.atividade?.responsavel)
+                ?? (0, responsavelEmbed_1.toResponsavelEmbed)(g.atividade?.planta_ou_semente?.responsavel)
+                ?? (0, responsavelEmbed_1.toResponsavelEmbed)(g.atividade?.produto_artesanal?.responsavel);
+            if (!passaDono(donoItem))
                 continue;
             const valor = Number(g.valor);
             // Resolve which target this gasto points at + its species + a label.
@@ -1127,10 +1573,19 @@ class GastoService {
             // (keyed off the species namespace via the `pa:` prefix); the
             // product's current name lands in the popular-name slot so the
             // frontend renders it exactly like a species title.
-            const ekey = paId ? `pa:${paId}` : (especieId ?? SEM_ESPECIE);
-            const eAgg = paId
-                ? ensureEsp(ekey, null, null, paNome ?? 'Produto artesanal', paId)
-                : ensureEsp(ekey, especieId, especieNome, especieNomePopular);
+            // D67: o gasto cai no card do anúncio que a produção abastece.
+            const anGasto = anuncioDe({
+                atividade_id: g.atividade_id,
+                planta_id: g.planta_ou_semente_id ?? g.atividade?.planta_ou_semente_id ?? null,
+                pa_id: g.atividade?.produto_artesanal_id ?? null,
+                especie_id: especieId,
+            });
+            const ekey = anGasto ? `pv:${anGasto.id}` : paId ? `pa:${paId}` : (especieId ?? SEM_ESPECIE);
+            const eAgg = anGasto
+                ? ensureAnuncio(anGasto)
+                : paId
+                    ? ensureEsp(ekey, null, null, paNome ?? 'Produto artesanal', paId)
+                    : ensureEsp(ekey, especieId, especieNome, especieNomePopular);
             eAgg.total += valor;
             eAgg.count += 1;
             // Nest the process group inside its species.
@@ -1140,10 +1595,13 @@ class GastoService {
                 data, rotulo, total: 0, itens: [],
             };
             pAgg.total += valor;
+            const respItem = (0, responsavelEmbed_1.toResponsavelEmbed)(g.responsavel);
             pAgg.itens.push({
                 id: g.id, nome: g.nome, valor, descricao: g.descricao, data_gasto: g.data_atividade,
-                created_at: g.created_at, creator: (0, userProfileSelect_1.toUserProfile)(g.creator), responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(g.responsavel),
+                created_at: g.created_at, creator: (0, userProfileSelect_1.toUserProfile)(g.creator), responsavel: respItem,
+                imagens: this.imagensDe(g),
             });
+            addResponsavel(eAgg, respItem);
             eAgg.processos.set(pkey, pAgg);
         }
         // ── Earnings from marketplace sales (seller side) ────────────────────────
@@ -1173,9 +1631,20 @@ class GastoService {
                 quantidade: true,
                 preco_unitario_snapshot: true,
                 titulo_snapshot: true,
-                compra: { select: { id: true, paid_at: true, timestamp: true } },
+                compra: { select: { id: true, paid_at: true, timestamp: true, status: true, usuario_comprador_id: true, grupo_comprador_id: true, comprador_razao_social: true } },
             },
         });
+        // Quem comprou, para o rótulo de cada venda no card (2026-10-19).
+        const [compradores, gruposCompradores] = await Promise.all([
+            (0, marketplaceUtils_1.fetchUserProfiles)(vendaRows.map((v) => v.compra.usuario_comprador_id)),
+            (0, marketplaceUtils_1.fetchGrupoRefs)(vendaRows.map((v) => v.compra.grupo_comprador_id)),
+        ]);
+        const clienteDe = (c) => {
+            if (c.grupo_comprador_id)
+                return c.comprador_razao_social ?? gruposCompradores.get(c.grupo_comprador_id)?.nome ?? null;
+            const p = compradores.get(c.usuario_comprador_id);
+            return p?.nome ?? p?.username_slug ?? null;
+        };
         const inRangeSale = (c) => {
             const eff = (c.paid_at ?? c.timestamp).getTime();
             if (!Number.isNaN(fromTs) && eff < fromTs)
@@ -1190,7 +1659,9 @@ class GastoService {
         // (frete_custo_real, informado na baixa da entrega). Não soma em
         // total_geral/total_earned: os totais são de produção e produto —
         // frete é repasse de custo, não receita nem gasto de produção.
-        const freteRows = await prismaClient_1.prisma.compra.findMany({
+        // Filtrando por dono, o frete fica de fora: ele é do grupo, não de
+        // uma pessoa — e a face "Minhas finanças" tem as entregas próprias.
+        const freteRows = filtrando ? [] : await prismaClient_1.prisma.compra.findMany({
             where: grupoId
                 ? { grupo_vendedor_id: grupoId, status: { in: EARNING_STATUS } }
                 : { usuario_vendedor_id: userId, grupo_vendedor_id: null, status: { in: EARNING_STATUS } },
@@ -1302,7 +1773,7 @@ class GastoService {
                 continue;
             const receita = Number(v.preco_unitario_snapshot) * v.quantidade;
             const agg = salesByProduct.get(v.post_id)
-                ?? { produto_id: v.post_id, titulo: v.titulo_snapshot ?? 'Produto', unidades: 0, receita: 0, compras: [] };
+                ?? { produto_id: v.post_id, titulo: v.titulo_snapshot ?? 'Produto', unidades: 0, receita: 0, compras: [], responsavel: null, do_grupo: false };
             agg.unidades += v.quantidade;
             agg.receita += receita;
             // Variantes do mesmo produto na mesma compra fundem numa linha.
@@ -1317,6 +1788,8 @@ class GastoService {
                     data: v.compra.paid_at ?? v.compra.timestamp,
                     quantidade: v.quantidade,
                     receita: round(receita),
+                    status: v.compra.status,
+                    cliente: clienteDe(v.compra),
                 });
             }
             salesByProduct.set(v.post_id, agg);
@@ -1343,8 +1816,13 @@ class GastoService {
             };
             const prods = await prismaClient_1.prisma.produtoVenda.findMany({
                 where: { id: { in: postIds } },
-                select: { id: true, atividades: { orderBy: { vinculado_em: 'asc' }, select: { atividade: atividadeSel } } },
+                select: { id: true, usuario_vendedor_id: true, do_grupo: true, atividades: { orderBy: { vinculado_em: 'asc' }, select: { atividade: atividadeSel } }, responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect } },
             });
+            // Anúncio sem responsável gravado: dona = quem publicou (2026-10-20);
+            // anúncio DO GRUPO fica sem dona e sem vendedor.
+            const donaPorPublicadorVenda = grupoId
+                ? await grupoPessoaService_1.GrupoPessoaService.embedsPorUsuario(grupoId, prods.filter((p) => !p.responsavel && !p.do_grupo).map((p) => p.usuario_vendedor_id))
+                : new Map();
             for (const p of prods) {
                 // Proveniência N:N: a espécie vem da primeira atividade que a
                 // tenha (a fabricação de produto artesanal não tem); sem
@@ -1357,24 +1835,37 @@ class GastoService {
                     popular: src?.especie?.nomes_populares[0]?.nome_popular ?? null,
                     pa_id: src?.especie_id ? null : (src?.produto_artesanal_id ?? null),
                     pa_nome: src?.produto_artesanal?.produto_nomes[0]?.nome ?? null,
+                    responsavel: p.do_grupo ? null : (0, responsavelEmbed_1.toResponsavelEmbed)(p.responsavel) ?? (p.usuario_vendedor_id ? donaPorPublicadorVenda.get(p.usuario_vendedor_id) ?? null : null),
+                    vendedor_id: p.do_grupo ? null : p.usuario_vendedor_id,
+                    do_grupo: p.do_grupo,
                 });
             }
         }
         // Fold per-product sales into their species (or produto artesanal) group.
         for (const sale of salesByProduct.values()) {
-            const pe = prodEspecie.get(sale.produto_id) ?? { especie_id: null, nome: null, popular: null, pa_id: null, pa_nome: null };
+            const pe = prodEspecie.get(sale.produto_id) ?? { especie_id: null, nome: null, popular: null, pa_id: null, pa_nome: null, responsavel: null, vendedor_id: null, do_grupo: false };
+            // Dono da venda: a responsável do anúncio.
+            if (!passaDonoVenda(pe.responsavel, pe.vendedor_id))
+                continue;
             // Venda sem espécie nem produto artesanal: linha PRÓPRIA por
             // produto (com barras), em vez do balaio "outros produtos" — que
             // segue existindo só para gastos sem espécie.
-            const ekey = pe.pa_id ? `pa:${pe.pa_id}` : (pe.especie_id ?? `prod:${sale.produto_id}`);
-            const eAgg = pe.pa_id
-                ? ensureEsp(ekey, null, null, pe.pa_nome ?? 'Produto artesanal', pe.pa_id)
-                : pe.especie_id
-                    ? ensureEsp(ekey, pe.especie_id, pe.nome, pe.popular)
-                    : ensureEsp(ekey, null, null, sale.titulo, null, sale.produto_id);
+            // D67: a venda cai no card do PRÓPRIO anúncio.
+            const anVenda = anuncioPorId.get(sale.produto_id) ?? null;
+            const ekey = anVenda ? `pv:${anVenda.id}` : pe.pa_id ? `pa:${pe.pa_id}` : (pe.especie_id ?? `prod:${sale.produto_id}`);
+            const eAgg = anVenda
+                ? ensureAnuncio(anVenda)
+                : pe.pa_id
+                    ? ensureEsp(ekey, null, null, pe.pa_nome ?? 'Produto artesanal', pe.pa_id)
+                    : pe.especie_id
+                        ? ensureEsp(ekey, pe.especie_id, pe.nome, pe.popular)
+                        : ensureEsp(ekey, null, null, sale.titulo, null, sale.produto_id);
             eAgg.earned += sale.receita;
+            addResponsavel(eAgg, pe.responsavel);
             eAgg.vendas.set(sale.produto_id, {
                 ...sale,
+                responsavel: pe.responsavel,
+                do_grupo: pe.do_grupo,
                 receita: round(sale.receita),
                 compras: [...sale.compras].sort((a, b) => b.data.getTime() - a.data.getTime()),
             });
@@ -1400,23 +1891,45 @@ class GastoService {
                 especie_id: true,
                 especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
                 produto_artesanal_id: true,
-                produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+                produto_artesanal: { select: { responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect }, produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+                produto_venda_id: true,
                 imagens: {
                     where: { deleted: false },
                     orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
                     select: { id: true, imagem: { select: { imagem_url: true } } },
                 },
                 atividade_id: true,
-                atividade: { select: { tipo: true, subtipo: true, data: true } },
+                atividade: { select: { tipo: true, subtipo: true, data: true, responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect } } },
                 creator: { select: userProfileSelect_1.userProfileSelect },
                 responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
             },
         });
+        // Dono da atividade avulsa de cada lançamento (herança no filtro) —
+        // lido junto com as entidades, mais abaixo; aqui o mapa por id.
+        const donoPorAvulsa = new Map();
+        const avulsaRows = await prismaClient_1.prisma.atividadeAvulsa.findMany({
+            where: { deleted: false, ...(grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null }) },
+            orderBy: { created_at: 'asc' },
+            select: this.avulsaSelect,
+        });
+        for (const av of avulsaRows)
+            donoPorAvulsa.set(av.id, (0, responsavelEmbed_1.toResponsavelEmbed)(av.responsavel));
         const atividades = [];
         let atividadesGasto = 0;
         let atividadesGanho = 0;
+        // Donos das categorias avulsas: os responsáveis dos lançamentos delas.
+        const responsaveisPorAvulsa = new Map();
         for (const a of atividadeRows) {
             if (!inRange({ data_gasto: a.data_atividade, created_at: a.created_at }))
+                continue;
+            // Dono do lançamento: o responsável dele ou, sem ele, o do produto
+            // artesanal / da atividade avulsa. A espécie é compartilhada — o
+            // lançamento de espécie sem responsável é do grupo.
+            const donoItem = (0, responsavelEmbed_1.toResponsavelEmbed)(a.responsavel)
+                ?? (0, responsavelEmbed_1.toResponsavelEmbed)(a.produto_artesanal?.responsavel)
+                ?? (0, responsavelEmbed_1.toResponsavelEmbed)(a.atividade?.responsavel)
+                ?? (a.atividade_avulsa_id ? donoPorAvulsa.get(a.atividade_avulsa_id) ?? null : null);
+            if (!passaDono(donoItem))
                 continue;
             // Processo label: the stored free-text label (atividades avulsas) or
             // one derived from the linked processo record (species entries).
@@ -1436,13 +1949,28 @@ class GastoService {
                     .filter((i) => !!i.url),
                 created_at: a.created_at, creator: (0, userProfileSelect_1.toUserProfile)(a.creator), responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(a.responsavel),
             };
-            if (a.especie_id) {
+            // D67: lançamento do card do anúncio (produto_venda_id) — ou de
+            // espécie / produto / produção que algum anúncio da lente abastece.
+            const anLanc = a.produto_venda_id
+                ? anuncioPorId.get(a.produto_venda_id) ?? null
+                : anuncioDe({ atividade_id: a.atividade_id, pa_id: a.produto_artesanal_id, especie_id: a.especie_id });
+            if (anLanc) {
+                const eAgg = ensureAnuncio(anLanc);
+                if (item.tipo === 'gasto')
+                    eAgg.total += item.valor;
+                else
+                    eAgg.earned += item.valor;
+                eAgg.atividades.push(item);
+                addResponsavel(eAgg, item.responsavel);
+            }
+            else if (a.especie_id) {
                 const eAgg = ensureEsp(a.especie_id, a.especie_id, a.especie?.nome_cientifico ?? null, a.especie?.nomes_populares[0]?.nome_popular ?? null);
                 if (item.tipo === 'gasto')
                     eAgg.total += item.valor;
                 else
                     eAgg.earned += item.valor;
                 eAgg.atividades.push(item);
+                addResponsavel(eAgg, item.responsavel);
             }
             else if (a.produto_artesanal_id) {
                 const eAgg = ensureEsp(`pa:${a.produto_artesanal_id}`, null, null, a.produto_artesanal?.produto_nomes[0]?.nome ?? 'Produto artesanal', a.produto_artesanal_id);
@@ -1451,8 +1979,15 @@ class GastoService {
                 else
                     eAgg.earned += item.valor;
                 eAgg.atividades.push(item);
+                addResponsavel(eAgg, item.responsavel);
             }
             else {
+                if (a.atividade_avulsa_id && item.responsavel && !item.responsavel.removida) {
+                    const m = responsaveisPorAvulsa.get(a.atividade_avulsa_id) ?? new Map();
+                    if (!m.has(item.responsavel.id))
+                        m.set(item.responsavel.id, item.responsavel);
+                    responsaveisPorAvulsa.set(a.atividade_avulsa_id, m);
+                }
                 atividades.push(item);
                 if (item.tipo === 'gasto')
                     atividadesGasto += item.valor;
@@ -1497,12 +2032,31 @@ class GastoService {
                 });
             }
         }
+        // D67: a linha de espécie só existe quando algum item sem anúncio a
+        // criou; aí ela recebe as plantas e produções da espécie (sem anúncio)
+        // para o "trocar dono" e a foto do dono continuarem funcionando.
+        for (const e of porEspecie.values()) {
+            if (!e.especie_id || e.produto_row_id || e.produto_artesanal_id)
+                continue;
+            for (const pl of plantasSemAnuncio.get(e.especie_id) ?? []) {
+                e.plantas.push(pl);
+                addResponsavel(e, pl.responsavel);
+            }
+            for (const at of atividadesSemAnuncio.get(e.especie_id) ?? []) {
+                e.atividades_producao.push(at);
+                addResponsavel(e, at.responsavel);
+            }
+        }
         const por_especie = [...porEspecie.values()]
             .map((e) => ({
             especie_id: e.especie_id,
             especie_nome: e.especie_nome,
             especie_nome_popular: e.especie_nome_popular,
             produto_artesanal_id: e.produto_artesanal_id,
+            // Linha de anúncio vendido sem produção por trás (2026-10-14):
+            // sem isto o card não sabia que era um anúncio e ficava sem
+            // "trocar dono" nem o subtítulo "produto do mercado".
+            produto_row_id: e.produto_row_id,
             total: round(e.total),
             count: e.count,
             earned: round(e.earned),
@@ -1515,6 +2069,9 @@ class GastoService {
             // R$/h derivado: saldo do produto ÷ horas. null sem horas.
             valor_hora: e.horas > 0 ? round((e.earned - e.total) / e.horas) : null,
             registros_horas: e.registros_horas,
+            responsaveis: [...e.responsaveis.values()],
+            plantas: e.plantas,
+            atividades_producao: e.atividades_producao,
         }))
             // Order by overall financial footprint (gastos + ganhos) per species.
             .sort((a, b) => (b.total + b.earned) - (a.total + a.earned));
@@ -1587,7 +2144,7 @@ class GastoService {
         // por-produto — produto_row_id) elas são as únicas fotos.
         const MAX_FOTOS_COM_ANUNCIOS = 12;
         const fotosPorProduto = new Map();
-        const produtoIdsFoto = [...new Set(por_especie.flatMap((e) => e.vendas.map((v) => v.produto_id)))];
+        const produtoIdsFoto = [...new Set(por_especie.flatMap((e) => [...e.vendas.map((v) => v.produto_id), ...(e.produto_row_id ? [e.produto_row_id] : [])]))];
         if (produtoIdsFoto.length) {
             const prods = await prismaClient_1.prisma.produtoVenda.findMany({
                 where: { id: { in: produtoIdsFoto } },
@@ -1607,33 +2164,285 @@ class GastoService {
                     fotosPorProduto.set(p.id, lista);
             }
         }
+        // Anúncios ligados à linha pela PROVENIÊNCIA (produto_venda_atividade),
+        // vendidos ou não no período (2026-10-16): o produto criado pelo
+        // "+ produção" do anúncio (D65) não tem foto própria, mas o anúncio tem.
+        const ativIdsLinha = [...new Set(por_especie.flatMap((e) => e.atividades_producao.map((a) => a.id)))];
+        const fotosPorAtividade = new Map();
+        if (ativIdsLinha.length) {
+            const vinculos = await prismaClient_1.prisma.produtoVendaAtividade.findMany({
+                where: { atividade_id: { in: ativIdsLinha }, produto: { excluido_em: null } },
+                select: {
+                    atividade_id: true,
+                    produto: {
+                        select: {
+                            imagens: {
+                                where: { deleted: false },
+                                orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                                take: MAX_FOTOS_POR_LINHA,
+                                select: { imagem: { select: { imagem_url: true } } },
+                            },
+                        },
+                    },
+                },
+            });
+            for (const v of vinculos) {
+                const lista = fotosPorAtividade.get(v.atividade_id) ?? [];
+                for (const pi of v.produto.imagens) {
+                    const url = pi.imagem?.imagem_url;
+                    if (url && !lista.includes(url))
+                        lista.push(url);
+                }
+                if (lista.length)
+                    fotosPorAtividade.set(v.atividade_id, lista);
+            }
+        }
         const por_especie_com_foto = por_especie.map((e) => {
             const producao = e.produto_artesanal_id
                 ? fotosPorPa.get(e.produto_artesanal_id) ?? []
                 : e.especie_id ? fotosPorEspecie.get(e.especie_id) ?? [] : [];
             const imagens = [...producao];
-            for (const v of e.vendas) {
-                for (const url of fotosPorProduto.get(v.produto_id) ?? []) {
+            const addAnuncio = (urls) => {
+                for (const url of urls) {
                     if (imagens.length < MAX_FOTOS_COM_ANUNCIOS && !imagens.includes(url))
                         imagens.push(url);
                 }
-            }
+            };
+            // D67: na linha do anúncio, as fotos do anúncio vêm primeiro.
+            if (e.produto_row_id)
+                addAnuncio(fotosPorProduto.get(e.produto_row_id) ?? []);
+            for (const v of e.vendas)
+                addAnuncio(fotosPorProduto.get(v.produto_id) ?? []);
+            for (const a of e.atividades_producao)
+                addAnuncio(fotosPorAtividade.get(a.id) ?? []);
             return { ...e, imagens, imagem_url: imagens[0] ?? null };
         });
         const total_geral = round(por_especie.reduce((s, e) => s + e.total, 0) + atividadesGasto);
         const total_earned = round(por_especie.reduce((s, e) => s + e.earned, 0) + atividadesGanho);
         // Categorias do ledger (atividades avulsas) — inclusive as VAZIAS, para
         // a categoria recém-criada sobreviver ao reload, cada uma com as fotos
-        // da própria entidade (as dos lançamentos continuam nos itens).
-        const avulsaRows = await prismaClient_1.prisma.atividadeAvulsa.findMany({
-            where: { deleted: false, ...(grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null }) },
-            orderBy: { created_at: 'asc' },
-            select: this.avulsaSelect,
-        });
+        // da própria entidade (as dos lançamentos continuam nos itens). Com
+        // filtro de dono: a categoria do dono (mesmo vazia) ou com item dele.
+        const avulsasFiltradas = avulsaRows.filter((a) => passaDono(donoPorAvulsa.get(a.id)) || responsaveisPorAvulsa.has(a.id));
+        // Quem sou eu no quadro de pessoas (sob a lente): a face "Minhas
+        // finanças" trava o "de quem é" nessa pessoa e libera lápis/lixeira só
+        // nos lançamentos dela. null fora da lente ou sem pessoa vinculada.
+        const minhaPessoaId = grupoId
+            ? (proprio?.pessoaIds[0] ?? (await grupoPessoaService_1.GrupoPessoaService.pessoaIdsDoUsuario(grupoId, userId))[0] ?? null)
+            : null;
         return {
             total_geral, total_earned, frete,
-            from: opts.from ?? null, to: opts.to ?? null, por_especie: por_especie_com_foto, atividades,
-            atividades_avulsas: avulsaRows.map((a) => this.serializeAvulsa(a)),
+            from: opts.from ?? null, to: opts.to ?? null, dono: donoParam, minha_pessoa_id: minhaPessoaId,
+            por_especie: por_especie_com_foto, atividades,
+            atividades_avulsas: avulsasFiltradas.map((a) => {
+                // Donos do card: a dona da categoria primeiro, depois os dos lançamentos.
+                const donos = new Map();
+                const proprioDono = donoPorAvulsa.get(a.id);
+                if (proprioDono && !proprioDono.removida)
+                    donos.set(proprioDono.id, proprioDono);
+                for (const r of responsaveisPorAvulsa.get(a.id)?.values() ?? [])
+                    if (!donos.has(r.id))
+                        donos.set(r.id, r);
+                return { ...this.serializeAvulsa(a), responsaveis: [...donos.values()] };
+            }),
+        };
+    }
+    /**
+     * Visão "Comissão" de Finanças do grupo (2026-10-13): quanto o GRUPO
+     * ganhou de comissão nas vendas dos membros no período — por produto e
+     * por pessoa, com as compras discriminadas. A parte do grupo é a mesma
+     * que a face "Minhas finanças" mostra a cada membro, só que somada para
+     * todos: bruto da compra × grupo_commission_pct congelado no split.
+     * Autorização é do controller (financeiro/visualizar via lente), como o
+     * ledger do grupo.
+     */
+    static async resumoComissao(grupoId, opts = {}) {
+        const round = (n) => Math.round(n * 1e4) / 1e4;
+        const fromTs = opts.from ? Date.parse(opts.from) : NaN;
+        const toTs = opts.to ? Date.parse(`${opts.to}T23:59:59.999`) : NaN;
+        const inRange = (eff) => (Number.isNaN(fromTs) || eff >= fromTs) && (Number.isNaN(toTs) || eff <= toTs);
+        const EARNING_STATUS = ['pago', 'separado', 'conferido', 'entregue'];
+        const rateio = (total, brutos) => {
+            const soma = brutos.reduce((a, b) => a + b, 0);
+            const out = [];
+            let acc = 0;
+            for (let i = 0; i < brutos.length; i++) {
+                const v = i === brutos.length - 1
+                    ? round(total - acc)
+                    : round(total * (soma > 0 ? brutos[i] / soma : 1 / brutos.length));
+                out.push(v);
+                acc = round(acc + v);
+            }
+            return out;
+        };
+        const compras = await prismaClient_1.prisma.compra.findMany({
+            where: { grupo_vendedor_id: grupoId, status: { in: EARNING_STATUS } },
+            orderBy: { timestamp: 'desc' },
+            select: {
+                id: true, status: true, paid_at: true, timestamp: true,
+                pagamento: { select: { splits: true } },
+                itens: { select: { post_id: true, quantidade: true, preco_unitario_snapshot: true, titulo_snapshot: true } },
+            },
+        });
+        const porProduto = new Map();
+        const porPessoa = new Map();
+        const totais = { vendido: 0, grupo: 0, plataforma: 0, quinhoes: 0, compras: 0, sem_divisao: 0 };
+        for (const c of compras) {
+            const data = c.paid_at ?? c.timestamp;
+            if (!inRange(data.getTime()))
+                continue;
+            const porPost = new Map();
+            for (const i of c.itens) {
+                const agg = porPost.get(i.post_id) ?? { titulo: i.titulo_snapshot ?? 'Produto', quantidade: 0, bruto: 0 };
+                agg.quantidade += i.quantidade;
+                agg.bruto = round(agg.bruto + Number(i.preco_unitario_snapshot) * i.quantidade);
+                porPost.set(i.post_id, agg);
+            }
+            if (!porPost.size)
+                continue;
+            const entradas = [...porPost.entries()];
+            const vendidoCompra = round(entradas.reduce((a, [, e]) => a + e.bruto, 0));
+            // Compras antigas sem o shape novo: só o bruto, sem inventar divisão.
+            const sp = c.pagamento?.splits ?? null;
+            const temShape = sp != null && sp.subtotal_produtos != null;
+            // Anúncios DO GRUPO na compra (2026-10-20): o bruto deles é todo do
+            // grupo, fora da porcentagem e do rateio — não vira quinhão.
+            const propriosIds = new Set((Array.isArray(sp?.grupo?.proprios) ? sp.grupo.proprios : []).map((x) => x?.post_id).filter(Boolean));
+            const ehProprio = ([postId]) => propriosIds.has(postId);
+            const comProdutor = entradas.filter((e) => !ehProprio(e));
+            const brutos = comProdutor.map(([, e]) => e.bruto);
+            const vendidoProdutores = round(brutos.reduce((a, b) => a + b, 0));
+            const vendidoProprio = round(vendidoCompra - vendidoProdutores);
+            const grupoCompra = temShape ? round(vendidoProdutores * ((Number(sp.grupo_commission_pct ?? 0) || 0) / 100)) : null;
+            const platCompra = temShape ? round(vendidoProdutores * ((Number(sp.commission_pct ?? 0) || 0) / 100)) : null;
+            const quinhaoCompra = grupoCompra != null ? round(vendidoProdutores - grupoCompra - (platCompra ?? 0)) : null;
+            const grupos = grupoCompra != null ? rateio(grupoCompra, brutos) : null;
+            const plats = platCompra != null ? rateio(platCompra, brutos) : null;
+            const quinhoes = quinhaoCompra != null ? rateio(quinhaoCompra, brutos) : null;
+            const linhaDe = (postId, e) => porProduto.get(postId)
+                ?? { post_id: postId, titulo: e.titulo, unidades: 0, vendido: 0, parte_grupo: null, parte_plataforma: null, quinhao: null, imagens: [], responsavel: null, do_grupo: false, compras: [] };
+            comProdutor.forEach(([postId, e], i) => {
+                const prod = linhaDe(postId, e);
+                prod.unidades += e.quantidade;
+                prod.vendido = round(prod.vendido + e.bruto);
+                if (grupos)
+                    prod.parte_grupo = round((prod.parte_grupo ?? 0) + grupos[i]);
+                if (plats)
+                    prod.parte_plataforma = round((prod.parte_plataforma ?? 0) + plats[i]);
+                if (quinhoes)
+                    prod.quinhao = round((prod.quinhao ?? 0) + quinhoes[i]);
+                prod.compras.push({
+                    compra_id: c.id, data, quantidade: e.quantidade, vendido: e.bruto,
+                    parte_grupo: grupos ? grupos[i] : null,
+                    parte_plataforma: plats ? plats[i] : null,
+                    quinhao: quinhoes ? quinhoes[i] : null,
+                    status: c.status,
+                });
+                porProduto.set(postId, prod);
+            });
+            for (const [postId, e] of entradas.filter(ehProprio)) {
+                const prod = linhaDe(postId, e);
+                prod.do_grupo = true;
+                prod.unidades += e.quantidade;
+                prod.vendido = round(prod.vendido + e.bruto);
+                prod.parte_grupo = round((prod.parte_grupo ?? 0) + e.bruto);
+                prod.parte_plataforma = round(prod.parte_plataforma ?? 0);
+                prod.quinhao = round(prod.quinhao ?? 0);
+                prod.compras.push({ compra_id: c.id, data, quantidade: e.quantidade, vendido: e.bruto, parte_grupo: e.bruto, parte_plataforma: 0, quinhao: 0, status: c.status });
+                porProduto.set(postId, prod);
+            }
+            if (vendidoProprio > 0) {
+                const linha = porPessoa.get('grupo') ?? { chave: 'grupo', nome: 'Do grupo', vendido: 0, parte_grupo: 0, quinhao: 0, compras: 0 };
+                linha.vendido = round(linha.vendido + vendidoProprio);
+                linha.parte_grupo = round(linha.parte_grupo + vendidoProprio);
+                linha.compras += 1;
+                porPessoa.set('grupo', linha);
+            }
+            // Por pessoa: a lista de produtores congelada no split (D42) —
+            // nome e subtotal de cada; a parte do grupo de cada uma é
+            // proporcional ao seu subtotal na compra.
+            const produtores = temShape
+                ? (Array.isArray(sp.produtores) ? sp.produtores : sp.produtor ? [{ ...sp.produtor, subtotal: vendidoCompra }] : [])
+                : [];
+            if (produtores.length && grupoCompra != null) {
+                const subs = produtores.map((p) => round(Number(p.subtotal ?? 0)));
+                const partes = rateio(grupoCompra, subs);
+                produtores.forEach((p, i) => {
+                    const chave = p.pessoa_id ? `pessoa:${p.pessoa_id}` : p.id ? `usuario:${p.id}` : 'desconhecido';
+                    const linha = porPessoa.get(chave) ?? { chave, nome: p.nome ?? 'Membro', vendido: 0, parte_grupo: 0, quinhao: 0, compras: 0 };
+                    linha.vendido = round(linha.vendido + subs[i]);
+                    linha.parte_grupo = round(linha.parte_grupo + partes[i]);
+                    linha.quinhao = round(linha.quinhao + (Number(p.amount ?? 0) || 0));
+                    linha.compras += 1;
+                    porPessoa.set(chave, linha);
+                });
+            }
+            totais.vendido += vendidoCompra;
+            totais.compras += 1;
+            if (grupoCompra != null)
+                totais.grupo += round(grupoCompra + vendidoProprio);
+            else
+                totais.sem_divisao += 1;
+            if (platCompra != null)
+                totais.plataforma += platCompra;
+            if (quinhaoCompra != null)
+                totais.quinhoes += quinhaoCompra;
+        }
+        const produtos = [...porProduto.values()].sort((a, b) => (b.parte_grupo ?? 0) - (a.parte_grupo ?? 0) || b.vendido - a.vendido);
+        if (produtos.length) {
+            const posts = await prismaClient_1.prisma.produtoVenda.findMany({
+                where: { id: { in: produtos.map((p) => p.post_id) } },
+                select: {
+                    id: true, usuario_vendedor_id: true, do_grupo: true,
+                    responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
+                    imagens: {
+                        where: { deleted: false },
+                        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+                        take: 8,
+                        select: { imagem: { select: { imagem_url: true } } },
+                    },
+                },
+            });
+            const porPost = new Map(posts.map((p) => [p.id, p]));
+            // Anúncio sem responsável gravado: dona = quem publicou (2026-10-20).
+            const donaPorPublicador = await grupoPessoaService_1.GrupoPessoaService.embedsPorUsuario(grupoId, posts.filter((p) => !p.responsavel && !p.do_grupo).map((p) => p.usuario_vendedor_id));
+            for (const p of produtos) {
+                const post = porPost.get(p.post_id);
+                p.imagens = post?.imagens.map((pi) => pi.imagem?.imagem_url).filter((u) => !!u) ?? [];
+                p.responsavel = post?.do_grupo ? null : (0, responsavelEmbed_1.toResponsavelEmbed)(post?.responsavel) ?? (post?.usuario_vendedor_id ? donaPorPublicador.get(post.usuario_vendedor_id) ?? null : null);
+                if (post?.do_grupo)
+                    p.do_grupo = true;
+            }
+        }
+        // Nome atual da pessoa quando o split não congelou nenhum (legado).
+        const pessoas = [...porPessoa.values()].sort((a, b) => b.parte_grupo - a.parte_grupo || b.vendido - a.vendido);
+        const semNome = pessoas.filter((p) => p.nome === 'Membro' && p.chave.startsWith('usuario:'));
+        if (semNome.length) {
+            const nomes = await prismaClient_1.prisma.usuarioNome.findMany({
+                where: { usuario_id: { in: semNome.map((p) => p.chave.slice('usuario:'.length)) } },
+                orderBy: { timestamp: 'desc' },
+                select: { usuario_id: true, nome: true },
+            });
+            const nomePor = new Map();
+            for (const n of nomes)
+                if (!nomePor.has(n.usuario_id))
+                    nomePor.set(n.usuario_id, n.nome);
+            for (const p of semNome)
+                p.nome = nomePor.get(p.chave.slice('usuario:'.length)) ?? p.nome;
+        }
+        return {
+            produtos,
+            pessoas,
+            totais: {
+                vendido: round(totais.vendido),
+                grupo: round(totais.grupo),
+                plataforma: round(totais.plataforma),
+                quinhoes: round(totais.quinhoes),
+                compras: totais.compras,
+                sem_divisao: totais.sem_divisao,
+            },
+            from: opts.from ?? null,
+            to: opts.to ?? null,
         };
     }
     /**
@@ -1674,7 +2483,8 @@ class GastoService {
                 grupo_vendedor_id: grupoId,
                 OR: [
                     ...(minhasPessoas.length ? [{ responsavel_pessoa_id: { in: minhasPessoas } }] : []),
-                    { responsavel_pessoa_id: null, usuario_vendedor_id: userId },
+                    // Anúncio DO GRUPO não é de ninguém (2026-10-20).
+                    { responsavel_pessoa_id: null, usuario_vendedor_id: userId, do_grupo: false },
                 ],
             },
             select: { id: true },
@@ -1762,6 +2572,7 @@ class GastoService {
                         quinhao: quinhoes ? quinhoes[i] : null,
                         parte_grupo: grupos ? grupos[i] : null,
                         parte_plataforma: plats ? plats[i] : null,
+                        status: c.status,
                     });
                     porProduto.set(postId, prod);
                 });
@@ -1798,9 +2609,8 @@ class GastoService {
                 where: { id: { in: produtos.map((p) => p.post_id) } },
                 select: {
                     id: true,
-                    // Cadeia de proveniência, por atividade vinculada (N:N):
-                    // atividade → origem → origem da origem (fabricação → colheita → plantio).
-                    atividades: { select: { atividade: { select: { id: true, grupo_id: true, origem: { select: { id: true, grupo_id: true, origem: { select: { id: true, grupo_id: true } } } } } } } },
+                    // Proveniência, por atividade vinculada (N:N).
+                    atividades: { select: { atividade: { select: { id: true, grupo_id: true } } } },
                     // Fotos do anúncio — o card do produto na face "minhas"
                     // é o produto à venda, então a foto é a dele.
                     imagens: {
@@ -1835,8 +2645,6 @@ class GastoService {
             for (const post of posts) {
                 for (const { atividade } of post.atividades) {
                     addAlvo(atividade, post.id);
-                    addAlvo(atividade.origem, post.id);
-                    addAlvo(atividade.origem?.origem, post.id);
                 }
             }
             if (alvoParaPosts.size) {
@@ -1936,6 +2744,9 @@ class GastoService {
     }
 }
 exports.GastoService = GastoService;
+// ── Recorte próprio ─────────────────────────────────────────────────────────
+GastoService.SEM_PESSOA_MSG = 'Sua conta ainda não está no quadro de pessoas deste grupo — peça a quem gerencia o grupo para vincular';
+GastoService.SO_O_SEU_MSG = 'Sem acesso ao financeiro do grupo, você só lança o que é seu';
 // Discriminador da forma "gasto de produção" dentro do ledger unificado
 // (a antiga tabela `gasto`): preso a uma atividade/planta e sem NENHUMA
 // atribuição de lançamento manual.
@@ -1950,6 +2761,7 @@ GastoService.LANCAMENTO_MANUAL_WHERE = {
     OR: [
         { especie_id: { not: null } },
         { produto_artesanal_id: { not: null } },
+        { produto_venda_id: { not: null } },
         { atividade_avulsa_id: { not: null } },
     ],
 };
@@ -1961,11 +2773,18 @@ GastoService.gastoSelect = {
     data_atividade: true,
     created_by: true,
     created_at: true,
+    // Comprovante (2026-10-13): o gasto de produção também guarda fotos —
+    // a mesma tabela de vínculo dos lançamentos manuais.
+    imagens: {
+        where: { deleted: false },
+        orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],
+        select: { id: true, imagem: { select: { imagem_url: true } } },
+    },
 };
 GastoService.atividadeSelect = {
     id: true, tipo: true, nome: true, processo_rotulo: true,
     valor: true, quantidade: true, valor_unitario: true, data_atividade: true,
-    especie_id: true, produto_artesanal_id: true,
+    especie_id: true, produto_artesanal_id: true, produto_venda_id: true,
     atividade_avulsa_id: true,
     atividade_avulsa: { select: { nome: true } },
     atividade_id: true,
@@ -1976,6 +2795,8 @@ GastoService.atividadeSelect = {
 };
 GastoService.avulsaSelect = {
     id: true, nome: true, grupo_id: true, created_at: true,
+    responsavel_pessoa_id: true,
+    responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
     imagens: {
         where: { deleted: false },
         orderBy: [{ principal: 'desc' }, { created_at: 'desc' }],

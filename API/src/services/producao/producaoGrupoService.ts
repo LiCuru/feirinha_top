@@ -13,7 +13,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
  * quem cadastra nem sempre é quem mantém o app em dia. "Devolver" faz o
  * caminho inverso.
  *
- * O histórico acompanha: atividades (e a cadeia derivada por origem),
+ * O histórico acompanha: atividades,
  * lançamentos financeiros e horas presos à planta/produto trocam de ledger
  * junto — a regra da lente estrita é que a atividade herda o grupo do pai, e
  * deixar histórico pessoal pendurado num pai do grupo quebraria isso.
@@ -73,23 +73,13 @@ export class ProducaoGrupoService {
         return row;
     }
 
-    /** Fechamento das atividades do registro: as penduradas nele + toda a cadeia derivada (origem). */
+    /** Atividades do registro: as penduradas nele. */
     private static async atividadeIds(tipo: ProducaoTipo, id: string): Promise<string[]> {
         const diretas = await prisma.atividade.findMany({
             where: tipo === 'planta' ? { planta_ou_semente_id: id } : { produto_artesanal_id: id },
             select: { id: true },
         });
-        const ids = new Set(diretas.map((a) => a.id));
-        let fronteira = [...ids];
-        while (fronteira.length > 0) {
-            const filhas = await prisma.atividade.findMany({
-                where: { origem_id: { in: fronteira }, id: { notIn: [...ids] } },
-                select: { id: true },
-            });
-            fronteira = filhas.map((a) => a.id).filter((x) => !ids.has(x));
-            for (const x of fronteira) ids.add(x);
-        }
-        return [...ids];
+        return diretas.map((a) => a.id);
     }
 
     private static async mover(tipo: ProducaoTipo, id: string, grupoId: string | null) {

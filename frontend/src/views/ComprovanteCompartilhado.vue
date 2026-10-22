@@ -159,7 +159,7 @@ async function anexarNo(c: PedidoCandidato) {
         <template v-else-if="arquivo.type === 'application/pdf'">
           <canvas v-show="pdfPreviewOk" ref="pdfCanvas" class="preview-canvas" />
           <div v-if="!pdfPreviewOk" class="preview-pdf">📄 {{ arquivo.name }}</div>
-          <a v-if="previewUrl" class="preview-abrir" :href="previewUrl" target="_blank">abrir o PDF</a>
+          <a v-if="previewUrl" class="preview-abrir" :href="previewUrl" target="_blank" rel="noopener">abrir o PDF</a>
         </template>
         <div v-else class="preview-pdf">📄 {{ arquivo.name }}</div>
       </div>

@@ -3,6 +3,7 @@ import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment'
 import { getDeviceInfo, clearDeviceInfoCache, api } from '../utils/api'
 import { setGrupoContexto } from './GrupoContexto'
+import { recarregarPermissoes } from './GrupoPermissoes'
 import { identifyUser, resetUser } from '../posthog'
 import { renovarPushSeAtivo } from '../utils/push'
 
@@ -223,6 +224,9 @@ export const useAuthStore = defineStore('auth', () => {
         // push do usuário atual ia para um endpoint velho — o App só
         // renova no boot, não no login. Melhor esforço, sem pedir permissão.
         void renovarPushSeAtivo();
+        // A lente do grupo persiste no localStorage e as permissões dela foram
+        // lidas no boot com a sessão antiga (ou com nenhuma): relê com a nova.
+        recarregarPermissoes();
         return { success: true, requiresPasswordChange: false };
       }
 
@@ -506,9 +510,11 @@ export const useAuthStore = defineStore('auth', () => {
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
-  const disableEmail2FA = async (senha: string): Promise<{ ok: boolean; error?: string }> => {
+  // 2026-10-13: desativar o 2FA pede senha E o código do método (app/backup
+  // ou o código que chegou ao e-mail) — a senha sozinha não basta mais.
+  const disableEmail2FA = async (senha: string, codigo: string): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const res = await api.post('/auth/2fa/email/disable', { senha });
+      const res = await api.post('/auth/2fa/email/disable', { senha, codigo });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao desativar 2FA por email' };
       return { ok: true };
@@ -541,18 +547,28 @@ export const useAuthStore = defineStore('auth', () => {
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
-  const disable2FA = async (senha: string): Promise<{ ok: boolean; error?: string }> => {
+  /** Código por e-mail para quem está logado e vai desativar o 2FA por e-mail. */
+  const requestEmailOtpAutenticado = async (): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const res = await api.post('/auth/2fa/disable', { senha });
+      const res = await api.post('/auth/2fa/email/request-otp', {});
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao enviar o código por e-mail' };
+      return { ok: true };
+    } catch { return { ok: false, error: 'Erro de conexão' }; }
+  };
+
+  const disable2FA = async (senha: string, codigo: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await api.post('/auth/2fa/disable', { senha, codigo });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao desativar 2FA' };
       return { ok: true };
     } catch { return { ok: false, error: 'Erro de conexão' }; }
   };
 
-  const regenerateBackupCodes = async (senha: string): Promise<{ ok: boolean; backupCodes?: string[]; error?: string }> => {
+  const regenerateBackupCodes = async (senha: string, codigo: string): Promise<{ ok: boolean; backupCodes?: string[]; error?: string }> => {
     try {
-      const res = await api.post('/auth/2fa/regenerate-backup-codes', { senha });
+      const res = await api.post('/auth/2fa/regenerate-backup-codes', { senha, codigo });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: data?.error ?? 'Erro ao gerar códigos' };
       return { ok: true, backupCodes: data.backupCodes };
@@ -673,6 +689,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (!AUTENTICA_POR_COOKIE) localStorage.setItem('sessionToken', pendingSessionToken.value);
     // Mesmo motivo do login direto: a assinatura de push segue a conta atual.
     void renovarPushSeAtivo();
+    recarregarPermissoes();
     pendingSessionToken.value = null;
     pendingUser.value = null;
     pendingIsAdmin.value = false;
@@ -756,6 +773,7 @@ export const useAuthStore = defineStore('auth', () => {
     verify2FARecovery,
     enableEmail2FA,
     disableEmail2FA,
+    requestEmailOtpAutenticado,
     pendingSessionToken: readonly(pendingSessionToken),
     pendingTwoFactorEmail: readonly(pendingTwoFactorEmail),
     pendingTwoFactorMethods: readonly(pendingTwoFactorMethods),

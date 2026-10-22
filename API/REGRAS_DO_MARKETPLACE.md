@@ -125,3 +125,66 @@ define o percentual que fica com o grupo em vendas com a marca do grupo; o
 restante vai ao produtor que anunciou. API: `GET/PUT
 /auth/grupos/:grupoId/comissao` (`grupo_commission`, histórico append-only —
 mudar o percentual nunca reescreve vendas passadas).
+
+**Quem é o produtor** (D42, 2026-10-20): a pessoa do grupo apontada em "De
+quem é" do anúncio; sem escolha, a dona da produção vinculada; sem produção,
+quem publicou. O quinhão e o repasse seguem essa pessoa.
+
+**Trocar a dona depois da venda** não mexe no que já foi vendido: o split
+congelado guarda a pessoa, o nome na época, a chave e, desde 2026-10-20, os
+anúncios de cada favorecido (`produtores[].post_ids`) — o comprovante do lote
+marca "meu" por aí. Só as vendas seguintes seguem a dona nova.
+
+**Anúncio do grupo** (`produto_venda.do_grupo`, 2026-10-20): o seletor "De
+quem é" tem a opção "Do grupo" — o anúncio não tem produtor. No split, o
+subtotal dele vai inteiro para o grupo (`splits.grupo.proprio` /
+`proprios[]`), fora da porcentagem e do rateio; nenhum favorecido, nada entra
+em Repasses. A porcentagem do grupo incide só sobre o subtotal dos anúncios
+com produtor. Vender um anúncio do grupo exige a chave Pix do grupo.
+
+## 6. Como o comprador paga — Open Finance por padrão, chave Pix como 2ª opção (D64)
+
+A plataforma não recebe o dinheiro de ninguém (D61). O que muda em 2026-10-13
+é só **quem confirma**:
+
+1. **Pagar pelo meu banco (padrão).** No checkout, "Pagar pelo meu banco" cria
+   uma iniciação de pagamento (`POST /auth/compras/:id/pagamento/open-finance`)
+   e leva o comprador à URL do iniciador, onde ele autoriza no app do próprio
+   banco. O Pix vai da conta dele direto para a chave de quem vende. De volta
+   (`/mercado?compra=<id>&of=retorno`), a tela consulta a situação
+   (`GET …/pagamento/open-finance`) até o Pix liquidar. O resultado chega por
+   webhook assinado (`POST /webhooks/open-finance`, HMAC-SHA256 do corpo cru em
+   `X-Assinatura`), por consulta ao iniciador, ou — em dev — pelo banco de
+   mentira (`/open-finance/simulador/:id`). Liquidado = baixa pelo mesmo
+   caminho da baixa manual (`markPaidByTxid`), ator sistema, E2E gravado.
+2. **Chave Pix + comprovante (segunda opção).** Atrás de "Prefiro pagar com a
+   chave Pix": o QR estático, o copia-e-cola e o comprovante, conferido por
+   quem vende. Também é o caminho quando o banco recusa ou a pessoa desiste —
+   o pedido continua `pending` com a cobrança aberta.
+3. **Conta bancária com API de quem vende (2026-10-21, D68).** Se a
+   favorecida do pedido (o grupo numa venda do grupo, senão o produtor) ligou
+   a própria conta com API Pix (hoje: Efí) e a ativação passou, a cobrança
+   nasce **no banco dela** com o mesmo txid (QR dinâmico) e o pagamento é
+   confirmado pelo banco — webhook `POST /webhooks/pix/:token`, varredura a
+   cada 2 min e consulta sob demanda, todos reconsultando a cobrança no banco
+   antes da baixa (`confirmarPagamentoPeloBanco` → o mesmo `markPaidByTxid`).
+   Comprovante vira opcional; a baixa manual fica como saída de emergência.
+   Banco fora do ar = cai no estático. Ver `docs/CONFIRMACAO_AUTOMATICA_PIX.md`.
+
+Regras:
+
+- Uma iniciação ainda em curso (`criada`/`autorizada`) do mesmo pedido é
+  reaproveitada; recusada ou cancelada, uma nova tentativa abre outra linha.
+- Iniciação em curso nos últimos 30 min segura a expiração do pedido não pago.
+- `PAGAMENTO_OPEN_FINANCE_ATIVO=false` desliga tudo: a tela volta a ser só a
+  chave. `OPEN_FINANCE_PROVEDOR=http` exige `OPEN_FINANCE_BASE_URL`, `_TOKEN` e
+  `_WEBHOOK_SEGREDO`; o contrato REST genérico e o mapa de status ficam em
+  `openFinanceService.ts`, único lugar a adaptar ao iniciador contratado.
+- O banco de mentira (`fake`) só existe fora de produção.
+- `PIX_BANCO_ATIVO=true` liga a conta bancária com API (exige `COFRE_CHAVE`
+  para cifrar as credenciais e `API_BASE_URL` https para o webhook); as
+  credenciais são da vendedora/do grupo, nunca da plataforma, e a ativação
+  recusa aplicação com permissão de enviar Pix. Fora de produção existe o
+  "Banco de Mentira" (segundo perfil em `perfisBanco.ts`): a cobrança nasce
+  nele, o QR do pedido abre `/pix-simulador/pagar/:txid` e "pagar" ali dispara
+  o mesmo webhook/reconsulta de um banco de verdade.

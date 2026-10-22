@@ -3,6 +3,8 @@ import { ForbiddenError, NotFoundError } from './errorHandler';
 import { prisma } from '../prismaClient';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
 import { IdentidadeService } from '../services/user/identidadeService';
+import { GrupoPessoaService } from '../services/grupo/grupoPessoaService';
+
 
 /**
  * The "lens" model: a user never stops being themselves — the client only
@@ -83,4 +85,60 @@ export async function resolveGrupoContextoEntregas(
             ? 'Você não tem permissão para gerenciar as entregas deste grupo'
             : 'Você não tem permissão para as entregas deste grupo',
     );
+}
+
+/**
+ * Resultado do resolver de finanças (2026-10-14): o grupo da lente e se a
+ * pessoa opera como GESTORA (grant `financeiro`) ou só sobre o que é DELA
+ * (`proprio`: membro sem o grant, na face "Minhas finanças" da lente).
+ * `pessoaIds` são as pessoas do grupo vinculadas à conta — vazio quando a
+ * conta ainda não tem pessoa no quadro (nada é "dela" ainda).
+ */
+export interface ContextoFinanceiro {
+    grupoId: string | null;
+    proprio: boolean;
+    pessoaIds: string[];
+}
+
+/**
+ * Lens resolver das finanças com a porta do próprio (2026-10-14). Regra:
+ *
+ *   - sem header → lente pessoal (`grupoId: null`, nunca `proprio`);
+ *   - com o grant `financeiro / <acesso>` → gestora, como resolveGrupoContexto;
+ *   - sem o grant mas MEMBRO do grupo (canView) → `proprio: true`: a pessoa
+ *     só lê e escreve o que é dela (responsável = pessoa vinculada à conta).
+ *     O serviço é quem aplica esse recorte; aqui só se decide a porta.
+ *   - nem membro → Forbidden.
+ *
+ * Identidade aprovada é exigida para ESCREVER (`gerenciar`), inclusive no
+ * próprio — agir no ledger do grupo é agir pelo grupo (mesma trava da lente).
+ * Para LER o próprio não se exige (como resumo-minha-parte): ver a própria
+ * fatia não é agir em nome de ninguém.
+ */
+export async function resolveGrupoContextoFinanceiro(
+    req: Request,
+    usuarioId: string,
+    acesso: 'visualizar' | 'gerenciar',
+): Promise<ContextoFinanceiro> {
+    const raw = req.headers['x-grupo-contexto'];
+    const grupoId = typeof raw === 'string' ? raw.trim() : '';
+    if (!grupoId) return { grupoId: null, proprio: false, pessoaIds: [] };
+    if (!UUID_RE.test(grupoId)) throw new ForbiddenError('Contexto de grupo inválido');
+
+    const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+    if (!grupo) throw new NotFoundError('Grupo');
+    if (await GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'financeiro', acesso)) {
+        await IdentidadeService.exigirAprovada(usuarioId);
+        return { grupoId, proprio: false, pessoaIds: [] };
+    }
+    if (!(await GrupoAuthService.canView(usuarioId, grupoId))) {
+        throw new ForbiddenError(
+            acesso === 'gerenciar'
+                ? 'Você não tem permissão para gerenciar isso em nome do grupo'
+                : 'Você não tem acesso a esses dados do grupo',
+        );
+    }
+    if (acesso === 'gerenciar') await IdentidadeService.exigirAprovada(usuarioId);
+    const pessoaIds = await GrupoPessoaService.pessoaIdsDoUsuario(grupoId, usuarioId);
+    return { grupoId, proprio: true, pessoaIds };
 }

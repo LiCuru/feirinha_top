@@ -32,7 +32,7 @@ describe('Exclusão de conta com carência (D57)', () => {
     afterEach(async () => { await TestSetup.clearDatabase(); });
 
     it('DELETE /auth/me registra o pedido, encerra as sessões e devolve a data de execução', async () => {
-        const res = await request(app).delete('/auth/me').set(auth(token)).expect(200);
+        const res = await request(app).delete('/auth/me').set(auth(token)).send({ senha: 'TestPass123@' }).expect(200);
         expect(res.body.exclusao).toMatchObject({ dias_restantes: ContaExclusaoService.CARENCIA_DIAS });
         const u = await prisma.usuario.findUniqueOrThrow({ where: { id: userId } });
         expect(u.exclusao_solicitada_em).not.toBeNull();
@@ -187,7 +187,7 @@ describe('Exclusão de conta com carência (D57)', () => {
         }
 
         it('registra pedido, cancelamento, execução e retenção fiscal, com ator e IP', async () => {
-            await request(app).delete('/auth/me').set(auth(token)).expect(200);
+            await request(app).delete('/auth/me').set(auth(token)).send({ senha: 'TestPass123@' }).expect(200);
             const t2 = await TestSetup.createTestSession(userId);
             await request(app).post('/auth/me/exclusao/cancelar').set(auth(t2)).expect(200);
             await prisma.usuario.update({ where: { id: userId }, data: { cpf: '123.456.789-09', perfil_fiscal_em: new Date(), exclusao_solicitada_em: new Date(Date.now() - 40 * DIA) } });

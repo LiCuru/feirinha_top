@@ -21,7 +21,6 @@ export interface AtividadeResumo {
   grupo_id?: string | null
   planta_ou_semente_id?: string | null
   produto_artesanal_id?: string | null
-  origem_id?: string | null
   data: string | null
   quantidade?: number | string | null
   unidade_id?: string | null
@@ -35,7 +34,11 @@ export interface AtividadeResumo {
   creator?: UserChipShape | null
   horas?: number
   created_at?: string
+  /** D42 (2026-10-14): de quem é a produção (pessoa do grupo); null = do grupo. */
+  responsavel?: { id: string; nome: string; sem_conta: boolean; removida?: boolean; usuario?: { id?: string; username_slug: string | null; nome: string | null; avatar_url: string | null } | null } | null
+  responsavel_pessoa_id?: string | null
 }
+
 
 export const TIPO_LABELS: Record<AtividadeTipo, string> = {
   producao: 'Produção',

@@ -98,6 +98,15 @@
                         </div>
                     </div>
                     <div v-if="g.descricao" class="gasto-descricao">{{ g.descricao }}</div>
+                    <!-- Comprovante (2026-10-13): miniaturas quando há foto; sob a
+                         lente do grupo, a falta fica marcada. -->
+                    <div v-if="g.imagens?.length || grupoContexto" class="gasto-comprovante" :class="{ 'sem-comprovante': !g.imagens?.length }">
+                        <template v-if="g.imagens?.length">
+                            <n-image v-for="f in g.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="gasto-comprovante-thumb" />
+                            <span>comprovante</span>
+                        </template>
+                        <span v-else>⚠ sem comprovante</span>
+                    </div>
                 </div>
             </div>
         </template>
@@ -114,6 +123,20 @@
                     <n-button text :disabled="posting" @click="showAdd = false">✕</n-button>
                 </template>
                 <n-space vertical>
+                    <!-- Comprovante, sempre opcional: na criação as fotos sobem antes e
+                         vão junto (imagem_ids); na edição anexar/remover grava na hora. -->
+                    <div v-if="form.fotos.length" class="gasto-fotos">
+                        <div v-for="(f, i) in form.fotos" :key="f.id" class="gasto-foto">
+                            <img :src="f.url" alt="" />
+                            <button type="button" class="gasto-foto-remove" title="Remover foto" :disabled="fotoOcupada || posting" @click="removerFoto(i)">×</button>
+                        </div>
+                    </div>
+                    <div style="display: flex; justify-content: center;">
+                        <label class="gasto-foto-add">
+                            <input type="file" accept="image/*" multiple hidden :disabled="fotoOcupada || posting" @change="onFoto" />
+                            <span>{{ fotoOcupada ? '…' : (form.fotos.length ? '+ foto' : '+ comprovante (opcional)') }}</span>
+                        </label>
+                    </div>
                     <n-input
                         v-model:value="form.nome"
                         placeholder="Em que foi gasto (ex.: sementes, adubo, frete)"
@@ -184,7 +207,10 @@
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
-import { api } from '../utils/api'
+import { api, getDeviceInfo } from '../utils/api'
+import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import { useAuthStore } from '../stores/AuthStore'
+import { grupoContexto } from '../stores/GrupoContexto'
 
 interface Gasto {
     id: string
@@ -193,6 +219,7 @@ interface Gasto {
     descricao: string | null
     data_gasto: string | null
     created_at: string
+    imagens?: { id: string; url: string }[]
 }
 
 const props = withDefaults(defineProps<{
@@ -258,9 +285,73 @@ const showAdd = ref(false)
 const posting = ref(false)
 // Set while the modal is editing an existing gasto (submit PUTs instead of POSTing).
 const editingId = ref<string | null>(null)
-const form = reactive<{ nome: string; valor: number | null; data: number | null; descricao: string }>({
-    nome: '', valor: null, data: null, descricao: '',
+const form = reactive<{ nome: string; valor: number | null; data: number | null; descricao: string; fotos: { id: string; url: string }[] }>({
+    nome: '', valor: null, data: null, descricao: '', fotos: [],
 })
+
+// ── Comprovante (2026-10-13) ─────────────────────────────────────────────────
+const fotoOcupada = ref(false)
+async function uploadFoto(file: File): Promise<{ id: string; url: string }> {
+    const authStore = useAuthStore()
+    const fd = new FormData()
+    fd.append('file', file, file.name)
+    const di = getDeviceInfo()
+    const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${authStore.sessionToken}`,
+            'x-device-info': JSON.stringify({
+                user_agent: di.user_agent, device_type: di.device_type,
+                screen_resolution: di.screen_resolution,
+                screen_color_depth: di.screen_color_depth, pixel_ratio: di.pixel_ratio,
+            }),
+        },
+        body: fd,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.imagem?.id) throw new Error(data?.error ?? `Falha ao enviar "${file.name}"`)
+    return { id: data.imagem.id, url: data.imagem.imagem_url ?? '' }
+}
+async function onFoto(e: Event) {
+    const input = e.target as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (!files.length) return
+    fotoOcupada.value = true
+    try {
+        for (const file of files) {
+            try {
+                const enviada = await uploadFoto(file)
+                if (editingId.value) {
+                    const res = await api.post(`${baseUrl.value}/${editingId.value}/imagens`, { imagem_id: enviada.id })
+                    const link = await res.json().catch(() => ({}))
+                    if (!res.ok) { message.error(link?.error ?? 'Falha ao anexar o comprovante'); continue }
+                    form.fotos.push({ id: link.id, url: link.url ?? enviada.url })
+                } else {
+                    form.fotos.push(enviada)
+                }
+            } catch (err) { message.error((err as Error).message) }
+        }
+        if (editingId.value) {
+            const g = gastos.value.find((x) => x.id === editingId.value)
+            if (g) g.imagens = [...form.fotos]
+        }
+    } finally { fotoOcupada.value = false }
+}
+async function removerFoto(i: number) {
+    const foto = form.fotos[i]
+    if (!foto) return
+    if (!editingId.value) { form.fotos.splice(i, 1); return }
+    fotoOcupada.value = true
+    try {
+        const res = await api.delete(`${baseUrl.value}/${editingId.value}/imagens/${foto.id}`)
+        if (!res.ok && res.status !== 204) { message.error('Falha ao remover a foto'); return }
+        form.fotos.splice(i, 1)
+        const g = gastos.value.find((x) => x.id === editingId.value)
+        if (g) g.imagens = [...form.fotos]
+    } catch { message.error('Erro de conexão') }
+    finally { fotoOcupada.value = false }
+}
 
 const brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 function brl(n: number): string { return brlFmt.format(Number(n) || 0) }
@@ -288,7 +379,7 @@ async function load() {
 
 function openAdd() {
     editingId.value = null
-    form.nome = ''; form.valor = null; form.data = null; form.descricao = ''
+    form.nome = ''; form.valor = null; form.data = null; form.descricao = ''; form.fotos = []
     showAdd.value = true
 }
 
@@ -305,6 +396,7 @@ function openEdit(g: Gasto) {
     form.valor = g.valor
     form.data = g.data_gasto ? dateMs(g.data_gasto) : null
     form.descricao = g.descricao ?? ''
+    form.fotos = [...(g.imagens ?? [])]
     showAdd.value = true
 }
 
@@ -326,6 +418,7 @@ async function submit() {
         } else {
             if (form.descricao.trim()) body.descricao = form.descricao.trim()
             if (form.data) body.data_gasto = localISO(form.data)
+            if (form.fotos.length) body.imagem_ids = form.fotos.map((f) => f.id)
             res = await api.post(baseUrl.value, body)
         }
         if (res.ok) {
@@ -390,6 +483,21 @@ useBackButtonClose(showConfirmRemove)
 </script>
 
 <style scoped>
+/* Comprovante: miniaturas na linha, faixa de fotos no modal. */
+.gasto-comprovante { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.78rem; color: rgba(255, 255, 255, 0.6); }
+.gasto-comprovante.sem-comprovante { color: #e8a24a; }
+.gasto-comprovante-thumb { border-radius: 4px; overflow: hidden; }
+.gasto-fotos { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.gasto-foto { position: relative; width: 72px; height: 72px; border-radius: 6px; overflow: hidden; }
+.gasto-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gasto-foto-remove {
+    position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border: none; border-radius: 50%;
+    background: rgba(0, 0, 0, 0.6); color: #fff; cursor: pointer; line-height: 20px; padding: 0;
+}
+.gasto-foto-add {
+    display: inline-block; padding: 4px 12px; border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 6px;
+    font-size: 0.85rem; color: rgba(255, 255, 255, 0.8); cursor: pointer;
+}
 .gastos-section {
     margin-top: 18px;
     border-top: 1px solid rgba(255, 255, 255, 0.1);

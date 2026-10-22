@@ -51,24 +51,13 @@ class ProducaoGrupoService {
         }
         return row;
     }
-    /** Fechamento das atividades do registro: as penduradas nele + toda a cadeia derivada (origem). */
+    /** Atividades do registro: as penduradas nele. */
     static async atividadeIds(tipo, id) {
         const diretas = await prismaClient_1.prisma.atividade.findMany({
             where: tipo === 'planta' ? { planta_ou_semente_id: id } : { produto_artesanal_id: id },
             select: { id: true },
         });
-        const ids = new Set(diretas.map((a) => a.id));
-        let fronteira = [...ids];
-        while (fronteira.length > 0) {
-            const filhas = await prismaClient_1.prisma.atividade.findMany({
-                where: { origem_id: { in: fronteira }, id: { notIn: [...ids] } },
-                select: { id: true },
-            });
-            fronteira = filhas.map((a) => a.id).filter((x) => !ids.has(x));
-            for (const x of fronteira)
-                ids.add(x);
-        }
-        return [...ids];
+        return diretas.map((a) => a.id);
     }
     static async mover(tipo, id, grupoId) {
         const ativIds = await this.atividadeIds(tipo, id);

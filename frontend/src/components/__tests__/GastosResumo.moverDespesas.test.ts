@@ -30,7 +30,6 @@ const { apiMock } = vi.hoisted(() => ({
 vi.mock('../../utils/api', () => ({ api: apiMock }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
-const PERMISSOES_GESTOR = { can_manage: true, is_creator: true, permissoes: [] }
 
 const gastoManual = (id: string, extra: Record<string, unknown> = {}) => ({
     id, tipo: 'gasto', nome: 'Gasolina', categoria: null, processo_rotulo: null, processo_data: null,
@@ -119,7 +118,7 @@ describe('GastosResumo — mover despesas para outro card (2026-10-23)', () => {
         expect(state.moverCategoriaOptions.map((o: any) => o.value)).toContain('Passagem')
         await state.confirmarMover()
         await flushPromises()
-        const [url, body] = apiMock.post.mock.calls.at(-1)!
+        const [url, body] = apiMock.post.mock.calls[apiMock.post.mock.calls.length - 1]!
         expect(url).toBe('/auth/gastos/mover')
         expect(body).toEqual({ ids: expect.arrayContaining(['gm1', 'gp1']), destino: { categoria: 'Transporte' } })
         expect(state.showMover).toBe(false)

@@ -869,6 +869,14 @@ export const updateGastoBody = Joi.object({
     }),
 }).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
 
+// Cupom (D71, 2026-10-24).
+export const aplicarCupomBody = Joi.object({
+    codigo: Joi.string().trim().min(2).max(41).required().messages({ 'any.required': 'Digite o cupom', 'string.empty': 'Digite o cupom' }),
+    grupo_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null, ''),
+});
+export const cupomIdParams = Joi.object({ cupomId: Joi.string().guid({ version: ['uuidv4'] }).required() }).unknown(true);
+export const cupomAtivoBody = Joi.object({ ativo: Joi.boolean().required() });
+
 // Histórico do card (2026-10-23).
 export const cardHistoricoParams = Joi.object({
     tipo: Joi.string().valid('anuncio', 'produto_artesanal', 'especie', 'atividade_avulsa').required(),

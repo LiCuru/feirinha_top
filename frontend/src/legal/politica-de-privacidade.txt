@@ -1,5 +1,5 @@
 POLÍTICA DE PRIVACIDADE — FEIRINHA TOP
-Versão de 10 de outubro de 2026.
+Versão de 24 de outubro de 2026.
 
 Esta política explica, em linguagem simples, quais dados pessoais a Feirinha Top coleta, por quê, com quem eles são compartilhados, por quanto tempo ficam guardados e quais são os seus direitos. Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018) e faz parte dos Termos de Uso.
 
@@ -36,19 +36,21 @@ Para quê: segurança das contas, prevenção a fraude e abuso, prova do aceite 
 Base legal: legítimo interesse em manter o serviço seguro; cumprimento de obrigação legal quanto a registros de acesso.
 
 3.4. DADOS DO CADERNO DE PRODUÇÃO E FINANÇAS (o que você lança)
-- Plantas, produtos artesanais, atividades (plantio, colheita, fabricação) com datas, quantidades, fotos e comentários; lançamentos de gastos e receitas; horas trabalhadas e valor-hora. Podem incluir a localização de uma atividade, se você informar.
+- Plantas, produtos artesanais, atividades (produção) com datas, quantidades, fotos e comentários; lançamentos de gastos e receitas; horas trabalhadas, com o horário de início e de fim quando você informar, e valor-hora. Podem incluir a localização de uma atividade, se você informar.
+- O HISTÓRICO DE CADA CARD (o "i" nos cards de Produção e de Finanças): o que mudou em cada card, quem mudou e quando, como "gasto editado: valor R$ 12,00 → R$ 15,00" ou "horas registradas: 2h (08:00–10:00)". Ele é guardado enquanto o card existir.
 - Tudo isso é PRIVADO por padrão. Fica público só o que você marca como público ou liga a um anúncio como atividade de origem.
 Para quê: oferecer a você o controle da sua produção e das suas finanças.
 Base legal: execução dos Termos; seu consentimento para o que tornar público e para dados de localização.
 
 3.5. DADOS FISCAIS E DOCUMENTOS (só se você vende ou age por um grupo)
 - Cadastro fiscal: CPF ou CNPJ, razão social, inscrição estadual, condição de MEI e o perfil fiscal derivado; chave Pix para receber. O histórico fiscal e a chave Pix ficam em histórico.
+- Se você ligar a confirmação pelo banco (Termos, item 6.8): as credenciais da API Pix da sua conta bancária (identificação da aplicação, segredo e certificado), guardadas cifradas, e as cobranças criadas na sua conta com a situação de cada uma.
 - Documentos que você envia para ser autorizada como vendedora e o documento de identidade exigido para agir em nome de um grupo. Ficam num cofre privado, fora do acesso público; a moderação aprova ou rejeita, e cada leitura é registrada.
 Para quê: saber quem vende e quem age em nome de um grupo, permitir vender de forma regular e avisar quando a lei exige nota fiscal.
 Base legal: execução dos Termos; cumprimento de obrigações legais e fiscais; legítimo interesse na prevenção de fraude.
 
 3.6. DADOS DE COMPRA, VENDA E ENTREGA (só se houver pedidos)
-- Itens, valores, endereço de entrega, método e valor do frete, código de rastreio e recibo de postagem, comprovantes de Pix enviados e recusados (com o motivo), identificador do Pix (E2E) quando informado, foto de conferência, comprovantes de reembolso e contestações, chave ou arquivo de nota fiscal, a linha do tempo do pedido (quem fez o quê e quando) e as mensagens trocadas no chat do pedido.
+- Itens, valores, endereço de entrega, o número de WhatsApp informado no fechamento do pedido (a conversa sobre o pedido acontece pelo WhatsApp, fora do aplicativo), método e valor do frete, código de rastreio e recibo de postagem, comprovantes de Pix enviados e recusados (com o motivo), identificador do Pix (E2E) quando informado, foto de conferência, comprovantes de reembolso e contestações, chave ou arquivo de nota fiscal e a linha do tempo do pedido (quem fez o quê e quando).
 - Comprovantes e notas ficam num cofre privado: só as pessoas daquele pedido (e a moderação, com registro, ao avaliar uma denúncia) os veem.
 - Um retrato do cadastro fiscal de quem vende é guardado em cada pedido, como ele estava no momento da compra.
 Para quê: organizar o pedido, a entrega, o registro do combinado e os avisos de nota fiscal; servir de registro em caso de disputa.
@@ -58,18 +60,27 @@ Base legal: execução dos Termos; cumprimento de obrigação legal.
 - Grupos que você participa, permissões concedidas e revogadas (com quem concedeu), lotes de repasse, comprovantes e confirmações de repasse, o dia de repasse escolhido pelo grupo.
 - "Pessoas do grupo" cadastradas por quem gere o grupo: nome e, se informada, chave Pix, mesmo sem conta no aplicativo. Quem cadastra declara ter autorização dessas pessoas. Uma pessoa sem conta pode pedir, pelo contato do item 1.2, para ver ou remover esses dados.
 - O que é do grupo é visível aos membros com a permissão correspondente, pela "lente" do grupo; o que é seu, pessoal, nunca aparece ali.
+- O histórico dos cards do grupo mostra aos membros quem fez cada mudança. As linhas com valores e as horas que você registra pela lente do grupo só aparecem para quem tem acesso ao financeiro do grupo.
 Para quê: permitir que um coletivo venda e divida o resultado com transparência.
 Base legal: execução dos Termos; legítimo interesse do grupo e das pessoas produtoras em saber quem deve o quê a quem.
 
-3.8. DADOS DE USO DO APLICATIVO (medição)
+3.8. INDICAÇÃO E CUPOM DE DESCONTO
+- Se você entrou pelo link de alguém que vende a Feirinha, ou digitou um cupom: quem indicou a sua conta (ou o seu grupo), a data, o cupom usado e que você tem o preço com cupom; e, em cada mensalidade paga, o preço de tabela, o valor cobrado e a comissão que coube a quem indicou.
+- QUEM INDICOU VOCÊ VÊ, na aba Indicações: o nome da sua conta ou do seu grupo, o plano, desde quando e se a assinatura continua paga, e o valor de cada mensalidade paga com a comissão dela. Ela NÃO vê seu contato, endereço, dados de pagamento nem o que você faz no aplicativo.
+- Se você vende a Feirinha: o seu cupom, o aceite do Contrato de Afiliação (versão, data, IP e navegador), os clientes que você trouxe e as suas comissões e repasses, que também aparecem no financeiro do grupo da Feirinha para quem tem acesso a ele.
+Para quê: dar o desconto, pagar a comissão certa a quem indicou, impedir que alguém use o próprio cupom e prestar contas no grupo da Feirinha.
+Base legal: execução dos Termos e do Contrato de Afiliação; legítimo interesse em prevenir fraude no cupom.
+
+3.9. DADOS DE USO DO APLICATIVO (medição)
 - Usamos o PostHog para contar quantas pessoas usam o aplicativo e quais telas são abertas. O que vai para lá: um identificador interno da sua conta (nunca seu e-mail ou nome), o caminho da tela (sem parâmetros) e alguns eventos que o próprio código envia de propósito.
 - NÃO há gravação de sessão, NÃO há captura automática de cliques ou textos digitados: as telas mostram CPF, chave Pix, comprovantes e documentos, e nada disso sai do sistema.
 - A medição só funciona quando a chave do serviço está configurada no ambiente; sem ela, nada é enviado.
 Para quê: entender o uso e melhorar o aplicativo.
 Base legal: legítimo interesse, com os dados reduzidos ao mínimo.
 
-3.9. COOKIES E ARMAZENAMENTO NO SEU NAVEGADOR
+3.10. COOKIES E ARMAZENAMENTO NO SEU NAVEGADOR
 - A sessão fica num cookie "httpOnly" (que o JavaScript da página não lê) e, no ambiente de desenvolvimento, também no armazenamento local do navegador. Guardamos ainda, no seu navegador, preferências de tela (última aba, cidade escolhida, rascunhos de formulário) e, se você ativar, a assinatura de notificações. Ao sair, isso é limpo.
+- Se você abrir o link de indicação de alguém (endereço com "?v=@nome"), o @ dessa pessoa fica guardado no seu navegador por 30 dias, para ser enviado quando você criar a conta ou um grupo.
 - Não usamos cookies de publicidade nem pixels de anúncios.
 
 4. COM QUEM COMPARTILHAMOS
@@ -80,7 +91,7 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 - Armazenamento de arquivos (DigitalOcean Spaces ou Cloudflare R2): guarda fotos públicas e, em área privada, documentos, comprovantes e notas.
 - Envio de e-mail (Resend ou um servidor de e-mail configurado): recebe o seu e-mail para enviar confirmação de cadastro, redefinição de senha, códigos de verificação, alertas de segurança e avisos.
 - Google: só se você usar "Entrar com o Google"; o Google nos informa e-mail, identificador e nome, e registra que você entrou no aplicativo.
-- PostHog (Estados Unidos): medição de uso, nos limites do item 3.8.
+- PostHog (Estados Unidos): medição de uso, nos limites do item 3.9.
 - Serviço de notificações do seu navegador (Google, Apple ou Mozilla, conforme o navegador): só se você ativar os avisos no aparelho; recebe um endereço técnico para entregar a notificação.
 - Análise automática de imagens (SightEngine): cada imagem enviada é analisada antes de ser publicada, para barrar conteúdo impróprio.
 
@@ -88,13 +99,15 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 - Consulta de CEP (ViaCEP, BrasilAPI): recebe o CEP para completar o endereço.
 - Correios: recebe os CEPs de origem e destino e as dimensões do pacote para calcular o frete.
 - Localização e clima (LocationIQ, Embrapa PronaSolos e ClimAPI): recebem coordenadas ou município para informar solo, clima e janela de plantio. Só acionados quando configurados no ambiente.
-- Efí (instituição de pagamento): integração DESLIGADA no piloto. Se for ligada, receberia os dados da cobrança e, no repasse com divisão, CPF/CNPJ e conta da pessoa favorecida; esta política será atualizada antes.
+- O seu banco (hoje, a Efí), só se você ligar a confirmação pelo banco: a Feirinha usa as suas credenciais para criar, na SUA conta, a cobrança de cada pedido (valor, chave Pix, um identificador e uma descrição curta) e para consultar se ela foi paga. Os dados de quem compra não são enviados ao banco por nós.
+- O banco da plataforma (hoje, a Efí): quando você paga a mensalidade, a cobrança é criada na conta da plataforma com o valor, um identificador e uma descrição com o plano e o nome da sua conta ou do seu grupo; o banco informa à Feirinha quando o Pix é pago.
 - ip-api.com: só a operadora, ao avaliar um alerta de segurança (item 3.3).
 
 4.3. OUTRAS PESSOAS QUE USAM O APLICATIVO
 - Quem compra vê de quem vende: nome, vitrine, contatos marcados como públicos, área de entrega e, dentro de um pedido, o cadastro fiscal necessário à nota e os comprovantes trocados.
-- Quem vende vê de quem compra: nome, endereço de entrega, telefone se público, os comprovantes e o chat daquele pedido.
-- Num grupo, membros com permissão veem o que é do grupo, inclusive o que você registrou pela lente do grupo e os seus lotes de repasse.
+- Quem vende vê de quem compra: nome, endereço de entrega, o WhatsApp informado no pedido e os comprovantes daquele pedido.
+- Num grupo, membros com permissão veem o que é do grupo, inclusive o que você registrou pela lente do grupo, o histórico dos cards e os seus lotes de repasse.
+- Quem indicou a sua conta ou o seu grupo vê o que está no item 3.8, e nada além disso.
 
 4.4. AUTORIDADES
 - Fornecemos dados mediante ordem judicial ou requisição legal. Entre as partes de um pedido, mediante pedido fundamentado, respeitando a privacidade da outra pessoa.
@@ -103,21 +116,21 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 5.1. Guardamos seus dados enquanto sua conta existir e pelo tempo necessário aos fins acima. Os prazos abaixo são fixos e valem mesmo depois de a conta ser apagada.
 5.2. REGISTROS DE ACESSO E DE SEGURANÇA — 2 ANOS. Registro de cada requisição autenticada, tentativas de login, códigos e redefinições de senha, acessos suspeitos, ações automáticas e as ações da administração são apagados automaticamente quando completam 2 anos. Esse prazo cobre com folga a guarda de registros de acesso que o Marco Civil da Internet (Lei 12.965/2014, art. 15) exige. Sessões encerradas são removidas após 90 dias.
 5.3. DADOS FISCAIS E REGISTROS DE PEDIDO — 6 ANOS. O cadastro fiscal (CPF ou CNPJ, razão social, inscrição estadual, condição de MEI, perfil fiscal e seu histórico), o retrato fiscal guardado em cada pedido, as chaves e arquivos de nota fiscal e os registros das compras e vendas (linha do tempo, comprovantes, recusas, contestações, reembolsos, fotos de conferência) ficam guardados por 6 anos. É o prazo em que a Fazenda pode exigir esses documentos (Código Tributário Nacional, arts. 173 e 174: cinco anos contados do ano seguinte) e em que uma disputa de consumo ainda pode ser levada à Justiça (Código de Defesa do Consumidor, art. 27). Depois disso são apagados. Pelo mesmo prazo fica o registro de quem pediu o apagamento da conta, quem o cancelou, quando foi executado, o que ficou retido e quem na moderação ligou uma conta nova ao histórico (data, pessoa e endereço IP), para que cada passo possa ser conferido.
-5.4. Muitas informações ficam em histórico (mudanças de nome, de @, de preço de anúncio, de chave Pix, de estoque) para manter a integridade dos registros, pelo tempo em que o registro principal existir.
+5.4. Muitas informações ficam em histórico (mudanças de nome, de @, de preço de anúncio, de chave Pix, de estoque, e o histórico de cada card de Produção e de Finanças) para manter a integridade dos registros, pelo tempo em que o registro principal existir.
 5.5. Você pode PEDIR O APAGAMENTO DA SUA CONTA a qualquer momento, pela tela de perfil ("Apagar minha conta") ou pelo contato do item 1.2. O pedido tem uma CARÊNCIA DE 30 DIAS: na hora, você é desconectada de todos os aparelhos e seus anúncios saem da vitrine; se entrar de novo dentro dos
 30 dias e escolher "Manter minha conta", o pedido é cancelado e nada é apagado. Enviamos um e-mail com a data marcada.
 5.6. Passados os 30 dias, apagamos: nome, e-mail, nome de usuário, bio, foto, contatos, endereços, senha e verificação em duas etapas, documentos enviados (inclusive o arquivo do documento de identidade), chave Pix e preferências; seus lançamentos pessoais de finanças são retirados; a conta deixa de identificar você e passa a aparecer como "Conta removida" onde outras pessoas a veem.
 5.7. O que permanece depois do apagamento, e por quê:
 (a) registros de acesso e de segurança, até completarem os 2 anos do item 5.2;
 (b) dados fiscais e registros de pedido, até completarem os 6 anos do item 5.3, contados do apagamento no caso do cadastro fiscal;
-(c) registros que pertencem também a outras pessoas ou a um grupo (uma compra ou venda em que você foi a outra parte, mensagens que você enviou num pedido, lançamentos que você fez no caixa de um grupo), que continuam existindo com "Conta removida" no seu lugar, pelos prazos acima;
+(c) registros que pertencem também a outras pessoas ou a um grupo (uma compra ou venda em que você foi a outra parte, lançamentos que você fez no caixa de um grupo, linhas do histórico de cards de um grupo), que continuam existindo com "Conta removida" no seu lugar, pelos prazos acima;
 (d) a prova do seu aceite destes documentos (data e resumo do texto), sem IP nem navegador;
 (e) o que a lei obrigue a guardar.
 5.8. Uma conta nova criada com o mesmo CPF ou CNPJ NÃO é ligada aos dados guardados da conta apagada. Saber o CPF de alguém não dá acesso ao histórico dessa pessoa. Se você quiser recuperar o seu histórico (o cadastro fiscal e os registros de compras e vendas da conta antiga), envie o documento de identidade pela tela de perfil; depois de a moderação aprovar o documento, ela faz a ligação, que fica registrada. Cada conta apagada só pode ser recuperada por uma conta nova.
 
 6. SEUS DIREITOS (LGPD)
 6.1. Você pode, a qualquer momento: confirmar se tratamos seus dados e acessá-los; corrigir dados incompletos ou errados; pedir a exclusão; pedir uma cópia (portabilidade); saber com quem compartilhamos; e retirar um consentimento que você tenha dado (por exemplo, voltar um contato a privado), sem afetar o que já foi feito antes.
-6.2. A cópia dos seus dados pode ser baixada pelo próprio aplicativo, na tela de perfil ("Baixar meus dados"), em formato aberto (JSON): conta, contatos, endereços, aceites, cadastro fiscal, grupos, conteúdo, compras e vendas, mensagens enviadas e os registros de acesso mais recentes.
+6.2. A cópia dos seus dados pode ser baixada pelo próprio aplicativo, na tela de perfil ("Baixar meus dados"), em formato aberto (JSON): conta, contatos, endereços, aceites, cadastro fiscal, grupos, conteúdo, compras e vendas e os registros de acesso mais recentes.
 6.3. Para exercer qualquer outro direito, fale conosco pelo contato do item
 1.2. Você também pode procurar a Autoridade Nacional de Proteção de Dados (ANPD) se entender que seus direitos não foram respeitados.
 

@@ -361,6 +361,7 @@
                                     </div>
                                     <div style="display: flex; align-items: center; gap: 8px;">
                                         <n-tag v-if="!an.ativo" size="small" :bordered="false">pausado</n-tag>
+                                        <CardHistoricoBotao tipo="anuncio" :id="an.id" :titulo="an.titulo ?? 'Anúncio'" />
                                         <!-- 2026-10-23: lente pessoal — migrar este anúncio (e a produção que ele
                                              aponta) para um grupo, como "do grupo". -->
                                         <n-button v-if="!grupoContexto" text size="small" title="Migrar para o grupo" data-test="migrar-anuncio" @click="abrirMigracao({ anuncio_id: an.id })">
@@ -443,6 +444,8 @@
                                 <span class="top-actions-vazio" aria-hidden="true" />
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                 <n-tag v-if="pr.denounced" type="error" size="small">Denunciado</n-tag>
+                                <!-- 2026-10-24: o "i" — histórico do card (produção e finanças). -->
+                                <CardHistoricoBotao tipo="produto_artesanal" :id="pr.id" :titulo="pr.nome ?? 'Produto'" />
                                 <!-- "anunciar" (2026-10-22): o mesmo lugar e desenho do link
                                      "anúncio" do card de anúncio. Leva ao Mercado com o modal
                                      "+ Anunciar produto" já preenchido com esta produção
@@ -1001,6 +1004,7 @@ import { donoOuGrupo } from '../utils/dono'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
 import { carregarPessoas, DONO_GRUPO_ANUNCIO } from '../stores/GrupoPessoas'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
+import CardHistoricoBotao from '../components/CardHistoricoBotao.vue'
 import AtividadesLista from '../components/AtividadesLista.vue'
 import {
   type AtividadeTipo, type AtividadeResumo,

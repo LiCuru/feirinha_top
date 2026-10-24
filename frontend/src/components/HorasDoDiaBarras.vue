@@ -1,6 +1,8 @@
 <template>
     <!--
       Horas trabalhadas por dia (2026-10-23): uma barra por data, lado a lado.
+      Semana a semana (2026-10-24, pedido da operadora): sete colunas, de
+      segunda a domingo, com ‹ › para paginar; abre na semana do fim do filtro.
       Cada barra é o dia inteiro — meia-noite em cima, meia-noite embaixo — e
       os trechos preenchidos são os horários em que a pessoa trabalhou
       (hora_inicio → hora_fim do registro). Dia sem trabalho = barra vazia.
@@ -10,9 +12,20 @@
     <div class="hdb" data-test="horas-barras">
         <div class="hdb-topo">
             <span class="hdb-titulo">⏱ Horas trabalhadas por dia</span>
-            <span class="hdb-total">{{ fmtHoras(totalPeriodo) }}</span>
+            <span class="hdb-total" data-test="horas-total-semana">{{ fmtHoras(totalPeriodo) }}</span>
         </div>
-        <div v-if="cortado" class="hdb-aviso">mostrando os últimos {{ MAX_DIAS }} dias do período</div>
+        <!-- Card em destaque (2026-10-24): as horas dele ficam acesas, as outras apagadas. -->
+        <div v-if="destaque" class="hdb-destaque" data-test="horas-destaque">
+            Destacando <strong>{{ destaqueNome }}</strong> · {{ fmtHoras(totalDestaque) }} na semana
+            <button type="button" class="hdb-card-link" data-test="horas-destaque-limpar" @click="destaque = null">mostrar todos</button>
+        </div>
+        <!-- Paginação por semana. -->
+        <div class="hdb-semana-nav">
+            <button type="button" class="hdb-nav" aria-label="Semana anterior" data-test="semana-anterior" @click="mudarSemana(-1)">‹</button>
+            <span class="hdb-semana-rotulo" data-test="semana-rotulo">{{ rotuloSemana }}</span>
+            <button type="button" class="hdb-nav" aria-label="Próxima semana" data-test="semana-proxima" @click="mudarSemana(1)">›</button>
+            <button v-if="!ehSemanaAtual" type="button" class="hdb-hoje" data-test="semana-atual" @click="irParaHoje">esta semana</button>
+        </div>
 
         <n-spin v-if="carregando" size="small" style="display: block; margin: 24px auto;" />
         <template v-else>
@@ -21,7 +34,7 @@
                 <div class="hdb-eixo" aria-hidden="true">
                     <span v-for="h in MARCAS" :key="h" :style="{ top: (h / 24) * 100 + '%' }">{{ h }}h</span>
                 </div>
-                <div ref="rolagem" class="hdb-rolagem">
+                <div class="hdb-rolagem">
                     <div class="hdb-colunas">
                         <button
                             v-for="d in dias"
@@ -39,12 +52,15 @@
                                     v-for="t in d.trechos"
                                     :key="t.id"
                                     class="hdb-trecho"
+                                    :class="{ destacado: destaque === t.chave, apagado: !!destaque && destaque !== t.chave }"
+                                    :title="t.titulo"
                                     :style="{ top: (t.ini / 1440) * 100 + '%', height: ((t.fim - t.ini) / 1440) * 100 + '%' }"
                                     data-test="horas-trecho"
                                 />
                             </span>
-                            <span class="hdb-dia">{{ d.diaMes }}</span>
                             <span class="hdb-semana">{{ d.semana }}</span>
+                            <span class="hdb-dia">{{ d.diaMes }}</span>
+                            <span class="hdb-dia-total">{{ d.total ? fmtHoras(d.total) : '' }}</span>
                             <span class="hdb-ponto" :class="{ visivel: d.semHorario > 0 }" />
                         </button>
                     </div>
@@ -64,7 +80,10 @@
                 <div v-if="!detalhe.registros.length" class="hdb-vazio">Nenhuma hora registrada neste dia.</div>
                 <div v-for="r in detalhe.registros" :key="r.id" class="hdb-reg">
                     <span class="hdb-reg-hora">{{ r.hora_inicio && r.hora_fim ? `${r.hora_inicio}–${r.hora_fim}` : 'sem horário' }}</span>
-                    <span class="hdb-reg-card">{{ r.card }}<template v-if="r.nota"> · {{ r.nota }}</template></span>
+                    <!-- 2026-10-24: o nome do card é azul clicável — destaca as horas dele na semana. -->
+                    <span class="hdb-reg-card">
+                        <button type="button" class="hdb-card-link" :class="{ ativo: destaque === r.card_chave }" data-test="horas-card-link" @click="alternarDestaque(r)">{{ r.card }}</button><template v-if="r.nota"> · {{ r.nota }}</template>
+                    </span>
                     <span class="hdb-reg-dur">{{ fmtHoras(r.horas) }}</span>
                 </div>
             </div>
@@ -73,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { NSpin } from 'naive-ui'
 import { api } from '../utils/api'
 
@@ -93,17 +112,17 @@ interface RegistroHoras {
     hora_inicio: string | null
     hora_fim: string | null
     card: string
+    /** Qual card (pv:/pa:/esp:/atv:id) — o destaque compara por aqui. */
+    card_chave?: string
 }
 
-// O endpoint aceita até 62 dias; "Tudo" (sem datas) vira os últimos 30.
-const MAX_DIAS = 62
 const MARCAS = [0, 6, 12, 18, 24]
-const SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
+const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
 const carregando = ref(false)
 const registros = ref<RegistroHoras[]>([])
 const diaAberto = ref<string | null>(null)
-const rolagem = ref<HTMLElement | null>(null)
 
 function hoje(): number { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() }
 function iso(ms: number): string {
@@ -125,17 +144,26 @@ function fmtHoras(h: number): string {
 
 const hojeIso = iso(hoje())
 
-/** Janela efetiva: o filtro, limitado a MAX_DIAS contando do fim. */
-const janela = computed(() => {
-    const ate = props.ate ?? hoje()
-    let de = props.de ?? somaDias(ate, -29)
-    let cortado = false
-    if (de > ate) de = ate
-    const minimo = somaDias(ate, -(MAX_DIAS - 1))
-    if (de < minimo) { de = minimo; cortado = true }
-    return { de, ate, cortado }
+/** Segunda-feira da semana de `ms`. */
+function segundaDe(ms: number): number {
+    const d = new Date(ms); d.setHours(0, 0, 0, 0)
+    const recuo = (d.getDay() + 6) % 7
+    d.setDate(d.getDate() - recuo)
+    return d.getTime()
+}
+/** Semana mostrada: abre na do fim do filtro (ou de hoje) e pagina de 7 em 7. */
+const semanaInicio = ref(segundaDe(props.ate ?? hoje()))
+watch(() => props.ate, (ate) => { semanaInicio.value = segundaDe(ate ?? hoje()); diaAberto.value = null })
+function mudarSemana(n: number) { semanaInicio.value = somaDias(semanaInicio.value, 7 * n); diaAberto.value = null }
+function irParaHoje() { semanaInicio.value = segundaDe(hoje()); diaAberto.value = null }
+const ehSemanaAtual = computed(() => semanaInicio.value === segundaDe(hoje()))
+const janela = computed(() => ({ de: semanaInicio.value, ate: somaDias(semanaInicio.value, 6) }))
+const rotuloSemana = computed(() => {
+    const a = new Date(janela.value.de); const b = new Date(janela.value.ate)
+    const ini = a.getMonth() === b.getMonth() ? String(a.getDate()) : `${a.getDate()} ${MESES[a.getMonth()]}`
+    const ano = b.getFullYear() !== new Date().getFullYear() ? ` ${b.getFullYear()}` : ''
+    return `${ini}–${b.getDate()} ${MESES[b.getMonth()]}${ano}`
 })
-const cortado = computed(() => janela.value.cortado)
 
 const dias = computed(() => {
     const porDia = new Map<string, RegistroHoras[]>()
@@ -150,8 +178,8 @@ const dias = computed(() => {
         const chave = iso(ms)
         const regs = porDia.get(chave) ?? []
         const trechos = regs
-            .map((r) => ({ id: r.id, ini: minutos(r.hora_inicio), fim: minutos(r.hora_fim) }))
-            .filter((t): t is { id: string; ini: number; fim: number } => t.ini != null && t.fim != null)
+            .map((r) => ({ id: r.id, chave: chaveDe(r), ini: minutos(r.hora_inicio), fim: minutos(r.hora_fim), titulo: `${r.hora_inicio}–${r.hora_fim} · ${r.card} · ${fmtHoras(r.horas)}` }))
+            .filter((t): t is { id: string; chave: string; ini: number; fim: number; titulo: string } => t.ini != null && t.fim != null)
         out.push({
             iso: chave,
             diaMes: String(d.getDate()),
@@ -165,6 +193,20 @@ const dias = computed(() => {
     }
     return out
 })
+// ── Destaque de um card (2026-10-24) ─────────────────────────────────────
+// Tocar no nome do card (azul) acende as horas dele na semana e apaga as
+// outras; tocar de novo, ou em "mostrar todos", volta ao normal. Vale ao
+// paginar as semanas, para seguir o mesmo card.
+const destaque = ref<string | null>(null)
+const destaqueNome = ref('')
+function chaveDe(r: RegistroHoras): string { return r.card_chave ?? `nome:${r.card}` }
+function alternarDestaque(r: RegistroHoras) {
+    const k = chaveDe(r)
+    if (destaque.value === k) { destaque.value = null; return }
+    destaque.value = k
+    destaqueNome.value = r.card
+}
+const totalDestaque = computed(() => registros.value.filter((r) => chaveDe(r) === destaque.value).reduce((t, r) => t + r.horas, 0))
 const totalPeriodo = computed(() => dias.value.reduce((t, d) => t + d.total, 0))
 const totalSemHorario = computed(() => dias.value.reduce((t, d) => t + d.semHorario, 0))
 const detalhe = computed(() => dias.value.find((d) => d.iso === diaAberto.value) ?? null)
@@ -181,9 +223,6 @@ async function carregar() {
         carregando.value = false
     }
     if (diaAberto.value && !dias.value.some((d) => d.iso === diaAberto.value)) diaAberto.value = null
-    // Os dias mais recentes ficam à direita: começa rolado até o fim.
-    await nextTick()
-    if (rolagem.value) rolagem.value.scrollLeft = rolagem.value.scrollWidth
 }
 
 watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immediate: true })
@@ -205,7 +244,14 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
 }
 .hdb-titulo { font-weight: 600; font-size: 0.95rem; }
 .hdb-total { font-variant-numeric: tabular-nums; color: #63e2b7; font-weight: 600; }
-.hdb-aviso { font-size: 0.78rem; opacity: 0.6; margin-top: 2px; }
+.hdb-semana-nav { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.hdb-nav {
+    width: 32px; height: 32px; border-radius: 6px;
+    border: 1px solid rgba(112, 192, 232, 0.5); background: none; color: #70c0e8;
+    font-size: 1.2rem; line-height: 1; cursor: pointer;
+}
+.hdb-semana-rotulo { font-variant-numeric: tabular-nums; min-width: 96px; text-align: center; }
+.hdb-hoje { border: 0; background: none; color: #70c0e8; font: inherit; font-size: 0.82rem; cursor: pointer; text-decoration: underline; }
 
 .hdb-grafico {
     display: flex;
@@ -241,7 +287,7 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
     min-width: 100%;
 }
 .hdb-coluna {
-    flex: 1 0 14px;
+    flex: 1 1 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -256,7 +302,7 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
 .hdb-barra {
     position: relative;
     width: 100%;
-    max-width: 28px;
+    max-width: 36px;
     height: 168px;
     border-radius: 4px;
     background: rgba(255, 255, 255, 0.06);
@@ -278,8 +324,9 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
     background: #63e2b7;
     opacity: 0.85;
 }
-.hdb-dia { font-size: 0.7rem; font-variant-numeric: tabular-nums; line-height: 1.1; margin-top: 2px; }
-.hdb-semana { font-size: 0.62rem; opacity: 0.5; line-height: 1; }
+.hdb-dia { font-size: 0.7rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.hdb-semana { font-size: 0.66rem; opacity: 0.6; line-height: 1; margin-top: 3px; }
+.hdb-dia-total { font-size: 0.62rem; opacity: 0.75; font-variant-numeric: tabular-nums; min-height: 0.8em; }
 .hdb-coluna.hoje .hdb-dia { color: #70c0e8; font-weight: 700; }
 .hdb-ponto {
     width: 4px;
@@ -312,6 +359,14 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
     padding: 3px 0;
 }
 .hdb-reg-hora { flex: 0 0 auto; font-variant-numeric: tabular-nums; color: #63e2b7; min-width: 86px; }
-.hdb-reg-card { flex: 1; min-width: 0; overflow-wrap: anywhere; opacity: 0.85; }
+.hdb-reg-card { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hdb-card-link {
+    border: 0; background: none; padding: 0; font: inherit; color: #70c0e8;
+    cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px;
+}
+.hdb-card-link.ativo { font-weight: 700; }
+.hdb-trecho.destacado { background: #70c0e8; opacity: 1; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6) inset; }
+.hdb-trecho.apagado { opacity: 0.2; }
+.hdb-destaque { margin-top: 8px; font-size: 0.82rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .hdb-reg-dur { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
 </style>

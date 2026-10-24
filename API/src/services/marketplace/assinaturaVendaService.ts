@@ -47,12 +47,16 @@ export class AssinaturaVendaService {
         if (!grupo) return null;
 
         const anuncio = await this.anuncioInterno(plataforma, grupo.created_by ?? a.marcado_por);
-        const pessoaId = await AfiliacaoService.pessoaIndicadora({ usuario_id: a.usuario_id, grupo_id: a.grupo_id });
+        // D71: a pessoa que indicou (se ainda gera comissão) e a parte do grupo
+        // congelada na indicação — a da vendedora não muda depois.
+        const indicacao = await AfiliacaoService.indicacaoDaVenda({ usuario_id: a.usuario_id, grupo_id: a.grupo_id });
+        const pessoaId = indicacao.pessoaId;
         const valor = Math.round(a.valor_centavos) / 100;
         const split = await CompraService.computeSplit(
             [{ sellerId: anuncio.usuario_vendedor_id, pessoaId, subtotal: valor, doGrupo: !pessoaId, postId: anuncio.id }],
             plataforma,
             0,
+            { grupoPercentFixo: pessoaId ? indicacao.grupoPercent : null },
         );
         const compradorId = a.usuario_id
             ?? (a.grupo_id ? (await prisma.grupo.findUnique({ where: { id: a.grupo_id }, select: { created_by: true } }))?.created_by ?? null : null)

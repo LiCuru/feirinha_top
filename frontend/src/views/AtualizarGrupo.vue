@@ -832,6 +832,7 @@
                             alvo-grupo
                             :grupo-id="grupoId"
                             @pago="carregarAssinaturaGrupo"
+                            @atualizar="carregarAssinaturaGrupo"
                         />
                         <p v-else class="campo-explicacao">Carregando a situação da assinatura…</p>
                     </n-card>

@@ -18,6 +18,7 @@ import BotaoCompartilhar from './BotaoCompartilhar.vue'
 import ImagemOuVideo from './ImagemOuVideo.vue'
 import AdicionarVideoDoYoutube from './AdicionarVideoDoYoutube.vue'
 import InputHorasMinutos from './InputHorasMinutos.vue'
+import InputHorarioTrabalho, { horasDoHorario } from './InputHorarioTrabalho.vue'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto } from '../stores/GrupoContexto'
@@ -43,6 +44,9 @@ interface RegistroHoras {
   id: string
   horas: number | string
   nota: string | null
+  /** 2026-10-24: horário do trabalho ("HH:MM"), quando informado. */
+  hora_inicio?: string | null
+  hora_fim?: string | null
   data_trabalho: string | null
   created_by?: string
 }
@@ -481,7 +485,10 @@ async function removeAnotacao(id: string) {
 // aparecem os registros ligados a esta atividade.
 const horasFormAberto = ref(false)
 const horasEditandoId = ref<string | null>(null)
-const horasForm = ref<{ horas: number | null; nota: string; data: number | null }>({ horas: null, nota: '', data: null })
+const horasForm = ref<{ horas: number | null; nota: string; data: number | null; inicio: string | null; fim: string | null }>({ horas: null, nota: '', data: null, inicio: null, fim: null })
+/** Com início e fim, a duração sai deles (o servidor recalcula). */
+const horasDoForm = computed(() => horasDoHorario(horasForm.value.inicio, horasForm.value.fim))
+watch(horasDoForm, (h) => { if (h != null) horasForm.value.horas = h })
 const horasSaving = ref(false)
 const horasRemovingId = ref<string | null>(null)
 function abrirHoras(r: RegistroHoras | null = null) {
@@ -490,6 +497,8 @@ function abrirHoras(r: RegistroHoras | null = null) {
     horas: r ? Number(r.horas) : null,
     nota: r?.nota ?? '',
     data: r?.data_trabalho ? Date.parse(r.data_trabalho.slice(0, 10) + 'T00:00:00') : null,
+    inicio: r?.hora_inicio ?? null,
+    fim: r?.hora_fim === '24:00' ? '00:00' : (r?.hora_fim ?? null),
   }
   horasFormAberto.value = true
 }
@@ -497,9 +506,13 @@ function fecharHoras() { horasFormAberto.value = false; horasEditandoId.value = 
 async function salvarHoras() {
   const a = atividade.value
   if (!a) return
+  const f = horasForm.value
+  if ((f.inicio || f.fim) && horasDoForm.value == null) { message.warning('Informe o início e o fim, com o fim depois do início'); return }
   const horas = horasForm.value.horas
   if (horas == null || !(horas > 0)) { message.warning('Informe o tempo trabalhado (maior que zero)'); return }
   const body: Record<string, unknown> = { horas, nota: horasForm.value.nota.trim() || null }
+  if (horasDoForm.value != null) { body.hora_inicio = f.inicio; body.hora_fim = f.fim }
+  else if (horasEditandoId.value) { body.hora_inicio = null; body.hora_fim = null }
   if (horasForm.value.data) body.data_trabalho = localISO(horasForm.value.data)
   horasSaving.value = true
   try {
@@ -767,6 +780,7 @@ const mostraTaxa = computed(() => {
         <div v-for="r in registrosHoras" :key="r.id" class="atividade-horas-row">
           <span class="atividade-horas-qtd">{{ r.horas }} h</span>
           <span class="atividade-horas-data">{{ fmtDate(r.data_trabalho, 'sem data') }}</span>
+          <span v-if="r.hora_inicio && r.hora_fim" class="atividade-horas-data" data-test="horas-horario">{{ r.hora_inicio }}–{{ r.hora_fim }}</span>
           <span v-if="r.nota" class="atividade-horas-nota">{{ r.nota }}</span>
           <span v-if="podeEditar" class="atividade-horas-acoes">
             <n-button text size="tiny" title="Editar" @click="abrirHoras(r)">✎</n-button>
@@ -775,8 +789,9 @@ const mostraTaxa = computed(() => {
         </div>
       </div>
       <div v-if="podeEditar && horasFormAberto" class="atividade-edit-form">
+        <InputHorarioTrabalho v-model:inicio="horasForm.inicio" v-model:fim="horasForm.fim" size="small" :disabled="horasSaving" />
         <n-space :wrap="false" style="gap: 4px;">
-          <InputHorasMinutos v-model:value="horasForm.horas" size="small" :disabled="horasSaving" style="max-width: 200px;" />
+          <InputHorasMinutos v-model:value="horasForm.horas" size="small" :disabled="horasSaving || horasDoForm != null" style="max-width: 200px;" />
           <n-date-picker v-model:value="horasForm.data" type="date" size="small" :disabled="horasSaving" format="dd/MM/yyyy" clearable placeholder="Data" />
         </n-space>
         <n-input v-model:value="horasForm.nota" size="small" placeholder="Nota (opcional)" :disabled="horasSaving" maxlength="200" />

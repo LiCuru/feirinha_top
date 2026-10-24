@@ -1556,6 +1556,7 @@ class GastoService {
             orderBy: [{ data_trabalho: 'asc' }, { hora_inicio_min: 'asc' }, { created_at: 'asc' }],
             select: {
                 id: true, horas: true, nota: true, data_trabalho: true, created_at: true, hora_inicio_min: true, hora_fim_min: true,
+                especie_id: true, produto_artesanal_id: true, produto_venda_id: true, atividade_id: true,
                 especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
                 produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
                 produto_venda: { select: { titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } } } },
@@ -1572,6 +1573,11 @@ class GastoService {
             dia: h.data_trabalho ? h.data_trabalho.toISOString().slice(0, 10) : diaLocal(h.created_at),
             hora_inicio: this.fmtHorario(h.hora_inicio_min),
             hora_fim: this.fmtHorario(h.hora_fim_min),
+            // 2026-10-24: qual card (o gráfico destaca as horas de um card só).
+            card_chave: h.produto_venda_id ? `pv:${h.produto_venda_id}`
+                : h.produto_artesanal_id ? `pa:${h.produto_artesanal_id}`
+                    : h.especie_id ? `esp:${h.especie_id}`
+                        : h.atividade_id ? `atv:${h.atividade_id}` : 'sem',
             card: h.produto_venda?.titulos[0]?.titulo
                 ?? h.produto_artesanal?.produto_nomes[0]?.nome
                 ?? h.especie?.nomes_populares[0]?.nome_popular ?? h.especie?.nome_cientifico

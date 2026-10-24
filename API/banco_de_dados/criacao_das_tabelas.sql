@@ -110,7 +110,14 @@ CREATE TABLE usuario (
     -- (?v=@slug). Decide o responsável da venda interna da assinatura no grupo
     -- da plataforma. (Últimas colunas: entraram por ALTER TABLE.)
     indicado_por_usuario_id UUID,
-    indicado_em TIMESTAMP(3)
+    indicado_em TIMESTAMP(3),
+    -- D71 (2026-10-24): cupom. preco_cupom_desde = o desconto (para sempre);
+    -- cupom_id = qual cupom deu; indicacao_grupo_percent = parte do grupo da
+    -- Feirinha congelada na indicação (a da vendedora é o resto).
+    cupom_id UUID,
+    preco_cupom_desde TIMESTAMP(3),
+    indicacao_grupo_percent DECIMAL(5,2),
+    CONSTRAINT chk_usuario_indicacao_grupo_percent CHECK (indicacao_grupo_percent IS NULL OR indicacao_grupo_percent BETWEEN 0 AND 100)
 );
 
 COMMENT ON COLUMN usuario.username_slug IS 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.';
@@ -256,7 +263,14 @@ CREATE TABLE grupo (
     ),
     -- Afiliação (2026-10-23): quem indicou este grupo pelo link de venda.
     indicado_por_usuario_id UUID,
-    indicado_em TIMESTAMP(3)
+    indicado_em TIMESTAMP(3),
+    -- D71 (2026-10-24): cupom. preco_cupom_desde = o desconto (para sempre);
+    -- cupom_id = qual cupom deu; indicacao_grupo_percent = parte do grupo da
+    -- Feirinha congelada na indicação (a da vendedora é o resto).
+    cupom_id UUID,
+    preco_cupom_desde TIMESTAMP(3),
+    indicacao_grupo_percent DECIMAL(5,2),
+    CONSTRAINT chk_grupo_indicacao_grupo_percent CHECK (indicacao_grupo_percent IS NULL OR indicacao_grupo_percent BETWEEN 0 AND 100)
 );
 
 -- grupo_commission
@@ -327,7 +341,10 @@ CREATE TABLE assinatura (
     CHECK (valido_ate > valido_de),
     -- 2026-10-23: a venda INTERNA registrada no grupo da plataforma para esta
     -- assinatura paga (comissão de quem indicou, pelo split). NULL = sem venda.
-    compra_id UUID UNIQUE
+    compra_id UUID UNIQUE,
+    -- D71 (2026-10-24): retrato do preço — tabela do período e o cupom que deu o desconto.
+    valor_tabela_centavos INTEGER,
+    cupom_id UUID
 );
 
 -- Afiliação (2026-10-23): aceite do contrato de afiliação por quem vende a
@@ -348,6 +365,24 @@ ALTER TABLE afiliacao_aceite ADD CONSTRAINT fk_afiliacao_aceite_usuario_id
     FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
 ALTER TABLE afiliacao_aceite ADD CONSTRAINT fk_afiliacao_aceite_grupo_id
     FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE;
+
+-- D71 (2026-10-24): o cupom pessoal de quem vende a Feirinha (código = o @ na
+-- criação). Desativar impede usos NOVOS; quem já usou mantém o desconto.
+CREATE TABLE cupom_afiliado (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    codigo VARCHAR(40) NOT NULL,
+    ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    desativado_em TIMESTAMP(3),
+    desativado_por UUID,
+    CONSTRAINT uq_cupom_afiliado_usuario UNIQUE (usuario_id),
+    CONSTRAINT uq_cupom_afiliado_codigo UNIQUE (codigo),
+    CONSTRAINT chk_cupom_afiliado_codigo CHECK (codigo ~ '^[a-z0-9._-]{2,40}$'),
+    CONSTRAINT fk_cupom_afiliado_usuario_id FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT fk_cupom_afiliado_desativado_por FOREIGN KEY (desativado_por) REFERENCES usuario(id) ON DELETE SET NULL
+);
+COMMENT ON TABLE cupom_afiliado IS 'Personal discount coupon of a Feirinha seller (D71): code = the seller''s @ at creation. Deactivating stops NEW uses; accounts that already used it keep the discount (preco_cupom_desde).';
 
 CREATE INDEX idx_assinatura_usuario ON assinatura (usuario_id, valido_ate DESC) WHERE usuario_id IS NOT NULL;
 CREATE INDEX idx_assinatura_grupo ON assinatura (grupo_id, valido_ate DESC) WHERE grupo_id IS NOT NULL;
@@ -5746,3 +5781,13 @@ ALTER TABLE grupo ADD CONSTRAINT fk_grupo_indicado_por_usuario_id
     FOREIGN KEY (indicado_por_usuario_id) REFERENCES usuario(id) ON DELETE SET NULL;
 ALTER TABLE assinatura ADD CONSTRAINT fk_assinatura_compra_id
     FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL;
+-- D71 (2026-10-24): cupom
+ALTER TABLE usuario ADD CONSTRAINT fk_usuario_cupom_id FOREIGN KEY (cupom_id) REFERENCES cupom_afiliado(id) ON DELETE SET NULL;
+ALTER TABLE grupo ADD CONSTRAINT fk_grupo_cupom_id FOREIGN KEY (cupom_id) REFERENCES cupom_afiliado(id) ON DELETE SET NULL;
+ALTER TABLE assinatura ADD CONSTRAINT fk_assinatura_cupom_id FOREIGN KEY (cupom_id) REFERENCES cupom_afiliado(id) ON DELETE SET NULL;
+COMMENT ON COLUMN usuario.preco_cupom_desde IS 'D71: when this account got the coupon price; set = pays the coupon price forever.';
+COMMENT ON COLUMN usuario.indicacao_grupo_percent IS 'D71: the Feirinha group''s share frozen when the referral was recorded; the seller gets the rest on every paid month.';
+COMMENT ON COLUMN grupo.preco_cupom_desde IS 'D71: when this group got the coupon price; set = pays the coupon price forever.';
+COMMENT ON COLUMN grupo.indicacao_grupo_percent IS 'D71: the Feirinha group''s share frozen when the referral was recorded.';
+COMMENT ON COLUMN assinatura.valor_tabela_centavos IS 'D71: list price for the paid period (valor_centavos is what was charged).';
+COMMENT ON COLUMN assinatura.cupom_id IS 'D71: coupon that gave the discount on this period, if any.';

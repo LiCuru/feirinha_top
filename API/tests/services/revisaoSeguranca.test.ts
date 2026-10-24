@@ -200,7 +200,8 @@ describe('ALT-3 — a busca de pessoas não é um extrator de e-mails', () => {
 
     it('e-mail completo encontra exatamente aquela conta, mesmo privada', async () => {
         const r = await GrupoMemberService.searchUsers(dona.id, grupoId, privada.email.toUpperCase());
-        expect(r).toEqual([{ id: privada.id, email: privada.email, nome: 'Zuleika Reservada' }]);
+        // `membro` (2026-10-22): só marca quem já está no grupo; não expõe nada além.
+        expect(r).toEqual([{ id: privada.id, email: privada.email, nome: 'Zuleika Reservada', membro: false }]);
     });
 
     it('nome só encontra perfil público, e o e-mail volta mascarado', async () => {

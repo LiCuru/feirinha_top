@@ -82,6 +82,8 @@ const routes: RouteRecordRaw[] = [
   // ZARC hub — planning sub-tab hosted inside MinhasPlantas; links out to the
   // two ZARC tools (o-que-plantar / risco-zarc-especie) below.
   { path: '/zarc',              name: 'zarc',              component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
+  // D71 (2026-10-24): aba de quem vende a Feirinha — cupom, clientes e comissões.
+  { path: '/indicacoes',        name: 'indicacoes',        component: () => import('./views/Indicacoes.vue'),       meta: { requiresAuth: true } },
   { path: '/mercado',           name: 'mercado',           component: () => import('./views/Mercado.vue'),          meta: { requiresAuth: true } },
   // Share target (PWA): o app do banco compartilha o comprovante para cá —
   // ver public/manifest.webmanifest (share_target) e public/sw.js.

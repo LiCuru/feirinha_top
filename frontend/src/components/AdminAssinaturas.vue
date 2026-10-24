@@ -174,7 +174,9 @@ interface Linha {
 const PLANO_ROTULO: Record<string, string> = {
   individual: 'Vendedor sozinho', grupo_ate_10: 'Grupo até 10', grupo_ate_25: 'Grupo até 25', grupo_acima: 'Grupo com mais de 25',
 }
-const PLANO_VALOR: Record<string, number> = { individual: 7500, grupo_ate_10: 35000, grupo_ate_25: 60000, grupo_acima: 90000 } // D40 (2026-08-23)
+// D71 (2026-10-24): preço de TABELA. Quem tem cupom paga os valores da D40 (75/350/600/900) — o
+// servidor sugere o preço certo de cada alvo em valor_sugerido_centavos; isto é só o fallback.
+const PLANO_VALOR: Record<string, number> = { individual: 9900, grupo_ate_10: 46200, grupo_ate_25: 79200, grupo_acima: 118800 }
 const FILTROS = [
   { label: 'Todos', value: 'todos' }, { label: 'Vencidas', value: 'vencida' }, { label: 'Sem assinatura', value: 'nenhuma' },
   { label: 'Ativas', value: 'ativa' }, { label: 'Cortesia', value: 'cortesia' },
@@ -285,7 +287,7 @@ const alvoEscolhido = computed<Linha | null>(() => {
 })
 const planoOptions = computed(() => {
   const grupo = alvoEscolhido.value?.alvo.tipo === 'grupo'
-  return Object.keys(PLANO_ROTULO).filter((p) => grupo ? p !== 'individual' : p === 'individual').map((p) => ({ label: `${PLANO_ROTULO[p]} — R$ ${(PLANO_VALOR[p] ?? 0) / 100}/mês`, value: p }))
+  return Object.keys(PLANO_ROTULO).filter((p) => grupo ? p !== 'individual' : p === 'individual').map((p) => ({ label: `${PLANO_ROTULO[p]} — R$ ${(PLANO_VALOR[p] ?? 0) / 100}/mês (tabela)`, value: p }))
 })
 const valorTabela = computed(() => (PLANO_VALOR[form.value.plano] ?? 0) * form.value.meses)
 const podeSalvar = computed(() => !!alvoEscolhido.value && !!form.value.plano && form.value.meses >= 1 && (form.value.tipo === 'cortesia' || (form.value.valorReais ?? 0) >= 0))

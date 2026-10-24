@@ -47,6 +47,14 @@
         <strong>{{ planoSugeridoRotulo }}</strong> — {{ formatBRL(dto.valor_sugerido_centavos) }}/mês
         <span v-if="alvoGrupo && dto.membros != null" class="ass-sub">· {{ dto.membros }} {{ dto.membros === 1 ? 'membro' : 'membros' }} hoje</span>
       </div>
+      <!-- D71 (2026-10-24): preço com cupom, para sempre; ou o campo "tenho um cupom". -->
+      <p v-if="dto.com_cupom" class="ass-sub ass-cupom-ok" data-testid="ass-com-cupom">
+        Preço com cupom, para sempre<template v-if="dto.valor_tabela_centavos"> (sem cupom seria {{ formatBRL(dto.valor_tabela_centavos) }}/mês)</template>.
+      </p>
+      <div v-else class="ass-cupom" data-testid="ass-cupom">
+        <n-input v-model:value="cupom" size="small" placeholder="Tenho um cupom" maxlength="41" :disabled="aplicandoCupom" data-testid="ass-cupom-input" @keyup.enter="aplicarCupom" />
+        <n-button size="small" type="info" ghost :loading="aplicandoCupom" :disabled="!cupom.trim()" data-testid="ass-cupom-aplicar" @click="aplicarCupom">Aplicar</n-button>
+      </div>
 
       <!-- A plataforma ainda não ligou a conta do banco: não há como cobrar. -->
       <p v-if="!dto.pagamento.disponivel" class="ass-sub" data-testid="ass-indisponivel">
@@ -121,6 +129,9 @@ export interface AssinaturaResumo {
   pagamento: { disponivel: boolean; motivo: string | null }
   plano_sugerido: string
   valor_sugerido_centavos: number
+  /** D71: preço de tabela e se a conta/grupo tem o preço com cupom (para sempre). */
+  valor_tabela_centavos?: number
+  com_cupom?: boolean
   membros?: number | null
 }
 
@@ -149,7 +160,7 @@ export interface CobrancaAssinatura {
 /** `grupoId`: a caixa é do grupo — a cobrança sai em nome dele. */
 const props = defineProps<{ dto: AssinaturaResumo; alvoGrupo?: boolean; grupoId?: string | null }>()
 /** `pago`: o banco confirmou — o host recarrega a situação. */
-const emit = defineEmits<{ (e: 'pago', c: CobrancaAssinatura): void }>()
+const emit = defineEmits<{ (e: 'pago', c: CobrancaAssinatura): void; (e: 'atualizar'): void }>()
 const message = useMessage()
 
 const titulo = computed(() => (props.alvoGrupo ? 'Assinatura do grupo' : 'Sua assinatura'))
@@ -176,6 +187,30 @@ async function copiar(texto: string | null) {
   if (!texto) return
   await copyText(texto)
   message.success('Código Pix copiado')
+}
+
+// ── Cupom (D71) ──────────────────────────────────────────────────────────────
+// Aplica o cupom de uma vendedora: o desconto vale para sempre. A cobrança no
+// ar com o preço antigo é cancelada, para a próxima sair com o preço novo.
+const cupom = ref('')
+const aplicandoCupom = ref(false)
+async function aplicarCupom() {
+  const codigo = cupom.value.trim()
+  if (!codigo) return
+  aplicandoCupom.value = true
+  try {
+    const body: Record<string, unknown> = { codigo }
+    if (props.grupoId) body.grupo_id = props.grupoId
+    const r = await api.post('/auth/assinatura/cupom', body)
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(r.status === 404 ? 'Cupom não encontrado' : (data?.error ?? 'Não foi possível aplicar o cupom')); return }
+    message.success('Cupom aplicado — o desconto vale para sempre')
+    cupom.value = ''
+    if (aberta.value) await cancelar(aberta.value)
+    emit('atualizar')
+  } catch {
+    message.error('Sem conexão — tente de novo')
+  } finally { aplicandoCupom.value = false }
 }
 
 // ── Cobranças ────────────────────────────────────────────────────────────────
@@ -258,6 +293,8 @@ watch(() => props.grupoId, carregarCobrancas)
 </script>
 
 <style scoped>
+.ass-cupom { display: flex; gap: 8px; align-items: center; margin: 6px 0; max-width: 320px; }
+.ass-cupom-ok { color: #63e2b7; }
 .ass-caixa { border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 10px 12px; margin: 8px 0; color: #ddd; background: rgba(255, 255, 255, 0.04); font-size: 0.88rem; display: flex; flex-direction: column; gap: 6px; }
 .ass-vencida { border-color: #d03050; background: rgba(208, 48, 80, 0.1); }
 .ass-nenhuma { border-color: #f0a020; background: rgba(240, 160, 32, 0.1); }

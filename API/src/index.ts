@@ -73,7 +73,7 @@ import {
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     addGastoBody, updateGastoBody, gastoRestoreParams, gastoAlvoAtividadeBody, atividadeGastoParams, plantaGastoParams,
-    addAtividadeFinanceiraBody, updateAtividadeFinanceiraBody, moverGastosBody, cardHistoricoParams, atividadeFinanceiraParams,
+    addAtividadeFinanceiraBody, updateAtividadeFinanceiraBody, moverGastosBody, cardHistoricoParams, aplicarCupomBody, cupomIdParams, cupomAtivoBody, atividadeFinanceiraParams,
     atividadeAvulsaBody, atividadeAvulsaRenameBody, atividadeAvulsaResponsavelBody, atividadeAvulsaParams,
     addHorasTrabalhadasBody, updateHorasTrabalhadasBody, horasTrabalhadasParams,
 } from './middleware/validationPerfil';
@@ -86,7 +86,7 @@ import {
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
 import { planejarMigracaoGrupo, migrarParaGrupo } from './controllers/migracaoGrupo.controllers';
-import { getAfiliacao, aceitarAfiliacao } from './controllers/afiliacao.controllers';
+import { getAfiliacao, aceitarAfiliacao, getPainelAfiliacao, getSouVendedora, aplicarCupomAssinatura, listCuponsAfiliacao, setCupomAtivo } from './controllers/afiliacao.controllers';
 import {
     createProdutoArtesanal, listMyProdutosArtesanais, listPublicProdutosArtesanais,
     listDeletedProdutosArtesanais, getProdutoArtesanal,
@@ -746,6 +746,12 @@ taskRouter.get('/auth/grupos/:grupoId/minhas-permissoes', ...A, validateParams(g
 // Afiliação (2026-10-23): "Vender a Feirinha" — só existe no grupo da plataforma (GRUPO_PLATAFORMA_ID).
 taskRouter.get ('/auth/grupos/:grupoId/afiliacao',        ...A, validateParams(grupoIdParams),                   getAfiliacao);
 taskRouter.post('/auth/grupos/:grupoId/afiliacao/aceite', ...A, validateParams(grupoIdParams),                   aceitarAfiliacao);
+// D71 (2026-10-24): aba "Indicações", cupom na assinatura e operação dos cupons.
+taskRouter.get ('/auth/afiliacao/vendedora',             ...A,                                                  getSouVendedora);
+taskRouter.get ('/auth/afiliacao/painel',                ...A,                                                  getPainelAfiliacao);
+taskRouter.post('/auth/assinatura/cupom',                ...A, validateBody(aplicarCupomBody),                  aplicarCupomAssinatura);
+taskRouter.get ('/auth/afiliacao/cupons',                ...A,                                                  listCuponsAfiliacao);
+taskRouter.put ('/auth/afiliacao/cupons/:cupomId/ativo', ...A, validateParams(cupomIdParams), validateBody(cupomAtivoBody), setCupomAtivo);
 taskRouter.put('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams), validateBody(updateGrupoBody),     updateGrupo);
 
 // ── Grupo sub-resources ────────────────────────────────────────────────────

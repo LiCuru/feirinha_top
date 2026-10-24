@@ -1,5 +1,5 @@
 TERMOS DE USO — FEIRINHA TOP
-Versão de 10 de outubro de 2026.
+Versão de 24 de outubro de 2026.
 
 Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia estes termos com calma: ao aceitar, você concorda com as regras abaixo. Se algo não estiver claro, fale com a gente antes de aceitar (contato no item 17).
 
@@ -23,7 +23,7 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 4. COMO VOCÊ DEVE USAR
 4.1. Use o aplicativo de forma honesta e respeitosa com as outras pessoas.
 4.2. É proibido: publicar conteúdo ilegal, ofensivo ou que não seja seu; anunciar o que você não pode vender; usar chave Pix de outra pessoa como se fosse sua; enviar comprovante falso, alterado ou de outra transação; tentar invadir, sobrecarregar ou burlar o sistema; usar os dados de outras pessoas fora do propósito do aplicativo.
-4.3. Qualquer pessoa pode DENUNCIAR um anúncio, uma conta, uma atividade, uma planta ou uma mensagem (motivos: conteúdo ofensivo, sementes ilegais, assédio, spam, golpe ou outro). A denúncia vai para a moderação.
+4.3. Qualquer pessoa pode DENUNCIAR um anúncio, uma conta, uma atividade ou uma planta (motivos: conteúdo ofensivo, sementes ilegais, assédio, spam, golpe ou outro). A denúncia vai para a moderação.
 4.4. A moderação pode SUSPENDER uma conta, com motivo registrado, quando houver descumprimento destes termos ou indícios de golpe, como comprovantes recusados por mais de um vendedor, contestações ou denúncias repetidas. A suspensão é reversível e você pode responder pelo contato do item 17. Uma conta suspensa não entra, não anuncia e tem seus pedidos pendentes cancelados.
 4.5. O sistema também aplica freios automáticos e reversíveis, por exemplo colocar em quarentena de compra quem teve comprovantes recusados por vendedores diferentes em pouco tempo, até a moderação avaliar. Os critérios exatos não são publicados, para não servirem de manual.
 
@@ -33,7 +33,7 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 5.3. O anúncio deve descrever o produto com verdade: título, descrição, preço, unidade, estoque, se é perecível e se pode ir pelos Correios. Você pode ligar o anúncio às atividades de origem (plantio, colheita, fabricação); ao fazer isso, essas atividades ficam públicas para quem compra. Anunciar como "semente crioula" exige autorização da moderação.
 5.4. Você define a sua área de entrega (seu município e cidades próximas), a taxa de entrega e se oferece retirada. O que aparece ao comprador é o que será cobrado.
 5.5. NOTA FISCAL É SUA RESPONSABILIDADE. A Feirinha Top não emite nota, não calcula e não recolhe imposto. A partir do seu cadastro fiscal, o aplicativo avisa, em cada venda, quando a lei exige nota (por exemplo, comprador com CNPJ, comprador que pediu nota, envio pelos Correios ou o seu próprio perfil fiscal) e oferece o lugar para informar a chave da nota ou anexar o arquivo. O aviso não impede a entrega; o sistema apenas registra que avisou. Cumprir a obrigação é seu dever.
-5.6. Todo acerto num anúncio (preço, estoque, texto, pausa, exclusão) fica no histórico do anúncio, com quem fez e quando.
+5.6. Todo acerto num anúncio (preço, estoque, texto, pausa, exclusão) fica no histórico do anúncio, com quem fez e quando. O mesmo vale para os cards de Produção e de Finanças: o "i" de cada card mostra o que mudou nele (nome, descrição, fotos, produções, lançamentos, despesas movidas de um card para outro, horas registradas), quem mudou e quando. Num grupo, o histórico é visto pelos membros; as linhas com valores e horas, só por quem vê o financeiro do grupo.
 
 6. COMPRAR: PAGAMENTO POR PIX MANUAL
 6.1. No fechamento do pedido, o aplicativo gera um código Pix (BR Code) com a chave de quem vende, ou do grupo que vende. Você paga no aplicativo do seu banco e ANEXA O COMPROVANTE ao pedido. A cobrança vale por 24 horas. Enquanto o comprovante não entra, o pedido continua no seu carrinho.
@@ -43,7 +43,7 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 6.5. Quem vende pode BLOQUEAR um comprador ao recusar um comprovante; os pedidos pendentes entre os dois são cancelados e uma denúncia é aberta para a moderação, que pode ver os comprovantes envolvidos.
 6.6. Enviar comprovante falso, alterado ou de outra transação é violação destes termos, leva à suspensão da conta e pode configurar crime (estelionato, art. 171 do Código Penal). O identificador do Pix (E2E), quando informado, é único: um E2E já usado em outro pedido é recusado automaticamente.
 6.7. A Feirinha Top não intermedeia o dinheiro. Problemas com o pagamento em si (Pix para chave errada, valor errado, Pix não recebido) se resolvem no seu banco, pelo Mecanismo Especial de Devolução (MED) do Pix, no consumidor.gov.br ou no Procon. A plataforma fornece os registros do pedido às partes, mediante pedido fundamentado, e às autoridades.
-6.8. Existe no sistema uma integração opcional com uma instituição de pagamento (Efí) para Pix dinâmico. Ela está DESLIGADA no piloto. Se um dia for ligada, estes termos serão atualizados antes.
+6.8. CONFIRMAÇÃO PELO BANCO (opcional). Quem vende, ou o grupo, pode ligar à Feirinha Top a API Pix da SUA PRÓPRIA conta bancária (hoje, na Efí). Ao ligar, você nos autoriza a CRIAR COBRANÇAS PIX NA SUA CONTA para os seus pedidos e a CONSULTAR SE FORAM PAGAS; com isso, o pedido é confirmado pelo banco, sem comprovante e sem baixa manual. Não pedimos, e o aplicativo recusa, permissão para enviar ou transferir dinheiro da sua conta. O dinheiro cai direto na sua conta, como sempre. As credenciais ficam guardadas cifradas; você pode desligar a qualquer momento no aplicativo e revogá-las no painel do seu banco. As tarifas do banco por Pix recebido são suas, conforme o contrato que você tem com ele.
 
 7. ENTREGA E FRETE
 7.1. A entrega pode ser NA CIDADE (taxa fixa definida por quem vende ou pelo grupo), por RETIRADA (sem frete) ou pelos CORREIOS (só para itens não perecíveis e vendedores cujo perfil fiscal emite nota).
@@ -71,9 +71,13 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 9.9. Ao aceitar fazer parte de um grupo que vende pelo aplicativo, você declara que leu e entendeu os itens 9.4 a 9.8, e aceita que o grupo enxergue, pela lente do grupo, os seus lotes, confirmações e recusas de repasse. Quem recebe acesso de gerenciar o financeiro de um grupo assume, perante o grupo, registrar o repasse no dia definido e anexar o comprovante.
 
 10. ASSINATURA
-10.1. A única receita da Feirinha Top é uma ASSINATURA MENSAL de quem vende (pessoa ou grupo, por faixa de tamanho). Quem compra nunca paga. Não há comissão sobre vendas. Os valores são divulgados no aplicativo.
-10.2. DURANTE O PILOTO a assinatura não é cobrada. Quando a cobrança for ligada, você será avisada antes, e o pagamento será por Pix manual à chave da plataforma, com comprovante anexado no aplicativo e conferido pela administração.
-10.3. A assinatura compra capacidade de anunciar, nunca confiança: nenhum selo, destaque ou reputação é vendido. Anúncio já publicado não sai do ar por vencimento da assinatura; o que a falta de assinatura impede é publicar anúncios novos.
+10.1. A única receita da Feirinha Top é uma ASSINATURA MENSAL de quem vende (pessoa ou grupo, por faixa de tamanho). Quem compra nunca paga. A Feirinha Top não cobra comissão sobre as vendas de ninguém.
+10.2. Há dois preços, divulgados no aplicativo: o PREÇO DE TABELA e o PREÇO COM CUPOM. Quem entra pelo link de uma pessoa que vende a Feirinha, ou digita o cupom dela na tela de assinatura, paga o preço com cupom PARA SEMPRE, enquanto mantiver a conta (ou o grupo). O desconto continua mesmo que o cupom seja desativado depois ou que a pessoa saia do grupo da Feirinha.
+10.3. Regras do cupom: cada conta ou grupo usa um só cupom, uma única vez; vale a primeira indicação, que não se troca depois; ninguém usa o próprio cupom nem o cupom de alguém que faz parte do próprio grupo. Usar o cupom para burlar essas regras (por exemplo, criar outra conta para se indicar) é violação destes termos.
+10.4. Quem indicou você faz parte do grupo da Feirinha Top e recebe, da Feirinha, uma parte da sua mensalidade como comissão. Isso não muda o que você paga. Essa pessoa vê apenas o nome da sua conta ou do seu grupo, o plano e se a assinatura continua paga (ver Política de Privacidade). Ela não presta atendimento: dúvidas e suporte são com a Feirinha, pelo contato do item 17.
+10.5. DURANTE O PILOTO a assinatura não é obrigatória. Quando a cobrança for ligada, você será avisada antes. O pagamento é feito por uma cobrança Pix gerada no aplicativo, na conta bancária da plataforma: o banco confirma o pagamento e a assinatura é registrada sozinha, sem comprovante.
+10.6. A assinatura compra capacidade de anunciar, nunca confiança: nenhum selo, destaque ou reputação é vendido. Anúncio já publicado não sai do ar por vencimento da assinatura; o que a falta de assinatura impede é publicar anúncios novos.
+10.7. Quem faz parte do grupo da Feirinha Top e quiser indicar novas contas aceita, à parte, o Contrato de Afiliação, mostrado no aplicativo, na aba Indicações.
 
 11. SEUS CONTEÚDOS, DICAS E SABER
 11.1. O que você cadastra (suas finanças, seus anúncios, suas fotos, seus textos) continua sendo seu. Você nos autoriza a armazenar e exibir esse conteúdo dentro do aplicativo na medida necessária para ele funcionar (mostrar seu anúncio a quem procura, seu contato quando você o marca como público, a sua atividade de origem a quem compra).
@@ -83,7 +87,7 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 11.5. Uma planta com mais de um contribuidor só fica pública se todos os contribuidores concordarem.
 
 12. O QUE A FEIRINHA TOP NÃO FAZ, E O QUE ELA OFERECE NO LUGAR
-12.1. Não segura dinheiro, não faz custódia nem escrow. Não verifica comprovantes. Não arbitra disputas. Não garante pagamento, entrega nem repasse. Não emite nota de produto, não calcula nem retém imposto. Não cobra comissão. Não vende visibilidade nem reputação. Não gera etiqueta dos Correios.
+12.1. Não segura dinheiro, não faz custódia nem escrow. Não verifica comprovantes. Não arbitra disputas. Não garante pagamento, entrega nem repasse. Não emite nota de produto, não calcula nem retém imposto. Não cobra comissão sobre vendas. Não vende visibilidade nem reputação. Não gera etiqueta dos Correios.
 12.2. O que ela oferece é REGISTRO: cada pedido tem uma linha do tempo com autor e data de cada passo, os comprovantes enviados e recusados, as contestações, os reembolsos, as fotos de conferência e os avisos de nota fiscal. Esses registros ficam disponíveis às partes do pedido e são fornecidos a autoridades mediante ordem judicial ou requisição legal. Isso protege quem age com honestidade.
 12.3. Cada parte confere o que só ela consegue conferir: quem vende confere o extrato; quem compra confere o produto na entrega; quem produz confere o repasse. Quem não confere assume o risco.
 
@@ -105,7 +109,6 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 
 16. MUDANÇAS NOS TERMOS
 16.1. Estes termos podem mudar conforme o aplicativo evolui. Cada versão é publicada com data; quando a versão mudar, pediremos seu aceite novamente antes de continuar a usar o aplicativo.
-30 dias para esse aceite.
 16.2. Ao aceitar, guardamos a data, o seu IP, o seu navegador e um resumo (hash) do texto exato que você leu, como prova do aceite.
 
 17. CONTATO, RECLAMAÇÕES, LEI E FORO

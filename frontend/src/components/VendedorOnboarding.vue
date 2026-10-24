@@ -139,7 +139,7 @@
         <!-- A situação DESTA pessoa primeiro (ativa / cortesia / vencida /
              nenhuma, com a chave Pix para pagar); a tabela de preços depois. -->
         <div v-if="tier.assinatura" style="margin-left: 30px;">
-          <AssinaturaSituacao :dto="tier.assinatura" />
+          <AssinaturaSituacao :dto="tier.assinatura" @pago="carregar" @atualizar="carregar" />
         </div>
         <ul class="tier-lista preco-faixas">
           <li v-for="p in PRECO_PLANOS" :key="p.plano" class="ok">

@@ -125,4 +125,32 @@ describe('AssinaturaSituacao', () => {
         expect(w.text()).toContain('12 membros')
         expect(w.text()).toContain('Assinatura do grupo')
     })
+
+    // D71 (2026-10-24): cupom de quem vende.
+    it('cupom: aplica (pessoa ou grupo), avisa "para sempre" e pede ao host para recarregar', async () => {
+        apiMock.post.mockResolvedValue(ok({ aplicado: true, codigo: 'maria' }))
+        const w = montar({ valor_tabela_centavos: 9900, com_cupom: false }, true, { grupoId: 'g1' })
+        await flushPromises()
+        await w.find('[data-testid="ass-cupom-input"] input').setValue('MARIA')
+        await w.find('[data-testid="ass-cupom-aplicar"]').trigger('click')
+        await flushPromises()
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/assinatura/cupom', { codigo: 'MARIA', grupo_id: 'g1' })
+        expect(w.findComponent(AssinaturaSituacao).emitted('atualizar')).toHaveLength(1)
+    })
+    it('com cupom: mostra o preço com cupom e o de tabela; sem o campo de cupom', async () => {
+        const w = montar({ valor_sugerido_centavos: 7500, valor_tabela_centavos: 9900, com_cupom: true })
+        await flushPromises()
+        expect(w.find('[data-testid="ass-com-cupom"]').text()).toMatch(/para sempre.*R\$\s?99,00/)
+        expect(w.find('[data-testid="ass-cupom"]').exists()).toBe(false)
+        expect(w.text()).toMatch(/R\$\s?75,00/)
+    })
+    it('cupom inexistente: mensagem clara, sem recarregar', async () => {
+        apiMock.post.mockResolvedValue(ok({ error: 'Cupom não encontrado' }, 404))
+        const w = montar({ com_cupom: false })
+        await flushPromises()
+        await w.find('[data-testid="ass-cupom-input"] input').setValue('xyz')
+        await w.find('[data-testid="ass-cupom-aplicar"]').trigger('click')
+        await flushPromises()
+        expect(w.findComponent(AssinaturaSituacao).emitted('atualizar')).toBeUndefined()
+    })
 })

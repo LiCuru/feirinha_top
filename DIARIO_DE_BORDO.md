@@ -19,6 +19,62 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-10-24 — Horas com início e fim em semanas, o "i" com o histórico de cada card, cupom de quem vende a Feirinha (D71) e a versão de 24/10 dos Termos, da Política e do Contrato de Afiliação
+`sem commit ainda` · front (`HorasDoDiaBarras.vue`, `InputHorarioTrabalho.vue`, `AtividadeDetailView.vue`, `CardHistoricoBotao.vue`, `GastosResumo.vue`, `MinhasPlantas.vue`, `Mercado.vue`, `utils/historicoAnuncio.ts`, `Indicacoes.vue`, `TopMenu.vue`, `stores/Afiliacao.ts`, `AssinaturaSituacao.vue`, `AdminAssinaturas.vue`, `legal/*`, testes) · back (`cardHistoricoService.ts`, `gastoService.ts`, `atividadeService.ts`, serviços do produto artesanal, `afiliacaoService.ts`, `assinaturaService.ts`, `assinaturaCobrancaService.ts`, `assinaturaVendaService.ts`, `compraService.ts`, controllers, rotas, testes) · banco (`trabalho_registro.hora_inicio_min/hora_fim_min`, `card_historico`; `cupom_afiliado`, desconto e parte congelada em usuário e grupo, retrato do preço na assinatura) · docs (D71, `CONTRATO_AFILIACAO.md` v2, `TERMOS_E_PRIVACIDADE.md`, `MONETIZACAO.md`)
+
+- **Horas: início e fim, semana a semana.** Pedido da operadora. O "+ hr
+  trabalhada" de Finanças já tinha início e fim (outra sessão, ontem); agora o
+  "+ horas" do detalhe da produção também tem. O gráfico de barras de 24h
+  passou a mostrar **uma semana por vez**, de segunda a domingo, com ‹ › para
+  paginar e "esta semana"; abre na semana do fim do filtro de período. Cada
+  coluna mostra o total do dia; passar o dedo ou o mouse num trecho mostra
+  horário, card e duração.
+- **O "i" de cada card: o histórico.** Pedido da operadora. Nos cards de
+  Produção (anúncio e produto artesanal) e de Finanças (espécie, produto,
+  anúncio e atividade avulsa), o "i" abre o que mudou, quem mudou e quando:
+  produto criado, renomeado, foto, descrição, visibilidade, dono; produção
+  registrada, editada, excluída; gasto ou venda adicionado, editado
+  ("valor R$ 12,00 → R$ 15,00"), excluído, recuperado; despesas movidas
+  ("saíram para…" e "recebidas de…"); horas registradas, editadas, apagadas.
+  O anúncio soma o histórico que já tinha (o mesmo do Mercado). É um
+  histórico por card, partido como o ledger: o pessoal de cada pessoa e o do
+  grupo; no grupo, quem não vê o financeiro só lê as linhas de produção.
+  Gravar o histórico nunca derruba a operação.
+- **Cupom de quem vende a Feirinha e a aba "Indicações" (D71).** Decisão da
+  operadora: tabela R$ 99, com cupom R$ 75 **para sempre**, valendo também nos
+  planos de grupo (462/792/1.188 → 350/600/900); a vendedora recebe 1/3 do
+  que o cliente paga, a cada mês pago, enquanto ele pagar e enquanto ela
+  estiver no grupo da Feirinha. O cupom é o @ dela, nasce no aceite do
+  contrato v2, entra sozinho pelo link ou é digitado na tela de assinatura. A
+  parte dela fica fixa por cliente desde a indicação. Travas: primeira
+  indicação vale, ninguém usa o próprio cupom nem o de alguém do próprio
+  grupo. A aba **Indicações** no menu de cima, só para quem faz parte do grupo
+  da Feirinha, tem o cupom e o link para copiar ou mandar pelo WhatsApp, os
+  preços com a parte dela, os clientes (sem contato) e o registro de cada
+  mensalidade paga com comissão e repasse — as mesmas vendas internas que
+  Finanças mostra. A comissão de quem aceitou o contrato v1 continua; o cupom
+  pede o v2.
+- **Termos, Política e Contrato de Afiliação na versão de 24/10.** Além do
+  cupom e do histórico, os textos foram acertados com o que o sistema já
+  fazia: a confirmação pelo banco da própria vendedora (D68), a mensalidade
+  paga por cobrança no banco da plataforma, e a saída do chat do pedido (a
+  conversa é pelo WhatsApp desde 11/10). **Ainda não publicados**: publicar
+  em /admin/termos faz todo mundo aceitar de novo na hora (D58).
+- **"+ hr trabalhada" embaixo do gráfico, e o card destacado.** Pedido da
+  operadora. Em Minhas finanças, o mesmo botão dos cards fica centralizado
+  embaixo do gráfico semanal; o modal pergunta de qual card de Finanças são as
+  horas (espécie, produto ou anúncio) e segue igual. No detalhe do dia, o
+  nome do card é azul clicável: tocar acende as horas daquele card na semana
+  (as outras ficam apagadas) e mostra o total dele; tocar de novo, ou em
+  "mostrar todos", desfaz. O destaque continua ao trocar de semana.
+- **Achados no caminho.** O "D70" já era a decisão das três ondas, então o
+  cupom virou D71. A cobrança Pix aberta era reaproveitada mesmo com o preço
+  mudado por um cupom; agora o valor entra na comparação.
+- Testes: API `horarioEHistorico.test.ts` (3), `cupomAfiliado.test.ts` (6),
+  `assinaturaService` atualizado para os preços novos; front
+  `HorasDoDiaBarras` (3, reescrito para semanas), `CardHistoricoBotao` (2),
+  `Indicacoes` (3), `AssinaturaSituacao` (+3). `check-schema-sql.sh` ✔.
+
 ## 2026-10-24 — Jornada D12: um grupo que começa como pessoa e migra depois de meses (roteiro + seed)
 `sem commit ainda` · `docs/ROTEIRO_MIGRACAO_PESSOA_PARA_GRUPO.md`, `docs/JORNADAS_A_PERCORRER.md` (D12), `API/scripts/seed-migracao-grupo.ts`
 

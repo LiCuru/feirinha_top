@@ -1269,3 +1269,39 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   onde não estiver ligado — não se desfaz nada. Pendente de código: a trava
   de criar grupo com a exceção da plataforma. → memória do projeto
   (`lancamento-em-ondas-2026-10-23`), `docs/AFILIACAO_PASSO_A_PASSO.md`, D69.
+
+- **D71 — Cupom de quem vende a Feirinha: preço de tabela e preço com cupom
+  para sempre; a vendedora recebe a parte dela em cada mês pago enquanto o
+  cliente paga e enquanto ela estiver no grupo; aba "Indicações" (2026-10-24).**
+  A operadora propôs: "o preço é R$ 99,00, mas se for com cupom de desconto, é
+  R$ 75 e daí o vendedor tem comissão vitalícia de R$ 25,00", e decidiu: a
+  comissão **não** continua se a pessoa sair do grupo; o desconto vale **para
+  sempre**; o cupom vale **também nos planos de grupo**. Como ficou: (1) **dois
+  preços** em `PLANOS` — tabela 99 / 462 / 792 / 1.188 e com cupom 75 / 350 /
+  600 / 900 (os valores da D40; a tabela é a D40 × 99/75, mantendo as
+  proporções entre faixas); (2) **um cupom por vendedora** (`cupom_afiliado`,
+  código = o @), criado no aceite do contrato v2; o link `?v=@slug` aplica o
+  cupom sozinho e quem já tem conta digita na tela de assinatura; (3) o
+  **desconto é da conta/grupo** (`preco_cupom_desde`) e não some se o cupom for
+  desativado ou a vendedora sair; (4) a **parte do grupo fica congelada na
+  indicação** (`indicacao_grupo_percent`) — a da vendedora é o resto, sobre o
+  que o cliente paga (R$ 25 de R$ 75 com 66,67%); (5) travas: primeira
+  indicação vale, ninguém usa o próprio cupom nem o de alguém do próprio
+  grupo, e quem entra no grupo que indicou deixa de receber por ele; (6) a
+  **comissão vale com o aceite de qualquer versão** do contrato (os termos
+  econômicos não pioraram), mas usar o cupom pede a v2; (7) operação liga e
+  desliga cupons (`/auth/afiliacao/cupons`, financeiro/gerenciar do grupo da
+  Feirinha); (8) **aba "Indicações"** no menu de cima, só para quem faz parte
+  do grupo da Feirinha: cupom e link para copiar ou mandar pelo WhatsApp,
+  preços com a parte dela, clientes (só nome, plano, situação — sem contato) e
+  o registro de cada mensalidade paga com a comissão e o repasse, lido das
+  mesmas vendas internas que Finanças mostra. Nome da aba e do papel:
+  "Indicações" e "quem vende/afiliada", não "funcionário" (a relação é de
+  indicação, sem meta nem subordinação — conferir com o contador). Documentos:
+  Termos e Política na versão de 24/10/2026 e Contrato de Afiliação v2.
+  Pendente da operadora: publicar os dois textos em /admin/termos (todo mundo
+  reaceita na hora, D58), perguntar ao contador/advogado sobre o "de R$ 99 por
+  R$ 75" (o preço de tabela precisa ser cobrado de verdade de quem chega sem
+  indicação) e sobre o pagamento de comissão a pessoa física.
+  → `docs/CONTRATO_AFILIACAO.md`, `docs/TERMOS_E_PRIVACIDADE.md`,
+  `migracao_2026-10-24_cupom_afiliado.sql`, `cupomAfiliado.test.ts`.

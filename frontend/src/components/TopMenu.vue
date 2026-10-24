@@ -106,6 +106,16 @@
                 </n-icon>
               </template>
             </n-tab-pane>
+            <!-- D71 (2026-10-24): quem vende a Feirinha — cupom, clientes e comissões. -->
+            <n-tab-pane v-if="souVendedora" name="indicacoes">
+              <template #tab>
+                <n-icon :size="20" title="Indicações" style="vertical-align: middle;" data-test="aba-indicacoes">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M21.41,11.58L12.41,2.58C12.05,2.22 11.55,2 11,2H4C2.9,2 2,2.9 2,4V11C2,11.55 2.22,12.05 2.59,12.42L11.59,21.42C11.95,21.78 12.45,22 13,22C13.55,22 14.05,21.78 14.41,21.41L21.41,14.41C21.78,14.05 22,13.55 22,13C22,12.45 21.77,11.94 21.41,11.58M5.5,7A1.5,1.5 0 0,1 4,5.5A1.5,1.5 0 0,1 5.5,4A1.5,1.5 0 0,1 7,5.5A1.5,1.5 0 0,1 5.5,7Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
             <n-tab-pane v-if="authStore.hasLegalAccess" name="admin-termos">
               <template #tab>
                 <n-icon :size="20" title="Termos (Admin)" style="vertical-align: middle;">
@@ -269,6 +279,7 @@ import { subabaMaisAEsquerda, subabaMaisADireita } from '../utils/subabas'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
+import { souVendedora, carregarSouVendedora } from '../stores/Afiliacao'
 import { useCartStore } from '../stores/CartStore'
 import { ensureConnection, disconnect } from '../utils/realtime'
 import NotificacoesIcon from './NotificacoesIcon.vue'
@@ -370,6 +381,7 @@ const activeTab = computed(() => {
   if (route.name === 'financeiro') return 'financeiro'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
+  if (route.name === 'indicacoes') return 'indicacoes'
   // `gastos` (Finanças), `minhas-financas`, `repasses` and `zarc` are
   // sub-tabs inside MinhasPlantas, so the top-level tab that highlights for
   // `/plantas`, `/gastos`, `/minhas-financas`, `/repasses` and `/zarc` is
@@ -519,6 +531,9 @@ watch(
   },
   { immediate: false },
 )
+
+// D71: a aba "Indicações" depende de a pessoa fazer parte do grupo da Feirinha.
+watch(() => authStore.user?.id ?? null, (id) => { void carregarSouVendedora(id == null ? null : String(id)) }, { immediate: true })
 
 onMounted(async () => {
   // Idempotent — `init()` wires the realtime handlers exactly once per store.

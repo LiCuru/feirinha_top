@@ -1280,6 +1280,8 @@ export class CompraService {
         produtoresInput: Array<{ sellerId: string | null; pessoaId?: string | null; subtotal: number; doGrupo?: boolean | null; postId?: string | null }>,
         grupoId: string | null = null,
         freteValor = 0,
+        /** D71: parte do grupo congelada (venda interna da assinatura: a da indicação). */
+        opts: { grupoPercentFixo?: number | null } = {},
     ) {
         // D42: o quinhão é da PESSOA responsável do anúncio quando há uma
         // (com ou sem conta); sem responsável vale quem publicou. Merge por
@@ -1379,7 +1381,7 @@ export class CompraService {
 
         const platformPct = await PlataformaComissaoService.currentPercent();
         const grupoPct = grupo
-            ? Math.min(Math.max(decToNum(grupo.grupo_commissions[0]?.commission_percent) ?? 0, 0), 100 - platformPct)
+            ? Math.min(Math.max(opts.grupoPercentFixo ?? decToNum(grupo.grupo_commissions[0]?.commission_percent) ?? 0, 0), 100 - platformPct)
             : 0;
         // O grupo recebe dinheiro quando tem comissão OU quando há frete numa
         // venda grupo-branded (o frete é dele) — nos dois casos precisa de Pix.

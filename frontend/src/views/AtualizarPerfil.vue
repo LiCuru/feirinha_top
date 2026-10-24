@@ -344,7 +344,7 @@
                     vendas. Gere a cobrança Pix e pague pelo app do seu banco: o banco
                     confirma e a assinatura aparece aqui na hora.
                 </p>
-                <AssinaturaSituacao v-if="assinaturaPessoa" :dto="assinaturaPessoa" @pago="carregarAssinaturaPessoa" />
+                <AssinaturaSituacao v-if="assinaturaPessoa" :dto="assinaturaPessoa" @pago="carregarAssinaturaPessoa" @atualizar="carregarAssinaturaPessoa" />
                 <p v-else class="campo-explicacao">Carregando a situação da assinatura…</p>
             </n-card>
         </div>

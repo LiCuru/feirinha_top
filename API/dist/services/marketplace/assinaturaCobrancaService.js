@@ -101,14 +101,16 @@ class AssinaturaCobrancaService {
         const plano = where.usuario_id ? 'individual'
             : (input.plano && assinaturaService_1.PLANOS[input.plano] && input.plano !== 'individual') ? input.plano
                 : assinaturaService_1.AssinaturaService.planoDoGrupo(await assinaturaService_1.AssinaturaService.contarMembros(where.grupo_id));
-        const valor = assinaturaService_1.PLANOS[plano].valor_centavos * input.meses;
+        // D71: tabela ou cupom, conforme o alvo.
+        const valor = (await assinaturaService_1.AssinaturaService.precoMensal(plano, input.alvo)).cobrado * input.meses;
         const agora = new Date();
         const aberta = await prismaClient_1.prisma.assinaturaCobranca.findFirst({
             where: { ...where, status: 'pendente', expires_at: { gt: agora } },
             orderBy: { created_at: 'desc' },
         });
         if (aberta) {
-            if (aberta.plano === plano && aberta.meses === input.meses && aberta.conta_bancaria_api_id === conta.id)
+            // D71: o valor entra na comparação — o cupom aplicado depois de abrir a cobrança troca o preço.
+            if (aberta.plano === plano && aberta.meses === input.meses && aberta.valor_centavos === valor && aberta.conta_bancaria_api_id === conta.id)
                 return this.formatar(aberta, agora);
             await this.cancelarLinha(aberta, 'substituída por outra cobrança');
         }

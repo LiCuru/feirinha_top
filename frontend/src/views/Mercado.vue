@@ -3970,6 +3970,7 @@ import FreteComprovanteBotao, { type FreteComprovante } from '../components/Fret
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import TituloSticky from '../components/TituloSticky.vue'
+import { historicoAnuncioLabel } from '../utils/historicoAnuncio'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 import { consumirPrefill, type AnunciarPrefill } from '../utils/anunciarPrefill'
@@ -7206,36 +7207,6 @@ const historicoEventos = ref<HistoricoEvento[]>([])
 const historicoTitulo = ref('')
 const loadingHistorico = ref(false)
 
-const HISTORICO_LABELS: Record<string, string> = {
-  criado: 'Anúncio criado',
-  titulo_alterado: 'Título alterado',
-  descricao_alterada: 'Descrição alterada',
-  preco_alterado: 'Preço alterado',
-  variante_adicionada: 'Variante adicionada',
-  variante_removida: 'Variante removida',
-  variante_alterada: 'Variante editada',
-  estoque_adicionado: 'Estoque adicionado',
-  estoque_removido: 'Estoque removido',
-  foto_adicionada: 'Foto adicionada',
-  foto_removida: 'Foto removida',
-  capa_alterada: 'Foto de capa alterada',
-  ativado: 'Anúncio ativado',
-  desativado: 'Anúncio desativado',
-  destacado: 'Anúncio destacado',
-  destaque_removido: 'Destaque removido',
-  excluido: 'Anúncio excluído',
-  restaurado: 'Anúncio recuperado',
-  producao_vinculada: 'Produção vinculada',
-  producao_desvinculada: 'Produção desvinculada',
-  enviado_para_aprovacao: 'Enviado para aprovação (editado)',
-  migrado_para_grupo: 'Migrado da conta pessoal para o grupo',
-  aprovado: 'Anúncio aprovado',
-  reprovado: 'Anúncio reprovado',
-  // D42: "de quem é" (pessoa do grupo). detalhe = nome da pessoa.
-  responsavel_definido: 'Responsável definida',
-  responsavel_herdado: 'Responsável herdada da produção',
-  responsavel_alterado: 'Responsável alterada',
-}
 
 async function abrirHistorico(p: Produto) {
   historicoTitulo.value = p.titulo ?? 'Anúncio'
@@ -7253,13 +7224,9 @@ async function abrirHistorico(p: Produto) {
   }
 }
 
+// Rótulos compartilhados com o "i" dos cards de Produção/Finanças (2026-10-23).
 function historicoLabel(e: HistoricoEvento): string {
-  const base = HISTORICO_LABELS[e.tipo] ?? e.tipo
-  if (e.tipo === 'preco_alterado' && e.detalhe) return `${base} para R$ ${Number(e.detalhe).toFixed(2)}`
-  // producao_vinculada carries the atividade's tipo — show the human label.
-  if (e.tipo === 'producao_vinculada' && e.detalhe) return `${base}: ${ROTULO_TIPO[e.detalhe as AtividadeTipo] ?? e.detalhe}`
-  if (e.detalhe) return `${base}: ${e.detalhe}`
-  return base
+  return historicoAnuncioLabel(e.tipo, e.detalhe)
 }
 /** Origem do pré-preenchimento (botão "anunciar" do card da produção); null = modal em branco. */
 const novoOrigem = ref<AnunciarPrefill | null>(null)

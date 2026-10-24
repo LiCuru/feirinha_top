@@ -32,11 +32,15 @@ const imageService_1 = require("../content/imageService");
 const assinaturaCobrancaService_1 = require("./assinaturaCobrancaService");
 // Valores D40 (2026-08-23): avulso R$75; bandas nas proporções do D35
 // (×4,8 / ×8 / ×12). Ver MONETIZACAO.md e DECISION_LOG D40.
+// D71 (2026-10-24): dois preços. `valor_centavos` = TABELA (quem chega sem
+// indicação); `valor_cupom_centavos` = com o cupom de uma vendedora, para
+// sempre — são os valores da D40. A tabela é a D40 × 99/75 (R$ 99 no
+// individual), mantendo as proporções entre as faixas.
 exports.PLANOS = {
-    individual: { rotulo: 'Vendedor sozinho (artesão, produtor)', valor_centavos: 7500, membros_max: null },
-    grupo_ate_10: { rotulo: 'Grupo até 10 pessoas', valor_centavos: 35000, membros_max: 10 },
-    grupo_ate_25: { rotulo: 'Grupo até 25 pessoas', valor_centavos: 60000, membros_max: 25 },
-    grupo_acima: { rotulo: 'Grupo com mais de 25', valor_centavos: 90000, membros_max: null },
+    individual: { rotulo: 'Vendedor sozinho (artesão, produtor)', valor_centavos: 9900, valor_cupom_centavos: 7500, membros_max: null },
+    grupo_ate_10: { rotulo: 'Grupo até 10 pessoas', valor_centavos: 46200, valor_cupom_centavos: 35000, membros_max: 10 },
+    grupo_ate_25: { rotulo: 'Grupo até 25 pessoas', valor_centavos: 79200, valor_cupom_centavos: 60000, membros_max: 25 },
+    grupo_acima: { rotulo: 'Grupo com mais de 25', valor_centavos: 118800, valor_cupom_centavos: 90000, membros_max: null },
 };
 const DIA = 24 * 3600000;
 class AssinaturaService {
@@ -47,6 +51,20 @@ class AssinaturaService {
     /** Como se paga hoje: a cobrança no banco da plataforma está disponível? (motivo para a tela quando não). */
     static pagamento() {
         return assinaturaCobrancaService_1.AssinaturaCobrancaService.disponibilidade();
+    }
+    /**
+     * D71: o preço MENSAL do alvo neste plano — tabela, ou o do cupom quando a
+     * conta/grupo ganhou o desconto (preco_cupom_desde; vale para sempre, mesmo
+     * que o cupom seja desativado depois).
+     */
+    static async precoMensal(plano, alvo) {
+        const where = this.assertAlvo(alvo);
+        const row = where.usuario_id
+            ? await prismaClient_1.prisma.usuario.findUnique({ where: { id: where.usuario_id }, select: { preco_cupom_desde: true, cupom_id: true } })
+            : await prismaClient_1.prisma.grupo.findUnique({ where: { id: where.grupo_id }, select: { preco_cupom_desde: true, cupom_id: true } });
+        const com = !!row?.preco_cupom_desde;
+        const p = exports.PLANOS[plano];
+        return { tabela: p.valor_centavos, cobrado: com ? p.valor_cupom_centavos : p.valor_centavos, com_cupom: com, cupom_id: com ? row?.cupom_id ?? null : null };
     }
     static planoDoGrupo(membros) {
         if (membros <= 10)
@@ -102,13 +120,15 @@ class AssinaturaService {
     }
     /** Situação da pessoa + plano sugerido (o que ela veria para pagar). */
     static async resumoPessoa(usuarioId) {
-        return { ...(await this.statusDe({ usuarioId })), plano_sugerido: 'individual', valor_sugerido_centavos: exports.PLANOS.individual.valor_centavos };
+        const preco = await this.precoMensal('individual', { usuarioId });
+        return { ...(await this.statusDe({ usuarioId })), plano_sugerido: 'individual', valor_sugerido_centavos: preco.cobrado, valor_tabela_centavos: preco.tabela, com_cupom: preco.com_cupom };
     }
     /** Situação do grupo + faixa sugerida pelos membros de hoje. */
     static async resumoGrupo(grupoId) {
         const membros = await this.contarMembros(grupoId);
         const plano = this.planoDoGrupo(membros);
-        return { ...(await this.statusDe({ grupoId })), membros, plano_sugerido: plano, valor_sugerido_centavos: exports.PLANOS[plano].valor_centavos };
+        const preco = await this.precoMensal(plano, { grupoId });
+        return { ...(await this.statusDe({ grupoId })), membros, plano_sugerido: plano, valor_sugerido_centavos: preco.cobrado, valor_tabela_centavos: preco.tabela, com_cupom: preco.com_cupom };
     }
     /**
      * O gate. No-op com COBRANCA_ATIVA ≠ true. Cortesia passa. Vencida/nenhuma
@@ -163,13 +183,17 @@ class AssinaturaService {
         validoAte.setMonth(validoAte.getMonth() + input.meses);
         // Valor: cortesia = 0; paga = informado (o operador pode registrar o
         // "anual = 10× o mensal") ou o preço de tabela × meses.
+        // D71: o preço do alvo (tabela ou cupom) é o padrão; o retrato guarda os dois.
+        const preco = await this.precoMensal(input.plano, input.alvo);
         const valor = input.tipo === 'cortesia' ? 0
             : input.valorCentavos != null ? Math.max(0, Math.round(input.valorCentavos))
-                : exports.PLANOS[input.plano].valor_centavos * input.meses;
+                : preco.cobrado * input.meses;
         const membros = where.grupo_id ? await this.contarMembros(where.grupo_id) : null;
         const row = await prismaClient_1.prisma.assinatura.create({
             data: {
                 ...where, plano: input.plano, tipo: input.tipo, valor_centavos: valor,
+                valor_tabela_centavos: input.tipo === 'cortesia' ? null : preco.tabela * input.meses,
+                cupom_id: input.tipo === 'cortesia' ? null : preco.cupom_id,
                 valido_de: validoDe, valido_ate: validoAte, membros_na_data: membros,
                 pix_e2e: e2e, motivo: input.motivo?.trim().slice(0, 300) || null, marcado_por: input.atorId,
             },
@@ -249,7 +273,8 @@ class AssinaturaService {
                     : { tipo: 'grupo', id, nome: refs.get(id)?.nome ?? null, slug: refs.get(id)?.username_slug ?? null },
                 situacao, plano: u?.plano ?? null, tipo: u?.tipo ?? null, valido_ate: u?.valido_ate ?? null,
                 dias_restantes: u ? Math.ceil((u.valido_ate.getTime() - agora.getTime()) / DIA) : null,
-                membros, plano_sugerido: planoSugerido, valor_sugerido_centavos: exports.PLANOS[planoSugerido].valor_centavos,
+                membros, plano_sugerido: planoSugerido,
+                valor_sugerido_centavos: (await this.precoMensal(planoSugerido, tipoAlvo === 'u' ? { usuarioId: id } : { grupoId: id })).cobrado,
             });
         }
         // Quem vence primeiro no topo; sem assinatura por último.
@@ -291,7 +316,7 @@ class AssinaturaService {
             throw new errorHandler_1.NotFoundError('Arquivo do comprovante');
         const row = await prismaClient_1.prisma.assinaturaComprovante.create({
             data: {
-                ...where, plano, meses: input.meses, valor_centavos: exports.PLANOS[plano].valor_centavos * input.meses,
+                ...where, plano, meses: input.meses, valor_centavos: (await this.precoMensal(plano, input.alvo)).cobrado * input.meses,
                 pix_e2e: e2e, observacao: input.observacao?.trim().slice(0, 300) || null,
                 imagem_id: input.imagemId, enviado_por: input.atorId,
             },

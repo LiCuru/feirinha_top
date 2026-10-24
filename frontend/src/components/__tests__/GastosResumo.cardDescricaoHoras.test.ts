@@ -198,3 +198,32 @@ describe('GastosResumo — horas na face "Minhas finanças" da lente (2026-10-23
         }
     })
 })
+
+describe('GastosResumo — "+ hr trabalhada" embaixo do gráfico de horas (2026-10-24)', () => {
+    it('centralizado embaixo do gráfico; o modal pergunta o card e grava as horas nele', async () => {
+        const { wrapper, state } = await mountResumo()
+        const btn = wrapper.find('[data-test="btn-horas-geral"]')
+        expect(btn.exists()).toBe(true)
+        await btn.trigger('click')
+        await nextTick()
+        expect(state.showHoras).toBe(true)
+        expect(state.horasEscolherCard).toBe(true)
+        // As opções são os cards de Finanças (anúncio e produto).
+        expect(state.opcoesCardHoras.map((o: any) => o.value).sort()).toEqual(['pa:pa1', 'pv:pv-cesta'])
+        // Sem card escolhido, não salva.
+        state.horasForm.horas = 1
+        expect(state.horasTemAlvo).toBe(false)
+        await state.salvarHoras()
+        expect(apiMock.post.mock.calls.some((c) => c[0] === '/auth/gastos/horas')).toBe(false)
+        // Escolhe o produto: carrega as produções dele e grava nele.
+        state.horasCardEscolhido = 'pa:pa1'
+        state.onEscolherCardHoras('pa:pa1')
+        await flushPromises()
+        expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/alvos?produto_artesanal_id=pa1')
+        await state.salvarHoras()
+        await flushPromises()
+        const body = apiMock.post.mock.calls.find((c) => c[0] === '/auth/gastos/horas')?.[1]
+        expect(body).toMatchObject({ horas: 1, produto_artesanal_id: 'pa1' })
+        expect(body).not.toHaveProperty('produto_venda_id')
+    })
+})

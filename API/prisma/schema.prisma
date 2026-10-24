@@ -23,6 +23,11 @@ model Usuario {
   // Decide o responsável da venda interna da assinatura no grupo da plataforma.
   indicado_por_usuario_id      String?   @db.Uuid
   indicado_em                  DateTime? @db.Timestamp(3)
+  // D71 (2026-10-24): desconto do cupom (para sempre), o cupom e a parte do
+  // grupo da Feirinha congelada na indicação.
+  cupom_id                     String?   @db.Uuid
+  preco_cupom_desde            DateTime? @db.Timestamp(3)
+  indicacao_grupo_percent      Decimal?  @db.Decimal(5, 2)
   cpf                          String?   @db.VarChar(14)
   genero                       String?   @db.VarChar(20)
   data_de_nascimento           DateTime? @db.Date
@@ -919,6 +924,10 @@ model Grupo {
   // Afiliação (2026-10-23): quem indicou este grupo pelo link de venda.
   indicado_por_usuario_id String?   @db.Uuid
   indicado_em             DateTime? @db.Timestamp(3)
+  // D71 (2026-10-24): idem Usuario.
+  cupom_id                String?   @db.Uuid
+  preco_cupom_desde       DateTime? @db.Timestamp(3)
+  indicacao_grupo_percent Decimal?  @db.Decimal(5, 2)
   // Entrega — mesma semântica das colunas do Usuario (opt-in, sem default).
   entrega_local_valor     Decimal?  @db.Decimal(14, 2)
   envio_correios          Boolean   @default(false)
@@ -1046,6 +1055,9 @@ model Assinatura {
   // 2026-10-23: a venda INTERNA registrada no grupo da plataforma para esta
   // assinatura paga (comissão de quem indicou pelo split). NULL = sem venda.
   compra_id       String?  @unique @db.Uuid
+  // D71 (2026-10-24): retrato do preço — tabela do período e o cupom do desconto.
+  valor_tabela_centavos Int?
+  cupom_id        String?  @db.Uuid
 
   @@index([usuario_id, valido_ate(sort: Desc)])
   @@index([grupo_id, valido_ate(sort: Desc)])
@@ -3771,4 +3783,19 @@ model CardHistorico {
 
   @@index([entidade_tipo, entidade_id, registrado_em(sort: Desc)], map: "idx_card_historico_entidade")
   @@map("card_historico")
+}
+
+// D71 (2026-10-24): cupom pessoal de quem vende a Feirinha. Código = o @ na
+// criação. Desativar impede usos novos; quem já usou mantém o desconto
+// (usuario/grupo.preco_cupom_desde). FKs só no SQL (sem relações aqui).
+model CupomAfiliado {
+  id             String    @id @default(uuid()) @db.Uuid
+  usuario_id     String    @unique(map: "uq_cupom_afiliado_usuario") @db.Uuid
+  codigo         String    @unique(map: "uq_cupom_afiliado_codigo") @db.VarChar(40)
+  ativo          Boolean   @default(true)
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
+  desativado_em  DateTime? @db.Timestamp(3)
+  desativado_por String?   @db.Uuid
+
+  @@map("cupom_afiliado")
 }

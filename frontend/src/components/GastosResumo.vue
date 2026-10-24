@@ -72,6 +72,16 @@
              preenchida nos horários trabalhados. Segue o filtro de período;
              só onde as horas existem (lente pessoal / face "Minhas finanças"). -->
         <HorasDoDiaBarras v-if="horasPermitidas" :de="fromDate" :ate="toDate" :versao="horasVersao" />
+        <!-- 2026-10-24: o mesmo "+ hr trabalhada" dos cards, centralizado embaixo do
+             gráfico; o modal pergunta de qual card de Finanças são as horas. -->
+        <div v-if="horasPermitidas && opcoesCardHoras.length" class="horas-add-geral">
+            <n-button size="small" secondary class="atv-add-btn" data-test="btn-horas-geral" @click="abrirNovoHorasGeral">
+                <span class="atv-add-btn-inner">
+                    <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
+                    <span>+ hr trabalhada</span>
+                </span>
+            </n-button>
+        </div>
 
         <!-- Visões de Finanças do grupo (2026-10-13), no desenho dos presets:
              Produção (gastos e ganhos do ledger, sem comissão), Comissão (a
@@ -535,6 +545,8 @@
                                  plantação = todas as plantas da espécie nesta lente, produto
                                  = a entidade; producao/gerenciar) e, no produto, a lixeira. -->
                             <div class="card-topo-acoes">
+                                <!-- 2026-10-24: o "i" — histórico do card (o que mudou, quem e quando). -->
+                                <CardHistoricoBotao v-if="cardHistDe(e)" :tipo="cardHistDe(e)!.tipo" :id="cardHistDe(e)!.id" :titulo="e.especie_nome_popular || e.especie_nome || 'Card'" />
                                 <n-button v-if="podeTrocarDonoLinha(e)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDono(e)">
                                     <template #icon>
                                         <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
@@ -1096,8 +1108,9 @@
                                 <PessoaAvatar v-for="r in donosDoCard(c.responsaveis)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
                             </div>
                             <!-- Canto superior direito: trocar dono da atividade (financeiro/gerenciar). -->
-                            <div v-if="podeTrocarDonoCategoria(c)" class="card-topo-acoes">
-                                <n-button text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDonoCategoria(c)">
+                            <div v-if="podeTrocarDonoCategoria(c) || c.avulsaId" class="card-topo-acoes">
+                                <CardHistoricoBotao v-if="c.avulsaId" tipo="atividade_avulsa" :id="c.avulsaId" :titulo="c.nome" />
+                                <n-button v-if="podeTrocarDonoCategoria(c)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDonoCategoria(c)">
                                     <template #icon>
                                         <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
                                     </template>
@@ -1599,6 +1612,16 @@
                 </n-button>
             </template>
             <div class="atividade-form">
+                <!-- Aberto pelo botão embaixo do gráfico (2026-10-24): de qual card são as horas. -->
+                <n-select
+                    v-if="horasEscolherCard"
+                    v-model:value="horasCardEscolhido"
+                    filterable
+                    :options="opcoesCardHoras"
+                    placeholder="De qual card são estas horas?"
+                    data-test="horas-card-select"
+                    @update:value="onEscolherCardHoras"
+                />
                 <!-- Horário (opcional, 2026-10-23): com início e fim a duração
                      sai deles e o trecho aparece na barra do dia. -->
                 <div class="horas-horario">
@@ -1660,7 +1683,7 @@
                     <n-button
                         type="primary"
                         :loading="salvandoHoras"
-                        :disabled="!horasForm.horas || horasForm.horas <= 0 || !!horarioErro"
+                        :disabled="!horasForm.horas || horasForm.horas <= 0 || !!horarioErro || !horasTemAlvo"
                         data-test="horas-salvar"
                         @click="salvarHoras"
                     >
@@ -2141,6 +2164,7 @@ import TituloSticky from './TituloSticky.vue'
 import InputDecimalMascara from './InputDecimalMascara.vue'
 import InputHorasMinutos from './InputHorasMinutos.vue'
 import HorasDoDiaBarras from './HorasDoDiaBarras.vue'
+import CardHistoricoBotao from './CardHistoricoBotao.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
 /** Quem cadastrou — a lente de grupo mostra a tag "Cadastrado por" em cada item. */
@@ -2377,6 +2401,13 @@ interface AtividadeCategoria {
 // espécie não tem (várias plantas).
 function chaveLinha(e: PorEspecie): string {
     return e.produto_row_id ? `pv:${e.produto_row_id}` : e.produto_artesanal_id ? `pa:${e.produto_artesanal_id}` : (e.especie_id ?? 'sem')
+}
+/** O card para o "i" (histórico): anúncio, produto artesanal ou espécie. */
+function cardHistDe(e: PorEspecie): { tipo: 'anuncio' | 'produto_artesanal' | 'especie'; id: string } | null {
+    if (e.produto_row_id) return { tipo: 'anuncio', id: e.produto_row_id }
+    if (e.produto_artesanal_id) return { tipo: 'produto_artesanal', id: e.produto_artesanal_id }
+    if (e.especie_id) return { tipo: 'especie', id: e.especie_id }
+    return null
 }
 function entidadeDaLinha(e: PorEspecie): { tipo: 'anuncio' | 'produto_artesanal'; id: string } | null {
     if (e.produto_row_id) return { tipo: 'anuncio', id: e.produto_row_id }
@@ -3334,7 +3365,43 @@ function fmtHoras(h: number): string {
     const n = Math.round(h * 100) / 100
     return `${n.toLocaleString('pt-BR')} h`
 }
+// ── "+ hr trabalhada" embaixo do gráfico (2026-10-24) ──────────────────────
+// Mesmo modal do card, com um seletor a mais: de qual card de Finanças
+// (espécie, produto ou anúncio) são as horas. Escolhido o card, o resto do
+// formulário é o mesmo (inclusive a produção opcional daquele card).
+const horasEscolherCard = ref(false)
+const horasCardEscolhido = ref<string | null>(null)
+const opcoesCardHoras = computed(() => (data.value?.por_especie ?? [])
+    .filter((e) => e.especie_id || e.produto_artesanal_id || e.produto_row_id)
+    .map((e) => ({
+        label: `${e.especie_nome_popular || e.especie_nome || 'Sem nome'} · ${e.produto_row_id ? 'anúncio' : e.produto_artesanal_id ? 'produto' : 'espécie'}`,
+        value: chaveLinha(e),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR')))
+const horasTemAlvo = computed(() => {
+    const f = horasForm.value
+    return !!f.editId || !!(f.especieId || f.produtoArtesanalId || f.produtoVendaId)
+})
+function abrirNovoHorasGeral() {
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+    horasForm.value = { editId: null, especieId: null, produtoArtesanalId: null, produtoVendaId: null, horas: null, inicio: null, fim: null, data: hoje.getTime(), nota: null, atividadeId: null }
+    horasAlvoNome.value = null
+    horasCardEscolhido.value = null
+    horasAtividadeOptions.value = []
+    horasEscolherCard.value = true
+    showHoras.value = true
+}
+function onEscolherCardHoras(chave: string | null) {
+    const e = (data.value?.por_especie ?? []).find((x) => chaveLinha(x) === chave)
+    if (!e) return
+    horasForm.value = { ...horasForm.value, ...alvoHorasDe(e), atividadeId: null }
+    horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    carregarAtividadesHoras()
+}
+watch(showHoras, (aberto) => { if (!aberto) horasEscolherCard.value = false })
+
 function abrirNovoHoras(e: PorEspecie) {
+    horasEscolherCard.value = false
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
     horasForm.value = { editId: null, ...alvoHorasDe(e), horas: null, inicio: null, fim: null, data: hoje.getTime(), nota: null, atividadeId: null }
     horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
@@ -3342,6 +3409,7 @@ function abrirNovoHoras(e: PorEspecie) {
     carregarAtividadesHoras()
 }
 function abrirEditarHoras(e: PorEspecie, h: HorasRegistro) {
+    horasEscolherCard.value = false
     horasForm.value = {
         editId: h.id, ...alvoHorasDe(e),
         horas: h.horas, inicio: h.hora_inicio ?? null, fim: h.hora_fim ?? null,
@@ -3354,7 +3422,7 @@ function abrirEditarHoras(e: PorEspecie, h: HorasRegistro) {
 }
 async function salvarHoras() {
     const f = horasForm.value
-    if (!f.horas || f.horas <= 0 || horarioErro.value) return
+    if (!f.horas || f.horas <= 0 || horarioErro.value || !horasTemAlvo.value) return
     salvandoHoras.value = true
     try {
         // Sem horário vai null nos dois: na edição, isso apaga um horário antigo.
@@ -5197,4 +5265,7 @@ onMounted(load)
 .proc-header--sel > :not(.mover-check) { grid-column: 2; justify-self: start; }
 /* Caixa antes do título do drawer, 20px de cada lado. */
 .mover-check { display: inline-flex; align-items: center; margin: 0 20px; flex: none; }
+
+/* "+ hr trabalhada" embaixo do gráfico de horas (2026-10-24): centralizado. */
+.horas-add-geral { display: flex; justify-content: center; margin: 4px 0 18px; }
 </style>

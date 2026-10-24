@@ -75,7 +75,9 @@ describe('planos e membros', () => {
         expect(AssinaturaService.planoDoGrupo(11)).toBe('grupo_ate_25');
         expect(AssinaturaService.planoDoGrupo(25)).toBe('grupo_ate_25');
         expect(AssinaturaService.planoDoGrupo(26)).toBe('grupo_acima');
-        expect(PLANOS.individual.valor_centavos).toBe(7500);
+        // D71: tabela R$ 99; com cupom, os valores da D40 (R$ 75).
+        expect(PLANOS.individual.valor_centavos).toBe(9900);
+        expect(PLANOS.individual.valor_cupom_centavos).toBe(7500);
     });
 
     it('contarMembros = criador + grants ativos aceitos, distintos', async () => {
@@ -93,7 +95,9 @@ describe('planos e membros', () => {
 describe('registrar e status', () => {
     it('pessoa: paga 1 mês → ativa; renovar antes soma a partir do fim; cortesia zera valor', async () => {
         const a = await AssinaturaService.registrar({ alvo: { usuarioId: vendedor.id }, plano: 'individual', tipo: 'paga', meses: 1, atorId: operador.id });
-        expect(a.valor_centavos).toBe(7500);
+        expect(a.valor_centavos).toBe(9900);
+        expect(a.valor_tabela_centavos).toBe(9900);
+        expect(a.cupom_id).toBeNull();
         let s = await AssinaturaService.statusDe({ usuarioId: vendedor.id });
         expect(s.situacao).toBe('ativa');
         expect(s.dias_restantes).toBeGreaterThan(25);
@@ -115,7 +119,7 @@ describe('registrar e status', () => {
         await expect(AssinaturaService.registrar({ alvo: { usuarioId: vendedor.id }, plano: 'grupo_ate_10', tipo: 'paga', meses: 1, atorId: operador.id })).rejects.toThrow(/individual/);
         const r = await AssinaturaService.registrar({ alvo: { grupoId }, plano: 'grupo_ate_10', tipo: 'paga', meses: 1, pixE2e: 'E' + 'A'.repeat(31), atorId: operador.id });
         expect(r.membros_na_data).toBe(3);
-        expect(r.valor_centavos).toBe(35000);
+        expect(r.valor_centavos).toBe(46200);
         await expect(AssinaturaService.registrar({ alvo: { grupoId }, plano: 'grupo_ate_10', tipo: 'paga', meses: 1, pixE2e: 'E' + 'A'.repeat(31), atorId: operador.id })).rejects.toThrow(/já foi usado/);
         await expect(AssinaturaService.registrar({ alvo: { grupoId }, plano: 'grupo_ate_10', tipo: 'paga', meses: 1, pixE2e: 'xyz', atorId: operador.id })).rejects.toThrow(/E2E/);
         const n = await prisma.notificacao.findMany({ where: { usuario_id: criador.id, tipo: 'assinatura_registrada' } });
@@ -175,7 +179,7 @@ describe('varredura e lista', () => {
         await AssinaturaService.registrar({ alvo: { grupoId }, plano: 'grupo_ate_10', tipo: 'cortesia', meses: 2, atorId: operador.id });
         const todos = await AssinaturaService.listar();
         const g = todos.find((x) => x.alvo.tipo === 'grupo' && x.alvo.id === grupoId);
-        expect(g).toMatchObject({ situacao: 'cortesia', membros: 3, plano_sugerido: 'grupo_ate_10', valor_sugerido_centavos: 35000 });
+        expect(g).toMatchObject({ situacao: 'cortesia', membros: 3, plano_sugerido: 'grupo_ate_10', valor_sugerido_centavos: 46200 });
         const soCortesia = await AssinaturaService.listar({ situacao: 'cortesia' });
         expect(soCortesia.every((x) => x.situacao === 'cortesia')).toBe(true);
         expect(soCortesia.some((x) => x.alvo.id === grupoId)).toBe(true);
@@ -211,7 +215,7 @@ describe('comprovante da mensalidade', () => {
         });
         expect(c.status).toBe('pendente');
         expect(c.plano).toBe('individual');
-        expect(c.valor_centavos).toBe(15000);
+        expect(c.valor_centavos).toBe(19800);
         expect(c.pix_e2e).toBe('E' + 'B'.repeat(31));
         expect((await AssinaturaService.statusDe({ usuarioId: vendedor.id })).situacao).toBe('nenhuma');
         expect((await prisma.notificacao.findMany({ where: { usuario_id: operador.id, tipo: 'assinatura_comprovante_recebido' } })).length).toBe(1);

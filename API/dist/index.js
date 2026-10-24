@@ -492,6 +492,12 @@ taskRouter.get('/auth/grupos/:grupoId/minhas-permissoes', ...A, (0, validation_1
 // Afiliação (2026-10-23): "Vender a Feirinha" — só existe no grupo da plataforma (GRUPO_PLATAFORMA_ID).
 taskRouter.get('/auth/grupos/:grupoId/afiliacao', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), afiliacao_controllers_1.getAfiliacao);
 taskRouter.post('/auth/grupos/:grupoId/afiliacao/aceite', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), afiliacao_controllers_1.aceitarAfiliacao);
+// D71 (2026-10-24): aba "Indicações", cupom na assinatura e operação dos cupons.
+taskRouter.get('/auth/afiliacao/vendedora', ...A, afiliacao_controllers_1.getSouVendedora);
+taskRouter.get('/auth/afiliacao/painel', ...A, afiliacao_controllers_1.getPainelAfiliacao);
+taskRouter.post('/auth/assinatura/cupom', ...A, (0, validation_1.validateBody)(validationPerfil_1.aplicarCupomBody), afiliacao_controllers_1.aplicarCupomAssinatura);
+taskRouter.get('/auth/afiliacao/cupons', ...A, afiliacao_controllers_1.listCuponsAfiliacao);
+taskRouter.put('/auth/afiliacao/cupons/:cupomId/ativo', ...A, (0, validation_1.validateParams)(validationPerfil_1.cupomIdParams), (0, validation_1.validateBody)(validationPerfil_1.cupomAtivoBody), afiliacao_controllers_1.setCupomAtivo);
 taskRouter.put('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateGrupoBody), grupo_controllers_1.updateGrupo);
 // ── Grupo sub-resources ────────────────────────────────────────────────────
 taskRouter.put('/auth/grupos/:grupoId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), grupoSubresources_controllers_1.updateGrupoNome);

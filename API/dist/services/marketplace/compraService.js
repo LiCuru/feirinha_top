@@ -1194,7 +1194,9 @@ class CompraService {
      * pay the repasse. Skippable in dev via MARKETPLACE_EXIGIR_PIX_VENDEDOR=false.
      */
     /** Público desde 2026-10-23: a venda interna da assinatura (AssinaturaVendaService) congela o mesmo split. */
-    static async computeSplit(produtoresInput, grupoId = null, freteValor = 0) {
+    static async computeSplit(produtoresInput, grupoId = null, freteValor = 0, 
+    /** D71: parte do grupo congelada (venda interna da assinatura: a da indicação). */
+    opts = {}) {
         // D42: o quinhão é da PESSOA responsável do anúncio quando há uma
         // (com ou sem conta); sem responsável vale quem publicou. Merge por
         // favorecido (dois itens da mesma pessoa na mesma compra).
@@ -1288,7 +1290,7 @@ class CompraService {
         }
         const platformPct = await plataformaComissaoService_1.PlataformaComissaoService.currentPercent();
         const grupoPct = grupo
-            ? Math.min(Math.max((0, marketplaceUtils_1.decToNum)(grupo.grupo_commissions[0]?.commission_percent) ?? 0, 0), 100 - platformPct)
+            ? Math.min(Math.max(opts.grupoPercentFixo ?? (0, marketplaceUtils_1.decToNum)(grupo.grupo_commissions[0]?.commission_percent) ?? 0, 0), 100 - platformPct)
             : 0;
         // O grupo recebe dinheiro quando tem comissão OU quando há frete numa
         // venda grupo-branded (o frete é dele) — nos dois casos precisa de Pix.

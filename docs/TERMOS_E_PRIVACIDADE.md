@@ -1,5 +1,15 @@
 # Termos de Uso e Política de Privacidade — onde estão e como publicar
 
+> Revisado em 2026-10-24 (D71): versão de 24/10/2026 dos dois textos. Entraram
+> o cupom de desconto e a indicação (Termos 10.2–10.4 e 10.7; Política 3.8 e
+> 4.3), o histórico do "i" dos cards (Termos 5.6; Política 3.4, 3.7 e 5.4), o
+> horário das horas trabalhadas (Política 3.4), a confirmação pelo banco da
+> própria vendedora (Termos 6.8; Política 3.5 e 4.2, D68) e a mensalidade
+> paga por cobrança no banco da plataforma (Termos 10.5). Saíram as menções
+> ao chat do pedido, removido em 2026-10-11 (a conversa é pelo WhatsApp), e a
+> linha solta "30 dias para esse aceite" do item 16.1 dos Termos (o reaceite é
+> imediato, D58). O Contrato de Afiliação foi para a v2 (2026-10-24).
+
 > Revisado em 2026-10-10 (D57, mesmo dia): carência de 30 dias para apagar a
 > conta, dados fiscais por 6 anos, logs por 2 anos — Termos 15, Política 5.
 >
@@ -19,7 +29,7 @@
 
 1. Entre com uma conta que tenha o grant `compliance / gerenciar` e abra
    `/admin/termos`.
-2. Em cada aba, clique **"Carregar texto redigido (10/10/2026)"**. O texto
+2. Em cada aba, clique **"Carregar texto redigido (24/10/2026)"**. O texto
    entra no editor.
 3. Preencha os campos entre colchetes (a tela lista os que faltam e não deixa
    publicar com eles no texto):
@@ -60,7 +70,14 @@ republicado:
 | Conta nova com o mesmo CPF não herda o histórico; só a moderação vincula, após identidade aprovada | `ContaAnteriorService` (candidata/vincular), `POST /auth/moderacao/identidades/:id/vincular-conta-anterior`, `GET /auth/perfil/conta-anterior` (D57) |
 | Dados fiscais ficam 6 anos após a exclusão, depois são apagados | `UserService.deleteUser` (retrato final em `cadastro_fiscal_historico`, colunas vivas zeradas para liberar o CPF único) + `ContaExclusaoService.purgarFiscalExpirado` (D57) |
 | PostHog sem autocapture/gravação, só id interno | `frontend/src/posthog.ts` |
-| Sem provedor de pagamento (plataforma não toca no dinheiro da venda) | integração com a Efí removida do código (2026-10-12) |
+| A plataforma não toca no dinheiro da venda; a confirmação pelo banco só cria e consulta cobranças na conta da própria vendedora, nunca transfere | `pixBanco/*`, sem escopo `pix.send` (D68) |
+| Mensalidade por cobrança no banco da plataforma, confirmada pelo banco | `assinaturaCobrancaService` |
+| Dois preços (tabela e com cupom); o desconto vale para sempre, mesmo com o cupom desativado ou a vendedora fora do grupo | `PLANOS`, `AssinaturaService.precoMensal`, `usuario/grupo.preco_cupom_desde` (D71) |
+| Um cupom por conta/grupo; primeira indicação vale; ninguém usa o próprio cupom nem o de alguém do próprio grupo | `AfiliacaoService.aplicarCupom` / `gravarIndicacao` (D71) |
+| Quem indicou vê só nome da conta/grupo, plano, situação e as mensalidades pagas com a comissão | `AfiliacaoService.painel` (D71) |
+| Código de indicação fica 30 dias no navegador | `utils/indicacao.ts` |
+| "i" dos cards: o que mudou, quem e quando; no grupo, linhas com valores e horas só para quem vê o financeiro | `CardHistoricoService.listar` (`area`) |
+| Horas com início e fim opcionais | `trabalho_registro.hora_inicio_min/hora_fim_min` |
 | Apagar conta: o que some e o que fica com "Conta removida" | `userService` (apagar conta) |
 | Aceite guarda IP, navegador, hash | `termsService.signDocumentos` |
 | Mudança de versão → reaceite imediato de todo mundo, inclusive de quem publicou (o `data_limite` de 30 dias fica só no histórico) | `termsService.getUserConsentStatus`, `DocSection.vue` recarrega em `/termos` após publicar (D58) |

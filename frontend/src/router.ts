@@ -52,6 +52,10 @@ const routes: RouteRecordRaw[] = [
   { path: '/privacidade',     name: 'privacidade',     component: () => import('./views/Privacidade.vue') },
   { path: '/termos-de-uso',   name: 'termos-de-uso',   component: () => import('./views/Privacidade.vue') },
   { path: '/perfil',          name: 'perfil',          component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
+  // "Meu perfil" (2026-10-22): a vitrine da própria pessoa como o comprador a
+  // vê, sub-aba da aba Perfil (hospedada por AtualizarPerfil, que embute
+  // UserProfile). /perfil continua sendo Configurações (editar).
+  { path: '/meu-perfil',      name: 'meu-perfil',      component: () => import('./views/AtualizarPerfil.vue'),   meta: { requiresAuth: true } },
   // `grupos` is now a sub-tab inside AtualizarPerfil. Same host component
   // serves both routes; AtualizarPerfil inspects `route.name` to pick the
   // sub-view. Preserving the URL (`/grupos`) keeps any external links and

@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.revokeSession = exports.getSecurityInfo = exports.trustDevice = exports.disableEmail2FA = exports.enableEmail2FA = exports.get2FAStatus = exports.regenerateBackupCodes = exports.disable2FA = exports.verifyLogin2FA = exports.requestEmailOtpAutenticado = exports.requestEmailOtp = exports.verifySetup2FA = exports.setup2FA = exports.exportMyData = exports.cancelMyAccountDeletion = exports.deleteMyAccount = exports.resetPassword = exports.resetPasswordRequestEmailOtp = exports.resetPasswordEtapa = exports.requestPasswordReset = exports.changePassword = exports.forceChangePassword = exports.verifyEmail = exports.getUserProfile = exports.getCurrentUser = exports.logoutAll = exports.logout = exports.googleLogin = exports.login = exports.resendVerification = exports.register = void 0;
+const afiliacaoService_1 = require("../services/marketplace/afiliacaoService");
 const userProfileService_1 = require("../services/user/userProfileService");
 const userService_1 = require("../services/user/userService");
 const googleAuthService_1 = require("../services/auth/googleAuthService");
@@ -198,6 +199,10 @@ const register = async (req, res) => {
         }
         const user = await userService_1.UserService.createUser({ email, senha });
         const senhaId = user.senha_id;
+        // Afiliação (2026-10-23): quem indicou pelo link (?v=@slug) — só na conta nova; best-effort.
+        if (!user.recadastro && req.body?.indicacao_slug) {
+            await afiliacaoService_1.AfiliacaoService.registrarIndicacaoUsuario(user.id, req.body.indicacao_slug).catch(() => null);
+        }
         // Generate verification token (amarrado à senha deste cadastro) and send email
         await enviarVerificacao(user.id, user.email, senhaId ?? null);
         // Marca o navegador que fez o cadastro: abrir o link de verificação
@@ -467,8 +472,12 @@ const googleLogin = async (req, res) => {
         const { usuarioId, criado } = await googleAuthService_1.GoogleAuthService.encontrarOuCriarUsuario(identidade);
         const deviceInfo = deviceInfoDoLogin(req);
         const result = await userService_1.UserService.loginComProvedor(usuarioId, deviceInfo);
-        if (criado)
+        if (criado) {
             res.setHeader('x-conta-criada', '1');
+            // Afiliação (2026-10-23): conta nova pelo Google também guarda quem indicou.
+            if (req.body?.indicacao_slug)
+                await afiliacaoService_1.AfiliacaoService.registrarIndicacaoUsuario(usuarioId, req.body.indicacao_slug).catch(() => null);
+        }
         await responderLogin(req, res, result, identidade.email, deviceInfo);
     }
     catch (error) {

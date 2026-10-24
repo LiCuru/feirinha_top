@@ -1,19 +1,21 @@
 <template>
     <n-dialog-provider>
         <!--
-          Sub-tab strip teleported into TopMenu's icons row (same
-          #topmenu-actions-slot Mercado and MinhasPlantas use for their own
-          sub-tabs). Two views share this host component:
-            • perfil → the original AtualizarPerfil content below
-            • grupos → the embedded `<MeusGrupos />` component
-          Both routes (`/perfil` and `/grupos`) map to AtualizarPerfil in
-          router.ts; `activeSubTab` reads `route.name` so direct deep-links
-          to `/grupos` open with the correct sub-tab pre-selected.
-        -->
-        <!--
-          Lens: in grupo context the strip is hidden entirely — the personal
-          perfil option doesn't apply, and a lone "grupos" tab would be
-          navigation to nowhere. The view below still renders (MeusGrupos).
+          Faixa de subabas no topo (teleportada para #topmenu-actions-slot, a
+          mesma linha de ícones que Mercado, Plantas e o grupo usam):
+            • meu-perfil → a vitrine da própria pessoa como o comprador a vê
+              (<UserProfile>, só leitura — editar é em Configurações);
+            • grupos     → <MeusGrupos />;
+            • perfil     → Configurações: o conteúdo original desta tela.
+          2026-10-22: era o menu de baixo "Configurações | Meu perfil" — o
+          único lugar que restava com subviews embaixo. Ordem da faixa:
+          Grupos | Meu perfil | Configurações (2026-10-23: Grupos foi para a
+          esquerda de Meu perfil), a mesma do swipe (SUBABAS_PERFIL em
+          subabas.ts). As três rotas mapeiam para esta view
+          em router.ts; `activeSubTab` lê `route.name`, então deep-links abrem
+          com a subaba certa.
+          Lente de grupo: a faixa some — a identidade em jogo é a do grupo, e
+          o watch abaixo redireciona para as telas do grupo.
         -->
         <Teleport v-if="!grupoContexto" to="#topmenu-actions-slot">
             <n-tabs
@@ -23,20 +25,24 @@
                 class="perfil-subtabs"
                 @update:value="onSubTabChange"
             >
-                <!-- Lens: in grupo context the personal perfil option is
-                     hidden — the identity in play is the grupo's, so only
-                     the grupos sub-tab remains. -->
-                <n-tab-pane v-if="!grupoContexto" name="perfil">
-                    <template #tab>
-                        <n-icon :size="20" title="Perfil" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
                 <n-tab-pane name="grupos">
                     <template #tab>
                         <n-icon :size="20" title="Meus grupos" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+                <n-tab-pane name="meu-perfil">
+                    <template #tab>
+                        <n-icon :size="20" title="Meu perfil" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>
+                        </n-icon>
+                    </template>
+                </n-tab-pane>
+                <n-tab-pane name="perfil">
+                    <template #tab>
+                        <n-icon :size="20" title="Configurações do perfil" style="vertical-align: middle;">
+                            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
                         </n-icon>
                     </template>
                 </n-tab-pane>
@@ -50,9 +56,27 @@
           separate (no shared state leaks, no stale DOM between tabs).
         -->
         <MeusGrupos v-if="activeSubTab === 'grupos'" />
+        <!--
+          "Meu perfil": a vitrine exatamente como quem compra a vê (/u/:slug),
+          só leitura — nenhum lápis; o que se edita fica em Configurações. Sem
+          @ ainda não existe vitrine: a caixa explica e leva às Configurações.
+        -->
+        <template v-else-if="activeSubTab === 'meu-perfil'">
+            <UserProfile v-if="slugDaVitrine" :slug="slugDaVitrine" />
+            <div v-else class="container">
+                <TituloSticky texto="Meu perfil" icone="perfil" />
+                <n-card class="perfil-card" size="small" data-test="meu-perfil-sem-slug">
+                    <p class="campo-explicacao" style="margin-top: 0;">
+                        Sua vitrine ainda não tem endereço: defina o <strong>@</strong> do perfil em
+                        Configurações e ela aparece aqui como os compradores a veem.
+                    </p>
+                    <n-button type="info" ghost size="small" @click="router.push({ name: 'perfil' })">Ir para Configurações</n-button>
+                </n-card>
+            </div>
+        </template>
         <template v-else>
         <div class='container'>
-            <TituloSticky texto="Perfil" icone="perfil" />
+            <TituloSticky texto="Configurações do perfil" icone="configuracoes" />
         </div>
         <!--
           ── Identidade ──
@@ -305,8 +329,9 @@
         <!--
           ── Assinatura ──
           A mensalidade de quem vende (D40: sem comissão por venda). Seção
-          sempre presente, espelho da do grupo: a pessoa vê a situação, paga o
-          Pix e anexa o comprovante; o admin financeiro confirma em /financeiro.
+          sempre presente, espelho da do grupo: a pessoa vê a situação e paga
+          por cobrança Pix no banco da plataforma, confirmada pelo banco
+          (2026-10-22) — sem comprovante, sem operador conferindo.
           Grupo tem a dele nos dados do grupo (nunca misturada com a da pessoa).
         -->
         <div class='container'>
@@ -316,10 +341,10 @@
             <n-card class="perfil-card" size="small">
                 <p class="campo-explicacao" style="margin-top: 0;">
                     Vender na Feirinha custa uma mensalidade fixa — sem comissão sobre as
-                    vendas. Pague por Pix e anexe o comprovante; a plataforma confere e
-                    avisa aqui.
+                    vendas. Gere a cobrança Pix e pague pelo app do seu banco: o banco
+                    confirma e a assinatura aparece aqui na hora.
                 </p>
-                <AssinaturaSituacao v-if="assinaturaPessoa" :dto="assinaturaPessoa" @enviado="carregarAssinaturaPessoa" />
+                <AssinaturaSituacao v-if="assinaturaPessoa" :dto="assinaturaPessoa" @pago="carregarAssinaturaPessoa" />
                 <p v-else class="campo-explicacao">Carregando a situação da assinatura…</p>
             </n-card>
         </div>
@@ -398,6 +423,11 @@
                             <n-tag :type="mobileEnabled ? 'success' : 'warning'" size="large">
                                 {{ mobileEnabled ? '2FA via celular ativado' : '2FA via celular desativado' }}
                             </n-tag>
+                            <!-- Exigência ligada por quem concedeu acesso administrativo
+                                 (mobile_required): o login só aceita o aplicativo. -->
+                            <n-tag v-if="mobileRequired" type="error" size="small" round data-test="twofa-obrigatorio">
+                                obrigatório para a sua conta
+                            </n-tag>
                             <n-text v-if="mobileEnabled" depth="3">
                                 {{ backupCodesRemaining }} código(s) de backup restante(s)
                             </n-text>
@@ -432,6 +462,13 @@
                         </n-space>
                     </n-space>
 
+                    <n-alert v-if="mobileRequired" type="warning" style="margin-top: 14px" :show-icon="false" data-test="twofa-obrigatorio-aviso">
+                        <n-text>
+                            Sua conta tem acesso administrativo, por isso o aplicativo autenticador é
+                            <strong>obrigatório</strong>: é o único segundo fator que o login aceita. O código
+                            por e-mail não vale para esta conta, mesmo que esteja ativado abaixo.
+                        </n-text>
+                    </n-alert>
                     <n-alert v-if="mobileEnabled" type="info" style="margin-top: 14px" :show-icon="false">
                         <n-text>
                             O 2FA via celular protege sua conta mesmo que sua senha seja comprometida.
@@ -482,7 +519,17 @@
                         </n-space>
                     </n-space>
 
-                    <n-alert v-if="emailEnabled" type="info" style="margin-top: 14px" :show-icon="false">
+                    <!-- Com o aplicativo obrigatório, o servidor tira o e-mail da lista de
+                         métodos do login (metodosDeSegundoFator). A configuração fica
+                         guardada; dizer isso aqui evita "ativei e o login não oferece". -->
+                    <n-alert v-if="emailEnabled && mobileRequired" type="warning" style="margin-top: 14px" :show-icon="false" data-test="twofa-email-suspenso">
+                        <n-text>
+                            Enquanto o aplicativo autenticador for obrigatório para a sua conta, o código por
+                            e-mail fica <strong>desativado no login</strong>. A configuração continua guardada e
+                            volta a valer se a exigência for retirada.
+                        </n-text>
+                    </n-alert>
+                    <n-alert v-else-if="emailEnabled" type="info" style="margin-top: 14px" :show-icon="false">
                         <n-text>
                             A cada login será enviado um código de verificação para o seu email cadastrado.
                         </n-text>
@@ -939,28 +986,6 @@
 
         </template>
 
-        <!--
-          Bottom navbar — same layout as Mercado.vue's `.bottom-action-bar`.
-          "Meu perfil" jumps to the owner's public profile (/u/<slug>);
-          "Configurações" is this very view (so it stays the active button).
-        -->
-        <Teleport to="#app-bottom-slot">
-        <div class="bottom-action-bar">
-            <button class="bottom-action-btn active">
-                <n-icon :size="20">
-                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
-                </n-icon>
-                <span>Configurações</span>
-            </button>
-            <button class="bottom-action-btn" @click="irMeuPerfil">
-                <n-icon :size="20">
-                    <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>
-                </n-icon>
-                <span>Meu perfil</span>
-            </button>
-        </div>
-        </Teleport>
-
         <!-- Pedido de autorização de vendedor (Tier 0) — mesmo fluxo do Mercado. -->
         <VendedorOnboarding v-model:show="showVendedorAutorizacao" @liberado="carregarTierVendedor" />
     </n-dialog-provider>
@@ -982,6 +1007,9 @@ import { api, getDeviceInfo } from '../utils/api'
 // groups list. Vue Router reuses AtualizarPerfil across `/perfil` and
 // `/grupos`, so this child mounts/unmounts only when the user flips tabs.
 import MeusGrupos from './MeusGrupos.vue'
+// "Meu perfil": a vitrine pública embutida (recebe o @ por prop em vez de ler
+// a rota), para a pessoa ver o que o comprador vê sem sair da aba Perfil.
+import UserProfile from './UserProfile.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
@@ -991,7 +1019,7 @@ import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/Cadast
 import ContaBancariaPix from '../components/ContaBancariaPix.vue'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
-import { SUBABAS_PERFIL } from '../utils/subabas'
+import { SUBABAS_PERFIL, type SubabaPerfil } from '../utils/subabas'
 
 const authStore = useAuthStore()
 const message = useMessage()
@@ -1064,33 +1092,33 @@ async function apagarMinhaConta() {
 
 // Bottom navbar — "Meu perfil" jumps to the owner's public storefront. Uses the
 // *saved* slug (originalSlug); if none is set yet, nudge the user to set one.
-function irMeuPerfil() {
-  if (originalSlug.value) router.push({ name: 'user-profile', params: { slug: originalSlug.value } })
-  else message.warning('Defina um slug de URL pública (abaixo) antes de ver seu perfil.')
-}
-
 // ── Sub-tab strip (teleported into TopMenu's icons row) ─────────────────────
 // `route.name` is the source of truth — driven by router pushes from the
-// tab @update:value handler below. Direct deep-links to either route open
-// with the correct sub-tab pre-selected because the computed reads from
-// `route` reactively, same way MinhasPlantas's activeSubTab works.
-const activeSubTab = computed<'perfil' | 'grupos'>(() => {
-    // Lens: with the personal perfil option hidden in grupo context, the
-    // grupos sub-tab is the only one — deep links to /perfil land there too.
+// tab @update:value handler below. Direct deep-links open with the correct
+// sub-tab pre-selected because the computed reads from `route` reactively,
+// same way MinhasPlantas's activeSubTab works.
+const activeSubTab = computed<SubabaPerfil>(() => {
+    // Lens: the personal cluster is redirected to the grupo (watch below);
+    // while that happens, 'grupos' is the neutral answer.
     if (grupoContexto.value) return 'grupos'
-    return route.name === 'grupos' || route.name === 'atualizar-grupo' ? 'grupos' : 'perfil'
+    if (route.name === 'grupos' || route.name === 'atualizar-grupo') return 'grupos'
+    if (route.name === 'meu-perfil') return 'meu-perfil'
+    return 'perfil'
 })
+// O @ da vitrine: o que a sessão sabe, ou o que esta tela acabou de salvar
+// (a sessão só refresca no próximo checkAuth).
+const slugDaVitrine = computed(() => originalSlug.value || authStore.user?.username_slug || null)
 
-// Lens: in grupo context the personal perfil cluster (/perfil, /grupos)
-// doesn't exist — the group is already "selected" by the lens. /perfil lands
-// on the grupo's profile (its storefront with the editable header) and
+// Lens: in grupo context the personal perfil cluster (/meu-perfil, /perfil,
+// /grupos) doesn't exist — the group is already "selected" by the lens.
+// /meu-perfil and /perfil land on the grupo's profile (its storefront) and
 // /grupos on the grupo's settings (AtualizarGrupo, whose top sub-tab strip
 // is Produtos / Membros / Configurações). replace (not push) keeps Back from
 // bouncing through the redirect.
 watch(
     () => [grupoContexto.value?.id, route.name] as const,
     ([ctxId, name]) => {
-        if (ctxId && name === 'perfil') {
+        if (ctxId && (name === 'perfil' || name === 'meu-perfil')) {
             router.replace({ name: 'grupo-perfil', params: { grupoId: ctxId } })
         } else if (ctxId && name === 'grupos') {
             router.replace({ name: 'atualizar-grupo', params: { grupoId: ctxId } })
@@ -1099,15 +1127,14 @@ watch(
     { immediate: true },
 )
 function onSubTabChange(name: string | number) {
-    const target = String(name) as 'perfil' | 'grupos'
+    const target = String(name) as SubabaPerfil
     if (target === activeSubTab.value) return
     router.push({ name: target })
 }
-// Sideways swipe between the two sub-tabs — same shape Mercado/MinhasPlantas
+// Sideways swipe between the three sub-tabs — same shape Mercado/MinhasPlantas
 // use. Capture-phase listener so it pre-empts TopMenu's bubble-phase route
 // swipe; `current` is read off `activeSubTab` so editing a single group
-// (`atualizar-grupo`) is treated as the grupos sub-tab too — swipe right
-// from there steps to perfil, same as on the grupos list.
+// (`atualizar-grupo`) is treated as the grupos sub-tab too.
 useSubTabSwipe({
     subViews: () => SUBABAS_PERFIL,
     current: () => activeSubTab.value,
@@ -1981,6 +2008,8 @@ const statusLoading     = ref(true)
 const actionLoading     = ref(false)
 const emailActionLoading = ref(false)
 const mobileEnabled     = ref(false)
+/** Aplicativo obrigatório (contas com acesso administrativo): o e-mail não vale no login. */
+const mobileRequired    = ref(false)
 const emailEnabled      = ref(false)
 const backupCodesRemaining = ref(0)
 
@@ -2073,6 +2102,7 @@ async function refreshStatus() {
   const status = await authStore.get2FAStatus()
   if (status) {
     mobileEnabled.value        = status.mobile_enabled
+    mobileRequired.value       = !!status.mobile_required
     emailEnabled.value         = status.email_enabled
     backupCodesRemaining.value = status.backupCodesRemaining
   }
@@ -2484,62 +2514,6 @@ $desktop: 900px
         font-size: 0.82rem
     :deep(.n-tab-pane)
         display: none
-
-// ── Bottom navbar (mirrors Mercado.vue's `.bottom-action-bar`) ───────────────
-.perfil-filler
-    height: 84px
-
-.bottom-action-bar
-    width: 100%
-    background-color: rgb(24, 24, 28)
-    border-top: 1px solid rgba(255, 255, 255, 0.1)
-    display: flex
-    justify-content: space-evenly
-    align-items: stretch
-    height: 64px
-    @media (min-width: $tablet)
-        max-width: 45rem
-        margin: 0 auto
-
-.bottom-action-btn
-    position: relative
-    flex: 1
-    display: flex
-    flex-direction: column
-    align-items: center
-    justify-content: center
-    gap: 3px
-    background: none
-    border: none
-    cursor: pointer
-    color: rgba(255, 255, 255, 0.75)
-    font-size: 0.72rem
-    font-family: inherit
-    padding: 0
-    transition: background-color 0.15s, color 0.15s
-
-    &::before
-        content: ''
-        position: absolute
-        top: 0
-        left: 0
-        right: 0
-        height: 2px
-        background-color: transparent
-        transition: background-color 0.15s
-
-    &:hover
-        background-color: rgba(255, 255, 255, 0.06)
-        color: #fff
-
-    &:active
-        background-color: rgba(255, 255, 255, 0.1)
-
-    &.active
-        color: #7fe7c4
-
-        &::before
-            background-color: #7fe7c4
 
 // ── Seções "Entregas e/ou retiradas" e "Dados financeiros" ──────────────────
 // Mesmas classes (e mesmos valores) da tela do grupo, para as duas telas

@@ -12,20 +12,33 @@
  */
 export const SUBABAS_PLANTAS_LENTE = ['zarc', 'repasses', 'plantas', 'minhas-financas', 'gastos'] as const
 export const SUBABAS_PLANTAS_PESSOAL = ['zarc', 'plantas', 'gastos'] as const
-export const SUBABAS_PERFIL = ['perfil', 'grupos'] as const
-// Sob a lente de grupo a aba Perfil é o grupo: Produtos | Membros (as duas
-// metades da vitrine, rota grupo-perfil com ?aba=membros) | Configurações
-// (rota atualizar-grupo). O swipe dentro da tela (AtualizarGrupo) anda por
-// esta lista. Para o TopMenu continuam valendo 'perfil' e 'grupos': sob a
-// lente AtualizarPerfil redireciona 'perfil' → grupo-perfil (Produtos, a
-// ponta esquerda) e 'grupos' → atualizar-grupo (Configurações, a ponta
-// direita) — então o pouso vindo de Plantas cai em Configurações.
-export const SUBABAS_GRUPO = ['produtos', 'membros', 'configuracoes'] as const
+// Perfil pessoal (2026-10-22): Grupos | Meu perfil (a vitrine, como o
+// comprador vê, rota meu-perfil) | Configurações (rota perfil — a tela de
+// editar). Configurações na ponta direita como na faixa do grupo; era o menu
+// de baixo "Configurações | Meu perfil". 2026-10-23: Grupos passou para a
+// esquerda de Meu perfil, a pedido.
+export const SUBABAS_PERFIL = ['grupos', 'meu-perfil', 'perfil'] as const
+export type SubabaPerfil = (typeof SUBABAS_PERFIL)[number]
+// Sob a lente de grupo a aba Perfil é o grupo: Perfil (a vitrine, rota
+// grupo-perfil) | Configurações (rota atualizar-grupo). 2026-10-23: Produtos
+// e Membros saíram da faixa do topo — são as duas metades da vitrine e ficam
+// na barra de baixo da própria vitrine (GrupoPerfil), igual à página pública
+// do grupo que o comprador abre pelo Mercado. O swipe dentro da tela
+// (AtualizarGrupo) anda por esta lista.
+export const SUBABAS_GRUPO = ['perfil', 'configuracoes'] as const
 export type SubabaGrupo = (typeof SUBABAS_GRUPO)[number]
+// Para o TopMenu cruzar para a aba Perfil sob a lente, as pontas em nomes de
+// rota que ele consegue empurrar sem params: AtualizarPerfil redireciona
+// 'perfil' → grupo-perfil (Produtos, a ponta esquerda) e 'grupos' →
+// atualizar-grupo (Configurações, a ponta direita). 2026-10-22: quando a
+// faixa pessoal virou Meu perfil | Grupos | Configurações, 'perfil' passou a
+// ser a ponta direita da lista pessoal e, sob a lente, o pouso vindo do
+// Risco ZARC caía em Produtos; esta lista própria devolve Configurações.
+export const SUBABAS_PERFIL_LENTE = ['perfil', 'grupos'] as const
 
 export function subabasDe(tab: string, lente: boolean): readonly string[] {
     if (tab === 'plantas') return lente ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL
-    if (tab === 'perfil') return SUBABAS_PERFIL
+    if (tab === 'perfil') return lente ? SUBABAS_PERFIL_LENTE : SUBABAS_PERFIL
     // Abas sem faixa (mercado, admin): a própria rota.
     return [tab]
 }

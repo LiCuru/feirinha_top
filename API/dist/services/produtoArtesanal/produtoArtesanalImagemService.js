@@ -4,6 +4,7 @@ exports.ProdutoArtesanalImagemService = void 0;
 const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const resourceAuthService_1 = require("../auth/resourceAuthService");
+const cardHistoricoService_1 = require("../historico/cardHistoricoService");
 /**
  * Produto artesanal images (produto_artesanal_imagem). Soft-delete via
  * deleted/deleted_by/deleted_at. Only one image is "principal" at a time.
@@ -33,7 +34,7 @@ class ProdutoArtesanalImagemService {
                 data: { principal: false },
             });
         }
-        return prismaClient_1.prisma.produtoArtesanalImagem.create({
+        const link = await prismaClient_1.prisma.produtoArtesanalImagem.create({
             data: {
                 produto_artesanal_id: produtoId,
                 imagem_id: imagemId,
@@ -47,6 +48,8 @@ class ProdutoArtesanalImagemService {
                 imagem: { select: { id: true, imagem_url: true } },
             },
         });
+        await cardHistoricoService_1.CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'foto_adicionada', 'Foto adicionada');
+        return link;
     }
     static async list(userId, produtoId) {
         await resourceAuthService_1.ResourceAuthService.assertCanView(userId, 'produto_artesanal', produtoId);
@@ -77,6 +80,7 @@ class ProdutoArtesanalImagemService {
             }),
             prismaClient_1.prisma.produtoArtesanalImagem.update({ where: { id: produtoImagemId }, data: { principal: true } }),
         ]);
+        await cardHistoricoService_1.CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'foto_principal', 'Foto principal trocada');
     }
     static async remove(userId, produtoId, produtoImagemId) {
         await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'produto_artesanal', produtoId);
@@ -86,6 +90,7 @@ class ProdutoArtesanalImagemService {
         });
         if (result.count === 0)
             throw new errorHandler_1.NotFoundError('Imagem do produto');
+        await cardHistoricoService_1.CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'foto_removida', 'Foto removida');
     }
 }
 exports.ProdutoArtesanalImagemService = ProdutoArtesanalImagemService;

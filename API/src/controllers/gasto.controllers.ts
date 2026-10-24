@@ -1,8 +1,29 @@
 import { Request, Response } from 'express';
 import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
 import { GastoService, GastoAlvoTipo } from '../services/gasto/gastoService';
-import { handleServiceError } from '../middleware/errorHandler';
+import { handleServiceError, ForbiddenError, NotFoundError } from '../middleware/errorHandler';
 import { resolveGrupoContexto, resolveGrupoContextoFinanceiro } from '../middleware/grupoContexto';
+import { GrupoAuthService } from '../services/grupo/grupoAuthService';
+import { IdentidadeService } from '../services/user/identidadeService';
+import { prisma } from '../prismaClient';
+
+/**
+ * Lente para HORAS (2026-10-23): as horas são da pessoa (created_by), não do
+ * grupo — todo membro registra as suas no anúncio do grupo pela face "Minhas
+ * finanças", sem precisar de financeiro/gerenciar. A porta é pertencer ao
+ * grupo (com identidade aprovada, como toda ação na lente).
+ */
+async function resolveGrupoContextoHoras(req: Request, userId: string): Promise<string | null> {
+    const raw = req.headers['x-grupo-contexto'];
+    const grupoId = typeof raw === 'string' ? raw.trim() : '';
+    if (!grupoId) return null;
+    if (!/^[0-9a-f-]{36}$/i.test(grupoId)) throw new ForbiddenError('Contexto de grupo inválido');
+    const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+    if (!grupo) throw new NotFoundError('Grupo');
+    await IdentidadeService.exigirAprovada(userId);
+    if (!(await GrupoAuthService.isMembro(userId, grupoId))) throw new ForbiddenError('Você não faz parte deste grupo');
+    return grupoId;
+}
 import '../middleware/sessionAuth';
 
 const requireAuth = (req: Request, res: Response): string | null => {
@@ -163,7 +184,7 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, atividade_id, imagem_ids, responsavel_pessoa_id } = req.body ?? {};
+        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, produto_venda_id, atividade_id, imagem_ids, responsavel_pessoa_id } = req.body ?? {};
         // Lens: writing while in grupo context lands on the grupo's ledger
         // (requires a `financeiro / gerenciar` grant). Próprio (2026-10-14):
         // membro sem o grant lança só no que é dele, em nome próprio — a
@@ -181,10 +202,38 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
             processo_rotulo: typeof processo_rotulo === 'string' ? processo_rotulo : null,
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
+            // D67: o card do anúncio. Sem isto o lançamento caía numa categoria
+            // avulsa com o nome do gasto (corrigido 2026-10-23).
+            produto_venda_id: typeof produto_venda_id === 'string' ? produto_venda_id : null,
             atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
             imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
         }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null);
         res.status(201).json(created);
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/**
+ * POST /gastos/mover (2026-10-23): move as despesas marcadas num card para
+ * outro card (e, opcionalmente, outra "categoria" dentro dele). Lente do
+ * grupo: financeiro/gerenciar — mexe no caixa de várias linhas de uma vez.
+ */
+export const moverGastos = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
+        const { ids, destino, atividade_id, processo_rotulo } = req.body ?? {};
+        res.json(await GastoService.moverGastos(userId, {
+            ids,
+            destino: {
+                especie_id: typeof destino?.especie_id === 'string' ? destino.especie_id : null,
+                produto_artesanal_id: typeof destino?.produto_artesanal_id === 'string' ? destino.produto_artesanal_id : null,
+                produto_venda_id: typeof destino?.produto_venda_id === 'string' ? destino.produto_venda_id : null,
+                categoria: typeof destino?.categoria === 'string' ? destino.categoria : null,
+            },
+            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
+            ...(processo_rotulo !== undefined ? { processo_rotulo: typeof processo_rotulo === 'string' ? processo_rotulo : null } : {}),
+        }, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 
@@ -309,14 +358,15 @@ export const addHorasTrabalhadas = async (req: Request, res: Response): Promise<
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { horas, nota, data_trabalho, especie_id, produto_artesanal_id, atividade_id } = req.body ?? {};
-        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
+        const { horas, hora_inicio, hora_fim, nota, data_trabalho, especie_id, produto_artesanal_id, produto_venda_id, atividade_id } = req.body ?? {};
+        const grupoId = await resolveGrupoContextoHoras(req, userId);
         const created = await GastoService.addHoras(userId, {
-            horas,
+            horas, hora_inicio, hora_fim,
             nota: typeof nota === 'string' ? nota : null,
             data_trabalho: typeof data_trabalho === 'string' ? data_trabalho : null,
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
+            produto_venda_id: typeof produto_venda_id === 'string' ? produto_venda_id : null,
             atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
         }, grupoId);
         res.status(201).json(created);
@@ -327,13 +377,29 @@ export const updateHorasTrabalhadas = async (req: Request, res: Response): Promi
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { horas, nota, data_trabalho, atividade_id } = req.body ?? {};
-        const patch: { horas?: unknown; nota?: string | null; data_trabalho?: string | null; atividade_id?: string | null } = {};
+        const { horas, hora_inicio, hora_fim, nota, data_trabalho, atividade_id } = req.body ?? {};
+        const patch: { horas?: unknown; hora_inicio?: unknown; hora_fim?: unknown; nota?: string | null; data_trabalho?: string | null; atividade_id?: string | null } = {};
         if (horas !== undefined) patch.horas = horas;
+        if (hora_inicio !== undefined) patch.hora_inicio = hora_inicio;
+        if (hora_fim !== undefined) patch.hora_fim = hora_fim;
         if (nota !== undefined) patch.nota = typeof nota === 'string' ? nota : null;
         if (data_trabalho !== undefined) patch.data_trabalho = typeof data_trabalho === 'string' ? data_trabalho : null;
         if (atividade_id !== undefined) patch.atividade_id = typeof atividade_id === 'string' ? atividade_id : null;
         res.json(await GastoService.updateHoras(userId, req.params.registroId, patch));
+    } catch (e) { handleServiceError(e, res); }
+};
+
+/** Gráfico semanal (2026-10-23): as minhas horas num período, com horário e card. */
+export const listHorasPeriodo = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId) return;
+        const grupoId = await resolveGrupoContextoHoras(req, userId);
+        const q = (k: string) => (typeof req.query[k] === 'string' ? req.query[k] as string : null);
+        res.json(await GastoService.horasPeriodo(userId, {
+            de: q('de') ?? '', ate: q('ate') ?? '',
+            especieId: q('especie_id'), produtoArtesanalId: q('produto_artesanal_id'), produtoVendaId: q('produto_venda_id'),
+        }, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 

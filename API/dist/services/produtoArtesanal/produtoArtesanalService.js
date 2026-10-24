@@ -8,6 +8,7 @@ const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 const responsavelEmbed_1 = require("../grupo/responsavelEmbed");
 const grupoPessoaService_1 = require("../grupo/grupoPessoaService");
+const cardHistoricoService_1 = require("../historico/cardHistoricoService");
 /**
  * Produto artesanal (handmade/processed product) CRUD. Same core+history+image
  * pattern as {@link PlantaService}, but with no species/variedade and no
@@ -90,6 +91,7 @@ class ProdutoArtesanalService {
             }
             return created.id;
         });
+        await cardHistoricoService_1.CardHistoricoService.registrar(creatorId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'card_criado', `Produto “${nome}” criado`);
         return this.getById(produtoId, creatorId);
     }
     /** Produtos the user owns — lente pessoal: só os fora de grupo (partição
@@ -204,6 +206,8 @@ class ProdutoArtesanalService {
             throw new errorHandler_1.ForbiddenError('Troque o responsável pela lente do grupo dono do produto');
         const responsavel = await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(pa.grupo_id, pessoaId);
         await prismaClient_1.prisma.produtoArtesanal.update({ where: { id: produtoId }, data: { responsavel_pessoa_id: responsavel } });
+        const pessoa = responsavel ? await prismaClient_1.prisma.grupoPessoa.findUnique({ where: { id: responsavel }, select: { nome: true } }).catch(() => null) : null;
+        await cardHistoricoService_1.CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'dono_trocado', pessoa?.nome ? `Dono trocado para ${pessoa.nome}` : 'Agora é do grupo (sem dono)');
         return this.getById(produtoId, userId);
     }
     static async getById(produtoId, viewerId) {
@@ -259,6 +263,7 @@ class ProdutoArtesanalService {
                 data: { produto_artesanal_id: produtoId, visibility, public_by: userId },
             }),
         ]);
+        await cardHistoricoService_1.CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'visibilidade', `Agora ${visibility === 'public' ? 'público' : 'privado'}`);
         return { visibility, public: visibility === 'public' };
     }
     static async setPublic(produtoId, userId, isPublic) {
@@ -270,6 +275,7 @@ class ProdutoArtesanalService {
             where: { id: produtoId },
             data: { deleted_at: new Date(), deleted_by: userId },
         });
+        await cardHistoricoService_1.CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'card_excluido', 'Produto excluído');
     }
     static async restore(produtoId, userId) {
         await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'produto_artesanal', produtoId);
@@ -277,6 +283,7 @@ class ProdutoArtesanalService {
             where: { id: produtoId },
             data: { deleted_at: null, deleted_by: null },
         });
+        await cardHistoricoService_1.CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'card_recuperado', 'Produto recuperado');
     }
     /** Excluídos, na mesma partição de listMine/listForGrupo. */
     static async listDeleted(usuarioId, grupoId = null) {
@@ -320,7 +327,10 @@ ProdutoArtesanalService.summarySelect = {
         select: {
             id: true,
             principal: true,
-            imagem: { select: { imagem_url: true } },
+            // `imagem.id` (2026-10-22): o "anunciar" do card reaproveita as
+            // fotos da produção no anúncio — o Mercado precisa do id da
+            // imagem, não do vínculo produto↔imagem.
+            imagem: { select: { id: true, imagem_url: true } },
             creator: { select: userProfileSelect_1.userProfileSelect },
         },
     },
@@ -346,6 +356,7 @@ ProdutoArtesanalService.toSummary = (p, canShare = true) => ({
     imagem_urls: p.produto_imagens.map((pi) => pi.imagem?.imagem_url).filter(Boolean),
     imagens: p.produto_imagens.map((pi) => ({
         id: pi.id,
+        imagem_id: pi.imagem?.id ?? null,
         url: pi.imagem?.imagem_url ?? null,
         principal: pi.principal,
         creator: (0, userProfileSelect_1.toUserProfile)(pi.creator),

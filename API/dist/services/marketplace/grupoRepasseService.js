@@ -11,6 +11,17 @@ const pixQrArquivoService_1 = require("./pixQrArquivoService");
 const imageService_1 = require("../content/imageService");
 const identidadeService_1 = require("../user/identidadeService");
 const repasseCiclo_1 = require("../../utils/repasseCiclo");
+/** Os campos de ciclo de uma venda liberada (vencimento + janela), para a pendência. */
+function cicloDaVenda(liberadoEm, ciclo) {
+    const vence_em = (0, repasseCiclo_1.vencimentoDe)(liberadoEm, ciclo);
+    const janela = (0, repasseCiclo_1.janelaDoVencimento)(vence_em, ciclo);
+    return {
+        vence_em,
+        ciclo: (0, repasseCiclo_1.cicloDefinido)(ciclo) ? ciclo.repasse_ciclo : null,
+        ciclo_de: janela?.de ?? null,
+        ciclo_ate: janela?.ate ?? null,
+    };
+}
 /**
  * Lote CONTESTADO (D53): o favorecido recusou todo comprovante anexado e não
  * confirmou. A gestora disse "paguei", quem recebe disse "essa prova não
@@ -228,7 +239,7 @@ class GrupoRepasseService {
                     valor,
                     entregue_em: c.eventos[0]?.criado_em ?? null,
                     liberado_em: c.liberacao_prevista,
-                    vence_em: (0, repasseCiclo_1.vencimentoDe)(c.liberacao_prevista, ciclo),
+                    ...cicloDaVenda(c.liberacao_prevista, ciclo),
                 });
                 porFavorecido.set(f.key, entry);
             }
@@ -315,7 +326,7 @@ class GrupoRepasseService {
                 tipo: postagem ? 'postagem' : 'entrega',
                 entregue_em: c.eventos[0]?.criado_em ?? null,
                 liberado_em: c.liberacao_prevista,
-                vence_em: (0, repasseCiclo_1.vencimentoDe)(c.liberacao_prevista, cicloEntrega),
+                ...cicloDaVenda(c.liberacao_prevista, cicloEntrega),
             });
             porEntregador.set(entregadorId, entry);
         }

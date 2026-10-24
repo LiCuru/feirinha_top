@@ -5,6 +5,7 @@ import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '.
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
+import { CardHistoricoService } from '../historico/cardHistoricoService';
 
 interface CreateProdutoArtesanalInput {
     /** Lens: grupo the produto belongs to (from the authorized x-grupo-contexto header only). */
@@ -106,6 +107,7 @@ export class ProdutoArtesanalService {
             return created.id;
         });
 
+        await CardHistoricoService.registrar(creatorId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'card_criado', `Produto “${nome}” criado`);
         return this.getById(produtoId, creatorId);
     }
 
@@ -218,6 +220,8 @@ export class ProdutoArtesanalService {
         if (grupoLenteId !== pa.grupo_id) throw new ForbiddenError('Troque o responsável pela lente do grupo dono do produto');
         const responsavel = await GrupoPessoaService.resolverResponsavel(pa.grupo_id, pessoaId);
         await prisma.produtoArtesanal.update({ where: { id: produtoId }, data: { responsavel_pessoa_id: responsavel } });
+        const pessoa = responsavel ? await prisma.grupoPessoa.findUnique({ where: { id: responsavel }, select: { nome: true } }).catch(() => null) : null;
+        await CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'dono_trocado', pessoa?.nome ? `Dono trocado para ${pessoa.nome}` : 'Agora é do grupo (sem dono)');
         return this.getById(produtoId, userId);
     }
 
@@ -277,6 +281,7 @@ export class ProdutoArtesanalService {
                 data: { produto_artesanal_id: produtoId, visibility, public_by: userId },
             }),
         ]);
+        await CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'visibilidade', `Agora ${visibility === 'public' ? 'público' : 'privado'}`);
         return { visibility, public: visibility === 'public' };
     }
 
@@ -290,6 +295,7 @@ export class ProdutoArtesanalService {
             where: { id: produtoId },
             data: { deleted_at: new Date(), deleted_by: userId },
         });
+        await CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'card_excluido', 'Produto excluído');
     }
 
     static async restore(produtoId: string, userId: string) {
@@ -298,6 +304,7 @@ export class ProdutoArtesanalService {
             where: { id: produtoId },
             data: { deleted_at: null, deleted_by: null },
         });
+        await CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'card_recuperado', 'Produto recuperado');
     }
 
     /** Excluídos, na mesma partição de listMine/listForGrupo. */
@@ -341,7 +348,10 @@ export class ProdutoArtesanalService {
             select: {
                 id: true,
                 principal: true,
-                imagem: { select: { imagem_url: true } },
+                // `imagem.id` (2026-10-22): o "anunciar" do card reaproveita as
+                // fotos da produção no anúncio — o Mercado precisa do id da
+                // imagem, não do vínculo produto↔imagem.
+                imagem: { select: { id: true, imagem_url: true } },
                 creator: { select: userProfileSelect },
             },
         },
@@ -368,6 +378,7 @@ export class ProdutoArtesanalService {
         imagem_urls: p.produto_imagens.map((pi: any) => pi.imagem?.imagem_url).filter(Boolean),
         imagens: p.produto_imagens.map((pi: any) => ({
             id:        pi.id,
+            imagem_id: pi.imagem?.id ?? null,
             url:       pi.imagem?.imagem_url ?? null,
             principal: pi.principal,
             creator:   toUserProfile(pi.creator),

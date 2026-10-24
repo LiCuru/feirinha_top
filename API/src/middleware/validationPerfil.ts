@@ -200,6 +200,8 @@ export const createGrupoBody = Joi.object({
     pix_key: Joi.string().trim().max(255).optional().allow('', null),
     pix_key_type: Joi.string().trim().lowercase().valid(...PIX_TYPES).optional().allow('', null),
     is_vendedor: Joi.boolean().optional(),
+    // Afiliação (2026-10-23): @ de quem indicou pelo link (?v=@slug). Opcional; ignorado se não existir.
+    indicacao_slug: Joi.string().trim().max(101).allow('', null).optional(),
 });
 
 // Grupo description (append-only GrupoBio history; empty string clears it).
@@ -254,6 +256,11 @@ export const setGrupoComissaoBody = Joi.object({
 export const responsavelBody = Joi.object({
     responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null).required(),
 });
+
+export const grupoMembroParams = Joi.object({
+    grupoId:   Joi.string().guid({ version: ['uuidv4'] }).required(),
+    usuarioId: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
 
 export const grupoPessoaParams = Joi.object({
     grupoId:  Joi.string().guid({ version: ['uuidv4'] }).required(),
@@ -603,15 +610,17 @@ export const addAtividadeComentarioBody = Joi.object({
 });
 
 export const addAtividadeHorasBody = Joi.object({
-    horas: Joi.number().positive().less(1e6).required().messages({
+    horas: Joi.number().positive().less(1e6).optional().messages({
         'number.base':     'Horas deve ser um número',
         'number.positive': 'Horas deve ser maior que zero',
         'number.less':     'Horas muito alto',
-        'any.required':    'Horas é obrigatório',
     }),
+    // 2026-10-23: horário do trabalho ("HH:MM"); com os dois, a duração sai deles.
+    hora_inicio: Joi.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Início deve estar no formato HH:MM' }),
+    hora_fim: Joi.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Fim deve estar no formato HH:MM' }),
     nota: Joi.string().trim().max(255).optional().allow('', null),
     data_trabalho: isoDate('data_trabalho'),
-});
+}).or('horas', 'hora_inicio').messages({ 'object.missing': 'Informe as horas ou o início e o fim' });
 
 // ── Produto artesanal (handmade/processed products) ─────────────────────────
 export const produtoArtesanalIdParams = Joi.object({
@@ -805,7 +814,10 @@ const horasField = Joi.number().positive().less(1e6).messages({
     'number.less':     'Horas muito alto',
 });
 export const addHorasTrabalhadasBody = Joi.object({
-    horas: horasField.required().messages({ 'any.required': 'Horas é obrigatório' }),
+    horas: horasField.optional(),
+    // 2026-10-23: horário do trabalho ("HH:MM"); com os dois, a duração sai deles.
+    hora_inicio: Joi.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Início deve estar no formato HH:MM' }),
+    hora_fim: Joi.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Fim deve estar no formato HH:MM' }),
     nota: Joi.string().trim().max(255).optional().allow('', null).messages({
         'string.max': 'Nota muito longa (máximo 255 caracteres)',
     }),
@@ -814,13 +826,18 @@ export const addHorasTrabalhadasBody = Joi.object({
     }),
     especie_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
+    // 2026-10-23: o anúncio como alvo (o card de Finanças é o anúncio).
+    produto_venda_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     // Com atividade_id, espécie/produto são derivados da atividade.
     atividade_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-}).or('especie_id', 'produto_artesanal_id', 'atividade_id').messages({
-    'object.missing': 'Informe um alvo: especie_id, produto_artesanal_id ou atividade_id',
+}).or('especie_id', 'produto_artesanal_id', 'produto_venda_id', 'atividade_id').or('horas', 'hora_inicio').messages({
+    'object.missing': 'Informe as horas (ou o início e o fim) e um alvo: especie_id, produto_artesanal_id, produto_venda_id ou atividade_id',
 });
 export const updateHorasTrabalhadasBody = Joi.object({
     horas: horasField.optional(),
+    // 2026-10-23: horário do trabalho ("HH:MM"); com os dois, a duração sai deles.
+    hora_inicio: Joi.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Início deve estar no formato HH:MM' }),
+    hora_fim: Joi.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Fim deve estar no formato HH:MM' }),
     atividade_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     nota: Joi.string().trim().max(255).optional().allow('', null).messages({
         'string.max': 'Nota muito longa (máximo 255 caracteres)',
@@ -851,6 +868,30 @@ export const updateGastoBody = Joi.object({
         'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
     }),
 }).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
+
+// Histórico do card (2026-10-23).
+export const cardHistoricoParams = Joi.object({
+    tipo: Joi.string().valid('anuncio', 'produto_artesanal', 'especie', 'atividade_avulsa').required(),
+    id: Joi.string().guid({ version: ['uuidv4'] }).required(),
+}).unknown(true);
+
+// Mover despesas para outro card (2026-10-23): exatamente um destino.
+const uuidOpt = () => Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null);
+export const moverGastosBody = Joi.object({
+    ids: Joi.array().items(Joi.string().guid({ version: ['uuidv4'] })).min(1).max(500).unique().required().messages({
+        'array.min':    'Selecione ao menos uma despesa',
+        'array.max':    'Selecione no máximo 500 despesas por vez',
+        'any.required': 'Selecione ao menos uma despesa',
+    }),
+    destino: Joi.object({
+        especie_id: uuidOpt(),
+        produto_artesanal_id: uuidOpt(),
+        produto_venda_id: uuidOpt(),
+        categoria: Joi.string().trim().max(255).optional().allow('', null),
+    }).required().messages({ 'any.required': 'Escolha um card de destino' }),
+    atividade_id: uuidOpt(),
+    processo_rotulo: Joi.string().trim().max(255).optional().allow('', null),
+});
 
 export const updateAtividadeFinanceiraBody = Joi.object({
     tipo: Joi.string().valid('gasto', 'ganho').optional().messages({
@@ -1182,3 +1223,18 @@ export const reviewDenunciaUsuarioBody = Joi.object({
     action_taken: Joi.string().trim().max(40).allow('', null),
     nota:         Joi.string().trim().min(1).max(2000).required(),
 });
+
+// ── Migrar produção / anúncios pessoais para o grupo (2026-10-23) ───────────
+// Exatamente um alvo: tudo, um anúncio, uma planta ou um produto artesanal.
+export const migracaoGrupoBody = Joi.object({
+    tudo:                 Joi.boolean().valid(true),
+    anuncio_id:           Joi.string().guid({ version: ['uuidv4'] }),
+    planta_id:            Joi.string().guid({ version: ['uuidv4'] }),
+    produto_artesanal_id: Joi.string().guid({ version: ['uuidv4'] }),
+}).xor('tudo', 'anuncio_id', 'planta_id', 'produto_artesanal_id');
+
+// "De quem é" do anúncio do grupo, sem voltar à fila: uma pessoa, ou do grupo.
+export const produtoResponsavelBody = Joi.object({
+    responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
+    do_grupo:              Joi.boolean(),
+}).or('responsavel_pessoa_id', 'do_grupo');

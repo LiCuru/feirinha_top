@@ -6,6 +6,9 @@
     é confirmado pelo banco: sem comprovante, sem baixa manual. O dinheiro
     continua indo direto para a conta dela; a plataforma só automatiza o que
     ela faria no app do banco. Mesma caixa no perfil e nos dados do grupo.
+    2026-10-22: e também em /financeiro, como a conta da PLATAFORMA — a que
+    recebe a MENSALIDADE de quem vende (prop `plataforma`): a cobrança da
+    assinatura nasce nela e é confirmada pelo banco, igual a um pedido.
 
     Segurança na tela: os segredos nunca voltam do servidor (só os 4 últimos
     caracteres do Client ID); salvar, ativar e desligar pedem a senha.
@@ -25,15 +28,30 @@
     <template v-else>
       <!-- Sem conta: explica e convida. -->
       <template v-if="!dto.conta">
-        <p class="cb-linha">
-          Hoje cada venda {{ alvoGrupo ? 'do grupo' : 'sua' }} espera o comprovante e a sua baixa. Ligando uma conta
-          com API Pix, o banco avisa a Feirinha quando o Pix cai e o pedido é confirmado sozinho.
-          O dinheiro continua indo direto para a conta {{ alvoGrupo ? 'do grupo' : 'sua' }}.
-        </p>
-        <p class="cb-linha cb-sub">
-          Serve para quem vende com frequência. Precisa de uma conta no banco com API (hoje: Efí) —
-          o banco cobra uma tarifa pequena por Pix recebido pela API.
-        </p>
+        <template v-if="plataforma">
+          <p class="cb-linha" data-test="cb-plataforma-intro">
+            Sem esta conta <strong>ninguém consegue pagar a mensalidade</strong>: a cobrança de cada
+            assinatura nasce aqui, no banco da plataforma, e é o banco que confirma o Pix — igual ao
+            pagamento de um pedido, sem comprovante e sem conferir extrato.
+          </p>
+          <p class="cb-linha cb-sub">
+            Precisa de uma conta com API Pix (hoje: Efí). A Efí cobra <strong>1,19% por Pix recebido
+            pela API</strong> (QR dinâmico), sem mensalidade; consultar a cobrança e receber o aviso
+            (webhook) não custam nada — a tarifa é só sobre o Pix que entra. Tabela pública de 2026;
+            confirme no contrato da conta.
+          </p>
+        </template>
+        <template v-else>
+          <p class="cb-linha">
+            Hoje cada venda {{ alvoGrupo ? 'do grupo' : 'sua' }} espera o comprovante e a sua baixa. Ligando uma conta
+            com API Pix, o banco avisa a Feirinha quando o Pix cai e o pedido é confirmado sozinho.
+            O dinheiro continua indo direto para a conta {{ alvoGrupo ? 'do grupo' : 'sua' }}.
+          </p>
+          <p class="cb-linha cb-sub">
+            Serve para quem vende com frequência. Precisa de uma conta no banco com API (hoje: Efí) —
+            o banco cobra uma tarifa pequena por Pix recebido pela API.
+          </p>
+        </template>
         <n-button v-if="canManage" type="primary" ghost size="small" class="cb-cta" data-test="cb-conectar" @click="abrirForm">
           Ligar conta do banco
         </n-button>
@@ -48,7 +66,8 @@
           · Client ID …{{ dto.conta.client_id_final }}
         </p>
         <p v-if="dto.conta.status === 'ativa'" class="cb-linha">
-          Ativa desde {{ formatData(dto.conta.webhook_registrado_em) }}: os pedidos {{ alvoGrupo ? 'do grupo' : 'seus' }} são confirmados pelo banco.
+          Ativa desde {{ formatData(dto.conta.webhook_registrado_em) }}:
+          {{ plataforma ? 'as mensalidades são cobradas nesta conta e confirmadas pelo banco.' : `os pedidos ${alvoGrupo ? 'do grupo' : 'seus'} são confirmados pelo banco.` }}
         </p>
         <p v-else class="cb-linha cb-aviso">
           Credenciais salvas, mas ainda não testadas. Toque em <strong>Testar e ativar</strong>.
@@ -137,7 +156,9 @@
       <n-card style="width: 400px" title="Confirmar identidade" :bordered="false" size="huge" role="dialog" aria-modal="true">
         <n-space vertical size="large">
           <n-alert v-if="acaoSenha === 'remover'" type="warning" :show-icon="true">
-            As credenciais serão apagadas e o aviso do banco, desligado. Os pedidos voltam ao comprovante.
+            {{ plataforma
+              ? 'As credenciais serão apagadas e o aviso do banco, desligado. Ninguém consegue pagar a mensalidade até ligar outra conta.'
+              : 'As credenciais serão apagadas e o aviso do banco, desligado. Os pedidos voltam ao comprovante.' }}
           </n-alert>
           <n-form-item label="Sua senha" :show-feedback="false">
             <n-input v-model:value="senhaAcao" type="password" show-password-on="click" data-test="cb-senha-acao" @keyup.enter="confirmarAcao" />
@@ -180,13 +201,15 @@ interface Etapa { etapa: string; ok: boolean; detalhe: string }
 const props = defineProps<{
   /** Grupo dono da conta; ausente = a conta da própria pessoa. */
   grupoId?: string | null
+  /** A conta da PLATAFORMA (recebe a mensalidade) — rota /auth/financeiro/conta-bancaria. */
+  plataforma?: boolean
   canManage: boolean
 }>()
 const emit = defineEmits<{ (e: 'mudou', dto: SituacaoContaBancaria): void }>()
 
 const message = useMessage()
 const ehDev = import.meta.env.DEV === true
-const base = computed(() => props.grupoId ? `/auth/grupos/${props.grupoId}/conta-bancaria` : '/auth/conta-bancaria')
+const base = computed(() => props.plataforma ? '/auth/financeiro/conta-bancaria' : props.grupoId ? `/auth/grupos/${props.grupoId}/conta-bancaria` : '/auth/conta-bancaria')
 const alvoGrupo = computed(() => !!props.grupoId)
 
 const dto = ref<SituacaoContaBancaria | null>(null)
@@ -299,7 +322,7 @@ async function ativar(senha: string): Promise<boolean | null> {
     if (r.status === 200 || r.status === 422) {
       etapas.value = data.etapas ?? []
       await carregar()
-      if (data.ok) message.success('Conta ativada: os pedidos passam a ser confirmados pelo banco.')
+      if (data.ok) message.success(props.plataforma ? 'Conta ativada: as mensalidades passam a ser confirmadas pelo banco.' : 'Conta ativada: os pedidos passam a ser confirmados pelo banco.')
       else message.warning('A ativação não passou — veja as etapas.')
       return !!data.ok
     }
@@ -317,7 +340,7 @@ async function remover(senha: string): Promise<boolean> {
     if (!r.ok) { erro.value = data?.error ?? 'Não foi possível desligar'; return false }
     etapas.value = []
     await carregar()
-    message.success('Conta desligada. Os pedidos voltam ao comprovante.')
+    message.success(props.plataforma ? 'Conta desligada. Ninguém consegue pagar a mensalidade até ligar outra.' : 'Conta desligada. Os pedidos voltam ao comprovante.')
     return true
   } catch { erro.value = 'Erro de conexão'; return false }
   finally { removendo.value = false }

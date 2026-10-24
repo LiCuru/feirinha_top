@@ -2007,6 +2007,19 @@
 
       <!-- ══════════════ NOVO PRODUTO MODAL ══════════════ -->
       <n-modal v-model:show="showNovoModal" preset="card" title="Anunciar produto" style="width: 92vw; max-width: 460px;">
+        <!-- Pré-preenchido a partir do card da produção (2026-10-22). -->
+        <n-alert v-if="novoOrigem" type="info" :show-icon="false" style="margin-bottom: 12px;" data-test="novo-origem">
+          A partir da produção <strong>{{ novoOrigem.origem.nome ?? '(sem nome)' }}</strong>: nome, descrição e fotos
+          vieram de lá — confira e complete preço e estoque.
+          <template v-if="novoOrigem.atividade_ids.length">
+            O anúncio nasce vinculado a {{ novoOrigem.atividade_ids.length }}
+            {{ novoOrigem.atividade_ids.length === 1 ? 'produção' : 'produções' }}.
+          </template>
+          <template v-else>A produção ainda não tem plantio, colheita ou fabricação registrados; o vínculo se faz depois, pelo card.</template>
+          <template v-if="novoOrigem.fotosDeOutros > 0">
+            {{ novoOrigem.fotosDeOutros }} {{ novoOrigem.fotosDeOutros === 1 ? 'foto enviada por outra pessoa ficou' : 'fotos enviadas por outras pessoas ficaram' }} de fora — só quem enviou pode usá-las no anúncio.
+          </template>
+        </n-alert>
         <!-- Photos first, with previews, so the seller sees what they're posting. -->
         <div class="campo">
           <label class="campo-label">Fotos</label>
@@ -3958,6 +3971,8 @@ import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../ut
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { useSubTabSwipe } from '../utils/useSubTabSwipe'
+import { consumirPrefill, type AnunciarPrefill } from '../utils/anunciarPrefill'
 import { selectOnFocus } from '../utils/selectOnFocus'
 import InputDecimalMascara from '../components/InputDecimalMascara.vue'
 import { persistRef } from '../utils/persistState'
@@ -7213,6 +7228,7 @@ const HISTORICO_LABELS: Record<string, string> = {
   producao_vinculada: 'Produção vinculada',
   producao_desvinculada: 'Produção desvinculada',
   enviado_para_aprovacao: 'Enviado para aprovação (editado)',
+  migrado_para_grupo: 'Migrado da conta pessoal para o grupo',
   aprovado: 'Anúncio aprovado',
   reprovado: 'Anúncio reprovado',
   // D42: "de quem é" (pessoa do grupo). detalhe = nome da pessoa.
@@ -7245,7 +7261,11 @@ function historicoLabel(e: HistoricoEvento): string {
   if (e.detalhe) return `${base}: ${e.detalhe}`
   return base
 }
-async function abrirNovoProduto() {
+/** Origem do pré-preenchimento (botão "anunciar" do card da produção); null = modal em branco. */
+const novoOrigem = ref<AnunciarPrefill | null>(null)
+watch(showNovoModal, (aberto) => { if (!aberto) novoOrigem.value = null })
+
+async function abrirNovoProduto(prefill: AnunciarPrefill | null = null) {
   // Tier 0 do onboarding: anunciar exige o cadastro de vendedor aprovado
   // (fila de moderação). Checado a cada abertura — o usuário pode ter sido
   // aprovado entre uma tentativa e outra. Se não liberado, abre o onboarding
@@ -7299,6 +7319,19 @@ async function abrirNovoProduto() {
   void ensureSementesAuthChecked()
   novoImagemIds.value = []
   novoImagemPreviews.value = []
+  // Vindo do card da produção: nome, descrição, fotos (as enviadas por quem
+  // anuncia), as produções para o vínculo e, sob a lente, a responsável. O
+  // anúncio nasce vinculado — é o único caminho de cadastro que vincula
+  // (2026-10-20 tirou o seletor do modal; aqui a origem é a própria produção).
+  novoOrigem.value = prefill
+  if (prefill) {
+    novoForm.value.titulo = prefill.titulo
+    novoForm.value.descricao = prefill.descricao
+    novoForm.value.atividade_ids = [...prefill.atividade_ids]
+    novoForm.value.responsavel_pessoa_id = grupoContexto.value ? prefill.responsavel_pessoa_id : null
+    novoImagemIds.value = prefill.imagens.map((i) => i.imagem_id)
+    novoImagemPreviews.value = prefill.imagens.map((i) => i.url)
+  }
   showNovoModal.value = true
 }
 async function onPickImagem(e: Event) {
@@ -7490,7 +7523,9 @@ async function criarProduto() {
       comprimento_cm: f.enviavel_correios ? f.comprimento_cm : null,
       imagem_ids: novoImagemIds.value,
       // Vínculo com a produção não se faz no cadastro (2026-10-20) — depois,
-      // pelo modal "Vincular produção" do card.
+      // pelo modal "Vincular produção" do card. Exceção: vindo do botão
+      // "anunciar" do card da produção, as produções dela já vão vinculadas.
+      ...(novoOrigem.value && f.atividade_ids.length ? { atividade_ids: f.atividade_ids } : {}),
       // D42: só quando escolhido; ausente = herda da produção vinculada ou,
       // sem ela, é de quem anuncia (2026-10-20). "Do grupo" (sem produtor,
       // sem repasse) vai como do_grupo.
@@ -8000,94 +8035,30 @@ function onTabPopState(e: PopStateEvent) {
   if (snap) applyTab(snap)
 }
 
-// ── Swipe between Mercado sub-views ────────────────────────────────────────
-// Same gesture TopMenu uses to swipe between top-level routes, but here it
-// navigates the *active mode's* sub-tabs: produtos ↔ compras in Comprar,
-// anúncios ↔ vendas in Vender. The shape (50px horizontal threshold,
-// blockers for in-page carousels / scrollable elements / open modals) is
-// copied verbatim from TopMenu.vue:218-258 to keep the two gestures feeling
-// identical.
-//
-// Conflict avoidance: TopMenu also listens at the document level for the
-// route-switch gesture. We register here in the *capture* phase, so this
-// handler fires before TopMenu's bubble-phase one. When Mercado actually
-// consumes a swipe (i.e. it changes a sub-view) we `stopPropagation` so the
-// same gesture doesn't also flip the top-level route out from under the
-// user. Swipes Mercado declines (too short, vertical-dominant, blocked) are
-// left to propagate so TopMenu's route-swipe can still pick them up — same
-// "do nothing" outcome it'd reach on its own anyway.
-let mercadoSwipeStartX = 0
-let mercadoSwipeStartY = 0
-let mercadoSwipeBlocked = false
-
-function mercadoHasHorizontalScroll(el: Element | null): boolean {
-  while (el && el !== document.body) {
-    const { overflowX } = getComputedStyle(el)
-    if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) return true
-    el = el.parentElement
-  }
-  return false
-}
-
-function mercadoStartedInsideCarousel(el: Element | null): boolean {
-  while (el && el !== document.body) {
-    if (el.classList && el.classList.contains('n-carousel')) return true
-    el = el.parentElement
-  }
-  return false
-}
-
-function onMercadoSwipeStart(e: TouchEvent) {
-  const toque = e.touches[0]
-  if (!toque) return
-  mercadoSwipeStartX = toque.clientX
-  mercadoSwipeStartY = toque.clientY
-  const target = e.target as Element
-  mercadoSwipeBlocked = mercadoHasHorizontalScroll(target)
-    || mercadoStartedInsideCarousel(target)
-    || !!document.querySelector('.n-modal-mask')
-}
-
-function onMercadoSwipeEnd(e: TouchEvent) {
-  if (mercadoSwipeBlocked) return
-  const toque = e.changedTouches[0]
-  if (!toque) return
-  const dx = toque.clientX - mercadoSwipeStartX
-  const dy = toque.clientY - mercadoSwipeStartY
-  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
-
-  // Sub-view order depends on the active mode. Match the n-tab-pane order
-  // in the template so the gesture aligns with what the user sees in the
-  // teleported tab strip — including `aprovar`, which is leftmost and only
-  // exists in grupo context (`v-if="grupoContexto"` on its pane). Leaving it
-  // out made the queue unreachable by swipe (idx === -1 → the gesture fell
-  // through to TopMenu's route swipe) and made a right-swipe from `anuncios`
-  // skip straight off the view instead of stepping into it.
-  const subViews = modo.value === 'comprar'
+// ── Arrastar entre as sub-vistas do Mercado ────────────────────────────────
+// Mesmo motor das outras faixas (`utils/swipePager.ts`, via useSubTabSwipe);
+// a cópia local do gesto saiu em 2026-10-22. A lista depende do modo ativo e
+// espelha a ordem dos n-tab-pane da faixa teleportada — inclusive `aprovar`,
+// que é a ponta esquerda e só existe na lente de grupo. Entregas e o
+// histórico sempre existem (porta trancada sem grant), então são sempre
+// alvos; o histórico fecha a faixa.
+const subVistasDoMercado = computed<readonly string[]>(() =>
+  modo.value === 'comprar'
     ? ['produtos', 'compras']
     : [
         ...(grupoContexto.value ? ['aprovar', 'anuncios', 'vendas'] : ['anuncios', 'vendas']),
-        // Entregas and its histórico always render (locked door when there
-        // is no grant), so both are always swipe targets; the histórico
-        // closes the strip.
         'entregas',
         'entregas-historico',
-      ]
-  const current = modo.value === 'comprar' ? comprarView.value : venderView.value
-  const idx = subViews.indexOf(current as string)
-  if (idx === -1) return
-
-  let nextView: string | null = null
-  if (dx < 0 && idx < subViews.length - 1) nextView = subViews[idx + 1] ?? null
-  else if (dx > 0 && idx > 0) nextView = subViews[idx - 1] ?? null
-  if (!nextView) return
-
-  // We're consuming this gesture — stop it from bubbling up to TopMenu's
-  // route-swipe handler, which would otherwise also navigate.
-  e.stopPropagation()
-  if (modo.value === 'comprar') onComprarViewChange(nextView)
-  else onVenderViewChange(nextView)
-}
+      ],
+)
+useSubTabSwipe({
+  subViews: () => subVistasDoMercado.value,
+  current: () => (modo.value === 'comprar' ? comprarView.value : venderView.value) as string,
+  onChange: (next) => {
+    if (modo.value === 'comprar') onComprarViewChange(next)
+    else onVenderViewChange(next)
+  },
+})
 
 onMounted(async () => {
   try {
@@ -8114,10 +8085,6 @@ onMounted(async () => {
   cartStore.hydrate()
   // Scroll happens inside #app-scroll (App.vue); fall back to window if absent.
   ;(appScrollEl() ?? window).addEventListener('scroll', onScroll, { passive: true })
-  // Capture-phase listeners so the sub-view swipe pre-empts TopMenu's
-  // bubble-phase route swipe — see comment above the handler definitions.
-  document.addEventListener('touchstart', onMercadoSwipeStart, { passive: true, capture: true })
-  document.addEventListener('touchend',   onMercadoSwipeEnd,   { passive: true, capture: true })
   window.addEventListener('popstate', onTabPopState)
   // Restore the nested tab + bottom-menu position the user was on before a
   // reload. The latest tab snapshot lives in history.state (which the browser
@@ -8155,8 +8122,6 @@ onBeforeUnmount(() => {
   guardarScrollFeirinha()
   ;(appScrollEl() ?? window).removeEventListener('scroll', onScroll)
   window.removeEventListener('popstate', onTabPopState)
-  document.removeEventListener('touchstart', onMercadoSwipeStart, { capture: true })
-  document.removeEventListener('touchend',   onMercadoSwipeEnd,   { capture: true })
   // Leave with a clean cart-modal flag. It lives in the store (shared with the
   // global CartIcon), so if we left it true on unmount the modal would silently
   // re-open the next time Mercado mounts.
@@ -8257,6 +8222,10 @@ async function handleDeepLink() {
   const vendaId = typeof route.query.venda === 'string' ? route.query.venda : null
   const produtoId = typeof route.query.produto === 'string' ? route.query.produto : null
   const anuncioId = typeof route.query.anuncio === 'string' ? route.query.anuncio : null
+  // `?anunciar=<produto artesanal>`: o botão "anunciar" do card da produção
+  // (2026-10-22) — abre Meus anúncios com o modal já preenchido com o pacote
+  // que a tela de Produção deixou no sessionStorage (ver anunciarPrefill.ts).
+  const anunciarDe = typeof route.query.anunciar === 'string' ? route.query.anunciar : null
   // `?aba=produtos|compras` opens a specific comprar sub-tab (used by the
   // sub-tab strip the user-profile page teleports into the TopMenu).
   const aba = typeof route.query.aba === 'string' ? route.query.aba : null
@@ -8286,6 +8255,11 @@ async function handleDeepLink() {
   } else if (produtoId) {
     // Deep-link to a single product → its dedicated, shareable page.
     router.replace({ name: 'produto', params: { id: produtoId } })
+  } else if (anunciarDe) {
+    modo.value = 'vender'
+    await irMeusAnuncios()
+    router.replace({ query: { ...route.query, anunciar: undefined } })
+    await abrirNovoProduto(consumirPrefill(anunciarDe))
   } else if (anuncioId) {
     // `?anuncio=<id>`: notificações do fluxo de aprovação (aguardando /
     // aprovado / reprovado). Quem pode aprovar cai na fila; os demais na

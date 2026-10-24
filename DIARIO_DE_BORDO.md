@@ -19,6 +19,456 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-10-24 — Jornada D12: um grupo que começa como pessoa e migra depois de meses (roteiro + seed)
+`sem commit ainda` · `docs/ROTEIRO_MIGRACAO_PESSOA_PARA_GRUPO.md`, `docs/JORNADAS_A_PERCORRER.md` (D12), `API/scripts/seed-migracao-grupo.ts`
+
+- **Pergunta da operadora:** dá para servir um grupo que começa no perfil
+  individual e migra para o grupo depois? Na prática a ponte vai durar meses,
+  talvez um ano. Resposta: dá — a migração de 2026-10-23 é para isso — mas
+  ninguém andou nela de ponta a ponta. Ficou um **roteiro de 23 passos** com
+  quatro personas (Rosa, que vendeu o ano todo como pessoa; Tião, futuro
+  membro; Pedro, o cliente; a moderação) e os pontos de "conferir" que uma
+  ponte longa torna importantes: os links antigos que os clientes guardaram,
+  os pedidos em andamento no dia da migração, o que sobra em Minhas finanças
+  da pessoa (gastos vão com a produção; horas são da pessoa), a avaliação do
+  produto, a avulsa que não migra. E quatro perguntas de desenho para depois.
+- **Seed próprio, idempotente** (`seed-migracao-grupo.ts`, roda do host com
+  `--env docker` — a pasta `scripts/` não é montada no container): Rosa com
+  vendedora + identidade aprovadas, Pix, endereço, cadastro fiscal
+  respondido; alface e mandioca (plantio + colheita + gastos), farinha
+  (artesanal + fabricação); três anúncios ligados à produção; quatro vendas
+  entregues ao Pedro **recuadas no tempo** (março a setembro, uma avaliada) e
+  duas em andamento hoje (paga sem entregar; pendente); seis registros de
+  horas com horário; atividade avulsa. Tião só com a conta. Tropeços que
+  viraram regra no script: os dois CPFs "de teste" conhecidos já estavam em
+  uso (gera um válido e livre); `endereco` não tem `ibge`; a compra marca o
+  tempo em `timestamp`, não `created_at`; o item da compra chega ao anúncio
+  por `tipo`, e o comprador é `usuario_comprador_id`; anunciar exige o
+  cadastro fiscal respondido mesmo para pessoa física.
+
+## 2026-10-23 — Vitrine do grupo igual pela aba Perfil e pelo Mercado (Produtos | Membros embaixo); Grupos à esquerda de Meu perfil; migrar produção/anúncios pessoais para o grupo e atribuir a um membro; card de Finanças com descrição e fotos; horas trabalhadas na face Minhas finanças da lente; afiliação: a Feirinha vende a própria assinatura pelo seu grupo (D69); por que a prévia do WhatsApp sai sem foto na dev; horas trabalhadas por dia em barras de 24h
+`sem commit ainda` · front (`AtualizarGrupo.vue`, `GrupoPerfil.vue`, `AtualizarPerfil.vue`, `TopMenu.vue`, `MinhasPlantas.vue`, `GastosResumo.vue`, `Mercado.vue`, `MeusGrupos.vue`, `AuthStore.ts`, `main.ts`, `utils/indicacao.ts`, `subabas.ts`, testes) · back (`migracaoGrupoService.ts`, `afiliacaoService.ts`, `assinaturaVendaService.ts`, `produtoVendaService.ts`, `compraService.ts`, `carrinhoService.ts`, `producaoDoAnuncioService.ts`, `grupoService.ts`, `gastoService.ts`, controllers, rotas, testes) · banco (`trabalho_registro.produto_venda_id`; afiliação: `indicado_por_usuario_id` em usuário e grupo, `produto_venda.interno`, `assinatura.compra_id`, `afiliacao_aceite`) · docs (D69, `CONTRATO_AFILIACAO.md`)
+
+- **Horas trabalhadas por dia, em barras de 24h (Minhas finanças).** Pedido
+  da operadora. Logo abaixo do filtro de período, uma barra por data, lado a
+  lado: a barra é o dia inteiro (0h em cima, 24h embaixo) e os trechos
+  preenchidos são os horários trabalhados; dia sem trabalho fica vazio. Tocar
+  numa barra lista os registros do dia (horário, card, nota, duração). Segue o
+  filtro (7/30 dias/datas; "Tudo" mostra os últimos 30; mais de 62 dias corta
+  nos últimos 62, limite do endpoint `/auth/gastos/horas/periodo`). Para os
+  trechos existirem, o "+ hr trabalhada" ganhou **início e fim** (opcionais):
+  com os dois, a duração sai deles; registro só com duração conta no total e
+  ganha um ponto amarelo embaixo da barra. O horário aparece também na lista
+  de horas do card. Só na lente pessoal e na face "Minhas finanças" do grupo.
+  `HorasDoDiaBarras.vue` + testes (3 novos, 2 no formulário).
+- **Afiliação: a Feirinha vende a própria assinatura pelo seu grupo (D69).**
+  Decisão da operadora, com o motivo "no começo vai ser só nós duas". O que
+  entrou: (1) **link de quem vende** `/?v=@slug` — o app guarda 30 dias
+  (`utils/indicacao.ts`, lido em `main.ts` antes do router, porque o
+  redirect de `/` perdia a query) e manda `indicacao_slug` no cadastro, no
+  Google e na criação de grupo; o servidor grava `indicado_por_usuario_id`
+  (primeira indicação vale; nunca a si mesma); (2) **ponte cobrança paga →
+  venda interna**: `AssinaturaService.registrar` (o único lugar onde a
+  assinatura nasce, nos três caminhos) chama `AssinaturaVendaService`, que
+  cria compra paga/entregue sem frete e com liberação imediata, item
+  "Assinatura Feirinha Top", pagamento `paid` com o split do grupo congelado
+  — 2/3 Feirinha (percentual 66,67) e 1/3 para a pessoa do grupo que indicou
+  (só com aceite vigente e ainda membro); sem indicação, "do grupo";
+  best-effort, nunca derruba o pagamento; `assinatura.compra_id` liga as
+  duas; (3) **anúncio interno** (`produto_venda.interno`), criado sozinho na
+  primeira venda, fora da vitrine/Mercado/página/prévia, recusado no
+  carrinho e na compra, listado em Nossos anúncios; (4) **contrato de
+  afiliação** (`docs/CONTRATO_AFILIACAO.md`, versão no serviço) com aceite
+  por membro na seção **"Vender a Feirinha"** das Configurações do grupo da
+  plataforma (`grupo.plataforma`), que mostra o link e o botão Copiar; sem @
+  não há link. Config da operadora: `GRUPO_PLATAFORMA_ID` no `.env.docker`,
+  grupo autorizado a vender, chave Pix do grupo (o split exige), percentual
+  66,67 em Split, pessoas do grupo com Pix, ciclo de repasse, categorias
+  avulsas Pró-labore/Impostos/Banco/Servidor/Reserva. Testes:
+  `assinaturaVenda.test.ts` (API, 5), `indicacao.test.ts` (front, 3).
+  Pendente da operadora: contador (RPA × nota), fundo de reserva, revisão
+  quando entrar um terceiro vendedor. Passo a passo do que ela faz em
+  `docs/AFILIACAO_PASSO_A_PASSO.md`.
+- **Travadinha no arrastar entre as abas do topo.** Pedido da operadora.
+  Três causas no motor do deslize (`swipePager.ts`): (1) o invólucro que
+  desliza só virava camada do compositor no primeiro movimento (`will-change`
+  ligado junto com o primeiro `transform`), o que obrigava a pintar a página
+  inteira no meio do gesto; (2) a faixa do título (`TituloSticky`) e a
+  etiqueta de acesso (`AcessoTag`) eram `position: fixed` dentro desse
+  invólucro — ao ganhar `transform`, ele virava o bloco de referência dos
+  fixos e a faixa pulava a cada arrasto; (3) a tela vizinha só começava a
+  baixar depois de soltar. Conserto: a faixa e a etiqueta viraram filhos
+  normais da casca (`App.vue`), teleportadas para `#app-titulo-slot` e
+  `#app-acesso-slot` logo abaixo do menu — sem fixed, sem spacer, sem medir
+  altura (a etiqueta fica sempre sob o título pela ordem dos slots); com isso
+  o invólucro ganhou `will-change: transform` permanente (`.swipe-page`) e o
+  motor só escreve o `transform`; e o pager do TopMenu ganhou `prefetch`:
+  quando o arrasto trava na horizontal, o módulo da tela vizinha já começa a
+  carregar. Testes de `TituloSticky` e `AcessoTag` reescritos para o novo
+  desenho; `swipePager`, `GastosResumo` e `MinhasPlantas` seguem verdes.
+- **Perfil e Configurações do grupo não abriam (corrigido na hora).** O
+  observador novo que carrega a seção "Vender a Feirinha" em
+  `AtualizarGrupo.vue` lia `grupo` antes da declaração (TDZ) e derrubava a
+  tela inteira sob a lente. Movido para depois da declaração. A tela não
+  tinha teste de montagem; ganhou um (`AtualizarGrupo.afiliacao.test.ts`):
+  abre em grupo comum sem a seção, e no grupo da plataforma mostra contrato,
+  aceite e link.
+- **Produto que vai pelos Correios aparece para o Brasil inteiro.** Pedido
+  da operadora. A regra já existia na vitrine (Correios ignora a área
+  atendida), mas dependia de a "Forma de entrega" do vendedor ou do grupo
+  estar ligada — no dev, a "Semente de Milho Crioulo Palha Roxa" da rede de
+  sementes estava marcada como enviável com o Correios do grupo desligado e
+  sumia fora da cidade. Agora marcar o anúncio como enviável liga o Correios
+  do dono (criar e editar), e o dado do dev foi corrigido. Teste em
+  `marketplaceService.test.ts`; regra em REGRAS §3.
+- **Lançamento em três ondas (D70).** Conversa do dia, fechada pela
+  operadora: (1) só a lente de pessoa para clientes, grupos travados;
+  (2) a lente de grupo no ar só para o grupo da Feirinha, com ela e a
+  parceira como membros validando a jornada de grupo com dinheiro real
+  (D69); (3) grupos abertos para clientes. Pendente de código: a trava de
+  criar grupo no servidor com exceção para `GRUPO_PLATAFORMA_ID`.
+
+- **Card de Finanças: descrição, editar, excluir e adicionar foto.** Pedido
+  da operadora. A linha do anúncio e a do produto artesanal ganharam a
+  **descrição** abaixo do subtítulo, com lápis que edita no lugar (como o
+  nome), e, abaixo do carrossel, as **fotos da entidade** com ✕ em cada uma e
+  um "+ foto". Tudo pelas rotas que já existiam (anúncio: `PUT
+  /auth/produtos/:id`, `/imagens`; produto: `/descricao`, `/imagens`) — o
+  resumo passou a trazer `descricao` e `fotos_editaveis` (com id) por linha.
+  A linha de espécie não tem (várias plantas). Anúncio do grupo: editar
+  manda à fila, como no Mercado. Acerto na mesma sessão, a pedido: o lápis
+  foi para o canto superior direito do bloco da descrição; a lixeira fica
+  **sobre a foto exibida** no carrossel (como nos modais de foto), não numa
+  faixa de miniaturas; excluir pede confirmação (o mesmo diálogo dos outros
+  "remover"); toque na foto abre em tela cheia (o `FotoLightbox` do app já
+  cobre todo carrossel). Depois: nos campos de editar nome e descrição, os
+  botões Cancelar/Salvar ficam numa linha própria abaixo do texto,
+  centralizados — não mais à direita. Depois ainda: descrição justificada, reta
+  nas duas bordas (o bloco herdava o "centralizado" do título; `pre-line` para
+  os espaços esticarem); lápis do nome na ponta direita da linha do título,
+  que ocupa a linha inteira e quebra se for longo. E no card de **produção**
+  do grupo (`MinhasPlantas.vue`), o nome ganhou uma linha dedicada abaixo da
+  linha de botões (anunciar, visibilidade, grupo, excluir), inteiro, com o
+  lápis à direita; editando, o campo ocupa a linha e Cancelar/Salvar ficam
+  embaixo.
+- **Mover despesas de um card de Finanças para outro.** Pedido da operadora.
+  Em "Detalhes" de qualquer card (produto, espécie, anúncio ou atividade
+  avulsa) há "Selecionar despesas para mover": cada despesa ganha uma caixa,
+  "Todas as despesas" marca tudo, e "Mover para outro card" abre a escolha do
+  destino. Dentro do destino escolhe-se a "categoria": a produção, num card de
+  produto, ou o rótulo, numa atividade avulsa. Digitar um nome novo cria uma
+  atividade avulsa. Toda despesa movida vira lançamento do card de destino,
+  inclusive o gasto que estava pendurado numa produção do card de origem.
+  Valor, data, fotos, autora e "de quem é" não mudam. Só despesas (ganhos e
+  vendas ficam), só da lente aberta, tudo ou nada. No grupo pede financeiro ·
+  gerenciar. Rota nova `POST /auth/gastos/mover`.
+  Ajuste de layout pedido em seguida: barra de botões centralizada com 30px
+  abaixo, e a caixa de marcar numa coluna antes do título, 20px de cada lado.
+  **Três defeitos achados no caminho e corrigidos:** (1) o "+ gasto" no card
+  do anúncio ia parar numa atividade avulsa com o nome do gasto, porque o
+  controller descartava o anúncio; (2) lançamento no card do anúncio não
+  podia ser editado nem apagado, e com produção ligada contava duas vezes no
+  resumo; (3) digitar uma produção nova no seletor do "+ gasto" falhava no
+  banco, porque usava o tipo antigo 'fabricacao' (D60 deixou só 'producao').
+  Testes: `moverGastos.test.ts` (API, 3) e
+  `GastosResumo.moverDespesas.test.ts` (front, 3); as suítes de finanças da
+  API (8, 104 testes) e do front (80 testes) seguem verdes.
+- **Horas trabalhadas na face "Minhas finanças" da lente, como na pessoal.**
+  Pedido da operadora. Duas coisas por trás: (1) o **anúncio virou alvo de
+  horas** (`trabalho_registro.produto_venda_id`, migração
+  `migracao_2026-10-23_horas_no_anuncio.sql`) — o card de Finanças é o
+  anúncio (D67) e a linha dele não tinha "+ hr trabalhada" em lente nenhuma;
+  (2) a **lente registra as horas DA PESSOA** (`created_by`, `grupo_id` =
+  lente), porta de membro sem grant de financeiro, e o resumo da lente
+  devolve só as de quem pede. A face "Minhas finanças" mostra "N h minhas
+  trabalhadas · R$ X/h", com **X = (meu quinhão − meus gastos) ÷ minhas
+  horas** (do `resumo-minha-parte`, no front); a face do grupo continua sem
+  horas (D42 ali segue). Quem registrou edita/apaga as suas; financeiro ·
+  gerenciar apaga as de todos. Pelo detalhe da atividade é o mesmo serviço.
+  Testes: `horasNoAnuncio.test.ts` (API, 3), `GastosResumo.cardDescricaoHoras
+  .test.ts` (front, 4); `gastoService`, `grupoLens` (regra antiga trocada) e
+  `GastosResumo` seguem verdes. `check-schema-sql.sh` ✔.
+  **Correção no mesmo dia:** no card de **produto artesanal do grupo** (sem
+  anúncio), "+ hr trabalhada" dava "Produto artesanal não pertence à lente
+  de grupo". Era uma trava de antes de `produto_artesanal.grupo_id` existir.
+  Agora as horas seguem a mesma partição dos lançamentos: na lente, produto
+  do grupo; fora dela, só o próprio produto pessoal. Teste novo em
+  `horasNoAnuncio.test.ts` (4 no total).
+
+- **Migrar produção e anúncios pessoais para o grupo, como "do grupo".**
+  Pedido da operadora, em três botões na tela de Produção: (1) na lente do
+  grupo, abaixo do filtro de datas, **"Trazer minha produção e meus anúncios
+  para o grupo"** — tudo o que é pessoal de quem está na lente; (2) na lente
+  pessoal, **"Migrar para o grupo"** em cada card de anúncio; (3) o
+  "Compartilhar com grupo" do card de produto virou o mesmo fluxo. O que migra
+  passa a ser **do grupo, sem repasse a ninguém**: produção sem responsável,
+  anúncio com `do_grupo` e de volta à fila de aprovação do grupo. Não existe
+  "usuário grupo" no sistema — "do grupo" é essa marca. O **conjunto ligado vai
+  junto** (anúncio ↔ proveniência ↔ outros anúncios da mesma produção), em vez
+  da recusa "desvincule antes" de 2026-09-01; o modal mostra o **plano** (o que
+  vai, nome a nome, e os bloqueios) antes do "Migrar". Permissões pelo que vai:
+  Produção · gerenciar para produção, Produtos · gerenciar para anúncio (e o
+  grupo autorizado a vender). Só a autoria move; a autoria fica; lançamentos
+  de venda não trocam de ledger. Back: `MigracaoGrupoService` (`POST
+  /auth/grupo/migracao/plano` e `/auth/grupo/migracao`, grupo no header),
+  `GET /auth/grupos` passou a dizer `produtos_acesso`, `GET
+  /auth/produtos/producao` traz `do_grupo`. Evento novo no histórico do
+  anúncio: "Migrado da conta pessoal para o grupo".
+- **Atribuir o anúncio a um membro pelo card de Produção.** Na lente do grupo
+  o card do anúncio ganhou o lápis "De quem é" (Produtos · gerenciar): aponta
+  uma pessoa do grupo — o quinhão e o repasse das próximas vendas seguem ela —
+  ou devolve ao grupo ("Do grupo (sem produtor)"). Rota própria `PUT
+  /auth/produtos/:id/responsavel` que **não** manda o anúncio de volta à fila
+  (o `PUT /auth/produtos/:id` manda, porque é edição do conteúdo). Para
+  planta/produto o botão já existia (Produção · gerenciar). Vendas passadas
+  não mudam (split congelado). Testes: `migracaoGrupo.test.ts` (API, 4) e
+  `MinhasPlantas.migracaoGrupo.test.ts` (front, 3); `grupoLens` e
+  `produtoVendaResponsavelHistorico` seguem verdes. Regras em
+  `PERMISSOES_DE_GRUPO.md` e `REGRAS_DO_MARKETPLACE.md` §5.
+
+- **Lente de pessoa: a faixa do Perfil passou a Grupos | Meu perfil |
+  Configurações** (era Meu perfil | Grupos | Configurações, de ontem). Pedido
+  da operadora. Uma só troca de ordem em `SUBABAS_PERFIL` e nos
+  `<n-tab-pane>` de `AtualizarPerfil`; o swipe segue a lista, então vindo de
+  Plantas para a direita agora se cai em Grupos (e voltando, em Configurações,
+  como antes). Clicar na aba Perfil do TopMenu continua abrindo Meu perfil.
+  Teste `subabas.test.ts` atualizado.
+
+- **Sob a lente, a aba Perfil ficou Perfil | Configurações no topo, e a
+  vitrine do grupo ganhou a barra de baixo Produtos | Membros** — a mesma da
+  página pública que o comprador abre pelo Mercado (`/g/@`). Pedido da
+  operadora: a vitrine vista pela aba Perfil era diferente da vista pelo
+  Mercado (Produtos e Membros eram duas abas no topo). Agora `GrupoPerfil`
+  desenha a própria barra (teleportada para `#app-bottom-slot`), e o
+  `?aba=membros` do deep link só escolhe a metade inicial. O swipe entre
+  subabas anda por Perfil ↔ Configurações. O título da tela de configurações
+  do grupo passou de "nome do grupo" para **"Configurações do perfil" com a
+  engrenagem**, como na tela da pessoa (o nome do grupo continua no cabeçalho
+  logo abaixo). Testes: `GrupoPerfil.test.ts` (barra e troca de metade),
+  `subabas.test.ts`.
+- **Diagnóstico: o link do túnel mandado no WhatsApp sai sem ícone e sem
+  título.** Duas causas. (1) A raiz (e qualquer caminho fora de `/produto`,
+  `/u`, `/g`) entrega a SPA sem tags Open Graph — o WhatsApp não usa favicon
+  nem `<title>`, precisa de `og:image` absoluta. (2) Para os links que TÊM
+  prévia, a `og:image` apontava para um túnel morto (HTTP 530): o container da
+  API foi criado antes da edição do `.env.docker`, e `docker restart` não relê
+  o `env_file` — só `docker compose up -d api` recria com o env novo. O
+  WhatsApp guarda a prévia por URL no celular; depois de corrigir, mandar o
+  link com algo novo (`?v=2`). Fica para a operadora: recriar a API; decidir se
+  a raiz ganha tags OG (precisa de URL absoluta, que na dev muda a cada túnel).
+
+## 2026-10-22 — Perfil pessoal com subabas no topo (Meu perfil | Grupos | Configurações); perfil do grupo só leitura; mensalidade paga por cobrança Pix no banco da plataforma, confirmada pelo banco; plano do canal sem rosto
+`sem commit ainda` · front (`AtualizarPerfil.vue`, `UserProfile.vue`, `TopMenu.vue`, `GrupoPerfil.vue`, `subabas.ts`, `router.ts`, `AssinaturaSituacao.vue`, `ContaBancariaPix.vue`, `AdminFinanceiro.vue`, `AdminAssinaturas.vue`, testes) · back (`assinaturaCobrancaService.ts`, `contaBancariaApiService.ts`, `assinaturaService.ts`, controllers, rotas, `baixaLembreteService.ts`, migração `migracao_2026-10-22_assinatura_cobranca.sql`, `criacao_das_tabelas.sql`, Prisma, testes) · docs (`CONFIRMACAO_AUTOMATICA_PIX.md`, `MONETIZACAO.md`, `REGRAS_DO_MARKETPLACE.md`, `exemplo.env.docker`)
+
+- **A aba Perfil pessoal ganhou a mesma faixa de subabas do grupo: Meu
+  perfil | Grupos | Configurações**, no topo (TopMenu). Era o menu de baixo
+  "Configurações | Meu perfil" — o último lugar do app com subviews embaixo.
+  "Meu perfil" é a vitrine da própria pessoa **exatamente como o comprador a
+  vê** (`UserProfile` embutido, recebendo o @ por prop; sem @ ainda, a caixa
+  explica e leva às Configurações). "Configurações" é a tela de editar de
+  sempre (rota `/perfil`, para os redirecionamentos que já existiam
+  continuarem caindo nela). Tocar na aba Perfil abre Meu perfil (ponta
+  esquerda), espelho do que a lente faz com o grupo; o pouso vindo de Plantas
+  cai em Configurações (ponta direita). Abrir `/u/<meu @>` redireciona para
+  Meu perfil. Deslizar entre as três funciona (`useSubTabSwipe`).
+- **Perfil do grupo (Produtos | Membros) virou só leitura, igual à página
+  pública.** Pedido da operadora: o cabeçalho que a pessoa vê ali é o que o
+  comprador vê em `/g/@` — sem lápis, sem chave público/privado, só os
+  contatos marcados como públicos, sem horários. Editar fica em
+  Configurações, nas duas lentes (grupo e pessoa). `GrupoPerfil.vue` perdeu
+  o código de edição de identidade (nome, @, bio, logo, contatos, horários),
+  que já existia inteiro em `AtualizarGrupo`.
+- **A mensalidade passou a ser paga e confirmada como um pedido é.** Pedido
+  da operadora: "implemente essa função de verificar e validar os pagamentos
+  igual dos clientes, mas para a assinatura do SaaS — o mesmo tipo,
+  igualzinho; substitua o modelo atual". Saiu a chave Pix estática da
+  plataforma (`COBRANCA_PIX_CHAVE/NOME`) + comprovante anexado + operador
+  conferindo o extrato. Entrou: a **plataforma liga a própria conta com API
+  Pix** em /financeiro (a mesma caixa `ContaBancariaPix` das vendedoras, com
+  `plataforma = true` em `conta_bancaria_api`, uma só, atrás do grant
+  financeiro/gerenciar e da senha); na caixa da assinatura a pessoa (ou quem
+  gere o grupo) escolhe os meses e toca "Gerar cobrança Pix"; a `cob` nasce
+  no banco da plataforma com o nosso txid (tabela `assinatura_cobranca`), a
+  tela mostra o QR dinâmico e o copia-e-cola e pergunta "já caiu?" a cada
+  3 s; webhook, varredura de 2 min e consulta sob demanda reusam o mesmo
+  núcleo (`pixBanco/*`) e **só confirmam depois de reconsultar a cob no
+  banco** — então `AssinaturaService.registrar` grava a linha com o E2E do
+  Pix e a cobrança fica paga (idempotente; valor menor não confirma;
+  cancelar remove a cob no banco; expiradas são marcadas pela varredura
+  diária). O aviso "pagamento registrado" sai do sistema (não de quem pagou,
+  que seria descartado como auto-notificação). Sem conta da plataforma, a
+  caixa diz "a plataforma ainda não ligou a conta do banco". O banco de
+  mentira de dev funciona também para a mensalidade (botão "Pagar no banco
+  de mentira"). Os comprovantes antigos continuam visíveis em /financeiro só
+  enquanto houver algum; o operador segue registrando cortesias à mão.
+  Testes: `assinaturaCobranca.test.ts` (9, com o banco falso), ajuste em
+  `assinaturaService.test.ts`; front `AssinaturaSituacao.test.ts` reescrito
+  (9), `GrupoPerfil.test.ts`, `subabas.test.ts`. `check-schema-sql` confere.
+- **Tarifa da Efí (pergunta da operadora):** 1,19% por Pix recebido pela API
+  (QR dinâmico), sem mensalidade; consultar a cobrança e receber o webhook
+  não custam — a tarifa é só sobre o Pix que entra. Tabela pública de
+  2026 (sejaefi.com.br/tarifas), que avisa que pode variar por contrato.
+  Fica para a operadora: ligar a conta da plataforma em /financeiro (em dev,
+  o banco de mentira serve), apagar `COBRANCA_PIX_*` do `.env.docker`,
+  commit.
+- **2FA: a tela de Configurações passou a dizer quando o aplicativo é
+  obrigatório.** Pergunta da operadora: o que acontece com e-mail e
+  aplicativo ativados juntos? Resposta: a pessoa escolhe no login; para conta
+  com acesso administrativo (`mobile_required`), o servidor já tirava o e-mail
+  da lista — mas a tela mostrava "código a cada login" no card do e-mail e
+  nada no do aplicativo. Agora o card do aplicativo leva a etiqueta
+  "obrigatório para a sua conta" e explica por quê; o card do e-mail avisa
+  que o código fica desativado no login enquanto a exigência durar e que a
+  configuração continua guardada. Só leitura de um campo que a API já mandava.
+- **"anunciar" no card da produção.** Pedido da operadora: no card de
+  produto artesanal (aba Produção), no mesmo lugar do link "anúncio" do card
+  de anúncio, um botão que abre o modal "+ Anunciar produto" do Mercado já
+  preenchido. O botão empacota nome, descrição, fotos (só as que a própria
+  pessoa enviou — a API recusa as de outra, e o modal diz quantas ficaram de
+  fora), as produções do card (o anúncio nasce vinculado a elas, único
+  caminho de cadastro que vincula) e, sob a lente, a responsável; vai ao
+  Mercado por `?anunciar=<id>` com o pacote em sessionStorage
+  (`utils/anunciarPrefill.ts`), que abre Meus anúncios e o modal com um aviso
+  "a partir da produção X — complete preço e estoque". A API passou a mandar
+  o `imagem_id` nas fotos do produto artesanal. Teste do pacote em
+  `anunciarPrefill.test.ts`.
+- **Repasses do grupo: tabela "Por pessoa" alinhada e cada pendência diz de
+  qual semana é.** (1) Os títulos das colunas saíam do lugar dos números
+  porque cabeçalho e cada linha eram grades CSS separadas, cada uma medindo
+  as próprias colunas ("CONFIRMADO" e "R$ 1.234,56" empurravam larguras
+  diferentes); virou uma `<table>` de verdade, números à direita. (2) A
+  pendência mostrava só o total e, no dropdown, "liberada dd/mm" — não dava
+  para saber a que semana de repasse pertencia. O servidor passou a mandar,
+  por venda, o ciclo e a janela que o vencimento cobre
+  (`janelaDoVencimento` em `repasseCiclo.ts`: semanal = os 7 dias que
+  terminam no dia do repasse; mensal = do dia seguinte ao repasse anterior
+  até o dia do repasse), e o card agrupa as vendas por janela: "📅 Semana de
+  03/10 a 09/10 · 1 venda · venceu sex 09/10", uma linha por semana com o
+  valor quando há mais de uma; grupo sem dia de repasse lê "vence na
+  liberação". Cada venda do dropdown ganhou "vence dd/mm". Testes na API
+  (`repasseCiclo.test.ts`) e no front (`RepassesGrupo.test.ts`).
+  Da foto do celular da operadora saíram mais dois acertos: na tabela os
+  valores vão sem o "R$" repetido (o título diz "valores em R$") e
+  "Confirmado"/"Aguardando" encurtam em tela estreita, para caber em ~360px
+  sem quebrar linha; e a etiqueta "Você pode gerenciar" caía em cima do botão
+  "Tudo" porque `AcessoTag` só media e reservava espaço na montagem — em
+  Repasses o nível chega depois (permissões em paralelo), então a etiqueta
+  nascia sem faixa reservada. Agora remede quando o nível aparece ou muda.
+- **O grupo sobrevive à falta de quem o criou.** Pergunta da operadora: "e
+  se o criador do grupo morrer?" Até hoje só o criador concedia/removia
+  `perfil / gerenciar` e pedia a autorização de venda, e não saía do grupo;
+  com a conta dele apagada, o grupo ficava preso. Três mudanças: (1) **poder
+  delegado** — quem administra concede e remove o acesso total e pede a
+  autorização de venda; a única trava é que a última gestora viva não pode
+  ser removida (`GrupoAuthService.gestores` conta só contas não apagadas e
+  não banidas); (2) **sucessão automática** — o criador sair do grupo ou
+  apagar a conta passa a coordenação (`created_by`) para a gestora mais
+  antiga, ou, sem gestora, para o membro mais antigo, que ganha o acesso
+  total; avisos `grupo_coordenacao_assumida`; a exclusão de conta roda a
+  sucessão antes de anonimizar; (3) **aviso na tela** — Configurações do
+  grupo mostra em vermelho "Só uma pessoa administra este grupo" enquanto
+  `gestores === 1`, e o seletor de permissões passou a oferecer "perfil /
+  gerenciar" a toda gestora. Fora do escopo, registrado: não há transferência
+  voluntária da coordenação com a criadora viva e presente (ela sai e a
+  sucessão age; ou concede o acesso total e pronto). Testes reescritos em
+  `grupoMemberService.test.ts` (poder delegado, última gestora, sucessão).
+  Doc: `docs/PERMISSOES_DE_GRUPO.md`.
+- **Remover permissão de um membro pede confirmação.** O "x" da etiqueta é
+  pequeno e vizinho de outros; um toque errado tirava o acesso sem aviso.
+  Agora abre "Remover permissão?" (ou "Cancelar convite?") com o nome da
+  pessoa e a permissão, avisa quando era a última permissão dela (ela sai do
+  grupo), Voltar / Remover, e o Voltar do celular fecha o modal.
+- **Conceder acesso: a busca de usuário explicava nada.** A operadora
+  relatou "não busca o usuário e não consigo adicionar". Diagnóstico com os
+  dados de dev: a API funciona como a revisão de segurança de 06/10 decidiu
+  (nome só acha perfil PÚBLICO; perfil privado só pelo e-mail completo ou
+  pelo @usuário, contra a extração de e-mails) — e as contas dela são
+  privadas, então o nome não achava ninguém e a tela ficava muda; além
+  disso, com o e-mail completo, era preciso tocar na pessoa na lista, senão o
+  botão seguia desligado. Tela: dica permanente abaixo do campo com a regra;
+  aviso âmbar "ninguém encontrado com X — perfil privado só pelo e-mail ou @";
+  e-mail/@ exato com um resultado já fica selecionado; a pessoa escolhida
+  aparece numa etiqueta verde (com x para trocar). Segundo relato
+  ("ana.seller@example.com existe e não acha"): a conta era MEMBRO do grupo,
+  e a busca escondia quem já tinha permissão — não havia como somar uma
+  permissão a quem já estava dentro, e o aviso culpava o perfil privado.
+  Agora a busca devolve membros marcados "já é membro" (só o criador fica de
+  fora) e o aviso de e-mail exato sem resultado diz "confira o e-mail e se a
+  pessoa já criou a conta". Teste da busca atualizado.
+- **O aviso "só uma pessoa administra" some ao conceder o acesso total.**
+  Ele lia `gestores` só no carregamento da tela; agora reconta no servidor
+  depois de conceder ou remover permissão. Convite de acesso total ainda não
+  aceito não conta (regra do servidor) — o aviso diz isso enquanto o convite
+  estiver pendente.
+- **"i" em cada membro: o histórico de acessos, inclusive de quem já saiu.**
+  Pedido da operadora. Novo `GET …/members/:usuarioId/historico` (quem
+  gerencia): toda concessão — convite, aceite, concessão direta, revogação,
+  recusa, abrir mão — com quem fez e quando, e, derivado disso, quando a
+  pessoa **entrou**, **saiu** (ficou sem nenhum acesso aceito, por si ou
+  removida por alguém) e **voltou** ao grupo; o criador leva "criou o grupo".
+  Modal "Acessos de Fulana" com linha do tempo colorida (entradas em verde,
+  saídas e revogações em âmbar). "Quem já saiu do grupo" (link ao lado de
+  "Anúncios excluídos") lista `GET …/members/antigos`: quem teve acesso
+  aceito e hoje não tem nenhum, com a data da última saída, se saiu ou foi
+  removida, "conta apagada" quando for o caso — e o mesmo "i". Tudo
+  derivado da tabela de acessos, que já era append-only por soft delete:
+  nenhuma coluna nova. Teste em `grupoMemberService.test.ts` percorre
+  convite → aceite → entrou → revogado → saiu → voltou → saiu por si.
+- **Plano do canal sem rosto** (`docs/PLANO_CANAL_SEM_ROSTO.md`). Da
+  conversa "não quero ser vista, quero que meu produto seja visto": o canal
+  (YouTube + recortes no Instagram) ensina Instagram, venda na Feirinha,
+  atendimento e administração pelo celular, com voz e identidade fixas no
+  lugar do rosto. Quatro trilhas, os vinte primeiros episódios mapeados às
+  jornadas de `JORNADAS_A_PERCORRER.md`, molde de roteiro, produção (OBS,
+  Kdenlive, dados de mentira, nada de URL interna), cadência quinzenal e o
+  uso dos vídeos no onboarding e no WhatsApp. Trilha da Feirinha só se grava
+  depois do congelamento e fica não listada até o lançamento. Fica para a
+  operadora decidir se as trilhas genéricas vão ao ar antes do lançamento
+  (choca com a regra de outubro de só filosofia e natureza no @feirinha.top).
+- **Arrastar entre abas e sub-abas ficou fluido: um motor só, em três
+  camadas** (`frontend/src/utils/swipePager.ts`; `useSubTabSwipe.ts` virou o
+  registro nele; `App.vue`, `TopMenu.vue`, `Mercado.vue`). Pedido da
+  operadora: "deixar as opções de arrastar para o lado mais fluidas". Antes
+  eram três cópias do mesmo gesto (TopMenu, composable, Mercado), todas
+  secas: só olhavam onde o dedo começou e soltou e trocavam a rota de uma
+  vez. Agora: (1) **a troca desliza** — o conteúdo sai para um lado e o novo
+  entra pelo outro, também quando se toca na faixa; (2) **a tela segue o
+  dedo** em tempo real, com elástico na ponta de tudo; (3) **encaixe ao
+  soltar** — um quarto da largura ou um peteleco rápido troca, menos que
+  isso volta com mola. A pilha de pagers mantém a regra de antes: a faixa da
+  tela anda primeiro e, na ponta, o passo sobe para as abas principais (sub-
+  aba mais à esquerda/direita da vizinha). O painel por rolagem horizontal
+  nativa (a terceira opção conversada) não convive com as sub-abas como
+  rotas separadas; o encaixe do motor entrega a mesma sensação. Sem
+  animação disponível (testes, `prefers-reduced-motion`) a troca é
+  imediata, como era. Bloqueios mantidos e ampliados: carrossel, slider,
+  scroll horizontal, modal/gaveta/lightbox, borda da tela (gesto de voltar
+  do sistema), `data-no-swipe`. 13 testes novos do motor; suíte inteira
+  verde (41 arquivos, 326). **Falta conferir no celular de verdade** — a
+  sensação do gesto não se testa no jsdom.
+  Detalhe técnico: `touch-action: pan-y pinch-zoom` entrou em `.app-scroll`
+  para o navegador cuidar do pan vertical sozinho enquanto o motor cuida do
+  horizontal.
+- **Sob a lente, arrastar do Risco ZARC para a esquerda cai em Configurações
+  do grupo** (`subabas.ts`, `SUBABAS_PERFIL_LENTE`). Pedido da operadora.
+  Era regressão de hoje: quando a faixa pessoal virou Meu perfil | Grupos |
+  Configurações, 'perfil' passou a ser a ponta direita e, sob a lente, o
+  TopMenu empurrava 'perfil', que AtualizarPerfil redireciona para Produtos.
+  A lente ganhou lista própria para o TopMenu ('perfil' | 'grupos'); o teste
+  de `subabas` confere o pouso.
+- **O risco azul da faixa acompanha o dedo** (`swipePager.ts`,
+  `useSubTabSwipe.ts`, `TopMenu.vue`). Pedido da operadora: "o top menu
+  acompanhar a velocidade da rolagem da tela para os lados". Enquanto a
+  tela anda, o risco embaixo da aba (o `.n-tabs-bar` do Naive UI) desliza
+  proporcionalmente entre a aba atual e a vizinha, na faixa que está em
+  jogo: a de sub-abas (teleportada em `#topmenu-actions-slot`) ou, na ponta
+  dela, a das abas principais. Ao soltar, termina o percurso ou volta junto
+  com a tela; depois da troca o próprio Naive escreve os valores finais.
+  Depende de um detalhe interno do Naive (left/max-width do risco,
+  conferido na 2.44.1): se mudar, o risco volta a só andar no fim e o
+  teste acusa. 5 testes novos. **Conferir no celular** junto com o
+  arrastar.
+
 ## 2026-10-21 — Revisão de segurança (2ª rodada); confirmação automática de Pix pelo banco de quem vende (D68); "Ver produção" no azul do Compartilhar; visitas à vitrine hora a hora; subabas do grupo no topo
 `sem commit ainda` · segurança (`auth.controllers.ts`, `emailService.ts`, `twoFactorService.ts`, `sessionAuth.ts`, `configGuard.ts`, `openFinanceService.ts`, `index.ts`, manifests, `.gitignore`, `k8s/staging/ingress.yaml`, testes) · front (`ProdutoCard.vue`, `VisitasVitrineLinha.vue`, `AtualizarGrupo.vue`, `AtualizarPerfil.vue`, `AuthStore.ts`, `subabas.ts`) · back (`vitrineVisitaService.ts`, testes) · conta bancária com API (`pixBanco/*`, `cofre.ts`, `contaBancariaApi.controllers.ts`, `compraService.ts`, migração `migracao_2026-10-21_conta_bancaria_api.sql`, `ContaBancariaPix.vue`, `Mercado.vue`, docs D68)
 

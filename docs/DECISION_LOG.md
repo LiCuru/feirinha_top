@@ -1201,3 +1201,71 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   (daí o cofre) e orienta a abrir conta num banco específico — registrado
   como recomendação com o porquê, não como exigência do sistema.
   → `docs/CONFIRMACAO_AUTOMATICA_PIX.md`, `REGRAS_DO_MARKETPLACE.md` §6.
+
+## Afiliação: a Feirinha vende a própria assinatura pelo seu grupo (acrescentado 2026-10-23)
+
+- **D69 — O primeiro grupo servido é o da própria Feirinha; a assinatura é o
+  produto; quem indica pelo link recebe 1/3 de cada mensalidade paga; livro
+  aberto no financeiro do grupo (2026-10-23).** A operadora propôs: "o
+  primeiro grupo a ser servido for na verdade o grupo da própria empresa,
+  contabilizando as vendas como produto e a venda dos produtos for a venda da
+  assinatura, a cada pagamento, marcada como venda daquele usuário que faz
+  parte do grupo; aí eu faço os repasses com o quinhão toda semana ou todo
+  mês; a venda do software é feita por um link que identifica o vendedor".
+  Motivo dito: "no começo vai ser só nós duas e eu aprendendo como fazer o
+  site funcionar e aprendendo a lidar com parceria honesta no trabalho". É
+  dogfooding da jornada de grupo com dinheiro real e cabe na onda 1 (lente de
+  grupo interna). Regras fixadas: **1/3 para quem indicou, 2/3 para a loja**
+  (percentual do grupo = 66,67; congelado por venda; vale para todas as
+  mensalidades da conta/grupo indicado enquanto ativas); a vendedora **não
+  faz atendimento** nem representa a empresa; contrato de afiliação não
+  exclusivo, sem meta, encerrável por qualquer parte, com aceite por versão;
+  **a primeira indicação vale** e ninguém indica a si nem o próprio grupo;
+  mensalidade sem indicação válida fica inteira com o grupo; pró-labore e
+  custos lançados como gastos do grupo (jeito de cooperativa, não forma
+  jurídica). Pendentes da operadora: contador (comissão a PF com RPA vs. nota
+  de MEI/PJ), fundo de reserva desde o primeiro mês, revisão do acordo de
+  renda quando entrar um terceiro vendedor ou ~10 grupos pagantes. Como
+  funciona: link `/?v=@slug` guardado 30 dias no app e enviado no cadastro,
+  no Google e na criação de grupo; cada assinatura paga vira uma **venda
+  interna** (compra paga e entregue, sem frete, liberação imediata) de um
+  **anúncio interno** do grupo da plataforma (`GRUPO_PLATAFORMA_ID`), fora
+  do Mercado e sem página; o split normal congela o quinhão e o repasse corre
+  nos lotes do grupo. → `docs/CONTRATO_AFILIACAO.md`,
+  `docs/PERMISSOES_DE_GRUPO.md`, `REGRAS_DO_MARKETPLACE.md` §5,
+  `migracao_2026-10-23_afiliacao.sql`.
+
+## Lançamento em três ondas (acrescentado 2026-10-23)
+
+- **D70 — O lançamento sai em três ondas: (1) só a lente de pessoa, para
+  clientes; (2) a lente de grupo no ar só para o grupo da própria Feirinha,
+  com a operadora e a parceira como membros; (3) grupos abertos para
+  clientes (2026-10-23).** A operadora questionou lançar as duas lentes de
+  uma vez: "preciso ver a jornada de cada tipo de usuário [...] não tenho
+  noção de como funciona o atendimento ao cliente, nem do trabalho de manter
+  a versão prod online [...] lançar ambos vai contra o princípio de MVP e
+  iteração". E fechou a forma: "a segunda versão do aplicativo vai ser a
+  versão com o grupo Feirinha Top rodando comigo e a minha amiga como
+  membros para testar e validar várias funcionalidades do grupo".
+  **Onda 1 — pessoa.** Vender, comprar, Pix, entrega, perfil. Criar grupo
+  travado no servidor; a aba Grupos some ou diz "em breve". O objetivo é
+  aprender a operar (atendimento, produção no ar), não validar receita: a
+  pessoa sozinha contra WhatsApp + caderno é a proposta mais fraca, e pouca
+  conversão a R$75 não é veredito do produto. Clientes escolhidos à mão,
+  sem divulgação pública (regra de outubro do @feirinha.top).
+  **Onda 2 — o grupo da Feirinha.** A lente de grupo liga, mas a trava de
+  criar grupo continua para todo mundo, com exceção do grupo da plataforma
+  (`GRUPO_PLATAFORMA_ID`). Operadora e parceira vivem a jornada de grupo com
+  dinheiro real pela D69 (venda da assinatura pelo link, quinhão, lotes de
+  repasse, prestação de contas, Minhas finanças, horas, anúncio interno e
+  fila de aprovação). O que a onda 2 **não** valida, e fica para as jornadas
+  da onda 3: membro sem conta, produção compartilhada por outra pessoa,
+  membro que sai ou é removido, moderação de anúncio alheio.
+  **Onda 3 — grupos para clientes.** Abre criar grupo; segunda rodada menor
+  de pentest, só sobre o que abriu; episódios 19–20 do canal.
+  Cursos e pentest acompanham cada onda: episódios 16–18 e pentest da
+  superfície de pessoa (conferindo que os endpoints de grupo estão fechados)
+  na onda 1. O código de grupo já construído fica no repositório, adormecido
+  onde não estiver ligado — não se desfaz nada. Pendente de código: a trava
+  de criar grupo com a exceção da plataforma. → memória do projeto
+  (`lancamento-em-ondas-2026-10-23`), `docs/AFILIACAO_PASSO_A_PASSO.md`, D69.

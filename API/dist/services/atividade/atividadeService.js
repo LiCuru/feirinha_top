@@ -8,6 +8,7 @@ const socialGraphService_1 = require("../social/socialGraphService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 const denunciaService_1 = require("../social/denunciaService");
 const gastoService_1 = require("../gasto/gastoService");
+const cardHistoricoService_1 = require("../historico/cardHistoricoService");
 const grupoPessoaService_1 = require("../grupo/grupoPessoaService");
 const responsavelEmbed_1 = require("../grupo/responsavelEmbed");
 /**
@@ -209,6 +210,17 @@ class AtividadeService {
     // ── CRUD ──────────────────────────────────────────────────────────────────
     /** `grupoLenteId` = lente ativa (header x-grupo-contexto), já autorizada
      *  pelo controller via resolveGrupoContexto — nunca vem do body. */
+    // ── Histórico do card (2026-10-23): a produção aparece no card do anúncio
+    // e no do produto/espécie — o evento vai para todos eles.
+    static async rotuloHist(atividadeId) {
+        const a = await prismaClient_1.prisma.atividade.findUnique({ where: { id: atividadeId }, select: { tipo: true, subtipo: true, data: true } }).catch(() => null);
+        if (!a)
+            return 'Produção';
+        return `${(0, atividadeRotulo_1.rotuloAtividade)(a.tipo, a.subtipo)}${a.data ? ` de ${cardHistoricoService_1.CardHistoricoService.dataBr(a.data)}` : ''}`;
+    }
+    static async hist(userId, atividadeId, acao, texto) {
+        await cardHistoricoService_1.CardHistoricoService.registrar(userId, await cardHistoricoService_1.CardHistoricoService.cardsDaAtividade(atividadeId), 'producao', acao, texto);
+    }
     static async create(creatorId, input, grupoLenteId = null) {
         if (!(0, atividadeRotulo_1.isAtividadeTipo)(input.tipo))
             throw new errorHandler_1.ValidationError('tipo deve ser producao');
@@ -274,6 +286,7 @@ class AtividadeService {
                 data_trabalho: input.data ?? null,
             }, parents.grupo_id);
         }
+        await this.hist(creatorId, atividadeId, 'producao_registrada', `${await this.rotuloHist(atividadeId)} registrada`);
         return this.getById(atividadeId, creatorId);
     }
     /** Lente: pessoal = só as do usuário fora de grupo; grupo = SÓ as do grupo
@@ -485,7 +498,12 @@ class AtividadeService {
             data.localizacao_id = await this.resolveLocalizacaoId(input.localizacao_id);
         if (!Object.keys(data).length)
             throw new errorHandler_1.ValidationError('Informe ao menos um campo para atualizar');
+        const NOMES = { subtipo: 'título', data: 'data', quantidade: 'quantidade', unidade_id: 'unidade', lote: 'lote', taxa_germinacao: 'taxa de germinação', descricao: 'descrição', localizacao_id: 'local' };
+        const antes = await prismaClient_1.prisma.atividade.findUnique({ where: { id: atividadeId }, select: { subtipo: true, data: true, quantidade: true, unidade_id: true, lote: true, taxa_germinacao: true, descricao: true, localizacao_id: true } });
         await prismaClient_1.prisma.atividade.update({ where: { id: atividadeId }, data });
+        const mudou = Object.keys(data).filter((k) => String(antes?.[k] ?? '') !== String(data[k] ?? ''));
+        if (mudou.length)
+            await this.hist(userId, atividadeId, 'producao_editada', `${await this.rotuloHist(atividadeId)} editada: ${mudou.map((k) => NOMES[k] ?? k).join(', ')}`);
         return this.getById(atividadeId, userId);
     }
     /** D42 (2026-10-14): troca "de quem é" a produção — pela lente do grupo dono, producao/gerenciar. */
@@ -500,6 +518,8 @@ class AtividadeService {
             throw new errorHandler_1.ForbiddenError('Troque o responsável pela lente do grupo dono da produção');
         const responsavel = await grupoPessoaService_1.GrupoPessoaService.resolverResponsavel(a.grupo_id, pessoaId);
         await prismaClient_1.prisma.atividade.update({ where: { id: atividadeId }, data: { responsavel_pessoa_id: responsavel } });
+        const pessoa = responsavel ? await prismaClient_1.prisma.grupoPessoa.findUnique({ where: { id: responsavel }, select: { nome: true } }).catch(() => null) : null;
+        await this.hist(userId, atividadeId, 'dono_trocado', `${await this.rotuloHist(atividadeId)}: dono trocado para ${pessoa?.nome ?? 'o grupo'}`);
         return this.getById(atividadeId, userId);
     }
     static async setProdutoArtesanal(atividadeId, userId, produtoId) {
@@ -516,9 +536,12 @@ class AtividadeService {
             throw new errorHandler_1.ValidationError('A atividade e o produto precisam ser da mesma conta: os dois pessoais ou os dois do mesmo grupo');
         }
         await prismaClient_1.prisma.atividade.update({ where: { id: atividadeId }, data: { produto_artesanal_id: produtoId } });
+        await this.hist(userId, atividadeId, 'producao_vinculada', `${await this.rotuloHist(atividadeId)} ligada a este produto`);
     }
     static async unlinkProdutoArtesanal(atividadeId, userId) {
         await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
+        // Antes de desligar: o card que perde a produção é o que precisa saber.
+        await this.hist(userId, atividadeId, 'producao_desvinculada', `${await this.rotuloHist(atividadeId)} desligada deste produto`);
         await prismaClient_1.prisma.atividade.update({ where: { id: atividadeId }, data: { produto_artesanal_id: null } });
     }
     /** Muda o degrau de visibilidade e registra em atividade_public. */
@@ -537,6 +560,7 @@ class AtividadeService {
             prismaClient_1.prisma.atividade.update({ where: { id: atividadeId }, data: { visibility } }),
             prismaClient_1.prisma.atividadePublic.create({ data: { atividade_id: atividadeId, visibility, public_by: userId } }),
         ]);
+        await this.hist(userId, atividadeId, 'visibilidade', `${await this.rotuloHist(atividadeId)}: agora ${visibility === 'public' ? 'pública' : 'privada'}`);
         return { visibility, public: visibility === 'public' };
     }
     static async setPublic(atividadeId, userId, isPublic) {
@@ -550,6 +574,7 @@ class AtividadeService {
         });
         if (result.count === 0)
             throw new errorHandler_1.NotFoundError('Atividade');
+        await this.hist(userId, atividadeId, 'producao_excluida', `${await this.rotuloHist(atividadeId)} excluída`);
     }
     static async restore(atividadeId, userId) {
         // canManage filtra por existência "viva"; a excluída ainda existe —
@@ -560,6 +585,7 @@ class AtividadeService {
         if (a.created_by !== userId)
             throw new errorHandler_1.ForbiddenError('Você não tem permissão para restaurar esta atividade');
         await prismaClient_1.prisma.atividade.update({ where: { id: atividadeId }, data: { deleted: false, deleted_by: null, deleted_at: null } });
+        await this.hist(userId, atividadeId, 'producao_recuperada', `${await this.rotuloHist(atividadeId)} recuperada`);
     }
     // ── Horas trabalhadas (fonte única: trabalho_registro) ────────────────────
     static async listHoras(viewerId, atividadeId) {
@@ -567,9 +593,12 @@ class AtividadeService {
         const rows = await prismaClient_1.prisma.trabalhoRegistro.findMany({
             where: { atividade_id: atividadeId },
             orderBy: [{ data_trabalho: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
-            select: { id: true, horas: true, nota: true, data_trabalho: true, created_by: true, created_at: true },
+            select: { id: true, horas: true, nota: true, data_trabalho: true, created_by: true, created_at: true, hora_inicio_min: true, hora_fim_min: true },
         });
-        return rows.map((h) => ({ ...h, horas: Number(h.horas) }));
+        return rows.map(({ hora_inicio_min, hora_fim_min, ...h }) => ({
+            ...h, horas: Number(h.horas),
+            hora_inicio: gastoService_1.GastoService.fmtHorario(hora_inicio_min), hora_fim: gastoService_1.GastoService.fmtHorario(hora_fim_min),
+        }));
     }
     /** "+ horas" no detalhe: grava na lente da atividade (grupo ou pessoal). */
     static async addHoras(userId, atividadeId, input) {

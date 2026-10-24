@@ -1,99 +1,58 @@
-import { onMounted, onBeforeUnmount } from 'vue'
+import { onMounted, onBeforeUnmount, watch } from 'vue'
+import { registrarPager, anunciarMudanca, type PagerDef } from './swipePager'
 
 /**
- * Swipe-between-sub-tabs gesture for views hosting a teleported sub-tab strip
- * in `#topmenu-actions-slot` (MinhasPlantas, AtualizarPerfil — and Mercado,
- * which has its own inline copy of this pattern because it juggles two sub-
- * view lists per `modo`). Same 50px / horizontal-dominant / blockers contract
- * TopMenu's own route-switch swipe uses.
+ * Arrastar para o lado entre as sub-abas de uma tela (MinhasPlantas,
+ * AtualizarPerfil, AtualizarGrupo, Mercado) — e, com `base: true`, entre as
+ * abas principais (TopMenu).
  *
- * Conflict avoidance: TopMenu also listens at the document level for the
- * top-level route swipe. We register here in the *capture* phase so this
- * handler fires before TopMenu's bubble-phase one. When this composable
- * consumes a swipe (i.e. it actually switches a sub-view) it calls
- * `stopPropagation()` so the same gesture doesn't also flip the top-level
- * route out from under the user. Swipes the composable declines (too short,
- * vertical-dominant, blocked, or at the edge of the sub-view list) are left
- * to propagate so TopMenu's route-swipe can still pick them up — same
- * "do nothing" outcome it'd reach on its own anyway.
+ * Desde 2026-10-22 isto é só o registro no motor único (`swipePager.ts`):
+ * quem segue o dedo, encaixa ao soltar e desliza a troca é o motor; a tela
+ * continua dona de "qual é a lista", "onde estou" e "o que fazer ao trocar".
+ * O contrato (`subViews` / `current` / `onChange`) é o mesmo de antes;
+ * `onChange` ganhou a direção como segundo argumento.
+ *
+ * Além do gesto, este composable observa `current()`: quando a sub-aba muda
+ * por toque na faixa (ou deep-link), avisa o motor para deslizar a entrada na
+ * direção certa — a camada 1 vale para o toque também, não só para o dedo.
  */
-export interface UseSubTabSwipeOptions {
-    /** Ordered list of sub-view ids (e.g. ['plantas', 'gastos', 'zarc']). */
-    subViews: () => readonly string[]
-    /** Current sub-view id; read on each gesture so reactivity follows route changes. */
-    current: () => string
-    /** Called with the next sub-view id when the swipe is consumed. */
-    onChange: (next: string) => void
+export type UseSubTabSwipeOptions = PagerDef
+
+/**
+ * A faixa de sub-abas das telas é sempre o `<n-tabs>` teleportado para
+ * `#topmenu-actions-slot`. Quando há mais de um lá (o Mercado tem um por
+ * modo), vale o que contém a aba atual. O TopMenu passa a sua própria.
+ */
+function faixaTeleportada(current: () => string): HTMLElement | null {
+    const faixas = document.querySelectorAll<HTMLElement>('#topmenu-actions-slot .n-tabs')
+    for (const f of faixas) if (f.querySelector(`[data-name="${current()}"]`)) return f
+    return faixas[0] ?? null
 }
 
 export function useSubTabSwipe(opts: UseSubTabSwipeOptions): void {
-    let startX = 0
-    let startY = 0
-    let blocked = false
-
-    function hasHorizontalScroll(el: Element | null): boolean {
-        while (el && el !== document.body) {
-            const { overflowX } = getComputedStyle(el)
-            if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) return true
-            el = el.parentElement
-        }
-        return false
-    }
-
-    // Naive UI's n-carousel handles horizontal swipe via transforms, not scroll —
-    // so `hasHorizontalScroll` can't see it. Walk up the ancestor chain looking
-    // for an n-carousel and bail there so the user's finger gesture goes to the
-    // carousel instead of the sub-tab swap.
-    function startedInsideCarousel(el: Element | null): boolean {
-        while (el && el !== document.body) {
-            if (el.classList && el.classList.contains('n-carousel')) return true
-            el = el.parentElement
-        }
-        return false
-    }
-
-    function onStart(e: TouchEvent): void {
-        const t = e.touches[0]
-        if (!t) return
-        startX = t.clientX
-        startY = t.clientY
-        const target = e.target as Element
-        blocked =
-            hasHorizontalScroll(target) ||
-            startedInsideCarousel(target) ||
-            !!document.querySelector('.n-modal-mask')
-    }
-
-    function onEnd(e: TouchEvent): void {
-        if (blocked) return
-        const t = e.changedTouches[0]
-        if (!t) return
-        const dx = t.clientX - startX
-        const dy = t.clientY - startY
-        if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
-
-        const subViews = opts.subViews()
-        const idx = subViews.indexOf(opts.current())
-        if (idx === -1) return
-
-        let next: string | null = null
-        if (dx < 0 && idx < subViews.length - 1) next = subViews[idx + 1] ?? null
-        else if (dx > 0 && idx > 0) next = subViews[idx - 1] ?? null
-        if (!next) return
-
-        // Consume the gesture — stop it from bubbling up to TopMenu's
-        // route-swipe handler, which would otherwise also navigate.
-        e.stopPropagation()
-        opts.onChange(next)
-    }
+    let soltar: (() => void) | null = null
+    const pager: PagerDef = opts.faixa || opts.base
+        ? opts
+        : { ...opts, faixa: () => faixaTeleportada(opts.current) }
 
     onMounted(() => {
-        document.addEventListener('touchstart', onStart, { passive: true, capture: true })
-        document.addEventListener('touchend', onEnd, { passive: true, capture: true })
+        soltar = registrarPager(pager)
     })
 
+    watch(
+        () => opts.current(),
+        (novo, antigo) => {
+            if (!soltar || novo === antigo) return
+            const lista = opts.subViews()
+            const de = lista.indexOf(antigo)
+            const para = lista.indexOf(novo)
+            if (de === -1 || para === -1 || de === para) return
+            anunciarMudanca(para > de ? 1 : -1)
+        },
+    )
+
     onBeforeUnmount(() => {
-        document.removeEventListener('touchstart', onStart, { capture: true })
-        document.removeEventListener('touchend', onEnd, { capture: true })
+        soltar?.()
+        soltar = null
     })
 }

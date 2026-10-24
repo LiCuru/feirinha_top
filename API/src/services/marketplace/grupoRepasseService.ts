@@ -8,7 +8,7 @@ import { PixQrArquivoService } from './pixQrArquivoService';
 import { ImageService } from '../content/imageService';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { IdentidadeService } from '../user/identidadeService';
-import { CicloRepasse, cicloDefinido, vencimentoDe, proximoVencimento, descreverCiclo, formatarDataSP, diasDesde as diasDesdeData } from '../../utils/repasseCiclo';
+import { CicloRepasse, cicloDefinido, vencimentoDe, janelaDoVencimento, proximoVencimento, descreverCiclo, formatarDataSP, diasDesde as diasDesdeData } from '../../utils/repasseCiclo';
 
 /**
  * Rateio grupo→produtor no modo Pix manual — a metade que faltava do "o
@@ -43,6 +43,23 @@ interface PendenciaCompra {
     liberado_em: string | Date;
     /** D53: quando o grupo tinha de pagar (dia do repasse a partir da liberação). */
     vence_em: Date;
+    /** O ciclo do grupo na hora da conta ('semanal' | 'mensal' | null = vence na liberação). */
+    ciclo: 'semanal' | 'mensal' | null;
+    /** A semana/o mês que este vencimento cobre (dias inclusivos, SP); null sem ciclo. */
+    ciclo_de: Date | null;
+    ciclo_ate: Date | null;
+}
+
+/** Os campos de ciclo de uma venda liberada (vencimento + janela), para a pendência. */
+function cicloDaVenda(liberadoEm: Date, ciclo: CicloRepasse | null): Pick<PendenciaCompra, 'vence_em' | 'ciclo' | 'ciclo_de' | 'ciclo_ate'> {
+    const vence_em = vencimentoDe(liberadoEm, ciclo);
+    const janela = janelaDoVencimento(vence_em, ciclo);
+    return {
+        vence_em,
+        ciclo: cicloDefinido(ciclo) ? (ciclo!.repasse_ciclo as 'semanal' | 'mensal') : null,
+        ciclo_de: janela?.de ?? null,
+        ciclo_ate: janela?.ate ?? null,
+    };
 }
 
 /** Linha de `repasse` com o que se precisa saber do lote para decidir se ainda vale. */
@@ -328,7 +345,7 @@ export class GrupoRepasseService {
                     valor,
                     entregue_em: c.eventos[0]?.criado_em ?? null,
                     liberado_em: c.liberacao_prevista!,
-                    vence_em: vencimentoDe(c.liberacao_prevista!, ciclo),
+                    ...cicloDaVenda(c.liberacao_prevista!, ciclo),
                 });
                 porFavorecido.set(f.key, entry);
             }
@@ -414,7 +431,7 @@ export class GrupoRepasseService {
                 tipo: postagem ? 'postagem' : 'entrega',
                 entregue_em: c.eventos[0]?.criado_em ?? null,
                 liberado_em: c.liberacao_prevista!,
-                vence_em: vencimentoDe(c.liberacao_prevista!, cicloEntrega),
+                ...cicloDaVenda(c.liberacao_prevista!, cicloEntrega),
             });
             porEntregador.set(entregadorId, entry);
         }

@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
+import { CardHistoricoService } from '../historico/cardHistoricoService';
 
 /**
  * Produto artesanal images (produto_artesanal_imagem). Soft-delete via
@@ -33,7 +34,7 @@ export class ProdutoArtesanalImagemService {
             });
         }
 
-        return prisma.produtoArtesanalImagem.create({
+        const link = await prisma.produtoArtesanalImagem.create({
             data: {
                 produto_artesanal_id: produtoId,
                 imagem_id: imagemId,
@@ -47,6 +48,8 @@ export class ProdutoArtesanalImagemService {
                 imagem: { select: { id: true, imagem_url: true } },
             },
         });
+        await CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'foto_adicionada', 'Foto adicionada');
+        return link;
     }
 
     static async list(userId: string, produtoId: string) {
@@ -82,6 +85,7 @@ export class ProdutoArtesanalImagemService {
             }),
             prisma.produtoArtesanalImagem.update({ where: { id: produtoImagemId }, data: { principal: true } }),
         ]);
+        await CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'foto_principal', 'Foto principal trocada');
     }
 
     static async remove(userId: string, produtoId: string, produtoImagemId: string) {
@@ -92,5 +96,6 @@ export class ProdutoArtesanalImagemService {
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
         });
         if (result.count === 0) throw new NotFoundError('Imagem do produto');
+        await CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'foto_removida', 'Foto removida');
     }
 }

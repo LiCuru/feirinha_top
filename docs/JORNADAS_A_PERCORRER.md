@@ -57,6 +57,7 @@
 | D9 | Mandar o repasse depois de um alerta | financeiro do grupo | `[ ]` |
 | D10 | Verificar o repasse recebido | produtora | `[ ]` |
 | D11 | Entregar pelo grupo | entregador do grupo | `[ ]` |
+| D12 | Começar como pessoa e migrar para o grupo depois de meses | representante + membro + moderação | `[ ]` roteiro e seed prontos (2026-10-24) |
 | E1 | Adicionar plantio, colheita ou fabricação | produtora | `[ ]` |
 | E2 | Verificar as próprias finanças | produtora | `[ ]` |
 | E3 | Verificar as finanças do grupo | financeiro do grupo | `[ ]` |
@@ -346,6 +347,25 @@ a recusa pela lente.
 **Caminho:** lente do grupo → pedidos a entregar do tipo que ela pode →
 marcar entregue/postado → `gerenciar` vê o histórico com totais.
 **Estado:** `[ ]`
+
+### D12 — Começar como pessoa e migrar para o grupo depois de meses
+**Quem:** a pessoa que representa um grupo e vendeu em nome próprio por
+meses (Rosa), um futuro membro (Tião), o cliente de sempre (Pedro) e a
+moderação.
+**Caminho:** um ano de vendas, produção e horas como pessoa → criar o grupo
+(D1), Pix, fiscal, dia do repasse, autorização de venda (D5) → convidar o
+membro (D2) e ele enviar a identidade (D4) → na lente do grupo, "Trazer
+minha produção e meus anúncios para o grupo" → ler o plano → migrar →
+aprovar os anúncios (D6) → "De quem é" em cada card → vender pelo grupo e
+fazer o repasse (D8, D10).
+**Conferir:** o plano bate com o que existia; a avulsa não vai; os links
+antigos `/u/:slug` e do anúncio que os clientes têm; os dois pedidos em
+andamento no dia da migração; o que sobra em Minhas finanças da pessoa
+(gastos, horas, R$/h); a avaliação do produto sobrevive; quem gerencia não
+aprova o próprio anúncio migrado.
+**Estado:** `[ ]` roteiro e dados prontos em
+`ROTEIRO_MIGRACAO_PESSOA_PARA_GRUPO.md` (seed `seed-migracao-grupo.ts`,
+2026-10-24).
 
 ## E. Produção e finanças
 

@@ -143,9 +143,11 @@ describe('gate em anunciar', () => {
         });
     });
 
-    it('ligado: sem assinatura → recusa com a chave Pix; vencida → "venceu em"; cortesia/ativa → passa', async () => {
-        await withEnv({ COBRANCA_ATIVA: 'true', COBRANCA_PIX_CHAVE: 'cnpj@feirinha.test' }, async () => {
-            await expect(anunciar()).rejects.toThrow(/ainda não tem assinatura.*cnpj@feirinha\.test/);
+    it('ligado: sem assinatura → recusa dizendo onde pagar; vencida → "venceu em"; cortesia/ativa → passa', async () => {
+        await withEnv({ COBRANCA_ATIVA: 'true' }, async () => {
+            // 2026-10-22: não há mais chave Pix estática na mensagem — o Pix é
+            // uma cobrança no banco da plataforma, pedida na caixa da assinatura.
+            await expect(anunciar()).rejects.toThrow(/ainda não tem assinatura.*Perfil → Configurações → Assinatura/);
             const passado = new Date(Date.now() - 86400_000);
             await prisma.assinatura.create({ data: { usuario_id: vendedor.id, plano: 'individual', tipo: 'paga', valor_centavos: 2500, valido_de: new Date(passado.getTime() - 30 * 86400_000), valido_ate: passado, marcado_por: operador.id } });
             await expect(anunciar()).rejects.toThrow(/venceu em/);

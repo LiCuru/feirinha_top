@@ -3,10 +3,13 @@
  *
  *   • Quem paga: pessoa (plano `individual`) ou grupo (por TAMANHO: até 10
  *     membros, até 25, acima). Quem só compra nunca paga.
- *   • Como paga: Pix manual para a chave do CNPJ da plataforma; um operador
- *     (grant financeiro/gerenciar) registra o pagamento aqui. Sem PSP, sem
- *     split — mesmo modelo do comprovante do comprador: quem tem o dinheiro na
- *     conta confirma.
+ *   • Como paga (2026-10-22): cobrança Pix dinâmica criada na API do banco da
+ *     PLATAFORMA (assinaturaCobrancaService.ts) e confirmada pelo banco —
+ *     webhook, varredura, "já caiu?" — exatamente como o pagamento de um
+ *     pedido. Confirmou = `registrar` com o E2E do Pix. O operador (grant
+ *     financeiro/gerenciar) registra à mão só cortesias e acertos; os
+ *     comprovantes anexados pelo site são o modelo ANTIGO (ficam só para
+ *     conferir o que já foi enviado).
  *   • Append-only: cada pagamento ou cortesia é uma linha com período.
  *     "Vencida" é DERIVADO (última linha com valido_ate < agora), nunca gravado.
  *   • Um gate só: anunciar / publicar pelo grupo (`exigirAtiva`), atrás de
@@ -17,11 +20,13 @@
  *     do período não muda nada — ajusta-se na renovação).
  */
 import { prisma } from '../../prismaClient';
+import { AssinaturaVendaService } from './assinaturaVendaService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { NotificacaoService } from './notificacaoService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { fetchUserProfiles, fetchGrupoRefs } from './marketplaceUtils';
 import { ImageService } from '../content/imageService';
+import { AssinaturaCobrancaService } from './assinaturaCobrancaService';
 
 // Valores D40 (2026-08-23): avulso R$75; bandas nas proporções do D35
 // (×4,8 / ×8 / ×12). Ver MONETIZACAO.md e DECISION_LOG D40.
@@ -46,9 +51,9 @@ export class AssinaturaService {
         return process.env.COBRANCA_ATIVA === 'true';
     }
 
-    /** Chave Pix da plataforma (o que a tela mostra para pagar). */
-    static dadosPix(): { chave: string | null; nome: string | null } {
-        return { chave: process.env.COBRANCA_PIX_CHAVE?.trim() || null, nome: process.env.COBRANCA_PIX_NOME?.trim() || null };
+    /** Como se paga hoje: a cobrança no banco da plataforma está disponível? (motivo para a tela quando não). */
+    static pagamento(): Promise<{ disponivel: boolean; motivo: string | null }> {
+        return AssinaturaCobrancaService.disponibilidade();
     }
 
     static planoDoGrupo(membros: number): Plano {
@@ -99,7 +104,7 @@ export class AssinaturaService {
             dias_restantes: diasRestantes,
             valor_centavos: u?.valor_centavos ?? null,
             cobranca_ativa: this.cobrancaAtiva(),
-            pix: this.dadosPix(),
+            pagamento: await this.pagamento(),
         };
     }
 
@@ -124,8 +129,9 @@ export class AssinaturaService {
         const s = await this.statusDe(alvo);
         if (s.situacao === 'ativa' || s.situacao === 'cortesia') return;
         const quem = alvo.grupoId ? 'Este grupo' : 'Você';
-        const pix = this.dadosPix();
-        const comoPagar = pix.chave ? ` Pague no Pix ${pix.chave}${pix.nome ? ` (${pix.nome})` : ''} e avise a plataforma.` : '';
+        const comoPagar = alvo.grupoId
+            ? ' Pague em Configurações do grupo → Assinatura: o Pix é confirmado pelo banco na hora.'
+            : ' Pague em Perfil → Configurações → Assinatura: o Pix é confirmado pelo banco na hora.';
         if (s.situacao === 'vencida') {
             const quando = s.valido_ate!.toLocaleDateString('pt-BR');
             throw new ValidationError(`${quem === 'Você' ? 'Sua' : 'A'} assinatura ${quem === 'Você' ? '' : 'deste grupo '}venceu em ${quando} — renove para publicar anúncios novos. Os anúncios no ar continuam.${comoPagar}`);
@@ -141,6 +147,13 @@ export class AssinaturaService {
     static async registrar(input: {
         alvo: Alvo; plano: Plano; tipo: TipoAssinatura; meses: number;
         valorCentavos?: number | null; pixE2e?: string | null; motivo?: string | null; atorId: string;
+        /**
+         * Quem assina o AVISO. Ausente = o ator. `null` = o sistema (baixa
+         * vinda do banco): `marcado_por` precisa de alguém, mas se o aviso
+         * saísse em nome de quem pagou, o NotificacaoService o descartaria
+         * como auto-notificação e a pessoa não leria "pagamento registrado".
+         */
+        notificarComo?: string | null;
     }) {
         const where = this.assertAlvo(input.alvo);
         if (!PLANOS[input.plano]) throw new ValidationError('Plano inválido');
@@ -175,6 +188,13 @@ export class AssinaturaService {
             },
         });
         console.log(`[Assinatura] ${input.tipo} ${input.plano} ${where.usuario_id ? 'usuario=' + where.usuario_id : 'grupo=' + where.grupo_id} até ${validoAte.toISOString()} por=${input.atorId}`);
+        // Afiliação (2026-10-23): assinatura PAGA vira venda interna no grupo da
+        // plataforma (quinhão de quem indicou). Best-effort: o pagamento já está
+        // registrado; uma falha aqui não pode desfazê-lo.
+        if (input.tipo === 'paga' && valor > 0) {
+            try { await AssinaturaVendaService.registrar(row); }
+            catch (e) { console.warn('[Assinatura] venda interna não registrada:', (e as Error).message); }
+        }
 
         const ate = validoAte.toLocaleDateString('pt-BR');
         const titulo = input.tipo === 'cortesia' ? 'Assinatura de cortesia registrada' : 'Pagamento da assinatura registrado';
@@ -182,7 +202,7 @@ export class AssinaturaService {
             ? `Vocês podem vender na Feirinha sem pagar até ${ate}${input.motivo ? ` (${input.motivo.trim()})` : ''}.`
             : `Recebemos o pagamento do plano "${PLANOS[input.plano].rotulo}". A assinatura vale até ${ate}.`;
         for (const alvoId of await this.destinatarios(where)) {
-            await NotificacaoService.emit({ usuarioId: alvoId, tipo: 'assinatura_registrada', titulo, corpo, refTipo: where.grupo_id ? 'grupo' : 'usuario', refId: where.grupo_id ?? where.usuario_id!, grupoId: where.grupo_id, createdBy: input.atorId });
+            await NotificacaoService.emit({ usuarioId: alvoId, tipo: 'assinatura_registrada', titulo, corpo, refTipo: where.grupo_id ? 'grupo' : 'usuario', refId: where.grupo_id ?? where.usuario_id!, grupoId: where.grupo_id, createdBy: input.notificarComo === undefined ? input.atorId : (input.notificarComo ?? undefined) });
         }
         return row;
     }
@@ -455,8 +475,7 @@ export class AssinaturaService {
             const ja = await prisma.notificacao.findFirst({ where: { tipo, ref_id: refId, created_at: { gte: new Date(agora.getTime() - 20 * 3600_000) } }, select: { id: true } });
             if (ja) continue;
             const ate = l.valido_ate.toLocaleDateString('pt-BR');
-            const pix = this.dadosPix();
-            const comoPagar = pix.chave ? ` Pix: ${pix.chave}.` : '';
+            const comoPagar = where.grupo_id ? ' Pague em Configurações do grupo → Assinatura.' : ' Pague em Perfil → Configurações → Assinatura.';
             const [titulo, corpo] = tipo === 'assinatura_vencida'
                 ? ['Assinatura vencida', `A assinatura venceu em ${ate}. Os anúncios no ar continuam; para publicar novos, renove.${comoPagar}`]
                 : [`Assinatura vence em ${dias} dia${dias === 1 ? '' : 's'}`, `Vale até ${ate}. Renove para continuar publicando sem interrupção.${comoPagar}`];

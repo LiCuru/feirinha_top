@@ -1,5 +1,6 @@
 import { CompraService } from './compraService';
 import { AssinaturaService } from './assinaturaService';
+import { AssinaturaCobrancaService } from './assinaturaCobrancaService';
 
 /**
  * Agendador do lembrete matinal de baixas pendentes (Pix manual). Tick por
@@ -37,6 +38,9 @@ export class BaixaLembreteService {
             // Assinaturas vencendo / vencidas (só com COBRANCA_ATIVA).
             const av = await AssinaturaService.avisarVencimentos();
             if (av > 0) console.log(`[BaixaLembrete] ${av} aviso(s) de assinatura`);
+            // Cobranças de mensalidade cujo QR venceu sem pagamento.
+            const ex = await AssinaturaCobrancaService.expirarVencidas();
+            if (ex > 0) console.log(`[BaixaLembrete] ${ex} cobrança(s) de mensalidade expirada(s)`);
         } catch (e) {
             console.error('[BaixaLembrete] falhou:', e);
         }

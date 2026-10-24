@@ -48,6 +48,8 @@ export class ProducaoDoAnuncioService {
                 ativo: true,
                 created_at: true,
                 especie_id: true,
+                do_grupo: true,
+                grupo_vendedor_id: true,
                 responsavel: { select: responsavelEmbedSelect },
                 titulos: { orderBy: { created_at: 'desc' as const }, take: 1, select: { titulo: true } },
                 descricoes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { descricao: true } },
@@ -104,6 +106,9 @@ export class ProducaoDoAnuncioService {
             ativo: r.ativo,
             created_at: r.created_at,
             responsavel: toResponsavelEmbed(r.responsavel),
+            // 2026-10-23: o card decide por aqui o "De quem é" (do grupo × pessoa) e o "migrar para o grupo".
+            do_grupo: r.do_grupo,
+            grupo_vendedor_id: r.grupo_vendedor_id,
             atividades: (idsPorAnuncio.get(r.id) ?? []).map((id) => porId.get(id)).filter((a): a is NonNullable<typeof a> => !!a),
         }));
     }

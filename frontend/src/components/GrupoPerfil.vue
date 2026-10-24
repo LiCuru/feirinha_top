@@ -1,18 +1,20 @@
 <script setup lang="ts">
 // "Perfil do grupo" — the grupo's profile view, hosted by AtualizarGrupo.vue
 // and reached via the Perfil tab (under the lens) and its top sub-tab strip
-// (Produtos | Membros | Configurações). It is
-// the grupo's storefront as a member sees it: the SAME page a buyer reaches by
-// tapping the grupo's name on a product card (GrupoPublico — header, share
-// line, the grupo's shelf, the members), except the header is editable here
-// (photo, name, @slug, description, contacts, horários) for whoever can
-// manage the grupo. Products / Membros is picked by the host's sub-tab strip.
+// (Produtos | Membros | Configurações). It is the grupo's storefront exactly
+// as a buyer sees it: the SAME page a buyer reaches by tapping the grupo's
+// name on a product card (GrupoPublico — read-only header with the público
+// contacts, share line, the grupo's shelf, the members). 2026-10-22: the
+// header stopped being editable here (no pencils, no privacy switch) — what
+// the grupo publishes is edited in Configurações, like a person edits theirs
+// in Perfil → Configurações. 2026-10-23: Produtos | Membros is this view's own
+// bottom bar (teleported to #app-bottom-slot), the same bar GrupoPublico draws
+// — the host's top strip is just Perfil | Configurações. `aba` is only the
+// starting half (deep link ?aba=membros); taps on the bar switch locally.
 import { ref, computed, onMounted, watch } from 'vue'
-import { sincronizarContextoDoGrupo } from '../stores/GrupoContexto'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
-import { api, getDeviceInfo } from '../utils/api'
-import { useAuthStore } from '../stores/AuthStore'
+import { api } from '../utils/api'
 import PerfilHeader from './PerfilHeader.vue'
 import ProdutoCard from './ProdutoCard.vue'
 import TituloSticky from './TituloSticky.vue'
@@ -20,22 +22,15 @@ import BotaoCompartilhar from './BotaoCompartilhar.vue'
 import VisitasVitrineLinha from './VisitasVitrineLinha.vue'
 import { compartilharLink } from '../utils/compartilhar'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
-import { useGrupoHorarios } from '../utils/useGrupoHorarios'
-import ENDERECO_DE_REDE_DA_API from '../environment/environment'
+import { grupoContexto } from '../stores/GrupoContexto'
 
 interface GrupoInfo {
   id: string
   nome: string | null
   username_slug: string | null
   bio: string | null
-  /** Creator, root admin, or holder of a perfil/gerenciar grant — may edit. */
+  /** Creator, root admin, or holder of a perfil/gerenciar grant — sees the visits line. */
   can_manage: boolean
-  horario_pedidos_inicio?: string | null
-  horario_pedidos_fim?: string | null
-  horario_pedidos_dias?: string | null
-  horario_entregas_inicio?: string | null
-  horario_entregas_fim?: string | null
-  horario_entregas_dias?: string | null
   /** D48: repasse atrasado tira os anúncios do grupo da vitrine. */
   vendas_suspensas?: boolean
 }
@@ -49,21 +44,26 @@ interface MembroPerfil {
   is_creator: boolean
 }
 
-/** Qual metade da vitrine mostrar — a barra inferior do host (AtualizarGrupo) escolhe. */
+/** Metade da vitrine com que abrir (?aba=membros no deep link); depois a barra de baixo manda. */
 const props = withDefaults(defineProps<{ aba?: 'produtos' | 'membros' }>(), { aba: 'produtos' })
+const aba = ref<'produtos' | 'membros'>(props.aba)
+watch(() => props.aba, (v) => { aba.value = v })
 
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
-const authStore = useAuthStore()
 
 const grupoId = computed(() => String(route.params.grupoId))
 
-// Contact block (WhatsApp / redes sociais / endereço) — shared with the grupo's
-// settings screen, which shows the same header for the same grupo.
+// Contact block (WhatsApp / redes sociais / endereço) — the same composable the
+// settings screen uses, but here only the contacts marked PÚBLICO are shown:
+// that is what the public page (/g/:slug) publishes, and this view must read
+// exactly like it. (The public endpoint needs an @; the grupo may have none
+// yet, so the lists come by id and are filtered client-side.)
 const contatos = useGrupoContatos(grupoId)
-// Horários (pedidos/entregas) — same sharing story as the contacts.
-const horarios = useGrupoHorarios(grupoId)
+const whatsappsPublicos = computed(() => contatos.whatsappsHeader.value.filter((w) => w.publico))
+const sociaisPublicas = computed(() => contatos.sociaisHeader.value.filter((s) => s.publico))
+const enderecosPublicos = computed(() => contatos.enderecosHeader.value.filter((e) => e.publico))
 
 const grupo = ref<GrupoInfo | null>(null)
 const logoUrl = ref<string | null>(null)
@@ -112,12 +112,6 @@ function verMembro(m: MembroPerfil) {
   if (m.username_slug) router.push({ name: 'user-profile', params: { slug: m.username_slug } })
 }
 
-// Nome ou logo mudaram aqui: a tarja "Atuando como" acompanha quando a lente
-// está neste grupo.
-watch(() => [grupo.value?.nome ?? null, logoUrl.value] as const, ([nome, logo]) => {
-  if (grupo.value) sincronizarContextoDoGrupo(grupo.value.id, { nome, logo_url: logo })
-})
-
 async function load() {
   loading.value = true
   try {
@@ -128,14 +122,12 @@ async function load() {
     ])
     if (!gRes.ok) { message.error('Erro ao carregar o grupo'); return }
     grupo.value = await gRes.json()
-    if (grupo.value) horarios.aplicarDoGrupo(grupo.value)
     if (logoRes.ok) {
       const logoData = await logoRes.json().catch(() => ({}))
       logoUrl.value = logoData?.logo_url ?? null
     }
     if (mRes.ok) membros.value = await mRes.json()
-    // Only managers get the contact editor, but the values are shown to every
-    // member, so they load either way.
+    // Contacts load for every member; only the público ones are drawn.
     void contatos.carregar()
     void carregarProdutos()
   } catch {
@@ -148,90 +140,6 @@ async function load() {
 watch(grupoId, load)
 onMounted(load)
 
-// ── Identity editing (can_manage only; the API re-enforces via assertCanManage)
-// PerfilHeader owns the per-field drafts and emits one saved field at a time;
-// each goes to its own endpoint — the same routes AtualizarGrupo's settings
-// screen posts to, so permissions and validation stay in one place server-side.
-const identidadeSalvandoCampo = ref(false)
-const identidadeSaving = computed(() =>
-  identidadeSalvandoCampo.value || contatos.salvando.value || horarios.salvando.value,
-)
-
-async function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | 'bio'; valor: string }) {
-  if (!grupo.value) return
-  if (campo === 'nome' && valor.trim().length < 2) {
-    message.warning('Nome deve ter ao menos 2 caracteres')
-    return
-  }
-  identidadeSalvandoCampo.value = true
-  try {
-    const r = campo === 'nome'
-      ? await api.put(`/auth/grupos/${grupoId.value}/nome`, { nome: valor.trim() })
-      : campo === 'slug'
-        ? await api.put(`/auth/grupos/${grupoId.value}`, { slug: valor.trim().toLowerCase() || null })
-        : await api.put(`/auth/grupos/${grupoId.value}/bio`, { bio: valor.trim() })
-    const d = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(d?.error ?? d?.details?.[0] ?? 'Erro ao salvar'); return }
-    message.success('Perfil atualizado')
-    await load()
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    identidadeSalvandoCampo.value = false
-  }
-}
-
-async function handleTrocarLogo(file: File) {
-  if (file.size > 10 * 1024 * 1024) { message.error('Imagem muito grande (máximo 10MB)'); return }
-  identidadeSalvandoCampo.value = true
-  try {
-    const formData = new FormData()
-    formData.append('file', file, file.name)
-    const deviceInfo = getDeviceInfo()
-    const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${authStore.sessionToken}`,
-        'x-device-info': JSON.stringify({
-          user_agent:         deviceInfo.user_agent,
-          device_type:        deviceInfo.device_type,
-          screen_resolution:  deviceInfo.screen_resolution,
-          screen_color_depth: deviceInfo.screen_color_depth,
-          pixel_ratio:        deviceInfo.pixel_ratio,
-        }),
-      },
-      body: formData,
-    })
-    const uploadData = await uploadRes.json().catch(() => ({}))
-    if (!uploadRes.ok) { message.error(uploadData?.error ?? 'Falha ao enviar imagem'); return }
-    const imagemId = uploadData?.imagem?.id
-    if (!imagemId) { message.error('Resposta inesperada do servidor de imagens'); return }
-    const linkRes = await api.put(`/auth/grupos/${grupoId.value}/logo`, { imagem_id: imagemId })
-    const linkData = await linkRes.json().catch(() => ({}))
-    if (!linkRes.ok) { message.error(linkData?.error ?? 'Falha ao definir logo'); return }
-    logoUrl.value = uploadData.imagem.imagem_url
-    message.success('Logo atualizado')
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    identidadeSalvandoCampo.value = false
-  }
-}
-
-async function handleClearLogo() {
-  identidadeSalvandoCampo.value = true
-  try {
-    const res = await api.delete(`/auth/grupos/${grupoId.value}/logo`)
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? 'Erro ao remover logo'); return }
-    logoUrl.value = null
-    message.success('Logo removido')
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    identidadeSalvandoCampo.value = false
-  }
-}
 </script>
 
 <template>
@@ -241,42 +149,22 @@ async function handleClearLogo() {
     <template v-else>
       <TituloSticky :texto="nomeGrupo" icone="grupos" />
       <!--
-        Identity header — the SAME component a person's profile uses
-        (PerfilHeader), so viewing and editing a grupo works exactly like
-        viewing and editing yourself: avatar with its trocar/remover badges,
-        and a pencil per field that swaps the text for an input in place.
-        The public page (GrupoPublico) draws this very header read-only.
+        Identity header — the SAME component the public page (GrupoPublico)
+        draws, with the same props: read-only (no pencils, no privacy switch)
+        and only the público contacts. What a member sees here is what a
+        buyer sees at /g/:slug. Editing lives in Configurações.
       -->
       <div class="container">
         <PerfilHeader
           :avatar-url="logoUrl"
-          :nome="grupo.nome"
+          :nome="grupo.nome ?? grupo.username_slug"
           :slug="grupo.username_slug"
           :bio="grupo.bio"
-          :editavel="grupo.can_manage"
-          :salvando="identidadeSaving"
-          :pode-remover-avatar="true"
-          slug-hint="Apenas letras minúsculas, números e hifens. Mínimo 2 caracteres."
           com-contatos
           com-endereco-principal
-          :whatsapps="contatos.whatsappsHeader.value"
-          :redes-sociais="contatos.sociaisHeader.value"
-          :enderecos="contatos.enderecosHeader.value"
-          :buscar-cep="contatos.buscarCepHeader"
-          com-horarios
-          :horario-pedidos="horarios.horarioPedidos.value"
-          :horario-entregas="horarios.horarioEntregas.value"
-          @salvar="onSalvarIdentidade"
-          @trocar-avatar="handleTrocarLogo"
-          @remover-avatar="handleClearLogo"
-          @adicionar-whatsapp="contatos.handleAddWhatsapp"
-          @remover-whatsapp="contatos.handleRemoveWhatsapp"
-          @adicionar-social="contatos.handleAddSocial"
-          @remover-social="contatos.handleRemoveSocial"
-          @adicionar-endereco="contatos.handleAddEndereco"
-          @remover-endereco="contatos.handleRemoveEndereco"
-          @endereco-principal="contatos.handleSetEnderecoPrincipal"
-          @salvar-horario="horarios.salvarHorario"
+          :whatsapps="whatsappsPublicos"
+          :redes-sociais="sociaisPublicas"
+          :enderecos="enderecosPublicos"
         />
         <!-- Mesma linha da página pública: visitas (quem gere) à esquerda,
              Compartilhar à direita. As duas precisam do @ do grupo — sem @
@@ -294,7 +182,7 @@ async function handleClearLogo() {
 
       <!-- Anúncios do grupo — os mesmos cards da página pública (com o
            controle de quantidade, como lá para quem está logado). -->
-      <div v-if="props.aba === 'produtos'" class="container grupo-secao" data-test="secao-produtos">
+      <div v-if="aba === 'produtos'" class="container grupo-secao" data-test="secao-produtos">
         <h2 class="grupo-subtitulo">Anúncios do grupo</h2>
         <n-empty
           v-if="produtos.length === 0"
@@ -340,6 +228,26 @@ async function handleClearLogo() {
           </div>
         </div>
       </div>
+
+      <!-- Barra inferior Produtos | Membros — a MESMA da página pública
+           (GrupoPublico), para a vitrine ler igual vista pela aba Perfil ou
+           pelo Mercado. Teleportada para fora da área de rolagem. -->
+      <Teleport to="#app-bottom-slot">
+        <div class="bottom-action-bar" :class="{ 'lens-grupo': !!grupoContexto }">
+          <button class="bottom-action-btn" :class="{ active: aba === 'produtos' }" data-test="barra-produtos" @click="aba = 'produtos'">
+            <n-icon :size="20">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z"/></svg>
+            </n-icon>
+            <span>Produtos</span>
+          </button>
+          <button class="bottom-action-btn" :class="{ active: aba === 'membros' }" data-test="barra-membros" @click="aba = 'membros'">
+            <n-icon :size="20">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
+            </n-icon>
+            <span>Membros</span>
+          </button>
+        </div>
+      </Teleport>
     </template>
   </div>
 </template>
@@ -358,13 +266,7 @@ $desktop: 900px
   padding: 0 14px
   box-sizing: border-box
 
-// Header — mirrors UserProfile's .seller-header proportions.
-// Values mirror UserProfile's `.seller-*` header so a grupo's profile and a
-// person's read as the same object at a glance. The markup was already the same
-// anatomy (avatar · nome · @slug · trailing action, bio underneath); only these
-// numbers had drifted — tighter gap, no top padding, heavier and brighter name.
-// Header styling lives in PerfilHeader now — this view no longer draws its
-// own avatar/nome/slug/bio, nor the edit card that replaced them.
+// Header styling lives in PerfilHeader (shared with UserProfile / GrupoPublico).
 
 // Linha do Compartilhar — igual à página pública: visitas à esquerda (quando
 // há), Compartilhar sempre preso à direita.
@@ -452,4 +354,66 @@ $desktop: 900px
   -webkit-line-clamp: 2
   -webkit-box-orient: vertical
   overflow: hidden
+
+// ── Barra inferior — copiada de GrupoPublico (mesmo markup, mesmas cores).
+// Estilos escopados acompanham o markup teleportado, então vivem aqui.
+.bottom-action-bar
+  width: 100%
+  background-color: rgb(24, 24, 28)
+  border-top: 1px solid rgba(255, 255, 255, 0.1)
+  display: flex
+  justify-content: space-evenly
+  align-items: stretch
+  height: 64px
+  @media (min-width: $tablet)
+    max-width: 45rem
+    margin: 0 auto
+
+.bottom-action-btn
+  position: relative
+  flex: 1
+  display: flex
+  flex-direction: column
+  align-items: center
+  justify-content: center
+  gap: 3px
+  background: none
+  border: none
+  cursor: pointer
+  color: rgba(255, 255, 255, 0.75)
+  font-size: 0.72rem
+  font-family: inherit
+  padding: 0
+  transition: background-color 0.15s, color 0.15s
+
+  &::before
+    content: ''
+    position: absolute
+    top: 0
+    left: 0
+    right: 0
+    height: 2px
+    background-color: transparent
+    transition: background-color 0.15s
+
+  &:hover
+    background-color: rgba(255, 255, 255, 0.06)
+    color: #fff
+
+  &:active
+    background-color: rgba(255, 255, 255, 0.1)
+
+  &.active
+    color: #7fe7c4
+
+    &::before
+      background-color: #7fe7c4
+
+// Lente (contexto de grupo): o destaque acompanha o âmbar do topo.
+.bottom-action-bar.lens-grupo
+  .bottom-action-btn.active
+    color: #e8a24a
+
+    &::before
+      background-color: #e8a24a
 </style>

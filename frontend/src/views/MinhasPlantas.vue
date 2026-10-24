@@ -188,7 +188,17 @@
                 data-test="filtro-responsavel"
             />
             <n-modal v-model:show="showTrocarResp" preset="card" title="De quem é" style="width: 92vw; max-width: 380px;">
-                <ResponsavelSelect v-model="trocarResp.value" :label="null" :disabled="trocarResp.salvando" />
+                <!-- 2026-10-23: vale também para o anúncio. Na produção a opção vazia já é
+                     "Do grupo"; no anúncio a vazia é "quem publicou" e "Do grupo (sem produtor)"
+                     é a opção própria (do_grupo). Apontar uma pessoa é "atribuir a um membro":
+                     o quinhão e o repasse das próximas vendas seguem ela. -->
+                <ResponsavelSelect
+                    v-model="trocarResp.value"
+                    :label="null"
+                    :disabled="trocarResp.salvando"
+                    :grupo-opcao="trocarResp.kind === 'anuncio'"
+                    :vazio-label="trocarResp.kind === 'anuncio' ? 'Quem publicou o anúncio' : 'Do grupo (sem responsável)'"
+                />
                 <n-space justify="space-around" style="margin-top: 12px;">
                     <n-button :disabled="trocarResp.salvando" @click="showTrocarResp = false">Cancelar</n-button>
                     <n-button type="primary" :loading="trocarResp.salvando" data-test="trocar-responsavel-salvar" @click="salvarTrocarResponsavel">Salvar</n-button>
@@ -295,6 +305,17 @@
                         </div>
                     </div>
 
+                    <!-- ── Trazer o que é meu para o grupo (2026-10-23). Abaixo do filtro de
+                         datas, a pedido da operadora: toda a produção pessoal (plantas, produtos,
+                         produções) e todos os anúncios pessoais de quem está na lente passam para o
+                         grupo, como "do grupo" (sem repasse a ninguém). Mostra o plano antes. -->
+                    <div v-if="grupoContexto && podeEditar" class="migrar-tudo">
+                        <n-button secondary size="small" data-test="migrar-tudo" @click="abrirMigracao({ tudo: true })">
+                            <template #icon><n-icon :size="16"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></n-icon></template>
+                            Trazer minha produção e meus anúncios para o grupo
+                        </n-button>
+                    </div>
+
                     <!-- ── Cards de anúncio (D65 → D67, 2026-10-16): TODO anúncio do
                          Mercado é um card aqui, com as produções vinculadas dentro —
                          o mesmo card que Finanças mostra. O "+ produção" já nasce
@@ -318,6 +339,13 @@
                             <n-card v-for="an in anunciosVisiveis" :key="an.id" :id="`anuncio-card-${an.id}`" class="planta-card anuncio-card" size="small" :bordered="true" data-test="anuncio-producao">
                                 <div v-if="grupoContexto" class="card-donos" data-test="donos-linha">
                                     <PessoaAvatar :pessoa="donoOuGrupo(an.responsavel ?? null)" :size="28" com-nome class="card-dono" />
+                                    <!-- 2026-10-23: atribuir o anúncio a um membro (repasse segue a pessoa) ou
+                                         devolvê-lo ao grupo (sem repasse) — produtos/gerenciar; não volta à fila. -->
+                                    <div v-if="podeGerenciar('produtos')" class="card-topo-acoes">
+                                        <n-button text size="small" class="trocar-dono-topo" :title="an.do_grupo ? 'Atribuir a um membro' : 'Trocar dono'" data-test="trocar-dono-anuncio" @click="abrirTrocarResponsavel('anuncio', an.id, an.do_grupo ? DONO_GRUPO_ANUNCIO : (an.responsavel?.id ?? null))">
+                                            <template #icon><n-icon :size="20"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon></template>
+                                        </n-button>
+                                    </div>
                                 </div>
                                 <div class="planta-card-top-actions">
                                     <div class="produto-seller titulo-topo">
@@ -333,6 +361,11 @@
                                     </div>
                                     <div style="display: flex; align-items: center; gap: 8px;">
                                         <n-tag v-if="!an.ativo" size="small" :bordered="false">pausado</n-tag>
+                                        <!-- 2026-10-23: lente pessoal — migrar este anúncio (e a produção que ele
+                                             aponta) para um grupo, como "do grupo". -->
+                                        <n-button v-if="!grupoContexto" text size="small" title="Migrar para o grupo" data-test="migrar-anuncio" @click="abrirMigracao({ anuncio_id: an.id })">
+                                            <template #icon><n-icon :size="16"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></n-icon></template>
+                                        </n-button>
                                         <router-link :to="`/produto/${an.id}`" class="anuncio-link" title="Ver o anúncio no Mercado">
                                             <n-button text size="small">
                                                 <template #icon>
@@ -403,59 +436,30 @@
                               link. Name stays editable via the pencil.
                             -->
                             <div class="planta-card-top-actions">
-                                <div v-if="editingProdutoNomeForId !== pr.id" class="produto-seller titulo-topo">
-                                    <n-avatar round :size="36" class="seller-avatar produto-avatar">
-                                        <n-icon :size="32">
-                                            <span class="produto-artesanal-icon" />
-                                        </n-icon>
-                                    </n-avatar>
-                                    <div class="titulo-texto">
-                                        <div class="titulo-linha">
-                                            <span class="produto-seller-nome titulo-nome">{{ pr.nome ?? '(sem nome)' }}</span>
-                                            <n-button v-if="podeEditar"
-                                                text
-                                                size="tiny"
-                                                class="inline-edit-pencil"
-                                                title="Editar nome"
-                                                @click="startEditProdutoNome(pr)"
-                                            >
-                                                <template #icon>
-                                                    <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
-                                                </template>
-                                            </n-button>
-                                        </div>
-                                        <span v-if="pr.nome_creator" class="titulo-autor">
-                                            <UserChip :user="pr.nome_creator" />
-                                        </span>
-                                    </div>
-                                </div>
-                                <div v-else class="produto-seller titulo-topo titulo-editing">
-                                    <n-input
-                                        v-model:value="produtoNomeEditInput"
-                                        size="small"
-                                        :disabled="savingProdutoNomeId === pr.id"
-                                        maxlength="255"
-                                        @keyup.enter="saveProdutoNome(pr)"
-                                        @keyup.escape="cancelEditProdutoNome"
-                                        style="max-width: 320px;"
-                                    />
-                                    <n-space style="margin-top: 4px; gap: 4px;">
-                                        <n-button
-                                            size="tiny"
-                                            type="primary"
-                                            :loading="savingProdutoNomeId === pr.id"
-                                            :disabled="!produtoNomeEditInput.trim() || produtoNomeEditInput.trim().length < 2"
-                                            @click="saveProdutoNome(pr)"
-                                        >
-                                            Salvar
-                                        </n-button>
-                                        <n-button size="tiny" :disabled="savingProdutoNomeId === pr.id" @click="cancelEditProdutoNome">
-                                            Cancelar
-                                        </n-button>
-                                    </n-space>
-                                </div>
+                                <!-- 2026-10-23: a linha de cima fica só com os botões (anunciar,
+                                     visibilidade, grupo, excluir), à direita; o nome ganhou uma linha
+                                     dedicada logo abaixo (ver .titulo-dedicado). O avatar com o símbolo
+                                     de produção saiu a pedido da operadora. -->
+                                <span class="top-actions-vazio" aria-hidden="true" />
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                 <n-tag v-if="pr.denounced" type="error" size="small">Denunciado</n-tag>
+                                <!-- "anunciar" (2026-10-22): o mesmo lugar e desenho do link
+                                     "anúncio" do card de anúncio. Leva ao Mercado com o modal
+                                     "+ Anunciar produto" já preenchido com esta produção
+                                     (nome, descrição, fotos, produções vinculadas, responsável). -->
+                                <n-button v-if="podeEditar"
+                                    text
+                                    size="small"
+                                    class="anuncio-link"
+                                    title="Anunciar este produto no Mercado"
+                                    data-test="anunciar-producao"
+                                    @click="anunciarProduto(pr)"
+                                >
+                                    <template #icon>
+                                        <n-icon :size="16"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M5.06 3C4.63 3 4.22 3.14 3.88 3.4L2 5.25V7h20V5.25L18.12 3.4C17.78 3.14 17.37 3 16.94 3H5.06M2 9v2h1v10h18V11h1V9H2m3 2h6v4H5v-4Z"/></svg></n-icon>
+                                    </template>
+                                    anunciar
+                                </n-button>
                                 <n-dropdown
                                     trigger="click"
                                     :options="visibilityMenuOptions(pr.visibility, pr.can_share)"
@@ -478,8 +482,9 @@
                                     text
                                     size="small"
                                     :loading="movendoId === pr.id"
-                                    :title="grupoContexto ? 'Devolver para minha conta' : 'Compartilhar com grupo'"
-                                    @click="grupoContexto ? devolverDoGrupo('produto_artesanal', pr) : abrirCompartilhar('produto_artesanal', pr)"
+                                    :title="grupoContexto ? 'Devolver para minha conta' : 'Migrar para o grupo'"
+                                    data-test="migrar-produto"
+                                    @click="grupoContexto ? devolverDoGrupo('produto_artesanal', pr) : abrirMigracao({ produto_artesanal_id: pr.id })"
                                 >
                                     <template #icon>
                                         <n-icon :size="16"><svg viewBox="0 0 24 24"><path style="fill: #FFC107;" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></n-icon>
@@ -500,6 +505,53 @@
                                     </template>
                                 </n-button>
                                 </div>
+                            </div>
+                            <!-- Linha dedicada ao nome (2026-10-23, pedido da operadora): o nome
+                                 inteiro, quebrando se for longo, com o lápis à direita; editando, o
+                                 campo ocupa a linha e Cancelar/Salvar ficam embaixo, centralizados. -->
+                            <div class="titulo-dedicado" data-test="titulo-dedicado">
+                                <template v-if="editingProdutoNomeForId !== pr.id">
+                                    <div class="titulo-dedicado-linha">
+                                        <span class="titulo-dedicado-nome">{{ pr.nome ?? '(sem nome)' }}</span>
+                                        <n-button v-if="podeEditar"
+                                            text
+                                            size="tiny"
+                                            class="inline-edit-pencil"
+                                            title="Editar nome"
+                                            data-test="editar-nome"
+                                            @click="startEditProdutoNome(pr)"
+                                        >
+                                            <template #icon><n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon></template>
+                                        </n-button>
+                                    </div>
+                                    <span v-if="pr.nome_creator" class="titulo-autor">
+                                        <UserChip :user="pr.nome_creator" />
+                                    </span>
+                                </template>
+                                <template v-else>
+                                    <n-input
+                                        v-model:value="produtoNomeEditInput"
+                                        size="small"
+                                        :disabled="savingProdutoNomeId === pr.id"
+                                        maxlength="255"
+                                        data-test="editar-nome-input"
+                                        @keyup.enter="saveProdutoNome(pr)"
+                                        @keyup.escape="cancelEditProdutoNome"
+                                    />
+                                    <n-space justify="center" size="small" style="margin-top: 6px;">
+                                        <n-button size="small" :disabled="savingProdutoNomeId === pr.id" @click="cancelEditProdutoNome">Cancelar</n-button>
+                                        <n-button
+                                            size="small"
+                                            type="primary"
+                                            :loading="savingProdutoNomeId === pr.id"
+                                            :disabled="!produtoNomeEditInput.trim() || produtoNomeEditInput.trim().length < 2"
+                                            data-test="editar-nome-salvar"
+                                            @click="saveProdutoNome(pr)"
+                                        >
+                                            Salvar
+                                        </n-button>
+                                    </n-space>
+                                </template>
                             </div>
                             <div v-if="grupoContexto && pr.creator" class="cadastrado-por">
                                 <span>Cadastrado por</span>
@@ -746,40 +798,79 @@
                 </n-space>
             </n-card>
         </n-modal>
-        <!-- ── Compartilhar com grupo — escolha do grupo ─────────────────────
-             "Compartilhar" MOVE a planta/produto (e o histórico) para a
-             partição do grupo, mantendo quem cadastrou. Não é união de listas:
-             o card some daqui e aparece na lente do grupo. Só grupos onde a
-             pessoa tem `producao / gerenciar` são oferecidos. -->
+        <!-- ── Migrar para o grupo (2026-10-23) ──────────────────────────────
+             Substitui o "Compartilhar com grupo" de 2026-09-01 na lente pessoal.
+             MOVE o conjunto ligado (planta/produto ↔ produções ↔ anúncios) para
+             a partição do grupo, como "do grupo" (sem repasse); anúncios voltam
+             à fila de aprovação do grupo. Dois passos: o grupo (só os onde a
+             pessoa tem a permissão que o conjunto exige) e o plano — o que vai,
+             exatamente, antes de confirmar. Sob a lente, o grupo é o da lente. -->
         <n-modal
-            v-model:show="showCompartilharModal"
+            v-model:show="showMigracaoModal"
             preset="card"
-            title="Compartilhar com grupo"
-            style="width: 92vw; max-width: 420px;"
+            :title="migracao.alvo && 'tudo' in migracao.alvo ? 'Trazer para o grupo' : 'Migrar para o grupo'"
+            style="width: 92vw; max-width: 460px;"
+            data-test="migracao-modal"
         >
             <p class="compartilhar-explica">
-                {{ compartilharAlvo?.tipo === 'planta' ? 'A planta' : 'O produto' }} passa para a produção do grupo,
-                com o histórico (produções, gastos e horas). Quem gerencia a produção do grupo poderá editar e
-                registrar {{ compartilharAlvo?.tipo === 'planta' ? 'nela' : 'nele' }}. Você continua como quem
-                cadastrou e pode devolver para a sua conta depois.
+                O que migra passa a ser <strong>do grupo</strong>, sem repasse para ninguém — quem gere pode depois
+                atribuir cada item a um membro pelo “De quem é” do card. Anúncios voltam à fila de aprovação do grupo.
+                Você continua como quem cadastrou.
             </p>
-            <n-spin v-if="gruposCarregando" />
-            <n-empty
-                v-else-if="gruposParaCompartilhar.length === 0"
-                description="Você não gerencia a produção de nenhum grupo — peça ao grupo a permissão Produção · gerenciar"
-            />
-            <n-space v-else vertical size="small">
-                <n-button
-                    v-for="g in gruposParaCompartilhar"
-                    :key="g.id"
-                    block
-                    :loading="movendoId === compartilharAlvo?.item.id && grupoEscolhidoId === g.id"
-                    :disabled="!!movendoId"
-                    @click="compartilharCom(g)"
-                >
-                    {{ g.nome ?? 'Grupo' }}
-                </n-button>
-            </n-space>
+            <template v-if="!migracao.grupo">
+                <n-spin v-if="gruposCarregando" />
+                <n-empty
+                    v-else-if="gruposElegiveis.length === 0"
+                    :description="migracao.alvo && 'anuncio_id' in migracao.alvo
+                        ? 'Você não gerencia os anúncios de nenhum grupo — peça ao grupo a permissão Produtos · gerenciar'
+                        : 'Você não gerencia a produção de nenhum grupo — peça ao grupo a permissão Produção · gerenciar'"
+                />
+                <n-space v-else vertical size="small">
+                    <n-button v-for="g in gruposElegiveis" :key="g.id" block data-test="migracao-grupo" @click="escolherGrupoMigracao(g)">
+                        {{ g.nome ?? 'Grupo' }}
+                    </n-button>
+                </n-space>
+            </template>
+            <template v-else>
+                <n-spin v-if="migracao.carregando" />
+                <template v-else-if="migracao.plano">
+                    <div class="migracao-plano" data-test="migracao-plano">
+                        <div><strong>Para:</strong> {{ migracao.grupo.nome ?? 'Grupo' }}</div>
+                        <ul v-if="!migracaoVazia">
+                            <li v-if="migracao.plano.anuncios.length">
+                                {{ migracao.plano.anuncios.length }} {{ migracao.plano.anuncios.length === 1 ? 'anúncio' : 'anúncios' }}:
+                                {{ migracao.plano.anuncios.map((a) => a.titulo ?? '(sem título)').join(', ') }}
+                            </li>
+                            <li v-if="migracao.plano.produtos_artesanais.length">
+                                {{ migracao.plano.produtos_artesanais.length }} {{ migracao.plano.produtos_artesanais.length === 1 ? 'produto' : 'produtos' }}:
+                                {{ migracao.plano.produtos_artesanais.map((x) => x.nome ?? '(sem nome)').join(', ') }}
+                            </li>
+                            <li v-if="migracao.plano.plantas.length">
+                                {{ migracao.plano.plantas.length }} {{ migracao.plano.plantas.length === 1 ? 'planta' : 'plantas' }}:
+                                {{ migracao.plano.plantas.map((x) => x.nome ?? '(sem nome)').join(', ') }}
+                            </li>
+                            <li v-if="migracao.plano.atividades">
+                                {{ migracao.plano.atividades }} {{ migracao.plano.atividades === 1 ? 'produção registrada' : 'produções registradas' }} (com gastos e horas)
+                            </li>
+                        </ul>
+                        <n-empty v-else description="Nada pessoal para migrar" />
+                        <n-alert v-for="(b, i) in migracao.plano.bloqueios" :key="i" type="warning" :show-icon="false" style="margin-top: 8px;">{{ b }}</n-alert>
+                    </div>
+                    <n-space justify="space-around" style="margin-top: 12px;">
+                        <n-button :disabled="migracao.executando" @click="showMigracaoModal = false">Cancelar</n-button>
+                        <n-button
+                            type="primary"
+                            :disabled="migracaoVazia || migracao.plano.bloqueios.length > 0"
+                            :loading="migracao.executando"
+                            data-test="migracao-confirmar"
+                            @click="confirmarMigracao"
+                        >
+                            Migrar
+                        </n-button>
+                    </n-space>
+                </template>
+                <n-alert v-else-if="migracao.erro" type="error" :show-icon="false">{{ migracao.erro }}</n-alert>
+            </template>
         </n-modal>
 
         <!-- ── Cadastrar produção (produto artesanal) ────────────────────── -->
@@ -898,6 +989,7 @@ import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose, topoPilhaBackClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
 import { useRouter, useRoute } from 'vue-router'
+import { guardarPrefill, montarPrefillDeProduto } from '../utils/anunciarPrefill'
 import { useDialog, useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { comprimirParaUpload } from '../utils/imageCompression'
@@ -907,7 +999,7 @@ import UserChip from '../components/UserChip.vue'
 import PessoaAvatar from '../components/PessoaAvatar.vue'
 import { donoOuGrupo } from '../utils/dono'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
-import { carregarPessoas } from '../stores/GrupoPessoas'
+import { carregarPessoas, DONO_GRUPO_ANUNCIO } from '../stores/GrupoPessoas'
 import AtividadeDetailView from '../components/AtividadeDetailView.vue'
 import AtividadesLista from '../components/AtividadesLista.vue'
 import {
@@ -948,6 +1040,8 @@ type Visibility = 'private' | 'public'
 
 interface PlantaImagemItem {
   id: string
+  /** Id da imagem em si (2026-10-22) — o "anunciar" reaproveita a foto no anúncio. */
+  imagem_id?: string | null
   url: string
   principal: boolean
   creator: { id: string; username_slug: string | null; nome: string | null } | null
@@ -1143,8 +1237,12 @@ const passaResponsavel = (x: { responsavel?: { id: string } | null }) =>
 
 // ── Trocar "de quem é" num card (produção / atividade) ──
 const showTrocarResp = ref(false)
-const trocarResp = ref<{ kind: 'produto_artesanal' | 'atividade'; id: string; value: string | null; salvando: boolean }>({ kind: 'produto_artesanal', id: '', value: null, salvando: false })
-function abrirTrocarResponsavel(kind: 'produto_artesanal' | 'atividade', id: string, atual: string | null) {
+// 2026-10-23: vale também para o ANÚNCIO ('anuncio' → PUT /auth/produtos/:id/responsavel,
+// que não manda o anúncio de volta à fila). O seletor tem "Do grupo (sem produtor)"
+// (DONO_GRUPO_ANUNCIO): na produção isso é responsável null; no anúncio, do_grupo.
+type TrocarRespKind = 'produto_artesanal' | 'atividade' | 'anuncio'
+const trocarResp = ref<{ kind: TrocarRespKind; id: string; value: string | null; salvando: boolean }>({ kind: 'produto_artesanal', id: '', value: null, salvando: false })
+function abrirTrocarResponsavel(kind: TrocarRespKind, id: string, atual: string | null) {
   trocarResp.value = { kind, id, value: atual, salvando: false }
   void carregarPessoas()
   showTrocarResp.value = true
@@ -1153,15 +1251,23 @@ async function salvarTrocarResponsavel() {
   const t = trocarResp.value
   t.salvando = true
   try {
-    const seg = t.kind === 'atividade' ? 'atividades' : 'produtos-artesanais'
-    const res = await api.put(`/auth/${seg}/${t.id}/responsavel`, { responsavel_pessoa_id: t.value })
+    const doGrupo = t.value === DONO_GRUPO_ANUNCIO
+    // Anúncio: "Do grupo" → do_grupo; pessoa → ela; vazio → volta a quem publicou (regra do servidor).
+    const res = t.kind === 'anuncio'
+      ? await api.put(`/auth/produtos/${t.id}/responsavel`, doGrupo ? { do_grupo: true } : { responsavel_pessoa_id: t.value, do_grupo: false })
+      : await api.put(`/auth/${t.kind === 'atividade' ? 'atividades' : 'produtos-artesanais'}/${t.id}/responsavel`, { responsavel_pessoa_id: doGrupo ? null : t.value })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(data?.error ?? 'Não foi possível trocar'); return }
-    // A atividade (produção) vive dentro das listas por pai — acha a linha onde estiver.
-    const alvo = t.kind === 'atividade'
-      ? Object.values(atividadesPor.value).flat().find((a) => a.id === t.id)
-      : produtos.value.find((p) => p.id === t.id)
-    if (alvo) { alvo.responsavel = data.responsavel ?? null; alvo.responsavel_pessoa_id = data.responsavel?.id ?? null }
+    if (t.kind === 'anuncio') {
+      const an = anunciosProducao.value.find((a) => a.id === t.id)
+      if (an) { an.responsavel = data.responsavel ?? null; an.do_grupo = data.do_grupo === true }
+    } else {
+      // A atividade (produção) vive dentro das listas por pai — acha a linha onde estiver.
+      const alvo = t.kind === 'atividade'
+        ? Object.values(atividadesPor.value).flat().find((a) => a.id === t.id)
+        : produtos.value.find((p) => p.id === t.id)
+      if (alvo) { alvo.responsavel = data.responsavel ?? null; alvo.responsavel_pessoa_id = data.responsavel?.id ?? null }
+    }
 
     showTrocarResp.value = false
     message.success('Responsável atualizado')
@@ -1615,23 +1721,51 @@ function visibilityMenuOptions(current: Visibility, canShare: boolean = true) {
   })
 }
 
-// ── Compartilhar com o grupo / devolver (2026-09-01) ───────────────────────
+// ── Migrar para o grupo (2026-10-23) / devolver (2026-09-01) ───────────────
 // Modelo: a planta/produto está SEMPRE em uma partição só (pessoal ou de um
-// grupo). Compartilhar = mover para a do grupo, com o histórico, mantendo
-// created_by; devolver = caminho inverso. Só quem cadastrou move. Sob a
-// lente, gestores editam e registram — o motivo do compartilhamento: quem
-// cadastra nem sempre é quem mantém o app em dia.
+// grupo). Migrar = mover para a do grupo o CONJUNTO ligado (planta/produto ↔
+// produções ↔ anúncios pessoais), com o histórico, mantendo created_by, e tudo
+// vira "do grupo" (sem repasse): a produção fica sem responsável e o anúncio
+// ganha do_grupo e volta à fila de aprovação. Só quem cadastrou move. O
+// servidor devolve o plano antes (POST /auth/grupo/migracao/plano) e só
+// executa no POST /auth/grupo/migracao; o grupo alvo vai no header da lente.
+// Devolver = caminho inverso, um item por vez (inalterado).
 type ProducaoTipo = 'produto_artesanal'
-interface GrupoParaCompartilhar { id: string; nome: string | null; producao_acesso: 'gerenciar' | 'visualizar' | null }
-const showCompartilharModal = ref(false)
-const compartilharAlvo = ref<{ tipo: ProducaoTipo; item: ProdutoArtesanalListItem } | null>(null)
-const gruposParaCompartilhar = ref<GrupoParaCompartilhar[]>([])
+type AlvoMigracao = { tudo: true } | { anuncio_id: string } | { produto_artesanal_id: string }
+interface PlanoMigracao {
+  grupo_id: string
+  plantas: { id: string; nome: string | null }[]
+  produtos_artesanais: { id: string; nome: string | null }[]
+  anuncios: { id: string; titulo: string | null }[]
+  atividades: number
+  bloqueios: string[]
+}
+interface GrupoParaMigrar { id: string; nome: string | null; producao_acesso?: 'gerenciar' | 'visualizar' | null; produtos_acesso?: 'gerenciar' | null }
+const showMigracaoModal = ref(false)
+const migracao = ref<{ alvo: AlvoMigracao | null; grupo: GrupoParaMigrar | null; plano: PlanoMigracao | null; carregando: boolean; executando: boolean; erro: string | null }>(
+  { alvo: null, grupo: null, plano: null, carregando: false, executando: false, erro: null },
+)
+const gruposParaMigrar = ref<GrupoParaMigrar[]>([])
 const gruposCarregando = ref(false)
 let gruposCarregados = false
 const movendoId = ref<string | null>(null)
-const grupoEscolhidoId = ref<string | null>(null)
 
-/** Lente pessoal: tudo é meu, sempre posso compartilhar. Lente do grupo: só quem cadastrou devolve. */
+/** Grupos onde a pessoa tem a permissão que o conjunto exige (o servidor confere de novo, item a item). */
+const gruposElegiveis = computed(() => {
+  const alvo = migracao.value.alvo
+  return gruposParaMigrar.value.filter((g) => {
+    if (!alvo) return false
+    if ('anuncio_id' in alvo) return g.produtos_acesso === 'gerenciar'
+    if ('produto_artesanal_id' in alvo) return g.producao_acesso === 'gerenciar'
+    return g.producao_acesso === 'gerenciar' || g.produtos_acesso === 'gerenciar'
+  })
+})
+const migracaoVazia = computed(() => {
+  const pl = migracao.value.plano
+  return !pl || (pl.anuncios.length + pl.produtos_artesanais.length + pl.plantas.length + pl.atividades === 0)
+})
+
+/** Lente pessoal: tudo é meu, sempre posso migrar. Lente do grupo: só quem cadastrou devolve. */
 function podeMoverParaGrupo(item: { created_by: string }): boolean {
   if (!grupoContexto.value) return true
   return !!authStore.user && String(item.created_by) === String(authStore.user.id)
@@ -1643,17 +1777,21 @@ function removerDaLista(_tipo: ProducaoTipo, id: string) {
   produtos.value = produtos.value.filter((p) => p.id !== id)
 }
 
-async function abrirCompartilhar(tipo: ProducaoTipo, item: ProdutoArtesanalListItem) {
-  compartilharAlvo.value = { tipo, item }
-  showCompartilharModal.value = true
+async function abrirMigracao(alvo: AlvoMigracao) {
+  migracao.value = { alvo, grupo: null, plano: null, carregando: false, executando: false, erro: null }
+  showMigracaoModal.value = true
+  // Sob a lente o grupo é o da lente: vai direto ao plano.
+  if (grupoContexto.value) {
+    await escolherGrupoMigracao({ id: grupoContexto.value.id, nome: grupoContexto.value.nome ?? null })
+    return
+  }
   if (gruposCarregados) return
   gruposCarregando.value = true
   try {
     const res = await api.get('/auth/grupos')
     if (res.ok) {
       const lista = await res.json()
-      gruposParaCompartilhar.value = (Array.isArray(lista) ? lista : [])
-        .filter((g: GrupoParaCompartilhar) => g.producao_acesso === 'gerenciar')
+      gruposParaMigrar.value = Array.isArray(lista) ? lista : []
       gruposCarregados = true
     }
   } catch { /* lista vazia já explica */ } finally {
@@ -1661,30 +1799,47 @@ async function abrirCompartilhar(tipo: ProducaoTipo, item: ProdutoArtesanalListI
   }
 }
 
-async function compartilharCom(g: GrupoParaCompartilhar) {
-  const alvo = compartilharAlvo.value
-  if (!alvo || movendoId.value) return
-  movendoId.value = alvo.item.id
-  grupoEscolhidoId.value = g.id
+async function escolherGrupoMigracao(g: GrupoParaMigrar) {
+  const alvo = migracao.value.alvo
+  if (!alvo) return
+  migracao.value.grupo = g
+  migracao.value.carregando = true
+  migracao.value.erro = null
+  try {
+    const res = await api.post('/auth/grupo/migracao/plano', alvo, { headers: { 'x-grupo-contexto': g.id } })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { migracao.value.erro = data?.error ?? 'Não foi possível montar o plano'; return }
+    migracao.value.plano = data as PlanoMigracao
+  } catch {
+    migracao.value.erro = 'Erro de conexão'
+  } finally {
+    migracao.value.carregando = false
+  }
+}
+
+async function confirmarMigracao() {
+  const { alvo, grupo } = migracao.value
+  if (!alvo || !grupo || migracao.value.executando) return
+  migracao.value.executando = true
   try {
     // O grupo alvo vai no header da lente — o mesmo canal que autoriza tudo o
-    // mais (grant producao/gerenciar + identidade), por requisição.
-    const res  = await api.put(`${baseDe(alvo.tipo)}/${alvo.item.id}/grupo`, undefined, { headers: { 'x-grupo-contexto': g.id } })
+    // mais (grants + identidade), por requisição.
+    const res  = await api.post('/auth/grupo/migracao', alvo, { headers: { 'x-grupo-contexto': grupo.id } })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
-      message.error(data?.error ?? 'Erro ao compartilhar com o grupo')
+      message.error(data?.error ?? 'Erro ao migrar para o grupo')
       return
     }
-    removerDaLista(alvo.tipo, alvo.item.id)
-    showCompartilharModal.value = false
-    message.success(`Agora está na produção de ${g.nome ?? 'grupo'} — troque para a lente do grupo para ver`)
-    // Mesmo gesto do devolver: a lista pessoal é refeita do servidor.
+    showMigracaoModal.value = false
+    message.success(grupoContexto.value
+      ? 'Agora é do grupo — os anúncios aguardam aprovação na fila do grupo'
+      : `Agora está em ${grupo.nome ?? 'grupo'} — troque para a lente do grupo para ver`)
+    // Lista refeita do servidor, dos dois lados (produtos e anúncios).
     await loadProducao()
   } catch {
     message.error('Erro de conexão')
   } finally {
-    movendoId.value = null
-    grupoEscolhidoId.value = null
+    migracao.value.executando = false
   }
 }
 
@@ -1768,6 +1923,9 @@ interface AnuncioProducao {
   especie_nome_popular: string | null
   ativo: boolean
   responsavel: ProdutoArtesanalListItem['responsavel']
+  /** 2026-10-23: anúncio DO GRUPO (sem produtor, sem repasse) — o card mostra "Atribuir a um membro". */
+  do_grupo?: boolean
+  grupo_vendedor_id?: string | null
   atividades: AtividadeResumo[]
 }
 const anunciosProducao = ref<AnuncioProducao[]>([])
@@ -1788,6 +1946,18 @@ async function loadAnunciosProducao() {
 }
 const produtoDeletingId      = ref<string | null>(null)
 const produtoPublicSavingId  = ref<string | null>(null)
+
+/**
+ * "anunciar" no card (2026-10-22): empacota o que a produção tem e abre o
+ * Mercado em Meus anúncios com o modal "+ Anunciar produto" preenchido. As
+ * produções (atividades) do card vão como vínculo; as fotos, só as que esta
+ * pessoa enviou (a API recusa as de outra). Ver utils/anunciarPrefill.ts.
+ */
+function anunciarProduto(pr: ProdutoArtesanalListItem) {
+  // `user.id` está tipado como number no AuthStore, mas é o uuid (como em creator.id).
+  guardarPrefill(montarPrefillDeProduto(pr, atividadesPor.value[pr.id] ?? [], authStore.user?.id != null ? String(authStore.user.id) : null))
+  router.push({ name: 'mercado', query: { anunciar: pr.id } })
+}
 
 // Create modal
 const showProdutoCreate      = ref(false)
@@ -2206,7 +2376,7 @@ onMounted(() => {
 
 // O Voltar do celular/navegador fecha estes modais em vez de sair da tela.
 useBackButtonClose(showProdutoCreate)
-useBackButtonClose(showCompartilharModal)
+useBackButtonClose(showMigracaoModal)
 useBackButtonClose(showAtividadeCreate)
 useBackButtonClose(showAtividadeDetail)
 useBackButtonClose(deletedModalVisible)
@@ -2509,6 +2679,31 @@ h1
 .seller-avatar
     flex-shrink: 0
 
+// Linha dedicada ao nome do produto (2026-10-23): inteiro, lápis na ponta direita.
+.titulo-dedicado
+    margin: 2px 0 8px
+    display: flex
+    flex-direction: column
+    gap: 2px
+.titulo-dedicado-linha
+    display: flex
+    align-items: center
+    gap: 8px
+    .inline-edit-pencil
+        flex-shrink: 0
+.titulo-dedicado-nome
+    flex: 1 1 auto
+    min-width: 0
+    font-size: 1rem
+    font-weight: 600
+    color: rgba(255, 255, 255, 0.9)
+    white-space: normal
+    overflow-wrap: anywhere
+    text-align: center
+// Sem avatar, o preenchimento vazio mantém os botões na direita (space-between).
+.top-actions-vazio
+    flex: 1 1 auto
+
 // Espécie plant-icon avatar (planta cards) — brand-green tint.
 .especie-avatar
     background-color: rgba(127, 231, 196, 0.15)
@@ -2605,6 +2800,20 @@ h1
   margin: 0 0 12px
   font-size: 13px
   line-height: 1.45
+
+.migracao-plano
+  font-size: 13px
+  line-height: 1.5
+  ul
+    margin: 8px 0 0
+    padding-left: 18px
+  li
+    margin: 4px 0
+
+.migrar-tudo
+  display: flex
+  justify-content: center
+  margin: -8px 0 22px
 
 .autor-filtro
   margin-top: 8px

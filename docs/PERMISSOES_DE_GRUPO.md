@@ -70,10 +70,21 @@ serviço de compras.
 
 ## Regras fechadas neste passe
 
-- **`perfil / gerenciar` é controlado pelo criador.** Só o criador (ou root
-  admin) concede ou remove; um gestor não cria pares, não rebaixa pares, não
-  se tranca para fora. O criador não sai do grupo (`POST /grupos/:id/sair`
-  recusa) — o poder dele não é uma linha, e um grupo sem criador não tem gestor.
+- **`perfil / gerenciar` é poder delegado (revisto em 2026-10-22).** Até
+  então só o criador (ou root admin) concedia ou removia o acesso total, e o
+  criador não saía do grupo. Isso deixava o grupo preso a uma pessoa: se ela
+  morresse ou apagasse a conta, ninguém mais trazia um administrador novo
+  nem pedia a autorização de venda. Agora **quem administra concede e remove**
+  o acesso total (inclusive o próprio) e pede a autorização de venda; a única
+  trava é que **a última gestora viva não pode ser removida**
+  (`GrupoAuthService.gestores`: criador com conta viva + `perfil / gerenciar`
+  aceitos com conta viva). **Sucessão** (`GrupoMemberService.sucederCriador`):
+  quando o criador sai do grupo ou apaga a conta, `grupo.created_by` passa
+  para a gestora mais antiga; sem gestora, para o membro aceito mais antigo,
+  que ganha `perfil / gerenciar` no ato; todos são avisados
+  (`grupo_coordenacao_assumida`). O criador sozinho continua sem poder sair.
+  A tela de Configurações avisa em vermelho quando só uma pessoa administra
+  (`gestores === 1` no payload do grupo).
 - **Convites viram visíveis e avisados.** `listMembers` inclui convidados
   pendentes (`pending: true`), fechar a tag cancela; quem convida ouve o
   aceite/recusa; grant e revogação notificam a pessoa (`grupo_convite`,
@@ -232,6 +243,61 @@ serviço de compras.
   para minha conta”). Sob a lente cada card mostra “Cadastrada por” e há
   filtro “Quem cadastrou”. Produto artesanal ganhou `grupo_id` e particiona
   igual a planta (nasce do grupo sob a lente; fabricação exige a lente).
+- **Migrar produção e anúncios pessoais para o grupo (2026-10-23).** O
+  compartilhar em escala, com uma regra a mais: o que migra passa a ser **do
+  grupo** — produção com `responsavel_pessoa_id NULL`, anúncio com
+  `do_grupo = TRUE` (sem produtor, sem repasse) e de volta à fila de aprovação
+  do grupo. `MigracaoGrupoService` (`POST /auth/grupo/migracao/plano` mostra o
+  conjunto; `POST /auth/grupo/migracao` executa; grupo alvo no header
+  `x-grupo-contexto`). Três entradas na tela de Produção: "Trazer minha
+  produção e meus anúncios para o grupo" (lente do grupo, abaixo do filtro de
+  datas — tudo o que é pessoal de quem pede), "Migrar para o grupo" no card do
+  anúncio e no card do produto (lente pessoal). O **conjunto ligado vai
+  junto** (anúncio ↔ proveniência ↔ outros anúncios da mesma produção) — a
+  regra (3) acima vira "leva junto e mostra antes" em vez de recusar; algo
+  ligado que seja de outra pessoa ou de outro grupo é bloqueio. Permissões
+  pelo que vai: `producao / gerenciar` se há produção, `produtos / gerenciar`
+  se há anúncio (e o grupo precisa estar autorizado a vender). Só a autoria
+  move (`created_by` / `usuario_vendedor_id` = quem pede); a autoria fica.
+  Lançamentos de venda do anúncio não trocam de ledger (dinheiro já recebido
+  na conta pessoal). Vendas passadas não mudam (split congelado).
+- **Horas trabalhadas na lente (2026-10-23) — são da pessoa.** Até aqui a
+  lente do grupo não registrava horas (D42: o grupo não mantém diário). Agora
+  `POST /auth/gastos/horas` sob a lente grava as horas DO MEMBRO
+  (`created_by`, `grupo_id` = lente) — porta: **ser membro** com identidade
+  aprovada, sem grant de financeiro (`resolveGrupoContextoHoras`). O resumo
+  da lente devolve só as horas de quem pede; a face **Minhas finanças** mostra
+  "N h minhas trabalhadas · R$ X/h" com X = (meu quinhão − meus gastos nos
+  anúncios da linha) ÷ minhas horas, calculado no front a partir de
+  `resumo-minha-parte`; a face do grupo (ledger) continua sem horas. Quem
+  registrou edita e apaga as suas; `financeiro / gerenciar` apaga as de
+  qualquer um. O **anúncio** virou alvo de horas (`trabalho_registro.
+  produto_venda_id`, migração `migracao_2026-10-23_horas_no_anuncio.sql`):
+  é o card de Finanças (D67), nas duas lentes.
+- **Descrição e fotos no card de Finanças (2026-10-23).** O resumo traz
+  `descricao` e `fotos_editaveis` (com id) da entidade da linha — anúncio ou
+  produto artesanal; a linha de espécie não tem. O card edita no lugar pelas
+  rotas da entidade (`PUT /auth/produtos/:id` com `descricao`, `PUT/DELETE
+  /auth/produtos/:id/imagens`; `PUT /auth/produtos-artesanais/:id/descricao`,
+  `/imagens`). Anúncio do grupo: editar descrição ou fotos manda à fila de
+  aprovação, como no Mercado.
+- **Afiliação — "Vender a Feirinha" (D69, 2026-10-23).** Só no grupo da
+  plataforma (`GRUPO_PLATAFORMA_ID`; `plataforma: true` no payload do grupo).
+  Qualquer **membro** (identidade aprovada) vê o contrato, aceita por versão
+  (`POST /auth/grupos/:id/afiliacao/aceite`) e ganha o link `/?v=@slug` em
+  Configurações → "Vender a Feirinha". A indicação é gravada no cadastro
+  (`/register`, `/auth/google`) e na criação de grupo (`indicacao_slug` no
+  body) — primeira vale, nunca a si mesma. O quinhão é o split do grupo; o
+  repasse é o normal (`financeiro`). Anúncio interno: só o sistema vende
+  nele; `Nossos anúncios` o lista com `interno: true`.
+- **"De quem é" do anúncio pelo card de Produção (2026-10-23).** `PUT
+  /auth/produtos/:id/responsavel` (`ProdutoVendaService.setResponsavel`,
+  `produtos / gerenciar`) aponta uma pessoa do grupo — o quinhão e o repasse
+  das próximas vendas seguem ela — ou devolve ao grupo (`do_grupo`). Diferente
+  do `PUT /auth/produtos/:id`, **não** manda o anúncio de volta à fila: o que o
+  grupo aprovou (o conteúdo público) não mudou. É o "atribuir a um membro" do
+  card do anúncio na lente do grupo; para planta/produto o botão já existia
+  (`producao / gerenciar`).
   Rotas: `PUT/DELETE /auth/plantas/:id/grupo` e
   `/auth/produtos-artesanais/:id/grupo` (o grupo alvo vai no header
   `x-grupo-contexto`); `GET /auth/grupos` devolve `producao_acesso`.

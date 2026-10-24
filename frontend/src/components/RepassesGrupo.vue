@@ -28,6 +28,11 @@ interface PendenciaCompra {
   valor: number
   entregue_em?: string | null
   liberado_em?: string | null
+  /** D53: quando o grupo tinha de pagar; e a semana/o mês que esse repasse cobre (2026-10-22). */
+  vence_em?: string | null
+  ciclo?: 'semanal' | 'mensal' | null
+  ciclo_de?: string | null
+  ciclo_ate?: string | null
   /** Papel 'entrega': 'entrega' = frete do Delivery; 'postagem' = reembolso do que pagou nos Correios. */
   tipo?: 'entrega' | 'postagem'
 }
@@ -186,8 +191,55 @@ function tituloEntregas(compras: Array<{ tipo?: 'entrega' | 'postagem' }>): stri
 function nomeFavorecido(x: { nome?: string | null; produtor?: { nome: string | null } | null; papel?: string }): string {
   return x.nome ?? x.produtor?.nome ?? (x.papel === 'entrega' ? 'Entregador' : 'Produtor')
 }
+/** Número em pt-BR com centavos, sem o "R$" — na tabela "Por pessoa" o símbolo repetido 5× por linha não cabia no celular. */
+function formatNum(v: number | null | undefined): string {
+  return (v ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
 function nomeLote(l: Lote): string {
   return l.favorecido_nome ?? l.pessoa?.nome ?? l.produtor?.nome ?? 'Produtor'
+}
+
+// ── De qual semana é a pendência (2026-10-22) ───────────────────────────────
+interface JanelaPendencia {
+  chave: string
+  ciclo: 'semanal' | 'mensal' | null
+  de: string | null
+  ate: string | null
+  vence: string | null
+  vencida: boolean
+  total: number
+  vendas: number
+}
+/** As vendas da pendência agrupadas pela janela do ciclo (semana/mês) em que vencem, da mais antiga à mais nova. */
+function janelasDe(p: Pendencia): JanelaPendencia[] {
+  const mapa = new Map<string, JanelaPendencia>()
+  const agora = Date.now()
+  for (const c of p.compras) {
+    const chave = c.ciclo_ate ?? c.vence_em ?? 'sem-ciclo'
+    const j = mapa.get(chave) ?? {
+      chave, ciclo: c.ciclo ?? null, de: c.ciclo_de ?? null, ate: c.ciclo_ate ?? null, vence: c.vence_em ?? null,
+      vencida: !!c.vence_em && new Date(c.vence_em).getTime() < agora, total: 0, vendas: 0,
+    }
+    j.total = Math.round((j.total + c.valor) * 100) / 100
+    j.vendas += 1
+    mapa.set(chave, j)
+  }
+  return [...mapa.values()].sort((a, b) => (a.vence ?? '').localeCompare(b.vence ?? ''))
+}
+function formatDiaMes(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) : '—'
+}
+/** "sex 24/10" — o dia do repasse com o dia da semana, que é como o grupo fala dele. */
+function formatDiaSemana(iso: string): string {
+  const d = new Date(iso)
+  const semana = d.toLocaleDateString('pt-BR', { weekday: 'short', timeZone: 'America/Sao_Paulo' }).replace('.', '')
+  return `${semana} ${formatDiaMes(iso)}`
+}
+/** "Semana de 18/10 a 24/10" / "Mês de 11/09 a 10/10" / sem ciclo. */
+function rotuloJanela(j: JanelaPendencia): string {
+  const vendas = `${j.vendas} venda${j.vendas === 1 ? '' : 's'}`
+  if (!j.ciclo || !j.de || !j.ate) return `Sem dia de repasse definido: vence na liberação · ${vendas}`
+  return `${j.ciclo === 'semanal' ? 'Semana' : 'Mês'} de ${formatDiaMes(j.de)} a ${formatDiaMes(j.ate)} · ${vendas}`
 }
 // ── Resumo do topo (lente do grupo) ─────────────────────────────────────────
 /** O que o grupo ainda deve no recorte: soma das pendências não pagas. */
@@ -710,31 +762,48 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
              com ou sem conta, ou quem publicou no legado), o que vendeu, o
              quinhão, o que já foi repassado e o que ainda falta, no recorte. -->
         <div v-if="!carregando && !semAcesso && !semAcessoFinanceiro && porPessoa.length" class="por-pessoa" data-test="por-pessoa">
-          <div class="por-pessoa-titulo">Por pessoa</div>
-          <div class="por-pessoa-tabela">
-            <div class="por-pessoa-cab">
-              <span>Pessoa</span><span>Vendido</span><span>Quinhão</span>
-              <span title="Quem recebeu confirmou o recebimento do lote">Confirmado</span>
-              <span title="Lote pago pela gestora, ainda sem a confirmação de quem recebe">Aguardando</span>
-              <span>Pendente</span>
-            </div>
-            <div v-for="l in porPessoa" :key="l.favorecido.pessoa_id ?? l.favorecido.usuario_id ?? ''" class="por-pessoa-linha" :class="{ 'por-pessoa-atrasada': l.atrasado }" data-test="por-pessoa-linha">
-              <span class="por-pessoa-nome">
-                {{ l.favorecido.nome ?? 'Produtor' }}
-                <n-tag v-if="l.favorecido.sem_conta" size="tiny" round type="warning">sem conta</n-tag>
-                <n-tag v-if="l.atrasado" size="tiny" round type="error" data-test="por-pessoa-atraso">{{ l.atraso_dias }} dias</n-tag>
-              </span>
-              <span>{{ formatBRL(l.vendido) }}</span>
-              <span>{{ formatBRL(l.quinhao) }}</span>
-              <span data-test="por-pessoa-confirmado">{{ formatBRL(l.confirmado ?? 0) }}</span>
-              <span
-                :class="{ 'por-pessoa-aguardando': (l.aguardando_confirmacao ?? 0) > 0 }"
-                :title="l.favorecido.sem_conta && (l.aguardando_confirmacao ?? 0) > 0 ? 'Pessoa sem conta não confirma pelo app — a prova é o comprovante do lote' : undefined"
-                data-test="por-pessoa-aguardando"
-              >{{ formatBRL(l.aguardando_confirmacao ?? 0) }}</span>
-              <span :class="{ 'por-pessoa-pendente': l.pendente > 0 }">{{ formatBRL(l.pendente) }}</span>
-            </div>
-          </div>
+          <div class="por-pessoa-titulo">Por pessoa <span class="por-pessoa-moeda">(valores em R$)</span></div>
+          <!-- Uma tabela de verdade (2026-10-22): antes, cabeçalho e cada linha
+               eram grades CSS separadas, cada uma medindo as próprias colunas —
+               "CONFIRMADO" e "R$ 1.234,56" empurravam larguras diferentes e os
+               títulos saíam do lugar dos números. Numa <table> as colunas são
+               as mesmas para todas as linhas. Números à direita. -->
+          <table class="por-pessoa-tabela">
+            <thead>
+              <tr class="por-pessoa-cab">
+                <!-- Em tela estreita (celular) os dois títulos compridos
+                     encurtam para a tabela caber sem rolar; a nota abaixo da
+                     tabela explica os dois por extenso. -->
+                <th class="col-nome">Pessoa</th>
+                <th class="col-num">Vendido</th>
+                <th class="col-num">Quinhão</th>
+                <th class="col-num" title="Quem recebeu confirmou o recebimento do lote"><span class="th-longo">Confirmado</span><span class="th-curto">Confirm.</span></th>
+                <th class="col-num" title="Lote pago pela gestora, ainda sem a confirmação de quem recebe"><span class="th-longo">Aguardando</span><span class="th-curto">Aguard.</span></th>
+                <th class="col-num">Pendente</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="l in porPessoa" :key="l.favorecido.pessoa_id ?? l.favorecido.usuario_id ?? ''" class="por-pessoa-linha" :class="{ 'por-pessoa-atrasada': l.atrasado }" data-test="por-pessoa-linha">
+                <td class="col-nome">
+                  <span class="por-pessoa-nome">
+                    {{ l.favorecido.nome ?? 'Produtor' }}
+                    <n-tag v-if="l.favorecido.sem_conta" size="tiny" round type="warning">sem conta</n-tag>
+                    <n-tag v-if="l.atrasado" size="tiny" round type="error" data-test="por-pessoa-atraso">{{ l.atraso_dias }} dias</n-tag>
+                  </span>
+                </td>
+                <td class="col-num">{{ formatNum(l.vendido) }}</td>
+                <td class="col-num">{{ formatNum(l.quinhao) }}</td>
+                <td class="col-num" data-test="por-pessoa-confirmado">{{ formatNum(l.confirmado ?? 0) }}</td>
+                <td
+                  class="col-num"
+                  :class="{ 'por-pessoa-aguardando': (l.aguardando_confirmacao ?? 0) > 0 }"
+                  :title="l.favorecido.sem_conta && (l.aguardando_confirmacao ?? 0) > 0 ? 'Pessoa sem conta não confirma pelo app — a prova é o comprovante do lote' : undefined"
+                  data-test="por-pessoa-aguardando"
+                >{{ formatNum(l.aguardando_confirmacao ?? 0) }}</td>
+                <td class="col-num" :class="{ 'por-pessoa-pendente': l.pendente > 0 }">{{ formatNum(l.pendente) }}</td>
+              </tr>
+            </tbody>
+          </table>
           <div class="por-pessoa-nota">
             Confirmado = quem recebeu disse que recebeu. Aguardando = a gestora registrou o Pix, mas a pessoa ainda não confirmou
             (quem não tem conta não confirma — vale o comprovante). Pendente = liberado e ainda sem repasse.
@@ -772,6 +841,18 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
               <span class="repasse-valor">{{ formatBRL(p.total) }}</span>
             </div>
 
+            <!-- De qual semana (ou mês) é esta pendência (2026-10-22): cada
+                 venda liberada vence no dia de repasse do grupo; aqui as
+                 vendas são agrupadas pela janela que esse vencimento cobre.
+                 Uma linha por janela, com o valor quando há mais de uma. -->
+            <div class="repasse-semanas" data-test="pendencia-semanas">
+              <div v-for="j in janelasDe(p)" :key="j.chave" class="repasse-semana" :class="{ 'repasse-semana-vencida': j.vencida }" data-test="pendencia-semana">
+                <span>📅 {{ rotuloJanela(j) }}</span>
+                <span v-if="janelasDe(p).length > 1" class="repasse-valor">{{ formatBRL(j.total) }}</span>
+                <n-tag v-if="j.vence" size="tiny" round :type="j.vencida ? 'error' : 'default'">{{ j.vencida ? 'venceu' : 'vence' }} {{ formatDiaSemana(j.vence) }}</n-tag>
+              </div>
+            </div>
+
             <!-- O que está sendo pago, num dropdown -->
             <n-collapse class="repasse-vendas">
               <n-collapse-item
@@ -781,7 +862,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
               >
                 <div v-for="(c, i) in p.compras" :key="c.compra_id" class="repasse-venda-linha">
                   <span>
-                    {{ p.papel === 'entrega' ? (c.tipo === 'postagem' ? 'Reembolso da postagem' : 'Entrega') : 'Venda' }} {{ i + 1 }}<template v-if="c.liberado_em"> · liberada {{ formatData(c.liberado_em) }}</template>
+                    {{ p.papel === 'entrega' ? (c.tipo === 'postagem' ? 'Reembolso da postagem' : 'Entrega') : 'Venda' }} {{ i + 1 }}<template v-if="c.liberado_em"> · liberada {{ formatData(c.liberado_em) }}</template><template v-if="c.vence_em"> · vence {{ formatData(c.vence_em) }}</template>
                   </span>
                   <span class="repasse-valor">{{ formatBRL(c.valor) }}</span>
                 </div>
@@ -1103,17 +1184,35 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 .info-linha { display: flex; justify-content: center; margin: 6px 0 2px; }
 .info-btn { font-size: 0.78rem; }
 .info-i { display: inline-flex; width: 16px; height: 16px; border-radius: 50%; border: 1px solid currentColor; align-items: center; justify-content: center; font-weight: 700; font-style: italic; font-size: 0.7rem; margin-right: 4px; }
-/* D42: tabela "Por pessoa" — grade de 5 colunas, nome com largura livre. */
+/* D42: tabela "Por pessoa" — <table> (2026-10-22): cabeçalho e linhas na mesma
+   grade de colunas; o nome ocupa o que sobra, os números ficam à direita. */
 .por-pessoa { margin: 0 0 14px; }
 .por-pessoa-titulo { font-weight: 700; margin-bottom: 6px; }
-.por-pessoa-tabela { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
-.por-pessoa-cab, .por-pessoa-linha { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr 1fr 1fr; gap: 6px; align-items: center; }
-.por-pessoa-cab { opacity: 0.7; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
-.por-pessoa-linha { padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.por-pessoa-moeda { font-weight: 400; font-size: 11px; opacity: 0.7; }
+/* Títulos compridos encurtam só no celular (a tabela tem de caber em ~360px). */
+.th-curto { display: none; }
+@media (max-width: 480px) {
+  .th-longo { display: none; }
+  .th-curto { display: inline; }
+  .por-pessoa-tabela { font-size: 12px; }
+  .por-pessoa-tabela th, .por-pessoa-tabela td { padding: 4px 2px; }
+}
+.por-pessoa-tabela { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: auto; }
+.por-pessoa-tabela th, .por-pessoa-tabela td { padding: 4px 3px; vertical-align: middle; }
+.por-pessoa-cab th { opacity: 0.7; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; }
+.por-pessoa-tabela .col-nome { width: 100%; text-align: left; }
+.por-pessoa-tabela .col-num { text-align: right; white-space: nowrap; }
+.por-pessoa-linha td { border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .por-pessoa-nome { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-weight: 600; }
 .por-pessoa-pendente { font-weight: 700; }
 .por-pessoa-aguardando { opacity: 0.85; font-style: italic; }
-.por-pessoa-atrasada { background: rgba(224, 80, 80, 0.10); border-radius: 4px; }
+.por-pessoa-atrasada td { background: rgba(224, 80, 80, 0.10); }
+.por-pessoa-atrasada td:first-child { border-radius: 4px 0 0 4px; }
+.por-pessoa-atrasada td:last-child { border-radius: 0 4px 4px 0; }
+/* De qual semana/mês é a pendência (2026-10-22). */
+.repasse-semanas { margin: 2px 0 4px; }
+.repasse-semana { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; opacity: 0.85; }
+.repasse-semana-vencida { color: #f5b350; }
 .por-pessoa-nota { font-size: 11px; opacity: 0.6; margin-top: 6px; line-height: 1.35; }
 .repasse-atraso { margin: 0 0 14px; text-align: left; }
 .repasse-atraso-acao { margin-top: 8px; }

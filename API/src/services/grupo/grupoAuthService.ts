@@ -139,6 +139,34 @@ export class GrupoAuthService {
     }
 
     /**
+     * Quem ADMINISTRA o grupo hoje (2026-10-22): o criador, se a conta dele
+     * ainda existe, e quem tem `perfil / gerenciar` aceito, com conta viva.
+     * Ordem: criador primeiro, depois do acesso mais antigo ao mais novo — é a
+     * ordem da sucessão. Conta apagada ou banida não conta: um grupo cujo
+     * criador morreu não pode continuar "com gestora" só no papel.
+     */
+    static async gestores(grupoId: string): Promise<string[]> {
+        const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (!grupo) return [];
+        const ids: string[] = [];
+        if (grupo.created_by) {
+            const criador = await prisma.usuario.findUnique({ where: { id: grupo.created_by }, select: { deleted: true, banned: true } });
+            if (criador && !criador.deleted && !criador.banned) ids.push(grupo.created_by);
+        }
+        const rows = await prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: {
+                grupo_id: grupoId, deleted_at: null, accepted_at: { not: null },
+                funcionalidade: { funcionalidade: 'perfil' }, acesso: { acesso: 'gerenciar' },
+                usuario: { deleted: false, banned: false },
+            },
+            orderBy: { accepted_at: 'asc' },
+            select: { usuario_id: true },
+        });
+        for (const r of rows) if (!ids.includes(r.usuario_id)) ids.push(r.usuario_id);
+        return ids;
+    }
+
+    /**
      * Everyone who would pass `hasGrupoGrant(…, funcionalidade, acesso)` on the
      * grupo — creator, `perfil / gerenciar` holders and explicit holders of the
      * pair (with the same implication rules). For fan-out notifications ("um

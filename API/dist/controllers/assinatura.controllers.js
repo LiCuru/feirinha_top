@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.recusarComprovanteAssinatura = exports.confirmarComprovanteAssinatura = exports.listComprovantesAssinatura = exports.baixarComprovanteAssinaturaFinanceiro = exports.baixarComprovanteAssinatura = exports.listMeusComprovantesAssinatura = exports.enviarComprovanteAssinatura = exports.registrarAssinatura = exports.getAssinaturaHistorico = exports.listAssinaturas = exports.getMinhaAssinatura = void 0;
+exports.recusarComprovanteAssinatura = exports.confirmarComprovanteAssinatura = exports.listComprovantesAssinatura = exports.baixarComprovanteAssinaturaFinanceiro = exports.baixarComprovanteAssinatura = exports.listMeusComprovantesAssinatura = exports.enviarComprovanteAssinatura = exports.cancelarCobrancaAssinatura = exports.situacaoCobrancaAssinatura = exports.listCobrancasAssinatura = exports.criarCobrancaAssinatura = exports.registrarAssinatura = exports.getAssinaturaHistorico = exports.listAssinaturas = exports.getMinhaAssinatura = void 0;
 const assinaturaService_1 = require("../services/marketplace/assinaturaService");
+const assinaturaCobrancaService_1 = require("../services/marketplace/assinaturaCobrancaService");
 const imageService_1 = require("../services/content/imageService");
 const grupoService_1 = require("../services/grupo/grupoService");
 const adminActionLogService_1 = require("../services/security/adminActionLogService");
@@ -82,7 +83,74 @@ const registrarAssinatura = async (req, res) => {
     }
 };
 exports.registrarAssinatura = registrarAssinatura;
-// ── Comprovantes da mensalidade ──────────────────────────────────────────────
+// ── Cobrança Pix da mensalidade (2026-10-22) ─────────────────────────────────
+// O mesmo caminho do pagamento de um pedido, com a plataforma como favorecida:
+// a cob nasce no banco da plataforma, o banco confirma, a assinatura nasce.
+function alvoDe(req, userId, origem) {
+    const fonte = origem === 'body' ? (req.body ?? {}) : req.query;
+    const grupoId = typeof fonte.grupo_id === 'string' && fonte.grupo_id.trim() ? fonte.grupo_id.trim() : null;
+    return grupoId ? { grupoId } : { usuarioId: userId };
+}
+/** POST /auth/assinatura/cobranca { grupo_id?, meses, plano? } — pede o QR dinâmico. */
+const criarCobrancaAssinatura = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const b = req.body ?? {};
+        const row = await assinaturaCobrancaService_1.AssinaturaCobrancaService.criar({
+            alvo: alvoDe(req, userId, 'body'), atorId: userId, meses: Number(b.meses ?? 1),
+            plano: typeof b.plano === 'string' && b.plano ? b.plano : null,
+        });
+        res.status(201).json(row);
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.criarCobrancaAssinatura = criarCobrancaAssinatura;
+/** GET /auth/assinatura/cobrancas?grupo_id= — a aberta e o histórico (quem paga vê as suas). */
+const listCobrancasAssinatura = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await assinaturaCobrancaService_1.AssinaturaCobrancaService.listar(alvoDe(req, userId, 'query'), userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listCobrancasAssinatura = listCobrancasAssinatura;
+/** GET /auth/assinatura/cobrancas/:id/situacao — "já caiu?" (confere no banco sob demanda). */
+const situacaoCobrancaAssinatura = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await assinaturaCobrancaService_1.AssinaturaCobrancaService.situacao(req.params.id, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.situacaoCobrancaAssinatura = situacaoCobrancaAssinatura;
+/** POST /auth/assinatura/cobrancas/:id/cancelar — desistiu; a cob é removida no banco. */
+const cancelarCobrancaAssinatura = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await assinaturaCobrancaService_1.AssinaturaCobrancaService.cancelar(req.params.id, userId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.cancelarCobrancaAssinatura = cancelarCobrancaAssinatura;
+// ── Comprovantes da mensalidade (modelo ANTIGO, 2026-08-25 → 2026-10-22) ────
+// A caixa da assinatura não oferece mais o anexo; as rotas ficam para o
+// operador conferir o que já foi enviado e para quem ainda tiver um pendente.
 /** POST /auth/assinatura/comprovante/arquivo (multipart: file + grupo_id?, meses, plano?, pix_e2e?, observacao?) */
 const enviarComprovanteAssinatura = async (req, res) => {
     try {

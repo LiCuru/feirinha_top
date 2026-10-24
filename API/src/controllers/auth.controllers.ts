@@ -1,5 +1,6 @@
 // Authentication controller - handles all authentication and authorization operations
 import { Request, Response } from 'express';
+import { AfiliacaoService } from '../services/marketplace/afiliacaoService';
 import { UserProfileService } from '../services/user/userProfileService';
 import { UserService } from '../services/user/userService';
 import { GoogleAuthService } from '../services/auth/googleAuthService';
@@ -184,6 +185,10 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 
         const user = await UserService.createUser({ email, senha });
         const senhaId = (user as any).senha_id as string | undefined;
+        // Afiliação (2026-10-23): quem indicou pelo link (?v=@slug) — só na conta nova; best-effort.
+        if (!(user as any).recadastro && req.body?.indicacao_slug) {
+            await AfiliacaoService.registrarIndicacaoUsuario(user.id, req.body.indicacao_slug).catch(() => null);
+        }
 
         // Generate verification token (amarrado à senha deste cadastro) and send email
         await enviarVerificacao(user.id, user.email, senhaId ?? null);
@@ -466,7 +471,11 @@ export const googleLogin = async (req: Request, res: Response): Promise<void> =>
         const { usuarioId, criado } = await GoogleAuthService.encontrarOuCriarUsuario(identidade);
         const deviceInfo = deviceInfoDoLogin(req);
         const result = await UserService.loginComProvedor(usuarioId, deviceInfo);
-        if (criado) res.setHeader('x-conta-criada', '1');
+        if (criado) {
+            res.setHeader('x-conta-criada', '1');
+            // Afiliação (2026-10-23): conta nova pelo Google também guarda quem indicou.
+            if (req.body?.indicacao_slug) await AfiliacaoService.registrarIndicacaoUsuario(usuarioId, req.body.indicacao_slug).catch(() => null);
+        }
         await responderLogin(req, res, result, identidade.email, deviceInfo);
     } catch (error) {
         handleServiceError(error, res);

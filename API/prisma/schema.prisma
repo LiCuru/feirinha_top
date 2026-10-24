@@ -19,6 +19,10 @@ datasource db {
 model Usuario {
   id                           String    @id @default(uuid()) @db.Uuid
   username_slug                String?   @unique @db.VarChar(100)
+  // Afiliação (2026-10-23): quem indicou esta conta pelo link de venda (?v=@slug).
+  // Decide o responsável da venda interna da assinatura no grupo da plataforma.
+  indicado_por_usuario_id      String?   @db.Uuid
+  indicado_em                  DateTime? @db.Timestamp(3)
   cpf                          String?   @db.VarChar(14)
   genero                       String?   @db.VarChar(20)
   data_de_nascimento           DateTime? @db.Date
@@ -95,6 +99,10 @@ model Usuario {
   revoked_sessions                      Sessao[]                           @relation("RevokedSessions")
   usuario_nomes                         UsuarioNome[]
   username_slugs                        UsuarioUsernameSlug[] @relation("UsuarioUsernameSlugUsuario")
+  indicado_por                          Usuario?              @relation("UsuarioIndicacao", fields: [indicado_por_usuario_id], references: [id], onDelete: SetNull)
+  indicados                             Usuario[]             @relation("UsuarioIndicacao")
+  grupos_indicados                      Grupo[]               @relation("GrupoIndicacao")
+  afiliacao_aceites                     AfiliacaoAceite[]
   username_slugs_registrados            UsuarioUsernameSlug[] @relation("UsuarioUsernameSlugRegistrador")
   grupo_username_slugs_registrados      GrupoUsernameSlug[]   @relation("GrupoUsernameSlugRegistrador")
   usuario_enderecos                     UsuarioEndereco[]
@@ -237,6 +245,8 @@ model Usuario {
   atividades_financeiras_criadas        AtividadeFinanceira[]              @relation("AtividadeFinanceiraCreator")
   atividades_financeiras_deletadas      AtividadeFinanceira[]              @relation("AtividadeFinanceiraDeleter")
   trabalho_registros                    TrabalhoRegistro[]                 @relation("TrabalhoRegistroCreator")
+  card_historicos_dono                  CardHistorico[]                    @relation("CardHistoricoUsuario")
+  card_historicos_registrados           CardHistorico[]                    @relation("CardHistoricoRegistrador")
 
   @@map("usuario")
 }
@@ -906,6 +916,9 @@ model Grupo {
   created_at              DateTime  @default(now()) @db.Timestamp(3)
   pix_key                 String?   @db.VarChar(255)
   pix_key_type            String?   @db.VarChar(20)
+  // Afiliação (2026-10-23): quem indicou este grupo pelo link de venda.
+  indicado_por_usuario_id String?   @db.Uuid
+  indicado_em             DateTime? @db.Timestamp(3)
   // Entrega — mesma semântica das colunas do Usuario (opt-in, sem default).
   entrega_local_valor     Decimal?  @db.Decimal(14, 2)
   envio_correios          Boolean   @default(false)
@@ -936,6 +949,8 @@ model Grupo {
   username_slugs            GrupoUsernameSlug[]
   vendedor_autorizacoes     GrupoVendedorAutorizacao[]
   repasse_lotes             GrupoRepasseLote[]                 @relation("GrupoRepasseLoteGrupo")
+  indicado_por            Usuario?  @relation("GrupoIndicacao", fields: [indicado_por_usuario_id], references: [id], onDelete: SetNull)
+  afiliacao_aceites       AfiliacaoAceite[]
   pessoas                   GrupoPessoa[]                      @relation("GrupoPessoaGrupo")
   grupo_bios                GrupoBio[]
   grupo_enderecos           GrupoEndereco[]
@@ -951,6 +966,7 @@ model Grupo {
   atividades_financeiras    AtividadeFinanceira[]
   atividades_avulsas        AtividadeAvulsa[]
   trabalho_registros        TrabalhoRegistro[]
+  card_historicos           CardHistorico[]
 
   @@map("grupo")
 }
@@ -1027,6 +1043,9 @@ model Assinatura {
   motivo          String?  @db.VarChar(300)
   marcado_por     String   @db.Uuid
   created_at      DateTime @default(now()) @db.Timestamp(3)
+  // 2026-10-23: a venda INTERNA registrada no grupo da plataforma para esta
+  // assinatura paga (comissão de quem indicou pelo split). NULL = sem venda.
+  compra_id       String?  @unique @db.Uuid
 
   @@index([usuario_id, valido_ate(sort: Desc)])
   @@index([grupo_id, valido_ate(sort: Desc)])
@@ -1055,6 +1074,37 @@ model AssinaturaComprovante {
   @@index([usuario_id, created_at(sort: Desc)])
   @@index([grupo_id, created_at(sort: Desc)])
   @@map("assinatura_comprovante")
+}
+
+// Cobrança Pix da mensalidade (2026-10-22): a `cob` nasce na API Pix do banco
+// da PLATAFORMA (conta_bancaria_api.plataforma) com o nosso txid; o banco
+// confirma (webhook + varredura + consulta "já caiu?") e a confirmação
+// registra a linha em `assinatura`. Mesmo desenho de pagamento_pix para os
+// pedidos — a mensalidade passou a ser confirmada como uma compra é.
+model AssinaturaCobranca {
+  id                    String    @id @default(uuid()) @db.Uuid
+  usuario_id            String?   @db.Uuid
+  grupo_id              String?   @db.Uuid
+  plano                 String    @db.VarChar(20)
+  meses                 Int       @default(1)
+  valor_centavos        Int
+  txid                  String    @unique @db.VarChar(35)
+  qr_code_text          String    @db.Text
+  conta_bancaria_api_id String?   @db.Uuid
+  // pendente | paga | expirada | cancelada
+  status                String    @default("pendente") @db.VarChar(12)
+  expires_at            DateTime  @db.Timestamp(3)
+  paid_at               DateTime? @db.Timestamp(3)
+  pix_e2e               String?   @db.VarChar(32)
+  assinatura_id         String?   @db.Uuid
+  ultimo_payload        Json?
+  criado_por            String    @db.Uuid
+  created_at            DateTime  @default(now()) @db.Timestamp(3)
+
+  @@index([usuario_id, created_at(sort: Desc)])
+  @@index([grupo_id, created_at(sort: Desc)])
+  @@index([conta_bancaria_api_id, status])
+  @@map("assinatura_cobranca")
 }
 
 model PlataformaComissao {
@@ -1478,6 +1528,10 @@ model ProdutoVenda {
   // grupo e não gera quinhão nem repasse. Distinto de responsavel NULL
   // (dado antigo = de quem publicou).
   do_grupo               Boolean   @default(false)
+  // 2026-10-23: anúncio INTERNO — só venda registrada pelo sistema (a
+  // assinatura da plataforma no grupo da própria empresa). Fora do Mercado,
+  // da vitrine e da página pública; não compra pelo app.
+  interno                Boolean   @default(false)
   grupo_origem_id        String?   @db.Uuid
   usuario_origem_id      String?   @db.Uuid
   especie_id             String?   @db.Uuid
@@ -1540,6 +1594,7 @@ model ProdutoVenda {
   responsavel_historico ProdutoVendaResponsavelHistorico[]
   atividades            ProdutoVendaAtividade[]
   atividades_financeiras AtividadeFinanceira[]   @relation("AtividadeFinanceiraProdutoVenda")
+  trabalho_registros    TrabalhoRegistro[]      @relation("TrabalhoRegistroProdutoVenda")
 
   responsavel GrupoPessoa? @relation("ProdutoVendaResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
 
@@ -2269,6 +2324,9 @@ model ContaBancariaApi {
   id                        String    @id @default(uuid()) @db.Uuid
   usuario_id                String?   @unique @db.Uuid
   grupo_id                  String?   @unique @db.Uuid
+  // Conta da PLATAFORMA (2026-10-22): recebe a mensalidade de quem vende, pela
+  // mesma API Pix. Exatamente um dono: pessoa, grupo ou a plataforma (uma só).
+  plataforma                Boolean   @default(false)
   banco                     String    @db.VarChar(20)
   // 'producao' | 'homologacao' (sandbox do banco; só fora de produção)
   ambiente                  String    @default("producao") @db.VarChar(15)
@@ -3149,18 +3207,24 @@ model TrabalhoRegistro {
   horas                Decimal   @db.Decimal(10, 2)
   nota                 String?   @db.VarChar(255)
   data_trabalho        DateTime? @db.Date
-  // Exactly one of the two (DB check + service).
+  // Exactly one of the three (DB check + service). 2026-10-23: o anúncio
+  // (produto_venda_id) é alvo também — o card de Finanças é o anúncio (D67).
   especie_id           String?   @db.Uuid
   produto_artesanal_id String?   @db.Uuid
+  produto_venda_id     String?   @db.Uuid
   // Opcional: a atividade (plantio/colheita/fabricação) em que as horas foram gastas.
   atividade_id         String?   @db.Uuid
   // Lens: grupo ledger when set; created_by still names the human.
   grupo_id             String?   @db.Uuid
   created_by           String    @db.Uuid
   created_at           DateTime  @default(now()) @db.Timestamp(3)
+  // 2026-10-23: horário do trabalho em minutos desde a meia-noite (opcional, os dois juntos).
+  hora_inicio_min      Int?      @db.SmallInt
+  hora_fim_min         Int?      @db.SmallInt
 
   especie           Especie?          @relation(fields: [especie_id], references: [id], onDelete: Cascade)
   produto_artesanal ProdutoArtesanal? @relation(fields: [produto_artesanal_id], references: [id], onDelete: Cascade)
+  produto_venda     ProdutoVenda?     @relation("TrabalhoRegistroProdutoVenda", fields: [produto_venda_id], references: [id], onDelete: Cascade)
   atividade         Atividade?        @relation(fields: [atividade_id], references: [id], onDelete: SetNull)
   grupo             Grupo?            @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   creator           Usuario           @relation("TrabalhoRegistroCreator", fields: [created_by], references: [id], onDelete: Cascade)
@@ -3169,6 +3233,7 @@ model TrabalhoRegistro {
   @@index([grupo_id])
   @@index([especie_id])
   @@index([produto_artesanal_id])
+  @@index([produto_venda_id])
   @@index([atividade_id])
   @@map("trabalho_registro")
 }
@@ -3662,4 +3727,48 @@ model ContaExclusaoHistorico {
   @@index([usuario_id, criado_em(sort: Desc)])
   @@index([conta_relacionada_id])
   @@map("conta_exclusao_historico")
+}
+
+// Afiliação (2026-10-23): aceite do contrato de afiliação por quem vende a
+// Feirinha pelo link, dentro do grupo da plataforma. Só com aceite da versão
+// vigente a indicação gera comissão. Texto em docs/CONTRATO_AFILIACAO.md;
+// versão em AfiliacaoService.VERSAO.
+model AfiliacaoAceite {
+  id         String   @id @default(uuid()) @db.Uuid
+  usuario_id String   @db.Uuid
+  grupo_id   String   @db.Uuid
+  versao     String   @db.VarChar(20)
+  aceito_em  DateTime @default(now()) @db.Timestamp(3)
+  ip         String?  @db.VarChar(45)
+  user_agent String?  @db.VarChar(255)
+
+  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+
+  @@unique([usuario_id, grupo_id, versao], map: "uq_afiliacao_aceite_versao")
+  @@index([grupo_id])
+  @@map("afiliacao_aceite")
+}
+
+// 2026-10-23: histórico do card ("i" nos cards de produção e de Finanças).
+// Card = entidade (anuncio | produto_artesanal | especie | atividade_avulsa),
+// particionado como o ledger: grupo_id XOR usuario_id. area: producao | financeiro.
+model CardHistorico {
+  id             String   @id @default(uuid()) @db.Uuid
+  entidade_tipo  String   @db.VarChar(20)
+  entidade_id    String   @db.Uuid
+  grupo_id       String?  @db.Uuid
+  usuario_id     String?  @db.Uuid
+  area           String   @db.VarChar(12)
+  acao           String   @db.VarChar(40)
+  descricao      String   @db.VarChar(500)
+  registrado_por String?  @db.Uuid
+  registrado_em  DateTime @default(now()) @db.Timestamp(3)
+
+  grupo       Grupo?   @relation(fields: [grupo_id], references: [id], onDelete: Cascade, map: "fk_card_historico_grupo_id")
+  usuario     Usuario? @relation("CardHistoricoUsuario", fields: [usuario_id], references: [id], onDelete: Cascade, map: "fk_card_historico_usuario_id")
+  registrador Usuario? @relation("CardHistoricoRegistrador", fields: [registrado_por], references: [id], onDelete: SetNull, map: "fk_card_historico_registrado_por")
+
+  @@index([entidade_tipo, entidade_id, registrado_em(sort: Desc)], map: "idx_card_historico_entidade")
+  @@map("card_historico")
 }

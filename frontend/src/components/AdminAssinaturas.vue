@@ -3,15 +3,18 @@
     Assinaturas (D35) — a tela do operador financeiro. Lista quem deveria
     pagar (vendedores aprovados, grupos autorizados) e quem já tem linha, com
     a situação derivada e a faixa sugerida pelos membros de hoje. O botão
-    registra um Pix recebido ou uma cortesia — append-only, o servidor soma o
-    período ao que ainda vale. Nada aqui cobra ninguém: a cobrança é um gate
-    (COBRANCA_ATIVA) e este é o caixa manual.
+    registra uma cortesia ou um acerto à mão — append-only, o servidor soma o
+    período ao que ainda vale. O pagamento normal (2026-10-22) não passa por
+    aqui: é uma cobrança Pix no banco da plataforma, confirmada pelo banco, que
+    registra a assinatura sozinha. Os "comprovantes enviados" são o modelo
+    antigo e só aparecem enquanto houver algum.
   -->
   <n-card size="small" class="fin-card">
     <h3 class="fin-subtitulo">Assinaturas</h3>
     <p class="fin-explicacao">
-      Mensalidade de quem vende, paga por Pix manual para a plataforma. Registre
-      aqui cada Pix recebido (ou uma cortesia). "Vencida" não apaga anúncio —
+      Mensalidade de quem vende. O pagamento é uma cobrança Pix no banco da
+      plataforma, confirmada pelo banco — a assinatura nasce sozinha. Registre
+      aqui só cortesias e acertos à mão. "Vencida" não apaga anúncio —
       só trava publicar novos, e só quando a cobrança estiver ligada
       <n-tag size="tiny" :type="cobrancaAtiva ? 'success' : 'warning'">{{ cobrancaAtiva ? 'cobrança ligada' : 'cobrança desligada (piloto)' }}</n-tag>.
     </p>
@@ -22,9 +25,9 @@
          com o que a pessoa declarou — o operador confere no extrato, ajusta
          se preciso e registra (a linha em assinatura nasce e o comprovante é
          ligado a ela). Recusar pede motivo, que a pessoa lê. -->
-    <div class="cp-bloco" data-testid="ass-comprovantes">
+    <div v-if="cpLoading || comprovantes.length > 0" class="cp-bloco" data-testid="ass-comprovantes">
       <div class="cp-cabeca">
-        <strong>Comprovantes enviados</strong>
+        <strong>Comprovantes enviados (modelo antigo)</strong>
         <n-tag v-if="pendentes.length" size="tiny" type="warning" round>{{ pendentes.length }} para conferir</n-tag>
         <n-select v-model:value="cpFiltro" :options="CP_FILTROS" size="tiny" style="width: 140px; margin-left: auto;" @update:value="carregarComprovantes" />
       </div>

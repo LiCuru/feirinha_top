@@ -15,6 +15,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.validarCiclo = validarCiclo;
 exports.cicloDefinido = cicloDefinido;
 exports.vencimentoDe = vencimentoDe;
+exports.janelaDoVencimento = janelaDoVencimento;
 exports.proximoVencimento = proximoVencimento;
 exports.diasDesde = diasDesde;
 exports.descreverCiclo = descreverCiclo;
@@ -72,6 +73,25 @@ function vencimentoDe(liberadoEm, ciclo) {
     }
     // mensal: este mês se o dia ainda não passou, senão o mês que vem.
     return p.dia <= alvo ? meiaNoiteSP(p.ano, p.mes, alvo) : meiaNoiteSP(p.ano, p.mes + 1, alvo);
+}
+/**
+ * A JANELA de liberações que vence em `venceEm` (2026-10-22): a semana ou o
+ * mês que aquele repasse cobre, em dias de calendário de São Paulo,
+ * inclusivos. Semanal: os 7 dias que terminam no dia do repasse (liberado na
+ * própria sexta já vence nela — ver vencimentoDe). Mensal: do dia seguinte ao
+ * repasse anterior até o dia do repasse. Sem ciclo: null (vence na liberação).
+ * É o que a tela mostra em "de qual semana é esta pendência".
+ */
+function janelaDoVencimento(venceEm, ciclo) {
+    if (!cicloDefinido(ciclo))
+        return null;
+    const v = new Date(venceEm);
+    const p = partesSP(v);
+    const ate = meiaNoiteSP(p.ano, p.mes, p.dia);
+    const de = ciclo.repasse_ciclo === 'semanal'
+        ? meiaNoiteSP(p.ano, p.mes, p.dia - 6)
+        : meiaNoiteSP(p.ano, p.mes - 1, p.dia + 1);
+    return { de, ate };
 }
 /** O próximo dia de repasse a partir de agora (para a tela). */
 function proximoVencimento(ciclo, agora = new Date()) {

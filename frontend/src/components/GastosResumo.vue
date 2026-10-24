@@ -68,6 +68,11 @@
             />
         </div>
 
+        <!-- Horas trabalhadas por dia (2026-10-23): uma barra de 24h por data,
+             preenchida nos horários trabalhados. Segue o filtro de período;
+             só onde as horas existem (lente pessoal / face "Minhas finanças"). -->
+        <HorasDoDiaBarras v-if="horasPermitidas" :de="fromDate" :ate="toDate" :versao="horasVersao" />
+
         <!-- Visões de Finanças do grupo (2026-10-13), no desenho dos presets:
              Produção (gastos e ganhos do ledger, sem comissão), Comissão (a
              parte do grupo nas vendas dos membros) e Frete (o card de frete).
@@ -561,8 +566,11 @@
                                     @keyup.enter="salvarRenomearPa"
                                     @keyup.esc="cancelarRenomearPa"
                                 />
-                                <n-button size="small" type="primary" :loading="renomearPa.salvando" :disabled="renomearPa.nome.trim().length < 2" data-test="pa-renomear-salvar" @click="salvarRenomearPa">Salvar</n-button>
-                                <n-button size="small" :disabled="renomearPa.salvando" @click="cancelarRenomearPa">Cancelar</n-button>
+                                <!-- Botões ABAIXO do campo, centralizados (pedido da operadora, 2026-10-23). -->
+                                <n-space justify="center" size="small" class="edicao-inline-acoes">
+                                    <n-button size="small" :disabled="renomearPa.salvando" @click="cancelarRenomearPa">Cancelar</n-button>
+                                    <n-button size="small" type="primary" :loading="renomearPa.salvando" :disabled="renomearPa.nome.trim().length < 2" data-test="pa-renomear-salvar" @click="salvarRenomearPa">Salvar</n-button>
+                                </n-space>
                             </div>
                             <div v-else class="categoria-titulo-row">
                                 <div class="especie-titulo">{{ e.especie_nome_popular || e.especie_nome || 'outros produtos' }}</div>
@@ -577,6 +585,36 @@
                             <div v-if="e.produto_artesanal_id" class="especie-sci">produto</div>
                             <div v-else-if="e.produto_row_id" class="especie-sci">produto do mercado</div>
                             <div v-else-if="e.especie_nome_popular && e.especie_nome" class="especie-sci">{{ e.especie_nome }}</div>
+                            <!-- Descrição da entidade da linha (2026-10-23): anúncio ou produto
+                                 artesanal, editada NO LUGAR como o nome. Anúncio do grupo: editar
+                                 manda de volta à fila de aprovação, como no Mercado. -->
+                            <div v-if="entidadeDaLinha(e)" class="linha-descricao" :class="{ 'linha-descricao--editando': editarDesc.key === chaveLinha(e) }" data-test="linha-descricao">
+                                <template v-if="editarDesc.key === chaveLinha(e)">
+                                    <n-input
+                                        v-model:value="editarDesc.texto"
+                                        type="textarea"
+                                        size="small"
+                                        :autosize="{ minRows: 2, maxRows: 6 }"
+                                        maxlength="5000"
+                                        :disabled="editarDesc.salvando"
+                                        placeholder="Descrição"
+                                        data-test="descricao-input"
+                                    />
+                                    <!-- Botões ABAIXO do texto, centralizados (pedido da operadora, 2026-10-23). -->
+                                    <n-space justify="center" size="small" class="edicao-inline-acoes">
+                                        <n-button size="small" :disabled="editarDesc.salvando" @click="editarDesc.key = null">Cancelar</n-button>
+                                        <n-button size="small" type="primary" :loading="editarDesc.salvando" data-test="descricao-salvar" @click="salvarDescricao(e)">Salvar</n-button>
+                                    </n-space>
+                                </template>
+                                <template v-else>
+                                    <span v-if="e.descricao" class="linha-descricao-texto">{{ e.descricao }}</span>
+                                    <span v-else-if="podeGerenciar('financeiro')" class="linha-descricao-vazia">Sem descrição</span>
+                                    <!-- Lápis no canto superior direito do bloco (pedido da operadora). -->
+                                    <n-button v-if="podeGerenciar('financeiro')" text size="tiny" class="inline-edit-pencil linha-descricao-lapis" title="Editar descrição" data-test="descricao-editar" @click="abrirEditarDescricao(e)">
+                                        <template #icon><n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon></template>
+                                    </n-button>
+                                </template>
+                            </div>
                         </div>
 
                         <!-- Fotos do produto artesanal / das plantas da espécie,
@@ -589,10 +627,32 @@
                             :autoplay="false"
                             class="planta-carousel carousel-fit"
                         >
+                            <!-- Foto da ENTIDADE da linha (anúncio / produto artesanal, 2026-10-23):
+                                 lixeira no canto superior direito da própria foto exibida, como
+                                 nos modais de foto; pede confirmação. Toque na foto abre em tela
+                                 cheia (FotoLightbox, app-wide, por ser um carrossel). As demais
+                                 fotos do carrossel (produção, outros anúncios) não se excluem daqui. -->
                             <div v-for="(url, i) in fotosDaLinha(e)" :key="i" class="planta-carousel-slide carousel-fit-slide">
                                 <img :src="url" :alt="e.especie_nome_popular ?? e.especie_nome ?? ''" />
+                                <button
+                                    v-if="podeGerenciar('financeiro') && fotoEditavelPorUrl(e, url)"
+                                    type="button"
+                                    class="novo-foto-remove"
+                                    title="Excluir foto"
+                                    data-test="foto-excluir"
+                                    @click.stop="abrirConfirmRemoverFoto(e, fotoEditavelPorUrl(e, url)!)"
+                                >×</button>
                             </div>
                         </n-carousel>
+                        <!-- "+ foto" da entidade da linha (anúncio: POST /auth/produtos/:id/imagens;
+                             produto artesanal: /auth/produtos-artesanais/:id/imagens). -->
+                        <div v-if="entidadeDaLinha(e) && podeGerenciar('financeiro')" class="linha-fotos" data-test="linha-fotos">
+                            <label class="linha-foto-add" data-test="foto-adicionar">
+                                <input type="file" accept="image/*" multiple hidden :disabled="fotoEnviandoKey === chaveLinha(e)" @change="(ev) => adicionarFotosLinha(e, ev)" />
+                                <n-spin v-if="fotoEnviandoKey === chaveLinha(e)" size="small" />
+                                <span v-else>+ foto</span>
+                            </label>
+                        </div>
 
                         <!-- Face "Minhas finanças" da lente (2026-10-17): as MINHAS
                              vendas deste produto no grupo, no próprio card — antes
@@ -702,10 +762,10 @@
                              é derivado — saldo do produto ÷ horas — e responde
                              "quanto rende a hora nesse produto". Fica FORA das
                              barras e dos totais. -->
-                        <div v-if="!grupoContexto && e.horas" class="especie-horas" data-test="especie-horas">
-                            <span>⏱ {{ fmtHoras(e.horas) }} trabalhadas</span>
+                        <div v-if="horasPermitidas && e.horas" class="especie-horas" data-test="especie-horas">
+                            <span>⏱ {{ fmtHoras(e.horas) }} {{ modoProprio ? 'minhas trabalhadas' : 'trabalhadas' }}</span>
                             <span class="especie-horas-sep">·</span>
-                            <strong :class="(e.valor_hora ?? 0) < 0 ? 'val-gasto' : 'val-earn'">{{ brl(e.valor_hora ?? 0) }}/h</strong>
+                            <strong :class="(valorHoraLinha(e) ?? 0) < 0 ? 'val-gasto' : 'val-earn'">{{ brl(valorHoraLinha(e) ?? 0) }}/h</strong>
                         </div>
 
                         <!-- Processos (gastos) + vendas (ganhos) + lançamentos manuais —
@@ -719,6 +779,27 @@
                                         Detalhes{{ detalheLabel(e) ? ` (${detalheLabel(e)})` : '' }}
                                     </span>
                                 </template>
+                                <!-- Mover despesas (2026-10-23): marcar as despesas deste card (ou
+                                     todas) e transferir para outro card. -->
+                                <div v-if="podeMoverDespesas && despesasDoCard(e).length" class="mover-barra" data-test="mover-barra">
+                                    <n-button v-if="moverChave !== linha.chave" size="tiny" type="info" ghost data-test="btn-selecionar-despesas" @click="iniciarMover(linha.chave)">
+                                        Selecionar despesas para mover
+                                    </n-button>
+                                    <template v-else>
+                                        <n-checkbox
+                                            :checked="todasSelecionadas(despesasDoCard(e))"
+                                            :indeterminate="moverIds.length > 0 && !todasSelecionadas(despesasDoCard(e))"
+                                            data-test="sel-todas"
+                                            @update:checked="alternarTodas(despesasDoCard(e))"
+                                        >Todas as despesas ({{ despesasDoCard(e).length }})</n-checkbox>
+                                        <span class="mover-barra-acoes">
+                                            <n-button size="tiny" quaternary @click="cancelarMover">Cancelar</n-button>
+                                            <n-button size="tiny" type="info" :disabled="!moverIds.length" data-test="btn-mover" @click="abrirMover(e.especie_nome_popular || e.especie_nome || 'este card')">
+                                                Mover {{ moverIds.length || '' }} para outro card
+                                            </n-button>
+                                        </span>
+                                    </template>
+                                </div>
                                 <n-collapse v-if="e.processos.length || e.vendas.length || e.atividades?.length || e.registros_horas?.length" class="especie-processos">
                                     <!-- Drawers de gastos — UM POR GASTO (2026-10-19). Antes era um
                                          drawer por processo (planta / atividade), cujo cabeçalho repetia
@@ -734,7 +815,8 @@
                                             data-test="gasto-drawer"
                                         >
                                             <template #header>
-                                                <div class="proc-header">
+                                                <div class="proc-header" :class="{ 'proc-header--sel': moverChave === linha.chave }">
+                                                    <span v-if="moverChave === linha.chave" class="mover-check" data-test="mover-check" @click.stop><n-checkbox :checked="moverIds.includes(it.id)" @update:checked="alternarSel(it.id)" /></span>
                                                     <span class="proc-badge atv-gasto">gasto</span>
                                                     <span class="proc-rotulo">{{ it.nome }}</span>
                                                     <span v-if="it.data_gasto" class="proc-data">{{ fmtDate(it.data_gasto) }}</span>
@@ -854,7 +936,8 @@
                                         :name="'atv:' + a.id"
                                     >
                                         <template #header>
-                                            <div class="proc-header">
+                                            <div class="proc-header" :class="{ 'proc-header--sel': moverChave === linha.chave }">
+                                                <span v-if="moverChave === linha.chave && a.tipo === 'gasto' && !a.quantidade" class="mover-check" data-test="mover-check" @click.stop><n-checkbox :checked="moverIds.includes(a.id)" @update:checked="alternarSel(a.id)" /></span>
                                                 <span v-if="a.quantidade" class="proc-badge proc-venda">venda</span>
                                                 <span v-else class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.processo_rotulo || 'Valor adicionado' }}</span>
                                                 <span class="proc-rotulo">{{ a.nome }}</span>
@@ -914,7 +997,7 @@
                                          drawers de gasto/venda: badge + rótulo no header,
                                          total no header-extra, registros no corpo. -->
                                     <n-collapse-item
-                                        v-if="!grupoContexto && e.registros_horas?.length"
+                                        v-if="horasPermitidas && e.registros_horas?.length"
                                         key="horas"
                                         name="horas"
                                     >
@@ -931,6 +1014,7 @@
                                             <div v-for="h in e.registros_horas" :key="h.id" class="horas-item">
                                                 <span class="horas-item-main">
                                                     <span class="horas-item-horas">⏱ {{ fmtHoras(h.horas) }}</span>
+                                                    <span v-if="h.hora_inicio && h.hora_fim" class="proc-item-data" data-test="horas-horario">{{ h.hora_inicio }}–{{ h.hora_fim }}</span>
                                                     <span v-if="h.nota" class="horas-item-nota">{{ h.nota }}</span>
                                                     <!-- Atividade a que as horas pertencem ("Colheita · 12/08") — link para o detalhe. -->
                                                     <router-link
@@ -946,7 +1030,8 @@
                                                         <span v-if="h.created_at">· {{ fmtDateTime(h.created_at) }}</span>
                                                     </span>
                                                 </span>
-                                                <span v-if="podeGerenciar('financeiro')" class="lancamento-acoes">
+                                                <!-- As horas são da pessoa: na face "minhas" edita e apaga as suas. -->
+                                                <span v-if="podeGerenciar('financeiro') || modoProprio" class="lancamento-acoes">
                                                     <n-button text size="tiny" class="inline-edit-pencil" title="Editar horas" @click="abrirEditarHoras(e, h)">
                                                         <template #icon>
                                                             <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
@@ -980,7 +1065,8 @@
                                             <span>+ gasto</span>
                                         </span>
                                     </n-button>
-                                    <n-button v-if="!grupoContexto && (e.especie_id || e.produto_artesanal_id)" size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
+                                    <!-- 2026-10-23: também na linha do anúncio e na face "Minhas finanças" da lente. -->
+                                    <n-button v-if="horasPermitidas && (e.especie_id || e.produto_artesanal_id || e.produto_row_id)" size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
                                             <span>+ hr trabalhada</span>
@@ -1087,6 +1173,27 @@
                                         Detalhes{{ c.entries.length ? ` (${c.entries.length} ${c.entries.length === 1 ? 'lançamento' : 'lançamentos'})` : '' }}
                                     </span>
                                 </template>
+                                <!-- Mover despesas (2026-10-23): marcar as despesas deste card (ou
+                                     todas) e transferir para outro card. -->
+                                <div v-if="podeMoverDespesas && despesasDaCategoria(c).length" class="mover-barra" data-test="mover-barra">
+                                    <n-button v-if="moverChave !== linha.chave" size="tiny" type="info" ghost data-test="btn-selecionar-despesas" @click="iniciarMover(linha.chave)">
+                                        Selecionar despesas para mover
+                                    </n-button>
+                                    <template v-else>
+                                        <n-checkbox
+                                            :checked="todasSelecionadas(despesasDaCategoria(c))"
+                                            :indeterminate="moverIds.length > 0 && !todasSelecionadas(despesasDaCategoria(c))"
+                                            data-test="sel-todas"
+                                            @update:checked="alternarTodas(despesasDaCategoria(c))"
+                                        >Todas as despesas ({{ despesasDaCategoria(c).length }})</n-checkbox>
+                                        <span class="mover-barra-acoes">
+                                            <n-button size="tiny" quaternary @click="cancelarMover">Cancelar</n-button>
+                                            <n-button size="tiny" type="info" :disabled="!moverIds.length" data-test="btn-mover" @click="abrirMover(c.nome)">
+                                                Mover {{ moverIds.length || '' }} para outro card
+                                            </n-button>
+                                        </span>
+                                    </template>
+                                </div>
                                 <n-collapse class="especie-processos">
                                     <n-collapse-item
                                         v-for="a in c.entries"
@@ -1094,7 +1201,8 @@
                                         :name="'atv:' + a.id"
                                     >
                                         <template #header>
-                                            <div class="proc-header">
+                                            <div class="proc-header" :class="{ 'proc-header--sel': moverChave === linha.chave }">
+                                                <span v-if="moverChave === linha.chave && a.tipo === 'gasto' && !a.quantidade" class="mover-check" data-test="mover-check" @click.stop><n-checkbox :checked="moverIds.includes(a.id)" @update:checked="alternarSel(a.id)" /></span>
                                                 <span v-if="a.quantidade" class="proc-badge proc-venda">venda</span>
                                                 <span v-else class="proc-badge" :class="a.tipo === 'gasto' ? 'atv-gasto' : 'atv-ganho'">{{ a.processo_rotulo || 'Valor adicionado' }}</span>
                                                 <span class="proc-rotulo">{{ a.nome }}</span>
@@ -1491,7 +1599,31 @@
                 </n-button>
             </template>
             <div class="atividade-form">
-                <InputHorasMinutos v-model:value="horasForm.horas" />
+                <!-- Horário (opcional, 2026-10-23): com início e fim a duração
+                     sai deles e o trecho aparece na barra do dia. -->
+                <div class="horas-horario">
+                    <n-time-picker
+                        v-model:formatted-value="horasForm.inicio"
+                        value-format="HH:mm"
+                        format="HH:mm"
+                        clearable
+                        placeholder="Início"
+                        style="flex: 1;"
+                        data-test="horas-inicio"
+                    />
+                    <span class="horas-horario-sep">às</span>
+                    <n-time-picker
+                        v-model:formatted-value="horasForm.fim"
+                        value-format="HH:mm"
+                        format="HH:mm"
+                        clearable
+                        placeholder="Fim"
+                        style="flex: 1;"
+                        data-test="horas-fim"
+                    />
+                </div>
+                <div v-if="horarioErro" class="horas-dica horas-dica-erro">{{ horarioErro }}</div>
+                <InputHorasMinutos v-model:value="horasForm.horas" :disabled="!!horarioIntervalo" />
                 <n-date-picker
                     v-model:value="horasForm.data"
                     type="date"
@@ -1519,18 +1651,75 @@
                     data-test="horas-atividade-select"
                 />
                 <div class="horas-dica">
-                    O app calcula quanto rende a hora: (ganhos − gastos) ÷ horas. Não entra nos totais.
+                    {{ modoProprio
+                        ? 'O app calcula quanto rende a sua hora neste produto: (meu quinhão − meus gastos) ÷ minhas horas. Não entra nos totais.'
+                        : 'O app calcula quanto rende a hora: (ganhos − gastos) ÷ horas. Não entra nos totais.' }}
                 </div>
                 <n-space justify="space-around" class="modal-acoes">
                     <n-button :disabled="salvandoHoras" @click="showHoras = false">Cancelar</n-button>
                     <n-button
                         type="primary"
                         :loading="salvandoHoras"
-                        :disabled="!horasForm.horas || horasForm.horas <= 0"
+                        :disabled="!horasForm.horas || horasForm.horas <= 0 || !!horarioErro"
                         data-test="horas-salvar"
                         @click="salvarHoras"
                     >
                         {{ horasForm.editId ? 'Salvar' : 'Registrar horas' }}
+                    </n-button>
+                </n-space>
+            </div>
+        </n-modal>
+
+        <!-- Mover despesas para outro card (2026-10-23). O destino é qualquer
+             outro card da lente (ou uma atividade avulsa nova); dentro dele, a
+             "categoria": a produção num card de produto, o rótulo numa
+             atividade avulsa. -->
+        <n-modal
+            v-model:show="showMover"
+            preset="card"
+            :closable="false"
+            style="width: 92vw; max-width: 420px;"
+        >
+            <template #header>
+                <div class="modal-titulo-menu">
+                    <n-icon :size="34"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,18V15H10V11H14V8L19,13M20,6H12L10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6Z"/></svg></n-icon>
+                    <span class="modal-titulo-menu-texto">mover {{ moverIds.length }} {{ moverIds.length === 1 ? 'despesa' : 'despesas' }}</span>
+                    <span v-if="moverOrigemNome" class="modal-titulo-menu-alvo">de {{ moverOrigemNome }}</span>
+                </div>
+            </template>
+            <template #header-extra>
+                <n-button text :disabled="movendo" @click="showMover = false">
+                    <span style="font-size: 2rem; line-height: 1; font-weight: 300; color: #fff;">✕</span>
+                </n-button>
+            </template>
+            <div class="atividade-form">
+                <n-select
+                    v-model:value="moverForm.destino"
+                    filterable
+                    tag
+                    :options="moverDestinoOptions"
+                    :on-create="criarOpcaoCategoria"
+                    placeholder="Para qual card? (ou digite uma atividade nova)"
+                    data-test="mover-destino"
+                    @update:value="onMoverDestino"
+                />
+                <n-select
+                    v-if="moverForm.destino"
+                    v-model:value="moverForm.categoria"
+                    filterable
+                    :tag="moverDestinoEhCategoria"
+                    :options="moverCategoriaOptions"
+                    :loading="moverCategoriasLoading"
+                    :placeholder="moverDestinoEhCategoria ? 'Rótulo dentro da atividade' : 'Produção dentro do card'"
+                    data-test="mover-categoria"
+                />
+                <div class="horas-dica">
+                    Valor, data, fotos e "de quem é" não mudam. Gastos ligados a uma produção deste card deixam de aparecer nela.
+                </div>
+                <n-space justify="space-around" class="modal-acoes">
+                    <n-button :disabled="movendo" @click="showMover = false">Cancelar</n-button>
+                    <n-button type="primary" :loading="movendo" :disabled="!moverForm.destino" data-test="mover-confirmar" @click="confirmarMover">
+                        Mover
                     </n-button>
                 </n-space>
             </div>
@@ -1922,7 +2111,7 @@
             v-model:show="showConfirmRemover"
             preset="dialog"
             type="warning"
-            :title="removerAlvo?.kind === 'categoria' ? 'Excluir atividade' : removerAlvo?.kind === 'produto' ? 'Excluir produto' : removerAlvo?.kind === 'horas' ? 'Apagar horas' : 'Remover lançamento'"
+            :title="removerAlvo?.kind === 'categoria' ? 'Excluir atividade' : removerAlvo?.kind === 'produto' ? 'Excluir produto' : removerAlvo?.kind === 'horas' ? 'Apagar horas' : removerAlvo?.kind === 'foto' ? 'Excluir foto' : 'Remover lançamento'"
             :content="removerTexto"
             positive-text="Remover"
             negative-text="Cancelar"
@@ -1951,6 +2140,7 @@ import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import TituloSticky from './TituloSticky.vue'
 import InputDecimalMascara from './InputDecimalMascara.vue'
 import InputHorasMinutos from './InputHorasMinutos.vue'
+import HorasDoDiaBarras from './HorasDoDiaBarras.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
 /** Quem cadastrou — a lente de grupo mostra a tag "Cadastrado por" em cada item. */
@@ -1984,6 +2174,10 @@ interface PorEspecie {
     imagem_url?: string | null
     /** Row photos: production (plantas of the species / produto artesanal) followed by the sold listings' photos. */
     imagens?: string[]
+    /** 2026-10-23: descrição e fotos (com id) da ENTIDADE da linha — anúncio ou
+     *  produto artesanal — para mostrar e editar no próprio card. */
+    descricao?: string | null
+    fotos_editaveis?: { id: string; url: string }[]
     /** Donos da linha (pessoas do grupo, com ou sem conta) — a foto no card; vazio fora da lente. */
     responsaveis?: ResponsavelRef[]
     /** As plantações da espécie nesta lente — o "trocar dono" troca em cada uma (2026-10-14). */
@@ -2011,6 +2205,8 @@ interface HorasRegistro {
     horas: number
     nota: string | null
     data_trabalho: string | null
+    hora_inicio?: string | null
+    hora_fim?: string | null
     atividade_id?: string | null
     atividade?: HorasAtividade | null
     created_at?: string
@@ -2175,6 +2371,88 @@ interface AtividadeCategoria {
 }
 /** Photos for a species/PA card: the backend's planta/produto photos plus any
  *  photos on the row's own lançamentos (added via the edit modal). */
+// ── Descrição e fotos da entidade da linha (2026-10-23) ─────────────────────
+// A linha de anúncio (produto_row_id) e a de produto artesanal têm uma entidade
+// com descrição e fotos próprias; o card mostra e edita no lugar. A linha de
+// espécie não tem (várias plantas).
+function chaveLinha(e: PorEspecie): string {
+    return e.produto_row_id ? `pv:${e.produto_row_id}` : e.produto_artesanal_id ? `pa:${e.produto_artesanal_id}` : (e.especie_id ?? 'sem')
+}
+function entidadeDaLinha(e: PorEspecie): { tipo: 'anuncio' | 'produto_artesanal'; id: string } | null {
+    if (e.produto_row_id) return { tipo: 'anuncio', id: e.produto_row_id }
+    if (e.produto_artesanal_id) return { tipo: 'produto_artesanal', id: e.produto_artesanal_id }
+    return null
+}
+const editarDesc = ref<{ key: string | null; texto: string; salvando: boolean }>({ key: null, texto: '', salvando: false })
+function abrirEditarDescricao(e: PorEspecie) {
+    editarDesc.value = { key: chaveLinha(e), texto: e.descricao ?? '', salvando: false }
+}
+async function salvarDescricao(e: PorEspecie) {
+    const ent = entidadeDaLinha(e)
+    if (!ent) return
+    editarDesc.value.salvando = true
+    try {
+        const texto = editarDesc.value.texto.trim()
+        const res = ent.tipo === 'anuncio'
+            ? await api.put(`/auth/produtos/${ent.id}`, { descricao: texto })
+            : await api.put(`/auth/produtos-artesanais/${ent.id}/descricao`, { descricao: texto })
+        if (!(await respostaOk(res))) return
+        e.descricao = texto || null
+        editarDesc.value.key = null
+        message.success('Descrição atualizada')
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        editarDesc.value.salvando = false
+    }
+}
+const fotoEnviandoKey = ref<string | null>(null)
+/** A foto do carrossel que é da entidade da linha (excluível), pela url; as demais (produção, outros anúncios) não. */
+function fotoEditavelPorUrl(e: PorEspecie, url: string): { id: string; url: string } | null {
+    return (e.fotos_editaveis ?? []).find((f) => f.url === url) ?? null
+}
+/** Exclui a foto na entidade (depois da confirmação) e ajusta o card no lugar. Devolve se deu certo. */
+async function removerFotoLinha(e: PorEspecie, f: { id: string; url: string }): Promise<boolean> {
+    const ent = entidadeDaLinha(e)
+    if (!ent) return false
+    try {
+        const res = ent.tipo === 'anuncio'
+            ? await api.delete(`/auth/produtos/${ent.id}/imagens/${f.id}`)
+            : await api.delete(`/auth/produtos-artesanais/${ent.id}/imagens/${f.id}`)
+        if (!(await respostaOk(res))) return false
+        e.fotos_editaveis = (e.fotos_editaveis ?? []).filter((x) => x.id !== f.id)
+        e.imagens = (e.imagens ?? []).filter((u) => u !== f.url)
+        message.success('Foto excluída')
+        return true
+    } catch {
+        message.error('Erro de conexão')
+        return false
+    }
+}
+async function adicionarFotosLinha(e: PorEspecie, ev: Event) {
+    const ent = entidadeDaLinha(e)
+    const input = ev.target as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (!ent || !files.length || fotoEnviandoKey.value) return
+    fotoEnviandoKey.value = chaveLinha(e)
+    try {
+        for (const f of files) {
+            const enviada = await uploadFotoAtividade(f)
+            const res = ent.tipo === 'anuncio'
+                ? await api.post(`/auth/produtos/${ent.id}/imagens`, { imagem_id: enviada.id })
+                : await api.post(`/auth/produtos-artesanais/${ent.id}/imagens`, { imagem_id: enviada.id })
+            if (!(await respostaOk(res))) return
+        }
+        message.success(files.length === 1 ? 'Foto adicionada' : 'Fotos adicionadas')
+        await load()
+    } catch (err) {
+        message.error(err instanceof Error ? err.message : 'Erro ao enviar foto')
+    } finally {
+        fotoEnviandoKey.value = null
+    }
+}
+
 function fotosDaLinha(e: PorEspecie): string[] {
     const urls: string[] = [...(e.imagens ?? [])]
     for (const a of e.atividades ?? []) {
@@ -2372,7 +2650,7 @@ const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
             total: e.total,
             earned: e.earned,
             nome: e.especie_nome_popular ?? e.especie_nome ?? '',
-            valorHora: e.valor_hora ?? null,
+            valorHora: valorHoraLinha(e),
         })),
         ...atividadeCategorias.value.map((c) => ({
             chave: 'atv-' + c.nome,
@@ -2413,6 +2691,7 @@ async function load() {
         /* silent */
     } finally {
         loading.value = false
+        horasVersao.value++
     }
     // A face "Minhas finanças" da lente de grupo compartilha o filtro de
     // período — recarrega junto quando é a face visível.
@@ -2984,9 +3263,40 @@ useBackButtonClose(horasAtividadeDropdownAberto)
 watch(showHoras, (aberto) => { if (!aberto) horasAtividadeDropdownAberto.value = false })
 const salvandoHoras = ref(false)
 const horasAlvoNome = ref<string | null>(null)
-const horasForm = ref<{ editId: string | null; especieId: string | null; produtoArtesanalId: string | null; horas: number | null; data: number | null; nota: string | null; atividadeId: string | null }>(
-    { editId: null, especieId: null, produtoArtesanalId: null, horas: null, data: null, nota: null, atividadeId: null },
+// 2026-10-23: `produtoVendaId` — a linha do anúncio (D67) é alvo de horas; na
+// lente, só na face "Minhas finanças" (as horas são da pessoa, o R$/h é do quinhão).
+const horasForm = ref<{ editId: string | null; especieId: string | null; produtoArtesanalId: string | null; produtoVendaId: string | null; horas: number | null; inicio: string | null; fim: string | null; data: number | null; nota: string | null; atividadeId: string | null }>(
+    { editId: null, especieId: null, produtoArtesanalId: null, produtoVendaId: null, horas: null, inicio: null, fim: null, data: null, nota: null, atividadeId: null },
 )
+/** Recarrega as barras de horas por dia junto com a tela. */
+const horasVersao = ref(0)
+/** Início e fim em minutos; fim 00:00 = meia-noite do fim do dia (como o servidor). */
+const horarioIntervalo = computed(() => {
+    const { inicio, fim } = horasForm.value
+    if (!inicio || !fim) return null
+    const min = (t: string) => { const [h = 0, m = 0] = t.split(':').map(Number); return h * 60 + m }
+    const ini = min(inicio)
+    const f = min(fim) === 0 ? 1440 : min(fim)
+    return f > ini ? { ini, fim: f } : null
+})
+const horarioErro = computed(() => {
+    const { inicio, fim } = horasForm.value
+    if (!inicio && !fim) return null
+    if (!inicio || !fim) return 'Preencha início e fim — ou deixe os dois vazios e informe só a duração.'
+    return horarioIntervalo.value ? null : 'O fim deve ser depois do início (trabalho que passa da meia-noite: registre um trecho em cada dia).'
+})
+// Com horário, a duração é a diferença — o campo de duração só mostra.
+watch(horarioIntervalo, (iv) => {
+    if (iv) horasForm.value.horas = Math.round(((iv.fim - iv.ini) / 60) * 100) / 100
+})
+const horasPermitidas = computed(() => !grupoContexto.value || modoProprio.value)
+/** R$/h da linha: fora da lente, o do servidor (saldo ÷ horas); na face "minhas", (meu saldo nos anúncios da linha) ÷ minhas horas. */
+function valorHoraLinha(e: PorEspecie): number | null {
+    if (!e.horas) return null
+    if (!modoProprio.value) return e.valor_hora ?? null
+    const saldo = minhasVendasDaLinha(e).reduce((s, p) => s + (p.saldo ?? 0), 0)
+    return Math.round((saldo / e.horas) * 100) / 100
+}
 /** Atividades (produção) da espécie/produto da linha, para
  *  o seletor opcional do formulário de horas. Mesma fonte dos alvos de gasto,
  *  filtrada a tipo 'atividade' (plantas não recebem horas). */
@@ -2995,11 +3305,12 @@ const horasAtividadesLoading = ref(false)
 async function carregarAtividadesHoras() {
     const f = horasForm.value
     horasAtividadeOptions.value = []
-    if (!f.especieId && !f.produtoArtesanalId) return
+    if (!f.especieId && !f.produtoArtesanalId && !f.produtoVendaId) return
     horasAtividadesLoading.value = true
     try {
         const params = new URLSearchParams()
-        if (f.especieId) params.set('especie_id', f.especieId)
+        if (f.produtoVendaId) params.set('produto_venda_id', f.produtoVendaId)
+        else if (f.especieId) params.set('especie_id', f.especieId)
         else if (f.produtoArtesanalId) params.set('produto_artesanal_id', f.produtoArtesanalId)
         const res = await api.get(`/auth/gastos/alvos?${params}`)
         if (res.ok) {
@@ -3014,21 +3325,27 @@ async function carregarAtividadesHoras() {
         horasAtividadesLoading.value = false
     }
 }
+/** Alvo das horas da linha: o anúncio (linha D67) antes da espécie / do produto. */
+function alvoHorasDe(e: PorEspecie): { especieId: string | null; produtoArtesanalId: string | null; produtoVendaId: string | null } {
+    if (e.produto_row_id) return { especieId: null, produtoArtesanalId: null, produtoVendaId: e.produto_row_id }
+    return { especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id, produtoVendaId: null }
+}
 function fmtHoras(h: number): string {
     const n = Math.round(h * 100) / 100
     return `${n.toLocaleString('pt-BR')} h`
 }
 function abrirNovoHoras(e: PorEspecie) {
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
-    horasForm.value = { editId: null, especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id, horas: null, data: hoje.getTime(), nota: null, atividadeId: null }
+    horasForm.value = { editId: null, ...alvoHorasDe(e), horas: null, inicio: null, fim: null, data: hoje.getTime(), nota: null, atividadeId: null }
     horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
     showHoras.value = true
     carregarAtividadesHoras()
 }
 function abrirEditarHoras(e: PorEspecie, h: HorasRegistro) {
     horasForm.value = {
-        editId: h.id, especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id,
-        horas: h.horas, data: h.data_trabalho ? dateMs(h.data_trabalho) : null, nota: h.nota,
+        editId: h.id, ...alvoHorasDe(e),
+        horas: h.horas, inicio: h.hora_inicio ?? null, fim: h.hora_fim ?? null,
+        data: h.data_trabalho ? dateMs(h.data_trabalho) : null, nota: h.nota,
         atividadeId: h.atividade_id ?? h.atividade?.id ?? null,
     }
     horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
@@ -3037,10 +3354,14 @@ function abrirEditarHoras(e: PorEspecie, h: HorasRegistro) {
 }
 async function salvarHoras() {
     const f = horasForm.value
-    if (!f.horas || f.horas <= 0) return
+    if (!f.horas || f.horas <= 0 || horarioErro.value) return
     salvandoHoras.value = true
     try {
-        const body = { horas: f.horas, nota: f.nota?.trim() || null, data_trabalho: f.data ? localISO(f.data) : null }
+        // Sem horário vai null nos dois: na edição, isso apaga um horário antigo.
+        const body = {
+            horas: f.horas, hora_inicio: f.inicio || null, hora_fim: f.fim || null,
+            nota: f.nota?.trim() || null, data_trabalho: f.data ? localISO(f.data) : null,
+        }
         const res = f.editId
             // Na edição, atividade_id vai sempre: null desvincula.
             ? await api.put(`/auth/gastos/horas/${f.editId}`, { ...body, atividade_id: f.atividadeId })
@@ -3049,7 +3370,7 @@ async function salvarHoras() {
             // atividade_id só quando escolhida (o back deriva espécie/produto dela).
             : await api.post('/auth/gastos/horas', {
                 ...body,
-                ...(f.especieId ? { especie_id: f.especieId } : { produto_artesanal_id: f.produtoArtesanalId }),
+                ...(f.produtoVendaId ? { produto_venda_id: f.produtoVendaId } : f.especieId ? { especie_id: f.especieId } : { produto_artesanal_id: f.produtoArtesanalId }),
                 ...(f.atividadeId ? { atividade_id: f.atividadeId } : {}),
             })
         if (!(await respostaOk(res))) return
@@ -3060,6 +3381,155 @@ async function salvarHoras() {
         message.error('Erro de conexão')
     } finally {
         salvandoHoras.value = false
+    }
+}
+
+// ── Mover despesas para outro card (2026-10-23) ─────────────────────────────
+// "Selecionar despesas para mover" liga a seleção num card só (moverChave =
+// a chave da linha): cada despesa ganha uma caixa, e "Todas as despesas" marca
+// tudo. O modal escolhe o card de destino e, dentro dele, a "categoria" — a
+// produção (card de produto) ou o rótulo (atividade avulsa). O servidor move
+// tudo ou nada (POST /auth/gastos/mover). Só despesas: ganhos e vendas ficam.
+const podeMoverDespesas = computed(() => podeGerenciar('financeiro'))
+const moverChave = ref<string | null>(null)
+const moverIds = ref<string[]>([])
+const moverOrigemNome = ref<string | null>(null)
+const showMover = ref(false)
+useBackButtonClose(showMover)
+const movendo = ref(false)
+const MOVER_SEM = '__sem__'
+const MOVER_MANTER = '__manter__'
+const moverForm = ref<{ destino: string | null; categoria: string | null }>({ destino: null, categoria: null })
+const moverCategoriaOptions = ref<{ label: string; value: string }[]>([])
+const moverCategoriasLoading = ref(false)
+
+/** Despesas de um card de produto: gastos de produção + lançamentos de gasto (não vendas). */
+function despesasDoCard(e: PorEspecie): string[] {
+    return [
+        ...e.processos.flatMap((p) => p.itens.map((it) => it.id)),
+        ...(e.atividades ?? []).filter((a) => a.tipo === 'gasto' && !a.quantidade).map((a) => a.id),
+    ]
+}
+function despesasDaCategoria(c: AtividadeCategoria): string[] {
+    return c.entries.filter((a) => a.tipo === 'gasto' && !a.quantidade).map((a) => a.id)
+}
+function iniciarMover(chave: string) {
+    moverChave.value = chave
+    moverIds.value = []
+}
+function cancelarMover() {
+    moverChave.value = null
+    moverIds.value = []
+}
+function alternarSel(id: string) {
+    moverIds.value = moverIds.value.includes(id) ? moverIds.value.filter((x) => x !== id) : [...moverIds.value, id]
+}
+function todasSelecionadas(ids: string[]): boolean {
+    return ids.length > 0 && ids.every((id) => moverIds.value.includes(id))
+}
+function alternarTodas(ids: string[]) {
+    moverIds.value = todasSelecionadas(ids) ? [] : [...ids]
+}
+
+/** Valor do destino: 'pv:' anúncio, 'pa:' produto artesanal, 'esp:' espécie, 'cat:' atividade avulsa (pelo nome). */
+function valorDestinoDaLinha(l: LinhaOrdenada): string | null {
+    if (l.atividade) return 'cat:' + l.atividade.nome
+    const e = l.especie
+    if (!e) return null
+    if (e.produto_row_id) return 'pv:' + e.produto_row_id
+    if (e.produto_artesanal_id) return 'pa:' + e.produto_artesanal_id
+    if (e.especie_id) return 'esp:' + e.especie_id
+    return null
+}
+const moverDestinoOptions = computed(() => linhasOrdenadas.value
+    .filter((l) => l.chave !== moverChave.value)
+    .map((l) => {
+        const value = valorDestinoDaLinha(l)
+        if (!value) return null
+        const e = l.especie
+        const tipo = l.atividade ? 'atividade avulsa' : e?.produto_row_id ? 'anúncio' : e?.produto_artesanal_id ? 'produto artesanal' : 'espécie'
+        return { label: `${l.nome || 'Sem nome'} · ${tipo}`, value }
+    })
+    .filter((o): o is { label: string; value: string } => !!o)
+    .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR')))
+/** Texto digitado no destino = atividade avulsa nova. */
+function criarOpcaoCategoria(texto: string) {
+    const nome = texto.trim()
+    return { label: `${nome} · atividade avulsa nova`, value: 'cat:' + nome }
+}
+const moverDestinoEhCategoria = computed(() => !!moverForm.value.destino?.startsWith('cat:'))
+
+function abrirMover(origemNome: string) {
+    if (!moverIds.value.length) return
+    moverOrigemNome.value = origemNome
+    moverForm.value = { destino: null, categoria: null }
+    moverCategoriaOptions.value = []
+    showMover.value = true
+}
+async function onMoverDestino(v: string | null) {
+    moverCategoriaOptions.value = []
+    if (!v) { moverForm.value.categoria = null; return }
+    if (v.startsWith('cat:')) {
+        // Rótulos já usados nessa atividade avulsa, ou um novo digitado.
+        const nome = v.slice(4).toLocaleLowerCase('pt-BR')
+        const cat = atividadeCategorias.value.find((c) => c.nome.toLocaleLowerCase('pt-BR') === nome)
+        const rotulos = [...new Set((cat?.entries ?? []).map((a) => a.processo_rotulo).filter((r): r is string => !!r))]
+        moverCategoriaOptions.value = [
+            { label: 'Manter o rótulo de cada despesa', value: MOVER_MANTER },
+            { label: 'Sem rótulo', value: MOVER_SEM },
+            ...rotulos.map((r) => ({ label: r, value: r })),
+        ]
+        moverForm.value.categoria = MOVER_MANTER
+        return
+    }
+    // Card de produto: as produções dele (mesma fonte do + gasto).
+    moverCategoriaOptions.value = [{ label: 'Sem produção — só no card', value: MOVER_SEM }]
+    moverForm.value.categoria = MOVER_SEM
+    const [tipo, id] = [v.slice(0, v.indexOf(':')), v.slice(v.indexOf(':') + 1)]
+    const chaveParam = tipo === 'pv' ? 'produto_venda_id' : tipo === 'pa' ? 'produto_artesanal_id' : 'especie_id'
+    moverCategoriasLoading.value = true
+    try {
+        const res = await api.get(`/auth/gastos/alvos?${new URLSearchParams({ [chaveParam]: id })}`)
+        if (res.ok && moverForm.value.destino === v) {
+            const alvos: AlvoOption[] = await res.json()
+            moverCategoriaOptions.value = [
+                { label: 'Sem produção — só no card', value: MOVER_SEM },
+                ...alvos.filter((a) => a.tipo === 'atividade').map((a) => ({ label: a.data ? `${a.rotulo} · ${fmtDate(a.data)}` : a.rotulo, value: a.id })),
+            ]
+        }
+    } catch {
+        /* silent — fica "sem produção" */
+    } finally {
+        moverCategoriasLoading.value = false
+    }
+}
+async function confirmarMover() {
+    const f = moverForm.value
+    if (!f.destino || !moverIds.value.length) return
+    const sep = f.destino.indexOf(':')
+    const tipo = f.destino.slice(0, sep)
+    const id = f.destino.slice(sep + 1)
+    const destino = tipo === 'pv' ? { produto_venda_id: id } : tipo === 'pa' ? { produto_artesanal_id: id } : tipo === 'esp' ? { especie_id: id } : { categoria: id }
+    const body: Record<string, unknown> = { ids: moverIds.value, destino }
+    if (tipo === 'cat') {
+        if (f.categoria === MOVER_SEM) body.processo_rotulo = null
+        else if (f.categoria && f.categoria !== MOVER_MANTER) body.processo_rotulo = f.categoria
+    } else if (f.categoria && f.categoria !== MOVER_SEM) {
+        body.atividade_id = f.categoria
+    }
+    movendo.value = true
+    try {
+        const res = await api.post('/auth/gastos/mover', body)
+        if (!(await respostaOk(res))) return
+        const { movidos } = await res.json().catch(() => ({ movidos: moverIds.value.length }))
+        message.success(`${movidos} ${movidos === 1 ? 'despesa movida' : 'despesas movidas'}`)
+        showMover.value = false
+        cancelarMover()
+        await load()
+    } catch {
+        message.error('Erro de conexão')
+    } finally {
+        movendo.value = false
     }
 }
 
@@ -3221,8 +3691,8 @@ function detalheLabel(e: PorEspecie): string {
     if (v) parts.push(`${v} ${v === 1 ? 'venda' : 'vendas'}`)
     const n = e.atividades?.length ?? 0
     if (n) parts.push(`${n} ${n === 1 ? 'lançamento' : 'lançamentos'}`)
-    // Lente de grupo: sem horas (D42).
-    const h = grupoContexto.value ? 0 : (e.registros_horas?.length ?? 0)
+    // Lente de grupo: horas só na face "minhas" (2026-10-23).
+    const h = horasPermitidas.value ? (e.registros_horas?.length ?? 0) : 0
     if (h) parts.push(`${h} ${h === 1 ? 'registro de horas' : 'registros de horas'}`)
     return parts.join(' · ')
 }
@@ -3508,6 +3978,7 @@ type RemoverAlvo =
     | { kind: 'categoria'; nome: string; avulsaId: string | null }
     | { kind: 'horas'; id: string }
     | { kind: 'produto'; id: string; nome: string }
+    | { kind: 'foto'; e: PorEspecie; foto: { id: string; url: string } }
 const showConfirmRemover = ref(false)
 const removendoAtividade = ref(false)
 const removerAlvo = ref<RemoverAlvo | null>(null)
@@ -3524,6 +3995,7 @@ const removerTexto = computed(() => {
     }
     if (alvo?.kind === 'horas') return 'O registro de horas será apagado de vez — horas não passam pelos excluídos.'
     if (alvo?.kind === 'produto') return `“${alvo.nome}” será excluído — some daqui e de Minha produção. Você pode recuperá-lo depois.`
+    if (alvo?.kind === 'foto') return alvo.e.produto_row_id ? 'A foto será excluída do anúncio.' : 'A foto será excluída do produto.'
     return 'O lançamento vai para os excluídos — dá para recuperá-lo em “ver excluídos”.'
 })
 
@@ -3544,6 +4016,11 @@ function abrirConfirmRemoverHoras(id: string) {
 
 function abrirConfirmRemoverCategoria(c: AtividadeCategoria) {
     removerAlvo.value = { kind: 'categoria', nome: c.nome, avulsaId: c.avulsaId }
+    showConfirmRemover.value = true
+}
+
+function abrirConfirmRemoverFoto(e: PorEspecie, foto: { id: string; url: string }) {
+    removerAlvo.value = { kind: 'foto', e, foto }
     showConfirmRemover.value = true
 }
 
@@ -3572,6 +4049,11 @@ async function confirmarRemover(): Promise<boolean | void> {
             const res = await api.delete(`/auth/gastos/horas/${alvo.id}`)
             if (!res.ok) { message.error('Erro ao apagar o registro de horas'); return false }
             message.success('Registro de horas apagado')
+        } else if (alvo.kind === 'foto') {
+            if (!(await removerFotoLinha(alvo.e, alvo.foto))) return false
+            showConfirmRemover.value = false
+            removerAlvo.value = null
+            return // o card já foi ajustado no lugar; sem recarregar tudo
         } else if (alvo.kind === 'produto') {
             // Mesmo soft-delete do card em Minha produção; o pai escuta
             // producao-criada para recarregar a lista de produtos de lá.
@@ -3646,11 +4128,12 @@ onMounted(load)
 <style scoped>
 .pa-renomear {
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 6px;
-    flex-wrap: wrap;
 }
-.pa-renomear .n-input { flex: 1 1 160px; }
+.pa-renomear .n-input { width: 100%; }
+/* Edição no lugar (nome, descrição): botões numa linha própria, centralizados, abaixo do campo. */
+.edicao-inline-acoes { margin-top: 6px; width: 100%; }
 
 .gastos-resumo {
     display: block;
@@ -4474,6 +4957,26 @@ onMounted(load)
 .proc-item-data { font-size: 0.8em; opacity: 0.6; }
 .proc-item-valor { font-variant-numeric: tabular-nums; margin-left: auto; }
 .proc-item-descricao { margin-top: 4px; font-size: 0.86em; opacity: 0.78; white-space: pre-wrap; }
+/* Descrição e fotos da entidade da linha (2026-10-23). */
+/* Linha flex: texto à esquerda (centralizado pelo pai) e o lápis colado no
+   canto superior direito — sem depender de position no botão do Naive. */
+.linha-descricao { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 0.9em; line-height: 1.4; }
+/* Em edição vira coluna: o campo ocupa a largura toda e os botões ficam embaixo, não ao lado. */
+.linha-descricao--editando { flex-direction: column; align-items: stretch; }
+/* Justificado, reto nas duas bordas (pedido da operadora, 2026-10-23). O bloco do
+   título centraliza tudo (.especie-nome), então o alinhamento é redefinido aqui;
+   `pre-line` mantém as quebras de linha da pessoa mas deixa os espaços esticarem
+   (com `pre-wrap` o navegador não justifica); a última linha fica à esquerda. */
+.linha-descricao { text-align: justify; text-align-last: left; }
+.linha-descricao-texto { display: block; width: 100%; white-space: pre-line; opacity: 0.9; flex: 1 1 auto; text-align: justify; text-align-last: left; hyphens: auto; -webkit-hyphens: auto; }
+.linha-descricao-vazia { opacity: 0.55; font-style: italic; flex: 1 1 auto; }
+.linha-descricao-lapis { flex: 0 0 auto; margin-left: auto; align-self: flex-start; }
+.linha-descricao .n-input { flex: 1 1 100%; }
+/* Lixeira sobre a foto do carrossel: o slide é o pai posicionado. */
+.planta-carousel-slide { position: relative; }
+.linha-fotos { display: flex; justify-content: center; margin: 8px 0 4px; }
+.linha-foto-add { display: inline-flex; align-items: center; justify-content: center; padding: 4px 12px; border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 8px; font-size: 0.85em; cursor: pointer; opacity: 0.85; }
+.linha-foto-add:hover { opacity: 1; }
 /* Drawer de gasto (um por gasto): a linha "a que processo pertence" —
    badge do tipo + rótulo da atividade/planta + "ver", lado a lado. */
 .gasto-vinculo {
@@ -4508,11 +5011,22 @@ onMounted(load)
 }
 /* Rename/delete icons beside an atividade avulsa's title. */
 .categoria-titulo-row {
+    /* 2026-10-23: o título ocupa a linha inteira e quebra em várias linhas se
+       precisar; o lápis fica na ponta direita da mesma linha, sem roubar
+       espaço do nome (pedido da operadora). */
     display: flex;
     align-items: center;
     gap: 8px;
-    /* Título centralizado; lápis/lixeira ficam colados a ele. */
-    justify-content: center;
+}
+.categoria-titulo-row .especie-titulo {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.categoria-titulo-row .categoria-acoes {
+    flex: 0 0 auto;
 }
 .categoria-acoes {
     display: flex;
@@ -4586,6 +5100,13 @@ onMounted(load)
     font-style: italic;
     padding: 4px 2px 6px;
 }
+.horas-horario {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.horas-horario-sep { opacity: 0.6; font-size: 0.85rem; }
+.horas-dica-erro { color: #e88080; }
 .especie-horas {
     display: flex;
     flex-wrap: wrap;
@@ -4653,4 +5174,27 @@ onMounted(load)
     .resumo-total strong { font-size: 0.864rem; }
     .secao-titulo { font-size: 1rem; margin: 18px 0 10px; }
 }
+
+/* Mover despesas (2026-10-23) */
+/* Tudo centralizado; 30px de folga abaixo dos botões. */
+.mover-barra {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 30px;
+    text-align: center;
+}
+.mover-barra-acoes { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+/* Seleção ligada: a caixa numa coluna à esquerda, o título e os dados à direita. */
+.proc-header.proc-header--sel {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    row-gap: 3px;
+}
+.proc-header--sel > .mover-check { grid-column: 1; grid-row: 1 / span 4; }
+.proc-header--sel > :not(.mover-check) { grid-column: 2; justify-self: start; }
+/* Caixa antes do título do drawer, 20px de cada lado. */
+.mover-check { display: inline-flex; align-items: center; margin: 0 20px; flex: none; }
 </style>

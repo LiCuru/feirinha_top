@@ -1,15 +1,17 @@
 <template>
   <!--
     A situação da mensalidade de QUEM VENDE (D35/D40) — a mesma caixa no
-    onboarding, na seção "Assinatura" do perfil e nos dados do grupo. Quatro
-    estados: nenhuma / ativa / cortesia / vencida. Como se paga: Pix manual
-    para a chave da plataforma; a pessoa anexa o COMPROVANTE aqui mesmo
-    (POST /auth/assinatura/comprovante/arquivo, bucket privado) e ele fica
-    "pendente" até o admin financeiro conferir o extrato e confirmar — aí a
-    assinatura nasce e a caixa vira "ativa". Recusado vem com motivo, e a
-    pessoa reenvia. Com a cobrança desligada (piloto), a caixa avisa que é
-    grátis, mas pagar/anexar continua disponível — a flag só liga a TRAVA
-    de anunciar no servidor, não esconde o fluxo.
+    onboarding, em Perfil → Configurações → Assinatura e nos dados do grupo.
+    Quatro estados: nenhuma / ativa / cortesia / vencida.
+
+    Como se paga (2026-10-22): igual ao pagamento de um pedido. A pessoa escolhe
+    quantos meses e pede a cobrança; o servidor cria a cob na API Pix do banco
+    da PLATAFORMA e devolve o QR dinâmico + copia-e-cola. Quando o Pix cai, o
+    banco avisa a Feirinha e a assinatura nasce sozinha — sem comprovante, sem
+    operador conferindo extrato. Enquanto o QR está no ar a caixa pergunta "já
+    caiu?" a cada 3 s (o servidor consulta o banco sob demanda, com freio).
+    Com a cobrança desligada (piloto), a caixa avisa que é grátis, mas pagar
+    continua disponível — a flag só liga a TRAVA de anunciar no servidor.
   -->
   <div class="ass-caixa" :class="'ass-' + dto.situacao" data-testid="assinatura-situacao">
     <div class="ass-cabeca">
@@ -17,10 +19,6 @@
       <n-tag size="small" round :type="tagType">{{ tagTexto }}</n-tag>
     </div>
 
-    <!-- Cobrança desligada (piloto): vender é grátis e nada trava, mas o
-         bloco de pagar/anexar fica disponível mesmo assim — quem quiser já
-         deixa a assinatura em dia, e a equipe testa o fluxo inteiro
-         (comprovante → conferência no Financeiro) sem ligar a trava. -->
     <p v-if="!dto.cobranca_ativa" class="ass-linha">
       Durante o piloto, vender é <strong>gratuito</strong> — pagar é opcional. Quando a cobrança
       começar (avisada com 3 meses de antecedência), o plano {{ alvoGrupo ? 'deste grupo' : 'seu' }} será
@@ -49,49 +47,66 @@
         <strong>{{ planoSugeridoRotulo }}</strong> — {{ formatBRL(dto.valor_sugerido_centavos) }}/mês
         <span v-if="alvoGrupo && dto.membros != null" class="ass-sub">· {{ dto.membros }} {{ dto.membros === 1 ? 'membro' : 'membros' }} hoje</span>
       </div>
-      <div v-if="dto.pix.chave" class="ass-pix">
-        Pague no Pix <code>{{ dto.pix.chave }}</code><span v-if="dto.pix.nome"> ({{ dto.pix.nome }})</span>
-        <n-button size="tiny" quaternary @click="copiarPix">copiar</n-button>
-        <span class="ass-sub">e anexe o comprovante aqui — a plataforma confere e avisa.</span>
-      </div>
-      <div v-else class="ass-sub">A chave Pix da plataforma ainda não foi configurada — fale com a coordenação.</div>
 
-      <!-- Envio do comprovante: quantos meses pagou, E2E opcional, arquivo.
-           O upload acontece ao escolher o arquivo. -->
-      <div class="ass-envio" data-testid="ass-envio">
-        <n-space size="small" align="center" wrap>
-          <n-select v-model:value="meses" :options="MESES_OPCOES" size="small" style="width: 150px;" :disabled="enviando" />
-          <span class="ass-sub">= {{ formatBRL(dto.valor_sugerido_centavos * meses) }}</span>
-          <n-input v-model:value="pixE2e" size="small" :maxlength="32" placeholder="Identificador Pix (E2E) — opcional" style="width: 250px;" :disabled="enviando" />
+      <!-- A plataforma ainda não ligou a conta do banco: não há como cobrar. -->
+      <p v-if="!dto.pagamento.disponivel" class="ass-sub" data-testid="ass-indisponivel">
+        {{ dto.pagamento.motivo ?? 'O pagamento da mensalidade está indisponível no momento.' }}
+      </p>
+
+      <!-- Cobrança no ar: QR dinâmico do banco da plataforma + copia-e-cola. -->
+      <div v-else-if="aberta" class="ass-cobranca" data-testid="ass-cobranca">
+        <div class="ass-cb-auto">
+          <span>🏦</span>
+          <span>Pague pelo app do seu banco: {{ formatBRL(aberta.valor_centavos) }} por {{ aberta.meses }} {{ aberta.meses === 1 ? 'mês' : 'meses' }}.
+            O banco avisa a Feirinha e a assinatura é confirmada <strong>sozinha</strong>, sem comprovante.</span>
+        </div>
+        <!-- Banco de mentira (só em dev): o QR leva à página onde se "paga". -->
+        <div v-if="aberta.simulador_url" class="ass-simulador" data-testid="ass-simulador">
+          <n-button type="primary" size="small" ghost tag="a" :href="aberta.simulador_url" target="_blank" rel="noopener">
+            Pagar no banco de mentira
+          </n-button>
+          <span class="ass-sub">Ambiente de teste: nenhum dinheiro anda.</span>
+        </div>
+        <img v-if="aberta.qr_code_base64" :src="aberta.qr_code_base64" class="ass-qr" alt="QR Code Pix da mensalidade" />
+        <n-input :value="aberta.copia_cola ?? ''" type="textarea" readonly size="small" :autosize="{ minRows: 2, maxRows: 3 }" />
+        <n-space size="small" align="center" justify="center">
+          <n-button size="small" tertiary data-testid="ass-copiar" @click="copiar(aberta!.copia_cola)">Copiar código</n-button>
+          <n-button size="small" quaternary :loading="cancelando" data-testid="ass-cancelar" @click="cancelar(aberta!)">Desistir desta cobrança</n-button>
         </n-space>
-        <input :id="inputId" type="file" accept="image/*,application/pdf" style="display: none" :disabled="enviando" @change="onPick" />
-        <n-button size="small" type="primary" secondary tag="label" :for="inputId" :loading="enviando" :disabled="enviando" data-testid="ass-anexar">
-          📎 Anexar comprovante do Pix
+        <span class="ass-sub">Vale até {{ formatDataHora(aberta.expira_em) }}. Depois de pagar, esta caixa atualiza sozinha.</span>
+      </div>
+
+      <!-- Sem cobrança no ar: escolhe os meses e pede o QR. -->
+      <div v-else class="ass-envio" data-testid="ass-pedir">
+        <n-space size="small" align="center" wrap>
+          <n-select v-model:value="meses" :options="MESES_OPCOES" size="small" style="width: 150px;" :disabled="pedindo" data-testid="ass-meses" />
+          <span class="ass-sub">= {{ formatBRL(dto.valor_sugerido_centavos * meses) }}</span>
+        </n-space>
+        <n-button size="small" type="primary" secondary :loading="pedindo" :disabled="pedindo" data-testid="ass-gerar" @click="pedirCobranca">
+          Gerar cobrança Pix
         </n-button>
+        <span class="ass-sub">O QR é criado no banco da plataforma e o pagamento é confirmado pelo banco, na hora.</span>
       </div>
     </div>
 
-    <!-- Os comprovantes que já mandei (pendente / confirmado / recusado). -->
-    <div v-if="comprovantes.length > 0" class="ass-comprovantes" data-testid="ass-comprovantes">
-      <div class="ass-sub" style="font-weight: 600;">Comprovantes enviados</div>
-      <div v-for="c in comprovantes" :key="c.id" class="ass-comprovante" :class="'ass-cp-' + c.status">
-        <span>{{ formatData(c.enviado_em) }} · {{ c.meses }} {{ c.meses === 1 ? 'mês' : 'meses' }} · {{ formatBRL(c.valor_centavos) }}</span>
-        <n-tag size="tiny" round :type="c.status === 'confirmado' ? 'success' : c.status === 'recusado' ? 'error' : 'warning'">
-          {{ c.status === 'pendente' ? 'aguardando conferência' : c.status }}
+    <!-- Histórico: cobranças pagas / expiradas / canceladas. -->
+    <div v-if="historico.length > 0" class="ass-comprovantes" data-testid="ass-historico">
+      <div class="ass-sub" style="font-weight: 600;">Pagamentos</div>
+      <div v-for="c in historico" :key="c.id" class="ass-comprovante" :class="'ass-cp-' + c.status">
+        <span>{{ formatData(c.criada_em) }} · {{ c.meses }} {{ c.meses === 1 ? 'mês' : 'meses' }} · {{ formatBRL(c.valor_centavos) }}</span>
+        <n-tag size="tiny" round :type="c.status === 'paga' ? 'success' : c.status === 'expirada' ? 'warning' : 'default'">
+          {{ { paga: 'paga — confirmada pelo banco', expirada: 'expirou sem pagamento', cancelada: 'cancelada', pendente: 'aguardando' }[c.status] }}
         </n-tag>
-        <span v-if="c.status === 'recusado' && c.motivo_recusa" class="ass-aviso">{{ c.motivo_recusa }}</span>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { copyText } from '../utils/clipboard'
 import { api } from '../utils/api'
-import { enviarComprovanteAssinaturaArquivo, ehTimeout } from '../utils/comprovante'
-import { confirmarArquivo } from '../utils/confirmarArquivo'
 
 export interface AssinaturaResumo {
   situacao: 'ativa' | 'cortesia' | 'vencida' | 'nenhuma'
@@ -102,7 +117,8 @@ export interface AssinaturaResumo {
   dias_restantes: number | null
   valor_centavos: number | null
   cobranca_ativa: boolean
-  pix: { chave: string | null; nome: string | null }
+  /** A plataforma consegue cobrar (conta do banco ligada)? Senão, o motivo. */
+  pagamento: { disponivel: boolean; motivo: string | null }
   plano_sugerido: string
   valor_sugerido_centavos: number
   membros?: number | null
@@ -115,14 +131,25 @@ const PLANO_ROTULO: Record<string, string> = {
   grupo_acima: 'Grupo com mais de 25',
 }
 
-export interface ComprovanteEnviado {
-  id: string; status: 'pendente' | 'confirmado' | 'recusado'; meses: number; valor_centavos: number
-  enviado_em: string; motivo_recusa: string | null; pix_e2e: string | null
+/** Uma cobrança Pix da mensalidade (GET /auth/assinatura/cobrancas). */
+export interface CobrancaAssinatura {
+  id: string
+  status: 'pendente' | 'paga' | 'expirada' | 'cancelada'
+  plano: string
+  meses: number
+  valor_centavos: number
+  copia_cola: string | null
+  qr_code_base64: string | null
+  simulador_url: string | null
+  expira_em: string
+  pago_em: string | null
+  criada_em: string
 }
 
-/** `grupoId`: a caixa é do grupo — o comprovante vai em nome dele. */
+/** `grupoId`: a caixa é do grupo — a cobrança sai em nome dele. */
 const props = defineProps<{ dto: AssinaturaResumo; alvoGrupo?: boolean; grupoId?: string | null }>()
-const emit = defineEmits<{ (e: 'enviado', c: ComprovanteEnviado): void }>()
+/** `pago`: o banco confirmou — o host recarrega a situação. */
+const emit = defineEmits<{ (e: 'pago', c: CobrancaAssinatura): void }>()
 const message = useMessage()
 
 const titulo = computed(() => (props.alvoGrupo ? 'Assinatura do grupo' : 'Sua assinatura'))
@@ -142,50 +169,92 @@ function formatBRL(c: number | null | undefined) {
 function formatData(iso: string | null) {
   return iso ? new Date(iso).toLocaleDateString('pt-BR') : '—'
 }
-async function copiarPix() {
-  if (!props.dto.pix.chave) return
-  await copyText(props.dto.pix.chave)
-  message.success('Chave Pix copiada')
+function formatDataHora(iso: string | null) {
+  return iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
+}
+async function copiar(texto: string | null) {
+  if (!texto) return
+  await copyText(texto)
+  message.success('Código Pix copiado')
 }
 
-// ── Comprovante ──────────────────────────────────────────────────────────────
+// ── Cobranças ────────────────────────────────────────────────────────────────
 const MESES_OPCOES = Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1} ${i === 0 ? 'mês' : 'meses'}`, value: i + 1 }))
 const meses = ref(1)
-const pixE2e = ref('')
-const enviando = ref(false)
-const comprovantes = ref<ComprovanteEnviado[]>([])
-const inputId = computed(() => `ass-comprovante-${props.grupoId ?? 'eu'}`)
+const pedindo = ref(false)
+const cancelando = ref(false)
+const cobrancas = ref<CobrancaAssinatura[]>([])
+const qs = computed(() => (props.grupoId ? `?grupo_id=${props.grupoId}` : ''))
 
-async function carregarComprovantes() {
+/** A cobrança no ar (QR válido), se houver. */
+const aberta = computed(() => cobrancas.value.find((c) => c.status === 'pendente') ?? null)
+const historico = computed(() => cobrancas.value.filter((c) => c.status !== 'pendente'))
+
+async function carregarCobrancas() {
   try {
-    const qs = props.grupoId ? `?grupo_id=${props.grupoId}` : ''
-    const r = await api.get(`/auth/assinatura/comprovantes${qs}`)
-    if (r.ok) comprovantes.value = await r.json()
+    const r = await api.get(`/auth/assinatura/cobrancas${qs.value}`)
+    if (r.ok) cobrancas.value = await r.json()
   } catch { /* sem rede: a lista fica vazia; a situação em si já veio no dto */ }
 }
 
-async function onPick(ev: Event) {
-  const input = ev.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  if (!(await confirmarArquivo(file, { titulo: 'Enviar este comprovante da mensalidade?' }))) return
-  enviando.value = true
+async function pedirCobranca() {
+  pedindo.value = true
   try {
-    const r = await enviarComprovanteAssinaturaArquivo(file, { grupoId: props.grupoId ?? null, meses: meses.value, pixE2e: pixE2e.value || null })
+    const body: Record<string, unknown> = { meses: meses.value }
+    if (props.grupoId) body.grupo_id = props.grupoId
+    const r = await api.post('/auth/assinatura/cobranca', body)
     const data = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(data?.error ?? 'Não foi possível enviar o comprovante'); return }
-    message.success('Comprovante enviado — a plataforma confere e avisa aqui')
-    pixE2e.value = ''
-    comprovantes.value = [data, ...comprovantes.value]
-    emit('enviado', data)
-  } catch (err) {
-    message.error(ehTimeout(err) ? 'O envio demorou demais — tente de novo' : 'Sem conexão — tente de novo')
-  } finally { enviando.value = false }
+    if (!r.ok) { message.error(data?.error ?? 'Não foi possível gerar a cobrança'); return }
+    await carregarCobrancas()
+    message.success('Cobrança criada — pague pelo app do seu banco.')
+  } catch {
+    message.error('Sem conexão — tente de novo')
+  } finally { pedindo.value = false }
 }
 
-onMounted(carregarComprovantes)
-watch(() => props.grupoId, carregarComprovantes)
+async function cancelar(c: CobrancaAssinatura) {
+  cancelando.value = true
+  try {
+    const r = await api.post(`/auth/assinatura/cobrancas/${c.id}/cancelar`, {})
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(data?.error ?? 'Não foi possível cancelar'); return }
+    await carregarCobrancas()
+  } catch {
+    message.error('Sem conexão — tente de novo')
+  } finally { cancelando.value = false }
+}
+
+/**
+ * "Já caiu?" — enquanto houver cobrança no ar, pergunta a cada 3 s (o mesmo
+ * ritmo do modal do pedido). Quando o banco confirma, avisa, recarrega a
+ * lista e emite `pago` para o host recarregar a situação.
+ */
+let vigia = 0
+let vivo = true
+async function vigiar() {
+  const minha = ++vigia
+  const fim = Date.now() + 15 * 60_000
+  while (vivo && vigia === minha && aberta.value && Date.now() < fim) {
+    await new Promise((r) => setTimeout(r, 3000))
+    if (!vivo || vigia !== minha || !aberta.value) return
+    try {
+      const r = await api.get(`/auth/assinatura/cobrancas/${aberta.value.id}/situacao`)
+      const d: CobrancaAssinatura | null = r.ok ? await r.json() : null
+      if (d && d.status !== 'pendente') {
+        await carregarCobrancas()
+        if (d.status === 'paga') {
+          message.success('O banco confirmou o seu Pix — assinatura registrada.')
+          emit('pago', d)
+        }
+      }
+    } catch { /* tenta de novo */ }
+  }
+}
+watch(aberta, (c) => { if (c) void vigiar() })
+
+onMounted(carregarCobrancas)
+onBeforeUnmount(() => { vivo = false })
+watch(() => props.grupoId, carregarCobrancas)
 </script>
 
 <style scoped>
@@ -198,8 +267,11 @@ watch(() => props.grupoId, carregarComprovantes)
 .ass-aviso { color: #f5b350; }
 .ass-sub { color: #999; font-size: 0.8rem; }
 .ass-pagar { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px dashed rgba(255, 255, 255, 0.15); }
-.ass-pix code { font-size: 0.85em; word-break: break-all; }
 .ass-envio { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+.ass-cobranca { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; align-items: stretch; }
+.ass-cb-auto { display: flex; gap: 8px; align-items: flex-start; line-height: 1.4; }
+.ass-simulador { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.ass-qr { width: 200px; max-width: 70vw; align-self: center; background: #fff; padding: 6px; border-radius: 6px; }
 .ass-comprovantes { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px dashed rgba(255, 255, 255, 0.15); }
 .ass-comprovante { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.82rem; }
 </style>

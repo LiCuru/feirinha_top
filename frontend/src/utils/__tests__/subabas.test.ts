@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { subabaMaisAEsquerda, subabaMaisADireita, subabasDe, SUBABAS_GRUPO } from '../subabas'
+import { subabaMaisAEsquerda, subabaMaisADireita, subabasDe, SUBABAS_GRUPO, SUBABAS_PERFIL } from '../subabas'
 
 // 2026-10-17: vindo de "Aprovar anúncios" (Mercado) e arrastando para voltar
 // à aba Produção, o gesto caía em Risco ZARC. A regra: entrar pela esquerda
@@ -13,17 +13,25 @@ describe('subabas — pouso ao cruzar de aba principal pelo swipe', () => {
         expect(subabaMaisAEsquerda('plantas', true)).toBe('zarc')
         expect(subabaMaisAEsquerda('plantas', false)).toBe('zarc')
     })
-    it('Perfil: entra por Perfil, volta por Grupos', () => {
-        expect(subabaMaisAEsquerda('perfil', false)).toBe('perfil')
-        expect(subabaMaisADireita('perfil', true)).toBe('grupos')
+    // 2026-10-23: a faixa do Perfil pessoal é Grupos | Meu perfil |
+    // Configurações (rota 'perfil'); configurações à direita como a do grupo.
+    // Vindo de Plantas o pouso é em Configurações; da esquerda, em Grupos.
+    it('Perfil pessoal: entra por Grupos, volta por Configurações', () => {
+        expect(SUBABAS_PERFIL).toEqual(['grupos', 'meu-perfil', 'perfil'])
+        expect(subabaMaisAEsquerda('perfil', false)).toBe('grupos')
+        expect(subabaMaisADireita('perfil', false)).toBe('perfil')
     })
     // 2026-10-21: sob a lente, a aba Perfil tem Produtos | Membros |
-    // Configurações no topo. Voltando de Plantas o TopMenu pede 'grupos', que
-    // AtualizarPerfil redireciona para as configurações do grupo — a ponta
-    // direita da faixa, como a regra manda.
-    it('lente de grupo: a faixa do Perfil é Produtos | Membros | Configurações', () => {
-        expect(SUBABAS_GRUPO).toEqual(['produtos', 'membros', 'configuracoes'])
+    // Configurações no topo. Voltando de Plantas (do Risco ZARC) o TopMenu
+    // pede 'grupos', que AtualizarPerfil redireciona para as configurações do
+    // grupo — a ponta direita da faixa, como a regra manda. Entrando pela
+    // esquerda cai em 'perfil', que vira Produtos. (2026-10-22: 'perfil'
+    // tinha virado a ponta direita da lista pessoal e o pouso do ZARC caía em
+    // Produtos; a lente ganhou lista própria.)
+    it('lente de grupo: voltando do ZARC cai em Configurações do grupo', () => {
+        expect(SUBABAS_GRUPO).toEqual(['perfil', 'configuracoes'])
         expect(subabaMaisADireita('perfil', true)).toBe('grupos')
+        expect(subabaMaisAEsquerda('perfil', true)).toBe('perfil')
     })
     it('aba sem faixa devolve a própria rota', () => {
         expect(subabasDe('mercado', true)).toEqual(['mercado'])

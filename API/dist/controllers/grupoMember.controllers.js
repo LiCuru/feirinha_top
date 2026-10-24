@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.revokeGrupoMemberAccess = exports.grantGrupoMemberAccess = exports.searchGrupoUserCandidates = exports.leaveGrupo = exports.listPedidosAcessoGrupo = exports.pedirAcessoGrupo = exports.declineGrupoConvite = exports.acceptGrupoConvite = exports.listMyGrupoConvites = exports.listGrupoGrantsHistorico = exports.listGrupoMembers = exports.getGrupoPermissoesCatalogo = exports.listAcessosAuth = exports.listFuncionalidadesAuth = void 0;
+exports.revokeGrupoMemberAccess = exports.grantGrupoMemberAccess = exports.searchGrupoUserCandidates = exports.leaveGrupo = exports.listPedidosAcessoGrupo = exports.pedirAcessoGrupo = exports.declineGrupoConvite = exports.acceptGrupoConvite = exports.listMyGrupoConvites = exports.listGrupoGrantsHistorico = exports.listGrupoExMembros = exports.getGrupoMembroHistorico = exports.listGrupoMembers = exports.getGrupoPermissoesCatalogo = exports.listAcessosAuth = exports.listFuncionalidadesAuth = void 0;
 const prismaClient_1 = require("../prismaClient");
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoMemberService_1 = require("../services/grupo/grupoMemberService");
@@ -71,6 +71,30 @@ exports.listGrupoMembers = listGrupoMembers;
  * concedeu e quem revogou — o "log de gestoras" do "i" de Repasses.
  * `?funcionalidade=financeiro` (default).
  */
+/** GET /auth/grupos/:grupoId/members/:usuarioId/historico — o "i" do membro (2026-10-22). */
+const getGrupoMembroHistorico = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoMemberService_1.GrupoMemberService.historicoAcessosMembro(String(req.user.id), req.params.grupoId, req.params.usuarioId));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getGrupoMembroHistorico = getGrupoMembroHistorico;
+/** GET /auth/grupos/:grupoId/members/antigos — quem já saiu (2026-10-22). */
+const listGrupoExMembros = async (req, res) => {
+    try {
+        if (!authed(req, res))
+            return;
+        res.json(await grupoMemberService_1.GrupoMemberService.exMembros(String(req.user.id), req.params.grupoId));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.listGrupoExMembros = listGrupoExMembros;
 const listGrupoGrantsHistorico = async (req, res) => {
     try {
         if (!authed(req, res))

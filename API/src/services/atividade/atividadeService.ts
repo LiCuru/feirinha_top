@@ -5,6 +5,7 @@ import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '.
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
 import { GastoService } from '../gasto/gastoService';
+import { CardHistoricoService } from '../historico/cardHistoricoService';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
 
@@ -218,6 +219,17 @@ export class AtividadeService {
     // ── CRUD ──────────────────────────────────────────────────────────────────
     /** `grupoLenteId` = lente ativa (header x-grupo-contexto), já autorizada
      *  pelo controller via resolveGrupoContexto — nunca vem do body. */
+    // ── Histórico do card (2026-10-23): a produção aparece no card do anúncio
+    // e no do produto/espécie — o evento vai para todos eles.
+    private static async rotuloHist(atividadeId: string): Promise<string> {
+        const a = await prisma.atividade.findUnique({ where: { id: atividadeId }, select: { tipo: true, subtipo: true, data: true } }).catch(() => null);
+        if (!a) return 'Produção';
+        return `${rotuloAtividade(a.tipo, a.subtipo)}${a.data ? ` de ${CardHistoricoService.dataBr(a.data)}` : ''}`;
+    }
+    private static async hist(userId: string, atividadeId: string, acao: string, texto: string) {
+        await CardHistoricoService.registrar(userId, await CardHistoricoService.cardsDaAtividade(atividadeId), 'producao', acao, texto);
+    }
+
     static async create(creatorId: string, input: CreateAtividadeInput, grupoLenteId: string | null = null) {
         if (!isAtividadeTipo(input.tipo)) throw new ValidationError('tipo deve ser producao');
         const imagemIds = await this.ownImagemIds(creatorId, input);
@@ -283,6 +295,7 @@ export class AtividadeService {
                 data_trabalho: input.data ?? null,
             }, parents.grupo_id);
         }
+        await this.hist(creatorId, atividadeId, 'producao_registrada', `${await this.rotuloHist(atividadeId)} registrada`);
         return this.getById(atividadeId, creatorId);
     }
 
@@ -492,7 +505,11 @@ export class AtividadeService {
         if (input.descricao !== undefined) data.descricao = this.normalizeDescricao(input.descricao);
         if (input.localizacao_id !== undefined) data.localizacao_id = await this.resolveLocalizacaoId(input.localizacao_id);
         if (!Object.keys(data).length) throw new ValidationError('Informe ao menos um campo para atualizar');
+        const NOMES: Record<string, string> = { subtipo: 'título', data: 'data', quantidade: 'quantidade', unidade_id: 'unidade', lote: 'lote', taxa_germinacao: 'taxa de germinação', descricao: 'descrição', localizacao_id: 'local' };
+        const antes = await prisma.atividade.findUnique({ where: { id: atividadeId }, select: { subtipo: true, data: true, quantidade: true, unidade_id: true, lote: true, taxa_germinacao: true, descricao: true, localizacao_id: true } });
         await prisma.atividade.update({ where: { id: atividadeId }, data });
+        const mudou = Object.keys(data).filter((k) => String((antes as any)?.[k] ?? '') !== String((data as any)[k] ?? ''));
+        if (mudou.length) await this.hist(userId, atividadeId, 'producao_editada', `${await this.rotuloHist(atividadeId)} editada: ${mudou.map((k) => NOMES[k] ?? k).join(', ')}`);
         return this.getById(atividadeId, userId);
     }
 
@@ -505,6 +522,8 @@ export class AtividadeService {
         if (grupoLenteId !== a.grupo_id) throw new ForbiddenError('Troque o responsável pela lente do grupo dono da produção');
         const responsavel = await GrupoPessoaService.resolverResponsavel(a.grupo_id, pessoaId);
         await prisma.atividade.update({ where: { id: atividadeId }, data: { responsavel_pessoa_id: responsavel } });
+        const pessoa = responsavel ? await prisma.grupoPessoa.findUnique({ where: { id: responsavel }, select: { nome: true } }).catch(() => null) : null;
+        await this.hist(userId, atividadeId, 'dono_trocado', `${await this.rotuloHist(atividadeId)}: dono trocado para ${pessoa?.nome ?? 'o grupo'}`);
         return this.getById(atividadeId, userId);
     }
 
@@ -522,10 +541,13 @@ export class AtividadeService {
             throw new ValidationError('A atividade e o produto precisam ser da mesma conta: os dois pessoais ou os dois do mesmo grupo');
         }
         await prisma.atividade.update({ where: { id: atividadeId }, data: { produto_artesanal_id: produtoId } });
+        await this.hist(userId, atividadeId, 'producao_vinculada', `${await this.rotuloHist(atividadeId)} ligada a este produto`);
     }
 
     static async unlinkProdutoArtesanal(atividadeId: string, userId: string) {
         await ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
+        // Antes de desligar: o card que perde a produção é o que precisa saber.
+        await this.hist(userId, atividadeId, 'producao_desvinculada', `${await this.rotuloHist(atividadeId)} desligada deste produto`);
         await prisma.atividade.update({ where: { id: atividadeId }, data: { produto_artesanal_id: null } });
     }
 
@@ -543,6 +565,7 @@ export class AtividadeService {
             prisma.atividade.update({ where: { id: atividadeId }, data: { visibility } }),
             prisma.atividadePublic.create({ data: { atividade_id: atividadeId, visibility, public_by: userId } }),
         ]);
+        await this.hist(userId, atividadeId, 'visibilidade', `${await this.rotuloHist(atividadeId)}: agora ${visibility === 'public' ? 'pública' : 'privada'}`);
         return { visibility, public: visibility === 'public' };
     }
 
@@ -557,6 +580,7 @@ export class AtividadeService {
             data: { deleted: true, deleted_by: userId, deleted_at: new Date() },
         });
         if (result.count === 0) throw new NotFoundError('Atividade');
+        await this.hist(userId, atividadeId, 'producao_excluida', `${await this.rotuloHist(atividadeId)} excluída`);
     }
 
     static async restore(atividadeId: string, userId: string) {
@@ -566,6 +590,7 @@ export class AtividadeService {
         if (!a || !a.deleted) throw new NotFoundError('Atividade');
         if (a.created_by !== userId) throw new ForbiddenError('Você não tem permissão para restaurar esta atividade');
         await prisma.atividade.update({ where: { id: atividadeId }, data: { deleted: false, deleted_by: null, deleted_at: null } });
+        await this.hist(userId, atividadeId, 'producao_recuperada', `${await this.rotuloHist(atividadeId)} recuperada`);
     }
 
     // ── Horas trabalhadas (fonte única: trabalho_registro) ────────────────────
@@ -574,13 +599,16 @@ export class AtividadeService {
         const rows = await prisma.trabalhoRegistro.findMany({
             where: { atividade_id: atividadeId },
             orderBy: [{ data_trabalho: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
-            select: { id: true, horas: true, nota: true, data_trabalho: true, created_by: true, created_at: true },
+            select: { id: true, horas: true, nota: true, data_trabalho: true, created_by: true, created_at: true, hora_inicio_min: true, hora_fim_min: true },
         });
-        return rows.map((h) => ({ ...h, horas: Number(h.horas) }));
+        return rows.map(({ hora_inicio_min, hora_fim_min, ...h }) => ({
+            ...h, horas: Number(h.horas),
+            hora_inicio: GastoService.fmtHorario(hora_inicio_min), hora_fim: GastoService.fmtHorario(hora_fim_min),
+        }));
     }
 
     /** "+ horas" no detalhe: grava na lente da atividade (grupo ou pessoal). */
-    static async addHoras(userId: string, atividadeId: string, input: { horas: unknown; nota?: string | null; data_trabalho?: string | null }) {
+    static async addHoras(userId: string, atividadeId: string, input: { horas?: unknown; hora_inicio?: unknown; hora_fim?: unknown; nota?: string | null; data_trabalho?: string | null }) {
         await ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
         const a = await prisma.atividade.findUnique({ where: { id: atividadeId }, select: { grupo_id: true } });
         if (!a) throw new NotFoundError('Atividade');

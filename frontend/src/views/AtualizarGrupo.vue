@@ -1,14 +1,15 @@
 <template>
     <n-dialog-provider>
         <!--
-          Subabas no topo (2026-10-21, pedido da operadora): Produtos | Membros
-          | Configurações na faixa do TopMenu (#topmenu-actions-slot), como
-          Plantas e o Perfil pessoal fazem — antes era um menu de baixo, o
-          único lugar do app em que subviews ficavam embaixo. Produtos e
-          Membros são as duas metades da vitrine do grupo (GrupoPerfil, a
-          mesma página que o comprador abre pelo card do produto, com o
-          cabeçalho editável); Configurações é esta tela. A ordem é a do
-          swipe (useSubTabSwipe) e a do pouso vindo de Plantas (subabas.ts).
+          Subabas no topo: Perfil | Configurações na faixa do TopMenu
+          (#topmenu-actions-slot), como Plantas e o Perfil pessoal fazem.
+          Perfil é a vitrine do grupo (GrupoPerfil, a mesma página que o
+          comprador abre pelo card do produto, com Produtos | Membros na barra
+          de baixo — 2026-10-23, pedido da operadora: antes as duas metades
+          eram abas aqui no topo, e a vitrine vista pela aba Perfil ficava
+          diferente da vista pelo Mercado); Configurações é esta tela. A ordem
+          é a do swipe (useSubTabSwipe) e a do pouso vindo de Plantas
+          (subabas.ts).
         -->
         <Teleport to="#topmenu-actions-slot">
             <n-tabs
@@ -18,25 +19,19 @@
                 class="grupo-subtabs"
                 @update:value="onSubabaChange"
             >
-                <n-tab-pane name="produtos">
+                <n-tab-pane name="perfil">
                     <template #tab>
-                        <!-- O logo da Feirinha Top (o mesmo da aba Mercado):
-                             a vitrine do grupo é a feirinha do grupo. -->
-                        <n-icon :size="20" title="Produtos do grupo" style="vertical-align: middle;">
-                            <svg viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z"/></svg>
-                        </n-icon>
-                    </template>
-                </n-tab-pane>
-                <n-tab-pane name="membros">
-                    <template #tab>
-                        <n-icon :size="20" title="Membros" style="vertical-align: middle;">
+                        <!-- O mesmo glifo de duas pessoas da aba do grupo no
+                             TopMenu: a vitrine é o perfil do grupo, espelho do
+                             "Meu perfil" (boneco) na faixa pessoal. -->
+                        <n-icon :size="20" title="Perfil do grupo" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,13C15.71,13 15.38,13 15.03,13.05C16.19,13.89 17,15 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13M8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13M8,11A3,3 0 0,0 11,8A3,3 0 0,0 8,5A3,3 0 0,0 5,8A3,3 0 0,0 8,11M16,11A3,3 0 0,0 19,8A3,3 0 0,0 16,5A3,3 0 0,0 13,8A3,3 0 0,0 16,11Z"/></svg>
                         </n-icon>
                     </template>
                 </n-tab-pane>
                 <n-tab-pane name="configuracoes">
                     <template #tab>
-                        <n-icon :size="20" title="Configurações do grupo" style="vertical-align: middle;">
+                        <n-icon :size="20" title="Configurações do perfil" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>
                         </n-icon>
                     </template>
@@ -44,7 +39,9 @@
             </n-tabs>
         </Teleport>
 
-        <!-- "Nosso perfil" sub-view — everything below is the settings view. -->
+        <!-- Subaba Perfil (a vitrine, com Produtos | Membros na barra de baixo;
+             ?aba=membros abre já na metade dos membros) — everything below is
+             the settings view. -->
         <GrupoPerfil v-if="isPerfilView" :aba="perfilAba" />
         <template v-else>
         <n-spin v-if="grupoLoading" style="display: flex; justify-content: center; padding: 40px;" />
@@ -62,8 +59,11 @@
               a grupo's settings from /grupos while acting as yourself.
             -->
             <AcessoTag :nivel="grupo.can_manage ? 'gerenciar' : 'visualizar'" />
+            <!-- 2026-10-23 (pedido da operadora): o título diz o que a tela é
+                 ("Configurações do perfil", com a engrenagem), como na tela
+                 da pessoa; o nome do grupo está no cabeçalho logo abaixo. -->
             <div class="container">
-                <TituloSticky :texto="grupo.nome ?? '(sem nome)'" icone="grupos" />
+                <TituloSticky texto="Configurações do perfil" icone="configuracoes" />
             </div>
 
             <!--
@@ -134,6 +134,17 @@
             <div class="container">
                 <h2 class="subtitulo">Membros</h2>
             </div>
+            <!-- 2026-10-22: o grupo depende de uma pessoa só. Mesmo aviso que
+                 um banco dá sobre o código de backup: se ela faltar (doença,
+                 morte, desinteresse), ninguém traz outra para administrar.
+                 Some assim que uma segunda pessoa tiver acesso total. -->
+            <div v-if="grupo.can_manage && grupo.gestores === 1" class="container">
+                <n-alert type="error" :show-icon="true" title="Só uma pessoa administra este grupo" data-test="aviso-gestora-unica">
+                    Se ela faltar, ninguém consegue trazer outra pessoa para administrar, nem pedir a autorização
+                    de venda. Conceda <strong>perfil / gerenciar</strong> a mais alguém de confiança, logo abaixo.
+                    <template v-if="convitePerfilPendente"> O convite de acesso total já enviado passa a contar quando a pessoa aceitar.</template>
+                </n-alert>
+            </div>
             <div class="container">
                 <n-card class="grupo-card" size="small">
                     <n-spin v-if="membersLoading" />
@@ -172,6 +183,18 @@
                                         <n-tag v-if="m.is_creator" type="success" size="small">
                                             Criador
                                         </n-tag>
+                                        <!-- "i" (2026-10-22): o histórico de acessos desta pessoa — toda
+                                             concessão e revogação, e quando entrou, saiu e voltou. Só para
+                                             quem gerencia; pessoa sem conta não tem acessos. -->
+                                        <n-button
+                                            v-if="grupo.can_manage && !m.sem_conta"
+                                            size="tiny" round secondary class="info-btn membro-info"
+                                            title="Histórico de acessos desta pessoa"
+                                            data-test="membro-historico"
+                                            @click.stop="abrirHistoricoMembro(m.id, m.nome || m.email || m.username_slug || 'Membro')"
+                                        >
+                                            <span class="info-i">i</span>
+                                        </n-button>
                                         <!-- Convite ainda não respondido: a pessoa aparece
                                              aqui (senão some do radar de quem convidou),
                                              mas ainda não é membro. Fechar a tag cancela. -->
@@ -193,8 +216,8 @@
                                             v-for="g in m.grants" :key="g.id"
                                             type="success"
                                             :closable="podeRevogar(g)"
-                                            :title="g.pending ? 'Convite pendente — fechar cancela' : (podeRevogar(g) ? 'Fechar remove a permissão' : 'Só quem criou o grupo remove perfil / gerenciar')"
-                                            @close="handleRevokeGrant(g.id)"
+                                            :title="g.pending ? 'Convite pendente — fechar cancela' : 'Fechar remove a permissão'"
+                                            @close="pedirRevogar(m, g)"
                                         >
                                             {{ rotuloGrant(g.funcionalidade.funcionalidade, g.acesso.acesso) }}
                                         </n-tag>
@@ -277,6 +300,26 @@
                             <n-button text size="small" data-test="anuncios-excluidos-abrir" @click="abrirAnunciosExcluidos">
                                 Anúncios excluídos
                             </n-button>
+                            <n-button text size="small" data-test="ex-membros-abrir" @click="alternarExMembros">
+                                {{ exMembros.aberto ? 'Esconder quem já saiu' : 'Quem já saiu do grupo' }}
+                            </n-button>
+                        </div>
+                        <!-- Quem já passou pelo grupo e não está mais (2026-10-22): com a
+                             data da última saída e o mesmo "i" do histórico. -->
+                        <div v-if="grupo.can_manage && exMembros.aberto" class="ex-membros" data-test="ex-membros">
+                            <n-spin v-if="exMembros.carregando" size="small" />
+                            <n-empty v-else-if="exMembros.itens.length === 0" description="Ninguém saiu deste grupo até hoje" size="small" />
+                            <div v-else class="ex-membro" v-for="e in exMembros.itens" :key="e.id">
+                                <div class="ex-membro-textos">
+                                    <span class="membro-nome">{{ e.nome || e.email || e.username_slug || 'Membro' }}</span>
+                                    <span class="membro-email">
+                                        {{ e.saiu_por_si ? 'saiu' : 'removida' }} em {{ formatDataHora(e.saiu_em) }}<template v-if="e.conta_apagada"> · conta apagada</template>
+                                    </span>
+                                </div>
+                                <n-button size="tiny" round secondary class="info-btn" title="Histórico de acessos" data-test="ex-membro-historico" @click="abrirHistoricoMembro(e.id, e.nome || e.email || e.username_slug || 'Membro')">
+                                    <span class="info-i">i</span>
+                                </n-button>
+                            </div>
                         </div>
 
                         <!-- D42: pessoas sem conta — gestora cadastra pelo nome; vincula conta depois. -->
@@ -287,15 +330,40 @@
                             <div class="grupo-campo-titulo">Conceder acesso a um usuário</div>
                             <n-form label-placement="top" style="margin-bottom: 12px;">
                                 <n-form-item label="Usuário">
-                                    <n-auto-complete
-                                        v-model:value="userSearchQuery"
-                                        :options="userSearchOptions"
-                                        :loading="userSearchLoading"
-                                        placeholder="E-mail completo, @usuário ou nome (perfis públicos)"
-                                        :input-props="{ autocomplete: 'off' }"
-                                        @update:value="onUserSearchInput"
-                                        @select="onUserSelected"
-                                    />
+                                    <div style="width: 100%;">
+                                        <n-auto-complete
+                                            v-model:value="userSearchQuery"
+                                            :options="userSearchOptions"
+                                            :loading="userSearchLoading"
+                                            placeholder="E-mail completo, @usuário ou nome"
+                                            :input-props="{ autocomplete: 'off' }"
+                                            data-test="busca-usuario"
+                                            @update:value="onUserSearchInput"
+                                            @select="onUserSelected"
+                                        />
+                                        <!-- 2026-10-22: a regra da busca (revisão de segurança de
+                                             06/10: nome só acha perfil PÚBLICO; privado só pelo
+                                             e-mail completo ou pelo @) ficava só no placeholder, que
+                                             some ao digitar — a pessoa digitava o nome de alguém com
+                                             perfil privado, nada aparecia e nada explicava. -->
+                                        <n-text v-if="userSearchSemResultado" depth="3" class="busca-dica busca-dica-vazia" data-test="busca-vazia">
+                                            <template v-if="buscaEhExata(userSearchSemResultado)">
+                                                Nenhuma conta com “{{ userSearchSemResultado }}”. Confira se está escrito certo e se a
+                                                pessoa já criou a conta na Feirinha. (Quem criou o grupo já tem tudo e não aparece.)
+                                            </template>
+                                            <template v-else>
+                                                Ninguém encontrado com “{{ userSearchSemResultado }}”. Quem tem perfil privado só aparece
+                                                pelo <strong>e-mail completo</strong> ou pelo <strong>@usuário</strong>.
+                                            </template>
+                                        </n-text>
+                                        <n-text v-else-if="!usuarioSelecionado" depth="3" class="busca-dica">
+                                            Pelo nome só aparecem perfis públicos. Perfil privado: digite o e-mail completo ou o @usuário,
+                                            e toque na pessoa na lista.
+                                        </n-text>
+                                        <n-tag v-if="usuarioSelecionado" type="success" size="small" closable class="busca-selecionado" data-test="usuario-selecionado" @close="limparUsuarioSelecionado">
+                                            {{ usuarioSelecionado.value }}
+                                        </n-tag>
+                                    </div>
                                 </n-form-item>
                                 <n-form-item label="Funcionalidade">
                                     <n-select
@@ -335,6 +403,49 @@
             </div>
 
             <!-- Histórico da chave Pix de uma pessoa sem conta: cada troca, quem registrou, quando. -->
+            <!-- Confirmação antes de remover uma permissão (2026-10-22): o "x"
+                 da etiqueta é pequeno e fica ao lado de outras; um toque errado
+                 tirava o acesso de alguém sem aviso. Mesmo desenho do
+                 "Publicar anúncio?": Voltar / ação, e o Voltar do celular fecha. -->
+            <n-modal v-model:show="revogarAberto" preset="card" :title="revogar?.pending ? 'Cancelar convite?' : 'Remover permissão?'" style="width: 92vw; max-width: 420px;" data-test="modal-revogar">
+                <p v-if="revogar" class="campo-explicacao" style="margin-top: 0;">
+                    <template v-if="revogar.pending">
+                        Cancelar o convite de <strong>{{ revogar.nome }}</strong> para
+                        <strong>{{ revogar.rotulo }}</strong>? A pessoa deixa de ver o convite.
+                    </template>
+                    <template v-else>
+                        Remover <strong>{{ revogar.rotulo }}</strong> de <strong>{{ revogar.nome }}</strong>?
+                        A pessoa é avisada e perde o acesso na hora.
+                        <template v-if="revogar.ultimoGrant"> Era a única permissão dela: ela sai do grupo.</template>
+                    </template>
+                </p>
+                <n-space justify="end">
+                    <n-button :disabled="revogando" @click="revogarAberto = false">Voltar</n-button>
+                    <n-button type="error" :loading="revogando" data-test="modal-revogar-confirmar" @click="confirmarRevogar">
+                        {{ revogar?.pending ? 'Cancelar convite' : 'Remover' }}
+                    </n-button>
+                </n-space>
+            </n-modal>
+            <!-- Histórico de acessos de uma pessoa no grupo (2026-10-22). -->
+            <n-modal v-model:show="histMembro.aberto" preset="card" :title="`Acessos de ${histMembro.nome}`" style="width: 92vw; max-width: 480px;" data-test="modal-historico-membro">
+                <n-spin v-if="histMembro.carregando" size="small" />
+                <template v-else-if="histMembro.dados">
+                    <p class="campo-explicacao" style="margin-top: 0;">
+                        <n-tag size="small" round :type="histMembro.dados.membro_atual ? 'success' : 'default'">
+                            {{ histMembro.dados.criador ? 'criou o grupo' : histMembro.dados.membro_atual ? 'membro hoje' : 'não está mais no grupo' }}
+                        </n-tag>
+                        <template v-if="histMembro.dados.usuario?.conta_apagada"> <n-tag size="small" round type="warning">conta apagada</n-tag></template>
+                    </p>
+                    <n-empty v-if="histMembro.dados.eventos.length === 0" description="Sem registros" size="small" />
+                    <ul v-else class="hist-lista" data-test="historico-eventos">
+                        <li v-for="(e, i) in histMembro.dados.eventos" :key="i" class="hist-item" :class="'hist-' + e.tipo">
+                            <span class="hist-data">{{ formatDataHora(e.em) }}</span>
+                            <span class="hist-texto">{{ textoEventoAcesso(e) }}</span>
+                        </li>
+                    </ul>
+                </template>
+                <p v-else class="campo-explicacao">Não foi possível carregar o histórico.</p>
+            </n-modal>
             <n-modal v-model:show="pixHist.aberto" preset="card" :title="`Chaves Pix de ${pixHist.nome}`" style="width: 92vw; max-width: 460px;">
                 <n-spin v-if="pixHist.carregando" size="small" />
                 <n-empty v-else-if="pixHist.itens.length === 0" description="Nenhuma chave cadastrada até agora" size="small" />
@@ -661,7 +772,7 @@
                                     </n-button>
                                 </div>
                                 <p v-else class="split-explicacao" style="margin-top: 6px;">
-                                    Peça a quem criou o grupo para solicitar a autorização.
+                                    Peça a quem administra o grupo para solicitar a autorização.
                                 </p>
                             </template>
                         </template>
@@ -699,9 +810,9 @@
               ── Assinatura ──
               A mensalidade do grupo (D40: faixa pelos membros de hoje, sem
               comissão por venda). Seção própria, espelho da do perfil da
-              pessoa: quem vê finanças vê a situação, paga o Pix e anexa o
-              comprovante em nome do grupo; o admin financeiro confirma em
-              /financeiro. Nunca misturada com a assinatura pessoal de quem
+              pessoa: quem vê finanças vê a situação e gera a cobrança Pix em
+              nome do grupo; o banco da plataforma confirma (2026-10-22), sem
+              comprovante. Nunca misturada com a assinatura pessoal de quem
               gerencia.
             -->
             <template v-if="grupo.pode_ver_financeiro">
@@ -712,17 +823,78 @@
                     <n-card class="grupo-card" size="small">
                         <p class="campo-explicacao" style="margin-top: 0;">
                             Vender pelo grupo custa uma mensalidade fixa, pela quantidade de
-                            membros — sem comissão sobre as vendas. Pague por Pix em nome do
-                            grupo e anexe o comprovante; a plataforma confere e avisa aqui.
+                            membros — sem comissão sobre as vendas. Gere a cobrança Pix em nome
+                            do grupo e pague pelo app do banco: a confirmação aparece aqui na hora.
                         </p>
                         <AssinaturaSituacao
                             v-if="assinaturaGrupo"
                             :dto="assinaturaGrupo"
                             alvo-grupo
                             :grupo-id="grupoId"
-                            @enviado="carregarAssinaturaGrupo"
+                            @pago="carregarAssinaturaGrupo"
                         />
                         <p v-else class="campo-explicacao">Carregando a situação da assinatura…</p>
+                    </n-card>
+                </div>
+            </template>
+
+            <!--
+              Afiliação (2026-10-23): só no grupo da PRÓPRIA Feirinha
+              (`grupo.plataforma`, GRUPO_PLATAFORMA_ID). Quem faz parte vende a
+              Feirinha pelo seu link; cada mensalidade paga por quem entrou pelo
+              link vira venda interna no grupo com o quinhão de quem indicou
+              (split do grupo), paga nos repasses. Contrato em
+              docs/CONTRATO_AFILIACAO.md; aceite gravado por versão.
+            -->
+            <template v-if="grupo.plataforma">
+                <div class="container">
+                    <h2 class="subtitulo">Vender a Feirinha</h2>
+                </div>
+                <div class="container">
+                    <n-card class="grupo-card" size="small" data-test="card-afiliacao">
+                        <n-spin v-if="afiliacaoCarregando" size="small" />
+                        <template v-else-if="afiliacao">
+                            <p class="campo-explicacao" style="margin-top: 0;">
+                                Quem faz parte deste grupo divulga a Feirinha pelo <strong>seu link</strong>. Cada
+                                mensalidade paga por quem criou a conta ou o grupo pelo link vira uma venda deste
+                                grupo com o seu quinhão (o split em “Dados financeiros”), paga nos repasses. Quem
+                                vende não faz atendimento: isso é da Feirinha.
+                            </p>
+                            <template v-if="afiliacao.aceito">
+                                <p class="campo-explicacao" data-test="afiliacao-aceito">
+                                    Contrato aceito em {{ fmtDataAfiliacao(afiliacao.aceito_em) }} (versão {{ afiliacao.versao }}).
+                                </p>
+                                <div v-if="afiliacao.slug" class="afiliacao-link">
+                                    <n-input :value="linkAfiliacao" readonly size="small" data-test="afiliacao-link" />
+                                    <n-button size="small" type="primary" data-test="afiliacao-copiar" @click="copiarLinkAfiliacao">Copiar link</n-button>
+                                </div>
+                                <p v-else class="campo-explicacao">Defina o seu @ em Configurações do perfil: ele é o seu link.</p>
+                                <n-collapse style="margin-top: 10px;">
+                                    <n-collapse-item title="Reler o contrato" name="contrato">
+                                        <pre class="afiliacao-texto">{{ afiliacao.texto }}</pre>
+                                    </n-collapse-item>
+                                </n-collapse>
+                            </template>
+                            <template v-else>
+                                <n-collapse default-expanded-names="contrato">
+                                    <n-collapse-item title="Contrato de afiliação" name="contrato">
+                                        <pre class="afiliacao-texto">{{ afiliacao.texto }}</pre>
+                                    </n-collapse-item>
+                                </n-collapse>
+                                <n-button
+                                    type="primary"
+                                    style="margin-top: 12px;"
+                                    :loading="afiliacaoSalvando"
+                                    :disabled="!afiliacao.slug"
+                                    data-test="afiliacao-aceitar"
+                                    @click="aceitarAfiliacao"
+                                >
+                                    Li e aceito — quero vender pelo meu link
+                                </n-button>
+                                <p v-if="!afiliacao.slug" class="campo-explicacao">Defina o seu @ em Configurações do perfil antes de aceitar: ele é o seu link.</p>
+                            </template>
+                        </template>
+                        <p v-else class="campo-explicacao">{{ afiliacaoErro ?? 'Carregando…' }}</p>
                     </n-card>
                 </div>
             </template>
@@ -747,6 +919,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { persistRef } from '../utils/persistState'
+import { copyText } from '../utils/clipboard'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto, sincronizarContextoDoGrupo } from '../stores/GrupoContexto'
 import { acessoDe, rotuloGrant, rotuloFuncionalidade } from '../stores/GrupoPermissoes'
@@ -759,6 +932,7 @@ import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
 import AcessoTag from '../components/AcessoTag.vue'
 import GrupoPessoasPainel from '../components/GrupoPessoasPainel.vue'
+import { useBackButtonClose } from '../utils/backButtonClose'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
@@ -784,7 +958,11 @@ interface GrupoData {
   nome: string | null
   can_manage: boolean
   is_creator?: boolean
+  /** Quantas pessoas vivas administram (criador + perfil/gerenciar). 1 = o grupo depende de uma só. */
+  gestores?: number
   pode_ver_financeiro?: boolean
+  /** Afiliação (2026-10-23): este é o grupo da própria Feirinha (GRUPO_PLATAFORMA_ID). */
+  plataforma?: boolean
 }
 
 /** One entry of GET /auth/grupos/permissoes-catalogo: a grupo-grantable
@@ -851,25 +1029,61 @@ async function carregarAssinaturaGrupo() {
 }
 void carregarAssinaturaGrupo()
 
+// ── Afiliação: "Vender a Feirinha" (2026-10-23) — só no grupo da plataforma ──
+interface AfiliacaoStatus { versao: string; janela_dias: number; texto: string; aceito: boolean; aceito_em: string | null; slug: string | null }
+const afiliacao = ref<AfiliacaoStatus | null>(null)
+const afiliacaoCarregando = ref(false)
+const afiliacaoSalvando = ref(false)
+const afiliacaoErro = ref<string | null>(null)
+const linkAfiliacao = computed(() => afiliacao.value?.slug ? `${window.location.origin}/?v=@${afiliacao.value.slug}` : '')
+const fmtDataAfiliacao = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('pt-BR') : ''
+async function carregarAfiliacao() {
+  afiliacaoCarregando.value = true
+  afiliacaoErro.value = null
+  try {
+    const r = await api.get(`/auth/grupos/${grupoId.value}/afiliacao`)
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { afiliacaoErro.value = data?.error ?? 'Não foi possível carregar'; afiliacao.value = null; return }
+    afiliacao.value = data as AfiliacaoStatus
+  } catch { afiliacaoErro.value = 'Erro de conexão' } finally { afiliacaoCarregando.value = false }
+}
+async function aceitarAfiliacao() {
+  afiliacaoSalvando.value = true
+  try {
+    const r = await api.post(`/auth/grupos/${grupoId.value}/afiliacao/aceite`)
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(data?.error ?? 'Não foi possível aceitar'); return }
+    afiliacao.value = data as AfiliacaoStatus
+    message.success('Contrato aceito — o seu link está pronto')
+  } catch { message.error('Erro de conexão') } finally { afiliacaoSalvando.value = false }
+}
+async function copiarLinkAfiliacao() {
+  if (!linkAfiliacao.value) return
+  if (await copyText(linkAfiliacao.value)) message.success('Link copiado')
+  else message.error('Não foi possível copiar — selecione e copie')
+}
+// (o watch que carrega a afiliação fica logo após a declaração de `grupo`, abaixo — antes dela dava TDZ e a tela não abria)
+
 // Both /grupos/:grupoId (settings) and /grupos/:grupoId/perfil (Nosso perfil)
 // map to this component; route.name picks the sub-view.
 const isPerfilView = computed(() => route.name === 'grupo-perfil')
 // Which half of the profile's storefront is open (?aba=membros); Produtos by default.
 const perfilAba = computed<'produtos' | 'membros'>(() => route.query.aba === 'membros' ? 'membros' : 'produtos')
 
-// Faixa de subabas no topo: Produtos | Membros | Configurações. A subaba
-// ativa vem da rota (deep-link e Voltar funcionam sem estado próprio).
-const subabaAtiva = computed<SubabaGrupo>(() => (isPerfilView.value ? perfilAba.value : 'configuracoes'))
+// Faixa de subabas no topo: Perfil | Configurações. A subaba ativa vem da
+// rota (deep-link e Voltar funcionam sem estado próprio). Produtos | Membros
+// é a barra de baixo da própria vitrine (GrupoPerfil), não desta faixa.
+const subabaAtiva = computed<SubabaGrupo>(() => (isPerfilView.value ? 'perfil' : 'configuracoes'))
 function irSubaba(aba: SubabaGrupo) {
     if (aba === subabaAtiva.value) return
     if (aba === 'configuracoes') {
         router.push({ name: 'atualizar-grupo', params: { grupoId: grupoId.value } })
         return
     }
-    router.push({ name: 'grupo-perfil', params: { grupoId: grupoId.value }, query: aba === 'membros' ? { aba } : {} })
+    router.push({ name: 'grupo-perfil', params: { grupoId: grupoId.value } })
 }
 function onSubabaChange(name: string | number) { irSubaba(String(name) as SubabaGrupo) }
-// Deslizar entre as três subabas — mesma montagem de MinhasPlantas /
+// Deslizar entre as duas subabas — mesma montagem de MinhasPlantas /
 // AtualizarPerfil (fase de captura, para passar na frente do swipe de abas
 // principais do TopMenu).
 useSubTabSwipe({
@@ -880,6 +1094,8 @@ useSubTabSwipe({
 
 // ── Grupo core ──
 const grupo        = ref<GrupoData | null>(null)
+// Afiliação (2026-10-23): só no grupo da plataforma a seção "Vender a Feirinha" carrega.
+watch(() => grupo.value?.plataforma, (v) => { if (v) void carregarAfiliacao() })
 const grupoLoading = ref(true)
 
 // Current bio (the header edits it inline and re-reads it from here).
@@ -1119,12 +1335,11 @@ const grantForm = ref<{ targetUserId: string | null; funcionalidadeId: string | 
 // The catalogue (funcionalidade × valid acessos) comes from the server —
 // single source of truth with what grantAccess accepts, so the picker can't
 // offer a pair that means nothing (plantas / aprovar, perfil / visualizar…).
-// `perfil / gerenciar` is the super-grant (= creator in everything) and only
-// the creator can hand it out, so it is hidden from co-managers.
+// `perfil / gerenciar` is the super-grant (= creator in everything). Since
+// 2026-10-22 any manager hands it out — a grupo must be able to outlive its
+// creator — so it is offered to every manager.
 const funcionalidadeOptions = computed(() =>
-  catalogo.value
-    .filter((f) => f.funcionalidade !== 'perfil' || grupo.value?.is_creator)
-    .map((f) => ({ label: rotuloFuncionalidade(f.funcionalidade), value: f.id }))
+  catalogo.value.map((f) => ({ label: rotuloFuncionalidade(f.funcionalidade), value: f.id }))
 )
 const funcionalidadeSelecionadaNome = computed(() =>
   catalogo.value.find((f) => f.id === grantForm.value.funcionalidadeId)?.funcionalidade ?? null,
@@ -1142,7 +1357,7 @@ function explicacaoFuncionalidade(nome: string): string {
     case 'producao': return 'Produção do grupo: visualizar lê plantas e produções do grupo; gerenciar cria e edita.'
     case 'produtos': return 'Mercado do grupo: visualizar vê anúncios e vendas; gerenciar anuncia, edita e dá baixa; aprovar libera anúncios dos membros para a feirinha (é uma responsabilidade à parte — gerenciar não aprova).'
     case 'financeiro': return 'Finanças do grupo: visualizar lê o caixa, a chave Pix e os repasses; gerenciar lança, edita, registra repasses e define a comissão.'
-    case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, e também produção, anúncios, finanças e entregas. Só o criador concede ou remove. Dê a quem coordena o grupo com você, não a quem só cuida da página.'
+    case 'perfil': return 'ACESSO TOTAL: equivale ao criador em tudo — perfil, membros e permissões, autorização de venda, e também produção, anúncios, finanças e entregas. Quem tem este acesso concede e remove; a última pessoa com ele não pode ser removida, para o grupo nunca ficar sem ninguém. Dê a quem coordena o grupo com você — e a pelo menos uma pessoa além de você.'
     case 'entrega_local': return 'Delivery: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico e os totais a receber.'
     case 'entrega_correios': return 'Postagens nos Correios: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
     case 'entrega_retirada': return 'Retiradas no local: entregar dá baixa nos pedidos desse tipo; gerenciar também abre o histórico.'
@@ -1150,11 +1365,9 @@ function explicacaoFuncionalidade(nome: string): string {
     default: return ''
   }
 }
-/** perfil / gerenciar tags close only for the creator; everything else for any manager. */
-function podeRevogar(g: MemberGrant): boolean {
-  if (!grupo.value?.can_manage) return false
-  if (g.funcionalidade.funcionalidade === 'perfil' && g.acesso.acesso === 'gerenciar') return !!grupo.value?.is_creator
-  return true
+/** Any manager closes any tag (2026-10-22); the server refuses only the last manager's perfil/gerenciar. */
+function podeRevogar(_g: MemberGrant): boolean {
+  return !!grupo.value?.can_manage
 }
 /** The split is a finance decision (server: financeiro/gerenciar; can_manage passes). */
 const podeGerirComissao = computed(() => !!grupo.value?.can_manage || acessoDe('financeiro') === 'gerenciar')
@@ -1452,6 +1665,64 @@ async function salvarPix(m: Member) {
   finally { pixEdit.value.salvando = false }
 }
 
+// ── Histórico de acessos por membro + quem já saiu (2026-10-22) ─────────────
+interface PessoaRef { usuario_id: string; nome: string | null; username_slug: string | null; email?: string | null; conta_apagada?: boolean }
+interface EventoAcesso {
+  tipo: 'criou_grupo' | 'convite' | 'concedido' | 'aceito' | 'convite_recusado' | 'revogado' | 'saiu' | 'entrou' | 'voltou' | 'removido_do_grupo'
+  em: string
+  por: PessoaRef | null
+  permissao: string | null
+}
+interface HistoricoMembro { usuario: PessoaRef | null; criador: boolean; membro_atual: boolean; eventos: EventoAcesso[] }
+interface ExMembro { id: string; email: string | null; username_slug: string | null; nome: string | null; conta_apagada: boolean; saiu_em: string | null; saiu_por_si: boolean }
+const histMembro = ref<{ aberto: boolean; nome: string; carregando: boolean; dados: HistoricoMembro | null }>({ aberto: false, nome: '', carregando: false, dados: null })
+useBackButtonClose(computed({ get: () => histMembro.value.aberto, set: (v) => { histMembro.value.aberto = v } }))
+async function abrirHistoricoMembro(usuarioId: string, nome: string) {
+  histMembro.value = { aberto: true, nome, carregando: true, dados: null }
+  try {
+    const res = await api.get(`/auth/grupos/${grupoId.value}/members/${usuarioId}/historico`)
+    histMembro.value.dados = res.ok ? await res.json() : null
+    if (!res.ok) message.error((await res.json().catch(() => ({})))?.error ?? 'Não foi possível carregar o histórico')
+  } catch { message.error('Erro de conexão') }
+  finally { histMembro.value.carregando = false }
+}
+function nomeDe(p: PessoaRef | null): string {
+  if (!p) return 'alguém'
+  return p.nome || (p.username_slug ? '@' + p.username_slug : null) || p.email || (p.conta_apagada ? 'conta apagada' : 'alguém')
+}
+/** Uma linha legível por evento, na primeira pessoa do grupo. */
+function textoEventoAcesso(e: EventoAcesso): string {
+  switch (e.tipo) {
+    case 'criou_grupo': return 'Criou o grupo'
+    case 'convite': return `Convite de ${e.permissao} enviado por ${nomeDe(e.por)}`
+    case 'concedido': return `${e.permissao} concedido por ${nomeDe(e.por)}`
+    case 'aceito': return `Aceitou o convite de ${e.permissao}`
+    case 'convite_recusado': return e.por && histMembro.value.dados?.usuario?.usuario_id === e.por.usuario_id ? `Recusou o convite de ${e.permissao}` : `Convite de ${e.permissao} cancelado por ${nomeDe(e.por)}`
+    case 'revogado': return `${e.permissao} removido por ${nomeDe(e.por)}`
+    case 'saiu': return e.permissao ? `Abriu mão de ${e.permissao}` : 'Saiu do grupo'
+    case 'entrou': return 'Entrou no grupo'
+    case 'voltou': return 'Voltou ao grupo'
+    case 'removido_do_grupo': return `Ficou sem nenhum acesso — saiu do grupo (removida por ${nomeDe(e.por)})`
+    default: return e.tipo
+  }
+}
+const exMembros = ref<{ aberto: boolean; carregando: boolean; itens: ExMembro[] }>({ aberto: false, carregando: false, itens: [] })
+async function alternarExMembros() {
+  exMembros.value.aberto = !exMembros.value.aberto
+  if (!exMembros.value.aberto) return
+  exMembros.value.carregando = true
+  try {
+    const res = await api.get(`/auth/grupos/${grupoId.value}/members/antigos`)
+    exMembros.value.itens = res.ok ? await res.json() : []
+  } catch { exMembros.value.itens = [] }
+  finally { exMembros.value.carregando = false }
+}
+function formatDataHora(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
 const pixHist = ref<{ aberto: boolean; nome: string; carregando: boolean; itens: PixHistoricoItem[] }>({ aberto: false, nome: '', carregando: false, itens: [] })
 async function abrirPixHistorico(m: Member) {
   if (!m.pessoa_id) return
@@ -1500,8 +1771,37 @@ function rotuloMotivoExclusao(m: string | null): string {
   return m ?? 'sem motivo registrado'
 }
 
+/** E-mail completo ou @usuário: a busca é exata (e o resultado único já fica escolhido). */
+function buscaEhExata(q: string): boolean {
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q) || q.startsWith('@')
+}
+/** Há convite de perfil/gerenciar ainda não aceito (não conta como gestora até o aceite). */
+const convitePerfilPendente = computed(() =>
+  members.value.some((m) => m.grants.some((g) => g.pending && g.funcionalidade.funcionalidade === 'perfil' && g.acesso.acesso === 'gerenciar')),
+)
+/**
+ * Recontagem de quem administra, depois de conceder ou remover permissão
+ * (2026-10-22): o aviso "só uma pessoa administra" lê `grupo.gestores`, que
+ * vinha só no carregamento da tela — concedido o acesso total, o aviso ficava.
+ */
+async function atualizarGestores() {
+  try {
+    const res = await api.get(`/auth/grupos/${grupoId.value}`)
+    if (res.ok && grupo.value) grupo.value.gestores = (await res.json())?.gestores
+  } catch { /* fica o valor anterior; o próximo carregamento acerta */ }
+}
+/** O texto da última busca que voltou vazia (para a dica); null = sem busca vazia pendente. */
+const userSearchSemResultado = ref<string | null>(null)
+/** A pessoa escolhida (a tag verde abaixo do campo) — é o que o botão "Conceder acesso" usa. */
+const usuarioSelecionado = computed(() => userSearchOptions.value.find((o) => o.userId === grantForm.value.targetUserId) ?? null)
+function limparUsuarioSelecionado() {
+  grantForm.value.targetUserId = null
+  userSearchQuery.value = ''
+  userSearchOptions.value = []
+}
 function onUserSearchInput(value: string) {
   if (userSearchTimer) clearTimeout(userSearchTimer)
+  userSearchSemResultado.value = null
   // Picking an option also fires update:value (with the option's full label),
   // AFTER @select already stored the user id — blindly nulling here wiped the
   // selection and left "Conceder acesso" permanently disabled. Only clear the
@@ -1513,17 +1813,25 @@ function onUserSearchInput(value: string) {
     userSearchOptions.value = []
     return
   }
+  const q = value.trim()
   userSearchTimer = setTimeout(async () => {
     userSearchLoading.value = true
     try {
-      const res = await api.get(`/auth/grupos/${grupoId.value}/members/search?q=${encodeURIComponent(value.trim())}`)
+      const res = await api.get(`/auth/grupos/${grupoId.value}/members/search?q=${encodeURIComponent(q)}`)
       if (!res.ok) { userSearchOptions.value = []; return }
-      const users: { id: string; email: string; nome: string | null }[] = await res.json()
-      userSearchOptions.value = users.map((u) => ({
-        label: u.nome ? `${u.nome} (${u.email})` : u.email,
-        value: u.nome ? `${u.nome} (${u.email})` : u.email,
-        userId: u.id,
-      }))
+      const users: { id: string; email: string; nome: string | null; membro?: boolean }[] = await res.json()
+      // Quem já é membro aparece marcado (2026-10-22): escolher soma uma permissão.
+      userSearchOptions.value = users.map((u) => {
+        const base = u.nome ? `${u.nome} (${u.email})` : u.email
+        const texto = u.membro ? `${base} — já é membro` : base
+        return { label: texto, value: texto, userId: u.id }
+      })
+      // Só a busca que a pessoa ainda está vendo conta como "vazia".
+      if (users.length === 0 && userSearchQuery.value.trim() === q) userSearchSemResultado.value = q
+      // E-mail completo ou @ digitados: o servidor devolve exatamente uma
+      // conta — já fica escolhida, sem exigir o toque na lista (era aí que
+      // "não consigo adicionar": o botão seguia desligado).
+      if (buscaEhExata(q) && users.length === 1) grantForm.value.targetUserId = users[0]!.id
     } catch { userSearchOptions.value = [] }
     finally  { userSearchLoading.value = false }
   }, 300)
@@ -1531,6 +1839,7 @@ function onUserSearchInput(value: string) {
 function onUserSelected(value: string) {
   const opt = userSearchOptions.value.find((o) => o.value === value)
   grantForm.value.targetUserId = opt?.userId ?? null
+  userSearchSemResultado.value = null
 }
 
 async function handleGrantAccess() {
@@ -1548,6 +1857,7 @@ async function handleGrantAccess() {
     // only appears in the members list after accepting it in /grupos.
     if (data?.pending) message.success('Convite enviado — a pessoa foi avisada e pode aceitá-lo em Perfil → Meus grupos')
     else message.success('Acesso concedido')
+    void atualizarGestores()
     grantForm.value = { targetUserId: null, funcionalidadeId: null, acessoId: null }
     userSearchQuery.value = ''
     userSearchOptions.value = []
@@ -1556,14 +1866,39 @@ async function handleGrantAccess() {
   finally  { grantSaving.value = false }
 }
 
-async function handleRevokeGrant(grantId: string) {
+// ── Remover permissão: pede confirmação (2026-10-22) ────────────────────────
+const revogarAberto = ref(false)
+const revogando = ref(false)
+const revogar = ref<{ grantId: string; nome: string; rotulo: string; pending: boolean; ultimoGrant: boolean } | null>(null)
+useBackButtonClose(revogarAberto)
+function pedirRevogar(m: Member, g: MemberGrant) {
+  revogar.value = {
+    grantId: g.id,
+    nome: m.nome ?? m.username_slug ?? m.email,
+    rotulo: rotuloGrant(g.funcionalidade.funcionalidade, g.acesso.acesso),
+    pending: !!g.pending,
+    ultimoGrant: !g.pending && m.grants.length === 1 && !m.is_creator,
+  }
+  revogarAberto.value = true
+}
+async function confirmarRevogar() {
+  if (!revogar.value) return
+  revogando.value = true
+  try {
+    const ok = await handleRevokeGrant(revogar.value.grantId, revogar.value.pending)
+    if (ok) { revogarAberto.value = false; revogar.value = null }
+  } finally { revogando.value = false }
+}
+async function handleRevokeGrant(grantId: string, pending = false): Promise<boolean> {
   try {
     const res = await api.delete(`/auth/grupos/${grupoId.value}/grants/${grantId}`)
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? 'Erro ao revogar'); return }
-    message.success('Permissão removida')
+    if (!res.ok) { message.error(data?.error ?? 'Erro ao revogar'); return false }
+    message.success(pending ? 'Convite cancelado' : 'Permissão removida')
     await loadMembers()
-  } catch { message.error('Erro de conexão') }
+    void atualizarGestores()
+    return true
+  } catch { message.error('Erro de conexão'); return false }
 }
 
 onMounted(async () => {
@@ -1663,6 +1998,87 @@ h1
 .grupo-card
     width: 100%
     max-width: 600px
+
+// Afiliação (2026-10-23): link de venda e texto do contrato.
+.afiliacao-link
+    display: flex
+    gap: 8px
+    align-items: center
+.afiliacao-texto
+    white-space: pre-wrap
+    font-family: inherit
+    font-size: 0.85rem
+    line-height: 1.45
+    margin: 0
+    max-height: 50vh
+    overflow: auto
+
+// "i" do membro e histórico de acessos (2026-10-22).
+.info-btn
+    font-size: 0.78rem
+.info-i
+    display: inline-flex
+    width: 16px
+    height: 16px
+    border-radius: 50%
+    border: 1px solid currentColor
+    align-items: center
+    justify-content: center
+    font-weight: 700
+    font-style: italic
+    font-size: 0.7rem
+.membro-info
+    margin-left: auto
+.hist-lista
+    list-style: none
+    padding: 0
+    margin: 0
+    display: flex
+    flex-direction: column
+    gap: 6px
+.hist-item
+    display: flex
+    gap: 10px
+    font-size: 0.88rem
+    line-height: 1.35
+    padding: 4px 0
+    border-top: 1px solid rgba(255, 255, 255, 0.08)
+.hist-data
+    flex: none
+    width: 7.5rem
+    opacity: 0.65
+    font-variant-numeric: tabular-nums
+.hist-entrou, .hist-voltou
+    color: #7fe7c4
+.hist-saiu, .hist-removido_do_grupo, .hist-revogado, .hist-convite_recusado
+    color: #f5b350
+.ex-membros
+    display: flex
+    flex-direction: column
+    gap: 6px
+    margin: 4px 0 12px
+.ex-membro
+    display: flex
+    align-items: center
+    gap: 10px
+    padding: 6px 8px
+    border-radius: 6px
+    background: rgba(255, 255, 255, 0.04)
+.ex-membro-textos
+    display: flex
+    flex-direction: column
+    min-width: 0
+    flex: 1
+// Dica e seleção da busca de usuário (conceder acesso).
+.busca-dica
+    display: block
+    font-size: 0.8rem
+    margin-top: 4px
+    line-height: 1.35
+.busca-dica-vazia
+    color: #f5b350
+.busca-selecionado
+    margin-top: 6px
 
 // Faixa de subabas teleportada ao TopMenu — mesma forma de
 // MinhasPlantas / AtualizarPerfil. CSS escopado chega lá porque o Vue carimba

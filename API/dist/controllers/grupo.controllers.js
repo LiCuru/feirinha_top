@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.setGrupoComissao = exports.getGrupoComissao = exports.updateGrupo = exports.updateGrupoHorarios = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupoPublicoBySlug = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
 const grupoService_1 = require("../services/grupo/grupoService");
+const afiliacaoService_1 = require("../services/marketplace/afiliacaoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
 const createGrupo = async (req, res) => {
@@ -10,7 +11,7 @@ const createGrupo = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        const { nome, slug, cnpj, pix_key, pix_key_type, is_vendedor } = req.body ?? {};
+        const { nome, slug, cnpj, pix_key, pix_key_type, is_vendedor, indicacao_slug } = req.body ?? {};
         if (typeof nome !== 'string') {
             res.status(400).json({ error: 'Nome do grupo é obrigatório' });
             return;
@@ -23,6 +24,9 @@ const createGrupo = async (req, res) => {
             pix_key_type: typeof pix_key_type === 'string' ? pix_key_type : undefined,
             is_vendedor: typeof is_vendedor === 'boolean' ? is_vendedor : undefined,
         });
+        // Afiliação (2026-10-23): quem indicou pelo link — quem cria não indica o próprio grupo; best-effort.
+        if (indicacao_slug)
+            await afiliacaoService_1.AfiliacaoService.registrarIndicacaoGrupo(grupo.id, String(req.user.id), indicacao_slug).catch(() => null);
         res.status(201).json({ message: 'Grupo criado com sucesso', grupo });
     }
     catch (error) {

@@ -477,6 +477,14 @@ export const getProdutoResponsavelHistorico = async (req: Request, res: Response
   } catch (e) { handleServiceError(e, res); }
 };
 
+// 2026-10-23: "De quem é" do anúncio pelo card de Produção — não volta à fila.
+export const setProdutoResponsavel = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await ProdutoVendaService.setResponsavel(req.params.produtoId, userId, req.body));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const separarCompra = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;

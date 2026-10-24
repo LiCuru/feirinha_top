@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { indicacaoSlug } from '../utils/indicacao';
 import { ref, computed, readonly } from 'vue'
 import ENDERECO_DE_REDE_DA_API, { AUTENTICA_POR_COOKIE } from '../environment/environment'
 import { getDeviceInfo, clearDeviceInfoCache, api } from '../utils/api'
@@ -120,7 +121,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** Entrar com Google (POST /auth/google) — o ID token vem do botão do Google. */
   const loginComGoogle = (credential: string): Promise<LoginResponse> =>
-    autenticar('/auth/google', { credential }, null);
+    // Afiliação (2026-10-23): conta nova pelo Google também leva quem indicou.
+    autenticar('/auth/google', { credential, ...(indicacaoSlug() ? { indicacao_slug: indicacaoSlug() } : {}) }, null);
 
   /**
    * Caminho comum dos dois logins: a resposta tem o mesmo formato (sessão,
@@ -274,7 +276,8 @@ export const useAuthStore = defineStore('auth', () => {
         // O cadastro deixa um cookie httpOnly que marca ESTE navegador: abrir
         // aqui o link de verificação não pede a senha de novo (VerifyEmail.vue).
         credentials: 'include',
-        body: JSON.stringify({ email, senha }),
+        // Afiliação (2026-10-23): o @ de quem indicou pelo link, se houver.
+        body: JSON.stringify({ email, senha, ...(indicacaoSlug() ? { indicacao_slug: indicacaoSlug() } : {}) }),
       });
 
       const data = await response.json();

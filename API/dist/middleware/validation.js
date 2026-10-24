@@ -508,6 +508,8 @@ exports.googleLoginSchema = joi_1.default.object({
         'string.empty': 'Credencial do Google é obrigatória',
         'any.required': 'Credencial do Google é obrigatória',
     }),
+    // Afiliação (2026-10-23): @ de quem indicou pelo link (?v=@slug). Opcional; ignorado se não existir.
+    indicacao_slug: joi_1.default.string().trim().max(101).allow('', null).optional(),
 });
 exports.registerSchema = joi_1.default.object({
     email: joi_1.default.string()
@@ -531,7 +533,9 @@ exports.registerSchema = joi_1.default.object({
         'string.min': 'Senha deve ter pelo menos 8 caracteres',
         'string.max': 'Senha deve ter no máximo 128 caracteres',
         'string.pattern.base': 'Senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
-    })
+    }),
+    // Afiliação (2026-10-23): @ de quem indicou pelo link (?v=@slug). Opcional; ignorado se não existir.
+    indicacao_slug: joi_1.default.string().trim().max(101).allow('', null).optional(),
 });
 // Validation middleware factory
 const validateBody = (schema) => {

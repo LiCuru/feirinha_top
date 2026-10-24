@@ -1,6 +1,7 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
+import { CardHistoricoService } from '../historico/cardHistoricoService';
 
 /**
  * Append-only description history for produtos artesanais. Latest row is the
@@ -17,6 +18,7 @@ export class ProdutoArtesanalDescricaoService {
         await prisma.produtoArtesanalDescricao.create({
             data: { produto_artesanal_id: produtoId, descricao: trimmed, created_by: userId },
         });
+        await CardHistoricoService.registrar(userId, [{ tipo: 'produto_artesanal', id: produtoId }], 'producao', 'descricao_alterada', 'Descrição alterada');
         return { descricao: trimmed };
     }
 }

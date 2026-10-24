@@ -379,6 +379,27 @@ describe('ProdutoVendaService', () => {
             expect(achado.entrega_retirada_disponivel).toBe(false);
         });
 
+        // 2026-10-23: um produto que vai pelos Correios aparece para o Brasil
+        // inteiro — marcar o anúncio como enviável liga o Correios do dono
+        // sozinho, sem depender da "Forma de entrega" estar ligada antes.
+        it('anúncio enviável liga o Correios do vendedor e aparece em outra cidade sem mexer na Forma de entrega', async () => {
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: false } });
+            const p = await novoProduto({ enviavel_correios: true, peso_gramas: 350 });
+            expect((await prisma.usuario.findUnique({ where: { id: vendedor.id }, select: { envio_correios: true } }))?.envio_correios).toBe(true);
+
+            const outraCidade = await ProdutoVendaService.search({
+                comprador: { localidade: 'Belo Horizonte', uf: 'MG', ibge_code: '3106200' },
+            });
+            const achado = outraCidade.items.find((x) => x.id === p.id) as any;
+            expect(achado).toBeTruthy();
+            expect(achado.entrega_correios_disponivel).toBe(true);
+            // Editar um anúncio não enviável para enviável também liga.
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { envio_correios: false } });
+            const q = await novoProduto();
+            await ProdutoVendaService.update(q.id, vendedor.id, { enviavel_correios: true, peso_gramas: 200 } as any);
+            expect((await prisma.usuario.findUnique({ where: { id: vendedor.id }, select: { envio_correios: true } }))?.envio_correios).toBe(true);
+        });
+
         it('cidade declarada na entrega local também libera a retirada', async () => {
             const p = await novoProduto();
             await prisma.entregaLocalCidade.create({

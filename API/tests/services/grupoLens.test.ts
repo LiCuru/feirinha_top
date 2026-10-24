@@ -260,7 +260,7 @@ describe('lens produção — pertencimento das atividades', () => {
         }, grupoId)).rejects.toThrow(/fora da lente/);
     });
 
-    it('sob a lente, horas são ignoradas na criação e recusadas em addHoras (D42: sem horas no grupo)', async () => {
+    it('sob a lente, horas são ignoradas na criação da atividade; GastoService.addHoras registra as horas DA PESSOA no ledger do grupo (2026-10-23)', async () => {
         const comHoras: any = await AtividadeService.create(criadorId, {
             tipo: 'producao', especie_id: especieId, horas: 2.5,
         }, grupoId);
@@ -269,10 +269,17 @@ describe('lens produção — pertencimento das atividades', () => {
             select: { id: true },
         });
         expect(registro).toBeNull();
-        await expect(GastoService.addHoras(criadorId, { horas: 1, atividade_id: comHoras.id }, grupoId))
-            .rejects.toThrow(/lente pessoal/);
-        await expect(AtividadeService.addHoras(criadorId, comHoras.id, { horas: 1 }))
-            .rejects.toThrow(/lente pessoal/);
+        // 2026-10-23: a face "Minhas finanças" da lente registra as horas do
+        // membro (created_by) na produção do grupo — grupo_id = lente.
+        const naLente: any = await GastoService.addHoras(criadorId, { horas: 1, atividade_id: comHoras.id }, grupoId);
+        expect(naLente.grupo_id).toBe(grupoId);
+        await prisma.trabalhoRegistro.delete({ where: { id: naLente.id } });
+        // Pelo detalhe da atividade é o mesmo serviço: as horas da pessoa
+        // entram no ledger do grupo da atividade.
+        const peloDetalhe: any = await AtividadeService.addHoras(criadorId, comHoras.id, { horas: 1 });
+        expect(peloDetalhe.grupo_id).toBe(grupoId);
+        expect(peloDetalhe.especie_id).toBe(especieId);
+        await prisma.trabalhoRegistro.delete({ where: { id: peloDetalhe.id } });
         // Na lente pessoal continua funcionando.
         const pessoal: any = await AtividadeService.create(criadorId, {
             tipo: 'producao', especie_id: especieId, horas: 2.5,

@@ -105,7 +105,12 @@ CREATE TABLE usuario (
         CHECK (horario_entregas_dias IS NULL OR horario_entregas_dias ~ '^[0-6](,[0-6]){0,6}$'),
     CHECK ((horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL)),
     CHECK ((horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)),
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Afiliação (2026-10-23): quem indicou esta conta pelo link de venda
+    -- (?v=@slug). Decide o responsável da venda interna da assinatura no grupo
+    -- da plataforma. (Últimas colunas: entraram por ALTER TABLE.)
+    indicado_por_usuario_id UUID,
+    indicado_em TIMESTAMP(3)
 );
 
 COMMENT ON COLUMN usuario.username_slug IS 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.';
@@ -248,7 +253,10 @@ CREATE TABLE grupo (
         (repasse_ciclo IS NULL AND repasse_dia IS NULL)
         OR (repasse_ciclo = 'semanal' AND repasse_dia BETWEEN 0 AND 6)
         OR (repasse_ciclo = 'mensal' AND repasse_dia BETWEEN 1 AND 28)
-    )
+    ),
+    -- Afiliação (2026-10-23): quem indicou este grupo pelo link de venda.
+    indicado_por_usuario_id UUID,
+    indicado_em TIMESTAMP(3)
 );
 
 -- grupo_commission
@@ -316,14 +324,36 @@ CREATE TABLE assinatura (
     CHECK ((usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL)),
     CHECK (plano IN ('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima')),
     CHECK (tipo IN ('paga', 'cortesia')),
-    CHECK (valido_ate > valido_de)
+    CHECK (valido_ate > valido_de),
+    -- 2026-10-23: a venda INTERNA registrada no grupo da plataforma para esta
+    -- assinatura paga (comissão de quem indicou, pelo split). NULL = sem venda.
+    compra_id UUID UNIQUE
 );
+
+-- Afiliação (2026-10-23): aceite do contrato de afiliação por quem vende a
+-- Feirinha pelo link, dentro do grupo da plataforma. Só com aceite da versão
+-- vigente a indicação gera comissão. Texto em docs/CONTRATO_AFILIACAO.md.
+CREATE TABLE afiliacao_aceite (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID NOT NULL,
+    grupo_id UUID NOT NULL,
+    versao VARCHAR(20) NOT NULL,
+    aceito_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ip VARCHAR(45),
+    user_agent VARCHAR(255),
+    CONSTRAINT uq_afiliacao_aceite_versao UNIQUE (usuario_id, grupo_id, versao)
+);
+CREATE INDEX idx_afiliacao_aceite_grupo_id ON afiliacao_aceite (grupo_id);
+ALTER TABLE afiliacao_aceite ADD CONSTRAINT fk_afiliacao_aceite_usuario_id
+    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
+ALTER TABLE afiliacao_aceite ADD CONSTRAINT fk_afiliacao_aceite_grupo_id
+    FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE;
 
 CREATE INDEX idx_assinatura_usuario ON assinatura (usuario_id, valido_ate DESC) WHERE usuario_id IS NOT NULL;
 CREATE INDEX idx_assinatura_grupo ON assinatura (grupo_id, valido_ate DESC) WHERE grupo_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_assinatura_pix_e2e ON assinatura (pix_e2e) WHERE pix_e2e IS NOT NULL;
 
-COMMENT ON TABLE assinatura IS 'Mensalidade de quem vende (D35), append-only. Uma linha por pagamento/cortesia com período; vencida = última linha com valido_ate < now(). Pix manual ao CNPJ da plataforma, marcado pelo admin financeiro. Gate atrás de COBRANCA_ATIVA.';
+COMMENT ON TABLE assinatura IS 'Mensalidade de quem vende (D35), append-only. Uma linha por pagamento/cortesia com período; vencida = última linha com valido_ate < now(). Paga por cobrança Pix dinâmica no banco da plataforma (assinatura_cobranca, confirmada pelo banco) ou registrada à mão pelo admin financeiro (cortesia). Gate atrás de COBRANCA_ATIVA.';
 
 -- assinatura_comprovante
 -- O comprovante do Pix da mensalidade que QUEM VENDE envia pelo site (perfil
@@ -1207,7 +1237,11 @@ CREATE TABLE produto_venda (
     -- o grupo, não gera quinhão nem repasse. responsavel_pessoa_id NULL sem
     -- esta flag é dado antigo e vale como "de quem publicou". (Última coluna:
     -- entrou por ALTER TABLE; a ordem importa para o check-schema-sql.)
-    do_grupo BOOLEAN NOT NULL DEFAULT FALSE
+    do_grupo BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Anúncio INTERNO (2026-10-23): só venda registrada pelo sistema (a
+    -- assinatura da plataforma no grupo da própria empresa). Fora do Mercado,
+    -- da vitrine e da página pública; não se compra pelo app.
+    interno BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 COMMENT ON TABLE produto_venda IS 'Product listings from sellers';
@@ -2056,12 +2090,26 @@ CREATE TABLE trabalho_registro (
     grupo_id UUID,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- 2026-10-23: o anúncio é alvo também — o card de Finanças é o anúncio (D67),
+    -- e as horas do membro na lente do grupo pendem dele. (Por último: a migração
+    -- adicionou a coluna no fim; o check de schema compara a ordem.)
+    produto_venda_id UUID,
+    -- 2026-10-23: horário do trabalho (opcional, os dois juntos), em minutos
+    -- desde a meia-noite — sem fuso. horas = (fim − início) ÷ 60.
+    hora_inicio_min SMALLINT,
+    hora_fim_min SMALLINT,
     CONSTRAINT chk_trabalho_registro_horas CHECK (horas > 0),
-    -- Alvo: espécie OU produto artesanal (nunca os dois); com atividade_id o
-    -- registro pode vir sem nenhum dos dois (atividade sem espécie).
+    CONSTRAINT chk_trabalho_registro_intervalo CHECK (
+        (hora_inicio_min IS NULL AND hora_fim_min IS NULL)
+        OR (hora_inicio_min BETWEEN 0 AND 1439 AND hora_fim_min BETWEEN 1 AND 1440 AND hora_fim_min > hora_inicio_min)
+    ),
+    -- Alvo: espécie OU produto artesanal OU anúncio (um só); com atividade_id o
+    -- registro pode vir sem nenhum dos três (atividade sem espécie).
     CONSTRAINT chk_trabalho_registro_alvo CHECK (
-        NOT (especie_id IS NOT NULL AND produto_artesanal_id IS NOT NULL)
-        AND (especie_id IS NOT NULL OR produto_artesanal_id IS NOT NULL OR atividade_id IS NOT NULL)
+        (CASE WHEN especie_id IS NOT NULL THEN 1 ELSE 0 END
+         + CASE WHEN produto_artesanal_id IS NOT NULL THEN 1 ELSE 0 END
+         + CASE WHEN produto_venda_id IS NOT NULL THEN 1 ELSE 0 END) <= 1
+        AND (especie_id IS NOT NULL OR produto_artesanal_id IS NOT NULL OR produto_venda_id IS NOT NULL OR atividade_id IS NOT NULL)
     )
 );
 
@@ -2072,11 +2120,41 @@ COMMENT ON COLUMN trabalho_registro.data_trabalho IS 'Optional date the work hap
 COMMENT ON COLUMN trabalho_registro.especie_id IS 'Target species — exactly one of especie_id/produto_artesanal_id is set.';
 COMMENT ON COLUMN trabalho_registro.produto_artesanal_id IS 'Target produto artesanal (personal ledger only — produtos artesanais have no grupo axis).';
 COMMENT ON COLUMN trabalho_registro.grupo_id IS 'Lens: set when logged while acting as a grupo — belongs to the grupo''s ledger; created_by still names the human.';
+COMMENT ON COLUMN trabalho_registro.produto_venda_id IS 'Target anúncio (2026-10-23): the Finanças card is the anúncio (D67); under the grupo lens these are the MEMBER''s own hours (created_by) on the grupo''s anúncio — the "Minhas finanças" face derives R$/h from their quinhão.';
 
 CREATE INDEX idx_trabalho_registro_created_by ON trabalho_registro (created_by);
 CREATE INDEX idx_trabalho_registro_grupo_id ON trabalho_registro (grupo_id) WHERE grupo_id IS NOT NULL;
 CREATE INDEX idx_trabalho_registro_especie_id ON trabalho_registro (especie_id) WHERE especie_id IS NOT NULL;
 CREATE INDEX idx_trabalho_registro_produto_artesanal_id ON trabalho_registro (produto_artesanal_id) WHERE produto_artesanal_id IS NOT NULL;
+CREATE INDEX idx_trabalho_registro_produto_venda_id ON trabalho_registro (produto_venda_id) WHERE produto_venda_id IS NOT NULL;
+COMMENT ON COLUMN trabalho_registro.hora_inicio_min IS 'Start of the work, minutes since midnight (0..1439); NULL when only the duration was given. Paired with hora_fim_min.';
+COMMENT ON COLUMN trabalho_registro.hora_fim_min IS 'End of the work, minutes since midnight (1..1440, > start); horas = (fim − início) ÷ 60.';
+
+-- 2026-10-23: histórico do card — o "i" de cada card de produção e de Finanças.
+-- Card = entidade (anúncio, produto artesanal, espécie num ledger, atividade
+-- avulsa); particionado como o ledger (grupo XOR usuário); `area` esconde os
+-- eventos com valores de quem não vê o financeiro do grupo.
+CREATE TABLE card_historico (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entidade_tipo VARCHAR(20) NOT NULL,
+    entidade_id UUID NOT NULL,
+    grupo_id UUID,
+    usuario_id UUID,
+    area VARCHAR(12) NOT NULL,
+    acao VARCHAR(40) NOT NULL,
+    descricao VARCHAR(500) NOT NULL,
+    registrado_por UUID,
+    registrado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_card_historico_tipo CHECK (entidade_tipo IN ('anuncio', 'produto_artesanal', 'especie', 'atividade_avulsa')),
+    CONSTRAINT chk_card_historico_area CHECK (area IN ('producao', 'financeiro')),
+    CONSTRAINT chk_card_historico_ledger CHECK ((grupo_id IS NULL) <> (usuario_id IS NULL)),
+    CONSTRAINT fk_card_historico_grupo_id FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE,
+    CONSTRAINT fk_card_historico_usuario_id FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT fk_card_historico_registrado_por FOREIGN KEY (registrado_por) REFERENCES usuario(id) ON DELETE SET NULL
+);
+CREATE INDEX idx_card_historico_entidade ON card_historico (entidade_tipo, entidade_id, registrado_em DESC);
+COMMENT ON TABLE card_historico IS 'Edit history behind the "i" on each production / Finanças card: what changed, who, when. Partitioned like the ledger (grupo_id XOR usuario_id); area hides money events from members without financeiro access.';
+COMMENT ON COLUMN card_historico.descricao IS 'Human-readable pt-BR line shown as is ("Gasto “Soda” editado: valor R$ 12,00 → R$ 15,00").';
 
 -- visibility defaults to 'private': harvest records are personal by default.
 -- Same moderation + audit pattern as plantio. See plantio comments for the
@@ -2390,15 +2468,63 @@ CREATE TABLE conta_bancaria_api (
     criado_por UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- true = a conta da PLATAFORMA (2026-10-22), que recebe a mensalidade de
+    -- quem vende pela mesma API Pix. Só pode existir uma. (Última coluna por
+    -- ter entrado por ALTER TABLE — a ordem bate com o banco em produção.)
+    plataforma BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT conta_bancaria_api_usuario_id_key UNIQUE (usuario_id),
     CONSTRAINT conta_bancaria_api_grupo_id_key UNIQUE (grupo_id),
     CONSTRAINT conta_bancaria_api_webhook_token_key UNIQUE (webhook_token),
-    CONSTRAINT conta_bancaria_api_dono_check CHECK ((usuario_id IS NULL) <> (grupo_id IS NULL))
+    -- Exatamente um dono: a pessoa, o grupo OU a plataforma.
+    CONSTRAINT conta_bancaria_api_dono_check CHECK ((usuario_id IS NOT NULL)::int + (grupo_id IS NOT NULL)::int + plataforma::int = 1)
 );
+
+CREATE UNIQUE INDEX uq_conta_bancaria_api_plataforma ON conta_bancaria_api (plataforma) WHERE plataforma;
 
 COMMENT ON TABLE conta_bancaria_api IS 'Credenciais da API Pix do banco da própria vendedora/do grupo (2026-10-21): a cobrança nasce no banco dela e o pagamento é confirmado pelo banco. Segredos cifrados pelo cofre (COFRE_CHAVE). A plataforma não recebe o dinheiro (D61).';
 COMMENT ON COLUMN conta_bancaria_api.status IS 'pendente (salva, teste ainda não passou) | ativa (conexão testada, escopos conferidos, webhook registrado) — só ativa cria cobrança no banco.';
 COMMENT ON COLUMN conta_bancaria_api.webhook_token IS 'Segredo aleatório da URL do webhook desta conta (/webhooks/pix/:token). O aviso do banco é só gatilho: a baixa só sai depois de reconsultar a cobrança no banco com as credenciais da conta.';
+COMMENT ON COLUMN conta_bancaria_api.plataforma IS 'true = a conta da PLATAFORMA, que recebe a mensalidade de quem vende (2026-10-22). Só pode existir uma. Exatamente um dono por linha: pessoa, grupo ou plataforma.';
+
+-- assinatura_cobranca
+-- Cobrança Pix dinâmica da MENSALIDADE de quem vende (2026-10-22): a `cob`
+-- nasce na API Pix do banco da plataforma (conta_bancaria_api.plataforma)
+-- com o nosso txid; o banco avisa (webhook), a varredura confere e a tela
+-- pergunta "já caiu?" — a baixa só sai depois de reconsultar a cob no banco.
+-- Paga = nasce a linha em `assinatura` (assinatura_id). Mesmo desenho do
+-- pagamento_pix dos pedidos; substitui a chave estática + comprovante.
+-- Fica depois de conta_bancaria_api por causa da FK.
+CREATE TABLE assinatura_cobranca (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    usuario_id UUID REFERENCES usuario(id) ON DELETE CASCADE,
+    grupo_id UUID REFERENCES grupo(id) ON DELETE CASCADE,
+    plano VARCHAR(20) NOT NULL,
+    meses INTEGER NOT NULL DEFAULT 1,
+    valor_centavos INTEGER NOT NULL,
+    txid VARCHAR(35) NOT NULL,
+    qr_code_text TEXT NOT NULL,
+    conta_bancaria_api_id UUID REFERENCES conta_bancaria_api(id) ON DELETE SET NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'pendente',
+    expires_at TIMESTAMP(3) NOT NULL,
+    paid_at TIMESTAMP(3),
+    pix_e2e VARCHAR(32),
+    assinatura_id UUID,
+    ultimo_payload JSONB,
+    criado_por UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT assinatura_cobranca_txid_key UNIQUE (txid),
+    CHECK ((usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL)),
+    CHECK (plano IN ('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima')),
+    CHECK (status IN ('pendente', 'paga', 'expirada', 'cancelada')),
+    CHECK (meses BETWEEN 1 AND 12)
+);
+
+CREATE INDEX idx_assinatura_cobranca_usuario ON assinatura_cobranca (usuario_id, created_at DESC) WHERE usuario_id IS NOT NULL;
+CREATE INDEX idx_assinatura_cobranca_grupo ON assinatura_cobranca (grupo_id, created_at DESC) WHERE grupo_id IS NOT NULL;
+CREATE INDEX idx_assinatura_cobranca_conta_status ON assinatura_cobranca (conta_bancaria_api_id, status);
+
+COMMENT ON TABLE assinatura_cobranca IS 'Cobrança Pix dinâmica da mensalidade de quem vende (2026-10-22), criada na API Pix do banco da PLATAFORMA com o nosso txid. Confirmada pelo banco (webhook/varredura/consulta, sempre reconsultando a cob) → nasce a linha em assinatura. Substitui chave estática + comprovante.';
+COMMENT ON COLUMN assinatura_cobranca.status IS 'pendente (QR no ar) | paga (banco devolveu CONCLUIDA; assinatura_id preenchido) | expirada (passou de expires_at sem pagar) | cancelada (quem paga desistiu; cob removida no banco).';
 
 -- pagamento_pix (PIX payments with webhook support)
 CREATE TABLE pagamento_pix (
@@ -4198,6 +4324,8 @@ ALTER TABLE atividade_comentario ADD CONSTRAINT fk_atividade_comentario_deleted_
 
 ALTER TABLE trabalho_registro ADD CONSTRAINT fk_trabalho_registro_atividade_id
     FOREIGN KEY (atividade_id) REFERENCES atividade(id) ON DELETE SET NULL;
+ALTER TABLE trabalho_registro ADD CONSTRAINT fk_trabalho_registro_produto_venda_id
+    FOREIGN KEY (produto_venda_id) REFERENCES produto_venda(id) ON DELETE CASCADE;
 
 ALTER TABLE planta_ou_semente
 ADD CONSTRAINT fk_planta_ou_semente_especie_id
@@ -5610,3 +5738,11 @@ CREATE INDEX IF NOT EXISTS idx_conta_exclusao_historico_usuario
     ON conta_exclusao_historico (usuario_id, criado_em DESC);
 CREATE INDEX IF NOT EXISTS idx_conta_exclusao_historico_relacionada
     ON conta_exclusao_historico (conta_relacionada_id);
+
+-- Afiliação (2026-10-23)
+ALTER TABLE usuario ADD CONSTRAINT fk_usuario_indicado_por_usuario_id
+    FOREIGN KEY (indicado_por_usuario_id) REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE grupo ADD CONSTRAINT fk_grupo_indicado_por_usuario_id
+    FOREIGN KEY (indicado_por_usuario_id) REFERENCES usuario(id) ON DELETE SET NULL;
+ALTER TABLE assinatura ADD CONSTRAINT fk_assinatura_compra_id
+    FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL;

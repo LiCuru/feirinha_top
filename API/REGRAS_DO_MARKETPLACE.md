@@ -42,8 +42,11 @@ Mercado consome isso).
 ## 2. Comissão da plataforma — não existe (D40)
 
 A feirinha **não retém comissão por venda**: a receita é a mensalidade de quem
-vende, registrada na tela **/financeiro** (grant `financeiro/gerenciar`), card
-"Assinaturas". No split de cada compra a parte da plataforma é 0; só o
+vende. Desde 2026-10-22 ela é paga por **cobrança Pix dinâmica criada no banco
+da plataforma e confirmada pelo banco** (`assinatura_cobranca`; a conta da
+plataforma é ligada em **/financeiro**, grant `financeiro/gerenciar`) — o mesmo
+mecanismo da confirmação automática dos pedidos. O card "Assinaturas" de
+/financeiro registra só cortesias e acertos à mão. No split de cada compra a parte da plataforma é 0; só o
 quinhão do grupo (definido pelos gestores do grupo) e o frete são separados.
 A env `MARKETPLACE_COMMISSION_PCT` sobrevive apenas como botão de dev/teste
 para exercitar a matemática do split — em produção fica ausente/0. A tabela
@@ -81,6 +84,13 @@ para exercitar a matemática do split — em produção fica ausente/0. A tabela
   do Pix e no "Compras feitas". `MARKETPLACE_IMPOSTOS_PCT` controla a linha
   de impostos — **estimativa informativa, nada é retido** (default 0 =
   "isento").
+
+**Correios = Brasil inteiro** (2026-10-23): um anúncio marcado como enviável
+pelos Correios aparece na vitrine para comprador de qualquer cidade (a área
+atendida só recorta entrega local e retirada). Marcar o anúncio como enviável
+**liga** o envio pelos Correios do vendedor ou do grupo ("Forma de entrega"),
+para que a declaração no anúncio baste; a Forma de entrega continua sendo onde
+se desliga.
 
 ## 4. Liberação, repasse do grupo e arrependimento (CDC art. 49)
 
@@ -141,6 +151,29 @@ subtotal dele vai inteiro para o grupo (`splits.grupo.proprio` /
 `proprios[]`), fora da porcentagem e do rateio; nenhum favorecido, nada entra
 em Repasses. A porcentagem do grupo incide só sobre o subtotal dos anúncios
 com produtor. Vender um anúncio do grupo exige a chave Pix do grupo.
+
+**Migrar anúncio pessoal para o grupo** (2026-10-23): um anúncio pessoal
+pode ser movido para um grupo pela tela de Produção (sozinho, ou todos de uma
+vez pelo "Trazer minha produção e meus anúncios para o grupo"). Ele chega
+como **anúncio do grupo** (`do_grupo`, sem produtor, sem repasse), volta à
+fila de aprovação do grupo e leva junto a produção que aponta como
+proveniência. Depois, quem gere os anúncios atribui a um membro pelo "De quem
+é" do card (`PUT /auth/produtos/:id/responsavel`), sem voltar à fila — a
+partir daí o quinhão e o repasse seguem essa pessoa. Ver
+docs/PERMISSOES_DE_GRUPO.md.
+
+**Venda interna da assinatura — afiliação** (D69, 2026-10-23): a Feirinha
+vende a própria assinatura pelo seu grupo no app (`GRUPO_PLATAFORMA_ID`).
+Cada assinatura PAGA vira uma compra já paga e entregue de um **anúncio
+interno** desse grupo (`produto_venda.interno`: fora do Mercado, da vitrine
+e da página; não se compra pelo app), com o split normal congelado: a parte
+do grupo é a da Feirinha e o resto é o quinhão de quem indicou a conta/grupo
+pelo link (`usuario.indicado_por_usuario_id` / `grupo.indicado_por_usuario_id`,
+com aceite vigente do contrato em `afiliacao_aceite` e pertencimento ao
+grupo). Sem indicação válida, a venda é "do grupo". A compra nasce sem frete e
+com liberação imediata (dinheiro da própria empresa); entra em Repasses,
+Finanças do grupo, Comissão e em Compras feitas de quem pagou (recibo).
+`assinatura.compra_id` liga as duas. Ver `AssinaturaVendaService`.
 
 ## 6. Como o comprador paga — Open Finance por padrão, chave Pix como 2ª opção (D64)
 

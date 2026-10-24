@@ -1082,6 +1082,7 @@ export class CompraService {
                         id: true,
                         ativo: true,
                         aprovado_em: true,
+                        interno: true,
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
                         responsavel_pessoa_id: true,
@@ -1108,6 +1109,8 @@ export class CompraService {
         if (tipo.produto.grupo_vendedor_id && !tipo.produto.aprovado_em) {
             throw new ValidationError('Este anúncio aguarda a aprovação do grupo e não está à venda no momento');
         }
+        // Anúncio interno (2026-10-23): só o sistema vende nele (assinatura).
+        if (tipo.produto.interno) throw new ValidationError('Este anúncio é interno e não é vendido pelo app');
         // D48: grupo com repasse atrasado não vende. A vitrine já o esconde;
         // aqui é o link direto / carrinho antigo. Sem valores: a dívida do
         // grupo é assunto de quem gere o grupo, não do comprador.
@@ -1272,7 +1275,8 @@ export class CompraService {
      * (and the grupo too when its cut is > 0) — otherwise there is no way to
      * pay the repasse. Skippable in dev via MARKETPLACE_EXIGIR_PIX_VENDEDOR=false.
      */
-    private static async computeSplit(
+    /** Público desde 2026-10-23: a venda interna da assinatura (AssinaturaVendaService) congela o mesmo split. */
+    static async computeSplit(
         produtoresInput: Array<{ sellerId: string | null; pessoaId?: string | null; subtotal: number; doGrupo?: boolean | null; postId?: string | null }>,
         grupoId: string | null = null,
         freteValor = 0,
@@ -1582,6 +1586,7 @@ export class CompraService {
                         id: true,
                         ativo: true,
                         aprovado_em: true,
+                        interno: true,
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
                         responsavel_pessoa_id: true,
@@ -1611,6 +1616,7 @@ export class CompraService {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new ValidationError(`“${titulo}” aguarda a aprovação do grupo e não está à venda no momento`);
             }
+            if (t.produto.interno) throw new ValidationError('Este anúncio é interno e não é vendido pelo app');
             // D48: mesma trava da compra avulsa — grupo em atraso não vende.
             if (t.produto.grupo_vendedor_id && (await GrupoRepasseService.emAtraso(t.produto.grupo_vendedor_id))) {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';

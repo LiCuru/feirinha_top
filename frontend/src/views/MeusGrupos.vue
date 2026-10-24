@@ -170,6 +170,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { indicacaoSlug } from '../utils/indicacao'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useRouter } from 'vue-router'
@@ -275,6 +276,9 @@ async function handleCreate() {
   if (form.value.slug.trim())  body.slug  = form.value.slug.trim().toLowerCase()
   if (form.value.cnpj.trim())  body.cnpj  = form.value.cnpj.trim()
   if (form.value.is_vendedor)  body.is_vendedor = true
+  // Afiliação (2026-10-23): quem indicou pelo link também fica no grupo novo.
+  const indicacao = indicacaoSlug()
+  if (indicacao) body.indicacao_slug = indicacao
 
   creating.value = true
   try {

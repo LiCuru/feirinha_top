@@ -120,7 +120,8 @@ class GrupoVendedorAutorizacaoService {
         });
         return {
             grupo_id: grupoId,
-            pode_solicitar: grupo.created_by === viewerId,
+            // 2026-10-22: quem administra o grupo pede, não só quem o criou.
+            pode_solicitar: await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId),
             autorizado: ultima?.status === 'aprovada',
             ultima: ultima ? (await hydrate([ultima]))[0] : null,
         };
@@ -137,8 +138,8 @@ class GrupoVendedorAutorizacaoService {
         });
         if (!grupo)
             throw new errorHandler_1.NotFoundError('Grupo');
-        if (grupo.created_by !== userId) {
-            throw new errorHandler_1.ForbiddenError('Só quem criou o grupo pode solicitar a autorização de venda');
+        if (!(await grupoAuthService_1.GrupoAuthService.canManage(userId, grupoId))) {
+            throw new errorHandler_1.ForbiddenError('Só quem administra o grupo pode solicitar a autorização de venda');
         }
         if (observacao && observacao.length > OBSERVACAO_MAX) {
             throw new errorHandler_1.ValidationError(`Observação muito longa (máximo ${OBSERVACAO_MAX} caracteres)`);

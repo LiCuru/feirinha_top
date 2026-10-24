@@ -30,7 +30,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, upda
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
-import { getMinhaAssinatura, listAssinaturas, getAssinaturaHistorico, registrarAssinatura, enviarComprovanteAssinatura, listMeusComprovantesAssinatura, baixarComprovanteAssinatura, baixarComprovanteAssinaturaFinanceiro, listComprovantesAssinatura, confirmarComprovanteAssinatura, recusarComprovanteAssinatura } from './controllers/assinatura.controllers';
+import { getMinhaAssinatura, listAssinaturas, getAssinaturaHistorico, registrarAssinatura, enviarComprovanteAssinatura, listMeusComprovantesAssinatura, baixarComprovanteAssinatura, baixarComprovanteAssinaturaFinanceiro, listComprovantesAssinatura, confirmarComprovanteAssinatura, recusarComprovanteAssinatura, criarCobrancaAssinatura, listCobrancasAssinatura, situacaoCobrancaAssinatura, cancelarCobrancaAssinatura } from './controllers/assinatura.controllers';
 import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas } from './controllers/fiscal.controllers';
 import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
@@ -50,7 +50,7 @@ import {
     avaliarFreteBody, updateEntregaBody, confirmarComprovanteAssinaturaBody, recusarComprovanteAssinaturaBody, comprovanteAssinaturaIdParams,
     solicitarDevolucaoBody,
     grupoGrantParams, grantAccessBody,
-    grupoPessoaParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody,
+    grupoPessoaParams, grupoMembroParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody, migracaoGrupoBody, produtoResponsavelBody,
     plantaIdParams, plantaImagemParams,
     createPlantaBody, updatePlantaNomeBody, updatePlantaDescricaoBody,
     updatePlantaEspecieBody, updatePlantaVariedadeBody,
@@ -73,7 +73,7 @@ import {
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     addGastoBody, updateGastoBody, gastoRestoreParams, gastoAlvoAtividadeBody, atividadeGastoParams, plantaGastoParams,
-    addAtividadeFinanceiraBody, updateAtividadeFinanceiraBody, atividadeFinanceiraParams,
+    addAtividadeFinanceiraBody, updateAtividadeFinanceiraBody, moverGastosBody, cardHistoricoParams, atividadeFinanceiraParams,
     atividadeAvulsaBody, atividadeAvulsaRenameBody, atividadeAvulsaResponsavelBody, atividadeAvulsaParams,
     addHorasTrabalhadasBody, updateHorasTrabalhadasBody, horasTrabalhadasParams,
 } from './middleware/validationPerfil';
@@ -85,6 +85,8 @@ import {
     updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie, updatePlantaVariedade, setPlantaResponsavel,
     listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
 } from './controllers/planta.controllers';
+import { planejarMigracaoGrupo, migrarParaGrupo } from './controllers/migracaoGrupo.controllers';
+import { getAfiliacao, aceitarAfiliacao } from './controllers/afiliacao.controllers';
 import {
     createProdutoArtesanal, listMyProdutosArtesanais, listPublicProdutosArtesanais,
     listDeletedProdutosArtesanais, getProdutoArtesanal,
@@ -105,7 +107,7 @@ import {
 } from './controllers/geo.controllers';
 import {
     createProduto, listMeusProdutos, listProdutosProducao, listProdutosExcluidos, restaurarProduto, searchProdutos, searchProdutosPublic, getProduto, getProdutoPublico, updateProduto, deleteProduto,
-    listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico,
+    listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico, setProdutoResponsavel,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
     separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
@@ -153,11 +155,12 @@ import {
     listPlantaGastos, addPlantaGasto, updatePlantaGasto, removePlantaGasto, addPlantaGastoImagem, removePlantaGastoImagem,
     getGastosResumo, getGastosResumoMinhaParte, getGastosResumoComissao, restoreGasto, listGastosExcluidos,
     listGastoAlvos, createGastoAlvoAtividade,
-    addAtividadeFinanceira, addImagemAtividadeFinanceira, removeImagemAtividadeFinanceira, updateAtividadeFinanceira, restoreAtividadeFinanceira, removeAtividadeFinanceira,
+    addAtividadeFinanceira, addImagemAtividadeFinanceira, removeImagemAtividadeFinanceira, updateAtividadeFinanceira, moverGastos, listHorasPeriodo, restoreAtividadeFinanceira, removeAtividadeFinanceira,
     createAtividadeAvulsa, renameAtividadeAvulsa, removeAtividadeAvulsa, setAtividadeAvulsaResponsavel,
     addImagemAtividadeAvulsa, removeImagemAtividadeAvulsa,
     addHorasTrabalhadas, updateHorasTrabalhadas, removeHorasTrabalhadas,
 } from './controllers/gasto.controllers';
+import { getCardHistorico } from './controllers/cardHistorico.controllers';
 import {
     listFuncionalidadesAuth, listAcessosAuth,
     listGrupoMembers, searchGrupoUserCandidates,
@@ -166,7 +169,7 @@ import {
     pedirAcessoGrupo, listPedidosAcessoGrupo,
 } from './controllers/grupoMember.controllers';
 // D53: histórico de gestoras, política de repasse e e-mail de avisos.
-import { listGrupoGrantsHistorico } from './controllers/grupoMember.controllers';
+import { listGrupoGrantsHistorico, getGrupoMembroHistorico, listGrupoExMembros } from './controllers/grupoMember.controllers';
 import { getGrupoRepassePolitica } from './controllers/marketplace.controllers';
 import { descadastrarEmailAviso, getEmailAvisos, setEmailAviso } from './controllers/avisos.controllers';
 import {
@@ -740,6 +743,9 @@ taskRouter.put('/auth/grupos/:grupoId/cadastro-fiscal', ...A, validateParams(gru
 // kept next to getGrupo since it is the same resource read from the caller's
 // own-access angle.
 taskRouter.get('/auth/grupos/:grupoId/minhas-permissoes', ...A, validateParams(grupoIdParams),                   getMinhasPermissoesGrupo);
+// Afiliação (2026-10-23): "Vender a Feirinha" — só existe no grupo da plataforma (GRUPO_PLATAFORMA_ID).
+taskRouter.get ('/auth/grupos/:grupoId/afiliacao',        ...A, validateParams(grupoIdParams),                   getAfiliacao);
+taskRouter.post('/auth/grupos/:grupoId/afiliacao/aceite', ...A, validateParams(grupoIdParams),                   aceitarAfiliacao);
 taskRouter.put('/auth/grupos/:grupoId',  ...A, validateParams(grupoIdParams), validateBody(updateGrupoBody),     updateGrupo);
 
 // ── Grupo sub-resources ────────────────────────────────────────────────────
@@ -786,6 +792,9 @@ taskRouter.get('/auth/grupos/:grupoId/members',                             ...A
 // Busca de pessoas para convidar: teto por usuária (o serviço já não procura
 // e-mail por pedaço; isto fecha a enumeração de nomes por força bruta).
 taskRouter.get('/auth/grupos/:grupoId/members/search',                      ...A, validateParams(grupoIdParams),    createUserRateLimiter(60 * 1000, 30, 'Máximo 30 buscas de pessoas por minuto'), searchGrupoUserCandidates);
+// Histórico de acessos de um membro (o "i") e quem já saiu do grupo (2026-10-22).
+taskRouter.get('/auth/grupos/:grupoId/members/antigos',                     ...A, validateParams(grupoIdParams),    listGrupoExMembros);
+taskRouter.get('/auth/grupos/:grupoId/members/:usuarioId/historico',        ...A, validateParams(grupoMembroParams), getGrupoMembroHistorico);
 taskRouter.post('/auth/grupos/:grupoId/grants',                             ...A, validateParams(grupoIdParams),    validateBody(grantAccessBody), grantGrupoMemberAccess);
 taskRouter.delete('/auth/grupos/:grupoId/grants/:grantId',                  ...A, validateParams(grupoGrantParams), revokeGrupoMemberAccess);
 // Pessoas do grupo (D42): quem produz/vende pelo grupo, com ou sem conta.
@@ -823,6 +832,10 @@ taskRouter.post  ('/auth/plantas/:plantaId/restaurar',          ...A, validatePa
 // producao/gerenciar) / devolver para a conta pessoal. Só quem cadastrou.
 taskRouter.put   ('/auth/plantas/:plantaId/grupo',              ...A, validateParams(plantaIdParams),                                     compartilharPlantaComGrupo);
 taskRouter.delete('/auth/plantas/:plantaId/grupo',              ...A, validateParams(plantaIdParams),                                     devolverPlantaDoGrupo);
+// Migrar produção/anúncios pessoais para o grupo (2026-10-23; header
+// x-grupo-contexto = grupo alvo). `plano` só mostra o conjunto que iria.
+taskRouter.post  ('/auth/grupo/migracao/plano',                 ...A, validateBody(migracaoGrupoBody),                                       planejarMigracaoGrupo);
+taskRouter.post  ('/auth/grupo/migracao',                       ...A, validateBody(migracaoGrupoBody),                                       migrarParaGrupo);
 
 taskRouter.put   ('/auth/plantas/:plantaId/nome',               ...A, validateParams(plantaIdParams),     validateBody(updatePlantaNomeBody),      updatePlantaNome);
 taskRouter.put   ('/auth/plantas/:plantaId/descricao',          ...A, validateParams(plantaIdParams),     validateBody(updatePlantaDescricaoBody), updatePlantaDescricao);
@@ -940,6 +953,8 @@ taskRouter.post  ('/auth/produtos/:produtoId/aprovar', ...A, validateParams(prod
 taskRouter.post  ('/auth/produtos/:produtoId/reprovar', ...A, validateParams(produtoIdParams), validateBody(reprovarProdutoBody), reprovarProduto);
 taskRouter.get   ('/auth/produtos/:produtoId/historico', ...A, validateParams(produtoIdParams),                   getProdutoHistorico);
 taskRouter.get   ('/auth/produtos/:produtoId/responsavel-historico', ...A, validateParams(produtoIdParams),       getProdutoResponsavelHistorico);
+// 2026-10-23: trocar o "de quem é" sem voltar à fila de aprovação (produtos/gerenciar no grupo do anúncio).
+taskRouter.put   ('/auth/produtos/:produtoId/responsavel', ...A, validateParams(produtoIdParams), validateBody(produtoResponsavelBody), setProdutoResponsavel);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
 taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);
 taskRouter.put   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams), validateBody(updateProdutoBody), updateProduto);
@@ -1069,6 +1084,12 @@ taskRouter.get   ('/auth/assinatura/minha',          ...A,                      
 taskRouter.get   ('/auth/financeiro/assinaturas',    ...A, requireGrant('financeiro', 'gerenciar'),               listAssinaturas);
 taskRouter.get   ('/auth/financeiro/assinaturas/historico', ...A, requireGrant('financeiro', 'gerenciar'),        getAssinaturaHistorico);
 taskRouter.post  ('/auth/financeiro/assinaturas',    ...A, requireGrant('financeiro', 'gerenciar'), validateBody(registrarAssinaturaBody), registrarAssinatura);
+// Cobrança Pix da mensalidade (2026-10-22): QR dinâmico no banco da plataforma,
+// confirmado pelo banco — o mesmo caminho do pagamento de um pedido.
+taskRouter.post  ('/auth/assinatura/cobranca',                       ...A, uploadImageLimiter,                                                            criarCobrancaAssinatura);
+taskRouter.get   ('/auth/assinatura/cobrancas',                      ...A,                                                                                listCobrancasAssinatura);
+taskRouter.get   ('/auth/assinatura/cobrancas/:id/situacao',         ...A, validateParams(comprovanteAssinaturaIdParams),                                situacaoCobrancaAssinatura);
+taskRouter.post  ('/auth/assinatura/cobrancas/:id/cancelar',         ...A, validateParams(comprovanteAssinaturaIdParams),                                cancelarCobrancaAssinatura);
 // Comprovante do Pix da mensalidade: quem vende anexa (perfil / dados do grupo,
 // bucket privado); o admin financeiro confere o extrato e confirma (gera a
 // linha em assinatura) ou recusa com motivo.
@@ -1130,6 +1151,12 @@ taskRouter.put   ('/auth/grupos/:grupoId/conta-bancaria',                     ..
 taskRouter.post  ('/auth/grupos/:grupoId/conta-bancaria/ativar',              ...A, validateParams(grupoIdParams), uploadImageLimiter, ativarContaBancaria);
 taskRouter.delete('/auth/grupos/:grupoId/conta-bancaria',                     ...A, validateParams(grupoIdParams),     removerContaBancaria);
 taskRouter.get   ('/auth/compras/:compraId/pagamento/situacao',               ...A, validateParams(compraIdParams),    situacaoPagamentoCompra);
+// Conta da PLATAFORMA (2026-10-22): recebe a mensalidade de quem vende pela
+// mesma API Pix; só quem tem o grant financeiro/gerenciar mexe (e a senha).
+taskRouter.get   ('/auth/financeiro/conta-bancaria',                          ...A, requireGrant('financeiro', 'gerenciar'),                                    situacaoContaBancaria);
+taskRouter.put   ('/auth/financeiro/conta-bancaria',                          ...A, requireGrant('financeiro', 'gerenciar'), uploadImageLimiter, uploadCertificadoBanco.single('certificado'), salvarContaBancaria);
+taskRouter.post  ('/auth/financeiro/conta-bancaria/ativar',                   ...A, requireGrant('financeiro', 'gerenciar'), uploadImageLimiter,                 ativarContaBancaria);
+taskRouter.delete('/auth/financeiro/conta-bancaria',                          ...A, requireGrant('financeiro', 'gerenciar'),                                    removerContaBancaria);
 taskRouter.post  ('/webhooks/pix/:token',     checkSecurityRestrictions, openFinanceWebhookLimiter,                    webhookPixBanco);
 taskRouter.post  ('/webhooks/pix/:token/pix', checkSecurityRestrictions, openFinanceWebhookLimiter,                    webhookPixBanco);
 // Banco de Mentira da API Pix (só PIX_BANCO_ATIVO fora de produção): a página
@@ -1263,6 +1290,8 @@ taskRouter.get   ('/auth/atividades/:atividadeId/horas',                        
 taskRouter.post  ('/auth/atividades/:atividadeId/horas',                                     ...A, validateParams(atividadeIdParams),     validateBody(addAtividadeHorasBody),     addAtividadeHoras);
 
 // ── Gastos (expenses) — owner-only, attached to an atividade/planta ──────────
+// Histórico do card ("i" nos cards de produção e de Finanças, 2026-10-23).
+taskRouter.get   ('/auth/cards/:tipo/:id/historico',                                                  ...A, validateParams(cardHistoricoParams),                                         getCardHistorico);
 taskRouter.get   ('/auth/gastos/resumo',                                                             ...A,                                                                              getGastosResumo);
 // A parte do próprio membro na lente de grupo — autorização por associação
 // (canView) no service; dados derivados só do token (dono-só por construção).
@@ -1289,6 +1318,8 @@ taskRouter.delete('/auth/gastos/atividades-avulsas/:avulsaId/imagens/:imagemLink
 
 // Manual finance entries ("+ Atividade" on Minhas finanças): standalone gasto/ganho rows.
 taskRouter.post  ('/auth/gastos/atividades',                                                         ...A,                                       validateBody(addAtividadeFinanceiraBody), addAtividadeFinanceira);
+// Mover despesas marcadas num card para outro card (2026-10-23).
+taskRouter.post  ('/auth/gastos/mover',                                                              ...A,                                       validateBody(moverGastosBody),            moverGastos);
 taskRouter.put   ('/auth/gastos/atividades/:atividadeId',                                            ...A, validateParams(atividadeFinanceiraParams), validateBody(updateAtividadeFinanceiraBody), updateAtividadeFinanceira);
 // Photos on a lançamento — managed from the edit modal in Minhas Finanças.
 taskRouter.post  ('/auth/gastos/atividades/:atividadeId/imagens',                                    ...A, validateParams(atividadeFinanceiraParams),                                    addImagemAtividadeFinanceira);
@@ -1297,6 +1328,7 @@ taskRouter.post  ('/auth/gastos/atividades/:atividadeId/restore',               
 taskRouter.delete('/auth/gastos/atividades/:atividadeId',                                            ...A, validateParams(atividadeFinanceiraParams),                                    removeAtividadeFinanceira);
 // Horas trabalhadas num produto ("+ hr trabalhada"): só tempo; o resumo deriva R$/h.
 taskRouter.post  ('/auth/gastos/horas',                                                              ...A,                                       validateBody(addHorasTrabalhadasBody),  addHorasTrabalhadas);
+taskRouter.get   ('/auth/gastos/horas/periodo',                                                      ...A,                                                                              listHorasPeriodo);
 taskRouter.put   ('/auth/gastos/horas/:registroId',                                                  ...A, validateParams(horasTrabalhadasParams), validateBody(updateHorasTrabalhadasBody), updateHorasTrabalhadas);
 taskRouter.delete('/auth/gastos/horas/:registroId',                                                  ...A, validateParams(horasTrabalhadasParams),                                       removeHorasTrabalhadas);
 

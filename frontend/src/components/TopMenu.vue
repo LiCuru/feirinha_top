@@ -47,6 +47,7 @@
             </n-button>
           </div>
           <n-tabs
+            ref="abasPrincipaisRef"
             :value="activeTab"
             justify-content="space-evenly"
             type="line"
@@ -258,13 +259,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { subabaMaisAEsquerda, subabaMaisADireita } from '../utils/subabas'
+import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
 import { useCartStore } from '../stores/CartStore'
@@ -375,9 +377,10 @@ const activeTab = computed(() => {
   if (route.name === 'plantas' || route.name === 'atualizar-planta'
       || route.name === 'gastos' || route.name === 'minhas-financas'
       || route.name === 'repasses' || route.name === 'zarc') return 'plantas'
-  // Your own profile lives under the Perfil cluster (reached via the "Meu
-  // perfil" bottom-menu option), so the Perfil tab highlights there. Other
-  // sellers' profiles and single-product pages are part of the marketplace.
+  // Your own /u/:slug (UserProfile redirects it to the "Meu perfil" sub-tab,
+  // but the highlight must not flicker on the way) lives under the Perfil
+  // cluster. Other sellers' profiles and single-product pages are part of
+  // the marketplace.
   if (route.name === 'user-profile') return ehDonoDoPerfil.value ? 'perfil' : 'mercado'
   // A grupo's PUBLIC storefront (/g/:slug) is a marketplace surface, same as a
   // seller's public profile — distinct from `grupo-perfil`, the members-only
@@ -412,11 +415,18 @@ function irParaFeirinhaGeral() {
 
 function handleTabChange(name: string) {
   // Lens: in grupo context the leftmost tab opens the GRUPO's profile — its
-  // storefront with the editable header (GrupoPerfil, hosted by
-  // AtualizarGrupo, whose top sub-tab strip offers Produtos / Membros /
-  // Configurações) — instead of the personal /perfil.
+  // storefront as a buyer sees it (GrupoPerfil, hosted by AtualizarGrupo,
+  // whose top sub-tab strip offers Produtos / Membros / Configurações) —
+  // instead of the personal profile.
   if (name === 'perfil' && grupoContexto.value) {
     router.push({ name: 'grupo-perfil', params: { grupoId: grupoContexto.value.id } })
+    return
+  }
+  // Pessoa (2026-10-22): a aba Perfil abre "Meu perfil" — a vitrine como o
+  // comprador a vê (faixa Grupos | Meu perfil | Configurações desde
+  // 2026-10-23), espelho do que a lente faz com o grupo.
+  if (name === 'perfil') {
+    router.push({ name: 'meu-perfil' })
     return
   }
   router.push({ name })
@@ -454,72 +464,40 @@ async function performLogout() {
   }
 }
 
-// ── Swipe between tabs ─────────────────────────────────────────────────────
-let swipeStartX = 0
-let swipeStartY = 0
-let swipeBlocked = false
-
-function hasHorizontalScroll(el: Element | null): boolean {
-  while (el && el !== document.body) {
-    const { overflowX } = getComputedStyle(el)
-    if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) return true
-    el = el.parentElement
-  }
-  return false
-}
-
-// Naive UI's n-carousel handles its own horizontal swipe via transforms, not
-// scroll — so `hasHorizontalScroll` can't see it. Walk up the ancestor chain
-// looking for an n-carousel and block the tab-swipe there so the user's
-// finger gesture goes to the carousel instead of the route navigation.
-function startedInsideCarousel(el: Element | null): boolean {
-  while (el && el !== document.body) {
-    if (el.classList && el.classList.contains('n-carousel')) return true
-    el = el.parentElement
-  }
-  return false
-}
-
-function onSwipeStart(e: TouchEvent) {
-  const t = e.touches[0]
-  if (!t) return
-  swipeStartX = t.clientX
-  swipeStartY = t.clientY
-  const target = e.target as Element
-  swipeBlocked = hasHorizontalScroll(target)
-    || startedInsideCarousel(target)
-    || !!document.querySelector('.n-modal-mask')
-}
-
-// Cruzar de uma aba principal para a vizinha pelo swipe: as telas com faixa
-// de sub-abas (Perfil | Grupos; ZARC | Repasses? | Produção | Minhas
-// finanças? | Finanças) formam com as demais uma fita única, e cada gesto
-// anda ±1 posição nela. O composable de cada tela anda DENTRO da faixa; na
-// ponta o gesto sobe até aqui, e o TopMenu dá o passo entre abas:
-//   - para a direita (swipe para a esquerda): sub-aba mais à ESQUERDA da próxima;
-//   - para a esquerda (swipe para a direita): sub-aba mais à DIREITA da anterior.
+// ── Arrastar entre as abas principais ──────────────────────────────────────
+// O gesto em si (seguir o dedo, encaixar ao soltar, deslizar a troca) vive no
+// motor único `utils/swipePager.ts`. Aqui só se registra a fita das abas
+// principais como o pager de BASE: fica por baixo do pager da tela (a faixa
+// de sub-abas), e só recebe o passo quando a faixa está na ponta.
+// Cruzar para a aba vizinha cai na sub-aba certa dela:
+//   - para a direita (dir = 1): sub-aba mais à ESQUERDA da próxima;
+//   - para a esquerda (dir = -1): sub-aba mais à DIREITA da anterior.
 // A ordem vive em utils/subabas.ts (a mesma que as telas usam).
-function onSwipeEnd(e: TouchEvent) {
-  if (swipeBlocked) return
-  const t = e.changedTouches[0]
-  if (!t) return
-  const dx = t.clientX - swipeStartX
-  const dy = t.clientY - swipeStartY
-  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return
-  const tabs = visibleTabs.value
-  const idx = tabs.indexOf(activeTab.value)
-  if (idx === -1) return
-  const lente = !!grupoContexto.value
-  if (dx < 0 && idx < tabs.length - 1) {
-    const next = tabs[idx + 1]
-    if (!next) return
-    router.push({ name: subabaMaisAEsquerda(next, lente) })
-  } else if (dx > 0 && idx > 0) {
-    const prev = tabs[idx - 1]
-    if (!prev) return
-    router.push({ name: subabaMaisADireita(prev, lente) })
-  }
-}
+const abasPrincipaisRef = ref<{ $el?: HTMLElement } | null>(null)
+useSubTabSwipe({
+  base: true,
+  subViews: () => visibleTabs.value,
+  current: () => activeTab.value,
+  // O risco das abas principais acompanha o dedo ao cruzar de aba.
+  faixa: () => abasPrincipaisRef.value?.$el ?? null,
+  onChange: (next, dir) => {
+    const lente = !!grupoContexto.value
+    router.push({ name: dir > 0 ? subabaMaisAEsquerda(next, lente) : subabaMaisADireita(next, lente) })
+  },
+  // Assim que o arrasto trava na horizontal, puxa o módulo da tela vizinha
+  // (as rotas são `() => import(...)`): a troca não espera o download no
+  // meio do deslize (2026-10-23).
+  prefetch: (next, dir) => {
+    const lente = !!grupoContexto.value
+    const nome = dir > 0 ? subabaMaisAEsquerda(next, lente) : subabaMaisADireita(next, lente)
+    try {
+      for (const m of router.resolve({ name: nome }).matched) {
+        const c = (m.components as Record<string, unknown> | undefined)?.default
+        if (typeof c === 'function') void (c as () => Promise<unknown>)()
+      }
+    } catch { /* rota sem módulo preguiçoso: nada a puxar */ }
+  },
+})
 
 // Realtime: open the SSE connection while we have a token, tear it down when
 // the user logs out. Same contract the old NotificacoesBell had — moved here
@@ -543,9 +521,6 @@ watch(
 )
 
 onMounted(async () => {
-  document.addEventListener('touchstart', onSwipeStart, { passive: true })
-  document.addEventListener('touchend', onSwipeEnd, { passive: true })
-
   // Idempotent — `init()` wires the realtime handlers exactly once per store.
   notifStore.init()
   if (authStore.sessionToken) {
@@ -572,11 +547,6 @@ onMounted(async () => {
       /* offline — keep the lens; the next mount revalidates */
     }
   }
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('touchstart', onSwipeStart)
-  document.removeEventListener('touchend', onSwipeEnd)
 })
 
 // Phone/browser Back closes these modals instead of navigating away.

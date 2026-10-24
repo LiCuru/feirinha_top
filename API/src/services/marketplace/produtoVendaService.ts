@@ -175,6 +175,7 @@ const listingSelect = {
     responsavel_pessoa_id: true,
     responsavel: { select: responsavelEmbedSelect },
     do_grupo: true,
+    interno: true,
     aprovado_por: true,
     aprovado_em: true,
     especie_id: true,
@@ -317,6 +318,8 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         responsavel_pessoa_id: p.responsavel_pessoa_id ?? null,
         responsavel: toResponsavelEmbed(p.responsavel),
         do_grupo: p.do_grupo === true,
+        // 2026-10-23: anúncio interno (assinatura da plataforma) — fora das vitrines, não se compra.
+        interno: p.interno === true,
         titulo: p.titulos?.[0]?.titulo ?? null,
         descricao: p.descricoes?.[0]?.descricao ?? null,
         variantes,
@@ -735,7 +738,24 @@ export class ProdutoVendaService {
                 }
             }
         }
+        if (input.enviavel_correios === true) await this.ligarCorreiosDoDono(userId, grupoId ?? null);
         return this.getById(created.id);
+    }
+
+    /**
+     * Marcar o anúncio como enviável LIGA o envio pelos Correios do dono
+     * (2026-10-23). Declarar no anúncio é a intenção; com a "Forma de entrega"
+     * do vendedor/grupo desligada, o anúncio sumia da vitrine fora da área e o
+     * checkout recusava — um produto que vai pelos Correios tem de aparecer
+     * para o Brasil inteiro. A Forma de entrega continua sendo onde se
+     * desliga, se for o caso.
+     */
+    private static async ligarCorreiosDoDono(usuarioId: string | null, grupoId: string | null): Promise<void> {
+        if (grupoId) {
+            await prisma.grupo.updateMany({ where: { id: grupoId, NOT: { envio_correios: true } }, data: { envio_correios: true } });
+        } else if (usuarioId) {
+            await prisma.usuario.updateMany({ where: { id: usuarioId, NOT: { envio_correios: true } }, data: { envio_correios: true } });
+        }
     }
 
     /** Listings owned by the current user (their "Anúncios"), active or not. */
@@ -761,7 +781,8 @@ export class ProdutoVendaService {
         // 2026-10-20: estoque esgotado sai da prateleira e vai para "Anúncios
         // excluídos" (listExcluidos, motivo 'esgotado'), onde se edita o
         // estoque para voltar — a prateleira mostra só o que pode vender.
-        const comEstoque = rows.filter((r) => r.unidades_tipo.reduce((s, t) => s + (counts.get(t.id) ?? 0), 0) > 0);
+        // Anúncio interno (2026-10-23) não tem estoque — não é vendido pelo app — e fica na prateleira mesmo assim.
+        const comEstoque = rows.filter((r) => (r as any).interno === true || r.unidades_tipo.reduce((s, t) => s + (counts.get(t.id) ?? 0), 0) > 0);
         const items = await attachVendedorRatings(comEstoque.map((r) => summarize(r, map, counts, grupos)));
         await attachEntregaDisponivel(items);
         return attachMinhaNota(items, userId);
@@ -1105,6 +1126,8 @@ export class ProdutoVendaService {
         const rowsAll = await prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
+                // Anúncio interno (2026-10-23): nunca na vitrine, no Mercado ou na página pública.
+                interno: false,
                 // Both semente-crioula and ordinary listings are shown in the
                 // storefront (the seller chooses the type at creation).
                 // A listing is "available" when at least one of its variants
@@ -1208,6 +1231,8 @@ export class ProdutoVendaService {
     static async getById(id: string, forUserId: string | null = null, comprador: LocalRef | null = null) {
         const row = await prisma.produtoVenda.findUnique({ where: { id }, select: listingSelect });
         if (!row) throw new NotFoundError('Produto');
+        // Anúncio interno (2026-10-23): não tem página — só existe para a venda interna.
+        if ((row as any).interno) throw new NotFoundError('Produto');
         const item = await toSummary(row, forUserId, comprador);
         // Disponibilidade AGORA, para a página do produto (links de "Compras
         // feitas" podem apontar para anúncios pausados/fora do horário — a
@@ -1242,6 +1267,43 @@ export class ProdutoVendaService {
      * audit; it just no longer doubles as the permission check.
      */
     /** Público desde 2026-10-16: a produção criada a partir do anúncio (ProducaoDoAnuncioService) confere o mesmo direito. */
+    /**
+     * Troca só o "de quem é" de um anúncio do grupo (2026-10-23): aponta uma
+     * pessoa do grupo (o quinhão e o repasse das próximas vendas seguem ela)
+     * ou devolve ao grupo (`do_grupo`, sem produtor, sem repasse). Diferente
+     * do `update`, NÃO manda o anúncio de volta à fila de aprovação — o que o
+     * grupo aprovou (o conteúdo público) não mudou. Mesma porta do update:
+     * `produtos / gerenciar` no grupo do anúncio. Vendas passadas não mudam
+     * (split congelado).
+     */
+    static async setResponsavel(id: string, userId: string, input: { responsavel_pessoa_id?: string | null; do_grupo?: boolean }) {
+        const { grupoVendedorId } = await this.assertCanManage(id, userId);
+        if (!grupoVendedorId) throw new ValidationError('Só anúncio de grupo tem responsável');
+        const antes = await prisma.produtoVenda.findUnique({ where: { id }, select: { responsavel_pessoa_id: true, do_grupo: true, usuario_vendedor_id: true } });
+        if (!antes) throw new NotFoundError('Produto');
+        let doGrupo: boolean;
+        let responsavel: string | null;
+        if (input.do_grupo === true) {
+            doGrupo = true; responsavel = null;
+        } else {
+            doGrupo = false;
+            responsavel = await GrupoPessoaService.resolverResponsavel(grupoVendedorId, input.responsavel_pessoa_id ?? null);
+            // Sem pessoa: volta para quem publicou (2026-10-20 — anúncio de grupo é sempre de alguém).
+            if (!responsavel && antes.usuario_vendedor_id) {
+                responsavel = await GrupoPessoaService.pessoaIdDoUsuario(grupoVendedorId, antes.usuario_vendedor_id);
+            }
+        }
+        const mudou = doGrupo !== antes.do_grupo || responsavel !== (antes.responsavel_pessoa_id ?? null);
+        if (mudou) {
+            await prisma.$transaction(async (tx) => {
+                await tx.produtoVenda.update({ where: { id }, data: { do_grupo: doGrupo, responsavel_pessoa_id: responsavel, updated_at: new Date() } });
+                await this.registrarResponsavel(tx, id, responsavel, 'edicao', userId);
+            });
+        }
+        const row = await prisma.produtoVenda.findUnique({ where: { id }, select: { do_grupo: true, responsavel: { select: responsavelEmbedSelect } } });
+        return { id, do_grupo: row?.do_grupo ?? doGrupo, responsavel: toResponsavelEmbed(row?.responsavel ?? null) };
+    }
+
     static async assertCanManage(id: string, userId: string): Promise<{ grupoVendedorId: string | null }> {
         const row = await prisma.produtoVenda.findUnique({
             where: { id },
@@ -1687,6 +1749,10 @@ export class ProdutoVendaService {
                 }
             }
         });
+        if (input.enviavel_correios === true) {
+            const dono = await prisma.produtoVenda.findUnique({ where: { id }, select: { usuario_vendedor_id: true, grupo_vendedor_id: true } });
+            await this.ligarCorreiosDoDono(dono?.usuario_vendedor_id ?? null, dono?.grupo_vendedor_id ?? null);
+        }
         return this.getById(id);
     }
 
@@ -1807,7 +1873,7 @@ export class ProdutoVendaService {
             let quando: Date = r.updated_at;
             if (r.excluido_em) { motivo = 'excluido'; quando = r.excluido_em; }
             else if (grupoId && r.reprovado_em) { motivo = 'reprovado'; quando = r.reprovado_em; }
-            else if (estoque === 0 && (!grupoId || r.aprovado_em)) motivo = 'esgotado';
+            else if (estoque === 0 && !(r as any).interno && (!grupoId || r.aprovado_em)) motivo = 'esgotado';
             return motivo ? [{ r, motivo, quando }] : [];
         });
         classificados.sort((a, b) => b.quando.getTime() - a.quando.getTime());

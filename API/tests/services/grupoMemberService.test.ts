@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { prisma } from '../../src/prismaClient';
 import { GrupoService } from '../../src/services/grupo/grupoService';
+import { GrupoAuthService } from '../../src/services/grupo/grupoAuthService';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
 
 async function makeUser(label: string, nome?: string): Promise<string> {
@@ -109,7 +110,7 @@ describe('GrupoMemberService', () => {
         // …o e-mail completo encontra exatamente a conta (mesmo com perfil privado).
         const email2 = (await prisma.usuario.findUnique({ where: { id: u2 }, select: { email: true } }))!.email;
         const byEmail = await GrupoMemberService.searchUsers(creatorId, grupoId, email2);
-        expect(byEmail).toEqual([{ id: u2, email: email2, nome: 'Bob' }]);
+        expect(byEmail).toEqual([{ id: u2, email: email2, nome: 'Bob', membro: false }]);
       } finally {
         await cleanupUser(u1);
         await cleanupUser(u2);
@@ -130,20 +131,26 @@ describe('GrupoMemberService', () => {
       expect(result).toEqual([]);
     });
 
-    it('excludes the creator and existing-grant holders', async () => {
+    it('excludes the creator; an existing member appears flagged `membro` (to add a permission)', async () => {
       const member = await makeUser('search-member', 'Carlos');
+      const outro = await makeUser('search-outro', 'Caio');
       try {
         await GrupoMemberService.grantAccess({
           granterId: creatorId, grupoId,
           targetUserId: member, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
-        // Busca pelo e-mail completo de quem já tem acesso: não aparece.
+        // 2026-10-22: pelo e-mail completo, quem já tem acesso aparece marcado —
+        // era assim que a tela dizia "ninguém encontrado" para um e-mail real.
         const emailMember = (await prisma.usuario.findUnique({ where: { id: member }, select: { email: true } }))!.email;
         const result = await GrupoMemberService.searchUsers(creatorId, grupoId, emailMember);
-        expect(result.map((u) => u.id)).not.toContain(member);
-        expect(result.map((u) => u.id)).not.toContain(creatorId);
+        expect(result).toEqual([{ id: member, email: emailMember, nome: 'Carlos', membro: true }]);
+        const emailOutro = (await prisma.usuario.findUnique({ where: { id: outro }, select: { email: true } }))!.email;
+        expect((await GrupoMemberService.searchUsers(creatorId, grupoId, emailOutro))[0]).toMatchObject({ id: outro, membro: false });
+        const emailCriador = (await prisma.usuario.findUnique({ where: { id: creatorId }, select: { email: true } }))!.email;
+        expect(await GrupoMemberService.searchUsers(creatorId, grupoId, emailCriador)).toEqual([]);
       } finally {
         await cleanupUser(member);
+        await cleanupUser(outro);
       }
     });
 
@@ -411,7 +418,10 @@ describe('GrupoMemberService', () => {
     });
   });
 
-  // ── perfil / gerenciar — the super-grant is creator-controlled ────────────
+  // ── perfil / gerenciar — poder delegado (2026-10-22) ──────────────────────
+  // Quem administra concede e remove o acesso total; a única proteção é que
+  // o grupo nunca fica sem ninguém vivo para administrá-lo. É o que permite
+  // um grupo sobreviver à falta de quem o criou.
   describe('perfil / gerenciar protections', () => {
     let funcPerfilId: string;
     beforeEach(async () => {
@@ -428,43 +438,138 @@ describe('GrupoMemberService', () => {
       return id;
     }
 
-    it('a perfil/gerenciar holder can grant ordinary permissions but cannot mint another manager', async () => {
+    it('a perfil/gerenciar holder can grant ordinary permissions AND mint another manager', async () => {
       const manager = await makeManager('pg-manager');
       const target = await makeUser('pg-target');
       try {
-        // ordinary grant: fine
         const g = await GrupoMemberService.grantAccess({
           granterId: manager, grupoId, targetUserId: target,
           funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId,
         });
         expect(g.id).toBeTruthy();
-        // super-grant: creator only
-        await expect(GrupoMemberService.grantAccess({
+        await GrupoMemberService.acceptInvite(target, grupoId);
+        const g2 = await GrupoMemberService.grantAccess({
           granterId: manager, grupoId, targetUserId: target,
           funcionalidadeId: funcPerfilId, acessoId: acessoGerenciarId,
-        })).rejects.toThrow(/Só quem criou o grupo/);
+        });
+        expect(g2.id).toBeTruthy();
+        expect(await GrupoAuthService.canManage(target, grupoId)).toBe(true);
+        expect(await GrupoAuthService.gestores(grupoId)).toEqual([creatorId, manager, target]);
       } finally {
         await cleanupUser(target);
         await cleanupUser(manager);
       }
     });
 
-    it('a manager cannot revoke a peer manager, nor their own perfil/gerenciar; the creator can', async () => {
+    it('a manager can revoke a peer manager and their own perfil/gerenciar — never the last one', async () => {
       const m1 = await makeManager('pg-m1');
       const m2 = await makeManager('pg-m2');
       try {
         const grantOf = async (uid: string) => (await prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
           where: { grupo_id: grupoId, usuario_id: uid, deleted_at: null, funcionalidade_id: funcPerfilId },
         }))!.id;
-        await expect(GrupoMemberService.revokeAccess(m1, grupoId, await grantOf(m2))).rejects.toThrow(/Só quem criou o grupo/);
-        await expect(GrupoMemberService.revokeAccess(m1, grupoId, await grantOf(m1))).rejects.toThrow(/própria permissão/);
-        // creator: allowed
-        await GrupoMemberService.revokeAccess(creatorId, grupoId, await grantOf(m2));
-        const list = await GrupoMemberService.listMembers(creatorId, grupoId);
-        expect(list.find((m) => m.id === m2)).toBeUndefined();
+        await GrupoMemberService.revokeAccess(m1, grupoId, await grantOf(m2));
+        expect((await GrupoMemberService.listMembers(creatorId, grupoId)).find((m) => m.id === m2)).toBeUndefined();
+        await GrupoMemberService.revokeAccess(m1, grupoId, await grantOf(m1));
+        expect(await GrupoAuthService.gestores(grupoId)).toEqual([creatorId]);
+        // Sem o criador vivo, a última gestora não sai.
+        const m3 = await makeManager('pg-m3');
+        try {
+          await prisma.usuario.update({ where: { id: creatorId }, data: { deleted: true } });
+          expect(await GrupoAuthService.gestores(grupoId)).toEqual([m3]);
+          await expect(GrupoMemberService.revokeAccess(m3, grupoId, await grantOf(m3))).rejects.toThrow(/única pessoa que administra/);
+        } finally {
+          await prisma.usuario.update({ where: { id: creatorId }, data: { deleted: false } });
+          await cleanupUser(m3);
+        }
       } finally {
         await cleanupUser(m1);
         await cleanupUser(m2);
+      }
+    });
+
+    it('sucessão: o criador sai e a coordenação passa à gestora mais antiga; sem gestora, ao membro mais antigo (que vira gestor)', async () => {
+      const antiga = await makeManager('suc-antiga');
+      const nova = await makeManager('suc-nova');
+      try {
+        const r = await GrupoMemberService.leave(creatorId, grupoId);
+        expect(r.sucessor).toBe(antiga);
+        expect((await prisma.grupo.findUniqueOrThrow({ where: { id: grupoId } })).created_by).toBe(antiga);
+        expect(await prisma.notificacao.count({ where: { usuario_id: antiga, tipo: 'grupo_coordenacao_assumida' } })).toBe(1);
+        expect(await prisma.notificacao.count({ where: { usuario_id: nova, tipo: 'grupo_coordenacao_assumida' } })).toBe(1);
+        // A criadora original agora é só membro (sem grant algum) — não administra mais.
+        expect(await GrupoAuthService.canManage(creatorId, grupoId)).toBe(false);
+      } finally {
+        await prisma.grupo.update({ where: { id: grupoId }, data: { created_by: creatorId } });
+        await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [antiga, nova] } } });
+        await cleanupUser(antiga);
+        await cleanupUser(nova);
+      }
+      // Sem gestora: o membro aceito mais antigo assume e ganha perfil/gerenciar.
+      const membro = await makeUser('suc-membro');
+      try {
+        await GrupoMemberService.grantAccess({ granterId: creatorId, grupoId, targetUserId: membro, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId });
+        await GrupoMemberService.acceptInvite(membro, grupoId);
+        const s = await GrupoMemberService.sucederCriador(grupoId, creatorId, 'apagou a conta');
+        expect(s).toBe(membro);
+        expect(await GrupoAuthService.gestores(grupoId)).toEqual([membro]);
+      } finally {
+        await prisma.grupo.update({ where: { id: grupoId }, data: { created_by: creatorId } });
+        await prisma.notificacao.deleteMany({ where: { usuario_id: membro } });
+        await cleanupUser(membro);
+      }
+      // Sozinho no grupo: não sai.
+      await expect(GrupoMemberService.leave(creatorId, grupoId)).rejects.toThrow(/única pessoa que administra/);
+    });
+  });
+
+  // ── Histórico de acessos por membro e quem já saiu (2026-10-22) ───────────
+  describe('historicoAcessosMembro / exMembros', () => {
+    it('conta a história inteira: convite, aceite, entrada, revogação que tira do grupo, volta; quem saiu aparece em exMembros', async () => {
+      const funcProdutosId = (await prisma.funcionalidade.findFirst({ where: { funcionalidade: 'produtos' } }))!.id;
+      const pessoa = await makeUser('hist-1', 'Helena História');
+      const manager = await makeUser('hist-mgr', 'Marta Gestora');
+      try {
+        // Convite (plantas/visualizar) → aceite = entrou.
+        const g1 = await GrupoMemberService.grantAccess({ granterId: creatorId, grupoId, targetUserId: pessoa, funcionalidadeId: funcPlantasId, acessoId: acessoVisualizarId });
+        await GrupoMemberService.acceptInvite(pessoa, grupoId);
+        // Revogar o único acesso = saiu do grupo (removida pelo criador).
+        await GrupoMemberService.revokeAccess(creatorId, grupoId, g1.id);
+        let ex = await GrupoMemberService.exMembros(creatorId, grupoId);
+        expect(ex.map((e) => e.id)).toContain(pessoa);
+        expect(ex.find((e) => e.id === pessoa)).toMatchObject({ nome: 'Helena História', saiu_por_si: false });
+        // Volta: nova concessão (produtos/gerenciar), aceita.
+        await GrupoMemberService.grantAccess({ granterId: creatorId, grupoId, targetUserId: pessoa, funcionalidadeId: funcProdutosId, acessoId: acessoGerenciarId });
+        await GrupoMemberService.acceptInvite(pessoa, grupoId);
+        ex = await GrupoMemberService.exMembros(creatorId, grupoId);
+        expect(ex.map((e) => e.id)).not.toContain(pessoa);
+
+        const h = await GrupoMemberService.historicoAcessosMembro(creatorId, grupoId, pessoa);
+        expect(h.membro_atual).toBe(true);
+        expect(h.usuario?.nome).toBe('Helena História');
+        const tipos = [...h.eventos].reverse().map((e) => e.tipo);
+        expect(tipos).toEqual(['convite', 'aceito', 'entrou', 'revogado', 'removido_do_grupo', 'convite', 'aceito', 'voltou']);
+        const revogado = h.eventos.find((e) => e.tipo === 'revogado')!;
+        expect(revogado.por?.usuario_id).toBe(creatorId);
+        expect(revogado.permissao).toMatch(/producao|produção/i);
+        // Só quem gerencia lê; membro comum não.
+        await expect(GrupoMemberService.historicoAcessosMembro(pessoa, grupoId, pessoa)).rejects.toThrow();
+        // Quem nunca passou pelo grupo: 404.
+        await expect(GrupoMemberService.historicoAcessosMembro(creatorId, grupoId, manager)).rejects.toThrow(/nunca teve acesso/);
+        // Sair por conta própria: saiu, e exMembros diz "por si".
+        await GrupoMemberService.leave(pessoa, grupoId);
+        const h2 = await GrupoMemberService.historicoAcessosMembro(creatorId, grupoId, pessoa);
+        expect(h2.membro_atual).toBe(false);
+        expect(h2.eventos[0]!.tipo).toBe('saiu');
+        expect((await GrupoMemberService.exMembros(creatorId, grupoId)).find((e) => e.id === pessoa)?.saiu_por_si).toBe(true);
+        // O criador tem "criou_grupo" e é membro mesmo sem linha.
+        const hc = await GrupoMemberService.historicoAcessosMembro(creatorId, grupoId, creatorId);
+        expect(hc.criador).toBe(true);
+        expect(hc.eventos.some((e) => e.tipo === 'criou_grupo')).toBe(true);
+      } finally {
+        await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [pessoa, manager, creatorId] } } });
+        await cleanupUser(pessoa);
+        await cleanupUser(manager);
       }
     });
   });
@@ -618,7 +723,8 @@ describe('GrupoMemberService', () => {
         await expect(GrupoMemberService.listMembers(member, grupoId)).rejects.toThrow();
         const n = await prisma.notificacao.findMany({ where: { usuario_id: creatorId, tipo: 'grupo_membro_saiu' } });
         expect(n.length).toBe(1);
-        await expect(GrupoMemberService.leave(creatorId, grupoId)).rejects.toThrow(/não pode sair/);
+        // 2026-10-22: o criador sozinho não sai (sem sucessora); ver "sucessão" acima.
+        await expect(GrupoMemberService.leave(creatorId, grupoId)).rejects.toThrow(/única pessoa que administra/);
       } finally {
         await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [member, creatorId] } } });
         await cleanupUser(member);

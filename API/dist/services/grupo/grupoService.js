@@ -5,6 +5,7 @@ const prismaClient_1 = require("../../prismaClient");
 const fiscalService_1 = require("../fiscal/fiscalService");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
+const afiliacaoService_1 = require("../marketplace/afiliacaoService");
 const assinaturaService_1 = require("../marketplace/assinaturaService");
 const slugValidation_1 = require("../../utils/slugValidation");
 const horarioComercial_1 = require("../../utils/horarioComercial");
@@ -187,6 +188,9 @@ class GrupoService {
             // só oferece grupos onde a pessoa pode gerenciar a produção.
             const producaoGerenciar = await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'producao', 'gerenciar');
             const producaoVisualizar = producaoGerenciar || await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'producao', 'visualizar');
+            // Nível em `produtos`: o "Migrar para o grupo" do anúncio pessoal (2026-10-23)
+            // só oferece grupos onde a pessoa gerencia os anúncios.
+            const produtosGerenciar = await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'produtos', 'gerenciar');
             // Mesma máscara do getById: CNPJ e chave Pix do grupo só para quem
             // gerencia o perfil ou enxerga o financeiro — a listagem os
             // entregava a qualquer integrante.
@@ -206,6 +210,7 @@ class GrupoService {
                 is_creator: g.created_by === usuarioId,
                 compras_acesso: (gerenciar ? 'gerenciar' : visualizar ? 'visualizar' : null),
                 producao_acesso: (producaoGerenciar ? 'gerenciar' : producaoVisualizar ? 'visualizar' : null),
+                produtos_acesso: (produtosGerenciar ? 'gerenciar' : null),
                 perfil_gerenciar: await grupoAuthService_1.GrupoAuthService.canManage(usuarioId, g.id),
                 // Mensalidade do grupo (D35): situação derivada + faixa pelos membros.
                 assinatura: await assinaturaService_1.AssinaturaService.resumoGrupo(g.id),
@@ -287,6 +292,11 @@ class GrupoService {
             can_manage: canManage,
             is_creator: grupo.created_by === viewerId,
             pode_ver_financeiro: podeVerFinanceiro,
+            // 2026-10-22: quantas pessoas vivas administram (criador + perfil/gerenciar).
+            // Com uma só, a tela avisa que o grupo depende dela.
+            gestores: (await grupoAuthService_1.GrupoAuthService.gestores(grupoId)).length,
+            // Afiliação (2026-10-23): este é o grupo da própria Feirinha? Liga a seção "Vender a Feirinha".
+            plataforma: afiliacaoService_1.AfiliacaoService.ehGrupoPlataforma(grupoId),
         };
     }
     /**

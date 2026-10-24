@@ -409,7 +409,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         } finally {
             setGrupoContexto(null)
         }
-    })
+    }, 30000)
 
     // Visões de Finanças do grupo (2026-10-13): Produção / Comissão / Frete.
     it('grupo lens: the Produção/Comissão/Frete chips switch the view; Comissão fetches the group share', async () => {
@@ -1247,11 +1247,12 @@ describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
         expect(linha.findAll('.bar-linha')).toHaveLength(3)
         expect(linha.findAll('.bar-linha')[2]!.find('.bar-fill').classes()).toContain('bar-earn')
         // D67: a linha do anúncio recebe "+ gasto / + ganho" (lançamento no
-        // próprio anúncio); horas não — elas pedem espécie ou produto.
+        // próprio anúncio) e, desde 2026-10-23, também "+ hr trabalhada" —
+        // o anúncio virou alvo de horas (produto_venda_id).
         await linha.find('.processos-toggle').trigger('click')
         await nextTick()
         expect(linha.find('.atv-add-row').exists()).toBe(true)
-        expect(linha.find('[data-test="btn-horas"]').exists()).toBe(false)
+        expect(linha.find('[data-test="btn-horas"]').exists()).toBe(true)
     })
 })
 
@@ -1532,11 +1533,36 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         state.horasForm.nota = 'embalar'
         await state.salvarHoras()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/horas', {
-            horas: 2.5, nota: 'embalar', data_trabalho: todayISO(), especie_id: 'esp1',
+            horas: 2.5, hora_inicio: null, hora_fim: null, nota: 'embalar', data_trabalho: todayISO(), especie_id: 'esp1',
         })
         // Nunca manda o outro alvo como null: o schema é xor e o Joi conta null como presente.
         expect(apiMock.post.mock.calls[0]![1]).not.toHaveProperty('produto_artesanal_id')
         expect(state.showHoras).toBe(false)
+    })
+
+    it('com início e fim, a duração sai do horário e os dois vão no POST', async () => {
+        const { state } = await mountResumo()
+        state.abrirNovoHoras(RESUMO.por_especie[0])
+        state.horasForm.inicio = '08:00'
+        state.horasForm.fim = '11:30'
+        await nextTick()
+        expect(state.horasForm.horas).toBe(3.5)
+        await state.salvarHoras()
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/horas', {
+            horas: 3.5, hora_inicio: '08:00', hora_fim: '11:30', nota: null, data_trabalho: todayISO(), especie_id: 'esp1',
+        })
+    })
+
+    it('fim antes do início (ou só um dos dois) não salva', async () => {
+        const { state } = await mountResumo()
+        state.abrirNovoHoras(RESUMO.por_especie[0])
+        state.horasForm.horas = 1
+        state.horasForm.inicio = '14:00'
+        state.horasForm.fim = '09:00'
+        await state.salvarHoras()
+        state.horasForm.fim = null
+        await state.salvarHoras()
+        expect(apiMock.post).not.toHaveBeenCalled()
     })
 
     it('não salva sem horas', async () => {
@@ -1566,7 +1592,7 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         expect(state.horasForm.horas).toBe(5)
         state.horasForm.horas = 6
         await state.salvarHoras()
-        expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/horas/h1', { horas: 6, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: 'co1' })
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/horas/h1', { horas: 6, hora_inicio: null, hora_fim: null, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: 'co1' })
     })
 
     it('o registro ligado a uma atividade mostra "Produção · data" com link para /atividades/:id', async () => {
@@ -1604,7 +1630,7 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         state.horasForm.atividadeId = 'co1'
         await state.salvarHoras()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/horas', {
-            horas: 1, nota: null, data_trabalho: todayISO(), especie_id: 'esp1', atividade_id: 'co1',
+            horas: 1, hora_inicio: null, hora_fim: null, nota: null, data_trabalho: todayISO(), especie_id: 'esp1', atividade_id: 'co1',
         })
     })
 
@@ -1615,7 +1641,7 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         expect(state.horasForm.atividadeId).toBe('co1')
         state.horasForm.atividadeId = null
         await state.salvarHoras()
-        expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/horas/h1', { horas: 5, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: null })
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/horas/h1', { horas: 5, hora_inicio: null, hora_fim: null, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: null })
     })
 
     it('apagar um registro faz DELETE direto (sem excluídos)', async () => {

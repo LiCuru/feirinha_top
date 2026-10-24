@@ -63,6 +63,10 @@ exports.uploadCertificadoBanco = (0, multer_1.default)({
 });
 async function donoDaRota(req, acao) {
     const userId = String(req.user.id);
+    // A conta da PLATAFORMA (2026-10-22): rota /auth/financeiro/conta-bancaria,
+    // atrás do grant financeiro/gerenciar (conferido na rota, em index.ts).
+    if (req.path.startsWith('/auth/financeiro/conta-bancaria'))
+        return { plataforma: true };
     const grupoId = typeof req.params.grupoId === 'string' ? req.params.grupoId : null;
     if (!grupoId)
         return { usuarioId: userId };
@@ -121,6 +125,8 @@ const salvarContaBancaria = async (req, res) => {
             certificado_senha: txt('certificado_senha') || null,
         }, String(req.user.id));
         res.json({ message: 'Credenciais salvas. Agora toque em "Testar e ativar".', conta });
+        if (dono.plataforma)
+            console.log(`[pixBanco] conta da plataforma salva por=${req.user.id}`);
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);
@@ -134,7 +140,9 @@ const ativarContaBancaria = async (req, res) => {
         const r = await contaBancariaApiService_1.ContaBancariaApiService.ativar(dono);
         res.status(r.ok ? 200 : 422).json({
             ok: r.ok,
-            message: r.ok ? 'Conta ativada: os pedidos passam a ser confirmados pelo banco.' : 'A ativação não passou — veja as etapas.',
+            message: r.ok
+                ? (dono.plataforma ? 'Conta ativada: as mensalidades passam a ser confirmadas pelo banco.' : 'Conta ativada: os pedidos passam a ser confirmados pelo banco.')
+                : 'A ativação não passou — veja as etapas.',
             etapas: r.etapas,
             conta: r.conta,
         });
@@ -149,7 +157,9 @@ const removerContaBancaria = async (req, res) => {
         const dono = await donoDaRota(req, 'gerir');
         await exigirSenha(req);
         await contaBancariaApiService_1.ContaBancariaApiService.remover(dono);
-        res.json({ message: 'Conta desligada: as credenciais foram apagadas. Os pedidos voltam ao comprovante.' });
+        res.json({ message: dono.plataforma
+                ? 'Conta desligada: as credenciais foram apagadas. Ninguém consegue pagar a mensalidade até ligar outra.'
+                : 'Conta desligada: as credenciais foram apagadas. Os pedidos voltam ao comprovante.' });
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

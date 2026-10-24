@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UserService = void 0;
 const contaAnteriorService_1 = require("./contaAnteriorService");
+const grupoMemberService_1 = require("../grupo/grupoMemberService");
 const contaExclusaoHistoricoService_1 = require("./contaExclusaoHistoricoService");
 const contaExclusaoService_1 = require("./contaExclusaoService");
 const crypto_1 = __importDefault(require("crypto"));
@@ -912,6 +913,18 @@ class UserService {
      */
     static async deleteUser(userId) {
         const anonEmail = `removido+${crypto_1.default.randomBytes(8).toString('hex')}@feirinha.invalido`;
+        // 2026-10-22: grupos que esta pessoa criou passam para a gestora mais
+        // antiga ANTES de a conta ser anonimizada — senão o grupo fica apontando
+        // para uma conta que não existe e ninguém mais concede acesso total.
+        const criados = await prismaClient_1.prisma.grupo.findMany({ where: { created_by: userId }, select: { id: true } });
+        for (const g of criados) {
+            try {
+                await grupoMemberService_1.GrupoMemberService.sucederCriador(g.id, userId, 'apagou a conta');
+            }
+            catch (e) {
+                console.error(`[Grupo] sucessão do criador em ${g.id} falhou:`, e?.message);
+            }
+        }
         // Chave do arquivo de identidade ANTES de apagar a linha — o objeto no
         // bucket é removido depois do commit, em melhor-esforço.
         const identidade = await prismaClient_1.prisma.usuarioIdentidade.findUnique({

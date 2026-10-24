@@ -53,8 +53,23 @@
               >×</button>
             </div>
           </div>
+          <!--
+            Faixa do título (TituloSticky) e etiqueta de acesso (AcessoTag) das
+            telas: filhos NORMAIS do flex, fora da área que rola e desliza
+            (2026-10-23). Eram position:fixed dentro de #app-scroll — a cada
+            arrasto entre abas o invólucro ganhava transform, virava o bloco de
+            referência dos fixos e a faixa pulava; e o invólucro só podia virar
+            camada na hora do gesto (a "travadinha" no primeiro movimento).
+            Cada tela teleporta o seu para cá; vazios têm altura zero.
+          -->
+          <div id="app-titulo-slot" class="app-faixa-slot" />
+          <div id="app-acesso-slot" class="app-faixa-slot" />
           <div id="app-scroll" ref="scrollEl" class="app-scroll" @scroll.passive="onScrollConteudo">
-            <div :class="{ telaPrincipal: showShell }">
+            <!-- O invólucro é o que desliza no arrastar entre abas/sub-abas
+                 (utils/swipePager.ts): segue o dedo, encaixa ao soltar e
+                 anima a troca. #app-scroll corta o que sai pela lateral.
+                 `swipe-page` o mantém como camada própria o tempo todo. -->
+            <div ref="pagerEl" class="swipe-page" :class="{ telaPrincipal: showShell }">
               <RouterView />
             </div>
           </div>
@@ -90,6 +105,7 @@ import { useAuthStore } from './stores/AuthStore'
 import { grupoContexto } from './stores/GrupoContexto'
 import { APP_TOP_RESIZED } from './utils/appTop'
 import { decidirMenu, TRAVA_MS } from './utils/menuRecolhivel'
+import { instalarSwipePager } from './utils/swipePager'
 
 // Lens tint: in grupo context the whole app shifts from the brand green to a
 // warm amber — the color IS the context indicator, on every button and tab.
@@ -135,6 +151,8 @@ const showShell = computed(() => authStore.isAuthenticated && !route.meta.requir
 // topo, "há conteúdo suficiente abaixo?") está em utils/menuRecolhivel.ts.
 const menuRecolhido = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
+const pagerEl = ref<HTMLElement | null>(null)
+let desligarSwipePager: (() => void) | null = null
 const menuWrapEl = ref<HTMLElement | null>(null)
 let ultimoTop = 0
 let travadoAte = 0
@@ -191,6 +209,9 @@ const vv = typeof window !== 'undefined' ? window.visualViewport : null
 
 onMounted(() => {
   syncViewportHeight()
+  desligarSwipePager = instalarSwipePager(pagerEl.value)
+  // Se o invólucro for recriado, o motor passa a deslizar o novo.
+  watch(pagerEl, (el) => { if (el) instalarSwipePager(el) })
   vv?.addEventListener('resize', syncViewportHeight)
   vv?.addEventListener('scroll', syncViewportHeight)
   window.addEventListener('resize', syncViewportHeight)
@@ -202,6 +223,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  desligarSwipePager?.()
+  desligarSwipePager = null
   vv?.removeEventListener('resize', syncViewportHeight)
   vv?.removeEventListener('scroll', syncViewportHeight)
   window.removeEventListener('resize', syncViewportHeight)
@@ -309,10 +332,24 @@ onBeforeUnmount(() => {
   overflow-y: auto
   overflow-x: hidden
   -webkit-overflow-scrolling: touch
+  // O navegador cuida do pan vertical sozinho (sem esperar o JS); o pan
+  // horizontal fica para o motor do arrastar (swipePager.ts), que cancela o
+  // touchmove quando trava na horizontal.
+  touch-action: pan-y pinch-zoom
 
 // Teleport landing zone for per-view bottom bars. Zero height when empty.
 .app-bottom-slot
   flex: 0 0 auto
+
+// Faixa do título e etiqueta de acesso (2026-10-23): fora da área que desliza.
+.app-faixa-slot
+  flex: 0 0 auto
+
+// O invólucro que desliza é camada própria o tempo todo: promover só no
+// gesto custava uma pintura inteira no primeiro movimento (a travadinha).
+// Sem position:fixed lá dentro (ver os slots acima), isto não muda nada.
+.swipe-page
+  will-change: transform
 
 $tablet: 640px
 $desktop: 900px

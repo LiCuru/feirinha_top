@@ -97,7 +97,7 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         expect(linhas.length).toBe(2)
         expect(linhas[0]!.text()).toContain('Dona Cida')
         expect(linhas[0]!.text()).toContain('sem conta')
-        expect(linhas[0]!.text()).toContain('R$ 10,00')
+        expect(linhas[0]!.text()).toContain('10,00')
         expect(linhas[1]!.text()).not.toContain('sem conta')
         // Pendência da Cida também leva a tag.
         const cards = wrapper.findAll('[data-test="pendencia"]')
@@ -106,12 +106,40 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         setGrupoContexto(null)
     })
 
+    // 2026-10-22: a pendência diz de qual semana é — as vendas agrupadas pela
+    // janela do ciclo em que vencem, uma linha por semana quando há mais de uma.
+    it('cada pendência diz de qual semana é, uma linha por semana, com o valor e o vencimento', async () => {
+        const duasSemanas = {
+            ...PEND_JOANA, total: 30,
+            compras: [
+                { compra_id: 'c1', valor: 20, liberado_em: '2026-10-05T12:00:00.000Z', vence_em: '2026-10-09T03:00:00.000Z', ciclo: 'semanal', ciclo_de: '2026-10-03T03:00:00.000Z', ciclo_ate: '2026-10-09T03:00:00.000Z' },
+                { compra_id: 'c2', valor: 10, liberado_em: '2026-10-12T12:00:00.000Z', vence_em: '2026-10-16T03:00:00.000Z', ciclo: 'semanal', ciclo_de: '2026-10-10T03:00:00.000Z', ciclo_ate: '2026-10-16T03:00:00.000Z' },
+            ],
+        }
+        mockApi([duasSemanas])
+        const { wrapper } = await mountRepasses()
+        const semanas = wrapper.findAll('[data-test="pendencia-semana"]')
+        expect(semanas).toHaveLength(2)
+        expect(semanas[0]!.text()).toContain('Semana de 03/10 a 09/10')
+        expect(semanas[0]!.text()).toContain('1 venda')
+        expect(semanas[0]!.text()).toMatch(/R\$\s?20,00/)
+        expect(semanas[0]!.text()).toContain('venceu')
+        expect(semanas[0]!.text()).toContain('09/10')
+        expect(semanas[1]!.text()).toContain('Semana de 10/10 a 16/10')
+        expect(semanas[1]!.text()).toMatch(/R\$\s?10,00/)
+        // Grupo sem dia de repasse: diz que vence na liberação.
+        mockApi([PEND_CIDA])
+        const { wrapper: w2 } = await mountRepasses()
+        expect(w2.find('[data-test="pendencia-semana"]').text()).toContain('Sem dia de repasse')
+    })
+
     it('"Por pessoa" separa o que quem recebeu CONFIRMOU do que só a gestora registrou', async () => {
         const { wrapper } = await mountRepasses()
         const linhas = wrapper.findAll('[data-test="por-pessoa-linha"]')
         const joana = linhas[1]!
-        expect(joana.find('[data-test="por-pessoa-confirmado"]').text()).toBe('R$ 12,00')
-        expect(joana.find('[data-test="por-pessoa-aguardando"]').text()).toBe('R$ 8,00')
+        // Na tabela os valores vão sem "R$" (o título diz "valores em R$"): cabe no celular.
+        expect(joana.find('[data-test="por-pessoa-confirmado"]').text()).toBe('12,00')
+        expect(joana.find('[data-test="por-pessoa-aguardando"]').text()).toBe('8,00')
         expect(joana.find('[data-test="por-pessoa-atraso"]').exists()).toBe(false)
         // Sem atraso, nada de faixa vermelha.
         expect(wrapper.find('[data-test="repasse-atraso"]').exists()).toBe(false)

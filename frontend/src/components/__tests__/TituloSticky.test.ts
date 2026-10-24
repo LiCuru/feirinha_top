@@ -1,79 +1,47 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import naive from 'naive-ui'
 import TituloSticky from '../TituloSticky.vue'
-import { APP_TOP_RESIZED } from '../../utils/appTop'
 
-// The strip is position:fixed and pins itself to the bottom edge of the app's
-// top block. It used to measure `.containerDoContainer` — the TopMenu alone —
-// which in grupo context sits ABOVE the "Atuando como <grupo>" lens banner, so
-// this opaque strip landed squarely on the banner and hid it. It now measures
-// `.app-top`, the whole block.
-//
-// No layout engine here, so the elements carry stubbed rects.
-
-function fakeTop(cls: string, height: number): HTMLElement {
-    const el = document.createElement('div')
-    el.className = cls
-    el.getBoundingClientRect = () => ({ height, top: 0, bottom: height, left: 0, right: 0, width: 360, x: 0, y: 0, toJSON: () => ({}) })
-    document.body.appendChild(el)
-    return el
-}
-
-function stripTop(w: ReturnType<typeof mount>): string | undefined {
-    return w.find('.titulo-sticky').attributes('style')
-}
+// 2026-10-23: a faixa do título é filha da casca (App.vue), teleportada para
+// `#app-titulo-slot` — fora da área que rola e desliza. Sem o slot (casca de
+// visitante, testes de tela) fica no lugar. Nada de position:fixed, nada de
+// medir o topo: foi isso que fazia a faixa pular no arrasto entre abas e
+// impedia o invólucro de ser camada permanente.
 
 afterEach(() => { document.body.innerHTML = '' })
 
-describe('TituloSticky — pins below the whole top block', () => {
-    it('measures .app-top, not just the menu, so the lens banner stays visible', async () => {
-        // 92px menu + 26px lens banner.
-        const appTop = fakeTop('app-top', 118)
-        appTop.appendChild(Object.assign(document.createElement('div'), { className: 'containerDoContainer' }))
-
-        const w = mount(TituloSticky, { props: { texto: 'Minha produção' }, global: { plugins: [naive] } })
-        await nextTick(); await nextTick()
-
-        // 118, not 92 — anything less parks the strip over the banner.
-        expect(stripTop(w)).toContain('top: 118px')
-        w.unmount()
-    })
-
-    it('falls back to the menu when there is no .app-top (logged out)', async () => {
-        fakeTop('containerDoContainer', 92)
-        const w = mount(TituloSticky, { props: { texto: 'Feirinha' }, global: { plugins: [naive] } })
-        await nextTick(); await nextTick()
-        expect(stripTop(w)).toContain('top: 92px')
-        w.unmount()
-    })
-
-    it('re-measures when the banner is dismissed', async () => {
-        const appTop = fakeTop('app-top', 118)
-        const w = mount(TituloSticky, { props: { texto: 'Minha produção' }, global: { plugins: [naive] } })
-        await nextTick(); await nextTick()
-        expect(stripTop(w)).toContain('top: 118px')
-
-        // Banner gone → the block shrinks. A ResizeObserver would catch this in
-        // a browser, but the explicit signal is what guarantees it: without the
-        // re-measure the strip would hang 26px low, floating over the gap.
-        appTop.getBoundingClientRect = () => ({ height: 92, top: 0, bottom: 92, left: 0, right: 0, width: 360, x: 0, y: 0, toJSON: () => ({}) })
-        window.dispatchEvent(new Event(APP_TOP_RESIZED))
+describe('TituloSticky — faixa do título na casca', () => {
+    it('sem o slot, renderiza no lugar com texto e ícone', async () => {
+        const w = mount(TituloSticky, { props: { texto: 'Minha produção', icone: 'plantas' }, global: { plugins: [naive] }, attachTo: document.body })
         await nextTick()
-
-        expect(stripTop(w)).toContain('top: 92px')
+        expect(w.find('.titulo-sticky-texto').text()).toBe('Minha produção')
+        expect(w.find('.titulo-sticky-icone').exists()).toBe(true)
+        // Nem fixed nem spacer: é um filho normal.
+        expect(w.find('.titulo-sticky').attributes('style') ?? '').not.toContain('top:')
+        expect(w.find('.titulo-sticky-spacer').exists()).toBe(false)
         w.unmount()
     })
 
-    it('stops listening once unmounted', async () => {
-        const appTop = fakeTop('app-top', 118)
-        const w = mount(TituloSticky, { props: { texto: 'X' }, global: { plugins: [naive] } })
-        await nextTick(); await nextTick()
+    it('com o slot da casca, a faixa vai para lá (fora da área que desliza)', async () => {
+        const slot = document.createElement('div'); slot.id = 'app-titulo-slot'; document.body.appendChild(slot)
+        const scroller = document.createElement('div'); scroller.id = 'app-scroll'; document.body.appendChild(scroller)
+        const w = mount(TituloSticky, { props: { texto: 'Feirinha' }, global: { plugins: [naive] }, attachTo: document.body })
+        await nextTick()
+        expect(slot.querySelector('.titulo-sticky-texto')?.textContent).toBe('Feirinha')
         w.unmount()
+        await nextTick()
+        // Desmontar a tela limpa o slot.
+        expect(slot.querySelector('.titulo-sticky')).toBeNull()
+    })
 
-        // Would throw or leak if the handler were still bound to a dead instance.
-        appTop.getBoundingClientRect = () => ({ height: 40, top: 0, bottom: 40, left: 0, right: 0, width: 360, x: 0, y: 0, toJSON: () => ({}) })
-        expect(() => window.dispatchEvent(new Event(APP_TOP_RESIZED))).not.toThrow()
+    it('tocar na faixa volta ao topo da área de rolagem', async () => {
+        const scroller = document.createElement('div'); scroller.id = 'app-scroll'; document.body.appendChild(scroller)
+        const scrollTo = vi.fn(); (scroller as any).scrollTo = scrollTo
+        const w = mount(TituloSticky, { props: { texto: 'X' }, global: { plugins: [naive] }, attachTo: document.body })
+        await w.find('.titulo-sticky').trigger('click')
+        expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+        w.unmount()
     })
 })

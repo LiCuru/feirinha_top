@@ -189,6 +189,138 @@ class GrupoMemberService {
             })),
         };
     }
+    /**
+     * Histórico de acessos de UMA pessoa no grupo (2026-10-22): toda
+     * concessão — ativa ou revogada —, quem concedeu, quando aceitou, quem
+     * revogou; e, derivado disso, quando a pessoa entrou, saiu e voltou ao
+     * grupo (uma revogação que zera os acessos aceitos é uma saída; uma
+     * concessão aceita depois disso é uma volta). A tabela é append-only por
+     * soft delete, então é só leitura. Serve também para quem já saiu — por
+     * isso não exige que a pessoa seja membro hoje. Quem lê: quem gerencia.
+     */
+    static async historicoAcessosMembro(viewerId, grupoId, usuarioId) {
+        await grupoAuthService_1.GrupoAuthService.assertCanManage(viewerId, grupoId);
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true, created_at: true } });
+        if (!grupo)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        const rows = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: { grupo_id: grupoId, usuario_id: usuarioId },
+            orderBy: { granted_at: 'asc' },
+            select: {
+                id: true, granted_by: true, granted_at: true, accepted_at: true, deleted_by: true, deleted_at: true,
+                funcionalidade: { select: { funcionalidade: true } }, acesso: { select: { acesso: true } },
+            },
+        });
+        const ehCriador = grupo.created_by === usuarioId;
+        if (rows.length === 0 && !ehCriador)
+            throw new errorHandler_1.NotFoundError('Esta pessoa nunca teve acesso neste grupo');
+        const ids = [...new Set([usuarioId, ...rows.flatMap((r) => [r.granted_by, r.deleted_by])].filter((x) => !!x))];
+        const perfis = await prismaClient_1.prisma.usuario.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, email: true, username_slug: true, deleted: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } },
+        });
+        const mapa = new Map(perfis.map((p) => [p.id, { usuario_id: p.id, nome: p.usuario_nomes[0]?.nome ?? null, username_slug: p.username_slug, email: p.email, conta_apagada: p.deleted }]));
+        const pessoa = (id) => (id ? mapa.get(id) ?? { usuario_id: id, nome: null, username_slug: null, email: null, conta_apagada: true } : null);
+        const rotulo = (f, a) => this.rotulo(f, a);
+        const eventos = [];
+        if (ehCriador)
+            eventos.push({ tipo: 'criou_grupo', em: grupo.created_at, por: pessoa(usuarioId), permissao: null });
+        for (const r of rows) {
+            const perm = rotulo(r.funcionalidade.funcionalidade, r.acesso.acesso);
+            // Convite = concessão que nasceu sem aceite (accepted_at NULL na
+            // criação). Concessão direta a quem já é membro deixa as duas colunas
+            // no DEFAULT CURRENT_TIMESTAMP do mesmo INSERT — valores idênticos;
+            // o aceite de um convite é um UPDATE posterior, com outro instante.
+            const foiConvite = !r.accepted_at || r.accepted_at.getTime() !== r.granted_at.getTime();
+            eventos.push({ tipo: foiConvite ? 'convite' : 'concedido', em: r.granted_at, por: pessoa(r.granted_by), permissao: perm });
+            if (foiConvite && r.accepted_at)
+                eventos.push({ tipo: 'aceito', em: r.accepted_at, por: pessoa(usuarioId), permissao: perm });
+            if (r.deleted_at) {
+                if (!r.accepted_at)
+                    eventos.push({ tipo: 'convite_recusado', em: r.deleted_at, por: pessoa(r.deleted_by), permissao: perm });
+                else if (r.deleted_by === usuarioId)
+                    eventos.push({ tipo: 'saiu', em: r.deleted_at, por: pessoa(usuarioId), permissao: perm });
+                else
+                    eventos.push({ tipo: 'revogado', em: r.deleted_at, por: pessoa(r.deleted_by), permissao: perm });
+            }
+        }
+        // Entradas e saídas do grupo, derivadas: membro = ao menos um acesso
+        // aceito e não revogado. Cada vez que esse número passa de 0 para 1 é
+        // uma entrada (a primeira) ou uma volta; de 1 para 0, uma saída.
+        const marcos = [];
+        for (const r of rows) {
+            if (!r.accepted_at)
+                continue;
+            marcos.push({ em: r.accepted_at, delta: +1, porSi: true, por: pessoa(usuarioId) });
+            if (r.deleted_at)
+                marcos.push({ em: r.deleted_at, delta: -1, porSi: r.deleted_by === usuarioId, por: pessoa(r.deleted_by) });
+        }
+        marcos.sort((a, b) => a.em.getTime() - b.em.getTime() || b.delta - a.delta);
+        let ativos = 0;
+        let entradas = 0;
+        for (const m of marcos) {
+            const antes = ativos;
+            ativos += m.delta;
+            if (antes === 0 && ativos === 1) {
+                entradas++;
+                eventos.push({ tipo: entradas === 1 ? 'entrou' : 'voltou', em: m.em, por: null, permissao: null });
+            }
+            if (antes === 1 && ativos === 0)
+                eventos.push({ tipo: m.porSi ? 'saiu' : 'removido_do_grupo', em: m.em, por: m.por, permissao: null });
+        }
+        // 'saiu' por permissão + 'saiu' do grupo no mesmo instante: fica só o do grupo.
+        const saidas = new Set(eventos.filter((e) => e.tipo === 'saiu' && e.permissao === null).map((e) => e.em.getTime()));
+        const lista = eventos.filter((e) => !(e.tipo === 'saiu' && e.permissao !== null && saidas.has(e.em.getTime())));
+        // Mais recente primeiro; no mesmo instante, a permissão antes do que
+        // ela causou no grupo (concedido → entrou; revogado → saiu), lido de
+        // baixo para cima na tela.
+        const ordem = { criou_grupo: 0, convite: 0, concedido: 0, aceito: 1, revogado: 2, convite_recusado: 2, saiu: 2, entrou: 3, voltou: 3, removido_do_grupo: 3 };
+        const peso = (e) => (e.tipo === 'saiu' && e.permissao === null ? 3 : ordem[e.tipo]);
+        lista.sort((a, b) => b.em.getTime() - a.em.getTime() || peso(b) - peso(a));
+        const membroAtual = ehCriador || rows.some((r) => !r.deleted_at && !!r.accepted_at);
+        return { usuario: pessoa(usuarioId), criador: ehCriador, membro_atual: membroAtual, eventos: lista };
+    }
+    /**
+     * Quem já passou pelo grupo e não está mais (2026-10-22): teve acesso
+     * aceito e hoje não tem nenhum ativo. Com a data da última saída e quem a
+     * fez, para a gestora consultar o histórico de quem saiu. Quem lê: quem gerencia.
+     */
+    static async exMembros(viewerId, grupoId) {
+        await grupoAuthService_1.GrupoAuthService.assertCanManage(viewerId, grupoId);
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (!grupo)
+            throw new errorHandler_1.NotFoundError('Grupo');
+        const rows = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+            where: { grupo_id: grupoId, accepted_at: { not: null } },
+            select: { usuario_id: true, deleted_at: true, deleted_by: true },
+        });
+        const porUsuario = new Map();
+        for (const r of rows) {
+            if (r.usuario_id === grupo.created_by)
+                continue;
+            const e = porUsuario.get(r.usuario_id) ?? { ativo: false, ultimaSaida: null, porSi: false };
+            if (!r.deleted_at)
+                e.ativo = true;
+            else if (!e.ultimaSaida || r.deleted_at > e.ultimaSaida) {
+                e.ultimaSaida = r.deleted_at;
+                e.porSi = r.deleted_by === r.usuario_id;
+            }
+            porUsuario.set(r.usuario_id, e);
+        }
+        const ids = [...porUsuario.entries()].filter(([, e]) => !e.ativo).map(([id]) => id);
+        if (ids.length === 0)
+            return [];
+        const perfis = await prismaClient_1.prisma.usuario.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, email: true, username_slug: true, deleted: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } },
+        });
+        return perfis
+            .map((p) => ({
+            id: p.id, email: p.deleted ? null : p.email, username_slug: p.username_slug, nome: p.usuario_nomes[0]?.nome ?? null, conta_apagada: p.deleted,
+            saiu_em: porUsuario.get(p.id).ultimaSaida, saiu_por_si: porUsuario.get(p.id).porSi,
+        }))
+            .sort((a, b) => (b.saiu_em?.getTime() ?? 0) - (a.saiu_em?.getTime() ?? 0));
+    }
     static async listMembers(viewerId, grupoId) {
         await grupoAuthService_1.GrupoAuthService.assertCanView(viewerId, grupoId);
         // Managers see everything (they run the roster). Plain members see who
@@ -363,7 +495,12 @@ class GrupoMemberService {
         });
         if (!grupo)
             throw new errorHandler_1.NotFoundError('Grupo');
-        const excluded = new Set(grupo.grupo_funcionalidades.map((g) => g.usuario_id));
+        // 2026-10-22: quem já é membro APARECE, marcado (`membro: true`) — é
+        // assim que se soma uma permissão a quem já está no grupo. Antes a
+        // busca escondia os membros e a tela dizia "ninguém encontrado" para
+        // um e-mail que existia. Só o criador fica de fora (já tem tudo).
+        const membros = new Set(grupo.grupo_funcionalidades.map((g) => g.usuario_id));
+        const excluded = new Set();
         if (grupo.created_by)
             excluded.add(grupo.created_by);
         const users = await prismaClient_1.prisma.usuario.findMany({
@@ -389,7 +526,65 @@ class GrupoMemberService {
             id: u.id,
             email: ehEmail ? u.email : mascarar(u.email),
             nome: u.usuario_nomes[0]?.nome ?? null,
+            membro: membros.has(u.id),
         }));
+    }
+    /**
+     * Sucessão do criador (2026-10-22): quando quem criou o grupo sai, apaga a
+     * conta ou morre, a coordenação (grupo.created_by) passa para a gestora
+     * mais antiga com conta viva; sem gestora, para o membro aceito mais antigo,
+     * que ganha `perfil / gerenciar` no ato. Avisa quem assume e as demais
+     * gestoras. Devolve o id de quem assumiu, ou null se o grupo não tem mais
+     * ninguém (fica como está — só a operadora da plataforma resolve).
+     */
+    static async sucederCriador(grupoId, criadorId, motivo) {
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (!grupo || grupo.created_by !== criadorId)
+            return null;
+        let sucessor = (await grupoAuthService_1.GrupoAuthService.gestores(grupoId)).find((id) => id !== criadorId) ?? null;
+        if (!sucessor) {
+            const membro = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
+                where: { grupo_id: grupoId, deleted_at: null, accepted_at: { not: null }, usuario_id: { not: criadorId }, usuario: { deleted: false, banned: false } },
+                orderBy: { accepted_at: 'asc' },
+                select: { usuario_id: true },
+            });
+            if (!membro) {
+                console.warn(`[Grupo] ${grupoId} ficou sem ninguém para administrar (criador ${criadorId} ${motivo})`);
+                return null;
+            }
+            sucessor = membro.usuario_id;
+            const [f, a] = await Promise.all([
+                prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: 'perfil' }, select: { id: true } }),
+                prismaClient_1.prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+            ]);
+            if (f && a) {
+                await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.create({
+                    // Sem accepted_at explícito: o DEFAULT do banco iguala às duas
+                    // colunas (concessão direta, já aceita), como as demais.
+                    data: { grupo_id: grupoId, usuario_id: sucessor, funcionalidade_id: f.id, acesso_id: a.id, granted_by: criadorId },
+                });
+            }
+        }
+        await prismaClient_1.prisma.grupo.update({ where: { id: grupoId }, data: { created_by: sucessor } });
+        console.log(`[Grupo] ${grupoId}: coordenação passou de ${criadorId} para ${sucessor} (criador ${motivo})`);
+        const nome = await this.grupoNome(grupoId);
+        await notificacaoService_1.NotificacaoService.emit({
+            usuarioId: sucessor, tipo: 'grupo_coordenacao_assumida',
+            titulo: `Você passou a responder por ${nome}`,
+            corpo: `Quem criou o grupo ${motivo}. A coordenação passou para você, a gestora mais antiga: responder pelo grupo, as permissões e a autorização de venda.`,
+            refTipo: 'grupo', refId: grupoId, grupoId,
+        });
+        for (const id of await grupoAuthService_1.GrupoAuthService.gestores(grupoId)) {
+            if (id === sucessor)
+                continue;
+            await notificacaoService_1.NotificacaoService.emit({
+                usuarioId: id, tipo: 'grupo_coordenacao_assumida',
+                titulo: `${nome} tem nova coordenação`,
+                corpo: `Quem criou o grupo ${motivo}; a coordenação passou para a gestora mais antiga.`,
+                refTipo: 'grupo', refId: grupoId, grupoId,
+            });
+        }
+        return sucessor;
     }
     /** Latest display name of the grupo, for notification copy. */
     static async grupoNome(grupoId) {
@@ -419,14 +614,11 @@ class GrupoMemberService {
         if (grupoRow?.created_by === targetUserId) {
             throw new errorHandler_1.ConflictError('Quem criou o grupo já tem acesso total — não precisa de permissões.');
         }
-        // The super-grant is minted only by the creator / root admin. A manager
-        // holding perfil/gerenciar can do everything else, but not create peers.
-        if (this.isPerfilGerenciar(funcionalidade.funcionalidade, acesso.acesso)) {
-            const isCreator = grupoRow?.created_by === granterId;
-            if (!isCreator && !(await grupoAuthService_1.GrupoAuthService.isRootAdmin(granterId))) {
-                throw new errorHandler_1.ForbiddenError('Só quem criou o grupo pode conceder "perfil / gerenciar".');
-            }
-        }
+        // 2026-10-22: `perfil / gerenciar` deixou de ser exclusividade do
+        // criador. Quem administra o grupo (assertCanManage acima) concede o
+        // acesso total a outra pessoa — é assim que um grupo sobrevive à falta
+        // de quem o criou. O que segura o abuso é a regra espelho em
+        // revokeAccess: a última gestora não pode ser removida.
         const existing = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
             where: {
                 grupo_id: grupoId,
@@ -640,7 +832,17 @@ class GrupoMemberService {
         if (!grupo)
             throw new errorHandler_1.NotFoundError('Grupo');
         if (grupo.created_by === userId) {
-            throw new errorHandler_1.ForbiddenError('Quem criou o grupo não pode sair dele.');
+            // 2026-10-22: o criador sai se houver outra gestora — a coordenação
+            // passa para ela (a mais antiga). Sozinho, não: o grupo ficaria órfão.
+            const sucessor = await this.sucederCriador(grupoId, userId, 'saiu do grupo');
+            if (!sucessor) {
+                throw new errorHandler_1.ForbiddenError('Você é a única pessoa que administra este grupo. Conceda "perfil / gerenciar" a outra pessoa antes de sair.');
+            }
+            const result = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
+                where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null },
+                data: { deleted_at: new Date(), deleted_by: userId },
+            });
+            return { revoked: result.count, sucessor };
         }
         const result = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
             where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null },
@@ -755,13 +957,15 @@ class GrupoMemberService {
         });
         if (!grant)
             throw new errorHandler_1.NotFoundError('Permissão');
-        if (this.isPerfilGerenciar(grant.funcionalidade.funcionalidade, grant.acesso.acesso)) {
-            const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
-            const isCreator = grupo?.created_by === revokerId;
-            if (!isCreator && !(await grupoAuthService_1.GrupoAuthService.isRootAdmin(revokerId))) {
+        // 2026-10-22: qualquer gestora remove `perfil / gerenciar` (o próprio
+        // inclusive), MENOS quando isso deixaria o grupo sem ninguém vivo para
+        // administrá-lo. O criador conta enquanto a conta dele existir.
+        if (this.isPerfilGerenciar(grant.funcionalidade.funcionalidade, grant.acesso.acesso) && grant.accepted_at !== null) {
+            const restantes = (await grupoAuthService_1.GrupoAuthService.gestores(grupoId)).filter((id) => id !== grant.usuario_id);
+            if (restantes.length === 0) {
                 throw new errorHandler_1.ForbiddenError(grant.usuario_id === revokerId
-                    ? 'Você não pode remover a própria permissão "perfil / gerenciar" — peça a quem criou o grupo.'
-                    : 'Só quem criou o grupo pode remover "perfil / gerenciar" de alguém.');
+                    ? 'Você é a única pessoa que administra este grupo. Conceda "perfil / gerenciar" a outra pessoa antes de remover o seu.'
+                    : 'Esta é a única pessoa que administra o grupo — conceda "perfil / gerenciar" a outra antes de remover.');
             }
         }
         const result = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({

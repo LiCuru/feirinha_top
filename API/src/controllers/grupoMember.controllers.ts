@@ -63,6 +63,22 @@ export const listGrupoMembers = async (req: Request, res: Response): Promise<voi
  * concedeu e quem revogou — o "log de gestoras" do "i" de Repasses.
  * `?funcionalidade=financeiro` (default).
  */
+/** GET /auth/grupos/:grupoId/members/:usuarioId/historico — o "i" do membro (2026-10-22). */
+export const getGrupoMembroHistorico = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoMemberService.historicoAcessosMembro(String(req.user!.id), req.params.grupoId, req.params.usuarioId));
+    } catch (error) { handleServiceError(error, res); }
+};
+
+/** GET /auth/grupos/:grupoId/members/antigos — quem já saiu (2026-10-22). */
+export const listGrupoExMembros = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!authed(req, res)) return;
+        res.json(await GrupoMemberService.exMembros(String(req.user!.id), req.params.grupoId));
+    } catch (error) { handleServiceError(error, res); }
+};
+
 export const listGrupoGrantsHistorico = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!authed(req, res)) return;

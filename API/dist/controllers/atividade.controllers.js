@@ -388,9 +388,9 @@ const addAtividadeHoras = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { horas, nota, data_trabalho } = req.body ?? {};
+        const { horas, hora_inicio, hora_fim, nota, data_trabalho } = req.body ?? {};
         res.status(201).json(await atividadeService_1.AtividadeService.addHoras(userId, req.params.atividadeId, {
-            horas, nota: strOrNull(nota), data_trabalho: strOrNull(data_trabalho),
+            horas, hora_inicio, hora_fim, nota: strOrNull(nota), data_trabalho: strOrNull(data_trabalho),
         }));
     }
     catch (e) {

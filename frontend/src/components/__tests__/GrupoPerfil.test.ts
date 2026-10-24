@@ -23,7 +23,11 @@ vi.mock('../../stores/AuthStore', () => ({ useAuthStore: () => ({ sessionToken: 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
 
 const GRUPO = { id: 'g1', nome: 'Associação Teste', username_slug: 'assoc', bio: 'Somos um grupo', can_manage: true }
-const WHATS = [{ id: 'w1', whatsapp_number: '11999999999', publico: true, added_at: '' }]
+// Um público e um privado: a vitrine (GrupoPerfil) só desenha o público.
+const WHATS = [
+    { id: 'w1', whatsapp_number: '11999999999', publico: true, added_at: '' },
+    { id: 'w2', whatsapp_number: '11988880000', publico: false, added_at: '' },
+]
 const SOCIAL = [{ id: 's1', social_profile: '@assoc', publico: true, added_at: '' }]
 const ENDER = [{ id: 'e1', cep: '01001000', logradouro: 'Praça da Sé', localidade: 'São Paulo', uf: 'SP', publico: true, principal: true }]
 
@@ -53,6 +57,13 @@ async function mountPerfil() {
 beforeEach(() => {
     vi.clearAllMocks()
     mockApi()
+    // Alvo do Teleport da barra inferior Produtos | Membros — recriado por
+    // teste para o conteúdo de montagens anteriores não vazar entre asserções
+    // (sem o alvo, o re-render do Teleport quebra a atualização do Vue).
+    document.getElementById('app-bottom-slot')?.remove()
+    const slot = document.createElement('div')
+    slot.id = 'app-bottom-slot'
+    document.body.appendChild(slot)
 })
 
 describe('GrupoPerfil — contact block', () => {
@@ -64,26 +75,28 @@ describe('GrupoPerfil — contact block', () => {
         expect(urls).toContain('/auth/grupos/g1/enderecos')
     })
 
-    it('offers the add buttons to a manager', async () => {
+    // 2026-10-22: the header here is the one a buyer sees — read-only even
+    // for a manager. Editing moved entirely to Configurações.
+    it('offers no add buttons nor pencils, even to a manager', async () => {
         const wrapper = await mountPerfil()
-        const botoes = wrapper.findAll('.ph-add-btn').map((b) => b.text())
-        expect(botoes).toHaveLength(3)
-        expect(botoes.join(' ')).toContain('rede social')
-        expect(botoes.join(' ')).toContain('Endereço')
+        expect(wrapper.findAll('.ph-add-btn')).toHaveLength(0)
+        expect(wrapper.findAll('.ph-pencil').length + wrapper.findAll('[data-test="ph-editar"]').length).toBe(0)
+        expect(wrapper.text()).not.toContain('Público')
     })
 
-    it('renders the contacts it loaded', async () => {
+    it('renders only the contacts marked público, like the public page', async () => {
         const wrapper = await mountPerfil()
         const txt = wrapper.text()
         expect(txt).toContain('@assoc')
         expect(txt).toContain('Praça da Sé')
+        expect(txt).toContain('99999-9999')
+        expect(txt).not.toContain('98888')
     })
 
-    it('hides the add buttons for a member who cannot manage', async () => {
+    it('a member who cannot manage sees the same read-only header', async () => {
         mockApi({ ...GRUPO, can_manage: false })
         const wrapper = await mountPerfil()
         expect(wrapper.findAll('.ph-add-btn')).toHaveLength(0)
-        // The values themselves stay visible — only editing is gated.
         expect(wrapper.text()).toContain('@assoc')
     })
 })
@@ -91,7 +104,8 @@ describe('GrupoPerfil — contact block', () => {
 // ── The profile IS the storefront ────────────────────────────────────────────
 // "Perfil do grupo" shows what a buyer sees tapping the grupo on a product card
 // (GrupoPublico): share line, the grupo's shelf, the members — with the header
-// editable above it. The host's top sub-tab strip picks Produtos | Membros via `aba`.
+// editable above it. Produtos | Membros is the view's own bottom bar (the same
+// one GrupoPublico draws); `aba` only picks the starting half (deep link).
 describe('GrupoPerfil — vitrine do grupo', () => {
     const PRODUTO = {
         id: 'p1', titulo: 'Farinha de Mandioca', descricao: null, imagens: [],
@@ -125,7 +139,7 @@ describe('GrupoPerfil — vitrine do grupo', () => {
         expect(urls.some((u) => u.startsWith('/auth/produtos?grupo_id=g1'))).toBe(true)
     })
 
-    it('shows the anúncios under "Anúncios do grupo" with the header still editable', async () => {
+    it('shows the anúncios under "Anúncios do grupo" with the header read-only', async () => {
         mockComProdutos()
         const wrapper = await mountCom('produtos')
         const secao = wrapper.find('[data-test="secao-produtos"]')
@@ -133,8 +147,8 @@ describe('GrupoPerfil — vitrine do grupo', () => {
         expect(secao.text()).toContain('Anúncios do grupo')
         expect(secao.text()).toContain('Farinha de Mandioca')
         expect(wrapper.find('[data-test="secao-membros"]').exists()).toBe(false)
-        // The manager's pencils are still there — this is the editable header.
-        expect(wrapper.findAll('.ph-add-btn').length).toBeGreaterThan(0)
+        // No pencils: this is the buyer's view of the header.
+        expect(wrapper.findAll('.ph-add-btn')).toHaveLength(0)
     })
 
     it('says the grupo has no anúncios yet when the shelf is empty', async () => {
@@ -143,12 +157,27 @@ describe('GrupoPerfil — vitrine do grupo', () => {
         expect(wrapper.text()).toContain('Este grupo ainda não tem anúncios')
     })
 
-    it('shows the members half when the sub-tab strip picks Membros', async () => {
+    it('opens on the members half when the deep link asks for Membros', async () => {
         mockComProdutos()
         const wrapper = await mountCom('membros')
         expect(wrapper.find('[data-test="secao-membros"]').exists()).toBe(true)
         expect(wrapper.find('[data-test="secao-produtos"]').exists()).toBe(false)
         expect(wrapper.text()).toContain('Membros')
+    })
+    // 2026-10-23: a barra de baixo Produtos | Membros é da própria vitrine,
+    // igual à página pública do grupo — não mais duas abas no topo.
+    it('draws the Produtos | Membros bottom bar and switches halves on tap', async () => {
+        mockComProdutos()
+        const wrapper = await mountCom('produtos')
+        const barra = document.querySelector('#app-bottom-slot .bottom-action-bar')
+        expect(barra?.textContent).toContain('Produtos')
+        expect(barra?.textContent).toContain('Membros')
+        expect(barra?.querySelector('[data-test="barra-produtos"]')?.classList.contains('active')).toBe(true)
+        ;(barra?.querySelector('[data-test="barra-membros"]') as HTMLButtonElement).click()
+        await flushPromises()
+        expect(wrapper.find('[data-test="secao-membros"]').exists()).toBe(true)
+        expect(wrapper.find('[data-test="secao-produtos"]').exists()).toBe(false)
+        expect(barra?.querySelector('[data-test="barra-membros"]')?.classList.contains('active')).toBe(true)
     })
 
     it('offers the share button when the grupo has an @, and explains when it has none', async () => {

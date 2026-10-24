@@ -11,9 +11,12 @@ const cofre_1 = require("../../../utils/cofre");
 const clienteApiPix_1 = require("./clienteApiPix");
 const perfisBanco_1 = require("./perfisBanco");
 const compraService_1 = require("../compraService");
+const assinaturaCobrancaService_1 = require("../assinaturaCobrancaService");
 const TXID_RE = /^[a-zA-Z0-9]{26,35}$/;
 const clientes = new Map();
 function ondeDono(dono) {
+    if (dono.plataforma)
+        return { plataforma: true };
     return dono.grupoId ? { grupo_id: dono.grupoId } : { usuario_id: dono.usuarioId };
 }
 function baseApi() {
@@ -46,6 +49,7 @@ class ContaBancariaApiService {
     static serializar(l) {
         const perfil = (0, perfisBanco_1.perfilBanco)(l.banco);
         return {
+            plataforma: l.plataforma,
             banco: l.banco,
             banco_rotulo: perfil?.rotulo ?? l.banco,
             ambiente: l.ambiente,
@@ -290,6 +294,22 @@ class ContaBancariaApiService {
         // Banco que não existe neste servidor (o simulador em produção): como se não houvesse conta.
         return linha && (0, perfisBanco_1.perfilBanco)(linha.banco) ? linha : null;
     }
+    /** Conta ATIVA da plataforma — a que recebe a mensalidade (2026-10-22). */
+    static async contaDaPlataforma() {
+        return this.contaAtivaDoFavorecido({ plataforma: true });
+    }
+    /** Remove uma cob no banco (quem paga desistiu da mensalidade). Best-effort: o banco pode estar fora. */
+    static async cancelarCobrancaNoBanco(contaId, txid) {
+        const conta = await prismaClient_1.prisma.contaBancariaApi.findUnique({ where: { id: contaId } });
+        if (!conta)
+            return;
+        try {
+            await (await this.cliente(conta)).cancelarCob(txid);
+        }
+        catch (e) {
+            console.warn(`[pixBanco] cancelar cob ${txid} falhou:`, textoDoErro(e));
+        }
+    }
     /**
      * Cria a cobrança no banco da favorecida com o NOSSO txid. Em falha
      * registra o erro na conta e devolve null — o checkout cai no BR Code
@@ -314,31 +334,56 @@ class ContaBancariaApiService {
     }
     // ── Confirmação ─────────────────────────────────────────────────────────
     /**
-     * Confere UMA cobrança no banco e, se CONCLUIDA com valor suficiente, dá
-     * a baixa (ator sistema, E2E do Pix). Idempotente: markPaidByTxid ignora
-     * pedido já pago. Devolve true se confirmou agora.
+     * A PROVA: reconsulta a cob no banco com as credenciais da conta. Só
+     * devolve algo se CONCLUIDA e com valor ≥ esperado (em reais). É o único
+     * lugar que fala com o banco para confirmar — pedido e mensalidade passam
+     * por aqui.
+     */
+    static async provaNoBanco(contaId, txid, esperadoReais, origem) {
+        const conta = await prismaClient_1.prisma.contaBancariaApi.findUnique({ where: { id: contaId } });
+        if (!conta)
+            return null;
+        const cli = await this.cliente(conta);
+        const cob = await cli.consultarCob(txid);
+        if (cob.status !== 'CONCLUIDA')
+            return null;
+        const recebido = cob.pix.reduce((s, p) => s + (Number(p.valor) || 0), 0);
+        if (!(recebido + 0.005 >= esperadoReais)) {
+            console.warn(`[pixBanco] cob ${txid} CONCLUIDA com valor menor que o cobrado (${recebido} < ${esperadoReais}); não confirmada`);
+            return null;
+        }
+        return {
+            e2e: cob.pix[0]?.endToEndId ?? null,
+            payload: {
+                origem: `banco_${origem}`, banco: conta.banco, ambiente: conta.ambiente, cob_status: cob.status,
+                pix: cob.pix.map((p) => ({ e2e: p.endToEndId, valor: p.valor, horario: p.horario })),
+            },
+        };
+    }
+    /**
+     * Confere UMA cobrança de PEDIDO no banco e, se CONCLUIDA com valor
+     * suficiente, dá a baixa (ator sistema, E2E do Pix). Idempotente:
+     * markPaidByTxid ignora pedido já pago. Devolve true se confirmou agora.
      */
     static async conferirNoBanco(pag, origem) {
         if (!pag.txid || !pag.conta_bancaria_api_id || pag.pix_status === 'paid')
             return false;
-        const conta = await prismaClient_1.prisma.contaBancariaApi.findUnique({ where: { id: pag.conta_bancaria_api_id } });
-        if (!conta)
+        const prova = await this.provaNoBanco(pag.conta_bancaria_api_id, pag.txid, Number(pag.pix_amount), origem);
+        if (!prova)
             return false;
-        const cli = await this.cliente(conta);
-        const cob = await cli.consultarCob(pag.txid);
-        if (cob.status !== 'CONCLUIDA')
+        return compraService_1.CompraService.confirmarPagamentoPeloBanco(pag.txid, prova.e2e, prova.payload);
+    }
+    /**
+     * O mesmo para uma cobrança de MENSALIDADE (2026-10-22): a prova é a mesma
+     * reconsulta; a baixa registra a assinatura. Devolve true se confirmou agora.
+     */
+    static async conferirAssinaturaNoBanco(cob, origem) {
+        if (!cob.conta_bancaria_api_id || cob.status !== 'pendente')
             return false;
-        const esperado = Number(pag.pix_amount);
-        const recebido = cob.pix.reduce((s, p) => s + (Number(p.valor) || 0), 0);
-        if (!(recebido + 0.005 >= esperado)) {
-            console.warn(`[pixBanco] cob ${pag.txid} CONCLUIDA com valor menor que o pedido (${recebido} < ${esperado}); não confirmada`);
+        const prova = await this.provaNoBanco(cob.conta_bancaria_api_id, cob.txid, cob.valor_centavos / 100, origem);
+        if (!prova)
             return false;
-        }
-        const e2e = cob.pix[0]?.endToEndId ?? null;
-        return compraService_1.CompraService.confirmarPagamentoPeloBanco(pag.txid, e2e, {
-            origem: `banco_${origem}`, banco: conta.banco, ambiente: conta.ambiente, cob_status: cob.status,
-            pix: cob.pix.map((p) => ({ e2e: p.endToEndId, valor: p.valor, horario: p.horario })),
-        });
+        return assinaturaCobrancaService_1.AssinaturaCobrancaService.confirmarPeloBanco(cob.txid, prova.e2e, prova.payload);
     }
     /**
      * Webhook do banco (`POST /webhooks/pix/:token[/pix]`). O token identifica
@@ -359,16 +404,22 @@ class ContaBancariaApiService {
             if (!TXID_RE.test(txid))
                 continue;
             // Só cobranças que ESTA conta criou: um webhook de uma conta não
-            // confirma o pedido de outra.
+            // confirma o pedido de outra. O txid pode ser de um pedido ou de
+            // uma mensalidade (conta da plataforma).
             const pag = await prismaClient_1.prisma.pagamentoPix.findFirst({
                 where: { txid, conta_bancaria_api_id: conta.id },
                 select: { txid: true, pix_amount: true, conta_bancaria_api_id: true, pix_status: true },
             });
-            if (!pag)
+            const ass = pag ? null : await prismaClient_1.prisma.assinaturaCobranca.findFirst({
+                where: { txid, conta_bancaria_api_id: conta.id },
+                select: { txid: true, valor_centavos: true, conta_bancaria_api_id: true, status: true },
+            });
+            if (!pag && !ass)
                 continue;
             conferidos++;
             try {
-                if (await this.conferirNoBanco(pag, 'webhook'))
+                const ok = pag ? await this.conferirNoBanco(pag, 'webhook') : await this.conferirAssinaturaNoBanco(ass, 'webhook');
+                if (ok)
                     confirmados++;
             }
             catch (e) {
@@ -409,22 +460,63 @@ class ContaBancariaApiService {
                 console.error(`[pixBanco] varredura: txid ${pag.txid} falhou:`, textoDoErro(e));
             }
         }
-        return { conferidos: abertas.length, confirmados };
+        // Mensalidades no ar (conta da plataforma) — mesma regra de prazo.
+        const mensalidades = await prismaClient_1.prisma.assinaturaCobranca.findMany({
+            where: {
+                conta_bancaria_api_id: { not: null },
+                status: 'pendente',
+                expires_at: { gt: new Date(agora.getTime() - 60 * 60 * 1000) },
+            },
+            select: { txid: true, valor_centavos: true, conta_bancaria_api_id: true, status: true },
+            orderBy: { created_at: 'asc' },
+            take: limite,
+        });
+        for (const cob of mensalidades) {
+            try {
+                if (await this.conferirAssinaturaNoBanco(cob, 'varredura'))
+                    confirmados++;
+            }
+            catch (e) {
+                if (e instanceof clienteApiPix_1.ErroBanco && e.httpStatus === 404)
+                    continue;
+                console.error(`[pixBanco] varredura (mensalidade): txid ${cob.txid} falhou:`, textoDoErro(e));
+            }
+        }
+        return { conferidos: abertas.length + mensalidades.length, confirmados };
+    }
+    static freio(txid) {
+        const ultima = this.ultimaConsulta.get(txid) ?? 0;
+        if (Date.now() - ultima < 10000)
+            return false;
+        this.ultimaConsulta.set(txid, Date.now());
+        if (this.ultimaConsulta.size > 5000)
+            this.ultimaConsulta.clear();
+        return true;
     }
     static async conferirSobDemanda(pag) {
         if (!pag.txid || !pag.conta_bancaria_api_id || pag.pix_status === 'paid' || !this.ativo())
             return false;
-        const ultima = this.ultimaConsulta.get(pag.txid) ?? 0;
-        if (Date.now() - ultima < 10000)
+        if (!this.freio(pag.txid))
             return false;
-        this.ultimaConsulta.set(pag.txid, Date.now());
-        if (this.ultimaConsulta.size > 5000)
-            this.ultimaConsulta.clear();
         try {
             return await this.conferirNoBanco(pag, 'consulta');
         }
         catch (e) {
             console.error(`[pixBanco] consulta: txid ${pag.txid} falhou:`, textoDoErro(e));
+            return false;
+        }
+    }
+    /** O "já caiu?" da caixa da assinatura — mesmo freio, mesma prova. */
+    static async conferirAssinaturaSobDemanda(cob) {
+        if (!cob.conta_bancaria_api_id || cob.status !== 'pendente' || !this.ativo())
+            return false;
+        if (!this.freio(cob.txid))
+            return false;
+        try {
+            return await this.conferirAssinaturaNoBanco(cob, 'consulta');
+        }
+        catch (e) {
+            console.error(`[pixBanco] consulta (mensalidade): txid ${cob.txid} falhou:`, textoDoErro(e));
             return false;
         }
     }

@@ -1,12 +1,13 @@
 import { Request, Response } from 'express';
 import { GrupoService } from '../services/grupo/grupoService';
+import { AfiliacaoService } from '../services/marketplace/afiliacaoService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
 
 export const createGrupo = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
-        const { nome, slug, cnpj, pix_key, pix_key_type, is_vendedor } = req.body ?? {};
+        const { nome, slug, cnpj, pix_key, pix_key_type, is_vendedor, indicacao_slug } = req.body ?? {};
         if (typeof nome !== 'string') {
             res.status(400).json({ error: 'Nome do grupo é obrigatório' });
             return;
@@ -19,6 +20,8 @@ export const createGrupo = async (req: Request, res: Response): Promise<void> =>
             pix_key_type: typeof pix_key_type === 'string' ? pix_key_type : undefined,
             is_vendedor: typeof is_vendedor === 'boolean' ? is_vendedor : undefined,
         });
+        // Afiliação (2026-10-23): quem indicou pelo link — quem cria não indica o próprio grupo; best-effort.
+        if (indicacao_slug) await AfiliacaoService.registrarIndicacaoGrupo(grupo.id, String(req.user.id), indicacao_slug).catch(() => null);
         res.status(201).json({ message: 'Grupo criado com sucesso', grupo });
     } catch (error) {
         handleServiceError(error, res);

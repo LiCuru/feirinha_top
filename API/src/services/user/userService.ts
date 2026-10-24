@@ -1,4 +1,5 @@
 import { ContaAnteriorService } from './contaAnteriorService';
+import { GrupoMemberService } from '../grupo/grupoMemberService';
 import { ContaExclusaoHistoricoService } from './contaExclusaoHistoricoService';
 import { ContaExclusaoService } from './contaExclusaoService';
 import crypto from 'crypto';
@@ -1050,6 +1051,15 @@ export class UserService {
      */
     static async deleteUser(userId: string) {
         const anonEmail = `removido+${crypto.randomBytes(8).toString('hex')}@feirinha.invalido`;
+
+        // 2026-10-22: grupos que esta pessoa criou passam para a gestora mais
+        // antiga ANTES de a conta ser anonimizada — senão o grupo fica apontando
+        // para uma conta que não existe e ninguém mais concede acesso total.
+        const criados = await prisma.grupo.findMany({ where: { created_by: userId }, select: { id: true } });
+        for (const g of criados) {
+            try { await GrupoMemberService.sucederCriador(g.id, userId, 'apagou a conta'); }
+            catch (e) { console.error(`[Grupo] sucessão do criador em ${g.id} falhou:`, (e as any)?.message); }
+        }
 
         // Chave do arquivo de identidade ANTES de apagar a linha — o objeto no
         // bucket é removido depois do commit, em melhor-esforço.

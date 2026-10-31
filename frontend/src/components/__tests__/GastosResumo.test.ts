@@ -551,10 +551,24 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         }
     }, 20000)
 
-    it('personal lens: no receipt marks or summary — that check belongs to the grupo ledger', async () => {
+    // 2026-10-24: a lente pessoal também anexa comprovante ("+ comprovante" abre
+    // a edição), mas o aviso "⚠ sem comprovante" e o resumo seguem só do grupo.
+    it('personal lens: no "sem comprovante" warning or summary — that check belongs to the grupo ledger', async () => {
         const { wrapper } = await mountResumo()
         expect(wrapper.find('[data-test="sem-comprovante-resumo"]').exists()).toBe(false)
-        expect(wrapper.findAll('[data-test="comprovante"]')).toHaveLength(0)
+        expect(wrapper.text()).not.toContain('sem comprovante')
+    })
+
+    it('personal lens: "+ comprovante" on a gasto opens its edit modal, where the photo is attached', async () => {
+        const { wrapper, state } = await mountResumo()
+        for (const h of wrapper.findAll('.especie-processos-wrap > .n-collapse-item > .n-collapse-item__header .n-collapse-item__header-main')) await h.trigger('click')
+        await flushPromises()
+        for (const h of wrapper.findAll('.especie-processos .n-collapse-item__header-main')) await h.trigger('click')
+        await flushPromises()
+        const botoes = wrapper.findAll('[data-test="comprovante-adicionar"]')
+        expect(botoes.length).toBeGreaterThan(0)
+        await botoes[0]!.trigger('click')
+        expect(state.showGastoModal || state.showAtividadeModal).toBe(true)
     })
 
     // 2026-10-14: a face "Minhas finanças" passou a ter o ledger próprio
@@ -1356,6 +1370,26 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         expect(state.showNovoGasto).toBe(false)
     })
 
+    // 2026-10-24: comprovante já no "+ gasto" — a foto sobe antes, o id vai no POST.
+    it('comprovante added in "+ gasto" goes as imagem_ids in the POST', async () => {
+        const { state } = await mountResumo()
+        state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
+        await flushPromises()
+        expect(state.novoGastoFotos).toEqual([])
+        state.novoGastoFotos.push({ id: 'img-1', url: 'https://x/nota.jpg' })
+        state.lancForm.alvo = 'atividade:pl1'
+        state.lancForm.titulo = 'adubo'
+        state.lancForm.valor = 15
+        await state.salvarLancamento()
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades/pl1/gastos', {
+            nome: 'adubo', valor: 15, data_gasto: todayISO(), imagem_ids: ['img-1'],
+        })
+        // Abrir de novo começa sem foto.
+        state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
+        await flushPromises()
+        expect(state.novoGastoFotos).toEqual([])
+    })
+
     // 2026-10-19: o gasto não precisa pendurar em produção nenhuma. A lista
     // de alvos abre com "Sem atividade — só no produto"; escolhê-la vira alvo
     // nulo (lançamento manual na espécie) e NUNCA cria uma atividade "sem".
@@ -1895,4 +1929,55 @@ describe('GastosResumo — lente de grupo: responsável ("de quem é", D42)', ()
             nome: 'adubo', valor: 15, data_gasto: todayISO(),
         })
     }, 20000)
+})
+
+// Etiquetas (2026-10-26): o card do anúncio mostra as suas; "Por etiqueta"
+// soma por categoria e, tocado, filtra a lista.
+describe('GastosResumo — etiquetas', () => {
+    it('mostra os chips no card do anúncio, um card por etiqueta com a soma, e o filtro por etiqueta', async () => {
+        const base = RESUMO.por_especie[0]!
+        const doces = { id: 'tag-doces', nome: 'Doces' }
+        const festa = { id: 'tag-festa', nome: 'Festa' }
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
+            if (url.startsWith('/auth/gastos/resumo')) return ok({
+                ...RESUMO,
+                por_especie: [
+                    { ...base, especie_id: null, especie_nome: null, especie_nome_popular: 'Brigadeiro', produto_row_id: 'pv-1', total: 10, earned: 100, tags: [doces, festa], responsaveis: [] },
+                    { ...base, especie_id: null, especie_nome: null, especie_nome_popular: 'Beijinho', produto_row_id: 'pv-2', total: 5, earned: 40, tags: [doces], responsaveis: [] },
+                    { ...base, especie_id: 'esp-x', especie_nome_popular: 'Tomate', produto_row_id: null, total: 30, earned: 100, responsaveis: [] },
+                ],
+                atividades: [], atividades_avulsas: [],
+            })
+            return ok([])
+        })
+        const { wrapper, state } = await mountResumo()
+        // Chips no card do anúncio; a linha de espécie não tem etiqueta.
+        const chips = wrapper.findAll('[data-test="linha-tag"]').map((c) => c.text())
+        expect(chips).toEqual(['Doces', 'Festa', 'Doces'])
+        // A visão "Por etiqueta" troca a lista por um card por etiqueta, no desenho
+        // do card de produto: Doces = 2 cards, ganhos 140, gastos 15 (saldo por padrão: Doces primeiro).
+        expect(wrapper.findAll('[data-test="tag-card"]').length).toBe(0)
+        await wrapper.find('[data-test="visao-etiquetas"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.findAll('[data-test="card-produto"]').length).toBe(0)
+        const cards = wrapper.findAll('[data-test="tag-card"]')
+        expect(cards.map((c) => c.find('.tag-card-nome').text())).toEqual(['Doces', 'Festa'])
+        const texto = cards[0]!.text().replace(/\u00a0/g, ' ') // o formatador usa espaço duro no R$
+        expect(texto).toContain('2 cards')
+        expect(texto).toContain('R$ 140,00')
+        expect(texto).toContain('R$ 15,00')
+        expect(cards[0]!.find('[data-test="donos-linha"]').exists()).toBe(true)
+        // "Ver os produtos desta etiqueta" em Festa: volta à lista, só o Brigadeiro; "ver tudo" desfaz.
+        await cards[1]!.find('[data-test="tag-card-ver"]').trigger('click')
+        await flushPromises()
+        expect(state.visaoLista).toBe('produtos')
+        expect(state.tagFiltro).toBe('tag-festa')
+        expect(wrapper.find('[data-test="tags-filtro-aviso"]').text()).toContain('Festa')
+        expect(wrapper.findAll('[data-test="card-produto"]').length).toBe(1)
+        await wrapper.find('[data-test="tags-filtro-limpar"]').trigger('click')
+        await flushPromises()
+        expect(wrapper.findAll('[data-test="card-produto"]').length).toBe(3)
+        wrapper.unmount()
+    })
 })

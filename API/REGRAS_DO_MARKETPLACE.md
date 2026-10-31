@@ -44,8 +44,8 @@ Mercado consome isso).
 A feirinha **não retém comissão por venda**: a receita é a mensalidade de quem
 vende. Desde 2026-10-22 ela é paga por **cobrança Pix dinâmica criada no banco
 da plataforma e confirmada pelo banco** (`assinatura_cobranca`; a conta da
-plataforma é ligada em **/financeiro**, grant `financeiro/gerenciar`) — o mesmo
-mecanismo da confirmação automática dos pedidos. O card "Assinaturas" de
+plataforma é ligada em **/financeiro**, grant `financeiro/gerenciar`; provedor:
+Mercado Pago, D72). É a única cobrança por API do sistema (D73). O card "Assinaturas" de
 /financeiro registra só cortesias e acertos à mão. No split de cada compra a parte da plataforma é 0; só o
 quinhão do grupo (definido pelos gestores do grupo) e o frete são separados.
 A env `MARKETPLACE_COMMISSION_PCT` sobrevive apenas como botão de dev/teste
@@ -175,49 +175,35 @@ com liberação imediata (dinheiro da própria empresa); entra em Repasses,
 Finanças do grupo, Comissão e em Compras feitas de quem pagou (recibo).
 `assinatura.compra_id` liga as duas. Ver `AssinaturaVendaService`.
 
-## 6. Como o comprador paga — Open Finance por padrão, chave Pix como 2ª opção (D64)
+## 6. Como o comprador paga — chave Pix + comprovante (D40/D61; D74)
 
-A plataforma não recebe o dinheiro de ninguém (D61). O que muda em 2026-10-13
-é só **quem confirma**:
+A plataforma não recebe o dinheiro de ninguém (D61) e não há confirmação
+automática do pedido: o comprador paga o **BR Code estático na chave de quem
+vende** (ou do grupo), anexa o comprovante (ou manda no WhatsApp), e quem
+vende confere o extrato e dá a baixa — `docs/PAGAMENTO_MANUAL.md`.
 
-1. **Pagar pelo meu banco (padrão).** No checkout, "Pagar pelo meu banco" cria
-   uma iniciação de pagamento (`POST /auth/compras/:id/pagamento/open-finance`)
-   e leva o comprador à URL do iniciador, onde ele autoriza no app do próprio
-   banco. O Pix vai da conta dele direto para a chave de quem vende. De volta
-   (`/mercado?compra=<id>&of=retorno`), a tela consulta a situação
-   (`GET …/pagamento/open-finance`) até o Pix liquidar. O resultado chega por
-   webhook assinado (`POST /webhooks/open-finance`, HMAC-SHA256 do corpo cru em
-   `X-Assinatura`), por consulta ao iniciador, ou — em dev — pelo banco de
-   mentira (`/open-finance/simulador/:id`). Liquidado = baixa pelo mesmo
-   caminho da baixa manual (`markPaidByTxid`), ator sistema, E2E gravado.
-2. **Chave Pix + comprovante (segunda opção).** Atrás de "Prefiro pagar com a
-   chave Pix": o QR estático, o copia-e-cola e o comprovante, conferido por
-   quem vende. Também é o caminho quando o banco recusa ou a pessoa desiste —
-   o pedido continua `pending` com a cobrança aberta.
-3. **Conta bancária com API de quem vende (2026-10-21, D68).** Se a
-   favorecida do pedido (o grupo numa venda do grupo, senão o produtor) ligou
-   a própria conta com API Pix (hoje: Efí) e a ativação passou, a cobrança
-   nasce **no banco dela** com o mesmo txid (QR dinâmico) e o pagamento é
-   confirmado pelo banco — webhook `POST /webhooks/pix/:token`, varredura a
-   cada 2 min e consulta sob demanda, todos reconsultando a cobrança no banco
-   antes da baixa (`confirmarPagamentoPeloBanco` → o mesmo `markPaidByTxid`).
-   Comprovante vira opcional; a baixa manual fica como saída de emergência.
-   Banco fora do ar = cai no estático. Ver `docs/CONFIRMACAO_AUTOMATICA_PIX.md`.
+Duas automações existiram e saíram em 2026-10-26:
 
-Regras:
+- ~~Pix pelo Open Finance (2026-10-13, D64)~~ — "Pagar pelo meu banco": um
+  iniciador de pagamento (nunca contratado; só o banco de mentira em dev)
+  disparava o Pix do comprador e avisava o resultado. Removido em **D74**
+  ("deixe como era antigamente"): saíram rotas, tabela `pagamento_iniciacao`,
+  envs `PAGAMENTO_OPEN_FINANCE_*`/`OPEN_FINANCE_*` e o bloco no checkout.
+- ~~Conta bancária com API de quem vende (2026-10-21, D68)~~ — a cobrança do
+  pedido nascia no banco da favorecida e o banco confirmava sozinho. Removida
+  em **D73**: a credencial se cria no computador e a plataforma ficava
+  guardando um token que move dinheiro de cada vendedora.
 
-- Uma iniciação ainda em curso (`criada`/`autorizada`) do mesmo pedido é
-  reaproveitada; recusada ou cancelada, uma nova tentativa abre outra linha.
-- Iniciação em curso nos últimos 30 min segura a expiração do pedido não pago.
-- `PAGAMENTO_OPEN_FINANCE_ATIVO=false` desliga tudo: a tela volta a ser só a
-  chave. `OPEN_FINANCE_PROVEDOR=http` exige `OPEN_FINANCE_BASE_URL`, `_TOKEN` e
-  `_WEBHOOK_SEGREDO`; o contrato REST genérico e o mapa de status ficam em
-  `openFinanceService.ts`, único lugar a adaptar ao iniciador contratado.
-- O banco de mentira (`fake`) só existe fora de produção.
-- `PIX_BANCO_ATIVO=true` liga a conta bancária com API (exige `COFRE_CHAVE`
-  para cifrar as credenciais e `API_BASE_URL` https para o webhook); as
-  credenciais são da vendedora/do grupo, nunca da plataforma, e a ativação
-  recusa aplicação com permissão de enviar Pix. Fora de produção existe o
-  "Banco de Mentira" (segundo perfil em `perfisBanco.ts`): a cobrança nasce
-  nele, o QR do pedido abre `/pix-simulador/pagar/:txid` e "pagar" ali dispara
-  o mesmo webhook/reconsulta de um banco de verdade.
+Só a **mensalidade** segue por API, na conta da plataforma
+(`docs/CONFIRMACAO_AUTOMATICA_PIX.md`):
+
+- `PIX_BANCO_ATIVO=true` liga a conta da PLATAFORMA com API (exige
+  `COFRE_CHAVE` para cifrar as credenciais e `API_BASE_URL` https para o
+  webhook). Fora de produção existe o "Banco de Mentira" (perfil em
+  `perfisBanco.ts`): a cobrança da mensalidade nasce nele, o QR abre
+  `/pix-simulador/pagar/:txid` e "pagar" ali dispara o mesmo
+  webhook/reconsulta de um provedor de verdade.
+- A chave Pix salva vai crua para o BR Code: telefone é gravado como
+  `+55DDDNÚMERO`, CPF/CNPJ só dígitos, e-mail minúsculo (`utils/chavePix.ts`,
+  2026-10-26 — antes um telefone sem +55 fazia o banco do comprador responder
+  "chave não encontrada").

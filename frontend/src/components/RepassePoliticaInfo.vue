@@ -11,7 +11,7 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 
 interface Pessoa { usuario_id: string; nome: string | null; username_slug: string | null }
 interface Politica {
-  ciclo: { repasse_ciclo: string | null; repasse_dia: number | null; definido: boolean; descricao: string | null; proximo_vencimento: string | null }
+  ciclo: { repasse_ciclo: string | null; repasse_dia: number | null; definido: boolean; sem_repasse?: boolean; descricao: string | null; proximo_vencimento: string | null }
   tolerancia_dias: number
   responsaveis: Array<Pessoa & { papel: 'criador' | 'financeiro'; desde: string; concedido_por: Pessoa | null }>
   avisos: { gestora: Array<{ tipo: string; quando: string }>; produtor: Array<{ tipo: string; quando: string }>; moderacao: Array<{ tipo: string; quando: string }> }
@@ -85,7 +85,11 @@ async function abrirHistorico() {
     <div v-else-if="politica" class="politica" data-test="politica">
       <!-- 1. O dia -->
       <h4>Dia do repasse</h4>
-      <p v-if="politica.ciclo.definido">
+      <p v-if="politica.ciclo.sem_repasse" data-test="politica-sem-repasse">
+        Este grupo é um <strong>MEI sem repasse</strong>: todo o dinheiro das vendas já cai automaticamente na
+        conta do único produtor cadastrado (a chave Pix do grupo). Não há quinhão a pagar, vencimento nem bloqueio.
+      </p>
+      <p v-else-if="politica.ciclo.definido">
         O grupo paga o quinhão a quem produziu <strong>{{ politica.ciclo.descricao }}</strong>.
         Cada venda liberada (depois dos 7 dias de arrependimento do comprador) vence no primeiro dia de repasse a partir da liberação.
         <template v-if="politica.ciclo.proximo_vencimento">Próximo dia de repasse: <strong>{{ formatData(politica.ciclo.proximo_vencimento) }}</strong>.</template>

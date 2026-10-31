@@ -33,9 +33,9 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.confirmarGrupoRepasse = exports.enviarComprovanteRepasse = exports.pagarGrupoRepasse = exports.listGrupoRepasses = exports.listRepassesAtrasadosModeracao = exports.getGrupoRepassePolitica = exports.getGrupoRepasseAtraso = exports.getGrupoRepassesPorPessoa = exports.getGrupoRepassePendencias = exports.baixarQrCodeCompra = exports.baixarComprovanteCompra = exports.enviarComprovanteCompra = exports.recusarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.setProdutoResponsavel = exports.getProdutoResponsavelHistorico = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.restaurarProduto = exports.listProdutosExcluidos = exports.updateProduto = exports.getProdutoPublico = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listProdutosProducao = exports.listMeusProdutos = exports.createProduto = void 0;
-exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = exports.requestGrupoVendedorAutorizacao = exports.reactivateVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.reactivateSementesAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.getPagamentoStatus = exports.streamEvents = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.contestarReembolsoCompra = exports.confirmarReembolsoCompra = exports.baixarComprovanteReembolso = exports.baixarComprovanteReembolsoPorImagem = exports.enviarComprovanteReembolso = exports.baixarComprovanteFrete = exports.enviarComprovanteFrete = exports.entregarCompra = exports.conferirCompra = exports.confirmarPagamentoCompra = exports.baixarQrCodeRepasse = exports.baixarComprovanteRepasse = exports.meusRepasses = exports.rejeitarComprovanteRepasse = exports.contestarGrupoRepasse = void 0;
-exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.reactivateGrupoVendedorAutorizacao = exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = void 0;
+exports.listGrupoRepasses = exports.listRepassesAtrasadosModeracao = exports.getGrupoRepassePolitica = exports.getGrupoRepasseAtraso = exports.getGrupoRepassesPorPessoa = exports.getGrupoRepassePendencias = exports.baixarQrCodeCompra = exports.baixarComprovanteCompra = exports.enviarComprovanteCompra = exports.recusarComprovanteCompra = exports.anexarComprovanteCompra = exports.separarCompra = exports.setProdutoResponsavel = exports.listProdutoTags = exports.setProdutoArtesanalTags = exports.setProdutoTags = exports.getProdutoResponsavelHistorico = exports.getProdutoHistorico = exports.reprovarProduto = exports.aprovarProduto = exports.listProdutosPendentesAprovacao = exports.listEntregasHistorico = exports.listEntregas = exports.listMinhasVendas = exports.listMinhasCompras = exports.getCompra = exports.clearCarrinho = exports.removeCarrinhoItem = exports.setCarrinhoItem = exports.getCarrinho = exports.aceitarDevolucao = exports.solicitarDevolucao = exports.getPagamentoModo = exports.avaliarFrete = exports.createCarrinho = exports.createCompra = exports.setProdutoImagemPrincipal = exports.removeProdutoImagem = exports.addProdutoImagem = exports.deleteProduto = exports.restaurarProduto = exports.listProdutosExcluidos = exports.updateProduto = exports.getProdutoPublico = exports.getProduto = exports.searchProdutosPublic = exports.searchProdutos = exports.listProdutosProducao = exports.listMeusProdutos = exports.createProduto = void 0;
+exports.requestGrupoVendedorAutorizacao = exports.reactivateVendedorAutorizacao = exports.revokeVendedorAutorizacao = exports.rejectVendedorAutorizacao = exports.approveVendedorAutorizacao = exports.listVendedorAutorizacoes = exports.getVendedorTierStatus = exports.listMinhasVendedorAutorizacoes = exports.requestVendedorAutorizacao = exports.reactivateSementesAutorizacao = exports.revokeSementesAutorizacao = exports.rejectSementesAutorizacao = exports.approveSementesAutorizacao = exports.listSementesAutorizacoes = exports.getSementesAutorizacaoStatus = exports.listMinhasSementesAutorizacoes = exports.requestSementesAutorizacao = exports.getPagamentoStatus = exports.streamEvents = exports.marcarTodasNotificacoesLidas = exports.marcarNotificacaoLida = exports.countNotificacoes = exports.listNotificacoes = exports.reportarNaoEntregue = exports.avaliarVendedor = exports.getVendedorAvaliacao = exports.comentarAvaliacao = exports.avaliarProduto = exports.listAvaliacoes = exports.reembolsarCompra = exports.cancelarCompra = exports.reverterCompra = exports.contestarReembolsoCompra = exports.confirmarReembolsoCompra = exports.baixarComprovanteReembolso = exports.baixarComprovanteReembolsoPorImagem = exports.enviarComprovanteReembolso = exports.baixarComprovanteFrete = exports.enviarComprovanteFrete = exports.entregarCompra = exports.conferirCompra = exports.confirmarPagamentoCompra = exports.baixarQrCodeRepasse = exports.baixarComprovanteRepasse = exports.meusRepasses = exports.rejeitarComprovanteRepasse = exports.contestarGrupoRepasse = exports.confirmarGrupoRepasse = exports.enviarComprovanteRepasse = exports.pagarGrupoRepasse = void 0;
+exports.reviewDenuncia = exports.listDenuncias = exports.fileDenunciaProduto = exports.reactivateGrupoVendedorAutorizacao = exports.revokeGrupoVendedorAutorizacao = exports.rejectGrupoVendedorAutorizacao = exports.consultarCnpjGrupoVendedorAutorizacao = exports.approveGrupoVendedorAutorizacao = exports.listGrupoVendedorAutorizacoes = exports.getGrupoVendedorAutorizacaoStatus = void 0;
 const produtoVendaService_1 = require("../services/marketplace/produtoVendaService");
 const producaoDoAnuncioService_1 = require("../services/atividade/producaoDoAnuncioService");
 const compraService_1 = require("../services/marketplace/compraService");
@@ -49,6 +49,9 @@ const imageService_1 = require("../services/content/imageService");
 const sementesAutorizacaoService_1 = require("../services/marketplace/sementesAutorizacaoService");
 const vendedorAutorizacaoService_1 = require("../services/marketplace/vendedorAutorizacaoService");
 const grupoVendedorAutorizacaoService_1 = require("../services/marketplace/grupoVendedorAutorizacaoService");
+const cnpjConsultaService_1 = require("../services/fiscal/cnpjConsultaService");
+const tagProdutoService_1 = require("../services/marketplace/tagProdutoService");
+const resourceAuthService_1 = require("../services/auth/resourceAuthService");
 const grupoRepasseService_1 = require("../services/marketplace/grupoRepasseService");
 const freteService_1 = require("../services/marketplace/freteService");
 const denunciaService_1 = require("../services/social/denunciaService");
@@ -666,6 +669,48 @@ const getProdutoResponsavelHistorico = async (req, res) => {
 };
 exports.getProdutoResponsavelHistorico = getProdutoResponsavelHistorico;
 // 2026-10-23: "De quem é" do anúncio pelo card de Produção — não volta à fila.
+/** PUT /auth/produtos/:produtoId/tags — substitui as etiquetas do anúncio (quem gerencia o anúncio). */
+const setProdutoTags = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json({ tags: await produtoVendaService_1.ProdutoVendaService.setTags(req.params.produtoId, userId, req.body?.tags) });
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.setProdutoTags = setProdutoTags;
+/** PUT /auth/produtos-artesanais/:id/tags — etiquetas do PRODUTO (card de Produção/Finanças). */
+const setProdutoArtesanalTags = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const id = req.params.produtoArtesanalId;
+        await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'produto_artesanal', id);
+        res.json({ tags: await tagProdutoService_1.TagProdutoService.definirDoProduto(id, req.body?.tags, userId) });
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.setProdutoArtesanalTags = setProdutoArtesanalTags;
+/** GET /auth/tags — as etiquetas do dono da lente (grupo com o header; senão a pessoa), com contagem. */
+const listProdutoTags = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'produtos', 'visualizar');
+        res.json(await tagProdutoService_1.TagProdutoService.listar(grupoId ? { grupoId } : { usuarioId: userId }));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.listProdutoTags = listProdutoTags;
 const setProdutoResponsavel = async (req, res) => {
     try {
         const userId = requireAuth(req, res);
@@ -1765,6 +1810,19 @@ const approveGrupoVendedorAutorizacao = async (req, res) => {
     }
 };
 exports.approveGrupoVendedorAutorizacao = approveGrupoVendedorAutorizacao;
+/** GET …/:autorizacaoId/cnpj — consulta pública do CNPJ do grupo + conferências (moderação). */
+const consultarCnpjGrupoVendedorAutorizacao = async (req, res) => {
+    try {
+        const userId = requireAuth(req, res);
+        if (!userId)
+            return;
+        res.json(await cnpjConsultaService_1.CnpjConsultaService.consultarParaAutorizacao(req.params.autorizacaoId));
+    }
+    catch (e) {
+        (0, errorHandler_1.handleServiceError)(e, res);
+    }
+};
+exports.consultarCnpjGrupoVendedorAutorizacao = consultarCnpjGrupoVendedorAutorizacao;
 const rejectGrupoVendedorAutorizacao = async (req, res) => {
     try {
         const userId = requireAuth(req, res);

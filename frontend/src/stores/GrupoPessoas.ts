@@ -15,6 +15,8 @@ export interface PessoaDoGrupo {
   usuario: { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null } | null
   /** Só vem para quem gerencia ou vê o financeiro. */
   pix_key?: string | null
+  /** 2026-10-26: pode ser vinculada como produtora de um anúncio. */
+  produtora_autorizada?: boolean
 }
 
 /** Embed que planta/produto/anúncio/lançamento carregam. */
@@ -62,6 +64,10 @@ export function rotuloPessoa(p: PessoaDoGrupo | ResponsavelRef): string {
 
 export const pessoasOptions = computed(() =>
   pessoas.value.map((p) => ({ label: rotuloPessoa(p), value: p.id })),
+)
+/** Anúncio (2026-10-26): só quem está marcada como produtora pelo grupo. */
+export const produtorasOptions = computed(() =>
+  pessoas.value.filter((p) => p.produtora_autorizada).map((p) => ({ label: rotuloPessoa(p), value: p.id })),
 )
 
 watch(() => grupoContexto.value?.id ?? null, () => {

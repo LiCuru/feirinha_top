@@ -3,6 +3,24 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.requireGrant = exports.requireSecurityRead = exports.requireAnyGrant = exports.requireAdmin = void 0;
 const prismaClient_1 = require("../prismaClient");
 /**
+ * Administração é pessoal (2026-10-25). Sob a lente de um grupo (header
+ * `x-grupo-contexto`) a pessoa está agindo PELO grupo, e grupo não administra
+ * a plataforma — nenhum grant de plataforma (seguranca, compliance, moderacao,
+ * planta_admin, financeiro) vale nessa condição. O front esconde as abas e
+ * redireciona as rotas; esta é a trava de verdade, nos três middlewares.
+ * Responde 403 e devolve true quando a lente está ligada.
+ */
+function recusarSobLenteDeGrupo(req, res) {
+    const raw = req.headers?.['x-grupo-contexto'];
+    if (typeof raw !== 'string' || !raw.trim())
+        return false;
+    res.status(403).json({
+        error: 'Administração é pessoal — saia da lente do grupo para continuar',
+        details: ['Permissões de administração não valem agindo em nome de um grupo'],
+    });
+    return true;
+}
+/**
  * Require the authenticated user to hold an active grant for
  * funcionalidade='seguranca' / acesso='gerenciar'.
  *
@@ -18,6 +36,8 @@ const requireAdmin = async (req, res, next) => {
             });
             return;
         }
+        if (recusarSobLenteDeGrupo(req, res))
+            return;
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: req.user.id },
             select: { id: true, banned: true, deleted_at: true },
@@ -86,6 +106,8 @@ const requireAnyGrant = (pairs) => async (req, res, next) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
+        if (recusarSobLenteDeGrupo(req, res))
+            return;
         const user = await prismaClient_1.prisma.usuario.findUnique({
             where: { id: req.user.id },
             select: { id: true, banned: true, deleted_at: true },
@@ -150,6 +172,8 @@ const requireGrant = (funcionalidadeName, acessoName) => async (req, res, next) 
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
+        if (recusarSobLenteDeGrupo(req, res))
+            return;
         const [funcRow, acessoRow] = await Promise.all([
             prismaClient_1.prisma.funcionalidade.findUnique({ where: { funcionalidade: funcionalidadeName } }),
             prismaClient_1.prisma.acesso.findUnique({ where: { acesso: acessoName } }),

@@ -218,6 +218,10 @@ class GrupoRepasseService {
             },
         });
         const ciclo = compras.length ? await cicloDoGrupo(grupoId) : null;
+        // "Sem repasse" (MEI, 2026-10-26): o dinheiro já caiu na conta do único
+        // produtor — não existe quinhão a pagar, nem vencimento, nem atraso.
+        if ((0, repasseCiclo_1.semRepasse)(ciclo))
+            return new Map();
         const porFavorecido = new Map();
         for (const c of compras) {
             const sp = c.pagamento?.splits ?? null;
@@ -761,8 +765,18 @@ class GrupoRepasseService {
      * não teria de onde contar.
      */
     static async exigirCicloDefinido(grupoId) {
-        if ((0, repasseCiclo_1.cicloDefinido)(await cicloDoGrupo(grupoId)))
+        const ciclo = await cicloDoGrupo(grupoId);
+        if ((0, repasseCiclo_1.cicloDefinido)(ciclo))
             return;
+        if ((0, repasseCiclo_1.semRepasse)(ciclo)) {
+            // A declaração só vale enquanto o grupo for MEI: se o cadastro fiscal
+            // mudou, o grupo volta a precisar de um dia de repasse.
+            const g = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { mei: true } });
+            if (g?.mei)
+                return;
+            throw new errorHandler_1.ValidationError('O grupo está como "sem repasse", que só vale para MEI, mas o cadastro fiscal não é mais MEI — '
+                + 'defina o dia do repasse do grupo (Configurações do grupo → Dia do repasse) antes de anunciar.');
+        }
         throw new errorHandler_1.ValidationError('Defina o dia do repasse do grupo (Configurações do grupo → Dia do repasse) antes de anunciar: '
             + 'é ele que diz quando quem produziu recebe.');
     }
@@ -963,6 +977,7 @@ class GrupoRepasseService {
                 repasse_ciclo: grupo.repasse_ciclo,
                 repasse_dia: grupo.repasse_dia,
                 definido: (0, repasseCiclo_1.cicloDefinido)(ciclo),
+                sem_repasse: (0, repasseCiclo_1.semRepasse)(ciclo),
                 descricao: (0, repasseCiclo_1.descreverCiclo)(ciclo),
                 proximo_vencimento: (0, repasseCiclo_1.proximoVencimento)(ciclo),
             },

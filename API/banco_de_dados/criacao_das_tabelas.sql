@@ -254,10 +254,12 @@ CREATE TABLE grupo (
     -- dia do mês (1-28, para existir em todo mês). Cada venda liberada VENCE
     -- na primeira data do ciclo a partir da liberação; o atraso (bloqueio do
     -- grupo como vendedor) conta do vencimento. Obrigatório para anunciar.
-    repasse_ciclo VARCHAR(10) CHECK (repasse_ciclo IN ('semanal', 'mensal')),
+    repasse_ciclo VARCHAR(10) CHECK (repasse_ciclo IN ('semanal', 'mensal', 'nenhum')),
     repasse_dia SMALLINT,
     CONSTRAINT ck_grupo_repasse_ciclo_dia CHECK (
         (repasse_ciclo IS NULL AND repasse_dia IS NULL)
+        -- 'nenhum' (2026-10-26): grupo MEI, tudo cai na conta do único produtor; sem quinhão a repassar.
+        OR (repasse_ciclo = 'nenhum' AND repasse_dia IS NULL)
         OR (repasse_ciclo = 'semanal' AND repasse_dia BETWEEN 0 AND 6)
         OR (repasse_ciclo = 'mensal' AND repasse_dia BETWEEN 1 AND 28)
     ),
@@ -563,6 +565,8 @@ CREATE TABLE grupo_pessoa (
     nome VARCHAR(120) NOT NULL,
     -- Chave Pix para o repasse de quem não tem conta (dado mínimo, LGPD).
     pix_key VARCHAR(255),
+    -- 2026-10-26: pode ser vinculada como produtora de um ANÚNCIO (quem gerencia marca).
+    produtora_autorizada BOOLEAN NOT NULL DEFAULT FALSE,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -574,6 +578,7 @@ CREATE UNIQUE INDEX uq_grupo_pessoa_usuario
     WHERE usuario_id IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX idx_grupo_pessoa_grupo ON grupo_pessoa (grupo_id) WHERE deleted_at IS NULL;
 COMMENT ON COLUMN grupo_pessoa.usuario_id IS 'Conta vinculada à pessoa (opcional). NULL = pessoa sem conta, gerida pela gestora.';
+COMMENT ON COLUMN grupo_pessoa.produtora_autorizada IS 'Pode ser vinculada como produtora de um anúncio (marcado por quem gerencia). Sem isso, não entra como responsável de produto à venda.';
 
 -- grupo_pessoa_pix_historico — histórico da chave Pix de uma pessoa do grupo
 -- (2026-09-06). Cada troca da chave (inclusive a primeira e a remoção,
@@ -1448,6 +1453,39 @@ CREATE INDEX idx_produto_venda_responsavel_historico_produto ON produto_venda_re
 CREATE INDEX idx_produto_venda_responsavel_historico_pessoa ON produto_venda_responsavel_historico (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
 COMMENT ON TABLE produto_venda_responsavel_historico IS 'Trilha de auditoria do responsável ("de quem é") de um anúncio do grupo: cada definição/troca, nome na época, quem registrou e quando.';
 
+-- Etiquetas de produto (2026-10-26): categorias livres nos anúncios, por dono
+-- da venda; Finanças mostra um card por etiqueta.
+
+CREATE TABLE produto_tag (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Dono: pessoa (fora de grupo) OU grupo. Exatamente um dos dois.
+    usuario_id UUID,
+    grupo_id UUID,
+    nome VARCHAR(40) NOT NULL,
+    nome_chave VARCHAR(40) NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_produto_tag_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT fk_produto_tag_grupo FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE,
+    CONSTRAINT fk_produto_tag_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT ck_produto_tag_dono CHECK ((usuario_id IS NULL) <> (grupo_id IS NULL))
+);
+CREATE UNIQUE INDEX produto_tag_usuario_id_nome_chave_key ON produto_tag (usuario_id, nome_chave);
+CREATE UNIQUE INDEX produto_tag_grupo_id_nome_chave_key ON produto_tag (grupo_id, nome_chave);
+COMMENT ON TABLE produto_tag IS 'Etiquetas (categorias livres) de anúncios, por dono da venda (pessoa ou grupo).';
+
+CREATE TABLE produto_venda_tag (
+    produto_id UUID NOT NULL,
+    tag_id UUID NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (produto_id, tag_id),
+    CONSTRAINT fk_produto_venda_tag_produto FOREIGN KEY (produto_id) REFERENCES produto_venda(id) ON DELETE CASCADE,
+    CONSTRAINT fk_produto_venda_tag_tag FOREIGN KEY (tag_id) REFERENCES produto_tag(id) ON DELETE CASCADE,
+    CONSTRAINT fk_produto_venda_tag_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE
+);
+CREATE INDEX produto_venda_tag_tag_id_idx ON produto_venda_tag (tag_id);
+
 -- produto_venda_atividade — proveniência do anúncio (N:N, 2026-09-06). Antes
 -- era `produto_venda.atividade_id` (um vínculo só); agora o anúncio pode
 -- apontar mais de uma atividade (o plantio, a colheita e a fabricação de onde
@@ -2254,6 +2292,21 @@ CREATE TABLE produto_artesanal (
 );
 
 COMMENT ON TABLE produto_artesanal IS 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species — only atividades (fabricações) hang off it.';
+
+-- Etiquetas no produto (2026-10-26): o card de Finanças etiqueta o produto; a
+-- linha mostra a união com as etiquetas dos anúncios ligados a ele.
+
+CREATE TABLE produto_artesanal_tag (
+    produto_artesanal_id UUID NOT NULL,
+    tag_id UUID NOT NULL,
+    created_by UUID NOT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (produto_artesanal_id, tag_id),
+    CONSTRAINT fk_produto_artesanal_tag_produto FOREIGN KEY (produto_artesanal_id) REFERENCES produto_artesanal(id) ON DELETE CASCADE,
+    CONSTRAINT fk_produto_artesanal_tag_tag FOREIGN KEY (tag_id) REFERENCES produto_tag(id) ON DELETE CASCADE,
+    CONSTRAINT fk_produto_artesanal_tag_created_by FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE
+);
+CREATE INDEX produto_artesanal_tag_tag_id_idx ON produto_artesanal_tag (tag_id);
 COMMENT ON COLUMN produto_artesanal.deleted_at IS 'Soft-delete marker — when set, the card is hidden but recoverable; NULL = active.';
 COMMENT ON COLUMN produto_artesanal.grupo_id IS 'Lente: NULL = pessoal; grupo dono quando compartilhado/criado sob a lente. Mesma partição de planta_ou_semente.grupo_id.';
 
@@ -2469,18 +2522,15 @@ CREATE TABLE compra_produto_imagem_snapshot (
 COMMENT ON TABLE compra_produto_imagem_snapshot IS 'Snapshot of product images at time of purchase';
 
 -- conta_bancaria_api
--- Confirmação automática de Pix pela API do banco de quem vende (2026-10-21):
--- credenciais da API Pix do banco da PRÓPRIA vendedora (usuario_id) ou do
--- grupo (grupo_id) — exatamente um dos dois. A cobrança do pedido nasce no
--- banco dela (QR dinâmico com o nosso txid) e o pagamento é confirmado pelo
--- banco (webhook + varredura), sem comprovante. O dinheiro continua indo
--- direto para a conta dela (D61). Segredos cifrados pelo cofre (COFRE_CHAVE,
--- fora do banco de dados). `banco` é o perfil do adaptador (hoje só 'efi');
--- o núcleo segue a API Pix do Banco Central, comum a todos os bancos.
+-- Conta da PLATAFORMA com API Pix (2026-10-22): credenciais da aplicação que a
+-- operadora criou no provedor (Mercado Pago: só o Access Token). A cobrança de
+-- cada mensalidade nasce nela com o nosso txid e é confirmada pelo provedor
+-- (assinatura_cobranca, abaixo). Segredos cifrados pelo cofre (COFRE_CHAVE,
+-- fora do banco de dados). `banco` é o perfil do adaptador (perfisBanco.ts).
+-- De 2026-10-21 a 2026-10-26 guardava também a conta da própria vendedora/do
+-- grupo (usuario_id/grupo_id) — saiu em D73.
 CREATE TABLE conta_bancaria_api (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    usuario_id UUID REFERENCES usuario(id) ON DELETE CASCADE,
-    grupo_id UUID REFERENCES grupo(id) ON DELETE CASCADE,
     banco VARCHAR(20) NOT NULL,
     ambiente VARCHAR(15) NOT NULL DEFAULT 'producao'
         CHECK (ambiente IN ('producao', 'homologacao')),
@@ -2503,23 +2553,20 @@ CREATE TABLE conta_bancaria_api (
     criado_por UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- true = a conta da PLATAFORMA (2026-10-22), que recebe a mensalidade de
-    -- quem vende pela mesma API Pix. Só pode existir uma. (Última coluna por
-    -- ter entrado por ALTER TABLE — a ordem bate com o banco em produção.)
-    plataforma BOOLEAN NOT NULL DEFAULT false,
-    CONSTRAINT conta_bancaria_api_usuario_id_key UNIQUE (usuario_id),
-    CONSTRAINT conta_bancaria_api_grupo_id_key UNIQUE (grupo_id),
+    -- Sempre true (D73): toda linha é a conta da plataforma; o índice único
+    -- parcial abaixo garante uma só. (Última coluna por ter entrado por ALTER
+    -- TABLE — a ordem bate com o banco em produção.)
+    plataforma BOOLEAN NOT NULL DEFAULT true,
     CONSTRAINT conta_bancaria_api_webhook_token_key UNIQUE (webhook_token),
-    -- Exatamente um dono: a pessoa, o grupo OU a plataforma.
-    CONSTRAINT conta_bancaria_api_dono_check CHECK ((usuario_id IS NOT NULL)::int + (grupo_id IS NOT NULL)::int + plataforma::int = 1)
+    CONSTRAINT conta_bancaria_api_plataforma_check CHECK (plataforma)
 );
 
 CREATE UNIQUE INDEX uq_conta_bancaria_api_plataforma ON conta_bancaria_api (plataforma) WHERE plataforma;
 
-COMMENT ON TABLE conta_bancaria_api IS 'Credenciais da API Pix do banco da própria vendedora/do grupo (2026-10-21): a cobrança nasce no banco dela e o pagamento é confirmado pelo banco. Segredos cifrados pelo cofre (COFRE_CHAVE). A plataforma não recebe o dinheiro (D61).';
+COMMENT ON TABLE conta_bancaria_api IS 'Conta da PLATAFORMA com API Pix (2026-10-22): a cobrança de cada mensalidade nasce nela e é confirmada pelo provedor. Segredos cifrados pelo cofre (COFRE_CHAVE). Até D73 (2026-10-26) guardava também a conta da própria vendedora/do grupo — saiu.';
 COMMENT ON COLUMN conta_bancaria_api.status IS 'pendente (salva, teste ainda não passou) | ativa (conexão testada, escopos conferidos, webhook registrado) — só ativa cria cobrança no banco.';
 COMMENT ON COLUMN conta_bancaria_api.webhook_token IS 'Segredo aleatório da URL do webhook desta conta (/webhooks/pix/:token). O aviso do banco é só gatilho: a baixa só sai depois de reconsultar a cobrança no banco com as credenciais da conta.';
-COMMENT ON COLUMN conta_bancaria_api.plataforma IS 'true = a conta da PLATAFORMA, que recebe a mensalidade de quem vende (2026-10-22). Só pode existir uma. Exatamente um dono por linha: pessoa, grupo ou plataforma.';
+COMMENT ON COLUMN conta_bancaria_api.plataforma IS 'Sempre true (D73): só existe a conta da plataforma, uma só (índice único parcial).';
 
 -- assinatura_cobranca
 -- Cobrança Pix dinâmica da MENSALIDADE de quem vende (2026-10-22): a `cob`
@@ -2589,19 +2636,13 @@ CREATE TABLE pagamento_pix (
     -- FK para imagem sem relação Prisma (padrão repasse.*), SET NULL abaixo.
     comprovante_imagem_id UUID,
     comprovante_enviado_em TIMESTAMP(3),
-    -- Conta com API Pix cujas credenciais criaram a cob com este txid (2026-10-21);
-    -- NULL = BR Code estático, confirmação pelo comprovante.
-    conta_bancaria_api_id UUID REFERENCES conta_bancaria_api(id) ON DELETE SET NULL,
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX pagamento_pix_conta_bancaria_api_id_pix_status_idx
-    ON pagamento_pix (conta_bancaria_api_id, pix_status);
 
 COMMENT ON TABLE pagamento_pix IS 'PIX payment details with webhook integration and payment splits';
 COMMENT ON COLUMN pagamento_pix.comprovante_imagem_id IS 'Comprovante do Pix anexado pelo comprador (modo manual). FK para imagem, sem relação Prisma — resolvida no service.';
 COMMENT ON COLUMN pagamento_pix.comprovante_enviado_em IS 'Quando o comprador anexou (ou substituiu) o comprovante.';
-COMMENT ON COLUMN pagamento_pix.conta_bancaria_api_id IS 'Conta com API Pix cujas credenciais criaram a cobrança (cob) com este txid; NULL = BR Code estático, confirmação pelo comprovante.';
 COMMENT ON COLUMN pagamento_pix.qr_code_text IS 'Copia-e-cola (BR Code) da cobrança — artefato canônico, imutável após a criação.';
 COMMENT ON COLUMN pagamento_pix.qr_code_image_url IS 'KEY (não URL) do PNG do QR no bucket PRIVADO (qrcodes/pagamentos/), arquivado na criação da cobrança para auditoria; leitura só via proxy autenticado. NULL se o bucket não estava configurado ou o upload falhou.';
 COMMENT ON COLUMN pagamento_pix.txid IS 'PIX transaction ID from payment provider';
@@ -2643,38 +2684,6 @@ COMMENT ON TABLE pagamento_pix_comprovante IS 'Histórico append-only dos compro
 COMMENT ON COLUMN pagamento_pix_comprovante.rejeitado_em IS 'Vendedor marcou "não confere" (não achou no extrato). Pedido segue pending; comprador reenvia (linha nova).';
 COMMENT ON COLUMN pagamento_pix_comprovante.motivo IS 'valor_diferente | favorecido_errado | nao_esta_no_extrato | ilegivel | outro (outro exige nota).';
 COMMENT ON COLUMN pagamento_pix_comprovante.e2e_id IS 'Identificador Pix (E2E) do pagamento, informado pelo comprador. Único entre comprovantes e reembolsos.';
-
--- pagamento_iniciacao
--- Pix pelo Open Finance (2026-10-13): iniciação de pagamento por um iniciador
--- licenciado — o Pix sai da conta do comprador direto para a chave do
--- vendedor/grupo; a plataforma só recebe o resultado e dá a baixa. Uma linha
--- por tentativa, append-only. A chave Pix + comprovante segue como 2ª opção.
-CREATE TABLE pagamento_iniciacao (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    compra_id UUID NOT NULL REFERENCES compra(id) ON DELETE CASCADE,
-    -- 'fake' (banco de mentira, só dev/teste) | 'http' (iniciador contratado).
-    provedor VARCHAR(20) NOT NULL,
-    -- Identificador da iniciação no provedor (null até ele responder).
-    iniciacao_id VARCHAR(100),
-    status VARCHAR(20) NOT NULL DEFAULT 'criada'
-        CHECK (status IN ('criada', 'autorizada', 'concluida', 'rejeitada', 'cancelada', 'expirada')),
-    url_autorizacao VARCHAR(1000),
-    chave_destino VARCHAR(255) NOT NULL,
-    valor DECIMAL(14, 4) NOT NULL,
-    end_to_end_id VARCHAR(100),
-    payload_resultado JSONB,
-    criado_por UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    concluida_em TIMESTAMP(3),
-    CONSTRAINT pagamento_iniciacao_provedor_iniciacao_id_key UNIQUE (provedor, iniciacao_id)
-);
-
-CREATE INDEX pagamento_iniciacao_compra_id_created_at_idx
-    ON pagamento_iniciacao (compra_id, created_at DESC);
-
-COMMENT ON TABLE pagamento_iniciacao IS 'Pix pelo Open Finance: tentativas de iniciação de pagamento de uma compra (append-only). O dinheiro vai direto do comprador para a chave do vendedor/grupo; a plataforma só recebe o resultado.';
-COMMENT ON COLUMN pagamento_iniciacao.status IS 'criada → autorizada (comprador confirmou no banco) → concluida (Pix liquidado, pedido pago) | rejeitada | cancelada | expirada.';
 
 -- compra_reembolso_comprovante
 -- Histórico APPEND-ONLY dos comprovantes do REEMBOLSO (Pix devolvido por

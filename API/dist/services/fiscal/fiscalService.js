@@ -282,21 +282,30 @@ class FiscalService {
     }
     /**
      * Identidade fiscal PÚBLICA de um conjunto de donos de venda (usuários e
-     * grupos), em lote: `documento_exibicao` = CNPJ formatado completo OU CPF
-     * mascarado (`***.456.789-**`) — nunca CPF cru em JSON público.
+     * grupos), em lote: `documento_exibicao` = CNPJ formatado completo de
+     * empresa. Fica fora da vitrine (2026-10-31):
+     *   • o CPF, nem mascarado — com o nome ao lado, os 6 dígitos do meio
+     *     deixam só 1.000 CPFs possíveis;
+     *   • o CNPJ de MEI — é uma pessoa física: a consulta pública da Receita
+     *     devolve o nome, o endereço (quase sempre a casa dela) e, nos MEIs
+     *     antigos, o CPF inteiro dentro da razão social.
+     * Quem comprou vê o documento no pedido (`vendedor_documento_exibicao`);
+     * a moderação pede `moderacao` (CPF mascarado e CNPJ de MEI).
      */
-    static async fetchIdentidadesPublicas(userIds, grupoIds) {
+    static async fetchIdentidadesPublicas(userIds, grupoIds, { moderacao = false } = {}) {
         const uIds = [...new Set(userIds.filter((x) => !!x))];
         const gIds = [...new Set(grupoIds.filter((x) => !!x))];
         const [us, gs] = await Promise.all([
-            uIds.length ? prismaClient_1.prisma.usuario.findMany({ where: { id: { in: uIds } }, select: { id: true, cpf: true, cnpj: true, razao_social: true, perfil_fiscal: true } }) : [],
-            gIds.length ? prismaClient_1.prisma.grupo.findMany({ where: { id: { in: gIds } }, select: { id: true, cnpj: true, razao_social: true, perfil_fiscal: true } }) : [],
+            uIds.length ? prismaClient_1.prisma.usuario.findMany({ where: { id: { in: uIds } }, select: { id: true, cpf: true, cnpj: true, mei: true, razao_social: true, perfil_fiscal: true } }) : [],
+            gIds.length ? prismaClient_1.prisma.grupo.findMany({ where: { id: { in: gIds } }, select: { id: true, cnpj: true, mei: true, razao_social: true, perfil_fiscal: true } }) : [],
         ]);
         const usuarios = new Map();
         for (const u of us) {
             usuarios.set(u.id, {
                 perfil_fiscal: u.perfil_fiscal,
-                documento_exibicao: u.cnpj ? `CNPJ ${(0, documentos_1.formatarCnpj)(u.cnpj)}` : ((0, documentos_1.mascararCpf)(u.cpf) ? `CPF ${(0, documentos_1.mascararCpf)(u.cpf)}` : null),
+                documento_exibicao: u.cnpj
+                    ? (moderacao || !u.mei ? `CNPJ ${(0, documentos_1.formatarCnpj)(u.cnpj)}` : null)
+                    : (moderacao && (0, documentos_1.mascararCpf)(u.cpf) ? `CPF ${(0, documentos_1.mascararCpf)(u.cpf)}` : null),
                 razao_social: u.razao_social,
             });
         }
@@ -304,7 +313,7 @@ class FiscalService {
         for (const g of gs) {
             grupos.set(g.id, {
                 perfil_fiscal: g.perfil_fiscal,
-                documento_exibicao: g.cnpj ? `CNPJ ${(0, documentos_1.formatarCnpj)(g.cnpj)}` : null,
+                documento_exibicao: g.cnpj && (moderacao || !g.mei) ? `CNPJ ${(0, documentos_1.formatarCnpj)(g.cnpj)}` : null,
                 razao_social: g.razao_social,
             });
         }
@@ -364,7 +373,7 @@ class FiscalService {
     }
     /** Documento e perfil MASCARADOS de um usuário — fila de moderação. */
     static async resumoModeracao(userId) {
-        const { usuarios } = await this.fetchIdentidadesPublicas([userId], []);
+        const { usuarios } = await this.fetchIdentidadesPublicas([userId], [], { moderacao: true });
         const u = await prismaClient_1.prisma.usuario.findUnique({ where: { id: userId }, select: { inscricao_estadual: true, inscricao_estadual_uf: true, mei: true, perfil_fiscal_em: true } });
         const ident = usuarios.get(userId);
         return {

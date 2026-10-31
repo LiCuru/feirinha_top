@@ -12,6 +12,9 @@ import { ImageService } from '../services/content/imageService';
 import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
+import { CnpjConsultaService } from '../services/fiscal/cnpjConsultaService';
+import { TagProdutoService } from '../services/marketplace/tagProdutoService';
+import { ResourceAuthService } from '../services/auth/resourceAuthService';
 import { GrupoRepasseService } from '../services/marketplace/grupoRepasseService';
 import { FreteService } from '../services/marketplace/freteService';
 import { DenunciaService } from '../services/social/denunciaService';
@@ -478,6 +481,33 @@ export const getProdutoResponsavelHistorico = async (req: Request, res: Response
 };
 
 // 2026-10-23: "De quem é" do anúncio pelo card de Produção — não volta à fila.
+/** PUT /auth/produtos/:produtoId/tags — substitui as etiquetas do anúncio (quem gerencia o anúncio). */
+export const setProdutoTags = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json({ tags: await ProdutoVendaService.setTags(req.params.produtoId, userId, req.body?.tags) });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** PUT /auth/produtos-artesanais/:id/tags — etiquetas do PRODUTO (card de Produção/Finanças). */
+export const setProdutoArtesanalTags = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const id = req.params.produtoArtesanalId;
+    await ResourceAuthService.assertCanManage(userId, 'produto_artesanal', id);
+    res.json({ tags: await TagProdutoService.definirDoProduto(id, req.body?.tags, userId) });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/tags — as etiquetas do dono da lente (grupo com o header; senão a pessoa), com contagem. */
+export const listProdutoTags = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+    res.json(await TagProdutoService.listar(grupoId ? { grupoId } : { usuarioId: userId }));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const setProdutoResponsavel = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
@@ -1217,6 +1247,14 @@ export const approveGrupoVendedorAutorizacao = async (req: Request, res: Respons
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await GrupoVendedorAutorizacaoService.approve(req.params.autorizacaoId, userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET …/:autorizacaoId/cnpj — consulta pública do CNPJ do grupo + conferências (moderação). */
+export const consultarCnpjGrupoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CnpjConsultaService.consultarParaAutorizacao(req.params.autorizacaoId));
   } catch (e) { handleServiceError(e, res); }
 };
 

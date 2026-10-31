@@ -90,6 +90,8 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         }
         await grant(gestoraId, grupoId, joanaId, 'producao', 'visualizar');
         joanaPessoaId = (await GrupoPessoaService.listar(grupoId, gestoraId)).find((p) => p.usuario_id === joanaId)!.id;
+        // 2026-10-26: anúncio só com produtora marcada — as fixtures marcam todas as pessoas do grupo.
+        await prisma.grupoPessoa.updateMany({ where: { grupo_id: grupoId }, data: { produtora_autorizada: true } });
         anuncio = await ProdutoVendaService.create(gestoraId, {
             titulo: 'Couve da Joana', unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 20, quantidade_inicial: 9 }], responsavel_pessoa_id: joanaPessoaId,
         } as any, grupoId);

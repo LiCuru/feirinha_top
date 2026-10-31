@@ -2,6 +2,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.GastoService = void 0;
 const prismaClient_1 = require("../../prismaClient");
+const diaBrasilia_1 = require("../../utils/diaBrasilia");
+const tagProdutoService_1 = require("../marketplace/tagProdutoService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
 const responsavelEmbed_1 = require("../grupo/responsavelEmbed");
 const grupoPessoaService_1 = require("../grupo/grupoPessoaService");
@@ -1573,6 +1575,11 @@ class GastoService {
             dia: h.data_trabalho ? h.data_trabalho.toISOString().slice(0, 10) : diaLocal(h.created_at),
             hora_inicio: this.fmtHorario(h.hora_inicio_min),
             hora_fim: this.fmtHorario(h.hora_fim_min),
+            // 2026-10-27: o botão "editar" na lista do gráfico abre o mesmo
+            // formulário de Finanças — ele precisa do alvo e da data.
+            data_trabalho: h.data_trabalho ? h.data_trabalho.toISOString().slice(0, 10) : null,
+            especie_id: h.especie_id, produto_artesanal_id: h.produto_artesanal_id,
+            produto_venda_id: h.produto_venda_id, atividade_id: h.atividade_id,
             // 2026-10-24: qual card (o gráfico destaca as horas de um card só).
             card_chave: h.produto_venda_id ? `pv:${h.produto_venda_id}`
                 : h.produto_artesanal_id ? `pa:${h.produto_artesanal_id}`
@@ -1656,6 +1663,8 @@ class GastoService {
                 id: true, usuario_vendedor_id: true, do_grupo: true,
                 titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } },
                 responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
+                // Etiquetas (2026-10-26): a linha do anúncio leva as dela; Finanças soma por etiqueta.
+                tags: { select: { tag: { select: { id: true, nome: true } } } },
                 atividades: {
                     orderBy: { vinculado_em: 'asc' },
                     select: { atividade: { select: { id: true, deleted: true, planta_ou_semente_id: true, produto_artesanal_id: true, especie_id: true } } },
@@ -1667,6 +1676,9 @@ class GastoService {
         const anuncioPorPlanta = new Map();
         const anuncioPorPa = new Map();
         const anuncioPorEspecie = new Map();
+        // Todos os anúncios atrás de cada produto / espécie (etiquetas, 2026-10-26).
+        const anunciosPorPa = new Map();
+        const anunciosPorEspecie = new Map();
         // Anúncio antigo sem responsável gravado: é de quem publicou, não "do
         // grupo" (2026-10-20) — a mesma regra do repasse e de resumoMinhaParte.
         // Anúncio DO GRUPO (do_grupo) é a exceção: sem dona e sem vendedor.
@@ -1676,7 +1688,10 @@ class GastoService {
         for (const pv of anunciosLente) {
             const responsavel = pv.do_grupo ? null
                 : (0, responsavelEmbed_1.toResponsavelEmbed)(pv.responsavel) ?? (pv.usuario_vendedor_id ? donaPorPublicador.get(pv.usuario_vendedor_id) ?? null : null);
-            const ref = { id: pv.id, titulo: pv.titulos[0]?.titulo ?? 'Produto do mercado', responsavel, vendedor_id: pv.do_grupo ? null : pv.usuario_vendedor_id, do_grupo: pv.do_grupo };
+            const ref = {
+                id: pv.id, titulo: pv.titulos[0]?.titulo ?? 'Produto do mercado', responsavel, vendedor_id: pv.do_grupo ? null : pv.usuario_vendedor_id, do_grupo: pv.do_grupo,
+                tags: pv.tags.map((t) => ({ id: t.tag.id, nome: t.tag.nome })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+            };
             anuncioPorId.set(pv.id, ref);
             for (const { atividade: a } of pv.atividades) {
                 if (a.deleted)
@@ -1689,6 +1704,18 @@ class GastoService {
                     anuncioPorPa.set(a.produto_artesanal_id, ref);
                 if (a.especie_id && !anuncioPorEspecie.has(a.especie_id))
                     anuncioPorEspecie.set(a.especie_id, ref);
+                if (a.produto_artesanal_id) {
+                    const l = anunciosPorPa.get(a.produto_artesanal_id) ?? [];
+                    if (!l.includes(ref))
+                        l.push(ref);
+                    anunciosPorPa.set(a.produto_artesanal_id, l);
+                }
+                if (a.especie_id) {
+                    const l = anunciosPorEspecie.get(a.especie_id) ?? [];
+                    if (!l.includes(ref))
+                        l.push(ref);
+                    anunciosPorEspecie.set(a.especie_id, l);
+                }
             }
         }
         /** O anúncio de um item, do vínculo mais direto ao mais largo: a própria
@@ -1757,19 +1784,13 @@ class GastoService {
                 },
             },
         });
-        // Date-range bounds (inclusive). The effective date of an expense is its
-        // data_gasto when set, otherwise the record's created_at — so undated
-        // expenses still land in a span via when they were registered.
-        const fromTs = opts.from ? Date.parse(opts.from) : NaN;
-        const toTs = opts.to ? Date.parse(`${opts.to}T23:59:59.999`) : NaN;
-        const inRange = (g) => {
-            const eff = (g.data_gasto ?? g.created_at).getTime();
-            if (!Number.isNaN(fromTs) && eff < fromTs)
-                return false;
-            if (!Number.isNaN(toTs) && eff > toTs)
-                return false;
-            return true;
-        };
+        // Recorte de período, inclusivo nas duas pontas, em DIAS do calendário
+        // do Brasil (utils/diaBrasilia.ts, 2026-10-27). A data efetiva de um
+        // gasto é a data_gasto (dia de calendário) quando existe, senão o
+        // instante do registro (dia no relógio do Brasil) — gasto sem data
+        // ainda cai num período por quando foi lançado.
+        const janela = (0, diaBrasilia_1.janelaDeDias)(opts.from, opts.to);
+        const inRange = (g) => g.data_gasto ? janela.contemCalendario(g.data_gasto) : janela.contemInstante(g.created_at);
         const round = (n) => Math.round(n * 1e4) / 1e4;
         const SEM_ESPECIE = '__sem_especie__';
         const porEspecie = new Map();
@@ -1780,6 +1801,7 @@ class GastoService {
                     especie_id: especieId, especie_nome: nome, especie_nome_popular: popular,
                     produto_artesanal_id: produtoArtesanalId,
                     produto_row_id: produtoRowId,
+                    tags: [], tags_proprias: [], anuncio_ids: [],
                     total: 0, count: 0, processos: new Map(), earned: 0, vendas: new Map(),
                     atividades: [], horas: 0, registros_horas: [], responsaveis: new Map(), plantas: [], atividades_producao: [],
                 };
@@ -1802,6 +1824,9 @@ class GastoService {
         const ensureAnuncio = (an) => {
             const e = ensureEsp(`pv:${an.id}`, null, null, an.titulo, null, an.id);
             addResponsavel(e, an.responsavel);
+            e.tags = an.tags;
+            e.tags_proprias = an.tags;
+            e.anuncio_ids = [an.id];
             return e;
         };
         // ── Seed: tudo que existe em "Minha produção" vira linha ─────────────
@@ -2050,14 +2075,9 @@ class GastoService {
             const p = compradores.get(c.usuario_comprador_id);
             return p?.nome ?? p?.username_slug ?? null;
         };
-        const inRangeSale = (c) => {
-            const eff = (c.paid_at ?? c.timestamp).getTime();
-            if (!Number.isNaN(fromTs) && eff < fromTs)
-                return false;
-            if (!Number.isNaN(toTs) && eff > toTs)
-                return false;
-            return true;
-        };
+        // Venda: o dia do pagamento (ou do pedido) no relógio do Brasil — uma
+        // venda das 22:00 é do dia em que foi feita, não do seguinte.
+        const inRangeSale = (c) => janela.contemInstante(c.paid_at ?? c.timestamp);
         // ── Frete — card PRÓPRIO, fora dos totais ─────────────────────────
         // O que entrou de frete nas vendas (correios ou entrega na cidade,
         // pago pelo comprador) e o que saiu no balcão dos Correios
@@ -2463,6 +2483,26 @@ class GastoService {
                 addResponsavel(e, at.responsavel);
             }
         }
+        // Etiquetas (2026-10-26): linha de produto = as do produto ∪ as dos anúncios
+        // atrás dele; linha de espécie = as dos anúncios da espécie; linha de
+        // anúncio = as dele. `tags_proprias` é o que o lápis do card edita.
+        const paIds = [...porEspecie.values()].map((e) => e.produto_artesanal_id).filter((x) => !!x);
+        const tagsPorPa = await tagProdutoService_1.TagProdutoService.porProdutoArtesanal(paIds);
+        const unir = (...listas) => {
+            const m = new Map();
+            for (const l of listas)
+                for (const t of l)
+                    m.set(t.id, t);
+            return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+        };
+        for (const e of porEspecie.values()) {
+            if (e.produto_row_id)
+                continue;
+            const anuncios = e.produto_artesanal_id ? anunciosPorPa.get(e.produto_artesanal_id) ?? [] : e.especie_id ? anunciosPorEspecie.get(e.especie_id) ?? [] : [];
+            e.anuncio_ids = anuncios.map((a) => a.id);
+            e.tags_proprias = e.produto_artesanal_id ? tagsPorPa.get(e.produto_artesanal_id) ?? [] : [];
+            e.tags = unir(e.tags_proprias, ...anuncios.map((a) => a.tags));
+        }
         const por_especie = [...porEspecie.values()]
             .map((e) => ({
             especie_id: e.especie_id,
@@ -2473,6 +2513,9 @@ class GastoService {
             // sem isto o card não sabia que era um anúncio e ficava sem
             // "trocar dono" nem o subtítulo "produto do mercado".
             produto_row_id: e.produto_row_id,
+            tags: e.tags,
+            tags_proprias: e.tags_proprias,
+            anuncio_ids: e.anuncio_ids,
             total: round(e.total),
             count: e.count,
             earned: round(e.earned),
@@ -2694,9 +2737,9 @@ class GastoService {
      */
     static async resumoComissao(grupoId, opts = {}) {
         const round = (n) => Math.round(n * 1e4) / 1e4;
-        const fromTs = opts.from ? Date.parse(opts.from) : NaN;
-        const toTs = opts.to ? Date.parse(`${opts.to}T23:59:59.999`) : NaN;
-        const inRange = (eff) => (Number.isNaN(fromTs) || eff >= fromTs) && (Number.isNaN(toTs) || eff <= toTs);
+        // Recorte em dias do calendário do Brasil (utils/diaBrasilia.ts, 2026-10-27).
+        const janela = (0, diaBrasilia_1.janelaDeDias)(opts.from, opts.to);
+        const inRange = (d) => janela.contemInstante(d);
         const EARNING_STATUS = ['pago', 'separado', 'conferido', 'entregue'];
         const rateio = (total, brutos) => {
             const soma = brutos.reduce((a, b) => a + b, 0);
@@ -2725,7 +2768,7 @@ class GastoService {
         const totais = { vendido: 0, grupo: 0, plataforma: 0, quinhoes: 0, compras: 0, sem_divisao: 0 };
         for (const c of compras) {
             const data = c.paid_at ?? c.timestamp;
-            if (!inRange(data.getTime()))
+            if (!inRange(data))
                 continue;
             const porPost = new Map();
             for (const i of c.itens) {
@@ -2904,9 +2947,9 @@ class GastoService {
             throw new errorHandler_1.ForbiddenError('Você não faz parte deste grupo');
         }
         const round = (n) => Math.round(n * 1e4) / 1e4;
-        const fromTs = opts.from ? Date.parse(opts.from) : NaN;
-        const toTs = opts.to ? Date.parse(`${opts.to}T23:59:59.999`) : NaN;
-        const inRange = (eff) => (Number.isNaN(fromTs) || eff >= fromTs) && (Number.isNaN(toTs) || eff <= toTs);
+        // Recorte em dias do calendário do Brasil (utils/diaBrasilia.ts, 2026-10-27).
+        const janela = (0, diaBrasilia_1.janelaDeDias)(opts.from, opts.to);
+        const inRange = (d) => janela.contemInstante(d);
         const EARNING_STATUS = ['pago', 'separado', 'conferido', 'entregue'];
         // ── Minhas vendas sob o grupo ────────────────────────────────────
         // CompraProduto.post_id é scalar (snapshot) — a ponte item→dono passa
@@ -2957,7 +3000,7 @@ class GastoService {
                 },
             });
             for (const c of compras) {
-                if (!inRange((c.paid_at ?? c.timestamp).getTime()))
+                if (!inRange(c.paid_at ?? c.timestamp))
                     continue;
                 // Meus itens agrupados por produto (variantes do mesmo anúncio
                 // fundem numa entrada só).
@@ -3097,7 +3140,7 @@ class GastoService {
                 for (const g of gastosRows) {
                     // Mesmo recorte de período da lente pessoal: data_gasto
                     // quando existe, senão o registro.
-                    if (!inRange((g.data_atividade ?? g.created_at).getTime()))
+                    if (!(g.data_atividade ? janela.contemCalendario(g.data_atividade) : janela.contemInstante(g.created_at)))
                         continue;
                     if (!g.atividade_id)
                         continue;
@@ -3148,7 +3191,7 @@ class GastoService {
             if (!souEntregadorAtual && !meuRepasse)
                 continue;
             const data = ev?.criado_em ?? null;
-            if (data && !inRange(data.getTime()))
+            if (data && !inRange(data))
                 continue;
             const pago = !!meuRepasse;
             const aReceber = !pago && c.status === 'entregue' && c.repasses.length === 0;

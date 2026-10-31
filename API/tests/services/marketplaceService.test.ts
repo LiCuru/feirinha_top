@@ -5,6 +5,7 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { TestSetup } from '../setup';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { AtividadeService } from '../../src/services/atividade/atividadeService';
+import { GrupoService } from '../../src/services/grupo/grupoService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { CarrinhoService } from '../../src/services/marketplace/carrinhoService';
 import { AvaliacaoService } from '../../src/services/marketplace/avaliacaoService';
@@ -15,7 +16,7 @@ import request from 'supertest';
 import { app } from '../test-app';
 
 // ── About this suite ─────────────────────────────────────────────────────────
-// Runs against the real test database. EFI PIX is mocked (no credentials/network)
+// Runs against the real test database. The Pix provider is mocked (no credentials/network)
 // so order creation and webhook confirmation can be exercised end-to-end. Test
 // users use @example.com so TestSetup cleanup never touches real data.
 
@@ -511,6 +512,20 @@ describe('Provenance link (atividade)', () => {
         expect(after?.visibility).toBe('public');
     });
 
+    it('anúncio pessoal não vincula produção de um grupo — mesmo que a pessoa gerencie o grupo (2026-10-26)', async () => {
+        const grupo = await GrupoService.create(vendedor.id, { nome: `Grupo Prov ${randomUUID().slice(0, 6)}` });
+        try {
+            const doGrupo: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Zea mays', data: '2026-01-12' }, grupo.id);
+            await expect(novoProduto({ atividade_ids: [doGrupo.id] } as any)).rejects.toThrow(/fora de grupo/);
+            // A pessoal continua passando.
+            const pessoal: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Zea mays', data: '2026-01-13' });
+            const p = await novoProduto({ atividade_ids: [pessoal.id] } as any);
+            expect((p as any).atividade_ids).toEqual([pessoal.id]);
+        } finally {
+            await prisma.grupo.deleteMany({ where: { id: grupo.id } });
+        }
+    });
+
     it('rejects linking an atividade the seller does not manage', async () => {
         const outro = await createUserWithPassword({ email: `outro-${randomUUID()}@example.com`, senha: 'Senha123!' });
         try {
@@ -627,7 +642,10 @@ describe('CompraService + PIX', () => {
         expect(compra.pix?.qr_code_base64).toMatch(/^data:image\/png;base64,/);
 
         expect((await CompraService.listMine(comprador.id)).some((c) => c.id === compra.id)).toBe(true);
-        expect((await CompraService.listSales(vendedor.id)).some((c) => c.id === compra.id)).toBe(true);
+        // 2026-10-26: sem comprovante o pedido ainda é carrinho do comprador —
+        // não aparece em Vendas feitas; o vendedor ainda o lê pelo id (deep link).
+        expect((await CompraService.listSales(vendedor.id)).some((c) => c.id === compra.id)).toBe(false);
+        expect((await CompraService.getById(compra.id, vendedor.id)).id).toBe(compra.id);
     });
 
     it('forbids buying your own product', async () => {
@@ -1067,6 +1085,33 @@ describe('Multi-item cart (Phase 6)', () => {
         await pagarPix(compra!.pix!.txid);
         const cart = await CarrinhoService.get(comprador.id);
         expect(cart.map((i) => i.variante.id)).toEqual([fica.default_tipo_id]);
+    });
+
+    it('tirar a linha do carrinho antes do comprovante cancela a reserva e devolve o estoque; a venda nunca apareceu para quem vende', async () => {
+        const p = await novoProduto({ preco: 10, quantidade_disponivel: 3 });
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 2);
+        const [compra] = await CompraService.createFromCart(comprador.id, [
+            { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2 },
+        ], enderecoComprador.id);
+        expect((await CompraService.listSales(vendedor.id)).some((c) => c.id === compra!.id)).toBe(false);
+        expect(await prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: p.default_tipo_id, status: 'reservado' } })).toBe(2);
+
+        await CarrinhoService.removeItem(comprador.id, p.default_tipo_id);
+        const c = await prisma.compra.findUniqueOrThrow({ where: { id: compra!.id }, select: { status: true } });
+        expect(c.status).toBe('cancelado');
+        expect(await prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: p.default_tipo_id, status: 'reservado' } })).toBe(0);
+        expect(await prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: p.default_tipo_id, status: 'disponivel' } })).toBe(3);
+        expect((await CompraService.listMine(comprador.id)).find((x) => x.id === compra!.id)?.status).toBe('cancelado');
+
+        // Com comprovante o pedido vira venda de verdade e tirar do carrinho não mexe nele.
+        await CarrinhoService.setItem(comprador.id, p.default_tipo_id, 1);
+        const [c2] = await CompraService.createFromCart(comprador.id, [
+            { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 },
+        ], enderecoComprador.id);
+        await prisma.pagamentoPixComprovante.create({ data: { pagamento_pix_id: (await prisma.pagamentoPix.findUniqueOrThrow({ where: { compra_id: c2!.id } })).id, imagem_id: null, enviado_em: new Date() } as any });
+        expect((await CompraService.listSales(vendedor.id)).some((x) => x.id === c2!.id)).toBe(true);
+        await CarrinhoService.clear(comprador.id);
+        expect((await prisma.compra.findUniqueOrThrow({ where: { id: c2!.id }, select: { status: true } })).status).toBe('pending');
     });
 });
 
@@ -1923,8 +1968,8 @@ describe('Checkout exige WhatsApp do comprador', () => {
             const compra: any = await CompraService.create(semZap.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: endereco.id });
             // Os dois lados do pedido recebem o WhatsApp um do outro.
             expect(compra.contato_whatsapp_comprador).toBe('5543999990001');
-            const vendas: any[] = await CompraService.listSales(vendedor.id);
-            expect(vendas.find((v) => v.id === compra.id)?.contato_whatsapp_comprador).toBe('5543999990001');
+            const venda: any = await CompraService.getById(compra.id, vendedor.id);
+            expect(venda.contato_whatsapp_comprador).toBe('5543999990001');
         } finally {
             await cleanMarketplace([semZap.id]);
             await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: semZap.id } });

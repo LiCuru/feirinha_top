@@ -394,6 +394,7 @@ class GrupoMemberService {
                 pending: false,
                 sem_conta: false,
                 pessoa_id: null,
+                produtora_autorizada: false,
                 grants: [],
             });
         }
@@ -411,6 +412,7 @@ class GrupoMemberService {
                 pending: true,
                 sem_conta: false,
                 pessoa_id: null,
+                produtora_autorizada: false,
                 grants: [],
             };
             entry.grants.push({
@@ -429,6 +431,20 @@ class GrupoMemberService {
         // e produção são coletivas), sem e-mail nem perfil — não há conta.
         // A chave Pix acompanha a linha para quem gerencia ou vê o financeiro
         // (mesma regra de GET …/pessoas): é dado de repasse, não de quadro.
+        // Cada membro com conta tem a própria linha em grupo_pessoa (criada
+        // aqui se faltar): é nela que mora "produtora autorizada" (2026-10-26).
+        await grupoPessoaService_1.GrupoPessoaService.garantirParaMembros(grupoId);
+        const pessoasComConta = await prismaClient_1.prisma.grupoPessoa.findMany({
+            where: { grupo_id: grupoId, deleted_at: null, usuario_id: { in: [...byUserId.keys()] } },
+            select: { id: true, usuario_id: true, produtora_autorizada: true },
+        });
+        for (const p of pessoasComConta) {
+            const m = p.usuario_id ? byUserId.get(p.usuario_id) : undefined;
+            if (m) {
+                m.pessoa_id = p.id;
+                m.produtora_autorizada = p.produtora_autorizada;
+            }
+        }
         const comPix = gerente || (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'));
         const semConta = (await grupoPessoaService_1.GrupoPessoaService.listarSemConta(grupoId, { comPix })).map((p) => ({
             id: p.id,
@@ -441,6 +457,7 @@ class GrupoMemberService {
             pending: false,
             sem_conta: true,
             pessoa_id: p.id,
+            produtora_autorizada: p.produtora_autorizada,
             ...(comPix ? { pix_key: p.pix_key ?? null } : {}),
             grants: [],
         }));

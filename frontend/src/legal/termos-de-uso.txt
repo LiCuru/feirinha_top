@@ -1,5 +1,5 @@
 TERMOS DE USO — FEIRINHA TOP
-Versão de 24 de outubro de 2026.
+Versão de 26 de outubro de 2026.
 
 Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia estes termos com calma: ao aceitar, você concorda com as regras abaixo. Se algo não estiver claro, fale com a gente antes de aceitar (contato no item 17).
 
@@ -43,7 +43,6 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 6.5. Quem vende pode BLOQUEAR um comprador ao recusar um comprovante; os pedidos pendentes entre os dois são cancelados e uma denúncia é aberta para a moderação, que pode ver os comprovantes envolvidos.
 6.6. Enviar comprovante falso, alterado ou de outra transação é violação destes termos, leva à suspensão da conta e pode configurar crime (estelionato, art. 171 do Código Penal). O identificador do Pix (E2E), quando informado, é único: um E2E já usado em outro pedido é recusado automaticamente.
 6.7. A Feirinha Top não intermedeia o dinheiro. Problemas com o pagamento em si (Pix para chave errada, valor errado, Pix não recebido) se resolvem no seu banco, pelo Mecanismo Especial de Devolução (MED) do Pix, no consumidor.gov.br ou no Procon. A plataforma fornece os registros do pedido às partes, mediante pedido fundamentado, e às autoridades.
-6.8. CONFIRMAÇÃO PELO BANCO (opcional). Quem vende, ou o grupo, pode ligar à Feirinha Top a API Pix da SUA PRÓPRIA conta bancária (hoje, na Efí). Ao ligar, você nos autoriza a CRIAR COBRANÇAS PIX NA SUA CONTA para os seus pedidos e a CONSULTAR SE FORAM PAGAS; com isso, o pedido é confirmado pelo banco, sem comprovante e sem baixa manual. Não pedimos, e o aplicativo recusa, permissão para enviar ou transferir dinheiro da sua conta. O dinheiro cai direto na sua conta, como sempre. As credenciais ficam guardadas cifradas; você pode desligar a qualquer momento no aplicativo e revogá-las no painel do seu banco. As tarifas do banco por Pix recebido são suas, conforme o contrato que você tem com ele.
 
 7. ENTREGA E FRETE
 7.1. A entrega pode ser NA CIDADE (taxa fixa definida por quem vende ou pelo grupo), por RETIRADA (sem frete) ou pelos CORREIOS (só para itens não perecíveis e vendedores cujo perfil fiscal emite nota).

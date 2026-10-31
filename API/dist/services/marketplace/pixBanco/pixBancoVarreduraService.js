@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.pixBancoVarreduraService = exports.PixBancoVarreduraService = void 0;
 const contaBancariaApiService_1 = require("./contaBancariaApiService");
 /**
- * Relógio da varredura das cobranças criadas na API do banco de quem vende:
+ * Relógio da varredura das mensalidades criadas na API do provedor da plataforma:
  * a regra vive em ContaBancariaApiService.varrer; aqui é só o intervalo.
  * Mesmo shape do reservaExpiracaoService.
  */
@@ -29,7 +29,7 @@ class PixBancoVarreduraService {
         try {
             const { conferidos, confirmados } = await contaBancariaApiService_1.ContaBancariaApiService.varrer();
             if (confirmados > 0)
-                console.log(`🏦 ${confirmados} de ${conferidos} cobrança(s) confirmada(s) pelo banco na varredura`);
+                console.log(`🏦 ${confirmados} de ${conferidos} cobrança(s) confirmada(s) pelo provedor na varredura`);
         }
         catch (error) {
             console.error('🏦 Bank Pix charge sweep failed:', error?.message || '');

@@ -12,19 +12,28 @@ import { BancoSimulador } from './bancoSimulador';
  * webhook. Suportar um banco novo = acrescentar um perfil; o núcleo
  * (clienteApiPix.ts, contaBancariaApiService.ts) não muda.
  *
- * Primeiro banco: Efí — a única que encontramos com API Pix para conta de
- * pessoa física (Efí Pro), e a que o guia da plataforma ensina a abrir.
- * Segundo "banco": o simulador (banco de mentira, só fora de produção) — serve
- * para percorrer a jornada inteira em dev sem conta em banco nenhum, e prova
- * que o núcleo aceita outro banco sem mudar.
+ * Provedores (2026-10-26): o Mercado Pago, recomendado, fala a própria API
+ * (`api: 'mercadopago'`, clienteMercadoPago.ts); o banco de mentira fala a
+ * API Pix do BC (`api: 'bacen'`, só fora de produção) — serve para percorrer
+ * a jornada inteira em dev sem conta em lugar nenhum e mantém o motor da API
+ * Pix do BC vivo para um banco futuro. A Efí (primeiro banco, 2026-10-21)
+ * saiu a pedido da operadora em 2026-10-26; o motor que ela usava ficou.
  */
 
-export type BancoId = 'efi' | 'simulador';
+export type BancoId = 'mercadopago' | 'simulador';
 export type Ambiente = 'producao' | 'homologacao';
 
 export interface PerfilBanco {
     id: BancoId;
     rotulo: string;
+    /**
+     * Que API o provedor fala (2026-10-26): 'bacen' = a API Pix do Banco
+     * Central (clienteApiPix.ts); 'mercadopago' = a API de pagamentos do
+     * Mercado Pago (clienteMercadoPago.ts). O núcleo escolhe o cliente por aqui.
+     */
+    api: 'bacen' | 'mercadopago';
+    /** O que a pessoa cola: Client ID + Secret (+ certificado) ou só um Access Token. */
+    credenciais: 'client_id_secret' | 'access_token';
     /** Endereço base da API Pix por ambiente. */
     base: Record<Ambiente, string>;
     /** Caminho do token OAuth2 (client_credentials + certificado). */
@@ -45,7 +54,7 @@ export interface PerfilBanco {
     cabecalhosWebhook: Record<string, string>;
     /**
      * Sufixo que o banco acrescenta à URL registrada ao chamar o webhook de
-     * Pix recebido (a Efí chama `<url>/pix`). A rota aceita com e sem.
+     * Pix recebido (bancos da API do BC chamam `<url>/pix`). A rota aceita com e sem.
      */
     sufixoWebhookPix: string;
     /** O banco só aceita webhook em https (todo banco de verdade). */
@@ -61,41 +70,41 @@ export interface PerfilBanco {
     guia: { passos: string[]; urlPainel: string | null };
 }
 
-export const PERFIS_BANCO: Record<BancoId, PerfilBanco> = {
-    efi: {
-        id: 'efi',
-        rotulo: 'Efí (Efí Bank)',
-        base: {
-            producao: 'https://pix.api.efipay.com.br',
-            homologacao: 'https://pix-h.api.efipay.com.br',
-        },
-        tokenPath: '/oauth/token',
-        certificado: 'p12',
-        escoposNecessarios: ['cob.write', 'cob.read', 'pix.read', 'webhook.write', 'webhook.read'],
-        escoposProibidos: ['pix.send', 'gn.qrcodes.pay', 'pix.write', 'gn.split.write', 'gn.pix.evp.write'],
-        // A Efí exige certificado do lado de quem recebe o webhook (mTLS) a
-        // menos que o registro peça para pular; como a nossa URL leva um
-        // segredo próprio e TODO aviso é reconsultado no banco antes de dar
-        // baixa, o aviso é só gatilho — pular o mTLS não enfraquece a prova.
-        cabecalhosWebhook: { 'x-skip-mtls-checking': 'true' },
-        sufixoWebhookPix: '/pix',
+export const PERFIS_BANCO: Record<string, PerfilBanco> = {
+    // Primeiro da lista = o recomendado (2026-10-26): conta grátis para pessoa
+    // física e jurídica, sem certificado, uma credencial só (Access Token),
+    // e o guia cabe em cinco passos.
+    mercadopago: {
+        id: 'mercadopago',
+        rotulo: 'Mercado Pago',
+        api: 'mercadopago',
+        credenciais: 'access_token',
+        // Mesmo endereço nos dois ambientes: o que muda é o token (TEST- × APP_USR-).
+        base: { producao: 'https://api.mercadopago.com', homologacao: 'https://api.mercadopago.com' },
+        tokenPath: '/users/me',
+        certificado: 'nenhum',
+        escoposNecessarios: [],
+        escoposProibidos: [],
+        cabecalhosWebhook: {},
+        sufixoWebhookPix: '',
         exigeWebhookHttps: true,
         somenteForaDeProducao: false,
         guia: {
-            urlPainel: 'https://app.sejaefi.com.br',
+            urlPainel: 'https://www.mercadopago.com.br/developers/panel/app',
             passos: [
-                'Abra uma conta Efí pelo aplicativo. Se for pessoa física, escolha (ou migre para) a conta Efí Pro, que tem acesso à API.',
-                'No painel da Efí (computador), vá em API → Aplicações → Nova aplicação. Dê um nome (ex.: Feirinha) e, em Produção, marque SÓ estas permissões da API Pix: Cobranças (ler e alterar), Pix (só LER), Webhooks (ler e alterar).',
-                'NÃO marque "Enviar Pix", "Pagar QR Code" nem "Split". Se marcar, a ativação aqui é recusada de propósito.',
-                'Copie o Client ID e o Client Secret de Produção da aplicação.',
-                'Ainda no painel, em API → Meus certificados, crie um certificado de Produção e baixe o arquivo .p12 (só dá para baixar uma vez).',
-                'Cole aqui a chave Pix da sua conta Efí, o Client ID, o Client Secret e envie o arquivo .p12. Depois toque em "Testar e ativar".',
+                'Tenha uma conta no Mercado Pago (pessoa física ou empresa). A chave Pix da conta você cadastra lá, no app do Mercado Pago.',
+                'No computador, entre em mercadopago.com.br/developers → "Suas integrações" → "Criar aplicação". Dê um nome (ex.: Feirinha), escolha "Pagamentos online" e, em "Produto", "CheckoutTransparente".',
+                'Na aplicação criada, abra "Credenciais de produção" e copie o Access Token (começa com APP_USR-). Para testar sem dinheiro de verdade, use as "Credenciais de teste" (começa com TEST-) e marque aqui o ambiente de testes.',
+                'Cole o Access Token aqui e confirme com a sua senha. Depois toque em "Testar e ativar": a Feirinha cria e cancela um pagamento de R$ 0,01 para provar que o token vale.',
+                'O token vale para tudo que a sua conta faz, então ele fica trancado no cofre da Feirinha e nunca volta para a tela. A Feirinha só cria cobranças Pix e consulta se foram pagas — nunca estorna, transfere nem saca. Se um dia quiser cortar o acesso, apague a aplicação no painel do Mercado Pago.',
             ],
         },
     },
     simulador: {
         id: 'simulador',
         rotulo: 'Banco de Mentira (só testes)',
+        api: 'bacen',
+        credenciais: 'client_id_secret',
         // Não há rede: o transporte abaixo responde em processo. O endereço
         // só dá forma às URLs que o cliente monta.
         base: { producao: 'simulador://banco', homologacao: 'simulador://banco' },
@@ -125,6 +134,16 @@ function emProducao(): boolean {
     return process.env.NODE_ENV === 'production';
 }
 
+/**
+ * Perfil só para TESTES: a suíte registra um "banco falso" que fala a API Pix
+ * do BC com certificado, para o motor (clienteApiPix.ts) continuar coberto
+ * sem nenhum banco de verdade no código. Fora de NODE_ENV=test não faz nada.
+ */
+export function registrarPerfilParaTestes(perfil: PerfilBanco): void {
+    if (process.env.NODE_ENV !== 'test') return;
+    (PERFIS_BANCO as Record<string, PerfilBanco>)[perfil.id] = perfil;
+}
+
 /** Perfil pelo id — o banco de mentira não existe em produção (nem para linhas já salvas). */
 export function perfilBanco(id: string): PerfilBanco | null {
     const p = (PERFIS_BANCO as Record<string, PerfilBanco>)[id] ?? null;
@@ -132,8 +151,8 @@ export function perfilBanco(id: string): PerfilBanco | null {
     return p;
 }
 
-export function bancosDisponiveis(): { id: BancoId; rotulo: string; certificado: PerfilBanco['certificado']; simulador: boolean; guia: PerfilBanco['guia'] }[] {
+export function bancosDisponiveis(): { id: BancoId; rotulo: string; api: PerfilBanco['api']; credenciais: PerfilBanco['credenciais']; certificado: PerfilBanco['certificado']; simulador: boolean; guia: PerfilBanco['guia'] }[] {
     return Object.values(PERFIS_BANCO)
         .filter((p) => !(p.somenteForaDeProducao && emProducao()))
-        .map((p) => ({ id: p.id, rotulo: p.rotulo, certificado: p.certificado, simulador: p.somenteForaDeProducao, guia: p.guia }));
+        .map((p) => ({ id: p.id, rotulo: p.rotulo, api: p.api, credenciais: p.credenciais, certificado: p.certificado, simulador: p.somenteForaDeProducao, guia: p.guia }));
 }

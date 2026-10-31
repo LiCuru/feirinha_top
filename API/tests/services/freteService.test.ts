@@ -23,8 +23,10 @@ let vendedor: any;
 let comprador: any;
 
 const CEP_BH = '30110001';      // Belo Horizonte (prefixo-5 30110)
-const CEP_BH2 = '30190000';     // BH, outro bairro — mesmo prefixo-3 (301) → faixa regional
-const CEP_SP = '01001000';      // São Paulo — primeiro dígito difere → faixa nacional
+const CEP_BH2 = '30190000';     // BH, outro bairro — 2 primeiros dígitos iguais → ainda local
+const CEP_UDI = '38400000';     // Uberlândia — mesmo estado (MG) → faixa estadual
+const CEP_SP = '01001000';      // São Paulo — estado vizinho de MG → faixa regional
+const CEP_REC = '50010000';     // Recife — PE não faz fronteira com MG → faixa nacional
 
 async function criarEndereco(userId: string, cep: string, localidade: string, uf: string, ibge: string | null) {
     const e = await prisma.endereco.create({
@@ -86,16 +88,26 @@ beforeEach(async () => {
 });
 
 describe('CorreiosFreteService.estimar (fallback sem contrato)', () => {
-    it('escala por distância (prefixo de CEP) e marca estimado', () => {
+    it('escala por distância (cidade < estado < estado vizinho < resto) e marca estimado', () => {
         const base = { pesoGramas: 500, alturaCm: 2, larguraCm: 11, comprimentoCm: 16 };
         const local = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_BH });
-        const regional = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_BH2 });
-        const nacional = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_SP });
+        const mesmaCidade = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_BH2 });
+        const estadual = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_UDI });
+        const regional = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_SP });
+        const nacional = CorreiosFreteService.estimar({ ...base, cepOrigem: CEP_BH, cepDestino: CEP_REC });
         expect(local.estimado).toBe(true);
         expect(local.servico).toBe('estimado');
-        expect(local.valor).toBeLessThan(regional.valor);
+        expect(mesmaCidade.valor).toBe(local.valor);
+        expect(local.valor).toBeLessThan(estadual.valor);
+        expect(estadual.valor).toBeLessThan(regional.valor);
         expect(regional.valor).toBeLessThan(nacional.valor);
         expect(nacional.prazo_dias).toBeGreaterThan(local.prazo_dias!);
+        // 2026-10-26: um brinco de 500 g Guarujá → Londrina custava R$ 43 ("nacional"
+        // porque o 1º dígito do CEP difere); SP e PR são vizinhos → regional.
+        expect(CorreiosFreteService.faixaDistancia('11432-080', '86058-470')).toBe('regional');
+        expect(CorreiosFreteService.faixaDistancia('11432-080', '11421-030')).toBe('local');
+        expect(CorreiosFreteService.faixaDistancia('01001-000', '13010-000')).toBe('estadual'); // SP capital → Campinas
+        expect(CorreiosFreteService.estimar({ ...base, cepOrigem: '11432080', cepDestino: '86058470' }).valor).toBeLessThanOrEqual(25);
     });
 
     it('cobra adicional por kg acima de 1 kg', () => {

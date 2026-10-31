@@ -4,6 +4,7 @@ import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
 import { CompraBloqueioService } from './compraBloqueioService';
+import { CompraService } from './compraService';
 
 /**
  * Persistent shopping cart (one row per (usuario, variant) in `carrinho_item`).
@@ -138,6 +139,7 @@ export class CarrinhoService {
             await prisma.carrinhoItem.deleteMany({
                 where: { usuario_id: userId, produto_unidade_tipo_id: tipoId },
             });
+            await CompraService.cancelarReservasAbertasDoCarrinho(userId, [tipoId]);
             return this.get(userId);
         }
 
@@ -187,12 +189,16 @@ export class CarrinhoService {
         await prisma.carrinhoItem.deleteMany({
             where: { usuario_id: userId, produto_unidade_tipo_id: tipoId },
         });
+        // 2026-10-26: tirar do carrinho desfaz a reserva aberta (D55) que tinha
+        // esta linha — senão o pedido pendente ficava 24 h segurando estoque.
+        await CompraService.cancelarReservasAbertasDoCarrinho(userId, [tipoId]);
         return this.get(userId);
     }
 
-    /** Empty the cart entirely (used after a successful checkout). */
+    /** Empty the cart entirely — and every open reservation that lived in it. */
     static async clear(userId: string) {
         await prisma.carrinhoItem.deleteMany({ where: { usuario_id: userId } });
+        await CompraService.cancelarReservasAbertasDoCarrinho(userId, null);
         return [] as Awaited<ReturnType<typeof CarrinhoService.get>>;
     }
 }

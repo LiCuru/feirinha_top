@@ -29,22 +29,26 @@
         <n-input
           v-model:value="cnpj"
           placeholder="00.000.000/0000-00"
-          inputmode="numeric"
+          :input-props="{ inputmode: 'numeric' }"
           :allow-input="permiteCnpj"
           :disabled="somenteLeitura || saving"
           data-test="fiscal-cnpj"
           @blur="cnpj = mascararCnpjInput(cnpj)"
         />
       </n-form-item>
-      <!-- A razão social grava só no Enter (2026-10-10): é texto livre, e
-           gravar a cada pausa mandava nomes pela metade. -->
+      <!-- A razão social grava no Enter ou ao sair do campo (2026-10-10 /
+           2026-10-25): é texto livre, e gravar a cada pausa mandava nomes
+           pela metade; só no Enter, quem saía do campo sem apertar não
+           gravava nada. -->
       <n-form-item :label="opcao === 'mei' ? 'Nome do MEI (razão social)' : 'Razão social'" :show-feedback="false">
         <n-input
           v-model:value="razaoSocial"
+          placeholder="Como está no cartão do CNPJ"
           :maxlength="120"
           :disabled="somenteLeitura || saving"
           data-test="fiscal-razao"
           @keydown.enter.prevent="agendarSalvar(0)"
+          @blur="agendarSalvar(0)"
         />
       </n-form-item>
     </div>
@@ -57,7 +61,7 @@
         <n-input
           v-model:value="ie"
           placeholder="só números"
-          inputmode="numeric"
+          :input-props="{ inputmode: 'numeric' }"
           :allow-input="permiteIe"
           :disabled="somenteLeitura || saving"
           data-test="fiscal-ie"
@@ -79,10 +83,20 @@
       <router-link :to="{ name: 'ajuda-nota-fiscal' }" class="ajuda-link">O que é isso?</router-link>
     </p>
 
-    <!-- Sem botão (2026-10-10): grava sozinho assim que o cadastro fica
-         válido — a opção e a UF na hora, os números digitados logo depois
-         de a pessoa parar de digitar. Ver `agendarSalvar`. -->
+    <!-- Grava sozinho assim que o cadastro fica válido (2026-10-10) — a opção
+         e a UF na hora, os números logo depois de a pessoa parar de digitar.
+         O botão volta (2026-10-25) e fica sempre à vista; só acende quando
+         há algo válido ainda não gravado (o motivo, se inválido, aparece em
+         vermelho acima). Sem ele, quem não sabia do Enter ficava sem saída. -->
     <div v-if="!somenteLeitura" class="acoes">
+      <n-button strong
+        type="primary"
+        size="small"
+        :disabled="!pendente"
+        :loading="saving"
+        data-test="fiscal-salvar"
+        @click="agendarSalvar(0)"
+      >Salvar</n-button>
       <span v-if="saving" class="respondido" data-test="fiscal-salvando">Salvando…</span>
       <span v-else-if="respondido && respondidoEm" class="respondido">Respondido em {{ respondidoEm }}</span>
     </div>
@@ -161,7 +175,7 @@ function payloadDeDto(dto: CadastroFiscalDto) {
   }
 }
 /** JSON do último cadastro gravado; null = nunca respondeu (marcar "Nenhum" já é resposta). */
-let ultimoSalvo: string | null = null
+const ultimoSalvo = ref<string | null>(null)
 
 function aplicar(dto: CadastroFiscalDto | null) {
   if (!dto) return
@@ -178,7 +192,7 @@ function aplicar(dto: CadastroFiscalDto | null) {
   if (dto.cnpj) opcao.value = dto.mei ? 'mei' : 'cnpj'
   else if (dto.inscricao_estadual) opcao.value = 'ie'
   else opcao.value = dto.respondido ? 'nenhum' : null
-  ultimoSalvo = dto.respondido ? JSON.stringify(payloadDeDto(dto)) : null
+  ultimoSalvo.value = dto.respondido ? JSON.stringify(payloadDeDto(dto)) : null
 }
 
 watch(() => props.inicial, (v) => aplicar(v), { immediate: true })
@@ -238,7 +252,12 @@ function payloadAtual() {
   }
 }
 
-// Grava sozinho, sem botão (2026-10-10): só quando o cadastro está válido
+/** Há um cadastro válido na tela que ainda não foi gravado. */
+const pendente = computed(() =>
+  !carregando.value && !!opcao.value && !erroLocal.value
+  && JSON.stringify(payloadAtual()) !== ultimoSalvo.value)
+
+// Grava sozinho (2026-10-10): só quando o cadastro está válido
 // (erroLocal nulo) e diferente do último gravado. Opção e UF disparam na
 // hora; CNPJ e IE esperam 700 ms depois da última tecla; a razão social só
 // grava no Enter (texto livre: a cada pausa mandava o nome pela metade).
@@ -259,7 +278,7 @@ async function salvar() {
   if (!opcao.value || erroLocal.value) return
   const payload = payloadAtual()
   const chave = JSON.stringify(payload)
-  if (chave === ultimoSalvo) return
+  if (chave === ultimoSalvo.value) return
   const minha = ++sequencia
   saving.value = true
   erroServidor.value = null
@@ -288,6 +307,6 @@ defineExpose({ perfilDerivado, erroLocal, respondido })
 .perfil-derivado { margin: 0; font-size: 0.9rem; }
 .texto-d30 { margin: 0; font-size: 0.82rem; color: #666; line-height: 1.35; }
 .ajuda-link { margin-left: 4px; }
-.acoes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.acoes { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .respondido { font-size: 0.8rem; color: #888; }
 </style>

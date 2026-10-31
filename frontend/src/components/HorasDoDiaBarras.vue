@@ -3,7 +3,7 @@
       Horas trabalhadas por dia (2026-10-23): uma barra por data, lado a lado.
       Semana a semana (2026-10-24, pedido da operadora): sete colunas, de
       segunda a domingo, com ‹ › para paginar; abre na semana do fim do filtro.
-      Cada barra é o dia inteiro — meia-noite em cima, meia-noite embaixo — e
+      Cada barra é o dia inteiro — 0h embaixo (na origem), 24h em cima — e
       os trechos preenchidos são os horários em que a pessoa trabalhou
       (hora_inicio → hora_fim do registro). Dia sem trabalho = barra vazia.
       Registro sem horário (só a duração) não tem onde ser desenhado: conta no
@@ -11,7 +11,8 @@
     -->
     <div class="hdb" data-test="horas-barras">
         <div class="hdb-topo">
-            <span class="hdb-titulo">⏱ Horas trabalhadas por dia</span>
+            <span class="hdb-titulo">⏱ Horas trabalhadas na semana</span>
+            <!-- 2026-10-24: o total é só da semana mostrada — o título diz isso. -->
             <span class="hdb-total" data-test="horas-total-semana">{{ fmtHoras(totalPeriodo) }}</span>
         </div>
         <!-- Card em destaque (2026-10-24): as horas dele ficam acesas, as outras apagadas. -->
@@ -21,21 +22,45 @@
         </div>
         <!-- Paginação por semana. -->
         <div class="hdb-semana-nav">
-            <button type="button" class="hdb-nav" aria-label="Semana anterior" data-test="semana-anterior" @click="mudarSemana(-1)">‹</button>
+            <button type="button" class="hdb-nav" aria-label="Semana anterior" data-test="semana-anterior" @click="trocarSemana(-1)">‹</button>
             <span class="hdb-semana-rotulo" data-test="semana-rotulo">{{ rotuloSemana }}</span>
-            <button type="button" class="hdb-nav" aria-label="Próxima semana" data-test="semana-proxima" @click="mudarSemana(1)">›</button>
+            <button type="button" class="hdb-nav" aria-label="Próxima semana" data-test="semana-proxima" @click="trocarSemana(1)">›</button>
             <button v-if="!ehSemanaAtual" type="button" class="hdb-hoje" data-test="semana-atual" @click="irParaHoje">esta semana</button>
         </div>
 
         <n-spin v-if="carregando" size="small" style="display: block; margin: 24px auto;" />
         <template v-else>
-            <div class="hdb-grafico">
-                <!-- Régua das horas: 0h em cima, 24h embaixo. -->
+            <!-- 2026-10-27: arrastar o gráfico para o lado troca a semana
+                 (para a esquerda = próxima, para a direita = anterior),
+                 além dos botões ‹ ›. `data-no-swipe` tira o gesto do motor
+                 de arrastar entre abas (utils/swipePager.ts), que captura
+                 todo arrasto horizontal da página e engolia o nosso. -->
+            <div
+                class="hdb-grafico"
+                data-no-swipe
+                data-test="horas-grafico"
+                @touchstart.passive="onToqueInicio"
+                @touchmove.passive="onToqueMove"
+                @touchend="onToqueFim"
+                @touchcancel="onToqueCancel"
+                @pointerdown="onPonteiroInicio"
+                @pointermove="onPonteiroMove"
+                @pointerup="onPonteiroFim"
+                @pointercancel="onToqueCancel"
+            >
+                <!-- Régua das horas: 0h embaixo (origem), 24h em cima. -->
                 <div class="hdb-eixo" aria-hidden="true">
-                    <span v-for="h in MARCAS" :key="h" :style="{ top: (h / 24) * 100 + '%' }">{{ h }}h</span>
+                    <span v-for="h in MARCAS" :key="h" :style="{ top: (1 - h / 24) * 100 + '%' }">{{ h }}h</span>
                 </div>
-                <div class="hdb-rolagem">
-                    <div class="hdb-colunas">
+                <div ref="rolagemEl" class="hdb-rolagem">
+                    <!-- As colunas seguem o dedo e, ao soltar, deslizam para
+                         fora enquanto a semana nova entra pelo outro lado. -->
+                    <div
+                        class="hdb-colunas"
+                        :class="{ animando }"
+                        :style="{ transform: `translateX(${deslocamento}px)`, opacity: opacidade }"
+                        data-test="horas-colunas"
+                    >
                         <button
                             v-for="d in dias"
                             :key="d.iso"
@@ -44,7 +69,7 @@
                             :class="{ ativo: diaAberto === d.iso, hoje: d.iso === hojeIso }"
                             :title="`${d.rotulo} · ${fmtHoras(d.total)}`"
                             data-test="horas-barra-dia"
-                            @click="diaAberto = diaAberto === d.iso ? null : d.iso"
+                            @click="escolherDia(d.iso)"
                         >
                             <span class="hdb-barra">
                                 <span v-for="h in MARCAS.slice(1, -1)" :key="h" class="hdb-guia" :style="{ top: (h / 24) * 100 + '%' }" />
@@ -54,7 +79,7 @@
                                     class="hdb-trecho"
                                     :class="{ destacado: destaque === t.chave, apagado: !!destaque && destaque !== t.chave }"
                                     :title="t.titulo"
-                                    :style="{ top: (t.ini / 1440) * 100 + '%', height: ((t.fim - t.ini) / 1440) * 100 + '%' }"
+                                    :style="{ bottom: (t.ini / 1440) * 100 + '%', height: ((t.fim - t.ini) / 1440) * 100 + '%' }"
                                     data-test="horas-trecho"
                                 />
                             </span>
@@ -85,6 +110,16 @@
                         <button type="button" class="hdb-card-link" :class="{ ativo: destaque === r.card_chave }" data-test="horas-card-link" @click="alternarDestaque(r)">{{ r.card }}</button><template v-if="r.nota"> · {{ r.nota }}</template>
                     </span>
                     <span class="hdb-reg-dur">{{ fmtHoras(r.horas) }}</span>
+                    <!-- 2026-10-27: lápis e lixeira iguais aos da lista de horas de
+                         Finanças; quem recebe abre o formulário / o modal de confirmação. -->
+                    <span v-if="editavel" class="hdb-reg-acoes">
+                        <button type="button" class="hdb-icone" title="Editar horas" aria-label="Editar horas" data-test="horas-reg-editar" @click="emit('editar', r)">
+                            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" /></svg>
+                        </button>
+                        <button type="button" class="hdb-icone hdb-icone-apagar" title="Apagar este registro de horas" aria-label="Apagar este registro de horas" data-test="horas-reg-apagar" @click="emit('apagar', r)">
+                            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" /></svg>
+                        </button>
+                    </span>
                 </div>
             </div>
         </template>
@@ -92,7 +127,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { NSpin } from 'naive-ui'
 import { api } from '../utils/api'
 
@@ -102,6 +137,14 @@ const props = defineProps<{
     ate: number | null
     /** Muda quando a tela recarrega (horas salvas/apagadas) — busca de novo. */
     versao?: number
+    /** Mostra "editar" em cada registro do dia; quem recebe abre o formulário. */
+    editavel?: boolean
+}>()
+const emit = defineEmits<{
+    (e: 'editar', registro: RegistroHoras): void
+    (e: 'apagar', registro: RegistroHoras): void
+    /** 2026-10-27: o dia tocado no gráfico ("AAAA-MM-DD"), ou null ao destocar — o pai leva para o filtro e para a data das horas novas. */
+    (e: 'dia', iso: string | null): void
 }>()
 
 interface RegistroHoras {
@@ -114,7 +157,14 @@ interface RegistroHoras {
     card: string
     /** Qual card (pv:/pa:/esp:/atv:id) — o destaque compara por aqui. */
     card_chave?: string
+    /** 2026-10-27: o que o formulário de edição precisa. */
+    data_trabalho?: string | null
+    especie_id?: string | null
+    produto_artesanal_id?: string | null
+    produto_venda_id?: string | null
+    atividade_id?: string | null
 }
+export type { RegistroHoras }
 
 const MARCAS = [0, 6, 12, 18, 24]
 const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
@@ -153,9 +203,103 @@ function segundaDe(ms: number): number {
 }
 /** Semana mostrada: abre na do fim do filtro (ou de hoje) e pagina de 7 em 7. */
 const semanaInicio = ref(segundaDe(props.ate ?? hoje()))
-watch(() => props.ate, (ate) => { semanaInicio.value = segundaDe(ate ?? hoje()); diaAberto.value = null })
+// Filtro de um dia só (Início = Fim): esse dia já abre tocado no gráfico —
+// é o caminho de volta de `escolherDia`, que leva o dia tocado ao filtro.
+function diaUnicoDoFiltro(): string | null {
+    return props.de != null && props.ate != null && props.de === props.ate ? iso(props.ate) : null
+}
+watch(() => [props.de, props.ate], () => {
+    semanaInicio.value = segundaDe(props.ate ?? hoje())
+    diaAberto.value = diaUnicoDoFiltro()
+})
+if (diaAberto.value === null) diaAberto.value = diaUnicoDoFiltro()
+function escolherDia(isoDia: string) {
+    diaAberto.value = diaAberto.value === isoDia ? null : isoDia
+    emit('dia', diaAberto.value)
+}
 function mudarSemana(n: number) { semanaInicio.value = somaDias(semanaInicio.value, 7 * n); diaAberto.value = null }
 function irParaHoje() { semanaInicio.value = segundaDe(hoje()); diaAberto.value = null }
+// ── Arrastar para o lado = trocar de semana (2026-10-27) ─────────────────
+// Toque (celular) ou ponteiro (mouse). As colunas SEGUEM O DEDO enquanto o
+// arrasto é horizontal; ao soltar além de 40px, deslizam para fora e a
+// semana nova entra pelo outro lado; aquém disso, voltam de mola. Tocar
+// numa barra continua abrindo o dia. Para a esquerda avança a semana; para
+// a direita volta. Sem animação para quem pediu movimento reduzido (e nos
+// testes, onde não há largura).
+const LIMIAR_ARRASTO = 40
+const rolagemEl = ref<HTMLElement | null>(null)
+const deslocamento = ref(0)
+const opacidade = ref(1)
+const animando = ref(false)
+let arrastoInicio: { x: number; y: number } | null = null
+let trava: 'nenhuma' | 'horizontal' | 'vertical' = 'nenhuma'
+let emTroca = false
+function larguraGrafico(): number { return rolagemEl.value?.clientWidth ?? 0 }
+function movimentoReduzido(): boolean {
+    return typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+        || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+function esperar(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, ms)) }
+function registrarInicio(x: number, y: number) {
+    if (emTroca) return
+    arrastoInicio = { x, y }; trava = 'nenhuma'; animando.value = false
+}
+function moverArrasto(x: number, y: number) {
+    if (!arrastoInicio || emTroca) return
+    const dx = x - arrastoInicio.x
+    const dy = y - arrastoInicio.y
+    if (trava === 'nenhuma' && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) trava = Math.abs(dx) > Math.abs(dy) ? 'horizontal' : 'vertical'
+    if (trava !== 'horizontal') return
+    // Segue o dedo com um pouco de resistência; some aos poucos conforme sai.
+    deslocamento.value = dx * 0.85
+    const w = larguraGrafico()
+    opacidade.value = w ? Math.max(0.35, 1 - Math.abs(dx) / (w * 1.4)) : 1
+}
+async function concluirArrasto(x: number, y: number) {
+    if (!arrastoInicio) return
+    const dx = x - arrastoInicio.x
+    const dy = y - arrastoInicio.y
+    arrastoInicio = null
+    const foiArrasto = Math.abs(dx) >= LIMIAR_ARRASTO && Math.abs(dx) > Math.abs(dy)
+    if (foiArrasto) { await trocarSemana(dx < 0 ? 1 : -1); return }
+    await voltarDeMola()
+}
+async function voltarDeMola() {
+    if (deslocamento.value === 0 && opacidade.value === 1) return
+    animando.value = true
+    deslocamento.value = 0; opacidade.value = 1
+    await esperar(220)
+    animando.value = false
+}
+/** Troca a semana com a animação: sai pelo lado do arrasto, entra pelo outro. */
+async function trocarSemana(dir: 1 | -1) {
+    if (emTroca) return
+    const w = larguraGrafico()
+    if (!w || movimentoReduzido()) { deslocamento.value = 0; opacidade.value = 1; mudarSemana(dir); return }
+    emTroca = true
+    try {
+        animando.value = true
+        deslocamento.value = -dir * w; opacidade.value = 0.2
+        await esperar(180)
+        mudarSemana(dir)
+        // Posiciona a semana nova do outro lado sem transição, e então desliza até o lugar.
+        animando.value = false
+        deslocamento.value = dir * w; opacidade.value = 0.2
+        await nextTick()
+        void rolagemEl.value?.offsetWidth // força o navegador a aplicar a posição inicial
+        animando.value = true
+        deslocamento.value = 0; opacidade.value = 1
+        await esperar(260)
+        animando.value = false
+    } finally { emTroca = false }
+}
+function onToqueInicio(ev: TouchEvent) { const t = ev.touches[0]; if (t) registrarInicio(t.clientX, t.clientY) }
+function onToqueMove(ev: TouchEvent) { const t = ev.touches[0]; if (t) moverArrasto(t.clientX, t.clientY) }
+function onToqueFim(ev: TouchEvent) { const t = ev.changedTouches[0]; if (t) void concluirArrasto(t.clientX, t.clientY) }
+function onToqueCancel() { arrastoInicio = null; void voltarDeMola() }
+function onPonteiroInicio(ev: PointerEvent) { if (ev.pointerType !== 'touch') registrarInicio(ev.clientX, ev.clientY) }
+function onPonteiroMove(ev: PointerEvent) { if (ev.pointerType !== 'touch' && ev.buttons) moverArrasto(ev.clientX, ev.clientY) }
+function onPonteiroFim(ev: PointerEvent) { if (ev.pointerType !== 'touch') void concluirArrasto(ev.clientX, ev.clientY) }
 const ehSemanaAtual = computed(() => semanaInicio.value === segundaDe(hoje()))
 const janela = computed(() => ({ de: semanaInicio.value, ate: somaDias(semanaInicio.value, 6) }))
 const rotuloSemana = computed(() => {
@@ -276,15 +420,26 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
 .hdb-rolagem {
     flex: 1;
     min-width: 0;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: thin;
-    padding-bottom: 2px;
+    /* As colunas deslizam para fora da janela na troca de semana: cortar.
+       3px de folga em cima e nos lados para a borda azul do dia tocado
+       (outline 2px + 1px de afastamento) não ser cortada. */
+    overflow: hidden;
+    padding: 3px 3px 2px;
 }
+.hdb-eixo { margin-top: 3px; }
 .hdb-colunas {
     display: flex;
     gap: 3px;
     min-width: 100%;
+    will-change: transform, opacity;
+}
+/* Ligada só nas fases animadas (saída, entrada, mola); durante o arrasto as
+   colunas seguem o dedo sem transição. */
+.hdb-colunas.animando {
+    transition: transform 240ms cubic-bezier(0.22, 0.9, 0.3, 1), opacity 240ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+    .hdb-colunas.animando { transition: none; }
 }
 .hdb-coluna {
     flex: 1 1 0;
@@ -369,4 +524,14 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
 .hdb-trecho.apagado { opacity: 0.2; }
 .hdb-destaque { margin-top: 8px; font-size: 0.82rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .hdb-reg-dur { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.hdb-reg-acoes { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; }
+.hdb-icone {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border: 0; border-radius: 6px; background: none;
+    color: inherit; cursor: pointer; padding: 0;
+}
+.hdb-icone:hover { background: rgba(255, 255, 255, 0.08); }
+.hdb-icone-apagar { color: #e88080; }
+/* O arrasto horizontal é nosso; o vertical continua rolando a página. */
+.hdb-grafico { touch-action: pan-y; }
 </style>

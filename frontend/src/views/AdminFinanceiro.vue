@@ -9,7 +9,8 @@
     (2026-10-12: a integração com PSP e a fila de repasses da plataforma
     saíram). Esta tela registra mensalidades e, desde 2026-10-22, liga a
     CONTA DA PLATAFORMA: a cobrança de cada mensalidade nasce nela e é
-    confirmada pelo banco — o mesmo mecanismo da conta de quem vende.
+    confirmada pelo provedor (hoje o Mercado Pago). É a única conta com API
+    do sistema desde D73 (2026-10-26): os pedidos são Pix manual.
   -->
   <div class="financeiro-page">
     <Teleport to="#topmenu-actions-slot">
@@ -25,10 +26,9 @@
           A feirinha <strong>não cobra comissão sobre as vendas</strong> e
           <strong>não intermedeia o dinheiro</strong>: o comprador paga por Pix
           direto na chave de quem vende. Quem vende paga uma
-          <strong>mensalidade</strong>: uma cobrança Pix criada no banco da
-          plataforma e <strong>confirmada pelo banco</strong>, sem comprovante
-          nem conferência de extrato — exatamente como o pagamento de um
-          pedido. Numa venda com marca de grupo, o grupo recebe e reparte com
+          <strong>mensalidade</strong>: uma cobrança Pix criada na conta da
+          plataforma e <strong>confirmada pelo provedor</strong>, sem comprovante
+          nem conferência de extrato. Numa venda com marca de grupo, o grupo recebe e reparte com
           os produtores pelos repasses em lote, na tela do próprio grupo.
         </p>
       </n-card>
@@ -37,13 +37,13 @@
       <n-card size="small" class="fin-card">
         <h3 class="fin-subtitulo">Conta do banco da plataforma</h3>
         <p class="fin-explicacao">
-          É nesta conta que cada mensalidade é cobrada. A mesma caixa que a
-          vendedora usa para ligar o banco dela — aqui, para a plataforma.
+          É nesta conta que cada mensalidade é cobrada: uma conta no Mercado
+          Pago com uma aplicação criada por você, no computador.
           Com a conta ativa, a caixa "Assinatura" de cada pessoa e grupo
           passa a oferecer "Gerar cobrança Pix"; sem ela, avisa que o
           pagamento está indisponível.
         </p>
-        <ContaBancariaPix plataforma :can-manage="true" />
+        <ContaBancariaPix :can-manage="true" />
       </n-card>
 
       <!-- ══════════════ ASSINATURAS (D35/D40) ══════════════ -->

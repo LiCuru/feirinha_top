@@ -14,6 +14,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.validarCiclo = validarCiclo;
 exports.cicloDefinido = cicloDefinido;
+exports.semRepasse = semRepasse;
 exports.vencimentoDe = vencimentoDe;
 exports.janelaDoVencimento = janelaDoVencimento;
 exports.proximoVencimento = proximoVencimento;
@@ -30,8 +31,13 @@ function validarCiclo(ciclo, dia) {
             throw new Error('Informe o ciclo do repasse junto com o dia');
         return { repasse_ciclo: null, repasse_dia: null };
     }
+    if (ciclo === 'nenhum') {
+        if (dia != null && dia !== '')
+            throw new Error('"Sem repasse" não tem dia');
+        return { repasse_ciclo: 'nenhum', repasse_dia: null };
+    }
     if (ciclo !== 'semanal' && ciclo !== 'mensal')
-        throw new Error('Ciclo de repasse inválido (semanal ou mensal)');
+        throw new Error('Ciclo de repasse inválido (semanal, mensal ou nenhum)');
     if (dia == null || dia === '')
         throw new Error('Informe o dia do repasse');
     const d = typeof dia === 'number' ? dia : Number(dia);
@@ -45,6 +51,10 @@ function validarCiclo(ciclo, dia) {
 }
 function cicloDefinido(c) {
     return !!c && (c.repasse_ciclo === 'semanal' || c.repasse_ciclo === 'mensal') && c.repasse_dia != null;
+}
+/** "Sem repasse": grupo MEI, tudo cai na conta do único produtor. Não é um ciclo definido — é a ausência de repasse. */
+function semRepasse(c) {
+    return !!c && c.repasse_ciclo === 'nenhum';
 }
 /** Partes de calendário de um instante, em São Paulo. */
 function partesSP(d) {
@@ -107,6 +117,8 @@ function diasDesde(d, agora = new Date()) {
 }
 /** "toda sexta-feira" / "todo dia 10" / null. */
 function descreverCiclo(ciclo) {
+    if (semRepasse(ciclo))
+        return 'sem repasse — todo o dinheiro já cai na conta do único produtor (MEI)';
     if (!cicloDefinido(ciclo))
         return null;
     return ciclo.repasse_ciclo === 'semanal'

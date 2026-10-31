@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { inicioDoDia } from '../utils/dia'
 import { enviarComprovanteRepasseArquivo } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { grupoContexto } from '../stores/GrupoContexto'
@@ -314,6 +315,8 @@ function aplicarPeriodo(p: 7 | 30 | 'all') {
   recarregarSeGrupo()
 }
 function onPeriodoManual() {
+  periodoDe.value = inicioDoDia(periodoDe.value)
+  periodoAte.value = inicioDoDia(periodoAte.value)
   periodoPreset.value = (periodoDe.value || periodoAte.value) ? 'custom' : 'all'
   recarregarSeGrupo()
 }

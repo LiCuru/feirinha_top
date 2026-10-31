@@ -8,6 +8,8 @@ const notificacaoService_1 = require("./notificacaoService");
 const vendedorAutorizacaoService_1 = require("./vendedorAutorizacaoService");
 const grupoAuthService_1 = require("../grupo/grupoAuthService");
 const fiscalService_1 = require("../fiscal/fiscalService");
+const identidadeService_1 = require("../user/identidadeService");
+const documentos_1 = require("../fiscal/documentos");
 /**
  * Autorização de venda do GRUPO — o análogo grupo-level da fila de vendedores
  * (usuario_vendedor_autorizacao), com o mesmo ciclo request → listPending →
@@ -20,6 +22,12 @@ const fiscalService_1 = require("../fiscal/fiscalService");
  *   • Só com o grupo APROVADO anúncios grupo-branded podem ser criados — e
  *     quem anuncia continua precisando da própria aprovação pessoal: as duas
  *     filas se compõem, não se substituem.
+ *   • Quem solicita precisa ser uma pessoa IDENTIFICADA (2026-10-26): CPF
+ *     válido no perfil + documento de identidade aprovado pela moderação (a
+ *     mesma fila da lente, usuario_identidade). Checado ao solicitar E ao
+ *     aprovar — a moderação vê quem pediu, o CPF mascarado, o documento e os
+ *     dados fiscais do grupo antes de decidir (`solicitante_dados`,
+ *     `grupo_fiscal` no hydrate).
  *
  * "Está aprovado?" = última linha por submitted_at com status='aprovada' —
  * mesmo critério da fila pessoal. Kill-switch de dev compartilhado
@@ -52,6 +60,25 @@ async function registrarEvento(autorizacaoId, acao, por, motivo) {
         data: { autorizacao_id: autorizacaoId, acao, por, motivo },
     });
 }
+async function dadosDoSolicitante(userId) {
+    const [u, ident, vendedorAprovado] = await Promise.all([
+        prismaClient_1.prisma.usuario.findUnique({ where: { id: userId }, select: { cpf: true } }),
+        prismaClient_1.prisma.usuarioIdentidade.findUnique({ where: { usuario_id: userId }, select: { id: true, status: true, enviado_em: true, reviewed_at: true } }),
+        vendedorAutorizacaoService_1.VendedorAutorizacaoService.isApproved(userId),
+    ]);
+    return {
+        cpf_mascarado: (0, documentos_1.mascararCpf)(u?.cpf),
+        cpf_valido: (0, marketplaceUtils_1.isValidCpf)(u?.cpf),
+        identidade: {
+            id: ident?.id ?? null,
+            status: ident?.status ?? 'nenhum',
+            enviado_em: ident?.enviado_em ?? null,
+            reviewed_at: ident?.reviewed_at ?? null,
+            arquivo_url: ident ? `/auth/moderacao/identidades/${ident.id}/arquivo` : null,
+        },
+        vendedor_aprovado: vendedorAprovado,
+    };
+}
 async function hydrate(rows) {
     const userIds = new Set();
     const grupoIds = new Set();
@@ -68,10 +95,26 @@ async function hydrate(rows) {
         (0, marketplaceUtils_1.fetchUserProfiles)([...userIds]),
         (0, marketplaceUtils_1.fetchGrupoRefs)([...grupoIds]),
     ]);
+    // Dados fiscais do grupo (IE mascarada) e de quem pediu — um por grupo /
+    // solicitante, não por linha.
+    const fiscais = new Map();
+    for (const id of grupoIds) {
+        try {
+            fiscais.set(id, await fiscalService_1.FiscalService.getCadastro({ grupoId: id }));
+        }
+        catch {
+            fiscais.set(id, null);
+        }
+    }
+    const solicitantes = new Map();
+    for (const id of new Set(rows.map((r) => r.requested_by)))
+        solicitantes.set(id, await dadosDoSolicitante(id));
     return rows.map((r) => ({
         id: r.id,
         grupo: grupos.get(r.grupo_id) ?? { id: r.grupo_id, nome: null },
+        grupo_fiscal: fiscais.get(r.grupo_id) ?? null,
         solicitante: profiles.get(r.requested_by) ?? null,
+        solicitante_dados: solicitantes.get(r.requested_by) ?? null,
         status: r.status,
         observacao: r.observacao,
         submitted_at: r.submitted_at,
@@ -92,6 +135,28 @@ class GrupoVendedorAutorizacaoService {
     /** Mesmo kill-switch da fila pessoal — os dois gates ligam/desligam juntos. */
     static aprovacaoExigida() {
         return vendedorAutorizacaoService_1.VendedorAutorizacaoService.aprovacaoExigida();
+    }
+    /**
+     * Quem pede pelo grupo precisa estar identificado: CPF válido no perfil e
+     * documento de identidade aprovado pela moderação (gate desligável só
+     * junto com o da lente, IDENTIDADE_EXIGIR=false). Vale ao solicitar e ao
+     * aprovar — a identidade pode ter sido rejeitada no meio do caminho.
+     */
+    static async exigirSolicitanteIdentificado(userId, momento) {
+        const d = await dadosDoSolicitante(userId);
+        const quem = momento === 'aprovar' ? 'Quem solicitou' : 'Você';
+        if (!d.cpf_valido) {
+            throw new errorHandler_1.ValidationError(momento === 'aprovar'
+                ? 'Quem solicitou ainda não tem CPF válido no perfil — não dá para aprovar a venda pelo grupo'
+                : 'Informe seu CPF nas Configurações do perfil antes de solicitar a venda pelo grupo');
+        }
+        if (!identidadeService_1.IdentidadeService.exigida())
+            return;
+        if (d.identidade.status === 'aprovada')
+            return;
+        throw new errorHandler_1.ValidationError(d.identidade.status === 'pendente'
+            ? `${quem} ainda tem o documento de identidade em análise pela moderação — aprove a identidade primeiro`
+            : `${quem} precisa enviar o documento de identidade e ter a identidade aprovada pela moderação antes da venda pelo grupo`);
     }
     /** Última linha decide: grupo autorizado a vender? */
     static async isApproved(grupoId) {
@@ -118,10 +183,20 @@ class GrupoVendedorAutorizacaoService {
             orderBy: { submitted_at: 'desc' },
             select: fullSelect,
         });
+        const podeSolicitar = await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId);
+        // O que falta a QUEM ESTÁ VENDO para poder pedir (CPF + identidade):
+        // a tela do grupo mostra os passos em vez de só o erro.
+        const meus = podeSolicitar ? await dadosDoSolicitante(viewerId) : null;
         return {
             grupo_id: grupoId,
             // 2026-10-22: quem administra o grupo pede, não só quem o criou.
-            pode_solicitar: await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId),
+            pode_solicitar: podeSolicitar,
+            requisitos_solicitante: meus ? {
+                cpf_valido: meus.cpf_valido,
+                identidade: meus.identidade.status,
+                identidade_exigida: identidadeService_1.IdentidadeService.exigida(),
+                identidade_motivo: meus.identidade.status === 'rejeitada' ? (await identidadeService_1.IdentidadeService.status(viewerId)).motivo : null,
+            } : null,
             autorizado: ultima?.status === 'aprovada',
             ultima: ultima ? (await hydrate([ultima]))[0] : null,
         };
@@ -146,6 +221,8 @@ class GrupoVendedorAutorizacaoService {
         }
         // Cadastro fiscal do grupo respondido — venda grupo-branded usa o perfil do grupo.
         await fiscalService_1.FiscalService.exigirCadastro({ grupoId });
+        // Quem pede responde pelo grupo: CPF + identidade aprovada (2026-10-26).
+        await this.exigirSolicitanteIdentificado(userId, 'solicitar');
         const atual = await prismaClient_1.prisma.grupoVendedorAutorizacao.findFirst({
             where: { grupo_id: grupoId, status: { in: ['pendente', 'aprovada'] } },
             orderBy: { submitted_at: 'desc' },
@@ -191,6 +268,8 @@ class GrupoVendedorAutorizacaoService {
         if (existing.status !== 'pendente') {
             throw new errorHandler_1.ValidationError(`Solicitação já está ${existing.status}`);
         }
+        // Só se aprova grupo pedido por pessoa identificada (2026-10-26).
+        await this.exigirSolicitanteIdentificado(existing.requested_by, 'aprovar');
         await prismaClient_1.prisma.grupoVendedorAutorizacao.update({
             where: { id },
             data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date() },

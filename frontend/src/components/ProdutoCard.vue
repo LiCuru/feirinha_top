@@ -42,8 +42,14 @@ interface Produto {
   preco_min?: number | null; preco: number | null; unidade: string | null;
   quantidade_disponivel: number;
   vendedor?: UserRef | null; grupo_vendedor?: GrupoRef | null; imagens: ProdutoImg[];
-  /** Identidade fiscal pública do dono da venda: CNPJ formatado completo OU
-   *  CPF mascarado (***.456.789-**) + município. Nunca CPF cru. */
+  /** D42: num anúncio de grupo, a produtora responsável (o repasse segue ela). */
+  responsavel?: { id: string; nome: string; sem_conta: boolean; usuario: UserRef | null; removida?: boolean } | null;
+  /** Anúncio DO GRUPO (sem produtora): a venda fica inteira com o grupo. */
+  do_grupo?: boolean;
+  /** Etiquetas (2026-10-26). */
+  tags?: { id: string; nome: string }[];
+  /** Identidade fiscal pública do dono da venda: CNPJ de empresa + município.
+   *  CPF e CNPJ de MEI nunca — ficam no pedido (2026-10-31). */
   vendedor_fiscal?: { perfil_fiscal: string; documento_exibicao: string | null; razao_social: string | null; municipio: string | null } | null;
   avaliacao_media: number | null; avaliacao_count: number;
   /** Entrega: true = não perecível, pode ir pelos Correios; false/ausente =
@@ -84,6 +90,8 @@ const props = withDefaults(defineProps<{
   // Feature toggles so the detail page can keep its own buy flow / read-only
   // reviews while still using the same card shell.
   showSeller?: boolean
+  /** "Nossos anúncios" (2026-10-26): mostra o lápis das etiquetas e emite `editar-tags`. */
+  tagsEditaveis?: boolean
   showDenounce?: boolean
   showFalar?: boolean
   showAvaliar?: boolean
@@ -124,6 +132,7 @@ const props = withDefaults(defineProps<{
   isOwn: false,
   minhaNota: 0,
   showSeller: true,
+  tagsEditaveis: false,
   showDenounce: true,
   showFalar: true,
   showAvaliar: true,
@@ -138,6 +147,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  (e: 'editar-tags', produto: Produto): void
   (e: 'ver-produto', id: string): void
   (e: 'ver-provenancia', payload: { kind: ProvSlide['kind']; id: string }): void
   (e: 'go-vendedor', vendedor: UserRef | null): void
@@ -200,20 +210,27 @@ const numericKeypadInput = { inputmode: 'numeric' } as const
 function formatBRL(v: number | null | undefined): string {
   return v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
-/** Linha fiscal sob o nome: documento exibível + município (ambos opcionais). */
-const ROTULO_PERFIL_FISCAL: Record<string, string> = {
-  nao_contribuinte: 'sem nota fiscal',
-  mei_dispensado_pf: 'MEI',
-  produtor_ie: 'produtor rural (IE)',
-  obrigado_sempre: 'emite nota fiscal',
-}
+/**
+ * Linha sob o nome: CNPJ de empresa + município (ambos opcionais). Sem rótulo
+ * de perfil fiscal (2026-10-31): "MEI"/"produtor rural" expunham a situação
+ * de uma pessoa física, e "emite nota fiscal" soava como promessa — se a venda
+ * tem nota, quem diz é o bloco "Nota fiscal" do pedido, venda a venda.
+ */
 const linhaFiscal = computed(() => {
   const f = props.produto.vendedor_fiscal
   if (!f) return null
-  // Rótulo do perfil (o que decide se a venda tem nota) + documento mascarado + município.
-  return [ROTULO_PERFIL_FISCAL[f.perfil_fiscal] ?? null, f.documento_exibicao, f.municipio].filter(Boolean).join(' · ') || null
+  return [f.documento_exibicao, f.municipio].filter(Boolean).join(' · ') || null
 })
 
+/** Produtora responsável num anúncio de grupo; o grupo quando "do grupo"; senão quem publicou. */
+const pessoaDoCard = computed<UserRef | null>(() => {
+  const p = props.produto
+  if (p.grupo_vendedor) {
+    if (p.do_grupo) return { id: p.grupo_vendedor.id, nome: p.grupo_vendedor.nome, username_slug: null, avatar_url: p.grupo_vendedor.logo_url ?? null }
+    if (p.responsavel) return p.responsavel.usuario ?? { id: p.responsavel.id, nome: p.responsavel.nome, username_slug: null, avatar_url: null }
+  }
+  return p.vendedor ?? null
+})
 function nomeUser(u: UserRef | null | undefined): string {
   return u?.nome ?? u?.username_slug ?? 'usuário'
 }
@@ -574,23 +591,28 @@ async function confirmarAvaliacao() {
     </div>
 
     <!-- Seller header — avatar + name, clickable to the seller's profile. -->
+    <!-- Quem aparece (2026-10-26): num anúncio de grupo é a PRODUTORA
+         responsável — não quem apertou "publicar" (a gestora publica em
+         nome de todas; o repasse segue a produtora). "Do grupo" mostra o
+         próprio grupo. Anúncio pessoal: quem publicou, como sempre. -->
     <div
       v-if="showSeller"
       class="produto-seller"
-      :class="{ 'is-link': !!produto.vendedor?.username_slug }"
-      @click="emit('go-vendedor', produto.vendedor ?? null)"
+      :class="{ 'is-link': !!pessoaDoCard?.username_slug }"
+      data-test="produto-seller"
+      @click="emit('go-vendedor', pessoaDoCard)"
     >
       <n-avatar
-        v-if="produto.vendedor?.avatar_url"
+        v-if="pessoaDoCard?.avatar_url"
         round
         :size="28"
         class="seller-avatar"
-        :src="produto.vendedor.avatar_url"
+        :src="pessoaDoCard.avatar_url"
         object-fit="cover"
       />
-      <n-avatar v-else round :size="28" class="seller-avatar">{{ initialsFromUser(produto.vendedor) }}</n-avatar>
+      <n-avatar v-else round :size="28" class="seller-avatar">{{ initialsFromUser(pessoaDoCard) }}</n-avatar>
       <div class="produto-seller-textos">
-        <span class="produto-seller-nome">{{ nomeUser(produto.vendedor) }}</span>
+        <span class="produto-seller-nome" data-test="produto-seller-nome">{{ nomeUser(pessoaDoCard) }}</span>
         <!--
           Grupo credit — the listing was published under a grupo's name, so say
           so beneath the human who listed it. `.stop` because the whole seller
@@ -605,8 +627,8 @@ async function confirmarAvaliacao() {
           :style="estiloNomeGrupo"
           @click.stop="emit('go-grupo', produto.grupo_vendedor ?? null)"
         >{{ produto.grupo_vendedor.nome ?? 'Grupo' }}</a>
-        <!-- "Vendido por {nome} · {documento} · {município}": quem responde
-             pela venda, com documento exibível (CNPJ inteiro / CPF mascarado). -->
+        <!-- "Vendido por {nome} · {CNPJ} · {município}": quem responde pela
+             venda. CPF e CNPJ de MEI não aparecem aqui; vão no pedido. -->
         <span v-if="linhaFiscal" class="produto-seller-fiscal">{{ linhaFiscal }}</span>
       </div>
     </div>
@@ -715,6 +737,15 @@ async function confirmarAvaliacao() {
         <div class="produto-titulo" :class="{ clickable }" @click="onVerProduto">
           {{ produto.titulo ?? 'Produto' }}
         </div>
+      </div>
+      <!-- Etiquetas (2026-10-26): categorias do anúncio. No "Nossos anúncios"
+           (tagsEditaveis) o lápis abre o modal de adicionar/tirar. -->
+      <div v-if="(produto.tags?.length ?? 0) > 0 || tagsEditaveis" class="produto-tags" data-test="produto-tags">
+        <n-tag v-for="t in (produto.tags ?? [])" :key="t.id" size="small" round :bordered="false" class="produto-tag">{{ t.nome }}</n-tag>
+        <span v-if="tagsEditaveis && !(produto.tags?.length)" class="produto-tags-vazio">sem etiqueta</span>
+        <n-button v-if="tagsEditaveis" text size="tiny" title="Adicionar ou tirar etiquetas" data-test="produto-tags-editar" @click.stop="emit('editar-tags', produto)">
+          <template #icon><n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon></template>
+        </n-button>
       </div>
 
       <!-- Preço à esquerda e quanto ainda tem à direita, na mesma linha. -->
@@ -993,6 +1024,19 @@ async function confirmarAvaliacao() {
 </template>
 
 <style scoped lang="sass">
+// Etiquetas (2026-10-26)
+// À esquerda, como o título e o preço do card (pedido de 2026-10-26); em Finanças é centralizado.
+.produto-tags
+  display: flex
+  flex-wrap: wrap
+  align-items: center
+  justify-content: flex-start
+  gap: 6px
+  margin: 4px 0 2px
+.produto-tags-vazio
+  font-size: 0.78rem
+  color: #888
+
 .produto-card
   position: relative
   background-color: rgba(255, 255, 255, 0.04)

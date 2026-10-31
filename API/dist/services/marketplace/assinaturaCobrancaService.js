@@ -118,11 +118,13 @@ class AssinaturaCobrancaService {
         const quem = where.grupo_id
             ? (await (0, marketplaceUtils_1.fetchGrupoRefs)([where.grupo_id])).get(where.grupo_id)?.nome ?? 'grupo'
             : (await (0, marketplaceUtils_1.fetchUserProfiles)([where.usuario_id])).get(where.usuario_id)?.nome ?? 'vendedor';
+        const pagador = await prismaClient_1.prisma.usuario.findUnique({ where: { id: input.atorId }, select: { email: true } });
         const noBanco = await contaBancariaApiService_1.ContaBancariaApiService.criarCobrancaNoBanco(conta, {
             txid,
             valorCentavos: valor,
             expiracaoSegundos: EXPIRACAO_SEGUNDOS,
             descricao: `Feirinha Top — mensalidade ${assinaturaService_1.PLANOS[plano].rotulo} × ${input.meses} (${quem})`.slice(0, 140),
+            pagadorEmail: pagador?.email ?? null,
         });
         // Diferente do pedido, aqui não há BR Code estático para cair: sem
         // banco, não há como confirmar — a pessoa tenta de novo mais tarde.

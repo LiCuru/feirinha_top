@@ -3,12 +3,14 @@ import { defineComponent, h, nextTick } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import naive, { NMessageProvider } from 'naive-ui'
 
-// Confirmação automática pelo banco de quem vende (2026-10-21): a caixa no
-// perfil/grupo nos estados indisponível / sem conta / pendente / ativa, e o
-// que ela nunca mostra (segredos) e nunca deixa fazer sem senha.
+// Conta da plataforma com API Pix (2026-10-22; só ela desde D73, 2026-10-26):
+// a caixa de /financeiro nos estados indisponível / sem conta / pendente /
+// ativa, e o que ela nunca mostra (segredos) e nunca deixa fazer sem senha.
 
 const chamadas: { method: string; url: string; body?: any }[] = []
-let situacao: any = { disponivel: true, motivo: null, conta: null, bancos: [{ id: 'efi', rotulo: 'Efí (Efí Bank)', certificado: 'p12', guia: { passos: ['Abra a conta', 'Crie a aplicação', 'Baixe o .p12', 'Cole aqui'], urlPainel: 'https://app.sejaefi.com.br' } }] }
+let situacao: any = { disponivel: true, motivo: null, conta: null, bancos: [
+    { id: 'mercadopago', rotulo: 'Mercado Pago', api: 'mercadopago', credenciais: 'access_token', certificado: 'nenhum', guia: { passos: ['Tenha uma conta', 'Crie a aplicação', 'Copie o Access Token', 'Cole aqui', 'Para cortar o acesso, apague a aplicação'], urlPainel: 'https://www.mercadopago.com.br/developers/panel/app' } },
+] }
 let respostaAtivar: any = { ok: true, etapas: [{ etapa: 'Conexão com o banco', ok: true, detalhe: 'ok' }], conta: null }
 
 vi.mock('../../utils/api', () => ({
@@ -22,12 +24,12 @@ vi.mock('../../utils/api', () => ({
 
 import ContaBancariaPix from '../ContaBancariaPix.vue'
 
-function montar(props: { grupoId?: string | null; canManage: boolean }) {
+function montar(props: { canManage: boolean }) {
     const Host = defineComponent({ render: () => h(NMessageProvider, null, { default: () => h(ContaBancariaPix, props) }) })
     return mount(Host, { global: { plugins: [naive] }, attachTo: document.body })
 }
 
-beforeEach(() => { chamadas.length = 0; situacao = { ...situacao, conta: null, disponivel: true, motivo: null } })
+beforeEach(() => { chamadas.length = 0; document.body.innerHTML = ''; situacao = { ...situacao, conta: null, disponivel: true, motivo: null } })
 
 describe('ContaBancariaPix', () => {
     it('indisponível no servidor: mostra o motivo e nenhum botão', async () => {
@@ -36,37 +38,36 @@ describe('ContaBancariaPix', () => {
         await flushPromises()
         expect(w.text()).toContain('não está ligada neste servidor')
         expect(w.find('[data-test="cb-conectar"]').exists()).toBe(false)
-        expect(chamadas[0]).toMatchObject({ method: 'GET', url: '/auth/conta-bancaria' })
+        expect(chamadas[0]).toMatchObject({ method: 'GET', url: '/auth/financeiro/conta-bancaria' })
     })
 
-    it('sem conta: explica que o dinheiro vai direto e oferece ligar (só para quem gerencia); grupo chama a rota do grupo', async () => {
+    it('sem conta: explica que sem ela ninguém paga a mensalidade e oferece ligar (só para quem gerencia)', async () => {
         const w = montar({ canManage: true })
         await flushPromises()
-        expect(w.text()).toContain('confirmado sozinho')
-        expect(w.text()).toContain('direto para a conta sua')
+        expect(w.find('[data-test="cb-plataforma-intro"]').text()).toContain('ninguém consegue pagar a mensalidade')
+        expect(w.text()).toContain('Mercado Pago')
         expect(w.find('[data-test="cb-conectar"]').exists()).toBe(true)
 
-        const leitor = montar({ grupoId: 'g1', canManage: false })
+        const leitor = montar({ canManage: false })
         await flushPromises()
         expect(leitor.find('[data-test="cb-conectar"]').exists()).toBe(false)
-        expect(chamadas.some((c) => c.url === '/auth/grupos/g1/conta-bancaria')).toBe(true)
-        expect(leitor.text()).toContain('do grupo')
     })
 
-    it('conta ativa: mostra banco, chave e só os 4 últimos do Client ID; nunca o segredo', async () => {
-        situacao = { ...situacao, conta: { banco: 'efi', banco_rotulo: 'Efí (Efí Bank)', ambiente: 'producao', chave_pix: 'maria@efi', client_id_final: '1234', certificado_nome: 'producao.p12', status: 'ativa', webhook_registrado_em: '2026-10-21T12:00:00.000Z', ultimo_teste_em: '2026-10-21T12:00:00.000Z', ultimo_erro: null, ultimo_erro_em: null } }
+    it('conta ativa: mostra o provedor, a conta e só os 4 últimos do token; nunca o segredo', async () => {
+        situacao = { ...situacao, conta: { banco: 'mercadopago', banco_rotulo: 'Mercado Pago', ambiente: 'producao', chave_pix: 'LOJA_DA_MARIA #123', client_id_final: '1234', certificado_nome: null, status: 'ativa', webhook_registrado_em: '2026-10-21T12:00:00.000Z', ultimo_teste_em: '2026-10-21T12:00:00.000Z', ultimo_erro: null, ultimo_erro_em: null } }
         const w = montar({ canManage: true })
         await flushPromises()
         expect(w.text()).toContain('ativa')
-        expect(w.text()).toContain('maria@efi')
+        expect(w.text()).toContain('LOJA_DA_MARIA #123')
+        expect(w.text()).toContain('Mercado Pago')
         expect(w.text()).toContain('…1234')
-        expect(w.text()).toContain('confirmados pelo banco')
+        expect(w.text()).toContain('confirmadas pelo provedor')
         expect(w.find('[data-test="cb-desligar"]').exists()).toBe(true)
         expect(w.find('[data-test="cb-ativar"]').text()).toContain('Testar de novo')
     })
 
     it('conta pendente com erro: pede para testar e mostra o último problema; ativar manda a senha e lista as etapas', async () => {
-        situacao = { ...situacao, conta: { banco: 'efi', banco_rotulo: 'Efí (Efí Bank)', ambiente: 'producao', chave_pix: 'maria@efi', client_id_final: '1234', certificado_nome: null, status: 'pendente', webhook_registrado_em: null, ultimo_teste_em: null, ultimo_erro: 'Aplicação com permissão proibida: pix.send', ultimo_erro_em: '2026-10-21T12:00:00.000Z' } }
+        situacao = { ...situacao, conta: { banco: 'mercadopago', banco_rotulo: 'Mercado Pago', ambiente: 'producao', chave_pix: '', client_id_final: '1234', certificado_nome: null, status: 'pendente', webhook_registrado_em: null, ultimo_teste_em: null, ultimo_erro: 'Aplicação com permissão proibida: pix.send', ultimo_erro_em: '2026-10-21T12:00:00.000Z' } }
         respostaAtivar = { ok: false, etapas: [{ etapa: 'Conexão com o banco', ok: true, detalhe: 'ok' }, { etapa: 'Permissões da aplicação', ok: false, detalhe: 'A aplicação tem permissão de mover dinheiro (pix.send).' }], conta: situacao.conta }
         const w = montar({ canManage: true })
         await flushPromises()
@@ -83,18 +84,36 @@ describe('ContaBancariaPix', () => {
         ;(document.querySelector('[data-test="cb-confirmar-acao"]') as HTMLElement).click()
         await flushPromises()
         const post = chamadas.find((c) => c.method === 'POST')
-        expect(post).toMatchObject({ url: '/auth/conta-bancaria/ativar', body: { senha: 'Senha123!' } })
+        expect(post).toMatchObject({ url: '/auth/financeiro/conta-bancaria/ativar', body: { senha: 'Senha123!' } })
         expect(w.find('[data-test="cb-etapas"]').text()).toContain('mover dinheiro')
     })
 
-    it('banco de mentira: guia aberto, aviso de teste, sem campo de certificado; salvar manda só os textos', async () => {
-        situacao = { ...situacao, bancos: [...situacao.bancos, { id: 'simulador', rotulo: 'Banco de Mentira (só testes)', certificado: 'nenhum', simulador: true, guia: { passos: ['Este banco não existe', 'Qualquer chave'], urlPainel: null } }] }
+    it('Mercado Pago é o padrão: só o Access Token, sem chave, Client ID nem certificado; salvar manda a chave e o Client ID vazios', async () => {
         const w = montar({ canManage: true })
         await flushPromises()
         await w.find('[data-test="cb-conectar"]').trigger('click')
         await nextTick()
-        // Efí é o padrão: pede certificado.
-        expect(document.querySelector('[data-test="cb-certificado"]')).not.toBeNull()
+        expect(document.querySelector('[data-test="cb-access-token"]')).not.toBeNull()
+        expect(document.querySelector('[data-test="cb-chave"]')).toBeNull()
+        expect(document.querySelector('[data-test="cb-client-id"]')).toBeNull()
+        expect(document.querySelector('[data-test="cb-certificado"]')).toBeNull()
+        expect(document.querySelector('[data-test="cb-aviso-token"]')?.textContent).toContain('vale para tudo')
+        const vm = (w.findComponent(ContaBancariaPix).vm as any)
+        vm.form.client_secret = 'APP_USR-1234567890-abcdefghij'; vm.form.senha = 'Senha123!'
+        await nextTick()
+        ;(document.querySelector('[data-test="cb-salvar"]') as HTMLElement).click()
+        await flushPromises()
+        const put = chamadas.find((c) => c.method === 'PUT')
+        expect(put).toMatchObject({ url: '/auth/financeiro/conta-bancaria', body: { banco: 'mercadopago', chave_pix: '', client_id: '', client_secret: 'APP_USR-1234567890-abcdefghij', senha: 'Senha123!' } })
+        expect((put as any).body.certificado).toBeUndefined()
+    })
+
+    it('banco de mentira: guia aberto, aviso de teste, sem campo de certificado; salvar manda só os textos', async () => {
+        situacao = { ...situacao, bancos: [...situacao.bancos, { id: 'simulador', rotulo: 'Banco de Mentira (só testes)', api: 'bacen', credenciais: 'client_id_secret', certificado: 'nenhum', simulador: true, guia: { passos: ['Este banco não existe', 'Qualquer chave'], urlPainel: null } }] }
+        const w = montar({ canManage: true })
+        await flushPromises()
+        await w.find('[data-test="cb-conectar"]').trigger('click')
+        await nextTick()
         expect(document.querySelector('[data-test="cb-aviso-simulador"]')).toBeNull()
 
         const vm = (w.findComponent(ContaBancariaPix).vm as any)
@@ -109,7 +128,7 @@ describe('ContaBancariaPix', () => {
         ;(document.querySelector('[data-test="cb-salvar"]') as HTMLElement).click()
         await flushPromises()
         const put = chamadas.find((c) => c.method === 'PUT')
-        expect(put).toMatchObject({ url: '/auth/conta-bancaria', body: { banco: 'simulador', chave_pix: 'qualquer@mentira', client_id: 'cliente-de-mentira', senha: 'Senha123!' } })
+        expect(put).toMatchObject({ url: '/auth/financeiro/conta-bancaria', body: { banco: 'simulador', chave_pix: 'qualquer@mentira', client_id: 'cliente-de-mentira', senha: 'Senha123!' } })
         expect((put as any).body.certificado).toBeUndefined()
     })
 })

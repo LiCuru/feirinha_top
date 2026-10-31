@@ -79,6 +79,12 @@ describe('Finanças do grupo — visão Comissão', () => {
         await grant(gestoraId, grupoId, joanaId, 'producao', 'visualizar');
         cidaId = (await GrupoPessoaService.criar(grupoId, gestoraId, { nome: 'Dona Cida', pix_key: 'cida@pix' })).id;
         joanaPessoaId = (await GrupoPessoaService.listar(grupoId, gestoraId)).find((p) => p.usuario_id === joanaId)!.id;
+        // 2026-10-26: só pessoa marcada como produtora pode ser responsável por anúncio.
+        await GrupoPessoaService.atualizar(grupoId, gestoraId, cidaId, { produtora_autorizada: true });
+        await GrupoPessoaService.atualizar(grupoId, gestoraId, joanaPessoaId, { produtora_autorizada: true });
+        // O anúncio sem escolha herda quem anuncia (a gestora) — só se ela também estiver marcada.
+        const gestoraPessoaId = (await GrupoPessoaService.listar(grupoId, gestoraId)).find((p) => p.usuario_id === gestoraId)!.id;
+        await GrupoPessoaService.atualizar(grupoId, gestoraId, gestoraPessoaId, { produtora_autorizada: true });
         const novo = (titulo: string, preco: number, responsavel?: string | null) => ProdutoVendaService.create(gestoraId, {
             titulo, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco, quantidade_inicial: 9 }],
             ...(responsavel !== undefined ? { responsavel_pessoa_id: responsavel } : {}),

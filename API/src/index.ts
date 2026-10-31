@@ -68,8 +68,9 @@ import {
     createEspecieBody, especieIdParams, createVariedadeBody,
     mergeEspeciesBody, unificacaoIdParams,
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
-    produtoIdParams, reprovarProdutoBody, compraIdParams, iniciacaoIdParams, comprovanteArquivoParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
+    produtoIdParams, reprovarProdutoBody, compraIdParams, comprovanteArquivoParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
+    produtoTagsBody,
     createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     addGastoBody, updateGastoBody, gastoRestoreParams, gastoAlvoAtividadeBody, atividadeGastoParams, plantaGastoParams,
@@ -108,6 +109,7 @@ import {
 import {
     createProduto, listMeusProdutos, listProdutosProducao, listProdutosExcluidos, restaurarProduto, searchProdutos, searchProdutosPublic, getProduto, getProdutoPublico, updateProduto, deleteProduto,
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico, setProdutoResponsavel,
+    setProdutoTags, listProdutoTags, setProdutoArtesanalTags,
     createCompra, getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
     separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
@@ -122,6 +124,7 @@ import {
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao, reactivateGrupoVendedorAutorizacao,
+    consultarCnpjGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, getGrupoRepassesPorPessoa, getGrupoRepasseAtraso, listRepassesAtrasadosModeracao, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
     confirmarGrupoRepasse, contestarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
     listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao,
@@ -275,8 +278,7 @@ import { passwordResetTokenCleanupService } from './services/infra/passwordReset
 import { devolucaoAutoAceiteService } from './services/marketplace/devolucaoAutoAceiteService';
 import { reembolsoEncerramentoService } from './services/marketplace/reembolsoEncerramentoService';
 import { comprovanteRecusadoService } from './services/marketplace/comprovanteRecusadoService';
-import { configPagamento, iniciarOpenFinance, consultarOpenFinance, webhookOpenFinance, simuladorOpenFinance, decidirSimuladorOpenFinance } from './controllers/openFinance.controllers';
-import { situacaoContaBancaria, salvarContaBancaria, ativarContaBancaria, removerContaBancaria, webhookPixBanco, situacaoPagamentoCompra, uploadCertificadoBanco } from './controllers/contaBancariaApi.controllers';
+import { situacaoContaBancaria, salvarContaBancaria, ativarContaBancaria, removerContaBancaria, webhookPixBanco, uploadCertificadoBanco } from './controllers/contaBancariaApi.controllers';
 import { pixBancoVarreduraService } from './services/marketplace/pixBanco/pixBancoVarreduraService';
 import { paginaPixSimulador, pagarPixSimulador } from './controllers/pixSimulador.controllers';
 import {
@@ -577,7 +579,7 @@ const cepLimiter = createIPRateLimiter(60 * 1000, 20, 'Máximo 20 consultas de C
 // baixo; quem erra o link dez vezes numa hora não é a dona da conta.
 const passwordResetConfirmLimiter = createIPRateLimiter(60 * 60 * 1000, 10, 'Máximo 10 tentativas de redefinição de senha por IP a cada hora');
 // Webhook/simulador do Open Finance: público, mas nunca sem teto.
-const openFinanceWebhookLimiter = createIPRateLimiter(60 * 1000, 120, 'Muitas chamadas deste IP; tente em um minuto');
+const webhookLimiter = createIPRateLimiter(60 * 1000, 120, 'Muitas chamadas deste IP; tente em um minuto');
 
 // User-based limiters for authenticated endpoints (fair per-user limits)
 const uploadImageLimiter = createUserRateLimiter(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
@@ -961,6 +963,10 @@ taskRouter.get   ('/auth/produtos/:produtoId/historico', ...A, validateParams(pr
 taskRouter.get   ('/auth/produtos/:produtoId/responsavel-historico', ...A, validateParams(produtoIdParams),       getProdutoResponsavelHistorico);
 // 2026-10-23: trocar o "de quem é" sem voltar à fila de aprovação (produtos/gerenciar no grupo do anúncio).
 taskRouter.put   ('/auth/produtos/:produtoId/responsavel', ...A, validateParams(produtoIdParams), validateBody(produtoResponsavelBody), setProdutoResponsavel);
+// Etiquetas de produto (2026-10-26): o conjunto do anúncio (quem gerencia o anúncio) e a lista do dono (lente).
+taskRouter.put   ('/auth/produtos/:produtoId/tags',        ...A, validateParams(produtoIdParams), validateBody(produtoTagsBody),        setProdutoTags);
+taskRouter.get   ('/auth/tags',                            ...A,                                                                       listProdutoTags);
+taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/tags', ...A, validateParams(produtoArtesanalIdParams), validateBody(produtoTagsBody), setProdutoArtesanalTags);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
 taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);
 taskRouter.put   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams), validateBody(updateProdutoBody), updateProduto);
@@ -1063,6 +1069,8 @@ taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar',  ..
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectGrupoVendedorAutorizacao);
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/revogar',  ...A, requireGrant('moderacao', 'gerenciar'), revokeGrupoVendedorAutorizacao);
 taskRouter.post  ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/reativar', ...A, requireGrant('moderacao', 'gerenciar'), reactivateGrupoVendedorAutorizacao);
+// 2026-10-26: consulta pública do CNPJ do grupo (BrasilAPI) + conferências com quem pediu — só leitura.
+taskRouter.get   ('/auth/grupo-vendedor/autorizacao/:autorizacaoId/cnpj',     ...A, requireGrant('moderacao', 'gerenciar'), consultarCnpjGrupoVendedorAutorizacao);
 
 // Denúncias — moderation queue + review action (same grant gate).
 taskRouter.get   ('/auth/denuncias',                           ...A, requireGrant('moderacao', 'gerenciar'),       listDenuncias);
@@ -1134,46 +1142,23 @@ taskRouter.get   ('/auth/push/vapid-key',   ...A, getVapidKey);
 taskRouter.post  ('/auth/push/subscribe',   ...A, subscribePush);
 taskRouter.delete('/auth/push/subscribe',   ...A, unsubscribePush);
 taskRouter.post  ('/auth/compras/:compraId/confirmar-pagamento', ...A, validateParams(compraIdParams),            confirmarPagamentoCompra);
-// Pix pelo Open Finance (2026-10-13) — opção padrão de pagamento do pedido.
-// A plataforma não recebe o dinheiro: um iniciador licenciado dispara o Pix
-// do comprador direto para a chave do vendedor/grupo e avisa o resultado.
-taskRouter.get   ('/auth/pagamento/config',                                   ...A,                                    configPagamento);
-taskRouter.post  ('/auth/compras/:compraId/pagamento/open-finance',           ...A, validateParams(compraIdParams),    iniciarOpenFinance);
-taskRouter.get   ('/auth/compras/:compraId/pagamento/open-finance',           ...A, validateParams(compraIdParams),    consultarOpenFinance);
-// Webhook do iniciador (público; assinatura HMAC no header X-Assinatura).
-taskRouter.post  ('/webhooks/open-finance', checkSecurityRestrictions, openFinanceWebhookLimiter,                    webhookOpenFinance);
-// Conta bancária com API Pix (2026-10-21): confirmação automática pelo banco
-// de quem vende. A pessoa em /auth/conta-bancaria; o grupo em
-// /auth/grupos/:grupoId/conta-bancaria (quem gerencia o grupo). Salvar,
-// ativar e remover exigem a senha. O webhook é público: o token da URL
-// identifica a conta e o aviso é só gatilho (reconsulta no banco antes da
-// baixa). A Efí chama `<url>/pix`; outras só `<url>` — as duas rotas valem.
-taskRouter.get   ('/auth/conta-bancaria',                                     ...A,                                    situacaoContaBancaria);
-taskRouter.put   ('/auth/conta-bancaria',                                     ...A, uploadImageLimiter, uploadCertificadoBanco.single('certificado'), salvarContaBancaria);
-taskRouter.post  ('/auth/conta-bancaria/ativar',                              ...A, uploadImageLimiter,                 ativarContaBancaria);
-taskRouter.delete('/auth/conta-bancaria',                                     ...A,                                    removerContaBancaria);
-taskRouter.get   ('/auth/grupos/:grupoId/conta-bancaria',                     ...A, validateParams(grupoIdParams),     situacaoContaBancaria);
-taskRouter.put   ('/auth/grupos/:grupoId/conta-bancaria',                     ...A, validateParams(grupoIdParams), uploadImageLimiter, uploadCertificadoBanco.single('certificado'), salvarContaBancaria);
-taskRouter.post  ('/auth/grupos/:grupoId/conta-bancaria/ativar',              ...A, validateParams(grupoIdParams), uploadImageLimiter, ativarContaBancaria);
-taskRouter.delete('/auth/grupos/:grupoId/conta-bancaria',                     ...A, validateParams(grupoIdParams),     removerContaBancaria);
-taskRouter.get   ('/auth/compras/:compraId/pagamento/situacao',               ...A, validateParams(compraIdParams),    situacaoPagamentoCompra);
-// Conta da PLATAFORMA (2026-10-22): recebe a mensalidade de quem vende pela
-// mesma API Pix; só quem tem o grant financeiro/gerenciar mexe (e a senha).
+// Conta da PLATAFORMA com API Pix (2026-10-22): a cobrança da mensalidade nasce
+// nela e é confirmada pelo provedor. Grant financeiro/gerenciar; salvar, ativar
+// e remover exigem a senha. O webhook é público: o token da URL identifica a
+// conta e o aviso é só gatilho (reconsulta no provedor antes da baixa). Bancos
+// da API do BC chamam `<url>/pix`; outros só `<url>` — as duas rotas valem.
+// Até D73 (2026-10-26) havia também a conta da própria vendedora/do grupo.
 taskRouter.get   ('/auth/financeiro/conta-bancaria',                          ...A, requireGrant('financeiro', 'gerenciar'),                                    situacaoContaBancaria);
 taskRouter.put   ('/auth/financeiro/conta-bancaria',                          ...A, requireGrant('financeiro', 'gerenciar'), uploadImageLimiter, uploadCertificadoBanco.single('certificado'), salvarContaBancaria);
 taskRouter.post  ('/auth/financeiro/conta-bancaria/ativar',                   ...A, requireGrant('financeiro', 'gerenciar'), uploadImageLimiter,                 ativarContaBancaria);
 taskRouter.delete('/auth/financeiro/conta-bancaria',                          ...A, requireGrant('financeiro', 'gerenciar'),                                    removerContaBancaria);
-taskRouter.post  ('/webhooks/pix/:token',     checkSecurityRestrictions, openFinanceWebhookLimiter,                    webhookPixBanco);
-taskRouter.post  ('/webhooks/pix/:token/pix', checkSecurityRestrictions, openFinanceWebhookLimiter,                    webhookPixBanco);
+taskRouter.post  ('/webhooks/pix/:token',     checkSecurityRestrictions, webhookLimiter,                    webhookPixBanco);
+taskRouter.post  ('/webhooks/pix/:token/pix', checkSecurityRestrictions, webhookLimiter,                    webhookPixBanco);
 // Banco de Mentira da API Pix (só PIX_BANCO_ATIVO fora de produção): a página
 // onde o comprador "paga" a cobrança criada pelo simulador — o QR do pedido
 // aponta para cá. Ao pagar, o simulador avisa o webhook e o pedido fecha.
-taskRouter.get   ('/pix-simulador/pagar/:txid',  openFinanceWebhookLimiter, paginaPixSimulador);
-taskRouter.post  ('/pix-simulador/pagar/:txid',  openFinanceWebhookLimiter, pagarPixSimulador);
-// Banco de mentira (só OPEN_FINANCE_PROVEDOR=fake fora de produção): a tela
-// onde o comprador "autoriza" e volta para a feirinha.
-taskRouter.get   ('/open-finance/simulador/:iniciacaoId',          openFinanceWebhookLimiter, validateParams(iniciacaoIdParams), simuladorOpenFinance);
-taskRouter.post  ('/open-finance/simulador/:iniciacaoId/decidir',  openFinanceWebhookLimiter, validateParams(iniciacaoIdParams), decidirSimuladorOpenFinance);
+taskRouter.get   ('/pix-simulador/pagar/:txid',  webhookLimiter, paginaPixSimulador);
+taskRouter.post  ('/pix-simulador/pagar/:txid',  webhookLimiter, pagarPixSimulador);
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
 taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);

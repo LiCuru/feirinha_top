@@ -131,12 +131,7 @@
                             <button type="button" class="gasto-foto-remove" title="Remover foto" :disabled="fotoOcupada || posting" @click="removerFoto(i)">×</button>
                         </div>
                     </div>
-                    <div style="display: flex; justify-content: center;">
-                        <label class="gasto-foto-add">
-                            <input type="file" accept="image/*" multiple hidden :disabled="fotoOcupada || posting" @change="onFoto" />
-                            <span>{{ fotoOcupada ? '…' : (form.fotos.length ? '+ foto' : '+ comprovante (opcional)') }}</span>
-                        </label>
-                    </div>
+                    <BotaoAdicionarFoto multiple :disabled="posting" :loading="fotoOcupada" :rotulo="form.fotos.length ? '+ foto' : '+ comprovante (opcional)'" @change="onFoto" />
                     <n-input
                         v-model:value="form.nome"
                         placeholder="Em que foi gasto (ex.: sementes, adubo, frete)"
@@ -206,6 +201,8 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import BotaoAdicionarFoto from './BotaoAdicionarFoto.vue'
+import { inicioDoDia } from '../utils/dia'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
@@ -278,6 +275,8 @@ function applyPreset(p: 7 | 30 | 'all') {
 }
 // Each single picker emits once per pick — just reclassify the preset label.
 function onDateChange() {
+    fromDate.value = inicioDoDia(fromDate.value)
+    toDate.value = inicioDoDia(toDate.value)
     preset.value = (fromDate.value || toDate.value) ? 'custom' : 'all'
 }
 
@@ -493,10 +492,6 @@ useBackButtonClose(showConfirmRemove)
 .gasto-foto-remove {
     position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border: none; border-radius: 50%;
     background: rgba(0, 0, 0, 0.6); color: #fff; cursor: pointer; line-height: 20px; padding: 0;
-}
-.gasto-foto-add {
-    display: inline-block; padding: 4px 12px; border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 6px;
-    font-size: 0.85rem; color: rgba(255, 255, 255, 0.8); cursor: pointer;
 }
 .gastos-section {
     margin-top: 18px;

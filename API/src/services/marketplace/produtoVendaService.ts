@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
+import { TagProdutoService } from './tagProdutoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { prisma } from '../../prismaClient';
 import { ImageService } from '../content/imageService';
@@ -35,6 +36,8 @@ interface VariantInput {
 
 interface CreateProdutoInput {
     titulo: string;
+    /** Etiquetas (2026-10-26): nomes livres; o conjunto do anúncio. */
+    tags?: string[] | null;
     descricao?: string | null;
     especie_id?: string | null;
     variedade_id?: string | null;
@@ -78,6 +81,8 @@ interface CreateProdutoInput {
 }
 
 interface UpdateProdutoInput {
+    /** Etiquetas (2026-10-26): substitui o conjunto; ausente = não mexer. */
+    tags?: string[] | null;
     titulo?: string | null;
     descricao?: string | null;
     ativo?: boolean | null;
@@ -176,6 +181,8 @@ const listingSelect = {
     responsavel: { select: responsavelEmbedSelect },
     do_grupo: true,
     interno: true,
+    // Etiquetas (2026-10-26): categorias livres do dono da venda.
+    tags: { select: { tag: { select: { id: true, nome: true } } } },
     aprovado_por: true,
     aprovado_em: true,
     especie_id: true,
@@ -318,6 +325,7 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         responsavel_pessoa_id: p.responsavel_pessoa_id ?? null,
         responsavel: toResponsavelEmbed(p.responsavel),
         do_grupo: p.do_grupo === true,
+        tags: ((p.tags ?? []) as Array<{ tag: { id: string; nome: string } }>).map((t) => ({ id: t.tag.id, nome: t.tag.nome })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
         // 2026-10-23: anúncio interno (assinatura da plataforma) — fora das vitrines, não se compra.
         interno: p.interno === true,
         titulo: p.titulos?.[0]?.titulo ?? null,
@@ -377,8 +385,9 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
 /**
  * Identidade fiscal pública do dono da venda (grupo se grupo-branded, senão o
  * produtor): `vendedor_fiscal = { documento_exibicao, perfil_fiscal, razao_social,
- * municipio }` — CNPJ formatado completo OU CPF mascarado; nunca CPF cru
- * (LGPD). Alimenta a linha "Vendido por {nome} · {documento} · {município}".
+ * municipio }` — CNPJ formatado completo de empresa; CPF e CNPJ de MEI
+ * nunca (LGPD, 2026-10-31: aparecem só no pedido). Alimenta a linha "Vendido por
+ * {nome} · {documento} · {município}".
  */
 async function attachIdentidadeFiscal(items: any[]): Promise<any[]> {
     if (items.length === 0) return items;
@@ -582,18 +591,26 @@ export class ProdutoVendaService {
         // to public (so buyers can open them) *before* the transaction —
         // setVisibility runs its own transaction and asserts ownership.
         const atividadeIds = this.atividadeIdsDe(input) ?? [];
-        await this.linkProvenance(userId, atividadeIds);
+        await this.linkProvenance(userId, atividadeIds, grupoId);
         // D42: "de quem é" — explícito no body (validado contra a lente) ou
         // herdado da planta/produto da produção vinculada; sem produção com
         // dona, é de quem anuncia (2026-10-20). Um anúncio de grupo é sempre
         // de alguém: null/vazio no body vale como "automático", não "do grupo".
         // Exceção: anúncio DO GRUPO (do_grupo) — sem produtor; a venda não gera repasse.
-        const doGrupo = !!grupoId && input.do_grupo === true;
+        let doGrupo = !!grupoId && input.do_grupo === true;
         const responsavelEscolhido = !doGrupo && !!input.responsavel_pessoa_id;
-        const responsavelId = doGrupo ? null
+        let responsavelId = doGrupo ? null
             : responsavelEscolhido
                 ? await GrupoPessoaService.resolverResponsavel(grupoId, input.responsavel_pessoa_id)
                 : await this.responsavelHerdado(grupoId, atividadeIds, userId);
+        // 2026-10-26: a produtora de um anúncio precisa estar marcada por quem
+        // gerencia. Escolhida à mão e sem a marca → erro. Herdada ("automático":
+        // a produção ou quem anuncia) e sem a marca → o anúncio fica DO GRUPO
+        // (a gestora publica em nome do grupo; não vira dona por acidente).
+        if (grupoId && responsavelId) {
+            if (responsavelEscolhido) await GrupoPessoaService.exigirProdutoraAutorizada(grupoId, responsavelId);
+            else if (!(await GrupoPessoaService.ehProdutoraAutorizada(grupoId, responsavelId))) { doGrupo = true; responsavelId = null; }
+        }
 
         // Resolve each variant's unidade label to its id ahead of the
         // transaction so the tx body stays short.
@@ -739,6 +756,8 @@ export class ProdutoVendaService {
             }
         }
         if (input.enviavel_correios === true) await this.ligarCorreiosDoDono(userId, grupoId ?? null);
+        // Etiquetas (2026-10-26): fora da transação — a tabela de etiquetas é do dono da venda.
+        if (input.tags !== undefined && input.tags !== null) await TagProdutoService.definirDoAnuncio(created.id, input.tags, userId);
         return this.getById(created.id);
     }
 
@@ -1276,6 +1295,12 @@ export class ProdutoVendaService {
      * `produtos / gerenciar` no grupo do anúncio. Vendas passadas não mudam
      * (split congelado).
      */
+    /** Etiquetas do anúncio (2026-10-26): substitui o conjunto. Quem gerencia o anúncio. */
+    static async setTags(id: string, userId: string, tags: unknown) {
+        await this.assertCanManage(id, userId);
+        return TagProdutoService.definirDoAnuncio(id, tags, userId);
+    }
+
     static async setResponsavel(id: string, userId: string, input: { responsavel_pessoa_id?: string | null; do_grupo?: boolean }) {
         const { grupoVendedorId } = await this.assertCanManage(id, userId);
         if (!grupoVendedorId) throw new ValidationError('Só anúncio de grupo tem responsável');
@@ -1288,9 +1313,16 @@ export class ProdutoVendaService {
         } else {
             doGrupo = false;
             responsavel = await GrupoPessoaService.resolverResponsavel(grupoVendedorId, input.responsavel_pessoa_id ?? null);
-            // Sem pessoa: volta para quem publicou (2026-10-20 — anúncio de grupo é sempre de alguém).
-            if (!responsavel && antes.usuario_vendedor_id) {
-                responsavel = await GrupoPessoaService.pessoaIdDoUsuario(grupoVendedorId, antes.usuario_vendedor_id);
+            if (responsavel) {
+                // 2026-10-26: escolhida à mão, precisa estar marcada como produtora.
+                await GrupoPessoaService.exigirProdutoraAutorizada(grupoVendedorId, responsavel);
+            } else {
+                // Sem pessoa: quem publicou, SE for produtora marcada; senão o
+                // anúncio fica do grupo (2026-10-26 — antes caía em quem publicou
+                // mesmo sem a marca, e a gestora virava dona sem querer).
+                const dona = antes.usuario_vendedor_id ? await GrupoPessoaService.pessoaIdDoUsuario(grupoVendedorId, antes.usuario_vendedor_id) : null;
+                if (dona && (await GrupoPessoaService.ehProdutoraAutorizada(grupoVendedorId, dona))) responsavel = dona;
+                else { doGrupo = true; responsavel = null; }
             }
         }
         const mudou = doGrupo !== antes.do_grupo || responsavel !== (antes.responsavel_pessoa_id ?? null);
@@ -1440,7 +1472,29 @@ export class ProdutoVendaService {
      * (ForbiddenError if the record isn't the seller's), writes the visibility
      * audit row, and is idempotent when already public.
      */
-    private static async linkProvenance(userId: string, atividadeIds: string[]): Promise<void> {
+    /**
+     * Vincula produções ao anúncio: cada uma precisa ser do MESMO dono da venda
+     * (2026-10-26) — anúncio do grupo só vincula produção daquele grupo;
+     * anúncio pessoal só produção pessoal (fora de grupo). A lista da tela já
+     * vem particionada pela lente; aqui é a trava de verdade. Depois, promove
+     * os registros a públicos (o comprador pode abri-los).
+     */
+    private static async linkProvenance(userId: string, atividadeIds: string[], grupoId: string | null): Promise<void> {
+        if (atividadeIds.length) {
+            const rows = await prisma.atividade.findMany({
+                where: { id: { in: atividadeIds }, deleted: false },
+                select: { id: true, grupo_id: true },
+            });
+            if (rows.length !== atividadeIds.length) throw new NotFoundError('Atividade');
+            const fora = rows.filter((a) => (a.grupo_id ?? null) !== (grupoId ?? null));
+            if (fora.length) {
+                throw new ValidationError(
+                    grupoId
+                        ? 'Só produções deste grupo podem ser vinculadas a um anúncio do grupo'
+                        : 'Só produções suas, fora de grupo, podem ser vinculadas a um anúncio pessoal',
+                );
+            }
+        }
         for (const id of atividadeIds) await AtividadeService.setVisibility(id, userId, 'public');
     }
 
@@ -1518,13 +1572,20 @@ export class ProdutoVendaService {
             : input.responsavel_pessoa_id !== undefined
                 ? await GrupoPessoaService.resolverResponsavel(grupoVendedorId ?? null, input.responsavel_pessoa_id)
                 : undefined;
-        if (responsavelPatch && grupoVendedorId) doGrupoPatch = false;
-        if (responsavelPatch === null && grupoVendedorId && doGrupoPatch !== true) {
+        if (responsavelPatch && grupoVendedorId) {
             doGrupoPatch = false;
+            // 2026-10-26: escolhida à mão, precisa estar marcada como produtora.
+            await GrupoPessoaService.exigirProdutoraAutorizada(grupoVendedorId, responsavelPatch);
+        }
+        if (responsavelPatch === null && grupoVendedorId && doGrupoPatch !== true) {
+            // Sem pessoa: quem publicou, SE for produtora marcada; senão fica do
+            // grupo (2026-10-26 — era aqui que a gestora virava dona sem querer).
             const dono = await prisma.produtoVenda.findUnique({ where: { id }, select: { usuario_vendedor_id: true } });
-            responsavelPatch = dono?.usuario_vendedor_id
+            const pessoa = dono?.usuario_vendedor_id
                 ? await GrupoPessoaService.pessoaIdDoUsuario(grupoVendedorId, dono.usuario_vendedor_id)
                 : null;
+            if (pessoa && (await GrupoPessoaService.ehProdutoraAutorizada(grupoVendedorId, pessoa))) { doGrupoPatch = false; responsavelPatch = pessoa; }
+            else { doGrupoPatch = true; responsavelPatch = null; }
         }
 
         // Provenance links (N:N) — `undefined` leaves them untouched; a list is
@@ -1532,7 +1593,7 @@ export class ProdutoVendaService {
         // just lose the link). Validate + promote outside the transaction
         // (setVisibility owns its own).
         const atividadeIdsNovos = this.atividadeIdsDe(input);
-        if (atividadeIdsNovos !== undefined) await this.linkProvenance(userId, atividadeIdsNovos);
+        if (atividadeIdsNovos !== undefined) await this.linkProvenance(userId, atividadeIdsNovos, grupoVendedorId);
 
         // Pre-edit snapshot: in-place patches (ativo/destaque, variant fields,
         // unlinking a produção) overwrite the old value, so the only chance to
@@ -1753,6 +1814,8 @@ export class ProdutoVendaService {
             const dono = await prisma.produtoVenda.findUnique({ where: { id }, select: { usuario_vendedor_id: true, grupo_vendedor_id: true } });
             await this.ligarCorreiosDoDono(dono?.usuario_vendedor_id ?? null, dono?.grupo_vendedor_id ?? null);
         }
+        // Etiquetas (2026-10-26): substitui o conjunto quando vier no body.
+        if (input.tags !== undefined && input.tags !== null) await TagProdutoService.definirDoAnuncio(id, input.tags, userId);
         return this.getById(id);
     }
 

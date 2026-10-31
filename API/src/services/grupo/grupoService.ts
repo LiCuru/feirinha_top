@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { normalizarChavePix } from '../../utils/chavePix';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
@@ -106,11 +107,12 @@ export class GrupoService {
         const nome = this.validateNome(input.nome);
         const slug = input.slug ? await assertSlugAvailable(input.slug) : null;
         const cnpj = this.normalizeCnpj(input.cnpj);
-        const pixKey = this.normalizePixKey(input.pix_key);
         const pixType = this.normalizePixType(input.pix_key_type);
+        const pixKey = normalizarChavePix(this.normalizePixKey(input.pix_key), pixType);
 
         const isVendedor = input.is_vendedor === true;
-        const ciclo = this.normalizeCiclo(input.repasse_ciclo, input.repasse_dia);
+        // Grupo novo não tem cadastro fiscal: "sem repasse" (só MEI) fica para depois.
+        const ciclo = await this.normalizeCiclo(input.repasse_ciclo, input.repasse_dia, null);
 
         const grupoId = await prisma.$transaction(async (tx) => {
             const created = await tx.grupo.create({
@@ -600,6 +602,16 @@ export class GrupoService {
         if (input.pix_key_type !== undefined) {
             data.pix_key_type = input.pix_key_type === null ? null : this.normalizePixType(input.pix_key_type);
         }
+        // A chave vai para o BR Code como está salva: telefone precisa do +55,
+        // CPF/CNPJ só dígitos. Chave e tipo chegam em chamadas separadas (a
+        // tela salva o tipo na hora e a chave no Salvar), então normaliza com
+        // o que ficar valendo dos dois.
+        if (input.pix_key !== undefined || input.pix_key_type !== undefined) {
+            const atual = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { pix_key: true, pix_key_type: true } });
+            const chave = input.pix_key !== undefined ? (data.pix_key as string | null) : atual?.pix_key ?? null;
+            const tipo = input.pix_key_type !== undefined ? (data.pix_key_type as string | null) : atual?.pix_key_type ?? null;
+            data.pix_key = normalizarChavePix(chave, tipo);
+        }
         if (input.is_vendedor !== undefined) {
             data.is_vendedor = input.is_vendedor;
         }
@@ -627,7 +639,7 @@ export class GrupoService {
         // vencidos: o vencimento é calculado na leitura, da liberação de cada
         // venda com o ciclo ATUAL — o grupo não escapa do atraso trocando o dia.
         if (input.repasse_ciclo !== undefined || input.repasse_dia !== undefined) {
-            Object.assign(data, this.normalizeCiclo(input.repasse_ciclo ?? null, input.repasse_dia ?? null));
+            Object.assign(data, await this.normalizeCiclo(input.repasse_ciclo ?? null, input.repasse_dia ?? null, grupoId));
         }
         if (input.entrega_cidades !== undefined) {
             await replaceEntregaCidades({ grupoId }, parseEntregaCidades(input.entrega_cidades));
@@ -645,13 +657,30 @@ export class GrupoService {
         return this.getById(grupoId, userId);
     }
 
-    /** D53: ciclo + dia validados juntos (mensagem legível no lugar do CHECK do banco). */
-    private static normalizeCiclo(ciclo: unknown, dia: unknown): { repasse_ciclo: string | null; repasse_dia: number | null } {
+    /**
+     * D53: ciclo + dia validados juntos (mensagem legível no lugar do CHECK do
+     * banco). "Sem repasse" ('nenhum', 2026-10-26) só para grupo com cadastro
+     * fiscal MEI e no máximo UMA pessoa autorizada como produtora — é a
+     * declaração de que todo o dinheiro já cai na conta dessa pessoa.
+     */
+    private static async normalizeCiclo(ciclo: unknown, dia: unknown, grupoId: string | null): Promise<{ repasse_ciclo: string | null; repasse_dia: number | null }> {
+        let out: { repasse_ciclo: string | null; repasse_dia: number | null };
         try {
-            return validarCiclo(ciclo, dia);
+            out = validarCiclo(ciclo, dia);
         } catch (e: any) {
             throw new ValidationError(e?.message ?? 'Dia do repasse inválido');
         }
+        if (out.repasse_ciclo === 'nenhum') {
+            const g = grupoId ? await prisma.grupo.findUnique({ where: { id: grupoId }, select: { mei: true } }) : null;
+            if (!g?.mei) {
+                throw new ValidationError('"Sem repasse" só vale para grupo com cadastro fiscal MEI — marque MEI no cadastro fiscal do grupo primeiro');
+            }
+            const produtoras = await prisma.grupoPessoa.count({ where: { grupo_id: grupoId!, deleted_at: null, produtora_autorizada: true } });
+            if (produtoras > 1) {
+                throw new ValidationError(`"Sem repasse" exige um único produtor: há ${produtoras} pessoas marcadas como produtoras — desmarque as outras em Pessoas do grupo`);
+            }
+        }
+        return out;
     }
 
     /**

@@ -13,8 +13,7 @@ import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { setTwoFactorEnabled, getMobileEnabled, setEmailTwoFactorEnabled, setMobileRequired, getMobileRequired } from '../../src/services/auth/twoFactorHistoryService';
 import { TwoFactorService } from '../../src/services/auth/twoFactorService';
-import { problemasDeConfiguracao, segredoWebhookOpenFinanceServe } from '../../src/utils/configGuard';
-import { OpenFinanceService } from '../../src/services/marketplace/openFinanceService';
+import { problemasDeConfiguracao } from '../../src/utils/configGuard';
 
 // Resend de mentira: captura o HTML que seria enviado (classe, para funcionar com `new`).
 jest.mock('resend', () => {
@@ -156,22 +155,6 @@ describe('B1 — recuperação de 2FA não apaga a exigência de 2FA da conta', 
         expect(r.success).toBe(true);
         expect(await getMobileEnabled(u.id)).toBe(false);
         expect(await getMobileRequired(u.id)).toBe(true);
-    });
-});
-
-describe('Webhook Open Finance — segredo de exemplo não vale', () => {
-    it('placeholder ou curto é "não configurado"; em produção derruba o boot', async () => {
-        expect(segredoWebhookOpenFinanceServe('troque-este-segredo-por-um-valor-aleatorio-longo')).toBe(false);
-        expect(segredoWebhookOpenFinanceServe('curto')).toBe(false);
-        expect(segredoWebhookOpenFinanceServe('a'.repeat(32))).toBe(true);
-        await comEnv({ OPEN_FINANCE_WEBHOOK_SEGREDO: 'troque-este-segredo-por-um-valor-aleatorio-longo' }, async () => {
-            await expect(OpenFinanceService.receberWebhook('deadbeef', '{}', {})).rejects.toMatchObject({ message: 'Webhook não configurado' });
-        });
-        const problemas = problemasDeConfiguracao({
-            NODE_ENV: 'production', TURNSTILE_SECRET_KEY: 'x', FRONTEND_BASE_URL: 'x', EMAIL_VERIFY_SECRET: 'x',
-            PAGAMENTO_OPEN_FINANCE_ATIVO: 'true', OPEN_FINANCE_WEBHOOK_SEGREDO: 'troque-este-segredo',
-        } as NodeJS.ProcessEnv);
-        expect(problemas.some((p) => p.includes('OPEN_FINANCE_WEBHOOK_SEGREDO'))).toBe(true);
     });
 });
 

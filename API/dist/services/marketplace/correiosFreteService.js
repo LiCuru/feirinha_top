@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.CorreiosFreteService = exports.PESO_DEFAULT_GRAMAS = exports.DIM_MINIMA = void 0;
 const axios_1 = __importDefault(require("axios"));
 const correiosTabelaPac_1 = require("./correiosTabelaPac");
+const cepUf_1 = require("../../utils/cepUf");
 /**
  * Cotação de frete dos Correios — **env-gated seam** (mesmo padrão dos geo
  * services).
@@ -132,22 +133,29 @@ class CorreiosFreteService {
         };
     }
     /**
-     * Faixa de distância pelo prefixo do CEP: 5 dígitos iguais ≈ mesma
-     * cidade; 3 ≈ mesma região; 1 ≈ mesmo "anel" postal; senão nacional.
-     * É a aproximação local do zoneamento tarifário dos Correios (cujo
-     * mapeamento CEP→zona real só é distribuído a clientes de contrato).
-     * Compartilhada com scripts/calibrar-frete-correios.ts — a calibração
-     * precisa classificar os pares de CEP com a MESMA regra da cotação.
+     * Faixa de distância (2026-10-26, por estado): mesma cidade/região postal
+     * (2 primeiros dígitos do CEP iguais) = `local`; mesmo estado =
+     * `estadual`; estado vizinho = `regional`; resto = `nacional`. É a
+     * aproximação local do zoneamento tarifário dos Correios (cujo mapa
+     * CEP→zona real só é distribuído a clientes de contrato). A regra antiga,
+     * por prefixo de CEP, punha São Paulo → Campinas e Guarujá → Londrina em
+     * "nacional" e cobrava a mesma cidade como "regional". Compartilhada com
+     * scripts/calibrar-frete-correios.ts — a calibração precisa classificar
+     * os pares de CEP com a MESMA regra da cotação.
      */
     static faixaDistancia(cepOrigem, cepDestino) {
         const o = soDigitos(cepOrigem).padEnd(5, '0').slice(0, 5);
         const d = soDigitos(cepDestino).padEnd(5, '0').slice(0, 5);
-        if (o === d)
+        if (o.slice(0, 2) === d.slice(0, 2))
             return 'local';
-        if (o.slice(0, 3) === d.slice(0, 3))
-            return 'regional';
-        if (o[0] === d[0])
+        const ufO = (0, cepUf_1.ufDoCep)(o);
+        const ufD = (0, cepUf_1.ufDoCep)(d);
+        if (!ufO || !ufD)
+            return 'nacional';
+        if (ufO === ufD)
             return 'estadual';
+        if ((0, cepUf_1.ufsVizinhas)(ufO, ufD))
+            return 'regional';
         return 'nacional';
     }
     /**

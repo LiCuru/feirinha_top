@@ -8,6 +8,8 @@ import { GrupoVendedorAutorizacaoService } from '../../src/services/marketplace/
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { UserProfileService } from '../../src/services/user/userProfileService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
+import { IdentidadeService } from '../../src/services/user/identidadeService';
+import { documentoExibicao } from '../../src/services/fiscal/documentos';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // Cadastro fiscal ("qual destes você tem?") — etapa 3 da sprint fiscal:
@@ -55,6 +57,10 @@ beforeAll(async () => {
     ator = await createUserWithPassword({ email: `fisc-ator-${randomUUID()}@example.com`, senha: 'Senha123!' });
     await prisma.usuario.update({ where: { id: u.id }, data: { cpf: CPF_VALIDO, retirada_local: true } });
     await criarEndereco(u.id);
+    // Pedir venda pelo grupo exige identidade aprovada (2026-10-26).
+    await IdentidadeService.enviar(u.id, await novaImagem(u.id));
+    const ident = await prisma.usuarioIdentidade.findUniqueOrThrow({ where: { usuario_id: u.id }, select: { id: true } });
+    await IdentidadeService.aprovar(ident.id, ator.id);
     const g = await GrupoService.create(u.id, { nome: 'Grupo Fiscal', repasse_ciclo: 'semanal', repasse_dia: 5 });
     grupoId = g.id;
 });
@@ -240,20 +246,39 @@ describe('Os 4 gates (ligados localmente)', () => {
     });
 });
 
-describe('DTO público — documento_exibicao mascarado', () => {
-    it('produto expõe CNPJ formatado ou CPF mascarado e nunca o CPF cru', async () => {
+describe('DTO público — documento_exibicao sem CPF', () => {
+    it('produto expõe CNPJ de empresa; CPF e CNPJ de MEI nunca (2026-10-31)', async () => {
         await withEnv({ MARKETPLACE_EXIGIR_VENDEDOR_APROVADO: 'false' }, async () => {
             const p: any = await ProdutoVendaService.create(u.id, { titulo: 'Alface', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 3, quantidade_inicial: 2 }] } as any);
             let dto: any = await ProdutoVendaService.getById(p.id, null);
-            expect(dto.vendedor_fiscal.documento_exibicao).toBe('CPF ***.982.247-**');
+            expect(dto.vendedor_fiscal.documento_exibicao).toBeNull();
+            expect(JSON.stringify(dto)).not.toContain('982.247');
             expect(dto.vendedor_fiscal.municipio).toBe('Curitiba - PR');
             expect(JSON.stringify(dto)).not.toContain(CPF_VALIDO);
+            // MEI é pessoa física: o CNPJ dela também fica fora da vitrine.
             await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria MEI', mei: true }, u.id);
             dto = await ProdutoVendaService.getById(p.id, null);
-            expect(dto.vendedor_fiscal.documento_exibicao).toBe(`CNPJ ${CNPJ_OK}`);
+            expect(dto.vendedor_fiscal.documento_exibicao).toBeNull();
             expect(dto.vendedor_fiscal.perfil_fiscal).toBe('mei_dispensado_pf');
+            expect(JSON.stringify(dto)).not.toContain(CNPJ_OK);
             expect(JSON.stringify(dto)).not.toContain(CPF_VALIDO);
+            // A moderação continua vendo o CNPJ da MEI.
+            expect((await FiscalService.resumoModeracao(u.id)).documento_exibicao).toBe(`CNPJ ${CNPJ_OK}`);
+            // Empresa (não MEI): CNPJ inteiro no card.
+            await FiscalService.atualizarCadastro({ usuarioId: u.id }, { cnpj: CNPJ_OK, razaoSocial: 'Maria Ltda', mei: false }, u.id);
+            dto = await ProdutoVendaService.getById(p.id, null);
+            expect(dto.vendedor_fiscal.documento_exibicao).toBe(`CNPJ ${CNPJ_OK}`);
+            expect(dto.vendedor_fiscal.perfil_fiscal).toBe('obrigado_sempre');
         });
+    });
+});
+
+describe('documentoExibicao — o documento de quem vendeu, no pedido', () => {
+    it('CNPJ inteiro, CPF mascarado, vazio → null', () => {
+        expect(documentoExibicao(CPF_VALIDO)).toBe('CPF ***.982.247-**');
+        expect(documentoExibicao(CNPJ_OK.replace(/\D/g, ''))).toBe(`CNPJ ${CNPJ_OK}`);
+        expect(documentoExibicao(null)).toBeNull();
+        expect(documentoExibicao('123')).toBeNull();
     });
 });
 

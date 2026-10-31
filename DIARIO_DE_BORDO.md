@@ -19,6 +19,487 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-10-29 — Filtro de usuário nos logs de atividade do painel de segurança
+
+- **Erro interno ao filtrar por usuário**, corrigido. As sugestões do campo
+  devolvem e-mails, mas o servidor jogava o texto direto na coluna `uuid` e
+  o Prisma rejeitava (P2023), dando 500 a cada letra digitada. Agora o filtro
+  aceita o id **ou** o e-mail, inteiro ou um pedaço (`da` acha
+  `dayanyry@…`). A mesma correção vale para os logs suspeitos e para as ações
+  automáticas, que tinham o mesmo problema
+  (`securityDashboardService.usuarioIdsDoFiltro`).
+- **CPF fora da vitrine** (31/10). O card do produto mostrava o CPF
+  mascarado de quem vende como pessoa física (`***.456.789-**`). Com o nome
+  ao lado, os 6 dígitos do meio deixam só 1.000 CPFs possíveis (os dois
+  últimos são dígitos verificadores), e o card é lido por qualquer visitante
+  ou robô. Agora a vitrine mostra só o perfil fiscal, o CNPJ (quando há) e o
+  município; o CPF mascarado aparece só para quem comprou, no pedido ("Vendido
+  por … · CPF ***…", campo `vendedor_documento_exibicao`, tirado do retrato
+  fiscal da venda). A moderação continua vendo o CPF mascarado. A Política de
+  Privacidade (versão de 26/10, ainda não publicada) diz isso no item 4.
+- **CNPJ de MEI também fora da vitrine** (31/10). MEI é pessoa física: a
+  consulta pública do CNPJ na Receita devolve o nome, o endereço (quase
+  sempre a casa) e, nos MEIs antigos, o CPF inteiro na razão social. O card
+  mostra o CNPJ só de empresa e de grupo que não é MEI; o do MEI vai inteiro
+  no pedido, para quem comprou, e a moderação continua vendo
+  (`fetchIdentidadesPublicas(..., { moderacao })`).
+- **Card sem rótulo de perfil fiscal** (31/10). Saíram "sem nota fiscal",
+  "MEI", "produtor rural (IE)" e "emite nota fiscal": os dois do meio expunham
+  a situação fiscal de uma pessoa física, e "emite nota fiscal" soava como
+  promessa que a Feirinha não garante (há dispensas). A linha fica "{CNPJ de
+  empresa} · {município}"; se a venda tem nota, diz o bloco "Nota fiscal" do
+  pedido, calculado venda a venda.
+- **CNPJ de empresa fica no card** (decisão de 31/10). CNPJ de pessoa
+  jurídica não é dado pessoal (a LGPD não alcança), e o Decreto 7.962/2013
+  (art. 2º) pede a identificação de quem fornece em local de destaque.
+  Pendente: confirmar com o advogado como o decreto se aplica à vendedora de
+  um marketplace.
+
+## 2026-10-27 — Vendas feitas ganha o toggle "todas × pendentes"; o histórico de entregas vira um dropdown por entregador
+`sem commit ainda` · front (`Mercado.vue`)
+
+- **Toggle "todas × pendentes" em Vendas feitas.** Pedido da operadora. O
+  contador "4 vendas · R$ 266,00 no recorte" virou dois botões no mesmo
+  estilo dos botões de período (7 dias / 30 dias / Tudo): o da esquerda,
+  aceso por padrão ao abrir, conta só as pendentes ("4 pendentes / R$ …
+  no recorte"); o da direita, todas as vendas do recorte ("4 vendas /
+  R$ … no recorte"). O botão aceso é o que a lista mostra. Acima dos chips
+  de status entrou o título "Estados da compra"; o bloco da planilha CSV
+  ficou centrado, com o botão embaixo dos dizeres.
+  Pendente = comprovante já enviado e a venda ainda não chegou ao fim:
+  nem entregue, nem cancelada, nem reembolsada (devolução solicitada
+  conta, porque está esperando o reembolso). O recorte é o mesmo dos
+  chips: período + status. Uma primeira versão com um título acima dos
+  chips foi apagada no mesmo dia a pedido dela.
+- **Histórico de entregas: as entregas ficam dentro do card de quem
+  entregou.** Pedido da operadora. Antes havia os cards de resumo por
+  entregador, uma fileira de chips "Todos os entregadores" e a lista
+  solta de todas as entregas embaixo. Agora cada card de entregador é um
+  dropdown: tocar no nome abre as entregas daquela pessoa, uma gaveta por
+  entrega no mesmo estilo dos gastos e ganhos dos cards de Finanças
+  (etiqueta colorida do tipo de entrega, nome de quem comprou, data, e o
+  valor à direita em vermelho — frete do Delivery a repassar ou o pago nos
+  Correios). Abrir a gaveta mostra os mesmos blocos de antes (tipo, valor,
+  endereço, rastreio, itens, histórico da entrega, comprovante dos
+  Correios). Os chips de tipo de entrega e de "quem pagou a postagem"
+  continuam filtrando o que aparece dentro de cada card; os chips de
+  entregador saíram (ficaram redundantes). O Back do celular fecha as
+  gavetas e os cards abertos antes de sair da aba, como antes.
+- **Filtros de período: o dia escolhido era "um dia antes".** Pedido da
+  operadora. Duas causas, as duas consertadas:
+  1. *Servidor (Finanças).* O recorte `from`/`to` lia `2026-10-27` como
+     meia-noite de Londres (21:00 do dia 26 no Brasil) e o fim do dia no
+     relógio do servidor (UTC). Uma venda paga às 22:00 do dia 26 aparecia
+     no dia 27. Agora o recorte conta **dias do calendário do Brasil**
+     (`utils/diaBrasilia.ts`): instante real (`paid_at`, `created_at`) vira o
+     dia no relógio de Brasília; data de calendário (`@db.Date`, gasto com
+     data, horas) vira o dia escrito; as duas pontas são inclusivas. Vale
+     para o resumo, a visão Comissão e Minha parte. Teste
+     `tests/utils/diaBrasilia.test.ts`.
+  2. *Telas.* O seletor de data devolve o dia tocado **com a hora de agora**
+     quando o campo estava vazio (depois de "Tudo" ou de limpar). "Início =
+     27/10" montado às 17:30 cortava a manhã do dia 27. Todo seletor de
+     período (Compras, Vendas, Histórico de entregas, Finanças, Gastos,
+     Repasses, Visitas da vitrine, Produção) agora leva o valor para a
+     meia-noite local (`utils/dia.ts`). Os botões 7 dias / 30 dias / Tudo já
+     estavam certos (hoje inclusive, contando para trás).
+  3. *Vendas feitas.* Era a causa do print da operadora: o período filtrava
+     pela data da **última alteração** do pedido (baixa, entrega,
+     reembolso…), mas o card mostra a data **do pedido**. Filtrar 27/10
+     trazia vendas escritas "26/10" que só tinham sido entregues ou
+     reembolsadas no dia 27. Agora o período usa a data do pedido, a
+     mesma do card e a mesma de Minhas compras.
+  - De quebra, o teste `gastoResumoComissao` voltou a passar: faltava
+    marcar as pessoas como produtoras autorizadas (regra de ontem).
+- **Gráfico de horas trabalhadas (Finanças): "editar" na lista do dia e
+  arrastar para trocar de semana.** Pedido da operadora. Tocar numa barra
+  abre os registros do dia; cada registro agora tem **editar**, que abre o
+  mesmo formulário de horas de Finanças já preenchido (a API passou a
+  devolver o alvo — espécie / produto / anúncio / atividade — e a data no
+  `GET /auth/gastos/horas/periodo`). E o gráfico aceita arrastar para o
+  lado: para a esquerda vai para a próxima semana, para a direita volta;
+  toque curto continua abrindo o dia e o arrasto vertical continua rolando
+  a página. Botões ‹ › seguem funcionando. Testes no componente. Na
+  primeira tentativa o arrasto não chegava ao gráfico: o motor de arrastar
+  entre abas (`swipePager.ts`) captura todo arrasto horizontal da página;
+  o gráfico ganhou `data-no-swipe`, que é como esse motor cede o gesto.
+  Depois, a animação: as colunas seguem o dedo (com um pouco de
+  resistência e esmaecendo), ao soltar além de 40px deslizam para fora e a
+  semana nova entra pelo outro lado; aquém disso voltam de mola. Os botões
+  ‹ › fazem a mesma animação. Movimento reduzido = troca seca. Na lista do
+  dia, o "editar" virou o mesmo lápis amarelo da lista de horas de
+  Finanças, e ao lado entrou a lixeira vermelha, que abre o modal de
+  confirmação já existente antes de apagar o registro. E o dia tocado no
+  gráfico passou a mandar em dois lugares: vira o filtro de período do
+  cabeçalho (Início = Fim = o dia) e é a data pré-selecionada de uma hora
+  trabalhada nova ("+ hr trabalhada", geral ou do card). O caminho de
+  volta também vale: filtro de um dia só já abre esse dia tocado no gráfico.
+- **Finanças: o filtro de período foi para a faixa fixa do topo.** Pedido da
+  operadora. Os botões 7 dias / 30 dias / Tudo e os dois seletores de data
+  ficam logo abaixo do título "Minhas finanças" / "Finanças do grupo" e se
+  comportam como ele: não rolam com a página. Mesmo mecanismo do título
+  (teleport para um slot novo da casca, `#app-filtro-slot` em App.vue). O
+  filtro "De quem é" ficou na página, como primeiro item, para a faixa
+  não crescer demais no celular.
+- **Um só "+ foto" / "+ comprovante" no app inteiro.** Pedido da operadora:
+  todos os botões de adicionar foto ou comprovante ficam centrados e no
+  estilo do card de produto da aba Produção — botão laranja com a câmera e
+  o rótulo em negrito. Virou o componente `BotaoAdicionarFoto.vue` (com o
+  input de arquivo dentro, ou só clique para quem abre o próprio seletor)
+  e substituiu as versões soltas: formulários de produção, atividade e
+  produto; "+ foto" do card em Finanças e dos anúncios (novo e edição);
+  "+ comprovante" dos gastos e lançamentos (formulários e o link azul
+  dentro das gavetas); comprovante dos Correios e do reembolso. O gráfico
+  de horas ganhou 3px de folga para a borda azul do dia tocado não ser
+  cortada em cima.
+- **Diagnóstico de "fiz uma compra e não recebi a notificação".** O aviso
+  do sininho foi gerado (para a operadora e para a Dayane); o push não
+  saiu porque o celular da operadora não tem assinatura de push registrada
+  — ela só é criada pelo convite "Ativar avisos" em Vendas feitas, por
+  endereço, e cada túnel novo do trycloudflare é um endereço novo. Sem
+  mudança de código.
+
+## 2026-10-26 — Venda pelo grupo: quem pede precisa estar identificado; a moderação vê os dados antes de aprovar; consulta pública do CNPJ; "sem repasse" para MEI; produtora autorizada por pessoa
+`sem commit ainda` · back (`grupoVendedorAutorizacaoService.ts`, `identidadeService.ts`, `cnpjConsultaService.ts`, `grupoService.ts`, `grupoPessoaService.ts`, `grupoMemberService.ts`, `grupoRepasseService.ts`, `produtoVendaService.ts`, `utils/repasseCiclo.ts`, testes) · front (`Moderacao.vue`, `AtualizarGrupo.vue`, `Mercado.vue`, `ResponsavelSelect.vue`, `RepassePoliticaInfo.vue`, `stores/GrupoPessoas.ts`, testes) · banco (`grupo.repasse_ciclo = 'nenhum'`, `grupo_pessoa.produtora_autorizada`; `migracao_2026-10-26_sem_repasse_mei_e_produtora_autorizada.sql`)
+
+- **"Sem repasse" para grupo MEI.** Pedido da operadora. Um grupo que é um
+  MEI tem uma conta só: todo o dinheiro das vendas já cai nela, e não existe
+  quinhão a repassar. Nas Configurações do grupo, o seletor do ciclo ganhou
+  a opção **"Sem repasse (MEI)"**, que só aparece com cadastro fiscal MEI e
+  grava na hora (não tem dia). O servidor só aceita com MEI e com **no
+  máximo uma** pessoa marcada como produtora (é na conta dela que tudo
+  cai). Com "sem repasse" o grupo publica anúncios sem dia de repasse, não
+  há pendência, vencimento nem bloqueio por atraso, e o "i" do repasse
+  explica. Se o cadastro fiscal deixar de ser MEI, o grupo volta a precisar
+  de um dia de repasse para anunciar (o servidor confere na hora de
+  publicar). Banco: `repasse_ciclo` aceita `'nenhum'` (constraint refeita).
+- **Produtora autorizada, pessoa a pessoa.** Pedido da operadora. Em
+  Configurações do grupo → Pessoas, cada membro (com ou sem conta) tem a
+  caixa **"Pode ser produtora em anúncios"**. Só quem está marcada pode ser
+  vinculada como produtora de um produto à venda — na escolha explícita, no
+  "automático" (herdado da produção ou de quem anuncia) e na troca de
+  responsável; o servidor recusa as outras com uma mensagem que diz onde
+  marcar. O seletor "De quem é" do anúncio só lista as marcadas. Planta,
+  produção e gasto continuam aceitando qualquer pessoa. Com "sem repasse"
+  só uma pode estar marcada, e marcar a segunda é recusado nomeando a
+  atual. Banco: `grupo_pessoa.produtora_autorizada` (default false), com
+  backfill de quem já era responsável de algum anúncio (5 pessoas na dev).
+  Todo membro com conta passou a vir no quadro com o `pessoa_id` da própria
+  linha (antes só as sem conta).
+- **"Vincular produção" de volta no "+ Anunciar produto".** Pedido da
+  operadora: uma produção pode estar em vários anúncios, e desde 20/10 o
+  único caminho para vincular na criação era vir do card da produção (ou
+  vincular depois, pelo ícone do card do anúncio). O seletor múltiplo de
+  plantios/colheitas/fabricações voltou ao modal de cadastro, igual ao do
+  "Vincular produção" do card, com o 👁 Ver de cada escolhida; vindo do card
+  da produção, já chega preenchido e dá para somar outras. O "Automático"
+  do "De quem é" volta a herdar a dona da produção vinculada. O servidor
+  nunca deixou de aceitar `atividade_ids` na criação.
+- **Só produção do mesmo dono entra no anúncio.** Pedido da operadora.
+  Anúncio do grupo só vincula produção daquele grupo; anúncio pessoal só
+  produção pessoal (fora de grupo). A lista da tela já vinha particionada
+  pela lente, mas o servidor só conferia se a pessoa *gerenciava* a
+  produção — quem gerencia dois grupos conseguiria cruzar. Agora
+  `linkProvenance` compara o `grupo_id` de cada produção com o dono da venda
+  (criação e edição) e recusa com mensagem clara; o modal diz "só produções
+  deste grupo". Teste em `marketplaceService.test.ts`.
+  Depois, a operadora ainda via produção "de fora" no seletor do NIP
+  Artes: a lista de produções fica guardada no navegador entre recargas
+  (`persistRef`), e trocar de lente recarrega a página — a lista da lente
+  anterior aparecia até a nova chegar (ou ficava, se a busca falhasse).
+  Agora cada produção guarda o grupo dela e o seletor só oferece as da
+  lente atual. Mas tomate e batata-doce continuaram aparecendo — e a
+  operadora tinha razão: não são produção do NIP. São **plantas**
+  (planta_ou_semente) cadastradas no grupo em setembro, antes da
+  unificação da produção (11/10), que tirou a lista de plantas da tela de
+  Produção. A tabela ficou; nenhuma tela lista plantas; mas as produções
+  penduradas nelas saíam no seletor do anúncio — fantasmas que ninguém
+  consegue abrir, devolver ou excluir pelo app. O seletor agora só oferece
+  produção pendurada num produto (a que tem card em Produção). No banco
+  ainda há 25 plantas vivas: 3 no NIP (2 tomates, batata-doce), o resto é
+  seed/demonstração (Feirinha da Esquina, Rede de Sementes, contas de
+  teste) e 2 da seed de migração de 24/10. A operadora perguntou: "as
+  plantas não deveriam ter virado produção?" — sim, era o pedaço que faltou
+  na unificação de 11/10.
+- **Plantas → produtos: a unificação terminada.** `PlantaParaProdutoService`
+  (`services/producao/`) converte cada planta num produto com o **mesmo id**
+  (nada que apontava para ela se perde): nomes, descrições, fotos e trocas
+  de visibilidade copiados com autoria e data; produções e lançamentos
+  financeiros passam a pendurar no produto, e a espécie/variedade da planta
+  fica gravada na produção que não as tinha; o histórico do card muda só o
+  tipo; a planta fica marcada como excluída (a tabela não cai agora —
+  aposentar o código de plantas, 19 arquivos no servidor, fica para depois,
+  aos poucos). Idempotente. Script
+  `scripts/migrar-plantas-para-produtos.ts` (o container de dev não tem
+  ts-node: o cabeçalho traz o `node` direto sobre o compilado); rodado na
+  dev: as 24 plantas viraram produtos (os 2 tomates e a batata-doce do NIP
+  agora são cards de Produção do grupo, que a operadora pode devolver ou
+  excluir pelo app). Teste `plantaParaProduto.test.ts` (migra só os ids
+  pedidos — outras suítes criam plantas ao mesmo tempo). Em produção não há
+  plantas ainda; o script fica para o primeiro boot, por segurança.
+- **O card do anúncio de grupo mostra a produtora, não quem publicou.**
+  Achado na jornada: a operadora anunciou o "Brinco" pelo NIP Artes com a
+  Dayane como produtora, e o card na feirinha e na vitrine do grupo
+  mostrava "Lígia". O banco estava certo (responsável = Dayane, gravado na
+  criação); o `ProdutoCard` desenhava `vendedor` (quem apertou publicar). A
+  gestora publica em nome de todas; o repasse segue a produtora — é ela
+  que aparece. Agora: anúncio de grupo → a produtora responsável (com link
+  para o perfil dela, se tiver conta); "do grupo" → o próprio grupo;
+  anúncio pessoal → quem publicou, como sempre. Teste no card.
+  Em seguida a operadora editou o Brinco para ficar "no nome do grupo" e o
+  card voltou a mostrar Lígia: na edição, "sem produtora" caía na regra de
+  20/10 "volta a quem publicou", que ignorava a marca de produtora (Lígia
+  não tem) e o que a pessoa quis dizer. Regra nova, nos três caminhos
+  (criar, editar, trocar dono): produtora escolhida à mão sem a marca →
+  erro; sem produtora ("automático") → quem publicou **só se** for
+  produtora marcada, senão o anúncio fica **do grupo** — a gestora publica
+  em nome do grupo e não vira dona por acidente. O Brinco foi corrigido
+  pelo serviço (histórico guardado). Rótulos do "De quem é" na edição
+  passaram a dizer isso. Teste na suíte `semRepasseProdutora` (cria
+  anúncio de grupo com e sem a marca; edição sem pessoa fica do grupo).
+- **Etiquetas de produto (categorias) nos anúncios e em Finanças.** Pedido
+  da operadora. Nomes livres ("doces", "artesanato", "horta"), do dono da
+  venda (as do grupo só valem no grupo; as pessoais, só fora), sem
+  repetição por caixa/espaços, até 10 por anúncio. Entram no "+ Anunciar
+  produto" e no editar, com as já existentes como sugestão de um toque. Em
+  Finanças, o card do anúncio mostra as suas como chips (lápis edita no
+  lugar, quem gerencia produtos), e nasce a seção **"Por etiqueta"**: um
+  card por categoria somando ganhos, gastos e saldo dos anúncios que a
+  têm (um anúncio com duas etiquetas conta nas duas); tocar o card ou o
+  chip filtra a lista para aquela etiqueta. Etiqueta que ficou sem anúncio
+  some sozinha. Banco: `produto_tag` e `produto_venda_tag`
+  (`migracao_2026-10-26_etiquetas_de_produto.sql`, aplicada na dev;
+  canônico conferido). API: `tagProdutoService.ts`, `tags` no criar/editar
+  anúncio, `PUT /auth/produtos/:id/tags`, `GET /auth/tags`; o resumo de
+  Finanças leva `tags` na linha do anúncio. Testes: 4 no servidor, 1 em
+  Finanças.
+  Logo depois a operadora disse "as tags não aparecem": conferido com os
+  dados do NIP, o card de Finanças é quase sempre a linha do **produto**
+  (anúncio vinculado a uma produção não vira linha própria), e eu tinha
+  posto as etiquetas só na linha de anúncio solto. Segunda rodada: a
+  etiqueta também pendura no **produto** (`produto_artesanal_tag`,
+  `migracao_2026-10-26_etiquetas_no_produto_artesanal.sql`, mesma tabela
+  de etiquetas); a linha de Finanças mostra a **união** das do produto e
+  dos anúncios atrás dele (`tags`), e o lápis edita as do próprio card
+  (`tags_proprias`: do produto na linha de produto, do anúncio na de
+  anúncio; `PUT /auth/produtos-artesanais/:id/tags`, gate
+  produto_artesanal/gerenciar). Em "Nossos anúncios", cada card mostra as
+  etiquetas sob o título com um lápis que abre um modal para adicionar ou
+  tirar, sem passar pelo editar. Etiqueta órfã só some quando sai de todos
+  os anúncios E produtos. DBML regenerado.
+  Terceira rodada, a pedido: o card da etiqueta ficou **igual ao card de
+  produto** — dono no topo (o grupo, sob a lente; você, fora), carrossel
+  com as fotos somadas dos cards da etiqueta (até 8), nome, barras e
+  totais de gastos/saldo/ganhos — e a seção virou uma **visão**: dois
+  botões acima de Gastos/Saldo/Ganhos, "Por produto/atividade" e "Por
+  etiqueta", trocando a lista inteira; os cards de etiqueta obedecem à
+  mesma ordenação. "Ver os produtos desta etiqueta" volta à lista
+  filtrada; "ver tudo" desfaz.
+- **`tabelas_para_diagramas.sql` ganhou gerador.** Pedido da operadora de
+  atualizar o canônico (já estava, conferido pelo script) e o DBML do
+  dbdiagram, que estava um mês atrasado (14 tabelas faltando, 4 que já não
+  existiam) e era mantido à mão. Agora
+  `scripts/gerar-tabelas-para-diagramas.py` lê o banco vivo e escreve o
+  arquivo no mesmo formato: cores por família (as que cada tabela já
+  tinha; tabela nova herda pelo nome), nota da tabela (COMMENT do banco +
+  CHECKs limpos) e de cada coluna (COMMENT ON COLUMN; sem ele, a nota que
+  estava escrita à mão continua), [pk]/[not null, default]/[unique]/[ref],
+  e o bloco de índices com "Parcial: WHERE …" e "ordem: … DESC". Rodar
+  depois de toda migração, junto com o check-schema.
+- **Confirmação automática de Pix pelo Mercado Pago (D72).** Pedido da
+  operadora: "ao invés da Efí, o Mercado Pago". O Mercado Pago não fala a
+  API Pix do BC, então entrou como segundo tipo de cliente
+  (`pixBanco/clienteMercadoPago.ts`) atrás da interface que o núcleo já
+  usava; o perfil ganhou `api` e `credenciais`, e o Mercado Pago é o
+  primeiro da lista (recomendado), com guia de cinco passos. Só o Access
+  Token (APP_USR-/TEST-), sem chave Pix nem certificado; a cobrança nasce
+  como pagamento Pix com `external_reference = txid` e `notification_url`
+  do nosso webhook; a prova é `search` por txid → `approved`; o aviso
+  (corpo ou `?data.id=` na URL) só aponta o pagamento e a Feirinha
+  reconsulta. O Mercado Pago exige e-mail de pagador: o pedido leva o do
+  comprador, a mensalidade o de quem gerou. A tela mostra o apelido da
+  conta no lugar da chave. Custo escrito na tela e no doc: o token não tem
+  escopos — cofre, sem estorno/saque no código, aplicação própria revogável.
+  Efí e banco de mentira continuam. Testes: 4 novos na suíte da conta
+  bancária com um Mercado Pago falso em memória.
+- **Termos atualizados e Efí removida.** Pedido seguinte da operadora. Termos
+  de Uso 6.8 e Política de Privacidade na **versão de 26/10**: "provedor de
+  pagamento (hoje, o Mercado Pago)", a frase de que o app recusa permissão
+  de mover dinheiro saiu (o Mercado Pago não limita a credencial) e entrou o
+  compromisso de nunca enviar/transferir/estornar/sacar, a credencial cifrada
+  e a aplicação própria revogável; a Política passa a dizer que o e-mail de
+  quem compra vai ao Mercado Pago (ele exige). **Ainda não publicados** — é
+  em /admin/termos, e faz todo mundo aceitar de novo (D58). A Efí saiu do
+  produto: perfil, guia e menções na tela; o motor da API Pix do BC ficou
+  para o Banco de Mentira e bancos futuros, coberto por um "banco falso"
+  registrado só em teste (`registrarPerfilParaTestes`). Docs: seção da Efí
+  virou "o motor que ficou", com a pesquisa de tarifa guardada como
+  histórico; D72 ganhou o adendo.
+- **Integração por API só para a plataforma (D73).** A operadora não
+  conseguiu criar a credencial pelo celular e perguntou se integrar a conta
+  de cada pessoa não era "impossível e inseguro". É: tarefa de computador, e
+  um token que move dinheiro de cada vendedora guardado na plataforma. Pedido:
+  "remova essa automatização e deixe como estava originalmente" — mantendo a
+  conta da plataforma para a mensalidade. Saíram a caixa "Confirmação
+  automática pelo banco" do perfil e do grupo, as rotas `/auth/conta-bancaria`
+  e `/auth/grupos/:id/conta-bancaria`, o "já caiu?" do pedido, a coluna
+  `pagamento_pix.conta_bancaria_api_id` e `usuario_id/grupo_id` da conta
+  (migração aplicada em dev, contas de vendedoras apagadas; SQL canônica e
+  DBML atualizados). Pedidos = Pix manual, como antes de 21/10. Termos 6.8 e
+  as linhas da Política saíram (versão 26/10, ainda não publicada). Testes
+  reescritos: `contaBancariaApi.test.ts` agora só prova a conta da
+  plataforma (14), `assinaturaCobranca.test.ts` e o do componente ajustados.
+- **Chave Pix de telefone com +55 e fim do "Pagar pelo meu banco" (D74).**
+  Na compra do brinco da NIP Artes o banco da operadora disse "chave não
+  encontrada: 11974468497": a chave de telefone estava salva sem o +55 e o
+  BR Code leva a chave como está. Agora pessoa e grupo gravam a chave
+  normalizada pelo tipo (`utils/chavePix.ts`) e a migração arrumou as já
+  salvas. No mesmo print apareceu o bloco "Pagar pelo meu banco" (Open
+  Finance com banco de mentira, D64) — a operadora pediu "como era
+  antigamente": removido por inteiro (serviço, rotas, tabela
+  `pagamento_iniciacao`, envs, teste e o bloco no checkout). Pedido = chave +
+  comprovante + baixa, e só.
+- **Frete estimado realista.** O brinco de R$ 20 da NIP Artes (Guarujá)
+  para Londrina saía com frete de R$ 43 "nacional, 12 dias". Duas causas: a
+  faixa de distância era por prefixo de CEP (1º dígito ≠ → "nacional", o que
+  separa até São Paulo de Campinas) e a semente da tabela era alta demais.
+  Agora a faixa é por estado (`utils/cepUf.ts`: mesma cidade / mesmo estado /
+  estado vizinho / resto) e a tabela aproxima o PAC balcão 2026 (300 g: R$
+  13 / 17 / 21 / 26). Guarujá → Londrina: R$ 21, 7 dias úteis. Continua
+  "estimado" e arredondado para cima; `npm run calibrar:frete` segue sendo o
+  jeito de afinar com a calculadora oficial.
+- **Venda só existe depois do comprovante.** A compra da "Maria vendedora"
+  continuava em Vendas feitas da NIP Artes depois de o item sair do
+  carrinho: pelo D55 o pedido pendente sem comprovante é carrinho do
+  comprador, mas a lista de quem vende o mostrava desde o primeiro Pix.
+  Agora `listSales` esconde a reserva aberta, e tirar a linha do carrinho
+  (ou esvaziá-lo) cancela a reserva e devolve o estoque na hora. Teste novo
+  em `marketplaceService.test.ts`; dois testes antigos que esperavam a
+  reserva na lista passaram a ler o pedido pelo id.
+- **Comprovante numa venda do grupo avisa quem tem acesso total.** Antes o
+  aviso "Comprovante enviado" ia só para a produtora de registro do item;
+  agora, numa venda do grupo, vai também para quem criou o grupo e para quem
+  tem `perfil / gerenciar` — sino e push, e o toque abre a venda em Vendas
+  feitas na lente do grupo (`/mercado?venda=<id>&lente=<grupo>`), que já era
+  o destino desse tipo. Teste novo em `pagamentoManual.test.ts`.
+- Testes: suíte nova `semRepasseProdutora.test.ts` (ciclo 'nenhum', roster
+  com a marca, trava do anúncio, MEI + único produtor, política, perda do
+  MEI); fixtures dos repasses marcam as pessoas (a regra nova vale para
+  elas também); `ResponsavelSelect` com `so-produtoras`. Pendência
+  encontrada no caminho: `grupoPessoaService.test.ts › helpers de
+  responsável` já falhava no código commitado (listMine vazio depois de
+  remover a pessoa) — não é desta mudança; fica para olhar.
+
+- **Só se aprova grupo pedido por pessoa identificada.** Pedido da
+  operadora. Quem solicita a venda pelo grupo responde por ele; agora
+  precisa ter **CPF válido no perfil** e **documento de identidade aprovado
+  pela moderação** (a mesma fila de identidades que a lente já usava). A
+  regra está no servidor, em dois momentos: ao solicitar (a pessoa recebe o
+  que falta) e ao aprovar (a moderação não consegue aprovar se a identidade
+  foi rejeitada ou voltou a "em análise" no meio do caminho). Antes, a rota
+  de solicitação do grupo passava sem nenhum desses dois — a lente exigia
+  identidade, mas a solicitação não.
+- **Nas Configurações do grupo**, o bloco "Autorização de venda" mostra os
+  passos que faltam a quem está vendo: campo do CPF com Salvar, e o envio do
+  documento (foto ou PDF), com a situação (em análise / não aceito e por
+  quê). O botão "Solicitar" só acende com os dois resolvidos.
+- **Na aba Grupos da moderação**, cada solicitação — pendente ou no
+  histórico — traz os **dados fiscais do grupo** (perfil, CNPJ/MEI/razão
+  social ou IE) e **quem pediu**: nome com link para o perfil, CPF
+  mascarado, situação da identidade com a miniatura do documento (abre no
+  visor; PDF abre em aba) e se a pessoa já é vendedora aprovada. "Aprovar"
+  fica travado com explicação quando a identidade não está aprovada, e a
+  confirmação nomeia a pessoa, o CPF mascarado e a situação da identidade.
+- **Confirmação em todos os botões da moderação.** Já era assim para
+  aprovar (modal de confirmação) e para rejeitar, revogar, reverter,
+  suspender, quarentena e denúncias (modal de motivo). Faltava só o
+  "Exportar" do CSV fiscal, que agora também confirma, avisando que o
+  arquivo leva CPF/CNPJ de terceiros. Botões que só abrem algo (ver
+  documento, histórico, abrir produto) continuam sem confirmação.
+- Testes: 2 novos no servidor (sem CPF / sem identidade não pede; a fila
+  traz `grupo_fiscal` e `solicitante_dados`; aprovar re-checa a identidade)
+  e 2 na moderação (card com dados e confirmação; Aprovar travado).
+- **"+ Anunciar produto" não abria nada.** Achado na jornada "vender no
+  grupo" (NIP Artes): o botão chamava `abrirNovoProduto` sem parênteses, e
+  o Vue passa o evento do clique como primeiro argumento. Desde o pacote
+  pré-preenchido do card da Produção (22/10), esse argumento é o pacote: a
+  função via "algo" chegando, tentava ler `atividade_ids` do evento,
+  quebrava em silêncio e a janela nunca abria. Pelo card da Produção
+  funcionava, por isso passou. Corrigido o botão (`abrirNovoProduto()`) e
+  a função só aceita pacote de verdade. Lição: toda checagem do servidor
+  estava verde — a causa era um erro de JavaScript na tela, que não deixa
+  rastro no log do servidor.
+- **Consulta pública do CNPJ na moderação.** A operadora perguntou se devia
+  exigir documento do CNPJ para aprovar o grupo; a resposta foi não como
+  regra (o "cartão CNPJ" é público e não prova vínculo; metade dos grupos não
+  tem CNPJ) e sim conferir de graça o que é público. Na aba Grupos, com CNPJ
+  no cadastro fiscal, o botão "Consultar CNPJ na Receita" busca na BrasilAPI
+  (base da Receita Federal, sem chave): razão social oficial, nome fantasia,
+  situação cadastral, natureza jurídica, MEI, município/UF, atividade e
+  quadro de sócios. E cinco conferências automáticas, como etiquetas ✓/✗:
+  situação ativa; razão social digitada confere com a oficial; MEI marcado
+  confere; **CPF embutido na razão social do MEI é o de quem pediu** (a
+  razão social do MEI é "NOME + CPF"); **quem pediu está no quadro de
+  sócios** (empresa/cooperativa) — pelo nome ou, mais forte, pelos seis
+  dígitos do meio do CPF, que a Receita publica mascarados por sócio. Nada disso trava a aprovação — é
+  informação para quem decide. Servidor: `cnpjConsultaService.ts`, rota
+  `GET /auth/grupo-vendedor/autorizacao/:id/cnpj` (moderação), cache de 24 h
+  em memória, 503 quando o serviço está fora, `CNPJ_CONSULTA_URL` para
+  trocar a fonte. 7 testes (fetch simulado) + 1 na tela. No primeiro uso
+  real deu "indisponível": a hospedagem da BrasilAPI (Vercel) responde 403
+  ao User-Agent padrão do Node — do computador (curl) passava, do container
+  não. Agora vai `feirinha-top/1.0` no cabeçalho, o status da fonte fica no
+  log, e o teste confere o cabeçalho. De quebra, o cliente Prisma do
+  container estava desatualizado (não conhecia as relações da solicitação):
+  `prisma generate` + restart. Documento de
+  vínculo (ata/procuração) fica para a onda 3, só para empresa/cooperativa
+  cujo solicitante não está no quadro de sócios.
+
+## 2026-10-25 — Botões "Salvar" de volta nas Configurações, teclado numérico e administração só fora da lente
+`sem commit ainda` · front (`CadastroFiscalForm.vue`, `AtualizarPerfil.vue`, `AtualizarGrupo.vue`, `TopMenu.vue`, `router.ts`, testes) · back (`middleware/adminAuth.ts`, teste)
+
+- **Administração é pessoal: sob a lente do grupo, as abas somem e o
+  servidor recusa.** Pedido da operadora, com a regra no servidor por
+  segurança. Agindo em nome de um grupo, a pessoa não é administradora de
+  nada — as abas Termos (compliance), Segurança, Moderação, Admin de plantas
+  e Financeiro deixam de aparecer no menu, e as rotas delas redirecionam
+  para o perfil. A trava de verdade está nos três middlewares de permissão
+  de plataforma (`requireAdmin`, `requireAnyGrant`/`requireSecurityRead`,
+  `requireGrant`): com o header `x-grupo-contexto` presente, 403
+  "Administração é pessoal — saia da lente do grupo", mesmo para quem tem o
+  grant. Quatro testes novos no servidor (uma por middleware + header vazio
+  não conta como lente).
+
+- **Não dava para preencher o cadastro fiscal do grupo.** Achado na jornada
+  "vender no grupo": o pedido de autorização de venda do grupo Feirinha Top
+  era recusado com "Responda o cadastro fiscal do grupo antes de continuar",
+  e o servidor nunca recebeu o cadastro. Causa: desde 10/10 o formulário não
+  tem botão e grava sozinho, mas a razão social só gravava com **Enter**;
+  quem digitava e saía do campo não gravava nada, sem nenhum aviso. Agora a
+  razão social também grava ao sair do campo, e há um botão **Salvar**
+  sempre à vista, que acende quando há um cadastro válido ainda não gravado
+  (na primeira versão do dia ele só aparecia nessa hora, e a operadora
+  continuou sem ver botão). Vale para o cadastro da pessoa e para o do grupo.
+- **E os outros campos digitados também.** Pedido da operadora: "coloque os
+  botões todos de volta". Desde 10/10 as Configurações gravavam sozinhas,
+  sem botão; nos campos digitados isso deixava dúvida (a chave PIX, por
+  exemplo, só gravava no Enter). Agora têm botão **Salvar** ao lado: no
+  perfil da pessoa, CPF, chave PIX e taxa do Delivery; no grupo, taxa do
+  Delivery, chave PIX e comissão. O botão fica embaixo do campo,
+  centralizado e em negrito (ajuste pedido depois), apagado enquanto não há
+  mudança. A gravação automática continua (o CPF ao ficar completo, a taxa
+  e a comissão quando a pessoa para de digitar, o Enter). Caixas de marcar,
+  seletores e cidades continuam gravando no clique, e o que mora em janelas
+  (nome, bio, WhatsApp, redes, endereço, horários) já tinha botão.
+- **CPF e CNPJ abrem o teclado numérico.** Pedido da operadora. Os campos
+  já pediam `inputmode="numeric"`, mas no `n-input` do Naive o atributo fica
+  na caixa em volta, não no `<input>`, e o celular abria o teclado de
+  letras. Passou para `:input-props`, como já era no CEP e no WhatsApp do
+  cabeçalho. Corrigido em CNPJ e Inscrição Estadual (cadastro fiscal), CPF
+  (Configurações), CPF, CEP e WhatsApp (passo a passo de quem começa a
+  vender) e chave da nota fiscal. Teste novo confere o atributo no
+  `<input>` de verdade.
+
 ## 2026-10-24 — Horas com início e fim em semanas, o "i" com o histórico de cada card, cupom de quem vende a Feirinha (D71) e a versão de 24/10 dos Termos, da Política e do Contrato de Afiliação
 `sem commit ainda` · front (`HorasDoDiaBarras.vue`, `InputHorarioTrabalho.vue`, `AtividadeDetailView.vue`, `CardHistoricoBotao.vue`, `GastosResumo.vue`, `MinhasPlantas.vue`, `Mercado.vue`, `utils/historicoAnuncio.ts`, `Indicacoes.vue`, `TopMenu.vue`, `stores/Afiliacao.ts`, `AssinaturaSituacao.vue`, `AdminAssinaturas.vue`, `legal/*`, testes) · back (`cardHistoricoService.ts`, `gastoService.ts`, `atividadeService.ts`, serviços do produto artesanal, `afiliacaoService.ts`, `assinaturaService.ts`, `assinaturaCobrancaService.ts`, `assinaturaVendaService.ts`, `compraService.ts`, controllers, rotas, testes) · banco (`trabalho_registro.hora_inicio_min/hora_fim_min`, `card_historico`; `cupom_afiliado`, desconto e parte congelada em usuário e grupo, retrato do preço na assinatura) · docs (D71, `CONTRATO_AFILIACAO.md` v2, `TERMOS_E_PRIVACIDADE.md`, `MONETIZACAO.md`)
 
@@ -28,7 +509,19 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   passou a mostrar **uma semana por vez**, de segunda a domingo, com ‹ › para
   paginar e "esta semana"; abre na semana do fim do filtro de período. Cada
   coluna mostra o total do dia; passar o dedo ou o mouse num trecho mostra
-  horário, card e duração.
+  horário, card e duração. Depois, outro ajuste pedido: o título virou
+  "Horas trabalhadas na semana" (o número ao lado parecia uma soma geral das
+  horas; sempre foi só a semana mostrada), e o eixo virou — 0h embaixo, na
+  origem, 24h em cima.
+- **Comprovante em todo gasto de Finanças.** Pedido da operadora. O modal
+  "+ gasto" ganhou "+ comprovante (opcional)": a foto sobe na hora e vai
+  junto quando o gasto é salvo (o servidor já aceitava, só faltava a tela).
+  E todo gasto já registrado tem um "+ comprovante" azul, em qualquer lente,
+  que abre a edição do gasto, onde a foto é anexada; na edição de um
+  lançamento de gasto sem foto o botão também diz "+ comprovante". O aviso
+  "⚠ sem comprovante" e a conta dos que faltam continuam só na lente do
+  grupo, que é onde há prestação de contas; na pessoal aparece só a
+  miniatura, quando tem.
 - **O "i" de cada card: o histórico.** Pedido da operadora. Nos cards de
   Produção (anúncio e produto artesanal) e de Finanças (espécie, produto,
   anúncio e atividade avulsa), o "i" abre o que mudou, quem mudou e quando:

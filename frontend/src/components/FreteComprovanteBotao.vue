@@ -26,24 +26,16 @@
       :disabled="disabled || uploading"
       class="fc-e2e"
     />
-    <input
-      :id="inputId"
-      type="file"
+    <!-- 2026-10-27: mesmo botão "+ foto" do app (laranja, câmera, centrado). -->
+    <BotaoAdicionarFoto
       accept="image/*,application/pdf"
-      style="display: none"
-      :disabled="disabled || uploading"
+      size="small"
+      :loading="uploading"
+      :disabled="disabled"
+      :rotulo="anexado || jaAnexado ? rotuloTrocar : rotulo"
+      class="fc-botao"
       @change="onPick"
     />
-    <n-button
-      size="small"
-      tertiary
-      tag="label"
-      :for="inputId"
-      :loading="uploading"
-      :disabled="disabled || uploading"
-    >
-      📎 {{ anexado || jaAnexado ? rotuloTrocar : rotulo }}
-    </n-button>
     <span v-if="anexado" class="fc-ok">✓ {{ anexado }}</span>
     <span v-else-if="jaAnexado" class="fc-ok">✓ Comprovante já anexado a este pedido</span>
   </div>
@@ -54,6 +46,7 @@ import { ref, computed } from 'vue'
 import { useMessage } from 'naive-ui'
 import { enviarComprovanteFreteArquivo, enviarComprovanteReembolsoArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
+import BotaoAdicionarFoto from './BotaoAdicionarFoto.vue'
 
 export interface FreteComprovante { imagem_url: string; enviado_em: string; is_pdf: boolean; e2e_id?: string | null; por?: { id: string; nome?: string | null; username_slug?: string | null } | null }
 
@@ -78,7 +71,6 @@ const uploading = ref(false)
 const e2eId = ref('')
 /** Nome do arquivo anexado NESTA sessão — o feedback de "foi". */
 const anexado = ref<string | null>(null)
-const inputId = computed(() => `${props.tipo}-comprovante-${props.compraId}`)
 const nomeDoc = computed(() => props.tipo === 'reembolso' ? 'comprovante do reembolso' : 'comprovante dos Correios')
 const rotulo = computed(() => props.rotulo ?? `Anexar ${nomeDoc.value}`)
 // Reembolso é histórico (o anterior fica): "enviar outro", não "trocar".
@@ -111,7 +103,8 @@ async function onPick(e: Event) {
 </script>
 
 <style scoped>
-.fc-bloco { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fc-bloco { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.fc-botao { flex-basis: 100%; }
 .fc-e2e { flex-basis: 100%; }
 .fc-ok { font-size: 12px; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 </style>

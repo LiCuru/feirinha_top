@@ -15,8 +15,9 @@ function makeReq(userId?: string) {
   return (userId ? { user: { id: userId } } : {}) as any;
 }
 
-async function run(mw: any, userId?: string) {
+async function run(mw: any, userId?: string, headers?: Record<string, string>) {
   const req = makeReq(userId);
+  if (headers) req.headers = headers;
   const res = makeRes();
   const next = jest.fn();
   await mw(req, res, next);
@@ -199,5 +200,37 @@ describe('requireSecurityRead', () => {
     const { res, next } = await run(requireSecurityRead, bannedAdminId);
     expect(res.statusCode).toBe(403);
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+// Administração é pessoal (2026-10-25): com a lente de um grupo ligada
+// (header x-grupo-contexto), nenhum grant de plataforma vale — mesmo para
+// quem tem o grant.
+describe('lente do grupo (x-grupo-contexto)', () => {
+  const LENTE = { 'x-grupo-contexto': '11111111-2222-4333-8444-555555555555' };
+
+  it('requireAdmin: 403 sob a lente mesmo com seguranca/gerenciar', async () => {
+    const { res, next } = await run(requireAdmin, gerenciarUserId, LENTE);
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error).toMatch(/lente do grupo/);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('requireSecurityRead: 403 sob a lente mesmo com seguranca/visualizar', async () => {
+    const { res, next } = await run(requireSecurityRead, visualizarUserId, LENTE);
+    expect(res.statusCode).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('requireGrant: 403 sob a lente mesmo com o par exato', async () => {
+    const { res, next } = await run(requireGrant(`aa-func-${ts}`, `aa-acesso-${ts}`), gerenciarUserId, LENTE);
+    expect(res.statusCode).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('header vazio não conta como lente: next() com o grant', async () => {
+    const { res, next } = await run(requireAdmin, gerenciarUserId, { 'x-grupo-contexto': '  ' });
+    expect(res.status).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 });

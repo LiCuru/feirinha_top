@@ -226,6 +226,19 @@
                                         Acesso total como criador
                                     </n-text>
 
+                                    <!-- 2026-10-26: só pessoa marcada aqui pode ser vinculada como
+                                         produtora de um anúncio (o servidor recusa as outras). Com
+                                         "sem repasse" (MEI) só uma pode estar marcada. -->
+                                    <div v-if="m.pessoa_id && !m.pending" class="produtora-linha" data-test="produtora-linha">
+                                        <n-checkbox
+                                            :checked="!!m.produtora_autorizada"
+                                            :disabled="!grupo.can_manage || produtoraSalvandoId === m.pessoa_id"
+                                            data-test="produtora-checkbox"
+                                            @update:checked="(v: boolean) => salvarProdutora(m, v)"
+                                        >
+                                            Pode ser produtora em anúncios
+                                        </n-checkbox>
+                                    </div>
                                     <!--
                                       2026-09-06: pessoa sem conta vive no próprio
                                       cartão do membro — chave Pix (editável, com
@@ -506,24 +519,28 @@
                         <!-- Primeiro do cartão: sem o respiro de cima, que só
                              existe para separar de um bloco anterior. -->
                         <div class="grupo-campo-titulo sem-topo">Delivery</div>
-                        <!-- Tudo nesta seção grava NA HORA (2026-10-10): caixas, taxa e
-                             cidades — sem botão. Ver gravarCampoGrupo. -->
+                        <!-- Caixas e cidades gravam NA HORA (2026-10-10); a taxa grava
+                             quando a pessoa para de digitar e também tem botão
+                             "Salvar" (2026-10-25). Ver gravarCampoGrupo. -->
                         <n-checkbox v-model:checked="basicForm.entrega_local_ativa" :disabled="!grupo.can_manage || basicSaving" data-test="grupo-entrega-local-ativa" @update:checked="onLocalAtivaGrupo">
                             Fazemos Delivery
                         </n-checkbox>
                         <n-form-item v-if="basicForm.entrega_local_ativa" label="Taxa do Delivery" :show-feedback="false">
-                            <n-input-number
-                                v-model:value="basicForm.entrega_local_valor"
-                                :min="0"
-                                :step="0.5"
-                                :disabled="!grupo.can_manage || basicSaving"
-                                placeholder="0 = grátis"
-                                style="width: 140px;"
-                                data-test="grupo-entrega-taxa"
-                                @update:value="onTaxaEntregaGrupo"
-                            >
-                                <template #prefix>R$</template>
-                            </n-input-number>
+                            <div class="campo-com-salvar">
+                                <n-input-number
+                                    v-model:value="basicForm.entrega_local_valor"
+                                    :min="0"
+                                    :step="0.5"
+                                    :disabled="!grupo.can_manage || basicSaving"
+                                    placeholder="0 = grátis"
+                                    style="width: 140px;"
+                                    data-test="grupo-entrega-taxa"
+                                    @update:value="onTaxaEntregaGrupo"
+                                >
+                                    <template #prefix>R$</template>
+                                </n-input-number>
+                                <n-button strong v-if="grupo.can_manage" size="small" type="primary" :disabled="basicSaving || (basicForm.entrega_local_valor ?? 0) === originalBasic.entrega_local_valor" data-test="grupo-entrega-taxa-salvar" @click="salvarTaxaEntregaGrupo">Salvar</n-button>
+                            </div>
                         </n-form-item>
                         <n-form-item
                             v-if="basicForm.entrega_local_ativa"
@@ -597,14 +614,17 @@
                         </n-alert>
                         <div class="grupo-campo-titulo sem-topo">Quando o grupo paga o quinhão a quem produziu</div>
                         <div class="repasse-campos">
+                            <!-- "Sem repasse" (2026-10-26) só aparece para grupo MEI: todo o
+                                 dinheiro já cai na conta do único produtor cadastrado. Escolher
+                                 grava na hora (não tem dia). -->
                             <n-select
                                 v-model:value="repasseForm.ciclo"
-                                :options="[{ label: 'Toda semana', value: 'semanal' }, { label: 'Todo mês', value: 'mensal' }]"
+                                :options="cicloOptions"
                                 placeholder="Ciclo"
                                 :disabled="!grupo.can_manage || repasseSaving"
-                                style="width: 160px;"
+                                style="width: 200px;"
                                 data-test="repasse-ciclo"
-                                @update:value="repasseForm.dia = null"
+                                @update:value="onCicloRepasse"
                             />
                             <!-- Escolher o dia grava na hora (ciclo + dia juntos);
                                  trocar o ciclo só zera o dia, e nada grava até
@@ -630,7 +650,13 @@
                                 @update:value="handleSaveRepasse"
                             />
                         </div>
-                        <p class="split-explicacao" style="margin: 0;">
+                        <p v-if="repasseForm.ciclo === 'nenhum'" class="split-explicacao" style="margin: 0;" data-test="repasse-sem-repasse">
+                            <strong>Sem repasse:</strong> o grupo é um MEI e todo o dinheiro das vendas já cai
+                            automaticamente na conta do único produtor cadastrado — a conta do MEI, que é a chave Pix
+                            do grupo. Não há quinhão a pagar, vencimento nem bloqueio. Só <strong>uma</strong> pessoa
+                            pode estar marcada como produtora (abaixo, em Pessoas).
+                        </p>
+                        <p v-else class="split-explicacao" style="margin: 0;">
                             Cada venda do grupo vence no primeiro dia de repasse depois de liberada (7 dias após a entrega).
                             O aplicativo avisa quem gerencia o financeiro 2 dias antes, no dia, 7 dias depois e 3 dias antes
                             do bloqueio; avisa quem produziu no dia do vencimento. Passados 15 dias do vencimento sem
@@ -721,21 +747,20 @@
                             />
                         </n-form-item>
                         <n-form-item label="Chave PIX" :show-feedback="false">
-                            <!-- Chave PIX é texto livre: grava só no Enter. -->
-                            <n-input
-                                v-model:value="basicForm.pix_key"
-                                placeholder="A chave que recebe os repasses do grupo (Enter para salvar)"
-                                :disabled="!grupo.can_manage"
-                                maxlength="255"
-                                data-test="grupo-pix-key"
-                                @keydown.enter.prevent="salvarPixKeyGrupo"
-                            />
+                            <!-- Chave PIX é texto livre: grava no Enter ou no botão
+                                 "Salvar" (2026-10-25; antes era só no Enter). -->
+                            <div class="campo-com-salvar">
+                                <n-input
+                                    v-model:value="basicForm.pix_key"
+                                    placeholder="A chave que recebe os repasses do grupo"
+                                    :disabled="!grupo.can_manage"
+                                    maxlength="255"
+                                    data-test="grupo-pix-key"
+                                    @keydown.enter.prevent="salvarPixKeyGrupo"
+                                />
+                                <n-button strong v-if="grupo.can_manage" size="small" type="primary" :disabled="basicForm.pix_key.trim() === (originalBasic.pix_key ?? '').trim()" data-test="grupo-pix-key-salvar" @click="salvarPixKeyGrupo">Salvar</n-button>
+                            </div>
                         </n-form-item>
-                        <!-- Confirmação automática pelo banco (2026-10-21): o
-                             grupo liga a própria conta com API Pix e as vendas
-                             do grupo são confirmadas pelo banco. Quem só vê o
-                             financeiro lê a situação; quem gerencia mexe. -->
-                        <ContaBancariaPix :grupo-id="grupoId" :can-manage="!!grupo.can_manage" />
                         </template>
                         <p v-else class="split-explicacao">
                             A chave Pix e o CNPJ do grupo ficam visíveis para quem gerencia
@@ -766,11 +791,44 @@
                                     <strong>Motivo da última decisão:</strong>
                                     {{ vendaGrupoStatus.ultima.rejection_reason }}
                                 </p>
-                                <div v-if="vendaGrupoStatus.pode_solicitar" class="salvar-centro" style="margin-top: 8px;">
-                                    <n-button type="primary" :loading="solicitandoVendaGrupo" @click="solicitarVendaGrupo">
-                                        Solicitar autorização de venda
-                                    </n-button>
-                                </div>
+                                <!-- 2026-10-26: quem pede responde pelo grupo e precisa
+                                     estar identificado — CPF no perfil e documento de
+                                     identidade aprovado pela moderação. Os passos que
+                                     faltam aparecem aqui; o servidor recusa sem eles. -->
+                                <template v-if="vendaGrupoStatus.pode_solicitar">
+                                    <div v-if="vendaGrupoStatus.requisitos_solicitante && !solicitanteIdentificado" class="req-solicitante" data-test="venda-grupo-requisitos">
+                                        <p class="split-explicacao">
+                                            Quem solicita responde pelo grupo. Antes de pedir, a plataforma
+                                            precisa saber quem você é:
+                                        </p>
+                                        <div class="req-passo" :class="{ ok: vendaGrupoStatus.requisitos_solicitante.cpf_valido }">
+                                            <span>{{ vendaGrupoStatus.requisitos_solicitante.cpf_valido ? '✓' : '○' }} Seu CPF</span>
+                                            <div v-if="!vendaGrupoStatus.requisitos_solicitante.cpf_valido" class="req-form">
+                                                <n-input v-model:value="cpfSolicitante" size="small" :input-props="{ inputmode: 'numeric' }" placeholder="000.000.000-00" :disabled="salvandoCpfSolicitante" style="max-width: 200px;" data-test="venda-grupo-cpf" />
+                                                <n-button strong size="small" type="primary" :loading="salvandoCpfSolicitante" :disabled="!cpfSolicitante.trim()" data-test="venda-grupo-cpf-salvar" @click="salvarCpfSolicitante">Salvar</n-button>
+                                            </div>
+                                        </div>
+                                        <div class="req-passo" :class="{ ok: vendaGrupoStatus.requisitos_solicitante.identidade === 'aprovada' }">
+                                            <span>
+                                                {{ vendaGrupoStatus.requisitos_solicitante.identidade === 'aprovada' ? '✓' : '○' }}
+                                                Documento de identidade (RG ou CNH — foto ou PDF)
+                                                <template v-if="vendaGrupoStatus.requisitos_solicitante.identidade === 'pendente'">— enviado, em análise pela moderação</template>
+                                                <template v-else-if="vendaGrupoStatus.requisitos_solicitante.identidade === 'rejeitada'">— não aceito{{ vendaGrupoStatus.requisitos_solicitante.identidade_motivo ? `: ${vendaGrupoStatus.requisitos_solicitante.identidade_motivo}` : '' }}. Envie outro.</template>
+                                            </span>
+                                            <div v-if="vendaGrupoStatus.requisitos_solicitante.identidade === 'nenhum' || vendaGrupoStatus.requisitos_solicitante.identidade === 'rejeitada'" class="req-form">
+                                                <input ref="identidadeInput" type="file" accept="image/*,application/pdf" style="display: none;" :disabled="enviandoIdentidade" @change="enviarIdentidadeSolicitante" />
+                                                <n-button strong size="small" type="primary" :loading="enviandoIdentidade" data-test="venda-grupo-identidade" @click="identidadeInput?.click()">📎 Enviar documento</n-button>
+                                            </div>
+                                            <n-button v-else-if="vendaGrupoStatus.requisitos_solicitante.identidade === 'pendente'" size="small" tertiary @click="carregarVendaGrupoStatus">Já fui aprovado — atualizar</n-button>
+                                        </div>
+                                        <p class="split-explicacao">O documento fica em área privada; só a moderação o vê.</p>
+                                    </div>
+                                    <div class="salvar-centro" style="margin-top: 8px;">
+                                        <n-button strong type="primary" :loading="solicitandoVendaGrupo" :disabled="!solicitanteIdentificado" data-test="venda-grupo-solicitar" @click="solicitarVendaGrupo">
+                                            Solicitar autorização de venda
+                                        </n-button>
+                                    </div>
+                                </template>
                                 <p v-else class="split-explicacao" style="margin-top: 6px;">
                                     Peça a quem administra o grupo para solicitar a autorização.
                                 </p>
@@ -786,7 +844,8 @@
                             vendas passadas.
                         </p>
                         <div class="comissao-linha">
-                            <!-- Grava 700 ms depois da última mudança (onComissaoInput). -->
+                            <!-- Grava 700 ms depois da última mudança (onComissaoInput)
+                                 ou no botão "Salvar" (2026-10-25). -->
                             <n-input-number
                                 v-model:value="comissaoForm"
                                 :min="0"
@@ -801,6 +860,9 @@
                             </n-input-number>
                             <n-tag type="info">Grupo: {{ comissaoForm ?? 0 }}%</n-tag>
                             <n-tag type="success">Produtor: {{ (100 - (comissaoForm ?? 0)).toFixed(1).replace(/\.0$/, '') }}%</n-tag>
+                        </div>
+                        <div v-if="podeGerirComissao" class="campo-com-salvar">
+                            <n-button strong size="small" type="primary" :loading="comissaoSaving" :disabled="comissaoForm == null || comissaoForm === comissaoOriginal" data-test="grupo-comissao-salvar" @click="salvarComissaoAgora">Salvar</n-button>
                         </div>
                     </n-space>
                 </n-card>
@@ -919,6 +981,7 @@ import CompradoresBloqueados from '../components/CompradoresBloqueados.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
+import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import { persistRef } from '../utils/persistState'
 import { copyText } from '../utils/clipboard'
 import { useAuthStore } from '../stores/AuthStore'
@@ -940,7 +1003,6 @@ import PerfilHeader from '../components/PerfilHeader.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 import AssinaturaSituacao, { type AssinaturaResumo } from '../components/AssinaturaSituacao.vue'
-import ContaBancariaPix from '../components/ContaBancariaPix.vue'
 
 interface GrupoData {
   id: string
@@ -987,6 +1049,8 @@ interface Member {
   /** D42: pessoa do grupo sem conta (id = grupo_pessoa.id). */
   sem_conta?: boolean
   pessoa_id?: string | null
+  /** 2026-10-26: pode ser vinculada como produtora de um anúncio (quem gerencia marca). */
+  produtora_autorizada?: boolean
   /** Só vem para quem gerencia ou vê o financeiro; ausente = sem permissão de ver. */
   pix_key?: string | null
   grants: MemberGrant[]
@@ -1148,10 +1212,21 @@ const DIAS_SEMANA = [
   { label: 'Quarta-feira', value: 3 }, { label: 'Quinta-feira', value: 4 }, { label: 'Sexta-feira', value: 5 }, { label: 'Sábado', value: 6 },
 ]
 const DIAS_MES = Array.from({ length: 28 }, (_, i) => ({ label: `Dia ${i + 1}`, value: i + 1 }))
-const repasseForm = ref<{ ciclo: 'semanal' | 'mensal' | null; dia: number | null }>({ ciclo: null, dia: null })
+const repasseForm = ref<{ ciclo: 'semanal' | 'mensal' | 'nenhum' | null; dia: number | null }>({ ciclo: null, dia: null })
 const repasseOriginal = ref({ ...repasseForm.value })
 const repasseSaving = ref(false)
-const repasseDefinido = computed(() => repasseOriginal.value.ciclo !== null && repasseOriginal.value.dia !== null)
+// "nenhum" (sem repasse, MEI) também libera o anúncio: não é um dia, é a ausência de repasse.
+const repasseDefinido = computed(() => repasseOriginal.value.ciclo === 'nenhum' || (repasseOriginal.value.ciclo !== null && repasseOriginal.value.dia !== null))
+const cicloOptions = computed(() => [
+  { label: 'Toda semana', value: 'semanal' },
+  { label: 'Todo mês', value: 'mensal' },
+  // Só grupo com cadastro fiscal MEI pode declarar "sem repasse" (o servidor confere também).
+  ...(perfilFiscalGrupo.value === 'mei_dispensado_pf' || repasseForm.value.ciclo === 'nenhum' ? [{ label: 'Sem repasse (MEI)', value: 'nenhum' }] : []),
+])
+function onCicloRepasse(v: 'semanal' | 'mensal' | 'nenhum' | null) {
+  repasseForm.value.dia = null
+  if (v === 'nenhum') void handleSaveRepasse()
+}
 
 // ── Campos que gravam na hora (2026-10-10) ──────────────────────────────────
 // Caixas, seletores e a taxa de entrega vão para o PUT /auth/grupos/:id
@@ -1188,18 +1263,21 @@ function onLocalAtivaGrupo(v: boolean) {
     v ? 'Delivery ligado' : 'Delivery desligado',
   )
 }
-// A taxa é digitada: espera a pessoa parar (700 ms) antes de gravar.
+// A taxa é digitada: grava quando a pessoa para (700 ms) ou no botão
+// "Salvar" (2026-10-25).
 let taxaTimerGrupo: ReturnType<typeof setTimeout> | null = null
-let taxaAnteriorGrupo: number | null = null
-function onTaxaEntregaGrupo(v: number | null) {
+function onTaxaEntregaGrupo() {
   if (taxaTimerGrupo) clearTimeout(taxaTimerGrupo)
-  else taxaAnteriorGrupo = originalBasic.value.entrega_local_valor
-  taxaTimerGrupo = setTimeout(() => {
-    taxaTimerGrupo = null
-    if (!basicForm.value.entrega_local_ativa) return
-    const antes = taxaAnteriorGrupo
-    void gravarCampoGrupo({ entrega_local_valor: v ?? 0 }, ['entrega_local_valor'], () => { basicForm.value.entrega_local_valor = antes }, 'Taxa de entrega salva')
-  }, 700)
+  taxaTimerGrupo = setTimeout(() => { taxaTimerGrupo = null; salvarTaxaEntregaGrupo() }, 700)
+}
+function salvarTaxaEntregaGrupo() {
+  if (taxaTimerGrupo) { clearTimeout(taxaTimerGrupo); taxaTimerGrupo = null }
+  if (!basicForm.value.entrega_local_ativa) return
+  const v = basicForm.value.entrega_local_valor ?? 0
+  if (v === originalBasic.value.entrega_local_valor) return
+  const antes = originalBasic.value.entrega_local_valor
+  basicForm.value.entrega_local_valor = v
+  void gravarCampoGrupo({ entrega_local_valor: v }, ['entrega_local_valor'], () => { basicForm.value.entrega_local_valor = antes }, 'Taxa de entrega salva')
 }
 function salvarPixKeyGrupo() {
   const v = basicForm.value.pix_key.trim()
@@ -1222,7 +1300,7 @@ async function handleSaveRepasse() {
     if (grupo.value) Object.assign(grupo.value, data.grupo)
     repasseForm.value = { ciclo: data.grupo.repasse_ciclo ?? null, dia: data.grupo.repasse_dia ?? null }
     repasseOriginal.value = { ...repasseForm.value }
-    message.success(repasseDefinido.value ? 'Dia do repasse salvo' : 'Dia do repasse removido — o grupo não publica anúncios até definir outro')
+    message.success(repasseForm.value.ciclo === 'nenhum' ? 'Sem repasse: tudo cai na conta do único produtor' : repasseDefinido.value ? 'Dia do repasse salvo' : 'Dia do repasse removido — o grupo não publica anúncios até definir outro')
   } catch { message.error('Erro de conexão') }
   finally { repasseSaving.value = false }
 }
@@ -1253,10 +1331,59 @@ function onToggleVendedor(v: boolean) {
 interface VendaGrupoStatus {
   autorizado: boolean
   pode_solicitar: boolean
+  /** O que falta a quem está vendo para poder pedir (2026-10-26). */
+  requisitos_solicitante: {
+    cpf_valido: boolean
+    identidade: 'nenhum' | 'pendente' | 'aprovada' | 'rejeitada'
+    identidade_exigida: boolean
+    identidade_motivo: string | null
+  } | null
   ultima: { status: string; rejection_reason: string | null; submitted_at: string } | null
 }
 const vendaGrupoStatus = ref<VendaGrupoStatus | null>(null)
 const solicitandoVendaGrupo = ref(false)
+/** CPF válido + identidade aprovada (ou gate da identidade desligado). */
+const solicitanteIdentificado = computed(() => {
+  const r = vendaGrupoStatus.value?.requisitos_solicitante
+  if (!r) return true // servidor antigo / sem dados: deixa o servidor decidir
+  return r.cpf_valido && (!r.identidade_exigida || r.identidade === 'aprovada')
+})
+// CPF de quem solicita — mesmo PUT das Configurações do perfil da pessoa.
+const cpfSolicitante = ref('')
+const salvandoCpfSolicitante = ref(false)
+async function salvarCpfSolicitante() {
+  const d = somenteDigitos(cpfSolicitante.value)
+  if (!isValidCpf(d)) { message.error('CPF inválido — confira os 11 dígitos'); return }
+  salvandoCpfSolicitante.value = true
+  try {
+    const r = await api.put('/auth/profile/recebimento', { cpf: d })
+    const body = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(body?.error ?? 'Falha ao salvar o CPF'); return }
+    message.success('CPF salvo')
+    await carregarVendaGrupoStatus()
+  } catch { message.error('Erro de conexão') }
+  finally { salvandoCpfSolicitante.value = false }
+}
+// Documento de identidade — mesmo envio do portão da lente (IdentidadeGate.vue).
+const identidadeInput = ref<HTMLInputElement | null>(null)
+const enviandoIdentidade = ref(false)
+async function enviarIdentidadeSolicitante(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  enviandoIdentidade.value = true
+  try {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    const r = await api.postForm('/auth/identidade/documento', form)
+    const body = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(body?.error ?? 'Não foi possível enviar o documento'); return }
+    message.success('Documento enviado — a moderação avisa quando aprovar')
+    await carregarVendaGrupoStatus()
+  } catch { message.error('Erro de conexão') }
+  finally { enviandoIdentidade.value = false }
+}
 async function carregarVendaGrupoStatus() {
   try {
     const r = await api.get(`/auth/grupos/${grupoId.value}/vendedor-autorizacao/status`)
@@ -1429,6 +1556,10 @@ function onComissaoInput() {
     if (comissaoForm.value == null || comissaoForm.value === comissaoOriginal.value) return
     void salvarComissao()
   }, 700)
+}
+function salvarComissaoAgora() {
+  if (comissaoTimer) { clearTimeout(comissaoTimer); comissaoTimer = null }
+  void salvarComissao()
 }
 async function salvarComissao() {
   if (comissaoForm.value == null) return
@@ -1650,6 +1781,22 @@ function fmtDataHora(iso: string): string {
 const pixEdit = ref<{ pessoaId: string | null; valor: string; salvando: boolean }>({ pessoaId: null, valor: '', salvando: false })
 function editarPix(m: Member) {
   pixEdit.value = { pessoaId: m.pessoa_id ?? null, valor: m.pix_key ?? '', salvando: false }
+}
+// Produtora autorizada (2026-10-26): grava na hora; em falha a caixa volta.
+const produtoraSalvandoId = ref<string | null>(null)
+async function salvarProdutora(m: Member, v: boolean) {
+  if (!m.pessoa_id) return
+  const antes = !!m.produtora_autorizada
+  m.produtora_autorizada = v
+  produtoraSalvandoId.value = m.pessoa_id
+  try {
+    const res = await api.put(`/auth/grupos/${grupoId.value}/pessoas/${m.pessoa_id}`, { produtora_autorizada: v })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { m.produtora_autorizada = antes; message.error(data?.error ?? 'Não foi possível salvar'); return }
+    invalidarPessoas()
+    message.success(v ? `${m.nome ?? 'Pessoa'} pode ser produtora em anúncios` : `${m.nome ?? 'Pessoa'} não entra mais como produtora em anúncios`)
+  } catch { m.produtora_autorizada = antes; message.error('Erro de conexão') }
+  finally { produtoraSalvandoId.value = null }
 }
 async function salvarPix(m: Member) {
   if (!m.pessoa_id || pixEdit.value.salvando) return
@@ -1936,6 +2083,39 @@ onMounted(async () => {
 </script>
 
 <style scoped lang="sass">
+.produtora-linha
+    margin-top: 4px
+    font-size: 0.9rem
+
+// Passos de identificação de quem solicita a venda pelo grupo (2026-10-26).
+.req-solicitante
+    display: flex
+    flex-direction: column
+    gap: 8px
+    margin-top: 8px
+.req-passo
+    display: flex
+    flex-direction: column
+    gap: 6px
+    font-size: 0.9rem
+    &.ok
+        color: #18a058
+.req-form
+    display: flex
+    gap: 8px
+    align-items: center
+    flex-wrap: wrap
+
+// Campo digitado + botão "Salvar" embaixo, centralizado (2026-10-25).
+.campo-com-salvar
+    display: flex
+    flex-direction: column
+    align-items: center
+    gap: 8px
+    width: 100%
+    > .n-input
+        width: 100%
+
 $tablet: 640px
 $desktop: 900px
 

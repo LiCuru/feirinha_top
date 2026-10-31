@@ -39,7 +39,7 @@
           <li :class="{ ok: tier.anunciar.requisitos.cpf_valido }">
             Cadastrar o CPF
             <div v-if="!tier.anunciar.requisitos.cpf_valido" class="passo-form">
-              <n-input v-model:value="cpfForm" size="small" inputmode="numeric" placeholder="000.000.000-00" :disabled="salvandoPasso === 'cpf'" style="max-width: 200px;" />
+              <n-input v-model:value="cpfForm" size="small" :input-props="{ inputmode: 'numeric' }" placeholder="000.000.000-00" :disabled="salvandoPasso === 'cpf'" style="max-width: 200px;" />
               <n-button size="small" type="primary" :loading="salvandoPasso === 'cpf'" :disabled="!cpfForm.trim()" @click="salvarCpf">Salvar</n-button>
               <span v-if="errosPasso.cpf" class="passo-erro">{{ errosPasso.cpf }}</span>
             </div>
@@ -49,7 +49,7 @@
             <div v-if="!tier.anunciar.requisitos.endereco_definido" class="passo-form passo-form-col">
               <p class="modal-sub">É ele que diz em qual município você entrega e aceita retirada — sem isso o anúncio não chega a nenhum comprador. Só o CEP basta.</p>
               <div class="passo-form">
-                <n-input v-model:value="cepForm" size="small" inputmode="numeric" placeholder="CEP (00000-000)" :disabled="salvandoPasso === 'endereco'" style="max-width: 160px;" />
+                <n-input v-model:value="cepForm" size="small" :input-props="{ inputmode: 'numeric' }" placeholder="CEP (00000-000)" :disabled="salvandoPasso === 'endereco'" style="max-width: 160px;" />
                 <n-input v-model:value="complementoForm" size="small" placeholder="Complemento (opcional)" :disabled="salvandoPasso === 'endereco'" style="max-width: 200px;" />
                 <n-button size="small" type="primary" :loading="salvandoPasso === 'endereco'" :disabled="!cepForm.trim()" @click="salvarEnderecoRapido">Salvar</n-button>
               </div>
@@ -61,7 +61,7 @@
             <div v-if="!tier.anunciar.requisitos.whatsapp_cadastrado" class="passo-form passo-form-col">
               <p class="modal-sub">É por ele que o comprador manda o comprovante do Pix e a moderação fala com você.</p>
               <div class="passo-form">
-                <n-input v-model:value="whatsappForm" size="small" inputmode="tel" placeholder="(43) 99999-9999" :disabled="salvandoPasso === 'whatsapp'" style="max-width: 200px;" />
+                <n-input v-model:value="whatsappForm" size="small" :input-props="{ inputmode: 'tel' }" placeholder="(43) 99999-9999" :disabled="salvandoPasso === 'whatsapp'" style="max-width: 200px;" />
                 <n-button size="small" type="primary" :loading="salvandoPasso === 'whatsapp'" :disabled="!whatsappForm.trim()" @click="salvarWhatsapp">Salvar</n-button>
               </div>
               <span v-if="errosPasso.whatsapp" class="passo-erro">{{ errosPasso.whatsapp }}</span>

@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ClienteApiPix = exports.ErroBanco = void 0;
+exports.ClienteApiPix = exports.transporteAxios = exports.ErroBanco = void 0;
 const https_1 = __importDefault(require("https"));
 const axios_1 = __importDefault(require("axios"));
 /** Erro vindo do banco (HTTP ≠ 2xx) com a mensagem que ele devolveu. */
@@ -25,7 +25,8 @@ const transporteAxios = async ({ method, url, headers, body, agent }) => {
     const r = await axios_1.default.request(cfg);
     return { status: r.status, data: r.data };
 };
-/** Mensagem legível de um corpo de erro no padrão problem+json do BC / da Efí. */
+exports.transporteAxios = transporteAxios;
+/** Mensagem legível de um corpo de erro no padrão problem+json do BC. */
 function mensagemDoErro(status, data) {
     if (data && typeof data === 'object') {
         const partes = [];
@@ -44,7 +45,7 @@ function mensagemDoErro(status, data) {
     return `O banco respondeu HTTP ${status}`;
 }
 class ClienteApiPix {
-    constructor(perfil, ambiente, cred, transporte = transporteAxios) {
+    constructor(perfil, ambiente, cred, transporte = exports.transporteAxios) {
         this.perfil = perfil;
         this.ambiente = ambiente;
         this.cred = cred;
@@ -63,7 +64,7 @@ class ClienteApiPix {
             return this.agente;
         }
         // .pem traz chave e certificado no mesmo arquivo; .p12/.pfx é o pacote
-        // binário que a Efí entrega.
+        // binário que os bancos entregam.
         const pem = this.perfil.certificado === 'pem' || /-----BEGIN/.test(c.subarray(0, 64).toString('latin1'));
         this.agente = new https_1.default.Agent(pem
             ? { cert: c, key: c, keepAlive: true }
@@ -138,6 +139,11 @@ class ClienteApiPix {
             location: typeof data?.location === 'string' ? data.location : (typeof data?.loc?.location === 'string' ? data.loc.location : null),
             pixCopiaECola: copiaECola,
         };
+    }
+    /** O aviso da API Pix do BC: `{ pix: [{ txid, … }] }` — só diz QUAIS txids olhar. */
+    async txidsDoWebhook(corpo) {
+        const itens = Array.isArray(corpo?.pix) ? corpo.pix.slice(0, 50) : [];
+        return itens.map((it) => (typeof it?.txid === 'string' ? it.txid : '')).filter(Boolean);
     }
     /** `GET /v2/cob/{txid}` — a prova do pagamento é o que o banco diz AQUI, nunca o corpo do webhook. */
     async consultarCob(txid) {

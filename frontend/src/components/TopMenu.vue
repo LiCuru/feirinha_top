@@ -116,7 +116,7 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <n-tab-pane v-if="authStore.hasLegalAccess" name="admin-termos">
+            <n-tab-pane v-if="administracaoVisivel && authStore.hasLegalAccess" name="admin-termos">
               <template #tab>
                 <n-icon :size="20" title="Termos (Admin)" style="vertical-align: middle;">
                   <svg viewBox="0 0 24 24">
@@ -125,7 +125,7 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <n-tab-pane v-if="authStore.isAdmin" name="seguranca">
+            <n-tab-pane v-if="administracaoVisivel && authStore.isAdmin" name="seguranca">
               <template #tab>
                 <n-icon :size="20" title="Segurança" style="vertical-align: middle;">
                   <svg viewBox="0 0 24 24">
@@ -134,7 +134,7 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <n-tab-pane v-if="authStore.hasPlantaAdminAccess" name="planta-admin">
+            <n-tab-pane v-if="administracaoVisivel && authStore.hasPlantaAdminAccess" name="planta-admin">
               <template #tab>
                 <n-icon :size="20" title="Admin de plantas" style="vertical-align: middle;">
                   <span class="clipboard-icon" />
@@ -147,7 +147,7 @@
               dashboard tab above). Same gavel/justice-scale glyph that
               signals "judging/review queue" in moderation UIs.
             -->
-            <n-tab-pane v-if="authStore.hasModerationAccess" name="moderacao">
+            <n-tab-pane v-if="administracaoVisivel && authStore.hasModerationAccess" name="moderacao">
               <template #tab>
                 <n-icon :size="20" title="Moderação" style="vertical-align: middle;">
                   <svg viewBox="0 0 24 24">
@@ -162,7 +162,7 @@
               grant (same pattern as moderação above). Cash glyph; opens the
               platform-commission admin.
             -->
-            <n-tab-pane v-if="authStore.hasFinanceiroAccess" name="financeiro">
+            <n-tab-pane v-if="administracaoVisivel && authStore.hasFinanceiroAccess" name="financeiro">
               <template #tab>
                 <n-icon :size="20" title="Financeiro" style="vertical-align: middle;">
                   <svg viewBox="0 0 24 24">
@@ -403,8 +403,18 @@ const activeTab = computed(() => {
   return 'perfil'
 })
 
+/**
+ * Administração é pessoal (2026-10-25): sob a lente de um grupo as abas de
+ * administração da plataforma (termos/compliance, segurança, admin de
+ * plantas, moderação, financeiro) somem — a pessoa está agindo pelo grupo, e
+ * grupo não administra nada. O servidor recusa as rotas na mesma condição
+ * (middleware/adminAuth.ts); aqui é só para não mostrar o que não abre.
+ */
+const administracaoVisivel = computed(() => !grupoContexto.value)
+
 const visibleTabs = computed(() => {
   const tabs = ['perfil', 'plantas', 'mercado']
+  if (!administracaoVisivel.value) return tabs
   if (authStore.hasLegalAccess) tabs.push('admin-termos')
   if (authStore.isAdmin) tabs.push('seguranca')
   if (authStore.hasPlantaAdminAccess) tabs.push('planta-admin')

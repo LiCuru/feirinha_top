@@ -399,7 +399,10 @@ export class GrupoMemberService {
             pending: boolean;
             /** D42: pessoa do grupo sem conta — `id` é o id da pessoa, não de usuario. */
             sem_conta: boolean;
+            /** Pessoa do grupo. Desde 2026-10-26 vem para TODO membro (a linha vinculada à conta). */
             pessoa_id: string | null;
+            /** 2026-10-26: pode ser vinculada como produtora de um anúncio. */
+            produtora_autorizada: boolean;
             /** Chave Pix da pessoa sem conta — só para quem gerencia ou vê o financeiro. */
             pix_key?: string | null;
             grants: Array<{
@@ -424,6 +427,7 @@ export class GrupoMemberService {
                 pending: false,
                 sem_conta: false,
                 pessoa_id: null,
+                produtora_autorizada: false,
                 grants: [],
             });
         }
@@ -442,6 +446,7 @@ export class GrupoMemberService {
                 pending: true,
                 sem_conta: false,
                 pessoa_id: null,
+                produtora_autorizada: false,
                 grants: [],
             };
             entry.grants.push({
@@ -461,6 +466,17 @@ export class GrupoMemberService {
         // e produção são coletivas), sem e-mail nem perfil — não há conta.
         // A chave Pix acompanha a linha para quem gerencia ou vê o financeiro
         // (mesma regra de GET …/pessoas): é dado de repasse, não de quadro.
+        // Cada membro com conta tem a própria linha em grupo_pessoa (criada
+        // aqui se faltar): é nela que mora "produtora autorizada" (2026-10-26).
+        await GrupoPessoaService.garantirParaMembros(grupoId);
+        const pessoasComConta = await prisma.grupoPessoa.findMany({
+            where: { grupo_id: grupoId, deleted_at: null, usuario_id: { in: [...byUserId.keys()] } },
+            select: { id: true, usuario_id: true, produtora_autorizada: true },
+        });
+        for (const p of pessoasComConta) {
+            const m = p.usuario_id ? byUserId.get(p.usuario_id) : undefined;
+            if (m) { m.pessoa_id = p.id; m.produtora_autorizada = p.produtora_autorizada; }
+        }
         const comPix = gerente || (await GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'));
         const semConta = (await GrupoPessoaService.listarSemConta(grupoId, { comPix })).map((p) => ({
             id: p.id,
@@ -473,6 +489,7 @@ export class GrupoMemberService {
             pending: false,
             sem_conta: true,
             pessoa_id: p.id,
+            produtora_autorizada: p.produtora_autorizada,
             ...(comPix ? { pix_key: p.pix_key ?? null } : {}),
             grants: [] as Array<{ id: string; funcionalidade: { id: string; funcionalidade: string }; acesso: { id: string; acesso: string }; granted_at: Date; granted_by: string; pending: boolean }>,
         }));

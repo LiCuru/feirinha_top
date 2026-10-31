@@ -1,7 +1,7 @@
 import { ContaBancariaApiService } from './contaBancariaApiService';
 
 /**
- * Relógio da varredura das cobranças criadas na API do banco de quem vende:
+ * Relógio da varredura das mensalidades criadas na API do provedor da plataforma:
  * a regra vive em ContaBancariaApiService.varrer; aqui é só o intervalo.
  * Mesmo shape do reservaExpiracaoService.
  */
@@ -26,7 +26,7 @@ export class PixBancoVarreduraService {
     async run() {
         try {
             const { conferidos, confirmados } = await ContaBancariaApiService.varrer();
-            if (confirmados > 0) console.log(`🏦 ${confirmados} de ${conferidos} cobrança(s) confirmada(s) pelo banco na varredura`);
+            if (confirmados > 0) console.log(`🏦 ${confirmados} de ${conferidos} cobrança(s) confirmada(s) pelo provedor na varredura`);
         } catch (error) {
             console.error('🏦 Bank Pix charge sweep failed:', (error as any)?.message || '');
         }

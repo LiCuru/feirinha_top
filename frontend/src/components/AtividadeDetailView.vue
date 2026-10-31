@@ -25,6 +25,7 @@ import { grupoContexto } from '../stores/GrupoContexto'
 import API_BASE from '../environment/environment'
 import { compartilharLink } from '../utils/compartilhar'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import BotaoAdicionarFoto from './BotaoAdicionarFoto.vue'
 import { compressImage } from '../utils/imageCompression'
 import {
   type AtividadeTipo, type Visibility, type UserChipShape, type AtividadeResumo,
@@ -679,12 +680,7 @@ const mostraTaxa = computed(() => {
             </div>
           </n-space>
         </div>
-        <div v-else style="display: flex; justify-content: center;">
-          <n-button type="primary" :disabled="fotoUploading" @click="triggerFotoPicker">
-            <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4,4H7L9,2H15L17,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9Z"/></svg></n-icon>
-            <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
-          </n-button>
-        </div>
+        <BotaoAdicionarFoto v-else somente-clique :disabled="fotoUploading" @click="triggerFotoPicker" />
         <AdicionarVideoDoYoutube :attach-url="`/auth/atividades/${atividade.id}/imagens`" :disabled="fotoUploading" @added="loadImagens(); refetch()" />
       </template>
 

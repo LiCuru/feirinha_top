@@ -1,5 +1,14 @@
 # Termos de Uso e Política de Privacidade — onde estão e como publicar
 
+> Revisado em 2026-10-26 (D72 + D73): versão de 26/10/2026 dos dois textos,
+> ainda NÃO publicada. A confirmação automática pela conta da própria
+> vendedora foi REMOVIDA (D73): saiu o item 6.8 dos Termos, e na Política
+> saíram a linha das credenciais bancárias (3.5) e a do provedor da vendedora
+> (4.2). Pedidos são só Pix manual (Termos 6.1–6.7). A mensalidade continua
+> por cobrança na conta da plataforma (Termos 10.5; Política 4.2 agora diz
+> "provedor de pagamento (hoje, o Mercado Pago)" e que o e-mail de quem paga
+> vai para ele, porque ele exige um pagador no Pix). A Efí saiu do produto.
+>
 > Revisado em 2026-10-24 (D71): versão de 24/10/2026 dos dois textos. Entraram
 > o cupom de desconto e a indicação (Termos 10.2–10.4 e 10.7; Política 3.8 e
 > 4.3), o histórico do "i" dos cards (Termos 5.6; Política 3.4, 3.7 e 5.4), o

@@ -229,6 +229,11 @@
                   <span v-if="c.comprador_grupo?.por"> · por {{ c.comprador_grupo.por }}</span>
                   <span class="batch-chevron">{{ comprasExpandidas[c.id] ? '▴' : '▾' }}</span>
                 </div>
+                <!-- Quem responde pela venda: documento do vendedor. Saiu da
+                     vitrine (2026-10-31) e aparece só para quem comprou. -->
+                <div v-if="c.vendedor_documento_exibicao" class="pedido-sub" data-test="pedido-vendedor-doc">
+                  Vendido por {{ nomeVendedorCompra(c) }} · {{ c.vendedor_documento_exibicao }}
+                </div>
               </div>
 
               <div v-if="comprasExpandidas[c.id]" class="batch-body">
@@ -435,7 +440,7 @@
                      vendedor: pagar de novo ali seria pagar em dobro. Volta
                      se o vendedor recusar (reenvio) — ver podePagarPix. -->
                 <div v-if="podePagarPix(c)" class="pedido-acao-centro">
-                  <n-button type="info" ghost size="small" class="cta-pix" @click="reabrirPix(c)">{{ pagamentoConfig.open_finance ? 'Pagar' : 'Pagar com PIX' }}</n-button>
+                  <n-button type="info" ghost size="small" class="cta-pix" @click="reabrirPix(c)">Pagar com PIX</n-button>
                 </div>
                 <!-- Cancelar não fica aqui: vai sozinho no fim do card, abaixo
                      da linha do tempo (ver .pedido-acao-centro no rodapé). -->
@@ -631,7 +636,7 @@
             still sees the shelf and the histórico — never a button that 403s.
           -->
           <div v-if="podeGerenciar('produtos')" class="anunciar-row">
-            <n-button size="small" type="primary" style="font-weight: 700; margin-bottom: 20px;" @click="abrirNovoProduto">+ Anunciar produto</n-button>
+            <n-button size="small" type="primary" style="font-weight: 700; margin-bottom: 20px;" @click="abrirNovoProduto()">+ Anunciar produto</n-button>
           </div>
           <n-spin v-if="loadingAnuncios" />
           <!-- Locked door, explained (same as Nossa Produção / Nossas
@@ -672,6 +677,8 @@
               @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
               @go-vendedor="goToVendedor"
               @go-grupo="goToGrupo"
+              tags-editaveis
+              @editar-tags="abrirTagsAnuncio"
             >
               <!-- D42: de quem é o anúncio (pessoa do grupo), à direita do título. -->
               <template v-if="grupoContexto && (p.responsavel || p.do_grupo)" #title-action>
@@ -847,6 +854,8 @@
               @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
               @go-vendedor="goToVendedor"
               @go-grupo="goToGrupo"
+              tags-editaveis
+              @editar-tags="abrirTagsAnuncio"
             >
               <template #title-action>
                 <div class="anuncio-title-acoes">
@@ -1141,83 +1150,72 @@
               </n-tag>
             </div>
 
-            <!-- Chips por entregador — a versão explícita do "separar por
-                 quem entregou" (tocar num card do resumo faz o mesmo);
-                 contagem sobre o recorte período + método. -->
-            <div class="status-filter-row status-filter-row--coluna">
-              <n-tag
-                v-for="opt in entregadorFilterOptions"
-                :key="opt.value ?? 'todos'"
-                :checked="histEntregadorFiltro === opt.value"
-                :class="{ 'chip-todos': opt.value === null }"
-                checkable
-                round
-                size="small"
-                @update:checked="(v: boolean) => histEntregadorFiltro = v ? opt.value : null"
-              >
-                {{ opt.label }} <span class="status-filter-count">({{ opt.count }})</span>
-              </n-tag>
-            </div>
-
-            <!-- Resumo por entregador — quem entregou quantas de cada tipo e
-                 quanto tem a receber. Só o frete das entregas na cidade vira
-                 repasse ao entregador (retirada não tem frete; o frete de
-                 Correios paga a postagem). Cada card também é o filtro
-                 "separar por quem entregou": tocar separa a lista abaixo
-                 nas entregas daquela pessoa, tocar de novo desfaz. -->
-            <div class="lista entregadores-resumo">
+            <!-- Um card por entregador (2026-10-27): o cabeçalho diz quem
+                 entregou quantas de cada tipo e quanto tem a receber (só o
+                 frete das entregas na cidade e a postagem paga do bolso
+                 viram repasse; retirada não tem frete, o frete de Correios
+                 paga a postagem). Tocar no nome abre, como um dropdown, as
+                 entregas daquela pessoa — gavetas no mesmo estilo dos gastos
+                 e ganhos dos cards de Finanças (etiqueta do tipo, quem
+                 comprou, data, valor à direita); cada gaveta abre os
+                 detalhes da entrega. -->
+            <n-empty v-if="historicoFiltrado.length === 0" description="Nenhuma entrega nesse recorte" />
+            <div v-else class="lista entregadores-resumo">
               <div
                 v-for="r in entregadoresResumo"
                 :key="r.chave"
                 class="batch-card entregador-card"
-                :class="{ 'entregador-ativo': histEntregadorFiltro === r.chave }"
-                role="button"
-                tabindex="0"
-                :aria-pressed="histEntregadorFiltro === r.chave"
-                :title="histEntregadorFiltro === r.chave ? 'Mostrar todas as entregas' : 'Ver só as entregas dessa pessoa'"
-                @click="toggleEntregadorFiltro(r.chave)"
-                @keydown.enter.prevent="toggleEntregadorFiltro(r.chave)"
-                @keydown.space.prevent="toggleEntregadorFiltro(r.chave)"
+                :class="{ 'entregador-ativo': !!entregadoresAbertos[r.chave] }"
+                data-test="entregador-card"
               >
-                <div class="pedido-topo">
-                  <span class="pedido-titulo">{{ r.entregador ? nomeUser(r.entregador) : 'Sistema' }}</span>
-                  <strong class="entregador-valor">{{ formatBRL(r.a_receber) }}</strong>
-                </div>
-                <div class="pedido-sub">
-                  {{ r.total }} {{ r.total === 1 ? 'entrega' : 'entregas' }}
-                  — 🛵 {{ r.por_metodo.local ?? 0 }} · 📦 {{ r.por_metodo.correios ?? 0 }} · 🏠 {{ r.por_metodo.retirada ?? 0 }}
-                </div>
-              </div>
-            </div>
-
-            <n-empty v-if="historicoFiltrado.length === 0" description="Nenhuma entrega nesse recorte" />
-            <div v-else class="lista">
-              <!-- Mesmo card da fila de Nossas entregas (comprador, método,
-                   endereço com CEP), mais o que só o histórico tem: os itens
-                   da compra e a trilha completa do workflow — quem separou,
-                   quem conferiu e quem entregou, cada passo com sua data. -->
-              <div v-for="e in historicoFiltrado" :key="e.id" class="batch-card entrega-card">
-                <div class="entrega-info">
-                  <!-- Card colapsável (2026-10-12): fechado mostra só quem
-                       comprou, o tipo e a data da baixa; tocar abre os
-                       blocos. Mesmo idioma dos cards de Compras/Vendas. -->
-                  <div
-                    class="pedido-topo pedido-topo-clickable entrega-topo"
-                    role="button"
-                    tabindex="0"
-                    :aria-expanded="!!entregasExpandidas[e.id]"
-                    @click="toggleEntrega(e.id)"
-                    @keydown.enter.prevent="toggleEntrega(e.id)"
-                    @keydown.space.prevent="toggleEntrega(e.id)"
-                  >
-                    <span class="pedido-titulo">{{ nomeUser(e.comprador) }}</span>
-                    <span class="entrega-resumo">
-                      {{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}<template v-if="e.entregue_em"> · {{ formatData(e.entregue_em) }}</template>
-                    </span>
-                    <span class="batch-chevron">{{ entregasExpandidas[e.id] ? '▴' : '▾' }}</span>
+                <div
+                  class="entregador-topo"
+                  role="button"
+                  tabindex="0"
+                  :aria-expanded="!!entregadoresAbertos[r.chave]"
+                  :title="entregadoresAbertos[r.chave] ? 'Fechar as entregas dessa pessoa' : 'Ver as entregas dessa pessoa'"
+                  @click="toggleEntregador(r.chave)"
+                  @keydown.enter.prevent="toggleEntregador(r.chave)"
+                  @keydown.space.prevent="toggleEntregador(r.chave)"
+                >
+                  <div class="pedido-topo">
+                    <span class="pedido-titulo">{{ r.entregador ? nomeUser(r.entregador) : 'Sistema' }}</span>
+                    <strong class="entregador-valor">{{ formatBRL(r.a_receber) }}</strong>
+                    <span class="batch-chevron">{{ entregadoresAbertos[r.chave] ? '▴' : '▾' }}</span>
                   </div>
+                  <div class="pedido-sub">
+                    {{ r.total }} {{ r.total === 1 ? 'entrega' : 'entregas' }}
+                    — 🛵 {{ r.por_metodo.local ?? 0 }} · 📦 {{ r.por_metodo.correios ?? 0 }} · 🏠 {{ r.por_metodo.retirada ?? 0 }}
+                  </div>
+                </div>
 
-                  <template v-if="entregasExpandidas[e.id]">
+                <!-- As entregas da pessoa, uma gaveta por entrega. O estado
+                     aberto/fechado fica no mesmo mapa `entregasExpandidas`
+                     de antes, para o Back do celular continuar fechando. -->
+                <n-collapse
+                  v-if="entregadoresAbertos[r.chave]"
+                  class="entregas-gavetas"
+                  :expanded-names="entregasAbertasDe(r.chave)"
+                  @update:expanded-names="(nomes: Array<string | number>) => setEntregasAbertas(r.chave, nomes)"
+                >
+                  <n-collapse-item v-for="e in entregasDe(r.chave)" :key="e.id" :name="e.id" data-test="entrega-gaveta">
+                    <template #header>
+                      <div class="proc-header">
+                        <span class="proc-badge" :class="'metodo-' + (e.frete_metodo ?? 'outro')">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</span>
+                        <span class="proc-rotulo">{{ nomeUser(e.comprador) }}</span>
+                        <span v-if="e.entregue_em" class="proc-data">{{ formatData(e.entregue_em) }}</span>
+                      </div>
+                    </template>
+                    <template #header-extra>
+                      <!-- O dinheiro que essa entrega movimenta, no vermelho
+                           de "sai do caixa" (mesma regra do total do card):
+                           frete do Delivery a repassar, postagem paga do
+                           bolso a reembolsar, ou o pago nos Correios. -->
+                      <strong v-if="valorDaEntrega(e) != null" class="proc-total valor-saida">{{ formatBRL(valorDaEntrega(e)!) }}</strong>
+                      <span v-else class="proc-total proc-sem-valor">sem frete</span>
+                    </template>
+
+                    <div class="entrega-info entrega-detalhe">
                   <!-- Blocos com título centrado (2026-10-12): tipo, valor,
                        endereço, rastreio, itens, histórico e comprovante. -->
                   <div class="pedido-sub pedido-sub-titulo entrega-titulo">Tipo de entrega</div>
@@ -1325,8 +1323,9 @@
                     </div>
                     <div v-else class="pedido-sub entrega-centro">Sem comprovante anexado</div>
                   </template>
-                  </template>
-                </div>
+                    </div>
+                  </n-collapse-item>
+                </n-collapse>
               </div>
             </div>
           </template>
@@ -1380,7 +1379,7 @@
                Fora do v-if de loading para o picker não desmontar no meio
                de uma seleção. Nada disso aparece na porta trancada (sem
                grant em produtos): o painel é todo o conteúdo. -->
-          <div v-if="!semAcessoProdutos" class="hist-filtro">
+          <div v-if="!semAcessoProdutos" class="hist-filtro hist-filtro--vendas">
             <div class="filtro-presets">
               <n-button size="small" :type="vendasPreset === '7' ? 'primary' : 'default'" @click="aplicarVendasPreset(7)">7 dias</n-button>
               <n-button size="small" :type="vendasPreset === '30' ? 'primary' : 'default'" @click="aplicarVendasPreset(30)">30 dias</n-button>
@@ -1422,9 +1421,12 @@
             </div>
           </div>
 
+          <!-- Título dos chips (pedido da operadora, 2026-10-27): negrito,
+               maior, à esquerda; 40px acima dele, 60px abaixo do último chip. -->
+          <div v-if="!semAcessoProdutos" class="estados-titulo">Estados da compra</div>
           <!-- Um chip por linha: cada status é uma escolha, lida de cima para
                baixo como uma lista, e não como uma nuvem de etiquetas. -->
-          <div v-if="!semAcessoProdutos" class="status-filter-row status-filter-row--coluna">
+          <div v-if="!semAcessoProdutos" class="status-filter-row status-filter-row--coluna status-filter-row--estados">
             <n-tag
               v-for="opt in vendasFilterOptions"
               :key="opt.value ?? 'all'"
@@ -1439,24 +1441,36 @@
             </n-tag>
           </div>
 
+          <!-- Toggle "todas × pendentes" (2026-10-27), no mesmo estilo dos
+               botões de período do cabeçalho. Cada botão é também o
+               contador do recorte (período + status): quantas vendas e
+               quanto dinheiro — à esquerda só as pendentes (o padrão ao
+               abrir), à direita todas (comprovante enviado e ainda não entregues,
+               canceladas nem reembolsadas). O botão aceso diz o que a
+               lista abaixo está mostrando. Fica FORA da lista: com zero
+               pendentes a lista some, e o toggle tem que continuar ali
+               para voltar a "todas". -->
+          <div v-if="!semAcessoProdutos && !loadingPedidos" class="filtro-presets vendas-toggle" data-test="vendas-toggle">
+            <n-button size="small" :type="vendasModo === 'pendentes' ? 'primary' : 'default'" class="vendas-toggle-btn" @click="vendasModo = 'pendentes'">
+              <span class="vendas-toggle-num">{{ vendasPendentesRecorte.length }} {{ vendasPendentesRecorte.length === 1 ? 'pendente' : 'pendentes' }}</span>
+              <span class="vendas-toggle-resto">{{ formatBRL(totalVendasPendentesRecorte) }} no recorte</span>
+            </n-button>
+            <n-button size="small" :type="vendasModo === 'todas' ? 'primary' : 'default'" class="vendas-toggle-btn" @click="vendasModo = 'todas'">
+              <span class="vendas-toggle-num">{{ vendasRecorte.length }} {{ vendasRecorte.length === 1 ? 'venda' : 'vendas' }}</span>
+              <span class="vendas-toggle-resto">{{ formatBRL(totalVendasRecorte) }} no recorte</span>
+            </n-button>
+          </div>
           <n-spin v-if="loadingPedidos" />
           <GrupoAcessoPainel v-else-if="semAcessoProdutos" funcionalidade="produtos" titulo="Vendas do grupo" />
           <n-empty
             v-else-if="vendasFiltradas.length === 0"
-            :description="vendasStatusFiltro
-              ? 'Nenhuma venda nesse status'
-              : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
+            :description="vendasModo === 'pendentes'
+              ? 'Nenhuma venda pendente nesse recorte'
+              : vendasStatusFiltro
+                ? 'Nenhuma venda nesse status'
+                : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
           />
           <div v-else class="lista">
-            <!-- Contador do recorte (período + status) — mesmo papel do
-                 contador do histórico de entregas: quantas vendas e quanto
-                 dinheiro estão no que os filtros deixaram visível. -->
-            <div class="entregas-contador">
-              <strong>{{ vendasFiltradas.length }}</strong>
-              {{ vendasFiltradas.length === 1 ? 'venda' : 'vendas' }}
-              <span class="contador-sep">·</span>
-              <strong>{{ formatBRL(totalVendasRecorte) }}</strong> no recorte
-            </div>
             <!--
               Same batch layout as "Minhas Compras": each sale is one Compra
               (a batch of units bought together by one buyer). The header is the
@@ -1485,8 +1499,9 @@
                   <span class="pedido-titulo">{{ c.comprador_grupo ? `🏢 ${c.comprador_grupo.razao_social ?? c.comprador_grupo.nome}` : nomeUser(c.comprador) }}</span>
                   <span class="status-tags">
                     <!-- Jornada do Pix manual, no verbo de quem vende:
-                         aguardando comprovante → comprovante recebido →
-                         pagamento confirmado. -->
+                         comprovante recebido → pagamento confirmado. Desde
+                         2026-10-26 a reserva sem comprovante não entra na
+                         lista (ainda é carrinho do comprador). -->
                     <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c, 'vendedor') }}</n-tag>
                     <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
                   </span>
@@ -1761,13 +1776,7 @@
                   comprovante acima (ou o extrato/WhatsApp) e dar a baixa.
                 -->
                 <template v-if="pagamentoManual && c.status === 'pending'">
-                  <!-- Conta com API Pix ligada (2026-10-21): o banco confirma
-                       sozinho; a baixa manual fica como saída de emergência. -->
-                  <div v-if="c.pix?.confirmacao_automatica" class="pedido-sub" data-test="venda-auto">
-                    🏦 Confirmação automática: quando o Pix cair na sua conta, o banco avisa e o pedido é
-                    confirmado sozinho. Só confirme à mão se tiver visto o dinheiro no extrato e o aviso não chegar.
-                  </div>
-                  <div v-else-if="!c.pix?.comprovante" class="pedido-sub">
+                  <div v-if="!c.pix?.comprovante" class="pedido-sub">
                     Sem comprovante anexado ainda — confira o extrato ou o WhatsApp antes de confirmar.
                   </div>
                   <div v-else-if="c.pix.comprovante.rejeitado_em" class="pedido-sub">
@@ -2005,6 +2014,22 @@
         </template>
       </n-modal>
 
+      <!-- Etiquetas do anúncio (2026-10-26): adicionar/tirar direto do card
+           de "Nossos anúncios", sem passar pelo editar. -->
+      <n-modal v-model:show="showTagsModal" preset="card" :title="`Etiquetas — ${tagsAnuncio.titulo ?? 'Anúncio'}`" style="width: 92vw; max-width: 440px;">
+        <n-dynamic-tags v-model:value="tagsAnuncio.nomes" :max="10" :input-props="{ maxlength: 40 }" />
+        <div v-if="tagsSugeridas(tagsAnuncio.nomes).length" class="tags-sugeridas">
+          <n-tag v-for="t in tagsSugeridas(tagsAnuncio.nomes)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="tagsAnuncio.nomes = [...tagsAnuncio.nomes, t.nome]">+ {{ t.nome }}</n-tag>
+        </div>
+        <p class="campo-explicacao" style="margin: 8px 0 0;">Em Finanças, cada etiqueta vira um card com ganhos, gastos e saldo da categoria.</p>
+        <template #footer>
+          <n-space justify="center" size="small">
+            <n-button :disabled="tagsAnuncio.salvando" @click="showTagsModal = false">Cancelar</n-button>
+            <n-button strong type="primary" :loading="tagsAnuncio.salvando" data-test="tags-anuncio-salvar" @click="salvarTagsAnuncio">Salvar</n-button>
+          </n-space>
+        </template>
+      </n-modal>
+
       <!-- ══════════════ NOVO PRODUTO MODAL ══════════════ -->
       <n-modal v-model:show="showNovoModal" preset="card" title="Anunciar produto" style="width: 92vw; max-width: 460px;">
         <!-- Pré-preenchido a partir do card da produção (2026-10-22). -->
@@ -2039,13 +2064,7 @@
               <button class="novo-foto-remove" type="button" title="Remover foto" @click="removerNovaImagem(i)">×</button>
             </div>
           </n-carousel>
-          <div class="novo-foto-add-row">
-            <label class="foto-add">
-              <input type="file" accept="image/*" hidden :disabled="uploadingImg" @change="onPickImagem" />
-              <span v-if="uploadingImg">…</span>
-              <span v-else>+ foto</span>
-            </label>
-          </div>
+          <BotaoAdicionarFoto class="novo-foto-add-row" :loading="uploadingImg" @change="onPickImagem" />
         </div>
 
         <div class="campo">
@@ -2180,6 +2199,18 @@
           </p>
         </div>
 
+        <!-- Etiquetas (2026-10-26): categorias livres do anúncio. Finanças
+             mostra um card por etiqueta somando o que cada categoria vendeu
+             e gastou. As que já existem aparecem para tocar e colocar. -->
+        <div class="campo" data-test="novo-tags">
+          <label class="campo-label">Etiquetas (categorias)</label>
+          <n-dynamic-tags v-model:value="novoForm.tags" :max="10" :input-props="{ maxlength: 40 }" />
+          <div v-if="tagsSugeridas(novoForm.tags).length" class="tags-sugeridas">
+            <n-tag v-for="t in tagsSugeridas(novoForm.tags)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="novoForm.tags = [...novoForm.tags, t.nome]">+ {{ t.nome }}</n-tag>
+          </div>
+          <p class="campo-explicacao" style="margin: 4px 0 0;">Ex.: doces, artesanato, horta. Em Finanças, cada etiqueta vira um card com o total da categoria.</p>
+        </div>
+
         <!--
           Peso e medidas da embalagem (por unidade) — é o que a cotação dos
           Correios usa. Um campo por linha, com rótulo e teclado numérico:
@@ -2285,11 +2316,28 @@
           </n-button>
         </div>
 
-        <!-- "Vincular produção" saiu do cadastro (2026-10-20): o vínculo com
-             plantio/colheita/fabricação se faz depois, na aba de produção
-             (ícone do card → modal "Vincular produção"). Sem produção no
-             cadastro, o "Automático" do "De quem é" é sempre quem anuncia. -->
-        <ResponsavelSelect v-model="novoForm.responsavel_pessoa_id" vazio-label="Automático (de quem anuncia)" placeholder="Automático" grupo-opcao style="margin-bottom: 20px;" />
+        <ResponsavelSelect v-model="novoForm.responsavel_pessoa_id" vazio-label="Automático (produção vinculada ou quem anuncia; sem produtora marcada, fica do grupo)" placeholder="Automático" grupo-opcao so-produtoras style="margin-bottom: 20px;" />
+
+        <!-- "Vincular produção" voltou ao cadastro (2026-10-26; tinha saído em
+             20/10 em favor do caminho pelo card da produção). Uma produção pode
+             estar em vários anúncios — o mesmo seletor do modal "Vincular
+             produção" do card; vindo do card, já chega preenchido. -->
+        <div class="vincular-secao-titulo">Vincular produção</div>
+        <div class="campo">
+          <label class="campo-label">Atividade</label>
+          <n-select v-model:value="novoForm.atividade_ids" v-model:show="novoProvSelectAberto" :options="atividadeOptions" :loading="!provenanciaCarregada" multiple placeholder="Selecione plantios, colheitas ou fabricações seus" clearable filterable :virtual-scroll="false" :menu-props="{ class: 'prov-select-menu' }" :render-label="renderProvOption" :render-tag="renderProvTag" style="width: 100%;" data-test="novo-atividades" />
+          <div v-if="novoForm.atividade_ids.length" class="prov-escolhidas" data-test="novo-prov-escolhidas">
+            <div v-for="id in novoForm.atividade_ids" :key="id" class="vincular-row prov-escolhida">
+              <span class="prov-escolhida-rotulo">{{ rotuloProvenanciaPorId(id) }}</span>
+              <n-button quaternary size="small" title="Ver esta atividade antes de vincular" @click="previewProvenancia(id)">👁 Ver</n-button>
+            </div>
+          </div>
+        </div>
+        <p class="provenancia-hint" style="margin: 0 0 20px;">
+          Vincular um registro o torna <strong>público</strong> para que compradores possam vê-lo.
+          A mesma produção pode estar em vários anúncios.
+          <template v-if="grupoContexto"> Só produções <strong>deste grupo</strong> entram num anúncio do grupo.</template>
+        </p>
 
         <!-- Erro do servidor que pede ação fora deste modal (assinatura, cadastro
              fiscal): inline, com a porta certa — não um toast que some. -->
@@ -2362,13 +2410,7 @@
               <button class="novo-foto-remove" type="button" title="Remover foto" @click="editImagemToRemove = img">×</button>
             </div>
           </n-carousel>
-          <div class="novo-foto-add-row">
-            <label class="foto-add">
-              <input type="file" accept="image/*" hidden :disabled="editUploadingImg" @change="onPickEditImagem" />
-              <span v-if="editUploadingImg">…</span>
-              <span v-else>+ foto</span>
-            </label>
-          </div>
+          <BotaoAdicionarFoto class="novo-foto-add-row" :loading="editUploadingImg" @change="onPickEditImagem" />
         </div>
 
         <div class="campo">
@@ -2453,7 +2495,14 @@
           </div>
         </div>
 
-        <ResponsavelSelect v-model="editForm.responsavel_pessoa_id" vazio-label="Quem publicou o anúncio" placeholder="Quem publicou" grupo-opcao />
+        <div class="campo" data-test="editar-tags">
+          <label class="campo-label">Etiquetas (categorias)</label>
+          <n-dynamic-tags v-model:value="editForm.tags" :max="10" :input-props="{ maxlength: 40 }" />
+          <div v-if="tagsSugeridas(editForm.tags).length" class="tags-sugeridas">
+            <n-tag v-for="t in tagsSugeridas(editForm.tags)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="editForm.tags = [...editForm.tags, t.nome]">+ {{ t.nome }}</n-tag>
+          </div>
+        </div>
+        <ResponsavelSelect v-model="editForm.responsavel_pessoa_id" vazio-label="Automático (quem publicou, se for produtora; senão do grupo)" placeholder="Automático" grupo-opcao so-produtoras />
         <!-- D42: trilha do "de quem é" deste anúncio — cada definição/troca,
              quem registrou e quando. Só sob a lente (é onde o campo existe). -->
         <div v-if="grupoContexto && (responsavelHistorico.length > 0 || loadingResponsavelHistorico)" class="responsavel-historico" data-test="responsavel-historico">
@@ -2508,7 +2557,7 @@
 
       <!-- ══════════════ VINCULAR PLANTIO / COLHEITA (edit existing) ══════════════ -->
       <n-modal v-model:show="showVincularModal" preset="card" title="Vincular produção" style="width: 92vw; max-width: 460px;">
-        <ResponsavelSelect v-model="vincularForm.responsavel_pessoa_id" vazio-label="Quem publicou o anúncio" placeholder="Quem publicou" grupo-opcao />
+        <ResponsavelSelect v-model="vincularForm.responsavel_pessoa_id" vazio-label="Automático (quem publicou, se for produtora; senão do grupo)" placeholder="Automático" grupo-opcao so-produtoras />
         <div class="campo">
           <label class="campo-label">Atividade</label>
           <!-- N:N (2026-09-06): mais de uma atividade por anúncio — plantio +
@@ -3591,17 +3640,14 @@
               o dinheiro cair.
             </p>
             <div class="fc-bloco">
-              <input
-                id="reembolso-comprovante-input"
-                type="file"
+              <BotaoAdicionarFoto
                 accept="image/*,application/pdf"
-                style="display: none"
+                size="small"
                 :disabled="reembolsoBusy"
+                :rotulo="reembolsoArquivo ? 'Trocar comprovante' : '+ comprovante do reembolso'"
+                style="flex-basis: 100%;"
                 @change="onPickReembolsoArquivo"
               />
-              <n-button size="small" tertiary tag="label" for="reembolso-comprovante-input" :disabled="reembolsoBusy">
-                📎 {{ reembolsoArquivo ? 'Trocar comprovante' : 'Anexar comprovante do reembolso' }}
-              </n-button>
               <span v-if="reembolsoArquivo" class="fc-ok">✓ {{ reembolsoArquivo.name }}</span>
             </div>
           </template>
@@ -3715,7 +3761,7 @@
       <n-modal
         v-model:show="showCheckoutModal"
         preset="card"
-        :title="pagamentoConfig.open_finance ? 'Pagamento' : 'Pagamento PIX'"
+        title="Pagamento PIX"
         class="checkout-pix-modal"
         style="width: 100vw; max-width: 440px;"
         :header-style="{ padding: '10px 12px' }"
@@ -3742,6 +3788,9 @@
               {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
               {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
               <span v-if="c.comprador_grupo?.por"> · por {{ c.comprador_grupo.por }}</span>
+            </div>
+            <div v-if="c.vendedor_documento_exibicao" class="pedido-sub" data-test="pedido-vendedor-doc">
+              Vendido por {{ nomeVendedorCompra(c) }} · {{ c.vendedor_documento_exibicao }}
             </div>
           </div>
           <div class="batch-body">
@@ -3770,41 +3819,7 @@
             </div>
             <!-- Transparência: para onde vai cada parte do pagamento. -->
             <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
-          <!-- Pix pelo Open Finance (2026-10-13) — a opção PADRÃO: o Pix sai da
-               conta do comprador direto para a chave de quem vende, autorizado
-               no app do banco, e o pedido é confirmado sozinho (sem comprovante,
-               sem baixa). A chave Pix + comprovante fica como 2ª opção, atrás
-               de um toque. -->
-          <template v-if="pagamentoConfig.open_finance && c.pix?.status !== 'paid'">
-            <div class="of-bloco" data-test="of-bloco">
-              <div class="of-titulo">🏦 Pagar pelo meu banco</div>
-              <p class="of-texto">
-                Você escolhe o seu banco, confirma no app dele, e o Pix vai direto para
-                {{ nomeVendedorCompra(c) }}. O pedido é confirmado na hora, sem comprovante.
-              </p>
-              <n-button type="primary" size="large" block :loading="iniciandoBanco === c.id" :disabled="iniciandoBanco !== null" data-test="of-pagar" @click="pagarPeloBanco(c)">
-                Pagar pelo meu banco
-              </n-button>
-              <n-text v-if="pagamentoConfig.simulador" depth="3" style="display:block; margin-top:6px; font-size:0.75rem;">
-                Ambiente de teste: abre um banco de mentira.
-              </n-text>
-            </div>
-            <div class="of-alternativa">
-              <n-button text size="small" data-test="of-alternar" @click="mostrarChavePix[c.id] = !mostrarChavePix[c.id]">
-                {{ mostrarChavePix[c.id] ? 'Esconder a chave Pix' : 'Prefiro pagar com a chave Pix' }}
-              </n-button>
-            </div>
-          </template>
-          <template v-if="!pagamentoConfig.open_finance || c.pix?.status === 'paid' || mostrarChavePix[c.id]">
-          <!-- Confirmação automática pelo banco de quem vende (2026-10-21):
-               o QR é dinâmico, criado no banco da vendedora; quando o Pix cai
-               o banco avisa e o pedido fecha sozinho. A tela pergunta "já
-               caiu?" enquanto o modal está aberto. Comprovante vira opcional. -->
-          <div v-if="c.pix?.confirmacao_automatica && c.pix?.status !== 'paid'" class="cb-auto" data-test="pix-auto">
-            <span class="cb-auto-icone">🏦</span>
-            <span>Pague pelo app do seu banco: o banco de {{ nomeVendedorCompra(c) }} avisa a Feirinha e o pedido é
-              confirmado sozinho, sem comprovante.</span>
-          </div>
+          <template v-if="c.pix">
           <!-- Banco de mentira (só em dev): o QR leva à página onde se "paga". -->
           <div v-if="c.pix?.simulador_url && c.pix?.status !== 'paid'" class="pix-simulador" data-test="pix-simulador">
             <n-button type="primary" size="small" ghost tag="a" :href="c.pix.simulador_url" target="_blank" rel="noopener">
@@ -3812,9 +3827,6 @@
             </n-button>
             <n-text depth="3" style="display:block; margin-top:4px; font-size:0.75rem;">Ambiente de teste: nenhum dinheiro anda.</n-text>
           </div>
-          <p v-else-if="pagamentoConfig.open_finance && c.pix?.status !== 'paid'" class="modal-sub" style="padding: 0 6px;">
-            Pagando com a chave, anexe o comprovante: quem vende confere e dá a baixa.
-          </p>
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
           <div class="pix-copiar">
             <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
@@ -3838,14 +3850,13 @@
             <n-button
               v-if="pagamentoManual && c.pix?.status !== 'paid'"
               size="small"
-              :type="c.pix?.comprovante || c.pix?.confirmacao_automatica ? 'default' : 'primary'"
-              :tertiary="!!c.pix?.confirmacao_automatica"
+              :type="c.pix?.comprovante ? 'default' : 'primary'"
               tag="label"
               :for="'comprovante-' + c.id"
               :loading="enviandoComprovante === c.id"
               :disabled="enviandoComprovante !== null"
             >
-              📎 {{ c.pix?.comprovante ? 'Trocar comprovante' : c.pix?.confirmacao_automatica ? 'Anexar comprovante (opcional)' : 'Anexar comprovante' }}
+              📎 {{ c.pix?.comprovante ? 'Trocar comprovante' : 'Anexar comprovante' }}
             </n-button>
             <n-button
               v-if="pagamentoManual && c.pix?.status !== 'paid' && waComprovanteLink(c)"
@@ -3949,6 +3960,7 @@ import { comprimirParaUpload } from '../utils/imageCompression'
 import { ativarPush, pushPermissao } from '../utils/push'
 import { useAuthStore } from '../stores/AuthStore'
 import { linkWhatsapp } from '../utils/contatoFormat'
+import { inicioDoDia } from '../utils/dia'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import StepperCarrinho from '../components/StepperCarrinho.vue'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
@@ -3980,6 +3992,7 @@ import { persistRef } from '../utils/persistState'
 import { useCartStore } from '../stores/CartStore'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
 import LocalizacaoComprador from '../components/LocalizacaoComprador.vue'
+import BotaoAdicionarFoto from '../components/BotaoAdicionarFoto.vue'
 import { storeToRefs } from 'pinia'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 
@@ -4004,6 +4017,8 @@ interface Produto {
   /** D42: de quem é o anúncio (pessoa do grupo). */
   responsavel?: { id: string; nome: string; sem_conta: boolean } | null;
   responsavel_pessoa_id?: string | null;
+  /** Etiquetas (2026-10-26). */
+  tags?: { id: string; nome: string }[];
   /** 2026-10-20: anúncio do grupo — sem produtor, a venda não gera repasse. */
   do_grupo?: boolean;
   variantes: ProdutoVariante[];
@@ -4052,6 +4067,8 @@ interface ProvenanciaOpcao {
   /** Espécie (nome popular ou científico) — complemento quando a planta tem nome próprio. */
   especie_nome: string | null
   data: string | null; visibility: string
+  /** Grupo dono da produção (null = pessoal) — o seletor só oferece as da lente atual. */
+  grupo_id?: string | null
 }
 interface PixInfo {
   status: string; copia_cola: string | null; qr_code_base64: string | null; txid: string | null; valor: number | null
@@ -4059,9 +4076,6 @@ interface PixInfo {
   // chave do vendedor/grupo e anexa o comprovante (ou manda no WhatsApp).
   chave?: string | null
   contato_whatsapp?: string | null
-  // Cobrança criada na API do banco de quem vende (2026-10-21): o banco
-  // confirma sozinho — sem comprovante, sem baixa.
-  confirmacao_automatica?: boolean
   // Banco de mentira (dev): a página onde se "paga" — o QR aponta para ela.
   simulador_url?: string | null
   comprovante?: ComprovantePix | null
@@ -4116,6 +4130,9 @@ interface Compra {
   // do comprador (exigido no checkout). Null em pedido antigo / sem número.
   contato_whatsapp_vendedor?: string | null;
   contato_whatsapp_comprador?: string | null;
+  // Documento de quem vendeu (CNPJ inteiro ou CPF mascarado). Fica no pedido,
+  // não na vitrine (2026-10-31).
+  vendedor_documento_exibicao?: string | null;
   endereco: EnderecoResumo | null;
   // Combinado de entrega da compra: local (taxa fixa), correios ou retirada
   // (o comprador busca — valor 0). Null em compras antigas / sem endereço.
@@ -4281,6 +4298,8 @@ function aplicarComprasPreset(p: 7 | 30 | 'all') {
 }
 function onComprasDateChange() {
   comprasFiltroTocado = true
+  comprasFromDate.value = inicioDoDia(comprasFromDate.value)
+  comprasToDate.value = inicioDoDia(comprasToDate.value)
   comprasPreset.value = (comprasFromDate.value || comprasToDate.value) ? 'custom' : 'all'
 }
 const comprasPeriodo = computed(() => {
@@ -4321,12 +4340,26 @@ useBackButtonClose(compraBatchAberto)
 // Histórico de entregas: cards fechados por padrão; o Back do celular
 // fecha os abertos antes de sair da aba (mesmo esquema das vendas).
 const entregasExpandidas = ref<Record<string, boolean>>({})
-function toggleEntrega(id: string) {
-  entregasExpandidas.value[id] = !entregasExpandidas.value[id]
+// 2026-10-27: as entregas moram dentro do card de quem entregou (dropdown
+// por entregador). Este mapa diz quais cards estão abertos; o de cima, quais
+// gavetas de entrega estão abertas dentro deles.
+const entregadoresAbertos = ref<Record<string, boolean>>({})
+function toggleEntregador(chave: string) {
+  entregadoresAbertos.value[chave] = !entregadoresAbertos.value[chave]
 }
+/** Nomes (ids) das gavetas abertas de um entregador — o que o n-collapse recebe. */
+function entregasAbertasDe(chave: string): string[] {
+  return entregasDe(chave).map((e) => e.id).filter((id) => !!entregasExpandidas.value[id])
+}
+/** O n-collapse devolveu a lista de abertas desse entregador: grava no mapa. */
+function setEntregasAbertas(chave: string, nomes: Array<string | number>) {
+  const abertas = new Set(nomes.map(String))
+  for (const e of entregasDe(chave)) entregasExpandidas.value[e.id] = abertas.has(e.id)
+}
+// O Back do celular fecha primeiro as gavetas e os cards abertos, depois sai.
 const entregaBatchAberto = computed<boolean>({
-  get: () => Object.values(entregasExpandidas.value).some(Boolean),
-  set: (v) => { if (!v) entregasExpandidas.value = {} },
+  get: () => Object.values(entregasExpandidas.value).some(Boolean) || Object.values(entregadoresAbertos.value).some(Boolean),
+  set: (v) => { if (!v) { entregasExpandidas.value = {}; entregadoresAbertos.value = {} } },
 })
 useBackButtonClose(entregaBatchAberto)
 const vendasExpandidas = ref<Record<string, boolean>>({})
@@ -4979,40 +5012,7 @@ function fecharFluxoDoCarrinho() {
 // no carrinho com um "Pagar com PIX" armado para o mesmo pedido.
 watch(showCheckoutModal, (aberto) => {
   if (!aberto) fecharFluxoDoCarrinho()
-  if (aberto) void vigiarConfirmacaoAutomatica()
 })
-
-/**
- * Confirmação automática pelo banco (2026-10-21): com o modal do Pix aberto e
- * alguma cobrança criada na API do banco de quem vende, pergunta "já caiu?"
- * a cada 3 s (o servidor consulta o banco sob demanda, com freio). Quando o
- * banco confirma, avisa e recarrega. Para quando o modal fecha.
- */
-let vigiaCheckout = 0
-async function vigiarConfirmacaoAutomatica() {
-  const minha = ++vigiaCheckout
-  const alvo = checkoutCompras.value.filter((c) => c.pix?.confirmacao_automatica && c.pix?.status !== 'paid')
-  if (alvo.length === 0) return
-  const fim = Date.now() + 15 * 60_000
-  const pendentes = new Set(alvo.map((c) => c.id))
-  while (showCheckoutModal.value && vigiaCheckout === minha && Date.now() < fim && pendentes.size > 0) {
-    await new Promise((r) => setTimeout(r, 3000))
-    if (!showCheckoutModal.value || vigiaCheckout !== minha) return
-    for (const id of [...pendentes]) {
-      try {
-        const r = await api.get(`/auth/compras/${id}/pagamento/situacao`)
-        const d = r.ok ? await r.json() : null
-        if (d?.status === 'paid') {
-          pendentes.delete(id)
-          const c = checkoutCompras.value.find((x) => x.id === id)
-          if (c?.pix) c.pix.status = 'paid'
-          message.success('O banco confirmou o seu Pix — pedido em andamento.')
-          await loadMinhasCompras()
-        }
-      } catch { /* tenta de novo */ }
-    }
-  }
-}
 
 // ── Inline product rating (Phase 2/3, surfaced on the card) ─────────────────
 // Set of product ids the user has bought at least once. Anchors the "Sua
@@ -5078,6 +5078,8 @@ const novoForm = ref<{
   semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
   enviavel_correios: boolean;
   perecivel: boolean | null;
+  /** Etiquetas (2026-10-26). */
+  tags: string[];
   peso_gramas: number | null; altura_cm: number | null; largura_cm: number | null; comprimento_cm: number | null;
   atividade_ids: string[];
   /** D42: null = automático (herda da produção vinculada / do grupo). */
@@ -5148,8 +5150,15 @@ async function carregarProvenancia() {
     const r = await api.get('/auth/atividades')
     if (r.ok) {
       const rows = await r.json()
-      meusAtividades.value = (Array.isArray(rows) ? rows : []).map((a: any) => ({
+      // Só produção que tem card em Produção (pendurada num produto, 2026-10-26).
+      // Desde a unificação de 11/10 a tela de Produção não lista plantas; uma
+      // produção pendurada numa planta antiga é invisível no app — oferecê-la
+      // aqui era vincular o que ninguém consegue abrir nem corrigir.
+      meusAtividades.value = (Array.isArray(rows) ? rows : []).filter((a: any) => !!a.produto_artesanal).map((a: any) => ({
         id: a.id, tipo: a.tipo, subtipo: a.subtipo ?? null,
+        // De que lente é (2026-10-26): a lista guardada entre recargas pode
+        // ser de outra lente; o seletor só oferece as da lente atual.
+        grupo_id: a.grupo_id ?? null,
         // O nome próprio: da planta cadastrada ou do produto artesanal.
         nome: a.planta?.nome ?? a.produto_artesanal?.nome ?? null,
         // Fabricações de produto artesanal não têm espécie.
@@ -5171,7 +5180,13 @@ function provOption(a: ProvenanciaOpcao) {
     data: a.data ? formatData(a.data) : null,
   }
 }
-const atividadeOptions = computed(() => meusAtividades.value.map(provOption))
+// Só produções do dono da venda (2026-10-26): sob a lente, as do grupo; sem
+// lente, as pessoais. O servidor recusa o resto; aqui é para a lista não
+// mostrar uma produção guardada de outra lente (persistRef abaixo) ou vinda
+// antes de a lente trocar.
+const atividadeOptions = computed(() => meusAtividades.value
+  .filter((a) => (a.grupo_id ?? null) === (grupoContexto.value?.id ?? null))
+  .map(provOption))
 /** Rótulo de uma atividade escolhida (lista sob o seletor múltiplo). */
 function rotuloProvenanciaPorId(id: string): string {
   const a = meusAtividades.value.find((x) => x.id === id)
@@ -5210,6 +5225,10 @@ useBackButtonClose(showVincularModal)
 const vincularSelectAberto = ref(false)
 useBackButtonClose(vincularSelectAberto)
 watch(showVincularModal, (aberto) => { if (!aberto) vincularSelectAberto.value = false })
+// O mesmo para o seletor de produção dentro do "+ Anunciar produto" (2026-10-26).
+const novoProvSelectAberto = ref(false)
+useBackButtonClose(novoProvSelectAberto)
+watch(showNovoModal, (aberto) => { if (!aberto) novoProvSelectAberto.value = false })
 
 // ── Survive a page reload (sessionStorage) ──────────────────────────────────
 // Keep the "+ Anunciar produto" and "Vincular produção" modals (and everything
@@ -5546,66 +5565,6 @@ function verProvenancia(_kind: ProvSlide['kind'], id: string, produtoId: string 
  *  vendedor trava o botão — a pendência é a confirmação, não o pagamento; se
  *  o vendedor recusar, o botão volta para o reenvio. */
 // ── Pix pelo Open Finance (2026-10-13) ───────────────────────────────────────
-// Opção padrão quando o servidor liga PAGAMENTO_OPEN_FINANCE_ATIVO: o pedido
-// manda o comprador autorizar no banco (URL do iniciador), ele volta para
-// /mercado?compra=<id>&of=retorno e a tela consulta a situação até o Pix
-// liquidar. Recusou ou desistiu? O pedido segue pendente e a chave Pix fica.
-const pagamentoConfig = ref<{ open_finance: boolean; simulador: boolean }>({ open_finance: false, simulador: false })
-const mostrarChavePix = ref<Record<string, boolean>>({})
-const iniciandoBanco = ref<string | null>(null)
-async function carregarConfigPagamento() {
-  try {
-    const r = await api.get('/auth/pagamento/config')
-    if (r.ok) {
-      const d = await r.json()
-      pagamentoConfig.value = { open_finance: !!d.open_finance, simulador: !!d.simulador }
-    }
-  } catch { /* fica no Pix com chave */ }
-}
-async function pagarPeloBanco(c: Compra) {
-  iniciandoBanco.value = c.id
-  try {
-    const r = await api.post(`/auth/compras/${c.id}/pagamento/open-finance`, {})
-    const d = await r.json().catch(() => ({}))
-    if (!r.ok || !d?.url_autorizacao) {
-      message.error(d?.error ?? 'Não foi possível abrir o pagamento pelo banco. Você pode pagar com a chave Pix.')
-      mostrarChavePix.value[c.id] = true
-      return
-    }
-    window.location.href = d.url_autorizacao
-  } catch {
-    message.error('Erro de conexão')
-  } finally {
-    iniciandoBanco.value = null
-  }
-}
-/** De volta do banco: consulta a situação até o Pix liquidar (ou desistir). */
-async function aguardarPagamentoBanco(compraId: string) {
-  const fim = Date.now() + 90_000
-  let aviso = false
-  while (Date.now() < fim) {
-    try {
-      const r = await api.get(`/auth/compras/${compraId}/pagamento/open-finance`)
-      const d = r.ok ? await r.json() : null
-      if (d?.status === 'concluida') {
-        message.success('Pagamento confirmado pelo seu banco — pedido em andamento.')
-        await loadMinhasCompras()
-        return
-      }
-      if (d && ['rejeitada', 'cancelada', 'expirada'].includes(d.status)) {
-        message.warning('O banco não concluiu o pagamento. Tente de novo ou pague com a chave Pix.')
-        await loadMinhasCompras()
-        const c = compras.value.find((x) => x.id === compraId)
-        if (c) { mostrarChavePix.value[c.id] = false; reabrirPix(c) }
-        return
-      }
-      if (!aviso) { message.info('Aguardando a confirmação do seu banco…'); aviso = true }
-    } catch { /* tenta de novo */ }
-    await new Promise((r) => setTimeout(r, 2500))
-  }
-  message.info('Ainda sem confirmação do banco. O pedido fica aguardando; atualize a página mais tarde.')
-}
-
 function podePagarPix(c: Compra): boolean {
   if (!c.pix || c.status !== 'pending' || !podeGerenciar('compras')) return false
   const comprovante = c.pix.comprovante
@@ -6176,13 +6135,10 @@ function compraManual(c: Compra): boolean {
 function compraStatusLabel(c: Compra, lado: 'comprador' | 'vendedor' = 'comprador'): string {
   if (compraManual(c)) {
     if (c.status === 'pending') {
-      // Conta com API Pix ligada (2026-10-21): não se espera comprovante,
-      // espera-se o Pix cair — o banco confirma.
-      if (c.pix?.confirmacao_automatica && !c.pix?.comprovante) return 'aguardando o Pix'
       if (!c.pix?.comprovante) return 'aguardando comprovante'
       return lado === 'vendedor' ? 'comprovante recebido' : 'comprovante enviado'
     }
-    if (c.status === 'pago') return c.pix?.confirmacao_automatica ? 'confirmado pelo banco' : 'pagamento confirmado'
+    if (c.status === 'pago') return 'pagamento confirmado'
   }
   return statusLabel(c.status)
 }
@@ -6390,6 +6346,8 @@ function aplicarVendasPreset(p: 7 | 30 | 'all') {
 }
 function onVendasDateChange() {
   vendasFiltroTocado = true
+  vendasFromDate.value = inicioDoDia(vendasFromDate.value)
+  vendasToDate.value = inicioDoDia(vendasToDate.value)
   vendasPreset.value = (vendasFromDate.value || vendasToDate.value) ? 'custom' : 'all'
 }
 // ── CSV das vendas pagas no período do filtro ───────────────────────────────
@@ -6421,25 +6379,17 @@ async function baixarVendasCsv() {
   } catch { message.error('Erro de conexão') }
   finally { vendasCsvBaixando.value = false }
 }
-// Período primeiro: os chips de status contam sobre este recorte. A data
-// efetiva é a da ÚLTIMA ALTERAÇÃO do pedido (o evento mais recente da linha
-// do tempo — baixa, separação, entrega, reembolso…; sem evento, a criação):
-// "7 dias" mostra o que se mexeu na semana, não o que nasceu nela (2026-10-12).
-function dataUltimaAlteracao(c: Compra): number {
-  let t = new Date(c.criado_em).getTime()
-  for (const ev of c.eventos ?? []) {
-    const te = new Date(ev.at).getTime()
-    if (Number.isFinite(te) && te > t) t = te
-  }
-  return t
-}
+// Período primeiro: os chips de status contam sobre este recorte. A data é a
+// DO PEDIDO (`criado_em`) — a mesma que o card mostra e a mesma de Minhas
+// compras. Antes era a da última alteração (baixa, entrega, reembolso…): a
+// operadora filtrava 27/10 e via vendas escritas "26/10" (2026-10-27).
 const vendasPeriodo = computed(() => {
   const from = vendasFromDate.value
   const to = vendasToDate.value
   if (from == null && to == null) return vendas.value
   const DIA = 24 * 60 * 60 * 1000
   return vendas.value.filter((c) => {
-    const t = dataUltimaAlteracao(c)
+    const t = new Date(c.criado_em).getTime()
     return (from == null || t >= from) && (to == null || t < to + DIA)
   })
 })
@@ -6447,15 +6397,30 @@ const vendasFilterOptions = computed(() => VENDAS_STATUS_OPTIONS.map((o) => ({
   ...o,
   count: o.value == null ? vendasPeriodo.value.length : vendasPeriodo.value.filter((c) => vendaNoFiltro(c, o.value!)).length,
 })))
-const vendasFiltradas = computed(() => {
+// O recorte = período + chip de status. É sobre ele que os dois botões do
+// toggle contam (todas × pendentes) e que a lista é montada.
+const vendasRecorte = computed(() => {
   if (!vendasStatusFiltro.value) return vendasPeriodo.value
   return vendasPeriodo.value.filter((c) => vendaNoFiltro(c, vendasStatusFiltro.value!))
 })
-// Contador do recorte (período + status): quantas vendas e quanto dinheiro —
-// mesmo papel do contador do histórico de entregas.
-const totalVendasRecorte = computed(() =>
-  vendasFiltradas.value.reduce((s, c) => s + (c.total ?? 0), 0),
-)
+// Venda PENDENTE (toggle, 2026-10-27): comprovante já enviado e a venda ainda
+// não chegou ao fim — nem entregue, nem cancelada, nem reembolsada. Devolução
+// solicitada conta (está esperando o reembolso).
+const VENDA_ENCERRADA = new Set(['entregue', 'cancelado', 'reembolsado'])
+function vendaPendente(c: Compra): boolean {
+  if (VENDA_ENCERRADA.has(c.status)) return false
+  if (c.status === 'pending') return !!c.pix?.comprovante
+  return true
+}
+const vendasPendentesRecorte = computed(() => vendasRecorte.value.filter(vendaPendente))
+// Qual dos dois botões está aceso — e, portanto, o que a lista mostra.
+const vendasModo = ref<'todas' | 'pendentes'>('pendentes')
+const vendasFiltradas = computed(() => vendasModo.value === 'pendentes' ? vendasPendentesRecorte.value : vendasRecorte.value)
+// Os dois totais em dinheiro do toggle (mesmo papel do contador do
+// histórico de entregas).
+const somaTotais = (lista: Compra[]) => lista.reduce((s, c) => s + (c.total ?? 0), 0)
+const totalVendasRecorte = computed(() => somaTotais(vendasRecorte.value))
+const totalVendasPendentesRecorte = computed(() => somaTotais(vendasPendentesRecorte.value))
 
 // ── Audit modal — opens on row click, shows every workflow step that fired ─
 const showAuditoria = ref(false)
@@ -6896,7 +6861,6 @@ const _histIni7 = new Date(); _histIni7.setHours(0, 0, 0, 0); _histIni7.setDate(
 const histFromDate = ref<number | null>(_histIni7.getTime())
 const histToDate = ref<number | null>(_histFim7.getTime())
 const histMetodoFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
-const histEntregadorFiltro = ref<string | null>(null)
 // Quem pagou a postagem (venda de grupo pelos Correios): 'membro' = do bolso
 // (o grupo reembolsa), 'grupo' = caixa do grupo.
 const histPagoPorFiltro = ref<'membro' | 'grupo' | null>(null)
@@ -6920,6 +6884,8 @@ function aplicarHistPreset(p: 7 | 30 | 'all') {
 }
 function onHistDateChange() {
   histFiltroTocado = true
+  histFromDate.value = inicioDoDia(histFromDate.value)
+  histToDate.value = inicioDoDia(histToDate.value)
   histPreset.value = (histFromDate.value || histToDate.value) ? 'custom' : 'all'
 }
 
@@ -6980,23 +6946,24 @@ const entregadoresResumo = computed<EntregadorResumo[]>(() => {
   }
   return [...por.values()].sort((a, b) => b.total - a.total)
 })
-// Chips de entregador — as opções vêm do resumo (já no recorte
-// período + método), então cada chip carrega a contagem certa.
-const entregadorFilterOptions = computed(() => ([
-  { label: 'Todos os entregadores', value: null as string | null, count: historicoPorMetodo.value.length },
-  ...entregadoresResumo.value.map((r) => ({
-    label: r.entregador ? nomeUser(r.entregador) : 'Sistema',
-    value: r.chave as string | null,
-    count: r.total,
-  })),
-]))
-const historicoFiltrado = computed(() =>
-  histEntregadorFiltro.value
-    ? historicoPorMetodo.value.filter((e) => (e.entregador?.id ?? 'sistema') === histEntregadorFiltro.value)
-    : historicoPorMetodo.value,
-)
-// O frete que vira repasse dentro do recorte completo (período + método +
-// entregador): o frete do Delivery e o reembolso da postagem paga do bolso
+// O recorte completo é período + método (+ quem pagou a postagem); o
+// entregador não filtra mais — cada um tem o próprio card com as entregas
+// dentro (2026-10-27).
+const historicoFiltrado = computed(() => historicoPorMetodo.value)
+/** As entregas de um entregador no recorte, mais recentes primeiro. */
+function entregasDe(chave: string): EntregaFeita[] {
+  return historicoPorMetodo.value.filter((e) => (e.entregador?.id ?? 'sistema') === chave)
+}
+/** O dinheiro que a entrega movimenta (cabeçalho da gaveta): frete do
+ *  Delivery a repassar; nos Correios, o que foi pago no balcão (do bolso ou
+ *  do caixa); retirada e postagem sem valor informado: nada. */
+function valorDaEntrega(e: EntregaFeita): number | null {
+  if (e.frete_metodo === 'local') return e.frete_valor
+  if (e.frete_metodo === 'correios') return e.frete_custo_real
+  return null
+}
+// O frete que vira repasse dentro do recorte completo (período + método):
+// o frete do Delivery e o reembolso da postagem paga do bolso
 // (mesma regra do servidor em Repasses do grupo).
 const histTotalAReceber = computed(() =>
   Math.round(historicoFiltrado.value.reduce(
@@ -7013,9 +6980,6 @@ const histTotalCorreios = computed(() =>
     (s, e) => s + (e.frete_metodo === 'correios' ? (e.frete_custo_real ?? 0) : 0), 0,
   ) * 100) / 100,
 )
-function toggleEntregadorFiltro(chave: string) {
-  histEntregadorFiltro.value = histEntregadorFiltro.value === chave ? null : chave
-}
 
 async function loadEntregas() {
   loadingEntregas.value = true
@@ -7232,7 +7196,12 @@ function historicoLabel(e: HistoricoEvento): string {
 const novoOrigem = ref<AnunciarPrefill | null>(null)
 watch(showNovoModal, (aberto) => { if (!aberto) novoOrigem.value = null })
 
-async function abrirNovoProduto(prefill: AnunciarPrefill | null = null) {
+async function abrirNovoProduto(origem: AnunciarPrefill | null = null) {
+  // Só aceita um pacote de verdade. O botão "+ Anunciar produto" chamava a
+  // função sem parênteses e o Vue passava o evento do clique aqui: a função
+  // achava que era o pacote, quebrava ao ler `atividade_ids` e a janela nunca
+  // abria — "clico e nada acontece" (2026-10-26).
+  const prefill: AnunciarPrefill | null = origem && typeof origem === 'object' && Array.isArray((origem as AnunciarPrefill).atividade_ids) ? origem : null
   // Tier 0 do onboarding: anunciar exige o cadastro de vendedor aprovado
   // (fila de moderação). Checado a cada abertura — o usuário pode ter sido
   // aprovado entre uma tentativa e outra. Se não liberado, abre o onboarding
@@ -7272,6 +7241,7 @@ async function abrirNovoProduto(prefill: AnunciarPrefill | null = null) {
     semente_crioula: false, is_doacao: false, compliance_attested: false,
     enviavel_correios: false,
     perecivel: null,
+    tags: [],
     peso_gramas: null, altura_cm: null, largura_cm: null, comprimento_cm: null,
     atividade_ids: [],
     responsavel_pessoa_id: null,
@@ -7299,6 +7269,7 @@ async function abrirNovoProduto(prefill: AnunciarPrefill | null = null) {
     novoImagemIds.value = prefill.imagens.map((i) => i.imagem_id)
     novoImagemPreviews.value = prefill.imagens.map((i) => i.url)
   }
+  void carregarTagsExistentes()
   showNovoModal.value = true
 }
 async function onPickImagem(e: Event) {
@@ -7461,6 +7432,7 @@ async function criarProduto() {
     const res = await api.post('/auth/produtos', {
       titulo: f.titulo.trim(),
       descricao: f.descricao.trim() || null,
+      tags: f.tags,
       // Phase A: N variants in one request. Each variant carries unidade,
       // quantidade_por_unidade (granularity in the base unit), optional
       // rotulo, preco (per pack), and quantidade_inicial (units minted on
@@ -7660,6 +7632,43 @@ interface EditVariante {
   estoque: number | null
 }
 const showEditarModal = ref(false)
+// Modal de etiquetas do card (2026-10-26).
+const showTagsModal = ref(false)
+useBackButtonClose(showTagsModal)
+const tagsAnuncio = ref<{ id: string | null; titulo: string | null; nomes: string[]; salvando: boolean }>({ id: null, titulo: null, nomes: [], salvando: false })
+function abrirTagsAnuncio(p: { id: string; titulo: string | null; tags?: { id: string; nome: string }[] }) {
+  tagsAnuncio.value = { id: p.id, titulo: p.titulo, nomes: (p.tags ?? []).map((t) => t.nome), salvando: false }
+  void carregarTagsExistentes()
+  showTagsModal.value = true
+}
+async function salvarTagsAnuncio() {
+  const t = tagsAnuncio.value
+  if (!t.id || t.salvando) return
+  t.salvando = true
+  try {
+    const res = await api.put(`/auth/produtos/${t.id}/tags`, { tags: t.nomes })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(body?.error ?? 'Não foi possível salvar as etiquetas'); return }
+    const alvo = meusAnuncios.value.find((p) => p.id === t.id)
+    if (alvo) alvo.tags = body.tags ?? []
+    showTagsModal.value = false
+    message.success('Etiquetas salvas')
+  } catch { message.error('Erro de conexão') }
+  finally { t.salvando = false }
+}
+// Etiquetas do dono da lente (2026-10-26) — sugestões para tocar e colocar.
+const tagsExistentes = ref<{ id: string; nome: string; anuncios: number }[]>([])
+async function carregarTagsExistentes() {
+  try {
+    const r = await api.get('/auth/tags')
+    tagsExistentes.value = r.ok ? await r.json() : []
+  } catch { tagsExistentes.value = [] }
+}
+function tagsSugeridas(escolhidas: string[]) {
+  const tem = new Set(escolhidas.map((t) => t.trim().replace(/\s+/g, ' ').toLowerCase()))
+  return tagsExistentes.value.filter((t) => !tem.has(t.nome.toLowerCase()))
+}
+watch(showEditarModal, (v) => { if (v) void carregarTagsExistentes() })
 useBackButtonClose(showEditarModal)
 const salvandoEdicao = ref(false)
 /** "Recuperar anúncio?" — confirmação do "Salvar e recuperar" (2026-10-20). */
@@ -7676,10 +7685,12 @@ async function confirmarRecuperar() {
 watch(showEditarModal, (aberto) => { if (!aberto && !salvandoEdicao.value) recuperandoAnuncio.value = null })
 const editandoProdutoId = ref<string | null>(null)
 const editForm = ref<{
+  /** Etiquetas (2026-10-26). */
+  tags: string[];
   titulo: string; descricao: string;
   unidades_tipo: EditVariante[];
   responsavel_pessoa_id: string | null;
-}>({ titulo: '', descricao: '', unidades_tipo: [], responsavel_pessoa_id: null })
+}>({ titulo: '', descricao: '', unidades_tipo: [], responsavel_pessoa_id: null, tags: [] })
 const editVariantesRemovidas = ref<string[]>([])
 const editImagens = ref<ProdutoImg[]>([])
 const editUploadingImg = ref(false)
@@ -7726,6 +7737,7 @@ function abrirEditar(p: Produto) {
       estoque: v.disponivel,
     })),
     responsavel_pessoa_id: donoDoForm(p),
+    tags: (p.tags ?? []).map((t) => t.nome),
   }
   editVariantesRemovidas.value = []
   editImagens.value = [...(p.imagens ?? [])]
@@ -7846,6 +7858,7 @@ async function salvarEdicao() {
     const res = await api.put(`/auth/produtos/${editandoProdutoId.value}`, {
       titulo: f.titulo.trim(),
       descricao: f.descricao.trim(),
+      tags: f.tags,
       unidades_tipo_patch: patch,
       // "De quem é" (D42): null = quem publicou; 'grupo' = do grupo (2026-10-20).
       ...(grupoContexto.value ? corpoDono(f.responsavel_pessoa_id, true) : {}),
@@ -8035,7 +8048,6 @@ onMounted(async () => {
       pixConfigurado.value = d.pix_configurado ?? false
     }
   } catch { /* ignore */ }
-  void carregarConfigPagamento()
   // Prazo do aceite automático de devoluções, escrito nas telas.
   void carregarModoPagamento()
   loadProdutos()
@@ -8197,8 +8209,6 @@ async function handleDeepLink() {
   // sub-tab strip the user-profile page teleports into the TopMenu).
   const aba = typeof route.query.aba === 'string' ? route.query.aba : null
   if (compraId) {
-    // `?of=retorno`: voltou do banco (Open Finance) — consulta até o Pix liquidar.
-    const voltouDoBanco = route.query.of === 'retorno'
     modo.value = 'comprar'
     comprasExpandidas.value[compraId] = true
     await irMinhasCompras()
@@ -8206,8 +8216,7 @@ async function handleDeepLink() {
       eventoPedidoModal.value = { tipo: evento, compraId }
       showEventoPedidoModal.value = true
     }
-    router.replace({ query: { ...route.query, compra: undefined, evento: undefined, of: undefined } })
-    if (voltouDoBanco) void aguardarPagamentoBanco(compraId)
+    router.replace({ query: { ...route.query, compra: undefined, evento: undefined } })
   } else if (vendaId) {
     modo.value = 'vender'
     vendasExpandidas.value[vendaId] = true
@@ -8251,6 +8260,15 @@ watch(() => route.query, () => { handleDeepLink() })
 </script>
 
 <style scoped lang="sass">
+// Etiquetas (2026-10-26): sugestões para tocar e colocar.
+.tags-sugeridas
+    display: flex
+    flex-wrap: wrap
+    gap: 6px
+    margin-top: 6px
+.tag-sugerida
+    cursor: pointer
+
 $tablet: 640px
 
 .mercado
@@ -9341,6 +9359,17 @@ $tablet: 640px
   opacity: 0.65
   margin-left: 2px
 
+// "Estados da compra" acima dos chips de Vendas feitas (2026-10-27).
+.estados-titulo
+  text-align: left
+  font-size: 1.05rem
+  font-weight: 700
+  color: rgba(255, 255, 255, 0.95)
+  margin: 0 0 8px
+
+.status-filter-row--estados
+  margin-bottom: 60px
+
 // Audit modal rows — one per workflow step that actually fired. Vertical
 // stack with a tiny accent dot per row, label on top + actor/timestamp
 // meta beneath. Tones mirror the status tag colors: ok=primary green,
@@ -9546,18 +9575,6 @@ $tablet: 640px
   line-height: 1
   font-size: 0.85rem
 
-.foto-add
-  width: 64px
-  height: 64px
-  border-radius: 6px
-  border: 1px dashed rgba(255, 255, 255, 0.3)
-  display: flex
-  align-items: center
-  justify-content: center
-  cursor: pointer
-  color: rgba(255, 255, 255, 0.6)
-  font-size: 0.8rem
-
 // Photo-preview carousel in the Anunciar produto modal — same shape as the
 // produto card's `.produto-carousel`. Both take the uploaded photo's own
 // aspect ratio (see the `.carousel-fit*` rules in style.css), so the seller
@@ -9588,9 +9605,8 @@ $tablet: 640px
   font-size: 1.1rem
   z-index: 1
 
+// "+ foto" do anúncio (BotaoAdicionarFoto, já centrado).
 .novo-foto-add-row
-  display: flex
-  justify-content: center
   margin-top: 8px
 
 // Lei 10.711/2003 attestation block — boxed off so it reads as a deliberate
@@ -9747,43 +9763,9 @@ $tablet: 640px
   justify-content: center
   margin: -4px 0 8px
 
-// Pix pelo Open Finance — bloco padrão do pagamento, acima da chave.
-.of-bloco
-  margin: 10px 6px 6px
-  padding: 12px
-  border-radius: 10px
-  background: rgba(99, 226, 183, 0.08)
-  border: 1px solid rgba(99, 226, 183, 0.25)
-.of-titulo
-  font-weight: 600
-  margin-bottom: 4px
-.of-texto
-  margin: 0 0 10px
-  font-size: 0.85rem
-  color: rgba(255, 255, 255, 0.75)
-// Confirmação automática pelo banco de quem vende (2026-10-21): aviso no
-// lugar do "anexe o comprovante".
-.cb-auto
-  display: flex
-  gap: 8px
-  align-items: flex-start
-  margin: 6px 6px 10px
-  padding: 10px 12px
-  border-radius: 10px
-  font-size: 0.85rem
-  color: rgba(255, 255, 255, 0.85)
-  background: rgba(99, 226, 183, 0.08)
-  border: 1px solid rgba(99, 226, 183, 0.25)
 .pix-simulador
   text-align: center
   margin: 6px 0 2px
-.cb-auto-icone
-  font-size: 1.1rem
-  line-height: 1
-.of-alternativa
-  display: flex
-  justify-content: center
-  margin: 2px 0 8px
 
 // Checkout: ocupa a largura toda do celular e tira o padding do card/linha
 // para a divisão do pagamento caber sem quebrar os valores.
@@ -9916,8 +9898,36 @@ $tablet: 640px
 
 // Valor que SAI em cada card do histórico (pago nos Correios, repasse ao
 // entregador) — mesmo vermelho dos totais do cabeçalho.
-.entrega-card strong.valor-saida
+.entrega-card strong.valor-saida,
+.entrega-detalhe strong.valor-saida,
+.entregas-gavetas strong.valor-saida
   color: #e88c8c
+
+// Toggle "todas × pendentes" de Vendas feitas (2026-10-27): os mesmos
+// botões do filtro de período, só que cada um carrega um contador — "4
+// vendas" no tamanho do algarismo do contador do histórico, e o resto
+// (pendentes · R$ … no recorte) no corpo do botão. Altura livre para
+// quebrar em duas linhas no celular.
+.vendas-toggle
+  margin: 2px 0 12px
+  .vendas-toggle-btn
+    flex: 1
+    height: auto
+    min-height: 34px
+    padding: 6px 8px
+    white-space: normal
+    :deep(.n-button__content)
+      display: flex
+      flex-direction: column
+      align-items: center
+      gap: 1px
+      line-height: 1.2
+  .vendas-toggle-num
+    font-size: 1.35rem
+    font-weight: 700
+  .vendas-toggle-resto
+    font-size: 0.8rem
+    opacity: 0.9
 
 // Picker do comprovante no modal de reembolso (mesmo visual do FreteComprovanteBotao).
 .fc-bloco
@@ -10062,21 +10072,86 @@ $tablet: 640px
 .entregadores-resumo
   margin-bottom: 14px
 
-// Também é o filtro "separar por quem entregou" — daí o cursor e os estados
-// de foco/ativo; a borda do ativo usa o mesmo laranja de acento do tema.
+// Card por entregador (2026-10-27): o cabeçalho é o botão que abre o
+// dropdown com as entregas da pessoa; a borda do aberto usa o laranja de
+// acento do tema, como o antigo filtro.
 .entregador-card
+  padding: 0
+  border: 1px solid transparent
+  transition: border-color 0.15s
+  &.entregador-ativo
+    border-color: #e8a24a
+
+.entregador-topo
   padding: 10px 12px
   cursor: pointer
-  border: 1px solid transparent
-  transition: background-color 0.15s, border-color 0.15s
+  border-radius: 8px
+  transition: background-color 0.15s
   &:hover
     background-color: rgba(255, 255, 255, 0.06)
   &:focus-visible
     outline: 2px solid rgba(255, 255, 255, 0.35)
     outline-offset: -2px
-  &.entregador-ativo
-    border-color: #e8a24a
-    background-color: rgba(232, 162, 74, 0.08)
+  .pedido-topo
+    gap: 8px
+  .entregador-valor
+    margin-left: auto
+
+// As gavetas de entrega dentro do card — mesma receita dos gastos e ganhos
+// de Finanças (GastosResumo: .proc-header / .proc-badge / .proc-total).
+.entregas-gavetas
+  padding: 0 12px 12px
+  border-top: 1px solid rgba(255, 255, 255, 0.08)
+  :deep(.n-collapse-item)
+    margin-left: 0
+  :deep(.n-collapse-item .n-collapse-item__header)
+    padding-top: 10px
+  :deep(.n-collapse-item__content-inner)
+    padding-top: 0
+  :deep(.n-collapse-item:last-child)
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12)
+    padding-bottom: 14px
+
+.proc-header
+  display: flex
+  flex-direction: column
+  align-items: flex-start
+  gap: 3px
+  text-align: left
+.proc-badge
+  align-self: flex-start
+  font-size: 0.72em
+  padding: 1px 7px
+  border-radius: 10px
+  background: rgba(255, 255, 255, 0.1)
+  white-space: nowrap
+  &.metodo-local
+    background: rgba(91, 141, 239, 0.3)
+  &.metodo-correios
+    background: rgba(232, 162, 74, 0.3)
+  &.metodo-retirada
+    background: rgba(99, 226, 183, 0.3)
+.proc-rotulo
+  font-weight: 600
+.proc-data
+  opacity: 0.55
+  font-size: 0.82em
+.proc-total
+  font-variant-numeric: tabular-nums
+  white-space: nowrap
+.proc-sem-valor
+  font-size: 0.8em
+  opacity: 0.5
+
+// O corpo da gaveta: os mesmos blocos centrados do card antigo do histórico.
+.entrega-detalhe
+  text-align: center
+  .entrega-titulo
+    margin-top: 30px
+  .pedido-topo
+    justify-content: center
+  .entrega-centro
+    text-align: center
 
 .entregador-valor
   white-space: nowrap
@@ -10097,16 +10172,25 @@ $tablet: 640px
   gap: 8px
   justify-content: space-around
 
+// Planilha (CSV) das vendas: dizeres centrados, botão embaixo (pedido da
+// operadora, 2026-10-27). Medidas: 30px acima dos dizeres (22 + os 8px do
+// gap do .hist-filtro), 10px entre dizeres e botão, 20px abaixo do botão
+// Abaixo do botão vem o título "Estados da compra", a 10px (pedido
+// seguinte da operadora, no mesmo dia, depois +30 = 40px): é a margem do .hist-filtro--vendas.
 .vendas-csv
   display: flex
+  flex-direction: column
   align-items: center
-  justify-content: flex-end
-  gap: 8px
-  flex-wrap: wrap
+  gap: 10px
+  margin-top: 22px
+
+.hist-filtro--vendas
+  margin-bottom: 40px
 
 .vendas-csv-label
   font-size: 0.8rem
   opacity: 0.7
+  text-align: center
 
 .filtro-datas
   display: flex

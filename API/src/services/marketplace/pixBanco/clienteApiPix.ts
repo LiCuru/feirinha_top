@@ -31,7 +31,7 @@ export type Transporte = (req: {
     agent: https.Agent;
 }) => Promise<RespostaHttp>;
 
-export interface TokenBanco { accessToken: string; expiraEm: number; escopos: string[] }
+export interface TokenBanco { accessToken: string; expiraEm: number; escopos: string[]; /** Rótulo da conta (Mercado Pago: apelido #id). */ conta?: string | null }
 
 export interface CobCriada {
     txid: string;
@@ -58,7 +58,7 @@ export class ErroBanco extends Error {
 
 const TIMEOUT_MS = 15_000;
 
-const transporteAxios: Transporte = async ({ method, url, headers, body, agent }) => {
+export const transporteAxios: Transporte = async ({ method, url, headers, body, agent }) => {
     const cfg: AxiosRequestConfig = {
         method, url, headers, data: body, httpsAgent: agent, timeout: TIMEOUT_MS,
         validateStatus: () => true, // tratamos o status nós mesmos
@@ -67,7 +67,7 @@ const transporteAxios: Transporte = async ({ method, url, headers, body, agent }
     return { status: r.status, data: r.data };
 };
 
-/** Mensagem legível de um corpo de erro no padrão problem+json do BC / da Efí. */
+/** Mensagem legível de um corpo de erro no padrão problem+json do BC. */
 function mensagemDoErro(status: number, data: any): string {
     if (data && typeof data === 'object') {
         const partes: string[] = [];
@@ -104,7 +104,7 @@ export class ClienteApiPix {
             return this.agente;
         }
         // .pem traz chave e certificado no mesmo arquivo; .p12/.pfx é o pacote
-        // binário que a Efí entrega.
+        // binário que os bancos entregam.
         const pem = this.perfil.certificado === 'pem' || /-----BEGIN/.test(c.subarray(0, 64).toString('latin1'));
         this.agente = new https.Agent(
             pem
@@ -151,7 +151,7 @@ export class ClienteApiPix {
     }
 
     /** `PUT /v2/cob/{txid}` — cobrança imediata com o NOSSO txid. */
-    async criarCob(txid: string, c: { valor: string; chave: string; expiracaoSegundos: number; solicitacaoPagador?: string | null; infoAdicionais?: { nome: string; valor: string }[] }): Promise<CobCriada> {
+    async criarCob(txid: string, c: { valor: string; chave: string; expiracaoSegundos: number; solicitacaoPagador?: string | null; infoAdicionais?: { nome: string; valor: string }[]; /** Só o Mercado Pago usa (aviso por cobrança e e-mail do pagador). */ webhookUrl?: string | null; pagadorEmail?: string | null }): Promise<CobCriada> {
         const body: Record<string, unknown> = {
             calendario: { expiracao: c.expiracaoSegundos },
             valor: { original: c.valor },
@@ -177,6 +177,12 @@ export class ClienteApiPix {
             location: typeof data?.location === 'string' ? data.location : (typeof data?.loc?.location === 'string' ? data.loc.location : null),
             pixCopiaECola: copiaECola,
         };
+    }
+
+    /** O aviso da API Pix do BC: `{ pix: [{ txid, … }] }` — só diz QUAIS txids olhar. */
+    async txidsDoWebhook(corpo: any): Promise<string[]> {
+        const itens: any[] = Array.isArray(corpo?.pix) ? corpo.pix.slice(0, 50) : [];
+        return itens.map((it) => (typeof it?.txid === 'string' ? it.txid : '')).filter(Boolean);
     }
 
     /** `GET /v2/cob/{txid}` — a prova do pagamento é o que o banco diz AQUI, nunca o corpo do webhook. */

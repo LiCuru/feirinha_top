@@ -50,10 +50,10 @@ const FAIXAS: FaixaDistancia[] = ['local', 'regional', 'estadual', 'nacional'];
 // cotação — faixaDistancia — então o script confere e avisa se o par
 // escolhido cair em outra faixa).
 const DICA_DESTINO: Record<FaixaDistancia, string> = {
-    local: 'mesma cidade — pode ser o próprio CEP de origem',
-    regional: 'cidade vizinha (3 primeiros dígitos do CEP iguais aos da origem)',
-    estadual: 'capital do estado (1º dígito igual, 3 primeiros diferentes)',
-    nacional: 'capital distante — ex.: 01001-000 (São Paulo) ou 70040-010 (Brasília)',
+    local: 'mesma cidade (2 primeiros dígitos do CEP iguais) — pode ser o próprio CEP de origem',
+    estadual: 'outra cidade do MESMO estado (2 primeiros dígitos diferentes) — ex.: a capital',
+    regional: 'capital de um estado VIZINHO — ex.: de Londrina (PR), 01001-000 (São Paulo)',
+    nacional: 'capital distante, de estado não vizinho — ex.: 70040-010 (Brasília) ou 50010-000 (Recife)',
 };
 
 function arg(nome: string): string | null {

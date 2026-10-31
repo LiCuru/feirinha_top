@@ -47,7 +47,7 @@
       <div class="csv-fiscal">
         <span class="csv-fiscal-label">CSV fiscal</span>
         <n-date-picker v-model:value="csvPeriodo" type="daterange" size="small" format="dd/MM/yyyy" clearable style="max-width: 280px;" />
-        <n-button size="small" tertiary :loading="csvBaixando" :disabled="!csvPeriodo" data-test="csv-fiscal" @click="baixarCsvFiscal">Exportar</n-button>
+        <n-button size="small" tertiary :loading="csvBaixando" :disabled="!csvPeriodo" data-test="csv-fiscal" @click="confirmarCsvFiscal">Exportar</n-button>
       </div>
     </div>
 
@@ -240,13 +240,89 @@
               <strong>Observação:</strong> {{ a.observacao }}
             </p>
 
+            <!-- 2026-10-26: o que a moderação confere antes de decidir — e
+                 consulta depois, no histórico: os dados fiscais do grupo e
+                 QUEM pediu (CPF mascarado, documento de identidade, se já é
+                 vendedor aprovado). O servidor não aprova sem identidade
+                 aprovada; aqui o botão já avisa. -->
+            <div class="grupo-dados" data-test="grupo-fiscal">
+              <div class="documentos-label">Dados fiscais do grupo</div>
+              <template v-if="a.grupo_fiscal?.respondido">
+                <div>{{ perfilFiscalLabel(a.grupo_fiscal.perfil_fiscal) }}</div>
+                <div v-if="a.grupo_fiscal.cnpj">CNPJ {{ a.grupo_fiscal.cnpj }}{{ a.grupo_fiscal.mei ? ' (MEI)' : '' }}<span v-if="a.grupo_fiscal.razao_social"> — {{ a.grupo_fiscal.razao_social }}</span></div>
+                <div v-if="a.grupo_fiscal.inscricao_estadual">Inscrição Estadual {{ a.grupo_fiscal.inscricao_estadual_uf }} {{ a.grupo_fiscal.inscricao_estadual }}</div>
+              </template>
+              <div v-else class="item-sub">Cadastro fiscal do grupo não respondido</div>
+              <!-- 2026-10-26: consulta pública do CNPJ (BrasilAPI, base da
+                   Receita) — o que a Receita tem ao lado do que o grupo digitou,
+                   e as conferências com quem pediu. Informação, não trava. -->
+              <template v-if="a.grupo_fiscal?.cnpj">
+                <div>
+                  <n-button size="small" type="info" ghost :loading="cnpjConsultas[a.id]?.carregando" data-test="grupo-cnpj-consultar" @click="consultarCnpj(a)">
+                    {{ cnpjConsultas[a.id]?.dados ? 'Consultar de novo' : 'Consultar CNPJ na Receita' }}
+                  </n-button>
+                </div>
+                <div v-if="cnpjConsultas[a.id]?.erro" class="rejection" data-test="grupo-cnpj-erro">{{ cnpjConsultas[a.id].erro }}</div>
+                <div v-if="cnpjConsultas[a.id]?.dados" class="cnpj-consulta" data-test="grupo-cnpj-consulta">
+                  <div class="cnpj-linha">
+                    <strong>{{ cnpjConsultas[a.id].dados!.consulta.razao_social ?? '—' }}</strong>
+                    <span v-if="cnpjConsultas[a.id].dados!.consulta.nome_fantasia"> ({{ cnpjConsultas[a.id].dados!.consulta.nome_fantasia }})</span>
+                    <n-tag size="tiny" :type="cnpjConsultas[a.id].dados!.conferencias.situacao_ativa ? 'success' : 'error'">{{ cnpjConsultas[a.id].dados!.consulta.situacao ?? 'situação ?' }}</n-tag>
+                  </div>
+                  <div class="item-sub">
+                    {{ cnpjConsultas[a.id].dados!.consulta.natureza_juridica ?? '—' }}{{ cnpjConsultas[a.id].dados!.consulta.mei ? ' · MEI' : '' }}
+                    · {{ cnpjConsultas[a.id].dados!.consulta.municipio ?? '—' }}/{{ cnpjConsultas[a.id].dados!.consulta.uf ?? '—' }}
+                    <span v-if="cnpjConsultas[a.id].dados!.consulta.atividade_principal"> · {{ cnpjConsultas[a.id].dados!.consulta.atividade_principal }}</span>
+                  </div>
+                  <div v-if="cnpjConsultas[a.id].dados!.consulta.qsa.length" class="item-sub">
+                    Quadro de sócios:
+                    <span v-for="(socio, i) in cnpjConsultas[a.id].dados!.consulta.qsa" :key="i">{{ i ? '; ' : '' }}{{ socio.nome }}<template v-if="socio.qualificacao"> ({{ socio.qualificacao }})</template><template v-if="socio.cpf_mascarado"> CPF {{ socio.cpf_mascarado }}</template></span>
+                  </div>
+                  <div class="grupo-solicitante-tags">
+                    <n-tag v-for="c in conferenciasLista(cnpjConsultas[a.id].dados!.conferencias)" :key="c.rotulo" size="small" :type="c.ok === null ? 'default' : c.ok ? 'success' : 'error'" :data-test="'grupo-cnpj-' + c.chave">
+                      {{ c.ok === null ? '?' : c.ok ? '✓' : '✗' }} {{ c.rotulo }}
+                    </n-tag>
+                  </div>
+                  <div class="item-sub">Consultado em {{ formatDate(cnpjConsultas[a.id].dados!.consulta.consultado_em) }} · {{ cnpjConsultas[a.id].dados!.consulta.fonte }}</div>
+                </div>
+              </template>
+            </div>
+            <div class="grupo-dados" data-test="grupo-solicitante">
+              <div class="documentos-label">Quem solicitou</div>
+              <div>
+                {{ nomeDe(a.solicitante) }}
+                <router-link class="item-handle" v-if="a.solicitante?.username_slug" :to="{ name: 'user-profile', params: { slug: a.solicitante.username_slug } }" target="_blank">@{{ a.solicitante.username_slug }}</router-link>
+                · CPF {{ a.solicitante_dados?.cpf_mascarado ?? 'não informado' }}
+              </div>
+              <div class="grupo-solicitante-tags">
+                <n-tag size="small" :type="identidadeTagType(a.solicitante_dados?.identidade.status)" data-test="grupo-identidade">
+                  identidade {{ identidadeLabel(a.solicitante_dados?.identidade.status) }}
+                </n-tag>
+                <n-tag size="small" :type="a.solicitante_dados?.vendedor_aprovado ? 'success' : 'default'">
+                  {{ a.solicitante_dados?.vendedor_aprovado ? 'vendedor aprovado' : 'ainda não é vendedor aprovado' }}
+                </n-tag>
+              </div>
+              <div v-if="a.solicitante_dados?.identidade.arquivo_url" class="documentos">
+                <div class="documentos-grid">
+                  <div class="documento-thumb" title="documento de identidade de quem solicitou" data-test="grupo-identidade-doc" @click="abrirImagem(privadasPdf[a.solicitante_dados.identidade.arquivo_url] ? a.solicitante_dados.identidade.arquivo_url : srcDoc(a.solicitante_dados.identidade.arquivo_url), `Identidade — ${nomeDe(a.solicitante)}`)">
+                    <img v-if="srcDoc(a.solicitante_dados.identidade.arquivo_url)" :src="srcDoc(a.solicitante_dados.identidade.arquivo_url)!" alt="documento de identidade" />
+                    <span v-else>📄</span>
+                    <div class="documento-legenda">Documento de identidade</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
-              <n-button type="primary" :loading="busy === a.id" data-test="grupo-aprovar" @click="confirmarAprovacaoGrupo(a)">
+              <n-button type="primary" :loading="busy === a.id" :disabled="!podeAprovarGrupo(a)" data-test="grupo-aprovar" @click="confirmarAprovacaoGrupo(a)">
                 Aprovar
               </n-button>
               <n-button :loading="busy === a.id" @click="abrirRejeicaoGrupo(a)">
                 Rejeitar
               </n-button>
+              <span v-if="!podeAprovarGrupo(a)" class="item-sub" data-test="grupo-aprovar-trava">
+                Só se aprova grupo pedido por pessoa com CPF e identidade aprovada — resolva na aba Identidades.
+              </span>
             </div>
             <template v-else>
               <div v-if="a.reviewer" class="item-revisor">
@@ -736,6 +812,7 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 import { useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { api } from '../utils/api'
+import { PERFIL_FISCAL_LABEL } from '../utils/documentosFiscais'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
@@ -768,10 +845,27 @@ interface VendedorAutorizacao {
   documentos: DocumentoRef[]
   historico?: HistoricoItem[]
 }
+interface GrupoFiscal {
+  perfil_fiscal: string
+  respondido: boolean
+  cnpj: string | null
+  razao_social: string | null
+  mei: boolean | null
+  inscricao_estadual: string | null
+  inscricao_estadual_uf: string | null
+}
+interface SolicitanteDados {
+  cpf_mascarado: string | null
+  cpf_valido: boolean
+  identidade: { id: string | null; status: 'nenhum' | 'pendente' | 'aprovada' | 'rejeitada'; arquivo_url: string | null }
+  vendedor_aprovado: boolean
+}
 interface GrupoAutorizacao {
   id: string
   grupo: { id: string; nome: string | null; username_slug?: string | null } | null
+  grupo_fiscal?: GrupoFiscal | null
   solicitante: UserRef | null
+  solicitante_dados?: SolicitanteDados | null
   status: 'pendente' | 'aprovada' | 'rejeitada' | 'revogada'
   observacao: string | null
   submitted_at: string
@@ -1032,8 +1126,10 @@ async function loadGrupos() {
   loadingGrupos.value = true
   try {
     const r = await api.get('/auth/grupo-vendedor/autorizacao')
-    if (r.ok) gruposAut.value = await r.json()
-    else message.error('Falha ao carregar solicitações de grupos')
+    if (r.ok) {
+      gruposAut.value = await r.json()
+      void resolverPrivadas(gruposAut.value.map((a) => a.solicitante_dados?.identidade.arquivo_url ?? null))
+    } else message.error('Falha ao carregar solicitações de grupos')
   } catch { message.error('Erro de conexão') }
   finally { loadingGrupos.value = false }
 }
@@ -1101,6 +1197,18 @@ async function loadDenunciasUsuarios() {
 const csvPeriodo = ref<[number, number] | null>(null)
 const csvBaixando = ref(false)
 function isoDia(ts: number): string { return new Date(ts).toISOString().slice(0, 10) }
+/** Exportar também confirma (2026-10-26): o CSV leva dados fiscais de terceiros. */
+function confirmarCsvFiscal() {
+  if (!csvPeriodo.value) return
+  const [de, ate] = csvPeriodo.value
+  pedirConfirmacao({
+    id: 'csv-fiscal',
+    titulo: 'Exportar operações fiscais',
+    texto: `Baixar o CSV das operações de ${isoDia(de)} a ${isoDia(ate)}? O arquivo contém CPF/CNPJ de vendedores e compradores — guarde com cuidado.`,
+    rotulo: 'Exportar',
+    executar: () => baixarCsvFiscal(),
+  })
+}
 async function baixarCsvFiscal() {
   if (!csvPeriodo.value) return
   const [de, ate] = csvPeriodo.value
@@ -1203,11 +1311,63 @@ function confirmarAprovacaoIdentidade(i: Identidade) {
     executar: () => aprovarIdentidade(i.id),
   })
 }
+// ── Consulta pública do CNPJ do grupo (2026-10-26) ─────────────────────────
+interface ConsultaCnpjDados {
+  consulta: {
+    cnpj: string; razao_social: string | null; nome_fantasia: string | null; situacao: string | null
+    natureza_juridica: string | null; mei: boolean | null; municipio: string | null; uf: string | null
+    atividade_principal: string | null; qsa: Array<{ nome: string; qualificacao: string | null; cpf_mascarado: string | null }>
+    consultado_em: string; fonte: string
+  }
+  digitado: { razao_social: string | null; mei: boolean | null }
+  conferencias: { situacao_ativa: boolean | null; razao_social_confere: boolean | null; mei_confere: boolean | null; mei_cpf_bate: boolean | null; solicitante_no_qsa: boolean | null }
+}
+const cnpjConsultas = ref<Record<string, { carregando: boolean; erro: string | null; dados: ConsultaCnpjDados | null }>>({})
+async function consultarCnpj(a: GrupoAutorizacao) {
+  cnpjConsultas.value[a.id] = { carregando: true, erro: null, dados: cnpjConsultas.value[a.id]?.dados ?? null }
+  try {
+    const r = await api.get(`/auth/grupo-vendedor/autorizacao/${a.id}/cnpj`)
+    const body = await r.json().catch(() => ({}))
+    if (!r.ok) { cnpjConsultas.value[a.id] = { carregando: false, erro: body?.error ?? 'Não foi possível consultar o CNPJ', dados: null }; return }
+    cnpjConsultas.value[a.id] = { carregando: false, erro: null, dados: body }
+  } catch { cnpjConsultas.value[a.id] = { carregando: false, erro: 'Erro de conexão', dados: null } }
+}
+/** As conferências como lista rotulada; null = não dá para conferir (ex.: MEI não tem quadro de sócios). */
+function conferenciasLista(c: ConsultaCnpjDados['conferencias']) {
+  return [
+    { chave: 'ativa', rotulo: 'situação ativa', ok: c.situacao_ativa },
+    { chave: 'razao', rotulo: 'razão social confere com a digitada', ok: c.razao_social_confere },
+    { chave: 'mei', rotulo: 'MEI confere com o cadastro', ok: c.mei_confere },
+    { chave: 'cpf', rotulo: 'CPF do MEI é de quem pediu', ok: c.mei_cpf_bate },
+    { chave: 'qsa', rotulo: 'quem pediu está no quadro de sócios (nome ou CPF)', ok: c.solicitante_no_qsa },
+  ].filter((x) => !(x.ok === null && (x.chave === 'cpf' || x.chave === 'qsa')))
+}
+
+/** O servidor recusa sem CPF + identidade aprovada; o botão avisa antes. */
+function podeAprovarGrupo(a: GrupoAutorizacao): boolean {
+  const d = a.solicitante_dados
+  return !!d && d.cpf_valido && d.identidade.status === 'aprovada'
+}
+function identidadeLabel(s: SolicitanteDados['identidade']['status'] | undefined): string {
+  if (s === 'aprovada') return 'aprovada'
+  if (s === 'pendente') return 'em análise'
+  if (s === 'rejeitada') return 'rejeitada'
+  return 'não enviada'
+}
+function identidadeTagType(s: SolicitanteDados['identidade']['status'] | undefined): 'success' | 'warning' | 'error' | 'default' {
+  if (s === 'aprovada') return 'success'
+  if (s === 'pendente') return 'warning'
+  if (s === 'rejeitada') return 'error'
+  return 'default'
+}
+function perfilFiscalLabel(p: string): string {
+  return (PERFIL_FISCAL_LABEL as Record<string, string>)[p] ?? p
+}
 function confirmarAprovacaoGrupo(a: GrupoAutorizacao) {
   pedirConfirmacao({
     id: a.id,
     titulo: 'Aprovar venda pelo grupo',
-    texto: `Aprovar a venda pelo grupo ${a.grupo?.nome ?? '—'}? O grupo passa a poder anunciar produtos.`,
+    texto: `Aprovar a venda pelo grupo ${a.grupo?.nome ?? '—'}, solicitada por ${nomeDe(a.solicitante)} (CPF ${a.solicitante_dados?.cpf_mascarado ?? '—'}, identidade ${identidadeLabel(a.solicitante_dados?.identidade.status)})? O grupo passa a poder anunciar produtos.`,
     rotulo: 'Aprovar',
     executar: () => aprovarGrupo(a.id),
   })
@@ -1707,6 +1867,28 @@ $tablet: 640px
 .documentos
   margin-top: 8px
   margin-bottom: 12px
+
+.grupo-dados
+  margin-top: 8px
+  font-size: 0.9rem
+  display: flex
+  flex-direction: column
+  gap: 3px
+.grupo-solicitante-tags
+  display: flex
+  gap: 6px
+  flex-wrap: wrap
+.cnpj-consulta
+  border-left: 3px solid #2080f0
+  padding-left: 8px
+  display: flex
+  flex-direction: column
+  gap: 3px
+.cnpj-linha
+  display: flex
+  align-items: center
+  gap: 6px
+  flex-wrap: wrap
 
 .documentos-label
   font-size: 0.78rem

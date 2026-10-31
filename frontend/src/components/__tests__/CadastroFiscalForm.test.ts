@@ -118,7 +118,39 @@ describe('CadastroFiscalForm', () => {
         expect(w.text()).toContain('CNPJ já cadastrado em outra conta')
     })
 
-    it('razão social só grava no Enter', async () => {
+    it('razão social editada: botão Salvar aparece e grava; sair do campo também grava', async () => {
+        const salvo = { ...VAZIO, respondido: true, perfil_fiscal: 'mei_dispensado_pf', cnpj: '11.222.333/0001-81', razao_social: 'Maria MEI', mei: true, perfil_fiscal_em: '2026-08-22T12:00:00Z' }
+        apiMock.put.mockImplementation(async (_url: string, body: { razao_social: string }) => ok({ ...salvo, razao_social: body.razao_social }))
+        const w = await mountForm(salvo)
+        expect(w.find('[data-test="fiscal-salvar"]').attributes('disabled')).toBeDefined() // nada pendente
+        const razao = w.find('[data-test="fiscal-razao"] input')
+        await razao.setValue('Maria MEI Nova')
+        await nextTick()
+        await w.find('[data-test="fiscal-salvar"]').trigger('click')
+        await esperar(50)
+        await flushPromises()
+        expect(apiMock.put).toHaveBeenCalledTimes(1)
+        expect(apiMock.put.mock.calls[0]![1]).toMatchObject({ razao_social: 'Maria MEI Nova' })
+        expect(w.find('[data-test="fiscal-salvar"]').attributes('disabled')).toBeDefined()
+        await razao.setValue('Maria MEI Outra')
+        await razao.trigger('blur')
+        await esperar(50)
+        await flushPromises()
+        expect(apiMock.put).toHaveBeenCalledTimes(2)
+        expect(apiMock.put.mock.calls[1]![1]).toMatchObject({ razao_social: 'Maria MEI Outra' })
+    })
+
+    it('CNPJ e IE abrem o teclado numérico (inputmode no <input> de verdade, não no wrapper)', async () => {
+        const w = await mountForm()
+        await escolher(w, 'cnpj')
+        await nextTick()
+        expect(w.find('[data-test="fiscal-cnpj"] input').attributes('inputmode')).toBe('numeric')
+        await escolher(w, 'ie')
+        await nextTick()
+        expect(w.find('[data-test="fiscal-ie"] input').attributes('inputmode')).toBe('numeric')
+    })
+
+    it('razão social não grava a cada pausa, só no Enter', async () => {
         const salvo = { ...VAZIO, respondido: true, perfil_fiscal: 'mei_dispensado_pf', cnpj: '11.222.333/0001-81', razao_social: 'Maria MEI', mei: true, perfil_fiscal_em: '2026-08-22T12:00:00Z' }
         apiMock.put.mockResolvedValue(ok({ ...salvo, razao_social: 'Maria MEI Nova' }))
         const w = await mountForm(salvo)
@@ -148,9 +180,31 @@ describe('ProdutoCard — linha fiscal', () => {
         id: 'p1', titulo: 'Alface', descricao: null, preco: 3, unidade: 'unidade', quantidade_disponivel: 2,
         vendedor: { id: 'u9', username_slug: 'maria', nome: 'Maria', avatar_url: null }, imagens: [],
         avaliacao_media: null, avaliacao_count: 0,
-        vendedor_fiscal: { perfil_fiscal: 'nao_contribuinte', documento_exibicao: 'CPF ***.982.247-**', razao_social: null, municipio: 'Curitiba - PR' },
+        vendedor_fiscal: { perfil_fiscal: 'nao_contribuinte', documento_exibicao: null, razao_social: null, municipio: 'Curitiba - PR' },
     }
-    it('mostra documento mascarado + município', async () => {
+    it('anúncio de grupo mostra a produtora responsável, não quem publicou; "do grupo" mostra o grupo (2026-10-26)', async () => {
+        const base = { ...PRODUTO, grupo_vendedor: { id: 'g1', nome: 'NIP Artes', username_slug: 'nipartes', logo_url: null } }
+        const comProdutora = { ...base, do_grupo: false, responsavel: { id: 'pe1', nome: 'Dayane Pontes', sem_conta: false, usuario: { id: 'u2', username_slug: 'dayanyry', nome: 'Dayane Pontes', avatar_url: null } } }
+        const doGrupo = { ...base, do_grupo: true, responsavel: null }
+        const CardHost = defineComponent({
+            components: { NMessageProvider, ProdutoCard },
+            props: { p: { type: Object, required: true } },
+            template: '<n-message-provider><produto-card :produto="p" /></n-message-provider>',
+        })
+        const w1 = mount(CardHost, { props: { p: comProdutora }, global: { plugins: [naive, createPinia()] } })
+        await flushPromises()
+        expect(w1.find('[data-test="produto-seller-nome"]').text()).toBe('Dayane Pontes')
+        expect(w1.find('[data-test="produto-seller"]').classes()).toContain('is-link')
+        const w2 = mount(CardHost, { props: { p: doGrupo }, global: { plugins: [naive, createPinia()] } })
+        await flushPromises()
+        expect(w2.find('[data-test="produto-seller-nome"]').text()).toBe('NIP Artes')
+        // Anúncio pessoal: quem publicou, como sempre.
+        const w3 = mount(CardHost, { props: { p: PRODUTO }, global: { plugins: [naive, createPinia()] } })
+        await flushPromises()
+        expect(w3.find('[data-test="produto-seller-nome"]').text()).toBe('Maria')
+    })
+
+    it('só município (e CNPJ de empresa): sem CPF e sem rótulo de perfil fiscal (2026-10-31)', async () => {
         const CardHost = defineComponent({
             components: { NMessageProvider, ProdutoCard },
             template: '<n-message-provider><produto-card :produto="p" /></n-message-provider>',
@@ -158,7 +212,8 @@ describe('ProdutoCard — linha fiscal', () => {
         })
         const w = mount(CardHost, { global: { plugins: [naive, createPinia()] } })
         await flushPromises()
-        expect(w.text()).toContain('CPF ***.982.247-** · Curitiba - PR')
-        expect(w.text()).not.toContain('52998224725')
+        expect(w.find('.produto-seller-fiscal').text()).toBe('Curitiba - PR')
+        expect(w.text()).not.toContain('CPF')
+        expect(w.text()).not.toContain('nota fiscal')
     })
 })

@@ -118,7 +118,6 @@ const passwordResetTokenCleanupService_1 = require("./services/infra/passwordRes
 const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAutoAceiteService");
 const reembolsoEncerramentoService_1 = require("./services/marketplace/reembolsoEncerramentoService");
 const comprovanteRecusadoService_1 = require("./services/marketplace/comprovanteRecusadoService");
-const openFinance_controllers_1 = require("./controllers/openFinance.controllers");
 const contaBancariaApi_controllers_1 = require("./controllers/contaBancariaApi.controllers");
 const pixBancoVarreduraService_1 = require("./services/marketplace/pixBanco/pixBancoVarreduraService");
 const pixSimulador_controllers_1 = require("./controllers/pixSimulador.controllers");
@@ -396,7 +395,7 @@ const cepLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 20, 'Máximo
 // baixo; quem erra o link dez vezes numa hora não é a dona da conta.
 const passwordResetConfirmLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 10, 'Máximo 10 tentativas de redefinição de senha por IP a cada hora');
 // Webhook/simulador do Open Finance: público, mas nunca sem teto.
-const openFinanceWebhookLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 120, 'Muitas chamadas deste IP; tente em um minuto');
+const webhookLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 120, 'Muitas chamadas deste IP; tente em um minuto');
 // User-based limiters for authenticated endpoints (fair per-user limits)
 const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
@@ -690,6 +689,10 @@ taskRouter.get('/auth/produtos/:produtoId/historico', ...A, (0, validation_1.val
 taskRouter.get('/auth/produtos/:produtoId/responsavel-historico', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProdutoResponsavelHistorico);
 // 2026-10-23: trocar o "de quem é" sem voltar à fila de aprovação (produtos/gerenciar no grupo do anúncio).
 taskRouter.put('/auth/produtos/:produtoId/responsavel', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.produtoResponsavelBody), marketplace_controllers_1.setProdutoResponsavel);
+// Etiquetas de produto (2026-10-26): o conjunto do anúncio (quem gerencia o anúncio) e a lista do dono (lente).
+taskRouter.put('/auth/produtos/:produtoId/tags', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.produtoTagsBody), marketplace_controllers_1.setProdutoTags);
+taskRouter.get('/auth/tags', ...A, marketplace_controllers_1.listProdutoTags);
+taskRouter.put('/auth/produtos-artesanais/:produtoArtesanalId/tags', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoArtesanalIdParams), (0, validation_1.validateBody)(validationPerfil_1.produtoTagsBody), marketplace_controllers_1.setProdutoArtesanalTags);
 taskRouter.post('/auth/produtos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createProdutoBody), marketplace_controllers_1.createProduto);
 taskRouter.get('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), marketplace_controllers_1.getProduto);
 taskRouter.put('/auth/produtos/:produtoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateProdutoBody), marketplace_controllers_1.updateProduto);
@@ -787,6 +790,8 @@ taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/aprovar', ...A,
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.rejectGrupoVendedorAutorizacao);
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/revogar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.revokeGrupoVendedorAutorizacao);
 taskRouter.post('/auth/grupo-vendedor/autorizacao/:autorizacaoId/reativar', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reactivateGrupoVendedorAutorizacao);
+// 2026-10-26: consulta pública do CNPJ do grupo (BrasilAPI) + conferências com quem pediu — só leitura.
+taskRouter.get('/auth/grupo-vendedor/autorizacao/:autorizacaoId/cnpj', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.consultarCnpjGrupoVendedorAutorizacao);
 // Denúncias — moderation queue + review action (same grant gate).
 taskRouter.get('/auth/denuncias', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.listDenuncias);
 taskRouter.post('/auth/denuncias/:denunciaId/review', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), marketplace_controllers_1.reviewDenuncia);
@@ -854,46 +859,23 @@ taskRouter.get('/auth/push/vapid-key', ...A, push_controllers_1.getVapidKey);
 taskRouter.post('/auth/push/subscribe', ...A, push_controllers_1.subscribePush);
 taskRouter.delete('/auth/push/subscribe', ...A, push_controllers_1.unsubscribePush);
 taskRouter.post('/auth/compras/:compraId/confirmar-pagamento', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.confirmarPagamentoCompra);
-// Pix pelo Open Finance (2026-10-13) — opção padrão de pagamento do pedido.
-// A plataforma não recebe o dinheiro: um iniciador licenciado dispara o Pix
-// do comprador direto para a chave do vendedor/grupo e avisa o resultado.
-taskRouter.get('/auth/pagamento/config', ...A, openFinance_controllers_1.configPagamento);
-taskRouter.post('/auth/compras/:compraId/pagamento/open-finance', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), openFinance_controllers_1.iniciarOpenFinance);
-taskRouter.get('/auth/compras/:compraId/pagamento/open-finance', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), openFinance_controllers_1.consultarOpenFinance);
-// Webhook do iniciador (público; assinatura HMAC no header X-Assinatura).
-taskRouter.post('/webhooks/open-finance', securityCheck_1.checkSecurityRestrictions, openFinanceWebhookLimiter, openFinance_controllers_1.webhookOpenFinance);
-// Conta bancária com API Pix (2026-10-21): confirmação automática pelo banco
-// de quem vende. A pessoa em /auth/conta-bancaria; o grupo em
-// /auth/grupos/:grupoId/conta-bancaria (quem gerencia o grupo). Salvar,
-// ativar e remover exigem a senha. O webhook é público: o token da URL
-// identifica a conta e o aviso é só gatilho (reconsulta no banco antes da
-// baixa). A Efí chama `<url>/pix`; outras só `<url>` — as duas rotas valem.
-taskRouter.get('/auth/conta-bancaria', ...A, contaBancariaApi_controllers_1.situacaoContaBancaria);
-taskRouter.put('/auth/conta-bancaria', ...A, uploadImageLimiter, contaBancariaApi_controllers_1.uploadCertificadoBanco.single('certificado'), contaBancariaApi_controllers_1.salvarContaBancaria);
-taskRouter.post('/auth/conta-bancaria/ativar', ...A, uploadImageLimiter, contaBancariaApi_controllers_1.ativarContaBancaria);
-taskRouter.delete('/auth/conta-bancaria', ...A, contaBancariaApi_controllers_1.removerContaBancaria);
-taskRouter.get('/auth/grupos/:grupoId/conta-bancaria', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), contaBancariaApi_controllers_1.situacaoContaBancaria);
-taskRouter.put('/auth/grupos/:grupoId/conta-bancaria', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), uploadImageLimiter, contaBancariaApi_controllers_1.uploadCertificadoBanco.single('certificado'), contaBancariaApi_controllers_1.salvarContaBancaria);
-taskRouter.post('/auth/grupos/:grupoId/conta-bancaria/ativar', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), uploadImageLimiter, contaBancariaApi_controllers_1.ativarContaBancaria);
-taskRouter.delete('/auth/grupos/:grupoId/conta-bancaria', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), contaBancariaApi_controllers_1.removerContaBancaria);
-taskRouter.get('/auth/compras/:compraId/pagamento/situacao', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), contaBancariaApi_controllers_1.situacaoPagamentoCompra);
-// Conta da PLATAFORMA (2026-10-22): recebe a mensalidade de quem vende pela
-// mesma API Pix; só quem tem o grant financeiro/gerenciar mexe (e a senha).
+// Conta da PLATAFORMA com API Pix (2026-10-22): a cobrança da mensalidade nasce
+// nela e é confirmada pelo provedor. Grant financeiro/gerenciar; salvar, ativar
+// e remover exigem a senha. O webhook é público: o token da URL identifica a
+// conta e o aviso é só gatilho (reconsulta no provedor antes da baixa). Bancos
+// da API do BC chamam `<url>/pix`; outros só `<url>` — as duas rotas valem.
+// Até D73 (2026-10-26) havia também a conta da própria vendedora/do grupo.
 taskRouter.get('/auth/financeiro/conta-bancaria', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), contaBancariaApi_controllers_1.situacaoContaBancaria);
 taskRouter.put('/auth/financeiro/conta-bancaria', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), uploadImageLimiter, contaBancariaApi_controllers_1.uploadCertificadoBanco.single('certificado'), contaBancariaApi_controllers_1.salvarContaBancaria);
 taskRouter.post('/auth/financeiro/conta-bancaria/ativar', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), uploadImageLimiter, contaBancariaApi_controllers_1.ativarContaBancaria);
 taskRouter.delete('/auth/financeiro/conta-bancaria', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), contaBancariaApi_controllers_1.removerContaBancaria);
-taskRouter.post('/webhooks/pix/:token', securityCheck_1.checkSecurityRestrictions, openFinanceWebhookLimiter, contaBancariaApi_controllers_1.webhookPixBanco);
-taskRouter.post('/webhooks/pix/:token/pix', securityCheck_1.checkSecurityRestrictions, openFinanceWebhookLimiter, contaBancariaApi_controllers_1.webhookPixBanco);
+taskRouter.post('/webhooks/pix/:token', securityCheck_1.checkSecurityRestrictions, webhookLimiter, contaBancariaApi_controllers_1.webhookPixBanco);
+taskRouter.post('/webhooks/pix/:token/pix', securityCheck_1.checkSecurityRestrictions, webhookLimiter, contaBancariaApi_controllers_1.webhookPixBanco);
 // Banco de Mentira da API Pix (só PIX_BANCO_ATIVO fora de produção): a página
 // onde o comprador "paga" a cobrança criada pelo simulador — o QR do pedido
 // aponta para cá. Ao pagar, o simulador avisa o webhook e o pedido fecha.
-taskRouter.get('/pix-simulador/pagar/:txid', openFinanceWebhookLimiter, pixSimulador_controllers_1.paginaPixSimulador);
-taskRouter.post('/pix-simulador/pagar/:txid', openFinanceWebhookLimiter, pixSimulador_controllers_1.pagarPixSimulador);
-// Banco de mentira (só OPEN_FINANCE_PROVEDOR=fake fora de produção): a tela
-// onde o comprador "autoriza" e volta para a feirinha.
-taskRouter.get('/open-finance/simulador/:iniciacaoId', openFinanceWebhookLimiter, (0, validation_1.validateParams)(validationPerfil_1.iniciacaoIdParams), openFinance_controllers_1.simuladorOpenFinance);
-taskRouter.post('/open-finance/simulador/:iniciacaoId/decidir', openFinanceWebhookLimiter, (0, validation_1.validateParams)(validationPerfil_1.iniciacaoIdParams), openFinance_controllers_1.decidirSimuladorOpenFinance);
+taskRouter.get('/pix-simulador/pagar/:txid', webhookLimiter, pixSimulador_controllers_1.paginaPixSimulador);
+taskRouter.post('/pix-simulador/pagar/:txid', webhookLimiter, pixSimulador_controllers_1.pagarPixSimulador);
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
 taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.entregarCompra);

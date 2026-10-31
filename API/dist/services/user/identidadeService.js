@@ -9,6 +9,10 @@ const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
 const contaAnteriorService_1 = require("./contaAnteriorService");
 const GATE_DESLIGADO = () => process.env.IDENTIDADE_EXIGIR === 'false';
 class IdentidadeService {
+    /** O gate está ligado? (IDENTIDADE_EXIGIR=false desliga — dev/teste.) */
+    static exigida() {
+        return !GATE_DESLIGADO();
+    }
     /** Envia (ou reenvia) o documento — upload já feito no bucket privado. */
     static async enviar(usuarioId, imagemId) {
         const img = await prismaClient_1.prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, deleted: true } });

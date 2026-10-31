@@ -15,8 +15,8 @@ vi.mock('../../utils/api', () => ({ api: apiMock }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
 const PESSOAS = [
-    { id: 'p-cida', nome: 'Dona Cida', sem_conta: true, usuario_id: null, usuario: null },
-    { id: 'p-maria', nome: 'Maria Gestora', sem_conta: false, usuario_id: 'u1', usuario: { id: 'u1', username_slug: 'maria', nome: 'Maria Gestora', avatar_url: null } },
+    { id: 'p-cida', nome: 'Dona Cida', sem_conta: true, usuario_id: null, usuario: null, produtora_autorizada: true },
+    { id: 'p-maria', nome: 'Maria Gestora', sem_conta: false, usuario_id: 'u1', usuario: { id: 'u1', username_slug: 'maria', nome: 'Maria Gestora', avatar_url: null }, produtora_autorizada: false },
 ]
 
 describe('ResponsavelSelect', () => {
@@ -47,6 +47,18 @@ describe('ResponsavelSelect', () => {
             select.vm.$emit('update:value', 'p-cida')
             select.vm.$emit('update:value', '')
             expect(w.emitted('update:modelValue')).toEqual([['p-cida'], [null]])
+        } finally {
+            setGrupoContexto(null)
+        }
+    })
+
+    it('no anúncio (so-produtoras) só entram as pessoas marcadas como produtoras', async () => {
+        try {
+            setGrupoContexto({ id: 'g1', nome: 'Associação' })
+            const w = mount(ResponsavelSelect, { props: { modelValue: null, grupoOpcao: true, soProdutoras: true }, global: { plugins: [naive] } })
+            await flushPromises()
+            const labels = (w.findComponent(NSelect).props('options') as { label: string }[]).map((o) => o.label)
+            expect(labels).toEqual(['Do grupo (sem responsável)', 'Do grupo (sem produtor)', 'Dona Cida · sem conta'])
         } finally {
             setGrupoContexto(null)
         }

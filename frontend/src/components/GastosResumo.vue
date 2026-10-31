@@ -17,61 +17,68 @@
 
         <!-- Filtro de período: presets rápidos + intervalo personalizado.
              Fica SEMPRE montado (fora do v-if de loading) — senão o date-picker
-             desmonta no meio de uma seleção de intervalo, perdendo a 1ª data. -->
-        <div v-if="!(modo === 'grupo' && semAcessoFinanceiro)" class="gastos-filtro">
-            <div class="filtro-presets">
-                <n-button size="small" :type="preset === '7' ? 'primary' : 'default'" @click="applyPreset(7)">7 dias</n-button>
-                <n-button size="small" :type="preset === '30' ? 'primary' : 'default'" @click="applyPreset(30)">30 dias</n-button>
-                <n-button size="small" :type="preset === 'all' ? 'primary' : 'default'" @click="applyPreset('all')">Tudo</n-button>
+             desmonta no meio de uma seleção de intervalo, perdendo a 1ª data.
+             2026-10-27 (pedido da operadora): vai para a faixa fixa do topo,
+             logo abaixo do título da aba, pelo mesmo caminho do TituloSticky
+             (teleport para #app-filtro-slot em App.vue). Sem o slot (testes,
+             casca de visitante), fica no lugar. -->
+        <Teleport :to="alvoFiltro ?? 'body'" :disabled="!alvoFiltro">
+            <div v-if="!(modo === 'grupo' && semAcessoFinanceiro)" class="gastos-filtro" :class="{ 'gastos-filtro--faixa': !!alvoFiltro }" data-test="gastos-filtro">
+                <div class="filtro-presets">
+                    <n-button size="small" :type="preset === '7' ? 'primary' : 'default'" @click="applyPreset(7)">7 dias</n-button>
+                    <n-button size="small" :type="preset === '30' ? 'primary' : 'default'" @click="applyPreset(30)">30 dias</n-button>
+                    <n-button size="small" :type="preset === 'all' ? 'primary' : 'default'" @click="applyPreset('all')">Tudo</n-button>
+                </div>
+                <div class="filtro-datas">
+                    <n-date-picker
+                        v-model:value="fromDate"
+                        type="date"
+                        size="small"
+                        clearable
+                        input-readonly
+                        format="dd/MM/yyyy"
+                        placeholder="Início"
+                        style="flex: 1;"
+                        @update:value="onDateChange"
+                    />
+                    <span class="filtro-sep">→</span>
+                    <n-date-picker
+                        v-model:value="toDate"
+                        type="date"
+                        size="small"
+                        clearable
+                        input-readonly
+                        format="dd/MM/yyyy"
+                        placeholder="Fim"
+                        style="flex: 1;"
+                        @update:value="onDateChange"
+                    />
+                </div>
             </div>
-            <div class="filtro-datas">
-                <n-date-picker
-                    v-model:value="fromDate"
-                    type="date"
-                    size="small"
-                    clearable
-                    input-readonly
-                    format="dd/MM/yyyy"
-                    placeholder="Início"
-                    style="flex: 1;"
-                    @update:value="onDateChange"
-                />
-                <span class="filtro-sep">→</span>
-                <n-date-picker
-                    v-model:value="toDate"
-                    type="date"
-                    size="small"
-                    clearable
-                    input-readonly
-                    format="dd/MM/yyyy"
-                    placeholder="Fim"
-                    style="flex: 1;"
-                    @update:value="onDateChange"
-                />
-            </div>
-            <!-- "De quem é" (2026-10-14): filtra o ledger do grupo pelo dono da
-                 plantação / produto / atividade — ou "do grupo" (sem dono). O
-                 servidor recorta por item e recalcula os totais. Só na face
-                 do grupo: a face "Minhas finanças" já é o filtro "eu". -->
-            <n-select
-                v-if="grupoContexto && modo === 'grupo'"
-                v-model:value="donoFiltro"
-                :options="donoOptions"
-                :loading="pessoasLoading"
-                clearable
-                filterable
-                size="small"
-                placeholder="De quem é"
-                class="filtro-dono"
-                data-test="filtro-dono"
-                @update:value="onDonoChange"
-            />
-        </div>
+        </Teleport>
+        <!-- "De quem é" (2026-10-14): filtra o ledger do grupo pelo dono da
+             plantação / produto / atividade — ou "do grupo" (sem dono). O
+             servidor recorta por item e recalcula os totais. Só na face
+             do grupo: a face "Minhas finanças" já é o filtro "eu". Fica na
+             página (não na faixa fixa), para a faixa não crescer demais. -->
+        <n-select
+            v-if="grupoContexto && modo === 'grupo' && !semAcessoFinanceiro"
+            v-model:value="donoFiltro"
+            :options="donoOptions"
+            :loading="pessoasLoading"
+            clearable
+            filterable
+            size="small"
+            placeholder="De quem é"
+            class="filtro-dono"
+            data-test="filtro-dono"
+            @update:value="onDonoChange"
+        />
 
         <!-- Horas trabalhadas por dia (2026-10-23): uma barra de 24h por data,
              preenchida nos horários trabalhados. Segue o filtro de período;
              só onde as horas existem (lente pessoal / face "Minhas finanças"). -->
-        <HorasDoDiaBarras v-if="horasPermitidas" :de="fromDate" :ate="toDate" :versao="horasVersao" />
+        <HorasDoDiaBarras v-if="horasPermitidas" :de="fromDate" :ate="toDate" :versao="horasVersao" editavel @editar="abrirEditarHorasDoGrafico" @apagar="(r: RegistroHorasGrafico) => abrirConfirmRemoverHoras(r.id)" @dia="onDiaDoGrafico" />
         <!-- 2026-10-24: o mesmo "+ hr trabalhada" dos cards, centralizado embaixo do
              gráfico; o modal pergunta de qual card de Finanças são as horas. -->
         <div v-if="horasPermitidas && opcoesCardHoras.length" class="horas-add-geral">
@@ -494,6 +501,13 @@
                     </div>
                 </template>
                 <template v-else-if="!(mostrarVisoes && visao === 'frete')">
+                <!-- Visão (2026-10-26): por produto/atividade (a lista de sempre) ou
+                     por etiqueta (um card por categoria, no mesmo desenho). Mesma
+                     fileira de botões que Gastos/Saldo/Ganhos. -->
+                <div class="ordenar-linha visao-lista-linha" data-test="visao-lista-linha">
+                    <n-button size="small" :type="visaoLista === 'produtos' ? 'primary' : 'default'" data-test="visao-produtos" @click="visaoLista = 'produtos'">Por produto/atividade</n-button>
+                    <n-button size="small" :type="visaoLista === 'etiquetas' ? 'primary' : 'default'" data-test="visao-etiquetas" @click="visaoLista = 'etiquetas'">Por etiqueta</n-button>
+                </div>
                 <!-- Ordenação: campo (saldo/gastos/ganhos) + direção — same
                      row shape as the 7 dias / 30 dias / Tudo presets above. -->
                 <div class="ordenar-linha">
@@ -526,7 +540,71 @@
                      ordenação. Cada linha re-entra sua variável original
                      (e / c) via um v-for de um elemento, mantendo o markup
                      interno intacto. -->
-                <div class="especie-list">
+                <!-- Por etiqueta (2026-10-26): o card tem o desenho do card de produto —
+                     dono (o grupo, sob a lente; você, fora), as fotos somadas dos
+                     produtos/anúncios da etiqueta, nome, barras e totais. "Ver os
+                     produtos" volta à lista filtrada por essa etiqueta. -->
+                <div v-if="visaoLista === 'etiquetas'" class="especie-list" data-test="lista-etiquetas">
+                    <n-empty v-if="!cardsPorTag.length" description="Nenhuma etiqueta ainda — ponha etiquetas nos cards (lápis) ou nos anúncios." />
+                    <div v-for="c in cardsPorTag" :key="c.id" class="especie-row" data-test="tag-card">
+                        <div class="especie-nome">
+                            <div class="card-donos" data-test="donos-linha">
+                                <PessoaAvatar v-for="r in donosDoCard(null)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
+                            </div>
+                            <div class="categoria-titulo-row">
+                                <div class="especie-titulo tag-card-nome">{{ c.nome }}</div>
+                            </div>
+                            <div class="especie-sci">etiqueta · {{ c.itens }} {{ c.itens === 1 ? 'card' : 'cards' }}</div>
+                        </div>
+                        <n-carousel
+                            v-if="c.fotos.length"
+                            :show-dots="c.fotos.length > 1"
+                            :show-arrow="c.fotos.length > 1"
+                            :autoplay="false"
+                            class="planta-carousel carousel-fit"
+                        >
+                            <div v-for="(url, i) in c.fotos" :key="i" class="planta-carousel-slide carousel-fit-slide">
+                                <img :src="url" :alt="c.nome" />
+                            </div>
+                        </n-carousel>
+                        <div class="especie-bars">
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Gasto</span>
+                                <div class="bar-track"><div class="bar-fill bar-gasto" :style="{ width: pct(c.total) + '%' }" /></div>
+                            </div>
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Saldo</span>
+                                <div class="bar-track"><div class="bar-fill" :class="c.earned - c.total < 0 ? 'bar-gasto bar-saldo' : 'bar-earn bar-saldo'" :style="{ width: pct(Math.abs(c.earned - c.total)) + '%' }" /></div>
+                            </div>
+                            <div class="bar-linha">
+                                <span class="bar-rotulo">Ganho</span>
+                                <div class="bar-track"><div class="bar-fill bar-earn" :style="{ width: pct(c.earned) + '%' }" /></div>
+                            </div>
+                        </div>
+                        <div class="especie-totais">
+                            <span class="totais-col">
+                                <span class="totais-cap">Gastos</span>
+                                <span class="val-gasto">{{ brl(c.total) }}</span>
+                            </span>
+                            <span class="totais-col totais-col-center especie-saldo">
+                                <span class="totais-cap">Saldo</span>
+                                <strong :class="c.earned - c.total < 0 ? 'val-gasto' : 'val-earn'">{{ brl(c.earned - c.total) }}</strong>
+                            </span>
+                            <span class="totais-col totais-col-right">
+                                <span class="totais-cap">Ganhos</span>
+                                <span class="val-earn">{{ brl(c.earned) }}</span>
+                            </span>
+                        </div>
+                        <n-space justify="center" style="margin-top: 8px;">
+                            <n-button size="small" tertiary data-test="tag-card-ver" @click="verProdutosDaTag(c.id)">Ver os produtos desta etiqueta</n-button>
+                        </n-space>
+                    </div>
+                </div>
+                <div v-else-if="tagFiltro" class="tags-filtro-aviso" data-test="tags-filtro-aviso">
+                    Mostrando só a etiqueta <strong>{{ nomeDaTag(tagFiltro) }}</strong>
+                    <n-button text size="small" data-test="tags-filtro-limpar" @click="tagFiltro = null">ver tudo</n-button>
+                </div>
+                <div v-if="visaoLista === 'produtos'" class="especie-list">
                     <template v-for="linha in linhasOrdenadas" :key="linha.chave">
                     <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'" class="especie-row" data-test="card-produto">
                         <!-- Nome popular como título, científico como subtítulo abaixo.
@@ -596,6 +674,27 @@
                             </div>
                             <div v-if="e.produto_artesanal_id" class="especie-sci">produto</div>
                             <div v-else-if="e.produto_row_id" class="especie-sci">produto do mercado</div>
+                            <!-- Etiquetas do anúncio (2026-10-26): chips; o lápis abre a
+                                 edição no lugar (quem gerencia produtos), gravando em
+                                 PUT /auth/produtos/:id/tags. -->
+                            <div v-if="e.produto_row_id || e.produto_artesanal_id" class="linha-tags" data-test="linha-tags">
+                                <template v-if="editarTags.id === (e.produto_row_id ?? e.produto_artesanal_id)">
+                                    <n-dynamic-tags v-model:value="editarTags.nomes" :max="10" :input-props="{ maxlength: 40 }" size="small" />
+                                    <n-space justify="center" size="small" class="edicao-inline-acoes">
+                                        <n-button size="small" :disabled="editarTags.salvando" @click="editarTags.id = null">Cancelar</n-button>
+                                        <n-button size="small" type="primary" :loading="editarTags.salvando" data-test="linha-tags-salvar" @click="salvarTags(e)">Salvar</n-button>
+                                    </n-space>
+                                </template>
+                                <template v-else>
+                                    <n-tag v-for="t in (e.tags ?? [])" :key="t.id" size="small" round :bordered="false" class="tag-chip" :class="{ ativa: tagFiltro === t.id }" data-test="linha-tag" @click="alternarTagFiltro(t.id)">{{ t.nome }}</n-tag>
+                                    <span v-if="!(e.tags ?? []).length" class="linha-tags-vazio">sem etiqueta</span>
+                                    <n-button v-if="podeEditarTags(e)" text size="tiny" class="inline-edit-pencil" title="Adicionar ou tirar etiquetas" data-test="linha-tags-editar" @click="abrirEditarTags(e)">
+                                        <template #icon>
+                                            <n-icon :size="14"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z M20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></n-icon>
+                                        </template>
+                                    </n-button>
+                                </template>
+                            </div>
                             <div v-else-if="e.especie_nome_popular && e.especie_nome" class="especie-sci">{{ e.especie_nome }}</div>
                             <!-- Descrição da entidade da linha (2026-10-23): anúncio ou produto
                                  artesanal, editada NO LUGAR como o nome. Anúncio do grupo: editar
@@ -659,11 +758,7 @@
                         <!-- "+ foto" da entidade da linha (anúncio: POST /auth/produtos/:id/imagens;
                              produto artesanal: /auth/produtos-artesanais/:id/imagens). -->
                         <div v-if="entidadeDaLinha(e) && podeGerenciar('financeiro')" class="linha-fotos" data-test="linha-fotos">
-                            <label class="linha-foto-add" data-test="foto-adicionar">
-                                <input type="file" accept="image/*" multiple hidden :disabled="fotoEnviandoKey === chaveLinha(e)" @change="(ev) => adicionarFotosLinha(e, ev)" />
-                                <n-spin v-if="fotoEnviandoKey === chaveLinha(e)" size="small" />
-                                <span v-else>+ foto</span>
-                            </label>
+                            <BotaoAdicionarFoto multiple size="small" :loading="fotoEnviandoKey === chaveLinha(e)" data-test="foto-adicionar" @change="(ev: Event) => adicionarFotosLinha(e, ev)" />
                         </div>
 
                         <!-- Face "Minhas finanças" da lente (2026-10-17): as MINHAS
@@ -853,14 +948,17 @@
                                                     </div>
                                                     <div v-if="it.descricao" class="proc-item-descricao">{{ it.descricao }}</div>
                                                     <!-- Comprovante (2026-10-13): sob a lente, todo gasto diz se tem foto.
-                                                         Sem bloquear nada: a marca é o que torna a falta visível. -->
-                                                    <div v-if="grupoContexto" class="comprovante-linha" :class="{ 'sem-comprovante': !it.imagens?.length }" data-test="comprovante">
+                                                         Sem bloquear nada: a marca é o que torna a falta visível.
+                                                         2026-10-24: em qualquer lente, "+ comprovante" (azul) abre a
+                                                         edição do gasto, onde a foto é anexada. -->
+                                                    <div v-if="(grupoContexto || it.imagens?.length || podeGerenciar('financeiro'))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !it.imagens?.length }" data-test="comprovante">
                                                         <template v-if="it.imagens?.length">
                                                             <n-image v-for="f in it.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="comprovante-thumb" />
                                                             <span>comprovante</span>
                                                         </template>
-                                                        <span v-else>⚠ sem comprovante</span>
+                                                        <span v-else-if="grupoContexto">⚠ sem comprovante</span>
                                                     </div>
+                                                    <BotaoAdicionarFoto v-if="podeGerenciar('financeiro')" somente-clique size="small" rotulo="+ comprovante" data-test="comprovante-adicionar" @click="abrirEditarGasto(p, it)" />
                                                     <div v-if="grupoContexto && it.creator" class="cadastrado-por" data-test="cadastrado-por">
                                                         <span>Cadastrado por</span>
                                                         <UserChip :user="it.creator" />
@@ -975,13 +1073,14 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
-                                                <div v-if="grupoContexto && a.tipo === 'gasto'" class="comprovante-linha" :class="{ 'sem-comprovante': !a.imagens?.length }" data-test="comprovante">
+                                                <div v-if="a.tipo === 'gasto' && (grupoContexto || a.imagens?.length || podeGerirLanc(a))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !a.imagens?.length }" data-test="comprovante">
                                                     <template v-if="a.imagens?.length">
                                                         <n-image v-for="f in a.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="comprovante-thumb" />
                                                         <span>comprovante</span>
                                                     </template>
-                                                    <span v-else>⚠ sem comprovante</span>
+                                                    <span v-else-if="grupoContexto">⚠ sem comprovante</span>
                                                 </div>
+                                                <BotaoAdicionarFoto v-if="podeGerirLanc(a)" somente-clique size="small" rotulo="+ comprovante" data-test="comprovante-adicionar" @click="abrirEditarAtividade(a)" />
                                                 <div v-if="grupoContexto && a.creator" class="cadastrado-por" data-test="cadastrado-por">
                                                     <span>Cadastrado por</span>
                                                     <UserChip :user="a.creator" />
@@ -1241,13 +1340,14 @@
                                                         <span class="proc-item-valor" :class="a.tipo === 'gasto' ? 'val-gasto' : 'val-earn'">{{ brl(a.valor) }}</span>
                                                     </div>
                                                 </div>
-                                                <div v-if="grupoContexto && a.tipo === 'gasto'" class="comprovante-linha" :class="{ 'sem-comprovante': !a.imagens?.length }" data-test="comprovante">
+                                                <div v-if="a.tipo === 'gasto' && (grupoContexto || a.imagens?.length || podeGerirLanc(a))" class="comprovante-linha" :class="{ 'sem-comprovante': grupoContexto && !a.imagens?.length }" data-test="comprovante">
                                                     <template v-if="a.imagens?.length">
                                                         <n-image v-for="f in a.imagens" :key="f.id" :src="f.url" width="34" height="34" object-fit="cover" class="comprovante-thumb" />
                                                         <span>comprovante</span>
                                                     </template>
-                                                    <span v-else>⚠ sem comprovante</span>
+                                                    <span v-else-if="grupoContexto">⚠ sem comprovante</span>
                                                 </div>
+                                                <BotaoAdicionarFoto v-if="podeGerirLanc(a)" somente-clique size="small" rotulo="+ comprovante" data-test="comprovante-adicionar" @click="abrirEditarAtividade(a)" />
                                                 <div v-if="grupoContexto && a.creator" class="cadastrado-por" data-test="cadastrado-por">
                                                     <span>Cadastrado por</span>
                                                     <UserChip :user="a.creator" />
@@ -1458,10 +1558,7 @@
                     </div>
                 </n-carousel>
                 <div style="display: flex; justify-content: center;">
-                    <label class="foto-add-atividade">
-                        <input type="file" accept="image/*" multiple hidden :disabled="novaAtividadeEnviandoFoto || criandoProducao" @change="onFotoNovaAtividade" />
-                        <span>{{ novaAtividadeEnviandoFoto ? '…' : '+ foto' }}</span>
-                    </label>
+                    <BotaoAdicionarFoto multiple class="foto-add-atividade" :disabled="criandoProducao" :loading="novaAtividadeEnviandoFoto" @change="onFotoNovaAtividade" />
                 </div>
 
                 <!-- "De quem é" (2026-10-14) — só sob a lente. Na face
@@ -1514,12 +1611,7 @@
                         <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="atividadeFotoOcupada" @click="removerFotoEdicao(i)">×</button>
                     </div>
                 </n-carousel>
-                <div style="display: flex; justify-content: center;">
-                    <label class="foto-add-atividade">
-                        <input type="file" accept="image/*" multiple hidden :disabled="atividadeFotoOcupada" @change="onFotoEdicao" />
-                        <span>{{ atividadeFotoOcupada ? '…' : '+ foto' }}</span>
-                    </label>
-                </div>
+                <BotaoAdicionarFoto multiple class="foto-add-atividade" :loading="atividadeFotoOcupada" :rotulo="atividadeForm.tipo === 'gasto' && !atividadeForm.fotos.length ? '+ comprovante (opcional)' : '+ foto'" @change="onFotoEdicao" />
 
                 <n-radio-group v-model:value="atividadeForm.tipo" style="align-self: center;">
                     <n-radio-button value="gasto">Gasto</n-radio-button>
@@ -1769,6 +1861,21 @@
                 </n-button>
             </template>
             <div class="atividade-form">
+                <!-- Comprovante (2026-10-24): já ao adicionar o gasto. As fotos sobem
+                     na hora e os imagem_ids vão no POST, como no "+ produção". -->
+                <n-carousel
+                    v-if="novoGastoFotos.length > 0"
+                    :show-dots="novoGastoFotos.length > 1"
+                    :show-arrow="novoGastoFotos.length > 1"
+                    :autoplay="false"
+                    class="novo-foto-carousel carousel-fit"
+                >
+                    <div v-for="(f, i) in novoGastoFotos" :key="f.id" class="novo-foto-slide carousel-fit-slide">
+                        <img :src="f.url" alt="" />
+                        <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="novoGastoEnviandoFoto || salvandoLanc" @click="novoGastoFotos.splice(i, 1)">×</button>
+                    </div>
+                </n-carousel>
+                <BotaoAdicionarFoto multiple class="foto-add-atividade" data-test="novo-gasto-comprovante" :disabled="salvandoLanc" :loading="novoGastoEnviandoFoto" :rotulo="novoGastoFotos.length ? '+ foto' : '+ comprovante (opcional)'" @change="onFotoNovoGasto" />
                 <n-select
                     v-model:value="lancForm.alvo"
                     v-model:show="alvoDropdownAberto"
@@ -1814,7 +1921,7 @@
                     <n-button
                         type="error"
                         :loading="salvandoLanc"
-                        :disabled="!lancForm.titulo?.trim() || !lancForm.valor"
+                        :disabled="!lancForm.titulo?.trim() || !lancForm.valor || novoGastoEnviandoFoto"
                         @click="salvarLancamento"
                     >
                         Adicionar gasto
@@ -1988,12 +2095,7 @@
                         <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="gastoFotoOcupada" @click="removerFotoGasto(i)">×</button>
                     </div>
                 </n-carousel>
-                <div style="display: flex; justify-content: center;">
-                    <label class="foto-add-atividade">
-                        <input type="file" accept="image/*" multiple hidden :disabled="gastoFotoOcupada" @change="onFotoGasto" />
-                        <span>{{ gastoFotoOcupada ? '…' : (gastoForm.fotos.length ? '+ foto' : '+ comprovante (opcional)') }}</span>
-                    </label>
-                </div>
+                <BotaoAdicionarFoto multiple class="foto-add-atividade" :loading="gastoFotoOcupada" :rotulo="gastoForm.fotos.length ? '+ foto' : '+ comprovante (opcional)'" @change="onFotoGasto" />
                 <n-input
                     v-model:value="gastoForm.nome"
                     placeholder="Em que foi gasto (ex.: sementes, adubo, frete)"
@@ -2061,12 +2163,7 @@
                         <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="renomearFotoOcupada" @click="removerFotoRenomear(i)">×</button>
                     </div>
                 </n-carousel>
-                <div style="display: flex; justify-content: center;">
-                    <label class="foto-add-atividade">
-                        <input type="file" accept="image/*" multiple hidden :disabled="renomearFotoOcupada" @change="onFotoRenomear" />
-                        <span>{{ renomearFotoOcupada ? '…' : '+ foto' }}</span>
-                    </label>
-                </div>
+                <BotaoAdicionarFoto multiple class="foto-add-atividade" :loading="renomearFotoOcupada" @change="onFotoRenomear" />
 
                 <n-input
                     v-model:value="renomearForm.nome"
@@ -2163,9 +2260,11 @@ import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import TituloSticky from './TituloSticky.vue'
 import InputDecimalMascara from './InputDecimalMascara.vue'
 import InputHorasMinutos from './InputHorasMinutos.vue'
-import HorasDoDiaBarras from './HorasDoDiaBarras.vue'
+import HorasDoDiaBarras, { type RegistroHoras as RegistroHorasGrafico } from './HorasDoDiaBarras.vue'
+import BotaoAdicionarFoto from './BotaoAdicionarFoto.vue'
 import CardHistoricoBotao from './CardHistoricoBotao.vue'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { inicioDoDia } from '../utils/dia'
 
 /** Quem cadastrou — a lente de grupo mostra a tag "Cadastrado por" em cada item. */
 interface CadastroPor { id: string; username_slug: string | null; nome: string | null }
@@ -2194,6 +2293,11 @@ interface PorEspecie {
     /** Set when this row is a produto vendido sem vínculo de espécie/PA — one
      *  row per anúncio instead of the old "outros produtos" lump. */
     produto_row_id?: string | null
+    /** Etiquetas da linha (2026-10-26): união das do produto e dos anúncios atrás dela. */
+    tags?: { id: string; nome: string }[]
+    /** As que o lápis edita (do produto, na linha de produto; do anúncio, na de anúncio). */
+    tags_proprias?: { id: string; nome: string }[]
+    anuncio_ids?: string[]
     /** Row thumbnail: the produto's photo, or a planta of the species. */
     imagem_url?: string | null
     /** Row photos: production (plantas of the species / produto artesanal) followed by the sold listings' photos. */
@@ -2573,9 +2677,16 @@ function applyPreset(p: 7 | 30 | 'all') {
 
 // Each single picker emits once per pick — safe to reload immediately.
 function onDateChange() {
+    fromDate.value = inicioDoDia(fromDate.value)
+    toDate.value = inicioDoDia(toDate.value)
     preset.value = (fromDate.value || toDate.value) ? 'custom' : 'all'
     load()
 }
+
+// Faixa fixa do filtro (2026-10-27): resolvida uma vez, na montagem — o slot é
+// parte da casca (App.vue) e existe antes de qualquer tela montar.
+const FILTRO_SLOT_ID = 'app-filtro-slot'
+const alvoFiltro = typeof document !== 'undefined' && document.getElementById(FILTRO_SLOT_ID) ? `#${FILTRO_SLOT_ID}` : null
 
 const brlFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 function brl(n: number): string { return brlFmt.format(Number(n) || 0) }
@@ -2674,8 +2785,11 @@ interface LinhaOrdenada {
     valorHora: number | null
 }
 const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
+    // Filtro por etiqueta (2026-10-26): só as linhas de anúncio com ela; as
+    // atividades avulsas saem, porque não têm etiqueta.
+    const porEspecie = (data.value?.por_especie ?? []).filter((e) => !tagFiltro.value || (e.tags ?? []).some((t) => t.id === tagFiltro.value))
     const linhas: LinhaOrdenada[] = [
-        ...(data.value?.por_especie ?? []).map((e) => ({
+        ...porEspecie.map((e) => ({
             chave: 'esp-' + (e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'),
             especie: e,
             total: e.total,
@@ -2683,7 +2797,7 @@ const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
             nome: e.especie_nome_popular ?? e.especie_nome ?? '',
             valorHora: valorHoraLinha(e),
         })),
-        ...atividadeCategorias.value.map((c) => ({
+        ...(tagFiltro.value ? [] : atividadeCategorias.value).map((c) => ({
             chave: 'atv-' + c.nome,
             atividade: c,
             total: c.gasto,
@@ -2749,6 +2863,66 @@ function donosDoCard(responsaveis?: ResponsavelRef[] | null): PessoaAvatarRef[] 
 // Filtro da face do grupo: uma pessoa, ou "do grupo" (sem responsável). Vai
 // ao servidor como `dono`, que recorta por item e recalcula os totais.
 const donoFiltro = ref<string | null>(null)
+
+// ── Etiquetas (2026-10-26) ──────────────────────────────────────────────────
+/** Filtro por etiqueta (id); null = tudo. Tocar o card ou o chip liga/desliga. */
+const tagFiltro = ref<string | null>(null)
+function alternarTagFiltro(id: string) { tagFiltro.value = tagFiltro.value === id ? null : id }
+function nomeDaTag(id: string): string {
+    for (const e of data.value?.por_especie ?? []) for (const t of e.tags ?? []) if (t.id === id) return t.nome
+    return ''
+}
+/** Visão da lista (2026-10-26): por produto/atividade (de sempre) ou por etiqueta. */
+const visaoLista = ref<'produtos' | 'etiquetas'>('produtos')
+function verProdutosDaTag(id: string) { tagFiltro.value = id; visaoLista.value = 'produtos' }
+/** Um card por etiqueta: soma dos cards que a têm (um card com duas etiquetas
+ *  conta nas duas — é categoria, não partição), com as fotos deles somadas.
+ *  Ordenado pelo mesmo Gastos/Saldo/Ganhos da lista. */
+const cardsPorTag = computed(() => {
+    const por = new Map<string, { id: string; nome: string; itens: number; total: number; earned: number; fotos: string[] }>()
+    for (const e of data.value?.por_especie ?? []) {
+        for (const t of e.tags ?? []) {
+            const c = por.get(t.id) ?? { id: t.id, nome: t.nome, itens: 0, total: 0, earned: 0, fotos: [] }
+            c.itens += 1; c.total += e.total; c.earned += e.earned
+            for (const url of fotosDaLinha(e)) if (c.fotos.length < 8 && !c.fotos.includes(url)) c.fotos.push(url)
+            por.set(t.id, c)
+        }
+    }
+    return [...por.values()]
+        .map((c) => ({ c, chave: 'tag-' + c.id, total: c.total, earned: c.earned, nome: c.nome, valorHora: null as number | null }))
+        .sort(compararLinhas as any)
+        .map((x) => x.c)
+})
+const editarTags = ref<{ id: string | null; nomes: string[]; salvando: boolean }>({ id: null, nomes: [], salvando: false })
+/** Linha de anúncio: quem gerencia produtos; linha de produto: quem gerencia a produção. */
+function podeEditarTags(e: PorEspecie): boolean {
+    if (e.produto_row_id) return podeGerenciar('produtos')
+    if (e.produto_artesanal_id) return podeGerenciar('producao')
+    return false
+}
+function abrirEditarTags(e: PorEspecie) {
+    const id = e.produto_row_id ?? e.produto_artesanal_id
+    if (!id) return
+    editarTags.value = { id, nomes: (e.tags_proprias ?? e.tags ?? []).map((t) => t.nome), salvando: false }
+}
+async function salvarTags(e: PorEspecie) {
+    const id = e.produto_row_id ?? e.produto_artesanal_id
+    if (!id || editarTags.value.salvando) return
+    editarTags.value.salvando = true
+    try {
+        const rota = e.produto_row_id ? `/auth/produtos/${id}/tags` : `/auth/produtos-artesanais/${id}/tags`
+        const res = await api.put(rota, { tags: editarTags.value.nomes })
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok) { message.error(body?.error ?? 'Não foi possível salvar as etiquetas'); return }
+        // A linha mostra a união (produto + anúncios): o que saiu do produto pode
+        // continuar por um anúncio; só o servidor sabe — recarrega o resumo.
+        e.tags_proprias = body.tags ?? []
+        editarTags.value.id = null
+        message.success('Etiquetas salvas')
+        await load()
+    } catch { message.error('Erro de conexão') }
+    finally { editarTags.value.salvando = false }
+}
 const DONO_GRUPO = 'grupo'
 const donoOptions = computed(() => [...pessoasOptions.value, { label: 'Do grupo (sem responsável)', value: DONO_GRUPO }])
 function onDonoChange() { void load() }
@@ -3217,7 +3391,26 @@ const alvoDropdownAberto = ref(false)
 useBackButtonClose(alvoDropdownAberto)
 // Modal fechado com a lista aberta (Cancelar, salvar) — solta a lista da pilha
 // pra o próximo Voltar não ser consumido por um dropdown que nem existe mais.
-watch(showNovoGasto, (aberto) => { if (!aberto) alvoDropdownAberto.value = false })
+watch(showNovoGasto, (aberto) => {
+    if (!aberto) alvoDropdownAberto.value = false
+    else novoGastoFotos.value = []
+})
+// Comprovante no "+ gasto" (2026-10-24): sobe antes, vincula no POST.
+const novoGastoFotos = ref<{ id: string; url: string }[]>([])
+const novoGastoEnviandoFoto = ref(false)
+async function onFotoNovoGasto(e: Event) {
+    const input = e.target as HTMLInputElement
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (!files.length) return
+    novoGastoEnviandoFoto.value = true
+    try {
+        for (const f of files) {
+            try { novoGastoFotos.value.push(await uploadFotoAtividade(f)) }
+            catch (err) { message.error((err as Error).message) }
+        }
+    } finally { novoGastoEnviandoFoto.value = false }
+}
 const salvandoLanc = ref(false)
 const lancForm = ref<{
     tipo: 'gasto' | 'ganho'
@@ -3382,9 +3575,29 @@ const horasTemAlvo = computed(() => {
     const f = horasForm.value
     return !!f.editId || !!(f.especieId || f.produtoArtesanalId || f.produtoVendaId)
 })
-function abrirNovoHorasGeral() {
+// ── Dia tocado no gráfico (2026-10-27) ──────────────────────────────────
+// Vale para dois lugares: vira o filtro de período do cabeçalho (Início =
+// Fim = o dia) e é a data pré-selecionada de uma hora trabalhada nova.
+// Destocar o dia não mexe no filtro — a pessoa escolhe outro período se quiser.
+const diaDoGrafico = ref<string | null>(null)
+function onDiaDoGrafico(isoDia: string | null) {
+    diaDoGrafico.value = isoDia
+    if (!isoDia) return
+    const ms = dateMs(isoDia)
+    if (fromDate.value === ms && toDate.value === ms) return
+    fromDate.value = ms
+    toDate.value = ms
+    preset.value = 'custom'
+    load()
+}
+/** Data inicial de uma hora trabalhada nova: o dia tocado no gráfico, senão hoje. */
+function dataInicialHoras(): number {
+    if (diaDoGrafico.value) return dateMs(diaDoGrafico.value)
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
-    horasForm.value = { editId: null, especieId: null, produtoArtesanalId: null, produtoVendaId: null, horas: null, inicio: null, fim: null, data: hoje.getTime(), nota: null, atividadeId: null }
+    return hoje.getTime()
+}
+function abrirNovoHorasGeral() {
+    horasForm.value = { editId: null, especieId: null, produtoArtesanalId: null, produtoVendaId: null, horas: null, inicio: null, fim: null, data: dataInicialHoras(), nota: null, atividadeId: null }
     horasAlvoNome.value = null
     horasCardEscolhido.value = null
     horasAtividadeOptions.value = []
@@ -3402,9 +3615,22 @@ watch(showHoras, (aberto) => { if (!aberto) horasEscolherCard.value = false })
 
 function abrirNovoHoras(e: PorEspecie) {
     horasEscolherCard.value = false
-    const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
-    horasForm.value = { editId: null, ...alvoHorasDe(e), horas: null, inicio: null, fim: null, data: hoje.getTime(), nota: null, atividadeId: null }
+    horasForm.value = { editId: null, ...alvoHorasDe(e), horas: null, inicio: null, fim: null, data: dataInicialHoras(), nota: null, atividadeId: null }
     horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    showHoras.value = true
+    carregarAtividadesHoras()
+}
+/** "editar" na lista do dia do gráfico (2026-10-27): o mesmo formulário, com o alvo vindo do registro. */
+function abrirEditarHorasDoGrafico(r: RegistroHorasGrafico) {
+    horasEscolherCard.value = false
+    horasForm.value = {
+        editId: r.id,
+        especieId: r.especie_id ?? null, produtoArtesanalId: r.produto_artesanal_id ?? null, produtoVendaId: r.produto_venda_id ?? null,
+        horas: r.horas, inicio: r.hora_inicio ?? null, fim: r.hora_fim ?? null,
+        data: r.data_trabalho ? dateMs(r.data_trabalho) : null, nota: r.nota,
+        atividadeId: r.atividade_id ?? null,
+    }
+    horasAlvoNome.value = r.card
     showHoras.value = true
     carregarAtividadesHoras()
 }
@@ -3658,6 +3884,8 @@ async function salvarLancamento() {
     salvandoLanc.value = true
     // D42: "de quem é" só existe sob a lente; fora dela o campo nem vai.
     const resp = grupoContexto.value ? { responsavel_pessoa_id: f.responsavelPessoaId ?? null } : {}
+    // Comprovante do "+ gasto": as fotos já subiram; vão os ids.
+    const comprovante = f.tipo === 'gasto' && novoGastoFotos.value.length ? { imagem_ids: novoGastoFotos.value.map((x) => x.id) } : {}
     try {
         let ok: boolean
         if (venda) {
@@ -3684,6 +3912,7 @@ async function salvarLancamento() {
                 valor: f.valor,
                 data_atividade: f.data ? localISO(f.data) : null,
                 ...resp,
+                ...comprovante,
             }))
         } else {
             // Resolve the alvo: an existing 'tipo:id' option, a typed-new
@@ -3720,6 +3949,7 @@ async function salvarLancamento() {
                     valor: f.valor,
                     data_gasto: f.data ? localISO(f.data) : null,
                     ...resp,
+                    ...comprovante,
                 }))
             } else {
                 const body: Record<string, unknown> = {
@@ -3731,6 +3961,7 @@ async function salvarLancamento() {
                     produto_artesanal_id: f.produtoArtesanalId,
                     produto_venda_id: f.produtoVendaId ?? null,
                     ...resp,
+                    ...comprovante,
                 }
                 if (alvoTipo && alvoId) body[`${alvoTipo}_id`] = alvoId
                 ok = await respostaOk(await api.post('/auth/gastos/atividades', body))
@@ -4620,8 +4851,20 @@ onMounted(load)
     align-items: center;
     gap: 8px;
 }
-/* Filtro "De quem é" (2026-10-14) — abaixo das datas, mesma largura. */
-.filtro-dono { width: 100%; }
+/* Filtro "De quem é" (2026-10-14) — primeiro item da página, mesma largura. */
+.filtro-dono { width: 100%; margin: 8px 0 14px; }
+/* Na faixa fixa do topo (teleportado para #app-filtro-slot): mesmo fundo e
+   mesma largura do TituloSticky, sem as margens de página. */
+.gastos-filtro--faixa {
+    margin: 0;
+    gap: 6px;
+    padding: 2px 14px 8px;
+    background-color: rgb(24, 24, 28);
+}
+.gastos-filtro--faixa .filtro-presets { margin: 0; }
+@media (min-width: 640px) {
+    .gastos-filtro--faixa { width: 45rem; margin: 0 auto; }
+}
 /* Ações no canto superior direito do card (sobre a faixa de donos): trocar
    dono e, no produto, a lixeira. Âncora: .especie-row (position: relative). */
 .card-topo-acoes { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 2px; z-index: 2; }
@@ -4698,17 +4941,9 @@ onMounted(load)
     line-height: 1;
     font-size: 1.1rem;
 }
+/* "+ foto" dos formulários (BotaoAdicionarFoto): 40px acima e 60px abaixo —
+   separa o bloco de fotos do resto do form. */
 .foto-add-atividade {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 6px 14px;
-    border: 1px dashed rgba(255, 255, 255, 0.3);
-    border-radius: 8px;
-    color: rgba(255, 255, 255, 0.75);
-    font-size: 0.85rem;
-    cursor: pointer;
-    /* 40px acima e 60px abaixo do "+ foto" — separa o bloco de fotos do resto do form. */
     margin-top: 40px;
     margin-bottom: 60px;
 }
@@ -4843,6 +5078,16 @@ onMounted(load)
     font-weight: 600;
     opacity: 0.95;
 }
+/* Etiquetas (2026-10-26) */
+/* Centralizado (pedido de 2026-10-26): chips e o lápis de adicionar no meio do card. */
+.especie-nome .linha-tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; width: 100%; gap: 6px; margin: 4px 0 2px; text-align: center; }
+/* O n-dynamic-tags alinha à esquerda por estilo embutido (inline): só o !important vence. */
+.especie-nome .linha-tags .n-dynamic-tags { width: 100%; justify-content: center !important; }
+.linha-tags-vazio { font-size: 0.78rem; color: #888; }
+.tag-chip { cursor: pointer; }
+.tag-chip.ativa { outline: 2px solid #2080f0; }
+.visao-lista-linha { margin-bottom: 0; }
+.tags-filtro-aviso { margin: 0 0 10px; font-size: 0.85rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .especie-sci {
     font-style: italic;
     opacity: 0.62;
@@ -5043,8 +5288,6 @@ onMounted(load)
 /* Lixeira sobre a foto do carrossel: o slide é o pai posicionado. */
 .planta-carousel-slide { position: relative; }
 .linha-fotos { display: flex; justify-content: center; margin: 8px 0 4px; }
-.linha-foto-add { display: inline-flex; align-items: center; justify-content: center; padding: 4px 12px; border: 1px dashed rgba(255, 255, 255, 0.35); border-radius: 8px; font-size: 0.85em; cursor: pointer; opacity: 0.85; }
-.linha-foto-add:hover { opacity: 1; }
 /* Drawer de gasto (um por gasto): a linha "a que processo pertence" —
    badge do tipo + rótulo da atividade/planta + "ver", lado a lado. */
 .gasto-vinculo {

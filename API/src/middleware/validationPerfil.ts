@@ -236,7 +236,7 @@ export const updateGrupoBody = Joi.object({
     retirada_local: Joi.boolean().optional(),
     entrega_cidades: Joi.array().items(entregaCidadeItem).max(100).optional(),
     // D53: dia do repasse — 'semanal' (0-6, 0 = domingo) ou 'mensal' (1-28).
-    repasse_ciclo: Joi.string().valid('semanal', 'mensal').allow(null).optional(),
+    repasse_ciclo: Joi.string().valid('semanal', 'mensal', 'nenhum').allow(null).optional(),
     repasse_dia: Joi.number().integer().min(0).max(28).allow(null).optional(),
 }).min(1).messages({
     'object.min': 'Ao menos um campo deve ser informado',
@@ -279,6 +279,8 @@ export const grupoPessoaBody = Joi.object({
 export const grupoPessoaUpdateBody = Joi.object({
     nome:    Joi.string().trim().min(2).max(120).optional(),
     pix_key: Joi.string().trim().max(255).allow('', null).optional(),
+    // 2026-10-26: pode ser vinculada como produtora de um anúncio.
+    produtora_autorizada: Joi.boolean().optional(),
 }).min(1);
 
 export const grupoPessoaVincularBody = Joi.object({
@@ -972,11 +974,6 @@ export const compraIdParams = Joi.object({
     compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
-// Simulador do Open Finance (dev): id da linha de pagamento_iniciacao.
-export const iniciacaoIdParams = Joi.object({
-    iniciacaoId: Joi.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-
 export const comprovanteArquivoParams = Joi.object({
     compraId: Joi.string().guid({ version: ['uuidv4'] }).required(),
     imagemId: Joi.string().guid({ version: ['uuidv4'] }).required(),
@@ -1060,8 +1057,13 @@ const produtoVarianteItem = Joi.object({
     quantidade_inicial:     Joi.number().integer().min(0).required(),
 });
 
+/** Etiquetas de produto (2026-10-26): até 10 nomes livres de até 40 letras. */
+const produtoTagsItem = Joi.array().items(Joi.string().trim().min(1).max(40)).max(10);
+export const produtoTagsBody = Joi.object({ tags: produtoTagsItem.required() });
+
 export const createProdutoBody = Joi.object({
     titulo:                Joi.string().trim().min(2).max(255).required(),
+    tags:                  produtoTagsItem,
     descricao:             Joi.string().trim().allow('', null).max(5000),
     especie_id:            Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     variedade_id:          Joi.string().guid({ version: ['uuidv4'] }).allow(null),
@@ -1099,6 +1101,7 @@ export const createProdutoBody = Joi.object({
 
 export const updateProdutoBody = Joi.object({
     titulo:                Joi.string().trim().min(2).max(255),
+    tags:                  produtoTagsItem,
     descricao:             Joi.string().trim().allow('', null).max(5000),
     preco:                 Joi.number().positive().precision(2),
     unidade:               Joi.string().trim().max(50),

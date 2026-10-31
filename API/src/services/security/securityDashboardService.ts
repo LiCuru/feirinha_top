@@ -11,6 +11,24 @@ export interface DashboardTimeRange {
   endDate?: Date;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * O filtro "usuário" dos painéis aceita o id ou o e-mail (as sugestões
+ * devolvem e-mails, e a pessoa pode digitar só um pedaço). Sem isso o texto
+ * ia direto numa coluna uuid e o Prisma estourava (P2023 → 500).
+ */
+async function usuarioIdsDoFiltro(valor: string): Promise<string[]> {
+  const v = valor.trim();
+  if (UUID_RE.test(v)) return [v];
+  const rows = await prisma.usuario.findMany({
+    where: { email: { contains: v, mode: 'insensitive' } },
+    select: { id: true },
+    take: 200,
+  });
+  return rows.map(r => r.id);
+}
+
 function resolveRange(range: DashboardTimeRange = {}): { start: Date; end: Date } {
   const end = range.endDate ?? new Date();
   const start =
@@ -1370,7 +1388,7 @@ export class SecurityDashboardService {
     const { start, end } = resolveRange(range);
 
     const where: any = { timestamp: { gte: start, lte: end } };
-    if (filters.usuarioId)      where.usuario_id       = filters.usuarioId;
+    if (filters.usuarioId)      where.usuario_id       = { in: await usuarioIdsDoFiltro(filters.usuarioId) };
     if (filters.deviceDetailId) where.device_detail_id = filters.deviceDetailId;
     if (filters.ipAddress)      where.ip_address       = filters.ipAddress;
     if (filters.httpMethod)     where.http_method      = filters.httpMethod;
@@ -1534,12 +1552,13 @@ export class SecurityDashboardService {
     if (filters.reviewed === 'false') where.reviewed_by = null;
     // O usuário não está na linha: pode vir de qualquer um dos vínculos.
     if (filters.usuarioId) {
+      const ids = { in: await usuarioIdsDoFiltro(filters.usuarioId) };
       where.OR = [
-        { sessao:                 { usuario_id: filters.usuarioId } },
-        { login_attempt:          { usuario_id: filters.usuarioId } },
-        { two_factor_attempt:     { usuario_id: filters.usuarioId } },
-        { password_reset_attempt: { usuario_id: filters.usuarioId } },
-        { forbidden_activity_log: { usuario_id: filters.usuarioId } },
+        { sessao:                 { usuario_id: ids } },
+        { login_attempt:          { usuario_id: ids } },
+        { two_factor_attempt:     { usuario_id: ids } },
+        { password_reset_attempt: { usuario_id: ids } },
+        { forbidden_activity_log: { usuario_id: ids } },
       ];
     }
 
@@ -1649,7 +1668,7 @@ export class SecurityDashboardService {
     if (filters.actionType) where.action_type = { contains: filters.actionType, mode: 'insensitive' };
     if (filters.actionStatus) where.action_status = filters.actionStatus;
     if (filters.deviceDetailId) where.device_detail_id = filters.deviceDetailId;
-    if (filters.usuarioId) where.usuario_id = filters.usuarioId;
+    if (filters.usuarioId) where.usuario_id = { in: await usuarioIdsDoFiltro(filters.usuarioId) };
     if (filters.riskScore != null) where.risk_score = { gte: filters.riskScore };
     if (filters.threatReason) where.threat_reason = { contains: filters.threatReason, mode: 'insensitive' };
     if (filters.reviewed === 'true') where.reviewed_by = { not: null };

@@ -19,6 +19,7 @@ exports.somenteDigitos = somenteDigitos;
 exports.isValidCnpj = isValidCnpj;
 exports.formatarCnpj = formatarCnpj;
 exports.mascararCpf = mascararCpf;
+exports.documentoExibicao = documentoExibicao;
 exports.isUF = isUF;
 exports.isValidIE = isValidIE;
 exports.parseChaveNFe = parseChaveNFe;
@@ -56,6 +57,17 @@ function mascararCpf(cpf) {
     if (d.length !== 11)
         return null;
     return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
+}
+/**
+ * Documento de quem vendeu, para o PEDIDO (comprador e vendedor): CNPJ
+ * formatado inteiro ou CPF mascarado, a partir do snapshot da venda.
+ */
+function documentoExibicao(doc) {
+    const d = somenteDigitos(doc);
+    if (d.length === 14)
+        return `CNPJ ${formatarCnpj(d)}`;
+    const cpf = mascararCpf(d);
+    return cpf ? `CPF ${cpf}` : null;
 }
 exports.UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 function isUF(uf) {

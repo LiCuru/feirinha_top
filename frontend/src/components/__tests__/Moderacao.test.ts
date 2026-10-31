@@ -12,6 +12,7 @@ const router = createRouter({
     routes: [
         { path: '/', component: { template: '<div />' } },
         { path: '/u/:slug', name: 'user-profile', component: { template: '<div />' } },
+        { path: '/g/:slug', name: 'grupo-publico', component: { template: '<div />' } },
         { path: '/produto/:id', name: 'produto', component: { template: '<div />' } },
     ],
 })
@@ -58,6 +59,20 @@ const SEMENTE_REVOGADA = {
         { id: 'h1', acao: 'aprovada', motivo: null, por: MOD, em: '2026-06-02T10:00:00.000Z' },
         { id: 'h2', acao: 'revogada', motivo: 'documento vencido', por: MOD, em: '2026-07-01T10:00:00.000Z' },
     ],
+}
+
+// 2026-10-26: a fila de grupos traz os dados fiscais do grupo e QUEM pediu
+// (CPF mascarado, documento de identidade, vendedor aprovado?).
+const GRUPO_FISCAL = { perfil_fiscal: 'mei_dispensado_pf', respondido: true, cnpj: '11.222.333/0001-81', razao_social: 'Maria MEI', mei: true, inscricao_estadual: null, inscricao_estadual_uf: null }
+const SOLICITANTE_OK = { cpf_mascarado: '***.982.247-**', cpf_valido: true, vendedor_aprovado: true, identidade: { id: 'id-1', status: 'aprovada', arquivo_url: '/auth/moderacao/identidades/id-1/arquivo' } }
+const GRUPO_PENDENTE = {
+    id: 'grp-1', grupo: { id: 'g1', nome: 'Feirinha Top', username_slug: 'feirinha' }, grupo_fiscal: GRUPO_FISCAL,
+    solicitante: DENUNCIANTE, solicitante_dados: SOLICITANTE_OK, status: 'pendente', observacao: null,
+    submitted_at: '2026-10-25T10:00:00.000Z', reviewed_at: null, reviewer: null, rejection_reason: null, historico: [],
+}
+const GRUPO_SEM_IDENTIDADE = {
+    ...GRUPO_PENDENTE, id: 'grp-2', grupo: { id: 'g2', nome: 'NIP Artes', username_slug: 'nipartes' },
+    solicitante_dados: { ...SOLICITANTE_OK, vendedor_aprovado: false, identidade: { id: 'id-2', status: 'pendente', arquivo_url: '/auth/moderacao/identidades/id-2/arquivo' } },
 }
 
 const Host = defineComponent({
@@ -252,6 +267,88 @@ describe('Moderacao — aba Vendedores', () => {
         expect(state.showReasonModal).toBe(true)
         expect(bodyTexto()).toContain('A solicitação de Fulano Denunciado para vender será rejeitada')
         expect(apiMock.post).not.toHaveBeenCalled()
+        wrapper.unmount()
+    })
+})
+
+describe('Moderacao — aba Grupos (dados fiscais, quem pediu, identidade)', () => {
+    it('mostra os dados fiscais do grupo e quem pediu; "Aprovar" confirma nomeando a pessoa e chama /aprovar', async () => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/grupo-vendedor/autorizacao')) return ok([GRUPO_PENDENTE])
+            if (url.startsWith('/auth/moderacao/identidades/')) return { ok: true, blob: async () => new Blob(['x'], { type: 'image/jpeg' }) }
+            return ok([])
+        })
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'grupos'
+        await flushPromises()
+
+        const fiscal = wrapper.find('[data-test="grupo-fiscal"]')
+        expect(fiscal.text()).toContain('MEI — nota quando o comprador pedir')
+        expect(fiscal.text()).toContain('CNPJ 11.222.333/0001-81 (MEI) — Maria MEI')
+        const quem = wrapper.find('[data-test="grupo-solicitante"]')
+        expect(quem.text()).toContain('Beltrana')
+        expect(quem.text()).toContain('CPF ***.982.247-**')
+        expect(quem.text()).toContain('identidade aprovada')
+        expect(quem.text()).toContain('vendedor aprovado')
+        expect(wrapper.find('[data-test="grupo-identidade-doc"]').exists()).toBe(true)
+        expect(apiMock.get).toHaveBeenCalledWith('/auth/moderacao/identidades/id-1/arquivo')
+
+        const aprovar = wrapper.find('[data-test="grupo-aprovar"]')
+        expect(aprovar.attributes('disabled')).toBeUndefined()
+        await aprovar.trigger('click')
+        await flushPromises()
+        expect(state.showConfirmModal).toBe(true)
+        expect(bodyTexto()).toContain('solicitada por Beltrana (CPF ***.982.247-**, identidade aprovada)')
+        expect(apiMock.post).not.toHaveBeenCalled()
+        const confirmar = [...document.body.querySelectorAll('.n-dialog button')]
+            .find((b) => b.textContent?.trim() === 'Aprovar') as HTMLButtonElement
+        confirmar.click()
+        await flushPromises()
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/grupo-vendedor/autorizacao/grp-1/aprovar')
+        wrapper.unmount()
+    })
+
+    it('"Consultar CNPJ na Receita" mostra a razão social oficial, a situação, os sócios e as conferências', async () => {
+        const CONSULTA = {
+            consulta: { cnpj: '11.222.333/0001-81', razao_social: 'MARIA DA SILVA 52998224725', nome_fantasia: null, situacao: 'ATIVA', natureza_juridica: 'Empresário (Individual)', mei: true, municipio: 'CURITIBA', uf: 'PR', atividade_principal: 'Panificação', qsa: [], consultado_em: '2026-10-26T12:00:00.000Z', fonte: 'BrasilAPI (base da Receita Federal)' },
+            digitado: { razao_social: 'Maria MEI', mei: true },
+            conferencias: { situacao_ativa: true, razao_social_confere: false, mei_confere: true, mei_cpf_bate: true, solicitante_no_qsa: null },
+        }
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/grupo-vendedor/autorizacao/grp-1/cnpj')) return ok(CONSULTA)
+            if (url.startsWith('/auth/grupo-vendedor/autorizacao')) return ok([GRUPO_PENDENTE])
+            return ok([])
+        })
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'grupos'
+        await flushPromises()
+        expect(wrapper.find('[data-test="grupo-cnpj-consulta"]').exists()).toBe(false)
+        await wrapper.find('[data-test="grupo-cnpj-consultar"]').trigger('click')
+        await flushPromises()
+        expect(apiMock.get).toHaveBeenCalledWith('/auth/grupo-vendedor/autorizacao/grp-1/cnpj')
+        const bloco = wrapper.find('[data-test="grupo-cnpj-consulta"]')
+        expect(bloco.text()).toContain('MARIA DA SILVA 52998224725')
+        expect(bloco.text()).toContain('ATIVA')
+        expect(bloco.text()).toContain('CURITIBA/PR')
+        expect(wrapper.find('[data-test="grupo-cnpj-razao"]').text()).toContain('✗ razão social confere')
+        expect(wrapper.find('[data-test="grupo-cnpj-cpf"]').text()).toContain('✓ CPF do MEI é de quem pediu')
+        expect(wrapper.find('[data-test="grupo-cnpj-qsa"]').exists()).toBe(false) // MEI: sem quadro de sócios
+        expect(bloco.text()).toContain('BrasilAPI')
+        wrapper.unmount()
+    })
+
+    it('sem identidade aprovada de quem pediu, "Aprovar" fica travado e explica', async () => {
+        apiMock.get.mockImplementation(async (url: string) => {
+            if (url.startsWith('/auth/grupo-vendedor/autorizacao')) return ok([GRUPO_SEM_IDENTIDADE])
+            return ok([])
+        })
+        const { wrapper, state } = await mountModeracao()
+        state.aba = 'grupos'
+        await flushPromises()
+        expect(wrapper.find('[data-test="grupo-identidade"]').text()).toContain('identidade em análise')
+        expect(wrapper.find('[data-test="grupo-solicitante"]').text()).toContain('ainda não é vendedor aprovado')
+        expect(wrapper.find('[data-test="grupo-aprovar"]').attributes('disabled')).toBeDefined()
+        expect(wrapper.find('[data-test="grupo-aprovar-trava"]').text()).toContain('identidade aprovada')
         wrapper.unmount()
     })
 })

@@ -221,6 +221,10 @@ model Usuario {
   push_subscriptions                    PushSubscription[]                 @relation("PushSubscriptionUsuario")
   grupo_repasse_lotes                   GrupoRepasseLote[]                 @relation("GrupoRepasseLoteProdutor")
   grupo_pessoas                         GrupoPessoa[]                      @relation("GrupoPessoaUsuario")
+  produto_tags                          ProdutoTag[]                       @relation("ProdutoTagUsuario")
+  produto_tags_criadas                  ProdutoTag[]                       @relation("ProdutoTagCreator")
+  produto_venda_tags_criadas            ProdutoVendaTag[]                  @relation("ProdutoVendaTagCreator")
+  produto_artesanal_tags_criadas        ProdutoArtesanalTag[]              @relation("ProdutoArtesanalTagCreator")
   grupo_pessoas_criadas                 GrupoPessoa[]                      @relation("GrupoPessoaCreator")
   grupo_pessoas_removidas               GrupoPessoa[]                      @relation("GrupoPessoaDeleter")
   grupo_pessoa_pix_registros            GrupoPessoaPixHistorico[]          @relation("GrupoPessoaPixRegistrador")
@@ -961,6 +965,7 @@ model Grupo {
   indicado_por            Usuario?  @relation("GrupoIndicacao", fields: [indicado_por_usuario_id], references: [id], onDelete: SetNull)
   afiliacao_aceites       AfiliacaoAceite[]
   pessoas                   GrupoPessoa[]                      @relation("GrupoPessoaGrupo")
+  produto_tags              ProdutoTag[]                       @relation("ProdutoTagGrupo")
   grupo_bios                GrupoBio[]
   grupo_enderecos           GrupoEndereco[]
   grupo_imagens             GrupoImagem[]
@@ -1597,6 +1602,7 @@ model ProdutoVenda {
 
   unidades_tipo         ProdutoUnidadeTipo[]
   titulos               ProdutoTitulo[]
+  tags                  ProdutoVendaTag[]
   descricoes            ProdutoDescricao[]
   imagens               ProdutoImagem[]
   avaliacoes            AvaliacaoProduto[]
@@ -2171,42 +2177,12 @@ model Compra {
   denuncias Denuncia[]                @relation("DenunciaCompra")
   bloqueios CompraBloqueioComprador[]
   reembolso_comprovantes CompraReembolsoComprovante[]
-  // Pix pelo Open Finance (2026-10-13): iniciações de pagamento desta compra.
-  iniciacoes_pagamento PagamentoIniciacao[]
 
   @@index([usuario_comprador_id])
   @@index([usuario_vendedor_id])
   @@index([reembolso_e2e_id])
   @@index([status])
   @@map("compra")
-}
-
-// Pix pelo Open Finance (2026-10-13): a plataforma NÃO recebe o dinheiro — um
-// iniciador de pagamento licenciado dispara o Pix da conta do comprador
-// direto para a chave do vendedor/grupo e nos devolve o resultado. Cada
-// tentativa é uma linha; a confirmação dá a baixa pelo mesmo caminho da
-// baixa manual (markPaidByTxid). Append-only: nunca se apaga uma tentativa.
-model PagamentoIniciacao {
-  id                String    @id @default(uuid()) @db.Uuid
-  compra_id         String    @db.Uuid
-  provedor          String    @db.VarChar(20)
-  iniciacao_id      String?   @db.VarChar(100)
-  status            String    @default("criada") @db.VarChar(20)
-  url_autorizacao   String?   @db.VarChar(1000)
-  chave_destino     String    @db.VarChar(255)
-  valor             Decimal   @db.Decimal(14, 4)
-  end_to_end_id     String?   @db.VarChar(100)
-  payload_resultado Json?
-  criado_por        String    @db.Uuid
-  created_at        DateTime  @default(now()) @db.Timestamp(3)
-  updated_at        DateTime  @default(now()) @updatedAt @db.Timestamp(3)
-  concluida_em      DateTime? @db.Timestamp(3)
-
-  compra Compra @relation(fields: [compra_id], references: [id], onDelete: Cascade)
-
-  @@unique([provedor, iniciacao_id])
-  @@index([compra_id, created_at(sort: Desc)])
-  @@map("pagamento_iniciacao")
 }
 
 // Append-only audit log of compra status transitions (forward steps, payment,
@@ -2309,36 +2285,26 @@ model PagamentoPix {
   // resolvida no service (toCompra).
   comprovante_imagem_id  String?   @db.Uuid
   comprovante_enviado_em DateTime? @db.Timestamp(3)
-  // Cobrança criada na API Pix do banco de quem vende (2026-10-21): aponta a
-  // conta cujas credenciais criaram a `cob` com este txid — é com ELAS que o
-  // webhook e a varredura conferem o pagamento. NULL = BR Code estático
-  // (confirmação pelo comprovante). FK no banco (SET NULL) sem relação Prisma.
-  conta_bancaria_api_id  String?   @db.Uuid
   created_at             DateTime? @default(now()) @db.Timestamp(3)
 
   compra       Compra                    @relation(fields: [compra_id], references: [id], onDelete: Cascade)
   comprovantes PagamentoPixComprovante[]
 
-  @@index([conta_bancaria_api_id, pix_status])
   @@map("pagamento_pix")
 }
 
-// Conta bancária com API Pix (2026-10-21): credenciais da API Pix do banco da
-// PRÓPRIA vendedora (usuario_id) ou do grupo (grupo_id) — exatamente um dos
-// dois. Com ela a cobrança do pedido nasce no banco dela (QR dinâmico com o
-// nosso txid) e o pagamento é confirmado pelo banco, sem comprovante. O
-// dinheiro continua indo direto para a conta dela (D61): a plataforma só
-// automatiza o que ela faria no app do banco. Segredos cifrados pelo Cofre
-// (AES-256-GCM, chave fora do banco, AAD = id da linha). `banco` é o perfil
-// do adaptador (hoje só 'efi'); o núcleo segue a API Pix do Banco Central,
-// comum a todos os bancos. FKs no banco sem relação Prisma.
+// Conta da PLATAFORMA com API Pix (2026-10-22): credenciais da aplicação que a
+// operadora criou no provedor (Mercado Pago: só o Access Token). A cobrança de
+// cada mensalidade nasce nela com o nosso txid e é confirmada pelo provedor
+// (assinatura_cobranca). Segredos cifrados pelo Cofre (AES-256-GCM, chave fora
+// do banco, AAD = id da linha). `banco` é o perfil do adaptador (perfisBanco.ts).
+// De 2026-10-21 a 2026-10-26 a tabela também guardava a conta da própria
+// vendedora/do grupo (usuario_id/grupo_id) — saiu em D73; `plataforma` ficou
+// (sempre true, CHECK) para a linha continuar sendo "a conta da plataforma".
 model ContaBancariaApi {
   id                        String    @id @default(uuid()) @db.Uuid
-  usuario_id                String?   @unique @db.Uuid
-  grupo_id                  String?   @unique @db.Uuid
-  // Conta da PLATAFORMA (2026-10-22): recebe a mensalidade de quem vende, pela
-  // mesma API Pix. Exatamente um dono: pessoa, grupo ou a plataforma (uma só).
-  plataforma                Boolean   @default(false)
+  // Sempre true (CHECK no banco); índice único parcial garante uma linha só.
+  plataforma                Boolean   @default(true)
   banco                     String    @db.VarChar(20)
   // 'producao' | 'homologacao' (sandbox do banco; só fora de produção)
   ambiente                  String    @default("producao") @db.VarChar(15)
@@ -2520,6 +2486,8 @@ model GrupoPessoa {
   usuario_id String?   @db.Uuid
   nome       String    @db.VarChar(120)
   pix_key    String?   @db.VarChar(255)
+  // 2026-10-26: pode ser vinculada como produtora de um ANÚNCIO (quem gerencia marca).
+  produtora_autorizada Boolean @default(false)
   created_by String    @db.Uuid
   created_at DateTime  @default(now()) @db.Timestamp(3)
   updated_at DateTime  @default(now()) @db.Timestamp(3)
@@ -2953,6 +2921,7 @@ model ProdutoArtesanal {
   atividades             Atividade[]
   atividades_financeiras AtividadeFinanceira[]
   trabalho_registros     TrabalhoRegistro[]
+  tags                   ProdutoArtesanalTag[]
 
   @@index([created_by])
   @@index([responsavel_pessoa_id])
@@ -3798,4 +3767,58 @@ model CupomAfiliado {
   desativado_por String?   @db.Uuid
 
   @@map("cupom_afiliado")
+}
+
+// Etiquetas de produto (2026-10-26): categorias livres que o dono da venda
+// (pessoa ou grupo) põe nos anúncios; Finanças mostra um card por etiqueta.
+model ProdutoTag {
+  id         String   @id @default(uuid()) @db.Uuid
+  usuario_id String?  @db.Uuid
+  grupo_id   String?  @db.Uuid
+  nome       String   @db.VarChar(40)
+  // minúsculas, espaços normalizados — a igualdade.
+  nome_chave String   @db.VarChar(40)
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  usuario  Usuario?          @relation("ProdutoTagUsuario", fields: [usuario_id], references: [id], onDelete: Cascade)
+  grupo    Grupo?            @relation("ProdutoTagGrupo", fields: [grupo_id], references: [id], onDelete: Cascade)
+  criador  Usuario           @relation("ProdutoTagCreator", fields: [created_by], references: [id], onDelete: Cascade)
+  anuncios            ProdutoVendaTag[]
+  produtos_artesanais ProdutoArtesanalTag[]
+
+  @@unique([usuario_id, nome_chave])
+  @@unique([grupo_id, nome_chave])
+  @@map("produto_tag")
+}
+
+model ProdutoVendaTag {
+  produto_id String   @db.Uuid
+  tag_id     String   @db.Uuid
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamp(3)
+
+  produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
+  tag     ProdutoTag   @relation(fields: [tag_id], references: [id], onDelete: Cascade)
+  criador Usuario      @relation("ProdutoVendaTagCreator", fields: [created_by], references: [id], onDelete: Cascade)
+
+  @@id([produto_id, tag_id])
+  @@index([tag_id])
+  @@map("produto_venda_tag")
+}
+
+// Etiqueta no produto (card de Produção/Finanças) — 2026-10-26.
+model ProdutoArtesanalTag {
+  produto_artesanal_id String   @db.Uuid
+  tag_id               String   @db.Uuid
+  created_by           String   @db.Uuid
+  created_at           DateTime @default(now()) @db.Timestamp(3)
+
+  produto ProdutoArtesanal @relation(fields: [produto_artesanal_id], references: [id], onDelete: Cascade)
+  tag     ProdutoTag       @relation(fields: [tag_id], references: [id], onDelete: Cascade)
+  criador Usuario          @relation("ProdutoArtesanalTagCreator", fields: [created_by], references: [id], onDelete: Cascade)
+
+  @@id([produto_artesanal_id, tag_id])
+  @@index([tag_id])
+  @@map("produto_artesanal_tag")
 }

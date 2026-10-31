@@ -622,11 +622,7 @@
                                 style="display: none;"
                                 @change="(e) => onProdutoPhotoSelected(pr, e)"
                             />
-                            <div style="display: flex; justify-content: center; margin-bottom: 50px; margin-top: 6px;">
-                                <n-button v-if="podeEditar" type="primary" :loading="produtoPhotoUploadingId === pr.id" @click="triggerProdutoPhotoPicker(pr.id)">
-                                    <n-icon style="vertical-align: middle;"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 15.2a3.2 3.2 0 0 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></n-icon>  <span style="font-weight: 700; margin-left: 6px;">+ foto</span>
-                                </n-button>
-                            </div>
+                            <BotaoAdicionarFoto v-if="podeEditar" somente-clique :loading="produtoPhotoUploadingId === pr.id" style="margin: 6px 0 50px;" @click="triggerProdutoPhotoPicker(pr.id)" />
 
                             <!-- Editable description -->
                             <div style="margin-top: 8px;">
@@ -773,12 +769,7 @@
                             <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="atividadeCreating" @click="removeAtivFileAt(i)">×</button>
                         </div>
                     </n-carousel>
-                    <div style="display: flex; justify-content: center;">
-                        <label class="foto-add-atividade">
-                            <input type="file" accept="image/*" multiple hidden :disabled="atividadeCreating" @change="onAtivFileSelected" />
-                            <span>+ foto</span>
-                        </label>
-                    </div>
+                    <BotaoAdicionarFoto multiple :disabled="atividadeCreating" class="foto-add-atividade" @change="onAtivFileSelected" />
 
                     <!-- D65: produção a partir do anúncio — dizer ANTES de salvar o
                          que muda (nasce pública; ganha um produto em Produção). -->
@@ -908,12 +899,7 @@
                             <button class="novo-foto-remove" type="button" title="Remover foto" :disabled="produtoCreating" @click="removeProdutoFileAt(i)">×</button>
                         </div>
                     </n-carousel>
-                    <div style="display: flex; justify-content: center;">
-                        <label class="foto-add-atividade">
-                            <input type="file" accept="image/*" multiple hidden :disabled="produtoCreating" @change="onProdutoFileSelected" />
-                            <span>+ foto</span>
-                        </label>
-                    </div>
+                    <BotaoAdicionarFoto multiple :disabled="produtoCreating" class="foto-add-atividade" @change="onProdutoFileSelected" />
 
                     <ResponsavelSelect v-model="produtoForm.responsavel_pessoa_id" :disabled="produtoCreating" />
                     <n-input
@@ -991,6 +977,8 @@ import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import { useBackButtonClose, topoPilhaBackClose } from '../utils/backButtonClose'
 import { persistRef } from '../utils/persistState'
+import BotaoAdicionarFoto from '../components/BotaoAdicionarFoto.vue'
+import { inicioDoDia } from '../utils/dia'
 import { useRouter, useRoute } from 'vue-router'
 import { guardarPrefill, montarPrefillDeProduto } from '../utils/anunciarPrefill'
 import { useDialog, useMessage } from 'naive-ui'
@@ -1408,6 +1396,8 @@ function applyAtivFiltroPreset(p: 7 | 30 | 'all') {
   }
 }
 function onAtivFiltroDateChange() {
+  ativFiltroFrom.value = inicioDoDia(ativFiltroFrom.value)
+  ativFiltroTo.value = inicioDoDia(ativFiltroTo.value)
   ativFiltroPreset.value = (ativFiltroFrom.value || ativFiltroTo.value) ? 'custom' : 'all'
 }
 // "YYYY-MM-DD…" → epoch da meia-noite LOCAL (Date.parse leria UTC e a data
@@ -3048,17 +3038,9 @@ h1
     cursor: pointer
     line-height: 1
     font-size: 1.1rem
+// "+ foto" dos formulários (BotaoAdicionarFoto): 40px acima e 60px abaixo —
+// separa o bloco de fotos do resto do form.
 .foto-add-atividade
-    display: inline-flex
-    align-items: center
-    justify-content: center
-    padding: 6px 14px
-    border: 1px dashed rgba(255, 255, 255, 0.3)
-    border-radius: 8px
-    color: rgba(255, 255, 255, 0.75)
-    font-size: 0.85rem
-    cursor: pointer
-    // 40px acima e 60px abaixo do "+ foto" — separa o bloco de fotos do resto do form.
     margin-top: 40px
     margin-bottom: 60px
 

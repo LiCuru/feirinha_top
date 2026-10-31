@@ -90,6 +90,8 @@ describe('D42 — quinhão por pessoa do grupo', () => {
         await grant(gestoraId, grupoId, joanaId, 'producao', 'visualizar');
         cidaId = (await GrupoPessoaService.criar(grupoId, gestoraId, { nome: 'Dona Cida', pix_key: 'cida@pix' })).id;
         joanaPessoaId = (await GrupoPessoaService.listar(grupoId, gestoraId)).find((p) => p.usuario_id === joanaId)!.id;
+        // 2026-10-26: anúncio só com produtora marcada — as fixtures marcam todas as pessoas do grupo.
+        await prisma.grupoPessoa.updateMany({ where: { grupo_id: grupoId }, data: { produtora_autorizada: true } });
         const novo = (titulo: string, preco: number, responsavel?: string | null) => ProdutoVendaService.create(gestoraId, {
             titulo, unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco, quantidade_inicial: 9 }],
             ...(responsavel !== undefined ? { responsavel_pessoa_id: responsavel } : {}),

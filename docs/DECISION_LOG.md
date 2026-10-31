@@ -1305,3 +1305,63 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   indicação) e sobre o pagamento de comissão a pessoa física.
   → `docs/CONTRATO_AFILIACAO.md`, `docs/TERMOS_E_PRIVACIDADE.md`,
   `migracao_2026-10-24_cupom_afiliado.sql`, `cupomAfiliado.test.ts`.
+
+- **D72 — O Mercado Pago passa a ser o provedor recomendado da confirmação
+  automática; a Efí continua como "outro banco" (2026-10-26).** A operadora
+  pediu "ao invés da Efí, o Mercado Pago". Como o Mercado Pago não fala a
+  API Pix do Banco Central, ele não é mais um perfil: é um segundo tipo de
+  cliente (`clienteMercadoPago.ts`) atrás da mesma interface que o núcleo já
+  usava (provar credencial, criar cobrança com o nosso txid, consultar a
+  prova, aviso + reconsulta). Vantagens que decidiram: conta grátis para PF
+  e PJ, sem certificado, uma credencial só (Access Token), ambiente de
+  testes só trocando o token. Custo assumido e escrito na tela: o token não
+  tem escopos (vale para tudo que a conta faz), então a precaução "a
+  credencial não pode mover dinheiro" da D68 não se aplica — a Feirinha
+  nunca chama estorno/transferência/saque, guarda o token no cofre e pede
+  uma aplicação só para ela, revogável no painel. **Mais tarde no mesmo
+  dia a operadora pediu "remova o Efí":** saíram o perfil, o guia e toda
+  menção na tela e nos textos legais (Termos 6.8 e Política, versão de
+  26/10 — precisam ser publicados em /admin/termos). O motor da API Pix do
+  BC (`clienteApiPix.ts`) ficou, usado só pelo Banco de Mentira e coberto
+  por um banco falso registrado em teste; um banco com API do BC volta a
+  entrar como perfil, se um dia fizer sentido.
+  → `docs/CONFIRMACAO_AUTOMATICA_PIX.md` (seções "Mercado Pago" e "A API
+  Pix do Banco Central: o motor que ficou").
+
+- **D73 — Sai a confirmação automática pela conta da própria vendedora; fica
+  só a conta da plataforma (2026-10-26).** A operadora, ao tentar criar a
+  credencial pelo celular: "na prática é impossível e inseguro integrar a
+  conta de cada pessoa via API". Concordamos nos dois pontos: criar a
+  aplicação no painel do Mercado Pago é tarefa de computador, inviável para
+  quem vende pelo celular; e o token do Mercado Pago vale para tudo que a
+  conta faz, então a plataforma ficaria guardando, cifrada, uma credencial
+  que move o dinheiro de cada vendedora — alvo grande demais para um sistema
+  de uma pessoa só. Decisão: "remova essa automatização e deixe como estava
+  originalmente", mantendo a conta da plataforma (uma, ligada pela operadora
+  no computador) para a mensalidade. Pedidos voltam ao Pix manual (D40/D61).
+  Saíram: rotas e caixa da conta no perfil e no grupo, `pagamento_pix.
+  conta_bancaria_api_id`, `conta_bancaria_api.usuario_id/grupo_id` (migração
+  `2026-10-26_conta_bancaria_so_da_plataforma.sql`, contas de vendedoras
+  apagadas), o "já caiu?" do pedido, Termos 6.8 e as linhas da Política. O
+  núcleo (`contaBancariaApiService`, `clienteMercadoPago`, cofre, webhook,
+  varredura) ficou, agora só para a mensalidade. Alternativa anotada e não
+  escolhida: OAuth "Conectar com Mercado Pago" resolveria o celular, não o
+  risco do token.
+  → `docs/CONFIRMACAO_AUTOMATICA_PIX.md`, `docs/PAGAMENTO_MANUAL.md`.
+
+- **D74 — Sai o "Pagar pelo meu banco" (Pix pelo Open Finance, D64); e a
+  chave Pix de telefone ganha o +55 (2026-10-26).** Na jornada de compra a
+  operadora viu o bloco "Pagar pelo meu banco" (banco de mentira em dev) e
+  pediu "deixe como era antigamente sem essa opção": nunca houve iniciador
+  contratado, e a arquitetura permanente é a chave + comprovante + baixa
+  (D40/D61). Saíram `openFinanceService.ts`, o controlador, as rotas
+  `/auth/pagamento/config`, `…/pagamento/open-finance`,
+  `/webhooks/open-finance` e `/open-finance/simulador/*`, a tabela
+  `pagamento_iniciacao` (migração `2026-10-26_remocao_open_finance_e_chave_
+  telefone.sql`), as envs e o teste. No mesmo passeio o banco do comprador
+  respondeu "404 Chave não encontrada: 11974468497": a chave de telefone da
+  NIP Artes estava salva sem o +55, e o BR Code leva a chave crua. Decisão:
+  normalizar na gravação por tipo (`utils/chavePix.ts`: telefone →
+  `+55DDDNÚMERO`, CPF/CNPJ dígitos, e-mail minúsculo) e corrigir o que já
+  estava salvo na migração.
+  → `API/REGRAS_DO_MARKETPLACE.md` §6, `docs/PAGAMENTO_MANUAL.md`.

@@ -59,7 +59,7 @@ describe('repasseCiclo — vencimento a partir da liberação', () => {
         expect(validarCiclo('semanal', 5)).toEqual({ repasse_ciclo: 'semanal', repasse_dia: 5 });
         expect(validarCiclo('mensal', '10')).toEqual({ repasse_ciclo: 'mensal', repasse_dia: 10 });
         expect(validarCiclo(null, null)).toEqual({ repasse_ciclo: null, repasse_dia: null });
-        expect(() => validarCiclo('quinzenal', 1)).toThrow(/semanal ou mensal/);
+        expect(() => validarCiclo('quinzenal', 1)).toThrow(/semanal, mensal ou nenhum/);
         expect(() => validarCiclo('semanal', 7)).toThrow(/Dia da semana/);
         expect(() => validarCiclo('mensal', 31)).toThrow(/1 a 28/);
         expect(() => validarCiclo('mensal', null)).toThrow(/Informe o dia/);

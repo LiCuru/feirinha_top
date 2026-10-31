@@ -6,6 +6,7 @@ const fiscalService_1 = require("../fiscal/fiscalService");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("./marketplaceUtils");
 const compraBloqueioService_1 = require("./compraBloqueioService");
+const compraService_1 = require("./compraService");
 /**
  * Persistent shopping cart (one row per (usuario, variant) in `carrinho_item`).
  * The frontend's `CartStore` hydrates from `get()` on auth + writes through to
@@ -136,6 +137,7 @@ class CarrinhoService {
             await prismaClient_1.prisma.carrinhoItem.deleteMany({
                 where: { usuario_id: userId, produto_unidade_tipo_id: tipoId },
             });
+            await compraService_1.CompraService.cancelarReservasAbertasDoCarrinho(userId, [tipoId]);
             return this.get(userId);
         }
         const tipo = await prismaClient_1.prisma.produtoUnidadeTipo.findUnique({
@@ -187,11 +189,15 @@ class CarrinhoService {
         await prismaClient_1.prisma.carrinhoItem.deleteMany({
             where: { usuario_id: userId, produto_unidade_tipo_id: tipoId },
         });
+        // 2026-10-26: tirar do carrinho desfaz a reserva aberta (D55) que tinha
+        // esta linha — senão o pedido pendente ficava 24 h segurando estoque.
+        await compraService_1.CompraService.cancelarReservasAbertasDoCarrinho(userId, [tipoId]);
         return this.get(userId);
     }
-    /** Empty the cart entirely (used after a successful checkout). */
+    /** Empty the cart entirely — and every open reservation that lived in it. */
     static async clear(userId) {
         await prismaClient_1.prisma.carrinhoItem.deleteMany({ where: { usuario_id: userId } });
+        await compraService_1.CompraService.cancelarReservasAbertasDoCarrinho(userId, null);
         return [];
     }
 }

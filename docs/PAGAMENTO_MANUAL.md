@@ -32,9 +32,14 @@ recebido por ela é a da mensalidade (comprovante conferido no /financeiro).
    número **público** cadastrado, o botão abre a conversa com o texto pronto.
    Com o comprovante anexado as linhas saem do carrinho e o pedido passa a
    aparecer em Compras feitas; a baixa do vendedor também tira do carrinho
-   (comprovante que veio só pelo WhatsApp). Para o vendedor nada muda: em
-   Vendas feitas o pedido aparece desde o primeiro Pix, "aguardando
-   pagamento", e ele pode dar a baixa pelo extrato.
+   (comprovante que veio só pelo WhatsApp). **Para quem vende, a venda só
+   existe a partir do comprovante (2026-10-26):** a reserva aberta nunca
+   aparece em Vendas feitas — era confuso ver "aguardando comprovante" de um
+   pedido que o comprador podia simplesmente tirar do carrinho. Tirar a linha
+   do carrinho (ou esvaziá-lo) antes do comprovante cancela a reserva e
+   devolve o estoque na hora (`cancelarReservasAbertasDoCarrinho`). O pedido
+   pago pelo WhatsApp, sem comprovante no app, o vendedor ainda alcança pelo
+   link do pedido e dá a baixa pelo extrato.
 4. **Baixa** — em **Vendas feitas**, pedidos "aguardando pagamento" mostram o
    botão **Confirmar pagamento recebido**. O vendedor confere comprovante ×
    extrato e confirma (com modal de confirmação). A baixa muda o status para
@@ -95,9 +100,10 @@ produtor **não** bloqueia a venda do grupo (o repasse a ele é interno, D42).
   quinhão liberado há mais de 30 dias sem repasse trava anúncio novo do grupo.
 - Cobrança expira em 24h (não 1h): a confirmação depende de gente, não de
   webhook.
-- **Exceção (2026-10-21, D68):** quem liga a própria conta com API Pix
-  (hoje: Efí) tem a cobrança criada no banco dela e confirmada pelo banco —
-  o comprovante vira opcional e a baixa manual, saída de emergência. O
-  dinheiro continua indo direto para ela. `docs/CONFIRMACAO_AUTOMATICA_PIX.md`.
+- Não há exceção por vendedora: de 2026-10-21 a 2026-10-26 (D68 → D73)
+  existiu a conta com API Pix da própria vendedora, que confirmava o pedido
+  sozinha; saiu porque exigia credencial criada no computador e deixava a
+  plataforma guardando um token que move dinheiro. Só a MENSALIDADE é
+  confirmada por API, na conta da plataforma (`docs/CONFIRMACAO_AUTOMATICA_PIX.md`).
 - Reembolso é transferência manual do vendedor, com o comprovante anexado ao
   pedido.

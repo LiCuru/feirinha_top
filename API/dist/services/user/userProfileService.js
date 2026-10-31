@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UserProfileService = void 0;
 const client_1 = require("@prisma/client");
+const chavePix_1 = require("../../utils/chavePix");
 const prismaClient_1 = require("../../prismaClient");
 const fiscalService_1 = require("../fiscal/fiscalService");
 const errorHandler_1 = require("../../middleware/errorHandler");
@@ -240,6 +241,15 @@ class UserProfileService {
                 throw new errorHandler_1.ValidationError(`Tipo de chave Pix inválido (válidos: ${valid.join(', ')})`);
             }
             data.pix_key_type = lowered || null;
+        }
+        // Mesma regra do grupo: a chave vai crua para o BR Code, então telefone
+        // precisa do +55 e CPF/CNPJ só dígitos (utils/chavePix.ts). Chave e
+        // tipo chegam em chamadas separadas; normaliza com o que ficar valendo.
+        if (input.pix_key !== undefined || input.pix_key_type !== undefined) {
+            const atual = await prismaClient_1.prisma.usuario.findUnique({ where: { id: usuarioId }, select: { pix_key: true, pix_key_type: true } });
+            const chave = input.pix_key !== undefined ? data.pix_key : atual?.pix_key ?? null;
+            const tipo = input.pix_key_type !== undefined ? data.pix_key_type : atual?.pix_key_type ?? null;
+            data.pix_key = (0, chavePix_1.normalizarChavePix)(chave, tipo);
         }
         if (Object.keys(data).length === 0) {
             throw new errorHandler_1.ValidationError('Ao menos um campo deve ser informado');

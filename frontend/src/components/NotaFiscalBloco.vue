@@ -48,7 +48,7 @@
       <n-input
         :value="chaveInput"
         size="small"
-        inputmode="numeric"
+        :input-props="{ inputmode: 'numeric' }"
         placeholder="Chave de acesso (44 dígitos)"
         :disabled="enviando"
         :status="erroChave ? 'error' : undefined"

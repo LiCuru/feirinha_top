@@ -6,6 +6,7 @@ import { TestSetup } from '../setup';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
 import { ContaBancariaApiService } from '../../src/services/marketplace/pixBanco/contaBancariaApiService';
+import { registrarPerfilParaTestes } from '../../src/services/marketplace/pixBanco/perfisBanco';
 import type { Transporte } from '../../src/services/marketplace/pixBanco/clienteApiPix';
 import { AssinaturaService, PLANOS } from '../../src/services/marketplace/assinaturaService';
 import { AssinaturaCobrancaService } from '../../src/services/marketplace/assinaturaCobrancaService';
@@ -16,8 +17,8 @@ import { GrupoService } from '../../src/services/grupo/grupoService';
  * caminho do pagamento de um pedido, com a plataforma como favorecida.
  *
  * O que se prova aqui:
- *   - só quem tem o grant financeiro/gerenciar liga a conta da plataforma;
- *     uma conta de vendedora NÃO serve de conta da plataforma;
+ *   - só quem tem o grant financeiro/gerenciar liga a conta da plataforma
+ *     (a única conta com API desde D73);
  *   - sem conta da plataforma ativa, pedir a cobrança é 400 com o motivo, e
  *     a caixa da assinatura diz que o pagamento está indisponível;
  *   - a cob nasce no banco da plataforma com o nosso txid e o valor do plano
@@ -35,7 +36,21 @@ const SENHA = 'Senha123!';
 const DEVICE_HEADER = JSON.stringify({ user_agent: 'Test Agent', device_type: 'test', screen_resolution: '1920x1080', screen_color_depth: 24, pixel_ratio: 1 });
 const auth = (token: string) => ({ Authorization: `Bearer ${token}`, 'x-device-info': DEVICE_HEADER });
 const P12 = Buffer.from('0\x82\x03\x00certificado-de-mentira-p12', 'latin1');
-const CHAVE_PLATAFORMA = 'plataforma@efi.teste';
+
+// 2026-10-26: a Efí saiu do produto; o motor da API Pix do BC fica coberto por
+// um "banco falso" registrado só em teste, com certificado e escopos como um
+// banco de verdade.
+registrarPerfilParaTestes({
+    id: 'bancofalso' as any, rotulo: 'Banco Falso (API Pix do BC)', api: 'bacen', credenciais: 'client_id_secret',
+    base: { producao: 'https://pix.banco.falso', homologacao: 'https://pix-h.banco.falso' },
+    tokenPath: '/oauth/token', certificado: 'p12',
+    escoposNecessarios: ['cob.write', 'cob.read', 'pix.read', 'webhook.write', 'webhook.read'],
+    escoposProibidos: ['pix.send', 'pix.write'],
+    cabecalhosWebhook: { 'x-skip-mtls-checking': 'true' }, sufixoWebhookPix: '/pix', exigeWebhookHttps: true, somenteForaDeProducao: false,
+    guia: { urlPainel: null, passos: ['Banco falso dos testes.', 'Client ID começa com Client_Id_.', 'Certificado qualquer.', 'Chave plataforma@banco.teste.'] },
+});
+
+const CHAVE_PLATAFORMA = 'plataforma@banco.teste';
 
 /** Banco falso: a API Pix do BC em memória (o mesmo de contaBancariaApi.test.ts). */
 class BancoFalso {
@@ -104,7 +119,7 @@ async function grantGlobal(userId: string, funcionalidade: string, acesso: strin
     await prisma.usuarioFuncionalidadeAcesso.create({ data: { usuario_id: userId, funcionalidade_id: f.id, acesso_id: a.id, granted_by: userId } as any });
 }
 function formConta() {
-    return { banco: 'efi', ambiente: 'homologacao', chave_pix: CHAVE_PLATAFORMA, client_id: 'Client_Id_plataforma01', client_secret: 'Client_Secret_plataforma', senha: SENHA };
+    return { banco: 'bancofalso', ambiente: 'homologacao', chave_pix: CHAVE_PLATAFORMA, client_id: 'Client_Id_plataforma01', client_secret: 'Client_Secret_plataforma', senha: SENHA };
 }
 function salvarConta(token: string, base: string) {
     let r = request(app).put(base).set(auth(token));
@@ -157,25 +172,20 @@ describe('Conta da plataforma', () => {
         expect(r.body.error).toMatch(/ainda não ligou a conta/);
     });
 
-    it('só o grant financeiro/gerenciar liga a conta da plataforma; a conta de uma vendedora não conta como da plataforma', async () => {
+    it('só o grant financeiro/gerenciar liga a conta da plataforma (desde D73 não existe conta de vendedora)', async () => {
         await salvarConta(tokenVendedora, '/auth/financeiro/conta-bancaria').expect(403);
         await request(app).get('/auth/financeiro/conta-bancaria').set(auth(tokenVendedora)).expect(403);
-        // Vendedora com conta própria ativa: continua sem conta da plataforma.
-        await salvarConta(tokenVendedora, '/auth/conta-bancaria').expect(200);
         expect(await ContaBancariaApiService.contaDaPlataforma()).toBeNull();
-        await request(app).delete('/auth/conta-bancaria').set(auth(tokenVendedora)).send({ senha: SENHA }).expect(200);
 
         const linha = await ligarContaDaPlataforma();
         expect(linha.plataforma).toBe(true);
-        expect(linha.usuario_id).toBeNull();
-        expect(linha.grupo_id).toBeNull();
         const sit = await request(app).get('/auth/financeiro/conta-bancaria').set(auth(tokenOperadora)).expect(200);
         expect(sit.body.conta.plataforma).toBe(true);
         expect(sit.body.conta.status).toBe('ativa');
         expect(JSON.stringify(sit.body)).not.toContain('Client_Secret_');
         expect(banco.webhooks.get(CHAVE_PLATAFORMA)).toBe(`https://api.feirinha.teste/webhooks/pix/${linha.webhook_token}`);
         // Só pode existir UMA: a constraint do banco segura.
-        await expect(prisma.contaBancariaApi.create({ data: { plataforma: true, banco: 'efi', chave_pix: 'x', client_id_cifrado: 'a', client_secret_cifrado: 'b', certificado_cifrado: 'c', webhook_token: 'f'.repeat(64), criado_por: operadora.id } })).rejects.toThrow();
+        await expect(prisma.contaBancariaApi.create({ data: { plataforma: true, banco: 'bancofalso', chave_pix: 'x', client_id_cifrado: 'a', client_secret_cifrado: 'b', certificado_cifrado: 'c', webhook_token: 'f'.repeat(64), criado_por: operadora.id } })).rejects.toThrow();
     });
 });
 

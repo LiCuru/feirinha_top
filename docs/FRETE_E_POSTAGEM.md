@@ -59,14 +59,19 @@ opção de privacidade tanto quanto a de custo.
 
 **Passo 1 — faixa de distância** (`faixaDistancia`): aproximação do
 zoneamento tarifário real (cujo mapa CEP→zona os Correios só distribuem a
-clientes de contrato) por prefixo de CEP:
+clientes de contrato) por estado (`utils/cepUf.ts`: CEP → UF pelas faixas
+oficiais + fronteiras entre estados). Desde 2026-10-26 — a regra antiga por
+prefixo de CEP punha Guarujá → Londrina e São Paulo → Campinas como
+"nacional" (R$ 43) e a mesma cidade como "regional":
 
 | Comparação origem × destino | Faixa |
 |---|---|
-| 5 primeiros dígitos iguais | `local` |
-| 3 primeiros iguais | `regional` |
-| 1º dígito igual | `estadual` |
+| 2 primeiros dígitos iguais (mesma cidade/região postal) | `local` |
+| mesmo estado | `estadual` |
+| estado vizinho (fronteira) | `regional` |
 | resto | `nacional` |
+
+Preço cresce nessa ordem: local < estadual < regional < nacional.
 
 **Passo 2 — peso do pacote** (`freteService`): Σ (peso_gramas × quantidade)
 dos itens enviáveis; dimensões = máximo por eixo (aproximação de caixa),
@@ -85,8 +90,11 @@ conservadora) erra na mesma direção.
 ### 2.2 A tabela e sua manutenção (`npm run calibrar:frete`)
 
 A `TABELA_PAC` espelha a forma da tabela oficial de balcão. Os valores
-atuais são a **semente conservadora** da vigência 2026 (reajuste IPCA
-4,2643% em 12/04/2026) — ainda não calibrados contra preços reais.
+atuais (2026-10-26) são uma **aproximação** do PAC balcão da vigência 2026
+(reajuste IPCA 4,2643% em 12/04/2026): 300 g por R$ 13 na cidade, R$ 17 no
+estado, R$ 21 no estado vizinho, R$ 26 no resto; 10 kg de R$ 47 a R$ 102.
+Ainda não calibrados contra a calculadora oficial — a semente anterior
+(R$ 43 para 300 g) estava irreal.
 
 A calibração é **manual por decisão** (nada de scraping — a calculadora
 pública é consultada por um humano, meia dúzia de vezes por ano):

@@ -34,8 +34,6 @@ function mockApi(grupo: Record<string, unknown>) {
         if (url.includes('/minhas-permissoes')) return ok({ can_manage: true, is_creator: true, permissoes: [] })
         if (url.endsWith('/logo')) return ok({ logo_url: null })
         if (url.endsWith('/vendedor-autorizacao/status')) return ok({ status: 'aprovada' })
-        // Conta bancária com API Pix (ContaBancariaPix): objeto, não lista.
-        if (url.includes('conta-bancaria')) return ok({ disponivel: false, motivo: null, conta: null, bancos: [] })
         return ok([])
     })
     apiMock.post.mockResolvedValue(ok({ ...AFILIACAO, aceito: true, aceito_em: '2026-10-23T12:00:00.000Z' }))

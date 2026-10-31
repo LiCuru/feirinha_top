@@ -39,6 +39,8 @@ export interface PessoaDoGrupo {
     sem_conta: boolean;
     usuario_id: string | null;
     usuario: PublicUserProfile | null;
+    /** 2026-10-26: pode ser vinculada como produtora de um anúncio (quem gerencia marca). */
+    produtora_autorizada: boolean;
     /** Só para quem gerencia ou vê o financeiro. */
     pix_key?: string | null;
     created_at: Date;
@@ -74,12 +76,12 @@ const NOME_MAX = 120;
 
 export class GrupoPessoaService {
     private static readonly select = {
-        id: true, grupo_id: true, nome: true, pix_key: true, usuario_id: true, created_at: true,
+        id: true, grupo_id: true, nome: true, pix_key: true, usuario_id: true, produtora_autorizada: true, created_at: true,
         usuario: { select: userProfileSelect },
     } as const;
 
     static toPessoa(row: {
-        id: string; grupo_id: string; nome: string; pix_key: string | null; usuario_id: string | null; created_at: Date;
+        id: string; grupo_id: string; nome: string; pix_key: string | null; usuario_id: string | null; produtora_autorizada: boolean; created_at: Date;
         usuario: any;
     }, opts: { comPix: boolean } = { comPix: false }): PessoaDoGrupo {
         const usuario = toUserProfile(row.usuario);
@@ -92,6 +94,7 @@ export class GrupoPessoaService {
             sem_conta: row.usuario_id === null,
             usuario_id: row.usuario_id,
             usuario,
+            produtora_autorizada: row.produtora_autorizada,
             created_at: row.created_at,
         };
         if (opts.comPix) out.pix_key = row.pix_key;
@@ -215,12 +218,24 @@ export class GrupoPessoaService {
         return row;
     }
 
-    static async atualizar(grupoId: string, adminId: string, pessoaId: string, input: { nome?: unknown; pix_key?: unknown }): Promise<PessoaDoGrupo> {
+    static async atualizar(grupoId: string, adminId: string, pessoaId: string, input: { nome?: unknown; pix_key?: unknown; produtora_autorizada?: unknown }): Promise<PessoaDoGrupo> {
         await GrupoAuthService.assertCanManage(adminId, grupoId);
         const atual = await this.pessoaAtiva(grupoId, pessoaId);
-        const data: { nome?: string; pix_key?: string | null; updated_at: Date } = { updated_at: new Date() };
+        const data: { nome?: string; pix_key?: string | null; produtora_autorizada?: boolean; updated_at: Date } = { updated_at: new Date() };
         if (input.nome !== undefined) data.nome = this.parseNome(input.nome);
         if (input.pix_key !== undefined) data.pix_key = this.parsePix(input.pix_key);
+        if (input.produtora_autorizada !== undefined) {
+            if (typeof input.produtora_autorizada !== 'boolean') throw new ValidationError('produtora_autorizada inválido');
+            // Grupo "sem repasse" (MEI, 2026-10-26): só UMA produtora — é na conta dela que tudo cai.
+            if (input.produtora_autorizada && !atual.produtora_autorizada) {
+                const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { repasse_ciclo: true } });
+                if (g?.repasse_ciclo === 'nenhum') {
+                    const outra = await prisma.grupoPessoa.findFirst({ where: { grupo_id: grupoId, deleted_at: null, produtora_autorizada: true, id: { not: pessoaId } }, select: { nome: true } });
+                    if (outra) throw new ValidationError(`Grupo "sem repasse" tem um único produtor (${outra.nome}). Para marcar outra pessoa, defina um dia de repasse ou desmarque a atual`);
+                }
+            }
+            data.produtora_autorizada = input.produtora_autorizada;
+        }
         const row = await prisma.$transaction(async (tx) => {
             const updated = await tx.grupoPessoa.update({ where: { id: pessoaId }, data, select: this.select });
             // Só uma troca de verdade vira histórico (salvar o mesmo valor não é troca).
@@ -402,6 +417,30 @@ export class GrupoPessoaService {
             select: { id: true },
         });
         if (!row) throw new ValidationError('Responsável não é uma pessoa deste grupo');
+    }
+
+    /**
+     * Anúncio (2026-10-26): a produtora de um produto à venda precisa estar
+     * marcada por quem gerencia (`produtora_autorizada`). Vale para a escolha
+     * explícita e para a herdada ("automático").
+     */
+    /** A pessoa está marcada como produtora? (false também para pessoa removida ou de outro grupo.) */
+    static async ehProdutoraAutorizada(grupoId: string, pessoaId: string | null): Promise<boolean> {
+        if (!pessoaId) return false;
+        const p = await prisma.grupoPessoa.findFirst({ where: { id: pessoaId, grupo_id: grupoId, deleted_at: null }, select: { produtora_autorizada: true } });
+        return !!p?.produtora_autorizada;
+    }
+
+    static async exigirProdutoraAutorizada(grupoId: string, pessoaId: string | null): Promise<void> {
+        if (!pessoaId) return;
+        const p = await prisma.grupoPessoa.findFirst({
+            where: { id: pessoaId, grupo_id: grupoId, deleted_at: null },
+            select: { nome: true, produtora_autorizada: true },
+        });
+        if (!p) throw new ValidationError('Responsável não é uma pessoa deste grupo');
+        if (!p.produtora_autorizada) {
+            throw new ValidationError(`${p.nome} ainda não está autorizada como produtora neste grupo — quem gerencia marca em Configurações do grupo → Pessoas`);
+        }
     }
 
     /**

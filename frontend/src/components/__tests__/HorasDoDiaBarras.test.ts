@@ -32,7 +32,8 @@ describe('HorasDoDiaBarras', () => {
         expect(barras[0]!.findAll('[data-test="horas-trecho"]')).toHaveLength(0)
         const trechos = barras[1]!.findAll('[data-test="horas-trecho"]')
         expect(trechos).toHaveLength(2)
-        expect(trechos[0]!.attributes('style')).toContain('top: 25%')
+        // 0h na origem: 06:00 começa a 25% do pé da barra.
+        expect(trechos[0]!.attributes('style')).toContain('bottom: 25%')
         expect(trechos[0]!.attributes('style')).toContain('height: 12.5%')
         expect(trechos[0]!.attributes('title')).toBe('06:00–09:00 · Alface · 3h')
         // Sem horário: não vira trecho, conta no total do dia e da semana.
@@ -58,6 +59,64 @@ describe('HorasDoDiaBarras', () => {
         await w.setProps({ ate: dia(2026, 9, 3) })
         await flushPromises()
         expect(apiMock.get).toHaveBeenLastCalledWith('/auth/gastos/horas/periodo?de=2026-08-31&ate=2026-09-06')
+    })
+
+    it('arrastar o gráfico para o lado troca a semana (esquerda = próxima, direita = anterior); tocar não troca (2026-10-27)', async () => {
+        apiMock.get.mockResolvedValue(resposta([]))
+        const w = mount(HorasDoDiaBarras, { props: { de: null, ate: dia(2026, 10, 22) } })
+        await flushPromises()
+        const g = w.find('[data-test="horas-grafico"]')
+        await g.trigger('touchstart', { touches: [{ clientX: 300, clientY: 100 }] })
+        await g.trigger('touchend', { changedTouches: [{ clientX: 120, clientY: 110 }] })
+        await flushPromises()
+        expect(apiMock.get).toHaveBeenLastCalledWith('/auth/gastos/horas/periodo?de=2026-10-26&ate=2026-11-01')
+        await g.trigger('touchstart', { touches: [{ clientX: 100, clientY: 100 }] })
+        await g.trigger('touchend', { changedTouches: [{ clientX: 290, clientY: 90 }] })
+        await flushPromises()
+        expect(apiMock.get).toHaveBeenLastCalledWith('/auth/gastos/horas/periodo?de=2026-10-19&ate=2026-10-25')
+        // Toque curto (abrir um dia) e arrasto vertical (rolar a página) não mudam a semana.
+        const chamadas = apiMock.get.mock.calls.length
+        await g.trigger('touchstart', { touches: [{ clientX: 100, clientY: 100 }] })
+        await g.trigger('touchend', { changedTouches: [{ clientX: 110, clientY: 102 }] })
+        await g.trigger('touchstart', { touches: [{ clientX: 100, clientY: 100 }] })
+        await g.trigger('touchend', { changedTouches: [{ clientX: 150, clientY: 300 }] })
+        await flushPromises()
+        expect(apiMock.get.mock.calls.length).toBe(chamadas)
+    })
+
+    it('com `editavel`, cada registro do dia tem "editar" que emite o registro inteiro (2026-10-27)', async () => {
+        const reg = { id: 'a', horas: 1.5, nota: 'capina', dia: '2026-10-20', hora_inicio: '07:00', hora_fim: '08:30', card: 'Alface', card_chave: 'esp:1', data_trabalho: '2026-10-20', especie_id: '1', produto_artesanal_id: null, produto_venda_id: null, atividade_id: null }
+        apiMock.get.mockResolvedValue(resposta([reg]))
+        const w = mount(HorasDoDiaBarras, { props: { de: null, ate: dia(2026, 10, 20), editavel: true } })
+        await flushPromises()
+        await w.findAll('[data-test="horas-barra-dia"]')[1]!.trigger('click')
+        await w.find('[data-test="horas-reg-editar"]').trigger('click')
+        expect(w.emitted('editar')?.[0]?.[0]).toMatchObject({ id: 'a', especie_id: '1', data_trabalho: '2026-10-20' })
+        // A lixeira só avisa quem a recebe (o modal de confirmação é de Finanças).
+        await w.find('[data-test="horas-reg-apagar"]').trigger('click')
+        expect(w.emitted('apagar')?.[0]?.[0]).toMatchObject({ id: 'a' })
+        // Sem `editavel`, o botão não existe.
+        const w2 = mount(HorasDoDiaBarras, { props: { de: null, ate: dia(2026, 10, 20) } })
+        await flushPromises()
+        await w2.findAll('[data-test="horas-barra-dia"]')[1]!.trigger('click')
+        expect(w2.find('[data-test="horas-reg-editar"]').exists()).toBe(false)
+        expect(w2.find('[data-test="horas-reg-apagar"]').exists()).toBe(false)
+    })
+
+    it('tocar numa barra emite o dia; filtro de um dia só já abre tocado (2026-10-27)', async () => {
+        apiMock.get.mockResolvedValue(resposta([]))
+        const w = mount(HorasDoDiaBarras, { props: { de: null, ate: dia(2026, 10, 22) } })
+        await flushPromises()
+        await w.findAll('[data-test="horas-barra-dia"]')[1]!.trigger('click')
+        expect(w.emitted('dia')?.[0]?.[0]).toBe('2026-10-20')
+        await w.findAll('[data-test="horas-barra-dia"]')[1]!.trigger('click')
+        expect(w.emitted('dia')?.[1]?.[0]).toBe(null)
+        // O pai devolve o dia como filtro Início = Fim: a barra fica aberta, sem novo emit.
+        await w.setProps({ de: dia(2026, 10, 21), ate: dia(2026, 10, 21) })
+        await flushPromises()
+        expect(w.find('[data-test="horas-barras-detalhe"]').exists()).toBe(true)
+        expect(w.findAll('[data-test="horas-barra-dia"]')[2]!.classes()).toContain('ativo')
+        expect(w.emitted('dia')?.length).toBe(2)
     })
 
     it('tocar numa barra mostra os registros do dia', async () => {

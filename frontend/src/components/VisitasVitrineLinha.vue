@@ -148,6 +148,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
+import { inicioDoDia } from '../utils/dia'
 
 import { use } from 'echarts/core'
 import { LineChart } from 'echarts/charts'
@@ -245,6 +246,8 @@ function applyPreset(p: 1 | 7 | 30 | 'all') {
 }
 
 function onDateChange() {
+  fromDate.value = inicioDoDia(fromDate.value)
+  toDate.value = inicioDoDia(toDate.value)
   preset.value = (fromDate.value || toDate.value) ? 'custom' : 'all'
   void carregarSerie()
 }

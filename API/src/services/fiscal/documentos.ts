@@ -46,6 +46,17 @@ export function mascararCpf(cpf: string | null | undefined): string | null {
     return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
 }
 
+/**
+ * Documento de quem vendeu, para o PEDIDO (comprador e vendedor): CNPJ
+ * formatado inteiro ou CPF mascarado, a partir do snapshot da venda.
+ */
+export function documentoExibicao(doc: string | null | undefined): string | null {
+    const d = somenteDigitos(doc);
+    if (d.length === 14) return `CNPJ ${formatarCnpj(d)}`;
+    const cpf = mascararCpf(d);
+    return cpf ? `CPF ${cpf}` : null;
+}
+
 export const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'] as const;
 export type UF = (typeof UFS)[number];
 

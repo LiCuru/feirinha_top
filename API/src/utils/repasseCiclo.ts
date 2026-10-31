@@ -11,7 +11,8 @@
  * biblioteca de fuso.
  */
 
-export type RepasseCiclo = 'semanal' | 'mensal';
+/** 'nenhum' (2026-10-26): grupo MEI em que tudo cai na conta do único produtor — não há repasse. */
+export type RepasseCiclo = 'semanal' | 'mensal' | 'nenhum';
 
 export interface CicloRepasse {
     repasse_ciclo: string | null;
@@ -29,7 +30,11 @@ export function validarCiclo(ciclo: unknown, dia: unknown): { repasse_ciclo: Rep
         if (dia != null && dia !== '') throw new Error('Informe o ciclo do repasse junto com o dia');
         return { repasse_ciclo: null, repasse_dia: null };
     }
-    if (ciclo !== 'semanal' && ciclo !== 'mensal') throw new Error('Ciclo de repasse inválido (semanal ou mensal)');
+    if (ciclo === 'nenhum') {
+        if (dia != null && dia !== '') throw new Error('"Sem repasse" não tem dia');
+        return { repasse_ciclo: 'nenhum', repasse_dia: null };
+    }
+    if (ciclo !== 'semanal' && ciclo !== 'mensal') throw new Error('Ciclo de repasse inválido (semanal, mensal ou nenhum)');
     if (dia == null || dia === '') throw new Error('Informe o dia do repasse');
     const d = typeof dia === 'number' ? dia : Number(dia);
     if (!Number.isInteger(d)) throw new Error('Informe o dia do repasse');
@@ -40,6 +45,11 @@ export function validarCiclo(ciclo: unknown, dia: unknown): { repasse_ciclo: Rep
 
 export function cicloDefinido(c: CicloRepasse | null | undefined): boolean {
     return !!c && (c.repasse_ciclo === 'semanal' || c.repasse_ciclo === 'mensal') && c.repasse_dia != null;
+}
+
+/** "Sem repasse": grupo MEI, tudo cai na conta do único produtor. Não é um ciclo definido — é a ausência de repasse. */
+export function semRepasse(c: CicloRepasse | null | undefined): boolean {
+    return !!c && c.repasse_ciclo === 'nenhum';
 }
 
 /** Partes de calendário de um instante, em São Paulo. */
@@ -105,6 +115,7 @@ export function diasDesde(d: Date | string | null | undefined, agora: Date = new
 
 /** "toda sexta-feira" / "todo dia 10" / null. */
 export function descreverCiclo(ciclo: CicloRepasse | null | undefined): string | null {
+    if (semRepasse(ciclo)) return 'sem repasse — todo o dinheiro já cai na conta do único produtor (MEI)';
     if (!cicloDefinido(ciclo)) return null;
     return ciclo!.repasse_ciclo === 'semanal'
         ? `toda ${DIAS_SEMANA[ciclo!.repasse_dia!]}`

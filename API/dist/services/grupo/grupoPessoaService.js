@@ -23,6 +23,7 @@ class GrupoPessoaService {
             sem_conta: row.usuario_id === null,
             usuario_id: row.usuario_id,
             usuario,
+            produtora_autorizada: row.produtora_autorizada,
             created_at: row.created_at,
         };
         if (opts.comPix)
@@ -157,6 +158,20 @@ class GrupoPessoaService {
             data.nome = this.parseNome(input.nome);
         if (input.pix_key !== undefined)
             data.pix_key = this.parsePix(input.pix_key);
+        if (input.produtora_autorizada !== undefined) {
+            if (typeof input.produtora_autorizada !== 'boolean')
+                throw new errorHandler_1.ValidationError('produtora_autorizada inválido');
+            // Grupo "sem repasse" (MEI, 2026-10-26): só UMA produtora — é na conta dela que tudo cai.
+            if (input.produtora_autorizada && !atual.produtora_autorizada) {
+                const g = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { repasse_ciclo: true } });
+                if (g?.repasse_ciclo === 'nenhum') {
+                    const outra = await prismaClient_1.prisma.grupoPessoa.findFirst({ where: { grupo_id: grupoId, deleted_at: null, produtora_autorizada: true, id: { not: pessoaId } }, select: { nome: true } });
+                    if (outra)
+                        throw new errorHandler_1.ValidationError(`Grupo "sem repasse" tem um único produtor (${outra.nome}). Para marcar outra pessoa, defina um dia de repasse ou desmarque a atual`);
+                }
+            }
+            data.produtora_autorizada = input.produtora_autorizada;
+        }
         const row = await prismaClient_1.prisma.$transaction(async (tx) => {
             const updated = await tx.grupoPessoa.update({ where: { id: pessoaId }, data, select: this.select });
             // Só uma troca de verdade vira histórico (salvar o mesmo valor não é troca).
@@ -348,6 +363,31 @@ class GrupoPessoaService {
             throw new errorHandler_1.ValidationError('Responsável não é uma pessoa deste grupo');
     }
     /**
+     * Anúncio (2026-10-26): a produtora de um produto à venda precisa estar
+     * marcada por quem gerencia (`produtora_autorizada`). Vale para a escolha
+     * explícita e para a herdada ("automático").
+     */
+    /** A pessoa está marcada como produtora? (false também para pessoa removida ou de outro grupo.) */
+    static async ehProdutoraAutorizada(grupoId, pessoaId) {
+        if (!pessoaId)
+            return false;
+        const p = await prismaClient_1.prisma.grupoPessoa.findFirst({ where: { id: pessoaId, grupo_id: grupoId, deleted_at: null }, select: { produtora_autorizada: true } });
+        return !!p?.produtora_autorizada;
+    }
+    static async exigirProdutoraAutorizada(grupoId, pessoaId) {
+        if (!pessoaId)
+            return;
+        const p = await prismaClient_1.prisma.grupoPessoa.findFirst({
+            where: { id: pessoaId, grupo_id: grupoId, deleted_at: null },
+            select: { nome: true, produtora_autorizada: true },
+        });
+        if (!p)
+            throw new errorHandler_1.ValidationError('Responsável não é uma pessoa deste grupo');
+        if (!p.produtora_autorizada) {
+            throw new errorHandler_1.ValidationError(`${p.nome} ainda não está autorizada como produtora neste grupo — quem gerencia marca em Configurações do grupo → Pessoas`);
+        }
+    }
+    /**
      * Resolve o `responsavel_pessoa_id` vindo do body: `undefined`/`null` → sem
      * responsável ("do grupo"); valor sem lente → erro; com lente → tem de ser
      * pessoa do grupo do header. `grupo_id` nunca vem do body; a pessoa sim,
@@ -398,7 +438,7 @@ class GrupoPessoaService {
 }
 exports.GrupoPessoaService = GrupoPessoaService;
 GrupoPessoaService.select = {
-    id: true, grupo_id: true, nome: true, pix_key: true, usuario_id: true, created_at: true,
+    id: true, grupo_id: true, nome: true, pix_key: true, usuario_id: true, produtora_autorizada: true, created_at: true,
     usuario: { select: userProfileSelect_1.userProfileSelect },
 };
 /** Serialização mínima para embutir em planta/produto/anúncio/lançamento. */

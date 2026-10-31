@@ -45,7 +45,7 @@ export interface DocumentosFiscais {
 
 export interface IdentidadeFiscalPublica {
     perfil_fiscal: string;
-    /** "CNPJ 11.222.333/0001-81" | "CPF ***.456.789-**" | null */
+    /** "CNPJ 11.222.333/0001-81" | null — CPF (mascarado) e CNPJ de MEI só com `moderacao`. */
     documento_exibicao: string | null;
     razao_social: string | null;
 }
@@ -299,24 +299,34 @@ export class FiscalService {
 
     /**
      * Identidade fiscal PÚBLICA de um conjunto de donos de venda (usuários e
-     * grupos), em lote: `documento_exibicao` = CNPJ formatado completo OU CPF
-     * mascarado (`***.456.789-**`) — nunca CPF cru em JSON público.
+     * grupos), em lote: `documento_exibicao` = CNPJ formatado completo de
+     * empresa. Fica fora da vitrine (2026-10-31):
+     *   • o CPF, nem mascarado — com o nome ao lado, os 6 dígitos do meio
+     *     deixam só 1.000 CPFs possíveis;
+     *   • o CNPJ de MEI — é uma pessoa física: a consulta pública da Receita
+     *     devolve o nome, o endereço (quase sempre a casa dela) e, nos MEIs
+     *     antigos, o CPF inteiro dentro da razão social.
+     * Quem comprou vê o documento no pedido (`vendedor_documento_exibicao`);
+     * a moderação pede `moderacao` (CPF mascarado e CNPJ de MEI).
      */
     static async fetchIdentidadesPublicas(
         userIds: (string | null | undefined)[],
         grupoIds: (string | null | undefined)[],
+        { moderacao = false }: { moderacao?: boolean } = {},
     ): Promise<{ usuarios: Map<string, IdentidadeFiscalPublica>; grupos: Map<string, IdentidadeFiscalPublica> }> {
         const uIds = [...new Set(userIds.filter((x): x is string => !!x))];
         const gIds = [...new Set(grupoIds.filter((x): x is string => !!x))];
         const [us, gs] = await Promise.all([
-            uIds.length ? prisma.usuario.findMany({ where: { id: { in: uIds } }, select: { id: true, cpf: true, cnpj: true, razao_social: true, perfil_fiscal: true } }) : [],
-            gIds.length ? prisma.grupo.findMany({ where: { id: { in: gIds } }, select: { id: true, cnpj: true, razao_social: true, perfil_fiscal: true } }) : [],
+            uIds.length ? prisma.usuario.findMany({ where: { id: { in: uIds } }, select: { id: true, cpf: true, cnpj: true, mei: true, razao_social: true, perfil_fiscal: true } }) : [],
+            gIds.length ? prisma.grupo.findMany({ where: { id: { in: gIds } }, select: { id: true, cnpj: true, mei: true, razao_social: true, perfil_fiscal: true } }) : [],
         ]);
         const usuarios = new Map<string, IdentidadeFiscalPublica>();
         for (const u of us) {
             usuarios.set(u.id, {
                 perfil_fiscal: u.perfil_fiscal,
-                documento_exibicao: u.cnpj ? `CNPJ ${formatarCnpj(u.cnpj)}` : (mascararCpf(u.cpf) ? `CPF ${mascararCpf(u.cpf)}` : null),
+                documento_exibicao: u.cnpj
+                    ? (moderacao || !u.mei ? `CNPJ ${formatarCnpj(u.cnpj)}` : null)
+                    : (moderacao && mascararCpf(u.cpf) ? `CPF ${mascararCpf(u.cpf)}` : null),
                 razao_social: u.razao_social,
             });
         }
@@ -324,7 +334,7 @@ export class FiscalService {
         for (const g of gs) {
             grupos.set(g.id, {
                 perfil_fiscal: g.perfil_fiscal,
-                documento_exibicao: g.cnpj ? `CNPJ ${formatarCnpj(g.cnpj)}` : null,
+                documento_exibicao: g.cnpj && (moderacao || !g.mei) ? `CNPJ ${formatarCnpj(g.cnpj)}` : null,
                 razao_social: g.razao_social,
             });
         }
@@ -389,7 +399,7 @@ export class FiscalService {
 
     /** Documento e perfil MASCARADOS de um usuário — fila de moderação. */
     static async resumoModeracao(userId: string) {
-        const { usuarios } = await this.fetchIdentidadesPublicas([userId], []);
+        const { usuarios } = await this.fetchIdentidadesPublicas([userId], [], { moderacao: true });
         const u = await prisma.usuario.findUnique({ where: { id: userId }, select: { inscricao_estadual: true, inscricao_estadual_uf: true, mei: true, perfil_fiscal_em: true } });
         const ident = usuarios.get(userId);
         return {

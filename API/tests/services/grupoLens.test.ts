@@ -844,7 +844,7 @@ describe('grupo profile — money-side gates', () => {
             expect(typeof semFin.comissao_percent).toBe('number');
             const comFin = await GrupoService.getById(grupoId, membroVisualizarId) as any;
             expect(comFin.pode_ver_financeiro).toBe(true);
-            expect(comFin.pix_key).toBe('11999990000');
+            expect(comFin.pix_key).toBe('+5511999990000'); // 2026-10-26: telefone é salvo com +55 (utils/chavePix.ts)
             const dono = await GrupoService.getById(grupoId, criadorId) as any;
             expect(dono.is_creator).toBe(true);
             expect(comFin.is_creator).toBe(false);
@@ -905,6 +905,8 @@ describe('lens produção/finanças — responsável (D42: "de quem é", pessoa 
 
     beforeAll(async () => {
         const cida = await GrupoPessoaService.criar(grupoId, criadorId, { nome: 'Dona Cida' });
+        await GrupoPessoaService.garantirParaMembros(grupoId);
+        await prisma.grupoPessoa.updateMany({ where: { grupo_id: grupoId }, data: { produtora_autorizada: true } }); // 2026-10-26: anúncio só com produtora marcada
         cidaId = cida.id;
         outroGrupoId = (await GrupoService.create(estranhoId, { nome: 'Outro Grupo Lente', repasse_ciclo: 'semanal', repasse_dia: 5 })).id;
         pessoaDeOutroId = (await GrupoPessoaService.criar(outroGrupoId, estranhoId, { nome: 'Pessoa do Outro' })).id;

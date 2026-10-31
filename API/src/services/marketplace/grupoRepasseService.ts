@@ -8,7 +8,7 @@ import { PixQrArquivoService } from './pixQrArquivoService';
 import { ImageService } from '../content/imageService';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { IdentidadeService } from '../user/identidadeService';
-import { CicloRepasse, cicloDefinido, vencimentoDe, janelaDoVencimento, proximoVencimento, descreverCiclo, formatarDataSP, diasDesde as diasDesdeData } from '../../utils/repasseCiclo';
+import { CicloRepasse, cicloDefinido, semRepasse, vencimentoDe, janelaDoVencimento, proximoVencimento, descreverCiclo, formatarDataSP, diasDesde as diasDesdeData } from '../../utils/repasseCiclo';
 
 /**
  * Rateio grupo→produtor no modo Pix manual — a metade que faltava do "o
@@ -326,6 +326,9 @@ export class GrupoRepasseService {
             },
         });
         const ciclo = compras.length ? await cicloDoGrupo(grupoId) : null;
+        // "Sem repasse" (MEI, 2026-10-26): o dinheiro já caiu na conta do único
+        // produtor — não existe quinhão a pagar, nem vencimento, nem atraso.
+        if (semRepasse(ciclo)) return new Map<string, PendenciaFavorecido>();
 
         const porFavorecido = new Map<string, PendenciaFavorecido>();
         for (const c of compras) {
@@ -874,7 +877,18 @@ export class GrupoRepasseService {
      * não teria de onde contar.
      */
     static async exigirCicloDefinido(grupoId: string): Promise<void> {
-        if (cicloDefinido(await cicloDoGrupo(grupoId))) return;
+        const ciclo = await cicloDoGrupo(grupoId);
+        if (cicloDefinido(ciclo)) return;
+        if (semRepasse(ciclo)) {
+            // A declaração só vale enquanto o grupo for MEI: se o cadastro fiscal
+            // mudou, o grupo volta a precisar de um dia de repasse.
+            const g = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { mei: true } });
+            if (g?.mei) return;
+            throw new ValidationError(
+                'O grupo está como "sem repasse", que só vale para MEI, mas o cadastro fiscal não é mais MEI — '
+                + 'defina o dia do repasse do grupo (Configurações do grupo → Dia do repasse) antes de anunciar.',
+            );
+        }
         throw new ValidationError(
             'Defina o dia do repasse do grupo (Configurações do grupo → Dia do repasse) antes de anunciar: '
             + 'é ele que diz quando quem produziu recebe.',
@@ -1069,6 +1083,7 @@ export class GrupoRepasseService {
                 repasse_ciclo: grupo.repasse_ciclo,
                 repasse_dia: grupo.repasse_dia,
                 definido: cicloDefinido(ciclo),
+                sem_repasse: semRepasse(ciclo),
                 descricao: descreverCiclo(ciclo),
                 proximo_vencimento: proximoVencimento(ciclo),
             },

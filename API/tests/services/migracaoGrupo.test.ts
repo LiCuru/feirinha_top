@@ -173,6 +173,7 @@ describe('ProdutoVendaService.setResponsavel — "De quem é" do anúncio sem vo
         expect(aprovadoEm).not.toBeNull();
 
         await GrupoPessoaService.garantirParaMembros(grupoId);
+        await prisma.grupoPessoa.updateMany({ where: { grupo_id: grupoId }, data: { produtora_autorizada: true } }); // 2026-10-26: anúncio só com produtora marcada
         const pessoaMembro = await GrupoPessoaService.pessoaIdDoUsuario(grupoId, membroId);
         expect(pessoaMembro).toBeTruthy();
 

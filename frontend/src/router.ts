@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from './stores/AuthStore'
 import { api } from './utils/api'
-import { setGrupoContexto } from './stores/GrupoContexto'
+import { grupoContexto, setGrupoContexto } from './stores/GrupoContexto'
 import { aplicarLente } from './utils/lente'
 
 // All route components are lazy-loaded: each `() => import('./views/X.vue')`
@@ -166,19 +166,23 @@ router.beforeEach(async (to) => {
     const { lente: _lente, ...query } = to.query
     return { path: to.path, query, hash: to.hash, replace: true }
   }
-  if (to.meta.requiresAdmin && !authStore.isAdmin) {
+  // Administração é pessoal (2026-10-25): sob a lente de um grupo nenhuma
+  // tela de administração abre, mesmo com o grant — o servidor recusa as
+  // chamadas na mesma condição (middleware/adminAuth.ts).
+  const sobLente = !!grupoContexto.value
+  if (to.meta.requiresAdmin && (sobLente || !authStore.isAdmin)) {
     return { name: 'perfil' }
   }
-  if (to.meta.requiresLegal && !authStore.hasLegalAccess) {
+  if (to.meta.requiresLegal && (sobLente || !authStore.hasLegalAccess)) {
     return { name: 'perfil' }
   }
-  if (to.meta.requiresPlantaAdmin && !authStore.hasPlantaAdminAccess) {
+  if (to.meta.requiresPlantaAdmin && (sobLente || !authStore.hasPlantaAdminAccess)) {
     return { name: 'perfil' }
   }
-  if (to.meta.requiresModeration && !authStore.hasModerationAccess) {
+  if (to.meta.requiresModeration && (sobLente || !authStore.hasModerationAccess)) {
     return { name: 'perfil' }
   }
-  if (to.meta.requiresFinanceiro && !authStore.hasFinanceiroAccess) {
+  if (to.meta.requiresFinanceiro && (sobLente || !authStore.hasFinanceiroAccess)) {
     return { name: 'perfil' }
   }
   // Link de grupo aberto por quem não participa de NENHUM grupo (ex.: link

@@ -38,6 +38,23 @@ const prismaClient_1 = require("../../prismaClient");
 const client_1 = require("@prisma/client");
 const twoFactorHistoryService_1 = require("../auth/twoFactorHistoryService");
 const securityAlertService_1 = require("./securityAlertService");
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * O filtro "usuário" dos painéis aceita o id ou o e-mail (as sugestões
+ * devolvem e-mails, e a pessoa pode digitar só um pedaço). Sem isso o texto
+ * ia direto numa coluna uuid e o Prisma estourava (P2023 → 500).
+ */
+async function usuarioIdsDoFiltro(valor) {
+    const v = valor.trim();
+    if (UUID_RE.test(v))
+        return [v];
+    const rows = await prismaClient_1.prisma.usuario.findMany({
+        where: { email: { contains: v, mode: 'insensitive' } },
+        select: { id: true },
+        take: 200,
+    });
+    return rows.map(r => r.id);
+}
 function resolveRange(range = {}) {
     const end = range.endDate ?? new Date();
     const start = range.startDate ??
@@ -1046,7 +1063,7 @@ class SecurityDashboardService {
         const { start, end } = resolveRange(range);
         const where = { timestamp: { gte: start, lte: end } };
         if (filters.usuarioId)
-            where.usuario_id = filters.usuarioId;
+            where.usuario_id = { in: await usuarioIdsDoFiltro(filters.usuarioId) };
         if (filters.deviceDetailId)
             where.device_detail_id = filters.deviceDetailId;
         if (filters.ipAddress)
@@ -1168,12 +1185,13 @@ class SecurityDashboardService {
             where.reviewed_by = null;
         // O usuário não está na linha: pode vir de qualquer um dos vínculos.
         if (filters.usuarioId) {
+            const ids = { in: await usuarioIdsDoFiltro(filters.usuarioId) };
             where.OR = [
-                { sessao: { usuario_id: filters.usuarioId } },
-                { login_attempt: { usuario_id: filters.usuarioId } },
-                { two_factor_attempt: { usuario_id: filters.usuarioId } },
-                { password_reset_attempt: { usuario_id: filters.usuarioId } },
-                { forbidden_activity_log: { usuario_id: filters.usuarioId } },
+                { sessao: { usuario_id: ids } },
+                { login_attempt: { usuario_id: ids } },
+                { two_factor_attempt: { usuario_id: ids } },
+                { password_reset_attempt: { usuario_id: ids } },
+                { forbidden_activity_log: { usuario_id: ids } },
             ];
         }
         // BE-09: the IP lives on the related sessao, so resolve the matching session
@@ -1244,7 +1262,7 @@ class SecurityDashboardService {
         if (filters.deviceDetailId)
             where.device_detail_id = filters.deviceDetailId;
         if (filters.usuarioId)
-            where.usuario_id = filters.usuarioId;
+            where.usuario_id = { in: await usuarioIdsDoFiltro(filters.usuarioId) };
         if (filters.riskScore != null)
             where.risk_score = { gte: filters.riskScore };
         if (filters.threatReason)

@@ -27,6 +27,11 @@ export type IdentidadeStatus = 'nenhum' | 'pendente' | 'aprovada' | 'rejeitada';
 const GATE_DESLIGADO = () => process.env.IDENTIDADE_EXIGIR === 'false';
 
 export class IdentidadeService {
+    /** O gate está ligado? (IDENTIDADE_EXIGIR=false desliga — dev/teste.) */
+    static exigida(): boolean {
+        return !GATE_DESLIGADO();
+    }
+
     /** Envia (ou reenvia) o documento — upload já feito no bucket privado. */
     static async enviar(usuarioId: string, imagemId: string) {
         const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, deleted: true } });

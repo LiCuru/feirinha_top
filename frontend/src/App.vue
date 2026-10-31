@@ -63,6 +63,10 @@
             Cada tela teleporta o seu para cá; vazios têm altura zero.
           -->
           <div id="app-titulo-slot" class="app-faixa-slot" />
+          <!-- Filtro de período de Finanças (2026-10-27): logo abaixo do
+               título, fixo como ele — a tela teleporta os botões e os
+               seletores de data para cá. -->
+          <div id="app-filtro-slot" class="app-faixa-slot" />
           <div id="app-acesso-slot" class="app-faixa-slot" />
           <div id="app-scroll" ref="scrollEl" class="app-scroll" @scroll.passive="onScrollConteudo">
             <!-- O invólucro é o que desliza no arrastar entre abas/sub-abas

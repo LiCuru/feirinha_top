@@ -54,10 +54,9 @@ const resumo = (uid: string, grupo: string | null = null) => GastoService.resumo
 const linhaPa = (r: any, paId: string) => r.por_especie.find((e: any) => e.produto_artesanal_id === paId && !e.produto_row_id);
 
 describe('Mover despesas para outro card', () => {
-    it('lente pessoal: gasto manual e gasto de produção vão para uma atividade avulsa, com rótulo; o card de origem esvazia', async () => {
+    it('lente pessoal: dois gastos do card vão para uma atividade avulsa, com rótulo; o card de origem esvazia', async () => {
         const sabao = await ProdutoArtesanalService.create(donaId, { nome: 'Sabão' }) as any;
-        const prod = await GastoService.createAtividadeAlvo(donaId, { produto_artesanal_id: sabao.id, titulo: 'Lote 1' }) as any;
-        const deProducao = await GastoService.add(donaId, 'atividade', prod.id, { nome: 'Soda', valor: 12 }) as any;
+        const deProducao = await GastoService.addAtividade(donaId, { tipo: 'gasto', nome: 'Soda', valor: 12, produto_artesanal_id: sabao.id }) as any;
         const manual = await GastoService.addAtividade(donaId, { tipo: 'gasto', nome: 'Gasolina', valor: 30, produto_artesanal_id: sabao.id }) as any;
         const ganho = await GastoService.addAtividade(donaId, { tipo: 'ganho', nome: 'Feira', valor: 50, produto_artesanal_id: sabao.id }) as any;
 
@@ -78,7 +77,6 @@ describe('Mover despesas para outro card', () => {
         const origem = linhaPa(depois, sabao.id);
         // Só o ganho ficou no card de origem.
         expect(origem.total).toBe(0);
-        expect(origem.processos.flatMap((p: any) => p.itens)).toEqual([]);
         expect(origem.atividades.map((a: any) => a.id)).toEqual([ganho.id]);
         const transporte = depois.atividades.filter((a: any) => a.categoria === 'Transporte');
         expect(transporte.map((a: any) => a.id).sort()).toEqual([manual.id, deProducao.id].sort());
@@ -90,30 +88,27 @@ describe('Mover despesas para outro card', () => {
         expect(ed.valor).toBe(15);
     });
 
-    it('lente pessoal: para outro produto, ligado a uma produção DELE; produção de outro card é recusada', async () => {
+    // D75 (2026-10-31): não há mais "produção dentro do card" como destino —
+    // a despesa movida fica solta no card de destino.
+    it('lente pessoal: para outro produto, a despesa fica solta no card (sem produção)', async () => {
         const vela = await ProdutoArtesanalService.create(donaId, { nome: 'Vela' }) as any;
         const geleia = await ProdutoArtesanalService.create(donaId, { nome: 'Geleia' }) as any;
-        const prodVela = await GastoService.createAtividadeAlvo(donaId, { produto_artesanal_id: vela.id, titulo: 'Velas de maio' }) as any;
-        const prodGeleia = await GastoService.createAtividadeAlvo(donaId, { produto_artesanal_id: geleia.id, titulo: 'Geleia de junho' }) as any;
         const g1 = await GastoService.addAtividade(donaId, { tipo: 'gasto', nome: 'Pote', valor: 4, produto_artesanal_id: vela.id }) as any;
 
-        await expect(GastoService.moverGastos(donaId, { ids: [g1.id], destino: { produto_artesanal_id: geleia.id }, atividade_id: prodVela.id }))
-            .rejects.toThrow(/não é do card de destino/);
-        await GastoService.moverGastos(donaId, { ids: [g1.id], destino: { produto_artesanal_id: geleia.id }, atividade_id: prodGeleia.id });
+        await GastoService.moverGastos(donaId, { ids: [g1.id], destino: { produto_artesanal_id: geleia.id } });
 
         const row = await prisma.atividadeFinanceira.findUniqueOrThrow({ where: { id: g1.id } });
         expect(row.produto_artesanal_id).toBe(geleia.id);
-        expect(row.atividade_id).toBe(prodGeleia.id);
+        expect(row.atividade_id).toBeNull();
         expect(row.especie_id).toBeNull();
         const depois = await resumo(donaId);
         expect(linhaPa(depois, geleia.id).atividades.map((a: any) => a.id)).toContain(g1.id);
         expect(linhaPa(depois, vela.id)?.atividades.map((a: any) => a.id) ?? []).not.toContain(g1.id);
     });
 
-    it('lente do grupo: gasto de produção do grupo vai para o card do anúncio do grupo e segue editável; o pessoal não entra', async () => {
+    it('lente do grupo: gasto do card do grupo vai para o card do anúncio do grupo e segue editável; o pessoal não entra', async () => {
         const paGrupo = await ProdutoArtesanalService.create(donaId, { nome: 'Cesta', grupo_id: grupoId }) as any;
-        const prod = await GastoService.createAtividadeAlvo(donaId, { produto_artesanal_id: paGrupo.id, titulo: 'Montagem' }, grupoId) as any;
-        const gGrupo = await GastoService.add(donaId, 'atividade', prod.id, { nome: 'Fita', valor: 8 }) as any;
+        const gGrupo = await GastoService.addAtividade(donaId, { tipo: 'gasto', nome: 'Fita', valor: 8, produto_artesanal_id: paGrupo.id }, grupoId) as any;
         const pessoal = await GastoService.addAtividade(donaId, { tipo: 'gasto', nome: 'Café', valor: 5, categoria: 'Lanche' }) as any;
         const an = await ProdutoVendaService.create(donaId, {
             titulo: 'Cesta do grupo', descricao: 'cesta',

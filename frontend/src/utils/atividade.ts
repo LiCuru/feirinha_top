@@ -10,7 +10,12 @@
 export type AtividadeTipo = 'producao'
 export type Visibility = 'private' | 'public'
 
-export interface UserChipShape { id: string; username_slug: string | null; nome: string | null }
+/**
+ * Quem assina uma foto/anotação/produção. `grupo: true` (2026-10-31) quando a
+ * API trocou a pessoa pelo GRUPO — é o que quem é de fora recebe numa
+ * produção de grupo; o `@` do membro só vai para quem é de dentro.
+ */
+export interface UserChipShape { id: string; username_slug: string | null; nome: string | null; avatar_url?: string | null; grupo?: boolean }
 
 /** Resumo de lista (GET /auth/plantas/:id/atividades etc.). */
 export interface AtividadeResumo {
@@ -32,7 +37,6 @@ export interface AtividadeResumo {
   denounced?: boolean
   imagem_url?: string | null
   creator?: UserChipShape | null
-  horas?: number
   created_at?: string
   /** D42 (2026-10-14): de quem é a produção (pessoa do grupo); null = do grupo. */
   responsavel?: { id: string; nome: string; sem_conta: boolean; removida?: boolean; usuario?: { id?: string; username_slug: string | null; nome: string | null; avatar_url: string | null } | null } | null

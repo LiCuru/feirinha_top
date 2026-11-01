@@ -46,34 +46,34 @@ Rótulos: `rotuloAtividade(tipo, subtipo)` em
 `API/src/services/atividade/atividadeRotulo.ts` → "Plantio", "Colheita",
 "Fabricação", "Fabricação (secagem)".
 
-## Horas trabalhadas por atividade
+## Horas trabalhadas: no card de Finanças, não na produção
 
-Não existe coluna `horas` em `atividade`. A fonte única continua
-`trabalho_registro` (o R$/h de Minhas finanças é derivado dela); ela ganhou
-`atividade_id` opcional. Regras:
+Não existe coluna `horas` em `atividade`. A fonte única é `trabalho_registro`
+(o R$/h de Minhas finanças é derivado dela), pendurado no **card**: anúncio
+(`produto_venda_id`, D67), espécie ou produto artesanal.
 
-- `POST /auth/atividades/:id/horas` — espécie/produto e a **lente** vêm da
-  atividade. **Desde D42 (2026-09-03) horas só existem na lente pessoal**:
-  atividade de grupo (`grupo_id` preenchido) é recusada com
-  `ValidationError` ("Horas trabalhadas ficam na lente pessoal"), o resumo
-  do grupo sai com `horas: 0` e o front esconde toda superfície de horas sob
-  a lente.
-- `POST /auth/gastos/horas` aceita `atividade_id`; com ele, `especie_id` /
-  `produto_artesanal_id` são derivados. A lente do registro tem de bater com a
-  da atividade (produção de grupo só conta no ledger do grupo).
-- `PUT /auth/gastos/horas/:id` aceita `atividade_id` (`null` desvincula).
-- `POST /auth/atividades` aceita `horas` — cria a atividade já com o registro
-  (sob a lente do grupo o campo é ignorado, sem erro).
-- Resumo (`registros_horas[]`) traz `atividade: { id, tipo, subtipo, rotulo, data }`.
-- CHECK em `trabalho_registro`: espécie OU produto (nunca os dois); com
-  `atividade_id` pode não ter nenhum (atividade sem espécie).
+> **2026-10-31 (D77): hora não se liga a produção.** Como o gasto em D75, o
+> vínculo `trabalho_registro.atividade_id` era overengineering. Saíram
+> `GET/POST /auth/atividades/:id/horas`, o `horas` na criação da atividade,
+> o `atividade_id` em `POST/PUT /auth/gastos/horas`, o `atividade` dentro de
+> `registros_horas[]` e os campos `horas` / `registros_horas` do detalhe e
+> da lista. O card de produção não lista nem registra horas. A coluna
+> `atividade_id` FICA (nula; `migracao_2026-10-31_sem_hora_por_producao.sql`
+> desfez os vínculos). Compartilhar/migrar uma planta não leva horas (não há
+> coluna de planta nem de espécie partilhável); as do produto artesanal
+> acompanham o produto.
+
+- Desde D42 (2026-09-03) horas são **da pessoa**; desde 2026-10-23 a lente do
+  grupo também registra as horas DA PESSOA (`created_by`) no card do grupo e
+  a face "Minhas finanças" deriva o R$/h do quinhão dela.
+- CHECK em `trabalho_registro`: espécie OU produto (nunca os dois).
 
 ## API (resumo)
 
 ```
 POST   /auth/atividades                     { tipo*, subtipo?, planta_ou_semente_id?, produto_artesanal_id?,
                                               especie_id?|especie_nome_cientifico?, grupo_id?, localizacao_id?, data?,
-                                              quantidade?, unidade_id?, lote?, taxa_germinacao?, descricao?, imagem_ids?, horas?,
+                                              quantidade?, unidade_id?, lote?, taxa_germinacao?, descricao?, imagem_ids?,
                                               produto_venda_id? }
        produto_venda_id (D65, 2026-10-16): produção a partir do anúncio sem produção. A API acha/cria o
        produto artesanal do anúncio (título, lente, dona), pendura a produção nele e vincula pelo caminho
@@ -83,7 +83,7 @@ POST   /auth/atividades                     { tipo*, subtipo?, planta_ou_semente
 GET    /auth/produtos/producao              D67: TODO anúncio da lente com as produções vinculadas (cards da tela de Produção: titulo, descricao, imagens[], especie, ativo, responsavel, atividades[])
 GET    /auth/atividades[?tipo=]             lente via x-grupo-contexto
 GET    /auth/atividades/public
-GET    /auth/atividades/:id                 detalhe (+ registros_horas, horas, is_owner)
+GET    /auth/atividades/:id                 detalhe (+ is_owner, pode_gerenciar; sem horas desde D77)
 PUT    /auth/atividades/:id                 patch: subtipo, data, quantidade, unidade_id, lote, taxa_germinacao, descricao, localizacao_id
 PUT    …/public | …/visibility
 PUT    …/produto-artesanal { produto_artesanal_id }  DELETE …/produto-artesanal
@@ -91,7 +91,7 @@ DELETE /auth/atividades/:id   PUT …/restore
 GET/POST …/imagens  PUT …/imagens/:imgId/principal  DELETE …/imagens/:imgId
 GET/POST …/comentarios  DELETE …/comentarios/:cId
 GET/POST …/horas
-GET/POST/PUT/DELETE …/gastos[/:gastoId]
+(…/gastos[/:gastoId] saiu em 2026-10-31, D75: gasto não pendura em produção)
 GET    /auth/plantas/:plantaId/atividades[?tipo=]  …/deleted
 GET    /auth/produtos-artesanais/:id/atividades  …/deleted
 GET    /auth/unidades
@@ -116,7 +116,8 @@ Rotas removidas: tudo em `/auth/plantios*`, `/auth/colheitas*`,
   atividade de cada planta/produto (card sem atividade fica sempre visível);
   dentro do card a história inteira aparece.
 - Minhas finanças: horas mostram a atividade e o formulário tem seletor de
-  atividade; processos com `atividade_tipo`.
+  atividade. (Os "processos" — gastos por produção no card — saíram em
+  2026-10-31, D75.)
 - Mercado/produto: seletor múltiplo de atividades para a proveniência
   (`atividade_ids[]`, N:N desde D44 2026-09-06); o anúncio expõe
   `produto.atividades[]` e o detalhe público linka cada uma em `/atividades/:id`.

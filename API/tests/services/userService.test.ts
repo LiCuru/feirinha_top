@@ -218,8 +218,11 @@ describe('UserService — read / update / delete', () => {
       await prisma.grupoNome.create({ data: { grupo_id: membro.id, nome: 'Membro', created_by: user.id } });
       grupoIds.push(criado.id, membro.id);
 
-      // Affiliations are only published for an opted-public profile.
+      // Affiliations are only published for an opted-public profile AND with
+      // the person's own authorization (perfil_mostra_grupos, 2026-10-31).
       await UserService.setPerfilPublico(user.id, true);
+      expect((await UserService.getUserByUsernameSlug(slug)).grupos).toHaveLength(0);
+      await UserService.setPerfilMostraGrupos(user.id, true);
 
       const nomes = (await UserService.getUserByUsernameSlug(slug)).grupos.map((g) => g.nome).sort();
       // Both appear, each exactly once.
@@ -240,9 +243,17 @@ describe('UserService — read / update / delete', () => {
       expect((await UserService.getUserByUsernameSlug(slug)).perfil_publico).toBe(false);
       expect((await UserService.getUserByUsernameSlug(slug)).grupos).toHaveLength(0);
 
-      // Opting the profile public is what publishes them.
+      // Authorizing grupos on a still-private profile publishes nothing either.
+      await UserService.setPerfilMostraGrupos(user.id, true);
+      expect((await UserService.getUserByUsernameSlug(slug)).grupos).toHaveLength(0);
+
+      // Public profile + authorization is what publishes them.
       await UserService.setPerfilPublico(user.id, true);
       expect((await UserService.getUserByUsernameSlug(slug)).grupos.map((g) => g.nome)).toEqual(['Oculto']);
+
+      // And the authorization can be taken back on its own.
+      await UserService.setPerfilMostraGrupos(user.id, false);
+      expect((await UserService.getUserByUsernameSlug(slug)).grupos).toHaveLength(0);
     });
 
     it('omits a grupo whose invitation is still pending or whose grant was revoked', async () => {
@@ -257,6 +268,7 @@ describe('UserService — read / update / delete', () => {
       grupoIds.push(grupo.id);
 
       await UserService.setPerfilPublico(convidado.id, true);
+      await UserService.setPerfilMostraGrupos(convidado.id, true);
 
       const func = await prisma.funcionalidade.findFirst();
       const acesso = await prisma.acesso.findFirst();
@@ -300,6 +312,12 @@ describe('UserService — read / update / delete', () => {
       expect((await UserService.getPublicUsers(0, 50, slug)).map((u) => u.username_slug)).not.toContain(slug);
 
       await UserService.setPerfilPublico(user.id, true);
+      // Public but without the grupos authorization: listed, no grupos.
+      const semGrupos = (await UserService.getPublicUsers(0, 50, slug)).find((u) => u.username_slug === slug);
+      expect(semGrupos).toBeDefined();
+      expect(semGrupos!.grupos).toHaveLength(0);
+
+      await UserService.setPerfilMostraGrupos(user.id, true);
       const entry = (await UserService.getPublicUsers(0, 50, slug)).find((u) => u.username_slug === slug);
       expect(entry).toBeDefined();
       expect(entry!.grupos.map((g) => g.nome)).toEqual(['Diretório']);

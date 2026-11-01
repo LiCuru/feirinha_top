@@ -9,7 +9,7 @@
       Tier 1 (receber)   : chave Pix configurada
       Tier 2 (categorias): autorizações específicas (ex.: sementes crioulas)
   -->
-  <n-modal
+  <n-modal :mask-closable="false"
     :show="show"
     preset="card"
     title="Quero vender na feirinha"

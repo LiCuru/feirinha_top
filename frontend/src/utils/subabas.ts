@@ -36,6 +36,22 @@ export type SubabaGrupo = (typeof SUBABAS_GRUPO)[number]
 // Risco ZARC caía em Produtos; esta lista própria devolve Configurações.
 export const SUBABAS_PERFIL_LENTE = ['perfil', 'grupos'] as const
 
+/**
+ * Onde o TopMenu pousa ao cruzar para a aba `tab` pelo arrasto (2026-10-31).
+ * Sob a lente, a aba Perfil é o GRUPO: vai direto para a rota do grupo, com o
+ * id da lente — vitrine (`grupo-perfil`) entrando pela esquerda,
+ * Configurações (`atualizar-grupo`) entrando pela direita. Antes passava
+ * pelas rotas pessoais (`perfil` / `grupos`), que montavam a lista "Meus
+ * grupos" e só depois redirecionavam, esperando o guard consultar a API:
+ * a pessoa via a tela de escolher o grupo com o grupo já escolhido.
+ */
+export function pousoDaAba(tab: string, dir: 1 | -1, lente: { id: string } | null): { name: string; params?: Record<string, string> } {
+    if (tab === 'perfil' && lente) {
+        return { name: dir > 0 ? 'grupo-perfil' : 'atualizar-grupo', params: { grupoId: lente.id } }
+    }
+    return { name: dir > 0 ? subabaMaisAEsquerda(tab, !!lente) : subabaMaisADireita(tab, !!lente) }
+}
+
 export function subabasDe(tab: string, lente: boolean): readonly string[] {
     if (tab === 'plantas') return lente ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL
     if (tab === 'perfil') return lente ? SUBABAS_PERFIL_LENTE : SUBABAS_PERFIL

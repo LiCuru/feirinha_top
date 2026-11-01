@@ -99,7 +99,7 @@
     </div>
 
     <!-- Registro -->
-    <n-modal v-model:show="modalAberto" preset="card" :title="confirmando ? 'Confirmar comprovante' : 'Registrar assinatura'" style="max-width: 460px;">
+    <n-modal :mask-closable="false" v-model:show="modalAberto" preset="card" :title="confirmando ? 'Confirmar comprovante' : 'Registrar assinatura'" style="max-width: 460px;">
       <n-space vertical size="medium">
         <n-alert v-if="confirmando" type="info" :show-icon="false">
           Confira no extrato: a pessoa declarou <strong>{{ brl(confirmando.valor_centavos) }}</strong>

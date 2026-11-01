@@ -46,3 +46,37 @@ export function toUserProfile(u: any): PublicUserProfile | null {
         avatar_url: u.usuario_imagens?.[0]?.imagem?.imagem_url ?? null,
     };
 }
+
+/**
+ * Chip de GRUPO no lugar da pessoa (2026-10-31): mesma forma do perfil
+ * público (id, slug, nome, avatar) mais `grupo: true`, para o front linkar
+ * à vitrine /g/:slug em vez de /u/:slug. É o que quem é de fora recebe como
+ * autor de cada foto/anotação de uma produção de grupo — o `@` do membro
+ * fica para quem é de dentro (ResourceAuthService.isInsider).
+ */
+export const grupoChipSelect = {
+    id: true,
+    username_slug: true,
+    grupo_nomes: { orderBy: { created_at: 'desc' as const }, take: 1, select: { nome: true } },
+    grupo_imagens: {
+        where: { deleted: false, imagem: { deleted: false } },
+        orderBy: { created_at: 'desc' as const },
+        take: 1,
+        select: { imagem: { select: { imagem_url: true } } },
+    },
+};
+
+export interface GrupoChip extends PublicUserProfile {
+    grupo: true;
+}
+
+export function toGrupoChip(g: any): GrupoChip | null {
+    if (!g) return null;
+    return {
+        id: g.id,
+        username_slug: g.username_slug ?? null,
+        nome: g.grupo_nomes?.[0]?.nome ?? null,
+        avatar_url: g.grupo_imagens?.[0]?.imagem?.imagem_url ?? null,
+        grupo: true,
+    };
+}

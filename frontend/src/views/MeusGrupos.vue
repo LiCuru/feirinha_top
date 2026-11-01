@@ -124,7 +124,7 @@
             </n-card>
         </div>
 
-        <n-modal v-model:show="showCreate" :mask-closable="!creating">
+        <n-modal v-model:show="showCreate" :mask-closable="false">
             <n-card style="width: 480px" title="Criar grupo" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <n-space vertical size="medium">
                     <n-input

@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
+import { mascaraDeAutor } from './atividadeAutor';
 
 /**
  * Comentários datados numa atividade (diário de observações). Soft-delete.
@@ -42,7 +43,9 @@ export class AtividadeComentarioService {
             orderBy: [{ data_do_comentario: { sort: 'asc', nulls: 'last' } }, { created_at: 'asc' }],
             select: this.select,
         });
-        return rows.map((r) => ({ ...r, creator: toUserProfile(r.creator) }));
+        // De fora, o autor de cada anotação é o grupo (ver atividadeAutor.ts).
+        const { deDentro, autor } = await mascaraDeAutor(userId, atividadeId);
+        return rows.map((r) => ({ ...r, created_by: deDentro ? r.created_by : null, creator: autor(toUserProfile(r.creator)) }));
     }
 
     static async remove(userId: string, atividadeId: string, comentarioId: string) {

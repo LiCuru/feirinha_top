@@ -164,7 +164,7 @@ Na tela Minhas plantas / Nossa Produção, cada card mostra as atividades da pla
 
 ### 5.3 Finanças
 
-O ledger é uma tabela só, `atividade_financeira`, com gastos e receitas. Um gasto de produção fica preso a uma atividade ou a uma planta. Um lançamento manual aponta para uma espécie, um produto artesanal ou uma **atividade avulsa** (uma categoria livre criada pela pessoa, com fotos). Horas trabalhadas ficam em `trabalho_registro`, com valor-hora, e entram no resumo pessoal. O ledger do grupo é coletivo: quem gerencia o financeiro edita qualquer linha. A tela "Minhas finanças" / "Nossas finanças" resume por período, por espécie ou produto, com frete pago nos Correios como card próprio.
+O ledger é uma tabela só, `atividade_financeira`, com gastos e receitas. Todo lançamento aponta para uma espécie, um produto artesanal, um anúncio ou uma **atividade avulsa** (uma categoria livre criada pela pessoa, com fotos); desde 2026-10-31 (D75) o gasto não se pendura em produção — só o ganho pode marcar o lote vendido. Horas trabalhadas ficam em `trabalho_registro`, com valor-hora, e entram no resumo pessoal. O ledger do grupo é coletivo: quem gerencia o financeiro edita qualquer linha. A tela "Minhas finanças" / "Nossas finanças" resume por período, por espécie ou produto, com frete pago nos Correios como card próprio.
 
 Documentos: `docs/ATIVIDADE_UNIFICADA.md` (atualizado), `API/banco_de_dados/MIGRACAO_LEDGER_UNIFICADO.md` (histórico da migração do ledger).
 

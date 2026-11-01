@@ -133,6 +133,21 @@ export const getUsuarioByUsernameSlug = async (req: Request, res: Response): Pro
  * Owner-only toggle for the public-storefront flag on the caller's own profile.
  * Body: { publico: boolean }.
  */
+/** PATCH /usuarios/me/perfil-mostra-grupos — body { mostra: boolean }. */
+export const setMeuPerfilMostraGrupos = async (req: Request, res: Response): Promise<void> => {
+    try {
+        if (!req.user) { res.status(401).json({ error: 'Não autenticado' }); return; }
+        const mostra = (req.body ?? {}).mostra;
+        if (typeof mostra !== 'boolean') {
+            res.status(400).json({ error: 'Campo "mostra" (boolean) é obrigatório' });
+            return;
+        }
+        res.status(200).json(await UserService.setPerfilMostraGrupos(String(req.user.id), mostra));
+    } catch (error) {
+        handleServiceError(error, res);
+    }
+};
+
 export const setMeuPerfilPublico = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Não autenticado' }); return; }

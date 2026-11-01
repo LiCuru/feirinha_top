@@ -187,7 +187,7 @@
                 class="autor-filtro"
                 data-test="filtro-responsavel"
             />
-            <n-modal v-model:show="showTrocarResp" preset="card" title="De quem é" style="width: 92vw; max-width: 380px;">
+            <n-modal :mask-closable="false" v-model:show="showTrocarResp" preset="card" title="De quem é" style="width: 92vw; max-width: 380px;">
                 <!-- 2026-10-23: vale também para o anúncio. Na produção a opção vazia já é
                      "Do grupo"; no anúncio a vazia é "quem publicou" e "Do grupo (sem produtor)"
                      é a opção própria (do_grupo). Apontar uma pessoa é "atribuir a um membro":
@@ -207,7 +207,7 @@
         </div>
 
         <div class="container">
-            <n-modal
+            <n-modal :mask-closable="false"
                 v-model:show="deletedModalVisible"
                 preset="card"
                 style="width: 92vw; max-width: 460px;"
@@ -721,7 +721,7 @@
         <!-- Detalhe da atividade (produção). O card carrega
              e edita tudo sozinho (AtividadeDetailView); aqui só a lente, o slot de
              finanças e o recarregar das listas. -->
-        <n-modal v-model:show="showAtividadeDetail" @after-leave="onAtividadeDetailAfterLeave">
+        <n-modal :mask-closable="false" v-model:show="showAtividadeDetail" @after-leave="onAtividadeDetailAfterLeave">
             <AtividadeDetailView
                 v-if="atividadeDetailId"
                 :atividade-id="atividadeDetailId"
@@ -732,15 +732,13 @@
                 @changed="onAtividadeChanged"
                 @deleted="onAtividadeDeleted"
             >
-                <!-- Finanças — só no modal (a página compartilhável não recebe o slot). -->
-                <template #gastos="{ atividade: a, podeEditar: dono }">
-                    <GastosSection v-if="dono" tipo="atividade" :alvo-id="a.id" />
-                </template>
+                <!-- D75 (2026-10-31): o card de produção não tem mais "+ gasto".
+                     Gasto é assunto de Finanças, no card do produto/planta. -->
             </AtividadeDetailView>
         </n-modal>
 
         <!-- + produção — um modal, os mesmos campos para tudo (tipo único, D60). -->
-        <n-modal v-model:show="showAtividadeCreate" :mask-closable="!atividadeCreating" @after-leave="onAtividadeCreateAfterLeave">
+        <n-modal v-model:show="showAtividadeCreate" :mask-closable="false" @after-leave="onAtividadeCreateAfterLeave">
             <n-card style="width: 480px" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <template #header>
                     <span style="display: flex; align-items: center; gap: 6px;">
@@ -775,7 +773,7 @@
                          que muda (nasce pública; ganha um produto em Produção). -->
                     <n-text v-if="ativCreatePai?.kind === 'anuncio'" depth="3" class="asp-aviso" data-test="aviso-anuncio">
                         Esta produção fica <strong>vinculada ao anúncio</strong> e nasce <strong>pública</strong>:
-                        quem compra poderá vê-la em “Ver produção”. Um produto chamado
+                        quem compra poderá vê-la pelo “Clique para ver a produção”, nas fotos do anúncio. Um produto chamado
                         “{{ ativPaiNome }}” passa a guardar as produções deste anúncio aqui em Produção.
                     </n-text>
 
@@ -799,7 +797,7 @@
              à fila de aprovação do grupo. Dois passos: o grupo (só os onde a
              pessoa tem a permissão que o conjunto exige) e o plano — o que vai,
              exatamente, antes de confirmar. Sob a lente, o grupo é o da lente. -->
-        <n-modal
+        <n-modal :mask-closable="false"
             v-model:show="showMigracaoModal"
             preset="card"
             :title="migracao.alvo && 'tudo' in migracao.alvo ? 'Trazer para o grupo' : 'Migrar para o grupo'"
@@ -868,7 +866,7 @@
         </n-modal>
 
         <!-- ── Cadastrar produção (produto artesanal) ────────────────────── -->
-        <n-modal v-model:show="showProdutoCreate" :mask-closable="!produtoCreating">
+        <n-modal v-model:show="showProdutoCreate" :mask-closable="false">
             <n-card style="width: 92vw; max-width: 460px;" :bordered="false" size="huge" role="dialog" aria-modal="true">
                 <!-- Título no desenho dos botões do menu inferior: ícone grande
                      em cima, dizeres menores embaixo; ✕ no canto superior direito. -->
@@ -999,7 +997,6 @@ import {
   TIPO_LABELS, TIPO_ICON_PATHS,
   ordenarAtividades,
 } from '../utils/atividade'
-import GastosSection from '../components/GastosSection.vue'
 import GastosResumo from '../components/GastosResumo.vue'
 import IconeAba from '../components/IconeAba.vue'
 import RepassesGrupo from '../components/RepassesGrupo.vue'

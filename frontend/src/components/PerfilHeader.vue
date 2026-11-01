@@ -209,7 +209,7 @@
       other modal here, rather than leaving a half-typed field behind and
       navigating the user off the page.
     -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="showModalCampo"
       preset="card"
       :title="tituloEdicao"
@@ -257,7 +257,7 @@
       </div>
     </n-modal>
 
-    <n-modal v-model:show="showModalWhatsapp" preset="card" title="Adicionar WhatsApp" style="width: min(92vw, 420px);" size="small" :bordered="false">
+    <n-modal :mask-closable="false" v-model:show="showModalWhatsapp" preset="card" title="Adicionar WhatsApp" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="ph-modal-form">
         <!--
           `type=tel` + `inputmode=tel` so mobile opens the phone keypad instead
@@ -289,7 +289,7 @@
       </div>
     </n-modal>
 
-    <n-modal v-model:show="showModalSocial" preset="card" title="Adicionar rede social" style="width: min(92vw, 420px);" size="small" :bordered="false">
+    <n-modal :mask-closable="false" v-model:show="showModalSocial" preset="card" title="Adicionar rede social" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="ph-modal-form">
         <n-input v-model:value="sForm.perfil" placeholder="URL ou @usuario" maxlength="255" :disabled="salvando" @keyup.enter="submeterSocial" />
         <div v-if="contatosPublicaveis" class="ph-toggle-linha">
@@ -306,7 +306,7 @@
       </div>
     </n-modal>
 
-    <n-modal v-model:show="showModalEndereco" preset="card" title="Adicionar endereço" style="width: min(92vw, 420px);" size="small" :bordered="false">
+    <n-modal :mask-closable="false" v-model:show="showModalEndereco" preset="card" title="Adicionar endereço" style="width: min(92vw, 420px);" size="small" :bordered="false">
       <div class="ph-modal-form">
         <!-- inputmode=numeric: a CEP is digits only, so mobile gets the keypad. -->
         <n-input
@@ -336,7 +336,7 @@
     </n-modal>
 
     <!-- Editor de horário (pedidos/entregas) — same window shape for both. -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="showModalHorario"
       preset="card"
       :title="horarioTipo === 'pedidos' ? 'Horário dos pedidos' : 'Horário das entregas'"
@@ -403,7 +403,7 @@
       window — warn before it takes. Closable with the mobile back button
       (useBackButtonClose), like every other modal here.
     -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="confirmPedidosOpen"
       preset="dialog"
       type="warning"
@@ -419,7 +419,7 @@
       Cancel/close leaves the toggle on Privado (the switch only flips on
       positive-click, never optimistically).
     -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="confirmPublicoOpen"
       preset="dialog"
       type="warning"
@@ -436,7 +436,7 @@
       no celular apagava o dado na hora, sem volta. O emit só sai no
       positive-click; o pai continua sendo quem chama a API.
     -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="confirmRemocaoOpen"
       preset="dialog"
       type="error"

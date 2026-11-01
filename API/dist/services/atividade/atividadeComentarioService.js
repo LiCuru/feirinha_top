@@ -5,6 +5,7 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const resourceAuthService_1 = require("../auth/resourceAuthService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
+const atividadeAutor_1 = require("./atividadeAutor");
 /**
  * Comentários datados numa atividade (diário de observações). Soft-delete.
  *   - add:    quem gere a atividade
@@ -41,7 +42,9 @@ class AtividadeComentarioService {
             orderBy: [{ data_do_comentario: { sort: 'asc', nulls: 'last' } }, { created_at: 'asc' }],
             select: this.select,
         });
-        return rows.map((r) => ({ ...r, creator: (0, userProfileSelect_1.toUserProfile)(r.creator) }));
+        // De fora, o autor de cada anotação é o grupo (ver atividadeAutor.ts).
+        const { deDentro, autor } = await (0, atividadeAutor_1.mascaraDeAutor)(userId, atividadeId);
+        return rows.map((r) => ({ ...r, created_by: deDentro ? r.created_by : null, creator: autor((0, userProfileSelect_1.toUserProfile)(r.creator)) }));
     }
     static async remove(userId, atividadeId, comentarioId) {
         const existing = await prismaClient_1.prisma.atividadeComentario.findUnique({

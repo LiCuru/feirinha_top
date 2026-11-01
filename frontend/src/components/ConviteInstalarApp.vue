@@ -162,7 +162,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <n-modal
+  <n-modal :mask-closable="false"
     v-model:show="mostrar"
     preset="card"
     title="Instalar a Feirinha?"

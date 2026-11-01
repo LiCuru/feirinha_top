@@ -25,7 +25,7 @@ oferece — só pares que significam algo).
 
 | funcionalidade | acessos válidos | superfície |
 |---|---|---|
-| `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais** e as **atividades** — plantio, colheita, fabricação — numa tabela só, `atividade`, desde D41 2026-08-30). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). Desde 2026-10-16 vale também na **tela de detalhe da produção**: `GET /auth/atividades/:id` devolve `pode_gerenciar` (= `canManage`) e o front liga os controles por ele, não mais por `is_owner`. *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
+| `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais** e as **atividades** — plantio, colheita, fabricação — numa tabela só, `atividade`, desde D41 2026-08-30). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). Desde 2026-10-16 vale também na **tela de detalhe da produção**: `GET /auth/atividades/:id` devolve `pode_gerenciar` (= `canManage`) e o front liga os controles por ele, não mais por `is_owner`. Desde 2026-10-31 (D76) `visualizar` também decide **quem assina** no detalhe: membro com `producao / visualizar` (e dona, e raiz) vê o `@` de quem postou cada foto/anotação e quem definiu a visibilidade; quem é de fora vê o **grupo** (nome e logo) como autor de tudo, sem `@` nem id de membro. *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
 | `produtos` | visualizar, gerenciar, **aprovar** | Mercado lado vendedor; `aprovar` = fila de anúncios do grupo |
 | `financeiro` | visualizar, gerenciar | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
 | `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
@@ -590,11 +590,12 @@ está em `SMOKE_TEST_FISCAL_E_COMPRA_POR_GRUPO.md` (C2).
   real pedir, é um `if` no `grantAccess`.
 - **Transferir a criação / excluir grupo.** Não pedido; root admin resolve
   enquanto isso.
-- **O gasto de produção (lançamento preso a uma atividade/planta)** — desde o
-  ledger unificado (2026-08-30) a tabela `gasto` não existe mais; ele é uma
-  linha de `atividade_financeira` com `tipo='gasto'` e `atividade_id` ou
-  `planta_ou_semente_id`. Segue por `ResourceAuthService` linha a linha; só a
-  lixeira (`listExcluidos`) é por autor. Fora do caminho do dia a dia do grupo.
+- **O gasto de produção (lançamento preso a uma atividade/planta)** — saiu em
+  2026-10-31 (D75): o gasto é sempre lançamento de um card (espécie, produto,
+  anúncio) ou de uma categoria, e segue a regra do lançamento (autora, ou
+  `financeiro / gerenciar` na lente do grupo). As rotas
+  `/auth/atividades|plantas/:id/gastos` e as linhas já gravadas foram
+  removidas; `atividade_id` no ledger ficou só para o GANHO (venda de um lote).
 - Duas álgebras de grant sobre o mesmo catálogo de tabelas (`hasGrupoGrant`
   implica, `requireGrant` de plataforma não), agora com matrizes separadas
   (`GRUPO_GRANT_MATRIX` × `PLATAFORMA_GRANT_MATRIX`, 2026-09-09). Nada as

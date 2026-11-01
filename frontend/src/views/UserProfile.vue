@@ -84,12 +84,12 @@
             created, and any they have published listings under (see
             UserService.getUserByUsernameSlug, which unions the three).
 
-            This list used to come from published listings ALONE, because that
-            association was already public and so revealed nothing new. It now
-            publishes membership itself — but only for a profile its owner has
-            opted public: on a private one the server returns just the
-            listings-derived grupos, since membership is otherwise private and
-            this endpoint takes no authentication.
+            Since 2026-10-31 the server returns this list ONLY when the person
+            authorized it (perfil_mostra_grupos, in Configurações) and the
+            profile is public; the same authorization lets the listings they
+            post through a grupo appear on this shelf. Without it: personal
+            listings only, no grupos — the association is personal data and
+            the grupo is the seller of record of its own listings.
             Azul `info` (o mesmo do botão Compartilhar) quando o nome leva à
             vitrine do grupo — é clicável, e a cor diz isso.
           -->

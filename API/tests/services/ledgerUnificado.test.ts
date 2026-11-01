@@ -64,28 +64,30 @@ afterAll(async () => {
 });
 
 // ── 1. Partição de lente no resumo ──────────────────────────────────────────
-describe('partição de lente: gasto de produção nunca cruza ledgers', () => {
+// D75 (2026-10-31): o gasto é lançamento do card da espécie (não pendura mais
+// em produção); a partição pessoal × grupo é a do próprio lançamento.
+describe('partição de lente: gasto do card nunca cruza ledgers', () => {
     let gastoPessoalId: string;
     let gastoGrupoId: string;
 
     beforeAll(async () => {
-        const gp = await GastoService.add(donoId, 'atividade', atividadePessoalId, { nome: 'adubo pessoal', valor: 30 });
+        const gp = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'adubo pessoal', valor: 30, especie_id: especieId }) as any;
         gastoPessoalId = gp.id;
-        const gg = await GastoService.add(donoId, 'atividade', atividadeGrupoId, { nome: 'adubo do grupo', valor: 70 });
+        const gg = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'adubo do grupo', valor: 70, especie_id: especieId }, grupoId) as any;
         gastoGrupoId = gg.id;
     });
 
     it('lente pessoal vê só o gasto pessoal — mesmo sendo o autor dos dois', async () => {
         const pessoal = await GastoService.resumo(donoId) as any;
-        const itens = pessoal.por_especie.flatMap((e: any) => e.processos.flatMap((p: any) => p.itens.map((i: any) => i.id)));
+        const itens = pessoal.por_especie.flatMap((e: any) => e.atividades.map((a: any) => a.id));
         expect(itens).toContain(gastoPessoalId);
         expect(itens).not.toContain(gastoGrupoId);
         expect(pessoal.total_geral).toBeCloseTo(30, 4);
     });
 
-    it('lente do grupo vê só o gasto pendurado em produção do grupo', async () => {
+    it('lente do grupo vê só o gasto lançado no grupo', async () => {
         const doGrupo = await GastoService.resumo(donoId, {}, grupoId) as any;
-        const itens = doGrupo.por_especie.flatMap((e: any) => e.processos.flatMap((p: any) => p.itens.map((i: any) => i.id)));
+        const itens = doGrupo.por_especie.flatMap((e: any) => e.atividades.map((a: any) => a.id));
         expect(itens).toContain(gastoGrupoId);
         expect(itens).not.toContain(gastoPessoalId);
         expect(doGrupo.total_geral).toBeCloseTo(70, 4);
@@ -127,45 +129,31 @@ describe('discriminador: as duas formas não se alcançam pelas rotas erradas', 
         expect(deEspecie.categoria).toBeNull();
     });
 
-    it('rotas manuais não enxergam gasto de produção', async () => {
-        const g = await GastoService.add(donoId, 'atividade', atividadePessoalId, { nome: 'isca', valor: 2 });
-        await expect(GastoService.updateAtividade(donoId, g.id, { nome: 'x' })).rejects.toThrow();
-        await expect(GastoService.removeAtividade(donoId, g.id)).rejects.toThrow();
-        // Continua vivo e visível na rota certa.
-        const rows = await GastoService.list(donoId, 'atividade', atividadePessoalId);
-        expect(rows.map((r) => r.id)).toContain(g.id);
+    // D75: a forma "gasto de produção" não existe mais — nem pela rota manual.
+    it('gasto não se liga a produção; ganho se liga (venda de um lote) e fica no ledger certo', async () => {
+        await expect(GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'isca', valor: 2, especie_id: especieId, atividade_id: atividadePessoalId }))
+            .rejects.toThrow(/não se liga a uma produção/);
+        const ganho = await GastoService.addAtividade(donoId, { tipo: 'ganho', nome: 'lote vendido', valor: 20, especie_id: especieId, atividade_id: atividadePessoalId }) as any;
+        expect(ganho.id).toBeTruthy();
+        // Produção do grupo não entra num lançamento pessoal.
+        await expect(GastoService.addAtividade(donoId, { tipo: 'ganho', nome: 'x', valor: 1, especie_id: especieId, atividade_id: atividadeGrupoId }))
+            .rejects.toThrow(/outra conta/);
+        await GastoService.removeAtividade(donoId, ganho.id);
     });
 
-    it('restore não cruza as formas', async () => {
-        // Gasto de produção excluído: só restoreGasto o traz de volta.
-        const g = await GastoService.add(donoId, 'atividade', atividadePessoalId, { nome: 'engano', valor: 1 });
-        await GastoService.remove(donoId, 'atividade', atividadePessoalId, g.id);
-        await expect(GastoService.restoreAtividade(donoId, g.id)).rejects.toThrow();
-        const devolvido = await GastoService.restoreGasto(donoId, g.id) as any;
-        expect(devolvido.id).toBe(g.id);
-        await GastoService.remove(donoId, 'atividade', atividadePessoalId, g.id); // limpa
-
-        // Lançamento manual excluído: só restoreAtividade o traz de volta.
+    it('restore: o lançamento excluído volta por restoreAtividade', async () => {
         const m = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'manual restore', valor: 6 }) as any;
         await GastoService.removeAtividade(donoId, m.id);
-        await expect(GastoService.restoreGasto(donoId, m.id)).rejects.toThrow();
         const volta = await GastoService.restoreAtividade(donoId, m.id) as any;
         expect(volta.id).toBe(m.id);
     });
 
-    it('listExcluidos separa as duas formas', async () => {
-        const g = await GastoService.add(donoId, 'atividade', atividadePessoalId, { nome: 'gasto lixeira', valor: 8 });
-        await GastoService.remove(donoId, 'atividade', atividadePessoalId, g.id);
+    it('listExcluidos lista só lançamentos (sem a lista de gastos de produção)', async () => {
         const m = await GastoService.addAtividade(donoId, { tipo: 'ganho', nome: 'manual lixeira', valor: 11 }) as any;
         await GastoService.removeAtividade(donoId, m.id);
-
-        const ex = await GastoService.listExcluidos(donoId);
-        expect(ex.gastos.map((x: any) => x.id)).toContain(g.id);
-        expect(ex.gastos.map((x: any) => x.id)).not.toContain(m.id);
+        const ex = await GastoService.listExcluidos(donoId) as any;
         expect(ex.atividades.map((x: any) => x.id)).toContain(m.id);
-        expect(ex.atividades.map((x: any) => x.id)).not.toContain(g.id);
-        // alvo_tipo continua derivável (o front roteia o restore por ele).
-        expect(ex.gastos.find((x: any) => x.id === g.id)?.alvo_tipo).toBe('atividade');
+        expect(ex).not.toHaveProperty('gastos');
     });
 });
 
@@ -248,7 +236,7 @@ describe('excluir a categoria move os lançamentos junto — e eles voltam', () 
 });
 
 // ── 5. Aritmética do resumo ─────────────────────────────────────────────────
-describe('resumo: totais, processos × lançamentos, avulsa vazia', () => {
+describe('resumo: totais, card × categoria, avulsa vazia', () => {
     let dona2: string;
     afterAll(async () => {
         await prisma.atividadeFinanceira.deleteMany({ where: { created_by: dona2 } }).catch(() => {});
@@ -257,28 +245,23 @@ describe('resumo: totais, processos × lançamentos, avulsa vazia', () => {
         await prisma.usuario.deleteMany({ where: { id: dona2 } }).catch(() => {});
     });
 
-    it('produção entra em processos; manual em atividades; os totais somam os dois', async () => {
+    it('gasto do card entra na linha da espécie; o da categoria em atividades; os totais somam os dois', async () => {
         // Usuária limpa — a aritmética não depende do que as suítes acima criaram.
         dona2 = await makeUser('dona2');
-        const ativ = await prisma.atividade.create({
-            data: { tipo: 'producao', especie_id: especieId, created_by: dona2, realizado_por: dona2 },
-            select: { id: true },
-        });
-        await GastoService.add(dona2, 'atividade', ativ.id, { nome: 'caixas', valor: 12.5 });
+        await GastoService.addAtividade(dona2, { tipo: 'gasto', nome: 'caixas', valor: 12.5, especie_id: especieId });
         await GastoService.addAtividade(dona2, { tipo: 'gasto', nome: 'gasolina', categoria: 'Entregas', valor: 7.5 });
         await GastoService.addAtividade(dona2, { tipo: 'ganho', nome: 'frete cobrado', categoria: 'Entregas', valor: 40 });
         await GastoService.addAtividade(dona2, { tipo: 'ganho', nome: 'venda direta', valor: 100, especie_id: especieId });
         await GastoService.createAtividadeAvulsa(dona2, { nome: 'Planejada' }); // vazia
 
         const r = await GastoService.resumo(dona2) as any;
-        // total_geral = 12.5 (produção) + 7.5 (manual avulso); earned = 40 + 100.
+        // total_geral = 12.5 (card da espécie) + 7.5 (categoria); earned = 40 + 100.
         expect(r.total_geral).toBeCloseTo(20, 4);
         expect(r.total_earned).toBeCloseTo(140, 4);
 
         const linha = r.por_especie.find((e: any) => e.especie_id === especieId);
-        expect(linha.total).toBeCloseTo(12.5, 4); // só a produção; o 100 é ganho (earned)
-        expect(linha.processos.length).toBe(1);
-        expect(linha.processos[0].itens[0].nome).toBe('caixas');
+        expect(linha.total).toBeCloseTo(12.5, 4); // só o gasto; o 100 é ganho (earned)
+        expect(linha.atividades.map((a: any) => a.nome).sort()).toEqual(['caixas', 'venda direta']);
         expect(linha.earned).toBeCloseTo(100, 4);
 
         // Avulsos: dois lançamentos na mesma categoria + a vazia listada.

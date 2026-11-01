@@ -5,6 +5,7 @@ const prismaClient_1 = require("../../prismaClient");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const resourceAuthService_1 = require("../auth/resourceAuthService");
 const userProfileSelect_1 = require("../user/userProfileSelect");
+const atividadeAutor_1 = require("./atividadeAutor");
 /**
  * Imagens de uma atividade (produção). Soft-delete via
  * deleted/deleted_by/deleted_at; uma principal por vez. Espelha PlantaImagemService.
@@ -59,7 +60,9 @@ class AtividadeImagemService {
                 creator: { select: userProfileSelect_1.userProfileSelect },
             },
         });
-        return rows.map((r) => ({ ...r, creator: (0, userProfileSelect_1.toUserProfile)(r.creator) }));
+        // De fora, o autor de cada foto é o grupo (ver atividadeAutor.ts).
+        const { autor } = await (0, atividadeAutor_1.mascaraDeAutor)(userId, atividadeId);
+        return rows.map((r) => ({ ...r, creator: autor((0, userProfileSelect_1.toUserProfile)(r.creator)) }));
     }
     static async setPrincipal(userId, atividadeId, atividadeImagemId) {
         await resourceAuthService_1.ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);

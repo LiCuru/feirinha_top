@@ -82,6 +82,10 @@ CREATE TABLE usuario (
     -- Opt-in public storefront profile. When TRUE, /u/<slug> is viewable by
     -- logged-out visitors (their listings storefront). Default private.
     perfil_publico BOOLEAN NOT NULL DEFAULT FALSE,
+    -- 2026-10-31: autorização para o perfil público mostrar os anúncios que a
+    -- pessoa faz pelo grupo e os grupos de que participa. Sem ela, /u/<slug>
+    -- lista só anúncios pessoais e nenhum grupo (a associação é dado pessoal).
+    perfil_mostra_grupos BOOLEAN NOT NULL DEFAULT FALSE,
     -- Seller working hours ('HH:MM', América/São Paulo). 'horário dos pedidos'
     -- gates the feirinha: listings only show while the current time is inside
     -- [inicio, fim] (inicio > fim = window crosses midnight) on an allowed day.

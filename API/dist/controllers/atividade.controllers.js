@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.listAtividadeComentariosPublic = exports.listAtividadeImagensPublic = exports.getAtividadePublic = exports.addAtividadeHoras = exports.listAtividadeHoras = exports.removeAtividadeComentario = exports.addAtividadeComentario = exports.listAtividadeComentarios = exports.removeAtividadeImagem = exports.setAtividadeImagemPrincipal = exports.addAtividadeImagem = exports.listAtividadeImagens = exports.listDeletedAtividadesByProdutoArtesanal = exports.listAtividadesByProdutoArtesanal = exports.listDeletedAtividadesByPlanta = exports.listAtividadesByPlanta = exports.listUnidades = exports.restoreAtividade = exports.removeAtividade = exports.unlinkAtividadeProdutoArtesanal = exports.linkAtividadeProdutoArtesanal = exports.setAtividadeVisibility = exports.setAtividadePublic = exports.updateAtividade = exports.getAtividade = exports.listPublicAtividades = exports.listMyAtividades = exports.setAtividadeResponsavel = exports.createAtividade = void 0;
+exports.listAtividadeComentariosPublic = exports.listAtividadeImagensPublic = exports.getAtividadePublic = exports.removeAtividadeComentario = exports.addAtividadeComentario = exports.listAtividadeComentarios = exports.removeAtividadeImagem = exports.setAtividadeImagemPrincipal = exports.addAtividadeImagem = exports.listAtividadeImagens = exports.listDeletedAtividadesByProdutoArtesanal = exports.listAtividadesByProdutoArtesanal = exports.listDeletedAtividadesByPlanta = exports.listAtividadesByPlanta = exports.listUnidades = exports.restoreAtividade = exports.removeAtividade = exports.unlinkAtividadeProdutoArtesanal = exports.linkAtividadeProdutoArtesanal = exports.setAtividadeVisibility = exports.setAtividadePublic = exports.updateAtividade = exports.getAtividade = exports.listPublicAtividades = exports.listMyAtividades = exports.setAtividadeResponsavel = exports.createAtividade = void 0;
 const atividadeService_1 = require("../services/atividade/atividadeService");
 const producaoDoAnuncioService_1 = require("../services/atividade/producaoDoAnuncioService");
 const atividadeImagemService_1 = require("../services/atividade/atividadeImagemService");
@@ -371,33 +371,6 @@ const removeAtividadeComentario = async (req, res) => {
 };
 exports.removeAtividadeComentario = removeAtividadeComentario;
 // ── Horas trabalhadas ────────────────────────────────────────────────────────
-const listAtividadeHoras = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        res.json(await atividadeService_1.AtividadeService.listHoras(userId, req.params.atividadeId));
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.listAtividadeHoras = listAtividadeHoras;
-const addAtividadeHoras = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        const { horas, hora_inicio, hora_fim, nota, data_trabalho } = req.body ?? {};
-        res.status(201).json(await atividadeService_1.AtividadeService.addHoras(userId, req.params.atividadeId, {
-            horas, hora_inicio, hora_fim, nota: strOrNull(nota), data_trabalho: strOrNull(data_trabalho),
-        }));
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.addAtividadeHoras = addAtividadeHoras;
 // ── Vitrine deslogada ────────────────────────────────────────────────────────
 // Leitura SEM autenticação dos registros de proveniência linkados em anúncios
 // (promovidos a public ao vincular). viewer null → só o degrau public.

@@ -25,7 +25,7 @@
       style="width: min(92vw, 420px);"
       size="small"
       :bordered="false"
-      :mask-closable="!saving"
+      :mask-closable="false"
       :close-on-esc="!saving"
       @after-leave="link = ''"
     >

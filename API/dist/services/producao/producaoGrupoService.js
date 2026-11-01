@@ -84,8 +84,9 @@ class ProducaoGrupoService {
                 where: { OR: [proprioFilter, ...(ativFilter ? [ativFilter] : [])] },
                 data: { grupo_id: grupoId },
             });
-            // Horas: trabalho_registro não tem coluna de planta — só produto e atividade.
-            const horasOr = ativFilter ? [ativFilter] : [];
+            // Horas: trabalho_registro só pendura no card (D77, 2026-10-31) —
+            // acompanham o produto artesanal; planta/espécie não têm coluna aqui.
+            const horasOr = [];
             if (tipo === 'produto_artesanal')
                 horasOr.push({ produto_artesanal_id: id });
             if (horasOr.length > 0) {

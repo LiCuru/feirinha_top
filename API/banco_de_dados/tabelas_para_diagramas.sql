@@ -37,6 +37,7 @@ Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((
   two_factor_recovery_token varchar(64)
   two_factor_recovery_expires timestamp(3)
   perfil_publico boolean [not null, default: false, note: 'Opt-in public storefront. When true, /u/<slug> is viewable by logged-out visitors.']
+  perfil_mostra_grupos boolean [not null, default: false, note: 'Opt-in: /u/<slug> lista os anúncios feitos pelo grupo e os grupos da pessoa. Sem ele, só anúncios pessoais e nenhum grupo.']
   horario_pedidos_inicio varchar(5) [note: 'HH:MM. With _fim/_dias, the window in which the seller accepts orders — listings only show in the feirinha inside it. All null = always visible.']
   horario_pedidos_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
   horario_pedidos_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']

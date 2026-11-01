@@ -28,7 +28,7 @@
     {{ resumo.total }} {{ resumo.total === 1 ? 'visita' : 'visitas' }} nos últimos {{ resumo.periodo_dias }} dias
   </n-button>
 
-  <n-modal
+  <n-modal :mask-closable="false"
     v-model:show="aberto"
     preset="card"
     title="Visitas à vitrine"

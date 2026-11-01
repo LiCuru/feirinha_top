@@ -21,6 +21,7 @@ import IconeAba from './IconeAba.vue'
 import StepperCarrinho from './StepperCarrinho.vue'
 import { compartilharLink } from '../utils/compartilhar'
 import { linkWhatsapp } from '../utils/contatoFormat'
+import { rolandoAgora, inicioDoToque, toqueValido } from '../utils/toqueSemRolagem'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface ProdutoImg { id: string; imagem_url: string | null; principal: boolean }
@@ -114,7 +115,8 @@ const props = withDefaults(defineProps<{
   loginRedirect?: string
   // Vitrine de grupo em que o card está (slug, GrupoPublico). Quando o grupo
   // do card é o dono da própria página, o nome dele fica BRANCO em vez do
-  // azul de link — tocar nele só levaria à mesma tela.
+  // azul de link — tocar nele só levaria à mesma tela — e o azul passa para
+  // o nome da produtora, que ali é o único toque que leva a outro perfil.
   grupoDaPagina?: string | null
   // Linha "N disponíveis / esgotado" logo abaixo do preço. Ligada por padrão
   // (feirinha, vitrines públicas, detalhe); desligada onde o card já traz o
@@ -256,7 +258,7 @@ onMounted(() => {
 
 // Provenance entries rendered as extra carousel slides (each previews the linked
 // record's first photo under a shaded overlay).
-const ROTULO_ATIVIDADE: Record<ProvSlide['kind'], string> = { producao: 'Ver produção' }
+const ROTULO_ATIVIDADE: Record<ProvSlide['kind'], string> = { producao: 'Clique para ver a produção' }
 const provSlides = computed<ProvSlide[]>(() =>
   (props.produto.atividades ?? []).map((a) => ({ kind: a.tipo, id: a.id, imagem_url: a.imagem_url ?? null, label: ROTULO_ATIVIDADE[a.tipo] ?? 'Ver atividade' })),
 )
@@ -351,25 +353,30 @@ const unidadeLabelMin = computed(() => {
 })
 
 function onVerProduto() {
-  if (props.clickable) emit('ver-produto', props.produto.id)
+  // Encostar o dedo para parar a rolagem não é escolher o produto.
+  if (props.clickable && !rolandoAgora()) emit('ver-produto', props.produto.id)
 }
 
 // ── Toque nos slides do carrossel ────────────────────────────────────────────
 // Um "toque" é pointerdown + pointerup do mesmo ponteiro no mesmo lugar (até
 // 12 px). Arrastar para trocar de slide passa de 12 px e é ignorado; rolar a
 // página vira `pointercancel`, que não chega aqui. Serve para mouse e dedo.
+// Encostar o dedo para PARAR uma rolagem com impulso não move o dedo na tela
+// (quem se move é a página): por isso o toque também é descartado se a tela
+// estava rolando quando o dedo encostou, ou rolou até ele sair (2026-10-31).
 // Sem limite de tempo de propósito: navegadores com proteção de privacidade
 // arredondam `Date.now()`/`performance.now()` (até 1 s) e um toque normal
 // viraria "toque longo". Ver o comentário no template sobre o `click`.
-const toque = { x: 0, y: 0, id: -1 }
+const toque = { x: 0, y: 0, id: -1, marca: inicioDoToque() }
 function toqueInicio(e: PointerEvent) {
   toque.x = e.clientX; toque.y = e.clientY; toque.id = e.pointerId
+  toque.marca = inicioDoToque()
 }
 function toqueFim(e: PointerEvent, acao: () => void) {
   if (e.pointerId !== toque.id) return
   toque.id = -1
   const moveu = Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 12
-  if (!moveu) acao()
+  if (!moveu && toqueValido(toque.marca)) acao()
 }
 
 // ── Cart stepper ────────────────────────────────────────────────────────────
@@ -389,6 +396,14 @@ const estiloNomeGrupo = computed(() => {
   const slug = props.produto.grupo_vendedor?.username_slug
   if (!slug) return undefined
   return slug === props.grupoDaPagina ? BRANCO : estiloLink.value
+})
+// Nome da produtora: branco no Mercado (o azul é do grupo logo abaixo), mas
+// na vitrine do próprio grupo (2026-10-31) o grupo fica branco e a produtora
+// clicável é quem recebe o azul `info` do Compartilhar — a cor de "leva a
+// outro perfil" em todo o app. Sem perfil (sem slug), continua branca.
+const estiloNomeVendedor = computed(() => {
+  if (!props.grupoDaPagina || !pessoaDoCard.value?.username_slug) return undefined
+  return estiloLink.value
 })
 // The cart is keyed by VARIANT, so every add has to name one. Single-variant
 // listings pick it implicitly; multi-variant ones ask, via the modal below.
@@ -612,7 +627,7 @@ async function confirmarAvaliacao() {
       />
       <n-avatar v-else round :size="28" class="seller-avatar">{{ initialsFromUser(pessoaDoCard) }}</n-avatar>
       <div class="produto-seller-textos">
-        <span class="produto-seller-nome" data-test="produto-seller-nome">{{ nomeUser(pessoaDoCard) }}</span>
+        <span class="produto-seller-nome" :style="estiloNomeVendedor" data-test="produto-seller-nome">{{ nomeUser(pessoaDoCard) }}</span>
         <!--
           Grupo credit — the listing was published under a grupo's name, so say
           so beneath the human who listed it. `.stop` because the whole seller
@@ -672,8 +687,9 @@ async function confirmarAvaliacao() {
                lido do tema: é um toque que leva a outra tela. O n-icon não
                repassa `style` (inheritAttrs: false), por isso a prop `color`. -->
           <n-icon :size="52" :color="themeVars.infoColor" class="produto-prov-icon">
-            <!-- Folha: o único ícone de produção (tipo único, D60). -->
-            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z"/></svg>
+            <!-- O glifo de "Minha produção" (planta no solo), o mesmo da aba e do
+                 card da produção: o toque leva para lá (2026-10-31). -->
+            <IconeAba nome="plantas" />
           </n-icon>
           <span class="produto-prov-label" :style="estiloLink">{{ s.label }}</span>
         </div>
@@ -896,7 +912,7 @@ async function confirmarAvaliacao() {
       without reopening. Sold-out variants stay visible but disabled — knowing
       the 1 kg exists and is out is more useful than it silently vanishing.
     -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="showVariantesModal"
       preset="card"
       :title="produto.titulo ?? 'Escolha a opção'"
@@ -931,7 +947,7 @@ async function confirmarAvaliacao() {
     </n-modal>
 
     <!-- ══════════════ AVALIAR MODAL ══════════════ -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="showAvaliarModal"
       preset="card"
       :title="`Avaliar — ${produto.titulo ?? ''}`"
@@ -975,7 +991,7 @@ async function confirmarAvaliacao() {
     </n-modal>
 
     <!-- ══════════════ DENÚNCIA MODAL ══════════════ -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="showDenunciaModal"
       preset="card"
       :title="`Denunciar ${produto.titulo ?? 'produto'}`"
@@ -1086,7 +1102,8 @@ async function confirmarAvaliacao() {
   margin-left: auto
 
 // Branco, como o título: o cabeçalho inteiro é o alvo do toque e o avatar já
-// diz que é uma pessoa — o azul fica para o nome do grupo logo abaixo.
+// diz que é uma pessoa — o azul fica para o nome do grupo logo abaixo. Na
+// vitrine do próprio grupo é o contrário (estiloNomeVendedor, inline).
 .produto-seller-nome
   font-size: 0.85rem
   color: rgba(255, 255, 255, 0.82)
@@ -1173,6 +1190,8 @@ async function confirmarAvaliacao() {
   font-size: 1.7rem
   line-height: 1.1
   letter-spacing: 0.3px
+  // "Clique para ver a produção" quebra em 2 linhas: folga das bordas.
+  padding: 0 16px
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7)
 
 .produto-info

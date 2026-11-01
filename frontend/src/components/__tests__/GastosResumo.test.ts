@@ -52,16 +52,12 @@ const todayISO = () => {
 }
 
 // ── fixtures ─────────────────────────────────────────────────────────────────
-// One species row (gastos 30 / ganhos 100 → saldo +70) with a processo item
-// and a species-attached lançamento; standalone atividades: "Feira" groups a
+// One species row (gastos 30 / ganhos 100 → saldo +70, totals come from the
+// row fields) with a species-attached lançamento (D75: no "processos" — gastos
+// never hang on a production); standalone atividades: "Feira" groups a
 // new-style entry (categoria set, own title) with a legacy entry (categoria
 // null, nome doubles as category) → gasto 10 + ganho 40 → saldo +30; and
 // "Frete" is a lone negative category (gasto 25 → saldo −25).
-const PROCESSO = {
-    tipo: 'atividade', atividade_tipo: 'producao', alvo_id: 'pl1', especie_id: 'esp1', especie_nome: 'Solanum lycopersicum',
-    data: '2026-01-05', rotulo: 'Produção', total: 30,
-    itens: [{ id: 'g1', nome: 'sementes', valor: 30, descricao: null, data_gasto: '2026-01-06' }],
-}
 const LANC_ESPECIE = {
     id: 'atv-esp-1', tipo: 'ganho', nome: 'venda direta', categoria: null,
     processo_rotulo: 'Produção', processo_data: '2026-02-01', valor: 100, data_atividade: '2026-02-02',
@@ -96,7 +92,7 @@ const RESUMO = {
     por_especie: [{
         especie_id: 'esp1', especie_nome: 'Solanum lycopersicum', especie_nome_popular: 'Tomate',
         produto_artesanal_id: null, total: 30, count: 1, earned: 100,
-        processos: [PROCESSO], vendas: [VENDA_PRODUTO], atividades: [LANC_ESPECIE],
+        vendas: [VENDA_PRODUTO], atividades: [LANC_ESPECIE],
         // Donos da linha (só a lente mostra): uma pessoa com conta e foto, e
         // uma sem conta — vira iniciais.
         responsaveis: [
@@ -113,7 +109,6 @@ const ALVOS = [
     { tipo: 'planta', id: 'pt1', rotulo: 'Tomateiro do quintal', data: null },
 ]
 const EXCLUIDOS = {
-    gastos: [{ id: 'xg1', nome: 'adubo', valor: 12, data_gasto: null, deleted_at: '2026-07-01', alvo_tipo: 'atividade' }],
     atividades: [{ id: 'xa1', tipo: 'ganho', nome: 'encomenda', valor: 55, data_atividade: null, deleted_at: '2026-07-02' }],
 }
 
@@ -488,9 +483,9 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             const { wrapper } = await mountResumo()
             const resumo = wrapper.find('[data-test="sem-comprovante-resumo"]')
             expect(resumo.exists()).toBe(true)
-            // g1 sementes (30, produção) + atv1 barraca (10) + atv3 caminhão (25): 3 gastos sem foto, R$ 65.
-            expect(resumo.text()).toContain('3 gastos sem comprovante')
-            expect(resumo.text()).toContain(brl(65))
+            // atv1 barraca (10) + atv3 caminhão (25): 2 gastos sem foto, R$ 35.
+            expect(resumo.text()).toContain('2 gastos sem comprovante')
+            expect(resumo.text()).toContain(brl(35))
             // Os itens vivem em gavetas fechadas (Detalhes → processo): abre todas.
             for (const h of wrapper.findAll('.especie-processos-wrap > .n-collapse-item > .n-collapse-item__header .n-collapse-item__header-main')) await h.trigger('click')
             await flushPromises()
@@ -504,8 +499,8 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             await flushPromises()
             const lista = wrapper.find('[data-test="sem-comprovante-lista"]')
             expect(lista.exists()).toBe(true)
-            expect(lista.findAll('.comissao-linha')).toHaveLength(3)
-            expect(lista.text()).toContain('sementes')
+            expect(lista.findAll('.comissao-linha')).toHaveLength(2)
+            expect(lista.text()).toContain('barraca')
             expect(wrapper.find('.ordenar-linha').exists()).toBe(false)
         } finally {
             setGrupoContexto(null)
@@ -521,10 +516,10 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             await wrapper.find('[data-test="sem-comprovante-toggle"]').trigger('click')
             await flushPromises()
             expect(wrapper.find('[data-test="sem-comprovante-lista"]').exists()).toBe(true)
-            // Novo período: todo gasto com foto (e nenhum lançamento de gasto).
+            // Novo período: nenhum lançamento de gasto sem foto.
             const comFoto = {
                 ...RESUMO,
-                por_especie: [{ ...RESUMO.por_especie[0], processos: [{ ...PROCESSO, itens: [{ ...PROCESSO.itens[0], imagens: [{ id: 'f1', url: 'https://cdn/nota.jpg' }] }] }] }],
+                por_especie: [{ ...RESUMO.por_especie[0], atividades: [LANC_ESPECIE] }],
                 atividades: [LANC_FEIRA_LEGADA],
             }
             apiMock.get.mockImplementation(async (url: string) => {
@@ -601,17 +596,14 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
             expect(apiMock.get).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/gastos\/resumo-minha-parte\?from=/))
             // Título acompanha a face ativa.
             expect(wrapper.find('.titulo-sticky-texto').text()).toBe('Minhas finanças')
-            // Totais em duas linhas: a divisão da venda e, embaixo, a economia
-            // pessoal do produtor (gastos contados + saldo), como na lente
-            // pessoal.
-            // …e, desde 2026-10-14, abaixo delas os totais do ledger PRÓPRIO
-            // (o resumo pedido com dono=eu: gastos 65 / saldo 75 / ganhos 140).
+            // Totais: a divisão da venda (D75: sem a linha "gastos da produção
+            // de origem" — o quinhão é o saldo) e, desde 2026-10-14, abaixo os
+            // totais do ledger PRÓPRIO (dono=eu: gastos 65 / saldo 75 / ganhos 140).
             const caps = wrapper.findAll('.resumo-total .resumo-cap').map((c) => c.text())
-            expect(caps).toEqual(['Vendido', 'Para o grupo', 'Meu quinhão', 'Gastos', 'Saldo', 'Gastos', 'Saldo', 'Ganhos'])
+            expect(caps).toEqual(['Vendido', 'Para o grupo', 'Meu quinhão', 'Gastos', 'Saldo', 'Ganhos'])
             const cols = wrapper.findAll('.resumo-total .resumo-col strong')
-            expect(cols.map((c) => c.text())).toEqual([brl(40), brl(6), brl(34), brl(12), brl(22), brl(65), brl(75), brl(140)])
-            // Saldo positivo (34 − 12) em verde.
-            expect(cols[4]!.classes()).toContain('val-earn')
+            expect(cols.map((c) => c.text())).toEqual([brl(40), brl(6), brl(34), brl(65), brl(75), brl(140)])
+            expect(cols[2]!.classes()).toContain('val-earn')
 
             // 2026-10-17: UM card por produto. A venda da minha parte entra no
             // card do ledger que vende o anúncio (pv1 → linha "Tomate"), com o
@@ -918,19 +910,18 @@ describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-1
             // Lápis/lixeira: no lançamento em meu nome, sim.
             expect(state.podeGerirLanc({ responsavel: EU })).toBe(true)
             expect(state.podeGerirLanc({ responsavel: { id: 'p-cida' } })).toBe(false)
-            // + gasto no card da espécie: responsável travado em mim; com alvo
-            // (atividade), vai como lançamento manual ligado a ela — não como
-            // gasto de produção (que pediria gerenciar a produção do grupo).
+            // + gasto no card da espécie: responsável travado em mim; vai como
+            // lançamento manual na espécie, em meu nome — e sem atividade (D75).
             state.abrirLancamentoGrupo(RESUMO_LENTE.por_especie[0], 'gasto')
             await flushPromises()
             expect(state.lancForm.responsavelPessoaId).toBe('p-eu')
-            state.lancForm.alvo = 'atividade:pl1'
             state.lancForm.titulo = 'adubo'
             state.lancForm.valor = 9
             await state.salvarLancamento()
             expect(apiMock.post).toHaveBeenLastCalledWith('/auth/gastos/atividades', expect.objectContaining({
-                tipo: 'gasto', nome: 'adubo', valor: 9, especie_id: 'esp1', atividade_id: 'pl1', responsavel_pessoa_id: 'p-eu',
+                tipo: 'gasto', nome: 'adubo', valor: 9, especie_id: 'esp1', responsavel_pessoa_id: 'p-eu',
             }))
+            expect(apiMock.post.mock.calls[apiMock.post.mock.calls.length - 1]![1]).not.toHaveProperty('atividade_id')
             // + ganho numa categoria: idem, em meu nome.
             const feira = state.atividadeCategorias.find((c: any) => c.nome === 'Feira')
             state.abrirLancamentoCategoria(feira, 'ganho')
@@ -1172,8 +1163,8 @@ describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
         // Abre o "Detalhes" da linha da espécie…
         await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
         await nextTick()
-        // …o rótulo conta gastos e vendas, não processos nem produtos.
-        expect(wrapper.findAll('.processos-toggle')[0]!.text()).toContain('1 gasto · 1 venda')
+        // …o rótulo conta vendas e lançamentos, não produtos.
+        expect(wrapper.findAll('.processos-toggle')[0]!.text()).toContain('1 venda · 1 lançamento')
         const drawers = wrapper.findAll('[data-test="venda-drawer"]')
         expect(drawers).toHaveLength(1)
         const header = drawers[0]!.find('.proc-header')
@@ -1207,25 +1198,6 @@ describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
         await flushPromises()
         expect(router.currentRoute.value.name).toBe('mercado')
         expect(router.currentRoute.value.query.venda).toBe('e1111111-0000-0000-0000-000000000000')
-    })
-
-    it('one drawer per gasto: header = nome · data · valor; body names the processo it hangs on', async () => {
-        const { wrapper } = await mountResumo()
-        await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
-        await nextTick()
-        const drawers = wrapper.findAll('[data-test="gasto-drawer"]')
-        expect(drawers).toHaveLength(1)
-        const header = drawers[0]!.find('.proc-header')
-        expect(header.find('.proc-badge').text()).toBe('gasto')
-        expect(header.find('.proc-rotulo').text()).toBe('sementes')
-        expect(header.find('.proc-data').text()).toBe('06/01/26')
-        expect(drawers[0]!.find('.proc-total').text()).toBe(brl(30))
-        await header.trigger('click')
-        await nextTick()
-        const vinculo = drawers[0]!.find('[data-test="gasto-vinculo"]')
-        expect(vinculo.text()).toContain('Produção')
-        expect(vinculo.text()).toContain('05/01/26')
-        expect(vinculo.find('[data-test="proc-link"]').attributes('href')).toBe('/atividades/pl1')
     })
 
     it('a produto sold without species link gets its own bar-graph row', async () => {
@@ -1355,19 +1327,33 @@ describe('GastosResumo — renomear atividade: carrossel de fotos', () => {
 })
 
 describe('GastosResumo — Novo gasto / Novo ganho', () => {
-    it('gasto linked to an existing processo POSTs a real gasto row on it', async () => {
-        const { state } = await mountResumo()
+    // D75 (2026-10-31): o "+ gasto" do card não pendura em produção. Sem seletor
+    // de atividade, sem lista de alvos; mesmo com um alvo deixado no estado, o
+    // gasto vai como lançamento no produto/planta do card — nunca em /atividades/:id/gastos.
+    it('gasto do card nunca vira gasto de produção, mesmo com alvo no estado (D75)', async () => {
+        const { state, wrapper } = await mountResumo()
         state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
-        await flushPromises() // alvos load
-        expect(state.alvoOptions.map((o: any) => o.value)).toContain('atividade:pl1')
+        await flushPromises()
+        expect(apiMock.get.mock.calls.some((c: any[]) => String(c[0]).startsWith('/auth/gastos/alvos'))).toBe(false)
+        expect(state.alvoOptions).toEqual([])
+        expect(wrapper.text()).not.toContain('Sem atividade')
         state.lancForm.alvo = 'atividade:pl1'
         state.lancForm.titulo = 'adubo'
         state.lancForm.valor = 15
         await state.salvarLancamento()
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades/pl1/gastos', {
-            nome: 'adubo', valor: 15, data_gasto: todayISO(),
+        expect(apiMock.post).not.toHaveBeenCalledWith('/auth/atividades/pl1/gastos', expect.anything())
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', {
+            tipo: 'gasto', nome: 'adubo', valor: 15, data_atividade: todayISO(),
+            especie_id: 'esp1', produto_artesanal_id: null, produto_venda_id: null,
         })
         expect(state.showNovoGasto).toBe(false)
+    })
+
+    it('ganho do card ainda escolhe a produção (a lista de alvos é só dele)', async () => {
+        const { state } = await mountResumo()
+        state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'ganho')
+        await flushPromises()
+        expect(state.alvoOptions.map((o: any) => o.value)).toContain('atividade:pl1')
     })
 
     // 2026-10-24: comprovante já no "+ gasto" — a foto sobe antes, o id vai no POST.
@@ -1377,28 +1363,25 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         await flushPromises()
         expect(state.novoGastoFotos).toEqual([])
         state.novoGastoFotos.push({ id: 'img-1', url: 'https://x/nota.jpg' })
-        state.lancForm.alvo = 'atividade:pl1'
         state.lancForm.titulo = 'adubo'
         state.lancForm.valor = 15
         await state.salvarLancamento()
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades/pl1/gastos', {
-            nome: 'adubo', valor: 15, data_gasto: todayISO(), imagem_ids: ['img-1'],
-        })
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', expect.objectContaining({
+            tipo: 'gasto', nome: 'adubo', valor: 15, imagem_ids: ['img-1'],
+        }))
         // Abrir de novo começa sem foto.
         state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
         await flushPromises()
         expect(state.novoGastoFotos).toEqual([])
     })
 
-    // 2026-10-19: o gasto não precisa pendurar em produção nenhuma. A lista
-    // de alvos abre com "Sem atividade — só no produto"; escolhê-la vira alvo
-    // nulo (lançamento manual na espécie) e NUNCA cria uma atividade "sem".
-    it('"Sem atividade" é a primeira opção e salva o gasto só no produto, sem criar atividade', async () => {
+    // 2026-10-19 → D75: o gasto não pendura em produção nenhuma. Salva só no
+    // produto/planta e NUNCA cria uma atividade com o texto digitado.
+    it('gasto digitado com um "alvo" livre não cria atividade: vai só no produto', async () => {
         const { state } = await mountResumo()
         state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
         await flushPromises()
-        expect(state.alvoOptions[0]).toEqual({ label: 'Sem atividade — só no produto', value: 'sem:atividade' })
-        state.lancForm.alvo = 'sem:atividade'
+        state.lancForm.alvo = 'secagem nova'
         state.lancForm.titulo = 'sacaria'
         state.lancForm.valor = 9
         await state.salvarLancamento()
@@ -1425,7 +1408,9 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         }))
     })
 
-    it('a typed-new alvo first creates a fabricação (atividade), then attaches the gasto to it', async () => {
+    // D75: antes, um alvo digitado no "+ gasto" criava uma produção nova e
+    // pendurava o gasto nela. Agora o gasto nem olha o alvo: nada é criado.
+    it('gasto com alvo digitado não cria produção nem pendura nela (D75)', async () => {
         const { state } = await mountResumo()
         apiMock.post.mockImplementation(async (url: string) =>
             url === '/auth/gastos/alvos/atividades' ? ok({ tipo: 'atividade', atividade_tipo: 'producao', id: 'proc-novo', rotulo: 'Produção (Secagem)', data: null }) : ok({ id: 'novo' }),
@@ -1436,12 +1421,9 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         state.lancForm.titulo = 'lenha'
         state.lancForm.valor = 5
         await state.salvarLancamento()
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/alvos/atividades', {
-            titulo: 'Secagem', especie_id: 'esp1', produto_artesanal_id: null, produto_venda_id: null,
-        })
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades/proc-novo/gastos', {
-            nome: 'lenha', valor: 5, data_gasto: todayISO(),
-        })
+        expect(apiMock.post).not.toHaveBeenCalledWith('/auth/gastos/alvos/atividades', expect.anything())
+        expect(apiMock.post).not.toHaveBeenCalledWith('/auth/atividades/proc-novo/gastos', expect.anything())
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', expect.objectContaining({ tipo: 'gasto', nome: 'lenha', valor: 5, especie_id: 'esp1' }))
     })
 
     it('atividade context POSTs categoria + processo_rotulo with the own title', async () => {
@@ -1470,16 +1452,6 @@ describe('GastosResumo — editar', () => {
         expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/atividades/atv1', {
             tipo: 'gasto', nome: 'barraca', valor: 12, data_atividade: '2026-03-01',
             quantidade: null, valor_unitario: null,
-        })
-    })
-
-    it('editing a processo gasto item PUTs to its per-target endpoint', async () => {
-        const { state } = await mountResumo()
-        state.abrirEditarGasto(PROCESSO, PROCESSO.itens[0])
-        state.gastoForm.nome = 'sementes crioulas'
-        await state.salvarGasto()
-        expect(apiMock.put).toHaveBeenCalledWith('/auth/atividades/pl1/gastos/g1', {
-            nome: 'sementes crioulas', valor: 30, descricao: null, data_gasto: '2026-01-06',
         })
     })
 
@@ -1626,56 +1598,32 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         expect(state.horasForm.horas).toBe(5)
         state.horasForm.horas = 6
         await state.salvarHoras()
-        expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/horas/h1', { horas: 6, hora_inicio: null, hora_fim: null, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: 'co1' })
+        // D77 (2026-10-31): sem atividade_id — hora não se liga a produção.
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/horas/h1', { horas: 6, hora_inicio: null, hora_fim: null, nota: 'capina', data_trabalho: '2026-02-03' })
     })
 
-    it('o registro ligado a uma atividade mostra "Produção · data" com link para /atividades/:id', async () => {
+    // 2026-10-31 (D77): hora não se liga a produção. O item não mostra nem
+    // linka produção; o formulário não tem seletor de atividade nem consulta
+    // os alvos; o POST vai só com o card.
+    it('nenhum vínculo com produção: sem link no item, sem seletor, sem alvos, POST só com o card', async () => {
         comResumo(COM_HORAS)
-        const { wrapper } = await mountResumo()
+        const { wrapper, state } = await mountResumo()
         await wrapper.findAll('.processos-toggle')[0]!.trigger('click')
         await nextTick()
         const horasHeader = wrapper.findAll('.proc-header').find((h) => h.find('.proc-horas').exists())!
         await horasHeader.trigger('click')
         await nextTick()
-        const itens = wrapper.findAll('.horas-item')
-        const link = itens[0]!.find('[data-test="horas-atividade"]')
-        expect(link.exists()).toBe(true)
-        expect(link.text()).toBe('Produção · 12/08/26')
-        expect(link.attributes('href')).toBe('/atividades/co1')
-        expect(itens[1]!.find('[data-test="horas-atividade"]').exists()).toBe(false)
-    })
-
-    it('o seletor de atividade do formulário só lista alvos do tipo atividade', async () => {
-        const { state } = await mountResumo()
+        expect(wrapper.findAll('.horas-item')[0]!.find('[data-test="horas-atividade"]').exists()).toBe(false)
         state.abrirNovoHoras(RESUMO.por_especie[0])
         await flushPromises()
-        expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/alvos?especie_id=esp1')
-        expect(state.horasAtividadeOptions).toEqual([
-            { label: 'Produção · 05/01/26', value: 'pl1' },
-            { label: 'Produção', value: 'co1' },
-        ])
-    })
-
-    it('+ hr trabalhada com atividade escolhida manda atividade_id junto', async () => {
-        const { state } = await mountResumo()
-        state.abrirNovoHoras(RESUMO.por_especie[0])
-        await flushPromises()
+        expect(wrapper.find('[data-test="horas-atividade-select"]').exists()).toBe(false)
+        expect(apiMock.get.mock.calls.some((c) => String(c[0]).startsWith('/auth/gastos/alvos'))).toBe(false)
+        expect(state.horasForm).not.toHaveProperty('atividadeId')
         state.horasForm.horas = 1
-        state.horasForm.atividadeId = 'co1'
         await state.salvarHoras()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/horas', {
-            horas: 1, hora_inicio: null, hora_fim: null, nota: null, data_trabalho: todayISO(), especie_id: 'esp1', atividade_id: 'co1',
+            horas: 1, hora_inicio: null, hora_fim: null, nota: null, data_trabalho: todayISO(), especie_id: 'esp1',
         })
-    })
-
-    it('editar e limpar a atividade manda atividade_id: null (desvincula)', async () => {
-        comResumo(COM_HORAS)
-        const { state } = await mountResumo()
-        state.abrirEditarHoras(COM_HORAS.por_especie[0], COM_HORAS.por_especie[0]!.registros_horas[0])
-        expect(state.horasForm.atividadeId).toBe('co1')
-        state.horasForm.atividadeId = null
-        await state.salvarHoras()
-        expect(apiMock.put).toHaveBeenCalledWith('/auth/gastos/horas/h1', { horas: 5, hora_inicio: null, hora_fim: null, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: null })
     })
 
     it('apagar um registro faz DELETE direto (sem excluídos)', async () => {
@@ -1757,13 +1705,6 @@ describe('GastosResumo — remover e recuperar', () => {
         expect(apiMock.get.mock.calls.length).toBeGreaterThan(getCalls)
     })
 
-    it('removing a processo gasto item DELETEs on its per-target endpoint', async () => {
-        const { state } = await mountResumo()
-        state.abrirConfirmRemoverGasto(PROCESSO, PROCESSO.itens[0])
-        await state.confirmarRemover()
-        expect(apiMock.delete).toHaveBeenCalledWith('/auth/atividades/pl1/gastos/g1')
-    })
-
     it('removing an atividade DELETEs the entity once (lançamentos vão junto no backend)', async () => {
         const { state } = await mountResumo()
         const feira = state.atividadeCategorias.find((c: any) => c.nome === 'Feira')
@@ -1786,11 +1727,9 @@ describe('GastosResumo — remover e recuperar', () => {
         const { state } = await mountResumo()
         await state.abrirExcluidos()
         expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/excluidos')
-        expect(state.excluidos.gastos).toHaveLength(1)
-        await state.restaurar('gasto', 'xg1')
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/xg1/restore')
-        expect(state.excluidos.gastos).toHaveLength(0)
-        await state.restaurar('atividade', 'xa1')
+        // D75: só lançamentos na lixeira (os gastos de produção saíram).
+        expect(state.excluidos.atividades).toHaveLength(1)
+        await state.restaurar('xa1')
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades/xa1/restore')
         expect(state.excluidos.atividades).toHaveLength(0)
     })
@@ -1801,7 +1740,6 @@ describe('GastosResumo — lente de grupo: tag "Cadastrado por" nos itens', () =
     const COM_AUTORES = {
         por_especie: [{
             ...RESUMO.por_especie[0],
-            processos: [{ ...PROCESSO, itens: [{ ...PROCESSO.itens[0], created_at: '2026-01-07T12:00:00.000Z', creator: ANA }] }],
             atividades: [{ ...LANC_ESPECIE, created_at: '2026-02-03T12:00:00.000Z', creator: ANA }],
             horas: 5, valor_hora: 14,
             registros_horas: [{ id: 'h1', horas: 5, nota: 'capina', data_trabalho: '2026-02-03', atividade_id: null, atividade: null, created_at: '2026-02-04T12:00:00.000Z', creator: ANA }],
@@ -1827,25 +1765,24 @@ describe('GastosResumo — lente de grupo: tag "Cadastrado por" nos itens', () =
         await nextTick()
     }
 
-    it('sob a lente, gasto, lançamento e horas mostram quem cadastrou e quando', async () => {
+    it('sob a lente, o lançamento mostra quem cadastrou e quando', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             comResumo(COM_AUTORES)
             const { wrapper } = await mountResumo()
             await abrirTudo(wrapper)
             const tags = wrapper.findAll('[data-test="cadastrado-por"]')
-            // Gasto + lançamento. Horas não aparecem na lente de grupo (D42),
-            // então a tag "Registradas por" não existe aqui.
-            expect(tags.length).toBe(2)
+            // Só o lançamento (D75: sem gasto de produção). Horas não aparecem na
+            // lente de grupo (D42), então a tag "Registradas por" não existe aqui.
+            expect(tags.length).toBe(1)
             const textos = tags.map((t) => t.text())
-            expect(textos.filter((t) => t.startsWith('Cadastrado por')).length).toBe(2)
+            expect(textos.filter((t) => t.startsWith('Cadastrado por')).length).toBe(1)
             for (const t of textos) expect(t).toContain('@ana-vendedora')
             // Data E hora do cadastro, no fuso local — o teste usa o mesmo
             // toLocaleString do componente para não depender do fuso da máquina.
             const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
-            expect(textos.some((t) => t.includes(quando('2026-01-07T12:00:00.000Z')))).toBe(true)
             expect(textos.some((t) => t.includes(quando('2026-02-03T12:00:00.000Z')))).toBe(true)
-            expect(quando('2026-01-07T12:00:00.000Z')).toMatch(/\d{2}\/\d{2}\/\d{2},? \d{2}:\d{2}/)
+            expect(quando('2026-02-03T12:00:00.000Z')).toMatch(/\d{2}\/\d{2}\/\d{2},? \d{2}:\d{2}/)
         } finally {
             setGrupoContexto(null)
         }
@@ -1864,8 +1801,7 @@ describe('GastosResumo — lente de grupo: responsável ("de quem é", D42)', ()
     const COM_RESPONSAVEL = {
         por_especie: [{
             ...RESUMO.por_especie[0],
-            processos: [{ ...PROCESSO, itens: [{ ...PROCESSO.itens[0], responsavel: CIDA }] }],
-            atividades: [{ ...LANC_ESPECIE, responsavel: null }],
+            atividades: [{ ...LANC_ESPECIE, responsavel: CIDA }],
         }],
     }
     function comResumo(extra: Record<string, unknown>) {
@@ -1906,14 +1842,14 @@ describe('GastosResumo — lente de grupo: responsável ("de quem é", D42)', ()
             const { state } = await mountResumo()
             state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
             await flushPromises()
-            state.lancForm.alvo = 'atividade:pl1'
             state.lancForm.titulo = 'lenha'
             state.lancForm.valor = 9
             state.lancForm.responsavelPessoaId = 'p-cida'
             await state.salvarLancamento()
-            expect(apiMock.post).toHaveBeenCalledWith('/auth/atividades/pl1/gastos', {
-                nome: 'lenha', valor: 9, data_gasto: todayISO(), responsavel_pessoa_id: 'p-cida',
-            })
+            // D75: gasto do card = lançamento no produto/planta, com o responsável.
+            expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', expect.objectContaining({
+                tipo: 'gasto', nome: 'lenha', valor: 9, responsavel_pessoa_id: 'p-cida',
+            }))
         } finally {
             setGrupoContexto(null)
         }
@@ -1921,13 +1857,13 @@ describe('GastosResumo — lente de grupo: responsável ("de quem é", D42)', ()
         const { state } = await mountResumo()
         state.abrirLancamentoGrupo(RESUMO.por_especie[0], 'gasto')
         await flushPromises()
-        state.lancForm.alvo = 'atividade:pl1'
         state.lancForm.titulo = 'adubo'
         state.lancForm.valor = 15
         await state.salvarLancamento()
-        expect(apiMock.post).toHaveBeenLastCalledWith('/auth/atividades/pl1/gastos', {
-            nome: 'adubo', valor: 15, data_gasto: todayISO(),
-        })
+        const ultimo = apiMock.post.mock.calls[apiMock.post.mock.calls.length - 1]!
+        expect(ultimo[0]).toBe('/auth/gastos/atividades')
+        expect(ultimo[1]).toMatchObject({ tipo: 'gasto', nome: 'adubo', valor: 15 })
+        expect(ultimo[1]).not.toHaveProperty('responsavel_pessoa_id')
     }, 20000)
 })
 

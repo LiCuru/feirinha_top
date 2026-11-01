@@ -104,7 +104,8 @@ describe('ProducaoDoAnuncioService', () => {
         expect(pa.anuncio_imagens).toEqual(['https://cdn/doce.jpg']);
 
         // D67: em Finanças o card é o ANÚNCIO; o produto por trás não tem linha própria.
-        await GastoService.add(vendedor.id, 'atividade', r.atividade.id, { nome: 'Lenha', valor: 22 });
+        // (D75: o gasto é lançamento do card do anúncio, não da produção.)
+        await GastoService.addAtividade(vendedor.id, { tipo: 'gasto', nome: 'Lenha', valor: 22, produto_venda_id: anuncio.id });
         await GastoService.addAtividade(vendedor.id, { tipo: 'ganho', nome: 'Feira', valor: 10, produto_venda_id: anuncio.id });
         const resumo: any = await GastoService.resumo(vendedor.id, {}, null);
         expect(resumo.por_especie.some((e: any) => e.produto_artesanal_id === r.produto_artesanal_id)).toBe(false);
@@ -114,8 +115,8 @@ describe('ProducaoDoAnuncioService', () => {
         expect(linha.imagens).toContain('https://cdn/doce.jpg');
         expect(linha.total).toBe(22);
         expect(linha.earned).toBe(10);
-        expect(linha.processos.map((p: any) => p.alvo_id)).toEqual([r.atividade.id]);
-        expect(linha.atividades.map((a: any) => a.nome)).toEqual(['Feira']);
+        expect(linha.atividades_producao.map((a: any) => a.id)).toEqual([r.atividade.id]);
+        expect(linha.atividades.map((a: any) => a.nome).sort()).toEqual(['Feira', 'Lenha']);
         // O produto por trás sai da lista de cards de Produção (vive no card do anúncio).
         expect(pa.anuncio_ids).toEqual([anuncio.id]);
         // Alvos do "+ gasto" do card do anúncio: a produção vinculada.

@@ -718,7 +718,7 @@
     </Teleport>
 
     <!-- Reject / revoke reason modal -->
-    <n-modal v-model:show="showReasonModal" preset="card" :title="reasonTitle" style="width: 92vw; max-width: 460px;">
+    <n-modal :mask-closable="false" v-model:show="showReasonModal" preset="card" :title="reasonTitle" style="width: 92vw; max-width: 460px;">
       <!-- Resumo do que vai acontecer e com quem: o modal de motivo é também a
            confirmação da ação, então deixa explícito antes de pedir o texto. -->
       <p class="reason-resumo" data-test="reason-resumo">{{ reasonResumo }}</p>
@@ -740,7 +740,7 @@
 
     <!-- Confirmação das aprovações (não pedem motivo) — ref-driven n-modal
          (não dialog.warning) para o Voltar do celular fechar via useBackButtonClose. -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="showConfirmModal"
       preset="dialog"
       type="info"
@@ -754,7 +754,7 @@
     />
 
     <!-- Image preview modal -->
-    <n-modal v-model:show="showHistExclusao" preset="card" :title="`Exclusão e recuperação — ${histExclusaoNome}`" style="width: 92vw; max-width: 640px;">
+    <n-modal :mask-closable="false" v-model:show="showHistExclusao" preset="card" :title="`Exclusão e recuperação — ${histExclusaoNome}`" style="width: 92vw; max-width: 640px;">
       <n-empty v-if="histExclusao.length === 0" description="Nenhum evento registrado para esta conta." />
       <div v-else class="historico" data-test="historico-exclusao">
         <div v-for="h in histExclusao" :key="h.id" class="historico-item">
@@ -771,12 +771,12 @@
       </div>
     </n-modal>
 
-    <n-modal v-model:show="showImgModal" preset="card" :title="imgCaption || 'Documento'" style="width: 92vw; max-width: 720px;">
+    <n-modal :mask-closable="false" v-model:show="showImgModal" preset="card" :title="imgCaption || 'Documento'" style="width: 92vw; max-width: 720px;">
       <img v-if="imgUrl" :src="imgUrl" style="max-width: 100%; max-height: 70vh; display: block; margin: 0 auto;" />
     </n-modal>
 
     <!-- Ajuda modal (replaces the inline intro paragraph) -->
-    <n-modal v-model:show="showAjudaModal" preset="card" title="Sobre a Moderação" style="width: 92vw; max-width: 520px;">
+    <n-modal :mask-closable="false" v-model:show="showAjudaModal" preset="card" title="Sobre a Moderação" style="width: 92vw; max-width: 520px;">
       <p class="ajuda-paragrafo">
         Esta é a fila de revisão da plataforma. Aqui você encontra:
       </p>

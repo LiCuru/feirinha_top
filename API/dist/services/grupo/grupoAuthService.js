@@ -73,6 +73,16 @@ class GrupoAuthService {
             return true;
         return this.hasPerfilManageGrant(usuarioId, grupoId);
     }
+    /** Quem administra o grupo por dentro: criador ou `perfil / gerenciar`
+     *  aceito. Sem o atalho da conta raiz da plataforma. */
+    static async canManageSemRaiz(usuarioId, grupoId) {
+        const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        if (!grupo)
+            return false;
+        if (grupo.created_by === usuarioId)
+            return true;
+        return this.hasPerfilManageGrant(usuarioId, grupoId);
+    }
     /**
      * Membro do grupo = criador ou alguém com QUALQUER grant ativo e aceito.
      * (Sem root admin: é pertencimento, não poder.) Usado pela regra de
@@ -112,8 +122,16 @@ class GrupoAuthService {
      * Creator, root admin and perfil/gerenciar holders pass regardless
      * (canManage cases).
      */
-    static async hasGrupoGrant(usuarioId, grupoId, funcionalidade, acesso) {
-        if (await this.canManage(usuarioId, grupoId))
+    static async hasGrupoGrant(usuarioId, grupoId, funcionalidade, acesso, opts = {}) {
+        // `semRaiz` (2026-10-31): a conta raiz da plataforma (`seguranca /
+        // gerenciar`) NÃO passa — só criador, perfil/gerenciar e o grant
+        // pedido. É o degrau dos registros de produção: quem não é do grupo
+        // não edita a produção dele, nem sendo quem administra a plataforma.
+        if (opts.semRaiz) {
+            if (await this.canManageSemRaiz(usuarioId, grupoId))
+                return true;
+        }
+        else if (await this.canManage(usuarioId, grupoId))
             return true;
         const f = await prismaClient_1.prisma.funcionalidade.findFirst({ where: { funcionalidade }, select: { id: true } });
         if (!f)

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getGastosResumoMinhaParte = exports.getGastosResumoComissao = exports.getGastosResumo = exports.removeHorasTrabalhadas = exports.listHorasPeriodo = exports.updateHorasTrabalhadas = exports.addHorasTrabalhadas = exports.removeImagemAtividadeAvulsa = exports.addImagemAtividadeAvulsa = exports.removeAtividadeAvulsa = exports.renameAtividadeAvulsa = exports.setAtividadeAvulsaResponsavel = exports.createAtividadeAvulsa = exports.removeAtividadeFinanceira = exports.restoreAtividadeFinanceira = exports.removeImagemAtividadeFinanceira = exports.addImagemAtividadeFinanceira = exports.updateAtividadeFinanceira = exports.moverGastos = exports.addAtividadeFinanceira = exports.createGastoAlvoAtividade = exports.listGastoAlvos = exports.listGastosExcluidos = exports.restoreGasto = exports.removePlantaGastoImagem = exports.addPlantaGastoImagem = exports.removePlantaGasto = exports.updatePlantaGasto = exports.addPlantaGasto = exports.listPlantaGastos = exports.removeAtividadeGastoImagem = exports.addAtividadeGastoImagem = exports.removeAtividadeGasto = exports.updateAtividadeGasto = exports.addAtividadeGasto = exports.listAtividadeGastos = void 0;
+exports.getGastosResumoMinhaParte = exports.getGastosResumoComissao = exports.getGastosResumo = exports.removeHorasTrabalhadas = exports.listHorasPeriodo = exports.updateHorasTrabalhadas = exports.addHorasTrabalhadas = exports.removeImagemAtividadeAvulsa = exports.addImagemAtividadeAvulsa = exports.removeAtividadeAvulsa = exports.renameAtividadeAvulsa = exports.setAtividadeAvulsaResponsavel = exports.createAtividadeAvulsa = exports.removeAtividadeFinanceira = exports.restoreAtividadeFinanceira = exports.removeImagemAtividadeFinanceira = exports.addImagemAtividadeFinanceira = exports.updateAtividadeFinanceira = exports.moverGastos = exports.addAtividadeFinanceira = exports.createGastoAlvoAtividade = exports.listGastoAlvos = exports.listGastosExcluidos = void 0;
 const producaoDoAnuncioService_1 = require("../services/atividade/producaoDoAnuncioService");
 const gastoService_1 = require("../services/gasto/gastoService");
 const errorHandler_1 = require("../middleware/errorHandler");
@@ -37,134 +37,9 @@ const requireAuth = (req, res) => {
     }
     return req.user.id;
 };
-/**
- * Generic gasto (expense) endpoints. Each entity exposes the same trio of
- * list / add / remove handlers, parameterised by the target type + the route
- * param that carries the target id.
- */
-const makeHandlers = (tipo, idParam, gastoParam) => ({
-    list: async (req, res) => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId)
-                return;
-            res.json(await gastoService_1.GastoService.list(userId, tipo, req.params[idParam]));
-        }
-        catch (e) {
-            (0, errorHandler_1.handleServiceError)(e, res);
-        }
-    },
-    add: async (req, res) => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId)
-                return;
-            const { nome, valor, descricao, data_gasto, responsavel_pessoa_id, imagem_ids } = req.body ?? {};
-            const created = await gastoService_1.GastoService.add(userId, tipo, req.params[idParam], {
-                nome: nome ?? '',
-                valor,
-                descricao: typeof descricao === 'string' ? descricao : null,
-                data_gasto: typeof data_gasto === 'string' ? data_gasto : null,
-                responsavel_pessoa_id,
-                imagem_ids,
-            });
-            res.status(201).json(created);
-        }
-        catch (e) {
-            (0, errorHandler_1.handleServiceError)(e, res);
-        }
-    },
-    update: async (req, res) => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId)
-                return;
-            const { nome, valor, descricao, data_gasto } = req.body ?? {};
-            const patch = {};
-            if (nome !== undefined)
-                patch.nome = nome;
-            if (valor !== undefined)
-                patch.valor = valor;
-            if (descricao !== undefined)
-                patch.descricao = typeof descricao === 'string' ? descricao : null;
-            if (data_gasto !== undefined)
-                patch.data_gasto = typeof data_gasto === 'string' ? data_gasto : null;
-            res.json(await gastoService_1.GastoService.update(userId, tipo, req.params[idParam], req.params[gastoParam], patch));
-        }
-        catch (e) {
-            (0, errorHandler_1.handleServiceError)(e, res);
-        }
-    },
-    remove: async (req, res) => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId)
-                return;
-            await gastoService_1.GastoService.remove(userId, tipo, req.params[idParam], req.params[gastoParam]);
-            res.status(204).end();
-        }
-        catch (e) {
-            (0, errorHandler_1.handleServiceError)(e, res);
-        }
-    },
-    // Comprovante (2026-10-13): anexar / remover foto do gasto de produção.
-    addImagem: async (req, res) => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId)
-                return;
-            const imagemId = typeof req.body?.imagem_id === 'string' ? req.body.imagem_id : '';
-            if (!imagemId) {
-                res.status(400).json({ error: 'imagem_id é obrigatório' });
-                return;
-            }
-            res.status(201).json(await gastoService_1.GastoService.addImagemGasto(userId, tipo, req.params[idParam], req.params[gastoParam], imagemId));
-        }
-        catch (e) {
-            (0, errorHandler_1.handleServiceError)(e, res);
-        }
-    },
-    removeImagem: async (req, res) => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId)
-                return;
-            await gastoService_1.GastoService.removeImagemGasto(userId, tipo, req.params[idParam], req.params[gastoParam], req.params.imagemLinkId);
-            res.status(204).end();
-        }
-        catch (e) {
-            (0, errorHandler_1.handleServiceError)(e, res);
-        }
-    },
-});
-const atividade = makeHandlers('atividade', 'atividadeId', 'gastoId');
-const planta = makeHandlers('planta', 'plantaId', 'gastoId');
-exports.listAtividadeGastos = atividade.list;
-exports.addAtividadeGasto = atividade.add;
-exports.updateAtividadeGasto = atividade.update;
-exports.removeAtividadeGasto = atividade.remove;
-exports.addAtividadeGastoImagem = atividade.addImagem;
-exports.removeAtividadeGastoImagem = atividade.removeImagem;
-exports.listPlantaGastos = planta.list;
-exports.addPlantaGasto = planta.add;
-exports.updatePlantaGasto = planta.update;
-exports.removePlantaGasto = planta.remove;
-exports.addPlantaGastoImagem = planta.addImagem;
-exports.removePlantaGastoImagem = planta.removeImagem;
-/** Undo a soft delete of a gasto (any target type) — author-only. */
-const restoreGasto = async (req, res) => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId)
-            return;
-        res.json(await gastoService_1.GastoService.restoreGasto(userId, req.params.gastoId));
-    }
-    catch (e) {
-        (0, errorHandler_1.handleServiceError)(e, res);
-    }
-};
-exports.restoreGasto = restoreGasto;
-/** Soft-deleted gastos + atividades, for the recovery modal. Lente: com
+/** Lançamentos excluídos, for the recovery modal. (D75, 2026-10-31: o CRUD de
+ *  gasto por produção — /atividades|plantas/:id/gastos — e o restoreGasto saíram.)
+ Lente: com
  *  x-grupo-contexto lista os excluídos do grupo (partição do resumo). */
 const listGastosExcluidos = async (req, res) => {
     try {
@@ -252,7 +127,6 @@ const addAtividadeFinanceira = async (req, res) => {
             // D67: o card do anúncio. Sem isto o lançamento caía numa categoria
             // avulsa com o nome do gasto (corrigido 2026-10-23).
             produto_venda_id: typeof produto_venda_id === 'string' ? produto_venda_id : null,
-            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
             imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
         }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null);
         res.status(201).json(created);
@@ -273,7 +147,7 @@ const moverGastos = async (req, res) => {
         if (!userId)
             return;
         const grupoId = await (0, grupoContexto_1.resolveGrupoContexto)(req, userId, 'financeiro', 'gerenciar');
-        const { ids, destino, atividade_id, processo_rotulo } = req.body ?? {};
+        const { ids, destino, processo_rotulo } = req.body ?? {};
         res.json(await gastoService_1.GastoService.moverGastos(userId, {
             ids,
             destino: {
@@ -282,7 +156,6 @@ const moverGastos = async (req, res) => {
                 produto_venda_id: typeof destino?.produto_venda_id === 'string' ? destino.produto_venda_id : null,
                 categoria: typeof destino?.categoria === 'string' ? destino.categoria : null,
             },
-            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
             ...(processo_rotulo !== undefined ? { processo_rotulo: typeof processo_rotulo === 'string' ? processo_rotulo : null } : {}),
         }, grupoId));
     }
@@ -476,7 +349,7 @@ const addHorasTrabalhadas = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { horas, hora_inicio, hora_fim, nota, data_trabalho, especie_id, produto_artesanal_id, produto_venda_id, atividade_id } = req.body ?? {};
+        const { horas, hora_inicio, hora_fim, nota, data_trabalho, especie_id, produto_artesanal_id, produto_venda_id } = req.body ?? {};
         const grupoId = await resolveGrupoContextoHoras(req, userId);
         const created = await gastoService_1.GastoService.addHoras(userId, {
             horas, hora_inicio, hora_fim,
@@ -485,7 +358,6 @@ const addHorasTrabalhadas = async (req, res) => {
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             produto_venda_id: typeof produto_venda_id === 'string' ? produto_venda_id : null,
-            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
         }, grupoId);
         res.status(201).json(created);
     }
@@ -499,7 +371,7 @@ const updateHorasTrabalhadas = async (req, res) => {
         const userId = requireAuth(req, res);
         if (!userId)
             return;
-        const { horas, hora_inicio, hora_fim, nota, data_trabalho, atividade_id } = req.body ?? {};
+        const { horas, hora_inicio, hora_fim, nota, data_trabalho } = req.body ?? {};
         const patch = {};
         if (horas !== undefined)
             patch.horas = horas;
@@ -511,8 +383,6 @@ const updateHorasTrabalhadas = async (req, res) => {
             patch.nota = typeof nota === 'string' ? nota : null;
         if (data_trabalho !== undefined)
             patch.data_trabalho = typeof data_trabalho === 'string' ? data_trabalho : null;
-        if (atividade_id !== undefined)
-            patch.atividade_id = typeof atividade_id === 'string' ? atividade_id : null;
         res.json(await gastoService_1.GastoService.updateHoras(userId, req.params.registroId, patch));
     }
     catch (e) {

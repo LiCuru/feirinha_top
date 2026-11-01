@@ -4,8 +4,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.setPlantaPublicBody = exports.updatePlantaVariedadeBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.koppenCodeParams = exports.localizacaoIdParams = exports.createLocalizacaoBody = exports.unificacaoIdParams = exports.mergeEspeciesBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.grupoPessoaVincularBody = exports.grupoPessoaUpdateBody = exports.grupoPessoaBody = exports.grupoPessoaParams = exports.grupoMembroParams = exports.responsavelBody = exports.setGrupoComissaoBody = exports.updateGrupoBody = exports.updateGrupoBioBody = exports.createGrupoBody = exports.notaFiscalBody = exports.comprovanteAssinaturaIdParams = exports.recusarComprovanteAssinaturaBody = exports.confirmarComprovanteAssinaturaBody = exports.registrarAssinaturaBody = exports.cadastroFiscalBody = exports.updateRecebimentoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateHorariosBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
-exports.produtoIdParams = exports.plantaGastoParams = exports.atividadeGastoParams = exports.gastoRestoreParams = exports.updateAtividadeFinanceiraBody = exports.moverGastosBody = exports.cardHistoricoParams = exports.cupomAtivoBody = exports.cupomIdParams = exports.aplicarCupomBody = exports.updateGastoBody = exports.horasTrabalhadasParams = exports.updateHorasTrabalhadasBody = exports.addHorasTrabalhadasBody = exports.atividadeAvulsaParams = exports.atividadeAvulsaRenameBody = exports.atividadeAvulsaResponsavelBody = exports.atividadeAvulsaBody = exports.atividadeFinanceiraParams = exports.gastoAlvoAtividadeBody = exports.addAtividadeFinanceiraBody = exports.addGastoBody = exports.addPlantaImagemBody = exports.addProdutoArtesanalImagemBody = exports.setProdutoArtesanalVisibilityBody = exports.setProdutoArtesanalPublicBody = exports.updateProdutoArtesanalDescricaoBody = exports.updateProdutoArtesanalNomeBody = exports.createProdutoArtesanalBody = exports.produtoArtesanalImagemParams = exports.produtoArtesanalIdParams = exports.addAtividadeHorasBody = exports.addAtividadeComentarioBody = exports.addAtividadeImagemBody = exports.linkAtividadeProdutoArtesanalBody = exports.setAtividadeVisibilityBody = exports.setAtividadePublicBody = exports.updateAtividadeBody = exports.createAtividadeBody = exports.atividadeComentarioParams = exports.atividadeImagemParams = exports.atividadeIdParams = exports.blockUserBody = exports.moderacaoMotivoBody = exports.usuarioIdParams = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantaVisibilityBody = void 0;
-exports.produtoResponsavelBody = exports.migracaoGrupoBody = exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.updateEntregaBody = exports.solicitarDevolucaoBody = exports.avaliarFreteBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.produtoTagsBody = exports.cancelarCompraBody = exports.bloqueioIdParams = exports.recusarComprovanteBody = exports.comprovantePixParams = exports.comprovantePixBody = exports.contestarReembolsoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.comprovanteArquivoParams = exports.compraIdParams = exports.reprovarProdutoBody = void 0;
+exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.comprovanteArquivoParams = exports.compraIdParams = exports.reprovarProdutoBody = exports.produtoIdParams = exports.updateAtividadeFinanceiraBody = exports.moverGastosBody = exports.cardHistoricoParams = exports.cupomAtivoBody = exports.cupomIdParams = exports.aplicarCupomBody = exports.horasTrabalhadasParams = exports.updateHorasTrabalhadasBody = exports.addHorasTrabalhadasBody = exports.atividadeAvulsaParams = exports.atividadeAvulsaRenameBody = exports.atividadeAvulsaResponsavelBody = exports.atividadeAvulsaBody = exports.atividadeFinanceiraParams = exports.gastoAlvoAtividadeBody = exports.addAtividadeFinanceiraBody = exports.addPlantaImagemBody = exports.addProdutoArtesanalImagemBody = exports.setProdutoArtesanalVisibilityBody = exports.setProdutoArtesanalPublicBody = exports.updateProdutoArtesanalDescricaoBody = exports.updateProdutoArtesanalNomeBody = exports.createProdutoArtesanalBody = exports.produtoArtesanalImagemParams = exports.produtoArtesanalIdParams = exports.addAtividadeComentarioBody = exports.addAtividadeImagemBody = exports.linkAtividadeProdutoArtesanalBody = exports.setAtividadeVisibilityBody = exports.setAtividadePublicBody = exports.updateAtividadeBody = exports.createAtividadeBody = exports.atividadeComentarioParams = exports.atividadeImagemParams = exports.atividadeIdParams = exports.blockUserBody = exports.moderacaoMotivoBody = exports.usuarioIdParams = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantaVisibilityBody = void 0;
+exports.produtoResponsavelBody = exports.migracaoGrupoBody = exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.updateEntregaBody = exports.solicitarDevolucaoBody = exports.avaliarFreteBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.produtoTagsBody = exports.cancelarCompraBody = exports.bloqueioIdParams = exports.recusarComprovanteBody = exports.comprovantePixParams = exports.comprovantePixBody = exports.contestarReembolsoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -546,18 +546,6 @@ exports.addAtividadeComentarioBody = joi_1.default.object({
     }),
     data_do_comentario: isoDate('data_do_comentario'),
 });
-exports.addAtividadeHorasBody = joi_1.default.object({
-    horas: joi_1.default.number().positive().less(1e6).optional().messages({
-        'number.base': 'Horas deve ser um número',
-        'number.positive': 'Horas deve ser maior que zero',
-        'number.less': 'Horas muito alto',
-    }),
-    // 2026-10-23: horário do trabalho ("HH:MM"); com os dois, a duração sai deles.
-    hora_inicio: joi_1.default.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Início deve estar no formato HH:MM' }),
-    hora_fim: joi_1.default.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Fim deve estar no formato HH:MM' }),
-    nota: joi_1.default.string().trim().max(255).optional().allow('', null),
-    data_trabalho: isoDate('data_trabalho'),
-}).or('horas', 'hora_inicio').messages({ 'object.missing': 'Informe as horas ou o início e o fim' });
 // ── Produto artesanal (handmade/processed products) ─────────────────────────
 exports.produtoArtesanalIdParams = joi_1.default.object({
     produtoArtesanalId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
@@ -599,29 +587,8 @@ exports.addPlantaImagemBody = joi_1.default.object({
     }),
     principal: joi_1.default.boolean().optional(),
 });
-// ── Gastos (expenses on atividade / planta) ──────────────────────────────────
-exports.addGastoBody = joi_1.default.object({
-    nome: joi_1.default.string().trim().min(1).max(255).required().messages({
-        'string.empty': 'Nome do gasto não pode ser vazio',
-        'string.max': 'Nome muito longo (máximo 255 caracteres)',
-        'any.required': 'Nome do gasto é obrigatório',
-    }),
-    valor: joi_1.default.number().positive().less(1e10).required().messages({
-        'number.base': 'Valor deve ser um número',
-        'number.positive': 'Valor deve ser maior que zero',
-        'number.less': 'Valor muito alto',
-        'any.required': 'Valor é obrigatório',
-    }),
-    descricao: joi_1.default.string().trim().max(2000).optional().allow('', null).messages({
-        'string.max': 'Descrição muito longa (máximo 2000 caracteres)',
-    }),
-    data_gasto: joi_1.default.string().isoDate().optional().allow('', null).messages({
-        'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
-    }),
-    responsavel_pessoa_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    // Comprovante (2026-10-13): fotos já enviadas, vinculadas na criação. Opcional.
-    imagem_ids: joi_1.default.array().items(joi_1.default.string().guid({ version: ['uuidv4'] })).max(10).optional(),
-});
+// ── Gastos por produção: saíram em 2026-10-31 (D75). O gasto é lançamento
+// do card (addAtividadeFinanceiraBody) ou da categoria.
 // Manual finance entry ("+ Atividade" on Minhas finanças): gasto or ganho.
 exports.addAtividadeFinanceiraBody = joi_1.default.object({
     tipo: joi_1.default.string().valid('gasto', 'ganho').required().messages({
@@ -749,17 +716,16 @@ exports.addHorasTrabalhadasBody = joi_1.default.object({
     produto_artesanal_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     // 2026-10-23: o anúncio como alvo (o card de Finanças é o anúncio).
     produto_venda_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-    // Com atividade_id, espécie/produto são derivados da atividade.
-    atividade_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
-}).or('especie_id', 'produto_artesanal_id', 'produto_venda_id', 'atividade_id').or('horas', 'hora_inicio').messages({
-    'object.missing': 'Informe as horas (ou o início e o fim) e um alvo: especie_id, produto_artesanal_id, produto_venda_id ou atividade_id',
+    // 2026-10-31 (D77): sem atividade_id — hora não se liga a produção; o
+    // alvo é o card (anúncio, espécie ou produto artesanal).
+}).or('especie_id', 'produto_artesanal_id', 'produto_venda_id').or('horas', 'hora_inicio').messages({
+    'object.missing': 'Informe as horas (ou o início e o fim) e um alvo: especie_id, produto_artesanal_id ou produto_venda_id',
 });
 exports.updateHorasTrabalhadasBody = joi_1.default.object({
     horas: horasField.optional(),
     // 2026-10-23: horário do trabalho ("HH:MM"); com os dois, a duração sai deles.
     hora_inicio: joi_1.default.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Início deve estar no formato HH:MM' }),
     hora_fim: joi_1.default.string().trim().pattern(/^\d{1,2}:\d{2}$/).optional().allow('', null).messages({ 'string.pattern.base': 'Fim deve estar no formato HH:MM' }),
-    atividade_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
     nota: joi_1.default.string().trim().max(255).optional().allow('', null).messages({
         'string.max': 'Nota muito longa (máximo 255 caracteres)',
     }),
@@ -770,24 +736,6 @@ exports.updateHorasTrabalhadasBody = joi_1.default.object({
 exports.horasTrabalhadasParams = joi_1.default.object({
     registroId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
-// Partial updates: every field optional, but at least one must be present.
-exports.updateGastoBody = joi_1.default.object({
-    nome: joi_1.default.string().trim().min(1).max(255).optional().messages({
-        'string.empty': 'Nome do gasto não pode ser vazio',
-        'string.max': 'Nome muito longo (máximo 255 caracteres)',
-    }),
-    valor: joi_1.default.number().positive().less(1e10).optional().messages({
-        'number.base': 'Valor deve ser um número',
-        'number.positive': 'Valor deve ser maior que zero',
-        'number.less': 'Valor muito alto',
-    }),
-    descricao: joi_1.default.string().trim().max(2000).optional().allow('', null).messages({
-        'string.max': 'Descrição muito longa (máximo 2000 caracteres)',
-    }),
-    data_gasto: joi_1.default.string().isoDate().optional().allow('', null).messages({
-        'string.isoDate': 'data_gasto deve estar no formato ISO (YYYY-MM-DD)',
-    }),
-}).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
 // Cupom (D71, 2026-10-24).
 exports.aplicarCupomBody = joi_1.default.object({
     codigo: joi_1.default.string().trim().min(2).max(41).required().messages({ 'any.required': 'Digite o cupom', 'string.empty': 'Digite o cupom' }),
@@ -814,7 +762,6 @@ exports.moverGastosBody = joi_1.default.object({
         produto_venda_id: uuidOpt(),
         categoria: joi_1.default.string().trim().max(255).optional().allow('', null),
     }).required().messages({ 'any.required': 'Escolha um card de destino' }),
-    atividade_id: uuidOpt(),
     processo_rotulo: joi_1.default.string().trim().max(255).optional().allow('', null),
 });
 exports.updateAtividadeFinanceiraBody = joi_1.default.object({
@@ -851,18 +798,6 @@ exports.updateAtividadeFinanceiraBody = joi_1.default.object({
     }),
     responsavel_pessoa_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null),
 }).min(1).messages({ 'object.min': 'Informe ao menos um campo para atualizar' });
-// Restore route carries only the gasto id (no target segment).
-exports.gastoRestoreParams = joi_1.default.object({
-    gastoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-exports.atividadeGastoParams = joi_1.default.object({
-    atividadeId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
-    gastoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
-exports.plantaGastoParams = joi_1.default.object({
-    plantaId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
-    gastoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
-}).unknown(true);
 // ── Marketplace (produto_venda + compra + avaliação) ─────────────────────────
 exports.produtoIdParams = joi_1.default.object({
     produtoId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),

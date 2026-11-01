@@ -281,25 +281,6 @@ export const removeAtividadeComentario = async (req: Request, res: Response): Pr
 
 // ── Horas trabalhadas ────────────────────────────────────────────────────────
 
-export const listAtividadeHoras = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        res.json(await AtividadeService.listHoras(userId, req.params.atividadeId));
-    } catch (e) { handleServiceError(e, res); }
-};
-
-export const addAtividadeHoras = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        const { horas, hora_inicio, hora_fim, nota, data_trabalho } = req.body ?? {};
-        res.status(201).json(await AtividadeService.addHoras(userId, req.params.atividadeId, {
-            horas, hora_inicio, hora_fim, nota: strOrNull(nota), data_trabalho: strOrNull(data_trabalho),
-        }));
-    } catch (e) { handleServiceError(e, res); }
-};
-
 // ── Vitrine deslogada ────────────────────────────────────────────────────────
 // Leitura SEM autenticação dos registros de proveniência linkados em anúncios
 // (promovidos a public ao vincular). viewer null → só o degrau public.

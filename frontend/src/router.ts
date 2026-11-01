@@ -189,7 +189,10 @@ router.beforeEach(async (to) => {
   // colado no WhatsApp): em vez de uma tela de grupo vazia/quebrada, cai no
   // espaço pessoal equivalente. Também limpa um contexto de grupo órfão que
   // tenha ficado no localStorage (ex.: saiu do grupo por outro aparelho).
-  if (to.meta.grupoScoped && authStore.isAuthenticated) {
+  // Lente já neste grupo: o TopMenu validou o contexto ao montar (self-heal),
+  // não precisa consultar a API a cada troca de sub-aba (2026-10-31: no
+  // celular essa espera deixava a tela anterior à mostra por segundos).
+  if (to.meta.grupoScoped && authStore.isAuthenticated && grupoContexto.value?.id !== String(to.params.grupoId ?? '')) {
     try {
       const r = await api.get('/auth/grupos')
       const grupos = r.ok ? await r.json() : null

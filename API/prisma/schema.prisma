@@ -80,6 +80,10 @@ model Usuario {
   two_factor_recovery_token    String?   @db.VarChar(64)
   two_factor_recovery_expires  DateTime? @db.Timestamp(3)
   perfil_publico               Boolean   @default(false)
+  // 2026-10-31: autorização para o perfil público mostrar os anúncios que a
+  // pessoa faz PELO GRUPO e os grupos de que participa. Nasce FALSE: a
+  // associação pessoa↔grupo é dado pessoal e sai só com o sim da pessoa.
+  perfil_mostra_grupos         Boolean   @default(false)
   // 'HH:MM' pairs + weekday CSV '0-6' (América/São Paulo, 0 = domingo, null =
   // every day). The pedidos window gates the feirinha (all null = listings
   // always visible); entregas is informational.

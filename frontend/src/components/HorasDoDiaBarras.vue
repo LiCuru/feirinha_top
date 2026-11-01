@@ -162,7 +162,6 @@ interface RegistroHoras {
     especie_id?: string | null
     produto_artesanal_id?: string | null
     produto_venda_id?: string | null
-    atividade_id?: string | null
 }
 export type { RegistroHoras }
 

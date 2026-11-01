@@ -420,7 +420,7 @@
                  da etiqueta é pequeno e fica ao lado de outras; um toque errado
                  tirava o acesso de alguém sem aviso. Mesmo desenho do
                  "Publicar anúncio?": Voltar / ação, e o Voltar do celular fecha. -->
-            <n-modal v-model:show="revogarAberto" preset="card" :title="revogar?.pending ? 'Cancelar convite?' : 'Remover permissão?'" style="width: 92vw; max-width: 420px;" data-test="modal-revogar">
+            <n-modal :mask-closable="false" v-model:show="revogarAberto" preset="card" :title="revogar?.pending ? 'Cancelar convite?' : 'Remover permissão?'" style="width: 92vw; max-width: 420px;" data-test="modal-revogar">
                 <p v-if="revogar" class="campo-explicacao" style="margin-top: 0;">
                     <template v-if="revogar.pending">
                         Cancelar o convite de <strong>{{ revogar.nome }}</strong> para
@@ -440,7 +440,7 @@
                 </n-space>
             </n-modal>
             <!-- Histórico de acessos de uma pessoa no grupo (2026-10-22). -->
-            <n-modal v-model:show="histMembro.aberto" preset="card" :title="`Acessos de ${histMembro.nome}`" style="width: 92vw; max-width: 480px;" data-test="modal-historico-membro">
+            <n-modal :mask-closable="false" v-model:show="histMembro.aberto" preset="card" :title="`Acessos de ${histMembro.nome}`" style="width: 92vw; max-width: 480px;" data-test="modal-historico-membro">
                 <n-spin v-if="histMembro.carregando" size="small" />
                 <template v-else-if="histMembro.dados">
                     <p class="campo-explicacao" style="margin-top: 0;">
@@ -459,7 +459,7 @@
                 </template>
                 <p v-else class="campo-explicacao">Não foi possível carregar o histórico.</p>
             </n-modal>
-            <n-modal v-model:show="pixHist.aberto" preset="card" :title="`Chaves Pix de ${pixHist.nome}`" style="width: 92vw; max-width: 460px;">
+            <n-modal :mask-closable="false" v-model:show="pixHist.aberto" preset="card" :title="`Chaves Pix de ${pixHist.nome}`" style="width: 92vw; max-width: 460px;">
                 <n-spin v-if="pixHist.carregando" size="small" />
                 <n-empty v-else-if="pixHist.itens.length === 0" description="Nenhuma chave cadastrada até agora" size="small" />
                 <n-space v-else vertical size="small" data-test="pix-historico-lista">
@@ -476,7 +476,7 @@
             </n-modal>
 
             <!-- Anúncios excluídos do grupo (auditoria): quem era a responsável, quem excluiu, quando e por quê. -->
-            <n-modal v-model:show="anunciosExcluidos.aberto" preset="card" title="Anúncios excluídos" style="width: 92vw; max-width: 520px;">
+            <n-modal :mask-closable="false" v-model:show="anunciosExcluidos.aberto" preset="card" title="Anúncios excluídos" style="width: 92vw; max-width: 520px;">
                 <n-text depth="3" style="display: block; margin-bottom: 10px; font-size: 0.85rem;">
                     Anúncios que saíram da prateleira do grupo mas ficam guardados para conferência.
                     Não voltam à venda por aqui.

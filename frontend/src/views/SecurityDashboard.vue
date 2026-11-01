@@ -2330,7 +2330,7 @@
   </n-drawer>
 
   <!-- ── Device detail modal ──────────────────────────────────────────────── -->
-  <n-modal v-model:show="deviceModalOpen" preset="card" style="width:600px;max-width:96vw"
+  <n-modal :mask-closable="false" v-model:show="deviceModalOpen" preset="card" style="width:600px;max-width:96vw"
     title="Detalhes do dispositivo" :bordered="false" size="medium">
     <n-spin :show="store.deviceDetailLoading">
       <template v-if="store.deviceDetail">
@@ -2368,7 +2368,7 @@
   </n-modal>
 
   <!-- ── User detail modal ─────────────────────────────────────────────────── -->
-  <n-modal v-model:show="userModalOpen" preset="card" style="width:560px;max-width:96vw"
+  <n-modal :mask-closable="false" v-model:show="userModalOpen" preset="card" style="width:560px;max-width:96vw"
     title="Detalhes do usuário" :bordered="false" size="medium">
     <n-spin :show="store.userDetailLoading">
       <template v-if="store.userDetail">
@@ -2418,7 +2418,7 @@
 
   <!-- ── Alert detail modal ─────────────────────────────────────────────────── -->
   <!-- Ocorrências de um episódio do histórico: linhas da tabela de origem. -->
-  <n-modal v-model:show="ocorrenciasModalOpen" preset="card" style="width:820px;max-width:96vw"
+  <n-modal :mask-closable="false" v-model:show="ocorrenciasModalOpen" preset="card" style="width:820px;max-width:96vw"
     :title="`Ocorrências em ${ocorrenciasTabela}`" :bordered="false" size="medium">
     <n-text v-if="ocorrenciasEpisodio" depth="3" style="display:block; margin-bottom: 10px; font-size: 0.85rem;">
       {{ ocorrenciasEpisodio.title }} · {{ fmtDataHoraCurta(ocorrenciasEpisodio.primeiraVezEm) }}
@@ -2441,12 +2441,12 @@
   </n-modal>
 
   <!-- Guia dos alertas: markdown embutido (src/docs), renderizado sem dependência. -->
-  <n-modal v-model:show="guiaAlertasAberto" preset="card" style="width:860px;max-width:96vw"
+  <n-modal :mask-closable="false" v-model:show="guiaAlertasAberto" preset="card" style="width:860px;max-width:96vw"
     title="Guia dos alertas de segurança" :bordered="false" size="medium">
     <div class="guia-markdown" v-html="guiaAlertasHtml"></div>
   </n-modal>
 
-  <n-modal v-model:show="alertDetailModalOpen" preset="card" style="width:700px;max-width:96vw"
+  <n-modal :mask-closable="false" v-model:show="alertDetailModalOpen" preset="card" style="width:700px;max-width:96vw"
     title="Detalhes do alerta de segurança" :bordered="false" size="medium">
     <template v-if="selectedAlert">
       <n-descriptions :column="1" bordered label-placement="left" size="small">
@@ -2570,7 +2570,7 @@
   </n-modal>
 
   <!-- ── Table record modal ────────────────────────────────────────────────── -->
-  <n-modal v-model:show="tableRecordModalOpen" preset="card"
+  <n-modal :mask-closable="false" v-model:show="tableRecordModalOpen" preset="card"
     style="width:560px; max-width:96vw"
     :title="tableRecordModalTitle" :bordered="false" size="medium"
     @after-leave="tableNavStack = []">

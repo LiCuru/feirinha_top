@@ -967,15 +967,21 @@ class ProdutoVendaService {
     static async search(args) {
         let vendedorId = null;
         let grupoId = null;
+        // Perfil pessoal (2026-10-31): os anúncios que a pessoa faz PELO GRUPO
+        // só entram na prateleira dela com a autorização `perfil_mostra_grupos`;
+        // sem ela, só os anúncios pessoais. O vendedor de direito do anúncio do
+        // grupo é o grupo — ele mora na vitrine do grupo.
+        let soPessoais = false;
         if (args.vendedorSlug) {
             const v = await prismaClient_1.prisma.usuario.findUnique({
                 where: { username_slug: args.vendedorSlug },
-                select: { id: true },
+                select: { id: true, perfil_mostra_grupos: true },
             });
             if (!v) {
                 return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24, ocultos_fora_da_area: 0 };
             }
             vendedorId = v.id;
+            soPessoais = !v.perfil_mostra_grupos;
         }
         // Public grupo storefront: the shelf of a single grupo, by slug.
         if (args.grupoSlug) {
@@ -1017,6 +1023,7 @@ class ProdutoVendaService {
                     ...(bloqueadores.grupos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: bloqueadores.grupos } }] }] : []),
                 ],
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
+                ...(vendedorId && soPessoais ? { grupo_vendedor_id: null } : {}),
                 ...(grupoId ? { grupo_vendedor_id: grupoId } : {}),
                 ...(args.especieId ? { especie_id: args.especieId } : {}),
                 ...(args.unidade

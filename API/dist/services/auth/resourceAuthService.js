@@ -41,7 +41,7 @@ const RESOURCES = {
     },
 };
 class ResourceAuthService {
-    /** Root admins (the `seguranca / gerenciar` grant) can manage/view anything. */
+    /** Root admins (the `seguranca / gerenciar` grant) can VIEW anything (moderation); managing is not theirs. */
     static async isRootAdmin(usuarioId) {
         const [f, a] = await Promise.all([
             prismaClient_1.prisma.funcionalidade.findFirst({ where: { funcionalidade: 'seguranca' }, select: { id: true } }),
@@ -58,13 +58,15 @@ class ResourceAuthService {
     static async canManageRow(userId, row) {
         if (row.created_by === userId)
             return true;
-        if (await this.isRootAdmin(userId))
-            return true;
         // Lens: records attached to a grupo are managed COLLECTIVELY — any
-        // member with the grupo's `plantas / gerenciar` grant (or a grupo
+        // member with the grupo's `producao / gerenciar` grant (or a grupo
         // manager/creator) co-manages them regardless of who created them.
+        // `semRaiz`: the platform root admin used to pass here (and via the
+        // grupo canManage shortcut); since 2026-10-31 it does not — the
+        // "Clique para ver a produção" card of another grupo opened with
+        // edit controls for the root account, which is a permission hole.
         if (row.grupo_id)
-            return grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'gerenciar');
+            return grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'gerenciar', { semRaiz: true });
         return false;
     }
     /**
@@ -75,15 +77,9 @@ class ResourceAuthService {
      * área deslogada.
      */
     static async canViewRow(userId, row) {
-        if (userId) {
-            if (row.created_by === userId)
-                return true;
-            if (await this.isRootAdmin(userId))
-                return true;
-            // Lens: grupo members with the `plantas` grant see the grupo's records.
-            if (row.grupo_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'visualizar'))
-                return true;
-        }
+        // Dona, raiz e membro com `producao / visualizar`: vêem por direito.
+        if (await this.isInsiderRow(userId, row))
+            return true;
         // Apagado enquanto era público: para quem não é dona/grupo/admin, sumiu.
         // (Sem isto o link público — inclusive deslogado — seguia servindo o
         // registro que a dona excluiu.)
@@ -94,6 +90,32 @@ class ResourceAuthService {
         if (userId && await socialGraphService_1.SocialGraphService.isBlocked(userId, row.created_by))
             return false;
         return row.visibility === 'public'; // private → só as portas acima
+    }
+    /**
+     * "De dentro de casa" (2026-10-31): dona, raiz da plataforma (moderação)
+     * ou membro do grupo dono com `producao / visualizar`. É a porta de quem
+     * vê o registro por DIREITO, não por ele ser público. Serve para decidir
+     * o que o detalhe mostra de autoria: quem é de dentro vê o `@` de quem
+     * postou cada foto e anotação; quem é de fora (visitante, outra conta num
+     * registro público) vê o grupo como autor de tudo — o `@` de um membro
+     * não vaza pela produção do grupo, mesmo com o perfil dele privado.
+     */
+    static async isInsiderRow(userId, row) {
+        if (!userId)
+            return false;
+        if (row.created_by === userId)
+            return true;
+        if (await this.isRootAdmin(userId))
+            return true;
+        if (row.grupo_id && await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(userId, row.grupo_id, 'producao', 'visualizar'))
+            return true;
+        return false;
+    }
+    static async isInsider(userId, tipo, id) {
+        const row = await RESOURCES[tipo].fetch(id);
+        if (!row)
+            return false;
+        return this.isInsiderRow(userId, row);
     }
     static async canManage(userId, tipo, id) {
         const row = await RESOURCES[tipo].fetch(id);

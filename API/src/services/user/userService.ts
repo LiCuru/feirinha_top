@@ -116,26 +116,29 @@ export class UserService {
      *   · their public listings   — kept so nothing that used to show
      *                               disappears
      *
-     * The first two are GATED ON `perfil_publico`. Membership is otherwise
-     * private (only fellow members read the roster), and these endpoints take
-     * no authentication — so a person who has not opted their profile public
-     * must not have their affiliations readable by anyone with their slug.
-     * The listings source stays ungated: an approved, live listing already
-     * credits the grupo publicly, so it reveals nothing the marketplace
-     * doesn't already show.
+     * ALL THREE are gated on `perfil_mostra_grupos` (2026-10-31), the
+     * person's own authorization to show their grupos (and the listings they
+     * post through them) on the profile. Membership + created are ALSO gated
+     * on `perfil_publico`: a private profile publishes no affiliation. The
+     * listings source used to be ungated ("the listing already credits the
+     * grupo") — circular: it was public only because the profile showed it,
+     * and the person who typed a grupo listing never agreed to carry it on
+     * their personal page.
      *
      * Batched (one round of queries for N people) so the directory doesn't
      * fan out into N×3 lookups.
      */
     static async gruposPublicosPorUsuario(
-        usuarios: { id: string; perfil_publico: boolean }[],
+        usuarios: { id: string; perfil_publico: boolean; perfil_mostra_grupos: boolean }[],
     ): Promise<Map<string, { id: string; nome: string | null; username_slug: string | null }[]>> {
         const porUsuario = new Map<string, Set<string>>();
         for (const u of usuarios) porUsuario.set(u.id, new Set());
         if (usuarios.length === 0) return new Map();
 
-        const publicos = usuarios.filter((u) => u.perfil_publico).map((u) => u.id);
-        const todos = usuarios.map((u) => u.id);
+        const autorizados = usuarios.filter((u) => u.perfil_mostra_grupos);
+        const publicos = autorizados.filter((u) => u.perfil_publico).map((u) => u.id);
+        const todos = autorizados.map((u) => u.id);
+        if (todos.length === 0) return new Map(usuarios.map((u) => [u.id, []]));
 
         const [acessos, criados, listagens] = await Promise.all([
             publicos.length
@@ -163,6 +166,7 @@ export class UserService {
                     usuario_vendedor_id: { in: todos },
                     grupo_vendedor_id: { not: null },
                     ativo: true,
+                    interno: false,
                     // Group listings only go live once approved — an unapproved
                     // one is not public, so it must not leak the association.
                     aprovado_em: { not: null },
@@ -215,6 +219,8 @@ export class UserService {
                 website: true,
                 // Drives whether logged-out visitors may view this storefront.
                 perfil_publico: true,
+                // Autorização para listar grupos e anúncios feitos pelo grupo.
+                perfil_mostra_grupos: true,
                 created_at: true,
                 // Latest bio row (append-only history) for the public profile.
                 usuario_bios: { orderBy: { created_at: 'desc' }, take: 1, select: { bio: true } },
@@ -300,6 +306,16 @@ export class UserService {
             where: { id: userId },
             data: { perfil_publico: publico },
             select: { id: true, username_slug: true, perfil_publico: true },
+        });
+    }
+
+    /** Owner-only (2026-10-31): autoriza (ou não) o perfil público a mostrar os
+     *  grupos da pessoa e os anúncios que ela faz pelo grupo. */
+    static async setPerfilMostraGrupos(userId: string, mostra: boolean) {
+        return prisma.usuario.update({
+            where: { id: userId },
+            data: { perfil_mostra_grupos: mostra },
+            select: { id: true, username_slug: true, perfil_mostra_grupos: true },
         });
     }
 
@@ -1212,7 +1228,7 @@ export class UserService {
                 inscricao_estadual: true, inscricao_estadual_uf: true,
                 perfil_fiscal: true, perfil_fiscal_em: true,
                 entrega_local_valor: true, envio_correios: true, retirada_local: true,
-                perfil_publico: true,
+                perfil_publico: true, perfil_mostra_grupos: true,
                 horario_pedidos_inicio: true, horario_pedidos_fim: true, horario_pedidos_dias: true,
                 horario_entregas_inicio: true, horario_entregas_fim: true, horario_entregas_dias: true,
                 banned: true, banned_at: true, banned_motivo: true,
@@ -1269,7 +1285,7 @@ export class UserService {
             prisma.plantaOuSemente.findMany({ where: mine, select: { id: true, especie_id: true, variedade_id: true, grupo_id: true, visibility: true, created_at: true, deleted_at: true } }),
             prisma.produtoArtesanal.findMany({ where: mine, select: { id: true, grupo_id: true, visibility: true, created_at: true, deleted_at: true } }),
             prisma.atividade.findMany({ where: mine, select: { id: true, tipo: true, subtipo: true, grupo_id: true, planta_ou_semente_id: true, produto_artesanal_id: true, data: true, quantidade: true, lote: true, taxa_germinacao: true, descricao: true, visibility: true, created_at: true, deleted: true } }),
-            prisma.trabalhoRegistro.findMany({ where: mine, select: { horas: true, nota: true, data_trabalho: true, atividade_id: true, produto_artesanal_id: true, grupo_id: true, created_at: true } }),
+            prisma.trabalhoRegistro.findMany({ where: mine, select: { horas: true, nota: true, data_trabalho: true, especie_id: true, produto_artesanal_id: true, produto_venda_id: true, grupo_id: true, created_at: true } }),
             prisma.atividadeFinanceira.findMany({ where: { ...mine, grupo_id: null }, select: { id: true, tipo: true, nome: true, processo_rotulo: true, valor: true, quantidade: true, valor_unitario: true, descricao: true, data_atividade: true, atividade_id: true, atividade_avulsa_id: true, produto_artesanal_id: true, planta_ou_semente_id: true, created_at: true, deleted: true } }),
             prisma.atividadeAvulsa.findMany({ where: { ...mine, grupo_id: null }, select: { id: true, nome: true, created_at: true, deleted: true } }),
             prisma.produtoVenda.findMany({ where: { usuario_vendedor_id: userId }, select: { id: true, especie_id: true, variedade_id: true, atividades: { select: { atividade_id: true } }, ativo: true, semente_crioula: true, is_doacao: true, enviavel_correios: true, perecivel: true, peso_gramas: true, created_at: true } }),
@@ -1408,6 +1424,7 @@ export class UserService {
             select: {
                 ...userProfileSelect,
                 created_at: true,
+                perfil_mostra_grupos: true,
                 usuario_bios: { orderBy: { created_at: 'desc' as const }, take: 1, select: { bio: true } },
             },
             skip,
@@ -1416,9 +1433,9 @@ export class UserService {
         });
 
         // Same affiliation list the public profile shows (all of these opted
-        // public, so membership + created + listings all apply).
+        // public; each one's `perfil_mostra_grupos` decides if grupos appear).
         const grupos = await UserService.gruposPublicosPorUsuario(
-            usuarios.map((u) => ({ id: u.id, perfil_publico: true })),
+            usuarios.map((u) => ({ id: u.id, perfil_publico: true, perfil_mostra_grupos: u.perfil_mostra_grupos })),
         );
 
         return usuarios.map(u => ({

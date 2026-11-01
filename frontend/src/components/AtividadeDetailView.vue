@@ -3,13 +3,14 @@
 // modal de MinhasPlantas.vue e na página compartilhável AtividadeDetail.vue.
 //
 // Autossuficiente: recebe só o id, carrega o registro, fotos, anotações,
-// horas, e — quando `editable` — traz os controles do dono
-// (visibilidade, fotos/vídeo, campos, anotações, horas, excluir).
+// e — quando `editable` — traz os controles do dono
+// (visibilidade, fotos/vídeo, campos, anotações, excluir). Gastos (D75) e
+// horas (D77, 2026-10-31) não moram mais aqui: ficam no card de Finanças.
 // Deslogado (vitrine pública) usa os endpoints públicos GET /atividades/:id…,
 // que o backend só abre para registros public.
 //
-// O pai só precisa reagir a `changed` (recarregar listas). Finanças entram pelo slot
-// #gastos — só o modal de MinhasPlantas fornece; a página pública não.
+// O pai só precisa reagir a `changed` (recarregar listas). Finanças não entram
+// aqui: o slot #gastos saiu em 2026-10-31 (D75) — gasto é do card de Finanças.
 import { ref, computed, watch, onMounted, onBeforeUnmount, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
@@ -17,19 +18,17 @@ import UserChip from './UserChip.vue'
 import BotaoCompartilhar from './BotaoCompartilhar.vue'
 import ImagemOuVideo from './ImagemOuVideo.vue'
 import AdicionarVideoDoYoutube from './AdicionarVideoDoYoutube.vue'
-import InputHorasMinutos from './InputHorasMinutos.vue'
-import InputHorarioTrabalho, { horasDoHorario } from './InputHorarioTrabalho.vue'
 import { api } from '../utils/api'
 import { useAuthStore } from '../stores/AuthStore'
-import { grupoContexto } from '../stores/GrupoContexto'
 import API_BASE from '../environment/environment'
 import { compartilharLink } from '../utils/compartilhar'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import BotaoAdicionarFoto from './BotaoAdicionarFoto.vue'
+import IconeAba from './IconeAba.vue'
 import { compressImage } from '../utils/imageCompression'
 import {
   type AtividadeTipo, type Visibility, type UserChipShape, type AtividadeResumo,
-  TIPO_LABELS, TIPO_ICON_PATHS, SUBTIPO_SUGESTOES, VIS_LABELS, VIS_PATHS,
+  TIPO_LABELS, SUBTIPO_SUGESTOES, VIS_LABELS, VIS_PATHS,
   atividadeRotulo, subtipoLabel, fmtDataAtividade as fmtDate, localISO,
 } from '../utils/atividade'
 
@@ -41,16 +40,6 @@ interface ZarcAssessment {
   risco_pct: number | null
   safra: string | null
 }
-interface RegistroHoras {
-  id: string
-  horas: number | string
-  nota: string | null
-  /** 2026-10-24: horário do trabalho ("HH:MM"), quando informado. */
-  hora_inicio?: string | null
-  hora_fim?: string | null
-  data_trabalho: string | null
-  created_by?: string
-}
 export interface AtividadeFull extends AtividadeResumo {
   is_owner?: boolean
   /** Dona, admin ou membro com `producao / gerenciar` do grupo dono (API). */
@@ -61,7 +50,6 @@ export interface AtividadeFull extends AtividadeResumo {
   produto_artesanal?: { id: string; nome: string } | null
   especie?: { id: string; nome_cientifico: string | null; nomes_populares?: { nome_popular: string }[] } | null
   variedade?: { id: string; nome: string | null } | null
-  registros_horas?: RegistroHoras[]
 }
 interface ImagemShape {
   id: string
@@ -124,12 +112,14 @@ const imagensLoading = ref(false)
 const comentarios = ref<ComentarioShape[]>([])
 const comentariosLoading = ref(false)
 
-// Quem GERE edita — `editable` vem da lente; `pode_gerenciar` do backend (dona,
-// admin ou membro com `producao / gerenciar` do grupo dono) fecha a porta para
-// um registro alheio que apareça só por visibilidade. 2026-10-16: antes era
+// Quem GERE edita — `editable` vem da lente; `pode_gerenciar` do backend (dona
+// ou membro com `producao / gerenciar` do grupo dono) fecha a porta para um
+// registro alheio que apareça só por visibilidade. 2026-10-16: antes era
 // `is_owner` (só quem cadastrou), o que escondia os controles de quem tem o
 // grant de gerenciar a produção do grupo, embora a API já aceitasse a edição.
-const podeEditar = computed(() => props.editable && atividade.value?.pode_gerenciar !== false)
+// 2026-10-31: estrito (`=== true`): sem o campo no payload (lista, `initial`,
+// endpoint público) nenhum controle aparece — a porta abre só com o sim da API.
+const podeEditar = computed(() => props.editable && atividade.value?.pode_gerenciar === true)
 const tipo = computed<AtividadeTipo>(() => atividade.value?.tipo ?? 'producao')
 const rotulo = computed(() => atividade.value ? atividadeRotulo(atividade.value) : 'Produção')
 const ehArtesanal = computed(() => !!atividade.value?.produto_artesanal_id)
@@ -156,8 +146,6 @@ const tituloCompartilhar = computed(() => {
   const nome = partes.filter(Boolean).join(' ')
   return nome ? `${rotulo.value} — ${nome}` : rotulo.value
 })
-const registrosHoras = computed(() => atividade.value?.registros_horas ?? [])
-const totalHoras = computed(() => registrosHoras.value.reduce((s, r) => s + Number(r.horas || 0), 0))
 
 async function loadAll() {
   const id = props.atividadeId
@@ -481,66 +469,6 @@ async function removeAnotacao(id: string) {
   finally { anotacaoDeletingId.value = null }
 }
 
-// ── Horas trabalhadas ────────────────────────────────────────────────────────
-// Fonte única continua `trabalho_registro` (R$/h de Minhas finanças) — aqui só
-// aparecem os registros ligados a esta atividade.
-const horasFormAberto = ref(false)
-const horasEditandoId = ref<string | null>(null)
-const horasForm = ref<{ horas: number | null; nota: string; data: number | null; inicio: string | null; fim: string | null }>({ horas: null, nota: '', data: null, inicio: null, fim: null })
-/** Com início e fim, a duração sai deles (o servidor recalcula). */
-const horasDoForm = computed(() => horasDoHorario(horasForm.value.inicio, horasForm.value.fim))
-watch(horasDoForm, (h) => { if (h != null) horasForm.value.horas = h })
-const horasSaving = ref(false)
-const horasRemovingId = ref<string | null>(null)
-function abrirHoras(r: RegistroHoras | null = null) {
-  horasEditandoId.value = r?.id ?? null
-  horasForm.value = {
-    horas: r ? Number(r.horas) : null,
-    nota: r?.nota ?? '',
-    data: r?.data_trabalho ? Date.parse(r.data_trabalho.slice(0, 10) + 'T00:00:00') : null,
-    inicio: r?.hora_inicio ?? null,
-    fim: r?.hora_fim === '24:00' ? '00:00' : (r?.hora_fim ?? null),
-  }
-  horasFormAberto.value = true
-}
-function fecharHoras() { horasFormAberto.value = false; horasEditandoId.value = null }
-async function salvarHoras() {
-  const a = atividade.value
-  if (!a) return
-  const f = horasForm.value
-  if ((f.inicio || f.fim) && horasDoForm.value == null) { message.warning('Informe o início e o fim, com o fim depois do início'); return }
-  const horas = horasForm.value.horas
-  if (horas == null || !(horas > 0)) { message.warning('Informe o tempo trabalhado (maior que zero)'); return }
-  const body: Record<string, unknown> = { horas, nota: horasForm.value.nota.trim() || null }
-  if (horasDoForm.value != null) { body.hora_inicio = f.inicio; body.hora_fim = f.fim }
-  else if (horasEditandoId.value) { body.hora_inicio = null; body.hora_fim = null }
-  if (horasForm.value.data) body.data_trabalho = localISO(horasForm.value.data)
-  horasSaving.value = true
-  try {
-    const res = horasEditandoId.value
-      ? await api.put(`/auth/gastos/horas/${horasEditandoId.value}`, body)
-      : await api.post(`/auth/atividades/${a.id}/horas`, body)
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) { message.error(data?.error ?? 'Erro ao salvar horas'); return }
-    message.success(horasEditandoId.value ? 'Horas atualizadas' : 'Horas registradas')
-    fecharHoras()
-    await refetch()
-  } catch { message.error('Erro de conexão') }
-  finally { horasSaving.value = false }
-}
-async function removerHoras(r: RegistroHoras) {
-  const ok = await confirmar('Remover registro de horas?', `${r.horas} h serão removidas desta produção e das suas finanças.`, 'Remover')
-  if (!ok) return
-  horasRemovingId.value = r.id
-  try {
-    const res = await api.delete(`/auth/gastos/horas/${r.id}`)
-    if (!res.ok) { message.error('Erro ao remover horas'); return }
-    message.success('Horas removidas')
-    await refetch()
-  } catch { message.error('Erro de conexão') }
-  finally { horasRemovingId.value = null }
-}
-
 // ── Excluir (soft) ───────────────────────────────────────────────────────────
 const deleting = ref(false)
 async function excluir() {
@@ -586,7 +514,8 @@ const mostraTaxa = computed(() => {
     <template #header>
       <div class="modal-title-header">
         <span class="modal-title-text" style="display: flex; align-items: center; gap: 8px;">
-          <svg viewBox="0 0 24 24" style="width: 20px; height: 20px;"><path fill="currentColor" :d="TIPO_ICON_PATHS[tipo]" /></svg>
+          <!-- O mesmo glifo de "Minha produção" (aba e TituloSticky): é de lá que este card vem. -->
+          <IconeAba nome="plantas" style="font-size: 20px;" />
           <span>{{ rotulo }}</span>
         </span>
         <span v-if="paiLabel" class="modal-title-sub">{{ paiLabel }}</span>
@@ -623,8 +552,6 @@ const mostraTaxa = computed(() => {
 
       <n-tag v-if="atividade.denounced" type="error" size="small">Denunciada</n-tag>
 
-      <div v-if="atividade.descricao && !editing" class="atividade-detail-desc">{{ atividade.descricao }}</div>
-
       <!-- Galeria -->
       <n-spin v-if="imagensLoading" />
       <template v-else>
@@ -650,7 +577,11 @@ const mostraTaxa = computed(() => {
         </div>
       </template>
 
-      <!-- Compartilhar — logo abaixo da foto, à direita. -->
+      <!-- Descrição logo abaixo da foto (2026-10-31): primeiro se vê, depois se lê —
+           a mesma ordem do card do anúncio. -->
+      <div v-if="atividade.descricao && !editing" class="atividade-detail-desc">{{ atividade.descricao }}</div>
+
+      <!-- Compartilhar — abaixo da foto e da descrição, à direita. -->
       <div class="share-row">
         <!-- Mesmo botão azul das páginas públicas do mercado. -->
         <BotaoCompartilhar titulo="Compartilhar esta atividade" @click="share" />
@@ -712,10 +643,6 @@ const mostraTaxa = computed(() => {
           <span class="modal-date-stamp-label">Lote:</span>
           <span class="atividade-detail-value">{{ atividade.lote }}</span>
         </div>
-        <div v-if="!grupoContexto && atividade.horas != null && Number(atividade.horas) > 0" class="modal-date-stamp" style="justify-content: flex-start;">
-          <span class="modal-date-stamp-label">Horas trabalhadas:</span>
-          <span class="atividade-detail-value">{{ atividade.horas }} h</span>
-        </div>
       </template>
       <div v-else class="atividade-edit-form">
         <n-date-picker v-model:value="form.data" type="date" :disabled="saving" format="dd/MM/yyyy" clearable placeholder="Data" />
@@ -763,46 +690,7 @@ const mostraTaxa = computed(() => {
         <n-button size="small" type="primary" @click="showAnotacaoModal = true">+ anotação</n-button>
       </div>
 
-      <!-- Horas trabalhadas — só na lente pessoal (D42: o grupo não registra horas). -->
-      <template v-if="!grupoContexto">
-      <div class="atividade-section-header">
-        <span>
-          <svg viewBox="0 0 24 24" style="width: 18px; height: 18px;"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg>
-          Horas trabalhadas<template v-if="totalHoras > 0"> ({{ totalHoras }} h)</template>
-        </span>
-      </div>
-      <n-empty v-if="registrosHoras.length === 0 && !horasFormAberto" description="Nenhuma hora registrada" size="small" />
-      <div v-else-if="registrosHoras.length > 0" class="atividade-horas-list">
-        <div v-for="r in registrosHoras" :key="r.id" class="atividade-horas-row">
-          <span class="atividade-horas-qtd">{{ r.horas }} h</span>
-          <span class="atividade-horas-data">{{ fmtDate(r.data_trabalho, 'sem data') }}</span>
-          <span v-if="r.hora_inicio && r.hora_fim" class="atividade-horas-data" data-test="horas-horario">{{ r.hora_inicio }}–{{ r.hora_fim }}</span>
-          <span v-if="r.nota" class="atividade-horas-nota">{{ r.nota }}</span>
-          <span v-if="podeEditar" class="atividade-horas-acoes">
-            <n-button text size="tiny" title="Editar" @click="abrirHoras(r)">✎</n-button>
-            <n-button text size="tiny" type="error" title="Remover" :loading="horasRemovingId === r.id" @click="removerHoras(r)">✕</n-button>
-          </span>
-        </div>
-      </div>
-      <div v-if="podeEditar && horasFormAberto" class="atividade-edit-form">
-        <InputHorarioTrabalho v-model:inicio="horasForm.inicio" v-model:fim="horasForm.fim" size="small" :disabled="horasSaving" />
-        <n-space :wrap="false" style="gap: 4px;">
-          <InputHorasMinutos v-model:value="horasForm.horas" size="small" :disabled="horasSaving || horasDoForm != null" style="max-width: 200px;" />
-          <n-date-picker v-model:value="horasForm.data" type="date" size="small" :disabled="horasSaving" format="dd/MM/yyyy" clearable placeholder="Data" />
-        </n-space>
-        <n-input v-model:value="horasForm.nota" size="small" placeholder="Nota (opcional)" :disabled="horasSaving" maxlength="200" />
-        <n-space justify="center" style="gap: 4px;">
-          <n-button size="tiny" type="primary" :loading="horasSaving" @click="salvarHoras">Salvar</n-button>
-          <n-button size="tiny" :disabled="horasSaving" @click="fecharHoras">Cancelar</n-button>
-        </n-space>
-      </div>
-      <div v-else-if="podeEditar" style="display: flex; justify-content: center; margin-top: 8px;">
-        <n-button size="small" type="primary" @click="abrirHoras()">+ horas</n-button>
-      </div>
-      </template>
-
       <!-- Finanças — só o modal fornece; a página compartilhável não. -->
-      <slot name="gastos" :atividade="atividade" :pode-editar="podeEditar" />
 
       <div v-if="podeEditar" style="display: flex; justify-content: center; margin-top: 12px;">
         <n-button size="small" type="error" tertiary :loading="deleting" @click="excluir">Excluir {{ TIPO_LABELS[tipo].toLowerCase() }}</n-button>
@@ -810,7 +698,7 @@ const mostraTaxa = computed(() => {
     </n-space>
 
     <!-- + anotação -->
-    <n-modal v-model:show="showAnotacaoModal" :mask-closable="!anotacaoPosting">
+    <n-modal v-model:show="showAnotacaoModal" :mask-closable="false">
       <n-card style="width: 440px;" :bordered="false" size="huge" role="dialog" aria-modal="true">
         <template #header><span style="font-size: 1rem; font-weight: 600;">+ anotação</span></template>
         <template #header-extra>
@@ -829,8 +717,7 @@ const mostraTaxa = computed(() => {
 </template>
 
 <style scoped lang="sass">
-// Todo botão do card em negrito — inclusive os do slot #gastos, que rendem no
-// escopo do pai mas vivem dentro desta raiz no DOM (:deep alcança).
+// Todo botão do card em negrito (:deep alcança os de componentes filhos).
 .detail-modal-card :deep(.n-button)
   font-weight: 700
 
@@ -1158,37 +1045,4 @@ const mostraTaxa = computed(() => {
   word-wrap: break-word
   line-height: 1.4
 
-.atividade-horas-list
-  display: flex
-  flex-direction: column
-  gap: 4px
-
-.atividade-horas-row
-  display: flex
-  align-items: center
-  gap: 8px
-  font-size: 0.85rem
-  padding: 4px 8px
-  border-radius: 4px
-  background-color: rgba(255, 255, 255, 0.04)
-  flex-wrap: wrap
-
-.atividade-horas-qtd
-  font-weight: 600
-  min-width: 48px
-
-.atividade-horas-data
-  color: rgba(255, 255, 255, 0.6)
-
-.atividade-horas-nota
-  flex: 1
-  min-width: 0
-  color: rgba(255, 255, 255, 0.75)
-  white-space: pre-wrap
-  word-wrap: break-word
-
-.atividade-horas-acoes
-  margin-left: auto
-  display: inline-flex
-  gap: 4px
 </style>

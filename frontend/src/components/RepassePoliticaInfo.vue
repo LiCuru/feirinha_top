@@ -79,7 +79,7 @@ async function abrirHistorico() {
 </script>
 
 <template>
-  <n-modal v-model:show="aberto" preset="card" title="Como funciona o repasse neste grupo" class="politica-modal" :style="{ maxWidth: '560px' }">
+  <n-modal :mask-closable="false" v-model:show="aberto" preset="card" title="Como funciona o repasse neste grupo" class="politica-modal" :style="{ maxWidth: '560px' }">
     <n-spin v-if="carregando" size="small" />
     <p v-else-if="erro" class="politica-erro">{{ erro }}</p>
     <div v-else-if="politica" class="politica" data-test="politica">

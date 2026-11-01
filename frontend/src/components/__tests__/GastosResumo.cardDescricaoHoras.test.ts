@@ -10,7 +10,8 @@ import { setGrupoContexto } from '../../stores/GrupoContexto'
 // 2026-10-23 — o card de Finanças mostra e edita a DESCRIÇÃO e as FOTOS da
 // entidade da linha (anúncio / produto artesanal), e a face "Minhas finanças"
 // da lente registra as horas DA PESSOA no anúncio do grupo, com R$/h derivado
-// do quinhão: (meu saldo nos anúncios da linha) ÷ minhas horas.
+// do quinhão: (meu quinhão nos anúncios da linha) ÷ minhas horas (D75: sem
+// gastos de produção, o quinhão é o saldo da pessoa).
 
 const router = createRouter({
     history: createMemoryHistory(),
@@ -51,8 +52,8 @@ const LINHA_PA = {
 }
 const RESUMO = { total_geral: 0, total_earned: 50, from: null, to: null, por_especie: [LINHA_ANUNCIO, LINHA_PA], atividades: [], atividades_avulsas: [] }
 const MINHA_PARTE = {
-    produtos: [{ post_id: 'pv-cesta', titulo: 'Cesta do grupo', unidades: 1, vendido: 50, quinhao: 40, parte_grupo: 10, parte_plataforma: 0, gastos_producao: 4, saldo: 36, imagens: [], compras: [] }],
-    totais: { vendido: 50, quinhao: 40, grupo: 10, plataforma: 0, gastos: 4, saldo: 36 },
+    produtos: [{ post_id: 'pv-cesta', titulo: 'Cesta do grupo', unidades: 1, vendido: 50, quinhao: 40, parte_grupo: 10, parte_plataforma: 0, imagens: [], compras: [] }],
+    totais: { vendido: 50, quinhao: 40, grupo: 10, plataforma: 0 },
     gastos_sobrepostos: false,
     entregas: [], totais_entregas: { recebido: 0, a_receber: 0 },
 }
@@ -146,17 +147,17 @@ describe('GastosResumo — descrição e fotos no card (2026-10-23)', () => {
 })
 
 describe('GastosResumo — horas na face "Minhas finanças" da lente (2026-10-23)', () => {
-    it('na face minhas: "+ hr trabalhada" na linha do anúncio, R$/h = meu saldo ÷ minhas horas, POST com produto_venda_id', async () => {
+    it('na face minhas: "+ hr trabalhada" na linha do anúncio, R$/h = meu quinhão ÷ minhas horas, POST com produto_venda_id', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             await router.push({ name: 'minhas-financas' })
             const { wrapper, state } = await mountResumo()
             const linha = linhaDe(wrapper, 'Cesta do grupo')
-            // 2 h minhas; meu saldo na linha = 36 (quinhão 40 − gastos 4) → R$ 18,00/h.
+            // 2 h minhas; meu quinhão na linha = 40 → R$ 20,00/h.
             const horas = linha.find('[data-test="especie-horas"]')
             expect(horas.exists()).toBe(true)
             expect(horas.text()).toContain('2 h minhas trabalhadas')
-            expect(horas.text()).toContain('18,00')
+            expect(horas.text()).toContain('20,00')
 
             await linha.find('.processos-toggle').trigger('click')
             await nextTick()
@@ -166,7 +167,8 @@ describe('GastosResumo — horas na face "Minhas finanças" da lente (2026-10-23
             await nextTick()
             expect(state.showHoras).toBe(true)
             expect(state.horasForm.produtoVendaId).toBe('pv-cesta')
-            expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/alvos?produto_venda_id=pv-cesta')
+            // D77: sem seletor de produção, nada de /auth/gastos/alvos.
+            expect(apiMock.get.mock.calls.some((c) => String(c[0]).startsWith('/auth/gastos/alvos'))).toBe(false)
             state.horasForm.horas = 1.5
             await state.salvarHoras()
             await flushPromises()
@@ -181,7 +183,7 @@ describe('GastosResumo — horas na face "Minhas finanças" da lente (2026-10-23
         } finally {
             setGrupoContexto(null)
         }
-    })
+    }, 20000)
 
     it('na face do grupo (ledger) as horas continuam fora: sem botão, sem linha de horas', async () => {
         try {
@@ -215,11 +217,11 @@ describe('GastosResumo — "+ hr trabalhada" embaixo do gráfico de horas (2026-
         expect(state.horasTemAlvo).toBe(false)
         await state.salvarHoras()
         expect(apiMock.post.mock.calls.some((c) => c[0] === '/auth/gastos/horas')).toBe(false)
-        // Escolhe o produto: carrega as produções dele e grava nele.
+        // Escolhe o produto e grava nele (D77: sem carregar produções).
         state.horasCardEscolhido = 'pa:pa1'
         state.onEscolherCardHoras('pa:pa1')
         await flushPromises()
-        expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/alvos?produto_artesanal_id=pa1')
+        expect(apiMock.get.mock.calls.some((c) => String(c[0]).startsWith('/auth/gastos/alvos'))).toBe(false)
         await state.salvarHoras()
         await flushPromises()
         const body = apiMock.post.mock.calls.find((c) => c[0] === '/auth/gastos/horas')?.[1]

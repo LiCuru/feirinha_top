@@ -67,7 +67,7 @@ const destaque = computed(() => props.atividades[0] ?? null)
       <n-empty v-else-if="atividades.length === 0" description="Nenhuma produção cadastrada" size="small" style="padding: 8px 0;" />
 
       <!-- DESTAQUE: a produção mais recente, já aberta. Clique abre o detalhe
-           (fotos todas, anotações, horas, gastos). -->
+           (fotos todas, anotações). -->
       <div
         v-if="destaque"
         class="destaque"
@@ -84,7 +84,6 @@ const destaque = computed(() => props.atividades[0] ?? null)
             <span class="plantio-row-date">{{ fmtDate(destaque.data, 'Data não informada') }}</span>
             <span v-if="destaque.quantidade != null" class="atividade-qty">{{ destaque.quantidade }}{{ destaque.unidade ? ` ${destaque.unidade.unidade}` : '' }}</span>
             <span v-if="destaque.lote" class="atividade-qty">lote {{ destaque.lote }}</span>
-            <span v-if="!grupoContexto && destaque.horas" class="atividade-qty" title="Horas trabalhadas">{{ destaque.horas }} h</span>
             <UserChip v-if="destaque.creator" :user="destaque.creator" />
             <span v-if="grupoContexto" class="atividade-qty atividade-responsavel" data-test="atividade-responsavel">
               <span>De</span><PessoaAvatar :pessoa="donoOuGrupo(destaque.responsavel)" :size="18" com-nome />

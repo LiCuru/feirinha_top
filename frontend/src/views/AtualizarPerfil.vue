@@ -55,7 +55,11 @@
           wrapping the whole tree in v-if keeps the two sub-views fully
           separate (no shared state leaks, no stale DOM between tabs).
         -->
-        <MeusGrupos v-if="activeSubTab === 'grupos'" />
+        <!-- Sob a lente nada desta tela vale: o watch abaixo redireciona ao
+             grupo. Enquanto isso, nada na tela (antes a lista "Meus grupos"
+             aparecia com o grupo já escolhido, 2026-10-31). -->
+        <div v-if="grupoContexto" data-test="redirecionando-para-o-grupo" />
+        <MeusGrupos v-else-if="activeSubTab === 'grupos'" />
         <!--
           "Meu perfil": a vitrine exatamente como quem compra a vê (/u/:slug),
           só leitura — nenhum lápis; o que se edita fica em Configurações. Sem
@@ -129,6 +133,25 @@
                     </n-switch>
                     <span class="privacidade-hint">
                         {{ perfilPublico ? 'Qualquer pessoa vê seu perfil' : 'Só você vê seu perfil' }}
+                    </span>
+                    <!-- 2026-10-31: os grupos e os anúncios feitos pelo grupo só
+                         aparecem no perfil com a autorização da pessoa. Nasce
+                         desligado. Interruptor, não campo digitado: salva na hora. -->
+                    <n-switch
+                        :value="!!perfilMostraGrupos"
+                        :loading="togglingMostraGrupos"
+                        :disabled="togglingMostraGrupos"
+                        size="small"
+                        class="mostra-grupos-switch"
+                        @update:value="togglePerfilMostraGrupos"
+                    >
+                        <template #checked>Grupos</template>
+                        <template #unchecked>Grupos</template>
+                    </n-switch>
+                    <span class="privacidade-hint">
+                        {{ perfilMostraGrupos
+                            ? 'Seu perfil mostra seus grupos e os anúncios que você faz por eles'
+                            : 'Seu perfil não mostra seus grupos nem os anúncios feitos por eles' }}
                     </span>
                 </template>
             </PerfilHeader>
@@ -953,7 +976,7 @@
             v-model:show="showApagarConta"
             preset="card"
             title="Apagar minha conta"
-            :mask-closable="!apagandoConta"
+            :mask-closable="false"
             :closable="!apagandoConta"
             style="max-width: 440px;"
         >
@@ -1142,7 +1165,9 @@ function onSubTabChange(name: string | number) {
 // swipe; `current` is read off `activeSubTab` so editing a single group
 // (`atualizar-grupo`) is treated as the grupos sub-tab too.
 useSubTabSwipe({
-    subViews: () => SUBABAS_PERFIL,
+    // Sob a lente esta faixa não existe: o arrasto passa ao TopMenu (que
+    // pousa na rota do grupo), em vez de andar por Grupos | Meu perfil.
+    subViews: () => (grupoContexto.value ? [] : SUBABAS_PERFIL),
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
@@ -1492,6 +1517,27 @@ async function onPixTipo(v: string | null) {
 // formulário.
 const perfilPublico   = ref(false)
 const togglingPublico = ref(false)
+// Autorização para o perfil mostrar os grupos e os anúncios feitos pelo grupo
+// (2026-10-31). Sem ela, /u/<slug> lista só anúncios pessoais e nenhum grupo.
+const perfilMostraGrupos   = ref(false)
+const togglingMostraGrupos = ref(false)
+
+async function togglePerfilMostraGrupos(v: boolean) {
+  togglingMostraGrupos.value = true
+  try {
+    const r = await api.patch('/usuarios/me/perfil-mostra-grupos', { mostra: v })
+    if (r.ok) {
+      perfilMostraGrupos.value = v
+      message.success(v ? 'Seu perfil passa a mostrar seus grupos' : 'Seu perfil deixa de mostrar seus grupos')
+    } else {
+      message.error('Não foi possível alterar a exibição dos grupos')
+    }
+  } catch {
+    message.error('Erro de conexão')
+  } finally {
+    togglingMostraGrupos.value = false
+  }
+}
 
 async function togglePerfilPublico(v: boolean) {
   togglingPublico.value = true
@@ -1601,6 +1647,7 @@ async function loadProfile() {
     horarioPedidos.value  = parseJanela(data.horario_pedidos_inicio, data.horario_pedidos_fim, data.horario_pedidos_dias)
     horarioEntregas.value = parseJanela(data.horario_entregas_inicio, data.horario_entregas_fim, data.horario_entregas_dias)
     perfilPublico.value = data.perfil_publico === true
+    perfilMostraGrupos.value = data.perfil_mostra_grupos === true
     cadastroFiscal.value = data.cadastro_fiscal ?? null
     recebForm.value = {
       cpf: data.cpf ?? '',
@@ -2574,6 +2621,10 @@ $desktop: 900px
     font-weight: 700
 
 // Legenda do toggle de privacidade, no canto do cabeçalho.
+// Segundo interruptor do canto: um respiro acima, para ler como outro ajuste.
+.mostra-grupos-switch
+    margin-top: 6px
+
 .privacidade-hint
     font-size: 0.72rem
     color: white

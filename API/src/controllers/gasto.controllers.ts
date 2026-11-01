@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
-import { GastoService, GastoAlvoTipo } from '../services/gasto/gastoService';
+import { GastoService } from '../services/gasto/gastoService';
 import { handleServiceError, ForbiddenError, NotFoundError } from '../middleware/errorHandler';
 import { resolveGrupoContexto, resolveGrupoContextoFinanceiro } from '../middleware/grupoContexto';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
@@ -34,103 +34,9 @@ const requireAuth = (req: Request, res: Response): string | null => {
     return req.user.id;
 };
 
-/**
- * Generic gasto (expense) endpoints. Each entity exposes the same trio of
- * list / add / remove handlers, parameterised by the target type + the route
- * param that carries the target id.
- */
-const makeHandlers = (tipo: GastoAlvoTipo, idParam: string, gastoParam: string) => ({
-    list: async (req: Request, res: Response): Promise<void> => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId) return;
-            res.json(await GastoService.list(userId, tipo, req.params[idParam]));
-        } catch (e) { handleServiceError(e, res); }
-    },
-    add: async (req: Request, res: Response): Promise<void> => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId) return;
-            const { nome, valor, descricao, data_gasto, responsavel_pessoa_id, imagem_ids } = req.body ?? {};
-            const created = await GastoService.add(userId, tipo, req.params[idParam], {
-                nome: nome ?? '',
-                valor,
-                descricao: typeof descricao === 'string' ? descricao : null,
-                data_gasto: typeof data_gasto === 'string' ? data_gasto : null,
-                responsavel_pessoa_id,
-                imagem_ids,
-            });
-            res.status(201).json(created);
-        } catch (e) { handleServiceError(e, res); }
-    },
-    update: async (req: Request, res: Response): Promise<void> => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId) return;
-            const { nome, valor, descricao, data_gasto } = req.body ?? {};
-            const patch: { nome?: string; valor?: unknown; descricao?: string | null; data_gasto?: string | null } = {};
-            if (nome !== undefined) patch.nome = nome;
-            if (valor !== undefined) patch.valor = valor;
-            if (descricao !== undefined) patch.descricao = typeof descricao === 'string' ? descricao : null;
-            if (data_gasto !== undefined) patch.data_gasto = typeof data_gasto === 'string' ? data_gasto : null;
-            res.json(await GastoService.update(userId, tipo, req.params[idParam], req.params[gastoParam], patch));
-        } catch (e) { handleServiceError(e, res); }
-    },
-    remove: async (req: Request, res: Response): Promise<void> => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId) return;
-            await GastoService.remove(userId, tipo, req.params[idParam], req.params[gastoParam]);
-            res.status(204).end();
-        } catch (e) { handleServiceError(e, res); }
-    },
-    // Comprovante (2026-10-13): anexar / remover foto do gasto de produção.
-    addImagem: async (req: Request, res: Response): Promise<void> => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId) return;
-            const imagemId = typeof req.body?.imagem_id === 'string' ? req.body.imagem_id : '';
-            if (!imagemId) { res.status(400).json({ error: 'imagem_id é obrigatório' }); return; }
-            res.status(201).json(await GastoService.addImagemGasto(userId, tipo, req.params[idParam], req.params[gastoParam], imagemId));
-        } catch (e) { handleServiceError(e, res); }
-    },
-    removeImagem: async (req: Request, res: Response): Promise<void> => {
-        try {
-            const userId = requireAuth(req, res);
-            if (!userId) return;
-            await GastoService.removeImagemGasto(userId, tipo, req.params[idParam], req.params[gastoParam], req.params.imagemLinkId);
-            res.status(204).end();
-        } catch (e) { handleServiceError(e, res); }
-    },
-});
-
-const atividade = makeHandlers('atividade', 'atividadeId', 'gastoId');
-const planta = makeHandlers('planta', 'plantaId', 'gastoId');
-
-export const listAtividadeGastos = atividade.list;
-export const addAtividadeGasto = atividade.add;
-export const updateAtividadeGasto = atividade.update;
-export const removeAtividadeGasto = atividade.remove;
-export const addAtividadeGastoImagem = atividade.addImagem;
-export const removeAtividadeGastoImagem = atividade.removeImagem;
-
-export const listPlantaGastos = planta.list;
-export const addPlantaGasto = planta.add;
-export const updatePlantaGasto = planta.update;
-export const removePlantaGasto = planta.remove;
-export const addPlantaGastoImagem = planta.addImagem;
-export const removePlantaGastoImagem = planta.removeImagem;
-
-/** Undo a soft delete of a gasto (any target type) — author-only. */
-export const restoreGasto = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        res.json(await GastoService.restoreGasto(userId, req.params.gastoId));
-    } catch (e) { handleServiceError(e, res); }
-};
-
-/** Soft-deleted gastos + atividades, for the recovery modal. Lente: com
+/** Lançamentos excluídos, for the recovery modal. (D75, 2026-10-31: o CRUD de
+ *  gasto por produção — /atividades|plantas/:id/gastos — e o restoreGasto saíram.)
+ Lente: com
  *  x-grupo-contexto lista os excluídos do grupo (partição do resumo). */
 export const listGastosExcluidos = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -205,7 +111,6 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
             // D67: o card do anúncio. Sem isto o lançamento caía numa categoria
             // avulsa com o nome do gasto (corrigido 2026-10-23).
             produto_venda_id: typeof produto_venda_id === 'string' ? produto_venda_id : null,
-            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
             imagem_ids: Array.isArray(imagem_ids) ? imagem_ids : null,
         }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null);
         res.status(201).json(created);
@@ -222,7 +127,7 @@ export const moverGastos = async (req: Request, res: Response): Promise<void> =>
         const userId = requireAuth(req, res);
         if (!userId) return;
         const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
-        const { ids, destino, atividade_id, processo_rotulo } = req.body ?? {};
+        const { ids, destino, processo_rotulo } = req.body ?? {};
         res.json(await GastoService.moverGastos(userId, {
             ids,
             destino: {
@@ -231,7 +136,6 @@ export const moverGastos = async (req: Request, res: Response): Promise<void> =>
                 produto_venda_id: typeof destino?.produto_venda_id === 'string' ? destino.produto_venda_id : null,
                 categoria: typeof destino?.categoria === 'string' ? destino.categoria : null,
             },
-            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
             ...(processo_rotulo !== undefined ? { processo_rotulo: typeof processo_rotulo === 'string' ? processo_rotulo : null } : {}),
         }, grupoId));
     } catch (e) { handleServiceError(e, res); }
@@ -358,7 +262,7 @@ export const addHorasTrabalhadas = async (req: Request, res: Response): Promise<
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { horas, hora_inicio, hora_fim, nota, data_trabalho, especie_id, produto_artesanal_id, produto_venda_id, atividade_id } = req.body ?? {};
+        const { horas, hora_inicio, hora_fim, nota, data_trabalho, especie_id, produto_artesanal_id, produto_venda_id } = req.body ?? {};
         const grupoId = await resolveGrupoContextoHoras(req, userId);
         const created = await GastoService.addHoras(userId, {
             horas, hora_inicio, hora_fim,
@@ -367,7 +271,6 @@ export const addHorasTrabalhadas = async (req: Request, res: Response): Promise<
             especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             produto_venda_id: typeof produto_venda_id === 'string' ? produto_venda_id : null,
-            atividade_id: typeof atividade_id === 'string' ? atividade_id : null,
         }, grupoId);
         res.status(201).json(created);
     } catch (e) { handleServiceError(e, res); }
@@ -377,14 +280,13 @@ export const updateHorasTrabalhadas = async (req: Request, res: Response): Promi
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { horas, hora_inicio, hora_fim, nota, data_trabalho, atividade_id } = req.body ?? {};
-        const patch: { horas?: unknown; hora_inicio?: unknown; hora_fim?: unknown; nota?: string | null; data_trabalho?: string | null; atividade_id?: string | null } = {};
+        const { horas, hora_inicio, hora_fim, nota, data_trabalho } = req.body ?? {};
+        const patch: { horas?: unknown; hora_inicio?: unknown; hora_fim?: unknown; nota?: string | null; data_trabalho?: string | null } = {};
         if (horas !== undefined) patch.horas = horas;
         if (hora_inicio !== undefined) patch.hora_inicio = hora_inicio;
         if (hora_fim !== undefined) patch.hora_fim = hora_fim;
         if (nota !== undefined) patch.nota = typeof nota === 'string' ? nota : null;
         if (data_trabalho !== undefined) patch.data_trabalho = typeof data_trabalho === 'string' ? data_trabalho : null;
-        if (atividade_id !== undefined) patch.atividade_id = typeof atividade_id === 'string' ? atividade_id : null;
         res.json(await GastoService.updateHoras(userId, req.params.registroId, patch));
     } catch (e) { handleServiceError(e, res); }
 };

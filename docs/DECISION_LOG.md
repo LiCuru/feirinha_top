@@ -1365,3 +1365,86 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   `+55DDDNÚMERO`, CPF/CNPJ dígitos, e-mail minúsculo) e corrigir o que já
   estava salvo na migração.
   → `API/REGRAS_DO_MARKETPLACE.md` §6, `docs/PAGAMENTO_MANUAL.md`.
+
+- **D75 — O gasto não pendura mais em produção; o caderno de gastos de
+  Finanças fica (2026-10-31).** A operadora percorreu a jornada de finanças
+  e concluiu: "vincular gasto com produção é overengineering, mas a parte de
+  gastos na aba de Finanças é essencial". Saem os dois pontos de entrada do
+  vínculo: o "+ gasto" dentro do card de produção (slot `#gastos` de
+  `AtividadeDetailView`, só o modal de Minha produção fornecia) e o seletor
+  "Atividade" do "+ gasto" do card de Finanças (que escolhia uma produção ou
+  criava uma nova com o texto digitado). O gasto do card vai sempre como
+  lançamento no produto/planta do card (`POST /gastos/atividades` sem
+  `atividade_id`); o seletor sobra só na categoria (sub-rótulo da atividade
+  avulsa) e no "+ ganho", que não mudou. Por quê: contabilidade de custo por
+  lote é gestão agrícola, não feirinha — ninguém registra que o adubo foi no
+  plantio de março e não no de abril; e o que uma associação precisa é dizer
+  aos membros em que gastou (valor, data, comprovante, categoria), que é o
+  caderno de Finanças. Só a superfície saiu: a API (`/plantas|atividades/:id/
+  gastos`, `GastoService`) e os gastos já pendurados continuam, visíveis
+  nas gavetas de Finanças; se ninguém sentir falta na onda do grupo, o motor
+  é desmontado depois, fora do congelamento. Horas trabalhadas seguem na
+  produção (são outra coisa: tempo, não dinheiro).
+  **Adendo, mesmo dia — o motor saiu junto, a pedido da operadora.** Saíram
+  da API as rotas `/auth/atividades|plantas/:id/gastos` (listar, criar,
+  editar, excluir, fotos) e `/auth/gastos/:gastoId/restore`, o CRUD de
+  "gasto de produção" no `GastoService` (com `GastoAlvoTipo`,
+  `GASTO_PRODUCAO_WHERE`, `findGastoProducao`), a lista `gastos` do
+  `listExcluidos`, os `processos` do resumo e os "gastos da produção de
+  origem" (`gastos_producao`, `saldo`, `gastos_sobrepostos`) do quinhão em
+  `resumoMinhaParte` — o quinhão passa a ser o saldo da pessoa. O lançamento
+  manual de GASTO com `atividade_id` é recusado; o de GANHO continua (venda
+  de um lote). `moverGastos` perde o destino "produção dentro do card". As
+  linhas já gravadas foram apagadas de vez (49 no dev, todas de teste), com
+  as fotos em cascata (`migracao_2026-10-31_sem_gasto_por_producao.sql`).
+  No front: `GastosSection.vue` apagado; em `GastosResumo.vue` saíram os
+  drawers de gasto por produção, o modal "Editar gasto", a lixeira de gastos
+  e as barras/colunas de gasto e saldo da face "minhas". As colunas
+  `atividade_id` e `planta_ou_semente_id` FICAM no ledger: a primeira ainda
+  serve ao ganho; a segunda é lida pelas migrações de produção (pessoa →
+  grupo, planta → produto) e por `cardHistoricoService` — apagar a coluna é
+  uma limpeza à parte, sem pressa.
+
+- **D76 — Na produção do grupo, o `@` de quem postou é de dentro; para quem
+  é de fora, o autor é o grupo (2026-10-31).** O card "ver a produção"
+  (detalhe, fotos e anotações) assinava cada item com o `@` do membro que
+  o registrou, com link para o perfil — inclusive para o visitante
+  deslogado que chega pelo anúncio. A operadora perguntou se isso é invasão
+  de privacidade ou reconhecimento do esforço de cada um. Resposta: as duas
+  coisas, conforme o público. Dentro do grupo é reconhecimento e
+  responsabilidade (quem fez a foto, quem escreveu a anotação, quem mudou
+  a visibilidade); fora, é exposição — a pessoa pode ter o perfil privado
+  ou ter deixado desligado "mostrar grupos" (mesmo dia), e o card do grupo
+  desfazia essa escolha pelo outro lado. Regra: dois públicos, não três.
+  *De dentro* (dona, raiz para moderação, membro com `producao /
+  visualizar` — quem só vê incluído, porque é quem mais tem interesse em
+  saber quem tornou pública a produção com a foto dele) recebe a pessoa em
+  todas as chips, inclusive "quem definiu a visibilidade". *De fora*
+  (visitante, outra conta numa produção pública) recebe o GRUPO — nome e
+  logo, link para `/g/:slug` — como autor da produção, de cada foto e de
+  cada anotação, e nada na chip de visibilidade (assunto interno). O id
+  cru (`created_by`) da produção e das anotações também sai como `null`
+  para quem é de fora, porque há rota pública por id de usuário. Produção
+  pessoal não muda: a autora é a dona, que já assina o anúncio. Motor:
+  `ResourceAuthService.isInsider` (a porta "por direito" de `canView`),
+  `atividadeAutor.ts` (`mascaraDeAutor`), `toGrupoChip` em
+  `userProfileSelect.ts`; no front, `UserChip` desenha `grupo: true` como
+  logo + nome. Gerenciar × ver continua definindo quem mexe, não quem sabe.
+
+- **D77 — Hora trabalhada não se liga a produção; fica só no card de
+  Finanças (2026-10-31).** Mesma régua do D75: "vincular as horas a uma
+  atividade cadastrada na parte de produção é overengineering". Saem o
+  "+ horas" e a lista de horas do card de produção, o seletor "Atividade"
+  do "+ hr trabalhada" de Finanças (e o link "Produção · data" no item), o
+  `horas` na criação da atividade, as rotas `GET/POST
+  /auth/atividades/:id/horas` e o `atividade_id` em `POST/PUT
+  /auth/gastos/horas`. As horas continuam funcionando normalmente nas abas
+  de Finanças: registro pelo card (anúncio, espécie, produto), edição,
+  gráfico de horas por dia, R$/h e quinhão. A coluna
+  `trabalho_registro.atividade_id` fica (nula daqui em diante; migração
+  `migracao_2026-10-31_sem_hora_por_producao.sql` desfez o único vínculo do
+  dev, que já tinha card). Consequência pequena e aceita: compartilhar ou
+  migrar uma planta para o grupo não leva horas junto — nunca houve coluna
+  de planta em `trabalho_registro`, e espécie é partilhada; as horas do
+  produto artesanal acompanham o produto, como antes.
+

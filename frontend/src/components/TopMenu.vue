@@ -211,7 +211,7 @@
       positive-text="Sair"
       negative-text="Cancelar"
       :positive-button-props="{ type: 'error', loading: authStore.isLoading }"
-      :mask-closable="!authStore.isLoading"
+      :mask-closable="false"
       :close-on-esc="!authStore.isLoading"
       @positive-click="performLogout"
     />
@@ -275,7 +275,7 @@ import { darkTheme, useMessage } from 'naive-ui'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
-import { subabaMaisAEsquerda, subabaMaisADireita } from '../utils/subabas'
+import { pousoDaAba } from '../utils/subabas'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
@@ -502,18 +502,17 @@ useSubTabSwipe({
   current: () => activeTab.value,
   // O risco das abas principais acompanha o dedo ao cruzar de aba.
   faixa: () => abasPrincipaisRef.value?.$el ?? null,
+  // Sob a lente a aba Perfil pousa direto na rota do grupo (pousoDaAba):
+  // sem passar pela lista "Meus grupos" nem pelo redirecionamento.
   onChange: (next, dir) => {
-    const lente = !!grupoContexto.value
-    router.push({ name: dir > 0 ? subabaMaisAEsquerda(next, lente) : subabaMaisADireita(next, lente) })
+    router.push(pousoDaAba(next, dir, grupoContexto.value))
   },
   // Assim que o arrasto trava na horizontal, puxa o módulo da tela vizinha
   // (as rotas são `() => import(...)`): a troca não espera o download no
   // meio do deslize (2026-10-23).
   prefetch: (next, dir) => {
-    const lente = !!grupoContexto.value
-    const nome = dir > 0 ? subabaMaisAEsquerda(next, lente) : subabaMaisADireita(next, lente)
     try {
-      for (const m of router.resolve({ name: nome }).matched) {
+      for (const m of router.resolve(pousoDaAba(next, dir, grupoContexto.value)).matched) {
         const c = (m.components as Record<string, unknown> | undefined)?.default
         if (typeof c === 'function') void (c as () => Promise<unknown>)()
       }

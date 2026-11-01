@@ -38,16 +38,15 @@ const gastoManual = (id: string, extra: Record<string, unknown> = {}) => ({
 const LINHA_PA = {
     especie_id: null, especie_nome: null, especie_nome_popular: 'Sabão',
     produto_artesanal_id: 'pa1', produto_row_id: null, total: 42, count: 2, earned: 50,
-    processos: [{ tipo: 'atividade', alvo_id: 'at1', atividade_tipo: 'producao', especie_id: null, especie_nome: null, data: null, rotulo: 'Produção (Lote 1)', total: 12,
-        itens: [{ id: 'gp1', nome: 'Soda', valor: 12, descricao: null, data_gasto: '2026-10-19' }] }],
     vendas: [],
-    atividades: [gastoManual('gm1'), { ...gastoManual('venda1'), tipo: 'ganho', nome: 'Feira', valor: 50, quantidade: 1, valor_unitario: 50 }],
+    // D75: sem gastos de produção — as despesas do card são lançamentos.
+    atividades: [gastoManual('gm1'), gastoManual('gp1', { nome: 'Soda', valor: 12, data_atividade: '2026-10-19' }), { ...gastoManual('venda1'), tipo: 'ganho', nome: 'Feira', valor: 50, quantidade: 1, valor_unitario: 50 }],
     responsaveis: [], imagens: [], horas: 0, valor_hora: null, registros_horas: [], descricao: null, fotos_editaveis: [],
 }
 const LINHA_VELA = {
     especie_id: null, especie_nome: null, especie_nome_popular: 'Vela',
     produto_artesanal_id: 'pa2', produto_row_id: null, total: 0, count: 0, earned: 0,
-    processos: [], vendas: [], atividades: [], responsaveis: [], imagens: [],
+    vendas: [], atividades: [], responsaveis: [], imagens: [],
     horas: 0, valor_hora: null, registros_horas: [], descricao: null, fotos_editaveis: [],
 }
 const RESUMO = {
@@ -77,7 +76,6 @@ beforeEach(async () => {
     vi.clearAllMocks()
     apiMock.get.mockImplementation(async (url: string) => {
         if (url.startsWith('/auth/gastos/resumo')) return ok(RESUMO)
-        if (url.startsWith('/auth/gastos/alvos')) return ok([{ tipo: 'atividade', id: 'at-vela', rotulo: 'Produção (maio)', data: null }])
         return ok([])
     })
     apiMock.post.mockResolvedValue(ok({ movidos: 2 }))
@@ -97,7 +95,7 @@ describe('GastosResumo — mover despesas para outro card (2026-10-23)', () => {
         expect(sabao.findAll('[data-test="mover-check"]').length).toBe(0)
         await sabao.find('[data-test="btn-selecionar-despesas"]').trigger('click')
         await nextTick()
-        // Gasto de produção + lançamento de gasto; a venda manual não tem caixa.
+        // Dois lançamentos de gasto; a venda manual não tem caixa.
         expect(sabao.findAll('[data-test="mover-check"]').length).toBe(2)
         expect(sabao.find('[data-test="sel-todas"]').text()).toContain('Todas as despesas (2)')
 
@@ -125,7 +123,7 @@ describe('GastosResumo — mover despesas para outro card (2026-10-23)', () => {
         expect(state.moverChave).toBeNull()
     })
 
-    it('para outro produto, escolhendo a produção dele; também desmarca uma a uma', async () => {
+    it('para outro produto, a despesa fica solta no card (D75: sem produção de destino); também desmarca uma a uma', async () => {
         const { wrapper, state } = await mountResumo()
         const sabao = linhaDe(wrapper, 'Sabão')
         await abrirDetalhes(sabao)
@@ -134,18 +132,19 @@ describe('GastosResumo — mover despesas para outro card (2026-10-23)', () => {
         const caixas = sabao.findAll('[data-test="mover-check"] .n-checkbox')
         await caixas[0]!.trigger('click')
         await caixas[1]!.trigger('click')
-        await caixas[1]!.trigger('click')
+        await caixas[0]!.trigger('click')
         await nextTick()
         expect(state.moverIds).toEqual(['gp1'])
 
         await sabao.find('[data-test="btn-mover"]').trigger('click')
         state.moverForm.destino = 'pa:pa2'
         await state.onMoverDestino('pa:pa2')
-        expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/alvos?produto_artesanal_id=pa2')
-        state.moverForm.categoria = 'at-vela'
+        // Nenhuma lista de produções é pedida; nada a escolher dentro do card.
+        expect(apiMock.get.mock.calls.some((c: any[]) => String(c[0]).startsWith('/auth/gastos/alvos'))).toBe(false)
+        expect(state.moverForm.categoria).toBeNull()
         await state.confirmarMover()
         await flushPromises()
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/mover', { ids: ['gp1'], destino: { produto_artesanal_id: 'pa2' }, atividade_id: 'at-vela' })
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/mover', { ids: ['gp1'], destino: { produto_artesanal_id: 'pa2' } })
     })
 
     it('na lente do grupo sem financeiro/gerenciar, não há seleção', async () => {

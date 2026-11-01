@@ -6,7 +6,7 @@
       </n-icon>
     </template>
   </n-button>
-  <n-modal v-model:show="aberto" preset="card" :title="`Histórico — ${titulo}`" style="width: 92vw; max-width: 460px;">
+  <n-modal :mask-closable="false" v-model:show="aberto" preset="card" :title="`Histórico — ${titulo}`" style="width: 92vw; max-width: 460px;">
     <n-spin v-if="carregando" style="display: block; margin: 20px auto;" />
     <template v-else>
       <n-empty v-if="eventos.length === 0" description="Nada registrado ainda" />

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setMeuPerfilPublico = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuariosPublicos = exports.getUsuarios = exports.createUsuario = void 0;
+exports.setMeuPerfilPublico = exports.setMeuPerfilMostraGrupos = exports.getUsuarioByUsernameSlug = exports.getUsuarioById = exports.getUsuariosPublicos = exports.getUsuarios = exports.createUsuario = void 0;
 const userService_1 = require("../services/user/userService");
 const errorHandler_1 = require("../middleware/errorHandler");
 // import { addCepIfNotExists, getCepByCep, getCepsByUsuario } from '../services/cepService'; // DISABLED - CEP table removed
@@ -131,6 +131,25 @@ exports.getUsuarioByUsernameSlug = getUsuarioByUsernameSlug;
  * Owner-only toggle for the public-storefront flag on the caller's own profile.
  * Body: { publico: boolean }.
  */
+/** PATCH /usuarios/me/perfil-mostra-grupos — body { mostra: boolean }. */
+const setMeuPerfilMostraGrupos = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Não autenticado' });
+            return;
+        }
+        const mostra = (req.body ?? {}).mostra;
+        if (typeof mostra !== 'boolean') {
+            res.status(400).json({ error: 'Campo "mostra" (boolean) é obrigatório' });
+            return;
+        }
+        res.status(200).json(await userService_1.UserService.setPerfilMostraGrupos(String(req.user.id), mostra));
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.setMeuPerfilMostraGrupos = setMeuPerfilMostraGrupos;
 const setMeuPerfilPublico = async (req, res) => {
     try {
         if (!req.user) {

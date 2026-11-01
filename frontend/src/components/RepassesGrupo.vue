@@ -1117,7 +1117,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 
     <!-- Confirmação do recebimento. Fecha no botão voltar do celular, como os
          outros modais do app. -->
-    <n-modal
+    <n-modal :mask-closable="false"
       v-model:show="confirmarShow"
       preset="dialog"
       type="success"

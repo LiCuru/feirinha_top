@@ -983,8 +983,6 @@ taskRouter.get('/auth/atividades/:atividadeId/comentarios', ...A, (0, validation
 taskRouter.post('/auth/atividades/:atividadeId/comentarios', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addAtividadeComentarioBody), atividade_controllers_1.addAtividadeComentario);
 taskRouter.delete('/auth/atividades/:atividadeId/comentarios/:atividadeComentarioId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeComentarioParams), atividade_controllers_1.removeAtividadeComentario);
 // Horas trabalhadas na atividade (fonte única: trabalho_registro; edição em /auth/gastos/horas/:registroId)
-taskRouter.get('/auth/atividades/:atividadeId/horas', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), atividade_controllers_1.listAtividadeHoras);
-taskRouter.post('/auth/atividades/:atividadeId/horas', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addAtividadeHorasBody), atividade_controllers_1.addAtividadeHoras);
 // ── Gastos (expenses) — owner-only, attached to an atividade/planta ──────────
 // Histórico do card ("i" nos cards de produção e de Finanças, 2026-10-23).
 taskRouter.get('/auth/cards/:tipo/:id/historico', ...A, (0, validation_1.validateParams)(validationPerfil_1.cardHistoricoParams), cardHistorico_controllers_1.getCardHistorico);
@@ -993,13 +991,12 @@ taskRouter.get('/auth/gastos/resumo', ...A, gasto_controllers_1.getGastosResumo)
 // (canView) no service; dados derivados só do token (dono-só por construção).
 taskRouter.get('/auth/gastos/resumo-minha-parte', ...A, gasto_controllers_1.getGastosResumoMinhaParte);
 taskRouter.get('/auth/gastos/resumo-comissao', ...A, gasto_controllers_1.getGastosResumoComissao);
-// Soft-deleted gastos + atividades (recovery modal) and restore by id.
+// Lançamentos excluídos (recovery modal). D75 (2026-10-31): o gasto por produção e seu restore saíram.
 taskRouter.get('/auth/gastos/excluidos', ...A, gasto_controllers_1.listGastosExcluidos);
 // Alvos a lançamento can attach to (atividades of a species or produto
 // artesanal) + inline creation of a bare atividade.
 taskRouter.get('/auth/gastos/alvos', ...A, gasto_controllers_1.listGastoAlvos);
 taskRouter.post('/auth/gastos/alvos/atividades', ...A, (0, validation_1.validateBody)(validationPerfil_1.gastoAlvoAtividadeBody), gasto_controllers_1.createGastoAlvoAtividade);
-taskRouter.post('/auth/gastos/:gastoId/restore', ...A, (0, validation_1.validateParams)(validationPerfil_1.gastoRestoreParams), gasto_controllers_1.restoreGasto);
 // Atividade avulsa (categoria do ledger): nasce no "+ atividade econômica",
 // renomeia num UPDATE só, exclui junto com os lançamentos dela.
 taskRouter.post('/auth/gastos/atividades-avulsas', ...A, (0, validation_1.validateBody)(validationPerfil_1.atividadeAvulsaBody), gasto_controllers_1.createAtividadeAvulsa);
@@ -1024,19 +1021,7 @@ taskRouter.post('/auth/gastos/horas', ...A, (0, validation_1.validateBody)(valid
 taskRouter.get('/auth/gastos/horas/periodo', ...A, gasto_controllers_1.listHorasPeriodo);
 taskRouter.put('/auth/gastos/horas/:registroId', ...A, (0, validation_1.validateParams)(validationPerfil_1.horasTrabalhadasParams), (0, validation_1.validateBody)(validationPerfil_1.updateHorasTrabalhadasBody), gasto_controllers_1.updateHorasTrabalhadas);
 taskRouter.delete('/auth/gastos/horas/:registroId', ...A, (0, validation_1.validateParams)(validationPerfil_1.horasTrabalhadasParams), gasto_controllers_1.removeHorasTrabalhadas);
-taskRouter.get('/auth/atividades/:atividadeId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), gasto_controllers_1.listAtividadeGastos);
-taskRouter.post('/auth/atividades/:atividadeId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addAtividadeGasto);
-taskRouter.put('/auth/atividades/:atividadeId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updateAtividadeGasto);
-taskRouter.delete('/auth/atividades/:atividadeId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), gasto_controllers_1.removeAtividadeGasto);
 // Comprovante do gasto de produção (2026-10-13): foto opcional, anexada depois do upload em /imagens.
-taskRouter.post('/auth/atividades/:atividadeId/gastos/:gastoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), gasto_controllers_1.addAtividadeGastoImagem);
-taskRouter.delete('/auth/atividades/:atividadeId/gastos/:gastoId/imagens/:imagemLinkId', ...A, (0, validation_1.validateParams)(validationPerfil_1.atividadeGastoParams), gasto_controllers_1.removeAtividadeGastoImagem);
-taskRouter.get('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), gasto_controllers_1.listPlantaGastos);
-taskRouter.post('/auth/plantas/:plantaId/gastos', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaIdParams), (0, validation_1.validateBody)(validationPerfil_1.addGastoBody), gasto_controllers_1.addPlantaGasto);
-taskRouter.put('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), (0, validation_1.validateBody)(validationPerfil_1.updateGastoBody), gasto_controllers_1.updatePlantaGasto);
-taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGasto);
-taskRouter.post('/auth/plantas/:plantaId/gastos/:gastoId/imagens', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.addPlantaGastoImagem);
-taskRouter.delete('/auth/plantas/:plantaId/gastos/:gastoId/imagens/:imagemLinkId', ...A, (0, validation_1.validateParams)(validationPerfil_1.plantaGastoParams), gasto_controllers_1.removePlantaGastoImagem);
 taskRouter.put('/auth/change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.changePasswordSchema), auth_controllers_1.changePassword);
 taskRouter.post('/auth/force-change-password', sessionAuth_1.authenticateSession, threatDetection_1.detectThreats, passwordChangeLimiter, (0, validation_1.validateBody)(validation_1.forceChangePasswordSchema), auth_controllers_1.forceChangePassword);
 // Pedido de exclusão com carência de 30 dias (D57); cancelar dentro do prazo.
@@ -1112,6 +1097,8 @@ taskRouter.get('/auth/vitrines/:tipo/:slug/visitas', ...A, vitrineVisita_control
 taskRouter.get('/auth/vitrines/:tipo/:slug/visitas/serie', ...A, vitrineVisita_controllers_1.getSerieVisitasDaMinhaVitrine);
 // Owner-only: toggle whether your own profile/storefront is public.
 taskRouter.patch('/usuarios/me/perfil-publico', ...A, usuarios_controllers_1.setMeuPerfilPublico);
+// Owner-only (2026-10-31): autorizar o perfil a mostrar grupos e anúncios feitos pelo grupo.
+taskRouter.patch('/usuarios/me/perfil-mostra-grupos', ...A, usuarios_controllers_1.setMeuPerfilMostraGrupos);
 // Prévia de link (Open Graph) para robôs do WhatsApp/Telegram/Facebook. O
 // proxy na frente do app (plugin do Vite na dev, Caddy no VPS) reescreve
 // /produto/X, /u/X e /g/X para cá quando o User-Agent é de robô. Mesmo

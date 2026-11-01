@@ -54,6 +54,161 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   (art. 2º) pede a identificação de quem fornece em local de destaque.
   Pendente: confirmar com o advogado como o decreto se aplica à vendedora de
   um marketplace.
+- **Rolar a vitrine não abre mais produto por engano** (31/10). Encostar o
+  dedo para parar uma rolagem com impulso contava como toque na foto do card
+  (o detector por pointerdown/pointerup só olha se o dedo se moveu na tela, e
+  quem se moveu foi a página). Agora o toque é descartado se a tela estava
+  rolando quando o dedo encostou ou rolou enquanto ele estava lá
+  (`utils/toqueSemRolagem.ts`, um listener de scroll em captura; 150 ms de
+  sossego). Vale para a foto, o slide de produção e o título do card.
+- **"Ver produção" virou "Clique para ver a produção"** no slide de produção
+  do card (31/10), com a ajuda em Produção acompanhando.
+- **A conta raiz da plataforma não edita mais a produção dos outros** (31/10,
+  achado da jornada). "Clique para ver a produção" abria a produção de outro
+  grupo com lápis, lixeira e "+ foto" para quem não é do grupo. A API já
+  exigia `producao / gerenciar` do grupo dono, mas tinha um atalho para a
+  conta com `seguranca / gerenciar` (a administradora da plataforma, hoje só
+  uma). Administrar a plataforma não é licença para mexer no registro de
+  produção alheio: o atalho saiu de gerenciar (editar, excluir, fotos,
+  anotações, horas, visibilidade) e ficou só em ver, que a moderação precisa
+  (`ResourceAuthService.canManageRow`, `GrupoAuthService.hasGrupoGrant` com
+  `semRaiz`). O front ficou estrito: só com `pode_gerenciar: true` vindo da
+  API os controles aparecem; sem o campo (lista, endpoint público) nada
+  aparece. Teste novo na API (`resourceAuthSemRaiz.test.ts`): criadora e
+  membro com gerenciar editam; quem só vê, quem é de fora e a raiz tomam
+  403 e o registro fica intacto.
+- **Card da produção: descrição abaixo da foto** (31/10), a mesma ordem do
+  card do anúncio (primeiro se vê, depois se lê).
+- **Um só glifo para produção** (31/10): a planta no solo de "Minha
+  produção" aparece no título do card da produção e no slide "Clique para
+  ver a produção" do anúncio, no lugar da folha.
+- **O perfil só mostra o grupo (e os anúncios feitos pelo grupo) com a
+  autorização da pessoa** (31/10, achado da jornada + decisão). O perfil
+  público listava todo anúncio do grupo cadastrado pela pessoa (o anúncio do
+  grupo guarda como vendedor quem o digitou) e derivava "grupos desta pessoa"
+  desses anúncios, mesmo com o perfil privado, com o argumento circular de
+  que "a associação já era pública". A associação pessoa↔grupo é dado
+  pessoal; o vendedor de direito do anúncio do grupo é o grupo (CNPJ na nota,
+  repasse, regras dele). Agora há uma autorização por pessoa,
+  `usuario.perfil_mostra_grupos`, desligada por padrão (interruptor "Grupos"
+  em Configurações, ao lado de Público/Privado, salva na hora). Sem ela,
+  `/u/<slug>` lista só anúncios pessoais e nenhum grupo, e o diretório de
+  usuários também não mostra grupos; com ela, entram os anúncios feitos pelo
+  grupo e os grupos de que participa (estes ainda sob o perfil público). A
+  vitrine do grupo não depende disso. Migração
+  `migracao_2026-10-31_perfil_mostra_grupos.sql`, `criacao_das_tabelas.sql`
+  conferido pelo check-schema. Testes: suíte de usuário ajustada (público sem
+  autorização = sem grupos; autorização sem público = sem grupos; tirar a
+  autorização esconde de novo) e caso novo no marketplace (anúncio do grupo
+  só entra na prateleira pessoal com a autorização). A falha conhecida em
+  `grupoPessoaService.test.ts › helpers de responsável` continua a mesma de
+  antes (depende da ordem dos testes), não é desta mudança.
+- **O gasto não pendura mais em produção (D75, 31/10).** Decisão da
+  operadora depois de percorrer a jornada de finanças: "vincular gasto com
+  produção é overengineering, mas a parte de gastos na aba de Finanças é
+  essencial". Saíram o "+ gasto" de dentro do card de produção e o seletor
+  "Atividade" do "+ gasto" do card de Finanças (que escolhia uma produção ou
+  criava uma nova). O gasto do card vai sempre para o produto/planta do
+  card; o "+ ganho" e as horas trabalhadas não mudaram. Na mesma sessão a
+  operadora pediu o motor fora também: saíram da API as rotas e o CRUD de
+  gasto por produção, o restore dessa forma, os "processos" do resumo e os
+  gastos da produção de origem no quinhão (o quinhão vira o saldo da
+  pessoa); gasto manual com `atividade_id` passa a ser recusado (o ganho
+  continua marcando o lote vendido); "mover despesas" perde o destino
+  "produção dentro do card". As 49 linhas já gravadas no dev (todas de
+  teste) foram apagadas de vez pela migração
+  `migracao_2026-10-31_sem_gasto_por_producao.sql`, fotos em cascata. No
+  front saíram `GastosSection.vue`, os drawers de gasto por produção, o
+  modal "Editar gasto", a lixeira de gastos e as barras de gasto/saldo da
+  face "minhas". As colunas `atividade_id` e `planta_ou_semente_id` ficam
+  (ganho e migrações de produção ainda as usam). Testes: API (gastoService
+  reescrito, ledgerUnificado, grupoLens, moverGastos, producaoDoAnuncio e 7
+  suítes vizinhas verdes); front (376 testes verdes, 3 suítes de Finanças
+  reescritas). Detalhe no adendo do D75.
+- **Produtora em azul na vitrine do grupo (31/10).** No card de produto o
+  nome de quem produz é branco e o nome do grupo é azul `info` (o mesmo do
+  botão Compartilhar): o azul marca o toque que leva a outro perfil. Na
+  vitrine do próprio grupo o nome do grupo já ficava branco (é o título da
+  página) e o card não tinha nada azul, embora o toque na produtora
+  levasse ao perfil dela. Agora, quando o card está na vitrine do grupo
+  (`grupo-da-pagina`), a produtora com perfil fica no azul do Compartilhar;
+  sem perfil (produtora sem conta) continua branca. Mercado e outras
+  páginas não mudam. Os cards de membro da metade "Membros" já usavam o
+  mesmo tom (`--cor-link` = azul `info` do tema escuro). Testes: 3 novos
+  em `CadastroFiscalForm.test.ts` (bloco do card), montados sob o tema
+  escuro para ler a cor real; suítes de GrupoPerfil/GrupoPublico verdes.
+- **Quem assina a produção do grupo depende de quem vê (D76, 31/10).** A
+  operadora perguntou se o `@` de quem postou cada foto/anotação no card
+  "ver a produção" é invasão de privacidade ou reconhecimento do esforço.
+  É os dois: dentro do grupo é reconhecimento e responsabilidade; fora, o
+  `@` do membro vazava pelo card do grupo para qualquer visitante, com
+  link para o perfil, mesmo com perfil privado ou "mostrar grupos"
+  desligado. Regra nova, dois públicos: de dentro (dona, raiz, membro com
+  `producao / visualizar` — incluído de propósito, é quem mais quer saber
+  quem tornou pública a produção com a foto dele) vê a pessoa em todas as
+  chips, inclusive "quem definiu a visibilidade"; de fora vê o GRUPO, nome
+  e logo com link para a vitrine, como autor da produção, das fotos e das
+  anotações, e a chip de visibilidade some. O teste pegou um vazamento a
+  mais: o `created_by` cru da produção e das anotações, que tem rota
+  pública por id — agora sai `null` para quem é de fora. Produção pessoal
+  não muda. API: `ResourceAuthService.isInsider`, `atividadeAutor.ts`,
+  `toGrupoChip`; front: `UserChip` desenha o grupo (logo + nome, `/g/`).
+  Testes: 3 novos em `resourceAuthSemRaiz.test.ts` (de dentro × de fora ×
+  pessoal), 2 em `AtividadeDetailView.test.ts`; grupoLens, gastoService,
+  producaoDoAnuncio e imageModeration verdes. Ao vivo no container, o
+  visitante deslogado recebe "Feirinha Da Esquina" com logo e nenhum id de
+  pessoa. A suíte inteira do front acusava
+  `GastosResumo.cardDescricaoHoras` (face "minhas", R$/h): era timeout de
+  5 s sob a carga da suíte completa (o arquivo leva ~15 s ali e passa
+  sozinho), não a mudança; o teste ganhou 20 s de folga e a suíte fechou
+  verde, 381 testes.
+- **Horas trabalhadas desvinculadas da produção (D77, 31/10).** Depois da
+  pergunta sobre autorização das rotas do card, a operadora decidiu:
+  "vincular as horas a uma atividade cadastrada na parte de produção é
+  overengineering", mesma régua do gasto (D75), mantendo as horas nas abas
+  de Finanças. API: saíram `GET/POST /auth/atividades/:id/horas`, o
+  `horas` na criação da atividade, o `atividade_id` em `POST/PUT
+  /auth/gastos/horas` (e o seu desvio por produção), o `atividade` dentro
+  de `registros_horas`, os campos `horas`/`registros_horas` do detalhe e
+  da lista; o histórico do card das horas usa só o card. Migração
+  `migracao_2026-10-31_sem_hora_por_producao.sql` zera `atividade_id` (1
+  linha no dev, que já tinha card; a coluna fica). Front: o card de
+  produção perdeu a seção de horas inteira; em Finanças saíram o seletor
+  "Atividade" do "+ hr trabalhada", o link "Produção · data" no item e a
+  consulta a `/auth/gastos/alvos` que o alimentava; o gráfico de horas por
+  dia e o R$/h não mudaram. Compartilhar/migrar planta não leva horas
+  (nunca houve coluna de planta); as do produto artesanal acompanham.
+  Testes: API 73 verdes em 5 suítes (gastoService e grupoLens reescritos,
+  migracaoGrupo, horasNoAnuncio, horarioEHistorico); front 377 verdes
+  (AtividadeDetailView, GastosResumo e cardDescricaoHoras reescritos).
+- **Nenhum modal fecha ao tocar fora (31/10).** Ao preencher o "+ hr
+  trabalhada", um toque fora do modal fechava tudo e perdia o que estava
+  digitado. A operadora pediu o mesmo para todos os modais: os 99
+  `n-modal` do front ganharam `:mask-closable="false"` (91 não tinham o
+  prop; 8 fechavam fora só quando não estavam salvando, e agora nunca).
+  Cada um continua fechando pelo X do card, pelo Cancelar/Fechar ou pelo
+  Esc; conferi um a um os 25 sem `preset="card"`, todos têm botão
+  próprio. Drawers e diálogos de confirmação (`useDialog`) não mudaram.
+  Suíte do front verde, 377 testes.
+- **Arrastar para a aba Perfil sob a lente caía em "Meus grupos" (31/10).**
+  Com a lente no Feirinha Top, o arrasto do Mercado/Produção para a aba da
+  esquerda mostrava a lista de escolher grupo, com o grupo já escolhido, e
+  o arrasto seguinte não saía dali. Causa: o TopMenu pousava nas rotas
+  PESSOAIS da faixa (`grupos` / `perfil`), que montam `AtualizarPerfil`
+  com a lista "Meus grupos" e só depois redirecionam ao grupo — e o
+  redirecionamento esperava o guard `grupoScoped` consultar `/auth/grupos`
+  na API, segundos no celular; enquanto isso a faixa pessoal (Grupos | Meu
+  perfil) ainda capturava o arrasto. Três correções: (1) `pousoDaAba` em
+  `utils/subabas.ts` — sob a lente a aba Perfil pousa direto na rota do
+  grupo com o id da lente (vitrine entrando pela esquerda, Configurações
+  pela direita), e o TopMenu usa isso no arrasto e no prefetch; (2)
+  `AtualizarPerfil` sob a lente não desenha nada (nem a lista) e não
+  registra a faixa de arrasto — o gesto passa ao TopMenu; (3) o guard
+  `grupoScoped` não consulta a API quando a lente já é aquele grupo (o
+  TopMenu valida o contexto ao montar). Testes: `pousoDaAba` em
+  `subabas.test.ts` (3), `AtualizarPerfil.lente.test.ts` novo (2: chegar
+  em `grupos` e em `meu-perfil` sob a lente redireciona, sem a lista
+  aparecer). Suíte do front verde, 382 testes.
 
 ## 2026-10-27 — Vendas feitas ganha o toggle "todas × pendentes"; o histórico de entregas vira um dropdown por entregador
 `sem commit ainda` · front (`Mercado.vue`)

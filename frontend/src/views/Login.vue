@@ -164,7 +164,7 @@
     </div>
 
     <!-- Forgot Password Modal -->
-    <n-modal v-model:show="showForgot" @after-leave="forgotCleanup">
+    <n-modal :mask-closable="false" v-model:show="showForgot" @after-leave="forgotCleanup">
       <n-card style="width: 420px" title="Recuperar senha" :bordered="false" size="huge" role="dialog" aria-modal="true">
         <template v-if="!forgotSuccess">
           <n-alert v-if="openedViaExpiredLink" type="info" title="Seu link expirou, solicite um novo abaixo." style="margin-bottom: 12px" />
@@ -188,7 +188,7 @@
     </n-modal>
 
     <!-- Registration Modal -->
-    <n-modal v-model:show="showRegister">
+    <n-modal :mask-closable="false" v-model:show="showRegister">
       <n-card
         style="width: 400px"
         title="Criar Nova Conta"
@@ -566,7 +566,7 @@
     </n-modal>
 
     <!-- Registration Success Modal -->
-    <n-modal v-model:show="showRegistrationSuccess">
+    <n-modal :mask-closable="false" v-model:show="showRegistrationSuccess">
       <n-card
         style="width: 500px"
         title="Conta Criada com Sucesso!"

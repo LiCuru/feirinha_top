@@ -763,7 +763,7 @@
               🗑 Anúncios excluídos
             </n-button>
           </div>
-          <n-modal v-model:show="anunciosExcluidosVisivel" preset="card" style="width: 92vw; max-width: 460px;">
+          <n-modal :mask-closable="false" v-model:show="anunciosExcluidosVisivel" preset="card" style="width: 92vw; max-width: 460px;">
             <template #header>
               <span style="display: inline-flex; align-items: center; gap: 6px;">
                 <n-icon :size="20" style="vertical-align: middle;">
@@ -1961,7 +1961,7 @@
       <!-- Título sem emoji e centrado. Aberto do card ("Histórico do pedido")
            vai direto à linha do tempo: sem texto explicativo e sem a linha do
            item; aberto de um aviso mantém a explicação da etapa e o item. -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showEventoPedidoModal"
         preset="card"
         :title="eventoPedidoInfo ? eventoPedidoInfo.titulo : 'Seu pedido'"
@@ -2016,7 +2016,7 @@
 
       <!-- Etiquetas do anúncio (2026-10-26): adicionar/tirar direto do card
            de "Nossos anúncios", sem passar pelo editar. -->
-      <n-modal v-model:show="showTagsModal" preset="card" :title="`Etiquetas — ${tagsAnuncio.titulo ?? 'Anúncio'}`" style="width: 92vw; max-width: 440px;">
+      <n-modal :mask-closable="false" v-model:show="showTagsModal" preset="card" :title="`Etiquetas — ${tagsAnuncio.titulo ?? 'Anúncio'}`" style="width: 92vw; max-width: 440px;">
         <n-dynamic-tags v-model:value="tagsAnuncio.nomes" :max="10" :input-props="{ maxlength: 40 }" />
         <div v-if="tagsSugeridas(tagsAnuncio.nomes).length" class="tags-sugeridas">
           <n-tag v-for="t in tagsSugeridas(tagsAnuncio.nomes)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="tagsAnuncio.nomes = [...tagsAnuncio.nomes, t.nome]">+ {{ t.nome }}</n-tag>
@@ -2031,7 +2031,7 @@
       </n-modal>
 
       <!-- ══════════════ NOVO PRODUTO MODAL ══════════════ -->
-      <n-modal v-model:show="showNovoModal" preset="card" title="Anunciar produto" style="width: 92vw; max-width: 460px;">
+      <n-modal :mask-closable="false" v-model:show="showNovoModal" preset="card" title="Anunciar produto" style="width: 92vw; max-width: 460px;">
         <!-- Pré-preenchido a partir do card da produção (2026-10-22). -->
         <n-alert v-if="novoOrigem" type="info" :show-icon="false" style="margin-bottom: 12px;" data-test="novo-origem">
           A partir da produção <strong>{{ novoOrigem.origem.nome ?? '(sem nome)' }}</strong>: nome, descrição e fotos
@@ -2354,7 +2354,7 @@
            contra o clique sem querer — publicar põe o anúncio na prateleira
            (ou na fila de aprovação do grupo) na hora. Mesmo desenho dos
            outros "Confirmar …?" do view. -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showConfirmarPublicar"
         preset="card"
         title="Publicar anúncio?"
@@ -2380,7 +2380,7 @@
       <!-- Same layout as the Anunciar produto modal, but prefilled and saving via
            PUT /auth/produtos/:id. Photos are added/removed live against the
            existing listing; variants edit in place (existing rows carry an id). -->
-      <n-modal v-model:show="showEditarModal" preset="card" :title="recuperandoAnuncio ? 'Recuperar anúncio' : 'Editar produto'" style="width: 92vw; max-width: 460px;">
+      <n-modal :mask-closable="false" v-model:show="showEditarModal" preset="card" :title="recuperandoAnuncio ? 'Recuperar anúncio' : 'Editar produto'" style="width: 92vw; max-width: 460px;">
         <!-- Recuperação pela lixeira (2026-10-20): confere-se tudo aqui e o
              "Salvar" é o que traz o anúncio de volta. -->
         <n-alert v-if="recuperandoAnuncio" type="info" :show-icon="false" style="margin-bottom: 12px;" data-test="recuperar-aviso">
@@ -2533,7 +2533,7 @@
            anúncio de volta (na fila do grupo ou pausado na vitrine) — um
            toque a mais contra o clique sem querer, no desenho dos outros
            "Confirmar …?" do view. -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showConfirmarRecuperar"
         preset="card"
         title="Recuperar anúncio?"
@@ -2556,7 +2556,7 @@
       </n-modal>
 
       <!-- ══════════════ VINCULAR PLANTIO / COLHEITA (edit existing) ══════════════ -->
-      <n-modal v-model:show="showVincularModal" preset="card" title="Vincular produção" style="width: 92vw; max-width: 460px;">
+      <n-modal :mask-closable="false" v-model:show="showVincularModal" preset="card" title="Vincular produção" style="width: 92vw; max-width: 460px;">
         <ResponsavelSelect v-model="vincularForm.responsavel_pessoa_id" vazio-label="Automático (quem publicou, se for produtora; senão do grupo)" placeholder="Automático" grupo-opcao so-produtoras />
         <div class="campo">
           <label class="campo-label">Atividade</label>
@@ -2582,7 +2582,7 @@
            (criar / editar / vincular). Empilha por cima do modal do anúncio —
            que fica aberto, com a seleção intacta. Só leitura: o vínculo é
            decidido no modal de baixo. -->
-      <n-modal v-model:show="showProvPreview" @after-leave="provPreviewId = null">
+      <n-modal :mask-closable="false" v-model:show="showProvPreview" @after-leave="provPreviewId = null">
         <AtividadeDetailView
           v-if="provPreviewId"
           :atividade-id="provPreviewId"
@@ -2593,7 +2593,7 @@
       </n-modal>
 
       <!-- ══════════════ FRETE: ITENS SEM ENTREGA (aviso) ══════════════ -->
-      <n-modal v-model:show="showFreteAviso" preset="card" title="Alguns itens não chegam até você" style="width: 92vw; max-width: 480px;">
+      <n-modal :mask-closable="false" v-model:show="showFreteAviso" preset="card" title="Alguns itens não chegam até você" style="width: 92vw; max-width: 480px;">
         <p class="modal-sub" style="margin-bottom: 10px;">
           Estes itens não têm opção de entrega para o endereço escolhido —
           produtos perecíveis só saem por entrega local do vendedor:
@@ -2614,7 +2614,7 @@
       <!-- O servidor recusou o checkout porque a conta já tem pedidos demais
            sem baixa. Modal, não toast: a pessoa precisa parar e ler — o texto
            distingue o que falta pagar do que falta o vendedor confirmar. -->
-      <n-modal v-model:show="showLimitePedidos" preset="card" title="Você tem pedidos em aberto" style="width: 92vw; max-width: 480px;">
+      <n-modal :mask-closable="false" v-model:show="showLimitePedidos" preset="card" title="Você tem pedidos em aberto" style="width: 92vw; max-width: 480px;">
         <p class="modal-sub" style="margin-bottom: 10px; white-space: pre-line;">{{ limitePedidosMsg }}</p>
         <n-space justify="end" style="margin-top: 16px;">
           <n-button @click="showLimitePedidos = false">Fechar</n-button>
@@ -2623,7 +2623,7 @@
       </n-modal>
 
       <!-- ══════════════ FRETE: ESCOLHA DO MÉTODO ══════════════ -->
-      <n-modal v-model:show="showFreteEscolha" preset="card" title="Como você quer receber?" :header-style="{ textAlign: 'center' }" style="width: 92vw; max-width: 480px;">
+      <n-modal :mask-closable="false" v-model:show="showFreteEscolha" preset="card" title="Como você quer receber?" :header-style="{ textAlign: 'center' }" style="width: 92vw; max-width: 480px;">
         <div v-for="g in gruposComOpcoes" :key="grupoFreteKey(g)" class="frete-grupo">
           <n-radio-group v-model:value="freteEscolhas[grupoFreteKey(g)]" class="radios-azuis">
             <n-space vertical>
@@ -2664,7 +2664,7 @@
       </n-modal>
 
       <!-- ══════════════ DEVOLUÇÃO (CDC art. 49) — comprador ══════════════ -->
-      <n-modal v-model:show="showDevolucaoModal" preset="card" title="Quero devolver esta compra" style="width: 92vw; max-width: 460px;">
+      <n-modal :mask-closable="false" v-model:show="showDevolucaoModal" preset="card" title="Quero devolver esta compra" style="width: 92vw; max-width: 460px;">
         <p class="modal-sub" style="margin-bottom: 8px;">
           Pelo <strong>art. 49 do Código de Defesa do Consumidor</strong> você
           pode desistir da compra em até <strong>7 dias após o recebimento</strong>
@@ -2700,7 +2700,7 @@
         confirmar não há volta (o vendedor é avisado e a contestação deixa de
         existir). Back do celular fecha pelo useBackButtonClose.
       -->
-      <n-modal v-model:show="showConfirmarReembolso" preset="card" title="Recebi o reembolso" header-style="text-align: center;" style="width: 92vw; max-width: 460px;">
+      <n-modal :mask-closable="false" v-model:show="showConfirmarReembolso" preset="card" title="Recebi o reembolso" header-style="text-align: center;" style="width: 92vw; max-width: 460px;">
         <p class="modal-sub" style="margin: 35px 0;">
           Confirme só depois de ver o valor
           <strong v-if="confirmarReembolsoCompra?.total != null"> de {{ formatBRL(confirmarReembolsoCompra.total) }}</strong>
@@ -2724,7 +2724,7 @@
            acima de qualquer teclado virtual, sem depender de o navegador
            avisar que o teclado abriu (o navegador interno do Instagram não
            avisa). Os textos explicativos vêm depois do campo. -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showContestarReembolso"
         preset="card"
         title="Não recebi o reembolso"
@@ -2758,7 +2758,7 @@
         </n-space>
       </n-modal>
 
-      <n-modal v-model:show="showDenunciaCompradorModal" preset="card" title="Denunciar comprador" style="width: 92vw; max-width: 460px;">
+      <n-modal :mask-closable="false" v-model:show="showDenunciaCompradorModal" preset="card" title="Denunciar comprador" style="width: 92vw; max-width: 460px;">
         <p class="modal-sub" style="margin-bottom: 8px;">
           O arrependimento em 7 dias é um <strong>direito do consumidor</strong> —
           o reembolso não pode ser negado. Se você acredita que este comprador
@@ -2796,7 +2796,7 @@
       <VendedorOnboarding v-model:show="showVendedorOnboarding" />
 
       <!-- ══════════════ SOLICITAR AUTORIZAÇÃO MODAL ══════════════ -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showAutorizacaoModal"
         preset="card"
         title="Solicitar autorização para vender sementes crioulas"
@@ -2886,7 +2886,7 @@
            depois do Voltar (reproduzido no Chromium em 2026-10-10). A trava
            de foco da porta vence a deste modal só pela ORDEM: ela vem depois
            no template e ativa por último. -->
-      <n-modal v-model:show="showCartModal" preset="card" style="width: 92vw; max-width: 460px;">
+      <n-modal :mask-closable="false" v-model:show="showCartModal" preset="card" style="width: 92vw; max-width: 460px;">
         <!--
           Custom header — same shopping-cart SVG used in TopMenu's Mercado tab
           and the CartIcon component. Replaces the previous 🛒 emoji so the
@@ -3123,7 +3123,7 @@
         which row triggered it; the dialog is shown whenever it is non-null,
         and either path (cancel / X / mask / confirm) clears it.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="idToRemove !== null"
         preset="dialog"
         type="warning"
@@ -3144,7 +3144,7 @@
         space-around (mesma forma do confirm de reprovar anúncio); o Back do
         celular fecha pelo bridge `compraCancelOpen`.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="compraCancelOpen"
         preset="card"
         title="Cancelar pedido?"
@@ -3194,7 +3194,7 @@
         "Cancelar pedido"). Mesma forma do confirm do comprador; o comprador
         recebe o motivo na notificação (D37).
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="vendaCancelOpen"
         preset="card"
         title="Cancelar pedido?"
@@ -3239,7 +3239,7 @@
         Marcar entregue dispara o relógio do repasse e notifica o comprador,
         então passa pela mesma confirmação dos outros atos do view.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="entregaCheckoutOpen"
         preset="card"
         title="Confirmar entrega?"
@@ -3322,7 +3322,7 @@
       </n-modal>
 
       <!-- Confirm approving a pending listing (Aprovar Anúncios → "Aprovar"). -->
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="anuncioToAprovar !== null"
         preset="dialog"
         type="success"
@@ -3342,7 +3342,7 @@
         preset the sibling confirms use, because it carries an input: the
         optional motivo, which becomes the body of the submitter's notificação.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="anuncioReprovarOpen"
         preset="card"
         title="Reprovar anúncio?"
@@ -3372,7 +3372,7 @@
       </n-modal>
 
       <!-- Confirm pausing a listing (Anúncios → "Pausar venda"). -->
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="anuncioToPause !== null"
         preset="dialog"
         type="warning"
@@ -3388,7 +3388,7 @@
       />
 
       <!-- Confirm reactivating a paused listing (tag "pausado" → play). -->
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="anuncioToReactivate !== null"
         preset="dialog"
         type="success"
@@ -3404,7 +3404,7 @@
       />
 
       <!-- Confirm removing a listing (Anúncios → trash). -->
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="anuncioToRemove !== null"
         preset="dialog"
         type="warning"
@@ -3424,7 +3424,7 @@
         from the listing immediately (outside the modal's save), so this is the
         only chance to back out.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="editImagemToRemove !== null"
         preset="dialog"
         type="warning"
@@ -3446,7 +3446,7 @@
         on their venda. Loading guard on `enviandoNaoRecebi` prevents a
         double-tap from double-posting.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="compraNaoRecebi !== null"
         preset="dialog"
         type="warning"
@@ -3474,7 +3474,7 @@
         carries the kind + labels; either button or the mask clears it.
       -->
       <!-- "Entregue" é registrado em Entregas pendentes, não aqui. -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showIrEntregasModal"
         preset="card"
         title="🚚 Registrar a entrega"
@@ -3494,7 +3494,7 @@
         </div>
       </n-modal>
 
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="workflowShow"
         preset="dialog"
         class="workflow-dialog"
@@ -3620,7 +3620,7 @@
         com a prova anexada (o servidor recusa sem). Um toque acidental no
         botão não faz mais nada sozinho.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showReembolso"
         preset="card"
         :title="reembolsoAceite ? 'Aceitar devolução e reembolsar?' : 'Reembolsar este pedido?'"
@@ -3678,7 +3678,7 @@
         marcar como pago: a baixa vende o estoque reservado e notifica o
         comprador, então só depois de conferir o comprovante × extrato.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         :show="confirmarPagShow"
         preset="dialog"
         type="info"
@@ -3700,7 +3700,7 @@
         obrigatório ('outro' pede nota). O pedido segue pendente; o comprador
         é avisado para conferir e reenviar.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="recusaOpen"
         preset="card"
         title="Comprovante não confere"
@@ -3758,7 +3758,7 @@
       <!-- Largura total e sem padding do card: a divisão do pagamento tem
            rótulos longos e valores de até R$ 999,99 que não podem quebrar
            de linha no celular (ver .checkout-pix-modal). -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showCheckoutModal"
         preset="card"
         title="Pagamento PIX"
@@ -3884,7 +3884,7 @@
         ghost "cancelado: —" line. The dispute (non-delivery) row appears
         below the workflow when applicable, with the buyer's note.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showAuditoria"
         preset="card"
         :title="auditoriaCompra ? `Histórico — ${tituloPedido(auditoriaCompra)}` : 'Histórico'"
@@ -3925,7 +3925,7 @@
         on the approval queue: who created, edited and approved the listing.
         Same audit-row visual language as the compra history modal above.
       -->
-      <n-modal
+      <n-modal :mask-closable="false"
         v-model:show="showHistorico"
         preset="card"
         :title="`Histórico — ${historicoTitulo}`"

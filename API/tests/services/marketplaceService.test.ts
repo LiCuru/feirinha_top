@@ -1469,6 +1469,38 @@ describe('Search — extra filters (Phase 1)', () => {
         expect(out.pageSize).toBe(5);
     });
 
+    // 2026-10-31: o anúncio do grupo guarda como vendedor quem o digitou; sem a
+    // autorização da pessoa (perfil_mostra_grupos) ele NÃO entra na prateleira
+    // do perfil pessoal dela — o vendedor de direito é o grupo.
+    it('vendedorSlug: anúncio feito pelo grupo só entra no perfil pessoal com perfil_mostra_grupos', async () => {
+        const slug = `vendg-${randomUUID().slice(0, 8)}`;
+        await prisma.usuario.update({ where: { id: vendedor.id }, data: { username_slug: slug, perfil_mostra_grupos: false } });
+        const grupo = await GrupoService.create(vendedor.id, { nome: `Grupo Perfil ${randomUUID().slice(0, 6)}` });
+        try {
+            const pessoal = await novoProduto({ titulo: 'Goiaba pessoal', preco: 4 });
+            const doGrupo = await novoProduto({ titulo: 'Goiaba do grupo', preco: 4 });
+            // Vira anúncio do grupo, aprovado (só aprovado chega à vitrine).
+            await prisma.produtoVenda.update({ where: { id: doGrupo.id }, data: { grupo_vendedor_id: grupo.id, aprovado_em: new Date() } });
+
+            const semAutorizacao = await ProdutoVendaService.search({ vendedorSlug: slug });
+            expect(semAutorizacao.items.some((x) => x.id === pessoal.id)).toBe(true);
+            expect(semAutorizacao.items.some((x) => x.id === doGrupo.id)).toBe(false);
+
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { perfil_mostra_grupos: true } });
+            const comAutorizacao = await ProdutoVendaService.search({ vendedorSlug: slug });
+            expect(comAutorizacao.items.some((x) => x.id === pessoal.id)).toBe(true);
+            expect(comAutorizacao.items.some((x) => x.id === doGrupo.id)).toBe(true);
+
+            // A vitrine do grupo não depende da autorização da pessoa.
+            const doGrupoNaVitrine = await ProdutoVendaService.search({ grupoId: grupo.id });
+            expect(doGrupoNaVitrine.items.some((x) => x.id === doGrupo.id)).toBe(true);
+        } finally {
+            await prisma.usuario.update({ where: { id: vendedor.id }, data: { perfil_mostra_grupos: false } });
+            await prisma.produtoVenda.updateMany({ where: { grupo_vendedor_id: grupo.id }, data: { grupo_vendedor_id: null, aprovado_em: null } });
+            await prisma.grupo.deleteMany({ where: { id: grupo.id } });
+        }
+    });
+
     it('vendedorSlug filters to a single seller and degrades to empty on unknown slug', async () => {
         // Maria (the global `vendedor`) gets a slug; second seller gets none of
         // her listings.

@@ -22,7 +22,7 @@
       </div>
 
       <!-- Vincular: mesma busca de usuários do "Conceder acesso". -->
-      <n-modal v-model:show="vincular.aberto" preset="card" :title="`Vincular ${vincular.pessoa?.nome ?? ''} a uma conta`" style="width: 92vw; max-width: 420px;">
+      <n-modal :mask-closable="false" v-model:show="vincular.aberto" preset="card" :title="`Vincular ${vincular.pessoa?.nome ?? ''} a uma conta`" style="width: 92vw; max-width: 420px;">
         <n-text depth="3" style="display: block; margin-bottom: 8px; font-size: 0.85rem;">
           A conta passa a ser essa pessoa no grupo. Se ainda não for membro, ela recebe um convite para ver a produção.
         </n-text>

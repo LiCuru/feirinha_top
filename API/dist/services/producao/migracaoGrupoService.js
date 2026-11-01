@@ -46,11 +46,10 @@ class MigracaoGrupoService {
                 ledgerOr.push({ atividade_id: { in: ativ } });
             if (ledgerOr.length)
                 await tx.atividadeFinanceira.updateMany({ where: { OR: ledgerOr }, data: { grupo_id: grupoId } });
+            // Horas só penduram no card (D77): as do produto artesanal acompanham.
             const horasOr = [];
             if (pas.length)
                 horasOr.push({ produto_artesanal_id: { in: pas } });
-            if (ativ.length)
-                horasOr.push({ atividade_id: { in: ativ } });
             if (horasOr.length)
                 await tx.trabalhoRegistro.updateMany({ where: { OR: horasOr }, data: { grupo_id: grupoId } });
             if (anuncios.length) {

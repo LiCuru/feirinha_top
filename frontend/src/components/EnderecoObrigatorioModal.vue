@@ -35,7 +35,7 @@
     ficar abaixo dessa linha, o cartão inteiro sobe (translateY) o suficiente
     para o campo aparecer, e volta quando o teclado fecha.
   -->
-  <n-modal
+  <n-modal :mask-closable="false"
     :show="show"
     preset="card"
     :title="titulo"
@@ -111,7 +111,7 @@
        diálogo (useBackButtonClose). "Cadastrar" no mesmo esquema do "Pagar
        com PIX" (info ghost, fundo preto) — via props, porque o diálogo é
        teleportado e o CSS scoped deste componente não chega nele. -->
-  <n-modal
+  <n-modal :mask-closable="false"
     v-model:show="confirmando"
     preset="dialog"
     type="info"

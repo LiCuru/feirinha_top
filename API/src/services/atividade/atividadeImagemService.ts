@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { ResourceAuthService } from '../auth/resourceAuthService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
+import { mascaraDeAutor } from './atividadeAutor';
 
 /**
  * Imagens de uma atividade (produção). Soft-delete via
@@ -62,7 +63,9 @@ export class AtividadeImagemService {
                 creator: { select: userProfileSelect },
             },
         });
-        return rows.map((r) => ({ ...r, creator: toUserProfile(r.creator) }));
+        // De fora, o autor de cada foto é o grupo (ver atividadeAutor.ts).
+        const { autor } = await mascaraDeAutor(userId, atividadeId);
+        return rows.map((r) => ({ ...r, creator: autor(toUserProfile(r.creator)) }));
     }
 
     static async setPrincipal(userId: string, atividadeId: string, atividadeImagemId: string) {

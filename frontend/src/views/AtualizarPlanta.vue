@@ -265,7 +265,7 @@
             </div>
 
             <!-- Produção create modal -->
-            <n-modal v-model:show="showPlantioModal" :mask-closable="!plantioCreating">
+            <n-modal v-model:show="showPlantioModal" :mask-closable="false">
                 <n-card style="width: 480px" title="Cadastrar produção" :bordered="false" size="huge" role="dialog" aria-modal="true">
                     <n-space vertical size="medium">
                         <n-text depth="3" style="font-size: 0.85rem;">

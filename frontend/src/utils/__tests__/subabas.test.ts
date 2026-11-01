@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { subabaMaisAEsquerda, subabaMaisADireita, subabasDe, SUBABAS_GRUPO, SUBABAS_PERFIL } from '../subabas'
+import { subabaMaisAEsquerda, subabaMaisADireita, subabasDe, SUBABAS_GRUPO, SUBABAS_PERFIL, pousoDaAba } from '../subabas'
 
 // 2026-10-17: vindo de "Aprovar anúncios" (Mercado) e arrastando para voltar
 // à aba Produção, o gesto caía em Risco ZARC. A regra: entrar pela esquerda
@@ -37,5 +37,23 @@ describe('subabas — pouso ao cruzar de aba principal pelo swipe', () => {
         expect(subabasDe('mercado', true)).toEqual(['mercado'])
         expect(subabaMaisAEsquerda('seguranca', false)).toBe('seguranca')
         expect(subabaMaisADireita('mercado', false)).toBe('mercado')
+    })
+})
+
+// 2026-10-31: sob a lente, cruzar para a aba Perfil pousa direto no grupo.
+describe('pousoDaAba', () => {
+    const lente = { id: 'g1' }
+    it('sob a lente, Perfil pousa na vitrine do grupo pela esquerda e nas Configurações pela direita', () => {
+        expect(pousoDaAba('perfil', 1, lente)).toEqual({ name: 'grupo-perfil', params: { grupoId: 'g1' } })
+        expect(pousoDaAba('perfil', -1, lente)).toEqual({ name: 'atualizar-grupo', params: { grupoId: 'g1' } })
+    })
+    it('sem lente, Perfil pousa nas pontas da faixa pessoal (Grupos | Meu perfil | Configurações)', () => {
+        expect(pousoDaAba('perfil', 1, null)).toEqual({ name: 'grupos' })
+        expect(pousoDaAba('perfil', -1, null)).toEqual({ name: 'perfil' })
+    })
+    it('as outras abas seguem as pontas de subabasDe', () => {
+        expect(pousoDaAba('plantas', 1, lente)).toEqual({ name: 'zarc' })
+        expect(pousoDaAba('plantas', -1, null)).toEqual({ name: 'gastos' })
+        expect(pousoDaAba('mercado', 1, null)).toEqual({ name: 'mercado' })
     })
 })

@@ -89,7 +89,7 @@ afterAll(async () => {
 describe('MigracaoGrupoService — planejar e migrar', () => {
     it('um anúncio leva junto a planta que é a proveniência dele; tudo vira do grupo e o anúncio volta à fila', async () => {
         const planta = await PlantaService.create(membroId, { especie_id: especieId, nome: 'Pé de limão pessoal', descricao: null } as any);
-        const colheita: any = await AtividadeService.create(membroId, { tipo: 'producao', planta_ou_semente_id: planta.id, horas: 2 });
+        const colheita: any = await AtividadeService.create(membroId, { tipo: 'producao', planta_ou_semente_id: planta.id });
         const gasto = await prisma.atividadeFinanceira.create({ data: { tipo: 'gasto', nome: 'adubo', valor: 10, planta_ou_semente_id: planta.id, created_by: membroId }, select: { id: true } });
         const anuncio = await anuncioPessoal(membroId, 'Limões do pé', colheita.id);
         // Um anúncio pessoal SEM ligação fica onde está.
@@ -118,7 +118,6 @@ describe('MigracaoGrupoService — planejar e migrar', () => {
         expect(p?.responsavel_pessoa_id).toBeNull();
         expect((await prisma.atividade.findUnique({ where: { id: colheita.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
         expect((await prisma.atividadeFinanceira.findUnique({ where: { id: gasto.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
-        expect((await prisma.trabalhoRegistro.findFirst({ where: { atividade_id: colheita.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
         // Trilha: linha "do grupo" no histórico de responsável + eventos no anúncio.
         const hist = await prisma.produtoVendaResponsavelHistorico.findMany({ where: { produto_id: anuncio.id }, orderBy: { registrado_em: 'desc' } });
         expect(hist[0]?.responsavel_pessoa_id).toBeNull();

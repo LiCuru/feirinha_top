@@ -3,8 +3,8 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware
 import { ResourceAuthService } from '../auth/resourceAuthService';
 import { isValidVisibility, normalizeVisibility, visibilityFromBoolean } from '../social/socialGraphService';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
+import { mascaraDeAutor } from './atividadeAutor';
 import { DENUNCIA_ATIVA } from '../social/denunciaService';
-import { GastoService } from '../gasto/gastoService';
 import { CardHistoricoService } from '../historico/cardHistoricoService';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
@@ -22,7 +22,9 @@ import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavel
  * origem → derivada (origem_id) saiu em 2026-10-16: era overengineering.
  *
  * Horas trabalhadas NÃO moram aqui: ficam em trabalho_registro (a fonte única
- * do R$/h de Minhas finanças), com `atividade_id` apontando para cá.
+ * do R$/h de Minhas finanças), penduradas no card (anúncio, espécie ou
+ * produto). Desde 2026-10-31 (D77) hora não se liga a produção — como o
+ * gasto (D75): o card de produção não lista nem registra horas.
  */
 import { AtividadeTipo, isAtividadeTipo, rotuloAtividade } from './atividadeRotulo';
 export { AtividadeTipo, ATIVIDADE_TIPOS, isAtividadeTipo, rotuloAtividade } from './atividadeRotulo';
@@ -47,8 +49,6 @@ export interface CreateAtividadeInput {
     descricao?: string | null;
     imagem_id?: string;
     imagem_ids?: string[];
-    /** Horas trabalhadas nesta atividade — vira um trabalho_registro ligado. */
-    horas?: number | string | null;
 }
 
 export interface UpdateAtividadeInput {
@@ -242,8 +242,6 @@ export class AtividadeService {
         const lote = this.parseLote(input.lote);
         const taxa = this.parseTaxa(input.taxa_germinacao);
         const localizacaoId = await this.resolveLocalizacaoId(input.localizacao_id);
-        const horas = input.horas == null || input.horas === '' ? null : Number(input.horas);
-        if (horas != null && (!Number.isFinite(horas) || horas <= 0)) throw new ValidationError('Horas deve ser maior que zero');
 
         // D42 (2026-10-14): de quem é a produção. Valor no body (pessoa do
         // grupo da lente) ou, sem ele, a dona da planta / do produto em que
@@ -287,14 +285,6 @@ export class AtividadeService {
             return created.id;
         });
 
-        // Horas fora da transação: GastoService valida e grava na lente certa.
-        // Sob a lente do grupo as horas são ignoradas (D42: sem horas no grupo).
-        if (horas != null && !parents.grupo_id) {
-            await GastoService.addHoras(creatorId, {
-                horas, atividade_id: atividadeId,
-                data_trabalho: input.data ?? null,
-            }, parents.grupo_id);
-        }
         await this.hist(creatorId, atividadeId, 'producao_registrada', `${await this.rotuloHist(atividadeId)} registrada`);
         return this.getById(atividadeId, creatorId);
     }
@@ -448,10 +438,6 @@ export class AtividadeService {
                     take: 1,
                     select: { public_changer: { select: userProfileSelect } },
                 },
-                trabalho_registros: {
-                    orderBy: [{ data_trabalho: { sort: 'desc' as const, nulls: 'last' as const } }, { created_at: 'desc' as const }],
-                    select: { id: true, horas: true, nota: true, data_trabalho: true, created_by: true, created_at: true },
-                },
             },
         });
         if (!a) throw new NotFoundError('Atividade');
@@ -461,28 +447,31 @@ export class AtividadeService {
         // atividade era um plantio. As janelas continuam em "O que plantar".
         const zarc = null;
 
-        const { planta_ou_semente, public_changes, trabalho_registros, variedade, ...rest } = a;
-        const summary = this.toSummary({ ...rest, trabalho_registros });
+        const { planta_ou_semente, public_changes, variedade, ...rest } = a;
+        const summary = this.toSummary(rest);
         // Quem só VÊ (visitante deslogado, outra conta num registro público)
         // não recebe o que é de dentro de casa: o id da localização (porta
         // para a coordenada da roça) e, nas horas trabalhadas, a anotação
         // livre e quem lançou. Dona, grupo e admin recebem tudo.
         const gerencia = viewerId ? await ResourceAuthService.canManage(viewerId, 'atividade', atividadeId) : false;
+        // Autoria conforme quem vê (2026-10-31): de dentro, a pessoa; de fora,
+        // o grupo. A chip "quem definiu a visibilidade" é assunto interno —
+        // para quem é de fora não vai nem como grupo.
+        const { deDentro, autor } = await mascaraDeAutor(viewerId, atividadeId);
         return {
             ...summary,
+            creator: autor(summary.creator),
+            created_by: deDentro ? summary.created_by : null,
             localizacao_id: gerencia ? a.localizacao_id : null,
             realizado_por: a.realizado_por,
             especie: a.especie,
             // Variedade da atividade; se não marcada, a da planta-mãe (título do compartilhamento).
             variedade: variedade ?? planta_ou_semente?.variedade ?? null,
             zarc,
-            visibility_creator: toUserProfile(public_changes[0]?.public_changer ?? null),
+            visibility_creator: deDentro ? toUserProfile(public_changes[0]?.public_changer ?? null) : null,
             planta: planta_ou_semente
                 ? { id: planta_ou_semente.id, nome: planta_ou_semente.planta_nomes[0]?.nome ?? null }
                 : null,
-            registros_horas: trabalho_registros.map((h) => gerencia
-                ? { ...h, horas: Number(h.horas) }
-                : { id: h.id, horas: Number(h.horas), nota: null, data_trabalho: h.data_trabalho, created_by: null, created_at: h.created_at }),
             is_owner: a.created_by === viewerId,
             // 2026-10-16: quem pode editar é quem GERE (dona, admin raiz ou membro
             // com `producao / gerenciar` do grupo dono) — não só quem cadastrou. O
@@ -593,28 +582,6 @@ export class AtividadeService {
         await this.hist(userId, atividadeId, 'producao_recuperada', `${await this.rotuloHist(atividadeId)} recuperada`);
     }
 
-    // ── Horas trabalhadas (fonte única: trabalho_registro) ────────────────────
-    static async listHoras(viewerId: string | null, atividadeId: string) {
-        await ResourceAuthService.assertCanView(viewerId, 'atividade', atividadeId);
-        const rows = await prisma.trabalhoRegistro.findMany({
-            where: { atividade_id: atividadeId },
-            orderBy: [{ data_trabalho: { sort: 'desc', nulls: 'last' } }, { created_at: 'desc' }],
-            select: { id: true, horas: true, nota: true, data_trabalho: true, created_by: true, created_at: true, hora_inicio_min: true, hora_fim_min: true },
-        });
-        return rows.map(({ hora_inicio_min, hora_fim_min, ...h }) => ({
-            ...h, horas: Number(h.horas),
-            hora_inicio: GastoService.fmtHorario(hora_inicio_min), hora_fim: GastoService.fmtHorario(hora_fim_min),
-        }));
-    }
-
-    /** "+ horas" no detalhe: grava na lente da atividade (grupo ou pessoal). */
-    static async addHoras(userId: string, atividadeId: string, input: { horas?: unknown; hora_inicio?: unknown; hora_fim?: unknown; nota?: string | null; data_trabalho?: string | null }) {
-        await ResourceAuthService.assertCanManage(userId, 'atividade', atividadeId);
-        const a = await prisma.atividade.findUnique({ where: { id: atividadeId }, select: { grupo_id: true } });
-        if (!a) throw new NotFoundError('Atividade');
-        return GastoService.addHoras(userId, { ...input, atividade_id: atividadeId }, a.grupo_id);
-    }
-
     // ── select/serialize compartilhados ───────────────────────────────────────
     private static summarySelect = {
         id: true,
@@ -651,7 +618,6 @@ export class AtividadeService {
             take: 1,
             select: { imagem: { select: { imagem_url: true } } },
         },
-        trabalho_registros: { select: { horas: true } },
     };
 
     private static toSummary = (a: any) => ({
@@ -688,6 +654,5 @@ export class AtividadeService {
             : null,
         creator: toUserProfile(a.creator),
         imagem_url: a.imagens?.[0]?.imagem?.imagem_url ?? null,
-        horas: Math.round((a.trabalho_registros ?? []).reduce((s: number, h: { horas: any }) => s + Number(h.horas), 0) * 100) / 100,
     });
 }

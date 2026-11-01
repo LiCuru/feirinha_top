@@ -117,46 +117,19 @@
            autorização específica é solicitada na tela de anúncio, onde o
            vendedor escolhe a categoria — aqui só confundia. -->
 
-      <!-- ── Mensalidade fixa por tamanho do grupo (D35) ──
-           A feirinha não cobra comissão por venda e não cobra por faixa de
-           vendas: é uma mensalidade FIXA, por tamanho do grupo — o grupo paga
-           uma (a associação, num Pix só, mês a mês) e quem vende sozinho paga
-           a sua. Sem free tier e sem promessa atrelada a quanto se vendeu: é
-           a única promessa que dá para cumprir com custos fixos. Valores em
-           PRECO_PLANOS no script; durante o piloto é grátis; parceiros de
-           desenho têm condições combinadas diretamente; qualquer mudança é
-           avisada com 3 meses de antecedência. -->
+      <!-- ── Quanto custa (D78, 2026-11-01): nada. ──
+           A Feirinha não cobra mensalidade nem comissão: o comprador paga por
+           Pix direto para quem vende. O site é custeado por doação, e as
+           contas ficam abertas no grupo da plataforma (D79). -->
       <div class="tier-bloco">
         <div class="tier-titulo">
           <n-tag type="default" size="small">R$</n-tag>
           Quanto custa vender
         </div>
         <p class="modal-sub" style="margin-left: 30px;">
-          Aqui não tem comissão por venda: é uma mensalidade fixa, pelo tamanho
-          do grupo — por pessoa, sempre menos que uma diária de banca. Nos
-          marketplaces grandes a comissão fica entre 12% e 17% do que você vende.
-        </p>
-        <!-- A situação DESTA pessoa primeiro (ativa / cortesia / vencida /
-             nenhuma, com a chave Pix para pagar); a tabela de preços depois. -->
-        <div v-if="tier.assinatura" style="margin-left: 30px;">
-          <AssinaturaSituacao :dto="tier.assinatura" @pago="carregar" @atualizar="carregar" />
-        </div>
-        <ul class="tier-lista preco-faixas">
-          <li v-for="p in PRECO_PLANOS" :key="p.plano" class="ok">
-            <strong>{{ p.plano }}</strong> — {{ p.preco }}
-            <span v-if="p.nota" class="modal-sub"> · {{ p.nota }}</span>
-          </li>
-        </ul>
-        <n-alert v-if="!tier.assinatura || !tier.assinatura.cobranca_ativa" type="success" :show-icon="false" style="margin: 8px 0 0 30px;">
-          Durante o piloto, vender é <strong>gratuito</strong>. Os valores acima
-          passam a valer depois — grupos que estão construindo a ferramenta
-          junto têm as condições combinadas diretamente —, e qualquer mudança é
-          avisada com <strong>3 meses de antecedência</strong>.
-        </n-alert>
-        <p v-else class="modal-sub" style="margin-left: 30px;">
-          Pagamento por Pix manual para a plataforma, registrado por uma pessoa —
-          sem cartão, sem cobrança automática. Qualquer mudança de preço é avisada
-          com <strong>3 meses de antecedência</strong>.
+          Nada. A Feirinha não cobra mensalidade nem comissão: quem compra paga por
+          Pix direto para quem vende. O site é mantido por doações, e as contas do
+          que ele custa ficam abertas para consulta no grupo <strong>Feirinha Top</strong>.
         </p>
       </div>
 
@@ -239,7 +212,6 @@
 </template>
 
 <script setup lang="ts">
-import AssinaturaSituacao, { type AssinaturaResumo } from './AssinaturaSituacao.vue'
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -266,7 +238,6 @@ interface TierStatus {
   }
   receber: { liberado: boolean; pix_configurado: boolean }
   categorias: { sementes_crioulas: boolean }
-  assinatura?: AssinaturaResumo | null
 }
 
 const props = defineProps<{ show: boolean }>()
@@ -305,12 +276,6 @@ const tier = ref<TierStatus | null>(null)
 // provisórios até o piloto medir; a estrutura é o que se anuncia.
 // Ordem: vendedor sozinho primeiro — é a opção de quem chega sem grupo (a
 // maioria de quem abre este modal); as faixas de grupo vêm em seguida.
-const PRECO_PLANOS = [
-  { plano: 'Vendedor sozinho (artesão, produtor)', preco: 'R$ 75/mês', nota: null },
-  { plano: 'Grupo até 10 pessoas', preco: 'R$ 350/mês', nota: 'pago pelo grupo, num Pix só — dá R$ 35 por pessoa' },
-  { plano: 'Grupo até 25 pessoas', preco: 'R$ 600/mês', nota: null },
-  { plano: 'Grupo com mais de 25', preco: 'R$ 900/mês', nota: null },
-] as const
 
 const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)
 const rejectionReason = computed(() => tier.value?.anunciar.solicitacao?.rejection_reason ?? null)

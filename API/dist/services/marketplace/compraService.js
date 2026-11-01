@@ -1041,7 +1041,6 @@ class CompraService {
                         id: true,
                         ativo: true,
                         aprovado_em: true,
-                        interno: true,
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
                         responsavel_pessoa_id: true,
@@ -1070,9 +1069,6 @@ class CompraService {
         if (tipo.produto.grupo_vendedor_id && !tipo.produto.aprovado_em) {
             throw new errorHandler_1.ValidationError('Este anúncio aguarda a aprovação do grupo e não está à venda no momento');
         }
-        // Anúncio interno (2026-10-23): só o sistema vende nele (assinatura).
-        if (tipo.produto.interno)
-            throw new errorHandler_1.ValidationError('Este anúncio é interno e não é vendido pelo app');
         // D48: grupo com repasse atrasado não vende. A vitrine já o esconde;
         // aqui é o link direto / carrinho antigo. Sem valores: a dívida do
         // grupo é assunto de quem gere o grupo, não do comprador.
@@ -1205,8 +1201,8 @@ class CompraService {
      * itens de VÁRIOS produtores do mesmo grupo (um pagamento só).
      *
      * Division of the subtotal (produtos, SEM frete):
-     *   plataforma : 0 — D40: a feirinha vive de mensalidade, não de
-     *                comissão (env MARKETPLACE_COMMISSION_PCT só em dev/teste)
+     *   plataforma : 0 — D40/D78: a feirinha não cobra comissão nem
+     *                mensalidade (env MARKETPLACE_COMMISSION_PCT só em dev/teste)
      *   grupo      : latest grupo_commission.commission_percent — only for
      *                group-branded listings (grupoId set); the percent is set
      *                by the grupo's managers on the grupo profile
@@ -1221,10 +1217,7 @@ class CompraService {
      * (and the grupo too when its cut is > 0) — otherwise there is no way to
      * pay the repasse. Skippable in dev via MARKETPLACE_EXIGIR_PIX_VENDEDOR=false.
      */
-    /** Público desde 2026-10-23: a venda interna da assinatura (AssinaturaVendaService) congela o mesmo split. */
-    static async computeSplit(produtoresInput, grupoId = null, freteValor = 0, 
-    /** D71: parte do grupo congelada (venda interna da assinatura: a da indicação). */
-    opts = {}) {
+    static async computeSplit(produtoresInput, grupoId = null, freteValor = 0) {
         // D42: o quinhão é da PESSOA responsável do anúncio quando há uma
         // (com ou sem conta); sem responsável vale quem publicou. Merge por
         // favorecido (dois itens da mesma pessoa na mesma compra).
@@ -1318,7 +1311,7 @@ class CompraService {
         }
         const platformPct = await plataformaComissaoService_1.PlataformaComissaoService.currentPercent();
         const grupoPct = grupo
-            ? Math.min(Math.max(opts.grupoPercentFixo ?? (0, marketplaceUtils_1.decToNum)(grupo.grupo_commissions[0]?.commission_percent) ?? 0, 0), 100 - platformPct)
+            ? Math.min(Math.max((0, marketplaceUtils_1.decToNum)(grupo.grupo_commissions[0]?.commission_percent) ?? 0, 0), 100 - platformPct)
             : 0;
         // O grupo recebe dinheiro quando tem comissão OU quando há frete numa
         // venda grupo-branded (o frete é dele) — nos dois casos precisa de Pix.
@@ -1486,7 +1479,6 @@ class CompraService {
                         id: true,
                         ativo: true,
                         aprovado_em: true,
-                        interno: true,
                         usuario_vendedor_id: true,
                         grupo_vendedor_id: true,
                         responsavel_pessoa_id: true,
@@ -1517,8 +1509,6 @@ class CompraService {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new errorHandler_1.ValidationError(`“${titulo}” aguarda a aprovação do grupo e não está à venda no momento`);
             }
-            if (t.produto.interno)
-                throw new errorHandler_1.ValidationError('Este anúncio é interno e não é vendido pelo app');
             // D48: mesma trava da compra avulsa — grupo em atraso não vende.
             if (t.produto.grupo_vendedor_id && (await grupoRepasseService_1.GrupoRepasseService.emAtraso(t.produto.grupo_vendedor_id))) {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';

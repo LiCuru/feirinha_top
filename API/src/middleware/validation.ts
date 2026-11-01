@@ -549,8 +549,6 @@ export const googleLoginSchema = Joi.object({
         'string.empty': 'Credencial do Google é obrigatória',
         'any.required': 'Credencial do Google é obrigatória',
     }),
-    // Afiliação (2026-10-23): @ de quem indicou pelo link (?v=@slug). Opcional; ignorado se não existir.
-    indicacao_slug: Joi.string().trim().max(101).allow('', null).optional(),
 });
 
 export const registerSchema = Joi.object({
@@ -576,8 +574,6 @@ export const registerSchema = Joi.object({
             'string.max': 'Senha deve ter no máximo 128 caracteres',
             'string.pattern.base': 'Senha deve conter pelo menos: 1 minúscula, 1 maiúscula, 1 número e 1 caractere especial'
         }),
-    // Afiliação (2026-10-23): @ de quem indicou pelo link (?v=@slug). Opcional; ignorado se não existir.
-    indicacao_slug: Joi.string().trim().max(101).allow('', null).optional(),
 });
 
 // Validation middleware factory
@@ -657,9 +653,6 @@ const FIELD_TEXT_TYPES: Record<string, TextType> = {
     proposed_visibility: 'identifier',
     vote: 'identifier',
     tipo_conhecimento: 'identifier',
-    // Assinatura (D35): enums com underscore ('grupo_ate_10') e o E2E do Pix.
-    plano: 'identifier',
-    pix_e2e: 'identifier',
 
     // Working-hour windows are 'HH:MM' strings; the time whitelist keeps the
     // colon that 'general' would strip (validationPerfil.ts requires HH:MM).

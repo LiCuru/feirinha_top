@@ -2,8 +2,6 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.baixaLembreteService = exports.BaixaLembreteService = void 0;
 const compraService_1 = require("./compraService");
-const assinaturaService_1 = require("./assinaturaService");
-const assinaturaCobrancaService_1 = require("./assinaturaCobrancaService");
 /**
  * Agendador do lembrete matinal de baixas pendentes (Pix manual). Tick por
  * hora, mas só age às 8h de Brasília — junto com o fim das horas de silêncio
@@ -39,14 +37,6 @@ class BaixaLembreteService {
             const nf = await compraService_1.CompraService.lembrarNotasPendentes();
             if (nf > 0)
                 console.log(`[BaixaLembrete] ${nf} vendedor(es) lembrado(s) de nota fiscal`);
-            // Assinaturas vencendo / vencidas (só com COBRANCA_ATIVA).
-            const av = await assinaturaService_1.AssinaturaService.avisarVencimentos();
-            if (av > 0)
-                console.log(`[BaixaLembrete] ${av} aviso(s) de assinatura`);
-            // Cobranças de mensalidade cujo QR venceu sem pagamento.
-            const ex = await assinaturaCobrancaService_1.AssinaturaCobrancaService.expirarVencidas();
-            if (ex > 0)
-                console.log(`[BaixaLembrete] ${ex} cobrança(s) de mensalidade expirada(s)`);
         }
         catch (e) {
             console.error('[BaixaLembrete] falhou:', e);

@@ -92,6 +92,21 @@
                 </div>
             </div>
 
+            <!-- D79: no escopo do grupo, quanto cada pessoa trabalhou na semana. -->
+            <!-- Tocar numa pessoa deixa só as horas dela no gráfico; tocar de novo volta ao grupo. -->
+            <div v-if="porPessoa.length" class="hdb-pessoas" data-test="horas-pessoas">
+                <button
+                    v-for="p in porPessoa"
+                    :key="p.chave"
+                    type="button"
+                    class="hdb-pessoa"
+                    :class="{ ativo: pessoaSelecionada === p.chave, apagado: !!pessoaSelecionada && pessoaSelecionada !== p.chave }"
+                    :title="pessoaSelecionada === p.chave ? 'Mostrar todo o grupo' : `Só as horas de ${p.nome}`"
+                    data-test="horas-pessoa"
+                    @click="alternarPessoa(p.chave)"
+                >{{ p.nome }} <strong>{{ fmtHoras(p.total) }}</strong></button>
+            </div>
+
             <div v-if="totalSemHorario > 0 && !diaAberto" class="hdb-nota">
                 • {{ fmtHoras(totalSemHorario) }} sem horário — ficam fora da barra. Edite o registro e informe início e fim para ver quando foi.
             </div>
@@ -105,6 +120,7 @@
                 <div v-if="!detalhe.registros.length" class="hdb-vazio">Nenhuma hora registrada neste dia.</div>
                 <div v-for="r in detalhe.registros" :key="r.id" class="hdb-reg">
                     <span class="hdb-reg-hora">{{ r.hora_inicio && r.hora_fim ? `${r.hora_inicio}–${r.hora_fim}` : 'sem horário' }}</span>
+                    <span v-if="r.autor" class="hdb-reg-autor" data-test="horas-reg-autor">{{ nomeAutor(r) }}</span>
                     <!-- 2026-10-24: o nome do card é azul clicável — destaca as horas dele na semana. -->
                     <span class="hdb-reg-card">
                         <button type="button" class="hdb-card-link" :class="{ ativo: destaque === r.card_chave }" data-test="horas-card-link" @click="alternarDestaque(r)">{{ r.card }}</button><template v-if="r.nota"> · {{ r.nota }}</template>
@@ -139,12 +155,16 @@ const props = defineProps<{
     versao?: number
     /** Mostra "editar" em cada registro do dia; quem recebe abre o formulário. */
     editavel?: boolean
+    /** D79: 'grupo' = as horas de todo o grupo da lente (face do grupo e consulta). */
+    escopo?: 'grupo'
 }>()
 const emit = defineEmits<{
     (e: 'editar', registro: RegistroHoras): void
     (e: 'apagar', registro: RegistroHoras): void
     /** 2026-10-27: o dia tocado no gráfico ("AAAA-MM-DD"), ou null ao destocar — o pai leva para o filtro e para a data das horas novas. */
     (e: 'dia', iso: string | null): void
+    /** 2026-11-01: a semana mostrada mudou (‹ ›, hoje ou arrasto) — o filtro do cabeçalho a segue. */
+    (e: 'semana', janela: { de: number; ate: number }): void
 }>()
 
 interface RegistroHoras {
@@ -157,6 +177,8 @@ interface RegistroHoras {
     card: string
     /** Qual card (pv:/pa:/esp:/atv:id) — o destaque compara por aqui. */
     card_chave?: string
+    /** D79: de quem é a hora — só no escopo do grupo (prestação de contas). */
+    autor?: { id: string; nome: string | null; username_slug: string | null; avatar_url?: string | null } | null
     /** 2026-10-27: o que o formulário de edição precisa. */
     data_trabalho?: string | null
     especie_id?: string | null
@@ -216,8 +238,10 @@ function escolherDia(isoDia: string) {
     diaAberto.value = diaAberto.value === isoDia ? null : isoDia
     emit('dia', diaAberto.value)
 }
-function mudarSemana(n: number) { semanaInicio.value = somaDias(semanaInicio.value, 7 * n); diaAberto.value = null }
-function irParaHoje() { semanaInicio.value = segundaDe(hoje()); diaAberto.value = null }
+function mudarSemana(n: number) { semanaInicio.value = somaDias(semanaInicio.value, 7 * n); diaAberto.value = null; avisarSemana() }
+function irParaHoje() { semanaInicio.value = segundaDe(hoje()); diaAberto.value = null; avisarSemana() }
+/** A semana mostrada vira o período do cabeçalho (2026-11-01). */
+function avisarSemana() { emit('semana', { de: semanaInicio.value, ate: somaDias(semanaInicio.value, 6) }) }
 // ── Arrastar para o lado = trocar de semana (2026-10-27) ─────────────────
 // Toque (celular) ou ponteiro (mouse). As colunas SEGUEM O DEDO enquanto o
 // arrasto é horizontal; ao soltar além de 40px, deslizam para fora e a
@@ -308,9 +332,15 @@ const rotuloSemana = computed(() => {
     return `${ini}–${b.getDate()} ${MESES[b.getMonth()]}${ano}`
 })
 
+/** D79: pessoa selecionada na linha de totais — o gráfico mostra só as horas dela. */
+const pessoaSelecionada = ref<string | null>(null)
+function alternarPessoa(id: string) { pessoaSelecionada.value = pessoaSelecionada.value === id ? null : id }
+const registrosVisiveis = computed(() => pessoaSelecionada.value
+    ? registros.value.filter((r) => r.autor?.id === pessoaSelecionada.value)
+    : registros.value)
 const dias = computed(() => {
     const porDia = new Map<string, RegistroHoras[]>()
-    for (const r of registros.value) {
+    for (const r of registrosVisiveis.value) {
         const l = porDia.get(r.dia) ?? []
         l.push(r)
         porDia.set(r.dia, l)
@@ -352,13 +382,30 @@ function alternarDestaque(r: RegistroHoras) {
 const totalDestaque = computed(() => registros.value.filter((r) => chaveDe(r) === destaque.value).reduce((t, r) => t + r.horas, 0))
 const totalPeriodo = computed(() => dias.value.reduce((t, d) => t + d.total, 0))
 const totalSemHorario = computed(() => dias.value.reduce((t, d) => t + d.semHorario, 0))
+/** D79: nome de quem fez a hora (escopo do grupo). */
+function nomeAutor(r: RegistroHoras): string {
+    return r.autor?.nome || (r.autor?.username_slug ? `@${r.autor.username_slug}` : 'alguém do grupo')
+}
+/** D79: total da semana por pessoa, da maior para a menor — só quando os registros trazem autor. */
+const porPessoa = computed(() => {
+    const m = new Map<string, { chave: string; nome: string; total: number }>()
+    const dentro = new Set(dias.value.map((d) => d.iso))
+    for (const r of registros.value) {
+        if (!r.autor || !dentro.has(r.dia)) continue
+        const chave = r.autor.id
+        const atual = m.get(chave) ?? { chave, nome: nomeAutor(r), total: 0 }
+        atual.total += r.horas
+        m.set(chave, atual)
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total)
+})
 const detalhe = computed(() => dias.value.find((d) => d.iso === diaAberto.value) ?? null)
 
 async function carregar() {
     carregando.value = true
     try {
         const { de, ate } = janela.value
-        const res = await api.get(`/auth/gastos/horas/periodo?de=${iso(de)}&ate=${iso(ate)}`)
+        const res = await api.get(`/auth/gastos/horas/periodo?de=${iso(de)}&ate=${iso(ate)}${props.escopo === 'grupo' ? '&escopo=grupo' : ''}`)
         registros.value = res.ok ? await res.json() : []
     } catch {
         registros.value = []
@@ -489,6 +536,18 @@ watch(() => [janela.value.de, janela.value.ate, props.versao], carregar, { immed
     background: transparent;
 }
 .hdb-ponto.visivel { background: #f2c97d; }
+
+.hdb-pessoas { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; font-size: 0.82rem; }
+
+.hdb-pessoa { background: none; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; padding: 2px 10px; color: inherit; cursor: pointer; font: inherit; font-size: 0.82rem; }
+
+.hdb-pessoa.ativo { border-color: #70c0e8; color: #70c0e8; }
+
+.hdb-pessoa.apagado { opacity: 0.45; }
+
+.hdb-pessoa strong { margin-left: 2px; }
+
+.hdb-reg-autor { opacity: 0.8; margin-right: 6px; }
 
 .hdb-nota { font-size: 0.78rem; opacity: 0.7; margin-top: 8px; }
 .hdb-nota::first-letter { color: #f2c97d; }

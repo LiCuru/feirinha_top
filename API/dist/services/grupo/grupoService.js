@@ -6,8 +6,7 @@ const chavePix_1 = require("../../utils/chavePix");
 const fiscalService_1 = require("../fiscal/fiscalService");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const grupoAuthService_1 = require("./grupoAuthService");
-const afiliacaoService_1 = require("../marketplace/afiliacaoService");
-const assinaturaService_1 = require("../marketplace/assinaturaService");
+const plataforma_1 = require("./plataforma");
 const slugValidation_1 = require("../../utils/slugValidation");
 const horarioComercial_1 = require("../../utils/horarioComercial");
 const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
@@ -214,8 +213,6 @@ class GrupoService {
                 producao_acesso: (producaoGerenciar ? 'gerenciar' : producaoVisualizar ? 'visualizar' : null),
                 produtos_acesso: (produtosGerenciar ? 'gerenciar' : null),
                 perfil_gerenciar: await grupoAuthService_1.GrupoAuthService.canManage(usuarioId, g.id),
-                // Mensalidade do grupo (D35): situação derivada + faixa pelos membros.
-                assinatura: await assinaturaService_1.AssinaturaService.resumoGrupo(g.id),
             };
         }));
     }
@@ -297,8 +294,44 @@ class GrupoService {
             // 2026-10-22: quantas pessoas vivas administram (criador + perfil/gerenciar).
             // Com uma só, a tela avisa que o grupo depende dela.
             gestores: (await grupoAuthService_1.GrupoAuthService.gestores(grupoId)).length,
-            // Afiliação (2026-10-23): este é o grupo da própria Feirinha? Liga a seção "Vender a Feirinha".
-            plataforma: afiliacaoService_1.AfiliacaoService.ehGrupoPlataforma(grupoId),
+            // O grupo da própria Feirinha (GRUPO_PLATAFORMA_ID): o das contas
+            // abertas a qualquer pessoa logada (D79, 2026-11-01).
+            plataforma: (0, plataforma_1.ehGrupoPlataforma)(grupoId),
+        };
+    }
+    /**
+     * O grupo da plataforma como entrada de CONSULTA no seletor de lente (D79,
+     * 2026-11-01): id, @, nome e logo, mais se a pessoa já é membro (aí ele já
+     * está em listMine e o seletor não o repete). `null` sem
+     * GRUPO_PLATAFORMA_ID ou se o grupo não existe.
+     */
+    static async consultaPublica(viewerId) {
+        const id = (0, plataforma_1.grupoPlataformaId)();
+        if (!id)
+            return null;
+        const g = await prismaClient_1.prisma.grupo.findUnique({
+            where: { id },
+            select: {
+                id: true,
+                username_slug: true,
+                grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
+                grupo_imagens: {
+                    where: { deleted: false, imagem: { deleted: false } },
+                    orderBy: { created_at: 'desc' },
+                    take: 1,
+                    select: { imagem: { select: { imagem_url: true } } },
+                },
+            },
+        });
+        if (!g)
+            return null;
+        return {
+            id: g.id,
+            username_slug: g.username_slug,
+            nome: g.grupo_nomes[0]?.nome ?? null,
+            logo_url: g.grupo_imagens[0]?.imagem?.imagem_url ?? null,
+            consulta: true,
+            membro: await grupoAuthService_1.GrupoAuthService.canView(viewerId, g.id),
         };
     }
     /**
@@ -481,6 +514,18 @@ class GrupoService {
      * are a member of.
      */
     static async getOwnPermissions(grupoId, viewerId) {
+        // D79 (2026-11-01): quem não é do grupo da PLATAFORMA ainda consulta
+        // as finanças dele — um nível próprio, "consultar", implícito (sem
+        // linha de acesso, sem convite; a página de configurações do grupo não
+        // lista ninguém a mais). O front esconde o resto da lente.
+        if (!(await grupoAuthService_1.GrupoAuthService.canView(viewerId, grupoId)) && grupoAuthService_1.GrupoAuthService.ehConsultaPublica(grupoId)) {
+            return {
+                can_manage: false,
+                is_creator: false,
+                consulta: true,
+                permissoes: [{ funcionalidade: 'financeiro', acesso: 'consultar' }],
+            };
+        }
         await grupoAuthService_1.GrupoAuthService.assertCanView(viewerId, grupoId);
         const rows = await prismaClient_1.prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
             where: {
@@ -496,15 +541,22 @@ class GrupoService {
             },
         });
         const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+        const permissoes = rows.map((r) => ({
+            funcionalidade: r.funcionalidade.funcionalidade,
+            acesso: r.acesso.acesso,
+        }));
+        // D79: membro do grupo da plataforma SEM acesso a finanças consulta como
+        // qualquer pessoa — o nível implícito entra na lista, sem linha no banco.
+        if (grupoAuthService_1.GrupoAuthService.ehConsultaPublica(grupoId)
+            && !(await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'))) {
+            permissoes.push({ funcionalidade: 'financeiro', acesso: 'consultar' });
+        }
         return {
             can_manage: await grupoAuthService_1.GrupoAuthService.canManage(viewerId, grupoId),
             // Creator-only actions (request seller authorization, grant/revoke
             // perfil/gerenciar) are gated on this, not on can_manage.
             is_creator: grupo?.created_by === viewerId,
-            permissoes: rows.map((r) => ({
-                funcionalidade: r.funcionalidade.funcionalidade,
-                acesso: r.acesso.acesso,
-            })),
+            permissoes,
         };
     }
     /**

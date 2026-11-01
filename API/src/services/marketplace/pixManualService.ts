@@ -10,8 +10,8 @@
  * baixa em "Vendas feitas" (markPaidByTxid, com ator na auditoria).
  *
  * Não existe "pagar de graça": só o vendedor — quem veria o dinheiro cair na
- * própria conta — confirma o pagamento. A confirmação de Pix recebido pela
- * PLATAFORMA existe só para a mensalidade de quem vende (assinaturaService).
+ * própria conta — confirma o pagamento. A plataforma não recebe Pix de
+ * ninguém (D78, 2026-11-01: sem mensalidade; a conta com API Pix saiu).
  *
  * O BR Code segue o padrão EMV®-QRCPS do Bacen (Manual de Padrões para
  * Iniciação do Pix): payload estático, GUI br.gov.bcb.pix, CRC16-CCITT.

@@ -16,7 +16,7 @@ import { GrupoService } from '../../src/services/grupo/grupoService';
 //     opt-in) × itens sem entrega (perecível fora do município);
 //   - checkout com frete: total = subtotal + frete, frete 100% do produtor
 //     (fora da base de comissão), colunas frete_* na compra;
-//   - PlataformaComissaoService: 0% salvo env de dev/teste (D40: mensalidade).
+//   - PlataformaComissaoService: 0% salvo env de dev/teste (D40; D78: sem mensalidade).
 // Tier gates globais estão OFF (tests/test-environment.ts).
 
 let vendedor: any;
@@ -332,7 +332,7 @@ describe('Checkout com frete', () => {
 });
 
 describe('PlataformaComissaoService', () => {
-    it('é 0 por padrão (D40: mensalidade, não comissão) e só lê a env de dev/teste', async () => {
+    it('é 0 por padrão (D40: sem comissão; D78: sem mensalidade) e só lê a env de dev/teste', async () => {
         const prev = process.env.MARKETPLACE_COMMISSION_PCT;
         delete process.env.MARKETPLACE_COMMISSION_PCT;
         try {

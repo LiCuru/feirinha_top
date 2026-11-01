@@ -1,5 +1,7 @@
 # Feirinha de Sementes — Architecture Documentation
 
+> **Revisado em 2026-11-01 (D78/D79):** a mensalidade, a conta da plataforma com API Pix (Mercado Pago), a afiliação e a tela `/financeiro` saíram; o serviço é gratuito e as finanças do grupo da plataforma são abertas para consulta. Trechos abaixo que citam assinatura/mensalidade são históricos — ver `DECISION_LOG.md` D78 e D79.
+
 > Revisado em 2026-09-10: stack, árvore de pastas, famílias de rotas, estrutura do frontend, entidades do banco, pipeline de segurança e infraestrutura atualizados para o estado atual (452 rotas, serviços por domínio, `atividade`/`atividade_financeira`, lente de grupo, R2, sem cluster/staging); a seção de avaliação virou registro de jan/2026 com o status de cada item.
 > Revisado em 2026-09-11: as seções de frontend, entidades do banco, pipeline de segurança, infraestrutura/CI e a avaliação ainda estavam no texto de jan/2026 — reescritas conforme `frontend/src/router.ts` (27 views, 13 stores), `schema.prisma`, `API/src/index.ts` (ordem real dos middlewares; não há Helmet) e `.github/workflows/ci-cd.yml`.
 

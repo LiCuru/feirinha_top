@@ -158,33 +158,6 @@ export const cadastroFiscalBody = Joi.object({
     inscricao_estadual_uf: Joi.string().trim().uppercase().length(2).allow('', null).optional(),
 });
 
-// Assinatura (D35): o operador registra pagamento ou cortesia.
-export const registrarAssinaturaBody = Joi.object({
-    usuario_id: Joi.string().guid({ version: ['uuidv4'] }),
-    grupo_id: Joi.string().guid({ version: ['uuidv4'] }),
-    plano: Joi.string().valid('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima').required(),
-    tipo: Joi.string().valid('paga', 'cortesia').required(),
-    meses: Joi.number().integer().min(1).max(12).required(),
-    valor_centavos: Joi.number().integer().min(0).max(10_000_000).allow(null),
-    pix_e2e: Joi.string().trim().max(32).allow('', null),
-    motivo: Joi.string().trim().max(300).allow('', null),
-}).xor('usuario_id', 'grupo_id');
-
-// Comprovante da mensalidade: o operador confirma (pode ajustar o que conferiu) ou recusa.
-export const confirmarComprovanteAssinaturaBody = Joi.object({
-    plano: Joi.string().valid('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima').allow(null),
-    meses: Joi.number().integer().min(1).max(12).allow(null),
-    valor_centavos: Joi.number().integer().min(0).max(10_000_000).allow(null),
-    pix_e2e: Joi.string().trim().max(32).allow('', null),
-    motivo: Joi.string().trim().max(300).allow('', null),
-});
-export const recusarComprovanteAssinaturaBody = Joi.object({
-    motivo: Joi.string().trim().min(3).max(300).required().messages({ 'any.required': 'Diga o motivo da recusa', 'string.min': 'Diga o motivo da recusa' }),
-});
-export const comprovanteAssinaturaIdParams = Joi.object({
-    id: Joi.string().guid({ version: ['uuidv4'] }).required(),
-});
-
 // Nota fiscal no pedido: chave de acesso (44 dígitos, com ou sem pontuação).
 export const notaFiscalBody = Joi.object({
     chave: Joi.string().trim().max(60).allow('', null).optional(),
@@ -200,8 +173,6 @@ export const createGrupoBody = Joi.object({
     pix_key: Joi.string().trim().max(255).optional().allow('', null),
     pix_key_type: Joi.string().trim().lowercase().valid(...PIX_TYPES).optional().allow('', null),
     is_vendedor: Joi.boolean().optional(),
-    // Afiliação (2026-10-23): @ de quem indicou pelo link (?v=@slug). Opcional; ignorado se não existir.
-    indicacao_slug: Joi.string().trim().max(101).allow('', null).optional(),
 });
 
 // Grupo description (append-only GrupoBio history; empty string clears it).
@@ -469,7 +440,6 @@ export const setPlantaVisibilityBody = Joi.object({
             'any.only':      'visibility deve ser private | public',
         }),
 });
-
 
 // ── Planta visibility-consent voting (LGPD / Marco Civil) ──────────────────
 export const proposePlantaVisibilityBody = Joi.object({
@@ -817,15 +787,6 @@ export const horasTrabalhadasParams = Joi.object({
     registroId: Joi.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
 
-
-// Cupom (D71, 2026-10-24).
-export const aplicarCupomBody = Joi.object({
-    codigo: Joi.string().trim().min(2).max(41).required().messages({ 'any.required': 'Digite o cupom', 'string.empty': 'Digite o cupom' }),
-    grupo_id: Joi.string().guid({ version: ['uuidv4'] }).optional().allow(null, ''),
-});
-export const cupomIdParams = Joi.object({ cupomId: Joi.string().guid({ version: ['uuidv4'] }).required() }).unknown(true);
-export const cupomAtivoBody = Joi.object({ ativo: Joi.boolean().required() });
-
 // Histórico do card (2026-10-23).
 export const cardHistoricoParams = Joi.object({
     tipo: Joi.string().valid('anuncio', 'produto_artesanal', 'especie', 'atividade_avulsa').required(),
@@ -1011,6 +972,9 @@ export const createProdutoBody = Joi.object({
     semente_crioula:       Joi.boolean(),
     is_doacao:             Joi.boolean(),
     compliance_attested:   Joi.boolean(),
+    // D80: origem animal exige o registro da inspeção (a regra "um sem o outro" é do serviço).
+    origem_animal:         Joi.boolean(),
+    registro_sanitario:    Joi.string().trim().min(3).max(80).allow('', null),
     // Frete: enviável pelos Correios (não perecível) + dados de cotação POR
     // UNIDADE. Ausentes → defaults na cotação (500 g / caixa mínima).
     enviavel_correios:     Joi.boolean(),
@@ -1039,6 +1003,9 @@ export const updateProdutoBody = Joi.object({
     quantidade_disponivel: Joi.number().integer().min(0),
     ativo:                 Joi.boolean(),
     destaque:              Joi.boolean(),
+    // D80: origem animal + registro da inspeção sanitária.
+    origem_animal:         Joi.boolean(),
+    registro_sanitario:    Joi.string().trim().min(3).max(80).allow('', null),
     enviavel_correios:     Joi.boolean(),
     perecivel:             Joi.boolean(),
     peso_gramas:           Joi.number().integer().min(1).max(30000).allow(null),

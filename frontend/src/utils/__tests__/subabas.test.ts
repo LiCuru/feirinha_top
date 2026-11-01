@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { subabaMaisAEsquerda, subabaMaisADireita, subabasDe, SUBABAS_GRUPO, SUBABAS_PERFIL, pousoDaAba } from '../subabas'
+import { subabaMaisAEsquerda, subabaMaisADireita, subabasDe, SUBABAS_GRUPO, SUBABAS_PERFIL, SUBABAS_PLANTAS_CONSULTA, pousoDaAba, tipoDaLente } from '../subabas'
 
 // 2026-10-17: vindo de "Aprovar anúncios" (Mercado) e arrastando para voltar
 // à aba Produção, o gesto caía em Risco ZARC. A regra: entrar pela esquerda
@@ -55,5 +55,28 @@ describe('pousoDaAba', () => {
         expect(pousoDaAba('plantas', 1, lente)).toEqual({ name: 'zarc' })
         expect(pousoDaAba('plantas', -1, null)).toEqual({ name: 'gastos' })
         expect(pousoDaAba('mercado', 1, null)).toEqual({ name: 'mercado' })
+    })
+})
+
+// D79 (2026-11-01): lente de CONSULTA — o grupo da plataforma visto por quem
+// não é membro (prestação de contas). Só Finanças existe; o swipe não tem
+// para onde ir dentro da aba e a aba Perfil não é a do grupo.
+describe('subabas — lente de consulta (D79)', () => {
+    it('a faixa de plantas em consulta é só Finanças', () => {
+        expect(SUBABAS_PLANTAS_CONSULTA).toEqual(['gastos'])
+        expect(subabasDe('plantas', 'consulta')).toEqual(['gastos'])
+        expect(subabaMaisAEsquerda('plantas', 'consulta')).toBe('gastos')
+        expect(subabaMaisADireita('plantas', 'consulta')).toBe('gastos')
+    })
+    it('tipoDaLente distingue pessoal, grupo e consulta', () => {
+        expect(tipoDaLente(null)).toBe(false)
+        expect(tipoDaLente({ id: 'g1' })).toBe(true)
+        expect(tipoDaLente({ id: 'g1', consulta: true })).toBe('consulta')
+    })
+    it('o pouso em plantas pela consulta cai em Finanças; o Perfil não vira a página do grupo', () => {
+        const lente = { id: 'g1', consulta: true }
+        expect(pousoDaAba('plantas', 1, lente)).toEqual({ name: 'gastos' })
+        expect(pousoDaAba('plantas', -1, lente)).toEqual({ name: 'gastos' })
+        expect(pousoDaAba('perfil', 1, lente).params).toBeUndefined()
     })
 })

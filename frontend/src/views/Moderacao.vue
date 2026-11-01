@@ -199,6 +199,9 @@
                 Histórico de exclusão e recuperação
               </n-button>
             </div>
+            <div v-if="i.usuario?.id" class="acoes acoes-linha">
+              <n-button quaternary size="small" data-test="linha-do-tempo-identidade" @click="abrirLinhaDoTempo('usuario', i.usuario.id, nomeDe(i.usuario))">Linha do tempo da conta</n-button>
+            </div>
           </n-card>
         </div>
       </div>
@@ -552,6 +555,10 @@
               </div>
               <div v-if="d.review_nota" class="rejection"><strong>Motivo:</strong> {{ d.review_nota }}</div>
             </template>
+            <div v-if="d.produto_id" class="acoes acoes-linha">
+              <n-button quaternary size="small" data-test="linha-do-tempo-produto" @click="abrirLinhaDoTempo('produto', d.produto_id, d.produto?.titulo ?? 'anúncio')">Linha do tempo do anúncio</n-button>
+              <n-button v-if="d.produto?.vendedor?.id" quaternary size="small" data-test="linha-do-tempo-vendedora" @click="abrirLinhaDoTempo('usuario', d.produto.vendedor.id, nomeDe(d.produto.vendedor))">Linha do tempo da vendedora</n-button>
+            </div>
           </n-card>
         </div>
       </div>
@@ -628,6 +635,9 @@
                 </div>
                 <div v-if="d.review_nota" class="rejection"><strong>Motivo:</strong> {{ d.review_nota }}</div>
               </template>
+              <div v-if="d.usuario_id" class="acoes acoes-linha">
+                <n-button quaternary size="small" data-test="linha-do-tempo-usuario" @click="abrirLinhaDoTempo('usuario', d.usuario_id, d.usuario ? nomeDe(d.usuario) : 'conta')">Linha do tempo da conta</n-button>
+              </div>
             </n-card>
 
             <!-- D56: contas em quarentena de compra — aparecem nas duas visões
@@ -771,6 +781,10 @@
       </div>
     </n-modal>
 
+    <!-- D81: linha do tempo de moderação por anúncio / conta. -->
+    <n-modal :mask-closable="false" v-model:show="showLinhaDoTempo" preset="card" :title="`Linha do tempo — ${linhaDoTempoNome}`" style="width: 92vw; max-width: 640px;">
+      <LinhaDoTempoModeracao v-if="linhaDoTempoAlvo" :tipo="linhaDoTempoAlvo.tipo" :id="linhaDoTempoAlvo.id" />
+    </n-modal>
     <n-modal :mask-closable="false" v-model:show="showImgModal" preset="card" :title="imgCaption || 'Documento'" style="width: 92vw; max-width: 720px;">
       <img v-if="imgUrl" :src="imgUrl" style="max-width: 100%; max-height: 70vh; display: block; margin: 0 auto;" />
     </n-modal>
@@ -814,6 +828,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { api } from '../utils/api'
 import { PERFIL_FISCAL_LABEL } from '../utils/documentosFiscais'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
+import LinhaDoTempoModeracao from '../components/LinhaDoTempoModeracao.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface DocumentoRef { id: string; descricao: string | null; imagem_url: string | null; uploaded_at: string }
@@ -878,7 +893,8 @@ interface Denuncia {
   id: string
   produto_id: string
   usuario_id: string | null
-  produto?: { id: string; ativo: boolean } | null
+  /** D81: título e vendedora, para abrir as linhas do tempo a partir da denúncia. */
+  produto?: { id: string; ativo: boolean; titulo?: string | null; vendedor?: UserRef | null } | null
   usuario?: UserRef | null
   usuario_suspenso?: boolean
   // D56: conta em quarentena de compra + pedido de onde a denúncia saiu.
@@ -1272,6 +1288,15 @@ function confirmarAprovacaoVendedor(a: VendedorAutorizacao) {
   })
 }
 interface EventoExclusao { id: string; evento: string; rotulo: string; em: string; ator: UserRef | null; conta_relacionada: UserRef | null; ip: string | null; detalhe: string | null }
+// D81: linha do tempo de moderação (anúncio ou conta) num modal.
+const showLinhaDoTempo = ref(false)
+const linhaDoTempoAlvo = ref<{ tipo: 'produto' | 'usuario'; id: string } | null>(null)
+const linhaDoTempoNome = ref('')
+function abrirLinhaDoTempo(tipo: 'produto' | 'usuario', id: string, nome: string) {
+  linhaDoTempoAlvo.value = { tipo, id }
+  linhaDoTempoNome.value = nome
+  showLinhaDoTempo.value = true
+}
 const showHistExclusao = ref(false)
 const histExclusao = ref<EventoExclusao[]>([])
 const histExclusaoNome = ref('')

@@ -1,5 +1,13 @@
 # Termos de Uso e Política de Privacidade — onde estão e como publicar
 
+> **Pendência da operadora (D78/D79, 2026-11-01) — nova versão dos Termos e da Política.** A versão de 26/10 (não publicada) fica superada. O que muda:
+> - sai tudo sobre mensalidade, plano por tamanho, cobrança Pix da assinatura, comprovante da mensalidade, cupom, afiliação/indicação e o Mercado Pago como operador/suboperador (Política 3.5 e 4.2; Termos 6.8 e a seção da assinatura);
+> - o serviço é **gratuito**; a plataforma não cobra comissão nem mensalidade e nunca recebe o dinheiro das vendas (Pix manual, comprador → vendedora);
+> - entra uma seção de **doação**: voluntária, sem contrapartida, sem acesso condicionado, valor livre, com o custo do site publicado; doadores não são citados; o total recebido entra na prestação de contas;
+> - entra a **prestação de contas**: as finanças do grupo da plataforma (lançamentos e totais, sem dados de pessoas) ficam visíveis a qualquer conta logada;
+> - o **responsável** pelo serviço e controlador dos dados passa a ser a operadora como pessoa física (nome e contato), não uma empresa;
+> - (D80) quem vende **responde pela regularidade sanitária e fiscal** do produto; produto de origem animal exige o registro da inspeção (SIM/SIE/SIF/ARTE), declarado no anúncio; a plataforma **não inspeciona nem garante** e remove anúncios mediante denúncia ou ordem.
+
 > Revisado em 2026-10-26 (D72 + D73): versão de 26/10/2026 dos dois textos,
 > ainda NÃO publicada. A confirmação automática pela conta da própria
 > vendedora foi REMOVIDA (D73): saiu o item 6.8 dos Termos, e na Política

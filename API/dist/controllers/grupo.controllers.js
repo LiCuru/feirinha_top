@@ -1,8 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setGrupoComissao = exports.getGrupoComissao = exports.updateGrupo = exports.updateGrupoHorarios = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupoPublicoBySlug = exports.getGrupo = exports.listMyGrupos = exports.createGrupo = void 0;
+exports.setGrupoComissao = exports.getGrupoComissao = exports.updateGrupo = exports.updateGrupoHorarios = exports.updateGrupoBio = exports.getMinhasPermissoesGrupo = exports.getGrupoPublicoBySlug = exports.getGrupo = exports.getGrupoConsulta = exports.listMyGrupos = exports.createGrupo = void 0;
 const grupoService_1 = require("../services/grupo/grupoService");
-const afiliacaoService_1 = require("../services/marketplace/afiliacaoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 require("../middleware/sessionAuth");
 const createGrupo = async (req, res) => {
@@ -11,7 +10,7 @@ const createGrupo = async (req, res) => {
             res.status(401).json({ error: 'Usuário não autenticado' });
             return;
         }
-        const { nome, slug, cnpj, pix_key, pix_key_type, is_vendedor, indicacao_slug } = req.body ?? {};
+        const { nome, slug, cnpj, pix_key, pix_key_type, is_vendedor } = req.body ?? {};
         if (typeof nome !== 'string') {
             res.status(400).json({ error: 'Nome do grupo é obrigatório' });
             return;
@@ -24,9 +23,6 @@ const createGrupo = async (req, res) => {
             pix_key_type: typeof pix_key_type === 'string' ? pix_key_type : undefined,
             is_vendedor: typeof is_vendedor === 'boolean' ? is_vendedor : undefined,
         });
-        // Afiliação (2026-10-23): quem indicou pelo link — quem cria não indica o próprio grupo; best-effort.
-        if (indicacao_slug)
-            await afiliacaoService_1.AfiliacaoService.registrarIndicacaoGrupo(grupo.id, String(req.user.id), indicacao_slug).catch(() => null);
         res.status(201).json({ message: 'Grupo criado com sucesso', grupo });
     }
     catch (error) {
@@ -48,6 +44,20 @@ const listMyGrupos = async (req, res) => {
     }
 };
 exports.listMyGrupos = listMyGrupos;
+/** D79 (2026-11-01): o grupo da plataforma como entrada de consulta no seletor de lente. */
+const getGrupoConsulta = async (req, res) => {
+    try {
+        if (!req.user) {
+            res.status(401).json({ error: 'Usuário não autenticado' });
+            return;
+        }
+        res.status(200).json({ grupo: await grupoService_1.GrupoService.consultaPublica(String(req.user.id)) });
+    }
+    catch (error) {
+        (0, errorHandler_1.handleServiceError)(error, res);
+    }
+};
+exports.getGrupoConsulta = getGrupoConsulta;
 const getGrupo = async (req, res) => {
     try {
         if (!req.user) {

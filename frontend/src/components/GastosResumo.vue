@@ -62,7 +62,7 @@
              do grupo: a face "Minhas finanças" já é o filtro "eu". Fica na
              página (não na faixa fixa), para a faixa não crescer demais. -->
         <n-select
-            v-if="grupoContexto && modo === 'grupo' && !semAcessoFinanceiro"
+            v-if="grupoContexto && modo === 'grupo' && !semAcessoFinanceiro && !somenteConsulta"
             v-model:value="donoFiltro"
             :options="donoOptions"
             :loading="pessoasLoading"
@@ -78,7 +78,7 @@
         <!-- Horas trabalhadas por dia (2026-10-23): uma barra de 24h por data,
              preenchida nos horários trabalhados. Segue o filtro de período;
              só onde as horas existem (lente pessoal / face "Minhas finanças"). -->
-        <HorasDoDiaBarras v-if="horasPermitidas" :de="fromDate" :ate="toDate" :versao="horasVersao" editavel @editar="abrirEditarHorasDoGrafico" @apagar="(r: RegistroHorasGrafico) => abrirConfirmRemoverHoras(r.id)" @dia="onDiaDoGrafico" />
+        <HorasDoDiaBarras v-if="horasVisiveis" :de="fromDate" :ate="toDate" :versao="horasVersao" :editavel="horasPermitidas" :escopo="horasPermitidas ? undefined : 'grupo'" @editar="abrirEditarHorasDoGrafico" @apagar="(r: RegistroHorasGrafico) => abrirConfirmRemoverHoras(r.id)" @dia="onDiaDoGrafico" @semana="onSemanaDoGrafico" />
         <!-- 2026-10-24: o mesmo "+ hr trabalhada" dos cards, centralizado embaixo do
              gráfico; o modal pergunta de qual card de Finanças são as horas. -->
         <div v-if="horasPermitidas && opcoesCardHoras.length" class="horas-add-geral">
@@ -829,7 +829,7 @@
                              é derivado — saldo do produto ÷ horas — e responde
                              "quanto rende a hora nesse produto". Fica FORA das
                              barras e dos totais. -->
-                        <div v-if="horasPermitidas && e.horas" class="especie-horas" data-test="especie-horas">
+                        <div v-if="horasVisiveis && e.horas" class="especie-horas" data-test="especie-horas">
                             <span>⏱ {{ fmtHoras(e.horas) }} {{ modoProprio ? 'minhas trabalhadas' : 'trabalhadas' }}</span>
                             <span class="especie-horas-sep">·</span>
                             <strong :class="(valorHoraLinha(e) ?? 0) < 0 ? 'val-gasto' : 'val-earn'">{{ brl(valorHoraLinha(e) ?? 0) }}/h</strong>
@@ -992,7 +992,7 @@
                                          drawers de gasto/venda: badge + rótulo no header,
                                          total no header-extra, registros no corpo. -->
                                     <n-collapse-item
-                                        v-if="horasPermitidas && e.registros_horas?.length"
+                                        v-if="horasVisiveis && e.registros_horas?.length"
                                         key="horas"
                                         name="horas"
                                     >
@@ -2786,7 +2786,11 @@ async function salvarTrocarDono() {
     finally { t.salvando = false }
 }
 // Pessoas do grupo: o filtro e os seletores "de quem é" leem do store.
-watch(() => grupoContexto.value?.id ?? null, (gid) => { donoFiltro.value = null; if (gid) void carregarPessoas() }, { immediate: true })
+// D79: em consulta (nível "consultar" em financeiro — quem não é do grupo da
+// plataforma OU membro dele sem acesso a finanças) não há "de quem é", e
+// /pessoas está fechado para quem consulta. Espera as permissões chegarem.
+const somenteConsulta = computed(() => !!grupoContexto.value && acessoDe('financeiro') === 'consultar')
+watch(() => [grupoContexto.value?.id ?? null, permissoesProntas.value, somenteConsulta.value] as const, ([gid, prontas, consulta]) => { donoFiltro.value = null; if (gid && prontas && !consulta) void carregarPessoas() }, { immediate: true })
 /** "De quem é" do "+ produção" — só sob a lente. */
 const novaProducaoResponsavelId = ref<string | null>(null)
 
@@ -2797,7 +2801,8 @@ const novaProducaoResponsavelId = ref<string | null>(null)
 // sempre, com o frete dentro do ledger.
 type Visao = 'producao' | 'comissao' | 'frete'
 const visao = ref<Visao>('producao')
-const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value)
+// D79: em consulta não há visões de comissão/frete (rotas fechadas para quem consulta).
+const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value && !somenteConsulta.value)
 interface ComissaoCompra { compra_id: string; data: string; quantidade: number; vendido: number; parte_grupo: number | null; parte_plataforma: number | null; quinhao: number | null; status?: string }
 interface ComissaoProduto { post_id: string; titulo: string; unidades: number; vendido: number; parte_grupo: number | null; parte_plataforma: number | null; quinhao: number | null; imagens: string[]; responsavel?: ResponsavelRef | null; compras: ComissaoCompra[] }
 interface ComissaoPessoa { chave: string; nome: string; vendido: number; parte_grupo: number; quinhao: number; compras: number }
@@ -3265,6 +3270,11 @@ watch(horarioIntervalo, (iv) => {
     if (iv) horasForm.value.horas = Math.round(((iv.fim - iv.ini) / 60) * 100) / 100
 })
 const horasPermitidas = computed(() => !grupoContexto.value || modoProprio.value)
+/** D79: em CONSULTA (prestação de contas do grupo da plataforma) o gráfico mostra
+ *  as horas de TODO o grupo, só leitura — a medida pública do trabalho. Na face
+ *  da gestora continua não havendo horas de outras pessoas (D42); lançar e
+ *  editar só na face própria (horasPermitidas). */
+const horasVisiveis = computed(() => horasPermitidas.value || somenteConsulta.value)
 /** R$/h da linha: fora da lente, o do servidor (saldo ÷ horas); na face "minhas",
  *  (meu quinhão nos anúncios da linha) ÷ minhas horas. D75: sem gastos de
  *  produção, o quinhão é o saldo da pessoa. */
@@ -3312,6 +3322,17 @@ function onDiaDoGrafico(isoDia: string | null) {
     if (fromDate.value === ms && toDate.value === ms) return
     fromDate.value = ms
     toDate.value = ms
+    preset.value = 'custom'
+    load()
+}
+// ── Semana folheada no gráfico (2026-11-01) ─────────────────────────────
+// ‹ ›, "hoje" ou o arrasto no gráfico de horas mudam o período do cabeçalho
+// para aquela semana (seg–dom): o resumo inteiro passa a ser daquela semana.
+function onSemanaDoGrafico(janela: { de: number; ate: number }) {
+    if (fromDate.value === janela.de && toDate.value === janela.ate) return
+    diaDoGrafico.value = null
+    fromDate.value = janela.de
+    toDate.value = janela.ate
     preset.value = 'custom'
     load()
 }
@@ -3674,7 +3695,7 @@ function detalheLabel(e: PorEspecie): string {
     const n = e.atividades?.length ?? 0
     if (n) parts.push(`${n} ${n === 1 ? 'lançamento' : 'lançamentos'}`)
     // Lente de grupo: horas só na face "minhas" (2026-10-23).
-    const h = horasPermitidas.value ? (e.registros_horas?.length ?? 0) : 0
+    const h = horasVisiveis.value ? (e.registros_horas?.length ?? 0) : 0
     if (h) parts.push(`${h} ${h === 1 ? 'registro de horas' : 'registros de horas'}`)
     return parts.join(' · ')
 }

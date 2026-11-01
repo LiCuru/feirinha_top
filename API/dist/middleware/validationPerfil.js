@@ -3,9 +3,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.setPlantaPublicBody = exports.updatePlantaVariedadeBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.koppenCodeParams = exports.localizacaoIdParams = exports.createLocalizacaoBody = exports.unificacaoIdParams = exports.mergeEspeciesBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.grupoPessoaVincularBody = exports.grupoPessoaUpdateBody = exports.grupoPessoaBody = exports.grupoPessoaParams = exports.grupoMembroParams = exports.responsavelBody = exports.setGrupoComissaoBody = exports.updateGrupoBody = exports.updateGrupoBioBody = exports.createGrupoBody = exports.notaFiscalBody = exports.comprovanteAssinaturaIdParams = exports.recusarComprovanteAssinaturaBody = exports.confirmarComprovanteAssinaturaBody = exports.registrarAssinaturaBody = exports.cadastroFiscalBody = exports.updateRecebimentoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateHorariosBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
-exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.comprovanteArquivoParams = exports.compraIdParams = exports.reprovarProdutoBody = exports.produtoIdParams = exports.updateAtividadeFinanceiraBody = exports.moverGastosBody = exports.cardHistoricoParams = exports.cupomAtivoBody = exports.cupomIdParams = exports.aplicarCupomBody = exports.horasTrabalhadasParams = exports.updateHorasTrabalhadasBody = exports.addHorasTrabalhadasBody = exports.atividadeAvulsaParams = exports.atividadeAvulsaRenameBody = exports.atividadeAvulsaResponsavelBody = exports.atividadeAvulsaBody = exports.atividadeFinanceiraParams = exports.gastoAlvoAtividadeBody = exports.addAtividadeFinanceiraBody = exports.addPlantaImagemBody = exports.addProdutoArtesanalImagemBody = exports.setProdutoArtesanalVisibilityBody = exports.setProdutoArtesanalPublicBody = exports.updateProdutoArtesanalDescricaoBody = exports.updateProdutoArtesanalNomeBody = exports.createProdutoArtesanalBody = exports.produtoArtesanalImagemParams = exports.produtoArtesanalIdParams = exports.addAtividadeComentarioBody = exports.addAtividadeImagemBody = exports.linkAtividadeProdutoArtesanalBody = exports.setAtividadeVisibilityBody = exports.setAtividadePublicBody = exports.updateAtividadeBody = exports.createAtividadeBody = exports.atividadeComentarioParams = exports.atividadeImagemParams = exports.atividadeIdParams = exports.blockUserBody = exports.moderacaoMotivoBody = exports.usuarioIdParams = exports.targetUserIdParams = exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantaVisibilityBody = void 0;
-exports.produtoResponsavelBody = exports.migracaoGrupoBody = exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.updateEntregaBody = exports.solicitarDevolucaoBody = exports.avaliarFreteBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.produtoTagsBody = exports.cancelarCompraBody = exports.bloqueioIdParams = exports.recusarComprovanteBody = exports.comprovantePixParams = exports.comprovantePixBody = exports.contestarReembolsoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = void 0;
+exports.plantaVisibilityVoteBody = exports.plantaVisibilityProposalParams = exports.proposePlantaVisibilityBody = exports.setPlantaVisibilityBody = exports.setPlantaPublicBody = exports.updatePlantaVariedadeBody = exports.updatePlantaEspecieBody = exports.updatePlantaDescricaoBody = exports.updatePlantaNomeBody = exports.koppenCodeParams = exports.localizacaoIdParams = exports.createLocalizacaoBody = exports.unificacaoIdParams = exports.mergeEspeciesBody = exports.createVariedadeBody = exports.especieIdParams = exports.createEspecieBody = exports.createPlantaBody = exports.plantaImagemParams = exports.plantaIdParams = exports.grantAccessBody = exports.grupoGrantParams = exports.grupoPessoaVincularBody = exports.grupoPessoaUpdateBody = exports.grupoPessoaBody = exports.grupoPessoaParams = exports.grupoMembroParams = exports.responsavelBody = exports.setGrupoComissaoBody = exports.updateGrupoBody = exports.updateGrupoBioBody = exports.createGrupoBody = exports.notaFiscalBody = exports.cadastroFiscalBody = exports.updateRecebimentoBody = exports.whatsappBody = exports.socialProfileBody = exports.addEnderecoBody = exports.cepPreviewBody = exports.setAvatarBody = exports.updateHorariosBody = exports.updateSlugBody = exports.updateNomeBody = exports.whatsappIdParams = exports.socialProfileIdParams = exports.enderecoIdParams = exports.grupoWhatsappParams = exports.grupoSocialParams = exports.grupoEnderecoParams = exports.grupoIdParams = void 0;
+exports.comprovantePixParams = exports.comprovantePixBody = exports.contestarReembolsoBody = exports.naoEntregueBody = exports.addProdutoImagemBody = exports.produtoImagemParams = exports.compraItemParams = exports.notificacaoIdParams = exports.vendedorIdParams = exports.avaliacaoIdParams = exports.comprovanteArquivoParams = exports.compraIdParams = exports.reprovarProdutoBody = exports.produtoIdParams = exports.updateAtividadeFinanceiraBody = exports.moverGastosBody = exports.cardHistoricoParams = exports.horasTrabalhadasParams = exports.updateHorasTrabalhadasBody = exports.addHorasTrabalhadasBody = exports.atividadeAvulsaParams = exports.atividadeAvulsaRenameBody = exports.atividadeAvulsaResponsavelBody = exports.atividadeAvulsaBody = exports.atividadeFinanceiraParams = exports.gastoAlvoAtividadeBody = exports.addAtividadeFinanceiraBody = exports.addPlantaImagemBody = exports.addProdutoArtesanalImagemBody = exports.setProdutoArtesanalVisibilityBody = exports.setProdutoArtesanalPublicBody = exports.updateProdutoArtesanalDescricaoBody = exports.updateProdutoArtesanalNomeBody = exports.createProdutoArtesanalBody = exports.produtoArtesanalImagemParams = exports.produtoArtesanalIdParams = exports.addAtividadeComentarioBody = exports.addAtividadeImagemBody = exports.linkAtividadeProdutoArtesanalBody = exports.setAtividadeVisibilityBody = exports.setAtividadePublicBody = exports.updateAtividadeBody = exports.createAtividadeBody = exports.atividadeComentarioParams = exports.atividadeImagemParams = exports.atividadeIdParams = exports.blockUserBody = exports.moderacaoMotivoBody = exports.usuarioIdParams = exports.targetUserIdParams = void 0;
+exports.produtoResponsavelBody = exports.migracaoGrupoBody = exports.reviewDenunciaUsuarioBody = exports.denunciaUsuarioIdParams = exports.reportUserBody = exports.comentarAvaliacaoBody = exports.setCarrinhoItemBody = exports.avaliarProdutoBody = exports.updateEntregaBody = exports.solicitarDevolucaoBody = exports.avaliarFreteBody = exports.createCarrinhoBody = exports.createCompraBody = exports.updateProdutoBody = exports.createProdutoBody = exports.produtoTagsBody = exports.cancelarCompraBody = exports.bloqueioIdParams = exports.recusarComprovanteBody = void 0;
 // Joi validation schemas for the /auth/profile and /auth/grupos endpoints.
 const joi_1 = __importDefault(require("joi"));
 const SLUG_REGEX = /^[a-z0-9-]+$/;
@@ -149,31 +149,6 @@ exports.cadastroFiscalBody = joi_1.default.object({
     inscricao_estadual: joi_1.default.string().trim().max(20).allow('', null).optional(),
     inscricao_estadual_uf: joi_1.default.string().trim().uppercase().length(2).allow('', null).optional(),
 });
-// Assinatura (D35): o operador registra pagamento ou cortesia.
-exports.registrarAssinaturaBody = joi_1.default.object({
-    usuario_id: joi_1.default.string().guid({ version: ['uuidv4'] }),
-    grupo_id: joi_1.default.string().guid({ version: ['uuidv4'] }),
-    plano: joi_1.default.string().valid('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima').required(),
-    tipo: joi_1.default.string().valid('paga', 'cortesia').required(),
-    meses: joi_1.default.number().integer().min(1).max(12).required(),
-    valor_centavos: joi_1.default.number().integer().min(0).max(10000000).allow(null),
-    pix_e2e: joi_1.default.string().trim().max(32).allow('', null),
-    motivo: joi_1.default.string().trim().max(300).allow('', null),
-}).xor('usuario_id', 'grupo_id');
-// Comprovante da mensalidade: o operador confirma (pode ajustar o que conferiu) ou recusa.
-exports.confirmarComprovanteAssinaturaBody = joi_1.default.object({
-    plano: joi_1.default.string().valid('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima').allow(null),
-    meses: joi_1.default.number().integer().min(1).max(12).allow(null),
-    valor_centavos: joi_1.default.number().integer().min(0).max(10000000).allow(null),
-    pix_e2e: joi_1.default.string().trim().max(32).allow('', null),
-    motivo: joi_1.default.string().trim().max(300).allow('', null),
-});
-exports.recusarComprovanteAssinaturaBody = joi_1.default.object({
-    motivo: joi_1.default.string().trim().min(3).max(300).required().messages({ 'any.required': 'Diga o motivo da recusa', 'string.min': 'Diga o motivo da recusa' }),
-});
-exports.comprovanteAssinaturaIdParams = joi_1.default.object({
-    id: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
-});
 // Nota fiscal no pedido: chave de acesso (44 dígitos, com ou sem pontuação).
 exports.notaFiscalBody = joi_1.default.object({
     chave: joi_1.default.string().trim().max(60).allow('', null).optional(),
@@ -187,8 +162,6 @@ exports.createGrupoBody = joi_1.default.object({
     pix_key: joi_1.default.string().trim().max(255).optional().allow('', null),
     pix_key_type: joi_1.default.string().trim().lowercase().valid(...PIX_TYPES).optional().allow('', null),
     is_vendedor: joi_1.default.boolean().optional(),
-    // Afiliação (2026-10-23): @ de quem indicou pelo link (?v=@slug). Opcional; ignorado se não existir.
-    indicacao_slug: joi_1.default.string().trim().max(101).allow('', null).optional(),
 });
 // Grupo description (append-only GrupoBio history; empty string clears it).
 exports.updateGrupoBioBody = joi_1.default.object({
@@ -736,13 +709,6 @@ exports.updateHorasTrabalhadasBody = joi_1.default.object({
 exports.horasTrabalhadasParams = joi_1.default.object({
     registroId: joi_1.default.string().guid({ version: ['uuidv4'] }).required(),
 }).unknown(true);
-// Cupom (D71, 2026-10-24).
-exports.aplicarCupomBody = joi_1.default.object({
-    codigo: joi_1.default.string().trim().min(2).max(41).required().messages({ 'any.required': 'Digite o cupom', 'string.empty': 'Digite o cupom' }),
-    grupo_id: joi_1.default.string().guid({ version: ['uuidv4'] }).optional().allow(null, ''),
-});
-exports.cupomIdParams = joi_1.default.object({ cupomId: joi_1.default.string().guid({ version: ['uuidv4'] }).required() }).unknown(true);
-exports.cupomAtivoBody = joi_1.default.object({ ativo: joi_1.default.boolean().required() });
 // Histórico do card (2026-10-23).
 exports.cardHistoricoParams = joi_1.default.object({
     tipo: joi_1.default.string().valid('anuncio', 'produto_artesanal', 'especie', 'atividade_avulsa').required(),
@@ -906,6 +872,9 @@ exports.createProdutoBody = joi_1.default.object({
     semente_crioula: joi_1.default.boolean(),
     is_doacao: joi_1.default.boolean(),
     compliance_attested: joi_1.default.boolean(),
+    // D80: origem animal exige o registro da inspeção (a regra "um sem o outro" é do serviço).
+    origem_animal: joi_1.default.boolean(),
+    registro_sanitario: joi_1.default.string().trim().min(3).max(80).allow('', null),
     // Frete: enviável pelos Correios (não perecível) + dados de cotação POR
     // UNIDADE. Ausentes → defaults na cotação (500 g / caixa mínima).
     enviavel_correios: joi_1.default.boolean(),
@@ -933,6 +902,9 @@ exports.updateProdutoBody = joi_1.default.object({
     quantidade_disponivel: joi_1.default.number().integer().min(0),
     ativo: joi_1.default.boolean(),
     destaque: joi_1.default.boolean(),
+    // D80: origem animal + registro da inspeção sanitária.
+    origem_animal: joi_1.default.boolean(),
+    registro_sanitario: joi_1.default.string().trim().min(3).max(80).allow('', null),
     enviavel_correios: joi_1.default.boolean(),
     perecivel: joi_1.default.boolean(),
     peso_gramas: joi_1.default.number().integer().min(1).max(30000).allow(null),

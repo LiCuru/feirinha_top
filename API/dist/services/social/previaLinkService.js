@@ -47,9 +47,9 @@ class PreviaLinkService {
     static async produto(produtoId) {
         const gate = await prismaClient_1.prisma.produtoVenda.findUnique({
             where: { id: produtoId },
-            select: { excluido_em: true, grupo_vendedor_id: true, aprovado_em: true, usuario_vendedor_id: true, interno: true },
+            select: { excluido_em: true, grupo_vendedor_id: true, aprovado_em: true, usuario_vendedor_id: true },
         });
-        if (!gate || gate.excluido_em || gate.interno)
+        if (!gate || gate.excluido_em)
             return null;
         if (gate.grupo_vendedor_id && !gate.aprovado_em)
             return null;

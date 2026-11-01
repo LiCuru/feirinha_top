@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.IdentidadeService = void 0;
 const prismaClient_1 = require("../../prismaClient");
+const moderacaoEventoService_1 = require("../security/moderacaoEventoService");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const imageService_1 = require("../content/imageService");
 const notificacaoService_1 = require("../marketplace/notificacaoService");
@@ -24,11 +25,14 @@ class IdentidadeService {
         if (atual?.status === 'aprovada') {
             throw new errorHandler_1.ValidationError('Sua identidade já foi aprovada — não há o que reenviar');
         }
-        await prismaClient_1.prisma.usuarioIdentidade.upsert({
+        const linha = await prismaClient_1.prisma.usuarioIdentidade.upsert({
             where: { usuario_id: usuarioId },
             create: { usuario_id: usuarioId, imagem_id: imagemId },
             update: { imagem_id: imagemId, status: 'pendente', enviado_em: new Date(), reviewed_by: null, reviewed_at: null, rejection_reason: null },
+            select: { id: true },
         });
+        // D81: o reenvio sobrescreve a linha; a trilha guarda cada envio (e cada rejeição anterior).
+        await moderacaoEventoService_1.ModeracaoEventoService.registrar({ alvoTipo: 'identidade', alvoId: linha.id, acao: 'identidade_enviada', usuarioId, por: usuarioId });
         return this.status(usuarioId);
     }
     /** Estado do próprio usuário — o que o modal da lente lê. */
@@ -105,6 +109,7 @@ class IdentidadeService {
             where: { id },
             data: { status: 'aprovada', reviewed_by: moderadorId, reviewed_at: new Date(), rejection_reason: null },
         });
+        await moderacaoEventoService_1.ModeracaoEventoService.registrar({ alvoTipo: 'identidade', alvoId: id, acao: 'identidade_aprovada', usuarioId: r.usuario_id, por: moderadorId });
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: r.usuario_id,
             tipo: 'identidade_aprovada',
@@ -125,6 +130,7 @@ class IdentidadeService {
             where: { id },
             data: { status: 'rejeitada', reviewed_by: moderadorId, reviewed_at: new Date(), rejection_reason: limpo.slice(0, 500) },
         });
+        await moderacaoEventoService_1.ModeracaoEventoService.registrar({ alvoTipo: 'identidade', alvoId: id, acao: 'identidade_rejeitada', usuarioId: r.usuario_id, por: moderadorId, motivo: limpo });
         await notificacaoService_1.NotificacaoService.emit({
             usuarioId: r.usuario_id,
             tipo: 'identidade_rejeitada',

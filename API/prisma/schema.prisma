@@ -19,15 +19,6 @@ datasource db {
 model Usuario {
   id                           String    @id @default(uuid()) @db.Uuid
   username_slug                String?   @unique @db.VarChar(100)
-  // Afiliação (2026-10-23): quem indicou esta conta pelo link de venda (?v=@slug).
-  // Decide o responsável da venda interna da assinatura no grupo da plataforma.
-  indicado_por_usuario_id      String?   @db.Uuid
-  indicado_em                  DateTime? @db.Timestamp(3)
-  // D71 (2026-10-24): desconto do cupom (para sempre), o cupom e a parte do
-  // grupo da Feirinha congelada na indicação.
-  cupom_id                     String?   @db.Uuid
-  preco_cupom_desde            DateTime? @db.Timestamp(3)
-  indicacao_grupo_percent      Decimal?  @db.Decimal(5, 2)
   cpf                          String?   @db.VarChar(14)
   genero                       String?   @db.VarChar(20)
   data_de_nascimento           DateTime? @db.Date
@@ -108,11 +99,9 @@ model Usuario {
   revoked_sessions                      Sessao[]                           @relation("RevokedSessions")
   usuario_nomes                         UsuarioNome[]
   username_slugs                        UsuarioUsernameSlug[] @relation("UsuarioUsernameSlugUsuario")
-  indicado_por                          Usuario?              @relation("UsuarioIndicacao", fields: [indicado_por_usuario_id], references: [id], onDelete: SetNull)
-  indicados                             Usuario[]             @relation("UsuarioIndicacao")
-  grupos_indicados                      Grupo[]               @relation("GrupoIndicacao")
-  afiliacao_aceites                     AfiliacaoAceite[]
   username_slugs_registrados            UsuarioUsernameSlug[] @relation("UsuarioUsernameSlugRegistrador")
+  moderacao_eventos                     ModeracaoEvento[]     @relation("ModeracaoEventoUsuario")
+  moderacao_eventos_registrados         ModeracaoEvento[]     @relation("ModeracaoEventoRegistrador")
   grupo_username_slugs_registrados      GrupoUsernameSlug[]   @relation("GrupoUsernameSlugRegistrador")
   usuario_enderecos                     UsuarioEndereco[]
   usuario_imagens                       UsuarioImagem[]
@@ -929,13 +918,6 @@ model Grupo {
   created_at              DateTime  @default(now()) @db.Timestamp(3)
   pix_key                 String?   @db.VarChar(255)
   pix_key_type            String?   @db.VarChar(20)
-  // Afiliação (2026-10-23): quem indicou este grupo pelo link de venda.
-  indicado_por_usuario_id String?   @db.Uuid
-  indicado_em             DateTime? @db.Timestamp(3)
-  // D71 (2026-10-24): idem Usuario.
-  cupom_id                String?   @db.Uuid
-  preco_cupom_desde       DateTime? @db.Timestamp(3)
-  indicacao_grupo_percent Decimal?  @db.Decimal(5, 2)
   // Entrega — mesma semântica das colunas do Usuario (opt-in, sem default).
   entrega_local_valor     Decimal?  @db.Decimal(14, 2)
   envio_correios          Boolean   @default(false)
@@ -966,8 +948,6 @@ model Grupo {
   username_slugs            GrupoUsernameSlug[]
   vendedor_autorizacoes     GrupoVendedorAutorizacao[]
   repasse_lotes             GrupoRepasseLote[]                 @relation("GrupoRepasseLoteGrupo")
-  indicado_por            Usuario?  @relation("GrupoIndicacao", fields: [indicado_por_usuario_id], references: [id], onDelete: SetNull)
-  afiliacao_aceites       AfiliacaoAceite[]
   pessoas                   GrupoPessoa[]                      @relation("GrupoPessoaGrupo")
   produto_tags              ProdutoTag[]                       @relation("ProdutoTagGrupo")
   grupo_bios                GrupoBio[]
@@ -1038,94 +1018,6 @@ model GrupoBio {
 
   @@index([grupo_id, created_at])
   @@map("grupo_bio")
-}
-
-// % da PLATAFORMA em cada venda — definido pelo admin financeiro (grant
-// financeiro/gerenciar) em vez de env var. Append-only como GrupoCommission:
-// a última linha por created_at vale; env MARKETPLACE_COMMISSION_PCT é
-// fallback enquanto a tabela está vazia. `created_by` é coluna simples (sem
-// relação Prisma) para não inflar o Usuario — resolvido no service.
-// Mensalidade de quem vende (D35), append-only; vencida é derivado (última
-// linha com valido_ate < now()). FKs no banco sem relação Prisma.
-model Assinatura {
-  id              String   @id @default(uuid()) @db.Uuid
-  usuario_id      String?  @db.Uuid
-  grupo_id        String?  @db.Uuid
-  plano           String   @db.VarChar(20)
-  tipo            String   @db.VarChar(10)
-  valor_centavos  Int      @default(0)
-  valido_de       DateTime @db.Timestamp(3)
-  valido_ate      DateTime @db.Timestamp(3)
-  membros_na_data Int?
-  pix_e2e         String?  @db.VarChar(32)
-  motivo          String?  @db.VarChar(300)
-  marcado_por     String   @db.Uuid
-  created_at      DateTime @default(now()) @db.Timestamp(3)
-  // 2026-10-23: a venda INTERNA registrada no grupo da plataforma para esta
-  // assinatura paga (comissão de quem indicou pelo split). NULL = sem venda.
-  compra_id       String?  @unique @db.Uuid
-  // D71 (2026-10-24): retrato do preço — tabela do período e o cupom do desconto.
-  valor_tabela_centavos Int?
-  cupom_id        String?  @db.Uuid
-
-  @@index([usuario_id, valido_ate(sort: Desc)])
-  @@index([grupo_id, valido_ate(sort: Desc)])
-  @@map("assinatura")
-}
-
-model AssinaturaComprovante {
-  id             String    @id @default(uuid()) @db.Uuid
-  usuario_id     String?   @db.Uuid
-  grupo_id       String?   @db.Uuid
-  plano          String    @db.VarChar(20)
-  meses          Int       @default(1)
-  valor_centavos Int       @default(0)
-  pix_e2e        String?   @db.VarChar(32)
-  observacao     String?   @db.VarChar(300)
-  imagem_id      String    @db.Uuid
-  enviado_por    String    @db.Uuid
-  status         String    @default("pendente") @db.VarChar(12)
-  assinatura_id  String?   @db.Uuid
-  decidido_por   String?   @db.Uuid
-  decidido_em    DateTime? @db.Timestamp(3)
-  motivo_recusa  String?   @db.VarChar(300)
-  created_at     DateTime  @default(now()) @db.Timestamp(3)
-
-  @@index([status, created_at(sort: Desc)])
-  @@index([usuario_id, created_at(sort: Desc)])
-  @@index([grupo_id, created_at(sort: Desc)])
-  @@map("assinatura_comprovante")
-}
-
-// Cobrança Pix da mensalidade (2026-10-22): a `cob` nasce na API Pix do banco
-// da PLATAFORMA (conta_bancaria_api.plataforma) com o nosso txid; o banco
-// confirma (webhook + varredura + consulta "já caiu?") e a confirmação
-// registra a linha em `assinatura`. Mesmo desenho de pagamento_pix para os
-// pedidos — a mensalidade passou a ser confirmada como uma compra é.
-model AssinaturaCobranca {
-  id                    String    @id @default(uuid()) @db.Uuid
-  usuario_id            String?   @db.Uuid
-  grupo_id              String?   @db.Uuid
-  plano                 String    @db.VarChar(20)
-  meses                 Int       @default(1)
-  valor_centavos        Int
-  txid                  String    @unique @db.VarChar(35)
-  qr_code_text          String    @db.Text
-  conta_bancaria_api_id String?   @db.Uuid
-  // pendente | paga | expirada | cancelada
-  status                String    @default("pendente") @db.VarChar(12)
-  expires_at            DateTime  @db.Timestamp(3)
-  paid_at               DateTime? @db.Timestamp(3)
-  pix_e2e               String?   @db.VarChar(32)
-  assinatura_id         String?   @db.Uuid
-  ultimo_payload        Json?
-  criado_por            String    @db.Uuid
-  created_at            DateTime  @default(now()) @db.Timestamp(3)
-
-  @@index([usuario_id, created_at(sort: Desc)])
-  @@index([grupo_id, created_at(sort: Desc)])
-  @@index([conta_bancaria_api_id, status])
-  @@map("assinatura_cobranca")
 }
 
 model PlataformaComissao {
@@ -1549,10 +1441,12 @@ model ProdutoVenda {
   // grupo e não gera quinhão nem repasse. Distinto de responsavel NULL
   // (dado antigo = de quem publicou).
   do_grupo               Boolean   @default(false)
-  // 2026-10-23: anúncio INTERNO — só venda registrada pelo sistema (a
-  // assinatura da plataforma no grupo da própria empresa). Fora do Mercado,
-  // da vitrine e da página pública; não compra pelo app.
-  interno                Boolean   @default(false)
+  // D80 (2026-11-01): produto de ORIGEM ANIMAL (queijo, leite, carne, ovos,
+  // mel, embutidos…) exige inspeção sanitária (SIM/SIE/SIF ou selo ARTE,
+  // Lei 13.680/2018). A vendedora declara o registro; ele aparece no anúncio.
+  // A plataforma não inspeciona — registra a declaração, com data (updated_at).
+  origem_animal          Boolean   @default(false)
+  registro_sanitario     String?   @db.VarChar(80)
   grupo_origem_id        String?   @db.Uuid
   usuario_origem_id      String?   @db.Uuid
   especie_id             String?   @db.Uuid
@@ -1620,6 +1514,7 @@ model ProdutoVenda {
 
   responsavel GrupoPessoa? @relation("ProdutoVendaResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
 
+  moderacao_eventos ModeracaoEvento[] @relation("ModeracaoEventoProduto")
   @@index([usuario_vendedor_id])
   @@index([responsavel_pessoa_id])
   @@index([especie_id])
@@ -1897,7 +1792,7 @@ model VendedorDocumentoImagem {
 // usuario_vendedor_autorizacao guarda só o estado ATUAL (status/reviewed_*
 // são sobrescritos a cada decisão); aqui fica cada aprovação, rejeição,
 // revogação e reativação (revogação revertida) com quem e por quê. `por`
-// sem relação Prisma (resolvido por fetchUserProfiles), como em Assinatura.
+// sem relação Prisma (resolvido por fetchUserProfiles).
 model UsuarioVendedorAutorizacaoEvento {
   id             String   @id @default(uuid()) @db.Uuid
   autorizacao_id String   @db.Uuid
@@ -1947,6 +1842,7 @@ model Denuncia {
   denunciante Usuario          @relation("DenunciaReporter", fields: [denunciante_id], references: [id], onDelete: Cascade)
   reviewer    Usuario?         @relation("DenunciaReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
   compra      Compra?          @relation("DenunciaCompra", fields: [compra_id], references: [id], onDelete: SetNull)
+  moderacao_eventos ModeracaoEvento[] @relation("ModeracaoEventoDenuncia")
 
   @@index([status, created_at])
   @@index([compra_id])
@@ -2295,49 +2191,6 @@ model PagamentoPix {
   comprovantes PagamentoPixComprovante[]
 
   @@map("pagamento_pix")
-}
-
-// Conta da PLATAFORMA com API Pix (2026-10-22): credenciais da aplicação que a
-// operadora criou no provedor (Mercado Pago: só o Access Token). A cobrança de
-// cada mensalidade nasce nela com o nosso txid e é confirmada pelo provedor
-// (assinatura_cobranca). Segredos cifrados pelo Cofre (AES-256-GCM, chave fora
-// do banco, AAD = id da linha). `banco` é o perfil do adaptador (perfisBanco.ts).
-// De 2026-10-21 a 2026-10-26 a tabela também guardava a conta da própria
-// vendedora/do grupo (usuario_id/grupo_id) — saiu em D73; `plataforma` ficou
-// (sempre true, CHECK) para a linha continuar sendo "a conta da plataforma".
-model ContaBancariaApi {
-  id                        String    @id @default(uuid()) @db.Uuid
-  // Sempre true (CHECK no banco); índice único parcial garante uma linha só.
-  plataforma                Boolean   @default(true)
-  banco                     String    @db.VarChar(20)
-  // 'producao' | 'homologacao' (sandbox do banco; só fora de produção)
-  ambiente                  String    @default("producao") @db.VarChar(15)
-  // Chave Pix registrada NESSE banco — é nela que a cobrança dinâmica nasce.
-  chave_pix                 String    @db.VarChar(255)
-  client_id_cifrado         String    @db.Text
-  client_secret_cifrado     String    @db.Text
-  // Certificado mTLS (.p12/.pem) em base64, cifrado. Nunca volta para a tela.
-  certificado_cifrado       String    @db.Text
-  certificado_senha_cifrada String?   @db.Text
-  certificado_nome          String?   @db.VarChar(120)
-  // Últimos 4 caracteres do client id, só para a pessoa reconhecer qual colou.
-  client_id_final           String?   @db.VarChar(8)
-  // Segredo aleatório que vai na URL do webhook desta conta (/webhooks/pix/:token).
-  webhook_token             String    @unique @db.VarChar(64)
-  webhook_url               String?   @db.VarChar(500)
-  webhook_registrado_em     DateTime? @db.Timestamp(3)
-  // 'pendente' (salva, não testada) | 'ativa' (teste passou e webhook registrado)
-  status                    String    @default("pendente") @db.VarChar(20)
-  // Escopos que o banco concedeu no token (conferimos que 'pix.send' NÃO está).
-  escopos                   String?   @db.VarChar(500)
-  ultimo_teste_em           DateTime? @db.Timestamp(3)
-  ultimo_erro               String?   @db.VarChar(500)
-  ultimo_erro_em            DateTime? @db.Timestamp(3)
-  criado_por                String    @db.Uuid
-  created_at                DateTime  @default(now()) @db.Timestamp(3)
-  updated_at                DateTime  @default(now()) @updatedAt @db.Timestamp(3)
-
-  @@map("conta_bancaria_api")
 }
 
 // Histórico APPEND-ONLY dos comprovantes do Pix manual: cada anexo do
@@ -3698,6 +3551,35 @@ model AdminActionLog {
 
 /// Trilha append-only de exclusão/recuperação de conta (D57). FKs no banco,
 /// sem relação Prisma (padrão nota_fiscal_imagem_id). Fora da poda de logs.
+// D81 (2026-11-01): trilha de MODERAÇÃO, append-only. Cada decisão sobre um
+// anúncio, uma conta ou um documento vira uma linha: o que, quem, quando, por
+// quê e de que denúncia veio. `usuario_id`/`produto_id` ligam o evento à conta
+// e ao anúncio atingidos (SET NULL para a linha sobreviver à exclusão). A linha
+// do tempo (ModeracaoEventoService.linhaDoTempo) junta isto com produto_evento,
+// denuncia, os eventos de autorização e a suspensão (admin_action_log).
+model ModeracaoEvento {
+  id             String    @id @default(uuid()) @db.Uuid
+  alvo_tipo      String    @db.VarChar(20)
+  alvo_id        String    @db.Uuid
+  acao           String    @db.VarChar(40)
+  motivo         String?   @db.Text
+  denuncia_id    String?   @db.Uuid
+  usuario_id     String?   @db.Uuid
+  produto_id     String?   @db.Uuid
+  registrado_por String?   @db.Uuid
+  registrado_em  DateTime  @default(now()) @db.Timestamp(3)
+
+  denuncia    Denuncia?     @relation("ModeracaoEventoDenuncia", fields: [denuncia_id], references: [id], onDelete: SetNull)
+  usuario     Usuario?      @relation("ModeracaoEventoUsuario", fields: [usuario_id], references: [id], onDelete: SetNull)
+  produto     ProdutoVenda? @relation("ModeracaoEventoProduto", fields: [produto_id], references: [id], onDelete: SetNull)
+  registrador Usuario?      @relation("ModeracaoEventoRegistrador", fields: [registrado_por], references: [id], onDelete: SetNull)
+
+  @@index([alvo_tipo, alvo_id, registrado_em(sort: Desc)])
+  @@index([usuario_id, registrado_em(sort: Desc)])
+  @@index([produto_id, registrado_em(sort: Desc)])
+  @@map("moderacao_evento")
+}
+
 model ContaExclusaoHistorico {
   id                   String   @id @default(uuid()) @db.Uuid
   usuario_id           String   @db.Uuid
@@ -3712,27 +3594,6 @@ model ContaExclusaoHistorico {
   @@index([usuario_id, criado_em(sort: Desc)])
   @@index([conta_relacionada_id])
   @@map("conta_exclusao_historico")
-}
-
-// Afiliação (2026-10-23): aceite do contrato de afiliação por quem vende a
-// Feirinha pelo link, dentro do grupo da plataforma. Só com aceite da versão
-// vigente a indicação gera comissão. Texto em docs/CONTRATO_AFILIACAO.md;
-// versão em AfiliacaoService.VERSAO.
-model AfiliacaoAceite {
-  id         String   @id @default(uuid()) @db.Uuid
-  usuario_id String   @db.Uuid
-  grupo_id   String   @db.Uuid
-  versao     String   @db.VarChar(20)
-  aceito_em  DateTime @default(now()) @db.Timestamp(3)
-  ip         String?  @db.VarChar(45)
-  user_agent String?  @db.VarChar(255)
-
-  usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
-  grupo   Grupo   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
-
-  @@unique([usuario_id, grupo_id, versao], map: "uq_afiliacao_aceite_versao")
-  @@index([grupo_id])
-  @@map("afiliacao_aceite")
 }
 
 // 2026-10-23: histórico do card ("i" nos cards de produção e de Finanças).
@@ -3756,21 +3617,6 @@ model CardHistorico {
 
   @@index([entidade_tipo, entidade_id, registrado_em(sort: Desc)], map: "idx_card_historico_entidade")
   @@map("card_historico")
-}
-
-// D71 (2026-10-24): cupom pessoal de quem vende a Feirinha. Código = o @ na
-// criação. Desativar impede usos novos; quem já usou mantém o desconto
-// (usuario/grupo.preco_cupom_desde). FKs só no SQL (sem relações aqui).
-model CupomAfiliado {
-  id             String    @id @default(uuid()) @db.Uuid
-  usuario_id     String    @unique(map: "uq_cupom_afiliado_usuario") @db.Uuid
-  codigo         String    @unique(map: "uq_cupom_afiliado_codigo") @db.VarChar(40)
-  ativo          Boolean   @default(true)
-  created_at     DateTime  @default(now()) @db.Timestamp(3)
-  desativado_em  DateTime? @db.Timestamp(3)
-  desativado_por String?   @db.Uuid
-
-  @@map("cupom_afiliado")
 }
 
 // Etiquetas de produto (2026-10-26): categorias livres que o dono da venda

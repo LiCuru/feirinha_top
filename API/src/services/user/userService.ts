@@ -166,7 +166,6 @@ export class UserService {
                     usuario_vendedor_id: { in: todos },
                     grupo_vendedor_id: { not: null },
                     ativo: true,
-                    interno: false,
                     // Group listings only go live once approved — an unapproved
                     // one is not public, so it must not leak the association.
                     aprovado_em: { not: null },
@@ -1246,7 +1245,7 @@ export class UserService {
             grupos, autorizacoesSementes, autorizacoesVendedor,
             plantas, produtosArtesanais, atividades, trabalhoRegistros,
             atividadesFinanceiras, atividadesAvulsas,
-            anuncios, compras, vendas, assinaturas,
+            anuncios, compras, vendas,
             notificacoes,
             seguindo, bloqueios, denunciasFeitas,
             sessoes, tentativasLogin, dispositivosConfiaveis, pushSubscriptions,
@@ -1311,7 +1310,6 @@ export class UserService {
                     itens: { select: { titulo_snapshot: true, quantidade: true, preco_unitario_snapshot: true, unidade_snapshot: true, nao_entregue: true } },
                 },
             }),
-            prisma.assinatura.findMany({ where: own, orderBy: { valido_de: 'asc' }, select: { plano: true, tipo: true, valor_centavos: true, valido_de: true, valido_ate: true, motivo: true, created_at: true } }),
             prisma.notificacao.findMany({ where: own, orderBy: { created_at: 'asc' }, select: { tipo: true, titulo: true, corpo: true, lida: true, lida_at: true, created_at: true } }),
             prisma.usuarioFollow.findMany({ where: { follower_id: userId }, select: { followed_id: true, created_at: true } }),
             prisma.usuarioBlock.findMany({ where: { blocker_id: userId }, select: { blocked_id: true, reason: true, created_at: true } }),
@@ -1354,7 +1352,7 @@ export class UserService {
             autorizacoes: { sementes: autorizacoesSementes, vendedor: autorizacoesVendedor },
             producao: { plantas_ou_sementes: plantas, produtos_artesanais: produtosArtesanais, atividades, horas_de_trabalho: trabalhoRegistros },
             financas_pessoais: { atividades_financeiras: atividadesFinanceiras, atividades_avulsas: atividadesAvulsas },
-            marketplace: { anuncios, compras, vendas, assinaturas },
+            marketplace: { anuncios, compras, vendas },
             notificacoes,
             relacoes: { seguindo, bloqueios, denuncias_feitas: denunciasFeitas },
             seguranca: {

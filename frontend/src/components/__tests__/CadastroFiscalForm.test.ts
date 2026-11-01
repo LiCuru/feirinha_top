@@ -208,6 +208,17 @@ describe('ProdutoCard — produtora na vitrine do próprio grupo (2026-10-31)', 
         expect(azulInfo(w, '[data-test="produto-seller-nome"]')).toBe(false)
         expect(azulInfo(w, '.produto-grupo-nome')).toBe(true)
     })
+    // D80 (2026-11-01): produto de origem animal mostra o registro da inspeção
+    // sanitária declarado; produto comum não mostra nada.
+    it('origem animal: o card mostra o registro da inspeção sanitária; produto comum, não', async () => {
+        const queijo = { ...PRODUTO, titulo: 'Queijo minas', origem_animal: true, registro_sanitario: 'SIM 123/2026 – Ibaiti/PR' }
+        const w = mount(CardHost, { props: { p: queijo }, global: { plugins: [naive, createPinia()] } })
+        await flushPromises()
+        expect(w.find('[data-test="produto-inspecao"]').text()).toBe('Inspeção sanitária: SIM 123/2026 – Ibaiti/PR')
+        const w2 = mount(CardHost, { props: { p: PRODUTO }, global: { plugins: [naive, createPinia()] } })
+        await flushPromises()
+        expect(w2.find('[data-test="produto-inspecao"]').exists()).toBe(false)
+    })
     it('produtora sem perfil (sem slug) continua branca mesmo na vitrine do grupo', async () => {
         const semSlug = { ...PRODUTO, responsavel: { id: 'pe2', nome: 'Ana', sem_conta: true, usuario: null } }
         const w = mount(CardHost, { props: { p: semSlug, pagina: 'nipartes' }, global: { plugins: [naive, createPinia()] } })

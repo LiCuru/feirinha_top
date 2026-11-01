@@ -21,7 +21,6 @@ const denunciaService_1 = require("../social/denunciaService");
 const grupoAuthService_1 = require("../grupo/grupoAuthService");
 const notificacaoService_1 = require("./notificacaoService");
 const fiscalService_1 = require("../fiscal/fiscalService");
-const assinaturaService_1 = require("./assinaturaService");
 const grupoRepasseService_1 = require("./grupoRepasseService");
 const compraBloqueioService_1 = require("./compraBloqueioService");
 /**
@@ -79,7 +78,6 @@ const listingSelect = {
     responsavel_pessoa_id: true,
     responsavel: { select: responsavelEmbed_1.responsavelEmbedSelect },
     do_grupo: true,
-    interno: true,
     // Etiquetas (2026-10-26): categorias livres do dono da venda.
     tags: { select: { tag: { select: { id: true, nome: true } } } },
     aprovado_por: true,
@@ -91,6 +89,8 @@ const listingSelect = {
     semente_crioula: true,
     is_doacao: true,
     compliance_attested_at: true,
+    origem_animal: true,
+    registro_sanitario: true,
     enviavel_correios: true,
     perecivel: true,
     peso_gramas: true,
@@ -227,8 +227,6 @@ function summarize(p, vendedores, counts, grupos = new Map()) {
         responsavel: (0, responsavelEmbed_1.toResponsavelEmbed)(p.responsavel),
         do_grupo: p.do_grupo === true,
         tags: (p.tags ?? []).map((t) => ({ id: t.tag.id, nome: t.tag.nome })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
-        // 2026-10-23: anúncio interno (assinatura da plataforma) — fora das vitrines, não se compra.
-        interno: p.interno === true,
         titulo: p.titulos?.[0]?.titulo ?? null,
         descricao: p.descricoes?.[0]?.descricao ?? null,
         variantes,
@@ -243,6 +241,9 @@ function summarize(p, vendedores, counts, grupos = new Map()) {
         semente_crioula: p.semente_crioula,
         is_doacao: p.is_doacao,
         compliance_attested_at: p.compliance_attested_at,
+        // D80: declaração sanitária — pública, é o que o comprador confere.
+        origem_animal: p.origem_animal === true,
+        registro_sanitario: p.registro_sanitario ?? null,
         enviavel_correios: p.enviavel_correios,
         perecivel: p.perecivel,
         peso_gramas: p.peso_gramas,
@@ -417,9 +418,6 @@ class ProdutoVendaService {
         // produtor): sem ele não se sabe se a venda exige nota. Gate
         // desligável em dev (FISCAL_EXIGIR_CADASTRO=false).
         await fiscalService_1.FiscalService.exigirCadastro(grupoId ? { grupoId } : { usuarioId: userId });
-        // Mensalidade de quem vende (D35): anunciar / publicar pelo grupo exige
-        // assinatura ativa ou cortesia do DONO da venda. No-op sem COBRANCA_ATIVA.
-        await assinaturaService_1.AssinaturaService.exigirAtiva(grupoId ? { grupoId } : { usuarioId: userId });
         // D53: anunciar pelo grupo exige o dia do repasse definido. Grupo com
         // quinhão vencido há mais de ATRASO_DIAS sem repasse não anuncia de
         // novo até pagar quem já produziu (a obrigação por trás do alerta).
@@ -452,6 +450,8 @@ class ProdutoVendaService {
         if (input.enviavel_correios === true && !input.peso_gramas) {
             throw new errorHandler_1.ValidationError('Para envio pelos Correios, informe o peso do produto (em gramas) — o frete é calculado por ele');
         }
+        // D80: origem animal sem registro de inspeção não publica.
+        const registroSanitario = this.registroSanitarioDe(input.origem_animal === true, input.registro_sanitario);
         const variants = input.unidades_tipo.map((v, i) => parseVariant(v, `variante #${i + 1}`));
         if (!isDoacao && variants.every((v) => v.preco <= 0)) {
             throw new errorHandler_1.ValidationError('Nenhuma variante com preço positivo.');
@@ -520,6 +520,8 @@ class ProdutoVendaService {
                     semente_crioula: isSementeCrioula,
                     is_doacao: isDoacao,
                     compliance_attested_at: complianceAttestedAt,
+                    origem_animal: input.origem_animal === true,
+                    registro_sanitario: registroSanitario,
                     // Frete: perecível (default) não vai pelos Correios.
                     enviavel_correios: input.enviavel_correios === true,
                     perecivel: input.perecivel != null ? input.perecivel : input.enviavel_correios !== true,
@@ -675,8 +677,7 @@ class ProdutoVendaService {
         // 2026-10-20: estoque esgotado sai da prateleira e vai para "Anúncios
         // excluídos" (listExcluidos, motivo 'esgotado'), onde se edita o
         // estoque para voltar — a prateleira mostra só o que pode vender.
-        // Anúncio interno (2026-10-23) não tem estoque — não é vendido pelo app — e fica na prateleira mesmo assim.
-        const comEstoque = rows.filter((r) => r.interno === true || r.unidades_tipo.reduce((s, t) => s + (counts.get(t.id) ?? 0), 0) > 0);
+        const comEstoque = rows.filter((r) => r.unidades_tipo.reduce((s, t) => s + (counts.get(t.id) ?? 0), 0) > 0);
         const items = await attachVendedorRatings(comEstoque.map((r) => summarize(r, map, counts, grupos)));
         await attachEntregaDisponivel(items);
         return attachMinhaNota(items, userId);
@@ -1003,8 +1004,6 @@ class ProdutoVendaService {
         const rowsAll = await prismaClient_1.prisma.produtoVenda.findMany({
             where: {
                 ativo: true,
-                // Anúncio interno (2026-10-23): nunca na vitrine, no Mercado ou na página pública.
-                interno: false,
                 // Both semente-crioula and ordinary listings are shown in the
                 // storefront (the seller chooses the type at creation).
                 // A listing is "available" when at least one of its variants
@@ -1099,9 +1098,6 @@ class ProdutoVendaService {
     static async getById(id, forUserId = null, comprador = null) {
         const row = await prismaClient_1.prisma.produtoVenda.findUnique({ where: { id }, select: listingSelect });
         if (!row)
-            throw new errorHandler_1.NotFoundError('Produto');
-        // Anúncio interno (2026-10-23): não tem página — só existe para a venda interna.
-        if (row.interno)
             throw new errorHandler_1.NotFoundError('Produto');
         const item = await toSummary(row, forUserId, comprador);
         // Disponibilidade AGORA, para a página do produto (links de "Compras
@@ -1402,6 +1398,22 @@ class ProdutoVendaService {
      * in place; variants are mutated through `unidades_tipo_patch` (each entry
      * is one variant to create/update by id).
      */
+    /**
+     * D80 (2026-11-01): produto de origem animal (queijo, leite, carne, ovos,
+     * mel, embutidos…) só se anuncia com o registro da inspeção sanitária —
+     * SIM, SIE, SIF ou o selo ARTE (Lei 13.680/2018). A plataforma não
+     * inspeciona: guarda a declaração e a mostra no anúncio; quem declara
+     * errado responde por isso. Sem origem animal o registro é descartado.
+     */
+    static registroSanitarioDe(origemAnimal, registro) {
+        const limpo = typeof registro === 'string' ? registro.trim() : '';
+        if (!origemAnimal)
+            return null;
+        if (limpo.length < 3) {
+            throw new errorHandler_1.ValidationError('Produto de origem animal exige o registro da inspeção sanitária (SIM, SIE, SIF ou selo ARTE) — informe o número');
+        }
+        return limpo.slice(0, 80);
+    }
     static async update(id, userId, input) {
         const { grupoVendedorId } = await this.assertCanManage(id, userId);
         // D42: responsável só em anúncio do grupo; pessoa do grupo do anúncio.
@@ -1457,6 +1469,7 @@ class ProdutoVendaService {
                 responsavel_pessoa_id: true, do_grupo: true,
                 atividades: { select: { atividade_id: true } },
                 enviavel_correios: true, peso_gramas: true, perecivel: true,
+                origem_animal: true, registro_sanitario: true,
             },
         });
         // "Perecível" decide dois direitos de pedidos JÁ FEITOS: o
@@ -1493,6 +1506,12 @@ class ProdutoVendaService {
         if (enviavelFinal && !pesoFinal) {
             throw new errorHandler_1.ValidationError('Para envio pelos Correios, informe o peso do produto (em gramas) — o frete é calculado por ele');
         }
+        // D80: mesmo critério do estado final para origem animal × registro.
+        const origemAnimalFinal = input.origem_animal != null ? input.origem_animal : (antes?.origem_animal ?? false);
+        const registroFinal = input.registro_sanitario !== undefined ? input.registro_sanitario : (antes?.registro_sanitario ?? null);
+        const registroSanitarioPatch = (input.origem_animal != null || input.registro_sanitario !== undefined)
+            ? this.registroSanitarioDe(origemAnimalFinal, registroFinal)
+            : undefined;
         await prismaClient_1.prisma.$transaction(async (tx) => {
             if (input.titulo != null && input.titulo.trim()) {
                 await tx.produtoTitulo.create({
@@ -1511,6 +1530,10 @@ class ProdutoVendaService {
                 patch.ativo = input.ativo;
             if (input.destaque != null)
                 patch.destaque = input.destaque;
+            if (input.origem_animal != null)
+                patch.origem_animal = input.origem_animal;
+            if (registroSanitarioPatch !== undefined)
+                patch.registro_sanitario = registroSanitarioPatch;
             if (responsavelPatch !== undefined)
                 patch.responsavel_pessoa_id = responsavelPatch;
             if (doGrupoPatch !== undefined)
@@ -1803,7 +1826,7 @@ class ProdutoVendaService {
                 motivo = 'reprovado';
                 quando = r.reprovado_em;
             }
-            else if (estoque === 0 && !r.interno && (!grupoId || r.aprovado_em))
+            else if (estoque === 0 && (!grupoId || r.aprovado_em))
                 motivo = 'esgotado';
             return motivo ? [{ r, motivo, quando }] : [];
         });

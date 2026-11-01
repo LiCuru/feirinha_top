@@ -56,14 +56,12 @@ const userProfile_controllers_1 = require("./controllers/userProfile.controllers
 const userEndereco_controllers_1 = require("./controllers/userEndereco.controllers");
 const userSocialProfile_controllers_1 = require("./controllers/userSocialProfile.controllers");
 const userWhatsapp_controllers_1 = require("./controllers/userWhatsapp.controllers");
-const assinatura_controllers_1 = require("./controllers/assinatura.controllers");
 const fiscal_controllers_1 = require("./controllers/fiscal.controllers");
 const grupo_controllers_1 = require("./controllers/grupo.controllers");
 const grupoSubresources_controllers_1 = require("./controllers/grupoSubresources.controllers");
 const validationPerfil_1 = require("./middleware/validationPerfil");
 const planta_controllers_1 = require("./controllers/planta.controllers");
 const migracaoGrupo_controllers_1 = require("./controllers/migracaoGrupo.controllers");
-const afiliacao_controllers_1 = require("./controllers/afiliacao.controllers");
 const produtoArtesanal_controllers_1 = require("./controllers/produtoArtesanal.controllers");
 const especie_controllers_1 = require("./controllers/especie.controllers");
 const geo_controllers_1 = require("./controllers/geo.controllers");
@@ -118,12 +116,10 @@ const passwordResetTokenCleanupService_1 = require("./services/infra/passwordRes
 const devolucaoAutoAceiteService_1 = require("./services/marketplace/devolucaoAutoAceiteService");
 const reembolsoEncerramentoService_1 = require("./services/marketplace/reembolsoEncerramentoService");
 const comprovanteRecusadoService_1 = require("./services/marketplace/comprovanteRecusadoService");
-const contaBancariaApi_controllers_1 = require("./controllers/contaBancariaApi.controllers");
-const pixBancoVarreduraService_1 = require("./services/marketplace/pixBanco/pixBancoVarreduraService");
-const pixSimulador_controllers_1 = require("./controllers/pixSimulador.controllers");
 const identidade_controllers_1 = require("./controllers/identidade.controllers");
 const moderacaoUsuario_controllers_1 = require("./controllers/moderacaoUsuario.controllers");
 const compraBloqueio_controllers_1 = require("./controllers/compraBloqueio.controllers");
+const moderacaoLinhaDoTempo_controllers_1 = require("./controllers/moderacaoLinhaDoTempo.controllers");
 const validationPerfil_2 = require("./middleware/validationPerfil");
 const baixaLembreteService_1 = require("./services/marketplace/baixaLembreteService");
 const repasseLembreteService_1 = require("./services/marketplace/repasseLembreteService");
@@ -342,9 +338,6 @@ exports.app.use(express_1.default.json({
         // Skip verification for preflight or empty bodies
         if (req.method === 'OPTIONS' || !buf || buf.length === 0)
             return;
-        // Corpo cru para webhooks assinados (Open Finance): o HMAC é sobre os
-        // bytes recebidos, não sobre o JSON re-serializado.
-        req.rawBody = buf.toString('utf8');
         try {
             JSON.parse(buf.toString());
         }
@@ -394,8 +387,6 @@ const cepLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 20, 'Máximo
 // Consumir um token de reset: a tentativa em si custa um hash, então o teto é
 // baixo; quem erra o link dez vezes numa hora não é a dona da conta.
 const passwordResetConfirmLimiter = (0, validation_1.createIPRateLimiter)(60 * 60 * 1000, 10, 'Máximo 10 tentativas de redefinição de senha por IP a cada hora');
-// Webhook/simulador do Open Finance: público, mas nunca sem teto.
-const webhookLimiter = (0, validation_1.createIPRateLimiter)(60 * 1000, 120, 'Muitas chamadas deste IP; tente em um minuto');
 // User-based limiters for authenticated endpoints (fair per-user limits)
 const uploadImageLimiter = (0, validation_1.createUserRateLimiter)(60 * 1000, 20, 'Máximo 20 uploads de imagem por minuto');
 const passwordChangeLimiter = (0, validation_1.createUserRateLimiter)(60 * 60 * 1000, 3, 'Máximo 3 mudanças de senha por hora');
@@ -476,6 +467,10 @@ taskRouter.delete('/auth/profile/whatsapp/:whatsappId', ...A, (0, validation_1.v
 // ── Grupo CRUD ─────────────────────────────────────────────────────────────
 taskRouter.post('/auth/grupos', ...A, (0, validation_1.validateBody)(validationPerfil_1.createGrupoBody), grupo_controllers_1.createGrupo);
 taskRouter.get('/auth/grupos', ...A, grupo_controllers_1.listMyGrupos);
+// D79 (2026-11-01): o grupo da plataforma (prestação de contas) para o seletor
+// de lente de quem NÃO é membro. Antes de `/auth/grupos/:grupoId` — "consulta"
+// não é um id.
+taskRouter.get('/auth/grupos/consulta', ...A, grupo_controllers_1.getGrupoConsulta);
 // Invitations — registered before /:grupoId so "convites" isn't captured as an id.
 taskRouter.get('/auth/grupos/convites', ...A, grupoMember_controllers_1.listMyGrupoConvites);
 // Grant catalogue (funcionalidade × valid acessos) — also before /:grupoId.
@@ -488,15 +483,6 @@ taskRouter.put('/auth/grupos/:grupoId/cadastro-fiscal', ...A, (0, validation_1.v
 // kept next to getGrupo since it is the same resource read from the caller's
 // own-access angle.
 taskRouter.get('/auth/grupos/:grupoId/minhas-permissoes', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), grupo_controllers_1.getMinhasPermissoesGrupo);
-// Afiliação (2026-10-23): "Vender a Feirinha" — só existe no grupo da plataforma (GRUPO_PLATAFORMA_ID).
-taskRouter.get('/auth/grupos/:grupoId/afiliacao', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), afiliacao_controllers_1.getAfiliacao);
-taskRouter.post('/auth/grupos/:grupoId/afiliacao/aceite', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), afiliacao_controllers_1.aceitarAfiliacao);
-// D71 (2026-10-24): aba "Indicações", cupom na assinatura e operação dos cupons.
-taskRouter.get('/auth/afiliacao/vendedora', ...A, afiliacao_controllers_1.getSouVendedora);
-taskRouter.get('/auth/afiliacao/painel', ...A, afiliacao_controllers_1.getPainelAfiliacao);
-taskRouter.post('/auth/assinatura/cupom', ...A, (0, validation_1.validateBody)(validationPerfil_1.aplicarCupomBody), afiliacao_controllers_1.aplicarCupomAssinatura);
-taskRouter.get('/auth/afiliacao/cupons', ...A, afiliacao_controllers_1.listCuponsAfiliacao);
-taskRouter.put('/auth/afiliacao/cupons/:cupomId/ativo', ...A, (0, validation_1.validateParams)(validationPerfil_1.cupomIdParams), (0, validation_1.validateBody)(validationPerfil_1.cupomAtivoBody), afiliacao_controllers_1.setCupomAtivo);
 taskRouter.put('/auth/grupos/:grupoId', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateGrupoBody), grupo_controllers_1.updateGrupo);
 // ── Grupo sub-resources ────────────────────────────────────────────────────
 taskRouter.put('/auth/grupos/:grupoId/nome', ...A, (0, validation_1.validateParams)(validationPerfil_1.grupoIdParams), (0, validation_1.validateBody)(validationPerfil_1.updateNomeBody), grupoSubresources_controllers_1.updateGrupoNome);
@@ -754,6 +740,11 @@ taskRouter.post('/auth/moderacao/identidades/:id/vincular-conta-anterior', ...A,
 taskRouter.get('/auth/perfil/conta-anterior', ...A, identidade_controllers_1.getMinhaContaAnterior);
 taskRouter.get('/auth/moderacao/usuarios/:usuarioId/historico-exclusao', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), identidade_controllers_1.getHistoricoExclusaoUsuario);
 taskRouter.get('/auth/moderacao/identidades/:id/arquivo', ...A, identidade_controllers_1.baixarIdentidadeArquivo);
+// D81 (2026-11-01): linha do tempo de moderação por anúncio e por conta — o que
+// foi feito, quando, por quem e por quê (denúncias, decisões, retiradas,
+// suspensões, identidade, autorizações). Só quem modera.
+taskRouter.get('/auth/moderacao/linha-do-tempo/produto/:produtoId', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.produtoIdParams), moderacaoLinhaDoTempo_controllers_1.getLinhaDoTempoProduto);
+taskRouter.get('/auth/moderacao/linha-do-tempo/usuario/:usuarioId', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.usuarioIdParams), moderacaoLinhaDoTempo_controllers_1.getLinhaDoTempoUsuario);
 taskRouter.post('/auth/vendedor/autorizacao/documento', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), identidade_controllers_1.enviarDocumentoVendedor);
 taskRouter.get('/auth/vendedor/autorizacao/:id/documentos/:docId/arquivo', ...A, (0, adminAuth_1.requireGrant)('moderacao', 'gerenciar'), identidade_controllers_1.baixarDocumentoVendedor);
 taskRouter.post('/auth/grupos/:grupoId/vendedor-autorizacao', ...A, marketplace_controllers_1.requestGrupoVendedorAutorizacao);
@@ -809,29 +800,6 @@ taskRouter.post('/auth/compras/carrinho', ...A, (0, validation_1.validateBody)(v
 // Avaliação de entrega do carrinho — métodos por vendedor (local × correios
 // com cotação) + itens sem opção de entrega para o endereço do comprador.
 taskRouter.post('/auth/compras/frete', ...A, (0, validation_1.validateBody)(validationPerfil_1.avaliarFreteBody), marketplace_controllers_1.avaliarFrete);
-// Assinaturas (D35/D40): a receita da plataforma é a MENSALIDADE de quem vende,
-// não comissão por venda. A pessoa vê a própria; o admin financeiro registra
-// Pix/cortesia. (As rotas GET/PUT /auth/financeiro/comissao foram removidas.)
-taskRouter.get('/auth/assinatura/minha', ...A, assinatura_controllers_1.getMinhaAssinatura);
-taskRouter.get('/auth/financeiro/assinaturas', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), assinatura_controllers_1.listAssinaturas);
-taskRouter.get('/auth/financeiro/assinaturas/historico', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), assinatura_controllers_1.getAssinaturaHistorico);
-taskRouter.post('/auth/financeiro/assinaturas', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateBody)(validationPerfil_1.registrarAssinaturaBody), assinatura_controllers_1.registrarAssinatura);
-// Cobrança Pix da mensalidade (2026-10-22): QR dinâmico no banco da plataforma,
-// confirmado pelo banco — o mesmo caminho do pagamento de um pedido.
-taskRouter.post('/auth/assinatura/cobranca', ...A, uploadImageLimiter, assinatura_controllers_1.criarCobrancaAssinatura);
-taskRouter.get('/auth/assinatura/cobrancas', ...A, assinatura_controllers_1.listCobrancasAssinatura);
-taskRouter.get('/auth/assinatura/cobrancas/:id/situacao', ...A, (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), assinatura_controllers_1.situacaoCobrancaAssinatura);
-taskRouter.post('/auth/assinatura/cobrancas/:id/cancelar', ...A, (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), assinatura_controllers_1.cancelarCobrancaAssinatura);
-// Comprovante do Pix da mensalidade: quem vende anexa (perfil / dados do grupo,
-// bucket privado); o admin financeiro confere o extrato e confirma (gera a
-// linha em assinatura) ou recusa com motivo.
-taskRouter.post('/auth/assinatura/comprovante/arquivo', ...A, uploadImageLimiter, imagens_controllers_1.uploadComprovante.single('file'), assinatura_controllers_1.enviarComprovanteAssinatura);
-taskRouter.get('/auth/assinatura/comprovantes', ...A, assinatura_controllers_1.listMeusComprovantesAssinatura);
-taskRouter.get('/auth/assinatura/comprovantes/:id/arquivo', ...A, (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), assinatura_controllers_1.baixarComprovanteAssinatura);
-taskRouter.get('/auth/financeiro/assinaturas/comprovantes', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), assinatura_controllers_1.listComprovantesAssinatura);
-taskRouter.get('/auth/financeiro/assinaturas/comprovantes/:id/arquivo', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), assinatura_controllers_1.baixarComprovanteAssinaturaFinanceiro);
-taskRouter.post('/auth/financeiro/assinaturas/comprovantes/:id/confirmar', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), (0, validation_1.validateBody)(validationPerfil_1.confirmarComprovanteAssinaturaBody), assinatura_controllers_1.confirmarComprovanteAssinatura);
-taskRouter.post('/auth/financeiro/assinaturas/comprovantes/:id/recusar', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), (0, validation_1.validateParams)(validationPerfil_1.comprovanteAssinaturaIdParams), (0, validation_1.validateBody)(validationPerfil_1.recusarComprovanteAssinaturaBody), assinatura_controllers_1.recusarComprovanteAssinatura);
 // Persistent shopping cart (frontend `CartStore` write-through). Distinct
 // from `/auth/compras/carrinho` above, which is the *checkout* endpoint that
 // turns a cart payload into compras + PIX charges.
@@ -859,23 +827,6 @@ taskRouter.get('/auth/push/vapid-key', ...A, push_controllers_1.getVapidKey);
 taskRouter.post('/auth/push/subscribe', ...A, push_controllers_1.subscribePush);
 taskRouter.delete('/auth/push/subscribe', ...A, push_controllers_1.unsubscribePush);
 taskRouter.post('/auth/compras/:compraId/confirmar-pagamento', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.confirmarPagamentoCompra);
-// Conta da PLATAFORMA com API Pix (2026-10-22): a cobrança da mensalidade nasce
-// nela e é confirmada pelo provedor. Grant financeiro/gerenciar; salvar, ativar
-// e remover exigem a senha. O webhook é público: o token da URL identifica a
-// conta e o aviso é só gatilho (reconsulta no provedor antes da baixa). Bancos
-// da API do BC chamam `<url>/pix`; outros só `<url>` — as duas rotas valem.
-// Até D73 (2026-10-26) havia também a conta da própria vendedora/do grupo.
-taskRouter.get('/auth/financeiro/conta-bancaria', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), contaBancariaApi_controllers_1.situacaoContaBancaria);
-taskRouter.put('/auth/financeiro/conta-bancaria', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), uploadImageLimiter, contaBancariaApi_controllers_1.uploadCertificadoBanco.single('certificado'), contaBancariaApi_controllers_1.salvarContaBancaria);
-taskRouter.post('/auth/financeiro/conta-bancaria/ativar', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), uploadImageLimiter, contaBancariaApi_controllers_1.ativarContaBancaria);
-taskRouter.delete('/auth/financeiro/conta-bancaria', ...A, (0, adminAuth_1.requireGrant)('financeiro', 'gerenciar'), contaBancariaApi_controllers_1.removerContaBancaria);
-taskRouter.post('/webhooks/pix/:token', securityCheck_1.checkSecurityRestrictions, webhookLimiter, contaBancariaApi_controllers_1.webhookPixBanco);
-taskRouter.post('/webhooks/pix/:token/pix', securityCheck_1.checkSecurityRestrictions, webhookLimiter, contaBancariaApi_controllers_1.webhookPixBanco);
-// Banco de Mentira da API Pix (só PIX_BANCO_ATIVO fora de produção): a página
-// onde o comprador "paga" a cobrança criada pelo simulador — o QR do pedido
-// aponta para cá. Ao pagar, o simulador avisa o webhook e o pedido fecha.
-taskRouter.get('/pix-simulador/pagar/:txid', webhookLimiter, pixSimulador_controllers_1.paginaPixSimulador);
-taskRouter.post('/pix-simulador/pagar/:txid', webhookLimiter, pixSimulador_controllers_1.pagarPixSimulador);
 taskRouter.post('/auth/compras/:compraId/separar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.separarCompra);
 taskRouter.post('/auth/compras/:compraId/conferir', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.conferirCompra);
 taskRouter.post('/auth/compras/:compraId/entregar', ...A, (0, validation_1.validateParams)(validationPerfil_1.compraIdParams), marketplace_controllers_1.entregarCompra);
@@ -1495,7 +1446,6 @@ if (process.env.NODE_ENV !== 'test') {
         comprovanteRecusadoService_1.comprovanteRecusadoService.start();
         // Pedidos que nunca foram pagos devolvem o estoque reservado.
         reservaExpiracaoService_1.reservaExpiracaoService.start();
-        pixBancoVarreduraService_1.pixBancoVarreduraService.start();
         // Lembrete matinal de baixas pendentes do Pix manual (08:00 Brasília).
         baixaLembreteService_1.baixaLembreteService.start();
         // Lembrete semanal de repasses a fazer, para quem cuida do dinheiro do
@@ -1519,7 +1469,6 @@ process.on('SIGTERM', () => {
     reembolsoEncerramentoService_1.reembolsoEncerramentoService.stop();
     comprovanteRecusadoService_1.comprovanteRecusadoService.stop();
     reservaExpiracaoService_1.reservaExpiracaoService.stop();
-    pixBancoVarreduraService_1.pixBancoVarreduraService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
     repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();
@@ -1534,7 +1483,6 @@ process.on('SIGINT', () => {
     reembolsoEncerramentoService_1.reembolsoEncerramentoService.stop();
     comprovanteRecusadoService_1.comprovanteRecusadoService.stop();
     reservaExpiracaoService_1.reservaExpiracaoService.stop();
-    pixBancoVarreduraService_1.pixBancoVarreduraService.stop();
     baixaLembreteService_1.baixaLembreteService.stop();
     repasseLembreteService_1.repasseLembreteService.stop();
     securityLogCleanupService_1.securityLogCleanupService.stop();

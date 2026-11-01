@@ -12,6 +12,15 @@
  */
 export const SUBABAS_PLANTAS_LENTE = ['zarc', 'repasses', 'plantas', 'minhas-financas', 'gastos'] as const
 export const SUBABAS_PLANTAS_PESSOAL = ['zarc', 'plantas', 'gastos'] as const
+// Lente de CONSULTA (D79, 2026-11-01): o grupo da plataforma visto por quem
+// não é membro — prestação de contas. Só a aba de Finanças existe.
+export const SUBABAS_PLANTAS_CONSULTA = ['gastos'] as const
+/** Como a lente chega às funções abaixo: pessoal, grupo da pessoa, ou consulta. */
+export type TipoLente = boolean | 'consulta'
+export function tipoDaLente(lente: { id: string; consulta?: boolean } | null | undefined): TipoLente {
+    if (!lente) return false
+    return lente.consulta ? 'consulta' : true
+}
 // Perfil pessoal (2026-10-22): Grupos | Meu perfil (a vitrine, como o
 // comprador vê, rota meu-perfil) | Configurações (rota perfil — a tela de
 // editar). Configurações na ponta direita como na faixa do grupo; era o menu
@@ -45,25 +54,26 @@ export const SUBABAS_PERFIL_LENTE = ['perfil', 'grupos'] as const
  * grupos" e só depois redirecionavam, esperando o guard consultar a API:
  * a pessoa via a tela de escolher o grupo com o grupo já escolhido.
  */
-export function pousoDaAba(tab: string, dir: 1 | -1, lente: { id: string } | null): { name: string; params?: Record<string, string> } {
-    if (tab === 'perfil' && lente) {
+export function pousoDaAba(tab: string, dir: 1 | -1, lente: { id: string; consulta?: boolean } | null): { name: string; params?: Record<string, string> } {
+    if (tab === 'perfil' && lente && !lente.consulta) {
         return { name: dir > 0 ? 'grupo-perfil' : 'atualizar-grupo', params: { grupoId: lente.id } }
     }
-    return { name: dir > 0 ? subabaMaisAEsquerda(tab, !!lente) : subabaMaisADireita(tab, !!lente) }
+    const tipo = tipoDaLente(lente)
+    return { name: dir > 0 ? subabaMaisAEsquerda(tab, tipo) : subabaMaisADireita(tab, tipo) }
 }
 
-export function subabasDe(tab: string, lente: boolean): readonly string[] {
-    if (tab === 'plantas') return lente ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL
+export function subabasDe(tab: string, lente: TipoLente): readonly string[] {
+    if (tab === 'plantas') return lente === 'consulta' ? SUBABAS_PLANTAS_CONSULTA : lente ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL
     if (tab === 'perfil') return lente ? SUBABAS_PERFIL_LENTE : SUBABAS_PERFIL
     // Abas sem faixa (mercado, admin): a própria rota.
     return [tab]
 }
 /** Rota em que se chega vindo da aba à ESQUERDA (swipe para a direita, entra pela borda direita). */
-export function subabaMaisAEsquerda(tab: string, lente: boolean): string {
+export function subabaMaisAEsquerda(tab: string, lente: TipoLente): string {
     return subabasDe(tab, lente)[0] ?? tab
 }
 /** Rota em que se chega vindo da aba à DIREITA (swipe para a esquerda, entra pela borda esquerda). */
-export function subabaMaisADireita(tab: string, lente: boolean): string {
+export function subabaMaisADireita(tab: string, lente: TipoLente): string {
     const lista = subabasDe(tab, lente)
     return lista[lista.length - 1] ?? tab
 }

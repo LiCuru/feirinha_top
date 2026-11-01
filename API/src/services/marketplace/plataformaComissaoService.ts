@@ -1,7 +1,7 @@
 /**
  * Comissão da PLATAFORMA — decisão D40 (2026-08-23): a feirinha NÃO retém
- * comissão por venda. A receita é a mensalidade de quem vende (tabela
- * `assinatura`, registrada pelo admin financeiro em /financeiro). O split de
+ * comissão por venda. Até D78 (2026-11-01) a receita era a mensalidade de
+ * quem vende; desde então o serviço é gratuito, custeado por doação. O split de
  * cada compra continua existindo por causa do quinhão do GRUPO
  * (grupo_commission); a parte da plataforma é 0.
  *

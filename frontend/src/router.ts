@@ -2,7 +2,7 @@ import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecord
 import { useAuthStore } from './stores/AuthStore'
 import { api } from './utils/api'
 import { grupoContexto, setGrupoContexto } from './stores/GrupoContexto'
-import { aplicarLente } from './utils/lente'
+import { aplicarLente, destinoNaConsulta } from './utils/lente'
 
 // All route components are lazy-loaded: each `() => import('./views/X.vue')`
 // becomes its own chunk that Vite fetches only when the route is first visited,
@@ -18,7 +18,6 @@ declare module 'vue-router' {
     requiresLegal?: boolean
     requiresPlantaAdmin?: boolean
     requiresModeration?: boolean
-    requiresFinanceiro?: boolean
     requiresGuest?: boolean
     /** Página de um grupo específico (/grupos/:grupoId…): quem não participa
      *  de NENHUM grupo é redirecionado ao espaço pessoal (perfil). */
@@ -82,8 +81,6 @@ const routes: RouteRecordRaw[] = [
   // ZARC hub — planning sub-tab hosted inside MinhasPlantas; links out to the
   // two ZARC tools (o-que-plantar / risco-zarc-especie) below.
   { path: '/zarc',              name: 'zarc',              component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
-  // D71 (2026-10-24): aba de quem vende a Feirinha — cupom, clientes e comissões.
-  { path: '/indicacoes',        name: 'indicacoes',        component: () => import('./views/Indicacoes.vue'),       meta: { requiresAuth: true } },
   { path: '/mercado',           name: 'mercado',           component: () => import('./views/Mercado.vue'),          meta: { requiresAuth: true } },
   // Share target (PWA): o app do banco compartilha o comprovante para cá —
   // ver public/manifest.webmanifest (share_target) e public/sw.js.
@@ -113,7 +110,6 @@ const routes: RouteRecordRaw[] = [
   { path: '/g/:slug',                name: 'grupo-publico',   component: () => import('./views/GrupoPublico.vue') },
   { path: '/seguranca',       name: 'seguranca',       component: () => import('./views/SecurityDashboard.vue'), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/moderacao',       name: 'moderacao',       component: () => import('./views/Moderacao.vue'),        meta: { requiresAuth: true, requiresModeration: true } },
-  { path: '/financeiro',      name: 'financeiro',      component: () => import('./views/AdminFinanceiro.vue'),  meta: { requiresAuth: true, requiresFinanceiro: true } },
   { path: '/reset-password',  name: 'reset-password',  component: () => import('./views/ResetPassword.vue') },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: () => import('./views/TwoFactorRecovery.vue') },
   { path: '/verify-email',    name: 'verify-email',    component: () => import('./views/VerifyEmail.vue') },
@@ -182,9 +178,9 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresModeration && (sobLente || !authStore.hasModerationAccess)) {
     return { name: 'perfil' }
   }
-  if (to.meta.requiresFinanceiro && (sobLente || !authStore.hasFinanceiroAccess)) {
-    return { name: 'perfil' }
-  }
+  // D79: lente de consulta — só Finanças, nem por link (utils/lente.ts).
+  const naConsulta = destinoNaConsulta(grupoContexto.value, to)
+  if (naConsulta && authStore.isAuthenticated) return naConsulta
   // Link de grupo aberto por quem não participa de NENHUM grupo (ex.: link
   // colado no WhatsApp): em vez de uma tela de grupo vazia/quebrada, cai no
   // espaço pessoal equivalente. Também limpa um contexto de grupo órfão que

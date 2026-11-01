@@ -9,7 +9,6 @@ const notificacaoService_1 = require("./notificacaoService");
 const sementesAutorizacaoService_1 = require("./sementesAutorizacaoService");
 const termsService_1 = require("../user/termsService");
 const fiscalService_1 = require("../fiscal/fiscalService");
-const assinaturaService_1 = require("./assinaturaService");
 /**
  * Fila de aprovação manual de VENDEDORES — o coração do onboarding em tiers
  * do marketplace MVP:
@@ -479,8 +478,6 @@ class VendedorAutorizacaoService {
             categorias: {
                 sementes_crioulas: sementes,
             },
-            // Mensalidade (D35): a situação DESTA pessoa + como pagar.
-            assinatura: await assinaturaService_1.AssinaturaService.resumoPessoa(userId),
         };
     }
 }

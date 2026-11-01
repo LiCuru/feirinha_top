@@ -45,7 +45,7 @@
 | C4 | Separar o produto | vendedora | `[ ]` |
 | C5 | Entregar o produto | vendedora | `[ ]` |
 | C6 | Verificar as próprias vendas | vendedora | `[ ]` |
-| C7 | Fazer a assinatura | vendedora ou gestora | `[ ]` |
+| C7 | ~~Fazer a assinatura~~ — saiu em D78 (2026-11-01): o serviço é gratuito | — | `—` |
 | D1 | Criar o grupo e atualizar o perfil do grupo | gestora | `[ ]` |
 | D2 | Adicionar membros e pessoas do grupo | gestora | `[ ]` |
 | D3 | Verificar membros e permissões | gestora e membro | `[ ]` |
@@ -67,7 +67,7 @@
 | F1 | Aceitar que um perfil vire vendedor | moderação | `[x]` 2026-10-08 |
 | F2 | Aceitar a identidade (e vincular a conta anterior) | moderação | `[~]` 2026-10-08, sem o vínculo (novo em 10/10) |
 | F3 | As outras moderações | moderação | `[x]` 2026-10-08 |
-| F4 | Receber a assinatura do grupo ou da pessoa | financeiro da plataforma | `[ ]` |
+| F4 | ~~Receber a assinatura do grupo ou da pessoa~~ — saiu em D78 (2026-11-01) | — | `—` |
 | F5 | Publicar termos e política e viver o reaceite | compliance + qualquer pessoa | `[ ]` |
 | F6 | Painel de segurança e unificação de espécies | operadora | `[x]` 2026-10-08 (painel); `[ ]` espécies |
 | F7 | Avisos: sino, push e e-mail | qualquer pessoa | `[ ]` |
@@ -241,7 +241,7 @@ por período → CSV de operações (quando for o caso).
 **Conferir:** vendas pela lente pessoal nunca mostram as do grupo (D7).
 **Estado:** `[ ]`
 
-### C7 — Fazer a assinatura
+### C7 — Fazer a assinatura (SAIU em D78, 2026-11-01 — histórico)
 **Quem:** vendedora avulsa ou gestora de grupo, com `COBRANCA_ATIVA=true`.
 **Caminho:** aviso de vencimento → tela de assinatura → plano por tamanho →
 Pix manual à chave da plataforma → anexar comprovante → espera a conferência
@@ -439,7 +439,7 @@ sessões na hora; a quarentena libera.
 **Estado:** `[x]` 2026-10-08 (modais de confirmação, CSV). Repetir a
 suspensão depois de 2026-10-10.
 
-### F4 — Receber a assinatura do grupo ou da pessoa
+### F4 — Receber a assinatura do grupo ou da pessoa (SAIU em D78, 2026-11-01 — histórico)
 **Quem:** financeiro da plataforma.
 **Caminho:** `/financeiro` → comprovantes de assinatura → conferir →
 registrar pagamento (ou cortesia) → a pessoa vê a assinatura ativa.

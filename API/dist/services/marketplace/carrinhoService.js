@@ -144,15 +144,13 @@ class CarrinhoService {
             where: { id: tipoId },
             select: {
                 id: true, ativo: true, deleted_at: true,
-                produto: { select: { id: true, ativo: true, interno: true, usuario_vendedor_id: true, grupo_vendedor_id: true } },
+                produto: { select: { id: true, ativo: true, usuario_vendedor_id: true, grupo_vendedor_id: true } },
             },
         });
         if (!tipo || tipo.deleted_at)
             throw new errorHandler_1.NotFoundError('Variante');
         if (!tipo.ativo || !tipo.produto.ativo)
             throw new errorHandler_1.ValidationError('Produto indisponível');
-        if (tipo.produto.interno)
-            throw new errorHandler_1.ValidationError('Este anúncio é interno e não é vendido pelo app');
         if (tipo.produto.usuario_vendedor_id === userId) {
             throw new errorHandler_1.ValidationError('Você não pode adicionar seu próprio produto ao carrinho');
         }

@@ -587,7 +587,6 @@
                 </n-card>
             </div>
 
-
             <!--
               ── Dia do repasse (D53) ──
               O ciclo em que o grupo paga o quinhão a quem produziu. Cada
@@ -868,100 +867,6 @@
                 </n-card>
             </div>
 
-            <!--
-              ── Assinatura ──
-              A mensalidade do grupo (D40: faixa pelos membros de hoje, sem
-              comissão por venda). Seção própria, espelho da do perfil da
-              pessoa: quem vê finanças vê a situação e gera a cobrança Pix em
-              nome do grupo; o banco da plataforma confirma (2026-10-22), sem
-              comprovante. Nunca misturada com a assinatura pessoal de quem
-              gerencia.
-            -->
-            <template v-if="grupo.pode_ver_financeiro">
-                <div class="container">
-                    <h2 class="subtitulo">Assinatura</h2>
-                </div>
-                <div class="container">
-                    <n-card class="grupo-card" size="small">
-                        <p class="campo-explicacao" style="margin-top: 0;">
-                            Vender pelo grupo custa uma mensalidade fixa, pela quantidade de
-                            membros — sem comissão sobre as vendas. Gere a cobrança Pix em nome
-                            do grupo e pague pelo app do banco: a confirmação aparece aqui na hora.
-                        </p>
-                        <AssinaturaSituacao
-                            v-if="assinaturaGrupo"
-                            :dto="assinaturaGrupo"
-                            alvo-grupo
-                            :grupo-id="grupoId"
-                            @pago="carregarAssinaturaGrupo"
-                            @atualizar="carregarAssinaturaGrupo"
-                        />
-                        <p v-else class="campo-explicacao">Carregando a situação da assinatura…</p>
-                    </n-card>
-                </div>
-            </template>
-
-            <!--
-              Afiliação (2026-10-23): só no grupo da PRÓPRIA Feirinha
-              (`grupo.plataforma`, GRUPO_PLATAFORMA_ID). Quem faz parte vende a
-              Feirinha pelo seu link; cada mensalidade paga por quem entrou pelo
-              link vira venda interna no grupo com o quinhão de quem indicou
-              (split do grupo), paga nos repasses. Contrato em
-              docs/CONTRATO_AFILIACAO.md; aceite gravado por versão.
-            -->
-            <template v-if="grupo.plataforma">
-                <div class="container">
-                    <h2 class="subtitulo">Vender a Feirinha</h2>
-                </div>
-                <div class="container">
-                    <n-card class="grupo-card" size="small" data-test="card-afiliacao">
-                        <n-spin v-if="afiliacaoCarregando" size="small" />
-                        <template v-else-if="afiliacao">
-                            <p class="campo-explicacao" style="margin-top: 0;">
-                                Quem faz parte deste grupo divulga a Feirinha pelo <strong>seu link</strong>. Cada
-                                mensalidade paga por quem criou a conta ou o grupo pelo link vira uma venda deste
-                                grupo com o seu quinhão (o split em “Dados financeiros”), paga nos repasses. Quem
-                                vende não faz atendimento: isso é da Feirinha.
-                            </p>
-                            <template v-if="afiliacao.aceito">
-                                <p class="campo-explicacao" data-test="afiliacao-aceito">
-                                    Contrato aceito em {{ fmtDataAfiliacao(afiliacao.aceito_em) }} (versão {{ afiliacao.versao }}).
-                                </p>
-                                <div v-if="afiliacao.slug" class="afiliacao-link">
-                                    <n-input :value="linkAfiliacao" readonly size="small" data-test="afiliacao-link" />
-                                    <n-button size="small" type="primary" data-test="afiliacao-copiar" @click="copiarLinkAfiliacao">Copiar link</n-button>
-                                </div>
-                                <p v-else class="campo-explicacao">Defina o seu @ em Configurações do perfil: ele é o seu link.</p>
-                                <n-collapse style="margin-top: 10px;">
-                                    <n-collapse-item title="Reler o contrato" name="contrato">
-                                        <pre class="afiliacao-texto">{{ afiliacao.texto }}</pre>
-                                    </n-collapse-item>
-                                </n-collapse>
-                            </template>
-                            <template v-else>
-                                <n-collapse default-expanded-names="contrato">
-                                    <n-collapse-item title="Contrato de afiliação" name="contrato">
-                                        <pre class="afiliacao-texto">{{ afiliacao.texto }}</pre>
-                                    </n-collapse-item>
-                                </n-collapse>
-                                <n-button
-                                    type="primary"
-                                    style="margin-top: 12px;"
-                                    :loading="afiliacaoSalvando"
-                                    :disabled="!afiliacao.slug"
-                                    data-test="afiliacao-aceitar"
-                                    @click="aceitarAfiliacao"
-                                >
-                                    Li e aceito — quero vender pelo meu link
-                                </n-button>
-                                <p v-if="!afiliacao.slug" class="campo-explicacao">Defina o seu @ em Configurações do perfil antes de aceitar: ele é o seu link.</p>
-                            </template>
-                        </template>
-                        <p v-else class="campo-explicacao">{{ afiliacaoErro ?? 'Carregando…' }}</p>
-                    </n-card>
-                </div>
-            </template>
-
         </template>
         </template>
 
@@ -983,7 +888,6 @@ import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import { persistRef } from '../utils/persistState'
-import { copyText } from '../utils/clipboard'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto, sincronizarContextoDoGrupo } from '../stores/GrupoContexto'
 import { acessoDe, rotuloGrant, rotuloFuncionalidade } from '../stores/GrupoPermissoes'
@@ -1002,7 +906,6 @@ import TituloSticky from '../components/TituloSticky.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import VendedorOnboarding from '../components/VendedorOnboarding.vue'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
-import AssinaturaSituacao, { type AssinaturaResumo } from '../components/AssinaturaSituacao.vue'
 
 interface GrupoData {
   id: string
@@ -1081,53 +984,6 @@ const message   = useMessage()
 const authStore = useAuthStore()
 
 const grupoId = computed(() => String(route.params.grupoId))
-/** Mensalidade do grupo — vem de GET /auth/grupos (lista com `assinatura` por grupo). */
-const assinaturaGrupo = ref<AssinaturaResumo | null>(null)
-async function carregarAssinaturaGrupo() {
-  try {
-    const r = await api.get('/auth/grupos')
-    if (!r.ok) return
-    const lista = await r.json()
-    const g = (Array.isArray(lista) ? lista : []).find((x: any) => x.id === grupoId.value)
-    assinaturaGrupo.value = g?.assinatura ?? null
-  } catch { /* sem rede: a caixa não aparece */ }
-}
-void carregarAssinaturaGrupo()
-
-// ── Afiliação: "Vender a Feirinha" (2026-10-23) — só no grupo da plataforma ──
-interface AfiliacaoStatus { versao: string; janela_dias: number; texto: string; aceito: boolean; aceito_em: string | null; slug: string | null }
-const afiliacao = ref<AfiliacaoStatus | null>(null)
-const afiliacaoCarregando = ref(false)
-const afiliacaoSalvando = ref(false)
-const afiliacaoErro = ref<string | null>(null)
-const linkAfiliacao = computed(() => afiliacao.value?.slug ? `${window.location.origin}/?v=@${afiliacao.value.slug}` : '')
-const fmtDataAfiliacao = (iso: string | null) => iso ? new Date(iso).toLocaleDateString('pt-BR') : ''
-async function carregarAfiliacao() {
-  afiliacaoCarregando.value = true
-  afiliacaoErro.value = null
-  try {
-    const r = await api.get(`/auth/grupos/${grupoId.value}/afiliacao`)
-    const data = await r.json().catch(() => ({}))
-    if (!r.ok) { afiliacaoErro.value = data?.error ?? 'Não foi possível carregar'; afiliacao.value = null; return }
-    afiliacao.value = data as AfiliacaoStatus
-  } catch { afiliacaoErro.value = 'Erro de conexão' } finally { afiliacaoCarregando.value = false }
-}
-async function aceitarAfiliacao() {
-  afiliacaoSalvando.value = true
-  try {
-    const r = await api.post(`/auth/grupos/${grupoId.value}/afiliacao/aceite`)
-    const data = await r.json().catch(() => ({}))
-    if (!r.ok) { message.error(data?.error ?? 'Não foi possível aceitar'); return }
-    afiliacao.value = data as AfiliacaoStatus
-    message.success('Contrato aceito — o seu link está pronto')
-  } catch { message.error('Erro de conexão') } finally { afiliacaoSalvando.value = false }
-}
-async function copiarLinkAfiliacao() {
-  if (!linkAfiliacao.value) return
-  if (await copyText(linkAfiliacao.value)) message.success('Link copiado')
-  else message.error('Não foi possível copiar — selecione e copie')
-}
-// (o watch que carrega a afiliação fica logo após a declaração de `grupo`, abaixo — antes dela dava TDZ e a tela não abria)
 
 // Both /grupos/:grupoId (settings) and /grupos/:grupoId/perfil (Nosso perfil)
 // map to this component; route.name picks the sub-view.
@@ -1159,8 +1015,6 @@ useSubTabSwipe({
 
 // ── Grupo core ──
 const grupo        = ref<GrupoData | null>(null)
-// Afiliação (2026-10-23): só no grupo da plataforma a seção "Vender a Feirinha" carrega.
-watch(() => grupo.value?.plataforma, (v) => { if (v) void carregarAfiliacao() })
 const grupoLoading = ref(true)
 
 // Current bio (the header edits it inline and re-reads it from here).
@@ -1174,7 +1028,6 @@ const identidadeSaving = computed(() =>
   nomeSaving.value || bioSaving.value || slugSaving.value || logoSaving.value
   || contatosSalvando.value || horariosSalvando.value,
 )
-
 
 /** Dispatch the header's inline edits to the per-field endpoints. */
 function onSalvarIdentidade({ campo, valor }: { campo: 'nome' | 'slug' | 'bio'; valor: string }) {
@@ -1584,9 +1437,6 @@ async function loadLogo() {
   } catch {/* ignore */}
 }
 
-
-
-
 async function loadMembers() {
   membersLoading.value = true
   try {
@@ -1694,7 +1544,6 @@ async function onCidadesEntregaGrupo(cidades: EntregaCidade[]) {
     message.error('Erro de conexão ao salvar as cidades')
   }
 }
-
 
 // ── Logo ──
 // Picking the file IS the save action (same one-click flow AtualizarPerfil's
@@ -2180,18 +2029,6 @@ h1
     width: 100%
     max-width: 600px
 
-// Afiliação (2026-10-23): link de venda e texto do contrato.
-.afiliacao-link
-    display: flex
-    gap: 8px
-    align-items: center
-.afiliacao-texto
-    white-space: pre-wrap
-    font-family: inherit
-    font-size: 0.85rem
-    line-height: 1.45
-    margin: 0
-    max-height: 50vh
     overflow: auto
 
 // "i" do membro e histórico de acessos (2026-10-22).

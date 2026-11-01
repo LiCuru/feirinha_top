@@ -109,19 +109,7 @@ CREATE TABLE usuario (
         CHECK (horario_entregas_dias IS NULL OR horario_entregas_dias ~ '^[0-6](,[0-6]){0,6}$'),
     CHECK ((horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL)),
     CHECK ((horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)),
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- Afiliação (2026-10-23): quem indicou esta conta pelo link de venda
-    -- (?v=@slug). Decide o responsável da venda interna da assinatura no grupo
-    -- da plataforma. (Últimas colunas: entraram por ALTER TABLE.)
-    indicado_por_usuario_id UUID,
-    indicado_em TIMESTAMP(3),
-    -- D71 (2026-10-24): cupom. preco_cupom_desde = o desconto (para sempre);
-    -- cupom_id = qual cupom deu; indicacao_grupo_percent = parte do grupo da
-    -- Feirinha congelada na indicação (a da vendedora é o resto).
-    cupom_id UUID,
-    preco_cupom_desde TIMESTAMP(3),
-    indicacao_grupo_percent DECIMAL(5,2),
-    CONSTRAINT chk_usuario_indicacao_grupo_percent CHECK (indicacao_grupo_percent IS NULL OR indicacao_grupo_percent BETWEEN 0 AND 100)
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 COMMENT ON COLUMN usuario.username_slug IS 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.';
@@ -178,7 +166,6 @@ CREATE TABLE usuario_bio (
     bio TEXT NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-
 
 -- sessao
 CREATE TABLE sessao (
@@ -266,17 +253,7 @@ CREATE TABLE grupo (
         OR (repasse_ciclo = 'nenhum' AND repasse_dia IS NULL)
         OR (repasse_ciclo = 'semanal' AND repasse_dia BETWEEN 0 AND 6)
         OR (repasse_ciclo = 'mensal' AND repasse_dia BETWEEN 1 AND 28)
-    ),
-    -- Afiliação (2026-10-23): quem indicou este grupo pelo link de venda.
-    indicado_por_usuario_id UUID,
-    indicado_em TIMESTAMP(3),
-    -- D71 (2026-10-24): cupom. preco_cupom_desde = o desconto (para sempre);
-    -- cupom_id = qual cupom deu; indicacao_grupo_percent = parte do grupo da
-    -- Feirinha congelada na indicação (a da vendedora é o resto).
-    cupom_id UUID,
-    preco_cupom_desde TIMESTAMP(3),
-    indicacao_grupo_percent DECIMAL(5,2),
-    CONSTRAINT chk_grupo_indicacao_grupo_percent CHECK (indicacao_grupo_percent IS NULL OR indicacao_grupo_percent BETWEEN 0 AND 100)
+    )
 );
 
 -- grupo_commission
@@ -313,126 +290,6 @@ CREATE TABLE plataforma_comissao (
 CREATE INDEX idx_plataforma_comissao_created ON plataforma_comissao (created_at DESC);
 
 COMMENT ON TABLE plataforma_comissao IS 'Histórico append-only do % da plataforma em cada venda — última linha vale. Editado pelo admin financeiro (grant financeiro/gerenciar); env MARKETPLACE_COMMISSION_PCT é fallback quando vazio.';
-
--- assinatura
--- A mensalidade de quem VENDE (D35): pessoa (individual) ou grupo (por
--- tamanho). Quem só compra nunca paga. Append-only: cada pagamento ou
--- cortesia é uma linha com período; "vencida" é DERIVADO (última linha com
--- valido_ate < agora), nunca gravado. Paga por Pix manual ao CNPJ da
--- plataforma e marcada por um operador (grant financeiro/gerenciar) — sem
--- PSP, sem split. O gate (anunciar / publicar pelo grupo) fica atrás de
--- COBRANCA_ATIVA; anúncio no ar nunca é apagado por vencimento.
-CREATE TABLE assinatura (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    -- Exatamente um dos dois: quem paga.
-    usuario_id UUID,
-    grupo_id UUID,
-    -- individual | grupo_ate_10 | grupo_ate_25 | grupo_acima
-    plano VARCHAR(20) NOT NULL,
-    -- paga = Pix recebido; cortesia = grupo-parceiro / piloto (sem valor)
-    tipo VARCHAR(10) NOT NULL,
-    valor_centavos INTEGER NOT NULL DEFAULT 0,
-    valido_de TIMESTAMP(3) NOT NULL,
-    valido_ate TIMESTAMP(3) NOT NULL,
-    -- Quantos membros o grupo tinha ao registrar (a faixa conferida).
-    membros_na_data INTEGER,
-    -- E2E do Pix recebido (opcional; único entre assinaturas).
-    pix_e2e VARCHAR(32),
-    motivo VARCHAR(300),
-    marcado_por UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CHECK ((usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL)),
-    CHECK (plano IN ('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima')),
-    CHECK (tipo IN ('paga', 'cortesia')),
-    CHECK (valido_ate > valido_de),
-    -- 2026-10-23: a venda INTERNA registrada no grupo da plataforma para esta
-    -- assinatura paga (comissão de quem indicou, pelo split). NULL = sem venda.
-    compra_id UUID UNIQUE,
-    -- D71 (2026-10-24): retrato do preço — tabela do período e o cupom que deu o desconto.
-    valor_tabela_centavos INTEGER,
-    cupom_id UUID
-);
-
--- Afiliação (2026-10-23): aceite do contrato de afiliação por quem vende a
--- Feirinha pelo link, dentro do grupo da plataforma. Só com aceite da versão
--- vigente a indicação gera comissão. Texto em docs/CONTRATO_AFILIACAO.md.
-CREATE TABLE afiliacao_aceite (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    usuario_id UUID NOT NULL,
-    grupo_id UUID NOT NULL,
-    versao VARCHAR(20) NOT NULL,
-    aceito_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    ip VARCHAR(45),
-    user_agent VARCHAR(255),
-    CONSTRAINT uq_afiliacao_aceite_versao UNIQUE (usuario_id, grupo_id, versao)
-);
-CREATE INDEX idx_afiliacao_aceite_grupo_id ON afiliacao_aceite (grupo_id);
-ALTER TABLE afiliacao_aceite ADD CONSTRAINT fk_afiliacao_aceite_usuario_id
-    FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE afiliacao_aceite ADD CONSTRAINT fk_afiliacao_aceite_grupo_id
-    FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE;
-
--- D71 (2026-10-24): o cupom pessoal de quem vende a Feirinha (código = o @ na
--- criação). Desativar impede usos NOVOS; quem já usou mantém o desconto.
-CREATE TABLE cupom_afiliado (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    usuario_id UUID NOT NULL,
-    codigo VARCHAR(40) NOT NULL,
-    ativo BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    desativado_em TIMESTAMP(3),
-    desativado_por UUID,
-    CONSTRAINT uq_cupom_afiliado_usuario UNIQUE (usuario_id),
-    CONSTRAINT uq_cupom_afiliado_codigo UNIQUE (codigo),
-    CONSTRAINT chk_cupom_afiliado_codigo CHECK (codigo ~ '^[a-z0-9._-]{2,40}$'),
-    CONSTRAINT fk_cupom_afiliado_usuario_id FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE,
-    CONSTRAINT fk_cupom_afiliado_desativado_por FOREIGN KEY (desativado_por) REFERENCES usuario(id) ON DELETE SET NULL
-);
-COMMENT ON TABLE cupom_afiliado IS 'Personal discount coupon of a Feirinha seller (D71): code = the seller''s @ at creation. Deactivating stops NEW uses; accounts that already used it keep the discount (preco_cupom_desde).';
-
-CREATE INDEX idx_assinatura_usuario ON assinatura (usuario_id, valido_ate DESC) WHERE usuario_id IS NOT NULL;
-CREATE INDEX idx_assinatura_grupo ON assinatura (grupo_id, valido_ate DESC) WHERE grupo_id IS NOT NULL;
-CREATE UNIQUE INDEX uq_assinatura_pix_e2e ON assinatura (pix_e2e) WHERE pix_e2e IS NOT NULL;
-
-COMMENT ON TABLE assinatura IS 'Mensalidade de quem vende (D35), append-only. Uma linha por pagamento/cortesia com período; vencida = última linha com valido_ate < now(). Paga por cobrança Pix dinâmica no banco da plataforma (assinatura_cobranca, confirmada pelo banco) ou registrada à mão pelo admin financeiro (cortesia). Gate atrás de COBRANCA_ATIVA.';
-
--- assinatura_comprovante
--- O comprovante do Pix da mensalidade que QUEM VENDE envia pelo site (perfil
--- ou dados do grupo). Fica "pendente" até o admin financeiro conferir o
--- extrato e confirmar — aí nasce a linha em `assinatura` (assinatura_id) —
--- ou recusar com motivo. O arquivo é uma linha de `imagem` no bucket privado,
--- servida só pelo proxy autenticado. Uma linha por envio; nunca editada.
-CREATE TABLE assinatura_comprovante (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    -- Exatamente um dos dois: quem paga.
-    usuario_id UUID,
-    grupo_id UUID,
-    -- O que a pessoa declarou ter pago (o operador confere e pode ajustar).
-    plano VARCHAR(20) NOT NULL,
-    meses INTEGER NOT NULL DEFAULT 1,
-    valor_centavos INTEGER NOT NULL DEFAULT 0,
-    pix_e2e VARCHAR(32),
-    observacao VARCHAR(300),
-    imagem_id UUID NOT NULL,
-    enviado_por UUID NOT NULL,
-    -- pendente | confirmado | recusado
-    status VARCHAR(12) NOT NULL DEFAULT 'pendente',
-    assinatura_id UUID,
-    decidido_por UUID,
-    decidido_em TIMESTAMP(3),
-    motivo_recusa VARCHAR(300),
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CHECK ((usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL)),
-    CHECK (plano IN ('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima')),
-    CHECK (status IN ('pendente', 'confirmado', 'recusado')),
-    CHECK (meses BETWEEN 1 AND 12)
-);
-
-CREATE INDEX idx_assinatura_comprovante_status ON assinatura_comprovante (status, created_at DESC);
-CREATE INDEX idx_assinatura_comprovante_usuario ON assinatura_comprovante (usuario_id, created_at DESC) WHERE usuario_id IS NOT NULL;
-CREATE INDEX idx_assinatura_comprovante_grupo ON assinatura_comprovante (grupo_id, created_at DESC) WHERE grupo_id IS NOT NULL;
-
-COMMENT ON TABLE assinatura_comprovante IS 'Comprovante do Pix da mensalidade enviado por quem vende. pendente → confirmado (gera linha em assinatura) ou recusado (motivo). Arquivo = imagem no bucket privado (proxy autenticado).';
 
 -- grupo_nome
 -- Append-only history (no soft-delete columns) — the latest row by
@@ -1282,13 +1139,17 @@ CREATE TABLE produto_venda (
     -- esta flag é dado antigo e vale como "de quem publicou". (Última coluna:
     -- entrou por ALTER TABLE; a ordem importa para o check-schema-sql.)
     do_grupo BOOLEAN NOT NULL DEFAULT FALSE,
-    -- Anúncio INTERNO (2026-10-23): só venda registrada pelo sistema (a
-    -- assinatura da plataforma no grupo da própria empresa). Fora do Mercado,
-    -- da vitrine e da página pública; não se compra pelo app.
-    interno BOOLEAN NOT NULL DEFAULT FALSE
+    -- D80 (2026-11-01): produto de ORIGEM ANIMAL exige o registro da inspeção
+    -- sanitária (SIM/SIE/SIF ou selo ARTE, Lei 13.680/2018), declarado pela
+    -- vendedora e visível no anúncio. (Últimas colunas: entraram por ALTER TABLE.)
+    origem_animal BOOLEAN NOT NULL DEFAULT FALSE,
+    registro_sanitario VARCHAR(80),
+    CONSTRAINT chk_produto_venda_registro_sanitario CHECK (NOT origem_animal OR registro_sanitario IS NOT NULL)
 );
 
 COMMENT ON TABLE produto_venda IS 'Product listings from sellers';
+COMMENT ON COLUMN produto_venda.origem_animal IS 'D80: produto de origem animal (queijo, leite, carne, ovos, mel, embutidos) — exige registro_sanitario.';
+COMMENT ON COLUMN produto_venda.registro_sanitario IS 'D80: registro da inspeção sanitária declarado pela vendedora (SIM/SIE/SIF/ARTE + número). A plataforma não inspeciona; mostra no anúncio.';
 COMMENT ON COLUMN produto_venda.excluido_em IS 'Anúncio excluído (some das prateleiras; linha fica para auditoria). NULL = não excluído. Distinto de ativo=FALSE (pausa).';
 COMMENT ON COLUMN produto_venda.destaque IS 'Featured/highlighted product';
 COMMENT ON COLUMN produto_venda.semente_crioula IS 'Seller declared this listing is a semente crioula (traditional/landrace seed — Lei 11.326/2006 + Decreto 10.586/2020 family-farmer exemption from RENASEM). Gated by usuario_sementes_autorizacao.';
@@ -2525,93 +2386,6 @@ CREATE TABLE compra_produto_imagem_snapshot (
 
 COMMENT ON TABLE compra_produto_imagem_snapshot IS 'Snapshot of product images at time of purchase';
 
--- conta_bancaria_api
--- Conta da PLATAFORMA com API Pix (2026-10-22): credenciais da aplicação que a
--- operadora criou no provedor (Mercado Pago: só o Access Token). A cobrança de
--- cada mensalidade nasce nela com o nosso txid e é confirmada pelo provedor
--- (assinatura_cobranca, abaixo). Segredos cifrados pelo cofre (COFRE_CHAVE,
--- fora do banco de dados). `banco` é o perfil do adaptador (perfisBanco.ts).
--- De 2026-10-21 a 2026-10-26 guardava também a conta da própria vendedora/do
--- grupo (usuario_id/grupo_id) — saiu em D73.
-CREATE TABLE conta_bancaria_api (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    banco VARCHAR(20) NOT NULL,
-    ambiente VARCHAR(15) NOT NULL DEFAULT 'producao'
-        CHECK (ambiente IN ('producao', 'homologacao')),
-    chave_pix VARCHAR(255) NOT NULL,
-    client_id_cifrado TEXT NOT NULL,
-    client_secret_cifrado TEXT NOT NULL,
-    certificado_cifrado TEXT NOT NULL,
-    certificado_senha_cifrada TEXT,
-    certificado_nome VARCHAR(120),
-    client_id_final VARCHAR(8),
-    webhook_token VARCHAR(64) NOT NULL,
-    webhook_url VARCHAR(500),
-    webhook_registrado_em TIMESTAMP(3),
-    status VARCHAR(20) NOT NULL DEFAULT 'pendente'
-        CHECK (status IN ('pendente', 'ativa')),
-    escopos VARCHAR(500),
-    ultimo_teste_em TIMESTAMP(3),
-    ultimo_erro VARCHAR(500),
-    ultimo_erro_em TIMESTAMP(3),
-    criado_por UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- Sempre true (D73): toda linha é a conta da plataforma; o índice único
-    -- parcial abaixo garante uma só. (Última coluna por ter entrado por ALTER
-    -- TABLE — a ordem bate com o banco em produção.)
-    plataforma BOOLEAN NOT NULL DEFAULT true,
-    CONSTRAINT conta_bancaria_api_webhook_token_key UNIQUE (webhook_token),
-    CONSTRAINT conta_bancaria_api_plataforma_check CHECK (plataforma)
-);
-
-CREATE UNIQUE INDEX uq_conta_bancaria_api_plataforma ON conta_bancaria_api (plataforma) WHERE plataforma;
-
-COMMENT ON TABLE conta_bancaria_api IS 'Conta da PLATAFORMA com API Pix (2026-10-22): a cobrança de cada mensalidade nasce nela e é confirmada pelo provedor. Segredos cifrados pelo cofre (COFRE_CHAVE). Até D73 (2026-10-26) guardava também a conta da própria vendedora/do grupo — saiu.';
-COMMENT ON COLUMN conta_bancaria_api.status IS 'pendente (salva, teste ainda não passou) | ativa (conexão testada, escopos conferidos, webhook registrado) — só ativa cria cobrança no banco.';
-COMMENT ON COLUMN conta_bancaria_api.webhook_token IS 'Segredo aleatório da URL do webhook desta conta (/webhooks/pix/:token). O aviso do banco é só gatilho: a baixa só sai depois de reconsultar a cobrança no banco com as credenciais da conta.';
-COMMENT ON COLUMN conta_bancaria_api.plataforma IS 'Sempre true (D73): só existe a conta da plataforma, uma só (índice único parcial).';
-
--- assinatura_cobranca
--- Cobrança Pix dinâmica da MENSALIDADE de quem vende (2026-10-22): a `cob`
--- nasce na API Pix do banco da plataforma (conta_bancaria_api.plataforma)
--- com o nosso txid; o banco avisa (webhook), a varredura confere e a tela
--- pergunta "já caiu?" — a baixa só sai depois de reconsultar a cob no banco.
--- Paga = nasce a linha em `assinatura` (assinatura_id). Mesmo desenho do
--- pagamento_pix dos pedidos; substitui a chave estática + comprovante.
--- Fica depois de conta_bancaria_api por causa da FK.
-CREATE TABLE assinatura_cobranca (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    usuario_id UUID REFERENCES usuario(id) ON DELETE CASCADE,
-    grupo_id UUID REFERENCES grupo(id) ON DELETE CASCADE,
-    plano VARCHAR(20) NOT NULL,
-    meses INTEGER NOT NULL DEFAULT 1,
-    valor_centavos INTEGER NOT NULL,
-    txid VARCHAR(35) NOT NULL,
-    qr_code_text TEXT NOT NULL,
-    conta_bancaria_api_id UUID REFERENCES conta_bancaria_api(id) ON DELETE SET NULL,
-    status VARCHAR(12) NOT NULL DEFAULT 'pendente',
-    expires_at TIMESTAMP(3) NOT NULL,
-    paid_at TIMESTAMP(3),
-    pix_e2e VARCHAR(32),
-    assinatura_id UUID,
-    ultimo_payload JSONB,
-    criado_por UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT assinatura_cobranca_txid_key UNIQUE (txid),
-    CHECK ((usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL)),
-    CHECK (plano IN ('individual', 'grupo_ate_10', 'grupo_ate_25', 'grupo_acima')),
-    CHECK (status IN ('pendente', 'paga', 'expirada', 'cancelada')),
-    CHECK (meses BETWEEN 1 AND 12)
-);
-
-CREATE INDEX idx_assinatura_cobranca_usuario ON assinatura_cobranca (usuario_id, created_at DESC) WHERE usuario_id IS NOT NULL;
-CREATE INDEX idx_assinatura_cobranca_grupo ON assinatura_cobranca (grupo_id, created_at DESC) WHERE grupo_id IS NOT NULL;
-CREATE INDEX idx_assinatura_cobranca_conta_status ON assinatura_cobranca (conta_bancaria_api_id, status);
-
-COMMENT ON TABLE assinatura_cobranca IS 'Cobrança Pix dinâmica da mensalidade de quem vende (2026-10-22), criada na API Pix do banco da PLATAFORMA com o nosso txid. Confirmada pelo banco (webhook/varredura/consulta, sempre reconsultando a cob) → nasce a linha em assinatura. Substitui chave estática + comprovante.';
-COMMENT ON COLUMN assinatura_cobranca.status IS 'pendente (QR no ar) | paga (banco devolveu CONCLUIDA; assinatura_id preenchido) | expirada (passou de expires_at sem pagar) | cancelada (quem paga desistiu; cob removida no banco).';
-
 -- pagamento_pix (PIX payments with webhook support)
 CREATE TABLE pagamento_pix (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2642,7 +2416,6 @@ CREATE TABLE pagamento_pix (
     comprovante_enviado_em TIMESTAMP(3),
     created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP
 );
-
 
 COMMENT ON TABLE pagamento_pix IS 'PIX payment details with webhook integration and payment splits';
 COMMENT ON COLUMN pagamento_pix.comprovante_imagem_id IS 'Comprovante do Pix anexado pelo comprador (modo manual). FK para imagem, sem relação Prisma — resolvida no service.';
@@ -3135,7 +2908,6 @@ CREATE TABLE login_attempt (
     failure_reason VARCHAR(255)
 );
 
-
 -- usuario_lockout
 CREATE TABLE usuario_lockout (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -3391,7 +3163,6 @@ CREATE TABLE usuario_funcionalidade_acesso (
     deleted_by UUID,
     deleted_at TIMESTAMP(3)
 );
-
 
 -- =============================================================================
 -- FOREIGN KEY CONSTRAINTS
@@ -4242,32 +4013,6 @@ ADD CONSTRAINT fk_grupo_vendedor_autorizacao_evento_por
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
--- assinatura FKs: o registro é histórico financeiro — apagar a pessoa/grupo
--- leva junto (LGPD: a linha não faz sentido sem o titular); quem marcou fica
--- só como referência.
-ALTER TABLE assinatura
-ADD CONSTRAINT fk_assinatura_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE assinatura
-ADD CONSTRAINT fk_assinatura_grupo FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE;
-ALTER TABLE assinatura
-ADD CONSTRAINT fk_assinatura_marcado_por FOREIGN KEY (marcado_por) REFERENCES usuario(id) ON DELETE RESTRICT;
-
--- assinatura_comprovante FKs: some com o titular (LGPD); o arquivo é
--- RESTRICT (apagar a imagem sem apagar o registro deixaria o comprovante
--- órfão); quem decidiu fica só como referência.
-ALTER TABLE assinatura_comprovante
-ADD CONSTRAINT fk_assinatura_comprovante_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE assinatura_comprovante
-ADD CONSTRAINT fk_assinatura_comprovante_grupo FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE;
-ALTER TABLE assinatura_comprovante
-ADD CONSTRAINT fk_assinatura_comprovante_imagem FOREIGN KEY (imagem_id) REFERENCES imagem(id) ON DELETE RESTRICT;
-ALTER TABLE assinatura_comprovante
-ADD CONSTRAINT fk_assinatura_comprovante_enviado_por FOREIGN KEY (enviado_por) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE assinatura_comprovante
-ADD CONSTRAINT fk_assinatura_comprovante_assinatura FOREIGN KEY (assinatura_id) REFERENCES assinatura(id) ON DELETE SET NULL;
-ALTER TABLE assinatura_comprovante
-ADD CONSTRAINT fk_assinatura_comprovante_decidido_por FOREIGN KEY (decidido_por) REFERENCES usuario(id) ON DELETE SET NULL;
-
 -- plataforma_comissao FK — RESTRICT porque a linha é registro histórico de
 -- quem definiu a comissão; apagar o admin não pode apagar o histórico.
 ALTER TABLE plataforma_comissao
@@ -4966,7 +4711,6 @@ ADD CONSTRAINT fk_login_attempt_device_detail_id
     REFERENCES device_detail(id)
     ON DELETE RESTRICT;
 
-
 ALTER TABLE usuario_lockout
 ADD CONSTRAINT fk_usuario_lockout_usuario_id
     FOREIGN KEY (usuario_id)
@@ -5270,7 +5014,6 @@ ADD CONSTRAINT fk_usuario_funcionalidade_acesso_deleted_by
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-
 -- Run this with: psql $DATABASE_URL -f prisma/migrations/add_performance_indexes.sql
 
 -- UserActivityLog indexes (heavily queried)
@@ -5321,7 +5064,6 @@ CREATE INDEX IF NOT EXISTS idx_sessao_token_lookup ON sessao(token_lookup) WHERE
 -- ForbiddenDevice indexes
 CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(unforbidden);
 CREATE INDEX IF NOT EXISTS idx_usuario_forbidden_device_usuario_unforbidden ON usuario_forbidden_device(usuario_id, unforbidden);
-
 
 -- variedade indexes
 CREATE INDEX IF NOT EXISTS idx_variedade_especie_id ON variedade(especie_id);
@@ -5407,7 +5149,6 @@ ANALYZE usuario_lockout;
 ANALYZE sessao;
 ANALYZE forbidden_device;
 ANALYZE tabela_modificada;
-
 
 -- =============================================================================
 -- SEED: funcionalidade & acesso
@@ -5501,7 +5242,6 @@ CREATE INDEX idx_zarc_recomendacao_crop      ON zarc_recomendacao(zarc_crop_code
 
 -- municipio: tolerant name lookups from geocoder output
 CREATE INDEX idx_municipio_nome_uf ON municipio(nome_normalizado, uf);
-
 
 -- Web Push: uma assinatura por navegador/dispositivo em que o usuário ativou
 -- os avisos (comprovante recebido, pagamento confirmado, lembrete de baixa).
@@ -5787,20 +5527,28 @@ CREATE INDEX IF NOT EXISTS idx_conta_exclusao_historico_usuario
 CREATE INDEX IF NOT EXISTS idx_conta_exclusao_historico_relacionada
     ON conta_exclusao_historico (conta_relacionada_id);
 
--- Afiliação (2026-10-23)
-ALTER TABLE usuario ADD CONSTRAINT fk_usuario_indicado_por_usuario_id
-    FOREIGN KEY (indicado_por_usuario_id) REFERENCES usuario(id) ON DELETE SET NULL;
-ALTER TABLE grupo ADD CONSTRAINT fk_grupo_indicado_por_usuario_id
-    FOREIGN KEY (indicado_por_usuario_id) REFERENCES usuario(id) ON DELETE SET NULL;
-ALTER TABLE assinatura ADD CONSTRAINT fk_assinatura_compra_id
-    FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE SET NULL;
--- D71 (2026-10-24): cupom
-ALTER TABLE usuario ADD CONSTRAINT fk_usuario_cupom_id FOREIGN KEY (cupom_id) REFERENCES cupom_afiliado(id) ON DELETE SET NULL;
-ALTER TABLE grupo ADD CONSTRAINT fk_grupo_cupom_id FOREIGN KEY (cupom_id) REFERENCES cupom_afiliado(id) ON DELETE SET NULL;
-ALTER TABLE assinatura ADD CONSTRAINT fk_assinatura_cupom_id FOREIGN KEY (cupom_id) REFERENCES cupom_afiliado(id) ON DELETE SET NULL;
-COMMENT ON COLUMN usuario.preco_cupom_desde IS 'D71: when this account got the coupon price; set = pays the coupon price forever.';
-COMMENT ON COLUMN usuario.indicacao_grupo_percent IS 'D71: the Feirinha group''s share frozen when the referral was recorded; the seller gets the rest on every paid month.';
-COMMENT ON COLUMN grupo.preco_cupom_desde IS 'D71: when this group got the coupon price; set = pays the coupon price forever.';
-COMMENT ON COLUMN grupo.indicacao_grupo_percent IS 'D71: the Feirinha group''s share frozen when the referral was recorded.';
-COMMENT ON COLUMN assinatura.valor_tabela_centavos IS 'D71: list price for the paid period (valor_centavos is what was charged).';
-COMMENT ON COLUMN assinatura.cupom_id IS 'D71: coupon that gave the discount on this period, if any.';
+-- D81 (2026-11-01): trilha de MODERAÇÃO, append-only. Uma linha por decisão
+-- sobre anúncio, conta ou documento: o que, quem, quando, por quê e de que
+-- denúncia veio. usuario_id/produto_id ligam ao atingido (SET NULL: a linha
+-- sobrevive à exclusão). A linha do tempo junta com produto_evento, denuncia,
+-- eventos de autorização e a suspensão (admin_action_log).
+CREATE TABLE moderacao_evento (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    alvo_tipo VARCHAR(20) NOT NULL,
+    alvo_id UUID NOT NULL,
+    acao VARCHAR(40) NOT NULL,
+    motivo TEXT,
+    denuncia_id UUID,
+    usuario_id UUID,
+    produto_id UUID,
+    registrado_por UUID,
+    registrado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_moderacao_evento_denuncia FOREIGN KEY (denuncia_id) REFERENCES denuncia(id) ON DELETE SET NULL,
+    CONSTRAINT fk_moderacao_evento_usuario FOREIGN KEY (usuario_id) REFERENCES usuario(id) ON DELETE SET NULL,
+    CONSTRAINT fk_moderacao_evento_produto FOREIGN KEY (produto_id) REFERENCES produto_venda(id) ON DELETE SET NULL,
+    CONSTRAINT fk_moderacao_evento_registrador FOREIGN KEY (registrado_por) REFERENCES usuario(id) ON DELETE SET NULL
+);
+CREATE INDEX idx_moderacao_evento_alvo ON moderacao_evento (alvo_tipo, alvo_id, registrado_em DESC);
+CREATE INDEX idx_moderacao_evento_usuario ON moderacao_evento (usuario_id, registrado_em DESC);
+CREATE INDEX idx_moderacao_evento_produto ON moderacao_evento (produto_id, registrado_em DESC);
+COMMENT ON TABLE moderacao_evento IS 'D81: trilha de moderação append-only (decisões sobre anúncios, contas e documentos) — base da linha do tempo por alvo.';

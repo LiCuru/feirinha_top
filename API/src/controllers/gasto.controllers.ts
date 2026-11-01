@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
 import { GastoService } from '../services/gasto/gastoService';
 import { handleServiceError, ForbiddenError, NotFoundError } from '../middleware/errorHandler';
-import { resolveGrupoContexto, resolveGrupoContextoFinanceiro } from '../middleware/grupoContexto';
+import { resolveGrupoContexto, resolveGrupoContextoFinanceiro, resolveGrupoContextoConsulta } from '../middleware/grupoContexto';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
 import { IdentidadeService } from '../services/user/identidadeService';
 import { prisma } from '../prismaClient';
@@ -291,13 +291,25 @@ export const updateHorasTrabalhadas = async (req: Request, res: Response): Promi
     } catch (e) { handleServiceError(e, res); }
 };
 
-/** Gráfico semanal (2026-10-23): as minhas horas num período, com horário e card. */
+/** Gráfico semanal (2026-10-23): as minhas horas num período, com horário e card.
+ *  D79 (2026-11-01): `escopo=grupo` = as horas de TODO o grupo da lente — para
+ *  quem vê as finanças dele (grant) ou consulta (grupo da plataforma, sem
+ *  anotação). É a medida pública do trabalho, base da retirada. */
 export const listHorasPeriodo = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const grupoId = await resolveGrupoContextoHoras(req, userId);
         const q = (k: string) => (typeof req.query[k] === 'string' ? req.query[k] as string : null);
+        if (q('escopo') === 'grupo') {
+            const ctx = await resolveGrupoContextoConsulta(req, userId);
+            if (!ctx.grupoId) { res.status(400).json({ error: 'Esta visão só existe no contexto de grupo' }); return; }
+            res.json(await GastoService.horasPeriodo(userId, {
+                de: q('de') ?? '', ate: q('ate') ?? '',
+                especieId: q('especie_id'), produtoArtesanalId: q('produto_artesanal_id'), produtoVendaId: q('produto_venda_id'),
+            }, ctx.grupoId, { doGrupo: true, mascarar: ctx.consulta }));
+            return;
+        }
+        const grupoId = await resolveGrupoContextoHoras(req, userId);
         res.json(await GastoService.horasPeriodo(userId, {
             de: q('de') ?? '', ate: q('ate') ?? '',
             especieId: q('especie_id'), produtoArtesanalId: q('produto_artesanal_id'), produtoVendaId: q('produto_venda_id'),
@@ -332,8 +344,10 @@ export const getGastosResumo = async (req: Request, res: Response): Promise<void
             res.json(await GastoService.resumo(userId, { from, to, dono }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null));
             return;
         }
-        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
-        res.json(await GastoService.resumo(userId, { from, to, dono }, grupoId));
+        // D79 (2026-11-01): no grupo da plataforma, quem não tem o grant entra
+        // em CONSULTA — resumo mascarado, sem filtro "de quem é".
+        const ctx = await resolveGrupoContextoConsulta(req, userId);
+        res.json(await GastoService.resumo(userId, { from, to, dono: ctx.consulta ? null : dono }, ctx.grupoId, null, { consulta: ctx.consulta }));
     } catch (e) { handleServiceError(e, res); }
 };
 

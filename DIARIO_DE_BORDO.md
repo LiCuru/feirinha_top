@@ -19,6 +19,61 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-01 — Fim da mensalidade; as contas do site abertas para consulta
+
+- **Decisão do dia (D78).** Depois de uma longa conversa sobre estrutura
+  (sem administrar empresa, sem cooperativa de desconhecidos, "o que eu
+  quero com a feirinha é ver o sistema sendo usado por quem produz"), a
+  operadora decidiu: o serviço é **gratuito**, custeado por doação, e a
+  cobrança mensal sai do sistema de vez. Saíram a assinatura de quem vende
+  (com comprovante e cobrança Pix), a conta da plataforma no Mercado Pago
+  (cofre, webhook, Banco de Mentira), a afiliação ("vender a Feirinha" pelo
+  link, contrato, cupom, aba Indicações, venda interna) e a tela
+  `/financeiro` do admin. Migração aplicada no dev; `criacao_das_tabelas.sql`
+  conferido; os docs da cobrança viraram histórico. O Pix manual dos pedidos,
+  o quinhão do grupo e os repasses não mudam. A tela "Quanto custa vender" do
+  onboarding agora diz: nada.
+- **Prestação de contas (D79).** As finanças do grupo Feirinha Top (o grupo
+  da plataforma) ficam abertas a qualquer pessoa logada, em **consulta**: um
+  nível implícito, sem linha de acesso e sem convite — a página de
+  configurações do grupo não lista ninguém a mais. Quem consulta vê a aba de
+  Finanças com os lançamentos e totais (os gastos de uma pessoa do grupo
+  aparecem como gastos do grupo) e as horas trabalhadas de todo o grupo no
+  gráfico (a medida pública do trabalho, sem anotações), e nada mais: sem
+  Pix, repasses, pessoas, comprovantes ou quem comprou (as fotos dos cards
+  ficam: são as mesmas da vitrine). No seletor de lente há uma
+  seção "Prestação de contas" com o grupo; nessa lente só existe a aba de
+  Finanças. Testes: 14 na API (`consultaFinancas.test.ts`), 5 no front.
+- **Queijo sem inspeção (D80).** "Posso ser processada se alguém vender
+  queijo sem autorização?" A resposta virou código: o anúncio pergunta se o
+  produto é de origem animal e, se for, exige o registro da inspeção
+  sanitária (SIM, SIE, SIF ou selo ARTE), que aparece no card do produto para
+  quem compra conferir. Vale na criação e na edição; produto comum não
+  guarda registro. A Feirinha não inspeciona: registra a declaração. Teste
+  na API (`registroSanitario.test.ts`); migração aplicada.
+- **Linha do tempo da moderação (D81).** "A lei me obriga a inspecionar?"
+  Não: obriga a agir quando avisada e a saber dizer o que fez. Agora cada
+  decisão da moderação vira uma linha numa trilha que não se apaga (denúncia
+  julgada, anúncio retirado, aviso, documento de identidade enviado,
+  aprovado ou rejeitado), e a tela de Moderação ganhou "Linha do tempo" em
+  cada denúncia e identidade: tudo que aconteceu com aquele anúncio ou
+  aquela conta, em ordem, com quem e por quê, sem expor quem denunciou. Os
+  três buracos de antes fecharam: a retirada pela moderação agora fica no
+  histórico do anúncio; reenviar o documento não apaga a rejeição anterior;
+  a suspensão e as autorizações entram na mesma lista. Testes: 5 na API, 2
+  no front; migração aplicada.
+- **Para a operadora fechar:** nova versão dos Termos de Uso e da Política
+  de Privacidade (sem mensalidade, cupom, afiliação e Mercado Pago;
+  responsável pessoa física; seção de doação voluntária, sem contrapartida,
+  com o custo publicado) — a versão de 26/10 ainda não publicada fica
+  superada; lançar as doações como ganho no livro-razão do grupo quando
+  entrarem; incluir a rota de consulta no escopo do pentest.
+- **Conversa do dia, sem código:** o e-mail à cooperativa (opinião: pedido
+  claro faltando, links de túnel que morrem, repositório privado); o gasto
+  do projeto (R$ 11,7 mil em 12 meses, 57% em ferramentas de IA, "é normal");
+  CNPJ não é exigido para site gratuito, só para vender; doação é lícita e
+  isenta de IR, com ITCMD estadual a conferir.
+
 ## 2026-10-29 — Filtro de usuário nos logs de atividade do painel de segurança
 
 - **Erro interno ao filtrar por usuário**, corrigido. As sugestões do campo

@@ -1204,7 +1204,9 @@ class GastoService {
      * vem com o dia efetivo (data_trabalho, senão o dia do registro), o horário
      * (quando há) e o nome do card. Opcional: só um card.
      */
-    static async horasPeriodo(userId, opts, grupoId = null) {
+    static async horasPeriodo(userId, opts, grupoId = null, 
+    /** D79: `doGrupo` = horas de todo o grupo; `mascarar` = sem anotação (consulta). */
+    modo = {}) {
         const dia = /^\d{4}-\d{2}-\d{2}$/;
         if (!dia.test(opts.de) || !dia.test(opts.ate))
             throw new errorHandler_1.ValidationError('Informe de e ate no formato YYYY-MM-DD');
@@ -1220,7 +1222,10 @@ class GastoService {
                 : opts.especieId ? { especie_id: opts.especieId } : {};
         const rows = await prismaClient_1.prisma.trabalhoRegistro.findMany({
             where: {
-                ...(grupoId ? { grupo_id: grupoId, created_by: userId } : { created_by: userId, grupo_id: null }),
+                // D79: `doGrupo` = as horas de TODAS as pessoas do grupo (a face
+                // "Finanças do grupo" e a consulta pública); senão, as minhas.
+                ...(grupoId && modo.doGrupo ? { grupo_id: grupoId }
+                    : grupoId ? { grupo_id: grupoId, created_by: userId } : { created_by: userId, grupo_id: null }),
                 ...alvo,
                 OR: [
                     { data_trabalho: { gte: de, lt: ateFim } },
@@ -1231,7 +1236,7 @@ class GastoService {
             orderBy: [{ data_trabalho: 'asc' }, { hora_inicio_min: 'asc' }, { created_at: 'asc' }],
             select: {
                 id: true, horas: true, nota: true, data_trabalho: true, created_at: true, hora_inicio_min: true, hora_fim_min: true,
-                especie_id: true, produto_artesanal_id: true, produto_venda_id: true,
+                especie_id: true, produto_artesanal_id: true, produto_venda_id: true, created_by: true,
                 especie: { select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } },
                 produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
                 produto_venda: { select: { titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } } } },
@@ -1239,11 +1244,16 @@ class GastoService {
         });
         // Dia efetivo no fuso de Brasília (o app é brasileiro; o created_at é UTC).
         const diaLocal = (d) => new Date(d.getTime() - 3 * 3600000).toISOString().slice(0, 10);
+        // D79: no escopo do grupo cada registro diz DE QUEM é a hora — na
+        // prestação de contas o trabalho é por pessoa (é a base da retirada).
+        const autores = modo.doGrupo ? await (0, marketplaceUtils_1.fetchUserProfiles)(rows.map((h) => h.created_by)) : new Map();
         return rows
             .map((h) => ({
             id: h.id,
             horas: Number(h.horas),
-            nota: h.nota,
+            // Em consulta a anotação livre não sai (pode ter nome, telefone…).
+            nota: modo.mascarar ? null : h.nota,
+            autor: modo.doGrupo ? (autores.get(h.created_by) ?? null) : undefined,
             dia: h.data_trabalho ? h.data_trabalho.toISOString().slice(0, 10) : diaLocal(h.created_at),
             hora_inicio: this.fmtHorario(h.hora_inicio_min),
             hora_fim: this.fmtHorario(h.hora_fim_min),
@@ -1285,7 +1295,16 @@ class GastoService {
      */
     static async resumo(userId, opts = {}, grupoId = null, 
     /** 2026-10-14: membro sem grant financeiro — o resumo vira "só o que é meu". */
-    proprio = null) {
+    proprio = null, 
+    /** D79 (2026-11-01): prestação de contas do grupo da plataforma — resumo mascarado. */
+    modo = {}) {
+        if (modo.consulta) {
+            const aberto = await this.resumoAberto(userId, { from: opts.from, to: opts.to, dono: null }, grupoId, null);
+            return this.mascararParaConsulta(aberto);
+        }
+        return this.resumoAberto(userId, opts, grupoId, proprio);
+    }
+    static async resumoAberto(userId, opts = {}, grupoId = null, proprio = null) {
         // ── Filtro "de quem é" (2026-10-14) ──────────────────────────────────
         // `dono`: 'eu' (as pessoas vinculadas à minha conta — a face "Minhas
         // finanças" da lente), 'grupo' (só o que não tem responsável) ou o id
@@ -2257,6 +2276,57 @@ class GastoService {
      * Autorização é do controller (financeiro/visualizar via lente), como o
      * ledger do grupo.
      */
+    /**
+     * Prestação de contas (D79, 2026-11-01): o resumo do grupo da plataforma
+     * como QUALQUER pessoa logada o vê. Mesma forma do resumo da gestora, para
+     * a tela de Finanças desenhar igual, mas sem o que identifica pessoas ou
+     * prova pagamento:
+     *  - "de quem é" some: `responsavel`/`responsaveis`/`responsavel_pessoa_id`
+     *    viram vazios — o gasto de uma pessoa do grupo aparece como gasto do
+     *    grupo (pedido da operadora: "mostre os gastos individuais marcados
+     *    como gastos do grupo");
+     *  - quem comprou (`cliente`), quem lançou (`creator`, `created_by`,
+     *    `registrado_por`) e `minha_pessoa_id` somem;
+     *  - as fotos dos cards ficam (são as dos anúncios e da produção, as
+     *    mesmas da vitrine — pedido da operadora em 2026-11-01); comprovantes
+     *    de pagamento nunca estiveram no resumo (vivem no bucket privado);
+     *  - as HORAS ficam (total e registros — são a medida pública do trabalho,
+     *    base da retirada) COM quem as fez (`creator` dentro de
+     *    `registros_horas`, único lugar em que a autoria sobrevive), só sem a
+     *    anotação livre (`nota`);
+     *  - a lista de pedidos do frete (`pedidos`, `extrato`) some — ficam os totais.
+     * Lista fechada de chaves, aplicada em profundidade: um campo novo no
+     * resumo que caia numa dessas chaves já nasce mascarado; um campo novo
+     * sensível com outro nome precisa entrar aqui (ver tests/services/
+     * consultaFinancas.test.ts).
+     */
+    static mascararParaConsulta(resumo) {
+        const NULOS = new Set(['responsavel', 'responsavel_pessoa_id', 'minha_pessoa_id', 'dono', 'cliente', 'creator', 'created_by', 'registrado_por', 'nota']);
+        const VAZIOS = new Set(['responsaveis', 'pedidos', 'extrato']);
+        const ZEROS = new Set();
+        const walk = (v, emHoras = false) => {
+            if (Array.isArray(v))
+                return v.map((x) => walk(x, emHoras));
+            if (v && typeof v === 'object' && !(v instanceof Date)) {
+                const out = {};
+                for (const [k, val] of Object.entries(v)) {
+                    if (emHoras && k === 'creator')
+                        out[k] = val;
+                    else if (NULOS.has(k))
+                        out[k] = null;
+                    else if (VAZIOS.has(k))
+                        out[k] = [];
+                    else if (ZEROS.has(k))
+                        out[k] = 0;
+                    else
+                        out[k] = walk(val, k === 'registros_horas');
+                }
+                return out;
+            }
+            return v;
+        };
+        return walk(resumo);
+    }
     static async resumoComissao(grupoId, opts = {}) {
         const round = (n) => Math.round(n * 1e4) / 1e4;
         // Recorte em dias do calendário do Brasil (utils/diaBrasilia.ts, 2026-10-27).

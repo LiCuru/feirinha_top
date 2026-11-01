@@ -1,4 +1,5 @@
 import { prisma } from '../../prismaClient';
+import { ModeracaoEventoService } from '../security/moderacaoEventoService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { ImageService } from '../content/imageService';
 import { NotificacaoService } from '../marketplace/notificacaoService';
@@ -41,11 +42,14 @@ export class IdentidadeService {
         if (atual?.status === 'aprovada') {
             throw new ValidationError('Sua identidade já foi aprovada — não há o que reenviar');
         }
-        await prisma.usuarioIdentidade.upsert({
+        const linha = await prisma.usuarioIdentidade.upsert({
             where: { usuario_id: usuarioId },
             create: { usuario_id: usuarioId, imagem_id: imagemId },
             update: { imagem_id: imagemId, status: 'pendente', enviado_em: new Date(), reviewed_by: null, reviewed_at: null, rejection_reason: null },
+            select: { id: true },
         });
+        // D81: o reenvio sobrescreve a linha; a trilha guarda cada envio (e cada rejeição anterior).
+        await ModeracaoEventoService.registrar({ alvoTipo: 'identidade', alvoId: linha.id, acao: 'identidade_enviada', usuarioId, por: usuarioId });
         return this.status(usuarioId);
     }
 
@@ -122,6 +126,7 @@ export class IdentidadeService {
             where: { id },
             data: { status: 'aprovada', reviewed_by: moderadorId, reviewed_at: new Date(), rejection_reason: null },
         });
+        await ModeracaoEventoService.registrar({ alvoTipo: 'identidade', alvoId: id, acao: 'identidade_aprovada', usuarioId: r.usuario_id, por: moderadorId });
         await NotificacaoService.emit({
             usuarioId: r.usuario_id,
             tipo: 'identidade_aprovada',
@@ -141,6 +146,7 @@ export class IdentidadeService {
             where: { id },
             data: { status: 'rejeitada', reviewed_by: moderadorId, reviewed_at: new Date(), rejection_reason: limpo.slice(0, 500) },
         });
+        await ModeracaoEventoService.registrar({ alvoTipo: 'identidade', alvoId: id, acao: 'identidade_rejeitada', usuarioId: r.usuario_id, por: moderadorId, motivo: limpo });
         await NotificacaoService.emit({
             usuarioId: r.usuario_id,
             tipo: 'identidade_rejeitada',

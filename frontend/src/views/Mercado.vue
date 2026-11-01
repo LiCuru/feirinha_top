@@ -2169,6 +2169,11 @@
             <n-checkbox v-model:checked="novoForm.is_doacao">
               É uma doação (sem preço)
             </n-checkbox>
+            <!-- D80 (2026-11-01): origem animal exige o registro da inspeção
+                 sanitária, declarado por quem vende e visível no anúncio. -->
+            <n-checkbox v-model:checked="novoForm.origem_animal" data-test="novo-origem-animal">
+              Produto de origem animal (queijo, leite, carne, ovos, mel, embutidos…)
+            </n-checkbox>
             <!--
               Frete: perecíveis (default) só saem por entrega local; marcar
               aqui habilita o despacho pelos Correios para este anúncio (o
@@ -2287,6 +2292,17 @@
           </div>
         </template>
 
+        <div v-if="novoForm.origem_animal" class="campo compliance-callout" data-test="novo-registro-sanitario">
+          <label class="campo-label">Registro da inspeção sanitária</label>
+          <n-input v-model:value="novoForm.registro_sanitario" placeholder="Ex.: SIM 123/2026 – Ibaiti/PR, SIE, SIF ou selo ARTE" maxlength="80" />
+          <p class="compliance-hint">
+            Produto de origem animal só pode ser vendido com inspeção (SIM municipal,
+            SIE estadual, SIF federal ou o selo ARTE do queijo artesanal). O número
+            aparece no anúncio para quem compra conferir. A Feirinha não inspeciona:
+            quem declara responde pela veracidade.
+          </p>
+        </div>
+
         <div v-if="novoForm.semente_crioula && sementesAuthChecked && sementesAuthorized" class="campo compliance-callout">
           <n-checkbox v-model:checked="novoForm.compliance_attested">
             <span class="compliance-text">
@@ -2339,7 +2355,7 @@
           <template v-if="grupoContexto"> Só produções <strong>deste grupo</strong> entram num anúncio do grupo.</template>
         </p>
 
-        <!-- Erro do servidor que pede ação fora deste modal (assinatura, cadastro
+        <!-- Erro do servidor que pede ação fora deste modal (cadastro
              fiscal): inline, com a porta certa — não um toast que some. -->
         <n-alert v-if="erroPublicar" type="warning" :show-icon="false" style="margin-bottom: 8px;" data-testid="erro-publicar">
           {{ erroPublicar }}
@@ -2420,6 +2436,16 @@
         <div class="campo">
           <label class="campo-label">Descrição</label>
           <n-input v-model:value="editForm.descricao" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
+        </div>
+        <!-- D80 (2026-11-01): origem animal + registro da inspeção sanitária. -->
+        <div class="campo">
+          <n-checkbox v-model:checked="editForm.origem_animal" data-test="edit-origem-animal">
+            Produto de origem animal (queijo, leite, carne, ovos, mel, embutidos…)
+          </n-checkbox>
+          <template v-if="editForm.origem_animal">
+            <n-input v-model:value="editForm.registro_sanitario" placeholder="Registro da inspeção: SIM, SIE, SIF ou selo ARTE + número" maxlength="80" style="margin-top: 8px;" data-test="edit-registro-sanitario" />
+            <p class="compliance-hint">O número aparece no anúncio. A Feirinha não inspeciona: quem declara responde pela veracidade.</p>
+          </template>
         </div>
 
         <div class="campo">
@@ -4014,6 +4040,8 @@ interface ProdutoVariante {
 }
 interface Produto {
   id: string; titulo: string | null; descricao: string | null;
+  /** D80: origem animal + registro da inspeção sanitária. */
+  origem_animal?: boolean | null; registro_sanitario?: string | null;
   /** D42: de quem é o anúncio (pessoa do grupo). */
   responsavel?: { id: string; nome: string; sem_conta: boolean } | null;
   responsavel_pessoa_id?: string | null;
@@ -5044,7 +5072,7 @@ function isOwnProduto(p: Produto): boolean {
 
 // Novo produto modal
 const showNovoModal = ref(false)
-/** Erro de publicação que pede ação fora do modal (assinatura, cadastro fiscal). */
+/** Erro de publicação que pede ação fora do modal (cadastro fiscal). */
 const erroPublicar = ref<string | null>(null)
 watch(showNovoModal, (v) => { if (!v) erroPublicar.value = null })
 function irResolverPublicar() {
@@ -5076,6 +5104,8 @@ const novoForm = ref<{
   titulo: string; descricao: string;
   unidades_tipo: NovaVariante[];
   semente_crioula: boolean; is_doacao: boolean; compliance_attested: boolean;
+  /** D80: origem animal + registro da inspeção sanitária. */
+  origem_animal: boolean; registro_sanitario: string;
   enviavel_correios: boolean;
   perecivel: boolean | null;
   /** Etiquetas (2026-10-26). */
@@ -5089,6 +5119,7 @@ const novoForm = ref<{
   unidades_tipo: [blankVariante()],
   // Ordinary listing by default; the seller opts in to "semente crioula".
   semente_crioula: false, is_doacao: false, compliance_attested: false,
+  origem_animal: false, registro_sanitario: '',
   // Frete: perecível por default (não vai pelos Correios).
   enviavel_correios: false,
   // Perecível: pergunta obrigatória (sem default — o vendedor responde).
@@ -7239,6 +7270,7 @@ async function abrirNovoProduto(origem: AnunciarPrefill | null = null) {
     unidades_tipo: [blankVariante()],
     // Ordinary listing by default; the seller opts in to "semente crioula".
     semente_crioula: false, is_doacao: false, compliance_attested: false,
+    origem_animal: false, registro_sanitario: '',
     enviavel_correios: false,
     perecivel: null,
     tags: [],
@@ -7452,6 +7484,9 @@ async function criarProduto() {
       // stamps the timestamp from this boolean (it ignores
       // `compliance_attested = true` on non-semente listings).
       compliance_attested: f.semente_crioula && f.compliance_attested,
+      // D80: origem animal leva o registro da inspeção; sem a marca, nada vai.
+      origem_animal: f.origem_animal,
+      registro_sanitario: f.origem_animal ? f.registro_sanitario.trim() : null,
       // Frete: só produtos não perecíveis viajam pelos Correios; peso e
       // dimensões (por unidade) alimentam a cotação.
       enviavel_correios: f.enviavel_correios,
@@ -7474,8 +7509,8 @@ async function criarProduto() {
     else {
       const body = await res.json().catch(() => ({}))
       const msg: string = body?.error ?? 'Não foi possível publicar'
-      // Assinatura / cadastro fiscal: a solução está em outra tela — fica inline com a porta.
-      if (/assinatura|cadastro fiscal/i.test(msg)) erroPublicar.value = msg
+      // Cadastro fiscal: a solução está em outra tela — fica inline com a porta.
+      if (/cadastro fiscal/i.test(msg)) erroPublicar.value = msg
       else message.error(msg)
     }
   } catch { message.error('Erro de conexão') } finally { criando.value = false }
@@ -7690,7 +7725,9 @@ const editForm = ref<{
   titulo: string; descricao: string;
   unidades_tipo: EditVariante[];
   responsavel_pessoa_id: string | null;
-}>({ titulo: '', descricao: '', unidades_tipo: [], responsavel_pessoa_id: null, tags: [] })
+  /** D80: origem animal + registro da inspeção sanitária. */
+  origem_animal: boolean; registro_sanitario: string;
+}>({ titulo: '', descricao: '', unidades_tipo: [], responsavel_pessoa_id: null, tags: [], origem_animal: false, registro_sanitario: '' })
 const editVariantesRemovidas = ref<string[]>([])
 const editImagens = ref<ProdutoImg[]>([])
 const editUploadingImg = ref(false)
@@ -7738,6 +7775,8 @@ function abrirEditar(p: Produto) {
     })),
     responsavel_pessoa_id: donoDoForm(p),
     tags: (p.tags ?? []).map((t) => t.nome),
+    origem_animal: p.origem_animal === true,
+    registro_sanitario: p.registro_sanitario ?? '',
   }
   editVariantesRemovidas.value = []
   editImagens.value = [...(p.imagens ?? [])]
@@ -7860,6 +7899,9 @@ async function salvarEdicao() {
       descricao: f.descricao.trim(),
       tags: f.tags,
       unidades_tipo_patch: patch,
+      // D80: origem animal + registro da inspeção sanitária.
+      origem_animal: f.origem_animal,
+      registro_sanitario: f.origem_animal ? f.registro_sanitario.trim() : null,
       // "De quem é" (D42): null = quem publicou; 'grupo' = do grupo (2026-10-20).
       ...(grupoContexto.value ? corpoDono(f.responsavel_pessoa_id, true) : {}),
       // Vínculos de produção não passam por aqui (modal próprio, pelo ícone do card).

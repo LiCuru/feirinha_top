@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ENTREGA_FUNCIONALIDADES = void 0;
 exports.resolveGrupoContexto = resolveGrupoContexto;
+exports.resolveGrupoContextoConsulta = resolveGrupoContextoConsulta;
 exports.resolveGrupoContextoEntregas = resolveGrupoContextoEntregas;
 exports.resolveGrupoContextoFinanceiro = resolveGrupoContextoFinanceiro;
 const errorHandler_1 = require("./errorHandler");
@@ -43,6 +44,40 @@ async function resolveGrupoContexto(req, usuarioId, funcionalidade, acesso) {
                 : 'Você não tem acesso a esses dados do grupo');
     }
     return grupoId;
+}
+/**
+ * Lens resolver do resumo de Finanças com a porta da prestação de contas
+ * (D79). Regra:
+ *
+ *   - sem header → lente pessoal;
+ *   - com o grant `financeiro / visualizar` → gestora, como
+ *     resolveGrupoContexto (identidade aprovada exigida, como em toda lente);
+ *   - sem o grant, no grupo da PLATAFORMA → `consulta: true`: a pessoa só
+ *     lê o resumo mascarado. Não exige identidade: consultar as contas não é
+ *     agir em nome do grupo;
+ *   - sem o grant, em qualquer outro grupo → Forbidden.
+ *
+ * Só o resumo passa por aqui. As demais rotas de `financeiro / visualizar`
+ * (excluídos, alvos, comissão, horas, repasses, pessoas) seguem em
+ * resolveGrupoContexto e continuam fechadas para quem consulta.
+ */
+async function resolveGrupoContextoConsulta(req, usuarioId) {
+    const raw = req.headers['x-grupo-contexto'];
+    const grupoId = typeof raw === 'string' ? raw.trim() : '';
+    if (!grupoId)
+        return { grupoId: null, consulta: false };
+    if (!UUID_RE.test(grupoId))
+        throw new errorHandler_1.ForbiddenError('Contexto de grupo inválido');
+    const grupo = await prismaClient_1.prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true } });
+    if (!grupo)
+        throw new errorHandler_1.NotFoundError('Grupo');
+    if (await grupoAuthService_1.GrupoAuthService.hasGrupoGrant(usuarioId, grupoId, 'financeiro', 'visualizar')) {
+        await identidadeService_1.IdentidadeService.exigirAprovada(usuarioId);
+        return { grupoId, consulta: false };
+    }
+    if (grupoAuthService_1.GrupoAuthService.ehConsultaPublica(grupoId))
+        return { grupoId, consulta: true };
+    throw new errorHandler_1.ForbiddenError('Você não tem acesso a esses dados do grupo');
 }
 /** One funcionalidade per delivery method of a compra (frete_metodo). */
 exports.ENTREGA_FUNCIONALIDADES = ['entrega_local', 'entrega_correios', 'entrega_retirada'];

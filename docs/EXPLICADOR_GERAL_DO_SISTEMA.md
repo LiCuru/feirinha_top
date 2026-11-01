@@ -1,5 +1,7 @@
 # Feirinha da Esquina — explicador geral do sistema
 
+> **Revisado em 2026-11-01 (D78/D79):** a mensalidade, a conta da plataforma com API Pix (Mercado Pago), a afiliação e a tela `/financeiro` saíram; o serviço é gratuito e as finanças do grupo da plataforma são abertas para consulta. Trechos abaixo que citam assinatura/mensalidade são históricos — ver `DECISION_LOG.md` D78 e D79.
+
 > Escrito em 2026-09-11 a partir de uma revisão de todos os arquivos `.md` do repositório contra o código como ele está hoje. Cada documento referenciado aqui foi lido, comparado com o código e, quando estava defasado, corrigido no próprio arquivo (nota `> Revisado em 2026-09-11`) ou marcado como registro histórico (nota `> HISTÓRICO`). O que nenhum documento explicava está explicado aqui mesmo, na seção 12.
 
 ## Como ler este documento

@@ -7,10 +7,6 @@ import { router } from './router'
 import { initPostHog, capturePageview } from './posthog'
 import { setupDevConsole } from './utils/devConsole'
 import { installDropdownBackClose } from './utils/dropdownBackClose'
-import { guardarIndicacaoDaUrl } from './utils/indicacao'
-// Afiliação (2026-10-23): o link de quem vende a Feirinha é `/?v=@slug`. Lê
-// ANTES do router, porque o redirect de `/` troca a query e perderia o `v`.
-guardarIndicacaoDaUrl(window.location.search)
 const pinia = createPinia()
 const app = createApp(App);
 

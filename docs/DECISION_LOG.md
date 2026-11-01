@@ -1448,3 +1448,117 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   de planta em `trabalho_registro`, e espécie é partilhada; as horas do
   produto artesanal acompanham o produto, como antes.
 
+- **D78 — Fim da cobrança mensal: o serviço é gratuito, custeado por doação
+  (2026-11-01).** Decisão da operadora depois de concluir que não vai
+  administrar empresa nem entrar numa cooperativa de desconhecidos, e que o
+  objetivo da Feirinha é ver o sistema usado por quem produz, não renda: "o
+  serviço vai ser oferecido de forma gratuita". Saem, de verdade e não
+  dormentes (mesma régua do D75): a mensalidade de quem vende (`assinatura`,
+  `assinatura_comprovante`, `assinatura_cobranca`, as rotas `/auth/assinatura/*`
+  e `/auth/financeiro/assinaturas*`, a trava `COBRANCA_ATIVA`), a conta da
+  plataforma com API Pix e o Mercado Pago (`conta_bancaria_api`, o cofre, o
+  webhook `/webhooks/pix/:token`, o Banco de Mentira `/pix-simulador`, a
+  varredura), a afiliação do D69/D71 (contrato, aceite, link `?v=@slug`,
+  indicação no cadastro, cupom, painel "Indicações", a venda interna da
+  assinatura e o anúncio interno) e a tela `/financeiro` do admin da
+  plataforma, que ficou sem conteúdo. Migração
+  `migracao_2026-11-01_sem_mensalidade.sql`: apaga as seis tabelas e as
+  colunas de indicação/cupom em `usuario` e `grupo` e `produto_venda.interno`
+  (os anúncios internos viram excluídos antes). Ficam: o Pix manual dos
+  pedidos (comprador → vendedora, nunca pela plataforma), o quinhão do grupo
+  e os repasses, `plataforma_comissao` (sempre 0, histórico). O grant
+  `financeiro / gerenciar` no nível da plataforma continua existindo, sem
+  tela. Consequências: Termos de Uso e Política de Privacidade precisam de
+  versão nova (sem mensalidade, cupom, afiliação e Mercado Pago como
+  operador; responsável pessoa física; doação voluntária sem contrapartida);
+  `docs/MONETIZACAO.md`, `SPRINT_COBRANCA.md`, `CONFIRMACAO_AUTOMATICA_PIX.md`,
+  `AFILIACAO_PASSO_A_PASSO.md` e `CONTRATO_AFILIACAO.md` viram histórico.
+  Superfície de ataque menor: sem token de provedor, sem webhook público,
+  sem cofre.
+
+- **D79 — Prestação de contas: as finanças do grupo da plataforma são
+  abertas a qualquer pessoa logada, em consulta (2026-11-01).** Pedido da
+  operadora, por coerência com a economia solidária (autogestão exige ver
+  para onde foi o dinheiro) e com a doação (quem vê as contas confia em
+  doar): "um acesso só para visualizar apenas a aba finanças do grupo, sem
+  repasse, concedido a todos os usuários por padrão e que não estão listados
+  nos usuários da feirinha top para não floodar a página de configuração".
+  Desenho: um nível implícito **consultar**, só em `financeiro`, só no grupo
+  da plataforma (`GRUPO_PLATAFORMA_ID`, que deixa de servir à afiliação e
+  passa a servir a isto). Sem linha em `grupo_usuario_funcionalidade_acesso`,
+  sem convite, sem identidade aprovada: consultar não é agir pelo grupo. Só
+  o resumo de Finanças passa (`resolveGrupoContextoConsulta` → `GastoService.
+  resumo(..., { consulta: true })`), e mascarado por
+  `GastoService.mascararParaConsulta`: "de quem é" some (o gasto de uma pessoa
+  do grupo aparece como gasto do grupo — "mostre os gastos individuais
+  marcados como gastos do grupo"), somem quem comprou, quem lançou e a
+  lista de pedidos do frete; ficam as fotos dos cards (as dos anúncios e da
+  produção, as mesmas da vitrine — 2026-11-01), lançamentos,
+  totais, categorias e as HORAS trabalhadas (total e gráfico de todo o
+  grupo, `GET /auth/gastos/horas/periodo?escopo=grupo`, sem a anotação
+  livre, mas COM quem fez cada hora e o total da semana por pessoa): são a
+  medida pública do trabalho e a base da retirada por hora que a operadora
+  pretende publicar — "na prestação de contas, hora é por pessoa". As demais rotas de `financeiro /
+  visualizar` (excluídos, alvos, comissão, horas, repasses, pessoas, Pix,
+  CNPJ) continuam exigindo o grant real. `GET /auth/grupos/:id/minhas-
+  permissoes` devolve `consulta: true` + `financeiro / consultar`; `GET
+  /auth/grupos/consulta` é a entrada do seletor de lente ("Prestação de
+  contas") para quem não é membro. No front a lente de consulta mostra só a
+  aba de Finanças (sem Perfil, Mercado, produção, repasses, "Minhas
+  finanças", "De quem é" ou visões). Membro do grupo da plataforma SEM
+  `financeiro / visualizar` também recebe o nível `consultar` na lista de
+  permissões (a lente dele é normal; só a aba de Finanças fica em consulta).
+  Nenhum outro grupo tem essa porta. O router também fecha o resto: na
+  lente de consulta qualquer rota logada que não seja Finanças cai em
+  Finanças, nem por link (`destinoNaConsulta` em `utils/lente.ts`), e
+  entrar na lente leva direto a Finanças. Lição operacional do mesmo dia: a
+  variável nova entrou no `.env.docker`, mas `docker restart` não relê o
+  `env_file` — foi preciso `docker compose up -d --force-recreate server`.
+  Entra no escopo do pentest como superfície nova de leitura.
+
+- **D80 — Produto de origem animal só se anuncia com o registro da inspeção
+  sanitária (2026-11-01).** Pergunta da operadora: "posso ser processada se
+  uma pessoa vender queijo sem autorização?". Quem responde pela
+  regularidade sanitária é quem vende; a plataforma, gratuita, sem comissão
+  e sem intermediar o dinheiro, fica fora da cadeia de fornecimento do CDC,
+  mas um juiz pode perguntar por que se permitiu anunciar queijo sem
+  perguntar nada. Resposta no sistema, pelo mesmo caminho da semente crioula:
+  o anúncio tem `origem_animal` (queijo, leite, carne, ovos, mel, embutidos…)
+  e, quando marcado, `registro_sanitario` obrigatório (SIM, SIE, SIF ou selo
+  ARTE — Lei 13.680/2018), declarado por quem vende, guardado com data
+  (`updated_at`) e exibido no card do produto ("Inspeção sanitária: …").
+  A regra vale na criação e na edição (`ProdutoVendaService.
+  registroSanitarioDe`); produto comum descarta o registro; CHECK no banco.
+  A plataforma não inspeciona nem confere o número: registra a declaração e
+  a mostra; quem declara errado mentiu para a plataforma e para o comprador,
+  e a moderação age pela denúncia como em qualquer anúncio. Anúncios
+  anteriores nascem "não é de origem animal" — quem vende marca ao editar.
+  Pendência da operadora: os Termos novos dizem que quem vende responde pela
+  regularidade sanitária e fiscal do produto e que a plataforma não
+  inspeciona nem garante.
+
+- **D81 — Trilha de moderação e linha do tempo por anúncio e por conta
+  (2026-11-01).** Da conversa sobre o queijo sem inspeção: a lei não pede
+  que a plataforma inspecione; pede que aja quando avisada e saiba dizer o
+  que fez, quando e por quê (Marco Civil art. 19 na leitura do STF de 2025).
+  O que já existia estava espalhado: a denúncia guardava a decisão, o
+  anúncio tinha eventos próprios, as autorizações tinham trilha, a suspensão
+  ficava no `admin_action_log`; e três lugares perdiam informação —
+  retirar anúncio pela moderação não deixava rastro no anúncio, a identidade
+  reenviada apagava a rejeição anterior, e nada juntava tudo por alvo.
+  Solução: tabela append-only `moderacao_evento` (alvo, ação, motivo,
+  denúncia de origem, conta e anúncio atingidos, quem, quando;
+  `migracao_2026-11-01_moderacao_evento.sql`) escrita pela revisão de
+  denúncia (decisão + ação executada), pela retirada de anúncio (que agora
+  também grava `retirado_moderacao` em `produto_evento`) e pelo documento de
+  identidade (enviado, aprovado, rejeitado). A suspensão continua no
+  `admin_action_log`, sem duplicar. `ModeracaoEventoService.linhaDoTempo`
+  junta tudo por anúncio (eventos de moderação, eventos do anúncio,
+  denúncias) e por conta (idem + denúncias dos anúncios da pessoa, suspensão
+  e reativação, eventos de autorização de vendedor e de sementes), da mais
+  recente para a mais antiga; quem denunciou nunca aparece. Rotas
+  `GET /auth/moderacao/linha-do-tempo/(produto|usuario)/:id`, só para quem
+  modera. Na tela de Moderação, botões "Linha do tempo" nos cards de
+  denúncia (anúncio e vendedora; conta) e de identidade, abrindo um modal
+  (`LinhaDoTempoModeracao.vue`). A lista de denúncias passou a trazer título
+  e vendedora do anúncio.

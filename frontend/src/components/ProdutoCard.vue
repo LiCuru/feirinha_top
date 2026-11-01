@@ -61,6 +61,9 @@ interface Produto {
   enviavel_correios?: boolean | null;
   /** Perecível (CDC art. 49): sem janela de arrependimento. */
   perecivel?: boolean | null;
+  /** D80: origem animal + registro da inspeção sanitária declarado (público). */
+  origem_animal?: boolean | null;
+  registro_sanitario?: string | null;
   /** Disponibilidade REAL de entrega (produto × opt-in do dono da venda),
    *  calculada no backend. Ausente em respostas antigas → fallback no flag
    *  do produto. */
@@ -748,6 +751,11 @@ async function confirmarAvaliacao() {
           <!-- Perecível é o campo declarado no anúncio (CDC art. 49), não o Correios. -->
           <span v-if="produto.perecivel === true" class="produto-entrega-nota">· perecível</span>
         </span>
+      </div>
+      <!-- D80 (2026-11-01): produto de origem animal mostra o registro da inspeção
+           sanitária declarado por quem vende — é o que o comprador confere. -->
+      <div v-if="produto.origem_animal && produto.registro_sanitario" class="produto-entrega produto-inspecao" data-test="produto-inspecao">
+        <span>Inspeção sanitária: <strong>{{ produto.registro_sanitario }}</strong></span>
       </div>
       <div class="produto-titulo-row">
         <div class="produto-titulo" :class="{ clickable }" @click="onVerProduto">

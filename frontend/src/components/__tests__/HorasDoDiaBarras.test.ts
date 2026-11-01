@@ -50,6 +50,8 @@ describe('HorasDoDiaBarras', () => {
         await w.find('[data-test="semana-anterior"]').trigger('click')
         await flushPromises()
         expect(apiMock.get).toHaveBeenLastCalledWith('/auth/gastos/horas/periodo?de=2026-10-12&ate=2026-10-18')
+        // 2026-11-01: folhear avisa a semana (seg–dom) para o filtro do cabeçalho segui-la.
+        expect(w.emitted('semana')?.slice(-1)[0]).toEqual([{ de: dia(2026, 10, 12), ate: dia(2026, 10, 18) }])
         await w.find('[data-test="semana-proxima"]').trigger('click')
         await w.find('[data-test="semana-proxima"]').trigger('click')
         await flushPromises()
@@ -154,5 +156,33 @@ describe('HorasDoDiaBarras', () => {
         await w.findAll('[data-test="horas-card-link"]')[1]!.trigger('click')
         await w.findAll('[data-test="horas-card-link"]')[1]!.trigger('click')
         expect(w.find('[data-test="horas-destaque"]').exists()).toBe(false)
+    })
+
+    // D79 (2026-11-01): no escopo do grupo (prestação de contas) cada hora diz
+    // de quem é, e a semana soma por pessoa.
+    it('escopo grupo: pede as horas de todo o grupo, mostra de quem é e soma a semana por pessoa', async () => {
+        const ligia = { id: 'u1', nome: 'Lígia', username_slug: 'licuru', avatar_url: null }
+        const maria = { id: 'u2', nome: null, username_slug: 'maria-vendedora', avatar_url: null }
+        apiMock.get.mockResolvedValue(resposta([
+            { id: 'a', horas: 3, nota: null, dia: '2026-10-20', hora_inicio: '06:00', hora_fim: '09:00', card: 'Servidor', autor: ligia },
+            { id: 'b', horas: 2, nota: null, dia: '2026-10-21', hora_inicio: null, hora_fim: null, card: 'Servidor', autor: ligia },
+            { id: 'c', horas: 1, nota: null, dia: '2026-10-21', hora_inicio: '10:00', hora_fim: '11:00', card: 'Vitrine', autor: maria },
+        ]))
+        const w = mount(HorasDoDiaBarras, { props: { de: dia(2026, 10, 1), ate: dia(2026, 10, 22), escopo: 'grupo' } })
+        await flushPromises()
+        expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/horas/periodo?de=2026-10-19&ate=2026-10-25&escopo=grupo')
+        expect(w.find('[data-test="horas-pessoas"]').text()).toBe('Lígia 5h@maria-vendedora 1h')
+        expect(w.find('[data-test="horas-total-semana"]').text()).toBe('6h')
+        await w.findAll('[data-test="horas-barra-dia"]')[2]!.trigger('click')
+        const autores = w.findAll('[data-test="horas-reg-autor"]').map((a) => a.text())
+        expect(autores).toEqual(['Lígia', '@maria-vendedora'])
+        // Tocar na pessoa: só as horas dela nas barras e nos totais; a linha de pessoas continua inteira.
+        await w.findAll('[data-test="horas-pessoa"]')[1]!.trigger('click')
+        expect(w.find('[data-test="horas-total-semana"]').text()).toBe('1h')
+        expect(w.findAll('[data-test="horas-reg-autor"]').map((a) => a.text())).toEqual(['@maria-vendedora'])
+        expect(w.find('[data-test="horas-pessoas"]').text()).toBe('Lígia 5h@maria-vendedora 1h')
+        // Tocar de novo volta ao grupo inteiro.
+        await w.findAll('[data-test="horas-pessoa"]')[1]!.trigger('click')
+        expect(w.find('[data-test="horas-total-semana"]').text()).toBe('6h')
     })
 })

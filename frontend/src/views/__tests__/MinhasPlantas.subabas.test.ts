@@ -24,6 +24,8 @@ vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
 const PERMISSOES_GESTOR = { can_manage: true, is_creator: true, permissoes: [] }
+// D79: quem não é do grupo da plataforma — só consulta as finanças.
+const PERMISSOES_CONSULTA = { can_manage: false, is_creator: false, consulta: true, permissoes: [{ funcionalidade: 'financeiro', acesso: 'consultar' }] }
 // Mesma forma que GET /auth/gastos/resumo devolve (conferido na API em 2026-10-13).
 const RESUMO = {
     total_geral: 0, total_earned: 0,
@@ -100,5 +102,41 @@ describe('MinhasPlantas — sub-abas de finanças sob a lente', () => {
             .map((a) => a.querySelector('[title]')?.getAttribute('title'))
         expect(titulos).toEqual(['Risco ZARC', 'Minhas plantas', 'Minhas finanças'])
         wrapper.unmount()
+    }, 30000)
+
+    // D79 (2026-11-01): prestação de contas — na lente de CONSULTA só existe a
+    // aba de Finanças; /plantas cai nela; sem "De quem é" nem visões.
+    it('lente de consulta: só Finanças do grupo, sem "De quem é"; /plantas cai em /gastos', async () => {
+        try {
+            apiMock.get.mockImplementation(async (url: string) => {
+                if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_CONSULTA)
+                if (url.startsWith('/auth/gastos/resumo')) return ok(RESUMO)
+                if (url === '/auth/grupos') return ok([])
+                return { ok: false, status: 403, json: async () => ({ error: 'Você não tem acesso a esses dados do grupo' }) }
+            })
+            setGrupoContexto({ id: 'plat', nome: 'Feirinha Top', consulta: true })
+            await router.push({ name: 'plantas' })
+            const wrapper = mount(Host, { global: { plugins: [pinia, naive, router] }, attachTo: document.body })
+            await flushPromises()
+            await flushPromises()
+
+            expect(router.currentRoute.value.name).toBe('gastos')
+            const titulos = [...document.querySelectorAll('#topmenu-actions-slot .n-tabs-tab')]
+                .map((a) => a.querySelector('[title]')?.getAttribute('title'))
+            expect(titulos).toEqual(['Finanças do grupo'])
+            expect(wrapper.find('.titulo-sticky-texto').text()).toBe('Finanças do grupo')
+            expect(wrapper.find('[data-test="filtro-dono"]').exists()).toBe(false)
+            expect(wrapper.find('.visao-linha').exists()).toBe(false)
+            // As horas de todo o grupo são pedidas (gráfico público); pessoas e comissão, não.
+            expect(apiMock.get).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/gastos\/horas\/periodo\?.*escopo=grupo/))
+            expect(apiMock.get).not.toHaveBeenCalledWith(expect.stringMatching(/\/pessoas$/))
+            // Nem a produção (a aba não existe; a rota recusaria e mostraria um erro).
+            expect(apiMock.get).not.toHaveBeenCalledWith('/auth/produtos-artesanais')
+            expect(apiMock.get).not.toHaveBeenCalledWith('/auth/produtos/producao')
+            expect(apiMock.get).not.toHaveBeenCalledWith(expect.stringMatching(/resumo-comissao/))
+            wrapper.unmount()
+        } finally {
+            setGrupoContexto(null)
+        }
     }, 30000)
 })

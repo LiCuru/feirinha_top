@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DenunciaService = exports.DENUNCIA_ATIVA = void 0;
 const prismaClient_1 = require("../../prismaClient");
+const moderacaoEventoService_1 = require("../security/moderacaoEventoService");
 const client_1 = require("@prisma/client");
 const errorHandler_1 = require("../../middleware/errorHandler");
 const marketplaceUtils_1 = require("../marketplace/marketplaceUtils");
@@ -127,9 +128,12 @@ class DenunciaService {
         const produtoIds = rows.map((r) => r.produto_id).filter((x) => !!x);
         const produtos = produtoIds.length
             ? new Map((await prismaClient_1.prisma.produtoVenda.findMany({
-                where: { id: { in: produtoIds } }, select: { id: true, ativo: true, usuario_vendedor_id: true },
+                where: { id: { in: produtoIds } },
+                select: { id: true, ativo: true, usuario_vendedor_id: true, titulos: { orderBy: { created_at: 'desc' }, take: 1, select: { titulo: true } } },
             })).map((p) => [p.id, p]))
             : new Map();
+        // D81: a tela abre a linha do tempo da vendedora a partir da denúncia do anúncio.
+        const vendedores = await (0, marketplaceUtils_1.fetchUserProfiles)([...produtos.values()].map((p) => p.usuario_vendedor_id));
         const suspensos = new Set(await usuarioSuspensaoService_1.UsuarioSuspensaoService.bannedSellerIds());
         const quarentena = await compraQuarentenaService_1.CompraQuarentenaService.idsEmQuarentena(rows.map((r) => r.usuario_id).filter((x) => !!x));
         // D56: resumo do pedido ligado à denúncia — status, valor e o histórico
@@ -166,7 +170,9 @@ class DenunciaService {
             : new Map();
         return rows.map((r) => ({
             ...r,
-            produto: r.produto_id ? produtos.get(r.produto_id) ?? null : null,
+            produto: r.produto_id && produtos.get(r.produto_id)
+                ? (({ id, ativo, usuario_vendedor_id, titulos }) => ({ id, ativo, usuario_vendedor_id, titulo: titulos[0]?.titulo ?? null, vendedor: usuario_vendedor_id ? vendedores.get(usuario_vendedor_id) ?? null : null }))(produtos.get(r.produto_id))
+                : null,
             usuario_suspenso: r.usuario_id ? suspensos.has(r.usuario_id) : false,
             usuario_quarentena: r.usuario_id ? quarentena.has(r.usuario_id) : false,
             compra: r.compra_id ? compras.get(r.compra_id) ?? null : null,
@@ -221,6 +227,9 @@ class DenunciaService {
                 throw new errorHandler_1.NotFoundError('Produto');
             if (action === 'remover_produto') {
                 await prismaClient_1.prisma.produtoVenda.update({ where: { id: produto.id }, data: { ativo: false } });
+                // D81: o anúncio também guarda que foi a MODERAÇÃO que o tirou
+                // (direto na tabela: produtoVendaService importa daqui — sem ciclo).
+                await prismaClient_1.prisma.produtoEvento.create({ data: { produto_id: produto.id, tipo: 'retirado_moderacao', detalhe: trimmedNota, created_by: moderatorId } });
             }
             if (produto.usuario_vendedor_id) {
                 await notificacaoService_1.NotificacaoService.emit({
@@ -252,6 +261,21 @@ class DenunciaService {
             where: { id },
             data: { status, action_taken: action, review_nota: trimmedNota, reviewed_by: moderatorId, reviewed_at: new Date() },
         });
+        // D81: a trilha de moderação — a decisão e a ação, ligadas à conta e ao anúncio atingidos.
+        const vendedorId = existing.produto_id
+            ? (await prismaClient_1.prisma.produtoVenda.findUnique({ where: { id: existing.produto_id }, select: { usuario_vendedor_id: true } }))?.usuario_vendedor_id ?? null
+            : null;
+        const base = { denunciaId: id, usuarioId: existing.usuario_id ?? vendedorId, produtoId: existing.produto_id, por: moderatorId, motivo: trimmedNota };
+        await moderacaoEventoService_1.ModeracaoEventoService.registrar({ ...base, alvoTipo: 'denuncia', alvoId: id, acao: status === 'procedente' ? 'denuncia_procedente' : 'denuncia_improcedente' });
+        const ACAO_EVENTO = { remover_produto: 'produto_removido', avisar_vendedor: 'vendedor_avisado', suspender_usuario: 'usuario_suspenso', avisar_usuario: 'usuario_avisado' };
+        if (ACAO_EVENTO[action]) {
+            await moderacaoEventoService_1.ModeracaoEventoService.registrar({
+                ...base,
+                alvoTipo: existing.produto_id ? 'produto' : 'usuario',
+                alvoId: existing.produto_id ?? existing.usuario_id,
+                acao: ACAO_EVENTO[action],
+            });
+        }
         return { ok: true, action_taken: action };
     }
 }

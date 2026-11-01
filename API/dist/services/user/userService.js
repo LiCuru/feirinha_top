@@ -140,7 +140,6 @@ class UserService {
                     usuario_vendedor_id: { in: todos },
                     grupo_vendedor_id: { not: null },
                     ativo: true,
-                    interno: false,
                     // Group listings only go live once approved — an unapproved
                     // one is not public, so it must not leak the association.
                     aprovado_em: { not: null },
@@ -1092,7 +1091,7 @@ class UserService {
             throw new errorHandler_1.NotFoundError('Usuário não encontrado');
         const own = { usuario_id: userId };
         const mine = { created_by: userId };
-        const [nomes, bios, whatsapps, socialProfiles, enderecos, imagensPerfil, identidade, aceitesTermos, aceitesPolitica, cadastroFiscalHistorico, grupos, autorizacoesSementes, autorizacoesVendedor, plantas, produtosArtesanais, atividades, trabalhoRegistros, atividadesFinanceiras, atividadesAvulsas, anuncios, compras, vendas, assinaturas, notificacoes, seguindo, bloqueios, denunciasFeitas, sessoes, tentativasLogin, dispositivosConfiaveis, pushSubscriptions, totalAcessos, acessos,] = await Promise.all([
+        const [nomes, bios, whatsapps, socialProfiles, enderecos, imagensPerfil, identidade, aceitesTermos, aceitesPolitica, cadastroFiscalHistorico, grupos, autorizacoesSementes, autorizacoesVendedor, plantas, produtosArtesanais, atividades, trabalhoRegistros, atividadesFinanceiras, atividadesAvulsas, anuncios, compras, vendas, notificacoes, seguindo, bloqueios, denunciasFeitas, sessoes, tentativasLogin, dispositivosConfiaveis, pushSubscriptions, totalAcessos, acessos,] = await Promise.all([
             prismaClient_1.prisma.usuarioNome.findMany({ where: own, orderBy: { timestamp: 'asc' }, select: { nome: true, timestamp: true } }),
             prismaClient_1.prisma.usuarioBio.findMany({ where: own, orderBy: { created_at: 'asc' }, select: { bio: true, created_at: true } }),
             prismaClient_1.prisma.usuarioWhatsapp.findMany({ where: own, select: { whatsapp_number: true, on_display: true, publico: true, added_at: true, deleted_at: true } }),
@@ -1152,7 +1151,6 @@ class UserService {
                     itens: { select: { titulo_snapshot: true, quantidade: true, preco_unitario_snapshot: true, unidade_snapshot: true, nao_entregue: true } },
                 },
             }),
-            prismaClient_1.prisma.assinatura.findMany({ where: own, orderBy: { valido_de: 'asc' }, select: { plano: true, tipo: true, valor_centavos: true, valido_de: true, valido_ate: true, motivo: true, created_at: true } }),
             prismaClient_1.prisma.notificacao.findMany({ where: own, orderBy: { created_at: 'asc' }, select: { tipo: true, titulo: true, corpo: true, lida: true, lida_at: true, created_at: true } }),
             prismaClient_1.prisma.usuarioFollow.findMany({ where: { follower_id: userId }, select: { followed_id: true, created_at: true } }),
             prismaClient_1.prisma.usuarioBlock.findMany({ where: { blocker_id: userId }, select: { blocked_id: true, reason: true, created_at: true } }),
@@ -1194,7 +1192,7 @@ class UserService {
             autorizacoes: { sementes: autorizacoesSementes, vendedor: autorizacoesVendedor },
             producao: { plantas_ou_sementes: plantas, produtos_artesanais: produtosArtesanais, atividades, horas_de_trabalho: trabalhoRegistros },
             financas_pessoais: { atividades_financeiras: atividadesFinanceiras, atividades_avulsas: atividadesAvulsas },
-            marketplace: { anuncios, compras, vendas, assinaturas },
+            marketplace: { anuncios, compras, vendas },
             notificacoes,
             relacoes: { seguindo, bloqueios, denuncias_feitas: denunciasFeitas },
             seguranca: {

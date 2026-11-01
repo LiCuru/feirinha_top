@@ -53,7 +53,10 @@
             type="line"
             @update:value="handleTabChange"
           >
-            <n-tab-pane name="perfil">
+            <!-- D79: na lente de CONSULTA (prestação de contas do grupo da
+                 plataforma) só a aba de Finanças existe — Perfil e Mercado
+                 abririam telas do grupo que a pessoa não pode ver. -->
+            <n-tab-pane v-if="!emConsultaLente" name="perfil">
               <template #tab>
                 <!--
                   Lens: in grupo context the leftmost tab IS the grupo — the
@@ -85,7 +88,7 @@
                 </n-icon>
               </template>
             </n-tab-pane>
-            <n-tab-pane name="mercado">
+            <n-tab-pane v-if="!emConsultaLente" name="mercado">
               <template #tab>
                 <!-- Numa vitrine (/u/:slug, /g/:slug) ou na página do anúncio
                      a aba Mercado já está ativa, e o n-tabs não emite nada ao
@@ -102,16 +105,6 @@
                   -->
                   <svg viewBox="0 0 24 24">
                     <path fill="currentColor" fill-rule="evenodd" d="M12,1A11,11 0 1,0 12,23A11,11 0 1,0 12,1ZM18.6,11.4C18.6,10.73 18.06,10.2 17.4,10.2H13.61L14.18,7.46C14.2,7.4 14.2,7.33 14.2,7.27C14.2,7.02 14.1,6.79 13.94,6.63L13.3,6L9.35,9.95C9.13,10.17 9,10.47 9,10.8V16.8A1.2,1.2 0 0,0 10.2,18H15.6C16.1,18 16.52,17.7 16.7,17.27L18.52,13.04C18.57,12.9 18.6,12.76 18.6,12.6V11.4M5.4,18H7.8V10.8H5.4V18Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <!-- D71 (2026-10-24): quem vende a Feirinha — cupom, clientes e comissões. -->
-            <n-tab-pane v-if="souVendedora" name="indicacoes">
-              <template #tab>
-                <n-icon :size="20" title="Indicações" style="vertical-align: middle;" data-test="aba-indicacoes">
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M21.41,11.58L12.41,2.58C12.05,2.22 11.55,2 11,2H4C2.9,2 2,2.9 2,4V11C2,11.55 2.22,12.05 2.59,12.42L11.59,21.42C11.95,21.78 12.45,22 13,22C13.55,22 14.05,21.78 14.41,21.41L21.41,14.41C21.78,14.05 22,13.55 22,13C22,12.45 21.77,11.94 21.41,11.58M5.5,7A1.5,1.5 0 0,1 4,5.5A1.5,1.5 0 0,1 5.5,4A1.5,1.5 0 0,1 7,5.5A1.5,1.5 0 0,1 5.5,7Z" />
                   </svg>
                 </n-icon>
               </template>
@@ -153,20 +146,6 @@
                   <svg viewBox="0 0 24 24">
                     <path fill="currentColor" d="M12,3L2,12H5V20H10V14H14V20H19V12H22L12,3Z" style="display:none" />
                     <path fill="currentColor" d="M12,1L9,9L12,8L15,9L12,1M3.5,11L1,21H8L5.5,11H3.5M18.5,11L16,21H23L20.5,11H18.5M11,9V22H13V9H11Z" />
-                  </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <!--
-              Financeiro tab — visible only with the `financeiro / gerenciar`
-              grant (same pattern as moderação above). Cash glyph; opens the
-              platform-commission admin.
-            -->
-            <n-tab-pane v-if="administracaoVisivel && authStore.hasFinanceiroAccess" name="financeiro">
-              <template #tab>
-                <n-icon :size="20" title="Financeiro" style="vertical-align: middle;">
-                  <svg viewBox="0 0 24 24">
-                    <path fill="currentColor" d="M3,6H21V18H3V6M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9M7,8A2,2 0 0,1 5,10V14A2,2 0 0,1 7,16H17A2,2 0 0,1 19,14V10A2,2 0 0,1 17,8H7Z" />
                   </svg>
                 </n-icon>
               </template>
@@ -261,6 +240,23 @@
             <div v-if="meusGrupos.length === 0" class="contexto-vazio">
               Você ainda não participa de nenhum grupo.
             </div>
+            <!-- D79 (2026-11-01): prestação de contas — o grupo da plataforma
+                 para quem NÃO é membro. Só a aba de Finanças, só leitura. -->
+            <template v-if="grupoConsulta && !grupoConsulta.membro">
+              <div class="contexto-secao" data-test="contexto-consulta-titulo">Prestação de contas</div>
+              <button
+                class="contexto-opcao"
+                :class="{ ativa: grupoContexto?.id === grupoConsulta.id }"
+                data-test="contexto-consulta"
+                @click="trocarContexto({ ...grupoConsulta, consulta: true })"
+              >
+                <n-avatar round :size="34" :src="grupoConsulta.logo_url ?? undefined" object-fit="cover" class="contexto-avatar-grupo">
+                  <template v-if="!grupoConsulta.logo_url">{{ inicialDe(grupoConsulta.nome) }}</template>
+                </n-avatar>
+                <span class="contexto-opcao-nome">{{ grupoConsulta.nome || 'Grupo sem nome' }}<small class="contexto-opcao-sub">as contas do site, para consulta</small></span>
+                <span v-if="grupoContexto?.id === grupoConsulta.id" class="contexto-check">✓</span>
+              </button>
+            </template>
           </template>
         </div>
       </n-drawer-content>
@@ -276,10 +272,10 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/AuthStore'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { pousoDaAba } from '../utils/subabas'
+import { ROTA_DA_CONSULTA } from '../utils/lente'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 import { api } from '../utils/api'
 import { useNotificacoesStore } from '../stores/NotificacoesStore'
-import { souVendedora, carregarSouVendedora } from '../stores/Afiliacao'
 import { useCartStore } from '../stores/CartStore'
 import { ensureConnection, disconnect } from '../utils/realtime'
 import NotificacoesIcon from './NotificacoesIcon.vue'
@@ -293,10 +289,14 @@ const showLogoutConfirm = ref(false)
 // Current acting-as context + the drawer that switches it. Groups are loaded
 // lazily on first open; switching persists to localStorage (GrupoContexto)
 // and reloads so every view refetches through the new lens.
-interface GrupoResumo { id: string; nome: string | null; logo_url?: string | null }
+interface GrupoResumo { id: string; nome: string | null; logo_url?: string | null; consulta?: boolean }
 const showContextoDrawer = ref(false)
 useBackButtonClose(showContextoDrawer)
 const meusGrupos = ref<GrupoResumo[]>([])
+/** D79: o grupo da plataforma, se existe, e se a pessoa já é membro dele. */
+const grupoConsulta = ref<(GrupoResumo & { membro: boolean }) | null>(null)
+/** A lente atual é a de consulta (marca guardada no contexto). */
+const emConsultaLente = computed(() => grupoContexto.value?.consulta === true)
 const carregandoGrupos = ref(false)
 let gruposCarregados = false
 
@@ -330,6 +330,11 @@ async function abrirContextoDrawer() {
       meusGrupos.value = await res.json()
       gruposCarregados = true
     }
+    // D79: a entrada de prestação de contas (grupo da plataforma).
+    try {
+      const rc = await api.get('/auth/grupos/consulta')
+      grupoConsulta.value = rc.ok ? ((await rc.json())?.grupo ?? null) : null
+    } catch { grupoConsulta.value = null }
   } catch {
     /* silent — the drawer just shows no groups */
   } finally {
@@ -343,14 +348,17 @@ function trocarContexto(g: GrupoResumo | null) {
     showContextoDrawer.value = false
     return
   }
-  setGrupoContexto(g ? { id: g.id, nome: g.nome ?? 'Grupo', logo_url: g.logo_url ?? null } : null)
+  setGrupoContexto(g ? { id: g.id, nome: g.nome ?? 'Grupo', logo_url: g.logo_url ?? null, ...(g.consulta ? { consulta: true } : {}) } : null)
   // A rota atual pertence a UM grupo específico (grupoScoped: a página do
   // grupo). Recarregar NELA faz o onMounted daquela página forçar a lente de
   // volta para o grupo dela — anulando a troca (era o bug de "clico no meu
   // nome e volto pro grupo"). Nesses casos, navega para o espaço pessoal.
   // Em qualquer outra rota, o reload no lugar basta: cada view refaz o fetch
   // pela nova lente e o tema troca de forma atômica.
-  if (route.meta.grupoScoped) {
+  if (g?.consulta) {
+    // D79: na lente de consulta só Finanças existe — entra por ela, de onde estiver.
+    window.location.assign(router.resolve({ name: ROTA_DA_CONSULTA }).href)
+  } else if (route.meta.grupoScoped) {
     window.location.assign(router.resolve({ name: 'mercado', query: { aba: 'produtos' } }).href)
   } else {
     window.location.reload()
@@ -378,10 +386,8 @@ const ehDonoDoPerfil = computed(() =>
 const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
   if (route.name === 'moderacao') return 'moderacao'
-  if (route.name === 'financeiro') return 'financeiro'
   if (route.name === 'admin-termos') return 'admin-termos'
   if (route.name === 'planta-admin') return 'planta-admin'
-  if (route.name === 'indicacoes') return 'indicacoes'
   // `gastos` (Finanças), `minhas-financas`, `repasses` and `zarc` are
   // sub-tabs inside MinhasPlantas, so the top-level tab that highlights for
   // `/plantas`, `/gastos`, `/minhas-financas`, `/repasses` and `/zarc` is
@@ -406,20 +412,21 @@ const activeTab = computed(() => {
 /**
  * Administração é pessoal (2026-10-25): sob a lente de um grupo as abas de
  * administração da plataforma (termos/compliance, segurança, admin de
- * plantas, moderação, financeiro) somem — a pessoa está agindo pelo grupo, e
+ * plantas, moderação) somem — a pessoa está agindo pelo grupo, e
  * grupo não administra nada. O servidor recusa as rotas na mesma condição
  * (middleware/adminAuth.ts); aqui é só para não mostrar o que não abre.
  */
 const administracaoVisivel = computed(() => !grupoContexto.value)
 
 const visibleTabs = computed(() => {
+  // D79: lente de consulta — só Finanças (dentro de "plantas").
+  if (emConsultaLente.value) return ['plantas']
   const tabs = ['perfil', 'plantas', 'mercado']
   if (!administracaoVisivel.value) return tabs
   if (authStore.hasLegalAccess) tabs.push('admin-termos')
   if (authStore.isAdmin) tabs.push('seguranca')
   if (authStore.hasPlantaAdminAccess) tabs.push('planta-admin')
   if (authStore.hasModerationAccess) tabs.push('moderacao')
-  if (authStore.hasFinanceiroAccess) tabs.push('financeiro')
   return tabs
 })
 
@@ -542,7 +549,6 @@ watch(
 )
 
 // D71: a aba "Indicações" depende de a pessoa fazer parte do grupo da Feirinha.
-watch(() => authStore.user?.id ?? null, (id) => { void carregarSouVendedora(id == null ? null : String(id)) }, { immediate: true })
 
 onMounted(async () => {
   // Idempotent — `init()` wires the realtime handlers exactly once per store.
@@ -561,7 +567,15 @@ onMounted(async () => {
       const res = await api.get('/auth/grupos')
       if (res.ok) {
         const grupos: { id: string }[] = await res.json()
-        if (!grupos.some((g) => g.id === grupoContexto.value?.id)) {
+        let valida = grupos.some((g) => g.id === grupoContexto.value?.id)
+        // D79: a lente de consulta não está em /auth/grupos — vale enquanto o
+        // grupo da plataforma for esse.
+        if (!valida && grupoContexto.value?.consulta) {
+          const rc = await api.get('/auth/grupos/consulta')
+          const c = rc.ok ? (await rc.json())?.grupo : null
+          valida = !!c && c.id === grupoContexto.value?.id
+        }
+        if (!valida) {
           setGrupoContexto(null)
           message.warning('O grupo do contexto não está mais disponível — voltando ao seu perfil.')
           window.location.reload()
@@ -645,6 +659,29 @@ $desktop: 900px
 
 .contexto-check
   opacity: 0.8
+
+// D79: título da seção "Prestação de contas" e a legenda da entrada.
+
+.contexto-secao
+
+  margin: 14px 0 4px
+
+  font-size: 0.78rem
+
+  text-transform: uppercase
+
+  letter-spacing: 0.04em
+
+  opacity: 0.7
+
+.contexto-opcao-sub
+
+  display: block
+
+  font-size: 0.75rem
+
+  opacity: 0.7
+
 
 .contexto-vazio
   padding: 10px

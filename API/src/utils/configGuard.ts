@@ -9,7 +9,6 @@
  *
  * Ver docs/CORRECOES_SEGURANCA_2026-10-06.md (ALT-7, MED-4, MED-21, BAI-6).
  */
-import { Cofre } from './cofre';
 
 export function problemasDeConfiguracao(env: NodeJS.ProcessEnv = process.env): string[] {
     const exposto = env.NODE_ENV === 'production' || env.NODE_ENV === 'staging';
@@ -30,16 +29,6 @@ export function problemasDeConfiguracao(env: NodeJS.ProcessEnv = process.env): s
     const r2 = /r2\.cloudflarestorage\.com/i.test(env.SPACES_ENDPOINT ?? '');
     if (r2 && vazio('SPACES_PRIVATE_BUCKET')) {
         problemas.push('SPACES_PRIVATE_BUCKET ausente com R2: comprovantes e documentos de identidade cairiam no bucket público');
-    }
-    // 2026-10-21: com a conta da plataforma com API Pix ligada, a credencial
-    // só pode existir cifrada — sem COFRE_CHAVE utilizável a função não sobe.
-    // E o provedor só entrega o aviso em https: API_BASE_URL em http deixaria
-    // toda ativação falhando.
-    if ((env.PIX_BANCO_ATIVO ?? '').trim() === 'true') {
-        const p = Cofre.problema(env);
-        if (p) problemas.push(`${p}: a credencial da conta da plataforma não pode ser guardada sem cifra (gere com openssl rand -base64 32)`);
-        const base = (env.API_BASE_URL || env.PUBLIC_API_URL || '').trim();
-        if (!/^https:\/\//i.test(base)) problemas.push('API_BASE_URL precisa ser https com PIX_BANCO_ATIVO=true: o banco só chama webhook em https');
     }
     return problemas;
 }

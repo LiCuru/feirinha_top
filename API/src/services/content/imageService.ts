@@ -394,7 +394,7 @@ export class ImageService {
 
   /**
    * A imagem está presa a um registro que funciona como PROVA (comprovante de
-   * Pix, de frete, de reembolso, de repasse, de mensalidade; nota fiscal; foto
+   * Pix, de frete, de reembolso, de repasse; nota fiscal; foto
    * de conferência; documento de identidade ou de vendedor)? Prova não se
    * apaga por quem a enviou: o comprador anexava o comprovante, o vendedor
    * dava a baixa e o comprador apagava o arquivo — a evidência do pagamento
@@ -410,7 +410,6 @@ export class ImageService {
       }),
       prisma.compraStatusEvento.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
       prisma.grupoRepasseComprovante.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
-      prisma.assinaturaComprovante.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
       prisma.usuarioIdentidade.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
       prisma.vendedorDocumentoImagem.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),
       prisma.documentoImagem.findFirst({ where: { imagem_id: imageId }, select: { id: true } }),

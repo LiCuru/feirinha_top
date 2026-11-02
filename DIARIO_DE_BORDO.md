@@ -62,17 +62,97 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   histórico do anúncio; reenviar o documento não apaga a rejeição anterior;
   a suspensão e as autorizações entram na mesma lista. Testes: 5 na API, 2
   no front; migração aplicada.
+- **Doação pelo Apoia.se (D82).** A conversa da noite foi sobre dinheiro:
+  "preciso botar comprovante de tudo". Decidido: doação só de particulares
+  (prefeitura e órgão público ficam de fora — dinheiro público não sai por
+  doação; quando a etapa da prefeitura vier, ela hospeda a própria instância
+  e a operadora atua como voluntária), por uma página no Apoia.se sem
+  recompensas, de modo que o dado de quem doa fica lá e não aqui. No sistema
+  entrou só o link: a env `LINK_DOACAO` vai no resumo de Finanças do grupo da
+  plataforma, e a prestação de contas ganhou o aviso "A Feirinha é gratuita e
+  se mantém por doação. Estas são as contas." com o botão "Apoiar pelo
+  Apoia.se". Regra do livro-razão: um ganho por mês com o comprovante do
+  repasse do Apoia.se (sem nome de doador), a taxa deles como gasto; nunca o
+  comprovante Pix de uma doação direta na foto do lançamento, porque essas
+  fotos são públicas. Testes: 3 na API, 3 no front.
 - **Para a operadora fechar:** nova versão dos Termos de Uso e da Política
   de Privacidade (sem mensalidade, cupom, afiliação e Mercado Pago;
   responsável pessoa física; seção de doação voluntária, sem contrapartida,
-  com o custo publicado) — a versão de 26/10 ainda não publicada fica
-  superada; lançar as doações como ganho no livro-razão do grupo quando
-  entrarem; incluir a rota de consulta no escopo do pentest.
+  com o custo publicado, citando o Apoia.se como intermediário) — a versão
+  de 26/10 ainda não publicada fica superada; criar a página no Apoia.se
+  (CPF, sem recompensas) e pôr o link em `LINK_DOACAO` no `.env.docker`,
+  recriando o container; lançar o repasse mensal do Apoia.se como ganho no
+  livro-razão do grupo; incluir a rota de consulta no escopo do pentest.
 - **Conversa do dia, sem código:** o e-mail à cooperativa (opinião: pedido
   claro faltando, links de túnel que morrem, repositório privado); o gasto
-  do projeto (R$ 11,7 mil em 12 meses, 57% em ferramentas de IA, "é normal");
+  do projeto nos 12 meses (a maior parte em ferramentas de IA, "é normal");
   CNPJ não é exigido para site gratuito, só para vender; doação é lícita e
   isenta de IR, com ITCMD estadual a conferir.
+
+## 2026-11-02 — O repositório se prepara para ficar público: faxina, textos legais de 02/11 e o guia de instalação
+
+- **Por que.** A conversa dos últimos dias fechou em três pontos: o sistema é
+  um bem público que não vai render dinheiro enquanto a operadora estiver no
+  banco; o que o projeto devolve nesses anos é currículo e reputação; e
+  reputação exige repositório aberto, com o nome dela e sem nada de pessoa
+  real dentro. Decidido: repositório novo, com histórico limpo, aberto sem
+  anúncio até a onda 1. Antes dele, a faxina de hoje.
+- **A varredura.** 204 documentos versionados (fora o código), 45 capturas
+  de tela, 2 PDFs e os arquivos de exemplo foram passados por busca de
+  e-mail, telefone, CPF/CNPJ, IP, túnel, segredo, nome de pessoa, valor em
+  R$ e menção a banco/compliance/advogado. Resultado: nenhum segredo real;
+  os e-mails, CPFs e CNPJs são todos de teste; os PDFs de nota são falsos e
+  dizem isso; a captura conferida só tem contas de teste. Dado real achado e
+  tirado: os dois e-mails da operadora em dois documentos, o nome da amiga
+  (e o do grupo dela) no diário e no DECISION_LOG, o começo do e-mail dela
+  numa entrada, o IP do Tailscale e da rede local num estudo, o gasto do
+  projeto e as projeções de renda (D46, agora marcada como superada).
+- **A pasta `privado/`** (no `.gitignore`), com a regra para as próximas
+  sessões em `privado/LEIAME.md`: 144 arquivos saíram do repositório em sete
+  grupos — pessoal (os dezesseis `ON_*`, conclusões, perspectiva, renda e
+  carreira, planos de reunião), terceiros e estratégia (IDR, cooperativas,
+  monetização, posicionamento, Instagram, análise jurídica da exposição,
+  roadmap), segurança com itens abertos (revisões de 06/10 e 21/10,
+  pendências de 12/09, achados, scan, pentest, auditoria do painel), infra
+  desta instância (VPS, DigitalOcean, CI, tokens do GitHub, backup), estudos
+  do curso, superados pela D78 (afiliação, cupom, cobrança, confirmação
+  automática, textos legais antigos) e cerca de setenta resumos de sessão
+  (`CAPTCHA_*`, `TURNSTILE_*`, `AUTO_ACTION_*`, planos de sprint executados).
+  O `git status` mostra cada um como apagado.
+- **Termos de Uso e Política de Privacidade, versão de 02/11/2026** (ainda
+  não publicada). Escrita a partir de D78 a D82: gratuidade (Termos 1.3), a
+  seção 10 virou "Gratuidade, doações e prestação de contas" (Apoia.se como
+  terceiro que trata o dado de quem doa; nada de doador na plataforma;
+  doação de órgão público recusada; doar não dá nada e não doar não tira
+  nada); responsável pessoa física mantendo software livre (2.1, 11.1);
+  registro da inspeção sanitária e responsabilidade pela regularidade do
+  produto (5.4, D80); trilha da moderação (4.5, D81). Na Política: 3.8 virou
+  "Doações e prestação de contas", saiu o Mercado Pago e o `?v=@` do
+  navegador, entraram o registro sanitário (público, no anúncio) e as
+  decisões da moderação (3.3, 5.7). `DATA_REDACAO` = 02/11/2026; o teste da
+  página passa. Para publicar: `/admin/termos`, preencher nome, e-mail e
+  cidade/UF.
+- **Documentação curada.** `docs/README.md` reescrito como guia do
+  repositório: o que é, como está organizado, como fazer funcionar em casa
+  com Docker (senha do banco, os três `.env`, tabelas, e-mail), como pôr
+  online de graça com os dois túneis da Cloudflare (qual endereço vai em
+  qual arquivo e por quê), como ligar o login do Google (usuários de teste,
+  origens autorizadas, política publicada — apontando para
+  `LOGIN_COM_GOOGLE.md`), como dar os primeiros grants de administração por
+  script e como rodar os testes. Um `README.md` curto na raiz aponta para
+  ele. `EXPLICADOR_GERAL_DO_SISTEMA.md`: título "Feirinha Top", seção 1 sem
+  a mensalidade, 7.7 virou "Gratuidade, doação e prestação de contas" (com o
+  que a vitrine mostra de quem vende e o registro sanitário), 9 ganhou a
+  trilha da moderação, 10 e 11 sem os documentos que saíram, catálogo das
+  seções 13 e 14 só com o que ficou, pendências da seção 15 atualizadas.
+  `frontend/exemplo.env.docker` ganhou `VITE_GOOGLE_CLIENT_ID`.
+- **Para a operadora fechar antes de abrir o repositório:** trocar todos os
+  segredos (pendente desde 21/10); publicar os textos de 02/11; criar a
+  página no Apoia.se e preencher `LINK_DOACAO` e `GRUPO_PLATAFORMA_ID`;
+  não versionar `API/dist/` nem `API/banco_de_dados/backup/rebuild-*/`;
+  escrever um `SECURITY.md`; passar o olho nas 44 capturas restantes de
+  `docs/acessos/`; e, no repositório novo, começar o histórico do zero,
+  guardando este como arquivo privado.
 
 ## 2026-10-29 — Filtro de usuário nos logs de atividade do painel de segurança
 
@@ -80,7 +160,7 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   devolvem e-mails, mas o servidor jogava o texto direto na coluna `uuid` e
   o Prisma rejeitava (P2023), dando 500 a cada letra digitada. Agora o filtro
   aceita o id **ou** o e-mail, inteiro ou um pedaço (`da` acha
-  `dayanyry@…`). A mesma correção vale para os logs suspeitos e para as ações
+  `da…@…`). A mesma correção vale para os logs suspeitos e para as ações
   automáticas, que tinham o mesmo problema
   (`securityDashboardService.usuarioIdsDoFiltro`).
 - **CPF fora da vitrine** (31/10). O card do produto mostrava o CPF
@@ -363,7 +443,7 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   de horas ganhou 3px de folga para a borda azul do dia tocado não ser
   cortada em cima.
 - **Diagnóstico de "fiz uma compra e não recebi a notificação".** O aviso
-  do sininho foi gerado (para a operadora e para a Dayane); o push não
+  do sininho foi gerado (para a operadora e para a produtora); o push não
   saiu porque o celular da operadora não tem assinatura de push registrada
   — ela só é criada pelo convite "Ativar avisos" em Vendas feitas, por
   endereço, e cada túnel novo do trycloudflare é um endereço novo. Sem
@@ -448,17 +528,17 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   pedidos — outras suítes criam plantas ao mesmo tempo). Em produção não há
   plantas ainda; o script fica para o primeiro boot, por segurança.
 - **O card do anúncio de grupo mostra a produtora, não quem publicou.**
-  Achado na jornada: a operadora anunciou o "Brinco" pelo NIP Artes com a
-  Dayane como produtora, e o card na feirinha e na vitrine do grupo
-  mostrava "Lígia". O banco estava certo (responsável = Dayane, gravado na
+  Achado na jornada: a operadora anunciou o "Brinco" pelo grupo com a
+  amiga como produtora, e o card na feirinha e na vitrine do grupo
+  mostrava a operadora. O banco estava certo (responsável = a produtora, gravado na
   criação); o `ProdutoCard` desenhava `vendedor` (quem apertou publicar). A
   gestora publica em nome de todas; o repasse segue a produtora — é ela
   que aparece. Agora: anúncio de grupo → a produtora responsável (com link
   para o perfil dela, se tiver conta); "do grupo" → o próprio grupo;
   anúncio pessoal → quem publicou, como sempre. Teste no card.
   Em seguida a operadora editou o Brinco para ficar "no nome do grupo" e o
-  card voltou a mostrar Lígia: na edição, "sem produtora" caía na regra de
-  20/10 "volta a quem publicou", que ignorava a marca de produtora (Lígia
+  card voltou a mostrar a operadora: na edição, "sem produtora" caía na regra de
+  20/10 "volta a quem publicou", que ignorava a marca de produtora (a operadora
   não tem) e o que a pessoa quis dizer. Regra nova, nos três caminhos
   (criar, editar, trocar dono): produtora escolhida à mão sem a marca →
   erro; sem produtora ("automático") → quem publicou **só se** for
@@ -560,7 +640,7 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   reescritos: `contaBancariaApi.test.ts` agora só prova a conta da
   plataforma (14), `assinaturaCobranca.test.ts` e o do componente ajustados.
 - **Chave Pix de telefone com +55 e fim do "Pagar pelo meu banco" (D74).**
-  Na compra do brinco da NIP Artes o banco da operadora disse "chave não
+  Na compra do brinco da o grupo da amiga o banco da operadora disse "chave não
   encontrada: 11974468497": a chave de telefone estava salva sem o +55 e o
   BR Code leva a chave como está. Agora pessoa e grupo gravam a chave
   normalizada pelo tipo (`utils/chavePix.ts`) e a migração arrumou as já
@@ -569,7 +649,7 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   antigamente": removido por inteiro (serviço, rotas, tabela
   `pagamento_iniciacao`, envs, teste e o bloco no checkout). Pedido = chave +
   comprovante + baixa, e só.
-- **Frete estimado realista.** O brinco de R$ 20 da NIP Artes (Guarujá)
+- **Frete estimado realista.** O brinco de R$ 20 da o grupo da amiga (Guarujá)
   para Londrina saía com frete de R$ 43 "nacional, 12 dias". Duas causas: a
   faixa de distância era por prefixo de CEP (1º dígito ≠ → "nacional", o que
   separa até São Paulo de Campinas) e a semente da tabela era alta demais.
@@ -579,7 +659,7 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   "estimado" e arredondado para cima; `npm run calibrar:frete` segue sendo o
   jeito de afinar com a calculadora oficial.
 - **Venda só existe depois do comprovante.** A compra da "Maria vendedora"
-  continuava em Vendas feitas da NIP Artes depois de o item sair do
+  continuava em Vendas feitas da o grupo da amiga depois de o item sair do
   carrinho: pelo D55 o pedido pendente sem comprovante é carrinho do
   comprador, mas a lista de quem vende o mostrava desde o primeiro Pix.
   Agora `listSales` esconde a reserva aberta, e tirar a linha do carrinho
@@ -630,7 +710,7 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   traz `grupo_fiscal` e `solicitante_dados`; aprovar re-checa a identidade)
   e 2 na moderação (card com dados e confirmação; Aprovar travado).
 - **"+ Anunciar produto" não abria nada.** Achado na jornada "vender no
-  grupo" (NIP Artes): o botão chamava `abrirNovoProduto` sem parênteses, e
+  grupo" (o grupo da amiga): o botão chamava `abrirNovoProduto` sem parênteses, e
   o Vue passa o evento do clique como primeiro argumento. Desde o pacote
   pré-preenchido do card da Produção (22/10), esse argumento é o pacote: a
   função via "algo" chegando, tentava ler `atividade_ids` do evento,

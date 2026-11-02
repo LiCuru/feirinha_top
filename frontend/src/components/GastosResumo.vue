@@ -75,6 +75,17 @@
             @update:value="onDonoChange"
         />
 
+        <!-- D82 (2026-11-01): nas contas do grupo da plataforma (prestação de
+             contas), o convite à doação — quem vê as contas é quem confia em
+             doar. O link vem do servidor (LINK_DOACAO) só nesse grupo; sem
+             link, nada aparece. Abre fora do app, em aba nova. -->
+        <div v-if="grupoContexto && modo === 'grupo' && data?.doacao_url" class="doacao-aviso" data-test="doacao-aviso">
+            <p class="doacao-texto">A Feirinha é gratuita e se mantém por doação. Estas são as contas.</p>
+            <n-button size="small" type="info" ghost tag="a" :href="data.doacao_url" target="_blank" rel="noopener" data-test="doacao-link">
+                Apoiar pelo Apoia.se
+            </n-button>
+        </div>
+
         <!-- Horas trabalhadas por dia (2026-10-23): uma barra de 24h por data,
              preenchida nos horários trabalhados. Segue o filtro de período;
              só onde as horas existem (lente pessoal / face "Minhas finanças"). -->
@@ -2149,6 +2160,8 @@ interface Resumo {
     dono?: string | null
     /** Minha pessoa no quadro do grupo (sob a lente) — trava o "de quem é" na face "Minhas finanças". */
     minha_pessoa_id?: string | null
+    /** D82 (2026-11-01): só nas contas do grupo da plataforma — o link de doação (Apoia.se). */
+    doacao_url?: string | null
 }
 
 const message = useMessage()
@@ -4062,6 +4075,26 @@ onMounted(load)
     border: 1px solid rgba(99, 226, 183, 0.25);
     border-radius: 10px;
     margin-bottom: 24px;
+}
+/* D82: convite à doação, na prestação de contas. Azul "info" = ação, como
+   o resto dos links clicáveis do app; borda fina para não competir com os
+   totais. */
+.doacao-aviso {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    border: 1px solid rgba(32, 128, 240, 0.3);
+    border-radius: 10px;
+    background: rgba(32, 128, 240, 0.06);
+}
+.doacao-texto {
+    margin: 0;
+    font-size: 0.9em;
+    flex: 1 1 200px;
 }
 /* Frete — card próprio, deliberadamente NEUTRO (borda cinza, não verde):
    ele não participa dos totais e não deve competir visualmente com eles. */

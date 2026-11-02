@@ -4,6 +4,7 @@ import { GastoService } from '../services/gasto/gastoService';
 import { handleServiceError, ForbiddenError, NotFoundError } from '../middleware/errorHandler';
 import { resolveGrupoContexto, resolveGrupoContextoFinanceiro, resolveGrupoContextoConsulta } from '../middleware/grupoContexto';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
+import { ehGrupoPlataforma, linkDoacao } from '../services/grupo/plataforma';
 import { IdentidadeService } from '../services/user/identidadeService';
 import { prisma } from '../prismaClient';
 
@@ -347,7 +348,10 @@ export const getGastosResumo = async (req: Request, res: Response): Promise<void
         // D79 (2026-11-01): no grupo da plataforma, quem não tem o grant entra
         // em CONSULTA — resumo mascarado, sem filtro "de quem é".
         const ctx = await resolveGrupoContextoConsulta(req, userId);
-        res.json(await GastoService.resumo(userId, { from, to, dono: ctx.consulta ? null : dono }, ctx.grupoId, null, { consulta: ctx.consulta }));
+        const resumo = await GastoService.resumo(userId, { from, to, dono: ctx.consulta ? null : dono }, ctx.grupoId, null, { consulta: ctx.consulta });
+        // D82 (2026-11-01): nas contas do grupo da plataforma vai o link de
+        // doação (LINK_DOACAO) — para quem consulta e para quem é do grupo.
+        res.json(ehGrupoPlataforma(ctx.grupoId) ? { ...resumo, doacao_url: linkDoacao() } : resumo);
     } catch (e) { handleServiceError(e, res); }
 };
 

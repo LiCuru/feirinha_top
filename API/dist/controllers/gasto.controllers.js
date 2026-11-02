@@ -6,6 +6,7 @@ const gastoService_1 = require("../services/gasto/gastoService");
 const errorHandler_1 = require("../middleware/errorHandler");
 const grupoContexto_1 = require("../middleware/grupoContexto");
 const grupoAuthService_1 = require("../services/grupo/grupoAuthService");
+const plataforma_1 = require("../services/grupo/plataforma");
 const identidadeService_1 = require("../services/user/identidadeService");
 const prismaClient_1 = require("../prismaClient");
 /**
@@ -458,7 +459,10 @@ const getGastosResumo = async (req, res) => {
         // D79 (2026-11-01): no grupo da plataforma, quem não tem o grant entra
         // em CONSULTA — resumo mascarado, sem filtro "de quem é".
         const ctx = await (0, grupoContexto_1.resolveGrupoContextoConsulta)(req, userId);
-        res.json(await gastoService_1.GastoService.resumo(userId, { from, to, dono: ctx.consulta ? null : dono }, ctx.grupoId, null, { consulta: ctx.consulta }));
+        const resumo = await gastoService_1.GastoService.resumo(userId, { from, to, dono: ctx.consulta ? null : dono }, ctx.grupoId, null, { consulta: ctx.consulta });
+        // D82 (2026-11-01): nas contas do grupo da plataforma vai o link de
+        // doação (LINK_DOACAO) — para quem consulta e para quem é do grupo.
+        res.json((0, plataforma_1.ehGrupoPlataforma)(ctx.grupoId) ? { ...resumo, doacao_url: (0, plataforma_1.linkDoacao)() } : resumo);
     }
     catch (e) {
         (0, errorHandler_1.handleServiceError)(e, res);

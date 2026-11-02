@@ -1,12 +1,6 @@
 # Termos de Uso e Política de Privacidade — onde estão e como publicar
 
-> **Pendência da operadora (D78/D79, 2026-11-01) — nova versão dos Termos e da Política.** A versão de 26/10 (não publicada) fica superada. O que muda:
-> - sai tudo sobre mensalidade, plano por tamanho, cobrança Pix da assinatura, comprovante da mensalidade, cupom, afiliação/indicação e o Mercado Pago como operador/suboperador (Política 3.5 e 4.2; Termos 6.8 e a seção da assinatura);
-> - o serviço é **gratuito**; a plataforma não cobra comissão nem mensalidade e nunca recebe o dinheiro das vendas (Pix manual, comprador → vendedora);
-> - entra uma seção de **doação**: voluntária, sem contrapartida, sem acesso condicionado, valor livre, com o custo do site publicado; doadores não são citados; o total recebido entra na prestação de contas;
-> - entra a **prestação de contas**: as finanças do grupo da plataforma (lançamentos e totais, sem dados de pessoas) ficam visíveis a qualquer conta logada;
-> - o **responsável** pelo serviço e controlador dos dados passa a ser a operadora como pessoa física (nome e contato), não uma empresa;
-> - (D80) quem vende **responde pela regularidade sanitária e fiscal** do produto; produto de origem animal exige o registro da inspeção (SIM/SIE/SIF/ARTE), declarado no anúncio; a plataforma **não inspeciona nem garante** e remove anúncios mediante denúncia ou ordem.
+> **Revisado em 2026-11-02 — versão de 02/11/2026 dos dois textos, ainda NÃO publicada.** Escrita a partir de D78 a D82: o serviço é gratuito (Termos 1.3 e 10.1), sem mensalidade, cupom, afiliação nem Mercado Pago (saíram a seção 10 antiga dos Termos e o item 3.8 e a linha do provedor de pagamento da Política); doação voluntária pelo Apoia.se, sem contrapartida, com o custo publicado e sem dados de doador na plataforma (Termos 10.2–10.5; Política 3.8 e 4.2); prestação de contas do grupo da plataforma aberta a qualquer conta (Termos 10.4; Política 3.8 e 4.3); responsável pessoa física mantendo um projeto de software livre (Termos 2.1 e 11.1; Política 1.1); registro da inspeção sanitária e responsabilidade pela regularidade do produto (D80: Termos 5.4 e 12.1; Política 3.5); trilha da moderação (D81: Termos 4.5; Política 3.3 e 5.7). O item 4.3 da Política já trazia, desde 31/10, que CPF e CNPJ de MEI não aparecem na vitrine. **Para publicar:** `/admin/termos` → "Carregar texto redigido", preencher `[NOME COMPLETO DA RESPONSÁVEL]`, `[E-MAIL DE CONTATO]` e `[CIDADE/UF]`, publicar os dois; o reaceite é imediato para todo mundo (D58).
 
 > Revisado em 2026-10-26 (D72 + D73): versão de 26/10/2026 dos dois textos,
 > ainda NÃO publicada. A confirmação automática pela conta da própria

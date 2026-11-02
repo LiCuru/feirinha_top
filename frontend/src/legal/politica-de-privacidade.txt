@@ -1,14 +1,14 @@
 POLÍTICA DE PRIVACIDADE — FEIRINHA TOP
-Versão de 26 de outubro de 2026.
+Versão de 2 de novembro de 2026.
 
 Esta política explica, em linguagem simples, quais dados pessoais a Feirinha Top coleta, por quê, com quem eles são compartilhados, por quanto tempo ficam guardados e quais são os seus direitos. Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018) e faz parte dos Termos de Uso.
 
 1. QUEM É A CONTROLADORA DOS DADOS
-1.1. Os dados são tratados por [NOME COMPLETO DA RESPONSÁVEL], pessoa física, ainda sem empresa constituída (sem CNPJ), responsável por decidir como e por que seus dados são usados.
+1.1. Os dados são tratados por [NOME COMPLETO DA RESPONSÁVEL], pessoa física, sem empresa constituída (sem CNPJ), responsável por decidir como e por que seus dados são usados. O aplicativo é gratuito e mantido por doações; não há cliente, anunciante nem parceiro comercial para quem os seus dados interessem.
 1.2. Para falar sobre seus dados (dúvidas, pedidos, reclamações): [E-MAIL DE CONTATO]. Responderemos no menor prazo possível.
 
 2. EM QUE FASE ESTAMOS
-2.1. O aplicativo está em piloto gratuito, com um grupo pequeno de pessoas convidadas. Muitas funções (venda, pagamento, entrega, grupos) só tratam dados quando você de fato as usa. Esta política descreve tudo o que o aplicativo pode coletar, para você saber de antemão.
+2.1. O aplicativo é gratuito e está em piloto, com um grupo pequeno de pessoas convidadas. Muitas funções (venda, pagamento, entrega, grupos) só tratam dados quando você de fato as usa. Esta política descreve tudo o que o aplicativo pode coletar, para você saber de antemão.
 
 3. QUAIS DADOS COLETAMOS E POR QUÊ
 
@@ -29,6 +29,7 @@ Base legal: execução dos Termos; seu consentimento ao tornar público.
 3.3. DADOS DE SEGURANÇA E DO SEU DISPOSITIVO (coletados automaticamente)
 - Endereço IP e histórico de IPs de cada sessão; navegador, sistema, tipo de dispositivo e características técnicas (resolução e cor de tela, proporção de pixels), usados para montar uma "impressão digital" que prende a sessão ao aparelho.
 - Registro de cada requisição autenticada: endereço chamado, método, resultado, data, hora e dispositivo; tentativas de login, de código de verificação e de redefinição de senha; sinais usados para detectar acessos suspeitos (rede de anonimização, viagem impossível, força bruta, sessões simultâneas de redes diferentes) e as ações automáticas tomadas (bloqueio temporário de IP, limitação de aparelho, encerramento de sessão).
+- As decisões da moderação sobre a sua conta e os seus anúncios (denúncia julgada, anúncio retirado, aviso, suspensão, documento aprovado ou rejeitado), com data, quem decidiu e o motivo, numa trilha que não se apaga. Quem denunciou não aparece para a pessoa denunciada.
 - Na tela de login, um captcha da Cloudflare (Turnstile) verifica que você não é um robô; ele recebe dados técnicos da sua conexão.
 - Para avaliar um alerta de segurança, a operadora pode consultar a localidade aproximada (cidade/região) de um IP num serviço externo (ip-api.com); esse dado é visto só pela operadora.
 - Ao aceitar os Termos e esta Política, guardamos a data, o seu IP, o seu navegador e um resumo (hash) do texto exato que você aceitou.
@@ -45,6 +46,7 @@ Base legal: execução dos Termos; seu consentimento para o que tornar público 
 3.5. DADOS FISCAIS E DOCUMENTOS (só se você vende ou age por um grupo)
 - Cadastro fiscal: CPF ou CNPJ, razão social, inscrição estadual, condição de MEI e o perfil fiscal derivado; chave Pix para receber. O histórico fiscal e a chave Pix ficam em histórico.
 - Documentos que você envia para ser autorizada como vendedora e o documento de identidade exigido para agir em nome de um grupo. Ficam num cofre privado, fora do acesso público; a moderação aprova ou rejeita, e cada leitura é registrada.
+- Se o produto anunciado é de origem animal, o número do registro da inspeção sanitária (SIM, SIE, SIF ou ARTE) que você declara no anúncio. Ele é PÚBLICO: aparece no anúncio para quem compra conferir.
 Para quê: saber quem vende e quem age em nome de um grupo, permitir vender de forma regular e avisar quando a lei exige nota fiscal.
 Base legal: execução dos Termos; cumprimento de obrigações legais e fiscais; legítimo interesse na prevenção de fraude.
 
@@ -63,12 +65,11 @@ Base legal: execução dos Termos; cumprimento de obrigação legal.
 Para quê: permitir que um coletivo venda e divida o resultado com transparência.
 Base legal: execução dos Termos; legítimo interesse do grupo e das pessoas produtoras em saber quem deve o quê a quem.
 
-3.8. INDICAÇÃO E CUPOM DE DESCONTO
-- Se você entrou pelo link de alguém que vende a Feirinha, ou digitou um cupom: quem indicou a sua conta (ou o seu grupo), a data, o cupom usado e que você tem o preço com cupom; e, em cada mensalidade paga, o preço de tabela, o valor cobrado e a comissão que coube a quem indicou.
-- QUEM INDICOU VOCÊ VÊ, na aba Indicações: o nome da sua conta ou do seu grupo, o plano, desde quando e se a assinatura continua paga, e o valor de cada mensalidade paga com a comissão dela. Ela NÃO vê seu contato, endereço, dados de pagamento nem o que você faz no aplicativo.
-- Se você vende a Feirinha: o seu cupom, o aceite do Contrato de Afiliação (versão, data, IP e navegador), os clientes que você trouxe e as suas comissões e repasses, que também aparecem no financeiro do grupo da Feirinha para quem tem acesso a ele.
-Para quê: dar o desconto, pagar a comissão certa a quem indicou, impedir que alguém use o próprio cupom e prestar contas no grupo da Feirinha.
-Base legal: execução dos Termos e do Contrato de Afiliação; legítimo interesse em prevenir fraude no cupom.
+3.8. DOAÇÕES E PRESTAÇÃO DE CONTAS
+- A Feirinha Top NÃO coleta dados de quem doa. A doação é feita na página da Feirinha no Apoia.se, e é o Apoia.se quem trata nome, e-mail, CPF e pagamento de quem doa, conforme a política de privacidade dele (https://apoia.se). O aplicativo recebe apenas o repasse mensal, como um valor total, lançado nas finanças do grupo da Feirinha Top sem nome de doador.
+- PRESTAÇÃO DE CONTAS: as finanças do grupo da própria Feirinha Top no aplicativo (lançamentos de entrada e de gasto, totais e o gráfico de horas trabalhadas do grupo) ficam visíveis, em consulta, a qualquer pessoa com conta. Essa consulta não mostra dados de pessoas: nem quem doou, nem chave Pix, nem comprovantes, nem quem comprou o quê.
+Para quê: manter o site no ar e mostrar para onde vai o dinheiro.
+Base legal: legítimo interesse em transparência; nenhum dado pessoal de doador é tratado pela Feirinha.
 
 3.9. DADOS DE USO DO APLICATIVO (medição)
 - Usamos o PostHog para contar quantas pessoas usam o aplicativo e quais telas são abertas. O que vai para lá: um identificador interno da sua conta (nunca seu e-mail ou nome), o caminho da tela (sem parâmetros) e alguns eventos que o próprio código envia de propósito.
@@ -79,7 +80,6 @@ Base legal: legítimo interesse, com os dados reduzidos ao mínimo.
 
 3.10. COOKIES E ARMAZENAMENTO NO SEU NAVEGADOR
 - A sessão fica num cookie "httpOnly" (que o JavaScript da página não lê) e, no ambiente de desenvolvimento, também no armazenamento local do navegador. Guardamos ainda, no seu navegador, preferências de tela (última aba, cidade escolhida, rascunhos de formulário) e, se você ativar, a assinatura de notificações. Ao sair, isso é limpo.
-- Se você abrir o link de indicação de alguém (endereço com "?v=@nome"), o @ dessa pessoa fica guardado no seu navegador por 30 dias, para ser enviado quando você criar a conta ou um grupo.
 - Não usamos cookies de publicidade nem pixels de anúncios.
 
 4. COM QUEM COMPARTILHAMOS
@@ -87,7 +87,7 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 
 4.1. SEMPRE, PARA O APLICATIVO FUNCIONAR
 - Cloudflare: fica "na frente" do aplicativo como camada de rede e segurança, e fornece o captcha do login; recebe o seu IP e dados técnicos da conexão.
-- Armazenamento de arquivos (DigitalOcean Spaces ou Cloudflare R2): guarda fotos públicas e, em área privada, documentos, comprovantes e notas.
+- Armazenamento de arquivos (hoje, o Cloudflare R2): guarda fotos públicas e, em área privada, documentos, comprovantes e notas.
 - Envio de e-mail (Resend ou um servidor de e-mail configurado): recebe o seu e-mail para enviar confirmação de cadastro, redefinição de senha, códigos de verificação, alertas de segurança e avisos.
 - Google: só se você usar "Entrar com o Google"; o Google nos informa e-mail, identificador e nome, e registra que você entrou no aplicativo.
 - PostHog (Estados Unidos): medição de uso, nos limites do item 3.9.
@@ -98,14 +98,14 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 - Consulta de CEP (ViaCEP, BrasilAPI): recebe o CEP para completar o endereço.
 - Correios: recebe os CEPs de origem e destino e as dimensões do pacote para calcular o frete.
 - Localização e clima (LocationIQ, Embrapa PronaSolos e ClimAPI): recebem coordenadas ou município para informar solo, clima e janela de plantio. Só acionados quando configurados no ambiente.
-- O provedor de pagamento da plataforma (hoje, o Mercado Pago): quando você paga a mensalidade, a cobrança é criada na conta da plataforma com o valor, um identificador, uma descrição com o plano e o nome da sua conta ou do seu grupo, e o seu e-mail (exigido pelo Mercado Pago); o provedor informa à Feirinha quando o Pix é pago.
+- Apoia.se: só se você decidir doar, e aí a relação é sua com o Apoia.se (item 3.8). O aplicativo não envia nenhum dado seu para lá.
 - ip-api.com: só a operadora, ao avaliar um alerta de segurança (item 3.3).
 
 4.3. OUTRAS PESSOAS QUE USAM O APLICATIVO
 - Quem compra vê de quem vende: nome, vitrine, contatos marcados como públicos, área de entrega e, dentro de um pedido, o cadastro fiscal necessário à nota e os comprovantes trocados. Na vitrine, de quem vende como empresa aparece o CNPJ. O CPF de quem vende como pessoa física e o CNPJ de quem é MEI NUNCA aparecem na vitrine, nem em parte: o CNPJ do MEI, consultado na Receita, revela o nome, o endereço (muitas vezes a casa da pessoa) e, em cadastros antigos, o CPF. Esses documentos só são mostrados a quem comprou, dentro do pedido — o CPF mascarado (por exemplo, ***.456.789-**) e o CNPJ do MEI inteiro, necessário para conferir a nota —, para a pessoa saber com quem negociou.
 - Quem vende vê de quem compra: nome, endereço de entrega, o WhatsApp informado no pedido e os comprovantes daquele pedido.
 - Num grupo, membros com permissão veem o que é do grupo, inclusive o que você registrou pela lente do grupo, o histórico dos cards e os seus lotes de repasse.
-- Quem indicou a sua conta ou o seu grupo vê o que está no item 3.8, e nada além disso.
+- Qualquer pessoa com conta vê a prestação de contas do grupo da Feirinha Top (item 3.8), que não contém dados de pessoas.
 
 4.4. AUTORIDADES
 - Fornecemos dados mediante ordem judicial ou requisição legal. Entre as partes de um pedido, mediante pedido fundamentado, respeitando a privacidade da outra pessoa.
@@ -121,7 +121,7 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 5.7. O que permanece depois do apagamento, e por quê:
 (a) registros de acesso e de segurança, até completarem os 2 anos do item 5.2;
 (b) dados fiscais e registros de pedido, até completarem os 6 anos do item 5.3, contados do apagamento no caso do cadastro fiscal;
-(c) registros que pertencem também a outras pessoas ou a um grupo (uma compra ou venda em que você foi a outra parte, lançamentos que você fez no caixa de um grupo, linhas do histórico de cards de um grupo), que continuam existindo com "Conta removida" no seu lugar, pelos prazos acima;
+(c) registros que pertencem também a outras pessoas ou a um grupo (uma compra ou venda em que você foi a outra parte, lançamentos que você fez no caixa de um grupo, linhas do histórico de cards de um grupo, decisões da moderação), que continuam existindo com "Conta removida" no seu lugar, pelos prazos acima;
 (d) a prova do seu aceite destes documentos (data e resumo do texto), sem IP nem navegador;
 (e) o que a lei obrigue a guardar.
 5.8. Uma conta nova criada com o mesmo CPF ou CNPJ NÃO é ligada aos dados guardados da conta apagada. Saber o CPF de alguém não dá acesso ao histórico dessa pessoa. Se você quiser recuperar o seu histórico (o cadastro fiscal e os registros de compras e vendas da conta antiga), envie o documento de identidade pela tela de perfil; depois de a moderação aprovar o documento, ela faz a ligação, que fica registrada. Cada conta apagada só pode ser recuperada por uma conta nova.

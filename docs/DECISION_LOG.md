@@ -1,5 +1,8 @@
 # Registro de decisões — feirinha top
 
+> **Nota de 2026-11-02.** Várias decisões apontam (→) para um documento de apoio. Os que não estão mais neste repositório (reflexões, roteiros de contato, análises de estratégia e de exposição jurídica, revisões de segurança com itens abertos, runbooks desta instância, planos de sprint já executados) foram para uma pasta fora do git quando o repositório se preparou para ficar público; a decisão em si está inteira aqui.
+
+
 Decisões-chave consolidadas das conversas de planejamento de **2026-07-08 →
 2026-07-13**, com acréscimos datados depois (até **2026-09-17**). Cada uma é
 dita uma vez, com a razão em uma linha e um ponteiro para o documento que tem o
@@ -638,31 +641,15 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
 
 ## Renda além da assinatura (acrescentado 2026-09-14)
 
-- **D46 — Serviços e capacidades além da mensalidade (2026-09-14).** A meta
-  de R$10 mil/mês líquidos só de assinatura exige ~25 grupos pagando todo mês
-  (tabela D40) — base rural conquistada um grupo por visita, meta de 2030,
-  não de 2027. A rota mais curta não é mexer no preço, é serviço em cima do
-  mesmo sistema, na ordem: **(1)** implantação com taxa única por grupo
-  (R$500–1.000, já em 2027 com o design partner, mesmo como cortesia
-  declarada); **(5)** prestação de contas da associação em PDF (próximo build
-  depois do bloco de segurança — o ledger já tem tudo); **(2)** capacitação
-  de gestoras como curso pago por Sebrae/Senar/IDR e **(3)** instância própria
-  para prefeitura/IDR com contrato anual (os dois depois do curso de
-  segurança e da abertura do código); **(6)** documentação PNAE/PAA, só se o
-  grupo responder que vende para a merenda; **(7)** NF do produtor e **(8)**
-  frete com contrato Correios ao custo com margem visível ficam nos gates que
-  já têm (D30, contrato 2027). Editais bancam desenvolvimento, não são
-  renda recorrente. Tudo é *capacidade* (eixo da assinatura) ou *serviço
-  pago por instituição*; nada toca o teto por reputação. **Fica fora, mesmo
-  rendendo:** relatório agregado de produção vendido à extensão rural — é o
-  primeiro degrau da venda de dados; o grupo dá o dado com consentimento, a
-  plataforma não cobra. Por quê: R$10 mil/mês vindo da fundadora (segurança
-  + serviço, com o projeto como prova) é plausível bem antes de 25 grupos
-  existirem, e o SaaS entra como renda complementar sem enshittificar.
-  Mesma conversa, sem virar decisão: a 1ª faixa do D40 (R$35/cabeça) e o
-  avulso a R$75 são os pontos onde o preço aperta — o piloto mede, o recuo
-  declarado (1ª faixa a R$300 / tabela D35) continua valendo. →
-  MONETIZACAO.md "Além da assinatura", RENDA_SOFTWARE_LIVRE_E_CARREIRA_2026-09-12.md.
+- **D46 — Serviços e capacidades além da mensalidade (2026-09-14). SUPERADA
+  por D78 (2026-11-01): o serviço é gratuito.** Registrava que a renda da
+  plataforma viria de serviço pago por instituição (implantação, prestação
+  de contas em PDF, capacitação de gestoras, instância própria para órgão
+  público, documentação PNAE/PAA) e nunca de reputação, destaque ou venda
+  de dados agregados ("o grupo dá o dado com consentimento, a plataforma não
+  cobra"). A recusa à venda de dados continua valendo; o resto saiu com a
+  cobrança. Os números e a análise de carreira ficaram fora do repositório
+  público.
 
 ## Boca a boca: link com prévia (acrescentado 2026-09-15)
 
@@ -1360,7 +1347,7 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   `pagamento_iniciacao` (migração `2026-10-26_remocao_open_finance_e_chave_
   telefone.sql`), as envs e o teste. No mesmo passeio o banco do comprador
   respondeu "404 Chave não encontrada: 11974468497": a chave de telefone da
-  NIP Artes estava salva sem o +55, e o BR Code leva a chave crua. Decisão:
+  o grupo da amiga estava salva sem o +55, e o BR Code leva a chave crua. Decisão:
   normalizar na gravação por tipo (`utils/chavePix.ts`: telefone →
   `+55DDDNÚMERO`, CPF/CNPJ dígitos, e-mail minúsculo) e corrigir o que já
   estava salvo na migração.
@@ -1562,3 +1549,32 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   denúncia (anúncio e vendedora; conta) e de identidade, abrindo um modal
   (`LinhaDoTempoModeracao.vue`). A lista de denúncias passou a trazer título
   e vendedora do anúncio.
+
+- **D82 — Doação pelo Apoia.se, com o convite na prestação de contas
+  (2026-11-01).** Fechando o D78: o canal de doação é UMA página no
+  Apoia.se, em nome da Feirinha Top, sem recompensas (a doação continua
+  "voluntária, sem contrapartida", como dirão os Termos) e sem o rosto da
+  operadora. O que entra no sistema é só o link: env `LINK_DOACAO` (só https;
+  vazio ou inválido = sem link), lida por `linkDoacao()` em
+  `services/grupo/plataforma.ts` e anexada como `doacao_url` à resposta de
+  `GET /auth/gastos/resumo` quando a lente é o grupo da plataforma — para
+  quem consulta (D79) e para quem é do grupo. No front, `GastosResumo` mostra
+  um aviso ("A Feirinha é gratuita e se mantém por doação. Estas são as
+  contas.") com o botão "Apoiar pelo Apoia.se", azul info ghost, abrindo em
+  aba nova; nada aparece em outro grupo nem na lente pessoal. Por que no
+  Apoia.se e não na chave Pix: o nome e o CPF de quem doa ficam com o
+  Apoia.se, não com a operadora; o que entra no livro-razão do grupo é um
+  lançamento de ganho por mês ("repasse Apoia.se") com o comprovante da
+  transferência Apoia.se → operadora anexado — sem nome de doador —, e a taxa
+  deles entra como gasto, para a conta fechar. Comprovante de doação direta
+  NÃO vai na foto do lançamento: as fotos dos lançamentos vão para o bucket
+  público e a consulta as mostra (D79). Fora do código: a prefeitura e
+  qualquer órgão público ficam de fora da doação (dinheiro público não sai
+  por doação a pessoa física; a etapa da prefeitura, quando vier, é ela
+  hospedar a própria instância, a operadora como voluntária pela Lei
+  9.608/1998); doação de particular ou empresa privada pode. Pendências da
+  operadora: criar a página no Apoia.se (CPF, sem recompensas), pôr o link
+  no `.env.docker` e recriar o container, citar o Apoia.se nos Termos novos
+  como intermediário da doação. Testes: 3 na API (`consultaFinancas.test.ts`),
+  3 no front (`GastosResumo.test.ts`).
+

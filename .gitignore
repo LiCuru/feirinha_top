@@ -61,3 +61,9 @@ API/public/uploads/
 
 # Estado do Banco de Mentira da API Pix (dev)
 API/data/pix-simulador.json
+
+# Documentos que não vão para o repositório público (2026-11-02): notas
+# pessoais, conversas com terceiros, estratégia, pendências de segurança
+# abertas, infraestrutura própria, estudos e resumos de sessão. Ver
+# privado/LEIAME.md (o próprio LEIAME também fica fora do git).
+privado/

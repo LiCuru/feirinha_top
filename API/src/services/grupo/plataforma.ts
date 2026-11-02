@@ -15,3 +15,21 @@ export function ehGrupoPlataforma(grupoId: string | null | undefined): boolean {
     const p = grupoPlataformaId();
     return !!p && !!grupoId && p === grupoId;
 }
+
+/**
+ * D82 (2026-11-01): o link de doação do site (a página no Apoia.se), env
+ * `LINK_DOACAO`. Vai junto com o resumo de Finanças do grupo da plataforma —
+ * quem vê as contas é quem confia em doar. Só https; qualquer outra coisa
+ * (vazio, http, texto solto) vale como "sem link", para um erro de digitação
+ * no .env nunca virar um botão que leva a lugar nenhum.
+ */
+export function linkDoacao(): string | null {
+    const v = process.env.LINK_DOACAO?.trim();
+    if (!v) return null;
+    try {
+        const u = new URL(v);
+        return u.protocol === 'https:' ? u.toString() : null;
+    } catch {
+        return null;
+    }
+}

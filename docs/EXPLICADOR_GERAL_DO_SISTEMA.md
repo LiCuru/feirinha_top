@@ -1,6 +1,8 @@
-# Feirinha da Esquina — explicador geral do sistema
+# Feirinha Top — explicador geral do sistema
 
-> **Revisado em 2026-11-01 (D78/D79):** a mensalidade, a conta da plataforma com API Pix (Mercado Pago), a afiliação e a tela `/financeiro` saíram; o serviço é gratuito e as finanças do grupo da plataforma são abertas para consulta. Trechos abaixo que citam assinatura/mensalidade são históricos — ver `DECISION_LOG.md` D78 e D79.
+> **Revisado em 2026-11-02:** o repositório passou a ser preparado para ficar público. Os documentos pessoais, de terceiros, de estratégia, de segurança com itens abertos e da infraestrutura desta instância saíram para uma pasta fora do git (`privado/`, regra em `privado/LEIAME.md`); o catálogo das seções 13 e 14 lista só o que ficou. Na mesma revisão entraram no explicador as decisões D78 a D82 (serviço gratuito por doação, prestação de contas, registro sanitário, trilha da moderação, Apoia.se) e as mudanças de 31/10 (CPF e CNPJ de MEI fora da vitrine; card sem rótulo de perfil fiscal).
+>
+> **Revisado em 2026-11-01 (D78/D79):** a mensalidade, a conta da plataforma com API Pix (Mercado Pago), a afiliação e a tela `/financeiro` saíram; o serviço é gratuito e as finanças do grupo da plataforma são abertas para consulta.
 
 > Escrito em 2026-09-11 a partir de uma revisão de todos os arquivos `.md` do repositório contra o código como ele está hoje. Cada documento referenciado aqui foi lido, comparado com o código e, quando estava defasado, corrigido no próprio arquivo (nota `> Revisado em 2026-09-11`) ou marcado como registro histórico (nota `> HISTÓRICO`). O que nenhum documento explicava está explicado aqui mesmo, na seção 12.
 
@@ -20,7 +22,7 @@ Quando este texto cita um caminho de arquivo, é um convite a abrir aquele arqui
 
 ## 1. O que é a Feirinha
 
-A Feirinha da Esquina é um sistema para **pequenos produtores rurais e artesãos venderem o que produzem sem intermediário financeiro**, com duas partes que se alimentam:
+A Feirinha Top é um sistema para **pequenos produtores rurais e artesãos venderem o que produzem sem intermediário financeiro**, com duas partes que se alimentam:
 
 1. **O caderno da produção e das finanças.** Cada pessoa (ou grupo) registra plantas cultivadas, produtos artesanais, as atividades ligadas a eles (plantio, colheita, fabricação), horas trabalhadas, gastos e receitas. É o "caderno" que hoje vive em papel ou no WhatsApp.
 2. **A vitrine e o pedido.** O que foi produzido vira anúncio. Compradores da mesma região montam um carrinho, pagam por Pix **direto para o vendedor ou para o grupo** e anexam o comprovante. O vendedor confere, separa, entrega. O dinheiro nunca passa pela plataforma.
@@ -31,12 +33,12 @@ Algumas decisões estruturais que explicam a forma do sistema:
 
 - **O grupo é o caixa e a entrega.** A plataforma é software. Ela nunca precifica, guarda ou divide o dinheiro; o grupo faz isso com os próprios membros. O que a plataforma faz é registrar e tornar visível: quem deve a quem, quanto, desde quando.
 - **Pagamento manual por Pix é permanente**, não um tapa-buraco. O checkout gera um QR Pix estático apontando para a chave do vendedor ou do grupo. O comprovante anexado é "alegação"; o extrato do vendedor é "prova". Quem confirma o recebimento é sempre quem vê o dinheiro na própria conta.
-- **A receita é assinatura mensal de quem vende, nunca comissão.** Comprador nunca paga. Preço anunciado desde o primeiro dia (D40): R$75/mês para vendedor avulso; grupos R$350 (até 10 pessoas), R$600 (até 25), R$900 (acima). Piloto grátis com esse preço dito. Assinatura compra capacidade, nunca confiança: reputação não é comprável.
+- **O serviço é gratuito e vive de doação (D78, D82).** Ninguém paga: nem quem compra, nem quem vende, nem o grupo. Não há comissão, mensalidade, destaque pago nem anúncio de terceiros. O custo do site é coberto por doações voluntárias pela página da Feirinha no Apoia.se, sem contrapartida, e as contas do grupo da plataforma ficam abertas a qualquer pessoa logada (D79). A operadora é uma pessoa física; o código é software livre (AGPL). A mensalidade existiu no desenho de agosto a outubro de 2026 (D40, D46, D71) e saiu em 1º de novembro.
 - **A gestora opera por todas.** Grupos com pouca familiaridade digital funcionam com uma pessoa registrando em nome do coletivo. Por isso existem "pessoas do grupo" sem conta, e cada planta, produto, anúncio e lançamento tem um "de quem é" separado de "quem digitou" (D42).
 - **Nota fiscal é do vendedor.** A plataforma não emite, não calcula e não recolhe imposto. Ela pergunta ao vendedor qual documento ele tem, deriva um perfil fiscal, e exige a nota no momento certo quando a lei obriga.
 - **Só existe um ambiente hoje**: a máquina de desenvolvimento, exposta por um túnel da Cloudflare às primeiras usuárias reais. O servidor próprio (VPS) está desenhado e adiado para 2027. O lançamento com o grupo tem dois portões (liderança, depois grupo inteiro); a data do primeiro não é fixa: ele abre quando o portão de segurança fechar, provavelmente em 2028 (D50).
 
-O registro de todas as decisões, numeradas D1 a D45 com data e razão, está em `docs/DECISION_LOG.md`. O diário do que passou a funcionar dia a dia está em `DIARIO_DE_BORDO.md`.
+O registro de todas as decisões, numeradas com data e razão (D1 a D82 em novembro de 2026), está em `docs/DECISION_LOG.md`. O diário do que passou a funcionar dia a dia está em `DIARIO_DE_BORDO.md`.
 
 ---
 
@@ -84,7 +86,7 @@ Os testes da API (Jest, ~1.500 casos) rodam contra um banco separado, `ecde_db_t
 
 Um **backup diário cifrado** do banco da dev roda por timer do systemd (`feirinha-backup.timer`), com verificação de integridade e retenção de 14 dias no disco, 60 no pendrive quando montado, e um destino na nuvem ainda pendente. A passphrase precisa de cópia fora da máquina.
 
-Documentos desta seção: `docs/ARCHITECTURE.md` (mapa geral), `docs/README.md` (porta de entrada e como rodar), `ONBOARDING.md`, `docs/TOOLCHAIN_AND_DEPENDENCIES.md` (por que o pnpm está configurado como está), `docs/BACKUP_DEV.md`, `docs/GITHUB_ACTIONS_SETUP.md`, `.github/workflows/README.md`.
+Documentos desta seção: `docs/ARCHITECTURE.md` (mapa geral), `docs/README.md` (porta de entrada e como rodar), `ONBOARDING.md`, `docs/TOOLCHAIN_AND_DEPENDENCIES.md` (por que o pnpm está configurado como está). O backup desta instância e a configuração do CI ficam fora do repositório público.
 
 ---
 
@@ -148,7 +150,7 @@ Cada planta, produto artesanal, anúncio e lançamento do grupo tem um campo "de
 
 Horas trabalhadas ficam **fora** da lente do grupo: são pessoais. Sob a lente, a API recusa registrar horas e o app esconde essa superfície.
 
-Documentos: `docs/PERMISSOES_DE_GRUPO.md` (o documento-mãe, atualizado), `docs/RELATORIO_ACESSOS_GRUPO.md` (teste de 13 logins, histórico), `docs/SPRINT_GESTORA_PESSOAS_E_RESPONSAVEL.md` (guia da sprint D42, histórico).
+Documentos: `docs/PERMISSOES_DE_GRUPO.md` (o documento-mãe, atualizado), `docs/RELATORIO_ACESSOS_GRUPO.md` (teste de 13 logins, histórico).
 
 ---
 
@@ -168,7 +170,7 @@ Na tela Minhas plantas / Nossa Produção, cada card mostra as atividades da pla
 
 O ledger é uma tabela só, `atividade_financeira`, com gastos e receitas. Todo lançamento aponta para uma espécie, um produto artesanal, um anúncio ou uma **atividade avulsa** (uma categoria livre criada pela pessoa, com fotos); desde 2026-10-31 (D75) o gasto não se pendura em produção — só o ganho pode marcar o lote vendido. Horas trabalhadas ficam em `trabalho_registro`, com valor-hora, e entram no resumo pessoal. O ledger do grupo é coletivo: quem gerencia o financeiro edita qualquer linha. A tela "Minhas finanças" / "Nossas finanças" resume por período, por espécie ou produto, com frete pago nos Correios como card próprio.
 
-Documentos: `docs/ATIVIDADE_UNIFICADA.md` (atualizado), `API/banco_de_dados/MIGRACAO_LEDGER_UNIFICADO.md` (histórico da migração do ledger).
+Documentos: `docs/ATIVIDADE_UNIFICADA.md` (atualizado).
 
 ---
 
@@ -190,7 +192,7 @@ O **ZARC** (Zoneamento Agrícola de Risco Climático, do MAPA/Embrapa) diz, para
 
 O clima de um ponto é classificado por um raster Köppen embutido no repositório; o solo, por consulta ao PronaSolos da Embrapa ou informado pela pessoa; a previsão do tempo, pela ClimAPI da Embrapa com cache de seis horas. As rotas de clima, localização e previsão existem só no servidor: nenhuma tela do app as chama ainda, e o app ainda não anexa localização à atividade, então o banner ZARC no detalhe de uma atividade só devolve "sem município".
 
-Documentos: `API/docs/ZARC_PLANTING_RISK.md` (atualizado), `API/docs/ZARC_IMPORT_GUIDE.md`, `API/docs/ZARC_REGULATORY_CONTEXT.md`, `API/docs/politica_conhecimento_tradicional.md`.
+Documentos: `API/docs/ZARC_PLANTING_RISK.md` (atualizado), `API/docs/ZARC_IMPORT_GUIDE.md`, `API/docs/ZARC_REGULATORY_CONTEXT.md`.
 
 ---
 
@@ -234,15 +236,21 @@ Numa venda do grupo, o dinheiro cai na conta do grupo, mas cada item tem um resp
 
 Desde 2026-10-03 (D53) o grupo **escolhe o dia do repasse** (toda semana num dia da semana, ou todo mês num dia do mês) em Configurações do grupo — sem ele o grupo não publica anúncio. Cada venda liberada **vence** no primeiro dia de repasse a partir da liberação. Quem cuida do financeiro é cobrado em escada, uma vez por vencimento: 2 dias antes, no dia, 7 dias depois e 3 dias antes do bloqueio. Quem produziu é avisado no dia do vencimento e lembrado de confirmar o lote aos 2 e 7 dias do registro. **15 dias depois do vencimento** sem pagamento registrado, o grupo entra em **atraso**: moderação e gestoras são notificadas e o grupo é **suspenso como vendedor** até que a parcela vencida seja paga (D48, 2026-09-16): anunciar e aprovar recusam com a mensagem que diz quanto e a quem, a vitrine esconde os anúncios do grupo e o checkout recusa com uma mensagem ao comprador sem valores. Pedidos já feitos seguem o fluxo normal. Comprovante recusado por quem recebe, sem confirmação, faz o quinhão voltar a contar como devido (lote **contestado**); pagar de novo move a linha para o lote novo. Todo aviso de repasse sai pelo sino, por push e por **e-mail** (com link de descadastro por categoria), e o clique abre o lote certo na face certa da tela. O **"i"** da tela de Repasses mostra o dia, quem responde (com o histórico de quem concedeu e revogou o financeiro) e quando cada aviso sai — gerado das mesmas constantes que disparam os avisos. Grupo sem ciclo (legado) continua no lembrete de sexta e vence na liberação.
 
-### 7.7 Assinatura
+### 7.7 Gratuidade, doação e prestação de contas
 
-A assinatura de quem vende é uma tabela append-only por pessoa ou grupo, com plano por tamanho e tipo (paga ou cortesia); "vencida" é derivado das datas. Paga-se por Pix manual à chave da plataforma, anexando o comprovante no site, que o admin financeiro confere. O gate na criação de anúncio só age com `COBRANCA_ATIVA=true`; anúncio no ar nunca cai por vencimento.
+Não há cobrança de ninguém (D78). O que sustenta o site é doação voluntária pela página da Feirinha no Apoia.se (D82): o dado de quem doa fica lá, e a plataforma recebe só o repasse mensal, lançado como um ganho no livro-razão do grupo da plataforma, sem nome de doador; a taxa do Apoia.se entra como gasto. A env `LINK_DOACAO` põe o botão "Apoiar pelo Apoia.se" no resumo de Finanças desse grupo. Doação de órgão público não é aceita.
+
+As finanças do grupo da plataforma (`GRUPO_PLATAFORMA_ID`) ficam abertas em **consulta** a qualquer conta logada (D79): um nível implícito, sem linha de acesso. Quem consulta vê a aba de Finanças (lançamentos, totais, horas do grupo no gráfico) e nada mais: sem Pix, repasses, pessoas, comprovantes ou quem comprou. No seletor de lente aparece a seção "Prestação de contas".
+
+O que a vitrine mostra de quem vende (31/10/2026): nome, município e, para empresa, o CNPJ. CPF de pessoa física e CNPJ de MEI nunca aparecem no card, nem mascarados; quem comprou vê o documento no pedido ("Vendido por … · CPF ***.456.789-**"), e a moderação vê o documento mascarado. O card também não tem rótulo de perfil fiscal ("MEI", "emite nota fiscal"): se a venda tem nota, quem diz é o bloco "Nota fiscal" do pedido.
+
+Produto de origem animal só se anuncia com o registro da inspeção sanitária (SIM, SIE, SIF ou ARTE), declarado no anúncio e visível a quem compra (D80). A plataforma não inspeciona: registra a declaração.
 
 ### 7.8 O que a plataforma não faz
 
-Não segura dinheiro nem faz escrow. Não verifica comprovantes. Não arbitra disputas. Não emite nota de produto, não calcula nem retém imposto. Não cobra comissão. Não vende visibilidade nem teto de preço (reputação e teto seguem em desenho). Não cota por agregadores nem gera etiqueta dos Correios.
+Não segura dinheiro nem faz escrow. Não verifica comprovantes. Não arbitra disputas. Não emite nota de produto, não calcula nem retém imposto. Não cobra comissão nem mensalidade. Não inspeciona produto. Não vende visibilidade nem teto de preço (reputação e teto seguem em desenho). Não cota por agregadores nem gera etiqueta dos Correios.
 
-Documentos: `docs/PAGAMENTO_MANUAL.md`, `docs/FRETE_E_POSTAGEM.md`, `docs/NOTA_FISCAL.md`, `docs/COMPROVANTES_PRIVADOS.md`, `docs/MONETIZACAO.md`, `docs/AUTORIZACAO_VENDA_GRUPO.md`, `API/REGRAS_DO_MARKETPLACE.md` (todos atualizados); `docs/COMPROVANTE_PIX_RECUSA.md` e `docs/REEMBOLSO_CONTESTACAO.md` (planos executados, históricos).
+Documentos: `docs/PAGAMENTO_MANUAL.md`, `docs/FRETE_E_POSTAGEM.md`, `docs/NOTA_FISCAL.md`, `docs/COMPROVANTES_PRIVADOS.md`, `docs/COMO_CONFERIR_AS_CONTAS.md`, `docs/AUTORIZACAO_VENDA_GRUPO.md`, `API/REGRAS_DO_MARKETPLACE.md`.
 
 ---
 
@@ -262,9 +270,9 @@ Documento: `docs/AVISOS_PUSH.md` (atualizado).
 
 A tela `/moderacao` (grant `moderacao`) tem sete filas: **vendedores** (autorização para vender, com documentos), **identidades** (documento para usar a lente de grupo), **grupos** (autorização de venda do grupo), **sementes crioulas** (autorização para anunciar como crioula), **denúncias** (contra anúncio, usuário, atividade, planta ou mensagem; motivos: ofensivo, sementes ilegais, assédio, spam, golpe, outro), **usuários** (suspensão com motivo, reversível, registrada) e, desde 2026-09-07, **repasses** (grupos há mais de um mês sem repassar o quinhão). Autorizações são append-only: vale a última linha aprovada.
 
-A tela `/financeiro` (admin financeiro) é onde a plataforma registra pagamentos de assinatura e confere comprovantes. `/admin/termos` (grant `compliance`) publica versões dos Termos e da Política, e o aceite passa a ser exigido de todo mundo até a versão vigente. `/admin/plantas` (grant `planta_admin`) unifica espécies duplicadas. `/seguranca` é o painel da seção 3.
+Cada decisão da moderação vira uma linha numa trilha que não se apaga (D81): denúncia julgada, anúncio retirado, aviso, suspensão, documento enviado, aprovado ou rejeitado; a tela mostra a "Linha do tempo" de cada denúncia e identidade, sem expor quem denunciou. `/admin/termos` (grant `compliance`) publica versões dos Termos e da Política, e o aceite passa a ser exigido de todo mundo até a versão vigente. `/admin/plantas` (grant `planta_admin`) unifica espécies duplicadas. `/seguranca` é o painel da seção 3.
 
-Documentos: `docs/GUIA_PENDENCIAS_OPERACAO.md` (inventário das áreas de operação, atualizado), `docs/AUTORIZACAO_VENDA_GRUPO.md`.
+Documentos: `docs/AUTORIZACAO_VENDA_GRUPO.md`, `docs/GUIA_ALERTAS_SEGURANCA.md`.
 
 ---
 
@@ -276,13 +284,13 @@ Documentos: `docs/GUIA_PENDENCIAS_OPERACAO.md` (inventário das áreas de opera�
 
 **Direitos.** "Baixar meus dados" entrega um JSON com conta, contatos, endereços, aceites, fiscal, grupos, conteúdo, compras e vendas, mensagens enviadas e os últimos 2000 logs. "Apagar minha conta" anonimiza o usuário, apaga contatos, senha, 2FA, identidade e arquivo, dados fiscais e Pix, e retira as finanças pessoais; registros de contrapartes (compras, mensagens, grupo) permanecem com "Conta removida", porque são também de outra pessoa.
 
-**Responsabilidade.** A análise em `docs/RESPONSABILIDADE_LEGAL_PLATAFORMA.md` classifica a Feirinha como marketplace **sem intermediação financeira** (o código confirma: o Pix vai direto ao vendedor), o que muda o que a lei exige. Para números informados pelo grupo (preço de entrega, pagamento a membro), a plataforma é conduto, no sentido do Marco Civil. Para dados pessoais, é controladora de todo jeito.
+**Responsabilidade.** A Feirinha é um marketplace **sem intermediação financeira** (o Pix vai direto a quem vende), gratuito, operado por uma pessoa física. Para números informados pelo grupo (preço de entrega, pagamento a membro), a plataforma é conduto, no sentido do Marco Civil. Para dados pessoais, é controladora de todo jeito. A análise jurídica detalhada da exposição da operadora fica fora do repositório público.
 
-**Um risco operacional a saber.** Os textos atuais e corretos estão em `docs/TERMOS_E_PRIVACIDADE.md` (rascunho de setembro de 2026, atualizado hoje com Google, identidade, pepper, geolocalização de IP e histórico de @). Os arquivos `API/banco_de_dados/termos_de_uso.md` e `politica_de_privacidade.md` são do produto anterior e ainda são os que o **seed** publica na tabela de termos. Eles foram anotados como históricos com 25 notas de revisão apontando cada divergência.
+**Os textos vigentes.** A fonte dos Termos e da Política é `frontend/src/legal/` (versão de 02/11/2026, escrita a partir de D78 a D82: gratuidade, doação pelo Apoia.se, prestação de contas, registro sanitário, trilha da moderação, CPF e CNPJ de MEI fora da vitrine). Eles são publicados em `/admin/termos`; `docs/TERMOS_E_PRIVACIDADE.md` conta a história de cada versão e o que falta preencher antes de publicar.
 
-**Pendências jurídicas conhecidas**, todas registradas nos docs: verificação de idade inexistente; retenção de logs de 90 dias abaixo dos seis meses do Marco Civil prometidos nos textos; comprovantes e notas sem prazo de descarte; cláusulas anti-golpe ainda fora do texto vigente; canal de atendimento com registro; nome-fantasia como favorecido de reserva no BR Code; troca de chave Pix sem confirmação reforçada nem histórico (a pessoa do grupo tem histórico, o usuário não).
+**O que a vitrine mostra de quem vende** está na seção 7.7. **Retenção**: registros de acesso e segurança por 2 anos, dados fiscais e registros de pedido por 6 anos, carência de 30 dias para apagar a conta (D57).
 
-Documentos: `docs/TERMOS_E_PRIVACIDADE.md` (atualizado); `docs/TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md`, `docs/RESPONSABILIDADE_LEGAL_PLATAFORMA.md`, `docs/PLANO_REDUCAO_EXPOSICAO_LEGAL.md` (históricos com status item a item).
+Documentos: `docs/TERMOS_E_PRIVACIDADE.md`, `docs/TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md` (o inventário das cláusulas anti-golpe, mecanismo por mecanismo).
 
 ---
 
@@ -290,11 +298,11 @@ Documentos: `docs/TERMOS_E_PRIVACIDADE.md` (atualizado); `docs/TERMOS_DE_USO_PRO
 
 Hoje: um ambiente só, a máquina de desenvolvimento, com os três contêineres da seção 2.4, exposta às primeiras usuárias por um **túnel da Cloudflare** (`cloudflared`, endereços `*.trycloudflare.com`, um túnel para o app e outro para a API). É por isso que o banco da dev tem dados reais e o rebuild é proibido nele. A máquina precisa ficar acordada (`API/docs/keep-awake.md` mostra como); o backup diário é a rede de segurança.
 
-Planejado para 2027: um **VPS** pequeno em São Paulo (Hostinger KVM 1), com quatro contêineres (Caddy fazendo TLS e proxy, app, API e Postgres), Cloudflare na frente, mídia e dumps no R2. Os arquivos estão prontos em `deploy/vps/`, o runbook em `docs/DEPLOY_VPS.md` (inclui, desde 2026-09-25, um vigia de capacidade: `capacidade.sh` no cron avisa o celular quando disco, banco, RAM ou carga passam do limiar, e o `/health` toca o banco para o monitor externo ver lentidão), e há um workflow manual de deploy. Nada foi provisionado; a decisão de adiar é financeira e está no D34.
+Planejado para 2027: um **VPS** pequeno, com quatro contêineres (Caddy fazendo TLS e proxy, app, API e Postgres), Cloudflare na frente, mídia e dumps no R2. Os arquivos estão prontos em `deploy/vps/` (compose, Caddyfile, backup e um vigia de capacidade que avisa quando disco, banco, RAM ou carga passam do limiar); o runbook desta instância fica fora do repositório público. Nada foi provisionado; a decisão de adiar é financeira e está no D34.
 
-Guardado como "forma de escala": manifestos Kubernetes em `k8s/staging/` e scripts em `scripts/deploy/`, herança de uma fase em que o projeto rodou num cluster da DigitalOcean. Não existe cluster hoje. Os gatilhos para voltar a isso (três ou mais grupos, zero-downtime) estão em `docs/PLANO_DEPLOY_VPS.md`.
+Guardado como "forma de escala": manifestos Kubernetes em `k8s/staging/` e scripts em `scripts/deploy/`, herança de uma fase em que o projeto rodou num cluster gerenciado. Não existe cluster hoje.
 
-As imagens Docker são sempre construídas pelo CI e publicadas em `ghcr.io/licuru/feirinha-api` e `feirinha-frontend`. Domínios: `feirinhatop.com` e `api.feirinhatop.com`.
+Qualquer pessoa pode subir a própria instância: `docs/README.md` explica como rodar em casa com Docker e como pôr online de graça com dois túneis da Cloudflare.
 
 ---
 
@@ -383,16 +391,9 @@ Cada entrada diz o caminho, a etiqueta (**Atual**, **Atualizado** em 2026-09-11,
 ### 13.1 Arquitetura, código e como rodar
 
 - `docs/ARCHITECTURE.md` — **Atualizado.** O mapa geral: monorepo, stack de cada metade, árvore de pastas da API (33 controllers, ~120 serviços em 17 domínios, 13 middlewares), famílias das 452 rotas, o app (32 rotas com guardas, 27 views, 13 stores), as entidades do banco por domínio, a ordem real dos middlewares e a infraestrutura. Correções: a seção do app descrevia outra biblioteca de UI e dez views; a do banco citava modelos que não existem; o pipeline citava Helmet; a infra citava um staging Kubernetes. A avaliação de janeiro de 2026 ficou como registro com status item a item.
-- `docs/README.md` — **Atualizado.** A porta de entrada em português: como contribuir, a estrutura, os três contêineres, como rodar do zero (segredo do banco, arquivos de exemplo de ambiente, `docker compose up`, SQL canônico ou rebuild), e um índice de toda a pasta `docs/`. Ganhou o parágrafo do estado atual (o antigo dizia que o sistema só cadastrava usuário) e um bloco com os trinta documentos de julho a setembro que não estavam indexados.
 - `ONBOARDING.md` — **Atualizado.** Passo a passo para um clone novo: `corepack enable`, `pnpm run setup`, variáveis que importam, subir só o banco, aplicar o SQL, rodar API e app. Corrigidos nomes de arquivos de exemplo, variáveis inexistentes, comandos com o gerenciador certo, e o aviso de nunca usar `prisma db push`.
 - `docs/TOOLCHAIN_AND_DEPENDENCIES.md` — **Atualizado.** Guia didático da cadeia nvm → corepack → pnpm → Vite/tsc → Docker, do lockfile, do `.npmrc` (scripts de instalação desligados, quarentena de sete dias para versões novas, versões exatas) e da auditoria de dependências. Corrigidas as imagens Node reais, o servidor estático do app em produção e o status das vulnerabilidades forçadas por override.
 - `frontend/SETUP_DEV_ENV.md` — **Atualizado.** Os arquivos de ambiente do app, a chave de teste do Turnstile e o botão do Google.
-- `docs/LEIAME.md` — **Atualizado.** Boas-vindas de três linhas, agora com o nome certo do projeto e ponteiros.
-- `API/docs/README.md` — **Histórico.** Retrato da API em novembro de 2025: quatro controllers e 32 rotas. Vale só para a genealogia da camada de serviços.
-- `API/docs/controllers/README.md` — **Histórico.** As convenções de controller (extrair, validar, chamar serviço, responder com `{message, data}` ou `{error}`, erros mapeados por `handleServiceError`) **ainda são as usadas**; o resto do arquivo não.
-- `docs/controller-services-plan.md` — **Histórico.** Plano de janeiro de 2026 que introduziu a camada de serviços; executado.
-- `frontend/README.md` — **Histórico.** README do teste técnico de onde o app nasceu; as justificativas de TypeScript, Pinia e Naive UI continuam verdadeiras.
-- `API/banco_de_dados/MVP_SCHEMA.md` — **Histórico.** Proposta inicial de esquema de marketplace com comissão de 10%; nenhuma dessas tabelas entrou.
 - `API/banco_de_dados/SYSTEM_FUNCTIONALITIES.md` — **Histórico.** Inventário funcional de início de 2026; as partes de conta, grupo, compra, termos e segurança seguem válidas, as de coleção botânica, badges e plantio/colheita separados, não.
 - `docs/SEGURANCA_HASH_SALT_PEPPER.md` — **Atual.** Escrito em 2026-09-10 a partir do código: hash, salt e pepper explicados de forma didática, onde cada variável é lida, o que acontece se faltar, e a tabela-resumo de cada segredo do sistema.
 
@@ -402,31 +403,17 @@ Cada entrada diz o caminho, a etiqueta (**Atual**, **Atualizado** em 2026-09-11,
 - `docs/FRETE_E_POSTAGEM.md` — **Atualizado.** Os três métodos, a área de atendimento, a cotação dos Correios que nunca derruba o checkout, o que a baixa exige. Corrigidos o rótulo "Entrega" na interface, a regra "Correios só para quem emite nota" e os campos de rastreio e custo real, que o texto dizia serem opcionais ou adiados.
 - `docs/NOTA_FISCAL.md` — **Atualizado.** Quem emite, os quatro perfis fiscais, o momento em que a nota é exigida, o CSV do operador. A linha do tempo dizia "uma semana de trabalho"; agora diz o que foi construído e o que fica para 2027.
 - `docs/COMPROVANTES_PRIVADOS.md` — **Atualizado.** Por que um comprovante nunca tem URL pública: dois buckets, o banco guarda só a chave, proxy autenticado com log. Ganhou a lista das outras famílias de documento que usam o mesmo cofre.
-- `docs/MONETIZACAO.md` — **Atualizado.** Assinatura de quem vende, nunca comissão; os preços do D40; sem plano grátis; piloto grátis com preço dito; três meses de aviso; assinatura compra capacidade, nunca confiança; piso de custo e break-even. As seções de plano grátis e de preços antigos foram marcadas como superadas.
 - `docs/AUTORIZACAO_VENDA_GRUPO.md` — **Atualizado.** Como um grupo passa a poder vender: o criador solicita, a moderação decide, vale a última linha aprovada. Ganhou a exigência de cadastro fiscal, a rota de reativar e a cadeia de gates que vem depois.
 - `API/REGRAS_DO_MARKETPLACE.md` (era `EFI_SANDBOX.md`) — **Atualizado 2026-10-12.** Onboarding do vendedor em camadas, gates do anúncio, frete, janela do CDC e split do grupo. As seções da Efí (simulado, sandbox, split nativo, webhook) saíram com a integração.
 - `API/docs/MARKETPLACE_SEED.md` — **Atualizado.** O script que enche o banco de dev com um elenco de teste (oito usuários, dois grupos em Londrina, pedidos em todos os status, repasses, conversas), idempotente, com opção de reset. Corrigidas as contagens e o modo de pagamento padrão.
-- `docs/COMPROVANTE_PIX_RECUSA.md` — **Histórico.** O plano do "não confere", executado em 2026-08-21; os cinco mecanismos estão no ar como descritos.
-- `docs/REEMBOLSO_CONTESTACAO.md` — **Histórico.** O plano da contestação de reembolso, executado na mesma data.
-- `docs/SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md`, `docs/PLANO_NOTA_FISCAL_E_COMPRA_POR_GRUPO.md`, `docs/SMOKE_TEST_FISCAL_E_COMPRA_POR_GRUPO.md` — **Históricos.** O guia, o porquê e o roteiro de teste da sprint fiscal de 2026-08-22, toda executada. O "plano" é a melhor leitura sobre o momento legal da nota e a matriz de obrigação.
-- `docs/SPRINT_COBRANCA.md` — **Histórico.** O guia da sprint que construiu a assinatura; os valores no texto são os antigos, o aviso no topo traz os vigentes.
-- `API/docs/MARKETPLACE_FULL_VERSION.md` — **Histórico.** O plano por fases que levou o marketplace do MVP à versão completa; explica de onde veio cada tabela, mas ainda descreve Efí com comissão.
-- `API/docs/MARKETPLACE_PHASE11_NOTIFICATIONS_CHAT.md` — **Histórico.** O desenho de notificações, chat por pedido e SSE, construído; o que veio depois está na seção 8.
-- `API/docs/MARKETPLACE_PRODUCT_ASSESSMENT.md` — **Histórico.** Opinião de produto da época do MVP; quase todas as lacunas que apontava foram fechadas.
 
 ### 13.3 Grupos, permissões, produção e avisos
 
 - `docs/PERMISSOES_DE_GRUPO.md` — **Atualizado.** O documento-mãe de como um grupo funciona: a lente, a matriz de grants e suas implicações, o criador, a identidade obrigatória, as pessoas do grupo, o responsável, o quinhão, a exclusão de anúncios, as portas visíveis. Ganhou a matriz de plataforma, o vocabulário de atividade unificada, o ledger consolidado e a ordem das migrações para um ambiente novo.
 - `docs/ATIVIDADE_UNIFICADA.md` — **Atualizado.** A decisão de unir plantio, colheita e fabricação numa tabela, com origem encadeada, e o que muda nas rotas e telas. Corrigidos as horas (só pessoais), o gasto consolidado, os vínculos N:N do anúncio e o filtro de período por card.
 - `docs/AVISOS_PUSH.md` — **Atualizado.** O web push: por que existe, a lista fechada do que vai por push, a lente em cada aviso, o silêncio noturno, a assinatura que segue a conta. Corrigida a lista de tipos (21) e o ambiente.
-- `docs/GUIA_PENDENCIAS_OPERACAO.md` — **Atualizado.** Inventário das cinco áreas de operação de 25/08, quase tudo executado; corrigidas as referências a um staging que não existe.
 - `docs/LOGIN_COM_GOOGLE.md` — **Atual.** Como o botão do Google funciona, o que exige, e o passo que falta no Google Cloud.
 - `docs/RELATORIO_ACESSOS_GRUPO.md` — **Histórico.** Teste de agosto com treze logins, um por permissão, e a tabela do que cada um consegue; anterior a compras, identidade e pessoas do grupo.
-- `docs/SPRINT_GESTORA_PESSOAS_E_RESPONSAVEL.md` — **Histórico.** O guia da sprint D42, executada em 2026-09-03.
-- `API/banco_de_dados/MIGRACAO_LEDGER_UNIFICADO.md` — **Histórico.** A migração que fez da atividade avulsa uma entidade e fundiu a tabela de gastos no ledger; aplicada.
-- `API/banco_de_dados/MIGRATION_ESPECIE_MES_EVENTO.md` — **Histórico.** Guia para unir tabelas de calendário fenológico que já não existem; nada a executar.
-- `docs/artisan-process-photos-plan.md` — **Histórico.** Plano de fotos de processo do artesão, não implementado; a necessidade foi coberta pelas atividades de fabricação e pela proveniência do anúncio.
-- `API/banco_de_dados/BADGE_SYSTEM.md` — **Histórico.** Um sistema de badges que nunca foi construído.
 
 ### 13.4 Catálogo botânico, saber colaborativo e clima
 
@@ -434,102 +421,52 @@ Cada entrada diz o caminho, a etiqueta (**Atual**, **Atualizado** em 2026-09-11,
 - `API/docs/ZARC_IMPORT_GUIDE.md` — **Atual.** Como carregar a Tábua de Risco do MAPA, safra a safra, de forma idempotente.
 - `API/docs/ZARC_REGULATORY_CONTEXT.md` — **Atual.** Por que o ZARC é exigência de crédito, Proagro e seguro, com fontes; o próprio texto avisa que muda a cada Plano Safra.
 - `API/docs/politica_conhecimento_tradicional.md` — **Removido em 2026-10-12** junto com as dicas de cultivo (D63); a posição sobre conhecimento tradicional fica registrada no DECISION_LOG.
-- `API/docs/CROWDSOURCED_BOTANICAL_DATA_WITH_VOTING.md` — **Atualizado** (já era superado; ganhou a nota de que o sucessor também virou histórico e de que a única votação do sistema é a de visibilidade de planta).
-- `API/docs/CROWDSOURCING_BOTANICAL_DATA_STRATEGY.md` — **Histórico.** O plano em fases que substituiu os votos; o que dele sobreviveu (dicas, revisor, discussão) saiu em 2026-10-12 (D63).
-- `API/docs/DATA_QUALITY_CROWDSOURCING_SYSTEM.md`, `API/docs/GEOGRAPHIC_DATA_ENHANCEMENTS.md`, `API/banco_de_dados/DADO_BOTANICO_CROWDSOURCING.md` — **Históricos.** Desenhos de base colaborativa com confiança, reputação e geografia por contribuição; nunca saíram do papel. O contexto geográfico que existe é outro (seção 6.3).
 
 ### 13.5 Infraestrutura, deploy e backup
 
-- `docs/BACKUP_DEV.md` — **Atual.** O backup diário cifrado da dev, verificado, com retenção em três destinos e instruções de restauração.
-- `API/docs/keep-awake.md` — **Atual.** Como impedir a máquina de dormir; a seção 11 diz por que isso importa hoje.
-- `docs/GITHUB_ACTIONS_SETUP.md` — **Atualizado.** O pipeline real: testes da API com Postgres de serviço, testes do app, auditoria de dependências, build e publicação de imagens. Corrigidos os nomes dos jobs, os gatilhos, os segredos e os comandos.
-- `.github/workflows/README.md` — **Atualizado.** Índice dos três workflows (CI, staging legado, VPS manual) e da tabela de segredos por ambiente.
-- `scripts/deploy/README.md` — **Atualizado** (com aviso histórico). Os scripts portáveis: construir e publicar imagens, aplicar manifestos Kubernetes por ambiente, preparar um cluster do zero.
-- `docs/DEPLOY_VPS.md` — **Histórico** (guardado para 2027). O runbook do VPS: hardening, `.env` com os mesmos nomes de variável da dev, DNS, deploy manual, backup. Confere com os arquivos em `deploy/vps/`.
-- `docs/PLANO_DEPLOY_VPS.md` — **Histórico.** O porquê do VPS no lugar do Kubernetes e os gatilhos para voltar.
-- `docs/configuracao_do_VPS.md` — **Histórico.** Transcrição de um hardening de Debian em dezembro de 2025; referência.
-- `docs/DIGITALOCEAN_K8S_DEPLOYMENT.md`, `docs/MULTI_ENVIRONMENT_DEPLOYMENT.md`, `docs/MULTI_REPO_CI_CD.md`, `docs/GITHUB_TOKEN_PERMISSIONS.md` — **Históricos.** A fase Kubernetes na DigitalOcean e um desenho de três repositórios que nunca foi adotado.
-- `CAPTCHA_STAGING_SETUP.md`, `CAPTCHA_GITHUB_SETUP_STEPS.md` — **Históricos.** Ligar o Turnstile num staging Kubernetes com o domínio antigo; o que vale é a distinção entre chave de site e chave secreta.
+- `docs/README.md` — **Atualizado em 2026-11-02.** Como rodar em casa com Docker, como pôr online de graça com dois túneis da Cloudflare, como ligar o login do Google, como dar os primeiros acessos de administração e como rodar os testes.
+- `docs/ATUALIZAR_TUNEL_CLOUDFLARE.md` — **Atual.** O que trocar, e onde, quando o endereço de um túnel `trycloudflare.com` muda.
+- `API/docs/keep-awake.md` — **Atual.** Como impedir a máquina de dormir quando ela é o servidor.
+- `API/scripts/backup-db.sh`, `API/scripts/rebuild-db-from-schema.sh`, `API/scripts/check-schema-sql.sh` — os scripts de backup cifrado, de recriar o banco a partir do SQL canônico e de conferir que o SQL e o `schema.prisma` batem. O runbook do VPS, o backup desta instância e a configuração do CI ficam fora do repositório público (ver `privado/LEIAME.md`).
 
 ### 13.6 Termos, privacidade e responsabilidade
 
-- `docs/TERMOS_E_PRIVACIDADE.md` — **Atualizado.** O rascunho vigente dos Termos e da Política, escrito a partir do código para a fase de teste. Ganhou o login com Google, a senha com segredo do servidor, a identidade para a lente, a consulta de localidade de IP, o histórico de @ e o detalhe do que sobrevive ao apagamento.
-- `docs/TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md` — **Histórico.** Inventário das cláusulas que os Termos precisam ter para cada fluxo de dinheiro, com o mecanismo de sistema atrás de cada uma; os mecanismos existem, as cláusulas ainda não estão no texto vigente.
-- `docs/RESPONSABILIDADE_LEGAL_PLATAFORMA.md` — **Histórico.** A análise de como CDC, Marco Civil, LGPD, Bacen e a reforma tributária alcançam a plataforma, agora com o status de cada item de exposição.
-- `docs/PLANO_REDUCAO_EXPOSICAO_LEGAL.md` — **Histórico.** Seis itens de código; dois feitos, um parcial, três abertos, todos anotados.
-- `API/banco_de_dados/termos_de_uso.md`, `API/banco_de_dados/politica_de_privacidade.md` — **Históricos.** Os textos do produto anterior, com 25 notas de revisão apontando cada divergência; ainda são os que o seed publica.
+- `frontend/src/legal/termos-de-uso.txt` e `politica-de-privacidade.txt` — **Atuais (versão de 02/11/2026).** A fonte dos dois textos, carregada e publicada em `/admin/termos`.
+- `docs/TERMOS_E_PRIVACIDADE.md` — **Atualizado.** A história de cada versão dos textos, o que mudou em cada uma e o que preencher antes de publicar.
+- `docs/TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md` — **Atual.** Inventário das cláusulas que os Termos precisam ter para cada fluxo de dinheiro, com o mecanismo de sistema atrás de cada uma.
 
 ### 13.7 Segurança e painel
 
-- `SECURITY_DASHBOARD_AUDIT.md` — **Atual.** A auditoria do painel de 2026-08-10, com achados numerados e status (os críticos e importantes foram feitos), mais os adendos datados de setembro: histórico de @, IP e localidade nas sessões simultâneas, matriz de grants de plataforma, senhas em Argon2id com pepper. Tudo confere com o código.
-- `API/src/services/security/threatDetection/README.md` — **Atualizado.** O guia do módulo de detecção: os cinco detectores, o risco 0 a 10, a diferença entre `detectThreats` e `monitorThreats`, o fail-open. Corrigidos o limiar de bloqueio (9, não 8), a tabela de ações (por faixa e tipo, com as durações do bloqueio de IP) e a lista de tipos declarados sem detector.
-- `API/SUSPICIOUS_ACTIVITY_CATALOG.md` — **Atualizado.** O catálogo de desenho com dezoito categorias de atividade suspeita. Ganhou no topo uma tabela "o que o código faz hoje", categoria por categoria, porque vários critérios nunca foram implementados como escritos e cinco categorias não têm detector.
-- `API/IP_BLOCK_FEATURE.md` — **Atualizado.** A tabela `ip_block`, a duração proporcional ao risco, o 429 nas rotas de autenticação, o bloqueio manual pelo painel com histórico. As rotas "futuras" viraram as rotas reais.
-- `API/docs/IP_DETECTION_AND_TRUST_PROXY.md` — **Atualizado.** A melhor visão geral de onde vem o IP de uma requisição, por que cabeçalhos são forjáveis e como o `trust proxy` restrito à Cloudflare evita isso; corrigidos a escala de risco e as durações.
-- `API/docs/IP_SPOOFING_DETECTION_IMPLEMENTATION.md`, `API/docs/IP_SPOOFING_DETECTION_TESTING.md` — **Atualizados.** A detecção de IP forjado (risco 8, só registro) e como testá-la, que exige um cliente com IP público fora da Cloudflare.
-- `API/AUTO_ACTION_IMPLEMENTATION.md` — **Atualizado.** O motor que escolhe a ação automática pelo tipo, risco e contexto disponível, com fallback quando falta contexto.
-- `SECURITY_ALERTS.md` — **Atualizado.** Os cinco tipos de alerta agregados dos logs, a extensão de bloqueios, a permissão de leitura versus ação, e o detalhe das sessões simultâneas.
-- `CLOUDFLARE_IP_DETECTION.md` — **Atualizado.** Como o servidor descobre o IP real atrás da Cloudflare e por que o limitador de login conta só falhas.
-- `CONFIGURATION_DEFAULT_HISTORY_DAYS.md` — **Atualizado.** Os drawers de histórico do painel abrem em sete dias, com filtro no cliente.
-- `docs/SCAN_SEGURANCA_PRE_GRUPO.md` — **Atualizado.** O scan enxuto de 2026-09-01 (auditoria de dependências, ZAP, revisão de autorização), com o que foi corrigido e o que segue pendente, conferido no código.
-- `CAPTCHA_SETUP.md` — **Atualizado.** O Turnstile no login: chave pública no build do app, chave secreta na API, quando a verificação é pulada, e que o Google não passa pelo captcha.
-- `TURNSTILE_MOBILE_GUIDE.md` — **Atualizado.** Orientação prospectiva sobre captcha em celular e WebView; não há app nativo.
-- `frontend/FRONTEND_LOGIN_UPDATE.md` — **Atualizado.** O vínculo sessão-aparelho de ponta a ponta: os campos da impressão digital, o cabeçalho em cada requisição, a revogação por divergência, a rotação de IP, o token no `localStorage` e no cookie. Uma seção sobre "pontuação de risco aditiva" que nunca existiu foi substituída.
-- `API/THREAT_DETECTION_IMPLEMENTATION.md` — **Histórico.** O resumo da primeira integração; o limiar e a tabela de ações são os antigos.
-- `SECURITY_ENFORCEMENT_IMPLEMENTATION.md` — **Histórico.** A primeira versão em que bloqueio de IP e limitação passaram a valer; a duração fixa de uma hora deu lugar à tabela `ip_block`.
-- `frontend/DEVICE_INFO_TESTS.md` — **Histórico.** A suíte original da coleta de informação do aparelho; a função hoje coleta só o que o servidor usa.
-- `MIGRATION_SESSION_FIX.md` — **Histórico.** A migração em que o zoom do navegador deixou de derrubar sessões e o logout passou a revogar em vez de apagar; os fatos que cita continuam valendo.
+- `docs/GUIA_RACIOCINIO_SEGURANCA.md` — **Atual.** Como pensar segurança neste sistema: o raciocínio por trás de cada achado, e a versão adversária das jornadas (seção 10).
+- `docs/GUIA_ALERTAS_SEGURANCA.md` — **Atual.** O que cada alerta do painel significa e o que fazer.
+- `docs/SEGURANCA_HASH_SALT_PEPPER.md` — **Atual.** Hash, salt e pepper explicados a partir do código, com a tabela de cada segredo do sistema.
+- `API/src/services/security/threatDetection/README.md` — **Atual.** O guia do módulo de detecção: os cinco detectores, o risco 0 a 10, `detectThreats` versus `monitorThreats`, o fail-open.
+- `API/SUSPICIOUS_ACTIVITY_CATALOG.md` — **Atual.** O catálogo das categorias de atividade suspeita, com a tabela "o que o código faz hoje".
+- `API/docs/IP_DETECTION_AND_TRUST_PROXY.md` — **Atual.** De onde vem o IP de uma requisição, por que cabeçalhos são forjáveis e como o `trust proxy` restrito à Cloudflare evita isso.
+- `API/docs/IP_SPOOFING_DETECTION_IMPLEMENTATION.md`, `API/docs/IP_SPOOFING_DETECTION_TESTING.md` — **Atuais.** A detecção de IP forjado e como testá-la.
+- `docs/estudos/dominar_o_sistema/` — **Atual.** Treze roteiros para conhecer o sistema por dentro, tela a tela (login e sessão, anúncio, compra, lente de grupo, repasses, finanças, moderação, painel de segurança, acessos).
+- As revisões de segurança, scans e relatórios de pentest ficam fora do repositório enquanto tiverem item aberto (`privado/seguranca_abertos/`); fechados, voltam como histórico.
 
 ---
 
 ## 14. Registros históricos e documentos de contexto
 
-### 14.1 Registros técnicos de tarefas concluídas
-
-São "diários de agente" de abril e maio de 2026, em inglês, escritos ao fechar cada tarefa do painel de segurança, do captcha ou do deploy Kubernetes. Não descrevem o sistema de hoje, e muitos citam `suspicious_device_activity`, que virou `suspicious_activity_log`. O que ainda vale em cada um:
-
-- `CORS_CROWDSTRIKE_FIX.md` — **ainda vale**: explica por que a API aceita requisição sem cabeçalho `Origin` (proxies corporativos), regra que continua no código.
-- `DEBUG_FINGERPRINT_ISSUE.md` — o cabeçalho de 2026-08-16 explica os dois hashes de aparelho que existem hoje; o resto é histórico.
-- `TURNSTILE_COMPLETE_SOLUTION.md` — a precedência dos arquivos de ambiente do Vite ainda vale; `TURNSTILE_LOCAL_TESTING.md` e `frontend/QUICK_START_CAPTCHA.md` dizem que a chave de teste mostra "For testing only" e é normal; `TURNSTILE_SITEKEY_TYPE_FIX.md`, não misturar a classe automática com renderização manual do widget; `CHECK_CLOUDFLARE_CONFIG.md`, chave de site versus chave secreta.
-- `SUSPICIOUS_ACTIVITY_ENHANCEMENTS.md` — a tabela de faixas de risco por categoria é referência útil; `API/SUSPICIOUS_ACTIVITY_IMPLEMENTATION.md`, a regra "só o genuinamente suspeito entra na tabela".
-- `NEW_SECURITY_TABS_COMPLETE.md` — a descrição funcional das abas de logs suspeitos e ações automáticas ainda corresponde.
-- `TESTING_STATUS.md` — a postura "os testes de segurança são os críticos" continua; os números não (hoje cerca de 1.500 testes).
-- `docs/SESSION_NOTES_2026-07-08_MVP_AND_PWA.md` — **fonte das decisões D1 a D25**; só a seção sobre Efí com comissão foi superada.
-- `docs/PR_SPRINT_FISCAL.md` — bom sumário das quatro decisões da sprint fiscal.
-- `docs/GIT_MERGE_AND_PULL_GUIDE.md` — tutorial genérico de git; nada específico.
-- Sem nada que valha hoje além do fato registrado: `ACTIVITY_LOGS_AUTOCOMPLETE.md`, `API/ACTIVITY_LOGS_FIX.md`, `API/AUTO_ACTION_LOG_DEDICATED_TABLE.md`, `API/AUTO_ACTION_LOG_MIGRATION_COMPLETE.md`, `API/AUTO_ACTION_SEED_COMPLETE.md`, `API/AUTO_ACTION_TESTING_AND_LOGGING.md`, `API/RENAME_COMPLETE.md`, `API/TABLE_RENAME_SUMMARY.md`, `API/SEED_AUTO_ACTIONS_VERIFICATION.md`, `API/TEST_RESULTS_SUSPICIOUS_ACTIVITY.md`, `API/THREAT_DETECTION_TEST_STATUS.md`, `AUTO_ACTION_COMPLETE_SUMMARY.md`, `CAPTCHA_DEBUGGING.md`, `CAPTCHA_FIX_V2.md`, `CAPTCHA_IMPLEMENTATION_COMPLETE.md`, `CHANGELOG_SECURITY_DASHBOARD_IMPROVEMENTS.md`, `DEBUG_CORS_ERROR.md`, `IMPLEMENTATION_SUMMARY.md`, `NEW_TABS_IMPLEMENTATION.md`, `PERFORMANCE_OPTIMIZATION_GUIDE.md`, `SLOWNESS_FIX_SUMMARY.md`, `TESTING_COMPLETE_SUMMARY.md`, `TURNSTILE_FINAL_FIX.md`, `TURNSTILE_FIX_ROOT_CAUSE.md`, `VERIFY_GITHUB_SECRET.md`, `WORKFLOW_SECRET_FIX.md`.
-
-### 14.2 Decisões, planejamento e avaliações
-
-- `docs/DECISION_LOG.md` — decisões D1 a D45, cada uma dita uma vez com razão e ponteiro, marcadas quando dependem de advogado ou contador, ou quando foram superadas. É a fonte de verdade de tudo que se chama "decidido".
-- `DIARIO_DE_BORDO.md` — o que passou a funcionar, dia a dia, mais recente primeiro, com uma linha de escala e blocos sobre o significado de cada entrega. Para em 2026-08-22.
-- `docs/DELIVERY_ROADMAP.md` — o roteiro de entrega redesenhado em agosto com base no ritmo medido: postura de fornecedora de software, os dois portões de 2027, LGPD, advogado e contador, Gantt.
-- `docs/MVP_VALIDATION_STRATEGY.md` — a avaliação de julho de que grupos são o produto, o painel é ferramenta de operação e a validação vem em etapas com uma artesã e um grupo de doze.
-- `docs/PERSPECTIVA_SINCERA_DO_PROJETO.md` — avaliação de agosto: o código já venceu, o destino é o funil de gente; dois riscos, o viés de produzir código e a transição de construtora para operadora.
-- `IMPRESSOES_ADOCAO.md` — o concorrente real é WhatsApp mais caderno mais Pix; adoção viaja por pessoas; a porta de entrada precisa ser estreita.
-- `SOBRE_TERMINAR_ESTE_PROJETO.md` — um sim fundamentado à pergunta do título; os riscos reais são energia e adoção, nenhum deles código.
-- `docs/CONCLUSIONS.md` — as conclusões humanas de um longo trecho de planejamento, companheiro emocional do registro de decisões.
-
-### 14.3 Roteiros de contato
-
-- `docs/ROTEIRO_GRUPO_QUE_JA_VENDE_ONLINE.md` — a reunião com o grupo que é o cliente-alvo: convite a parceria de desenho, não piloto prometido; as seis perguntas; os fios de alarme contra escopo.
-- `docs/IDR_COOPERATIVAS_ANALISE_E_ROTEIRO.md` — a análise das conversas com o IDR-Paraná e cooperativas, e o roteiro para entrar ouvindo.
-- `docs/FIRST_MEETING_DEMO_PLAN.md` e `docs/DEMO_SHOT_LIST.md` — o que mostrar na primeira reunião e o plano do vídeo de dois minutos.
-
-### 14.4 Reflexões para reler no celular
-
-Dezesseis textos curtos em `docs/`, escritos entre julho e agosto para os dias em que o projeto parece demais: `ON_GETTING_BACK_ON_TRACK.md` (posso não produzir hoje e voltar amanhã?), `ON_LOOKING.md` (ficar olhando o site é tempo perdido?), `ON_MAINTAINING_IT.md` (este ritmo sobrevive à produção?), `ON_SAYING_NEXT_YEAR.md` (dizer "ano que vem" na feira), `ON_STAYING_UNNAMED.md` (operar sem virar pessoa pública), `ON_THE_FEAR.md` (o medo antes da primeira reunião), `ON_THE_GRIND.md` (vencer exige se moer?), `ON_THE_HURRY.md` (a pressa é sentimento, não fato), `ON_THE_LIST.md` (a lista que parece uma parede de dois anos), `ON_THE_RIGHT_TO_REST.md` (o direito a um dia sem código), `ON_THE_SCAN.md` (segurança e golpes são dois problemas), `ON_TOO_MUCH_TIME.md` (o cronograma é longo demais?), `ON_WASTED_TIME.md` (a culpa vestida de aritmética), e os três de avaliação abaixo. Três deles são avaliações com dados, não encorajamento: `ON_THE_ODDS.md` (as chances, com riscos em ordem honesta), `ON_THE_PACE.md` (o veredito do histórico do git) e `ON_TOO_MUCH.md` (o projeto é grande demais? não, como está escopado; o risco é o escopo crescer em silêncio).
+- `docs/DECISION_LOG.md` — todas as decisões, numeradas com data e razão, marcadas quando dependem de advogado ou contador, ou quando foram superadas. É a fonte de verdade de tudo que se chama "decidido".
+- `DIARIO_DE_BORDO.md` — o que passou a funcionar, dia a dia, mais recente primeiro.
+- `docs/JORNADAS_A_PERCORRER.md` — as jornadas por persona, com caminho, o que conferir e estado: o método de QA do projeto desde outubro de 2026.
+- `docs/RELATORIO_ACESSOS_GRUPO.md` e as capturas em `docs/acessos/` — o teste de agosto com treze logins, um por permissão, e o que cada um consegue; só contas de teste.
+- `docs/SMOKE_TEST_FISCAL_E_COMPRA_POR_GRUPO.md`, `docs/TESTE_MANUAL_ESTOQUE_DE_GRUPO.md`, `docs/TESTE_MANUAL_REPASSES_DE_GRUPO.md`, `docs/ROTEIRO_MIGRACAO_PESSOA_PARA_GRUPO.md` — roteiros de teste manual com elenco fictício.
+- `API/banco_de_dados/SYSTEM_FUNCTIONALITIES.md`, `API/docs/controllers/README.md`, `frontend/README.md` — retratos de fases anteriores; o que neles ainda vale está dito nas entradas da seção 13.1.
+- Reflexões pessoais, roteiros de contato com terceiros, planos de sprint já executados e resumos de sessão ficaram fora do repositório público (`privado/`), por serem da pessoa, de terceiros ou de uma tarefa encerrada, não do sistema.
 
 ---
 
-## 15. Pendências que este levantamento deixou registradas
+## 15. Pendências registradas
 
-Reunindo o que cada grupo apontou como lacuna ou pendência, sem repetir o que já está nas seções acima:
+O que está aberto, sem repetir o que as seções acima já dizem. As pendências de segurança com detalhe ficam em `privado/seguranca_abertos/` até fecharem.
 
-0. **Ambiente da dev** (passos em `docs/PENDENCIAS_SEGURANCA_E_INTEGRIDADE_2026-09-12.md`, blocos 1 e 2): documentos e comprovantes ainda no bucket público até `SPACES_PRIVATE_BUCKET` ser ligado e os objetos migrados (`API/scripts/migrar-objetos-privados.ts`); CORS permissivo porque o compose força `NODE_ENV=development`; `API/.env` rastreado pelo git.
-1. **Textos legais**: colar `docs/TERMOS_E_PRIVACIDADE.md` no `/admin/termos` e trocar o que o seed publica; incluir as cláusulas anti-golpe; decidir retenção de comprovantes e notas; subir a poda de logs para o prazo prometido; verificação de idade.
-2. **Segurança**: considerar trocar o Argon2 dos tokens de sessão por HMAC simples (ver conversa de 2026-09-11 sobre `token_lookup`); confirmação reforçada e histórico ao trocar chave Pix de usuário; nome-fantasia como favorecido de reserva no BR Code; CORS permissivo na dev e cabeçalhos de segurança no Caddyfile; o detector de rede grava faixas maliciosas sob a razão `brute_force_attack`.
-3. **Geo**: anexar localização à atividade no app para o banner ZARC funcionar; decidir se as rotas de clima e previsão ganham tela.
-4. **Documentação**: um README atual do app e um índice atual de `API/docs/`; um relatório de acessos que cubra `compras` e pessoas sem conta; atualizar o diário de bordo com setembro.
-5. **Higiene**: `API/.env` no git; dependências instaladas sem uso no app; `.nvmrc` desatualizado; unificar `pnpm exec ts-node` versus `npx ts-node` nos guias de importação.
-6. **Operação**: inventariar as filas novas (identidades, repasses atrasados, anúncios excluídos) no guia de pendências; escrever o "manual da operadora" sugerido na perspectiva sincera.
+1. **Textos legais**: publicar a versão de 02/11/2026 em `/admin/termos` (preencher nome, e-mail de contato e cidade/UF); criar a página no Apoia.se e pôr o link em `LINK_DOACAO`; definir `GRUPO_PLATAFORMA_ID`.
+2. **Ambiente da dev**: ligar `SPACES_PRIVATE_BUCKET` e migrar os objetos privados (`API/scripts/migrar-objetos-privados.ts`); trocar os segredos antes de abrir o repositório; túnel nomeado da Cloudflare para o endereço parar de mudar.
+3. **Repositório público**: criar o repositório novo com histórico limpo; não versionar `API/dist/` nem `API/banco_de_dados/backup/rebuild-*/`; um `SECURITY.md` dizendo como avisar de uma falha.
+4. **Geo**: anexar localização à atividade no app para o banner ZARC funcionar; decidir se as rotas de clima e previsão ganham tela.
+5. **Jornadas**: percorrer as jornadas de grupo listadas em `docs/JORNADAS_A_PERCORRER.md`; depois, o pentest.

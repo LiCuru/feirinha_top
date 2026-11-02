@@ -7,6 +7,7 @@ import { GrupoAuthService } from '../../src/services/grupo/grupoAuthService';
 import { GrupoPessoaService } from '../../src/services/grupo/grupoPessoaService';
 import { GastoService } from '../../src/services/gasto/gastoService';
 import { resolveGrupoContexto, resolveGrupoContextoConsulta } from '../../src/middleware/grupoContexto';
+import { linkDoacao, ehGrupoPlataforma } from '../../src/services/grupo/plataforma';
 
 // ── About this suite ─────────────────────────────────────────────────────────
 // D79 (2026-11-01): prestação de contas. As finanças do grupo da PLATAFORMA
@@ -184,5 +185,32 @@ describe('D79 — permissões e seletor de lente', () => {
         expect(card).toMatchObject({ id: plataformaId, nome: 'Feirinha de teste', consulta: true, membro: false });
         expect((await GrupoService.consultaPublica(membroId))?.membro).toBe(true);
         expect((await GrupoService.consultaPublica(criadorId))?.membro).toBe(true);
+    });
+});
+
+// D82 (2026-11-01): o link de doação (LINK_DOACAO) vai no resumo de Finanças
+// do grupo da plataforma. O controller só o anexa quando ehGrupoPlataforma;
+// aqui, a leitura da env: só https vale, o resto é "sem link".
+describe('D82 — o link de doação', () => {
+    const antes = process.env.LINK_DOACAO;
+    afterAll(() => { if (antes === undefined) delete process.env.LINK_DOACAO; else process.env.LINK_DOACAO = antes; });
+    const com = (v: string | undefined) => { if (v === undefined) delete process.env.LINK_DOACAO; else process.env.LINK_DOACAO = v; return linkDoacao(); };
+
+    it('https válido passa, com espaços em volta aparados', () => {
+        expect(com('https://apoia.se/feirinhatop')).toBe('https://apoia.se/feirinhatop');
+        expect(com('  https://apoia.se/feirinhatop  ')).toBe('https://apoia.se/feirinhatop');
+    });
+    it('vazio, ausente, http ou texto solto = sem link', () => {
+        expect(com(undefined)).toBeNull();
+        expect(com('')).toBeNull();
+        expect(com('   ')).toBeNull();
+        expect(com('http://apoia.se/feirinhatop')).toBeNull();
+        expect(com('apoia.se/feirinhatop')).toBeNull();
+        expect(com('javascript:alert(1)')).toBeNull();
+    });
+    it('só o grupo da plataforma recebe o link (a regra que o controller usa)', () => {
+        expect(ehGrupoPlataforma(plataformaId)).toBe(true);
+        expect(ehGrupoPlataforma(outroGrupoId)).toBe(false);
+        expect(ehGrupoPlataforma(null)).toBe(false);
     });
 });

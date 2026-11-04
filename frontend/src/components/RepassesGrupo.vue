@@ -453,6 +453,8 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
   // (rede, arquivo), a tela precisa refletir o pagamento mesmo assim — senão a
   // pendência "paga" continua à vista e a faixa de atraso parece não ter saído.
   let registrou = false
+  let loteId: string | null = null
+  let caiuNoUpload = false
   try {
     // D42: favorecido pessoa do grupo vai por pessoa_id (com ou sem conta);
     // o legado (quem publicou) e a entrega vão pela conta.
@@ -468,6 +470,7 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
     }
     registrou = true
     const lote = await resp.json()
+    loteId = lote.id
     const up = await enviarComprovanteRepasseArquivo(lote.id, file)
     if (!up.ok) {
       const body = await up.json().catch(() => ({}))
@@ -478,14 +481,39 @@ async function enviarComprovantePendencia(p: Pendencia, ev: Event) {
         : 'Pagamento registrado e comprovante enviado — o produtor foi avisado.')
     }
   } catch {
-    message.error(registrou
-      ? 'Pagamento registrado, mas falhou anexar o comprovante — anexe pela lista de lotes abaixo.'
-      : 'Falha ao registrar o pagamento')
+    if (registrou) caiuNoUpload = true
+    else message.error('Falha ao registrar o pagamento')
   } finally {
     enviando.value = null
     // Recarrega na hora, com pagamento registrado ou não: pendências, lotes,
     // "por pessoa" e a faixa de atraso saem do servidor já com o que mudou.
     await carregar()
+    // A conexão caiu no upload: só DEPOIS de recarregar dá para saber se o
+    // comprovante chegou (ver avisarSeChegou) — no celular, pelo túnel, a
+    // resposta é o que se perde, não o arquivo.
+    if (caiuNoUpload) avisarSeChegou(loteId, 0, 'Pagamento registrado e comprovante anexado', 'Pagamento registrado, mas falhou anexar o comprovante — anexe pela lista de lotes abaixo.')
+  }
+}
+
+/** Comprovantes PRÓPRIOS (não herdados) do lote, como a lista está agora. */
+function comprovantesDoLote(loteId: string | null): number {
+  const l = loteId ? lotes.value.find((x) => x.id === loteId) : undefined
+  return l ? comprovantesProprios(l).length : 0
+}
+
+/**
+ * O upload falhou do lado de cá (rede caiu, timeout) — mas o servidor pode
+ * ter recebido o arquivo e só a resposta se perdeu: no celular pelo túnel,
+ * a moderação da imagem leva uns 8 s e a conexão não aguenta. Dizer só
+ * "falha" fazia a gestora reenviar e o lote ficava com o comprovante em
+ * dobro (02/11/2026). Depois de recarregar, compara a contagem: se cresceu,
+ * chegou — e não é para reenviar.
+ */
+function avisarSeChegou(loteId: string | null, antes: number, chegou: string, falhou: string) {
+  if (comprovantesDoLote(loteId) > antes) {
+    message.warning(`${chegou} — a conexão caiu antes da resposta chegar, mas o comprovante está no repasse. Não precisa reenviar.`, { duration: 8000 })
+  } else {
+    message.error(`${falhou} Confira a conexão antes de tentar de novo.`)
   }
 }
 
@@ -497,6 +525,8 @@ async function enviarComprovanteLote(loteId: string, ev: Event) {
   if (!file) return
   if (!(await confirmarArquivo(file, { titulo: 'Anexar este comprovante ao repasse?', confirmar: 'É este, anexar' }))) return
   enviando.value = loteId
+  const antes = comprovantesDoLote(loteId)
+  let caiu = false
   try {
     const resp = await enviarComprovanteRepasseArquivo(loteId, file)
     if (!resp.ok) {
@@ -506,10 +536,11 @@ async function enviarComprovanteLote(loteId: string, ev: Event) {
     }
     message.success('Comprovante anexado — o produtor foi avisado.')
   } catch {
-    message.error('Falha ao enviar o comprovante')
+    caiu = true
   } finally {
     enviando.value = null
     await carregar()
+    if (caiu) avisarSeChegou(loteId, antes, 'Comprovante anexado', 'Falha ao enviar o comprovante.')
   }
 }
 

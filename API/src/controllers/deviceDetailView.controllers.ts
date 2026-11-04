@@ -158,6 +158,7 @@ export const getDeviceDetailView = async (
         select: {
           id: true,
           usuario_id: true,
+          sessao_id: true,
           ip_address: true,
           http_method: true,
           endpoint: true,

@@ -41,7 +41,7 @@ services:
     logging: *logging
 
   api:
-    image: ghcr.io/licuru/feirinha-api:${IMAGE_TAG:-latest}
+    image: ghcr.io/SEU-USUARIO/feirinha-api:${IMAGE_TAG:-latest}
     container_name: api
     restart: unless-stopped
     env_file:
@@ -63,7 +63,7 @@ services:
     logging: *logging
 
   frontend:
-    image: ghcr.io/licuru/feirinha-frontend:${IMAGE_TAG:-latest}
+    image: ghcr.io/SEU-USUARIO/feirinha-frontend:${IMAGE_TAG:-latest}
     container_name: frontend
     restart: unless-stopped
     logging: *logging

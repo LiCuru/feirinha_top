@@ -11,6 +11,8 @@ import { getClientIP } from '../../utils/getClientIP';
 
 export interface ActivityLogInput {
   sessaoDetailId?: string | null;
+  /** Sessão que fez a requisição (req.sessionId). Filtro por sessão no painel. */
+  sessaoId?: string | null;
   usuarioId: string;
   deviceDetailId?: string | null;
   ipAddress?: string | null;
@@ -85,6 +87,7 @@ export class ActivityLogService {
 
       const baseValues = {
         sessaoDetailId: data.sessaoDetailId ?? null,
+        sessaoId:       data.sessaoId ?? null,
         usuarioId:      data.usuarioId,
         deviceDetailId: data.deviceDetailId ?? null,
         ipAddress:      data.ipAddress ?? null,
@@ -97,6 +100,7 @@ export class ActivityLogService {
         prisma.userActivityLog.create({
           data: {
             sessao_detail_id:     baseValues.sessaoDetailId,
+            sessao_id:            baseValues.sessaoId,
             usuario_id:           baseValues.usuarioId,
             device_detail_id:     baseValues.deviceDetailId,
             ip_address:           baseValues.ipAddress,

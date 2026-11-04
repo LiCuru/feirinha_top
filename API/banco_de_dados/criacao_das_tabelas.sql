@@ -2855,6 +2855,7 @@ CREATE TABLE tabela_modificada (
 CREATE TABLE user_activity_log (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     sessao_detail_id UUID,
+    sessao_id UUID,
     usuario_id UUID NOT NULL,
     device_detail_id UUID,
     ip_address VARCHAR(45),
@@ -4627,6 +4628,12 @@ ADD CONSTRAINT fk_user_activity_log_sessao_detail_id
     ON DELETE CASCADE;
 
 ALTER TABLE user_activity_log
+ADD CONSTRAINT fk_user_activity_log_sessao_id
+    FOREIGN KEY (sessao_id)
+    REFERENCES sessao(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE user_activity_log
 ADD CONSTRAINT fk_user_activity_log_usuario_id
     FOREIGN KEY (usuario_id)
     REFERENCES usuario(id)
@@ -5021,6 +5028,8 @@ CREATE INDEX IF NOT EXISTS idx_user_activity_log_timestamp ON user_activity_log(
 CREATE INDEX IF NOT EXISTS idx_user_activity_log_usuario_timestamp ON user_activity_log(usuario_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_user_activity_log_device_timestamp ON user_activity_log(device_detail_id, timestamp DESC) WHERE device_detail_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_user_activity_log_tabela_modificada ON user_activity_log(tabela_modificada_id) WHERE tabela_modificada_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_user_activity_log_sessao_timestamp ON user_activity_log(sessao_id, timestamp DESC) WHERE sessao_id IS NOT NULL;
+COMMENT ON COLUMN user_activity_log.sessao_id IS 'Sessão que fez a requisição (desde 2026-11-03). Filtro "atividade por sessão" no painel de segurança. NULL no histórico anterior e quando a sessão expirada foi apagada.';
 
 -- LoginAttempt indexes
 CREATE INDEX IF NOT EXISTS idx_login_attempt_time ON login_attempt(attempt_time DESC);

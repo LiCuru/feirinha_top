@@ -71,7 +71,7 @@ const GRUPO_PENDENTE = {
     submitted_at: '2026-10-25T10:00:00.000Z', reviewed_at: null, reviewer: null, rejection_reason: null, historico: [],
 }
 const GRUPO_SEM_IDENTIDADE = {
-    ...GRUPO_PENDENTE, id: 'grp-2', grupo: { id: 'g2', nome: 'NIP Artes', username_slug: 'nipartes' },
+    ...GRUPO_PENDENTE, id: 'grp-2', grupo: { id: 'g2', nome: 'Ateliê Teste', username_slug: 'atelieteste' },
     solicitante_dados: { ...SOLICITANTE_OK, vendedor_aprovado: false, identidade: { id: 'id-2', status: 'pendente', arquivo_url: '/auth/moderacao/identidades/id-2/arquivo' } },
 }
 

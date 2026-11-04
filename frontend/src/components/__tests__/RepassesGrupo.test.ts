@@ -217,6 +217,30 @@ describe('RepassesGrupo — por pessoa (D42)', () => {
         setGrupoContexto(null)
     })
 
+    // A conexão cai durante o upload (celular pelo túnel, 02/11/2026): o
+    // servidor pode ter recebido o arquivo e só a resposta se perdeu. Depois
+    // de recarregar, a tela diz se chegou (não reenviar) ou se falhou mesmo.
+    it('upload que cai na rede: recarrega e avisa que o comprovante chegou — ou que falhou mesmo', async () => {
+        const semProva = { ...LOTE_CIDA, id: 'l-sem', comprovantes: [] }
+        const comProva = { ...semProva, comprovantes: [{ id: 'cp', imagem_url: null, enviado_em: '2026-11-02T21:42:00.000Z', rejeitado_em: null }] }
+        mockApi([], [semProva], [])
+        setGrupoContexto(null)
+        setGrupoContexto({ id: 'g1', nome: 'Associação' })
+        const { vm } = await mountRepasses()
+        // Chegou: a lista recarregada já traz o comprovante.
+        mockApi([], [comProva], [])
+        uploadMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        await vm.enviarComprovanteLote('l-sem', eventoArquivo())
+        await flushPromises()
+        expect(document.body.textContent).toContain('Não precisa reenviar')
+        // Falhou mesmo: a contagem não cresceu.
+        uploadMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        await vm.enviarComprovanteLote('l-sem', eventoArquivo())
+        await flushPromises()
+        expect(document.body.textContent).toContain('Confira a conexão')
+        setGrupoContexto(null)
+    })
+
     it('lote de pessoa sem conta: nome dela e "sem confirmação no app" no lugar de "aguardando"', async () => {
         mockApi([], [LOTE_CIDA], [])
         setGrupoContexto(null)

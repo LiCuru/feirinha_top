@@ -384,6 +384,7 @@ model Sessao {
   suspicious_activity_logs SuspiciousActivityLog[]
   ip_logs                  SessaoIpLog[]
   auto_action_logs         AutoActionLog[]
+  user_activity_logs       UserActivityLog[]
 
   @@index([usuario_id, revoked])
   @@index([expires_at(sort: Desc)])
@@ -743,6 +744,8 @@ model TabelaModificada {
 model UserActivityLog {
   id                                 String   @id @default(uuid()) @db.Uuid
   sessao_detail_id                   String?  @db.Uuid
+  /// Sessão que fez a requisição (2026-11-03). NULL no histórico anterior.
+  sessao_id                          String?  @db.Uuid
   usuario_id                         String   @db.Uuid
   device_detail_id                   String?  @db.Uuid
   ip_address                         String?  @db.VarChar(45)
@@ -756,6 +759,7 @@ model UserActivityLog {
 
   // Relations
   sessao_detail                   SessaoDetail?                 @relation(fields: [sessao_detail_id], references: [id], onDelete: Cascade)
+  sessao                          Sessao?                       @relation(fields: [sessao_id], references: [id], onDelete: SetNull)
   usuario                         Usuario                       @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
   device_detail                   DeviceDetail?                 @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   tabela_modificada               TabelaModificada?             @relation(fields: [tabela_modificada_id], references: [id], onDelete: SetNull)
@@ -766,6 +770,7 @@ model UserActivityLog {
   @@index([timestamp(sort: Desc)])
   @@index([usuario_id, timestamp(sort: Desc)])
   @@index([device_detail_id, timestamp(sort: Desc)])
+  @@index([sessao_id, timestamp(sort: Desc)])
   @@map("user_activity_log")
 }
 

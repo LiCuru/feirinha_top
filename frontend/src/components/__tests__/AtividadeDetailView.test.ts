@@ -217,8 +217,8 @@ describe('AtividadeDetailView — edição e horas', () => {
 // /g/:slug, sem @ de ninguém. Para quem é de dentro continua o @ da pessoa.
 describe('AtividadeDetailView — autor grupo × pessoa', () => {
     beforeEach(() => { setActivePinia(createPinia()); apiMock.get.mockReset() })
-    const GRUPO = { id: 'g1', username_slug: 'nipartes', nome: 'NIP Artes', avatar_url: 'https://x/logo.png', grupo: true }
-    const PESSOA = { id: 'u2', username_slug: 'dayanyry', nome: 'Dayane' }
+    const GRUPO = { id: 'g1', username_slug: 'atelieteste', nome: 'Ateliê Teste', avatar_url: 'https://x/logo.png', grupo: true }
+    const PESSOA = { id: 'u2', username_slug: 'joanarte', nome: 'Joana' }
 
     it('chip de grupo: logo + nome, link para /g/, e nenhum @ no card', async () => {
         const w = await mountAtiv(
@@ -229,8 +229,8 @@ describe('AtividadeDetailView — autor grupo × pessoa', () => {
         )
         const chips = w.findAll('[data-test="user-chip-grupo"]')
         expect(chips.length).toBe(3) // cabeçalho, foto, anotação
-        expect(chips[0]!.text()).toBe('NIP Artes')
-        expect(chips[0]!.attributes('href')).toBe('/g/nipartes')
+        expect(chips[0]!.text()).toBe('Ateliê Teste')
+        expect(chips[0]!.attributes('href')).toBe('/g/atelieteste')
         expect(chips[0]!.find('img.user-chip-logo').attributes('src')).toBe('https://x/logo.png')
         expect(w.text()).not.toContain('@')
         w.unmount()
@@ -238,9 +238,9 @@ describe('AtividadeDetailView — autor grupo × pessoa', () => {
 
     it('chip de pessoa continua @slug com link para /u/', async () => {
         const w = await mountAtiv({ creator: PESSOA, visibility_creator: PESSOA }, { editable: false })
-        const links = w.findAll('a.user-chip-link').filter((a) => a.text().startsWith('@dayanyry'))
+        const links = w.findAll('a.user-chip-link').filter((a) => a.text().startsWith('@joanarte'))
         expect(links.length).toBe(2) // criadora + quem definiu a visibilidade
-        expect(links[0]!.attributes('href')).toBe('/u/dayanyry')
+        expect(links[0]!.attributes('href')).toBe('/u/joanarte')
         expect(w.findAll('[data-test="user-chip-grupo"]').length).toBe(0)
         w.unmount()
     })

@@ -38,9 +38,15 @@ import { PasswordService } from '../src/services/auth/passwordService';
 
 // ─── Admin account details ────────────────────────────────────────────────────
 
-const ADMIN_NAME  = 'Ligia Mello';
-const ADMIN_EMAIL = 'ligia.curupana@gmail.com';
-const ADMIN_PASS  = '5up3rR3logioL4ranj4#&';
+// Tudo por variável de ambiente (2026-11-02): nunca nome, e-mail ou senha
+// reais num arquivo versionado. Ex.: ADMIN_EMAIL=... ADMIN_PASS=... npx ts-node scripts/create-admin.ts
+const ADMIN_NAME  = process.env.ADMIN_NAME  ?? 'Administração';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'admin@example.com';
+const ADMIN_PASS  = process.env.ADMIN_PASS;
+if (!ADMIN_PASS) {
+  console.error('[create-admin] Defina ADMIN_PASS (e, se quiser, ADMIN_EMAIL e ADMIN_NAME) no ambiente.');
+  process.exit(1);
+}
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 

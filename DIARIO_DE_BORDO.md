@@ -19,6 +19,74 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-04 — "Já pode ir pro ar?" Pode; o que falta não é código
+
+- A pergunta do dia: depois de consertar as notas de segurança, o sistema
+  pode ir ao ar? Resposta, depois de reler as duas revisões, a lista de
+  pendências e o estado da máquina: os achados que dependiam de código estão
+  fechados. O que segura a onda 1 é operação: dois túneis `trycloudflare`
+  ainda de pé (3000 e 5173), container da API em `development` com CORS
+  permissivo, segredos não trocados (o do SightEngine em uso é o mesmo que
+  vazou no log antigo), senha da conta admin, bucket privado ausente, túnel
+  sem nome, Termos de 02/11 não publicados. O repositório do GitHub segue
+  privado (conferido sem login).
+- Entregue: `privado/ROTEIRO_IR_PRO_AR_ONDA_1.md`, roteiro de fim de semana
+  em quatro blocos (tirar a API de dev da internet; trocar o que vazou;
+  endereço fixo, bucket privado e frontend de produção; termos e trava de
+  criar grupo), com o que dá para fazer sozinha e o que é melhor fazer em
+  sessão. Estimativa: quatro a cinco sessões. Sem código hoje.
+
+## 2026-11-03 — Sessão abandonada deixa de contar como ativa
+
+- **O bug.** A operadora tinha 3 sessões em uso e o painel mostrava 5, com
+  alerta de "sessões simultâneas de redes diferentes". As duas a mais eram do
+  Chrome do celular, de 23/10, abertas pelo domínio do túnel antigo: o
+  navegador nunca mais abriu o site, ninguém fez logout, e a sessão só
+  morreria em 30 dias. Não havia regra de inatividade (comentário no código:
+  "melhor UX para marketplace"), então "ativa" significava "não revogada e
+  não expirada", mesmo sem uso há dez dias.
+- **A regra nova.** Uma sessão é ativa se não foi revogada, não expirou e foi
+  usada nos últimos 7 dias (`SESSION_INACTIVITY_DAYS`, mínimo 1). A cláusula
+  vive num só lugar (`API/src/services/auth/sessaoAtiva.ts`) e é usada pela
+  contagem do painel (geral e por usuário), pela lista de sessões ativas da
+  administração, pelo limite de 5 por conta, pela lista de aparelhos do
+  usuário e pelo detector de sessões simultâneas. A limpeza horária passa a
+  revogar as abandonadas (razão `inactivity_timeout`, com `logout_time` em
+  `sessao_detail`), e uma sessão ociosa que reaparece é revogada na hora,
+  não apagada.
+- **De quebra.** O limite de 5 contava sessões revogadas e, ao estourar,
+  *apagava* a mais antiga (sumia da auditoria); agora conta só as ativas e
+  revoga com razão `max_sessions`.
+- **O alerta continua possível.** Com celular no 4G, PC em casa e PC em
+  outra rede, são três faixas distintas, e a régua do alerta é três
+  (`CONCURRENT_SESSION_MIN_NETWORKS`). Isso é o detector funcionando como
+  foi desenhado, não o bug; para uma pessoa só com três redes, subir para 4
+  é uma decisão de configuração, não de código.
+- Testes: SessionThreatDetector, sessionService e accessGrant (158) passam.
+  Documentação: explicador geral, catálogo de atividades suspeitas, README
+  do threatDetection, explicação no painel e `.env.docker`.
+
+**Atividade por sessão (mesmo dia, depois).** A operadora perguntou: "o
+painel não deveria deixar filtrar por sessão, para ver tudo que o usuário
+fez numa sessão, caso ela seja uma invasão?" Deveria, e o esquema já tinha
+sido desenhado para isso: `user_activity_log.sessao_detail_id`. Só que o
+middleware lia um campo da requisição que ninguém preenchia: 80 mil linhas
+de atividade, zero com sessão. Entregue:
+
+- `user_activity_log.sessao_id` (migração `migracao_2026-11-03_atividade_por_sessao.sql`,
+  SQL canônico conferido pelo `check-schema-sql.sh`), gravado pelo
+  middleware a partir de `req.sessionId`, que a autenticação já definia.
+- Filtro `sessaoId` em `/admin/security/activity-logs`, com a sessão em cada
+  linha da resposta e na visão de aparelho.
+- No painel: campo "Id da sessão" e coluna "Sessão" na aba Logs de
+  Atividade (clicável), botão "Atividade" em cada sessão da aba de acessos e
+  em cada sessão do modal/diálogo do alerta de sessões simultâneas. O botão
+  limpa os outros filtros, abre a janela de 30 dias (vida máxima de uma
+  sessão) e fecha o alerta.
+- Histórico anterior a 03/11 fica sem sessão (não há como recuperar com
+  certeza); a tela avisa. Teste novo no `securityDashboard.test.ts` (41
+  passam).
+
 ## 2026-11-01 — Fim da mensalidade; as contas do site abertas para consulta
 
 - **Decisão do dia (D78).** Depois de uma longa conversa sobre estrutura
@@ -146,6 +214,37 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   trilha da moderação, 10 e 11 sem os documentos que saíram, catálogo das
   seções 13 e 14 só com o que ficou, pendências da seção 15 atualizadas.
   `frontend/exemplo.env.docker` ganhou `VITE_GOOGLE_CLIENT_ID`.
+- **Banco de dados, no fim do dia.** A operadora rodou o
+  `rebuild-db-from-schema.sh` no banco da dev e ele fechou limpo: o
+  `criacao_das_tabelas.sql` está em dia. O `tabelas_para_diagramas.sql` foi
+  regenerado do banco (estava com as 5 tabelas da mensalidade que saíram em
+  01/11). A pasta `API/banco_de_dados/backup/` inteira passou para o
+  `.gitignore` (o rebuild grava ali GBs de dados reais; as cópias antigas dos
+  `.sql` saíram). As migrações ficam no repositório: são o caminho de subir de
+  versão uma instância que já tem dados. O `docs/README.md` ganhou a seção "O
+  banco de dados" explicando os três arquivos, o rebuild como prova de que o
+  canônico está em dia e como regenerar o diagrama. A lista completa de
+  pendências está em `privado/PENDENCIAS.md`.
+- **O repositório público, montado** (fim do dia). Decisão: abrir logo, sem
+  anunciar, porque é o que deixa o filho da organizadora rodar e o Livres
+  ver. Feito: `API/dist/` saiu do git (o contêiner compila); `SECURITY.md`
+  (como avisar de falha, sem issue pública) e `CONTRIBUTING.md` (o que uma
+  mudança traz junto; o que não entra: cobrança, venda de dados, pessoa real
+  em teste); as 45 capturas de `docs/acessos/` conferidas, só contas de
+  teste; os workflows de deploy, os manifestos Kubernetes, os scripts de
+  deploy e uma dúzia de scripts `fix-*` de sessões antigas foram para
+  `privado/`; o CI ficou só com testes e auditoria; o modelo de VPS em
+  `deploy/vps/` trocou o usuário e o domínio por `SEU-USUARIO`/`SEU-DOMINIO`.
+  O repositório novo está em `../feirinha_top_publico`, 805 arquivos, 15 MB,
+  um commit, histórico do zero; este repositório fica como arquivo privado.
+  A varredura final do repositório novo achou o que a dos documentos não
+  via: o nome completo e o @ da amiga e o grupo dela em três testes do app
+  (viraram "Joana Artesã", `@joanarte`, "Ateliê Teste"; 39 testes passam), e
+  em `API/scripts/create-admin.ts` o nome, o e-mail e **a senha** reais da
+  conta admin, escritos no código desde o começo. Agora vêm de variáveis de
+  ambiente (`ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASS`), e a senha dessa
+  conta precisa ser trocada antes do push. Falta só criar o remoto no
+  GitHub e dar o push — depois de trocar os segredos.
 - **Para a operadora fechar antes de abrir o repositório:** trocar todos os
   segredos (pendente desde 21/10); publicar os textos de 02/11; criar a
   página no Apoia.se e preencher `LINK_DOACAO` e `GRUPO_PLATAFORMA_ID`;
@@ -153,6 +252,25 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   escrever um `SECURITY.md`; passar o olho nas 44 capturas restantes de
   `docs/acessos/`; e, no repositório novo, começar o histórico do zero,
   guardando este como arquivo privado.
+- **Efeito colateral da faxina, corrigido.** O app abriu com erro
+  `ENOENT … frontend/.vite-ssg-temp/lk0fw4omcw/vite.svg` no `style.css`.
+  A pasta era resto de um build antigo do vite-ssg, estava versionada e
+  foi movida para `privado/` hoje; o servidor de dev do contêiner, no ar
+  havia dois dias, guardava em memória uma referência a ela (o Tailwind v4
+  acumula o que já varreu). Pasta tirada do índice do git e posta no
+  `.gitignore`; `docker restart frontend` resolveu.
+- **Comprovante de repasse "dá erro" no celular, mas chega** (noite). Os
+  dois envios da operadora, pelo Android via túnel, entraram com 200 no
+  servidor e o mesmo arquivo ficou anexado em dobro ao lote: a moderação da
+  imagem leva uns 8 s e a conexão do celular caiu antes de a resposta
+  chegar; o app dizia "falha" e ela reenviava. Dois lados: (1) o servidor
+  ignora o reenvio do mesmo arquivo (mesmo lote, mesma pessoa, mesmo
+  tamanho e tipo, em 15 min, não recusado), descartando o upload novo;
+  (2) o app, quando o upload cai na rede, recarrega a lista e compara a
+  contagem — "chegou, não precisa reenviar" ou "falhou, confira a
+  conexão". Testes: `grupoRepasseComprovante.test.ts` (+2) e
+  `RepassesGrupo.test.ts` (+1). O comprovante duplicado de hoje continua no
+  lote de teste; quem recebe pode marcá-lo como inválido no app.
 
 ## 2026-10-29 — Filtro de usuário nos logs de atividade do painel de segurança
 

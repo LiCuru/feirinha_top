@@ -2,6 +2,7 @@ import { prisma } from '../../prismaClient';
 import { Prisma } from '@prisma/client';
 import { getTwoFactorEnabled } from '../auth/twoFactorHistoryService';
 import { SecurityAlertService } from './securityAlertService';
+import { whereSessaoAtiva } from '../auth/sessaoAtiva';
 
 // ─── Shared types ─────────────────────────────────────────────────────────────
 
@@ -322,7 +323,7 @@ export class SecurityDashboardService {
         )
       `.then(r => Number(r[0]?.count ?? 0)),
 
-      prisma.sessao.count({ where: { expires_at: { gt: new Date() }, revoked: false } }),
+      prisma.sessao.count({ where: whereSessaoAtiva() }),
       // BE-11: aggregate in the DB instead of loading every row to count it.
       prisma.sessao.groupBy({
         by: ['revoked_reason'],
@@ -330,7 +331,7 @@ export class SecurityDashboardService {
         _count: { _all: true },
       }),
       prisma.sessao.count({
-        where: { trusted_device: true, expires_at: { gt: new Date() }, revoked: false },
+        where: whereSessaoAtiva({ trusted_device: true }),
       }),
 
       prisma.loginAttempt.groupBy({
@@ -1366,6 +1367,8 @@ export class SecurityDashboardService {
     filters: { 
       usuarioId?: string; 
       deviceDetailId?: string;
+      /** Só o que uma sessão fez (user_activity_log.sessao_id, desde 2026-11-03). */
+      sessaoId?: string;
       ipAddress?: string;
       httpMethod?: string;
       statusCode?: number;
@@ -1378,6 +1381,7 @@ export class SecurityDashboardService {
     usuarioId: string;
     email: string | null;
     deviceDetailId: string | null;
+    sessaoId: string | null;
     ipAddress: string | null;
     httpMethod: string | null;
     endpoint: string | null;
@@ -1390,6 +1394,7 @@ export class SecurityDashboardService {
     const where: any = { timestamp: { gte: start, lte: end } };
     if (filters.usuarioId)      where.usuario_id       = { in: await usuarioIdsDoFiltro(filters.usuarioId) };
     if (filters.deviceDetailId) where.device_detail_id = filters.deviceDetailId;
+    if (filters.sessaoId)       where.sessao_id        = filters.sessaoId;
     if (filters.ipAddress)      where.ip_address       = filters.ipAddress;
     if (filters.httpMethod)     where.http_method      = filters.httpMethod;
     if (filters.statusCode != null) where.status_code  = filters.statusCode;
@@ -1420,6 +1425,7 @@ export class SecurityDashboardService {
         usuarioId:      r.usuario_id,
         email:          r.usuario.email,
         deviceDetailId: r.device_detail_id,
+        sessaoId:       r.sessao_id,
         ipAddress:      r.ip_address,
         httpMethod:     r.http_method,
         endpoint:       r.endpoint,
@@ -1481,7 +1487,7 @@ export class SecurityDashboardService {
           },
         }),
         prisma.sessao.count({
-          where: { usuario_id: usuarioId, expires_at: { gt: new Date() }, revoked: false },
+          where: whereSessaoAtiva({ usuario_id: usuarioId }),
         }),
         prisma.sessao.count({
           where: { usuario_id: usuarioId, revoked: true },

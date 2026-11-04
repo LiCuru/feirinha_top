@@ -171,6 +171,7 @@ export const getActivityLogs = async (req: AuthenticatedRequest, res: Response):
     const limit          = parseLimit(req.query.limit, 500);
     const usuarioId      = req.query.usuarioId      as string | undefined;
     const deviceDetailId = req.query.deviceDetailId as string | undefined;
+    const sessaoId       = req.query.sessaoId       as string | undefined;
     const ipAddress      = req.query.ipAddress      as string | undefined;
     const httpMethod     = req.query.httpMethod     as string | undefined;
     const statusCode     = optionalInt(req.query.statusCode);
@@ -180,7 +181,7 @@ export const getActivityLogs = async (req: AuthenticatedRequest, res: Response):
     const data = await SecurityDashboardService.getActivityLogs(
       { days }, 
       limit, 
-      { usuarioId, deviceDetailId, ipAddress, httpMethod, statusCode, endpoint, tableName }
+      { usuarioId, deviceDetailId, sessaoId, ipAddress, httpMethod, statusCode, endpoint, tableName }
     );
     res.json(data);
   } catch (e) {

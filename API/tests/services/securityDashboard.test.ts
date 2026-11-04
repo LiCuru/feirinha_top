@@ -445,6 +445,34 @@ describe('SecurityDashboardService', () => {
       rows.forEach(r => expect(r.usuarioId).toBe(logUserId));
     });
 
+    it('filters by sessaoId: only what that session did (2026-11-03)', async () => {
+      const { ActivityLogService } = await import('../../src/services/security/activityLogService');
+      const ts = Date.now();
+      const mk = (n: number) => prisma.sessao.create({
+        data: { usuario_id: logUserId, token: `dash-sess-${ts}-${n}`, expires_at: new Date(ts + 3_600_000), ip_address: '10.0.0.1' },
+      });
+      const sessA = await mk(1);
+      const sessB = await mk(2);
+      try {
+        await ActivityLogService.logActivity({ usuarioId: logUserId, sessaoId: sessA.id, httpMethod: 'GET', endpoint: '/sessao-a', statusCode: 200 });
+        await ActivityLogService.logActivity({ usuarioId: logUserId, sessaoId: sessB.id, httpMethod: 'GET', endpoint: '/sessao-b', statusCode: 200 });
+        await ActivityLogService.logActivity({ usuarioId: logUserId, httpMethod: 'GET', endpoint: '/sem-sessao', statusCode: 200 });
+
+        const rows = await SecurityDashboardService.getActivityLogs({ days: 1 }, 50, { sessaoId: sessA.id });
+        expect(rows.length).toBe(1);
+        expect(rows[0].endpoint).toBe('/sessao-a');
+        expect(rows[0].sessaoId).toBe(sessA.id);
+
+        // Without the filter the same user's rows carry their session (or null for the one logged without)
+        const all = await SecurityDashboardService.getActivityLogs({ days: 1 }, 50, { usuarioId: logUserId });
+        expect(all.find(r => r.endpoint === '/sessao-b')?.sessaoId).toBe(sessB.id);
+        expect(all.find(r => r.endpoint === '/sem-sessao')?.sessaoId).toBeNull();
+      } finally {
+        await prisma.userActivityLog.deleteMany({ where: { sessao_id: { in: [sessA.id, sessB.id] } } });
+        await prisma.sessao.deleteMany({ where: { id: { in: [sessA.id, sessB.id] } } });
+      }
+    });
+
     it('returns null tableName for logs with no tabela_modificada', async () => {
       const { ActivityLogService } = await import('../../src/services/security/activityLogService');
       await ActivityLogService.logActivity({

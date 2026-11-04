@@ -25,13 +25,15 @@ client-wg0.conf
 
 # Database dumps — pg_dump output of the live DB. Never belongs in git:
 # GitHub rejects files >100 MB, and a full dump carries real user data.
-# The .sql schema/diagram files in API/banco_de_dados/backup/ stay tracked.
+# Nada dessa pasta é versionado (ver abaixo).
 *.dump
 # rebuild-db-from-schema.sh artifacts: the data-only dump and its restore
 # wrapper are the whole database as INSERTs (GBs, real data). Only the row
 # counts are worth keeping next to the schema.
-API/banco_de_dados/backup/rebuild-*/data.sql
-API/banco_de_dados/backup/rebuild-*/restore.sql
+# A pasta inteira fica fora (2026-11-02): o rebuild grava ali o dump completo
+# e o restore (GBs, dados reais); as cópias antigas dos .sql canônicos eram
+# ruído — o histórico do git já guarda cada versão.
+API/banco_de_dados/backup/
 # Logs e saídas de teste: já carregaram dump de process.env (segredos reais de
 # staging) e tokens de sessão. Nunca voltam para o git — ver
 # docs/CORRECOES_SEGURANCA_2026-10-06.md (URG-2).
@@ -67,3 +69,11 @@ API/data/pix-simulador.json
 # abertas, infraestrutura própria, estudos e resumos de sessão. Ver
 # privado/LEIAME.md (o próprio LEIAME também fica fora do git).
 privado/
+
+# Compilado da API (2026-11-02): o contêiner gera o dist/ sozinho
+# (Dockerfile `build:dev` e depois `tsc --watch`); versioná-lo só inflava o
+# histórico. Fora do Docker: `cd API && pnpm run build:dev`.
+API/dist/
+
+# lixo de build do vite-ssg (gera tmp por execução)
+frontend/.vite-ssg-temp/

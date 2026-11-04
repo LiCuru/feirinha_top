@@ -4,6 +4,7 @@ import argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
 import { DeviceDetailService, DeviceInfo } from '../security/deviceDetailService';
 import { ThreatDetectionService } from '../security/threatDetection/ThreatDetectionService';
+import { whereSessaoAtiva, whereSessaoOciosa, inactivityTimeoutMs } from './sessaoAtiva';
 
 /**
  * Secure Session Service with Argon2id Token Hashing and Hybrid Device Validation
@@ -17,7 +18,8 @@ import { ThreatDetectionService } from '../security/threatDetection/ThreatDetect
  *   * Desktop/Tablet: Use IP binding (fingerprint changes monitored)
  * - Trusted device support: Skip all checks for known devices
  * - Anomaly detection: Calculate risk scores based on device type
- * - NO inactivity timeout (better for e-commerce/social)
+ * - Inactivity timeout: sessions unused for SESSION_INACTIVITY_DAYS (default 7)
+ *   are revoked and stop counting as active (see sessaoAtiva.ts, 2026-11-03)
  * - 30-day absolute expiration
  * - Concurrent session limits (5 per user)
  * - Token rotation support
@@ -27,7 +29,7 @@ import { ThreatDetectionService } from '../security/threatDetection/ThreatDetect
  */
 
 // Configuration - Optimized for E-commerce/Social Media
-const INACTIVITY_TIMEOUT = null; // NO inactivity timeout (better UX for marketplace)
+// Inatividade: ver sessaoAtiva.ts (SESSION_INACTIVITY_DAYS, padrão 7 dias).
 const MAX_CONCURRENT_SESSIONS = 5;
 const SESSION_EXPIRATION = 30 * 24 * 60 * 60 * 1000; // 30 days absolute expiration
 
@@ -243,24 +245,23 @@ export class SecureSessionService {
             twoFactorAttemptId?: string;
         }
     ): Promise<{ sessionToken: string; sessionId: string; deviceDetailId: string }> {
-        // Check concurrent session limit
+        // Check concurrent session limit (only sessions really in use count;
+        // revoked/expired/idle ones no longer take a slot — 2026-11-03)
         const activeSessions = await prisma.sessao.count({
-            where: {
-                usuario_id: userId,
-                expires_at: { gt: new Date() }
-            }
+            where: whereSessaoAtiva({ usuario_id: userId })
         });
 
         if (activeSessions >= MAX_CONCURRENT_SESSIONS) {
-            // Delete oldest session
+            // Revoke (not delete) the oldest active session: keeps the audit trail
             const oldestSession = await prisma.sessao.findFirst({
-                where: { usuario_id: userId },
-                orderBy: { created_at: 'asc' }
+                where: whereSessaoAtiva({ usuario_id: userId }),
+                orderBy: { created_at: 'asc' },
+                select: { id: true }
             });
 
             if (oldestSession) {
-                await prisma.sessao.delete({ where: { id: oldestSession.id } });
-                console.log(`[Session] Deleted oldest session for user ${userId} due to limit`);
+                await this.revokeSessionById(oldestSession.id, 'max_sessions', null);
+                console.log(`[Session] Revoked oldest session for user ${userId} due to limit`);
             }
         }
 
@@ -482,12 +483,13 @@ export class SecureSessionService {
                         }
                     }
 
-                    // Check inactivity timeout (disabled for e-commerce - better UX)
-                    if (INACTIVITY_TIMEOUT && candidate.last_used_at) {
+                    // Inactivity timeout: a session unused for SESSION_INACTIVITY_DAYS is
+                    // revoked (not deleted — audit trail) the moment it reappears.
+                    if (candidate.last_used_at) {
                         const inactiveTime = Date.now() - candidate.last_used_at.getTime();
                         
-                        if (inactiveTime > INACTIVITY_TIMEOUT) {
-                            await prisma.sessao.delete({ where: { id: candidate.id } });
+                        if (inactiveTime > inactivityTimeoutMs()) {
+                            await this.revokeSessionById(candidate.id, 'inactivity_timeout', null);
                             return { 
                                 valid: false, 
                                 reason: 'Sessão expirada por inatividade' 
@@ -913,6 +915,25 @@ export class SecureSessionService {
     static async cleanupExpiredSessions(): Promise<number> {
         const now = new Date();
         const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+
+        // Sessões abandonadas (sem uso além de SESSION_INACTIVITY_DAYS): revogar,
+        // com trilha em sessao_detail, para que parem de contar como ativas.
+        const ociosas = await prisma.sessao.findMany({
+            where: whereSessaoOciosa(now),
+            select: { id: true }
+        });
+        if (ociosas.length > 0) {
+            const ids = ociosas.map(s => s.id);
+            await prisma.sessaoDetail.updateMany({
+                where: { sessao_id: { in: ids }, logout_time: null },
+                data: { logout_time: now, revoked: true, revoked_at: now, revoked_reason: 'inactivity_timeout' }
+            });
+            await prisma.sessao.updateMany({
+                where: { id: { in: ids }, revoked: false },
+                data: { revoked: true, revoked_at: now, revoked_reason: 'inactivity_timeout' }
+            });
+            console.log(`[Session Cleanup] Revoked ${ids.length} idle sessions (inactivity_timeout)`);
+        }
         
         // Delete expired sessions
         const expiredResult = await prisma.sessao.deleteMany({
@@ -942,10 +963,7 @@ export class SecureSessionService {
      */
     static async getUserSessions(userId: string): Promise<any[]> {
         return await prisma.sessao.findMany({
-            where: {
-                usuario_id: userId,
-                expires_at: { gt: new Date() }
-            },
+            where: whereSessaoAtiva({ usuario_id: userId }),
             orderBy: { last_used_at: 'desc' }
         });
     }
@@ -1138,11 +1156,7 @@ export class SecureSessionService {
      */
     static async getSecurityInfo(userId: string): Promise<any[]> {
         const sessions = await prisma.sessao.findMany({
-            where: {
-                usuario_id: userId,
-                expires_at: { gt: new Date() },
-                revoked: false
-            },
+            where: whereSessaoAtiva({ usuario_id: userId }),
             select: {
                 id: true,
                 ip_address: true,

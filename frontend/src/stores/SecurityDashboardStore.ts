@@ -170,6 +170,8 @@ export interface ActivityLog {
   usuarioId: string
   email: string | null
   deviceDetailId: string | null
+  /** Sessão que fez a requisição; null no histórico anterior a 2026-11-03. */
+  sessaoId: string | null
   ipAddress: string | null
   httpMethod: string | null
   endpoint: string | null
@@ -459,6 +461,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   const activityLogsFilter = ref<{ 
     usuarioId: string; 
     deviceDetailId: string;
+    sessaoId: string;
     ipAddress: string;
     httpMethod: string;
     statusCode: string;
@@ -467,6 +470,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
   }>({ 
     usuarioId: '', 
     deviceDetailId: '',
+    sessaoId: '',
     ipAddress: '',
     httpMethod: '',
     statusCode: '',
@@ -723,6 +727,7 @@ export const useSecurityDashboardStore = defineStore('securityDashboard', () => 
       const params = new URLSearchParams({ days: String(activityLogsDays.value), limit: '500' })
       if (activityLogsFilter.value.usuarioId)      params.set('usuarioId',      activityLogsFilter.value.usuarioId)
       if (activityLogsFilter.value.deviceDetailId) params.set('deviceDetailId', activityLogsFilter.value.deviceDetailId)
+      if (activityLogsFilter.value.sessaoId)       params.set('sessaoId',       activityLogsFilter.value.sessaoId)
       if (activityLogsFilter.value.ipAddress)      params.set('ipAddress',      activityLogsFilter.value.ipAddress)
       if (activityLogsFilter.value.httpMethod)     params.set('httpMethod',     activityLogsFilter.value.httpMethod)
       if (activityLogsFilter.value.statusCode)     params.set('statusCode',     activityLogsFilter.value.statusCode)

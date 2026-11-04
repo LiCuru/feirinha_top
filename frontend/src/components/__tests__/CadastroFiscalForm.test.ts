@@ -180,9 +180,9 @@ describe('ProdutoCard — produtora na vitrine do próprio grupo (2026-10-31)', 
         id: 'p1', titulo: 'Alface', descricao: null, preco: 3, unidade: 'unidade', quantidade_disponivel: 2,
         vendedor: { id: 'u9', username_slug: 'maria', nome: 'Maria', avatar_url: null }, imagens: [],
         avaliacao_media: null, avaliacao_count: 0,
-        grupo_vendedor: { id: 'g1', nome: 'NIP Artes', username_slug: 'nipartes', logo_url: null },
+        grupo_vendedor: { id: 'g1', nome: 'Ateliê Teste', username_slug: 'atelieteste', logo_url: null },
         do_grupo: false,
-        responsavel: { id: 'pe1', nome: 'Dayane Pontes', sem_conta: false, usuario: { id: 'u2', username_slug: 'dayanyry', nome: 'Dayane Pontes', avatar_url: null } },
+        responsavel: { id: 'pe1', nome: 'Joana Artesã', sem_conta: false, usuario: { id: 'u2', username_slug: 'joanarte', nome: 'Joana Artesã', avatar_url: null } },
     }
     // Tema escuro como no App: o azul `info` do Naive é #70c0e8 (o mesmo do
     // botão Compartilhar e da variável --cor-link dos nomes de membro).
@@ -197,7 +197,7 @@ describe('ProdutoCard — produtora na vitrine do próprio grupo (2026-10-31)', 
         return /color:\s*(#70c0e8|rgb\(112,\s*192,\s*232\))/i.test(st)
     }
     it('na vitrine do grupo a produtora clicável fica no azul do Compartilhar e o grupo fica branco', async () => {
-        const w = mount(CardHost, { props: { p: PRODUTO, pagina: 'nipartes' }, global: { plugins: [naive, createPinia()] } })
+        const w = mount(CardHost, { props: { p: PRODUTO, pagina: 'atelieteste' }, global: { plugins: [naive, createPinia()] } })
         await flushPromises()
         expect(azulInfo(w, '[data-test="produto-seller-nome"]')).toBe(true)
         expect(azulInfo(w, '.produto-grupo-nome')).toBe(false)
@@ -221,7 +221,7 @@ describe('ProdutoCard — produtora na vitrine do próprio grupo (2026-10-31)', 
     })
     it('produtora sem perfil (sem slug) continua branca mesmo na vitrine do grupo', async () => {
         const semSlug = { ...PRODUTO, responsavel: { id: 'pe2', nome: 'Ana', sem_conta: true, usuario: null } }
-        const w = mount(CardHost, { props: { p: semSlug, pagina: 'nipartes' }, global: { plugins: [naive, createPinia()] } })
+        const w = mount(CardHost, { props: { p: semSlug, pagina: 'atelieteste' }, global: { plugins: [naive, createPinia()] } })
         await flushPromises()
         expect(w.find('[data-test="produto-seller-nome"]').text()).toBe('Ana')
         expect(azulInfo(w, '[data-test="produto-seller-nome"]')).toBe(false)
@@ -236,8 +236,8 @@ describe('ProdutoCard — linha fiscal', () => {
         vendedor_fiscal: { perfil_fiscal: 'nao_contribuinte', documento_exibicao: null, razao_social: null, municipio: 'Curitiba - PR' },
     }
     it('anúncio de grupo mostra a produtora responsável, não quem publicou; "do grupo" mostra o grupo (2026-10-26)', async () => {
-        const base = { ...PRODUTO, grupo_vendedor: { id: 'g1', nome: 'NIP Artes', username_slug: 'nipartes', logo_url: null } }
-        const comProdutora = { ...base, do_grupo: false, responsavel: { id: 'pe1', nome: 'Dayane Pontes', sem_conta: false, usuario: { id: 'u2', username_slug: 'dayanyry', nome: 'Dayane Pontes', avatar_url: null } } }
+        const base = { ...PRODUTO, grupo_vendedor: { id: 'g1', nome: 'Ateliê Teste', username_slug: 'atelieteste', logo_url: null } }
+        const comProdutora = { ...base, do_grupo: false, responsavel: { id: 'pe1', nome: 'Joana Artesã', sem_conta: false, usuario: { id: 'u2', username_slug: 'joanarte', nome: 'Joana Artesã', avatar_url: null } } }
         const doGrupo = { ...base, do_grupo: true, responsavel: null }
         const CardHost = defineComponent({
             components: { NMessageProvider, ProdutoCard },
@@ -246,13 +246,13 @@ describe('ProdutoCard — linha fiscal', () => {
         })
         const w1 = mount(CardHost, { props: { p: comProdutora }, global: { plugins: [naive, createPinia()] } })
         await flushPromises()
-        expect(w1.find('[data-test="produto-seller-nome"]').text()).toBe('Dayane Pontes')
+        expect(w1.find('[data-test="produto-seller-nome"]').text()).toBe('Joana Artesã')
         expect(w1.find('[data-test="produto-seller"]').classes()).toContain('is-link')
         // No Mercado a produtora fica branca (sem estilo inline); o azul é do grupo.
         expect(w1.find('[data-test="produto-seller-nome"]').attributes('style')).toBeUndefined()
         const w2 = mount(CardHost, { props: { p: doGrupo }, global: { plugins: [naive, createPinia()] } })
         await flushPromises()
-        expect(w2.find('[data-test="produto-seller-nome"]').text()).toBe('NIP Artes')
+        expect(w2.find('[data-test="produto-seller-nome"]').text()).toBe('Ateliê Teste')
         // Anúncio pessoal: quem publicou, como sempre.
         const w3 = mount(CardHost, { props: { p: PRODUTO }, global: { plugins: [naive, createPinia()] } })
         await flushPromises()

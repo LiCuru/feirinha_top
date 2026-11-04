@@ -93,3 +93,35 @@ describe('GrupoRepasseService.anexarComprovante — aviso ao produtor', () => {
         expect(await avisos(loteId)).toHaveLength(0);
     });
 });
+
+// Reenvio do MESMO arquivo em seguida (02/11/2026): no celular, pelo túnel, a
+// conexão caía enquanto a imagem era moderada, o app dizia "falha" e a gestora
+// mandava de novo — comprovante em dobro no lote. Mesmo lote, mesma pessoa,
+// mesmo tamanho e tipo, em 15 min → o segundo é ignorado.
+describe('GrupoRepasseService.anexarComprovante — reenvio do mesmo arquivo', () => {
+    async function imagemCom(userId: string, file_size: number, mime_type = 'image/jpeg'): Promise<string> {
+        const img = await prisma.imagem.create({
+            data: { imagem_url: `https://example.com/${randomUUID()}.jpg`, uploaded_by: userId, file_size, mime_type },
+            select: { id: true },
+        });
+        return img.id;
+    }
+    const comprovantes = (loteId: string) => prisma.grupoRepasseComprovante.findMany({ where: { lote_id: loteId } });
+
+    it('mesmo tamanho e tipo logo depois: não duplica; tamanho diferente: anexa', async () => {
+        const loteId = await novoLote(new Date());
+        await GrupoRepasseService.anexarComprovante(loteId, criador.id, await imagemCom(criador.id, 712690));
+        await GrupoRepasseService.anexarComprovante(loteId, criador.id, await imagemCom(criador.id, 712690));
+        expect(await comprovantes(loteId)).toHaveLength(1);
+        await GrupoRepasseService.anexarComprovante(loteId, criador.id, await imagemCom(criador.id, 712691));
+        expect(await comprovantes(loteId)).toHaveLength(2);
+    });
+
+    it('o igual já recusado não conta: o reenvio depois da recusa anexa', async () => {
+        const loteId = await novoLote(new Date());
+        await GrupoRepasseService.anexarComprovante(loteId, criador.id, await imagemCom(criador.id, 500));
+        await prisma.grupoRepasseComprovante.updateMany({ where: { lote_id: loteId }, data: { rejeitado_em: new Date(), rejeitado_por: produtor.id } });
+        await GrupoRepasseService.anexarComprovante(loteId, criador.id, await imagemCom(criador.id, 500));
+        expect(await comprovantes(loteId)).toHaveLength(2);
+    });
+});

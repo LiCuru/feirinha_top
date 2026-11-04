@@ -43,6 +43,10 @@ export const activityLogger = (req: AuthenticatedRequest, res: Response, next: N
 
           ActivityLogService.logActivity({
             sessaoDetailId:  (req as any).sessionDetailId || null,
+            // Sessão que fez a requisição: authenticateSession põe em req.sessionId.
+            // (sessionDetailId acima nunca foi preenchido por ninguém — ficou por
+            // compatibilidade; o filtro por sessão do painel usa sessao_id.)
+            sessaoId:        req.sessionId || null,
             usuarioId:       req.user!.id,
             deviceDetailId:  (req as any).deviceDetailId  || null,
             ipAddress:       getClientIP(req) || null,

@@ -26,19 +26,42 @@ feirinha_top/
 │   ├── src/                  #   controllers, services, middleware
 │   ├── tests/                #   testes (Jest) — rodam contra um banco de teste
 │   ├── prisma/schema.prisma  #   modelo do banco para o Prisma
-│   ├── banco_de_dados/       #   criacao_das_tabelas.sql (canônico) e migracao_*.sql
+│   ├── banco_de_dados/       #   criacao_das_tabelas.sql (canônico), migracao_*.sql, tabelas_para_diagramas.sql
 │   ├── scripts/              #   backup, rebuild do banco, conceder acessos, seeds
 │   └── exemplo.env.docker    #   modelo do .env.docker da API
 ├── frontend/                 # app: Vue 3 + TypeScript + Vite + Naive UI (PWA)
 │   ├── src/                  #   views, components, stores, legal/ (Termos e Política)
 │   └── exemplo.env.docker    #   modelo do .env.docker do app
 ├── docs/                     # esta pasta: explicador, decisões, guias, roteiros de teste
-├── deploy/vps/               # compose, Caddyfile e scripts para um servidor próprio (2027)
-├── k8s/, scripts/deploy/     # legado de uma fase em Kubernetes; não está em uso
+├── deploy/vps/               # modelo de compose, Caddyfile e scripts para um servidor próprio
+├── SECURITY.md, CONTRIBUTING.md  # como avisar de uma falha; como contribuir
 └── privado/                  # NÃO está no git: notas pessoais, segurança aberta, infra própria
 ```
 
-**Banco de dados:** PostgreSQL. O arquivo `API/banco_de_dados/criacao_das_tabelas.sql` é a fonte da verdade do esquema; toda mudança vem como `migracao_*.sql` aditiva e também edita o canônico, e `API/scripts/check-schema-sql.sh` confere que o SQL e o `schema.prisma` batem. Diagrama: https://dbdiagram.io/d/68e72146d2b621e422f6c8d4
+## O banco de dados
+
+PostgreSQL, com três arquivos em `API/banco_de_dados/` que importa conhecer:
+
+- **`criacao_das_tabelas.sql` é o arquivo que gera o banco.** Numa instalação nova, é ele que cria todas as tabelas, índices, comentários e os dados de referência (unidades, climas, solos, funcionalidades). Ele é a **fonte da verdade** do esquema: `schema.prisma` e o banco de cada instância devem bater com ele.
+- **`migracao_*.sql`** são as mudanças aditivas aplicadas, uma por sprint, a um banco que já tem dados. Cada migração **também atualiza o `criacao_das_tabelas.sql`** no mesmo commit (quando a mudança é feita com o agente de IA, o prompt pede as duas coisas juntas; `API/scripts/check-schema-sql.sh` confere que o SQL e o `schema.prisma` batem). Uma instância antiga sobe de versão aplicando as migrações que ainda não aplicou; uma instância nova não precisa delas, porque o arquivo canônico já nasce com tudo.
+- **`tabelas_para_diagramas.sql`** é o mesmo esquema em DBML, para ver o diagrama em https://dbdiagram.io/d/feirinha-top-68e72146d2b621e422f6c8d4 (ou colar o conteúdo num diagrama novo em https://dbdiagram.io). É o jeito mais rápido de entender o sistema: as tabelas vêm coloridas por família (conta, grupo, produção, mercado, segurança…), com os comentários de cada coluna.
+
+**Conferir que o arquivo canônico está em dia.** O script `API/scripts/rebuild-db-from-schema.sh` recria o esquema do banco a partir do `criacao_das_tabelas.sql` **mantendo todos os dados**: faz um backup completo, exporta os dados, apaga o esquema, recria do arquivo, recarrega os dados e confere a contagem de linhas de cada tabela. Qualquer coluna que o arquivo tenha esquecido aparece na hora como dado perdido, e o script desfaz tudo e volta ao backup. Por isso ele serve de prova: se rodar até o fim, o banco está exatamente no esquema do arquivo. Rodar da pasta `feirinha_top`, com os contêineres de pé:
+
+```bash
+API/scripts/rebuild-db-from-schema.sh
+```
+
+Ele lê a conexão de dentro do contêiner `api` (nenhuma senha na linha de comando) e deixa o backup e os dumps em `API/banco_de_dados/backup/` (pasta fora do git; pode pesar alguns GB, apague quando não precisar mais, ou aponte `BACKUP_ROOT=/outro/lugar`). Um pré-voo recusa mudanças que transformam dado (coluna apagada, tipo incompatível, `NOT NULL` novo sem default) antes de tocar no banco; essas pedem um passo manual. É assim que todas as instâncias ficam com o **mesmo banco**: todas nascem do mesmo arquivo, e qualquer uma pode provar que continua nele.
+
+**Atualizar o diagrama.** Depois de uma migração, regenere o DBML a partir do banco vivo (só lê, nunca escreve), da pasta `API`, com o contêiner `database` de pé:
+
+```bash
+cd API && python3 scripts/gerar-tabelas-para-diagramas.py          # reescreve banco_de_dados/tabelas_para_diagramas.sql
+cd API && python3 scripts/gerar-tabelas-para-diagramas.py --stdout # só mostra
+```
+
+As tabelas que já estavam no arquivo mantêm a ordem e a cor; as novas entram no fim, com a cor da família do nome. Depois, cole o arquivo no dbdiagram.io para atualizar o diagrama.
 
 ## Como fazer funcionar em casa
 
@@ -85,13 +108,13 @@ Três contêineres sobem: `frontend` (app, porta 5173), `api` (servidor, porta 3
 
 ### 5. Criar as tabelas (só na primeira vez)
 
-Com os contêineres de pé, em outro terminal:
+Com os contêineres de pé, em outro terminal, da pasta `feirinha_top`:
 
 ```bash
-cd API && scripts/rebuild-db-from-schema.sh
+API/scripts/rebuild-db-from-schema.sh
 ```
 
-O script aplica `banco_de_dados/criacao_das_tabelas.sql` ao banco `ecde_db`. Num banco que já tem dados, nunca rode o rebuild: aplique só os `migracao_*.sql` novos (o ritual completo de mudar o banco com dados reais está na seção 12.1 do `EXPLICADOR_GERAL_DO_SISTEMA.md`).
+Num banco vazio o script só aplica o `criacao_das_tabelas.sql` (o pré-voo nota que não há nada a perder). Num banco que já tem dados ele também funciona, porque preserva os dados; o que vale em todos os casos é a seção "O banco de dados" acima e, para mudar o banco de uma instância com dados reais, o ritual da seção 12.1 do `EXPLICADOR_GERAL_DO_SISTEMA.md`.
 
 ### 6. Abrir
 
@@ -162,7 +185,7 @@ Para rodar a API e o app fora do Docker (`pnpm dev`), o [`../ONBOARDING.md`](../
 ## Como colaborar
 
 - Abra uma *issue* descrevendo o que viu, com a jornada que estava percorrendo. Achou uma falha de segurança? Não abra issue pública: escreva para o e-mail de contato dos Termos de Uso da instância.
-- Toda mudança de esquema vem com `migracao_*.sql` **e** a edição de `criacao_das_tabelas.sql` (depois `API/scripts/check-schema-sql.sh`). Depois de mudar o `schema.prisma`: `docker exec -w /repo/API api npx prisma generate` e `docker restart api`.
+- Toda mudança de esquema vem com `migracao_*.sql` **e** a edição de `criacao_das_tabelas.sql` (depois `API/scripts/check-schema-sql.sh` e, para provar, `API/scripts/rebuild-db-from-schema.sh`), e regenera o `tabelas_para_diagramas.sql`. Depois de mudar o `schema.prisma`: `docker exec -w /repo/API api npx prisma generate` e `docker restart api`.
 - Testes acompanham a mudança: API em `API/tests/services/`, app em `frontend/src/**/__tests__/`.
 - Decisão nova vai para `DECISION_LOG.md` com número, data e razão; o que foi entregue vai para `DIARIO_DE_BORDO.md`.
 

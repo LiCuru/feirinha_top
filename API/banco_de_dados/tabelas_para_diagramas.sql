@@ -1,9 +1,9 @@
 // Database Schema for dbdiagram.io
 // Gerado do banco vivo (ecde_db) por scripts/gerar-tabelas-para-diagramas.py — o banco é conferido
 // contra criacao_das_tabelas.sql por scripts/check-schema-sql.sh, então isto é o canônico em DBML.
-// Full UUID Schema - Auto-generated — 2026-10-26
+// Full UUID Schema - Auto-generated — 2026-11-02
 
-Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((username_slug ~ \'^[a-z0-9-]+$\') AND (length(username_slug) >= 2)); perfil_fiscal IN (\'nao_contribuinte\', \'mei_dispensado_pf\', \'produtor_ie\', \'obrigado_sempre\'); (horario_pedidos_inicio IS NULL) OR (horario_pedidos_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_fim IS NULL) OR (horario_pedidos_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_dias IS NULL) OR (horario_pedidos_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_entregas_inicio IS NULL) OR (horario_entregas_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_fim IS NULL) OR (horario_entregas_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_dias IS NULL) OR (horario_entregas_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL); (horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL); (indicacao_grupo_percent IS NULL) OR ((indicacao_grupo_percent >= (0)) AND (indicacao_grupo_percent <= (100)))'] {
+Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((username_slug ~ \'^[a-z0-9-]+$\') AND (length(username_slug) >= 2)); perfil_fiscal IN (\'nao_contribuinte\', \'mei_dispensado_pf\', \'produtor_ie\', \'obrigado_sempre\'); (horario_pedidos_inicio IS NULL) OR (horario_pedidos_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_fim IS NULL) OR (horario_pedidos_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_dias IS NULL) OR (horario_pedidos_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_entregas_inicio IS NULL) OR (horario_entregas_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_fim IS NULL) OR (horario_entregas_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_dias IS NULL) OR (horario_entregas_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL); (horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)'] {
   id uuid [pk]
   username_slug varchar(100) [unique, note: 'URL-safe username slug: lowercase letters, numbers, and hyphens only. Min length 2 characters.']
   cpf varchar(14)
@@ -28,9 +28,16 @@ Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((
   banned_by uuid [ref: > usuario.id]
   banned_at timestamp(3)
   banned_motivo text
+  compra_bloqueada_em timestamp(3) [note: 'D56: quarentena de compra (não fecha pedido novo). NULL = livre. compra_bloqueada_por NULL = sistema.']
+  compra_bloqueada_por uuid
+  compra_bloqueada_motivo text
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
+  exclusao_solicitada_em timestamp(3)
+  conta_anterior_id uuid [ref: > usuario.id]
+  conta_anterior_vinculada_em timestamp(3)
+  conta_anterior_vinculada_por uuid [ref: > usuario.id]
   two_factor_secret varchar(64)
   two_factor_backup_codes text
   two_factor_used_backup_codes text
@@ -45,18 +52,6 @@ Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((
   horario_entregas_fim varchar(5) [note: 'HH:MM. Set/cleared together with _inicio.']
   horario_entregas_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  compra_bloqueada_em timestamp(3) [note: 'D56: quarentena de compra (não fecha pedido novo). NULL = livre. compra_bloqueada_por NULL = sistema.']
-  compra_bloqueada_por uuid
-  compra_bloqueada_motivo text
-  exclusao_solicitada_em timestamp(3)
-  conta_anterior_id uuid [ref: > usuario.id]
-  conta_anterior_vinculada_em timestamp(3)
-  conta_anterior_vinculada_por uuid [ref: > usuario.id]
-  indicado_por_usuario_id uuid [ref: > usuario.id]
-  indicado_em timestamp(3)
-  cupom_id uuid [ref: > cupom_afiliado.id]
-  preco_cupom_desde timestamp(3) [note: 'D71: when this account got the coupon price; set = pays the coupon price forever.']
-  indicacao_grupo_percent decimal(5,2) [note: 'D71: the Feirinha group\'s share frozen when the referral was recorded; the seller gets the rest on every paid month.']
   indexes {
     exclusao_solicitada_em [name: 'idx_usuario_exclusao_pendente', note: 'Parcial: WHERE (exclusao_solicitada_em IS NOT NULL) AND (deleted = false)']
     cnpj [unique, name: 'uq_usuario_cnpj', note: 'Parcial: WHERE cnpj IS NOT NULL']
@@ -123,7 +118,7 @@ Table sessao [headercolor: #126E7A] {
   }
 }
 
-Table grupo [headercolor: #9B59B6, note: 'CHECK: perfil_fiscal IN (\'nao_contribuinte\', \'mei_dispensado_pf\', \'produtor_ie\', \'obrigado_sempre\'); (horario_pedidos_inicio IS NULL) OR (horario_pedidos_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_fim IS NULL) OR (horario_pedidos_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_dias IS NULL) OR (horario_pedidos_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_entregas_inicio IS NULL) OR (horario_entregas_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_fim IS NULL) OR (horario_entregas_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_dias IS NULL) OR (horario_entregas_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL); (horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL); (indicacao_grupo_percent IS NULL) OR ((indicacao_grupo_percent >= (0)) AND (indicacao_grupo_percent <= (100))); ((repasse_ciclo IS NULL) AND (repasse_dia IS NULL)) OR ((repasse_ciclo = \'nenhum\') AND (repasse_dia IS NULL)) OR ((repasse_ciclo = \'semanal\') AND ((repasse_dia >= 0) AND (repasse_dia <= 6))) OR ((repasse_ciclo = \'mensal\') AND ((repasse_dia >= 1) AND (repasse_dia <= 28))); repasse_ciclo IN (\'semanal\', \'mensal\', \'nenhum\')'] {
+Table grupo [headercolor: #9B59B6, note: 'CHECK: perfil_fiscal IN (\'nao_contribuinte\', \'mei_dispensado_pf\', \'produtor_ie\', \'obrigado_sempre\'); (horario_pedidos_inicio IS NULL) OR (horario_pedidos_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_fim IS NULL) OR (horario_pedidos_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_dias IS NULL) OR (horario_pedidos_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_entregas_inicio IS NULL) OR (horario_entregas_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_fim IS NULL) OR (horario_entregas_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_dias IS NULL) OR (horario_entregas_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL); (horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL); repasse_ciclo IN (\'semanal\', \'mensal\', \'nenhum\'); ((repasse_ciclo IS NULL) AND (repasse_dia IS NULL)) OR ((repasse_ciclo = \'nenhum\') AND (repasse_dia IS NULL)) OR ((repasse_ciclo = \'semanal\') AND ((repasse_dia >= 0) AND (repasse_dia <= 6))) OR ((repasse_ciclo = \'mensal\') AND ((repasse_dia >= 1) AND (repasse_dia <= 28)))'] {
   id uuid [pk]
   username_slug varchar(100) [unique]
   cnpj varchar(18)
@@ -150,11 +145,6 @@ Table grupo [headercolor: #9B59B6, note: 'CHECK: perfil_fiscal IN (\'nao_contrib
   horario_entregas_dias varchar(13) [note: 'CSV of weekday numbers 0-6 (0 = domingo), ascending. Null = every day.']
   repasse_ciclo varchar(10)
   repasse_dia smallint
-  indicado_por_usuario_id uuid [ref: > usuario.id]
-  indicado_em timestamp(3)
-  cupom_id uuid [ref: > cupom_afiliado.id]
-  preco_cupom_desde timestamp(3) [note: 'D71: when this group got the coupon price; set = pays the coupon price forever.']
-  indicacao_grupo_percent decimal(5,2) [note: 'D71: the Feirinha group\'s share frozen when the referral was recorded.']
   indexes {
     cnpj [unique, name: 'uq_grupo_cnpj', note: 'Parcial: WHERE cnpj IS NOT NULL']
     (inscricao_estadual_uf, inscricao_estadual) [unique, name: 'uq_grupo_ie', note: 'Parcial: WHERE inscricao_estadual IS NOT NULL']
@@ -176,54 +166,6 @@ Table plataforma_comissao [headercolor: #9B59B6, note: 'Histórico append-only d
   created_by uuid [not null, ref: > usuario.id]
   indexes {
     created_at [name: 'idx_plataforma_comissao_created', note: 'ordem: created_at DESC']
-  }
-}
-
-Table assinatura [headercolor: #9B59B6, note: 'Mensalidade de quem vende (D35), append-only. Uma linha por pagamento/cortesia com período; vencida = última linha com valido_ate < now(). Paga por cobrança Pix dinâmica no banco da plataforma (assinatura_cobranca, confirmada pelo banco) ou registrada à mão pelo admin financeiro (cortesia). Gate atrás de COBRANCA_ATIVA. — CHECK: (usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL); plano IN (\'individual\', \'grupo_ate_10\', \'grupo_ate_25\', \'grupo_acima\'); tipo IN (\'paga\', \'cortesia\'); valido_ate > valido_de'] {
-  id uuid [pk]
-  usuario_id uuid [ref: > usuario.id, note: 'Exatamente um de usuario_id / grupo_id.']
-  grupo_id uuid [ref: > grupo.id]
-  plano varchar(20) [not null, note: 'individual | grupo_ate_10 | grupo_ate_25 | grupo_acima']
-  tipo varchar(10) [not null, note: 'paga | cortesia']
-  valor_centavos int [not null, default: 0]
-  valido_de timestamp(3) [not null]
-  valido_ate timestamp(3) [not null]
-  membros_na_data int [note: 'Membros do grupo ao registrar (faixa conferida).']
-  pix_e2e varchar(32)
-  motivo varchar(300)
-  marcado_por uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  compra_id uuid [unique, ref: > compra.id]
-  valor_tabela_centavos int [note: 'D71: list price for the paid period (valor_centavos is what was charged).']
-  cupom_id uuid [ref: > cupom_afiliado.id, note: 'D71: coupon that gave the discount on this period, if any.']
-  indexes {
-    (grupo_id, valido_ate) [name: 'idx_assinatura_grupo', note: 'Parcial: WHERE grupo_id IS NOT NULL — ordem: valido_ate DESC']
-    (usuario_id, valido_ate) [name: 'idx_assinatura_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL — ordem: valido_ate DESC']
-    pix_e2e [unique, name: 'uq_assinatura_pix_e2e', note: 'Parcial: WHERE pix_e2e IS NOT NULL']
-  }
-}
-
-Table assinatura_comprovante [headercolor: #9B59B6, note: 'Comprovante do Pix da mensalidade enviado por quem vende. pendente → confirmado (gera linha em assinatura) ou recusado (motivo). Arquivo = imagem no bucket privado (proxy autenticado). — CHECK: (usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL); plano IN (\'individual\', \'grupo_ate_10\', \'grupo_ate_25\', \'grupo_acima\'); status IN (\'pendente\', \'confirmado\', \'recusado\'); (meses >= 1) AND (meses <= 12)'] {
-  id uuid [pk]
-  usuario_id uuid [ref: > usuario.id, note: 'Exatamente um de usuario_id / grupo_id.']
-  grupo_id uuid [ref: > grupo.id]
-  plano varchar(20) [not null, note: 'O que a pessoa declarou.']
-  meses int [not null, default: 1]
-  valor_centavos int [not null, default: 0]
-  pix_e2e varchar(32)
-  observacao varchar(300)
-  imagem_id uuid [not null, ref: > imagem.id]
-  enviado_por uuid [not null, ref: > usuario.id]
-  status varchar(12) [not null, default: 'pendente', note: 'pendente | confirmado | recusado']
-  assinatura_id uuid [ref: > assinatura.id, note: 'A linha que a confirmação gerou.']
-  decidido_por uuid [ref: > usuario.id]
-  decidido_em timestamp(3)
-  motivo_recusa varchar(300)
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  indexes {
-    (grupo_id, created_at) [name: 'idx_assinatura_comprovante_grupo', note: 'Parcial: WHERE grupo_id IS NOT NULL — ordem: created_at DESC']
-    (status, created_at) [name: 'idx_assinatura_comprovante_status', note: 'ordem: created_at DESC']
-    (usuario_id, created_at) [name: 'idx_assinatura_comprovante_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL — ordem: created_at DESC']
   }
 }
 
@@ -306,12 +248,12 @@ Table grupo_pessoa [headercolor: #9B59B6, note: 'D42 (2026-09-03): pessoa que pr
   usuario_id uuid [ref: > usuario.id, note: 'Conta vinculada à pessoa (opcional). NULL = pessoa sem conta, gerida pela gestora.']
   nome varchar(120) [not null]
   pix_key varchar(255) [note: 'Chave Pix de quem não tem conta (dado mínimo, LGPD)']
+  produtora_autorizada boolean [not null, default: false, note: 'Pode ser vinculada como produtora de um anúncio (marcado por quem gerencia). Sem isso, não entra como responsável de produto à venda.']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
-  produtora_autorizada boolean [not null, default: false, note: 'Pode ser vinculada como produtora de um anúncio (marcado por quem gerencia). Sem isso, não entra como responsável de produto à venda.']
   indexes {
     grupo_id [name: 'idx_grupo_pessoa_grupo', note: 'Parcial: WHERE deleted_at IS NULL']
     (grupo_id, usuario_id) [unique, name: 'uq_grupo_pessoa_usuario', note: 'Parcial: WHERE (usuario_id IS NOT NULL) AND (deleted_at IS NULL)']
@@ -701,7 +643,7 @@ Table produto_unidade [headercolor: #2ECC71, note: 'Per-pack inventory queue. SK
   }
 }
 
-Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers'] {
+Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers — CHECK: (NOT origem_animal) OR (registro_sanitario IS NOT NULL)'] {
   id uuid [pk]
   grupo_vendedor_id uuid [ref: > grupo.id]
   usuario_vendedor_id uuid [ref: > usuario.id]
@@ -732,7 +674,8 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers'
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   do_grupo boolean [not null, default: false, note: 'Anúncio do grupo (2026-10-20): sem produtor — a venda inteira fica com o grupo, não gera quinhão nem repasse. responsavel_pessoa_id NULL sem esta flag é dado antigo = de quem publicou.']
-  interno boolean [not null, default: false]
+  origem_animal boolean [not null, default: false, note: 'D80: produto de origem animal (queijo, leite, carne, ovos, mel, embutidos) — exige registro_sanitario.']
+  registro_sanitario varchar(80) [note: 'D80: registro da inspeção sanitária declarado pela vendedora (SIM/SIE/SIF/ARTE + número). A plataforma não inspeciona; mostra no anúncio.']
   indexes {
     ativo [name: 'idx_produto_ativo', note: 'Parcial: WHERE ativo = true']
     created_at [name: 'idx_produto_created_at', note: 'ordem: created_at DESC']
@@ -863,6 +806,7 @@ Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Exactly
   atividade_id uuid [ref: > atividade.id]
   planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
   denunciante_id uuid [not null, ref: > usuario.id]
+  compra_id uuid [ref: > compra.id]
   motivo varchar(40) [not null, note: 'ofensivo | sementes_ilegais | assedio | spam | golpe | outro']
   detalhe text
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -871,7 +815,6 @@ Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Exactly
   reviewed_at timestamp(3)
   action_taken varchar(40) [note: 'remover_produto | banir_usuario | avisar_vendedor | nenhuma']
   review_nota text
-  compra_id uuid [ref: > compra.id]
   indexes {
     (atividade_id, status) [name: 'idx_denuncia_atividade', note: 'Parcial: WHERE atividade_id IS NOT NULL']
     compra_id [name: 'idx_denuncia_compra', note: 'Parcial: WHERE compra_id IS NOT NULL']
@@ -943,11 +886,11 @@ Table atividade_avulsa [headercolor: #f1c40f, note: 'Ledger category ("atividade
   nome varchar(255) [not null]
   grupo_id uuid [ref: > grupo.id, note: 'Lens: set when the category belongs to a grupo\'s shared ledger; NULL = personal ledger of created_by.']
   created_by uuid [not null, ref: > usuario.id]
+  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é a atividade avulsa (grupo_pessoa); NULL = do grupo. Só com grupo_id. Lançamentos sem responsável próprio herdam este no filtro "de quem é" (2026-10-14).']
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   deleted boolean [not null, default: false]
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
-  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é a atividade avulsa (grupo_pessoa); NULL = do grupo. Só com grupo_id. Lançamentos sem responsável próprio herdam este no filtro "de quem é" (2026-10-14).']
   indexes {
     created_by [name: 'idx_atividade_avulsa_created_by']
     grupo_id [name: 'idx_atividade_avulsa_grupo_id', note: 'Parcial: WHERE grupo_id IS NOT NULL']
@@ -1052,6 +995,7 @@ Table atividade [headercolor: #e67e22, note: 'Produção (tipo único desde D60)
   lote varchar(120) [note: 'Fabricação']
   taxa_germinacao decimal(5,2) [note: 'Fabricação (sementes)']
   realizado_por uuid [ref: > usuario.id]
+  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é a produção (grupo_pessoa); NULL = do grupo. Nasce herdando a dona da planta / do produto; trocável por PUT /atividades/:id/responsavel (2026-10-14).']
   descricao text
   visibility varchar(20) [not null, default: 'private', note: 'private | public']
   deleted boolean [not null, default: false]
@@ -1059,7 +1003,6 @@ Table atividade [headercolor: #e67e22, note: 'Produção (tipo único desde D60)
   deleted_at timestamp(3)
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é a produção (grupo_pessoa); NULL = do grupo. Nasce herdando a dona da planta / do produto; trocável por PUT /atividades/:id/responsavel (2026-10-14).']
   indexes {
     created_by [name: 'idx_atividade_created_by']
     especie_id [name: 'idx_atividade_especie_id', note: 'Parcial: WHERE especie_id IS NOT NULL']
@@ -1200,6 +1143,7 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. Current state is `st
   frete_prazo_dias int
   frete_rastreio varchar(30) [note: 'Código de rastreio dos Correios, informado por quem posta ao dar baixa (método correios) — obrigatório na baixa, junto com o valor pago e o recibo. NULL nos outros métodos e antes da postagem.']
   frete_custo_real decimal(14,2) [note: 'O que foi PAGO no balcão dos Correios ao postar (método correios), informado na baixa. Card de Frete do Gastos + Histórico de entregas.']
+  frete_custo_pago_por varchar(6)
   frete_comprovante_imagem_id uuid [ref: > imagem.id, note: 'Recibo da postagem nos Correios (imagem PRIVADA, pasta comprovantes), anexado por quem postou — junto com o valor ou depois, pelo Histórico. Um por pedido (reenviar substitui). Servido só pelo proxy autenticado.']
   frete_comprovante_em timestamp(3) [note: 'Quando o recibo da postagem foi anexado (o mais recente).']
   reembolso_comprovante_imagem_id uuid [ref: > imagem.id, note: 'Comprovante da transferência de REEMBOLSO (modo manual: Pix devolvido por fora), anexado pelo vendedor. Imagem PRIVADA, proxy autenticado. Um por pedido (reenviar substitui e zera a confirmação).']
@@ -1221,7 +1165,6 @@ Table compra [headercolor: #c0392b, note: 'Customer orders. Current state is `st
   comprador_documento varchar(18) [note: 'Compra em nome do GRUPO: CNPJ do grupo comprador (snapshot). NULL = compra pessoal.']
   comprador_razao_social varchar(120) [note: 'Snapshot da razão social do grupo comprador — destinatário da nota.']
   liberacao_prevista timestamp(3) [note: 'Quando o repasse é liberado. Estampada na entrega: perecíveis → imediato; item não perecível → +7 dias (CDC art. 49). NULL = não entregue.']
-  frete_custo_pago_por varchar(6)
   indexes {
     reembolso_e2e_id [name: 'compra_reembolso_e2e_id_idx']
     (grupo_comprador_id, timestamp) [name: 'idx_compra_grupo_comprador', note: 'Parcial: WHERE grupo_comprador_id IS NOT NULL — ordem: "timestamp" DESC']
@@ -1896,7 +1839,7 @@ Table usuario_block [headercolor: #4B82B0, note: 'User blocks. blocker_id has hi
   }
 }
 
-Table trabalho_registro [headercolor: #2ECC71, note: 'Hours of own work logged on a species or produto artesanal from Minhas finanças ("+ hr trabalhada"). Time only, no money: the finance panel derives R$/h as (earned − spent) ÷ hours. Never part of the ledger totals. — CHECK: horas > (0); ((( CASE     WHEN (especie_id IS NOT NULL) THEN 1     ELSE 0 END + CASE     WHEN (produto_artesanal_id IS NOT NULL) THEN 1     ELSE 0 END) + CASE     WHEN (produto_venda_id IS NOT NULL) THEN 1     ELSE 0 END) <= 1) AND ((especie_id IS NOT NULL) OR (produto_artesanal_id IS NOT NULL) OR (produto_venda_id IS NOT NULL) OR (atividade_id IS NOT NULL)); ((hora_inicio_min IS NULL) AND (hora_fim_min IS NULL)) OR (((hora_inicio_min >= 0) AND (hora_inicio_min <= 1439)) AND ((hora_fim_min >= 1) AND (hora_fim_min <= 1440)) AND (hora_fim_min > hora_inicio_min))'] {
+Table trabalho_registro [headercolor: #2ECC71, note: 'Hours of own work logged on a species or produto artesanal from Minhas finanças ("+ hr trabalhada"). Time only, no money: the finance panel derives R$/h as (earned − spent) ÷ hours. Never part of the ledger totals. — CHECK: horas > (0); ((hora_inicio_min IS NULL) AND (hora_fim_min IS NULL)) OR (((hora_inicio_min >= 0) AND (hora_inicio_min <= 1439)) AND ((hora_fim_min >= 1) AND (hora_fim_min <= 1440)) AND (hora_fim_min > hora_inicio_min)); ((( CASE     WHEN (especie_id IS NOT NULL) THEN 1     ELSE 0 END + CASE     WHEN (produto_artesanal_id IS NOT NULL) THEN 1     ELSE 0 END) + CASE     WHEN (produto_venda_id IS NOT NULL) THEN 1     ELSE 0 END) <= 1) AND ((especie_id IS NOT NULL) OR (produto_artesanal_id IS NOT NULL) OR (produto_venda_id IS NOT NULL) OR (atividade_id IS NOT NULL))'] {
   id uuid [pk]
   horas decimal(10,2) [not null, note: 'Hours worked (> 0, half-hour steps in the UI).']
   nota varchar(255) [note: 'Optional free-text note ("capina", "embalar").']
@@ -2179,73 +2122,6 @@ Table conta_exclusao_historico [headercolor: #4B82B0, note: 'CHECK: evento IN (\
   }
 }
 
-Table conta_bancaria_api [headercolor: #E74C3C, note: 'Conta da PLATAFORMA com API Pix (2026-10-22): a cobrança de cada mensalidade nasce nela e é confirmada pelo provedor. Segredos cifrados pelo cofre (COFRE_CHAVE). Até D73 (2026-10-26) guardava também a conta da própria vendedora/do grupo — saiu. — CHECK: ambiente IN (\'producao\', \'homologacao\'); status IN (\'pendente\', \'ativa\'); plataforma'] {
-  id uuid [pk]
-  banco varchar(20) [not null]
-  ambiente varchar(15) [not null, default: 'producao']
-  chave_pix varchar(255) [not null]
-  client_id_cifrado text [not null]
-  client_secret_cifrado text [not null]
-  certificado_cifrado text [not null]
-  certificado_senha_cifrada text
-  certificado_nome varchar(120)
-  client_id_final varchar(8)
-  webhook_token varchar(64) [not null, unique, note: 'Segredo aleatório da URL do webhook desta conta (/webhooks/pix/:token). O aviso do banco é só gatilho: a baixa só sai depois de reconsultar a cobrança no banco com as credenciais da conta.']
-  webhook_url varchar(500)
-  webhook_registrado_em timestamp(3)
-  status varchar(20) [not null, default: 'pendente', note: 'pendente (salva, teste ainda não passou) | ativa (conexão testada, escopos conferidos, webhook registrado) — só ativa cria cobrança no banco.']
-  escopos varchar(500)
-  ultimo_teste_em timestamp(3)
-  ultimo_erro varchar(500)
-  ultimo_erro_em timestamp(3)
-  criado_por uuid [not null]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  plataforma boolean [not null, default: true, note: 'Sempre true (D73): só existe a conta da plataforma, uma só (índice único parcial).']
-  indexes {
-    plataforma [unique, name: 'uq_conta_bancaria_api_plataforma', note: 'Parcial: WHERE plataforma']
-  }
-}
-
-Table assinatura_cobranca [headercolor: #9B59B6, note: 'Cobrança Pix dinâmica da mensalidade de quem vende (2026-10-22), criada na API Pix do banco da PLATAFORMA com o nosso txid. Confirmada pelo banco (webhook/varredura/consulta, sempre reconsultando a cob) → nasce a linha em assinatura. Substitui chave estática + comprovante. — CHECK: (usuario_id IS NOT NULL) <> (grupo_id IS NOT NULL); plano IN (\'individual\', \'grupo_ate_10\', \'grupo_ate_25\', \'grupo_acima\'); status IN (\'pendente\', \'paga\', \'expirada\', \'cancelada\'); (meses >= 1) AND (meses <= 12)'] {
-  id uuid [pk]
-  usuario_id uuid [ref: > usuario.id]
-  grupo_id uuid [ref: > grupo.id]
-  plano varchar(20) [not null]
-  meses int [not null, default: 1]
-  valor_centavos int [not null]
-  txid varchar(35) [not null, unique]
-  qr_code_text text [not null]
-  conta_bancaria_api_id uuid [ref: > conta_bancaria_api.id]
-  status varchar(12) [not null, default: 'pendente', note: 'pendente (QR no ar) | paga (banco devolveu CONCLUIDA; assinatura_id preenchido) | expirada (passou de expires_at sem pagar) | cancelada (quem paga desistiu; cob removida no banco).']
-  expires_at timestamp(3) [not null]
-  paid_at timestamp(3)
-  pix_e2e varchar(32)
-  assinatura_id uuid
-  ultimo_payload jsonb
-  criado_por uuid [not null]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  indexes {
-    (conta_bancaria_api_id, status) [name: 'idx_assinatura_cobranca_conta_status']
-    (grupo_id, created_at) [name: 'idx_assinatura_cobranca_grupo', note: 'Parcial: WHERE grupo_id IS NOT NULL — ordem: created_at DESC']
-    (usuario_id, created_at) [name: 'idx_assinatura_cobranca_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL — ordem: created_at DESC']
-  }
-}
-
-Table afiliacao_aceite [headercolor: #9B59B6] {
-  id uuid [pk]
-  usuario_id uuid [not null, ref: > usuario.id]
-  grupo_id uuid [not null, ref: > grupo.id]
-  versao varchar(20) [not null]
-  aceito_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  ip varchar(45)
-  user_agent varchar(255)
-  indexes {
-    grupo_id [name: 'idx_afiliacao_aceite_grupo_id']
-    (usuario_id, grupo_id, versao) [unique, name: 'uq_afiliacao_aceite_versao']
-  }
-}
-
 Table card_historico [headercolor: #34495E, note: 'Edit history behind the "i" on each production / Finanças card: what changed, who, when. Partitioned like the ledger (grupo_id XOR usuario_id); area hides money events from members without financeiro access. — CHECK: entidade_tipo IN (\'anuncio\', \'produto_artesanal\', \'especie\', \'atividade_avulsa\'); area IN (\'producao\', \'financeiro\'); (grupo_id IS NULL) <> (usuario_id IS NULL)'] {
   id uuid [pk]
   entidade_tipo varchar(20) [not null]
@@ -2260,16 +2136,6 @@ Table card_historico [headercolor: #34495E, note: 'Edit history behind the "i" o
   indexes {
     (entidade_tipo, entidade_id, registrado_em) [name: 'idx_card_historico_entidade', note: 'ordem: registrado_em DESC']
   }
-}
-
-Table cupom_afiliado [headercolor: #9B59B6, note: 'Personal discount coupon of a Feirinha seller (D71): code = the seller\'s @ at creation. Deactivating stops NEW uses; accounts that already used it keep the discount (preco_cupom_desde). — CHECK: codigo ~ \'^[a-z0-9._-]{2,40}$\''] {
-  id uuid [pk]
-  usuario_id uuid [not null, unique, ref: > usuario.id]
-  codigo varchar(40) [not null, unique]
-  ativo boolean [not null, default: true]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  desativado_em timestamp(3)
-  desativado_por uuid [ref: > usuario.id]
 }
 
 Table produto_tag [headercolor: #2ECC71, note: 'Etiquetas (categorias livres) de anúncios, por dono da venda (pessoa ou grupo). — CHECK: (usuario_id IS NULL) <> (grupo_id IS NULL)'] {
@@ -2305,5 +2171,23 @@ Table produto_artesanal_tag [headercolor: #2ECC71] {
   indexes {
     (produto_artesanal_id, tag_id) [pk]
     tag_id [name: 'produto_artesanal_tag_tag_id_idx']
+  }
+}
+
+Table moderacao_evento [headercolor: #7F8C8D, note: 'D81: trilha de moderação append-only (decisões sobre anúncios, contas e documentos) — base da linha do tempo por alvo.'] {
+  id uuid [pk]
+  alvo_tipo varchar(20) [not null]
+  alvo_id uuid [not null]
+  acao varchar(40) [not null]
+  motivo text
+  denuncia_id uuid [ref: > denuncia.id]
+  usuario_id uuid [ref: > usuario.id]
+  produto_id uuid [ref: > produto_venda.id]
+  registrado_por uuid [ref: > usuario.id]
+  registrado_em timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
+  indexes {
+    (alvo_tipo, alvo_id, registrado_em) [name: 'idx_moderacao_evento_alvo', note: 'ordem: registrado_em DESC']
+    (produto_id, registrado_em) [name: 'idx_moderacao_evento_produto', note: 'ordem: registrado_em DESC']
+    (usuario_id, registrado_em) [name: 'idx_moderacao_evento_usuario', note: 'ordem: registrado_em DESC']
   }
 }

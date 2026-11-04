@@ -62,7 +62,7 @@
 		# img-src: o padrao "https:" aceita imagem de qualquer host (e, com
 		# isso, um <img> injetado consegue mandar dado para fora). Para fechar,
 		# defina CSP_IMG_SRC no .env com os hosts de imagem de verdade, ex.:
-		#   CSP_IMG_SRC=https://cdn.feirinhatop.com https://i.ytimg.com
+		#   CSP_IMG_SRC=https://cdn.SEU-DOMINIO https://i.ytimg.com
 		header {
 			Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: {$CSP_IMG_SRC:https:}; font-src 'self' data:; connect-src 'self' https://{$API_DOMAIN} https://accounts.google.com/gsi/; frame-src https://challenges.cloudflare.com https://accounts.google.com/gsi/ https://www.youtube-nocookie.com blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 			# HSTS tambem na origem (a Cloudflare ja manda na borda; aqui vale

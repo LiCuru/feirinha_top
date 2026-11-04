@@ -1430,9 +1430,33 @@ export class GrupoRepasseService {
         if (!lote) throw new NotFoundError('Repasse');
         await this.exigirGrant(lote.grupo_id, adminId, 'gerenciar');
         if (lote.confirmado_em) throw new ValidationError('O produtor já confirmou — o conjunto de comprovantes está selado');
-        const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true } });
+        const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, file_size: true, mime_type: true } });
         if (!img) throw new NotFoundError('Imagem');
         if (img.uploaded_by !== adminId) throw new ForbiddenError('A imagem não é um upload seu');
+        // Reenvio do MESMO arquivo logo em seguida: no celular, pelo túnel, a
+        // conexão cai enquanto o servidor modera a imagem (uns 8 s), o app
+        // mostra "falha" e a gestora manda de novo — e o lote ficava com o
+        // comprovante em dobro (02/11/2026). Mesmo lote, mesma pessoa, mesmo
+        // tamanho e tipo, nos últimos 15 min, não recusado → já está anexado:
+        // o upload novo é descartado e o lote volta como está. Linha de
+        // imagem sem tamanho (fixture) não tem como comparar e segue normal.
+        if (img.file_size != null) {
+            const recentes = await prisma.grupoRepasseComprovante.findMany({
+                where: { lote_id: loteId, rejeitado_em: null, imagem_id: { not: imagemId }, enviado_em: { gte: new Date(Date.now() - 15 * 60 * 1000) } },
+                select: { imagem_id: true },
+            });
+            if (recentes.length > 0) {
+                const igual = await prisma.imagem.findFirst({
+                    where: { id: { in: recentes.map((c) => c.imagem_id) }, uploaded_by: adminId, file_size: img.file_size, mime_type: img.mime_type },
+                    select: { id: true },
+                });
+                if (igual) {
+                    console.info(`[GrupoRepasse] Comprovante repetido ignorado: lote=${loteId} imagem=${imagemId} igual=${igual.id}`);
+                    await ImageService.descartarUploadPrivado(imagemId);
+                    return this.serializarLote(loteId, adminId);
+                }
+            }
+        }
         const primeiro = (await prisma.grupoRepasseComprovante.count({ where: { lote_id: loteId } })) === 0;
         await prisma.grupoRepasseComprovante.create({ data: { lote_id: loteId, imagem_id: imagemId } });
         // Avisa o produtor que o comprovante chegou — EXCETO no fluxo

@@ -35,9 +35,9 @@ export const RAZOES: Record<string, ExplicacaoRazao> = {
   concurrent_session_anomaly: {
     titulo: 'Sessões simultâneas de redes diferentes',
     oQueE: 'A mesma conta está logada ao mesmo tempo a partir de redes distintas. Pode ser a pessoa no celular (4G) e no computador (casa), mas também pode ser alguém usando uma senha vazada enquanto o dono segue conectado.',
-    comoDetecta: 'Avaliado só quando uma sessão NASCE (login ou 2FA concluído). Conta as sessões ativas da conta e agrupa por faixa de rede: rede privada/LAN/Docker vira uma só ("local"), IPv4 por /16, IPv6 por /32. Dispara com 3 ou mais faixas diferentes (variável CONCURRENT_SESSION_MIN_NETWORKS, mínimo 2).',
+    comoDetecta: 'Avaliado só quando uma sessão NASCE (login ou 2FA concluído). Conta as sessões ativas da conta (não revogadas, não expiradas e usadas nos últimos 7 dias — variável SESSION_INACTIVITY_DAYS; uma sessão abandonada num navegador que nunca mais abriu o site não conta) e agrupa por faixa de rede: rede privada/LAN/Docker vira uma só ("local"), IPv4 por /16, IPv6 por /32. Dispara com 3 ou mais faixas diferentes (variável CONCURRENT_SESSION_MIN_NETWORKS, mínimo 2).',
     risco: '7 (alto).',
-    oQueFazer: 'Ação automática: pedir verificação adicional (sinal passivo, não derruba ninguém). O alerta mostra cada sessão aberta com IP, localidade e aparelho. Se os aparelhos e lugares fazem sentido para a pessoa, revise e siga. Se há uma sessão de lugar estranho, revogue as sessões e avise a pessoa para trocar a senha.',
+    oQueFazer: 'Ação automática: pedir verificação adicional (sinal passivo, não derruba ninguém). O alerta mostra cada sessão aberta com IP, localidade e aparelho, e o botão "Atividade" abre os Logs de Atividade filtrados só por aquela sessão (o que ela leu, criou e alterou; gravado desde 03/11/2026). Se os aparelhos e lugares fazem sentido para a pessoa, revise e siga. Se há uma sessão de lugar estranho, veja o que ela fez, revogue as sessões e avise a pessoa para trocar a senha.',
     falsoPositivo: 'Pessoa que troca de Wi-Fi para 4G sem deslogar, ou que usa o app em casa, no trabalho e no celular. Por isso o limiar é 3 redes, não 2.',
   },
   bot_detected: {

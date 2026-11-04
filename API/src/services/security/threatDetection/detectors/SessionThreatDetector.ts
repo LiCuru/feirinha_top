@@ -12,6 +12,7 @@ import { IpLocalidadeService, ehPrivado } from '../../ipLocalidadeService';
 import { ThreatDetectionContext, ThreatDetectionResult } from '../types';
 import { prisma } from '../../../../prismaClient';
 import { GeographicThreatDetector } from './GeographicThreatDetector';
+import { whereSessaoAtiva } from '../../../auth/sessaoAtiva';
 
 /** Navegador + sistema, em uma linha, a partir do user-agent (sem biblioteca). */
 function resumoDispositivo(ua: string | null | undefined, tipo: string | null | undefined): string {
@@ -98,7 +99,8 @@ export class SessionThreatDetector {
 
   /**
    * A anomalia de sessões simultâneas ainda vale para este usuário AGORA?
-   * Mesma régua do detector: sessões ativas (não revogadas, não expiradas)
+   * Mesma régua do detector: sessões ativas (`whereSessaoAtiva`: não revogadas,
+   * não expiradas, usadas dentro da janela de inatividade)
    * em `minimoDeFaixas()` faixas de rede distintas ou mais. Serve para o
    * painel deixar de mostrar um alerta cuja condição passou (a pessoa trocou
    * a senha e encerrou as outras sessões, por exemplo) sem exigir que a
@@ -106,7 +108,7 @@ export class SessionThreatDetector {
    */
   static async anomaliaDeSessoesPersiste(usuarioId: string): Promise<boolean> {
     const ativas = await prisma.sessao.findMany({
-      where: { usuario_id: usuarioId, revoked: false, expires_at: { gt: new Date() } },
+      where: whereSessaoAtiva({ usuario_id: usuarioId }),
       select: { ip_address: true },
     });
     if (ativas.length < 2) return false;
@@ -139,13 +141,10 @@ export class SessionThreatDetector {
       return { detected: false };
     }
 
-    // Get active sessions for this user
+    // Sessões ativas da conta (sessões abandonadas — sem uso além de
+    // SESSION_INACTIVITY_DAYS — não entram: eram o que inflava este alerta)
     const activeSessions = await prisma.sessao.findMany({
-      where: {
-        usuario_id: context.usuarioId,
-        revoked: false,
-        expires_at: { gt: new Date() },
-      },
+      where: whereSessaoAtiva({ usuario_id: context.usuarioId }),
       select: {
         id: true, ip_address: true, device_detail_id: true, device_type: true,
         created_at: true, last_used_at: true, expires_at: true,

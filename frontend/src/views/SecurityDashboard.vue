@@ -595,6 +595,14 @@
             @update:value="debouncedFetchActivityLogs"
           />
           <n-input
+            v-model:value="store.activityLogsFilter.sessaoId"
+            placeholder="Id da sessão"
+            clearable
+            style="width: 220px"
+            data-testid="filtro-sessao"
+            @update:value="debouncedFetchActivityLogs"
+          />
+          <n-input
             v-model:value="store.activityLogsFilter.ipAddress"
             placeholder="Filtrar por IP"
             clearable
@@ -655,6 +663,10 @@
             @close="store.activityLogsFilter.deviceDetailId = ''; store.fetchActivityLogs()">
             Device: {{ store.activityLogsFilter.deviceDetailId }}
           </n-tag>
+          <n-tag v-if="store.activityLogsFilter.sessaoId" closable type="error" size="small"
+            @close="store.activityLogsFilter.sessaoId = ''; store.fetchActivityLogs()">
+            Sessão: {{ store.activityLogsFilter.sessaoId }}
+          </n-tag>
           <n-tag v-if="store.activityLogsFilter.ipAddress" closable type="info" size="small"
             @close="store.activityLogsFilter.ipAddress = ''; store.fetchActivityLogs()">
             IP: {{ store.activityLogsFilter.ipAddress }}
@@ -681,6 +693,7 @@
           <template #header>
             <n-text depth="3" style="font-size:0.9rem">
               {{ enrichedActivityLogs.length }} registros (últimas {{ store.activityLogsDays === 1 ? '24 horas' : `${store.activityLogsDays} dias` }})
+              <template v-if="store.activityLogsFilter.sessaoId"> · só o que esta sessão fez; atividade anterior a 03/11/2026 não tem sessão gravada</template>
             </n-text>
           </template>
           <n-data-table
@@ -2798,9 +2811,33 @@ const sessoesSimultaneasColumns = [
   { title: 'Dispositivo', key: 'dispositivo', width: 200, render: (r: any) => r.dispositivo || '—' },
   { title: 'Criada em', key: 'criada_em', width: 150, render: (r: any) => fmtDataHora(r.criada_em) },
   { title: 'Último uso', key: 'ultimo_uso', width: 150, render: (r: any) => fmtDataHora(r.ultimo_uso) },
+  { title: 'Ações', key: 'acoes', width: 110, render: (r: any) => h(NButton, {
+      size: 'tiny', type: 'info', ghost: true,
+      title: 'Ver só o que esta sessão fez, na aba Logs de Atividade',
+      onClick: () => verAtividadeDaSessao(r.id),
+    }, { default: () => 'Atividade' }) },
 ]
 function fmtDataHora(v: string | null | undefined): string {
   return v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+}
+
+/**
+ * "O que esta sessão fez?" — a pergunta que o alerta de sessões simultâneas
+ * deixa no ar. Troca para a aba de atividade filtrando só pela sessão
+ * (sessao_id gravado em cada requisição desde 2026-11-03), com janela de
+ * 30 dias (vida máxima de uma sessão), e fecha o modal/diálogo de alerta.
+ */
+function verAtividadeDaSessao(sessaoId: string) {
+  for (const k of Object.keys(store.activityLogsFilter) as Array<keyof typeof store.activityLogsFilter>) {
+    store.activityLogsFilter[k] = ''
+  }
+  store.activityLogsFilter.sessaoId = sessaoId
+  activityLogsCustomDateRange.value = null
+  store.activityLogsDays = 30
+  alertDetailModalOpen.value = false
+  dialog.destroyAll()
+  activeTab.value = 'activity'
+  store.fetchActivityLogs()
 }
 
 const alertDetailModalOpen = ref(false)
@@ -4018,13 +4055,20 @@ const sessionsColumns = computed<DataTableColumns>(() => [
     render: () => h(NTag, { size: 'small', type: 'success' }, { default: () => 'Ativa' }),
   },
   {
-    key: 'actions', width: 100,
+    key: 'actions', width: 200,
     title: 'Ações',
-    render: (row: any) => h(NButton, {
-      size: 'small', type: 'error', ghost: true,
-      loading: sessionRevokeLoading.value === row.id,
-      onClick: () => handleRevokeSession(row.id),
-    }, { default: () => 'Revogar' }),
+    render: (row: any) => h('div', { style: 'display:flex; gap:6px;' }, [
+      h(NButton, {
+        size: 'small', type: 'info', ghost: true,
+        title: 'Ver só o que esta sessão fez, na aba Logs de Atividade',
+        onClick: () => verAtividadeDaSessao(row.id),
+      }, { default: () => 'Atividade' }),
+      h(NButton, {
+        size: 'small', type: 'error', ghost: true,
+        loading: sessionRevokeLoading.value === row.id,
+        onClick: () => handleRevokeSession(row.id),
+      }, { default: () => 'Revogar' }),
+    ]),
   },
 ])
 
@@ -4364,6 +4408,7 @@ async function handleRevoke(row: any) {
 const hasActivityFilters = computed(() => 
   store.activityLogsFilter.usuarioId || 
   store.activityLogsFilter.deviceDetailId || 
+  store.activityLogsFilter.sessaoId ||
   store.activityLogsFilter.ipAddress ||
   store.activityLogsFilter.httpMethod ||
   store.activityLogsFilter.statusCode ||
@@ -4465,6 +4510,7 @@ function debouncedFetchAutoActionLogs() {
 function clearActivityFilters() {
   store.activityLogsFilter.usuarioId      = ''
   store.activityLogsFilter.deviceDetailId = ''
+  store.activityLogsFilter.sessaoId       = ''
   store.activityLogsFilter.ipAddress      = ''
   store.activityLogsFilter.httpMethod     = ''
   store.activityLogsFilter.statusCode     = ''
@@ -4708,7 +4754,7 @@ const AL_IP         = 130
 
 const AL_COLS = colSum(
   W_DATE_COL, W_TIME_COL,
-  AL_UUID_SHORT, AL_UUID_SHORT,
+  AL_UUID_SHORT, AL_UUID_SHORT, AL_UUID_SHORT,
   AL_IP, AL_METHOD, AL_STATUS, AL_ENDPOINT, AL_TABLE,
 )
 
@@ -4746,6 +4792,20 @@ const activityColumns = computed<DataTableColumns>(() => [
           },
         }, row.deviceDetailId.slice(0, 8) + '…')
       : '—',
+  },
+
+  {
+    key: 'sessaoId', width: AL_UUID_SHORT, title: 'Sessão',
+    render: (row: any) => row.sessaoId
+      ? h('span', {
+          class: 'fp-link',
+          title: `${row.sessaoId}\nClique para ver só o que esta sessão fez`,
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            verAtividadeDaSessao(row.sessaoId)
+          },
+        }, row.sessaoId.slice(0, 8) + '…')
+      : h('span', { class: 'dim', title: 'Atividade anterior a 03/11/2026: a sessão não era gravada' }, '—'),
   },
 
   {

@@ -6,6 +6,7 @@ import AccessGrantService, { AccessDeniedError, AlreadyGrantedError, ProtectedPe
 } from '../services/security/accessGrantService';
 import { PasswordService } from '../services/auth/passwordService';
 import SecureSessionService from '../services/auth/sessionServiceSecure';
+import { whereSessaoAtiva } from '../services/auth/sessaoAtiva';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
 import { sendAdminPasswordResetAlertEmail } from '../services/infra/emailService';
 import { getClientIP } from '../utils/getClientIP';
@@ -187,11 +188,11 @@ export const setOneTimePassword = async (req: AuthenticatedRequest, res: Respons
 
 // ─── Session management ───────────────────────────────────────────────────────
 
-/** List all active (non-revoked) sessions for the admin panel */
+/** List all active sessions for the admin panel (não revogadas, não expiradas, em uso) */
 export const listActiveSessions = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const rows = await prisma.sessao.findMany({
-      where: { revoked: false },
+      where: whereSessaoAtiva(),
       include: {
         usuario:       { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
         device_detail: { select: { user_agent: true } },
@@ -245,7 +246,7 @@ export const adminRevokeSession = async (req: AuthenticatedRequest, res: Respons
 export const listDevicesForBlacklist = async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const rows = await prisma.sessao.findMany({
-      where: { revoked: false, device_detail_id: { not: null } },
+      where: whereSessaoAtiva({ device_detail_id: { not: null } }),
       include: {
         usuario:       { select: { id: true, email: true, usuario_nomes: { orderBy: { timestamp: 'desc' }, take: 1, select: { nome: true } } } },
         device_detail: { select: { id: true, user_agent: true, fingerprint_hash: true, device_type: true } },

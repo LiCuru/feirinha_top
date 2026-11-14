@@ -80,8 +80,8 @@ recebido por ela é a da mensalidade (comprovante conferido no /financeiro).
 ## Configuração
 
 Não há variável para ligar ou desligar: o Pix manual é o único modo.
-`MARKETPLACE_COMMISSION_PCT` fica ausente/0 — a plataforma NÃO retém comissão
-por decisão (D40); a env só existe para exercitar a matemática do split em dev.
+A plataforma NÃO retém comissão (D40) nem cobra mensalidade (D78); não há
+variável para isso — o split de cada compra só separa grupo, frete e produtores.
 
 Requisitos do vendedor: **chave Pix** cadastrada no perfil (o checkout já
 exige na venda pessoal) e, idealmente, um **WhatsApp público** para receber

@@ -248,7 +248,6 @@ interface ComboSerie {
   serie: RiscoPonto[]
 }
 interface RiscoAnualResult {
-  especie_id: string | null
   zarc_crop_code: string | null
   cultura_nome: string | null
   municipio_ibge: string | null

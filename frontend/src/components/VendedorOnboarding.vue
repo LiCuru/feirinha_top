@@ -218,6 +218,7 @@ import { useBackButtonClose } from '../utils/backButtonClose'
 import { persistRef, clearPersisted } from '../utils/persistState'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { prepararArquivoParaEnvio } from '../utils/imageCompression'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 
@@ -330,7 +331,8 @@ async function onPickDocumento(e: Event) {
   uploadingDoc.value = true
   try {
     const form = new FormData()
-    form.append('file', file, file.name)
+    const arquivo = await prepararArquivoParaEnvio(file)
+    form.append('file', arquivo, arquivo.name)
     // Documento de identificação vai para o BUCKET PRIVADO (só a moderação
     // vê) — nunca pelo POST /imagens público. Preview local (object URL):
     // o servidor não devolve URL nenhuma de propósito.

@@ -22,8 +22,8 @@ A conta de uma venda, em palavras:
 2. `parte do grupo` = `subtotal dos anúncios com produtor` × `% do grupo`
    **+** `subtotal dos anúncios "do grupo"` (sem produtor) **+** o frete,
    quando a venda é do grupo.
-3. `parte da plataforma` = 0 (D40: não há comissão da plataforma).
-4. `bolo dos produtores` = `total − plataforma − parte do grupo`, rateado
+3. A feirinha não fica com nada (D40: sem comissão; D78: sem mensalidade).
+4. `bolo dos produtores` = `total − parte do grupo`, rateado
    entre os produtores na proporção do subtotal de cada um; o último leva o
    resíduo de arredondamento, para fechar o centavo.
 5. `total` = `subtotal` + `frete` = o valor do Pix.
@@ -44,9 +44,9 @@ nele. Em produção, troque a URL pela do banco de lá.)
 O script passa por **todas as vendas pagas** e confere três camadas:
 
 - **A. O split fecha sozinho.** Itens = subtotal; subtotal + frete = Pix =
-  total da compra; plataforma + grupo + produtores = total; parte do grupo =
-  % × produtores + próprios + frete; cada quinhão proporcional; as colunas
-  `seller_amount` / `platform_amount` iguais ao split.
+  total da compra; grupo + produtores = total; parte do grupo =
+  % × produtores + próprios + frete; cada quinhão proporcional; a coluna
+  `seller_amount` igual ao split.
 - **B. Repasses contra o split.** Ninguém recebeu mais que o quinhão
   congelado; quem recebeu, recebeu o quinhão inteiro; só recebe quem está no
   split; o valor de cada lote é a soma das linhas (lotes **substituídos** após

@@ -273,24 +273,6 @@ CREATE TABLE grupo_commission (
 
 COMMENT ON TABLE grupo_commission IS 'Histórico append-only do percentual de comissão do grupo: a última linha por created_at vale. commission_percent = parte do GRUPO numa venda grupo-branded; 100 − x = parte do produtor.';
 
--- plataforma_comissao
--- % da PLATAFORMA em cada venda — definido pelo admin financeiro (grant
--- financeiro/gerenciar) numa tela própria, em vez de env var. Append-only
--- como grupo_commission: a última linha por created_at vale; a env
--- MARKETPLACE_COMMISSION_PCT funciona como fallback enquanto a tabela está
--- vazia. A divisão de cada pagamento é congelada em pagamento_pix.splits na
--- compra, então mudar o percentual nunca reescreve vendas passadas.
-CREATE TABLE plataforma_comissao (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    commission_percent DECIMAL(5,2) NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_by UUID NOT NULL
-);
-
-CREATE INDEX idx_plataforma_comissao_created ON plataforma_comissao (created_at DESC);
-
-COMMENT ON TABLE plataforma_comissao IS 'Histórico append-only do % da plataforma em cada venda — última linha vale. Editado pelo admin financeiro (grant financeiro/gerenciar); env MARKETPLACE_COMMISSION_PCT é fallback quando vazio.';
-
 -- grupo_nome
 -- Append-only history (no soft-delete columns) — the latest row by
 -- `created_at` is the current name. Changing the name appends a new row;
@@ -513,7 +495,6 @@ CREATE TABLE funcionalidade (
 --   Platform-scoped (granted only via admin/legal tooling, never group-level):
 --     seguranca     → root admin
 --     compliance    → legal/terms management
---     planta_admin  → species-catalog administration (e.g. merging duplicates)
 --     moderacao     → moderation queue (seed-seller authorization reviews,
 --                     produto denúncias). Granted to trusted users — required
 --                     to access /moderacao in the frontend. Gated by the
@@ -534,7 +515,6 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('produtos'),
     ('financeiro'),
     ('perfil'),
-    ('planta_admin'),
     ('seguranca'),
     ('compliance'),
     ('moderacao'),
@@ -621,7 +601,7 @@ CREATE TABLE endereco (
 -- GEOGRAPHIC CONTEXT REFERENCE TABLES
 -- =============================================================================
 -- These tables normalize the per-observation `clima` and `solo` columns that
--- previously lived as free-text VARCHAR(100) on every especie_* table.
+-- previously lived as free-text VARCHAR(100) on every observation table.
 --
 -- clima: Köppen-Geiger classification, deterministically derived from
 --        (latitude, longitude) at insert time via an in-process raster lookup
@@ -876,7 +856,7 @@ UPDATE solo SET zarc_solo_tipo = 3 WHERE sibcs_code IN ('L', 'N', 'V', 'M');    
 -- OBSERVATION LOCATION (shared geographic context)
 -- =============================================================================
 -- Replaces the 8-column geographic block (city/state/country/lat/lon/clima_id/
--- solo_id/solo_source) that previously appeared on every especie_* observation
+-- solo_id/solo_source) that previously appeared on every observation
 -- table. Each observation row references one location via localizacao_id.
 --
 -- The application's ObservacaoLocalizacaoService creates a row here at
@@ -899,92 +879,9 @@ CREATE TABLE observacao_localizacao (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE observacao_localizacao IS 'Geographic context shared across all especie_* observation tables. One row per observation; clima/solo are derived from coords.';
+COMMENT ON TABLE observacao_localizacao IS 'Geographic context of a produção (atividade.localizacao_id). One row per observation; clima/solo are derived from coords.';
 COMMENT ON COLUMN observacao_localizacao.solo_source IS 'Origin of solo_id: pronasolos | user | expert | unknown';
 COMMENT ON COLUMN observacao_localizacao.solo_deteccao_id IS 'The PronaSolos detection (solo_deteccao) that produced solo_id; NULL for manual/expert overrides.';
-
--- especie
--- unificada_para_id: when set, this row is a merged-away duplicate (a typo in
--- nome_cientifico) and points at the especie that replaced it. Merges chain —
--- that target may itself be a tombstone — so follow unificada_para_id to the
--- active canonical. Such rows are tombstones; list/search queries filter them out.
-CREATE TABLE especie (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    nome_cientifico VARCHAR(255),
-    genero VARCHAR(100),
-    familia VARCHAR(100),
-    zarc_crop_code VARCHAR(60),
-    unificada_para_id UUID,
-    localizacao_id UUID,
-    created_by UUID,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- especie_unificacao
--- Audit log of species-merge operations. When an admin merges a duplicate
--- especie into the canonical one, every child row is re-pointed to the
--- canonical especie, the duplicate gets unificada_para_id set, and one row is
--- written here recording who did it and when.
---   nome_cientifico/genero/familia_duplicado: snapshot of the duplicate especie
---                   at merge time — lets undo recreate it even if its row was
---                   altered or re-merged since.
---   rows_movidas:   { "<table>": ["<row id>", ...] } — every re-pointed row, so
---                   the merge can be undone exactly.
---   rows_removidas: { "<table>": [ {full row}, ... ] } — legacy: rows deleted to
---                   avoid a UNIQUE conflict on especie_mes_evento (table dropped
---                   in the July-2026 de-scope); no surviving child table needs it.
---   desfeita_em / desfeita_por: set when the merge is undone (kept for audit).
-CREATE TABLE especie_unificacao (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_duplicada_id UUID NOT NULL,
-    especie_canonica_id UUID NOT NULL,
-    nome_cientifico_duplicado VARCHAR(255),
-    genero_duplicado VARCHAR(100),
-    familia_duplicado VARCHAR(100),
-    nome_cientifico_canonico VARCHAR(255),
-    motivo TEXT,
-    rows_movidas JSONB NOT NULL DEFAULT '{}',
-    rows_removidas JSONB NOT NULL DEFAULT '{}',
-    unified_by UUID NOT NULL,
-    unified_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    desfeita_em TIMESTAMP(3),
-    desfeita_por UUID
-);
-
-COMMENT ON TABLE especie_unificacao IS 'Audit history of species-merge (deduplication) operations';
-
--- variedade (variety/cultivar within a species)
--- A variety is a named sub-population of a species selected by farmers or
--- breeders. is_crioula marks traditional landrace varieties — maintained by
--- farming communities, adapted to local conditions, distinct from commercial
--- cultivars. nome is nullable to allow recording informally-named varieties.
-CREATE TABLE variedade (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id UUID NOT NULL,
-    nome VARCHAR(255),
-    is_crioula BOOLEAN NOT NULL DEFAULT FALSE,
-    localizacao_id UUID,
-    banned BOOLEAN NOT NULL DEFAULT FALSE,
-    banned_by UUID,
-    banned_at TIMESTAMP(3),
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE variedade IS 'Variety/cultivar within a species. is_crioula marks traditional landrace varieties.';
-COMMENT ON COLUMN variedade.nome IS 'Variety name; NULL = unnamed or informally known variety.';
-COMMENT ON COLUMN variedade.is_crioula IS 'TRUE = traditional landrace selected and maintained by farming communities.';
-
--- especie_nome_popular
-CREATE TABLE especie_nome_popular (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id UUID NOT NULL,
-    nome_popular VARCHAR(255) NOT NULL,
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE especie_nome_popular IS 'Popular/common names for species';
 
 -- =============================================================================
 -- MARKETPLACE SYSTEM (MVP)
@@ -1065,8 +962,6 @@ CREATE TABLE produto_venda (
     usuario_vendedor_id UUID,
     grupo_origem_id UUID,
     usuario_origem_id UUID,
-    especie_id UUID,
-    variedade_id UUID,
     -- Proveniência mora em produto_venda_atividade (N:N, 2026-09-06): um
     -- anúncio pode apontar plantio + colheita + fabricação ao mesmo tempo.
     ativo BOOLEAN NOT NULL DEFAULT TRUE,
@@ -1368,7 +1263,7 @@ CREATE INDEX idx_produto_venda_atividade_atividade ON produto_venda_atividade (a
 COMMENT ON TABLE produto_venda_atividade IS 'Proveniência N:N do anúncio: cada atividade (plantio/colheita/fabricação) vinculada, quem vinculou e quando.';
 
 -- atividade_financeira_imagem (photos on manual finance entries)
--- Mirrors planta_imagem: lets an atividade avulsa carry photos, which the
+-- Mirrors produto_artesanal_imagem: lets an atividade avulsa carry photos, which the
 -- Minhas Finanças category cards aggregate into their carousel.
 CREATE TABLE atividade_financeira_imagem (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1667,7 +1562,7 @@ COMMENT ON TABLE vendedor_documento_imagem IS 'Documentos anexados a uma solicit
 
 -- denuncia — generic moderation report against any moderatable target. Replaces
 -- the old denuncia_produto + denuncia_usuario. Exactly one target FK is set
--- (exclusive arc): produto / usuario / atividade / planta_ou_semente. There is NO inline denounced/allowed column on those
+-- (exclusive arc): produto / usuario / atividade. There is NO inline denounced/allowed column on those
 -- tables anymore — a target is "denounced" while it has a denúncia row with
 -- status pendente|procedente (derived in the services).
 CREATE TABLE denuncia (
@@ -1675,7 +1570,6 @@ CREATE TABLE denuncia (
     produto_id UUID,
     usuario_id UUID,
     atividade_id UUID,
-    planta_ou_semente_id UUID,
     denunciante_id UUID NOT NULL,
     -- Pedido de onde a denúncia saiu (D56): o vendedor denuncia o comprador a
     -- partir de um comprovante que não confere, e a moderação abre o pedido
@@ -1704,8 +1598,7 @@ CREATE TABLE denuncia (
     CONSTRAINT denuncia_alvo_unico CHECK (
         (produto_id IS NOT NULL)::int
       + (usuario_id IS NOT NULL)::int
-      + (atividade_id IS NOT NULL)::int
-      + (planta_ou_semente_id IS NOT NULL)::int = 1
+      + (atividade_id IS NOT NULL)::int = 1
     )
 );
 
@@ -1714,13 +1607,11 @@ CREATE INDEX idx_denuncia_status ON denuncia (status, created_at);
 CREATE INDEX idx_denuncia_produto       ON denuncia (produto_id, status)            WHERE produto_id IS NOT NULL;
 CREATE INDEX idx_denuncia_usuario       ON denuncia (usuario_id, status)            WHERE usuario_id IS NOT NULL;
 CREATE INDEX idx_denuncia_atividade     ON denuncia (atividade_id, status)          WHERE atividade_id IS NOT NULL;
-CREATE INDEX idx_denuncia_planta        ON denuncia (planta_ou_semente_id, status)  WHERE planta_ou_semente_id IS NOT NULL;
 CREATE INDEX idx_denuncia_compra        ON denuncia (compra_id)                     WHERE compra_id IS NOT NULL;
 -- One denúncia per (target, denunciante) — re-reporting the same target hits these.
 CREATE UNIQUE INDEX uq_denuncia_produto_user       ON denuncia (produto_id, denunciante_id)            WHERE produto_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_denuncia_usuario_user       ON denuncia (usuario_id, denunciante_id)            WHERE usuario_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_denuncia_atividade_user     ON denuncia (atividade_id, denunciante_id)          WHERE atividade_id IS NOT NULL;
-CREATE UNIQUE INDEX uq_denuncia_planta_user        ON denuncia (planta_ou_semente_id, denunciante_id)  WHERE planta_ou_semente_id IS NOT NULL;
 
 COMMENT ON TABLE denuncia IS 'Generic moderation reports. Exactly one target FK set; per-entity denounced state derives from rows with status pendente|procedente.';
 
@@ -1742,10 +1633,7 @@ CREATE TABLE atividade (
         CHECK (tipo IN ('producao')),
     -- Rótulo livre (secagem, extracao, fermentacao, …), opcional.
     subtipo VARCHAR(30),
-    especie_id UUID,
-    variedade_id UUID,
     grupo_id UUID,
-    planta_ou_semente_id UUID,
     produto_artesanal_id UUID,
     localizacao_id UUID,
     data DATE,
@@ -1804,104 +1692,8 @@ CREATE TABLE atividade_comentario (
 );
 
 -- One row per visibility change. Lets us reconstruct who set what visibility
--- and when. Matches planta_ou_semente_public. Table name kept for continuity
+-- and when. Same shape as produto_artesanal_public. Table name kept for continuity
 -- but the column is now `visibility` (string), not `public` (boolean).
-
--- planta_ou_semente (individual plant or seed instances)
--- visibility levels:
---   'private' → only the creator (and the grupo lens, via grants) can view
---   'public'  → anyone can view (subject to blocks)
-CREATE TABLE planta_ou_semente (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    especie_id UUID NOT NULL,
-    variedade_id UUID,
-    grupo_id UUID,
-    visibility VARCHAR(20) NOT NULL DEFAULT 'private'
-        CHECK (visibility IN ('private', 'public')),
-    created_by UUID NOT NULL,
-    -- De quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by (D42).
-    responsavel_pessoa_id UUID,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMP(3),
-    deleted_by UUID
-);
-
-COMMENT ON TABLE planta_ou_semente IS 'Individual plant or seed instances';
-COMMENT ON COLUMN planta_ou_semente.deleted_at IS 'Soft-delete marker — when set, the plant card is hidden but recoverable; NULL = active.';
-COMMENT ON COLUMN planta_ou_semente.visibility IS 'private | public — see usuario_block for enforcement.';
-
--- planta_ou_semente_public (visibility-change history)
-CREATE TABLE planta_ou_semente_public (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    planta_ou_semente_id UUID NOT NULL,
-    visibility VARCHAR(20) NOT NULL
-        CHECK (visibility IN ('private', 'public')),
-    public_by UUID NOT NULL,
-    public_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE planta_ou_semente_public IS 'History of visibility changes for plant/seed instances';
-
--- =============================================================================
--- LGPD / MARCO CIVIL — multi-contributor visibility consent
--- =============================================================================
--- A planta_ou_semente whose data (name, description, photos, etc.) has
--- contributions from more than one user CANNOT be made public unilaterally.
--- Brazilian law requires the consent of every data subject before their
--- personal contributions are exposed:
---   * LGPD (Lei nº 13.709/2018) — Art. 7º, I and Art. 8º on consent.
---   * Marco Civil da Internet (Lei nº 12.965/2014) — Art. 7º on user control
---     over personal data.
--- The two tables below implement a unanimous-consent voting flow: any
--- contributor can propose a non-private visibility level; every other
--- contributor must vote 'yes' before the change takes effect. A single 'no'
--- (or any not-yet-voted contributor) keeps the proposal pending. The
--- application layer is responsible for: (a) locking the planta to 'private'
--- while no proposal is approved, (b) auto-superseding older pending
--- proposals when a new one is opened, (c) updating planta_ou_semente.visibility
--- atomically once a proposal reaches unanimous approval.
-
--- planta_visibility_proposal (proposed visibility-change awaiting consent)
-CREATE TABLE planta_visibility_proposal (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    planta_ou_semente_id UUID NOT NULL,
-    proposed_visibility VARCHAR(20) NOT NULL
-        CHECK (proposed_visibility IN ('public')),
-    proposed_by UUID NOT NULL,
-    proposed_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- pending  : awaiting votes
-    -- approved : every contributor voted 'yes'; visibility was applied
-    -- rejected : at least one contributor voted 'no'
-    -- cancelled: proposer (or contributor with same status) cancelled the proposal
-    -- superseded: a newer proposal replaced this one before resolution
-    status VARCHAR(20) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'superseded')),
-    resolved_at TIMESTAMP(3),
-    resolved_by UUID
-);
-
-CREATE INDEX idx_planta_visibility_proposal_planta_status
-    ON planta_visibility_proposal (planta_ou_semente_id, status);
-
-COMMENT ON TABLE planta_visibility_proposal IS 'Multi-contributor visibility-consent proposals — see LGPD/Marco Civil note above.';
-COMMENT ON COLUMN planta_visibility_proposal.proposed_visibility IS 'Target level (only public — going back to private never needs consent).';
-COMMENT ON COLUMN planta_visibility_proposal.status IS 'Lifecycle state — only one row per planta_ou_semente_id should be pending at a time.';
-
--- planta_visibility_vote (one row per contributor per proposal)
-CREATE TABLE planta_visibility_vote (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    proposal_id UUID NOT NULL,
-    voter_id UUID NOT NULL,
-    vote VARCHAR(10) NOT NULL
-        CHECK (vote IN ('yes', 'no')),
-    voted_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (proposal_id, voter_id)
-);
-
-CREATE INDEX idx_planta_visibility_vote_proposal ON planta_visibility_vote (proposal_id);
-CREATE INDEX idx_planta_visibility_vote_voter    ON planta_visibility_vote (voter_id);
-
-COMMENT ON TABLE planta_visibility_vote IS 'A contributor''s yes/no vote on a planta_visibility_proposal. Unanimous yes is required for the proposal to be approved.';
 
 -- atividade_avulsa (categoria do ledger de Minhas finanças, com vida própria)
 -- Antes a "atividade avulsa" era só uma string (`atividade_financeira.categoria`)
@@ -1949,12 +1741,12 @@ CREATE INDEX idx_atividade_avulsa_imagem_avulsa_id ON atividade_avulsa_imagem (a
 
 -- atividade_financeira (ledger unificado de lançamentos financeiros)
 -- UMA tabela para todo movimento de dinheiro registrado à mão. Consolida a
--- antiga `gasto` (despesas de produção presas a uma atividade/planta — ver
+-- antiga `gasto` (despesas de produção presas a uma atividade — ver
 -- migracao_ledger_unificado.sql) com os lançamentos manuais da tela Minhas
 -- finanças. O que distingue as formas (service-enforced):
---   gasto de produção : atividade_id OU planta_ou_semente_id set, e NENHUM de
---                       especie_id / produto_artesanal_id / atividade_avulsa_id;
---   lançamento manual : especie_id OU produto_artesanal_id (drawer do card) OU
+--   gasto de produção : atividade_id set, e NENHUM de
+--                       produto_artesanal_id / atividade_avulsa_id;
+--   lançamento manual : produto_artesanal_id OU produto_venda_id (drawer do card) OU
 --                       atividade_avulsa_id (categoria do ledger); atividade_id
 --                       aqui é só o vínculo opcional "conta para este processo".
 CREATE TABLE atividade_financeira (
@@ -1967,11 +1759,9 @@ CREATE TABLE atividade_financeira (
     valor_unitario DECIMAL(14,4),
     descricao TEXT,
     data_atividade DATE,
-    especie_id UUID,
     produto_artesanal_id UUID,
     atividade_avulsa_id UUID,
     atividade_id UUID,
-    planta_ou_semente_id UUID,
     grupo_id UUID,
     created_by UUID NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1982,7 +1772,7 @@ CREATE TABLE atividade_financeira (
     deleted_by UUID,
     deleted_at TIMESTAMP(3),
     -- D67 (2026-10-16): lançamento manual feito no card do ANÚNCIO (o card
-    -- padrão de Finanças). Exclusivo com especie_id / produto_artesanal_id.
+    -- padrão de Finanças). Exclusivo com produto_artesanal_id.
     produto_venda_id UUID,
     CONSTRAINT chk_atividade_financeira_tipo CHECK (tipo IN ('gasto', 'ganho'))
 );
@@ -1994,21 +1784,17 @@ COMMENT ON COLUMN atividade_financeira.quantidade IS 'Venda manual: units sold. 
 COMMENT ON COLUMN atividade_financeira.valor_unitario IS 'Venda manual: unit price. See quantidade.';
 COMMENT ON COLUMN atividade_financeira.descricao IS 'Free-text detail (production-expense rows; formerly gasto.descricao).';
 COMMENT ON COLUMN atividade_financeira.data_atividade IS 'Optional date the entry refers to (separate from when it was recorded). Formerly gasto.data_gasto on production rows.';
-COMMENT ON COLUMN atividade_financeira.especie_id IS 'Optional species attribution — set when the entry was added from a species row; NULL for standalone category entries.';
-COMMENT ON COLUMN atividade_financeira.produto_artesanal_id IS 'Optional produto-artesanal attribution — set when the entry was added from a produto artesanal row; NULL otherwise. At most one of especie_id/produto_artesanal_id is set.';
+COMMENT ON COLUMN atividade_financeira.produto_artesanal_id IS 'Optional produto-artesanal attribution — set when the entry was added from a produto artesanal row; NULL otherwise. Exclusive with produto_venda_id.';
 COMMENT ON COLUMN atividade_financeira.atividade_avulsa_id IS 'Ledger category (atividade avulsa) this manual entry belongs to; NULL on species/produto-attached and production rows.';
 COMMENT ON COLUMN atividade_financeira.atividade_id IS 'Production rows: the atividade the expense hangs on. Manual rows: optional link "counts toward this processo".';
-COMMENT ON COLUMN atividade_financeira.planta_ou_semente_id IS 'Production rows: the planta the expense hangs on (formerly gasto.planta_ou_semente_id); NULL on manual rows.';
-COMMENT ON COLUMN atividade_financeira.produto_venda_id IS 'Lançamento manual feito no card do anúncio (D67); exclusivo com especie_id / produto_artesanal_id. SET NULL ao apagar o anúncio.';
+COMMENT ON COLUMN atividade_financeira.produto_venda_id IS 'Lançamento manual feito no card do anúncio (D67); exclusivo com produto_artesanal_id. SET NULL ao apagar o anúncio.';
 COMMENT ON COLUMN atividade_financeira.grupo_id IS 'Lens: set when the lançamento was written while acting as a grupo — it belongs to the grupo''s shared ledger; created_by still names the human (audit trail).';
 
 CREATE INDEX idx_atividade_financeira_created_by ON atividade_financeira (created_by);
 CREATE INDEX idx_atividade_financeira_grupo_id ON atividade_financeira (grupo_id) WHERE grupo_id IS NOT NULL;
-CREATE INDEX idx_atividade_financeira_especie_id ON atividade_financeira (especie_id) WHERE especie_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_produto_artesanal_id ON atividade_financeira (produto_artesanal_id) WHERE produto_artesanal_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_atividade_avulsa_id ON atividade_financeira (atividade_avulsa_id) WHERE atividade_avulsa_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_atividade_id ON atividade_financeira (atividade_id) WHERE atividade_id IS NOT NULL;
-CREATE INDEX idx_atividade_financeira_planta_ou_semente_id ON atividade_financeira (planta_ou_semente_id) WHERE planta_ou_semente_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_produto_venda_id ON atividade_financeira (produto_venda_id) WHERE produto_venda_id IS NOT NULL;
 
 -- Horas trabalhadas num produto ("+ hr trabalhada" no card de Minhas finanças).
@@ -2020,10 +1806,9 @@ CREATE TABLE trabalho_registro (
     horas DECIMAL(10,2) NOT NULL,
     nota VARCHAR(255),
     data_trabalho DATE,
-    especie_id UUID,
     produto_artesanal_id UUID,
     -- Opcional: a atividade (plantio/colheita/fabricação) em que as horas foram
-    -- gastas. especie/produto continuam obrigatórios (arco) para o R$/h por produto.
+    -- gastas. produto/anúncio continuam obrigatórios (arco) para o R$/h por produto.
     atividade_id UUID,
     grupo_id UUID,
     created_by UUID NOT NULL,
@@ -2041,28 +1826,25 @@ CREATE TABLE trabalho_registro (
         (hora_inicio_min IS NULL AND hora_fim_min IS NULL)
         OR (hora_inicio_min BETWEEN 0 AND 1439 AND hora_fim_min BETWEEN 1 AND 1440 AND hora_fim_min > hora_inicio_min)
     ),
-    -- Alvo: espécie OU produto artesanal OU anúncio (um só); com atividade_id o
-    -- registro pode vir sem nenhum dos três (atividade sem espécie).
+    -- Alvo: produto artesanal OU anúncio (um só); com atividade_id o registro
+    -- pode vir sem nenhum dos dois (dado antigo).
     CONSTRAINT chk_trabalho_registro_alvo CHECK (
-        (CASE WHEN especie_id IS NOT NULL THEN 1 ELSE 0 END
-         + CASE WHEN produto_artesanal_id IS NOT NULL THEN 1 ELSE 0 END
+        (CASE WHEN produto_artesanal_id IS NOT NULL THEN 1 ELSE 0 END
          + CASE WHEN produto_venda_id IS NOT NULL THEN 1 ELSE 0 END) <= 1
-        AND (especie_id IS NOT NULL OR produto_artesanal_id IS NOT NULL OR produto_venda_id IS NOT NULL OR atividade_id IS NOT NULL)
+        AND (produto_artesanal_id IS NOT NULL OR produto_venda_id IS NOT NULL OR atividade_id IS NOT NULL)
     )
 );
 
-COMMENT ON TABLE trabalho_registro IS 'Hours of own work logged on a species or produto artesanal from Minhas finanças ("+ hr trabalhada"). Time only, no money: the finance panel derives R$/h as (earned − spent) ÷ hours. Never part of the ledger totals.';
+COMMENT ON TABLE trabalho_registro IS 'Hours of own work logged on a produto artesanal or anúncio from Minhas finanças ("+ hr trabalhada"). Time only, no money: the finance panel derives R$/h as (earned − spent) ÷ hours. Never part of the ledger totals.';
 COMMENT ON COLUMN trabalho_registro.horas IS 'Hours worked (> 0, half-hour steps in the UI).';
 COMMENT ON COLUMN trabalho_registro.nota IS 'Optional free-text note ("capina", "embalar").';
 COMMENT ON COLUMN trabalho_registro.data_trabalho IS 'Optional date the work happened (period filter falls back to created_at).';
-COMMENT ON COLUMN trabalho_registro.especie_id IS 'Target species — exactly one of especie_id/produto_artesanal_id is set.';
 COMMENT ON COLUMN trabalho_registro.produto_artesanal_id IS 'Target produto artesanal (personal ledger only — produtos artesanais have no grupo axis).';
 COMMENT ON COLUMN trabalho_registro.grupo_id IS 'Lens: set when logged while acting as a grupo — belongs to the grupo''s ledger; created_by still names the human.';
 COMMENT ON COLUMN trabalho_registro.produto_venda_id IS 'Target anúncio (2026-10-23): the Finanças card is the anúncio (D67); under the grupo lens these are the MEMBER''s own hours (created_by) on the grupo''s anúncio — the "Minhas finanças" face derives R$/h from their quinhão.';
 
 CREATE INDEX idx_trabalho_registro_created_by ON trabalho_registro (created_by);
 CREATE INDEX idx_trabalho_registro_grupo_id ON trabalho_registro (grupo_id) WHERE grupo_id IS NOT NULL;
-CREATE INDEX idx_trabalho_registro_especie_id ON trabalho_registro (especie_id) WHERE especie_id IS NOT NULL;
 CREATE INDEX idx_trabalho_registro_produto_artesanal_id ON trabalho_registro (produto_artesanal_id) WHERE produto_artesanal_id IS NOT NULL;
 CREATE INDEX idx_trabalho_registro_produto_venda_id ON trabalho_registro (produto_venda_id) WHERE produto_venda_id IS NOT NULL;
 COMMENT ON COLUMN trabalho_registro.hora_inicio_min IS 'Start of the work, minutes since midnight (0..1439); NULL when only the duration was given. Paired with hora_fim_min.';
@@ -2083,7 +1865,7 @@ CREATE TABLE card_historico (
     descricao VARCHAR(500) NOT NULL,
     registrado_por UUID,
     registrado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_card_historico_tipo CHECK (entidade_tipo IN ('anuncio', 'produto_artesanal', 'especie', 'atividade_avulsa')),
+    CONSTRAINT chk_card_historico_tipo CHECK (entidade_tipo IN ('anuncio', 'produto_artesanal', 'atividade_avulsa')),
     CONSTRAINT chk_card_historico_area CHECK (area IN ('producao', 'financeiro')),
     CONSTRAINT chk_card_historico_ledger CHECK ((grupo_id IS NULL) <> (usuario_id IS NULL)),
     CONSTRAINT fk_card_historico_grupo_id FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE CASCADE,
@@ -2094,50 +1876,9 @@ CREATE INDEX idx_card_historico_entidade ON card_historico (entidade_tipo, entid
 COMMENT ON TABLE card_historico IS 'Edit history behind the "i" on each production / Finanças card: what changed, who, when. Partitioned like the ledger (grupo_id XOR usuario_id); area hides money events from members without financeiro access.';
 COMMENT ON COLUMN card_historico.descricao IS 'Human-readable pt-BR line shown as is ("Gasto “Soda” editado: valor R$ 12,00 → R$ 15,00").';
 
--- visibility defaults to 'private': harvest records are personal by default.
--- Same moderation + audit pattern as plantio. See plantio comments for the
--- meaning of each visibility level.
-
--- planta_nome (plant names)
-CREATE TABLE planta_nome (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    planta_ou_semente_id UUID NOT NULL,
-    nome VARCHAR(255) NOT NULL,
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE planta_nome IS 'Names/titles for plants';
-
--- planta_descricao (plant descriptions)
-CREATE TABLE planta_descricao (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    planta_ou_semente_id UUID NOT NULL,
-    descricao TEXT NOT NULL,
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-COMMENT ON TABLE planta_descricao IS 'Descriptions for plants';
-
--- planta_imagem (plant images)
-CREATE TABLE planta_imagem (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    planta_ou_semente_id UUID NOT NULL,
-    imagem_id UUID NOT NULL,
-    principal BOOLEAN NOT NULL DEFAULT FALSE,
-    created_by UUID NOT NULL,
-    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    deleted_by UUID,
-    deleted_at TIMESTAMP(3)
-);
-
-COMMENT ON TABLE planta_imagem IS 'Images associated with plants';
-
 -- =============================================================================
 -- PRODUTO ARTESANAL — handmade/processed products. Same core+history+image
--- pattern as planta_ou_semente, but NOT linked to a species and with no
+-- pattern the old planta_ou_semente had (removed 2026-11-05), NOT linked to a species and with no
 -- plantio/colheita stages — only fabricações (atividade) hang off it.
 -- =============================================================================
 CREATE TABLE produto_artesanal (
@@ -2156,7 +1897,7 @@ CREATE TABLE produto_artesanal (
     deleted_by UUID
 );
 
-COMMENT ON TABLE produto_artesanal IS 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species — only atividades (fabricações) hang off it.';
+COMMENT ON TABLE produto_artesanal IS 'A produção: produtos (o que a pessoa cultiva ou fabrica) — as atividades (produções) penduram aqui. Desde 2026-11-05 é a única entidade de produção (planta_ou_semente saiu).';
 
 -- Etiquetas no produto (2026-10-26): o card de Finanças etiqueta o produto; a
 -- linha mostra a união com as etiquetas dos anúncios ligados a ele.
@@ -2173,7 +1914,7 @@ CREATE TABLE produto_artesanal_tag (
 );
 CREATE INDEX produto_artesanal_tag_tag_id_idx ON produto_artesanal_tag (tag_id);
 COMMENT ON COLUMN produto_artesanal.deleted_at IS 'Soft-delete marker — when set, the card is hidden but recoverable; NULL = active.';
-COMMENT ON COLUMN produto_artesanal.grupo_id IS 'Lente: NULL = pessoal; grupo dono quando compartilhado/criado sob a lente. Mesma partição de planta_ou_semente.grupo_id.';
+COMMENT ON COLUMN produto_artesanal.grupo_id IS 'Lente: NULL = pessoal; grupo dono quando compartilhado/criado sob a lente.';
 
 -- produto_artesanal_public (visibility-change history)
 CREATE TABLE produto_artesanal_public (
@@ -2323,7 +2064,7 @@ CREATE TABLE compra_status_evento (
     compra_id UUID NOT NULL,
     de_status VARCHAR(50),                 -- NULL on the 'criar' (creation) event
     para_status VARCHAR(50) NOT NULL,
-    acao VARCHAR(20) NOT NULL,             -- criar|pagar|separar|conferir|entregar|reverter|cancelar|reembolsar|solicitar_devolucao|aceitar_devolucao|recusar_devolucao
+    acao VARCHAR(20) NOT NULL,             -- criar|pagar|separar|conferir|entregar|tentativa_entrega|reverter|cancelar|reembolsar|solicitar_devolucao|aceitar_devolucao|recusar_devolucao
     ator_id UUID,                          -- usuario who triggered it; NULL = PIX webhook/system
     ator_grupo_id UUID,                    -- "por Fulano, pelo grupo X": grupo comprador quando a ação é do lado comprador de uma compra em nome do grupo; FK SET NULL abaixo
     nota TEXT,
@@ -2401,7 +2142,6 @@ CREATE TABLE pagamento_pix (
     expires_at TIMESTAMP(3),
     paid_at TIMESTAMP(3),
     seller_amount DECIMAL(14,4),
-    platform_amount DECIMAL(14,4),
     splits JSONB,
     -- Sempre 'manual' (2026-10-12: a integração com PSP saiu — a plataforma
     -- não intermedeia o dinheiro): a divisão em `splits` é informativa.
@@ -2455,7 +2195,8 @@ CREATE TABLE pagamento_pix_comprovante (
 
 CREATE INDEX idx_pagamento_pix_comprovante_pagamento
     ON pagamento_pix_comprovante (pagamento_pix_id, enviado_em DESC);
-CREATE INDEX pagamento_pix_comprovante_e2e_id_idx ON pagamento_pix_comprovante (e2e_id);
+-- Único de verdade (2026-11-13): a regra "E2E inédito" era só busca + insert no código.
+CREATE UNIQUE INDEX uq_pagamento_pix_comprovante_e2e ON pagamento_pix_comprovante (e2e_id) WHERE e2e_id IS NOT NULL;
 
 COMMENT ON TABLE pagamento_pix_comprovante IS 'Histórico append-only dos comprovantes Pix anexados pelo comprador (modo manual). A linha vigente na baixa é a conferida pelo vendedor.';
 COMMENT ON COLUMN pagamento_pix_comprovante.rejeitado_em IS 'Vendedor marcou "não confere" (não achou no extrato). Pedido segue pending; comprador reenvia (linha nova).';
@@ -3089,7 +2830,7 @@ CREATE TABLE usuario_imagem (
 -- =============================================================================
 -- usuario_follow is asymmetric: A follows B is a one-way edge.
 -- A "friend" for visibility purposes is a MUTUAL follow (A follows B AND
--- B follows A). The "public" visibility level on plantas/plantios/colheitas
+-- B follows A). The "public" visibility level on produções
 -- maps to "visible to friends".
 --
 -- usuario_block is asymmetric: blocker_id has chosen to block blocked_id,
@@ -3444,63 +3185,6 @@ ADD CONSTRAINT fk_endereco_created_by
     REFERENCES usuario(id)
     ON DELETE CASCADE;
 
-ALTER TABLE especie
-ADD CONSTRAINT fk_especie_unificada_para_id
-    FOREIGN KEY (unificada_para_id)
-    REFERENCES especie(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE especie
-ADD CONSTRAINT fk_especie_created_by
-    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE SET NULL;
-ALTER TABLE especie
-ADD CONSTRAINT fk_especie_localizacao_id
-    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
-
-ALTER TABLE variedade
-ADD CONSTRAINT fk_variedade_localizacao_id
-    FOREIGN KEY (localizacao_id) REFERENCES observacao_localizacao(id) ON DELETE SET NULL;
-
-ALTER TABLE especie_unificacao
-ADD CONSTRAINT fk_especie_unificacao_duplicada_id
-    FOREIGN KEY (especie_duplicada_id) REFERENCES especie(id) ON DELETE RESTRICT;
-ALTER TABLE especie_unificacao
-ADD CONSTRAINT fk_especie_unificacao_canonica_id
-    FOREIGN KEY (especie_canonica_id) REFERENCES especie(id) ON DELETE RESTRICT;
-ALTER TABLE especie_unificacao
-ADD CONSTRAINT fk_especie_unificacao_unified_by
-    FOREIGN KEY (unified_by) REFERENCES usuario(id) ON DELETE RESTRICT;
-ALTER TABLE especie_unificacao
-ADD CONSTRAINT fk_especie_unificacao_desfeita_por
-    FOREIGN KEY (desfeita_por) REFERENCES usuario(id) ON DELETE SET NULL;
-
-CREATE INDEX idx_especie_unificada_para_id ON especie(unificada_para_id) WHERE unificada_para_id IS NOT NULL;
-CREATE INDEX idx_especie_unificacao_canonica ON especie_unificacao(especie_canonica_id);
-CREATE INDEX idx_especie_unificacao_duplicada ON especie_unificacao(especie_duplicada_id);
-CREATE INDEX idx_especie_unificacao_unified_at ON especie_unificacao(unified_at);
-
-ALTER TABLE variedade
-ADD CONSTRAINT fk_variedade_especie_id
-    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE CASCADE;
-ALTER TABLE variedade
-ADD CONSTRAINT fk_variedade_created_by
-    FOREIGN KEY (created_by) REFERENCES usuario(id) ON DELETE CASCADE;
-ALTER TABLE variedade
-ADD CONSTRAINT fk_variedade_banned_by
-    FOREIGN KEY (banned_by) REFERENCES usuario(id) ON DELETE SET NULL;
-
-ALTER TABLE especie_nome_popular
-ADD CONSTRAINT fk_especie_nome_popular_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE especie_nome_popular
-ADD CONSTRAINT fk_especie_nome_popular_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
 ALTER TABLE sessao_ip_log
 ADD CONSTRAINT fk_sessao_ip_log_sessao_id
     FOREIGN KEY (sessao_id)
@@ -3805,16 +3489,6 @@ ADD CONSTRAINT fk_produto_usuario_origem_id
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
-ALTER TABLE produto_venda
-ADD CONSTRAINT fk_produto_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE produto_venda
-ADD CONSTRAINT fk_produto_variedade_id
-    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
-
 -- Proveniência (N:N, 2026-09-06) — apagar a atividade só desvincula o anúncio.
 ALTER TABLE produto_venda_atividade
     ADD CONSTRAINT fk_produto_venda_atividade_produto FOREIGN KEY (produto_id) REFERENCES produto_venda (id) ON DELETE CASCADE;
@@ -4014,14 +3688,6 @@ ADD CONSTRAINT fk_grupo_vendedor_autorizacao_evento_por
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
--- plataforma_comissao FK — RESTRICT porque a linha é registro histórico de
--- quem definiu a comissão; apagar o admin não pode apagar o histórico.
-ALTER TABLE plataforma_comissao
-ADD CONSTRAINT fk_plataforma_comissao_creator
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE RESTRICT;
-
 -- repasse FKs — a compra leva o repasse junto (CASCADE); favorecidos viram
 -- NULL se a conta some (o ledger sobrevive); pago_por é RESTRICT porque a
 -- linha é registro de auditoria de quem executou o pagamento.
@@ -4064,9 +3730,6 @@ ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_atividade_id
     FOREIGN KEY (atividade_id) REFERENCES atividade(id) ON DELETE CASCADE;
 ALTER TABLE denuncia
-ADD CONSTRAINT fk_denuncia_planta_ou_semente_id
-    FOREIGN KEY (planta_ou_semente_id) REFERENCES planta_ou_semente(id) ON DELETE CASCADE;
-ALTER TABLE denuncia
 ADD CONSTRAINT fk_denuncia_denunciante_id
     FOREIGN KEY (denunciante_id) REFERENCES usuario(id) ON DELETE CASCADE;
 ALTER TABLE denuncia
@@ -4074,14 +3737,8 @@ ADD CONSTRAINT fk_denuncia_reviewed_by
     FOREIGN KEY (reviewed_by) REFERENCES usuario(id) ON DELETE SET NULL;
 
 -- atividade FKs
-ALTER TABLE atividade ADD CONSTRAINT fk_atividade_especie_id
-    FOREIGN KEY (especie_id) REFERENCES especie(id) ON DELETE SET NULL;
-ALTER TABLE atividade ADD CONSTRAINT fk_atividade_variedade_id
-    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
 ALTER TABLE atividade ADD CONSTRAINT fk_atividade_grupo_id
     FOREIGN KEY (grupo_id) REFERENCES grupo(id) ON DELETE SET NULL;
-ALTER TABLE atividade ADD CONSTRAINT fk_atividade_planta_ou_semente_id
-    FOREIGN KEY (planta_ou_semente_id) REFERENCES planta_ou_semente(id) ON DELETE SET NULL;
 ALTER TABLE atividade ADD CONSTRAINT fk_atividade_produto_artesanal_id
     FOREIGN KEY (produto_artesanal_id) REFERENCES produto_artesanal(id) ON DELETE SET NULL;
 ALTER TABLE atividade ADD CONSTRAINT fk_atividade_localizacao_id
@@ -4121,87 +3778,10 @@ ALTER TABLE trabalho_registro ADD CONSTRAINT fk_trabalho_registro_atividade_id
 ALTER TABLE trabalho_registro ADD CONSTRAINT fk_trabalho_registro_produto_venda_id
     FOREIGN KEY (produto_venda_id) REFERENCES produto_venda(id) ON DELETE CASCADE;
 
-ALTER TABLE planta_ou_semente
-ADD CONSTRAINT fk_planta_ou_semente_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_ou_semente
-ADD CONSTRAINT fk_planta_ou_semente_variedade_id
-    FOREIGN KEY (variedade_id) REFERENCES variedade(id) ON DELETE SET NULL;
-
-ALTER TABLE planta_ou_semente
-ADD CONSTRAINT fk_planta_ou_semente_grupo_id
-    FOREIGN KEY (grupo_id)
-    REFERENCES grupo(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE planta_ou_semente
-ADD CONSTRAINT fk_planta_ou_semente_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_ou_semente
-ADD CONSTRAINT fk_planta_ou_semente_deleted_by
-    FOREIGN KEY (deleted_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE planta_ou_semente_public
-ADD CONSTRAINT fk_planta_ou_semente_public_planta_ou_semente_id
-    FOREIGN KEY (planta_ou_semente_id)
-    REFERENCES planta_ou_semente(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_ou_semente_public
-ADD CONSTRAINT fk_planta_ou_semente_public_public_by
-    FOREIGN KEY (public_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
--- planta_visibility_proposal / planta_visibility_vote: LGPD-consent voting FKs
-ALTER TABLE planta_visibility_proposal
-ADD CONSTRAINT fk_planta_visibility_proposal_planta_ou_semente_id
-    FOREIGN KEY (planta_ou_semente_id)
-    REFERENCES planta_ou_semente(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_visibility_proposal
-ADD CONSTRAINT fk_planta_visibility_proposal_proposed_by
-    FOREIGN KEY (proposed_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_visibility_proposal
-ADD CONSTRAINT fk_planta_visibility_proposal_resolved_by
-    FOREIGN KEY (resolved_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE planta_visibility_vote
-ADD CONSTRAINT fk_planta_visibility_vote_proposal_id
-    FOREIGN KEY (proposal_id)
-    REFERENCES planta_visibility_proposal(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_visibility_vote
-ADD CONSTRAINT fk_planta_visibility_vote_voter_id
-    FOREIGN KEY (voter_id)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
 ALTER TABLE trabalho_registro
 ADD CONSTRAINT fk_trabalho_registro_created_by
     FOREIGN KEY (created_by)
     REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE trabalho_registro
-ADD CONSTRAINT fk_trabalho_registro_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
     ON DELETE CASCADE;
 
 ALTER TABLE trabalho_registro
@@ -4229,12 +3809,6 @@ ADD CONSTRAINT fk_atividade_financeira_deleted_by
     ON DELETE SET NULL;
 
 ALTER TABLE atividade_financeira
-ADD CONSTRAINT fk_atividade_financeira_especie_id
-    FOREIGN KEY (especie_id)
-    REFERENCES especie(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE atividade_financeira
 ADD CONSTRAINT fk_atividade_financeira_produto_artesanal_id
     FOREIGN KEY (produto_artesanal_id)
     REFERENCES produto_artesanal(id)
@@ -4257,12 +3831,6 @@ ADD CONSTRAINT fk_atividade_financeira_atividade_avulsa_id
     FOREIGN KEY (atividade_avulsa_id)
     REFERENCES atividade_avulsa(id)
     ON DELETE SET NULL;
-
-ALTER TABLE atividade_financeira
-ADD CONSTRAINT fk_atividade_financeira_planta_ou_semente_id
-    FOREIGN KEY (planta_ou_semente_id)
-    REFERENCES planta_ou_semente(id)
-    ON DELETE CASCADE;
 
 -- atividade_avulsa FKs
 ALTER TABLE atividade_avulsa
@@ -4304,54 +3872,6 @@ ADD CONSTRAINT fk_atividade_avulsa_imagem_created_by
 
 ALTER TABLE atividade_avulsa_imagem
 ADD CONSTRAINT fk_atividade_avulsa_imagem_deleted_by
-    FOREIGN KEY (deleted_by)
-    REFERENCES usuario(id)
-    ON DELETE SET NULL;
-
-ALTER TABLE planta_nome
-ADD CONSTRAINT fk_planta_nome_planta_ou_semente_id
-    FOREIGN KEY (planta_ou_semente_id)
-    REFERENCES planta_ou_semente(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_nome
-ADD CONSTRAINT fk_planta_nome_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_descricao
-ADD CONSTRAINT fk_planta_descricao_planta_ou_semente_id
-    FOREIGN KEY (planta_ou_semente_id)
-    REFERENCES planta_ou_semente(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_descricao
-ADD CONSTRAINT fk_planta_descricao_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_imagem
-ADD CONSTRAINT fk_planta_imagem_planta_ou_semente_id
-    FOREIGN KEY (planta_ou_semente_id)
-    REFERENCES planta_ou_semente(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_imagem
-ADD CONSTRAINT fk_planta_imagem_imagem_id
-    FOREIGN KEY (imagem_id)
-    REFERENCES imagem(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_imagem
-ADD CONSTRAINT fk_planta_imagem_created_by
-    FOREIGN KEY (created_by)
-    REFERENCES usuario(id)
-    ON DELETE CASCADE;
-
-ALTER TABLE planta_imagem
-ADD CONSTRAINT fk_planta_imagem_deleted_by
     FOREIGN KEY (deleted_by)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
@@ -4469,7 +3989,7 @@ ALTER TABLE compra_status_evento
 ADD CONSTRAINT fk_compra_status_evento_ator_grupo_id
 FOREIGN KEY (ator_grupo_id) REFERENCES grupo(id) ON DELETE SET NULL;
 
-CREATE INDEX IF NOT EXISTS compra_reembolso_e2e_id_idx ON compra (reembolso_e2e_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_compra_reembolso_e2e ON compra (reembolso_e2e_id) WHERE reembolso_e2e_id IS NOT NULL;
 
 ALTER TABLE compra_status_evento
 ADD CONSTRAINT fk_compra_status_evento_imagem_id
@@ -5074,9 +4594,6 @@ CREATE INDEX IF NOT EXISTS idx_sessao_token_lookup ON sessao(token_lookup) WHERE
 CREATE INDEX IF NOT EXISTS idx_forbidden_device_unforbidden ON forbidden_device(unforbidden);
 CREATE INDEX IF NOT EXISTS idx_usuario_forbidden_device_usuario_unforbidden ON usuario_forbidden_device(usuario_id, unforbidden);
 
--- variedade indexes
-CREATE INDEX IF NOT EXISTS idx_variedade_especie_id ON variedade(especie_id);
-
 -- produto_artesanal indexes
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_created_by ON produto_artesanal(created_by);
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_grupo_id ON produto_artesanal(grupo_id) WHERE grupo_id IS NOT NULL;
@@ -5085,14 +4602,9 @@ CREATE INDEX IF NOT EXISTS idx_produto_artesanal_descricao_pid ON produto_artesa
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_imagem_pid ON produto_artesanal_imagem(produto_artesanal_id);
 CREATE INDEX IF NOT EXISTS idx_produto_artesanal_public_pid ON produto_artesanal_public(produto_artesanal_id, public_at);
 
--- entity variedade_id indexes (partial — most rows identify only species)
-CREATE INDEX IF NOT EXISTS idx_planta_ou_semente_variedade_id ON planta_ou_semente(variedade_id) WHERE variedade_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_produto_variedade_id           ON produto_venda(variedade_id)           WHERE variedade_id IS NOT NULL;
-
 -- Marketplace indexes
 CREATE INDEX IF NOT EXISTS idx_produto_grupo_vendedor_id ON produto_venda(grupo_vendedor_id) WHERE grupo_vendedor_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_produto_usuario_vendedor_id ON produto_venda(usuario_vendedor_id) WHERE usuario_vendedor_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_produto_especie_id ON produto_venda(especie_id) WHERE especie_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_produto_ativo ON produto_venda(ativo) WHERE ativo = TRUE;
 CREATE INDEX IF NOT EXISTS idx_produto_destaque ON produto_venda(destaque, created_at DESC) WHERE destaque = TRUE;
 CREATE INDEX IF NOT EXISTS idx_produto_created_at ON produto_venda(created_at DESC);
@@ -5103,13 +4615,9 @@ CREATE INDEX IF NOT EXISTS idx_produto_evento_produto_id ON produto_evento(produ
 CREATE INDEX IF NOT EXISTS idx_atividade_financeira_imagem_atividade ON atividade_financeira_imagem(atividade_financeira_id);
 -- atividade indexes
 CREATE INDEX IF NOT EXISTS idx_atividade_created_by ON atividade(created_by);
-CREATE INDEX IF NOT EXISTS idx_atividade_especie_id ON atividade(especie_id) WHERE especie_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_atividade_variedade_id ON atividade(variedade_id) WHERE variedade_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_atividade_grupo_id ON atividade(grupo_id) WHERE grupo_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_atividade_produto_artesanal_id ON atividade(produto_artesanal_id) WHERE produto_artesanal_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_atividade_localizacao_id ON atividade(localizacao_id) WHERE localizacao_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_atividade_planta_active ON atividade(planta_ou_semente_id, data DESC, created_at DESC) WHERE deleted = FALSE;
-CREATE INDEX IF NOT EXISTS idx_atividade_planta_deleted ON atividade(planta_ou_semente_id, deleted_at DESC) WHERE deleted = TRUE;
 CREATE INDEX IF NOT EXISTS idx_atividade_public_feed ON atividade(created_at DESC) WHERE visibility = 'public' AND deleted = FALSE;
 CREATE INDEX IF NOT EXISTS idx_atividade_public_atividade_id ON atividade_public(atividade_id, public_at DESC);
 CREATE INDEX IF NOT EXISTS idx_atividade_imagem_atividade_id ON atividade_imagem(atividade_id);
@@ -5183,7 +4691,6 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('financeiro'),
     ('pessoas'),
     ('perfil'),
-    ('planta_admin'),
     ('moderacao'),
     ('entrega_local'),
     ('entrega_correios'),
@@ -5196,7 +4703,7 @@ ON CONFLICT (funcionalidade) DO NOTHING;
 -- =============================================================================
 -- The per-observation 8-column geographic block was extracted into
 -- `observacao_localizacao`. clima_id / solo_id FKs now live there; each
--- especie_* observation references a location via localizacao_id.
+-- observation references a location via localizacao_id.
 -- =============================================================================
 
 -- solo: moderation FKs
@@ -5358,8 +4865,6 @@ ALTER TABLE produto_venda
     ADD CONSTRAINT fk_produto_venda_excluido_por FOREIGN KEY (excluido_por) REFERENCES usuario (id) ON DELETE SET NULL;
 CREATE INDEX idx_produto_venda_excluido ON produto_venda (grupo_vendedor_id, excluido_em DESC) WHERE excluido_em IS NOT NULL;
 
-ALTER TABLE planta_ou_semente
-    ADD CONSTRAINT fk_planta_ou_semente_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
 ALTER TABLE produto_artesanal
     ADD CONSTRAINT fk_produto_artesanal_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
 ALTER TABLE produto_venda
@@ -5370,19 +4875,17 @@ ALTER TABLE atividade_avulsa
     ADD CONSTRAINT fk_atividade_avulsa_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
 ALTER TABLE atividade
     ADD CONSTRAINT fk_atividade_responsavel FOREIGN KEY (responsavel_pessoa_id) REFERENCES grupo_pessoa (id) ON DELETE SET NULL;
-CREATE INDEX idx_planta_ou_semente_responsavel ON planta_ou_semente (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
 CREATE INDEX idx_produto_artesanal_responsavel ON produto_artesanal (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
 CREATE INDEX idx_produto_venda_responsavel ON produto_venda (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
 CREATE INDEX idx_atividade_financeira_responsavel ON atividade_financeira (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
 CREATE INDEX idx_atividade_avulsa_responsavel ON atividade_avulsa (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
 CREATE INDEX idx_atividade_responsavel ON atividade (responsavel_pessoa_id) WHERE responsavel_pessoa_id IS NOT NULL;
-COMMENT ON COLUMN atividade.responsavel_pessoa_id IS 'De quem é a produção (grupo_pessoa); NULL = do grupo. Nasce herdando a dona da planta / do produto; trocável por PUT /atividades/:id/responsavel (2026-10-14).';
+COMMENT ON COLUMN atividade.responsavel_pessoa_id IS 'De quem é a produção (grupo_pessoa); NULL = do grupo. Nasce herdando a dona do produto; trocável por PUT /atividades/:id/responsavel (2026-10-14).';
 
 COMMENT ON COLUMN atividade_avulsa.responsavel_pessoa_id IS 'De quem é a atividade avulsa (grupo_pessoa); NULL = do grupo. Só com grupo_id. Lançamentos sem responsável próprio herdam este no filtro "de quem é" (2026-10-14).';
 
 COMMENT ON COLUMN produto_venda.responsavel_pessoa_id IS 'De quem é o anúncio (grupo_pessoa); NULL = de quem publicou (dado antigo; ver do_grupo). Decide o quinhão do split. Distinto de usuario_vendedor_id (quem publicou).';
 COMMENT ON COLUMN produto_venda.do_grupo IS 'Anúncio do grupo (2026-10-20): sem produtor — a venda inteira fica com o grupo, não gera quinhão nem repasse. responsavel_pessoa_id NULL sem esta flag é dado antigo = de quem publicou.';
-COMMENT ON COLUMN planta_ou_semente.responsavel_pessoa_id IS 'De quem é a planta (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
 COMMENT ON COLUMN produto_artesanal.responsavel_pessoa_id IS 'De quem é o produto (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
 COMMENT ON COLUMN atividade_financeira.responsavel_pessoa_id IS 'De quem é o lançamento (grupo_pessoa); NULL = do grupo. Distinto de created_by.';
 
@@ -5561,3 +5064,62 @@ CREATE INDEX idx_moderacao_evento_alvo ON moderacao_evento (alvo_tipo, alvo_id, 
 CREATE INDEX idx_moderacao_evento_usuario ON moderacao_evento (usuario_id, registrado_em DESC);
 CREATE INDEX idx_moderacao_evento_produto ON moderacao_evento (produto_id, registrado_em DESC);
 COMMENT ON TABLE moderacao_evento IS 'D81: trilha de moderação append-only (decisões sobre anúncios, contas e documentos) — base da linha do tempo por alvo.';
+
+-- Índices nas chaves estrangeiras de "buscar os filhos pelo pai" que não tinham
+-- nenhum (2026-11-13, migracao_2026-11-13_indices_em_chaves_estrangeiras.sql).
+-- O Postgres não cria índice em chave estrangeira sozinho.
+CREATE INDEX IF NOT EXISTS idx_produto_titulo_produto_id_fk ON produto_titulo (produto_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_produto_descricao_produto_id_fk ON produto_descricao (produto_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_produto_preco_unitario_produto_unidade_tipo_id_fk ON produto_preco_unitario (produto_unidade_tipo_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_usuario_bio_usuario_id_fk ON usuario_bio (usuario_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_grupo_bio_grupo_id_fk ON grupo_bio (grupo_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_usuario_password_usuario_id_fk ON usuario_password (usuario_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_usuario_termos_de_uso_usuario_id_fk ON usuario_termos_de_uso (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_usuario_politica_de_privacidade_usuario_id_fk ON usuario_politica_de_privacidade (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_usuario_funcionalidade_acesso_usuario_id_fk ON usuario_funcionalidade_acesso (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_grupo_usuario_funcionalidade_acesso_usuario_id_fk ON grupo_usuario_funcionalidade_acesso (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_grupo_pessoa_usuario_id_fk ON grupo_pessoa (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_usuario_endereco_usuario_id_fk ON usuario_endereco (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_usuario_whatsapp_usuario_id_fk ON usuario_whatsapp (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_usuario_social_profile_usuario_id_fk ON usuario_social_profile (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_grupo_endereco_grupo_id_fk ON grupo_endereco (grupo_id);
+CREATE INDEX IF NOT EXISTS idx_grupo_whatsapp_grupo_id_fk ON grupo_whatsapp (grupo_id);
+CREATE INDEX IF NOT EXISTS idx_grupo_social_profile_grupo_id_fk ON grupo_social_profile (grupo_id);
+CREATE INDEX IF NOT EXISTS idx_grupo_ou_usuario_fornece_produto_id_fk ON grupo_ou_usuario_fornece (produto_id);
+CREATE INDEX IF NOT EXISTS idx_compra_usuario_vendedor_id_fk ON compra (usuario_vendedor_id);
+CREATE INDEX IF NOT EXISTS idx_compra_grupo_vendedor_id_fk ON compra (grupo_vendedor_id);
+CREATE INDEX IF NOT EXISTS idx_repasse_usuario_id_fk ON repasse (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_repasse_grupo_id_fk ON repasse (grupo_id);
+CREATE INDEX IF NOT EXISTS idx_repasse_pessoa_id_fk ON repasse (pessoa_id);
+CREATE INDEX IF NOT EXISTS idx_card_historico_usuario_id_fk ON card_historico (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_card_historico_grupo_id_fk ON card_historico (grupo_id);
+CREATE INDEX IF NOT EXISTS idx_sessao_detail_sessao_id_fk ON sessao_detail (sessao_id);
+CREATE INDEX IF NOT EXISTS idx_sessao_detail_usuario_id_fk ON sessao_detail (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_sessao_ip_log_sessao_id_fk ON sessao_ip_log (sessao_id);
+CREATE INDEX IF NOT EXISTS idx_password_reset_token_usuario_id_fk ON password_reset_token (usuario_id);
+CREATE INDEX IF NOT EXISTS idx_two_factor_email_otp_usuario_id_fk ON two_factor_email_otp (usuario_id);
+
+-- Um só repasse de ENTREGA por compra (o frete é custo único da compra).
+-- 2026-11-13, migracao_2026-11-13_repasse_entrega_unica.sql.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_repasse_entrega_unica ON repasse (compra_id) WHERE papel = 'entrega';
+
+-- Chave de envio (2026-11-13, migracao_2026-11-13_chave_de_envio.sql): o mesmo
+-- formulário enviado duas vezes não grava dois lançamentos.
+ALTER TABLE atividade_financeira ADD COLUMN IF NOT EXISTS chave_envio UUID;
+ALTER TABLE trabalho_registro ADD COLUMN IF NOT EXISTS chave_envio UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_atividade_financeira_chave_envio ON atividade_financeira (created_by, chave_envio) WHERE chave_envio IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_trabalho_registro_chave_envio ON trabalho_registro (created_by, chave_envio) WHERE chave_envio IS NOT NULL;
+COMMENT ON COLUMN atividade_financeira.chave_envio IS 'Código gerado pela tela a cada formulário aberto: o mesmo envio repetido não grava duas vezes (2026-11-13).';
+COMMENT ON COLUMN trabalho_registro.chave_envio IS 'Código gerado pela tela a cada formulário aberto: o mesmo envio repetido não grava duas vezes (2026-11-13).';
+
+-- Registro único de E2E nas duas pernas (2026-11-13, migracao_2026-11-13_pix_e2e_usado.sql).
+CREATE TABLE IF NOT EXISTS pix_e2e_usado (
+    e2e_id VARCHAR(32) PRIMARY KEY,
+    compra_id UUID NOT NULL,
+    perna VARCHAR(10) NOT NULL,
+    criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_pix_e2e_usado_compra FOREIGN KEY (compra_id) REFERENCES compra(id) ON DELETE CASCADE,
+    CONSTRAINT ck_pix_e2e_usado_perna CHECK (perna IN ('pagamento', 'reembolso'))
+);
+CREATE INDEX IF NOT EXISTS idx_pix_e2e_usado_compra ON pix_e2e_usado (compra_id);
+COMMENT ON TABLE pix_e2e_usado IS 'Registro único de identificadores Pix (E2E) informados: um E2E vale para UM pedido e UMA perna (pagamento do comprador ou reembolso do vendedor). A chave primária é quem garante, no banco, que o mesmo E2E não aparece num pagamento e num reembolso de pedidos diferentes (2026-11-13).';

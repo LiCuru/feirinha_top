@@ -141,6 +141,10 @@ export class UserProfileService {
                 pix_key_type: true,
                 // A edição do perfil é onde o toggle público/privado vive agora.
                 perfil_publico: true,
+                // Os outros dois interruptores da tela. `perfil_mostra_grupos`
+                // faltava aqui (2026-11-09): gravava, mas a tela reabria sempre
+                // com ele desligado.
+                perfil_mostra_grupos: true,
                 entrega_local_valor: true,
                 envio_correios: true,
                 retirada_local: true,

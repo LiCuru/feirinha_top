@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 
@@ -180,28 +181,41 @@ export class VitrineVisitaService {
         const ate = janela.ate ?? new Date();
         const createdAt: { gte?: Date; lte: Date } = { lte: ate };
         if (janela.desde) createdAt.gte = janela.desde;
-        const linhas = await prisma.vitrineVisita.findMany({
-            where: { vitrine_tipo: tipo, vitrine_slug: slug, created_at: createdAt },
-            select: { created_at: true, origem: true },
-            orderBy: { created_at: 'asc' },
-        });
+        const where = { vitrine_tipo: tipo, vitrine_slug: slug, created_at: createdAt };
+        // A soma por dia e por origem é feita NO BANCO (uma linha por
+        // dia × origem). Antes vinha uma linha por visita e a soma era aqui;
+        // é a tabela que mais cresce, alimentada por rota pública. O dia é o
+        // de America/Sao_Paulo: a coluna guarda UTC sem fuso, daí os dois
+        // AT TIME ZONE (o mesmo dia que diaLocal() calcula).
+        const [agregado, primeira] = await Promise.all([
+            prisma.$queryRaw<{ dia: string; origem: string; n: number }[]>(Prisma.sql`
+                SELECT to_char(created_at AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS dia,
+                       origem, count(*)::int AS n
+                  FROM vitrine_visita
+                 WHERE vitrine_tipo = ${tipo} AND vitrine_slug = ${slug}
+                   AND created_at <= ${ate}
+                   ${janela.desde ? Prisma.sql`AND created_at >= ${janela.desde}` : Prisma.empty}
+                 GROUP BY 1, 2`),
+            janela.desde ? null : prisma.vitrineVisita.aggregate({ where, _min: { created_at: true } }),
+        ]);
         // Sem `desde`, a janela começa na primeira visita (ou hoje, se não há nenhuma).
-        const desde = janela.desde ?? linhas[0]?.created_at ?? ate;
+        const desde = janela.desde ?? primeira?._min.created_at ?? ate;
 
         const chaveHora = (d: Date) => `${diaLocal(d)}T${String(horaLocal(d)).padStart(2, '0')}`;
         const porDia = new Map<string, PontoSerie>();
         const porHora = new Map<string, PontoSerie>();
         const porOrigem = new Map<string, number>();
-        const somar = (mapa: Map<string, PontoSerie>, chave: string, origem: string) => {
+        const somar = (mapa: Map<string, PontoSerie>, chave: string, origem: string, n = 1) => {
             const p = mapa.get(chave) ?? { total: 0, origens: {} };
-            p.total += 1;
-            p.origens[origem] = (p.origens[origem] ?? 0) + 1;
+            p.total += n;
+            p.origens[origem] = (p.origens[origem] ?? 0) + n;
             mapa.set(chave, p);
         };
-        for (const l of linhas) {
-            somar(porDia, diaLocal(l.created_at), l.origem);
-            somar(porHora, chaveHora(l.created_at), l.origem);
-            porOrigem.set(l.origem, (porOrigem.get(l.origem) ?? 0) + 1);
+        let total = 0;
+        for (const a of agregado) {
+            somar(porDia, a.dia, a.origem, a.n);
+            porOrigem.set(a.origem, (porOrigem.get(a.origem) ?? 0) + a.n);
+            total += a.n;
         }
         // Todos os dias da janela, com zero onde não houve visita (no máximo
         // 400 dias — a janela da tela nunca passa de um ano e pouco).
@@ -220,6 +234,9 @@ export class VitrineVisitaService {
         const granularidade: 'dia' | 'hora' = por_dia.length === 1 ? 'hora' : 'dia';
         let por_hora: ({ hora: string } & PontoSerie)[] | undefined;
         if (granularidade === 'hora') {
+            // Só aqui as visitas vêm uma a uma, e são as de um dia só.
+            const linhas = await prisma.vitrineVisita.findMany({ where, select: { created_at: true, origem: true } });
+            for (const l of linhas) somar(porHora, chaveHora(l.created_at), l.origem);
             const dia = por_dia[0].dia;
             const fim = ate.getTime() > Date.now() ? new Date() : ate;
             const ultimaHora = diaLocal(fim) === dia ? horaLocal(fim) : 23;
@@ -234,7 +251,7 @@ export class VitrineVisitaService {
             desde: desde.toISOString(),
             ate: ate.toISOString(),
             granularidade,
-            total: linhas.length,
+            total,
             por_origem: [...porOrigem.entries()].map(([origem, total]) => ({ origem, total })).sort((a, b) => b.total - a.total),
             por_dia,
             ...(por_hora ? { por_hora } : {}),

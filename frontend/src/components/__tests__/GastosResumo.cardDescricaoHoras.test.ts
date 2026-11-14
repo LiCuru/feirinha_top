@@ -34,7 +34,7 @@ const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
 const PERMISSOES_GESTOR = { can_manage: true, is_creator: true, permissoes: [] }
 
 const LINHA_ANUNCIO = {
-    especie_id: null, especie_nome: null, especie_nome_popular: 'Cesta do grupo',
+    especie_nome_popular: 'Cesta do grupo',
     produto_artesanal_id: null, produto_row_id: 'pv-cesta', total: 0, count: 0, earned: 50,
     processos: [], vendas: [{ produto_id: 'pv-cesta', titulo: 'Cesta do grupo', unidades: 1, receita: 50, compras: [] }],
     atividades: [], responsaveis: [], imagens: ['https://x/cesta.jpg'],
@@ -44,7 +44,7 @@ const LINHA_ANUNCIO = {
     fotos_editaveis: [{ id: 'img1', url: 'https://x/cesta.jpg' }],
 }
 const LINHA_PA = {
-    especie_id: null, especie_nome: null, especie_nome_popular: 'Geleia',
+    especie_nome_popular: 'Geleia',
     produto_artesanal_id: 'pa1', produto_row_id: null, total: 0, count: 0, earned: 0,
     processos: [], vendas: [], atividades: [], responsaveis: [], imagens: [],
     horas: 0, valor_hora: null, registros_horas: [],
@@ -52,8 +52,8 @@ const LINHA_PA = {
 }
 const RESUMO = { total_geral: 0, total_earned: 50, from: null, to: null, por_especie: [LINHA_ANUNCIO, LINHA_PA], atividades: [], atividades_avulsas: [] }
 const MINHA_PARTE = {
-    produtos: [{ post_id: 'pv-cesta', titulo: 'Cesta do grupo', unidades: 1, vendido: 50, quinhao: 40, parte_grupo: 10, parte_plataforma: 0, imagens: [], compras: [] }],
-    totais: { vendido: 50, quinhao: 40, grupo: 10, plataforma: 0 },
+    produtos: [{ post_id: 'pv-cesta', titulo: 'Cesta do grupo', unidades: 1, vendido: 50, quinhao: 40, parte_grupo: 10, imagens: [], compras: [] }],
+    totais: { vendido: 50, quinhao: 40, grupo: 10 },
     gastos_sobrepostos: false,
     entregas: [], totais_entregas: { recebido: 0, a_receber: 0 },
 }
@@ -176,7 +176,6 @@ describe('GastosResumo — horas na face "Minhas finanças" da lente (2026-10-23
             expect(body).toBeDefined()
             expect(body.horas).toBe(1.5)
             expect(body.produto_venda_id).toBe('pv-cesta')
-            expect('especie_id' in body).toBe(false)
             expect('produto_artesanal_id' in body).toBe(false)
             // Dica fala do quinhão.
             expect(document.body.textContent).toContain('meu quinhão')

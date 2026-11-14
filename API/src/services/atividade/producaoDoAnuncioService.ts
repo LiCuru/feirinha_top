@@ -47,7 +47,6 @@ export class ProducaoDoAnuncioService {
                 id: true,
                 ativo: true,
                 created_at: true,
-                especie_id: true,
                 do_grupo: true,
                 grupo_vendedor_id: true,
                 responsavel: { select: responsavelEmbedSelect },
@@ -85,24 +84,12 @@ export class ProducaoDoAnuncioService {
         }
         const todas = await AtividadeService.listByIds([...new Set([...idsPorAnuncio.values()].flat())]);
         const porId = new Map(todas.map((a) => [a.id, a]));
-        // produto_venda guarda só especie_id (sem relação no Prisma): nomes
-        // numa consulta à parte, para o subtítulo do card.
-        const especieIds = [...new Set(rows.map((r) => r.especie_id).filter((x): x is string => !!x))];
-        const especies = especieIds.length
-            ? await prisma.especie.findMany({
-                where: { id: { in: especieIds } },
-                select: { id: true, nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' as const }, take: 1, select: { nome_popular: true } } },
-            })
-            : [];
-        const especiePorId = new Map(especies.map((e) => [e.id, e]));
         return rows.map((r) => ({
             id: r.id,
             titulo: r.titulos[0]?.titulo ?? null,
             descricao: r.descricoes[0]?.descricao ?? null,
             imagem_url: r.imagens[0]?.imagem?.imagem_url ?? null,
             imagens: r.imagens.map((i) => ({ id: i.imagem.id, url: i.imagem.imagem_url })),
-            especie_nome: (r.especie_id && especiePorId.get(r.especie_id)?.nome_cientifico) ?? null,
-            especie_nome_popular: (r.especie_id && especiePorId.get(r.especie_id)?.nomes_populares[0]?.nome_popular) ?? null,
             ativo: r.ativo,
             created_at: r.created_at,
             responsavel: toResponsavelEmbed(r.responsavel),
@@ -162,7 +149,6 @@ export class ProducaoDoAnuncioService {
 
         const atividade = await AtividadeService.create(userId, {
             ...input,
-            planta_ou_semente_id: null,
             produto_artesanal_id: produtoArtesanalId,
             // A dona da produção é a do anúncio (sem valor explícito).
             responsavel_pessoa_id: input.responsavel_pessoa_id ?? anuncio.responsavel_pessoa_id ?? undefined,

@@ -102,7 +102,7 @@ A sessão é um token aleatório de 32 bytes, guardado no navegador (no `localSt
 
 Tudo o que alguém pode fazer além do básico é um **grant**: um par `funcionalidade × acesso`. Existem duas grades, cada uma com a sua matriz de pares válidos:
 
-- **Plataforma** (administração do site): `seguranca` (visualizar ou gerenciar), `moderacao`, `compliance`, `planta_admin`, `revisor_botanico` (só gerenciar). Concedidos no painel de segurança, que desde 2026-09-09 só oferece esses pares e marca como "fora do escopo" qualquer grant antigo de funcionalidade de grupo concedido por engano no nível da plataforma.
+- **Plataforma** (administração do site): `seguranca` (visualizar ou gerenciar), `moderacao`, `compliance`, `revisor_botanico` (só gerenciar). Concedidos no painel de segurança, que desde 2026-09-09 só oferece esses pares e marca como "fora do escopo" qualquer grant antigo de funcionalidade de grupo concedido por engano no nível da plataforma.
 - **Grupo** (o que um membro pode fazer dentro de um grupo): `producao`, `produtos` (com o nível extra `aprovar`), `financeiro`, `perfil` (o super-acesso), `entrega_local`, `entrega_correios`, `entrega_retirada` (níveis `entregar` e `gerenciar`) e `compras`. Concedidos pela gestão do grupo no quadro de membros. Detalhe na seção 4.
 
 ### 3.3 O painel de segurança e a detecção de ameaças
@@ -156,9 +156,9 @@ Documentos: `docs/PERMISSOES_DE_GRUPO.md` (o documento-mãe, atualizado), `docs/
 
 ## 5. Produção: plantas, produtos, atividades e finanças
 
-### 5.1 As duas raízes
+### 5.1 A raiz: o produto
 
-Tudo na produção pende de duas "raízes": a **planta cultivada** (`planta_ou_semente`, ligada a uma espécie do catálogo e opcionalmente a uma variedade) e o **produto artesanal** (`produto_artesanal`, sem espécie: um pão, um doce, uma peça). As duas têm nome e descrição versionados, fotos, visibilidade `private` ou `public`, e pertencem a uma partição (pessoal ou grupo). Uma planta com mais de um contribuidor só fica pública por **votação unânime** dos contribuidores; qualquer "não" rejeita.
+Tudo na produção pende de uma raiz só: o **produto** (`produto_artesanal`): o que a pessoa cultiva ou fabrica — um tomate, um pão, uma peça. Ele tem nome e descrição versionados, fotos, visibilidade `private` ou `public`, e pertence a uma partição (pessoal ou grupo). A espécie e a variedade ficam na produção (atividade), não no produto. Até 2026-11-05 havia uma segunda raiz, a planta cultivada (`planta_ou_semente`), com votação unânime de contribuidores para ficar pública; a unificação da produção (D60) a tornou redundante, as plantas viraram produtos em 2026-10-26 e as tabelas saíram em 2026-11-05 (D84).
 
 ### 5.2 Atividades
 
@@ -168,7 +168,7 @@ Na tela Minhas plantas / Nossa Produção, cada card mostra as atividades da pla
 
 ### 5.3 Finanças
 
-O ledger é uma tabela só, `atividade_financeira`, com gastos e receitas. Todo lançamento aponta para uma espécie, um produto artesanal, um anúncio ou uma **atividade avulsa** (uma categoria livre criada pela pessoa, com fotos); desde 2026-10-31 (D75) o gasto não se pendura em produção — só o ganho pode marcar o lote vendido. Horas trabalhadas ficam em `trabalho_registro`, com valor-hora, e entram no resumo pessoal. O ledger do grupo é coletivo: quem gerencia o financeiro edita qualquer linha. A tela "Minhas finanças" / "Nossas finanças" resume por período, por espécie ou produto, com frete pago nos Correios como card próprio.
+O ledger é uma tabela só, `atividade_financeira`, com gastos e receitas. Todo lançamento aponta para um produto artesanal, um anúncio ou uma **atividade avulsa** (uma categoria livre criada pela pessoa, com fotos); desde 2026-10-31 (D75) o gasto não se pendura em produção — só o ganho pode marcar o lote vendido. Horas trabalhadas ficam em `trabalho_registro`, com valor-hora, e entram no resumo pessoal. O ledger do grupo é coletivo: quem gerencia o financeiro edita qualquer linha. A tela "Minhas finanças" / "Nossas finanças" resume por período, por espécie ou produto, com frete pago nos Correios como card próprio.
 
 Documentos: `docs/ATIVIDADE_UNIFICADA.md` (atualizado).
 
@@ -176,11 +176,9 @@ Documentos: `docs/ATIVIDADE_UNIFICADA.md` (atualizado).
 
 ## 6. Catálogo de espécies, saber colaborativo e clima
 
-### 6.1 Espécies, nomes e variedades
+### 6.1 Espécies, nomes e variedades — removido em 2026-11-05 (D85)
 
-Uma espécie nasce de três jeitos: escolhida no autocomplete (ordenado por quantas plantas a usam), cadastrada com nome científico e ao menos um nome popular (se o científico já existe, o sistema só acrescenta o nome popular), ou **anônima**, quando a pessoa só conhece o nome popular. Nomes populares são vários por espécie; o primeiro vira o rótulo. Variedades pertencem a uma espécie, podem não ter nome e carregam a marca `is_crioula`.
-
-Duplicatas são **unificadas** por quem tem `planta_admin` na tela `/admin/plantas`: a duplicata vira uma lápide apontando para a canônica, todos os filhos são reapontados, e a operação fica registrada com o que foi movido, para desfazer sem perda. Nada é apagado.
+O catálogo de espécies (`especie`, `especie_nome_popular`, `variedade`, `especie_unificacao`), o autocomplete, a unificação de duplicatas em `/admin/plantas` e a funcionalidade `planta_admin` saíram do sistema. A produção pendura no produto; o ZARC lê o próprio catálogo (`zarc_recomendacao.zarc_crop_code`), sem passar por uma tabela de espécies.
 
 ### 6.2 O saber colaborativo não existe mais
 
@@ -240,7 +238,7 @@ Desde 2026-10-03 (D53) o grupo **escolhe o dia do repasse** (toda semana num dia
 
 Não há cobrança de ninguém (D78). O que sustenta o site é doação voluntária pela página da Feirinha no Apoia.se (D82): o dado de quem doa fica lá, e a plataforma recebe só o repasse mensal, lançado como um ganho no livro-razão do grupo da plataforma, sem nome de doador; a taxa do Apoia.se entra como gasto. A env `LINK_DOACAO` põe o botão "Apoiar pelo Apoia.se" no resumo de Finanças desse grupo. Doação de órgão público não é aceita.
 
-As finanças do grupo da plataforma (`GRUPO_PLATAFORMA_ID`) ficam abertas em **consulta** a qualquer conta logada (D79): um nível implícito, sem linha de acesso. Quem consulta vê a aba de Finanças (lançamentos, totais, horas do grupo no gráfico) e nada mais: sem Pix, repasses, pessoas, comprovantes ou quem comprou. No seletor de lente aparece a seção "Prestação de contas".
+As finanças do grupo da plataforma (`GRUPO_PLATAFORMA_ID`) ficam abertas em **consulta** a qualquer conta logada (D79): um nível implícito, sem linha de acesso. Quem consulta vê a aba de Finanças (lançamentos e totais) e nada mais: sem Pix, repasses, pessoas, comprovantes, quem comprou ou horas trabalhadas. As horas não fazem parte da prestação de contas (D89): em qualquer grupo, e fora de grupo, cada pessoa vê só as próprias, em "Minhas finanças". Elas também não definem pagamento: se um dia houver retirada, ela não é calculada por elas (D88). No seletor de lente aparece a seção "Prestação de contas".
 
 O que a vitrine mostra de quem vende (31/10/2026): nome, município e, para empresa, o CNPJ. CPF de pessoa física e CNPJ de MEI nunca aparecem no card, nem mascarados; quem comprou vê o documento no pedido ("Vendido por … · CPF ***.456.789-**"), e a moderação vê o documento mascarado. O card também não tem rótulo de perfil fiscal ("MEI", "emite nota fiscal"): se a venda tem nota, quem diz é o bloco "Nota fiscal" do pedido.
 
@@ -286,7 +284,7 @@ Documentos: `docs/AUTORIZACAO_VENDA_GRUPO.md`, `docs/GUIA_ALERTAS_SEGURANCA.md`.
 
 **Responsabilidade.** A Feirinha é um marketplace **sem intermediação financeira** (o Pix vai direto a quem vende), gratuito, operado por uma pessoa física. Para números informados pelo grupo (preço de entrega, pagamento a membro), a plataforma é conduto, no sentido do Marco Civil. Para dados pessoais, é controladora de todo jeito. A análise jurídica detalhada da exposição da operadora fica fora do repositório público.
 
-**Os textos vigentes.** A fonte dos Termos e da Política é `frontend/src/legal/` (versão de 02/11/2026, escrita a partir de D78 a D82: gratuidade, doação pelo Apoia.se, prestação de contas, registro sanitário, trilha da moderação, CPF e CNPJ de MEI fora da vitrine). Eles são publicados em `/admin/termos`; `docs/TERMOS_E_PRIVACIDADE.md` conta a história de cada versão e o que falta preencher antes de publicar.
+**Os textos vigentes.** A fonte dos Termos e da Política é `frontend/src/legal/` (versão de 09/11/2026, escrita a partir de D78 a D82 e da D88: gratuidade, doação pelo Apoia.se, prestação de contas, registro sanitário, trilha da moderação, CPF e CNPJ de MEI fora da vitrine). Eles são publicados em `/admin/termos`; `docs/TERMOS_E_PRIVACIDADE.md` conta a história de cada versão e o que falta preencher antes de publicar.
 
 **O que a vitrine mostra de quem vende** está na seção 7.7. **Retenção**: registros de acesso e segurança por 2 anos, dados fiscais e registros de pedido por 6 anos, carência de 30 dias para apagar a conta (D57).
 
@@ -331,7 +329,7 @@ A API lê 89 variáveis (87 por `process.env.X` e duas de retenção por nome di
 - **Banco e servidor**: `DATABASE_URL`, `PORT`, `NODE_ENV`, `FRONTEND_BASE_URL` (endereço público do app: links de e-mail e, desde 2026-09-15, o `og:url` da prévia de link), `PRISMA_TX_*`.
 - **Segredos de senha e sessão**: `PASSWORD_PEPPER`, `SESSION_TOKEN_PEPPER`, `ARGON2_PEPPER`, `EMAIL_VERIFY_SECRET`. Perder o primeiro impede qualquer login; trocar o segundo desloga todo mundo.
 - **Login e proteção**: `GOOGLE_CLIENT_ID`, `TURNSTILE_SECRET_KEY`, `IDENTIDADE_EXIGIR`, `IP_ROTATION_*`, `IP_GEO_LOOKUP`, `DISABLE_RATE_LIMIT`, `SESSION_CLEANUP_INTERVAL_MS`, `SECURITY_LOG_RETENTION_DAYS`, `ADMIN_AUDIT_RETENTION_DAYS`.
-- **Pagamento e marketplace**: `MARKETPLACE_EXIGIR_VENDEDOR_APROVADO`, `MARKETPLACE_EXIGIR_PIX_VENDEDOR`, `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`, `MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS`, `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS`, `MARKETPLACE_COMMISSION_PCT` (só dev), `FRETE_CORREIOS_MARGEM_PCT`, `CORREIOS_*`.
+- **Pagamento e marketplace**: `MARKETPLACE_EXIGIR_VENDEDOR_APROVADO`, `MARKETPLACE_EXIGIR_PIX_VENDEDOR`, `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`, `MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS`, `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS`, `FRETE_CORREIOS_MARGEM_PCT`, `CORREIOS_*`.
 - **Fiscal e cobrança**: `FISCAL_EXIGIR_CADASTRO`, `FISCAL_GRACE_ATE`, `FISCAL_PRODUTOR_IE_DISPENSA_PF`, `COBRANCA_ATIVA`, `COBRANCA_PIX_CHAVE`, `COBRANCA_PIX_NOME`.
 - **Serviços externos**: `SPACES_*` (armazenamento, bucket público e privado, CDN), `SMTP_*` ou `RESEND_API_KEY`, `VAPID_*` (push), `SIGHTENGINE_*` (moderação de imagem), `LOCATIONIQ_*`, `CLIMAPI_*`, `PRONASOLOS_WFS_URL`, `KOPPEN_RASTER_PATH`.
 - **Só desenvolvimento**: `ALLOW_LAN`, `LAN_PORT_FLEX`, `PERMISSIVE_DEV_CORS`, `DEV_CORS_ALLOW_ORIGINS`, `CORS_DEBUG`, `DEBUG_HTTP`, `DEBUG_FORCE_PERMISSIVE`, `DISABLE_HTTP_CACHE`.
@@ -344,11 +342,11 @@ O serviço de notificações usa cerca de 45 tipos, agrupáveis assim: **pedido*
 
 ### 12.6 Atividade avulsa a partir das finanças
 
-Em Minhas finanças, um lançamento precisa de um "alvo": uma espécie, um produto artesanal ou uma atividade avulsa. `GET /auth/gastos/alvos` lista os alvos disponíveis na lente atual, e `POST /auth/gastos/alvos/atividades` cria uma atividade avulsa nova sem sair da tela de finanças. É a porta de entrada da pessoa que só quer anotar "gasolina da feira" sem cadastrar planta nenhuma.
+Em Minhas finanças, um lançamento precisa de um "alvo": um produto artesanal, um anúncio ou uma atividade avulsa. `GET /auth/gastos/alvos` lista os alvos disponíveis na lente atual, e `POST /auth/gastos/alvos/atividades` cria uma atividade avulsa nova sem sair da tela de finanças. É a porta de entrada da pessoa que só quer anotar "gasolina da feira" sem cadastrar planta nenhuma.
 
 ### 12.7 O produto artesanal por si
 
-O vertical do produto artesanal espelha o da planta, sem espécie: `produto_artesanal` (partição pessoal ou grupo, responsável), nome e descrição versionados (`produto_artesanal_nome`, `_descricao`), fotos com principal, visibilidade, exclusão suave com lixeira e restaurar, e um espelho público (`produto_artesanal_public`) que só existe quando a visibilidade é pública. As atividades dele são de tipo `fabricacao`, com subtipo livre ("massa", "cozimento", "embalagem"), e são elas que aparecem como proveniência num anúncio. O serviço tem: criar, listar os meus, listar os do grupo, listar públicos, definir responsável, obter, definir visibilidade, remover, restaurar e listar excluídos.
+O vertical do produto artesanal (desde 2026-11-05 o único da produção): `produto_artesanal` (partição pessoal ou grupo, responsável), nome e descrição versionados (`produto_artesanal_nome`, `_descricao`), fotos com principal, visibilidade, exclusão suave com lixeira e restaurar, e um espelho público (`produto_artesanal_public`) que só existe quando a visibilidade é pública. As atividades dele são de tipo `fabricacao`, com subtipo livre ("massa", "cozimento", "embalagem"), e são elas que aparecem como proveniência num anúncio. O serviço tem: criar, listar os meus, listar os do grupo, listar públicos, definir responsável, obter, definir visibilidade, remover, restaurar e listar excluídos.
 
 ### 12.8 O histórico de @ do grupo
 
@@ -367,9 +365,9 @@ Igual ao do usuário: `grupo_username_slug` grava uma linha por valor assumido, 
 - **Conta e sessão**: `usuario`, `usuario_nome`, `usuario_username_slug`, `usuario_bio`, `usuario_imagem`, `usuario_endereco`, `usuario_whatsapp`, `usuario_social_profile`, `usuario_password`, `sessao`, `sessao_detail`, `sessao_ip_log`, `device_detail`, `login_attempt`, `usuario_lockout`, `usuario_trusted_device`, `usuario_forbidden_device`, `forbidden_device`, `two_factor_attempt`, `two_factor_email_otp`, `two_factor_recovery`, `usuario_two_factor_mobile_enabled`, `usuario_two_factor_mobile_required`, `usuario_two_factor_email_enabled`, `password_reset_token`, `password_reset_attempt`, `push_subscription`, `usuario_follow`, `usuario_block`, `usuario_identidade`.
 - **Permissões**: `funcionalidade`, `acesso`, `usuario_funcionalidade_acesso`, `grupo_usuario_funcionalidade_acesso`, `tabela`/`tabela_modificada` (índice de tabelas para o log).
 - **Grupo**: `grupo`, `grupo_nome`, `grupo_username_slug`, `grupo_bio`, `grupo_endereco`, `grupo_imagem`, `grupo_whatsapp`, `grupo_social_profile`, `grupo_pessoa`, `grupo_pessoa_pix_historico`, `grupo_commission`, `grupo_ou_usuario_fornece`, `entrega_local_cidade`, `grupo_vendedor_autorizacao` e seu `_evento`.
-- **Produção**: `planta_ou_semente`, `_public`, `planta_nome`, `planta_descricao`, `planta_imagem`, `planta_visibility_proposal`, `planta_visibility_vote`, `produto_artesanal`, `_public`, `_nome`, `_descricao`, `_imagem`, `atividade`, `atividade_public`, `atividade_imagem`, `atividade_comentario`, `atividade_avulsa`, `atividade_avulsa_imagem`, `atividade_financeira`, `atividade_financeira_imagem`, `trabalho_registro`, `unidade`.
-- **Catálogo e geo**: `especie`, `especie_unificacao`, `especie_nome_popular`, `variedade`, `clima`, `solo`, `clima_lookup_cache`, `solo_lookup_cache`, `solo_deteccao`, `clima_previsao_cache`, `municipio`, `municipio_lookup_cache`, `zarc_recomendacao`, `observacao_localizacao`, `endereco`.
-- **Marketplace**: `produto_venda`, `produto_titulo`, `produto_descricao`, `produto_preco_unitario`, `produto_unidade_tipo`, `produto_unidade`, `produto_imagem`, `produto_evento`, `produto_venda_responsavel_historico`, `produto_venda_atividade`, `carrinho_item`, `compra`, `compra_status_evento`, `compra_produto`, `compra_produto_imagem_snapshot`, `pagamento_pix`, `pagamento_pix_comprovante`, `repasse`, `grupo_repasse_lote`, `grupo_repasse_comprovante`, `avaliacao_produto`, `avaliacao_produto_comentario`, `avaliacao_vendedor`, `conversa`, `mensagem`, `notificacao`, `plataforma_comissao`, `usuario_commission`.
+- **Produção**: `produto_artesanal`, `_public`, `_nome`, `_descricao`, `_imagem`, `atividade`, `atividade_public`, `atividade_imagem`, `atividade_comentario`, `atividade_avulsa`, `atividade_avulsa_imagem`, `atividade_financeira`, `atividade_financeira_imagem`, `trabalho_registro`, `unidade`.
+- **Catálogo e geo**: `clima`, `solo`, `clima_lookup_cache`, `solo_lookup_cache`, `solo_deteccao`, `clima_previsao_cache`, `municipio`, `municipio_lookup_cache`, `zarc_recomendacao`, `observacao_localizacao`, `endereco`.
+- **Marketplace**: `produto_venda`, `produto_titulo`, `produto_descricao`, `produto_preco_unitario`, `produto_unidade_tipo`, `produto_unidade`, `produto_imagem`, `produto_evento`, `produto_venda_responsavel_historico`, `produto_venda_atividade`, `carrinho_item`, `compra`, `compra_status_evento`, `compra_produto`, `compra_produto_imagem_snapshot`, `pagamento_pix`, `pagamento_pix_comprovante`, `repasse`, `grupo_repasse_lote`, `grupo_repasse_comprovante`, `avaliacao_produto`, `avaliacao_produto_comentario`, `avaliacao_vendedor`, `conversa`, `mensagem`, `notificacao`, `usuario_commission`.
 - **Autorizações, fiscal e cobrança**: `usuario_vendedor_autorizacao` e `_evento`, `vendedor_documento_imagem`, `usuario_sementes_autorizacao` e `_evento`, `documento_imagem`, `cadastro_fiscal_historico`, `assinatura`, `assinatura_comprovante`, `denuncia`, `imagem`.
 - **Termos e segurança**: `termos_de_uso`, `usuario_termos_de_uso`, `politica_de_privacidade`, `usuario_politica_de_privacidade`, `suspicious_activity_log`, `auto_action_log`, `ip_block`, `user_activity_log`.
 
@@ -405,7 +403,7 @@ Cada entrada diz o caminho, a etiqueta (**Atual**, **Atualizado** em 2026-09-11,
 - `docs/COMPROVANTES_PRIVADOS.md` — **Atualizado.** Por que um comprovante nunca tem URL pública: dois buckets, o banco guarda só a chave, proxy autenticado com log. Ganhou a lista das outras famílias de documento que usam o mesmo cofre.
 - `docs/AUTORIZACAO_VENDA_GRUPO.md` — **Atualizado.** Como um grupo passa a poder vender: o criador solicita, a moderação decide, vale a última linha aprovada. Ganhou a exigência de cadastro fiscal, a rota de reativar e a cadeia de gates que vem depois.
 - `API/REGRAS_DO_MARKETPLACE.md` (era `EFI_SANDBOX.md`) — **Atualizado 2026-10-12.** Onboarding do vendedor em camadas, gates do anúncio, frete, janela do CDC e split do grupo. As seções da Efí (simulado, sandbox, split nativo, webhook) saíram com a integração.
-- `API/docs/MARKETPLACE_SEED.md` — **Atualizado.** O script que enche o banco de dev com um elenco de teste (oito usuários, dois grupos em Londrina, pedidos em todos os status, repasses, conversas), idempotente, com opção de reset. Corrigidas as contagens e o modo de pagamento padrão.
+- `API/docs/MARKETPLACE_SEED.md` — **Recuperado e atualizado em 2026-11-06 (D87).** O script que enche o banco com um elenco de teste (oito usuários, dois grupos em Londrina, produção, pedidos em todos os status, entregas, repasses, avaliações), idempotente, com `--reset`. Removido na D84 por não rodar desde a D60, voltou reescrito para o sistema de hoje, para qualquer pessoa rodar o projeto em casa com dados.
 
 ### 13.3 Grupos, permissões, produção e avisos
 
@@ -431,7 +429,8 @@ Cada entrada diz o caminho, a etiqueta (**Atual**, **Atualizado** em 2026-09-11,
 
 ### 13.6 Termos, privacidade e responsabilidade
 
-- `frontend/src/legal/termos-de-uso.txt` e `politica-de-privacidade.txt` — **Atuais (versão de 02/11/2026).** A fonte dos dois textos, carregada e publicada em `/admin/termos`.
+- `frontend/src/legal/termos-de-uso.txt` e `politica-de-privacidade.txt` — **Atuais (versão de 09/11/2026).** A fonte dos dois textos, carregada e publicada em `/admin/termos`.
+- `docs/TERMO_DE_PARTICIPACAO_GRUPO_FEIRINHA_TOP.md` — **Rascunho (2026-11-09).** O combinado entre a responsável e quem trabalhar com ela no grupo Feirinha Top: sem jornada, horas como anotação da própria pessoa (fora da prestação de contas, D89), retirada nunca calculada por hora.
 - `docs/TERMOS_E_PRIVACIDADE.md` — **Atualizado.** A história de cada versão dos textos, o que mudou em cada uma e o que preencher antes de publicar.
 - `docs/TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md` — **Atual.** Inventário das cláusulas que os Termos precisam ter para cada fluxo de dinheiro, com o mecanismo de sistema atrás de cada uma.
 
@@ -465,7 +464,7 @@ Cada entrada diz o caminho, a etiqueta (**Atual**, **Atualizado** em 2026-09-11,
 
 O que está aberto, sem repetir o que as seções acima já dizem. As pendências de segurança com detalhe ficam em `privado/seguranca_abertos/` até fecharem.
 
-1. **Textos legais**: publicar a versão de 02/11/2026 em `/admin/termos` (preencher nome, e-mail de contato e cidade/UF); criar a página no Apoia.se e pôr o link em `LINK_DOACAO`; definir `GRUPO_PLATAFORMA_ID`.
+1. **Textos legais**: publicar a versão de 09/11/2026 em `/admin/termos` (preencher nome, e-mail de contato e cidade/UF); criar a página no Apoia.se e pôr o link em `LINK_DOACAO`; definir `GRUPO_PLATAFORMA_ID`.
 2. **Ambiente da dev**: ligar `SPACES_PRIVATE_BUCKET` e migrar os objetos privados (`API/scripts/migrar-objetos-privados.ts`); trocar os segredos antes de abrir o repositório; túnel nomeado da Cloudflare para o endereço parar de mudar.
 3. **Repositório público**: criar o repositório novo com histórico limpo; não versionar `API/dist/` nem `API/banco_de_dados/backup/rebuild-*/`; um `SECURITY.md` dizendo como avisar de uma falha.
 4. **Geo**: anexar localização à atividade no app para o banner ZARC funcionar; decidir se as rotas de clima e previsão ganham tela.

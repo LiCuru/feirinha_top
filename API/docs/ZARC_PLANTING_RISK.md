@@ -1,5 +1,7 @@
 # ZARC — Planting-Risk Zoning
 
+> Revisado em 2026-11-05 (D85): a tabela `especie` saiu do sistema. Tudo o que abaixo fala em `especie.zarc_crop_code`, `especie_id`, `map-especie-zarc.ts` ou `/auth/zarc/avaliar` é histórico: o ZARC agora lê só o próprio catálogo (`zarc_recomendacao.zarc_crop_code`), e o front usa `/auth/zarc/culturas`, `/auth/zarc/risco-anual?crop=`, `/auth/zarc/o-que-plantar` e `/auth/zarc/municipios`.
+
 > Revisado em 2026-09-11: `plantio` virou `atividade` (tipo plantio) em ago/2026, o cron do `refresh-zarc.sh` não está instalado no host dev, e foram acrescentados os endpoints/telas que surgiram depois (`/auth/zarc/municipios`, `/culturas`, `/risco-anual`, `/auth/geo/municipio`; views *O que plantar* e *Risco ZARC × tempo*) e os scripts `map-especie-zarc.ts` / `import-municipios.ts`.
 
 **Status:** implemented and live — schema applied, official open data loaded.

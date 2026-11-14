@@ -46,10 +46,7 @@ export interface AtividadeFull extends AtividadeResumo {
   pode_gerenciar?: boolean
   visibility_creator?: UserChipShape | null
   zarc?: ZarcAssessment | null
-  planta?: { id: string; nome: string | null } | null
   produto_artesanal?: { id: string; nome: string } | null
-  especie?: { id: string; nome_cientifico: string | null; nomes_populares?: { nome_popular: string }[] } | null
-  variedade?: { id: string; nome: string | null } | null
 }
 interface ImagemShape {
   id: string
@@ -127,23 +124,17 @@ const ehArtesanal = computed(() => !!atividade.value?.produto_artesanal_id)
 const capitalizar = (s: string | null | undefined): string | null =>
   s ? s.charAt(0).toLocaleUpperCase('pt-BR') + s.slice(1) : null
 
-// Subtítulo do cabeçalho: nome da planta + variedade ("Milho da horta · Sol da Manhã")
-// ou o nome do produto artesanal.
+// Subtítulo do cabeçalho: o nome do produto.
 const paiLabel = computed(() => {
   const a = atividade.value
   if (!a) return null
-  if (a.produto_artesanal?.nome) return capitalizar(a.produto_artesanal.nome)
-  return [capitalizar(a.planta?.nome), a.variedade?.nome].filter(Boolean).join(' · ') || null
+  return a.produto_artesanal?.nome ? capitalizar(a.produto_artesanal.nome) : null
 })
-// Título do compartilhamento: "Plantio — Milho Crioulo Sol da Manhã" (nome
-// popular da espécie + variedade; produto artesanal usa o nome do produto).
+// Título do compartilhamento: "Produção — Geleia de amora" (o nome do produto).
 const tituloCompartilhar = computed(() => {
   const a = atividade.value
   if (!a) return rotulo.value
-  const partes = ehArtesanal.value
-    ? [capitalizar(a.produto_artesanal?.nome)]
-    : [capitalizar(a.especie?.nomes_populares?.[0]?.nome_popular ?? a.planta?.nome), a.variedade?.nome]
-  const nome = partes.filter(Boolean).join(' ')
+  const nome = capitalizar(a.produto_artesanal?.nome)
   return nome ? `${rotulo.value} — ${nome}` : rotulo.value
 })
 
@@ -739,7 +730,7 @@ const mostraTaxa = computed(() => {
   @media (max-width: 640px)
     padding: 8px 10px
 
-// Cabeçalho centralizado: tipo da atividade e nome da planta/produto, ambos
+// Cabeçalho centralizado: tipo da atividade e nome do produto, ambos
 // como títulos em negrito.
 .modal-title-header
   display: flex

@@ -47,19 +47,21 @@ export class RepasseLembreteService {
             } catch (e) {
                 console.error('[RepasseLembrete] alerta de atraso falhou:', e);
             }
-            // D53: a escada do vencimento (gestora + produtor) e os lembretes de
-            // confirmação — mesma hora, cada um engole a própria falha.
+            // D53: a escada do vencimento (gestora + produtor) — mesma hora, cada
+            // um engole a própria falha. (Os lembretes para o produtor confirmar
+            // o recebimento saíram em 2026-11-10: comprovante anexado = pago.)
             try {
                 const n = await GrupoRepasseService.cobrarVencimentos();
                 if (n > 0) console.log(`[RepasseLembrete] ${n} grupo(s) cobrado(s) pelo vencimento`);
             } catch (e) {
                 console.error('[RepasseLembrete] cobrança de vencimento falhou:', e);
             }
+            // D91: aviso único a quem recebe, 5 dias antes de fechar o prazo de contestar.
             try {
-                const n = await GrupoRepasseService.lembrarConfirmacoes();
-                if (n > 0) console.log(`[RepasseLembrete] ${n} lote(s) lembrado(s) para confirmar`);
+                const n = await GrupoRepasseService.avisarPrazoContestacao();
+                if (n > 0) console.log(`[RepasseLembrete] ${n} lote(s) avisado(s) do fim do prazo de contestação`);
             } catch (e) {
-                console.error('[RepasseLembrete] lembrete de confirmação falhou:', e);
+                console.error('[RepasseLembrete] aviso do prazo de contestação falhou:', e);
             }
             return;
         }

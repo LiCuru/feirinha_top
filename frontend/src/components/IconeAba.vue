@@ -8,7 +8,6 @@
   -->
   <span class="icone-aba" :class="`icone-aba-${nome}`" aria-hidden="true">
     <span v-if="nome === 'plantas'" class="icone-aba-mascara" style="--icone-aba-svg: url('/planta_solo.svg')" />
-    <span v-else-if="nome === 'especie'" class="icone-aba-mascara" style="--icone-aba-svg: url('/planta_especie.svg')" />
     <!-- Finanças do grupo / Minhas finanças: o glifo de pessoas (ou de uma
          pessoa) em cima à esquerda e um cifrão menor embaixo à direita, no
          mesmo viewBox. Reaparecem nas sub-abas de MinhasPlantas e no
@@ -33,7 +32,7 @@
 <script setup lang="ts">
 /** Nomes das abas cujo glifo este componente conhece. */
 export type NomeIconeAba =
-  | 'perfil' | 'grupos' | 'plantas' | 'financas-grupo' | 'financas-minhas' | 'repasses' | 'especie' | 'zarc'
+  | 'perfil' | 'grupos' | 'plantas' | 'financas-grupo' | 'financas-minhas' | 'repasses' | 'zarc'
   | 'mercado' | 'compras' | 'aprovar' | 'entregas' | 'historico' | 'carrinho'
   | 'configuracoes'
 

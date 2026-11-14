@@ -19,8 +19,9 @@ gêmeos de tela.
 |---|---|
 | `tipo` | `plantio` \| `colheita` \| `fabricacao` (obrigatório) |
 | `subtipo` | rótulo livre da fabricação (secagem, extracao, fermentacao…) — ex-`processamento.tipo` |
-| `especie_id`, `variedade_id`, `grupo_id` | como antes; espécie é opcional (fabricação de produto artesanal não tem) |
-| `planta_ou_semente_id` | qualquer tipo pode pendurar numa planta |
+| `grupo_id` | como antes |
+| ~~`especie_id`, `variedade_id`~~ | removidos em 2026-11-05 (D85): a espécie saiu do sistema; a produção pendura só no produto |
+| ~~`planta_ou_semente_id`~~ | removido em 2026-11-05 (D84): a planta saiu; a produção pendura só no produto artesanal |
 | `produto_artesanal_id` | fabricação de produto artesanal |
 | `localizacao_id` | contexto ZARC (plantio) |
 | ~~`origem_id`~~ | removido em 2026-10-16 (D66) |
@@ -71,8 +72,8 @@ Não existe coluna `horas` em `atividade`. A fonte única é `trabalho_registro`
 ## API (resumo)
 
 ```
-POST   /auth/atividades                     { tipo*, subtipo?, planta_ou_semente_id?, produto_artesanal_id?,
-                                              especie_id?|especie_nome_cientifico?, grupo_id?, localizacao_id?, data?,
+POST   /auth/atividades                     { tipo*, subtipo?, produto_artesanal_id?,
+                                              grupo_id?, localizacao_id?, data?,
                                               quantidade?, unidade_id?, lote?, taxa_germinacao?, descricao?, imagem_ids?,
                                               produto_venda_id? }
        produto_venda_id (D65, 2026-10-16): produção a partir do anúncio sem produção. A API acha/cria o
@@ -80,7 +81,7 @@ POST   /auth/atividades                     { tipo*, subtipo?, planta_ou_semente
        do "Vincular produção" (pública + evento + reaprovação em anúncio do grupo). Resposta:
        { atividade, produto_artesanal_id, produto_artesanal_criado }. Exige gerenciar o anúncio e a lente
        igual à do anúncio. → producaoDoAnuncioService.ts
-GET    /auth/produtos/producao              D67: TODO anúncio da lente com as produções vinculadas (cards da tela de Produção: titulo, descricao, imagens[], especie, ativo, responsavel, atividades[])
+GET    /auth/produtos/producao              D67: TODO anúncio da lente com as produções vinculadas (cards da tela de Produção: titulo, descricao, imagens[], ativo, responsavel, atividades[])
 GET    /auth/atividades[?tipo=]             lente via x-grupo-contexto
 GET    /auth/atividades/public
 GET    /auth/atividades/:id                 detalhe (+ is_owner, pode_gerenciar; sem horas desde D77)
@@ -92,12 +93,11 @@ GET/POST …/imagens  PUT …/imagens/:imgId/principal  DELETE …/imagens/:imgI
 GET/POST …/comentarios  DELETE …/comentarios/:cId
 GET/POST …/horas
 (…/gastos[/:gastoId] saiu em 2026-10-31, D75: gasto não pendura em produção)
-GET    /auth/plantas/:plantaId/atividades[?tipo=]  …/deleted
 GET    /auth/produtos-artesanais/:id/atividades  …/deleted
 GET    /auth/unidades
 Público: GET /atividades/:id | /imagens | /comentarios
 Finanças: GET /auth/gastos/alvos → [{ tipo:'atividade', id, atividade_tipo, rotulo, data }]
-          POST /auth/gastos/alvos/atividades { titulo, tipo?='fabricacao', especie_id|produto_artesanal_id }
+          POST /auth/gastos/alvos/atividades { titulo, tipo?='producao', produto_artesanal_id|produto_venda_id }
 Denúncia: tipo de alvo 'atividade'.
 ```
 

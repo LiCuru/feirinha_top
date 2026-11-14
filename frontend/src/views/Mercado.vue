@@ -311,6 +311,14 @@
                 <!-- Aberto e com título centralizado dizendo qual é: no mesmo
                      card pode haver o comprovante da compra E o(s) do
                      reembolso logo abaixo. -->
+                <!-- Auditoria: o código Pix e o QR usados neste pedido, fechados
+                     até clicar. -->
+                <PixUsado
+                  :codigo="c.pix?.copia_cola"
+                  :arquivo-url="`/auth/compras/${c.id}/qrcode/arquivo`"
+                  :qr-data-uri="c.pix?.qr_code_base64"
+                  centralizado
+                />
                 <ComprovantesPix
                   :comprovantes="c.pix?.comprovantes ?? []"
                   :pago="c.pix?.status === 'paid'"
@@ -1002,6 +1010,13 @@
                 <div v-if="e.endereco && e.frete_metodo !== 'retirada'" class="pedido-sub">
                   📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
                 </div>
+                <!-- Tentativas de entrega que não deram certo: quem vai de novo
+                     vê quantas foram e o que aconteceu na última. -->
+                <div v-if="e.tentativas?.length" class="pedido-sub entrega-tentativas" data-test="entrega-tentativas">
+                  ⚠️ {{ e.tentativas.length === 1 ? '1 tentativa sem sucesso' : `${e.tentativas.length} tentativas sem sucesso` }}
+                  · {{ e.tentativas.length === 1 ? '' : 'última: ' }}{{ e.tentativas[0]?.motivo ?? 'sem motivo' }}
+                  <template v-if="e.tentativas[0]?.em"> ({{ formatDataHora(e.tentativas[0]?.em) }})</template>
+                </div>
                 <!-- Conversar com o cliente (WhatsApp): quem entrega combina
                      horário e ponto de encontro por lá — mesmo botão do card
                      de Vendas feitas. Some quando o pedido não tem o número. -->
@@ -1024,17 +1039,32 @@
                    já estivesse entregue; "Registrar entrega" diz o que o toque
                    faz. Empilhado em duas linhas para o botão não alargar o
                    card, com o ✓ fechando a segunda. -->
-              <n-button
-                size="small"
-                type="primary"
-                :disabled="!podeEntregarMetodo(e.frete_metodo)"
-                :loading="checkoutPendente === e.id"
-                :title="podeEntregarMetodo(e.frete_metodo) ? 'Registrar a entrega deste pedido' : 'Você não tem permissão para entregas desse tipo'"
-                style="height: auto; padding-top: 4px; padding-bottom: 4px;"
-                @click="pedirCheckout(e)"
-              >
-                <span class="btn-registrar-entrega"><span>Registrar</span><span>entrega ✓</span></span>
-              </n-button>
+              <div class="entrega-acoes">
+                <n-button
+                  size="small"
+                  type="primary"
+                  :disabled="!podeEntregarMetodo(e.frete_metodo)"
+                  :loading="checkoutPendente === e.id"
+                  :title="podeEntregarMetodo(e.frete_metodo) ? 'Registrar a entrega deste pedido' : 'Você não tem permissão para entregas desse tipo'"
+                  style="height: auto; padding-top: 4px; padding-bottom: 4px;"
+                  @click="pedirCheckout(e)"
+                >
+                  <span class="btn-registrar-entrega"><span>Registrar</span><span>entrega ✓</span></span>
+                </n-button>
+                <!-- Fui entregar e não deu: registra a tentativa com o motivo.
+                     O pedido continua na fila e quem comprou é avisado. -->
+                <n-button
+                  v-if="podeEntregarMetodo(e.frete_metodo)"
+                  size="small"
+                  secondary
+                  data-test="entrega-nao-realizada"
+                  title="Registrar que a entrega não foi feita, e por quê"
+                  style="height: auto; padding-top: 4px; padding-bottom: 4px;"
+                  @click="pedirNaoEntregue(e)"
+                >
+                  <span class="btn-registrar-entrega"><span>Não consegui</span><span>entregar</span></span>
+                </n-button>
+              </div>
             </div>
           </div>
           </template>
@@ -1482,6 +1512,7 @@
             -->
             <div
               v-for="c in vendasFiltradas"
+              :id="`venda-card-${c.id}`"
               :key="c.id"
               class="batch-card"
               :class="{ aberto: vendasExpandidas[c.id] }"
@@ -1651,6 +1682,14 @@
                   marcado; anexos posteriores aparecem datados. Aberto, centrado
                   e com título, igual ao card de Minhas Compras.
                 -->
+                <!-- Auditoria: o código Pix e o QR usados neste pedido, fechados
+                     até clicar. -->
+                <PixUsado
+                  :codigo="c.pix?.copia_cola"
+                  :arquivo-url="`/auth/compras/${c.id}/qrcode/arquivo`"
+                  :qr-data-uri="c.pix?.qr_code_base64"
+                  centralizado
+                />
                 <ComprovantesPix
                   :comprovantes="c.pix?.comprovantes ?? []"
                   :pago="c.pix?.status === 'paid'"
@@ -3347,6 +3386,56 @@
         </div>
       </n-modal>
 
+      <!--
+        Entrega NÃO realizada (2026-11-13): quem foi entregar diz por quê. O
+        pedido continua aguardando entrega; quem comprou recebe o aviso com o
+        motivo. As opções mudam com o tipo de entrega.
+      -->
+      <n-modal
+        v-model:show="naoEntregueOpen"
+        preset="card"
+        title="Não conseguiu entregar?"
+        header-style="text-align: center;"
+        style="width: min(92vw, 420px);"
+        size="small"
+        :bordered="false"
+      >
+        <div class="confirm-form" data-test="nao-entregue-form">
+          <span class="confirm-hint">
+            O pedido de <strong>{{ nomeUser(entregaNaoFeita?.comprador ?? null) }}</strong>
+            ({{ metodoLabel(entregaNaoFeita?.frete_metodo ?? null) }}) <strong>continua na fila de entregas</strong>.
+            Quem comprou será avisado do motivo, para combinar uma nova entrega.
+          </span>
+          <n-radio-group v-model:value="naoEntregueMotivo" class="radios-azuis">
+            <n-space vertical :size="14">
+              <n-radio v-for="m in motivosNaoEntregue" :key="m.value" :value="m.value">{{ m.label }}</n-radio>
+            </n-space>
+          </n-radio-group>
+          <n-input
+            v-model:value="naoEntregueNota"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            maxlength="500"
+            :placeholder="naoEntregueMotivo === 'outro' ? 'Conte o que aconteceu' : 'Quer acrescentar algum detalhe? (opcional)'"
+          />
+          <div class="confirm-acoes">
+            <n-button size="small" secondary :disabled="naoEntregueEnviando" @click="entregaNaoFeita = null">
+              Voltar
+            </n-button>
+            <n-button
+              size="small"
+              type="primary"
+              :loading="naoEntregueEnviando"
+              :disabled="!naoEntregueMotivo || (naoEntregueMotivo === 'outro' && !naoEntregueNota.trim())"
+              data-test="nao-entregue-confirmar"
+              @click="confirmarNaoEntregue"
+            >
+              Registrar
+            </n-button>
+          </div>
+        </div>
+      </n-modal>
+
       <!-- Confirm approving a pending listing (Aprovar Anúncios → "Aprovar"). -->
       <n-modal :mask-closable="false"
         :show="anuncioToAprovar !== null"
@@ -3846,13 +3935,6 @@
             <!-- Transparência: para onde vai cada parte do pagamento. -->
             <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
           <template v-if="c.pix">
-          <!-- Banco de mentira (só em dev): o QR leva à página onde se "paga". -->
-          <div v-if="c.pix?.simulador_url && c.pix?.status !== 'paid'" class="pix-simulador" data-test="pix-simulador">
-            <n-button type="primary" size="small" ghost tag="a" :href="c.pix.simulador_url" target="_blank" rel="noopener">
-              Pagar no banco de mentira
-            </n-button>
-            <n-text depth="3" style="display:block; margin-top:4px; font-size:0.75rem;">Ambiente de teste: nenhum dinheiro anda.</n-text>
-          </div>
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
           <div class="pix-copiar">
             <n-button size="small" tertiary @click="copiar(c.pix?.copia_cola ?? null)">Copiar código</n-button>
@@ -3982,11 +4064,11 @@ import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'v
 import { useMessage, NTag, useThemeVars } from 'naive-ui'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
-import { comprimirParaUpload } from '../utils/imageCompression'
+import { comprimirParaUpload, prepararArquivoParaEnvio } from '../utils/imageCompression'
 import { ativarPush, pushPermissao } from '../utils/push'
 import { useAuthStore } from '../stores/AuthStore'
 import { linkWhatsapp } from '../utils/contatoFormat'
-import { inicioDoDia } from '../utils/dia'
+import { usePeriodoFiltro } from '../utils/usePeriodoFiltro'
 import ProdutoCard from '../components/ProdutoCard.vue'
 import StepperCarrinho from '../components/StepperCarrinho.vue'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
@@ -4004,6 +4086,7 @@ import { copyText } from '../utils/clipboard'
 import CompraPeloGrupoBloco, { type GrupoComprador, type ItemInformal } from '../components/CompraPeloGrupoBloco.vue'
 import DivisaoPagamento from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
+import PixUsado from '../components/PixUsado.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
@@ -4081,7 +4164,7 @@ interface Produto {
 // Lightweight provenance record surfaced on a listing.
 interface AtividadeRef {
   id: string; tipo: AtividadeTipo; subtipo?: string | null; data?: string | null;
-  especie_nome: string | null; imagem_url?: string | null;
+  imagem_url?: string | null;
   taxa_germinacao?: number | string | null; lote?: string | null
 }
 type AtividadeTipo = 'producao'
@@ -4090,10 +4173,8 @@ interface ProvSlide { kind: AtividadeTipo; id: string; imagem_url: string | null
 // One selectable record in the link picker (from GET /auth/atividades).
 interface ProvenanciaOpcao {
   id: string; tipo: AtividadeTipo; subtipo: string | null
-  /** Nome que a pessoa deu à planta ou ao produto artesanal (o que ela reconhece). */
+  /** Nome do produto (o que a pessoa reconhece). */
   nome: string | null
-  /** Espécie (nome popular ou científico) — complemento quando a planta tem nome próprio. */
-  especie_nome: string | null
   data: string | null; visibility: string
   /** Grupo dono da produção (null = pessoal) — o seletor só oferece as da lente atual. */
   grupo_id?: string | null
@@ -4104,8 +4185,6 @@ interface PixInfo {
   // chave do vendedor/grupo e anexa o comprovante (ou manda no WhatsApp).
   chave?: string | null
   contato_whatsapp?: string | null
-  // Banco de mentira (dev): a página onde se "paga" — o QR aponta para ela.
-  simulador_url?: string | null
   comprovante?: ComprovantePix | null
   // Histórico append-only (mais recente primeiro); `conferido` marca o que já
   // existia na hora da baixa — ver ComprovantesPix.vue.
@@ -4301,35 +4380,9 @@ function ehReservaAberta(c: Compra): boolean {
 // ── Período das compras — mesmo idioma de Minhas finanças e Minhas vendas:
 // presets + dois pickers, recorte no cliente. Default: últimos 7 dias; "Tudo"
 // a um toque para quem procura um pedido antigo. A data é a do pedido.
-type ComprasPreset = '7' | '30' | 'all' | 'custom'
-const comprasPreset = ref<ComprasPreset>('7')
-const _comprasFim7 = new Date(); _comprasFim7.setHours(0, 0, 0, 0)
-const _comprasIni7 = new Date(); _comprasIni7.setHours(0, 0, 0, 0); _comprasIni7.setDate(_comprasIni7.getDate() - 6)
-const comprasFromDate = ref<number | null>(_comprasIni7.getTime())
-const comprasToDate = ref<number | null>(_comprasFim7.getTime())
-// Vira true no primeiro gesto sobre o período — a partir daí o fallback
-// automático de loadMinhasCompras não mexe mais no recorte escolhido.
-let comprasFiltroTocado = false
-function aplicarComprasPreset(p: 7 | 30 | 'all') {
-  comprasFiltroTocado = true
-  if (p === 'all') {
-    comprasPreset.value = 'all'
-    comprasFromDate.value = null
-    comprasToDate.value = null
-  } else {
-    comprasPreset.value = String(p) as ComprasPreset
-    const end = new Date(); end.setHours(0, 0, 0, 0)
-    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (p - 1))
-    comprasFromDate.value = start.getTime()
-    comprasToDate.value = end.getTime()
-  }
-}
-function onComprasDateChange() {
-  comprasFiltroTocado = true
-  comprasFromDate.value = inicioDoDia(comprasFromDate.value)
-  comprasToDate.value = inicioDoDia(comprasToDate.value)
-  comprasPreset.value = (comprasFromDate.value || comprasToDate.value) ? 'custom' : 'all'
-}
+// Período de Compras feitas (atalhos + dois seletores): ver usePeriodoFiltro.
+const comprasFiltro = usePeriodoFiltro()
+const { preset: comprasPreset, from: comprasFromDate, to: comprasToDate, aplicar: aplicarComprasPreset, aoMudarData: onComprasDateChange } = comprasFiltro
 const comprasPeriodo = computed(() => {
   const from = comprasFromDate.value
   const to = comprasToDate.value
@@ -5047,7 +5100,7 @@ watch(showCheckoutModal, (aberto) => {
 // nota" widget — only buyers see it. Cancelled orders are excluded so a
 // throwaway pending+cancel cycle doesn't grant rating rights.
 const produtosComprados = computed<Set<string>>(() => {
-  const set = new Set<string>()
+  const set = new Set<string>(produtosCompradosServidor.value)
   for (const c of compras.value) {
     if (c.status === 'cancelado') continue
     for (const i of c.itens) {
@@ -5159,16 +5212,9 @@ function rotuloTipoAtividade(tipo: AtividadeTipo, subtipo: string | null | undef
   const base = ROTULO_TIPO[tipo] ?? tipo
   return subtipo ? `${base} (${subtipo})` : base
 }
-/**
- * Primeiro o que a pessoa reconhece — o nome da planta ou do produto — e
- * depois o tipo da produção. Planta sem nome próprio cai na espécie; com
- * nome próprio, a espécie vai entre parênteses para desempatar homônimas.
- */
+/** Primeiro o que a pessoa reconhece — o nome do produto — e depois o tipo da produção. */
 function nomeProvenancia(a: ProvenanciaOpcao): string {
-  const proprio = a.nome?.trim() || ''
-  const especie = a.especie_nome?.trim() || ''
-  if (proprio && especie && proprio.toLowerCase() !== especie.toLowerCase()) return `${proprio} (${especie})`
-  return proprio || especie || 'Sem nome'
+  return a.nome?.trim() || 'Sem nome'
 }
 function rotuloProvenancia(a: ProvenanciaOpcao): string {
   const nome = nomeProvenancia(a)
@@ -5182,18 +5228,13 @@ async function carregarProvenancia() {
     if (r.ok) {
       const rows = await r.json()
       // Só produção que tem card em Produção (pendurada num produto, 2026-10-26).
-      // Desde a unificação de 11/10 a tela de Produção não lista plantas; uma
-      // produção pendurada numa planta antiga é invisível no app — oferecê-la
-      // aqui era vincular o que ninguém consegue abrir nem corrigir.
       meusAtividades.value = (Array.isArray(rows) ? rows : []).filter((a: any) => !!a.produto_artesanal).map((a: any) => ({
         id: a.id, tipo: a.tipo, subtipo: a.subtipo ?? null,
         // De que lente é (2026-10-26): a lista guardada entre recargas pode
         // ser de outra lente; o seletor só oferece as da lente atual.
         grupo_id: a.grupo_id ?? null,
-        // O nome próprio: da planta cadastrada ou do produto artesanal.
-        nome: a.planta?.nome ?? a.produto_artesanal?.nome ?? null,
-        // Fabricações de produto artesanal não têm espécie.
-        especie_nome: a.especie?.nomes_populares?.[0]?.nome_popular ?? a.especie?.nome_cientifico ?? null,
+        // O nome próprio: o do produto.
+        nome: a.produto_artesanal?.nome ?? null,
         data: a.data ?? null, visibility: a.visibility,
       }))
     }
@@ -5626,20 +5667,53 @@ async function copiar(text: string | null) {
 // disparar duas cargas — só a mais recente escreve em `compras`, senão a
 // resposta atrasada (de outra lente) sobrescreve a certa.
 let comprasSeq = 0
+// Carga por período (2026-11-13): a tela pede ao servidor só os pedidos a
+// partir do início do período escolhido (mais os ainda em andamento, de
+// qualquer data, e o que um aviso mandou abrir). Antes vinha o histórico
+// inteiro a cada abertura. `comprasDesdeCarregado`: undefined = nada carregado
+// ainda; null = histórico inteiro; número = início do que foi carregado.
+let comprasDesdeCarregado: number | null | undefined = undefined
+// Quantos pedidos encerrados, mais antigos que o período, ficaram no servidor.
+const comprasMaisAntigos = ref(0)
+// Anúncios já comprados em QUALQUER data (vem do servidor na carga por
+// período): libera a nota no card mesmo com a compra fora do que foi carregado.
+const produtosCompradosServidor = ref<string[]>([])
+/** Monta `?desde=&incluir=` das listas de pedidos; '' = histórico inteiro. */
+function recortePedidosQuery(desde: number | null, expandidas: Record<string, boolean>, carregadas: Compra[]): string {
+  if (desde == null) return ''
+  // O pedido que um aviso mandou abrir vem sempre, mesmo fora do período.
+  const incluir = Object.keys(expandidas).find((id) => expandidas[id] && !carregadas.some((c) => c.id === id))
+  return `?desde=${encodeURIComponent(new Date(desde).toISOString())}${incluir ? `&incluir=${incluir}` : ''}`
+}
 async function loadMinhasCompras() {
   const seq = ++comprasSeq
   loadingPedidos.value = true
+  const desde = comprasFromDate.value
   try {
-    const r = await api.get('/auth/compras/minhas')
+    const r = await api.get(`/auth/compras/minhas${recortePedidosQuery(desde, comprasExpandidas.value, compras.value)}`)
     if (seq !== comprasSeq) return
-    compras.value = r.ok ? await r.json() : []
+    const body = r.ok ? await r.json() : []
+    // Com `desde` o servidor responde { itens, mais_antigos, produtos_comprados };
+    // sem ele, a lista inteira (forma antiga).
+    if (Array.isArray(body)) {
+      compras.value = body
+      comprasMaisAntigos.value = 0
+      produtosCompradosServidor.value = []
+    } else {
+      compras.value = Array.isArray(body?.itens) ? body.itens : []
+      comprasMaisAntigos.value = Number(body?.mais_antigos) || 0
+      produtosCompradosServidor.value = Array.isArray(body?.produtos_comprados) ? body.produtos_comprados : []
+    }
+    if (r.ok) comprasDesdeCarregado = desde
   } finally { if (seq === comprasSeq) loadingPedidos.value = false }
   // O recorte default (7 dias) nunca pode esconder a lista inteira: quem tem
   // compras, mas nenhuma na última semana, abriria a aba num vazio que parece
   // bug, não filtro. Enquanto o usuário não mexeu no período, se a janela
   // default não contém nada — ou não contém o pedido que um deep-link mandou
   // abrir expandido — o recorte cai para "Tudo".
-  if (!comprasFiltroTocado && compras.value.length > 0) {
+  // Vale também quando o que existe ficou no servidor (`comprasMaisAntigos`):
+  // o período passa a "Tudo" e o watch abaixo busca o histórico inteiro.
+  if (!comprasFiltro.tocado() && (compras.value.length > 0 || comprasMaisAntigos.value > 0)) {
     const visiveis = comprasVisiveis.value
     const deepLinkEscondido = Object.keys(comprasExpandidas.value).some((id) =>
       comprasExpandidas.value[id] && compras.value.some((c) => c.id === id) && !visiveis.some((c) => c.id === id))
@@ -5650,6 +5724,12 @@ async function loadMinhasCompras() {
     }
   }
 }
+// O período foi alargado para antes do que está carregado (ou para "Tudo"):
+// busca de novo. Encurtar o período não busca nada, o filtro local resolve.
+watch(comprasFromDate, (novo) => {
+  if (comprasDesdeCarregado === undefined || comprasDesdeCarregado === null) return
+  if (novo == null || novo < comprasDesdeCarregado) void loadMinhasCompras()
+})
 async function irMinhasCompras() {
   comprarView.value = 'compras'
   await loadMinhasCompras()
@@ -5781,17 +5861,39 @@ function onVenderViewChange(name: string | number) {
   else irMeusAnuncios()
   pushTabHistory()
 }
+// Mesmo desenho de Compras feitas: o que foi carregado, quantas vendas
+// encerradas mais antigas ficaram no servidor, e a data da primeira venda de
+// todas (o CSV "desde o começo" precisa dela).
+let vendasDesdeCarregado: number | null | undefined = undefined
+const vendasMaisAntigas = ref(0)
+const vendasPrimeiraEm = ref<number | null>(null)
 async function irMinhasVendas() {
   venderView.value = 'vendas'
   loadingPedidos.value = true
-  try { const r = await api.get('/auth/compras/vendas'); vendas.value = r.ok ? await r.json() : [] }
+  // Carga por período, como em Compras feitas (ver loadMinhasCompras).
+  const desde = vendasFromDate.value
+  try {
+    const r = await api.get(`/auth/compras/vendas${recortePedidosQuery(desde, vendasExpandidas.value, vendas.value)}`)
+    const body = r.ok ? await r.json() : []
+    if (Array.isArray(body)) {
+      vendas.value = body
+      vendasMaisAntigas.value = 0
+      vendasPrimeiraEm.value = null
+    } else {
+      vendas.value = Array.isArray(body?.itens) ? body.itens : []
+      vendasMaisAntigas.value = Number(body?.mais_antigos) || 0
+      const t = body?.primeira_em ? new Date(body.primeira_em).getTime() : NaN
+      vendasPrimeiraEm.value = Number.isFinite(t) ? t : null
+    }
+    if (r.ok) vendasDesdeCarregado = desde
+  }
   finally { loadingPedidos.value = false }
   // O recorte default (7 dias) nunca pode esconder a lista inteira: quem tem
   // vendas, mas nenhuma na última semana, abriria a aba num vazio que parece
   // bug, não filtro. Enquanto o usuário não mexeu no período, se a janela
   // default não contém nada — ou não contém o pedido que um deep-link de
   // notificação mandou abrir expandido — o recorte cai para "Tudo".
-  if (!vendasFiltroTocado && vendas.value.length > 0) {
+  if (!vendasFiltro.tocado() && (vendas.value.length > 0 || vendasMaisAntigas.value > 0)) {
     const visiveis = vendasPeriodo.value
     const deepLinkEscondido = Object.keys(vendasExpandidas.value).some((id) =>
       vendasExpandidas.value[id] && vendas.value.some((c) => c.id === id) && !visiveis.some((c) => c.id === id))
@@ -6352,35 +6454,17 @@ function vendaNoFiltro(c: Compra, valor: string): boolean {
 // entregas: presets + dois pickers, recorte todo no cliente sobre a lista já
 // carregada. Default: últimos 7 dias (padrão do app inteiro); "Tudo" fica a
 // um toque para quem procura um pedido antigo.
-type VendasPreset = '7' | '30' | 'all' | 'custom'
-const vendasPreset = ref<VendasPreset>('7')
-const _vendasFim7 = new Date(); _vendasFim7.setHours(0, 0, 0, 0)
-const _vendasIni7 = new Date(); _vendasIni7.setHours(0, 0, 0, 0); _vendasIni7.setDate(_vendasIni7.getDate() - 6)
-const vendasFromDate = ref<number | null>(_vendasIni7.getTime())
-const vendasToDate = ref<number | null>(_vendasFim7.getTime())
-// Vira true no primeiro gesto do usuário sobre o período — a partir daí o
-// fallback automático de irMinhasVendas não mexe mais no recorte escolhido.
-let vendasFiltroTocado = false
-function aplicarVendasPreset(p: 7 | 30 | 'all') {
-  vendasFiltroTocado = true
-  if (p === 'all') {
-    vendasPreset.value = 'all'
-    vendasFromDate.value = null
-    vendasToDate.value = null
-  } else {
-    vendasPreset.value = String(p) as VendasPreset
-    const end = new Date(); end.setHours(0, 0, 0, 0)
-    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (p - 1))
-    vendasFromDate.value = start.getTime()
-    vendasToDate.value = end.getTime()
-  }
-}
-function onVendasDateChange() {
-  vendasFiltroTocado = true
-  vendasFromDate.value = inicioDoDia(vendasFromDate.value)
-  vendasToDate.value = inicioDoDia(vendasToDate.value)
-  vendasPreset.value = (vendasFromDate.value || vendasToDate.value) ? 'custom' : 'all'
-}
+// Período de Vendas feitas: ver usePeriodoFiltro.
+const vendasFiltro = usePeriodoFiltro()
+const { preset: vendasPreset, from: vendasFromDate, to: vendasToDate, aplicar: aplicarVendasPreset, aoMudarData: onVendasDateChange } = vendasFiltro
+// O período foi alargado para antes do que está carregado (ou para "Tudo"):
+// busca de novo (ver irMinhasVendas). Fica aqui, depois de `vendasFromDate`
+// existir.
+watch(vendasFromDate, (novo) => {
+  if (vendasDesdeCarregado === undefined || vendasDesdeCarregado === null) return
+  if (venderView.value !== 'vendas') return
+  if (novo == null || novo < vendasDesdeCarregado) void irMinhasVendas()
+})
 // ── CSV das vendas pagas no período do filtro ───────────────────────────────
 // O servidor recorta por data de pagamento (é o que vale fiscalmente), então
 // "Tudo" vira [primeira venda, hoje]. Mesmas colunas do CSV do operador, só
@@ -6392,10 +6476,12 @@ function isoDiaLocal(ts: number): string {
 }
 async function baixarVendasCsv() {
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  // Parte da primeira venda de todas (dita pelo servidor quando a tela só
+  // carregou um período), não só das que estão na tela.
   const primeira = vendas.value.reduce((min, c) => {
     const t = new Date(c.workflow?.pago?.at ?? c.criado_em).getTime()
     return Number.isFinite(t) && t < min ? t : min
-  }, hoje.getTime())
+  }, Math.min(hoje.getTime(), vendasPrimeiraEm.value ?? hoje.getTime()))
   const de = isoDiaLocal(vendasFromDate.value ?? primeira)
   const ate = isoDiaLocal(vendasToDate.value ?? hoje.getTime())
   vendasCsvBaixando.value = true
@@ -6470,6 +6556,7 @@ function abrirAuditoria(c: Compra) {
 const ACAO_LABEL: Record<string, string> = {
   criar: 'Pedido criado', pagar: 'Pagamento confirmado', separar: 'Separado',
   conferir: 'Conferido', entregar: 'Entregue', cancelar: 'Cancelado', reembolsar: 'Reembolsado',
+  tentativa_entrega: 'Entrega não realizada',
   solicitar_devolucao: 'Devolução solicitada (CDC art. 49)',
   aceitar_devolucao: 'Devolução aceita pelo vendedor',
   contestar_reembolso: 'Comprador contestou o reembolso (não recebeu)',
@@ -6477,7 +6564,7 @@ const ACAO_LABEL: Record<string, string> = {
 }
 const ACAO_TONE: Record<string, 'ok' | 'error' | 'muted'> = {
   criar: 'ok', pagar: 'ok', separar: 'ok', conferir: 'ok', entregar: 'ok',
-  reverter: 'muted', cancelar: 'error', reembolsar: 'muted',
+  reverter: 'muted', cancelar: 'error', reembolsar: 'muted', tentativa_entrega: 'error',
   solicitar_devolucao: 'muted', aceitar_devolucao: 'ok',
   contestar_reembolso: 'error', encerrar_reembolso: 'muted',
 }
@@ -6498,7 +6585,10 @@ function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: strin
     key: `${e.acao}-${i}`,
     label: e.acao === 'reverter'
       ? `Desfeito — voltou para ${STATUS_LABEL_PT[e.para_status] ?? e.para_status}`
-      : (ACAO_LABEL[e.acao] ?? e.para_status),
+      // Entrega não realizada: o motivo vai junto, é o que interessa na linha.
+      : e.acao === 'tentativa_entrega'
+        ? `Entrega não realizada${e.nota ? ` — ${e.nota}` : ''}`
+        : (ACAO_LABEL[e.acao] ?? e.para_status),
     at: e.at as string | null,
     por: e.por,
     tone: (ACAO_TONE[e.acao] ?? 'ok') as 'ok' | 'error' | 'muted',
@@ -6785,6 +6875,8 @@ interface EntregaPendente {
   comprovante_postagem?: boolean
   /** Nota fiscal: quando exigida e ausente, a baixa é recusada pelo servidor. */
   nota_fiscal?: NotaFiscalDto | null
+  /** Tentativas de entrega que não deram certo (mais recente primeiro). */
+  tentativas?: Array<{ em: string | null; motivo: string | null; por: UserRef | null }>
 }
 interface EntregaPasso { em: string | null; por: UserRef | null }
 interface EntregaFeita {
@@ -6884,41 +6976,13 @@ const entregasFiltradas = computed(() =>
 // idioma de Minhas finanças: presets + dois pickers simples — dois pickers
 // para fugir da máquina de estados frágil do daterange), método (chips) e
 // entregador (tocar no card do resumo) só fatiam a lista já carregada.
-type HistPreset = '7' | '30' | 'all' | 'custom'
-// Default: últimos 7 dias, como em todo filtro de período do app.
-const histPreset = ref<HistPreset>('7')
-const _histFim7 = new Date(); _histFim7.setHours(0, 0, 0, 0)
-const _histIni7 = new Date(); _histIni7.setHours(0, 0, 0, 0); _histIni7.setDate(_histIni7.getDate() - 6)
-const histFromDate = ref<number | null>(_histIni7.getTime())
-const histToDate = ref<number | null>(_histFim7.getTime())
+// Período do histórico de entregas: ver usePeriodoFiltro.
+const histFiltro = usePeriodoFiltro()
+const { preset: histPreset, from: histFromDate, to: histToDate, aplicar: aplicarHistPreset, aoMudarData: onHistDateChange } = histFiltro
 const histMetodoFiltro = ref<'local' | 'correios' | 'retirada' | null>(null)
 // Quem pagou a postagem (venda de grupo pelos Correios): 'membro' = do bolso
 // (o grupo reembolsa), 'grupo' = caixa do grupo.
 const histPagoPorFiltro = ref<'membro' | 'grupo' | null>(null)
-// Vira true no primeiro gesto do usuário sobre o período — a partir daí o
-// fallback automático de loadHistoricoEntregas não mexe mais no recorte.
-let histFiltroTocado = false
-
-function aplicarHistPreset(p: 7 | 30 | 'all') {
-  histFiltroTocado = true
-  if (p === 'all') {
-    histPreset.value = 'all'
-    histFromDate.value = null
-    histToDate.value = null
-  } else {
-    histPreset.value = String(p) as HistPreset
-    const end = new Date(); end.setHours(0, 0, 0, 0)
-    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (p - 1))
-    histFromDate.value = start.getTime()
-    histToDate.value = end.getTime()
-  }
-}
-function onHistDateChange() {
-  histFiltroTocado = true
-  histFromDate.value = inicioDoDia(histFromDate.value)
-  histToDate.value = inicioDoDia(histToDate.value)
-  histPreset.value = (histFromDate.value || histToDate.value) ? 'custom' : 'all'
-}
 
 const DIA_MS = 24 * 60 * 60 * 1000
 // Período primeiro: contador e chips contam sobre este recorte. Entregas sem
@@ -7035,16 +7099,29 @@ async function loadEntregas() {
   } catch { message.error('Erro de conexão') }
   finally { loadingEntregas.value = false }
 }
+// undefined = nada carregado; null = histórico inteiro; número = início do carregado.
+let histDesdeCarregado: number | null | undefined = undefined
+watch(histFromDate, (novo) => {
+  if (histDesdeCarregado === undefined || histDesdeCarregado === null) return
+  if (novo == null || novo < histDesdeCarregado) void loadHistoricoEntregas()
+})
 async function loadHistoricoEntregas() {
   loadingHistoricoEntregas.value = true
   try {
-    const r = await api.get('/auth/compras/entregas/historico')
+    // Carga por período, como em Compras e Vendas feitas: só as entregas
+    // feitas a partir do início do período escolhido.
+    const desde = histFromDate.value
+    const r = await api.get(`/auth/compras/entregas/historico${desde != null ? `?desde=${encodeURIComponent(new Date(desde).toISOString())}` : ''}`)
     if (r.ok) {
       const data = await r.json()
       entregasHistorico.value = Array.isArray(data?.entregas) ? data.entregas : []
+      const maisAntigas = Number(data?.mais_antigas) || 0
+      histDesdeCarregado = desde
       // Mesma regra de Vendas feitas: o recorte default de 7 dias não pode
-      // abrir a aba num vazio quando o histórico existe mas é mais antigo.
-      if (!histFiltroTocado && entregasHistorico.value.length > 0 && historicoPeriodo.value.length === 0) {
+      // abrir a aba num vazio quando o histórico existe mas é mais antigo
+      // (inclusive quando o mais antigo ficou no servidor: o período passa a
+      // "Tudo" e o watch abaixo busca o resto).
+      if (!histFiltro.tocado() && (entregasHistorico.value.length > 0 || maisAntigas > 0) && historicoPeriodo.value.length === 0) {
         histPreset.value = 'all'
         histFromDate.value = null
         histToDate.value = null
@@ -7094,6 +7171,66 @@ function pedirCheckout(e: EntregaPendente) {
   custoCorreiosCheckout.value = null
   custoPagoPorCheckout.value = null
   entregaToCheckout.value = e
+}
+// ── Entrega não realizada ───────────────────────────────────────────────────
+// Quem foi entregar não conseguiu: escolhe o motivo (e, se quiser, escreve um
+// detalhe). O servidor grava a tentativa na história do pedido e avisa quem
+// comprou; o pedido continua na fila.
+type MotivoNaoEntregue = 'ausente' | 'endereco_nao_encontrado' | 'recusou' | 'remarcar' | 'nao_retirou' | 'nao_postado' | 'outro'
+const entregaNaoFeita = ref<EntregaPendente | null>(null)
+const naoEntregueMotivo = ref<MotivoNaoEntregue | null>(null)
+const naoEntregueNota = ref('')
+const naoEntregueEnviando = ref(false)
+const naoEntregueOpen = computed<boolean>({
+  get: () => entregaNaoFeita.value !== null,
+  set: (v) => { if (!v) entregaNaoFeita.value = null },
+})
+useBackButtonClose(naoEntregueOpen)
+// As opções fazem sentido para o tipo de entrega do pedido.
+const motivosNaoEntregue = computed<Array<{ value: MotivoNaoEntregue; label: string }>>(() => {
+  const metodo = entregaNaoFeita.value?.frete_metodo
+  if (metodo === 'retirada') return [
+    { value: 'nao_retirou', label: 'Quem comprou não veio buscar' },
+    { value: 'remarcar', label: 'Quem comprou pediu para remarcar' },
+    { value: 'outro', label: 'Outro motivo' },
+  ]
+  if (metodo === 'correios') return [
+    { value: 'nao_postado', label: 'Não consegui postar nos Correios' },
+    { value: 'outro', label: 'Outro motivo' },
+  ]
+  return [
+    { value: 'ausente', label: 'Não tinha ninguém para receber' },
+    { value: 'endereco_nao_encontrado', label: 'Não encontrei o endereço' },
+    { value: 'recusou', label: 'A pessoa recusou o pedido' },
+    { value: 'remarcar', label: 'Quem comprou pediu para remarcar' },
+    { value: 'outro', label: 'Outro motivo' },
+  ]
+})
+function pedirNaoEntregue(e: EntregaPendente) {
+  if (!podeEntregarMetodo(e.frete_metodo) || naoEntregueEnviando.value) return
+  naoEntregueMotivo.value = null
+  naoEntregueNota.value = ''
+  entregaNaoFeita.value = e
+}
+async function confirmarNaoEntregue() {
+  const e = entregaNaoFeita.value
+  const motivo = naoEntregueMotivo.value
+  if (!e || !motivo || naoEntregueEnviando.value) return
+  if (motivo === 'outro' && !naoEntregueNota.value.trim()) return
+  naoEntregueEnviando.value = true
+  try {
+    const r = await api.post(`/auth/compras/${e.id}/entrega-nao-realizada`, { motivo, nota: naoEntregueNota.value.trim() || null })
+    if (r.ok) {
+      message.success('Registrado. Quem comprou foi avisado.')
+      entregaNaoFeita.value = null
+      // Recarrega a fila: o card passa a mostrar a tentativa.
+      await loadEntregas()
+    } else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.error ?? 'Não foi possível registrar')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { naoEntregueEnviando.value = false }
 }
 async function confirmarCheckout() {
   const e = entregaToCheckout.value
@@ -7386,7 +7523,8 @@ async function onPickDocumento(e: Event) {
   uploadingDoc.value = true
   try {
     const form = new FormData()
-    form.append('file', file, file.name)
+    const arquivo = await prepararArquivoParaEnvio(file)
+    form.append('file', arquivo, arquivo.name)
     // Documento de identificação → bucket PRIVADO (só moderação vê);
     // preview local, o servidor não devolve URL de propósito.
     const res = await api.postForm('/auth/vendedor/autorizacao/documento', form)
@@ -8184,6 +8322,10 @@ const EVENTO_PEDIDO_INFO: Record<string, EventoPedidoInfo> = {
     icone: '📦', titulo: 'Pedido entregue',
     explicacao: 'O vendedor marcou o pedido como entregue (nos Correios, isso significa postado — o código de rastreio fica no pedido). Se algo não chegou, use "Não recebi" no item.',
   },
+  pedido_entrega_falhou: {
+    icone: '⚠️', titulo: 'Entrega não realizada',
+    explicacao: 'Quem foi entregar o seu pedido não conseguiu. O motivo está na linha destacada abaixo. O pedido continua aguardando entrega: fale com quem vende para combinar um novo dia, horário ou ponto de encontro.',
+  },
   pedido_revertido: {
     icone: '↩️', titulo: 'Etapa desfeita',
     explicacao: 'O vendedor desfez a última etapa do seu pedido — geralmente para corrigir um toque errado. O status atual aparece abaixo; nada mais muda para você.',
@@ -8216,6 +8358,7 @@ const eventoPedidoCompra = computed(() => eventoPedidoModal.value ? compras.valu
 const EVENTO_ACAO: Record<string, string> = {
   pedido_pago: 'pagar', pedido_separado: 'separar', pedido_conferido: 'conferir', pedido_entregue: 'entregar',
   pedido_revertido: 'reverter', pedido_cancelado: 'cancelar', pedido_reembolsado: 'reembolsar',
+  pedido_entrega_falhou: 'tentativa_entrega',
   reembolso_comprovante: 'reembolso_comprovante',
 }
 const eventoPedidoRowAtual = computed(() => {
@@ -8269,6 +8412,24 @@ async function handleDeepLink() {
     // nunca sumir atrás de um filtro de etapa que ele já deixou.
     const venda = vendas.value.find((c) => c.id === vendaId)
     vendasStatusFiltro.value = venda ? chipDaVenda(venda) : null
+    if (venda) {
+      // O link aponta para ESTA venda: nenhum filtro pode escondê-la. Venda
+      // já encerrada (entregue, cancelada, reembolsada — é o caso de quem
+      // vem de um repasse) não está entre as pendentes, então o botão aceso
+      // passa a ser o de todas as vendas; pendente segue no padrão.
+      vendasModo.value = vendaPendente(venda) ? 'pendentes' : 'todas'
+      // Período escolhido antes pelo usuário que deixa a venda de fora → Tudo.
+      if (!vendasPeriodo.value.some((c) => c.id === vendaId)) {
+        vendasPreset.value = 'all'
+        vendasFromDate.value = null
+        vendasToDate.value = null
+      }
+      // E a tela rola até o card (já expandido).
+      await nextTick()
+      setTimeout(() => {
+        try { document.getElementById(`venda-card-${vendaId}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }) } catch { /* sem DOM */ }
+      }, 300)
+    }
     router.replace({ query: { ...route.query, venda: undefined } })
   } else if (produtoId) {
     // Deep-link to a single product → its dedicated, shareable page.
@@ -9805,10 +9966,6 @@ $tablet: 640px
   justify-content: center
   margin: -4px 0 8px
 
-.pix-simulador
-  text-align: center
-  margin: 6px 0 2px
-
 // Checkout: ocupa a largura toda do celular e tira o padding do card/linha
 // para a divisão do pagamento caber sem quebrar os valores.
 .checkout-pix-modal
@@ -9916,6 +10073,15 @@ $tablet: 640px
 // the tab to see, so it gets the only big digit on the page.
 // "Registrar / entrega ✓" empilhado no botão da fila — duas linhas curtas em
 // vez de uma comprida, para o botão não disputar largura com o card.
+.entrega-acoes
+  display: flex
+  flex-direction: column
+  gap: 6px
+  align-items: stretch
+
+.entrega-tentativas
+  color: #f0a020
+
 .btn-registrar-entrega
   display: flex
   flex-direction: column
@@ -10298,4 +10464,7 @@ $tablet: 640px
   display: flex
   justify-content: space-around
 
+// Deep link ?venda=: o card rola até o topo sem ficar atrás do título fixo.
+.batch-card
+  scroll-margin-top: 96px
 </style>

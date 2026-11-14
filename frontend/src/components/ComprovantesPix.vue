@@ -73,6 +73,12 @@ const props = defineProps<{
    * confirmação" nele seria mentira; só a data do envio importa.
    */
   semEstado?: boolean
+  /**
+   * Sem "aguardando confirmação" no comprovante ainda não recusado. Nos
+   * repasses do grupo o comprovante anexado já vale como pago (2026-11-10):
+   * ninguém está esperando confirmação. Recusado/conferido seguem aparecendo.
+   */
+  semConfirmacao?: boolean
 }>()
 
 function formatData(s: string): string {
@@ -125,7 +131,7 @@ function estadoDe(cp: ComprovanteItem, i: number): string | null {
   if (i === idxConferido.value) return 'conferido na baixa'
   if (cp.rejeitado_em) return `inválido em ${formatData(cp.rejeitado_em)}`
   if (props.pago && !cp.conferido) return 'após a confirmação'
-  if (i === idxEmAvaliacao.value && !props.pago) return 'aguardando confirmação'
+  if (i === idxEmAvaliacao.value && !props.pago && !props.semConfirmacao) return 'aguardando confirmação'
   return null
 }
 
@@ -226,7 +232,7 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
             inválido em {{ formatData(cp.rejeitado_em) }}
           </n-tag>
           <n-tag
-            v-else-if="semDropdown && !semEstado && i === idxEmAvaliacao && !pago"
+            v-else-if="semDropdown && !semEstado && !semConfirmacao && i === idxEmAvaliacao && !pago"
             size="small"
             type="warning"
             round

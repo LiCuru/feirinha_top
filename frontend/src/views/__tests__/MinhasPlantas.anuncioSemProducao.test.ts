@@ -23,7 +23,7 @@ const { apiMock } = vi.hoisted(() => ({
 vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
-const ANUNCIO = { id: 'an1', titulo: 'Mel silvestre', descricao: 'Mel de flores do campo', imagem_url: null, imagens: [], especie_nome: null, especie_nome_popular: null, ativo: true, responsavel: null, atividades: [] }
+const ANUNCIO = { id: 'an1', titulo: 'Mel silvestre', descricao: 'Mel de flores do campo', imagem_url: null, imagens: [], ativo: true, responsavel: null, atividades: [] }
 
 const Host = defineComponent({
     components: { NMessageProvider, NDialogProvider },

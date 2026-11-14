@@ -20,7 +20,8 @@
  *     sábado" com gasto — que NÃO migra (a migração leva produção e anúncios).
  *   • Tião Membro — só a conta, sem grupo e sem identidade: é quem a Rosa vai
  *     convidar; ele passa por D4 (identidade) dentro desta jornada.
- *   • Pedro Comprador (do seed-marketplace) é o cliente — precisa existir.
+ *   • Pedro Comprador (pedro.buyer@example.com, do seed-marketplace) é o
+ *     cliente — precisa existir.
  *
  * O grupo NÃO é criado aqui: criar o grupo é o primeiro passo da jornada.
  * Senha de todas as contas de teste: Senha123!
@@ -44,9 +45,8 @@ if (!process.env.DATABASE_URL) {
 
 import { prisma } from '../src/prismaClient';
 import { TermsService } from '../src/services/user/termsService';
-import { PlantaService } from '../src/services/planta/plantaService';
-import { AtividadeService } from '../src/services/atividade/atividadeService';
 import { ProdutoArtesanalService } from '../src/services/produtoArtesanal/produtoArtesanalService';
+import { AtividadeService } from '../src/services/atividade/atividadeService';
 import { ProdutoVendaService } from '../src/services/marketplace/produtoVendaService';
 import { CompraService } from '../src/services/marketplace/compraService';
 import { AvaliacaoService } from '../src/services/marketplace/avaliacaoService';
@@ -152,29 +152,35 @@ async function habilitarRosa(id: string): Promise<void> {
 }
 
 // ─── Produção ────────────────────────────────────────────────────────────────
-async function gasto(userId: string, atividadeId: string, nome: string, valor: number, data: string, descricao?: string) {
-    await GastoService.add(userId, 'atividade', atividadeId, { nome, valor, data_gasto: data, descricao: descricao ?? null });
+async function gasto(userId: string, produtoId: string, nome: string, valor: number, data: string, descricao?: string) {
+    // Lançamento manual no card do PRODUTO de produção (D75, 2026-10-31: gasto
+    // não se liga a plantio/colheita/fabricação); o lançamento não tem campo
+    // de descrição à parte — vai no nome.
+    await GastoService.addAtividade(userId, {
+        tipo: 'gasto', nome: descricao ? `${nome} (${descricao})` : nome, valor,
+        data_atividade: data, produto_artesanal_id: produtoId,
+    });
 }
 
-interface Planta { planta: string; especie: string; descricao: string; emoji: string; plantio: string; colheita: string; quantidade: number }
-async function ensurePlanta(rosa: string, p: Planta): Promise<{ plantaId: string; especieId: string | null; atividades: string[] } | null> {
-    const existe = await prisma.plantaNome.findFirst({ where: { nome: p.planta, created_by: rosa }, select: { planta_ou_semente_id: true } });
+interface Planta { planta: string; descricao: string; emoji: string; plantio: string; colheita: string; quantidade: number }
+async function ensurePlanta(rosa: string, p: Planta): Promise<{ plantaId: string; atividades: string[] } | null> {
+    const existe = await prisma.produtoArtesanalNome.findFirst({ where: { nome: p.planta, produto_artesanal: { created_by: rosa } }, select: { produto_artesanal_id: true } });
     if (existe) { log(`= ${p.planta} (já existe)`); return null; }
-    const planta: { id: string } = await PlantaService.create(rosa, { nome: p.planta, especie_nome_cientifico: p.especie, descricao: p.descricao } as any);
+    // 2026-11-05: a planta e a espécie saíram — o cultivo é um produto.
+    const planta: { id: string } = await ProdutoArtesanalService.create(rosa, { nome: p.planta, descricao: p.descricao });
     const plantio = await AtividadeService.create(rosa, {
-        tipo: 'producao', subtipo: 'plantio', planta_ou_semente_id: planta.id, data: p.plantio,
+        tipo: 'producao', subtipo: 'plantio', produto_artesanal_id: planta.id, data: p.plantio,
         descricao: 'Plantio no sítio, canteiro próprio.', imagem_ids: [await imagem(rosa, '🌱')],
     } as any);
-    await gasto(rosa, plantio.id, 'Sementes / mudas', 38, p.plantio);
-    await gasto(rosa, plantio.id, 'Adubo orgânico', 60, p.plantio, 'esterco curtido e calcário');
+    await gasto(rosa, planta.id, 'Sementes / mudas', 38, p.plantio);
+    await gasto(rosa, planta.id, 'Adubo orgânico', 60, p.plantio, 'esterco curtido e calcário');
     const colheita = await AtividadeService.create(rosa, {
-        tipo: 'producao', subtipo: 'colheita', planta_ou_semente_id: planta.id, data: p.colheita, quantidade: p.quantidade,
+        tipo: 'producao', subtipo: 'colheita', produto_artesanal_id: planta.id, data: p.colheita, quantidade: p.quantidade,
         descricao: 'Colheita para a venda da semana.', imagem_ids: [await imagem(rosa, p.emoji, '7f5539')],
     } as any);
-    await gasto(rosa, colheita.id, 'Embalagem', 24.5, p.colheita);
-    const row = await prisma.plantaOuSemente.findUnique({ where: { id: planta.id }, select: { especie_id: true } });
+    await gasto(rosa, planta.id, 'Embalagem', 24.5, p.colheita);
     log(`+ ${p.planta}: plantio ${p.plantio}, colheita ${p.colheita}, 3 gastos`);
-    return { plantaId: planta.id, especieId: row?.especie_id ?? null, atividades: [plantio.id, colheita.id] };
+    return { plantaId: planta.id, atividades: [plantio.id, colheita.id] };
 }
 
 async function ensureAnuncio(rosa: string, titulo: string, descricao: string, emoji: string, unidade: string, preco: number, atividades: string[]): Promise<string> {
@@ -204,17 +210,19 @@ async function venda(pedro: string, rosa: string, produtoId: string, qtd: number
         const end = await prisma.usuarioEndereco.findFirst({ where: { usuario_id: pedro, modification_type: { not: 'DELETE' } }, orderBy: { timestamp: 'desc' }, select: { endereco_id: true } });
         if (!tipo || !end) throw new Error('Pedro sem endereço ou anúncio sem variante');
         const compra = await CompraService.create(pedro, { produto_unidade_tipo_id: tipo.id, quantidade: qtd, endereco_id: end.endereco_id, frete_metodo: null });
-        compraId = compra.id;
+        const id = String(compra.id);
+        compraId = id;
         if (alvo !== 'pending') {
-            await CompraService.confirmarPagamento(compraId, rosa);
+            await CompraService.confirmarPagamento(id, rosa);
             if (alvo === 'entregue') {
-                await CompraService.marcarSeparado(compraId, rosa);
-                await CompraService.marcarConferido(compraId, rosa);
-                await CompraService.marcarEntregue(compraId, rosa, null, null);
+                await CompraService.marcarSeparado(id, rosa);
+                await CompraService.marcarConferido(id, rosa);
+                await CompraService.marcarEntregue(id, rosa, null, null);
             }
         }
         if (avaliar) await AvaliacaoService.rate(pedro, { produto_id: produtoId, nota: 5 });
     }
+    if (!compraId) throw new Error('compra sem id');
     if (dia) {
         // Recua a venda no tempo: "o ano em que o grupo vendeu como pessoa".
         const d = new Date(`${dia}T13:00:00.000Z`);
@@ -225,7 +233,7 @@ async function venda(pedro: string, rosa: string, produtoId: string, qtd: number
 }
 
 // ─── Horas e avulsa ──────────────────────────────────────────────────────────
-async function horas(rosa: string, alvo: { especie_id?: string | null; produto_artesanal_id?: string | null }, dia: string, ini: string, fim: string, nota: string) {
+async function horas(rosa: string, alvo: { produto_artesanal_id?: string | null }, dia: string, ini: string, fim: string, nota: string) {
     await GastoService.addHoras(rosa, { hora_inicio: ini, hora_fim: fim, data_trabalho: dia, nota, ...alvo });
 }
 
@@ -241,8 +249,8 @@ async function main() {
     await ensureUsuario(TIAO);
 
     console.log('\nProdução da Rosa (pessoal)');
-    const alface = await ensurePlanta(rosa, { planta: 'Alface do Sítio', especie: 'Lactuca sativa', descricao: 'Alface crespa plantada em canteiro suspenso, sem veneno.', emoji: '🥬', plantio: '2026-01-12', colheita: '2026-03-01', quantidade: 120 });
-    const mandioca = await ensurePlanta(rosa, { planta: 'Mandioca do Sítio', especie: 'Manihot esculenta', descricao: 'Mandioca mansa, rama da própria roça.', emoji: '🍠', plantio: '2025-11-20', colheita: '2026-07-10', quantidade: 80 });
+    const alface = await ensurePlanta(rosa, { planta: 'Alface do Sítio', descricao: 'Alface crespa plantada em canteiro suspenso, sem veneno.', emoji: '🥬', plantio: '2026-01-12', colheita: '2026-03-01', quantidade: 120 });
+    const mandioca = await ensurePlanta(rosa, { planta: 'Mandioca do Sítio', descricao: 'Mandioca mansa, rama da própria roça.', emoji: '🍠', plantio: '2025-11-20', colheita: '2026-07-10', quantidade: 80 });
 
     let farinhaPaId: string;
     let farinhaAtivs: string[] = [];
@@ -252,8 +260,8 @@ async function main() {
         const pa: { id: string } = await ProdutoArtesanalService.create(rosa, { nome: 'Farinha de mandioca do Sítio', descricao: 'Farinha torrada na casa de farinha do sítio.', imagem_ids: [await imagem(rosa, '🌾', '9c6644')] } as any);
         farinhaPaId = pa.id;
         const fab = await AtividadeService.create(rosa, { tipo: 'producao', subtipo: 'fabricacao', produto_artesanal_id: pa.id, data: '2026-08-02', quantidade: 40, descricao: 'Ralar, prensar e torrar a mandioca da colheita de julho.' } as any);
-        await gasto(rosa, fab.id, 'Lenha e gás', 70, '2026-08-02');
-        await gasto(rosa, fab.id, 'Sacos de 500 g', 32, '2026-08-03');
+        await gasto(rosa, pa.id, 'Lenha e gás', 70, '2026-08-02');
+        await gasto(rosa, pa.id, 'Sacos de 500 g', 32, '2026-08-03');
         farinhaAtivs = [fab.id];
         log('+ Farinha de mandioca do Sítio: fabricação 2026-08-02, 2 gastos');
     }
@@ -276,11 +284,11 @@ async function main() {
     const jaHoras = await prisma.trabalhoRegistro.count({ where: { created_by: rosa } });
     if (jaHoras) log(`= ${jaHoras} registro[s] de horas já existem`);
     else {
-        const esp = { especie_id: alface?.especieId ?? (await prisma.plantaOuSemente.findFirst({ where: { created_by: rosa, planta_nomes: { some: { nome: 'Alface do Sítio' } } }, select: { especie_id: true } }))?.especie_id ?? null };
+        const esp = { produto_artesanal_id: alface?.plantaId ?? (await prisma.produtoArtesanal.findFirst({ where: { created_by: rosa, produto_nomes: { some: { nome: 'Alface do Sítio' } } }, select: { id: true } }))?.id ?? null };
         const pa = { produto_artesanal_id: farinhaPaId };
         const ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
         const ontemIso = ontem.toISOString().slice(0, 10);
-        if (esp.especie_id) {
+        if (esp.produto_artesanal_id) {
             await horas(rosa, esp, '2026-01-12', '06:00', '09:30', 'plantio');
             await horas(rosa, esp, '2026-03-01', '05:30', '08:00', 'colheita');
             await horas(rosa, esp, '2026-06-05', '06:00', '08:00', 'colheita e embalagem');

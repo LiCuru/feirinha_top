@@ -6,7 +6,7 @@ import { mascaraDeAutor } from './atividadeAutor';
 
 /**
  * Imagens de uma atividade (produção). Soft-delete via
- * deleted/deleted_by/deleted_at; uma principal por vez. Espelha PlantaImagemService.
+ * deleted/deleted_by/deleted_at; uma principal por vez. Espelha ProdutoArtesanalImagemService.
  */
 export class AtividadeImagemService {
     static async add(

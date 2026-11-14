@@ -5,16 +5,17 @@
  *
  * Adds a cast of users to the seeded "Associação Feirinha da Esquina" (from
  * seed-marketplace.ts — run that first: it is what gives each access something
- * real to see: anúncios, pedidos, entregas, lançamentos). Each user holds
- * EXACTLY ONE grant, so what they can and cannot do is the policy of that one
- * grant and nothing else. Plus one pending invitee and one stranger.
+ * real to see: anúncios, pedidos, entregas, lançamentos). The dev database
+ * has the same group under the older slug @feirinha-da-esquina; both are
+ * accepted. Each user holds EXACTLY ONE grant, so what they can and cannot do
+ * is the policy of that one grant and nothing else. Plus one pending invitee
+ * and one stranger.
  *
  *   npx ts-node scripts/seed-acessos-teste.ts --env docker
  *
  * Idempotent: re-running repairs missing pieces (senha, nome, endereço,
  * termos) and never duplicates grants. Password for all: Senha123!
- * (same as seed-marketplace). The creator role is the Associação's own
- * creator, maria.seller@example.com.
+ * The creator role is the group's own creator, maria.seller@example.com.
  */
 import * as dotenv from 'dotenv';
 import * as path from 'path';
@@ -38,7 +39,8 @@ import { GrupoMemberService } from '../src/services/grupo/grupoMemberService';
 import { TermsService } from '../src/services/user/termsService';
 
 const PASS = 'Senha123!';
-const GRUPO_SLUG = 'associacao-feirinha-da-esquina';
+// Slug que o seed-marketplace cria e o que o banco de dev tem desde 2026-08.
+const GRUPO_SLUGS = ['associacao-feirinha-da-esquina', 'feirinha-da-esquina'];
 
 interface Cast {
     email: string; slug: string; nome: string;
@@ -112,13 +114,13 @@ async function ensureUser(c: Cast, enderecoModelo: { cep: string | null; logrado
 
 async function main() {
     const grupo = await prisma.grupo.findFirst({
-        where: { username_slug: GRUPO_SLUG },
-        select: { id: true, created_by: true, grupo_enderecos: { where: { principal: true }, take: 1, select: { endereco: true } } },
+        where: { username_slug: { in: GRUPO_SLUGS } },
+        select: { id: true, username_slug: true, created_by: true, grupo_enderecos: { where: { principal: true }, take: 1, select: { endereco: true } } },
     });
-    if (!grupo?.created_by) throw new Error(`Grupo ${GRUPO_SLUG} não encontrado — rode seed-marketplace primeiro`);
+    if (!grupo?.created_by) throw new Error(`Grupo ${GRUPO_SLUGS.join(' / ')} não encontrado — rode seed-marketplace primeiro`);
     const criadorId = grupo.created_by;
     const modelo = grupo.grupo_enderecos[0]?.endereco ?? null;
-    console.log(`Grupo ${GRUPO_SLUG} (${grupo.id}); criador ${criadorId}`);
+    console.log(`Grupo ${grupo.username_slug} (${grupo.id}); criador ${criadorId}`);
 
     for (const c of CAST) {
         const userId = await ensureUser(c, modelo);

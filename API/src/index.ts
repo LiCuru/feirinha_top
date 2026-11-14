@@ -50,41 +50,25 @@ import {
     solicitarDevolucaoBody,
     grupoGrantParams, grantAccessBody,
     grupoPessoaParams, grupoMembroParams, grupoPessoaBody, grupoPessoaUpdateBody, grupoPessoaVincularBody, responsavelBody, migracaoGrupoBody, produtoResponsavelBody,
-    plantaIdParams, plantaImagemParams,
-    createPlantaBody, updatePlantaNomeBody, updatePlantaDescricaoBody,
-    updatePlantaEspecieBody, updatePlantaVariedadeBody,
-    setPlantaPublicBody, addPlantaImagemBody,
     atividadeIdParams, atividadeImagemParams, atividadeComentarioParams,
     createAtividadeBody, updateAtividadeBody, setAtividadePublicBody, setAtividadeVisibilityBody,
     linkAtividadeProdutoArtesanalBody,
     addAtividadeImagemBody, addAtividadeComentarioBody,
-    setPlantaVisibilityBody,
-    proposePlantaVisibilityBody, plantaVisibilityProposalParams, plantaVisibilityVoteBody,
     targetUserIdParams, blockUserBody, usuarioIdParams, moderacaoMotivoBody,
     produtoArtesanalIdParams, produtoArtesanalImagemParams, createProdutoArtesanalBody,
     updateProdutoArtesanalNomeBody, updateProdutoArtesanalDescricaoBody,
     setProdutoArtesanalPublicBody, setProdutoArtesanalVisibilityBody, addProdutoArtesanalImagemBody,
-    createEspecieBody, especieIdParams, createVariedadeBody,
-    mergeEspeciesBody, unificacaoIdParams,
     createLocalizacaoBody, localizacaoIdParams, koppenCodeParams,
     produtoIdParams, reprovarProdutoBody, compraIdParams, comprovanteArquivoParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
     produtoTagsBody,
-    createProdutoBody, updateProdutoBody, createCompraBody, createCarrinhoBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
+    createProdutoBody, updateProdutoBody, createCarrinhoBody, pagarGrupoRepasseBody, motivoRepasseBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, entregaNaoRealizadaBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     gastoAlvoAtividadeBody,
     addAtividadeFinanceiraBody, updateAtividadeFinanceiraBody, moverGastosBody, cardHistoricoParams, atividadeFinanceiraParams,
     atividadeAvulsaBody, atividadeAvulsaRenameBody, atividadeAvulsaResponsavelBody, atividadeAvulsaParams,
     addHorasTrabalhadasBody, updateHorasTrabalhadasBody, horasTrabalhadasParams,
 } from './middleware/validationPerfil';
-import {
-    createPlanta, listMyPlantas, listPublicPlantas, getPlanta,
-    setPlantaPublic, setPlantaVisibility, removePlanta,
-    listDeletedPlantas, restorePlanta,
-    compartilharPlantaComGrupo, devolverPlantaDoGrupo,
-    updatePlantaNome, updatePlantaDescricao, updatePlantaEspecie, updatePlantaVariedade, setPlantaResponsavel,
-    listPlantaImagens, addPlantaImagem, setPlantaImagemPrincipal, removePlantaImagem,
-} from './controllers/planta.controllers';
 import { planejarMigracaoGrupo, migrarParaGrupo } from './controllers/migracaoGrupo.controllers';
 import {
     createProdutoArtesanal, listMyProdutosArtesanais, listPublicProdutosArtesanais,
@@ -95,24 +79,20 @@ import {
     listProdutoArtesanalImagens, addProdutoArtesanalImagem, setProdutoArtesanalImagemPrincipal, removeProdutoArtesanalImagem,
 } from './controllers/produtoArtesanal.controllers';
 import {
-    searchEspecies, createEspecie, listVariedadesForEspecie, createVariedade,
-    mergeEspecies, listEspecieUnificacoes, desfazerUnificacao,
-} from './controllers/especie.controllers';
-import {
     listClimas, classifyClima, getClimaByCode,
     createLocalizacao, getLocalizacao, getPrevisaoTempo,
-    assessZarc, listZarcRecomendacoes, recommendZarcCrops,
+    listZarcRecomendacoes, recommendZarcCrops,
     searchZarcMunicipios, searchZarcCulturas, getZarcRiscoAnual, getMunicipioPorCoordenada, getMunicipioSugerido, getMunicipioSugeridoPublico, getMunicipioPorCoordenadaPublico, searchMunicipiosPublico,
 } from './controllers/geo.controllers';
 import {
     createProduto, listMeusProdutos, listProdutosProducao, listProdutosExcluidos, restaurarProduto, searchProdutos, searchProdutosPublic, getProduto, getProdutoPublico, updateProduto, deleteProduto,
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico, setProdutoResponsavel,
     setProdutoTags, listProdutoTags, setProdutoArtesanalTags,
-    createCompra, getCompra, listMinhasCompras, listMinhasVendas,
+    getCompra, listMinhasCompras, listMinhasVendas,
     listEntregas, listEntregasHistorico,
     separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus,
-    getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue,
+    getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue, registrarEntregaNaoRealizada,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
     getCarrinho, setCarrinhoItem, removeCarrinhoItem, clearCarrinho,
     listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
@@ -133,14 +113,9 @@ import {
 } from './controllers/marketplace.controllers';
 import { previaProduto, previaUsuario, previaGrupo, previaImagem } from './controllers/previaLink.controllers';
 import {
-    getPlantaVisibilityProposal, proposePlantaVisibility,
-    votePlantaVisibility, cancelPlantaVisibilityProposal,
-} from './controllers/plantaVisibilityProposal.controllers';
-import {
     createAtividade, listMyAtividades, listPublicAtividades, getAtividade, updateAtividade, setAtividadeResponsavel,
     setAtividadePublic, setAtividadeVisibility,
     linkAtividadeProdutoArtesanal, unlinkAtividadeProdutoArtesanal, removeAtividade, restoreAtividade,
-    listAtividadesByPlanta, listDeletedAtividadesByPlanta,
     listAtividadesByProdutoArtesanal, listDeletedAtividadesByProdutoArtesanal,
     listAtividadeImagens, addAtividadeImagem, setAtividadeImagemPrincipal, removeAtividadeImagem,
     listAtividadeComentarios, addAtividadeComentario, removeAtividadeComentario,
@@ -538,6 +513,22 @@ app.use(express.static('public'))
 // Add cookie parser middleware
 app.use(cookieParser());
 
+// Registro de requisições (2026-11-06): uma linha por ESCRITA (POST/PUT/
+// PATCH/DELETE) e por resposta de erro (≥ 400), com método, rota, status,
+// duração e usuário. Leituras com 2xx ficam de fora (o app consulta
+// notificações o tempo todo). Motivo: um upload que falhava no telefone não
+// deixava rastro nenhum — nem dava para saber se o pedido chegou.
+app.use((req: express.Request & { user?: { id: string } }, res: express.Response, next: express.NextFunction) => {
+    if (req.path === '/health' || req.method === 'OPTIONS') return next();
+    const inicio = Date.now();
+    res.on('finish', () => {
+        const escrita = req.method !== 'GET' && req.method !== 'HEAD';
+        if (!escrita && res.statusCode < 400) return;
+        console.log(`[req] ${req.method} ${req.originalUrl.split('?')[0]} ${res.statusCode} ${Date.now() - inicio}ms user=${req.user?.id ?? '-'}`);
+    });
+    next();
+});
+
 // Apply global sanitization middleware
 app.use(sanitizeBody);
 
@@ -690,6 +681,17 @@ taskRouter.get('/auth/profile',
 // ── User profile routes ────────────────────────────────────────────────────
 const A = [authenticateSession, monitorThreats] as const;
 
+// Diagnóstico de upload (2026-11-06): o app conta o que deu errado NO
+// TELEFONE (foto que não decodifica, rede que caiu antes do servidor
+// responder) — o log da API só via o que chegava. Vai para o console, não
+// para o banco; nunca recebe o arquivo. Ver frontend/src/utils/diagnosticoUpload.ts.
+taskRouter.post('/auth/diagnostico/upload', ...A, (req: express.Request & { user?: { id: string } }, res: express.Response) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const s = (v: unknown, max = 300) => (typeof v === 'string' ? v : JSON.stringify(v ?? null) ?? '').slice(0, max);
+    console.warn(`[Upload][cliente] ${s(b.contexto, 80)} — ${s(b.mensagem)} | arquivo ${s(b.arquivo)} | usuário ${req.user?.id ?? '?'} | página ${s(b.pagina, 80)} | ${s(b.navegador, 160)}`);
+    res.status(204).end();
+});
+
 taskRouter.get('/auth/profile/full',                     ...A, getFullProfile);
 taskRouter.put('/auth/profile/nome',                     ...A, validateBody(updateNomeBody), updateNome);
 taskRouter.put('/auth/profile/bio',                      ...A, updateBio);
@@ -802,49 +804,17 @@ taskRouter.post('/auth/grupos/:grupoId/pessoas/:pessoaId/desvincular',      ...A
 taskRouter.get('/auth/grupos/:grupoId/pessoas/:pessoaId/pix-historico',     ...A, validateParams(grupoPessoaParams), listGrupoPessoaPixHistorico);
 taskRouter.get('/auth/grupos/:grupoId/anuncios-excluidos',                  ...A, validateParams(grupoIdParams),    listGrupoAnunciosExcluidos);
 
-// ── Plantas (Stage 1) ────────────────────────────────────────────────────────
-// LGPD-aligned: plants default to private; only owner sees them until they
-// explicitly opt in via PUT /:plantaId/public.
-taskRouter.post  ('/auth/plantas',                              ...A, validateBody(createPlantaBody),                                     createPlanta);
-taskRouter.get   ('/auth/plantas',                              ...A,                                                                     listMyPlantas);
-taskRouter.get   ('/auth/plantas/public',                       ...A,                                                                     listPublicPlantas);
-taskRouter.get   ('/auth/plantas/deleted',                      ...A,                                                                     listDeletedPlantas);
-taskRouter.get   ('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     getPlanta);
-taskRouter.put   ('/auth/plantas/:plantaId/public',             ...A, validateParams(plantaIdParams),     validateBody(setPlantaPublicBody),    setPlantaPublic);
-taskRouter.put   ('/auth/plantas/:plantaId/visibility',         ...A, validateParams(plantaIdParams),     validateBody(setPlantaVisibilityBody), setPlantaVisibility);
-// D42: "de quem é" a planta (pessoa do grupo) — lente do grupo dono, producao/gerenciar.
-taskRouter.put   ('/auth/plantas/:plantaId/responsavel',        ...A, validateParams(plantaIdParams),     validateBody(responsavelBody),         setPlantaResponsavel);
-taskRouter.get   ('/auth/plantas/:plantaId/visibility-proposal', ...A, validateParams(plantaIdParams),                                              getPlantaVisibilityProposal);
-taskRouter.post  ('/auth/plantas/:plantaId/visibility-proposal', ...A, validateParams(plantaIdParams),     validateBody(proposePlantaVisibilityBody), proposePlantaVisibility);
-taskRouter.post  ('/auth/plantas/:plantaId/visibility-proposal/:proposalId/vote', ...A, validateParams(plantaVisibilityProposalParams), validateBody(plantaVisibilityVoteBody), votePlantaVisibility);
-taskRouter.delete('/auth/plantas/:plantaId/visibility-proposal/:proposalId',      ...A, validateParams(plantaVisibilityProposalParams),                                       cancelPlantaVisibilityProposal);
-taskRouter.delete('/auth/plantas/:plantaId',                    ...A, validateParams(plantaIdParams),                                     removePlanta);
-taskRouter.post  ('/auth/plantas/:plantaId/restaurar',          ...A, validateParams(plantaIdParams),                                     restorePlanta);
-// Compartilhar com o grupo (header x-grupo-contexto = grupo alvo, grant
-// producao/gerenciar) / devolver para a conta pessoal. Só quem cadastrou.
-taskRouter.put   ('/auth/plantas/:plantaId/grupo',              ...A, validateParams(plantaIdParams),                                     compartilharPlantaComGrupo);
-taskRouter.delete('/auth/plantas/:plantaId/grupo',              ...A, validateParams(plantaIdParams),                                     devolverPlantaDoGrupo);
+// ── Produção ─────────────────────────────────────────────────────────────────
+// A entidade "planta" (Stage 1) saiu em 2026-11-05: desde a unificação da
+// produção (D60) tudo é produto artesanal + produções penduradas nele; as
+// plantas do banco viraram produtos em 2026-10-26.
 // Migrar produção/anúncios pessoais para o grupo (2026-10-23; header
 // x-grupo-contexto = grupo alvo). `plano` só mostra o conjunto que iria.
 taskRouter.post  ('/auth/grupo/migracao/plano',                 ...A, validateBody(migracaoGrupoBody),                                       planejarMigracaoGrupo);
 taskRouter.post  ('/auth/grupo/migracao',                       ...A, validateBody(migracaoGrupoBody),                                       migrarParaGrupo);
 
-taskRouter.put   ('/auth/plantas/:plantaId/nome',               ...A, validateParams(plantaIdParams),     validateBody(updatePlantaNomeBody),      updatePlantaNome);
-taskRouter.put   ('/auth/plantas/:plantaId/descricao',          ...A, validateParams(plantaIdParams),     validateBody(updatePlantaDescricaoBody), updatePlantaDescricao);
-taskRouter.put   ('/auth/plantas/:plantaId/especie',            ...A, validateParams(plantaIdParams),     validateBody(updatePlantaEspecieBody),   updatePlantaEspecie);
-taskRouter.put   ('/auth/plantas/:plantaId/variedade',          ...A, validateParams(plantaIdParams),     validateBody(updatePlantaVariedadeBody), updatePlantaVariedade);
-
-taskRouter.get   ('/auth/plantas/:plantaId/imagens',                       ...A, validateParams(plantaIdParams),                                            listPlantaImagens);
-taskRouter.post  ('/auth/plantas/:plantaId/imagens',                       ...A, validateParams(plantaIdParams),     validateBody(addPlantaImagemBody),     addPlantaImagem);
-taskRouter.put   ('/auth/plantas/:plantaId/imagens/:plantaImagemId/principal', ...A, validateParams(plantaImagemParams),                                     setPlantaImagemPrincipal);
-taskRouter.delete('/auth/plantas/:plantaId/imagens/:plantaImagemId',       ...A, validateParams(plantaImagemParams),                                        removePlantaImagem);
-
-// Atividades (produção) de uma planta — ?tipo= filtra.
-taskRouter.get   ('/auth/plantas/:plantaId/atividades',         ...A, validateParams(plantaIdParams),                                       listAtividadesByPlanta);
-taskRouter.get   ('/auth/plantas/:plantaId/atividades/deleted', ...A, validateParams(plantaIdParams),                                       listDeletedAtividadesByPlanta);
-
 // ── Produtos artesanais (handmade products; no species, only fabricações) ──
-// Same privacy model as plantas: created private; owner opts in via visibility.
+// Created private; owner opts in via visibility.
 taskRouter.post  ('/auth/produtos-artesanais',                          ...A, validateBody(createProdutoArtesanalBody),                                       createProdutoArtesanal);
 taskRouter.get   ('/auth/produtos-artesanais',                          ...A,                                                                                 listMyProdutosArtesanais);
 taskRouter.get   ('/auth/produtos-artesanais/public',                   ...A,                                                                                 listPublicProdutosArtesanais);
@@ -867,35 +837,18 @@ taskRouter.delete('/auth/produtos-artesanais/:produtoArtesanalId/imagens/:produt
 taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId/atividades',         ...A, validateParams(produtoArtesanalIdParams),                          listAtividadesByProdutoArtesanal);
 taskRouter.get   ('/auth/produtos-artesanais/:produtoArtesanalId/atividades/deleted', ...A, validateParams(produtoArtesanalIdParams),                          listDeletedAtividadesByProdutoArtesanal);
 
-// ── Espécie / Variedade (shared botanical catalog) ──────────────────────────
-// Read-write to the community-contributed Especie + Variedade tables. Used by
-// the planta create flow to explicitly link a plant to its species & variety
-// (instead of accepting free-text scientific names that would silently create
-// duplicate especie rows).
-taskRouter.get   ('/auth/especies/search',                                ...A,                                                                       searchEspecies);
-taskRouter.post  ('/auth/especies',                                       ...A, validateBody(createEspecieBody),                                      createEspecie);
-taskRouter.get   ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams),                                      listVariedadesForEspecie);
-taskRouter.post  ('/auth/especies/:especieId/variedades',                 ...A, validateParams(especieIdParams), validateBody(createVariedadeBody),   createVariedade);
-
-// Planta-admin: species deduplication. Gated by the planta_admin/gerenciar grant.
-taskRouter.get   ('/admin/especies/unificacoes', authenticateSession, requireGrant('planta_admin', 'gerenciar'),                          listEspecieUnificacoes);
-taskRouter.post  ('/admin/especies/unificar',    authenticateSession, requireGrant('planta_admin', 'gerenciar'), validateBody(mergeEspeciesBody), mergeEspecies);
-taskRouter.post  ('/admin/especies/unificacoes/:unificacaoId/desfazer', authenticateSession, requireGrant('planta_admin', 'gerenciar'), validateParams(unificacaoIdParams), desfazerUnificacao);
-
 // ── Contexto geográfico (clima / solo / localização) ────────────────────────
-// Geographic context for especie_* observations: a Köppen climate reference,
-// coordinate classification, observation-location records, and short-range
-// weather forecasts. clima/lat,lon classification feeds the planta create flow.
+// Geographic context: a Köppen climate reference, coordinate classification,
+// observation-location records, and short-range weather forecasts.
 taskRouter.get   ('/auth/clima',                            ...A,                                          listClimas);
 taskRouter.get   ('/auth/clima/classificar',                ...A,                                          classifyClima);
 taskRouter.get   ('/auth/clima/codigo/:koppenCode',         ...A, validateParams(koppenCodeParams),        getClimaByCode);
 taskRouter.post  ('/auth/localizacoes',                     ...A, validateBody(createLocalizacaoBody),     createLocalizacao);
 taskRouter.get   ('/auth/localizacoes/:localizacaoId',      ...A, validateParams(localizacaoIdParams),     getLocalizacao);
 taskRouter.get   ('/auth/previsao-tempo',                   ...A,                                          getPrevisaoTempo);
-// ZARC planting-risk zoning: assess a planting date against the official
-// low-climate-risk window, list every window for a coordinate's município, or
-// ask "what can I plant here now?" (o-que-plantar).
-taskRouter.get   ('/auth/zarc/avaliar',                     ...A,                                          assessZarc);
+// ZARC planting-risk zoning (2026-11-05, D85: lê só o catálogo ZARC — a tabela
+// de espécies saiu): list every window for a coordinate's município, or ask
+// "what can I plant here now?" (o-que-plantar).
 taskRouter.get   ('/auth/zarc/recomendacoes',               ...A,                                          listZarcRecomendacoes);
 taskRouter.get   ('/auth/zarc/o-que-plantar',               ...A,                                          recommendZarcCrops);
 taskRouter.get   ('/auth/zarc/municipios',                  ...A,                                          searchZarcMunicipios);
@@ -1042,11 +995,11 @@ taskRouter.put   ('/auth/avisos/email/:categoria',             ...A,            
 // Moderação: grupos há mais de um mês sem repassar o quinhão (aba Repasses).
 taskRouter.get   ('/auth/moderacao/repasses-atrasados',        ...A, requireGrant('moderacao', 'gerenciar'), listRepassesAtrasadosModeracao);
 taskRouter.get   ('/auth/grupos/:grupoId/repasses',            ...A,                                     listGrupoRepasses);
-taskRouter.post  ('/auth/grupos/:grupoId/repasses',            ...A,                                     pagarGrupoRepasse);
+taskRouter.post  ('/auth/grupos/:grupoId/repasses',            ...A, validateBody(pagarGrupoRepasseBody), pagarGrupoRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/arquivo', ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarComprovanteRepasse);
 taskRouter.post  ('/auth/repasses-lote/:loteId/confirmar',     ...A,                                     confirmarGrupoRepasse);
-taskRouter.post  ('/auth/repasses-lote/:loteId/contestar',     ...A,                                     contestarGrupoRepasse);
-taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/:comprovanteId/rejeitar', ...A,             rejeitarComprovanteRepasse);
+taskRouter.post  ('/auth/repasses-lote/:loteId/contestar',     ...A, validateBody(motivoRepasseBody),    contestarGrupoRepasse);
+taskRouter.post  ('/auth/repasses-lote/:loteId/comprovante/:comprovanteId/rejeitar', ...A, validateBody(motivoRepasseBody), rejeitarComprovanteRepasse);
 taskRouter.get   ('/auth/repasses-lote/meus',                  ...A,                                     meusRepasses);
 taskRouter.get   ('/auth/repasses-lote/:loteId/comprovantes/:imagemId/arquivo', ...A,                    baixarComprovanteRepasse);
 // QR do lote arquivado no ato do pagamento (auditoria) — produtor favorecido
@@ -1073,7 +1026,6 @@ taskRouter.get   ('/auth/compras/vendas.csv',        ...A,                      
 // /auth/compras/:compraId para "entregas" não ser capturado como compraId.
 taskRouter.get   ('/auth/compras/entregas',            ...A,                                                      listEntregas);
 taskRouter.get   ('/auth/compras/entregas/historico',  ...A,                                                      listEntregasHistorico);
-taskRouter.post  ('/auth/compras',                   ...A, validateBody(createCompraBody),                        createCompra);
 taskRouter.post  ('/auth/compras/carrinho',          ...A, validateBody(createCarrinhoBody),                      createCarrinho);
 // Avaliação de entrega do carrinho — métodos por vendedor (local × correios
 // com cotação) + itens sem opção de entrega para o endereço do comprador.
@@ -1109,6 +1061,7 @@ taskRouter.post  ('/auth/compras/:compraId/confirmar-pagamento', ...A, validateP
 taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compraIdParams),                        separarCompra);
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
 taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);
+taskRouter.post  ('/auth/compras/:compraId/entrega-nao-realizada', ...A, validateParams(compraIdParams), validateBody(entregaNaoRealizadaBody), registrarEntregaNaoRealizada);
 // Recibo da postagem nos Correios (método correios): anexo pelo entregador —
 // junto com o valor pago no balcão ou depois, pelo Histórico — e leitura pelo
 // proxy autenticado (bucket privado, sem URL pública). Um por pedido.
@@ -1225,7 +1178,7 @@ taskRouter.delete('/auth/atividades/:atividadeId/comentarios/:atividadeComentari
 
 // Horas trabalhadas na atividade (fonte única: trabalho_registro; edição em /auth/gastos/horas/:registroId)
 
-// ── Gastos (expenses) — owner-only, attached to an atividade/planta ──────────
+// ── Histórico dos cards ───────────────────────────────────────────────────────
 // Histórico do card ("i" nos cards de produção e de Finanças, 2026-10-23).
 taskRouter.get   ('/auth/cards/:tipo/:id/historico',                                                  ...A, validateParams(cardHistoricoParams),                                         getCardHistorico);
 taskRouter.get   ('/auth/gastos/resumo',                                                             ...A,                                                                              getGastosResumo);
@@ -1725,12 +1678,29 @@ app.use(taskRouter);
 // campo `error` (2026-09-06: era isso que o front mostrava como "Falha ao
 // enviar imagem" ao anexar foto de celular acima do limite).
 app.use((error: any, req: any, res: any, next: any) => {
+    // Erros do busboy (parser do multipart) não são MulterError: chegam como
+    // Error puro — "Unexpected end of form" (corpo cortado no meio, comum
+    // em celular quando a conexão cai ou o Safari aborta o arquivo) e
+    // "Multipart: Boundary not found". Antes viravam 500 mudo.
+    if (error && !(error instanceof multer.MulterError) && typeof error.message === 'string'
+        && /unexpected end of form|boundary not found|malformed part header|unexpected end of multipart/i.test(error.message)) {
+        console.warn(`[Upload] multipart inválido em ${req.method} ${req.originalUrl} (usuário ${req.user?.id ?? 'anônimo'}): ${error.message}`);
+        return res.status(400).json({
+            code: 400,
+            message: 'O arquivo não chegou inteiro',
+            error: 'O arquivo não chegou inteiro ao servidor — a conexão caiu no meio do envio. Tente de novo, de preferência no Wi-Fi.',
+        });
+    }
     if (error instanceof multer.MulterError) {
+        // Fica no log: antes um arquivo grande demais era recusado em silêncio
+        // e a pessoa só via "não consegui enviar" (2026-11-06).
+        console.warn(`[Upload] multer ${error.code} em ${req.method} ${req.originalUrl} (usuário ${req.user?.id ?? 'anônimo'})`);
         if (error.code === 'LIMIT_FILE_SIZE') {
+            const limite = req.originalUrl.includes('/imagens') ? '10 MB' : '5 MB';
             return res.status(400).json({
                 code: 400,
-                message: 'Arquivo muito grande! Tamanho máximo permitido: 10MB',
-                error: 'Arquivo muito grande! Tamanho máximo: 10MB'
+                message: `Arquivo muito grande! Tamanho máximo permitido: ${limite}`,
+                error: `Arquivo muito grande (máximo ${limite}). Se for foto, tente enviar pela galeria em tamanho menor.`
             });
         }
         if (error.code === 'LIMIT_FILE_COUNT') {
@@ -1930,6 +1900,11 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
     // the Origin back with credentials would hand the response to exactly the
     // site the allowlist rejected.
     const status = err.status && Number.isInteger(err.status) ? err.status : 500;
+    // Sempre no log (2026-11-06): um upload do iPhone voltava 500 em 51 ms e
+    // não deixava uma linha sequer — o erro vinha do parser do multipart
+    // (busboy), que não é MulterError nem tem `status`, e morria aqui mudo.
+    console.error(`[erro] ${req.method} ${req.originalUrl.split('?')[0]} → ${status} user=${(req as any).user?.id ?? '-'}: ${err?.name ?? 'Error'}: ${err?.message ?? err}`
+        + (status === 500 && err?.stack ? `\n${String(err.stack).split('\n').slice(1, 4).join('\n')}` : ''));
     const payload: any = { code: status, message: status === 500 ? 'Erro interno do servidor' : err.message };
     if (status !== 500) payload.error = err.message;
     res.status(status).json(payload);

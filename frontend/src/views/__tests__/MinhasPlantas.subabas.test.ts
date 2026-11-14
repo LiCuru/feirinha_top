@@ -33,7 +33,7 @@ const RESUMO = {
     from: null, to: null, por_especie: [], atividades: [], atividades_avulsas: [],
 }
 const MINHA_PARTE = {
-    produtos: [], totais: { vendido: 0, quinhao: 0, grupo: 0, plataforma: 0, gastos: 0, saldo: 0 },
+    produtos: [], totais: { vendido: 0, quinhao: 0, grupo: 0, gastos: 0, saldo: 0 },
     entregas: [], totais_entregas: { recebido: 0, a_receber: 0 },
 }
 
@@ -100,7 +100,7 @@ describe('MinhasPlantas — sub-abas de finanças sob a lente', () => {
         await flushPromises()
         const titulos = [...document.querySelectorAll('#topmenu-actions-slot .n-tabs-tab')]
             .map((a) => a.querySelector('[title]')?.getAttribute('title'))
-        expect(titulos).toEqual(['Risco ZARC', 'Minhas plantas', 'Minhas finanças'])
+        expect(titulos).toEqual(['Risco ZARC', 'Minha produção', 'Minhas finanças'])
         wrapper.unmount()
     }, 30000)
 
@@ -127,8 +127,9 @@ describe('MinhasPlantas — sub-abas de finanças sob a lente', () => {
             expect(wrapper.find('.titulo-sticky-texto').text()).toBe('Finanças do grupo')
             expect(wrapper.find('[data-test="filtro-dono"]').exists()).toBe(false)
             expect(wrapper.find('.visao-linha').exists()).toBe(false)
-            // As horas de todo o grupo são pedidas (gráfico público); pessoas e comissão, não.
-            expect(apiMock.get).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/gastos\/horas\/periodo\?.*escopo=grupo/))
+            // D89 (2026-11-09): horas não entram na prestação de contas — nada é pedido; pessoas e comissão, também não.
+            expect(apiMock.get).not.toHaveBeenCalledWith(expect.stringMatching(/\/gastos\/horas/))
+            expect(wrapper.find('[data-test="horas-barras"]').exists()).toBe(false)
             expect(apiMock.get).not.toHaveBeenCalledWith(expect.stringMatching(/\/pessoas$/))
             // Nem a produção (a aba não existe; a rota recusaria e mostraria um erro).
             expect(apiMock.get).not.toHaveBeenCalledWith('/auth/produtos-artesanais')

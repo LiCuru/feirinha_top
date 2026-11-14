@@ -6,7 +6,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
 
 /**
  * Generic authorization for the owner-visibility resources (atividade —
- * produção —, planta_ou_semente, produto artesanal). They share the same
+ * produção — e produto artesanal). They share the same
  * authorization shape — a `created_by` owner, a `visibility` tier
  * (private / public) and an active-denúncia flag — so the policy
  * lives here once instead of being copy-pasted into four near-identical
@@ -28,7 +28,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
  * key, so user input never selects a Prisma model directly.
  */
 
-export type ResourceTipo = 'atividade' | 'planta' | 'produto_artesanal';
+export type ResourceTipo = 'atividade' | 'produto_artesanal';
 type Visibility = 'private' | 'public';
 
 interface AuthRow {
@@ -70,15 +70,9 @@ const RESOURCES: Record<ResourceTipo, ResourceAdapter> = {
         viewError: 'Você não tem acesso a esta atividade',
         fetch: (id) => prisma.atividade.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
     },
-    planta: {
-        label: 'Planta',
-        manageError: 'Você não tem permissão para gerenciar esta planta',
-        viewError: 'Você não tem acesso a esta planta',
-        fetch: (id) => prisma.plantaOuSemente.findUnique({ where: { id }, select: AUTH_SELECT }).then(toAuthRow),
-    },
     // Produtos artesanais have no denúncia relation, so we synthesise an AuthRow
     // with denouncedCount 0 (they are never denounce-able for now). grupo_id is
-    // real since 2026-09-01: produtos do grupo são co-geridos como plantas.
+    // real since 2026-09-01: produtos do grupo são co-geridos pelos membros.
     produto_artesanal: {
         label: 'Produto artesanal',
         manageError: 'Você não tem permissão para gerenciar este produto artesanal',

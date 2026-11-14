@@ -1485,7 +1485,9 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   grupo, `GET /auth/gastos/horas/periodo?escopo=grupo`, sem a anotação
   livre, mas COM quem fez cada hora e o total da semana por pessoa): são a
   medida pública do trabalho e a base da retirada por hora que a operadora
-  pretende publicar — "na prestação de contas, hora é por pessoa". As demais rotas de `financeiro /
+  pretende publicar — "na prestação de contas, hora é por pessoa". **Mudou
+  em D88 (2026-11-09): o nome só sai com a autorização da pessoa, e a
+  retirada não é por hora.** As demais rotas de `financeiro /
   visualizar` (excluídos, alvos, comissão, horas, repasses, pessoas, Pix,
   CNPJ) continuam exigindo o grant real. `GET /auth/grupos/:id/minhas-
   permissoes` devolve `consulta: true` + `financeiro / consultar`; `GET
@@ -1577,4 +1579,255 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   no `.env.docker` e recriar o container, citar o Apoia.se nos Termos novos
   como intermediário da doação. Testes: 3 na API (`consultaFinancas.test.ts`),
   3 no front (`GastosResumo.test.ts`).
+
+- **D83 — Primeiro deploy e abertura do código em 10 de abril de 2027,
+  ao meio-dia (2026-11-04).** Depois de uma conversa sobre se o sistema já
+  podia ir ao ar: os achados de segurança que dependiam de código estão
+  fechados; o que falta é operação (ambiente em modo produção, segredos
+  trocados, bucket privado, túnel nomeado, frontend de produção, Termos
+  publicados) e percorrer as jornadas da onda 1 e as do repasse. A data
+  fixa resolve a tensão entre "não quero mais esperar" e "preciso
+  conhecer o sistema andando por ele". Pentest e curso não são porta de
+  entrada: são aprendizado, no tempo deles. Lançar e abrir o código no
+  mesmo dia é uma história só. A data só muda por decisão da operadora;
+  o que escorrega é escopo (jornadas de grupo primeiro), nunca a data.
+  Congelamento de funcionalidades vale até o dia 10. O grupo das
+  agricultoras com repasse começa a vender em maio de 2027, depois de o
+  grupo da amiga fechar um ciclo em produção. Calendário e painel de
+  acompanhamento em arquivo fora do repositório.
+
+- **D84 — A planta sai do sistema: produção é um tipo só, o produto
+  (2026-11-05).** A operadora, conferindo "Minha produção" e "Produção do
+  grupo": "não deve existir 2 tipos, apenas um tipo. Foi tudo unificado. Se
+  tiver as 2 categorias ainda, corrija isso". Na tela já era um tipo só
+  desde a D60 (11/10), e em 26/10 as 24 plantas do dev tinham virado
+  produtos com o mesmo id; o que sobrava era esqueleto: tooltips e textos
+  "planta", a página morta de editar planta, a opção "Plantação" no trocar
+  dono de Finanças, 30 rotas `/auth/plantas/*`, cinco serviços, a votação
+  de visibilidade por contribuidor (LGPD) que só a planta tinha, as colunas
+  `planta_ou_semente_id` em atividade, lançamento e denúncia, e sete
+  tabelas. Tudo isso sai — regra: não se mantém no código um segundo tipo
+  que a pessoa não vê. Consequências: (1) a espécie e a variedade vivem na
+  produção (atividade), não no produto; a popularidade da espécie no admin
+  passa a contar produções; (2) sob a face "próprio" de Finanças, a espécie
+  é "minha" quando tenho uma produção dela em meu nome (ou pendurada num
+  produto meu) — antes era ter uma plantação; (3) o lançamento em espécie
+  continua existindo para dado antigo, mas a foto da linha de espécie vem só
+  dos anúncios; (4) a denúncia tem três alvos (anúncio, pessoa, produção);
+  (5) o seed `seed-marketplace.ts`, morto desde a D60 (importava serviços de
+  plantio/colheita que não existem), foi removido com os scripts npm dele.
+  Dado: zero planta viva, zero vínculo — nada se perde. Não é funcionalidade
+  nova (congelamento D83): é limpeza. → `migracao_2026-11-05_sem_planta.sql`,
+  `criacao_das_tabelas.sql`, `ATIVIDADE_UNIFICADA.md`.
+
+- **D85 — A espécie sai do sistema; o ZARC lê só o próprio catálogo
+  (2026-11-05).** A operadora, depois da D84: "a parte que liga espécie ao
+  produto é parte do sistema que está morto. Precisa remover isso, já que não
+  é usado mais no sistema a parte de cadastramento de espécie a não ser que
+  seja estritamente usado para o risco ZARC". Conferido: as duas telas de
+  ZARC (`O que plantar`, `Risco ZARC`) usam `/auth/zarc/culturas`,
+  `risco-anual?crop=`, `o-que-plantar` e `municipios` — nenhuma passa pela
+  tabela `especie`; a única tela que a lia era o admin de espécies
+  (`/admin/plantas`), que ninguém usava (zero grants de `planta_admin`).
+  Saem: as tabelas `especie`, `especie_nome_popular`, `variedade` e
+  `especie_unificacao`; as colunas `especie_id`/`variedade_id` em produção,
+  anúncio, lançamento e horas; o card de espécie em Finanças (linha,
+  lançamento, horas, histórico, mover despesas); as rotas `/auth/especies/*`,
+  `/admin/especies/*` e `/auth/zarc/avaliar` (avaliava uma produção pela
+  espécie); a funcionalidade `planta_admin`, a aba "Admin de plantas" e o
+  flag `hasPlantaAdminAccess`; os scripts `seed-especies`, `map-especie-zarc`
+  e `grant-planta-admin`. Fica: `observacao_localizacao` (contexto geo da
+  produção), `zarc_recomendacao`, `municipio`, clima/solo. Consequências: (1)
+  a produção não carrega mais espécie nem variedade — só o produto; (2) o
+  lançamento e as horas têm dois alvos (produto, anúncio) além da categoria;
+  (3) no dev, 2 lançamentos e 4 registros de horas no card de espécie e 14
+  linhas de histórico foram apagados (eram dado de teste); as 63 produções
+  com espécie perderam só o vínculo. Não é funcionalidade nova (D83): é
+  limpeza. → `migracao_2026-11-05_sem_especie.sql`, `criacao_das_tabelas.sql`,
+  `EXPLICADOR_GERAL_DO_SISTEMA.md` §6.1, `ZARC_PLANTING_RISK.md`.
+
+- **D86 — O "admin financeiro" da plataforma sai de vez (2026-11-06).** A
+  operadora, ao ver `scripts/grant-financeiro.ts`: "não precisa mais porque a
+  plataforma não cobra mensalidade mais. Remova todo esse código morto e esse
+  grant". Desde D78 o grant `financeiro / gerenciar` de plataforma não abria
+  tela nem rota (a matriz do painel de segurança já só concede seguranca,
+  compliance e moderacao), e a tabela `plataforma_comissao` não era lida nem
+  escrita (o % da plataforma é 0 desde D40; o serviço lê só a env de
+  dev/teste). Na mesma sessão, a operadora foi além: "remova o código em
+  volta do MARKETPLACE_COMMISSION_PCT. O marketplace não vai cobrar
+  comissão" — ou seja, nem como botão de teste. Saem: o script, o flag
+  `hasFinanceiroAccess` do login e do `/auth/me` (API e AuthStore), o modelo
+  e a tabela `plataforma_comissao`, `PlataformaComissaoService`, a env
+  `MARKETPLACE_COMMISSION_PCT`, a coluna `pagamento_pix.platform_amount`, as
+  chaves `platform`/`commission_pct` do JSON `splits` de compras novas, a
+  linha "Feirinha (plataforma)" na divisão do checkout/Minhas compras, e
+  `parte_plataforma`/`totais.plataforma` dos resumos de Finanças (Comissão
+  do grupo e Minhas vendas). O split de uma compra passa a ser só grupo ×
+  frete × produtores; `seller_amount` = total do Pix. Compras antigas com
+  `platform: {amount: 0}` no JSON seguem fechando (0 somado ou ignorado).
+  Fica: `financeiro` como funcionalidade **de grupo** (caixa, Pix, repasses —
+  `grupo_usuario_funcionalidade_acesso`). Migração
+  `migracao_2026-11-06_sem_comissao_da_plataforma.sql`: soft-delete dos
+  grants de plataforma `financeiro/*` (1 ativo no dev), `DROP TABLE`
+  (0 linhas no dev) e `DROP COLUMN platform_amount`. Não é funcionalidade
+  nova (D83): é limpeza.
+
+- **D87 — O seed do marketplace volta, reescrito, porque qualquer pessoa tem
+  de conseguir rodar o projeto em casa (2026-11-06).** A operadora, um dia
+  depois da D84 ter apagado o `seed-marketplace.ts`: "recupere e atualize o
+  seed-marketplace porque eu quero que qualquer um possa rodar o projeto em
+  casa". O repositório é público e o `docs/README.md` ensina a subir; sem
+  dados, quem clona vê telas vazias e não entende o sistema. Recuperado do
+  git e adaptado a tudo que mudou desde a D60: produção = produto de produção
+  + atividades com subtipo (plantio, colheita, secagem, farinha…), sem planta
+  nem espécie (D84/D85); gasto no card do produto, não na atividade (D75);
+  proveniência N:N do anúncio (`atividade_ids`); baixa manual do vendedor no
+  lugar do webhook de PSP (D61); reembolso só com comprovante; comprovante
+  = chave de bucket privado; cadastro fiscal respondido e identidade
+  aprovada para todo o elenco; dia do repasse nos grupos (D53); o histórico
+  de entregas recua as vendas no tempo só no fim da fase e quita a parcela
+  vencida há mais de 15 dias, senão a regra D48 suspende os anúncios do
+  grupo no meio do seed; pendências de entregador (D53) não viram lote de
+  produtor; anúncio pendente não vende; sem comissão nem repasse da
+  plataforma (D40/D78). Validação: banco recriado do `criacao_das_tabelas.sql`
+  → seed → seed de novo (nada duplica) → `seed-acessos-teste` →
+  `seed-migracao-grupo` → `--reset` → `conferir-financas` ("tudo fecha").
+  Consequências: `npm run seed:marketplace` (e `:docker`, `seed:acessos:docker`,
+  `seed:migracao:docker`) no `package.json`; passo "5b. Dados de exemplo" no
+  `docs/README.md`; `MARKETPLACE_SEED.md` deixa de ser histórico. Não é
+  funcionalidade nova (D83): é a porta de entrada de quem vai ler o código.
+
+- **D88 — Na prestação de contas, o nome nas horas só aparece com a
+  autorização da pessoa; a retirada não é calculada pelas horas
+  (2026-11-09).** Muda dois pontos da D79. (1) **Nome.** A D79 mostrava, a
+  qualquer pessoa logada, quem fez cada hora e o total da semana por pessoa.
+  Hora com nome mostra a rotina de alguém, não o caixa do site. Agora a
+  autoria só sai para quem consulta se a própria pessoa ligou
+  `usuario.prestacao_contas_mostra_nome` (Configurações → "Prestação de
+  contas", visível só para quem faz parte do grupo da plataforma; nasce
+  desligada; `PATCH /usuarios/me/prestacao-contas-mostra-nome`). É lida a
+  cada consulta, então desligar tira o nome na leitura seguinte. Sem ela a
+  hora vem com `autor: null` e o gráfico soma essas horas numa linha "sem
+  nome"; se ninguém autorizou, a linha de pessoas some e fica só o total.
+  Quem tem `financeiro / visualizar` de verdade continua vendo quem fez cada
+  hora. Não se optou por consentimento dentro dos Termos gerais: aceite
+  embutido num texto que todo mundo aceita para usar o site não é escolha
+  específica, e a exposição só atinge quem trabalha nesse grupo. (2)
+  **Retirada.** A D79 tratava as horas como "base da retirada por hora".
+  Decisão da operadora: por enquanto só ela trabalha no grupo; as doações
+  não devem cobrir o custo por muito tempo; e, se um dia houver retirada,
+  ela **não** é calculada pelas horas registradas (nem por hora, nem em
+  proporção). As horas ficam como medida pública de quanto trabalho o site
+  consome. Textos: Política 3.7, 3.8 e 4.3; Termos 10.4, 10.6 (retirada) e
+  12.4 ("o registro de horas não é ponto": anotação da própria pessoa, a
+  plataforma não confere nem controla jornada, vale para todos os grupos);
+  versão de 09/11/2026 dos dois textos, ainda não publicada.
+  `docs/TERMO_DE_PARTICIPACAO_GRUPO_FEIRINHA_TOP.md` é o combinado para a
+  primeira pessoa que entrar no grupo (rascunho, aceite por escrito, sem
+  tela). Limite conhecido: cláusula não tira o valor de prova de um
+  registro; o que sustenta o item da retirada é a prática seguir o texto.
+  Achados no caminho: `GET /auth/profile/full` não devolvia
+  `perfil_mostra_grupos` (o interruptor "Grupos" gravava, mas reabria
+  sempre desligado), e o teste das horas em consulta nunca criava a hora
+  (`addHoras` sem card com `.catch`), então verificava listas vazias; os
+  dois corrigidos. Não é funcionalidade nova no sentido da D83: fecha uma
+  exposição de dado pessoal na rota de consulta.
+
+- **D89 — As horas saem da prestação de contas; hora só existe em "Minhas
+  finanças" (2026-11-09).** Revoga a parte de horas da D79 e a parte (1) da
+  D88, no mesmo dia em que a D88 foi escrita. Motivo da operadora: hora é
+  número que a própria pessoa digita e ninguém confere; publicada como
+  "prestação de contas" ela ganha cara de dado auditado e abre mais brecha
+  para má-fé (inflar horas para parecer trabalho, ou usar o registro
+  público contra alguém) do que informa. O que a prestação de contas mostra
+  passa a ser só dinheiro: o que entrou e o que foi gasto. **Como ficou:**
+  o gráfico e os registros de hora aparecem apenas onde a hora é de quem
+  olha — lente pessoal e face "Minhas finanças" da lente de grupo (qualquer
+  grupo, inclusive o da plataforma). Na face do grupo ("Nossas finanças")
+  já não apareciam (D42) e seguem assim. No servidor:
+  `GET /auth/gastos/horas/periodo` só devolve as horas de quem pede (o
+  `escopo=grupo` e os modos `doGrupo`/`mascarar` de `GastoService.
+  horasPeriodo` saíram, então nem a gestora lê hora de outra pessoa por
+  essa rota); `mascararParaConsulta` zera `horas`, anula `valor_hora` e
+  esvazia `registros_horas`. Saiu tudo o que a D88 criou para o nome:
+  coluna `usuario.prestacao_contas_mostra_nome`
+  (`migracao_2026-11-09_sem_horas_na_prestacao_de_contas.sql` faz o DROP;
+  a migração que a criava nunca foi commitada e foi apagada), rota
+  `PATCH /usuarios/me/prestacao-contas-mostra-nome`, campo
+  `participa_grupo_plataforma` do perfil, seção "Prestação de contas" de
+  Configurações e a linha "por pessoa" do gráfico. **Continua valendo da
+  D88:** a retirada não é calculada pelas horas (Termos 10.6) e "o
+  registro de horas não é ponto" (Termos 12.4). **Não mudou:** o histórico
+  do card ("i") ainda mostra linhas de horas a quem tem `financeiro` no
+  grupo, e quem tem `financeiro / gerenciar` ainda pode corrigir ou apagar
+  um registro de hora do grupo; nada disso é visível a quem consulta.
+  Textos (versão de 09/11/2026, ainda não publicada): Política 3.7, 3.8 e
+  4.3; Termos 10.4 e 10.6; rascunho do termo de participação (itens 1.1,
+  3.1, 4 e 8.1).
+
+- **D90 — Repasse do grupo: comprovante anexado = pago; o produtor só
+  contesta (2026-11-10).** Pedido da operadora, ao ver os repasses da
+  Feirinha da Esquina parados em "aguardando confirmação do produtor": em
+  vez de cobrar a confirmação de quem recebe, o repasse conta como pago
+  assim que o comprovante é anexado, e só deixa de contar se o produtor
+  contestar. Substitui a regra de 2026-09-07 ("pago = confirmado por quem
+  recebeu"). **Como ficou:** `lotePago` = confirmado OU com comprovante não
+  recusado; "Por pessoa" troca `confirmado`/`aguardando_confirmacao` por
+  `pago`/`aguardando_comprovante`; saíram os lembretes ao produtor
+  (`lembrarConfirmacoes`, `repasse_confirmar_2d`/`_7d`) e o modal de
+  confirmação que abria sozinho pelo link do aviso; os textos dos avisos
+  não pedem mais confirmação. Em Meus repasses, o lote com comprovante
+  mostra "pago — comprovante anexado" e um só botão, "Não recebi /
+  comprovante inválido". **Não mudou:** a contestação (comprovante recusado
+  ou "não recebi") reabre a pendência como antes, e comprovante recusado
+  não trava o grupo; confirmar o recebimento continua existindo, opcional,
+  só no lote sem comprovante (dá baixa em Pix combinado por fora e sela o
+  lote); lote registrado sem comprovante não vira dívida sozinho — fica
+  como "aguardando comprovante". Sem migração: os lotes antigos com
+  comprovante passaram a contar como pagos pela regra. O prazo para
+  contestar veio na D91.
+
+- **D91 — Prazo de 15 dias para contestar o repasse, com aviso 5 dias
+  antes (2026-11-10).** Fecha o ponto que a D90 deixou aberto: sem prazo,
+  um repasse de meses atrás podia voltar a ser pendência e mexer em contas
+  que o grupo já deu por fechadas. **Como ficou:** quem recebe tem
+  `PRAZO_CONTESTACAO_DIAS` (15) dias, contados do comprovante válido mais
+  recente, para marcá-lo como inválido. Passado o prazo o lote fica selado
+  como se confirmado: `rejeitarComprovante` e `anexarComprovante` recusam.
+  É derivado da data do comprovante (`contestarAte`,
+  `prazoContestacaoEncerrado`; `serializarLote()` devolve `contestar_ate` e
+  `prazo_contestacao_encerrado`) — sem coluna nova e sem migração. Um
+  aviso único, `repasse_contestar_prazo`, sai 5 dias antes
+  (`avisarPrazoContestacao`, na rodada diária das 9h): não pede
+  confirmação, só diz até que dia dá para avisar. O "i" da tela de
+  repasses ganhou o parágrafo "Quando o repasse conta como pago".
+  **Escolhas:** comprovante novo (só possível antes de selar) reabre a
+  contagem; lote sem comprovante não tem prazo, e o "não recebi" segue
+  sempre possível; o prazo fecha só o registro no app — a dívida, se
+  existir, se resolve entre a pessoa e o grupo. **Efeito imediato:** lotes
+  cujo comprovante tem mais de 15 dias já nascem selados, sem aviso prévio.
+  O prazo começou em 30 dias e a operadora o igualou, no mesmo dia, à
+  tolerância de atraso do grupo (`ATRASO_DIAS` = 15): o grupo tem 15 dias
+  para pagar, quem recebe tem 15 para reclamar. **Termos:** item 9.6
+  reescrito (versão de 10/11/2026, ainda não publicada).
+
+- **D92 — Entrega não realizada: quem foi entregar registra a tentativa e
+  o motivo (2026-11-13).** A fila de entregas só tinha "Registrar entrega".
+  Quando a entrega não dava certo, o pedido ficava parado sem explicação e
+  quem comprou não sabia de nada. **Como ficou:** no card da fila, o botão
+  "Não consegui entregar" abre a escolha do motivo (ninguém para receber,
+  endereço não encontrado, recusou, pediu para remarcar; na retirada, "não
+  veio buscar"; nos Correios, "não consegui postar"; e "outro", com
+  explicação obrigatória). `CompraService.registrarEntregaNaoRealizada`
+  grava um evento `tentativa_entrega` na história do pedido, **sem mudar o
+  status**: o pedido continua aguardando entrega e pode haver várias
+  tentativas. Quem comprou recebe o aviso `pedido_entrega_falhou` com o
+  motivo; quem vende recebe `entrega_nao_realizada` quando foi outra pessoa
+  que tentou. O card da fila mostra quantas tentativas houve e a última.
+  Sem coluna nova e sem migração. **Escolhas:** é anotação, não etapa (não
+  entra no "desfazer", não mexe em repasse nem em prazo de arrependimento);
+  quem pode registrar é quem pode marcar a entrega; toque duplo no mesmo
+  minuto grava uma vez. De passagem, `workflow.pago/separado/...` passou a
+  ignorar anotações no mesmo status, que antes roubavam a data e o autor da
+  etapa. Entrou durante o congelamento, a pedido da operadora.
 

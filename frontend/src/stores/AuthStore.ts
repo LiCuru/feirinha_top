@@ -83,15 +83,11 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAdmin = ref(false)
   const hasLegalAccess = ref(false)
-  const hasPlantaAdminAccess = ref(false)
   // Moderacao grant — controls visibility of the /moderacao tab in TopMenu
   // and access to the moderation API endpoints. Granted via the `moderacao /
   // gerenciar` funcionalidade-acesso pair, same shape the security dashboard
   // uses for `seguranca / gerenciar`.
   const hasModerationAccess = ref(false)
-  // `financeiro / gerenciar` no nível da plataforma. Desde D78 (2026-11-01,
-  // fim da mensalidade) não abre tela nenhuma; o servidor ainda informa.
-  const hasFinanceiroAccess = ref(false)
   const requiresPasswordChange = ref(false)
   const consentStatus = ref<ConsentStatus | null>(null)
   const exclusaoPendente = ref<ExclusaoPendente | null>(null)
@@ -100,9 +96,7 @@ export const useAuthStore = defineStore('auth', () => {
   const pendingUser = ref<User | null>(null)
   const pendingIsAdmin = ref(false)
   const pendingHasLegalAccess = ref(false)
-  const pendingHasPlantaAdminAccess = ref(false)
   const pendingHasModerationAccess = ref(false)
-  const pendingHasFinanceiroAccess = ref(false)
   // Holds the email while 2FA verification is pending
   const pendingTwoFactorEmail = ref<string | null>(null)
   // Prova de que a senha (ou o Google) conferiu: o servidor a emite na 1ª etapa
@@ -156,7 +150,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.autenticar] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasPlantaAdminAccess?: boolean; hasModerationAccess?: boolean; hasFinanceiroAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus; exclusaoPendente?: ExclusaoPendente | null } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasModerationAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus; exclusaoPendente?: ExclusaoPendente | null } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -185,9 +179,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingUser.value = (data.user as User) ?? null;
           pendingIsAdmin.value = data.isAdmin === true;
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
-          pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
           pendingHasModerationAccess.value = data.hasModerationAccess === true;
-          pendingHasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
           requiresPasswordChange.value = true;
           return { success: true, requiresPasswordChange: true };
         }
@@ -198,9 +190,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingUser.value = (data.user as User) ?? null;
           pendingIsAdmin.value = data.isAdmin === true;
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
-          pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
           pendingHasModerationAccess.value = data.hasModerationAccess === true;
-          pendingHasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
           return { success: true, requiresTwoFactorSetup: true };
         }
         sessionToken.value = data.sessionToken;
@@ -209,9 +199,7 @@ export const useAuthStore = defineStore('auth', () => {
         }
         isAdmin.value = data.isAdmin === true;
         hasLegalAccess.value = data.hasLegalAccess === true;
-        hasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
         hasModerationAccess.value = data.hasModerationAccess === true;
-        hasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         exclusaoPendente.value = data.exclusaoPendente ?? null;
         requiresPasswordChange.value = false;
@@ -359,9 +347,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = null;
       isAdmin.value = false;
       hasLegalAccess.value = false;
-      hasPlantaAdminAccess.value = false;
       hasModerationAccess.value = false;
-      hasFinanceiroAccess.value = false;
       consentStatus.value = null;
       exclusaoPendente.value = null;
       localStorage.removeItem('sessionToken');
@@ -439,9 +425,7 @@ export const useAuthStore = defineStore('auth', () => {
         user.value = data.user;
         isAdmin.value = data.isAdmin === true;
         hasLegalAccess.value = data.hasLegalAccess === true;
-        hasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
         hasModerationAccess.value = data.hasModerationAccess === true;
-        hasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         exclusaoPendente.value = data.exclusaoPendente ?? null;
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
@@ -451,9 +435,7 @@ export const useAuthStore = defineStore('auth', () => {
         user.value = null;
         isAdmin.value = false;
         hasLegalAccess.value = false;
-        hasPlantaAdminAccess.value = false;
         hasModerationAccess.value = false;
-        hasFinanceiroAccess.value = false;
         consentStatus.value = null;
       exclusaoPendente.value = null;
         localStorage.removeItem('sessionToken');
@@ -652,9 +634,7 @@ export const useAuthStore = defineStore('auth', () => {
       pendingUser.value  = (data.user as User) ?? null;
       pendingIsAdmin.value = data.isAdmin === true;
       pendingHasLegalAccess.value = data.hasLegalAccess === true;
-      pendingHasPlantaAdminAccess.value = data.hasPlantaAdminAccess === true;
       pendingHasModerationAccess.value = data.hasModerationAccess === true;
-          pendingHasFinanceiroAccess.value = data.hasFinanceiroAccess === true;
       return { success: true, deviceAlreadyTrusted: data.deviceAlreadyTrusted === true };
     } catch {
       error.value = 'Erro de conexão';
@@ -683,9 +663,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = pendingUser.value;
     isAdmin.value = pendingIsAdmin.value;
     hasLegalAccess.value = pendingHasLegalAccess.value;
-    hasPlantaAdminAccess.value = pendingHasPlantaAdminAccess.value;
     hasModerationAccess.value = pendingHasModerationAccess.value;
-    hasFinanceiroAccess.value = pendingHasFinanceiroAccess.value;
     // Cookie-only (prod): não persiste o token (sessão no cookie httpOnly).
     if (!AUTENTICA_POR_COOKIE) localStorage.setItem('sessionToken', pendingSessionToken.value);
     // Mesmo motivo do login direto: a assinatura de push segue a conta atual.
@@ -695,7 +673,6 @@ export const useAuthStore = defineStore('auth', () => {
     pendingUser.value = null;
     pendingIsAdmin.value = false;
     pendingHasLegalAccess.value = false;
-    pendingHasPlantaAdminAccess.value = false;
     pendingHasModerationAccess.value = false;
     requiresPasswordChange.value = false;
     if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
@@ -746,9 +723,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     isAdmin: readonly(isAdmin),
     hasLegalAccess: readonly(hasLegalAccess),
-    hasPlantaAdminAccess: readonly(hasPlantaAdminAccess),
     hasModerationAccess: readonly(hasModerationAccess),
-    hasFinanceiroAccess: readonly(hasFinanceiroAccess),
     requiresPasswordChange: readonly(requiresPasswordChange),
     
     // Actions

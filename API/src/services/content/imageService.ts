@@ -119,7 +119,10 @@ export class ImageService {
       return { buffer: out.data, width: out.info.width, height: out.info.height };
     } catch (e) {
       console.warn('[ImageService] Falha ao normalizar imagem:', (e as Error).message);
-      throw new ValidationError('Não foi possível ler a imagem enviada. Envie uma foto em JPEG, PNG, GIF ou WebP.');
+      throw new ValidationError(
+        'Não foi possível ler a imagem enviada. Envie uma foto em JPEG, PNG, GIF ou WebP. '
+        + 'No iPhone, se a foto estiver em HEIC: Ajustes → Câmera → Formatos → "Mais compatível", ou compartilhe a foto como JPEG.',
+      );
     }
   }
 

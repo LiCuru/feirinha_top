@@ -501,7 +501,7 @@ describe('ProdutoVendaService', () => {
 describe('Provenance link (atividade)', () => {
     it('links a plantio on create and promotes it to public', async () => {
         const plantio: any = await AtividadeService.create(vendedor.id, {
-            tipo: 'producao', especie_nome_cientifico: 'Zea mays', data: '2026-01-10',
+            tipo: 'producao', data: '2026-01-10',
         });
         const p = await novoProduto({ atividade_ids: [plantio.id] } as any);
         expect((p as any).atividade_ids).toEqual([plantio.id]);
@@ -515,10 +515,10 @@ describe('Provenance link (atividade)', () => {
     it('anúncio pessoal não vincula produção de um grupo — mesmo que a pessoa gerencie o grupo (2026-10-26)', async () => {
         const grupo = await GrupoService.create(vendedor.id, { nome: `Grupo Prov ${randomUUID().slice(0, 6)}` });
         try {
-            const doGrupo: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Zea mays', data: '2026-01-12' }, grupo.id);
+            const doGrupo: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', data: '2026-01-12' }, grupo.id);
             await expect(novoProduto({ atividade_ids: [doGrupo.id] } as any)).rejects.toThrow(/fora de grupo/);
             // A pessoal continua passando.
-            const pessoal: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Zea mays', data: '2026-01-13' });
+            const pessoal: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', data: '2026-01-13' });
             const p = await novoProduto({ atividade_ids: [pessoal.id] } as any);
             expect((p as any).atividade_ids).toEqual([pessoal.id]);
         } finally {
@@ -529,7 +529,7 @@ describe('Provenance link (atividade)', () => {
     it('rejects linking an atividade the seller does not manage', async () => {
         const outro = await createUserWithPassword({ email: `outro-${randomUUID()}@example.com`, senha: 'Senha123!' });
         try {
-            const alheio: any = await AtividadeService.create(outro.id, { tipo: 'producao', especie_nome_cientifico: 'Phaseolus vulgaris' });
+            const alheio: any = await AtividadeService.create(outro.id, { tipo: 'producao' });
             await expect(novoProduto({ atividade_ids: [alheio.id] } as any)).rejects.toThrow();
         } finally {
             await prisma.usuario.deleteMany({ where: { id: outro.id } });
@@ -537,7 +537,7 @@ describe('Provenance link (atividade)', () => {
     });
 
     it('update links and then unlinks a colheita (legacy single `atividade_id` still accepted)', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Cucurbita moschata' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao' });
         const p = await novoProduto();
         await ProdutoVendaService.update(p.id, vendedor.id, { atividade_id: colheita.id } as any);
         let r: any = await ProdutoVendaService.getById(p.id);
@@ -550,9 +550,9 @@ describe('Provenance link (atividade)', () => {
     });
 
     it('links more than one atividade (plantio + colheita + fabricação), diffs on update and logs each change', async () => {
-        const plantio: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Manihot esculenta', data: '2026-02-01' });
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_id: plantio.especie_id });
-        const fab: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_id: plantio.especie_id, subtipo: 'farinha' });
+        const plantio: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', data: '2026-02-01' });
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao' });
+        const fab: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', subtipo: 'farinha' });
         const p: any = await novoProduto({ atividade_ids: [plantio.id, colheita.id] } as any);
         expect(p.atividade_ids).toEqual([plantio.id, colheita.id]);
         expect(p.atividades.map((a: any) => a.tipo)).toEqual(['producao', 'producao']);
@@ -586,7 +586,7 @@ describe('Provenance link (atividade)', () => {
 
     it('links a fabricação and exposes lote/taxa', async () => {
         const proc: any = await AtividadeService.create(vendedor.id, {
-            tipo: 'producao', especie_nome_cientifico: 'Solanum lycopersicum', subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
+            tipo: 'producao', subtipo: 'fermentacao', taxa_germinacao: 95, lote: 'L1',
         });
         const p: any = await novoProduto({ atividade_ids: [proc.id] } as any);
         expect(p.atividades?.[0]?.rotulo).toBe('Produção (fermentacao)');
@@ -598,12 +598,11 @@ describe('Provenance link (atividade)', () => {
 });
 
 describe('AtividadeService (fabricação)', () => {
-    it('creates a fabricação with espécie, subtipo, lote and taxa', async () => {
-        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Zea mays' });
+    it('creates a fabricação with subtipo, lote and taxa', async () => {
+        const colheita: any = await AtividadeService.create(vendedor.id, { tipo: 'producao' });
         const proc: any = await AtividadeService.create(vendedor.id, {
-            tipo: 'producao', especie_id: colheita.especie_id, subtipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
+            tipo: 'producao', subtipo: 'secagem', taxa_germinacao: 88, lote: 'Z-1',
         });
-        expect(proc.especie_id).toBe(colheita.especie_id);
         expect(Number(proc.taxa_germinacao)).toBe(88);
         expect(proc.visibility).toBe('private');
         expect(proc.rotulo).toBe('Produção (secagem)');
@@ -611,13 +610,13 @@ describe('AtividadeService (fabricação)', () => {
 
     it('rejects an out-of-range germination rate and an unknown tipo', async () => {
         await expect(AtividadeService.create(vendedor.id, {
-            tipo: 'producao', especie_nome_cientifico: 'Phaseolus vulgaris', taxa_germinacao: 150,
+            tipo: 'producao', taxa_germinacao: 150,
         })).rejects.toThrow();
         await expect(AtividadeService.create(vendedor.id, { tipo: 'outro' as any })).rejects.toThrow();
     });
 
     it('soft-deletes a fabricação (drops it from listMine) and patches fields', async () => {
-        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', especie_nome_cientifico: 'Daucus carota', subtipo: 'tratamento' });
+        const proc: any = await AtividadeService.create(vendedor.id, { tipo: 'producao', subtipo: 'tratamento' });
         const patched: any = await AtividadeService.update(proc.id, vendedor.id, { lote: 'B2', quantidade: '3.5' });
         expect(patched.lote).toBe('B2');
         expect(Number(patched.quantidade)).toBe(3.5);
@@ -830,6 +829,295 @@ describe('CompraService + PIX', () => {
     });
 });
 
+// ── Duas requisições no mesmo instante ───────────────────────────────────────
+// Cada teste dispara as duas chamadas JUNTAS (Promise.allSettled) contra o
+// banco de teste de verdade e confere que só uma teve efeito. O que protege é
+// a condição dentro do próprio UPDATE (updateMany + contagem de linhas), não a
+// leitura feita antes: duas leituras simultâneas veem o mesmo estado.
+describe('Concorrência — duas requisições simultâneas no mesmo pedido', () => {
+    const eventos = (compraId: string, acao: string) =>
+        prisma.compraStatusEvento.count({ where: { compra_id: compraId, acao } });
+    const novoPedido = (p: any, quantidade = 1) =>
+        CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade, endereco_id: enderecoComprador.id });
+
+    it('quando a baixa do Pix chega duas vezes juntas, então o pedido é pago uma vez só', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 3 });
+        const compra = await novoPedido(p, 2);
+        const r = await Promise.all([pagarPix(compra.pix!.txid), pagarPix(compra.pix!.txid)]);
+
+        expect(r.filter(Boolean).length).toBe(1);
+        expect(await eventos(compra.id, 'pagar')).toBe(1);
+        const pag = await prisma.pagamentoPix.findUnique({ where: { compra_id: compra.id }, select: { webhook_count: true, pix_status: true } });
+        expect(pag?.pix_status).toBe('paid');
+        expect(pag?.webhook_count).toBe(1);
+    });
+
+    it('quando o comprador cancela no mesmo instante em que o vendedor confirma o Pix, então pedido, pagamento e estoque terminam de acordo', async () => {
+        // Repetido algumas vezes: quem vence a corrida varia, e as duas ordens
+        // precisam terminar coerentes.
+        for (let i = 0; i < 6; i++) {
+            const p = await novoProduto({ quantidade_disponivel: 2 });
+            const compra = await novoPedido(p, 2);
+            await Promise.allSettled([
+                CompraService.cancelar(compra.id, comprador.id),
+                CompraService.confirmarPagamento(compra.id, vendedor.id),
+            ]);
+            const c = await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true, pagamento: { select: { pix_status: true } } } });
+            const unidades = await prisma.produtoUnidade.groupBy({ by: ['status'], where: { produto_unidade_tipo_id: p.default_tipo_id }, _count: true });
+            const qtd = (st: string) => unidades.find((u) => u.status === st)?._count ?? 0;
+
+            expect(['pago', 'cancelado']).toContain(c?.status);
+            if (c?.status === 'pago') {
+                // Pago: Pix confirmado e as duas unidades vendidas (nenhuma voltou à prateleira).
+                expect(c.pagamento?.pix_status).toBe('paid');
+                expect(qtd('vendido')).toBe(2);
+                expect(qtd('disponivel')).toBe(0);
+                expect(await eventos(compra.id, 'cancelar')).toBe(0);
+            } else {
+                // Cancelado: Pix NÃO confirmado e as duas unidades de volta.
+                expect(c?.pagamento?.pix_status).not.toBe('paid');
+                expect(qtd('disponivel')).toBe(2);
+                expect(qtd('vendido')).toBe(0);
+                expect(await eventos(compra.id, 'pagar')).toBe(0);
+            }
+        }
+    });
+
+    it('quando "marcar entregue" é tocado duas vezes juntas, então a entrega é registrada uma vez só e a liberação do repasse fica gravada', async () => {
+        const p = await novoProduto();
+        const compra = await compraPaga(p);
+        const r = await Promise.allSettled([
+            CompraService.marcarEntregue(compra.id, vendedor.id),
+            CompraService.marcarEntregue(compra.id, vendedor.id),
+        ]);
+
+        expect(r.filter((x) => x.status === 'fulfilled').length).toBe(1);
+        expect(await eventos(compra.id, 'entregar')).toBe(1);
+        const c = await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true, liberacao_prevista: true } });
+        expect(c?.status).toBe('entregue');
+        expect(c?.liberacao_prevista).not.toBeNull();
+    });
+
+    it('quando o pedido é cancelado duas vezes juntas, então há um só cancelamento e o estoque volta uma vez', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 1 });
+        const compra = await novoPedido(p);
+        const r = await Promise.allSettled([
+            CompraService.cancelar(compra.id, comprador.id),
+            CompraService.cancelar(compra.id, vendedor.id),
+        ]);
+
+        expect(r.filter((x) => x.status === 'fulfilled').length).toBe(1);
+        expect(await eventos(compra.id, 'cancelar')).toBe(1);
+        expect((await ProdutoVendaService.getById(p.id) as any).quantidade_disponivel_total).toBe(1);
+    });
+
+    it('quando o vendedor salva o mesmo estoque duas vezes juntas, então o estoque não dobra', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 2 });
+        const salvar = () => ProdutoVendaService.update(p.id, vendedor.id, { unidades_tipo_patch: [{ id: p.default_tipo_id, quantidade_disponivel: 6 }] } as any);
+        await Promise.all([salvar(), salvar()]);
+
+        expect(await prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: p.default_tipo_id, status: 'disponivel' } })).toBe(6);
+    });
+
+    it('quando "Finalizar com Pix" é tocado duas vezes juntas, então nasce um pedido só, com um Pix só', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 5 });
+        const finalizar = () => CompraService.createFromCart(comprador.id, [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 2 }], enderecoComprador.id);
+        const [a, b] = await Promise.all([finalizar(), finalizar()]);
+
+        // As duas respostas trazem o MESMO pedido (o segundo reaproveita a reserva do primeiro).
+        expect(a.map((c) => c.id)).toEqual(b.map((c) => c.id));
+        expect(await prisma.compra.count({ where: { usuario_comprador_id: comprador.id, status: 'pending' } })).toBe(1);
+        // Só as 2 unidades do pedido ficaram reservadas, não 4.
+        expect(await prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: p.default_tipo_id, status: 'reservado' } })).toBe(2);
+    });
+
+    it('quando vários checkouts da mesma pessoa chegam juntos, então o teto de pedidos pendentes não é ultrapassado', async () => {
+        const antes = process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES;
+        process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES = '2';
+        try {
+            const produtos = await Promise.all([1, 2, 3, 4].map(() => novoProduto({ quantidade_disponivel: 1 })));
+            await Promise.allSettled(produtos.map((p) => novoPedido(p)));
+            expect(await prisma.compra.count({ where: { usuario_comprador_id: comprador.id, status: 'pending' } })).toBeLessThanOrEqual(2);
+        } finally {
+            if (antes === undefined) delete process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES; else process.env.MARKETPLACE_MAX_PEDIDOS_PENDENTES = antes;
+        }
+    });
+
+    it('quando o vendedor zera o estoque no instante em que alguém compra, então a unidade do pedido não é apagada', async () => {
+        for (let i = 0; i < 6; i++) {
+            const p = await novoProduto({ quantidade_disponivel: 1 });
+            const r = await Promise.allSettled([
+                novoPedido(p),
+                ProdutoVendaService.update(p.id, vendedor.id, { unidades_tipo_patch: [{ id: p.default_tipo_id, quantidade_disponivel: 0 }] } as any),
+            ]);
+            if (r[0].status === 'fulfilled') {
+                // O pedido existe: a unidade dele continua existindo, reservada.
+                const item = await prisma.compraProduto.findFirst({ where: { compra_id: r[0].value.id }, select: { id: true } });
+                expect(await prisma.produtoUnidade.count({ where: { compra_produto_id: item!.id, status: 'reservado' } })).toBe(1);
+            }
+            // Em qualquer ordem, não sobra unidade à venda.
+            expect(await prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: p.default_tipo_id, status: 'disponivel' } })).toBe(0);
+        }
+    });
+});
+
+// ── Entrega não realizada ────────────────────────────────────────────────────
+// Quem foi entregar não conseguiu: fica registrado o motivo, o pedido continua
+// aguardando entrega e quem comprou é avisado.
+describe('Entrega não realizada (tentativa com motivo)', () => {
+    const tentativas = (compraId: string) => prisma.compraStatusEvento.findMany({ where: { compra_id: compraId, acao: 'tentativa_entrega' }, orderBy: { criado_em: 'asc' } });
+
+    it('quando quem entrega registra que não conseguiu, então o motivo entra na história, o pedido continua aguardando e quem comprou é avisado', async () => {
+        const p = await novoProduto();
+        const compra = await compraPaga(p);
+        const r = await CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'ausente', 'Toquei a campainha duas vezes');
+        expect(r.registrado).toBe(true);
+
+        const evs = await tentativas(compra.id);
+        expect(evs).toHaveLength(1);
+        expect(evs[0]!.nota).toBe('Ninguém para receber — Toquei a campainha duas vezes');
+        expect(evs[0]!.ator_id).toBe(vendedor.id);
+        // O status não muda: continua pago, aguardando entrega.
+        expect([evs[0]!.de_status, evs[0]!.para_status]).toEqual(['pago', 'pago']);
+        expect((await prisma.compra.findUnique({ where: { id: compra.id }, select: { status: true } }))?.status).toBe('pago');
+
+        // Quem comprou recebe o aviso com o motivo.
+        const avisos = await NotificacaoService.list(comprador.id, {});
+        const aviso = avisos.find((n: any) => n.tipo === 'pedido_entrega_falhou' && n.ref_id === compra.id) as any;
+        expect(aviso).toBeDefined();
+        expect(aviso.corpo).toMatch(/ninguém para receber/i);
+        expect(aviso.corpo).toContain('Toquei a campainha duas vezes');
+
+        // A fila de entregas mostra a tentativa; a história do pedido também.
+        const fila = await CompraService.listEntregas(vendedor.id);
+        const naFila = fila.find((e) => e.id === compra.id)!;
+        expect(naFila.tentativas).toHaveLength(1);
+        expect(naFila.tentativas[0]!.motivo).toContain('Ninguém para receber');
+        const pedido: any = await CompraService.getById(compra.id, comprador.id);
+        expect(pedido.eventos.some((e: any) => e.acao === 'tentativa_entrega')).toBe(true);
+        // A anotação não rouba a data nem o autor da etapa "pago".
+        const pagoEm = (await prisma.compraStatusEvento.findFirst({ where: { compra_id: compra.id, acao: 'pagar' } }))!.criado_em;
+        expect(new Date(pedido.workflow.pago.at).getTime()).toBe(pagoEm.getTime());
+
+        // Depois da tentativa, a entrega de verdade continua possível.
+        expect((await CompraService.marcarEntregue(compra.id, vendedor.id)).status).toBe('entregue');
+    });
+
+    it('quando há várias tentativas, então cada uma fica na história, a mais recente primeiro na fila', async () => {
+        const p = await novoProduto();
+        const compra = await compraPaga(p);
+        await CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'ausente');
+        await CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'remarcar', 'Pediu sábado de manhã');
+        expect(await tentativas(compra.id)).toHaveLength(2);
+        const naFila = (await CompraService.listEntregas(vendedor.id)).find((e) => e.id === compra.id)!;
+        expect(naFila.tentativas[0]!.motivo).toBe('Quem comprou pediu para remarcar — Pediu sábado de manhã');
+    });
+
+    it('quando o mesmo registro é tocado duas vezes juntas, então grava uma tentativa só e avisa uma vez', async () => {
+        const p = await novoProduto();
+        const compra = await compraPaga(p);
+        await Promise.all([
+            CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'endereco_nao_encontrado'),
+            CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'endereco_nao_encontrado'),
+        ]);
+        expect(await tentativas(compra.id)).toHaveLength(1);
+        const avisos = (await NotificacaoService.list(comprador.id, {})).filter((n: any) => n.tipo === 'pedido_entrega_falhou' && n.ref_id === compra.id);
+        expect(avisos).toHaveLength(1);
+    });
+
+    it('recusas: "outro" sem explicação, motivo desconhecido, quem comprou, e pedido que não aguarda entrega', async () => {
+        const p = await novoProduto();
+        const compra = await compraPaga(p);
+        await expect(CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'outro')).rejects.toThrow(/Conte o que aconteceu/);
+        await expect(CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'qualquer' as any)).rejects.toThrow(/Motivo inválido/);
+        // Quem comprou não registra tentativa de entrega.
+        await expect(CompraService.registrarEntregaNaoRealizada(compra.id, comprador.id, 'ausente')).rejects.toThrow();
+        // Pedido ainda não pago: não há entrega a tentar.
+        const naoPago = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await expect(CompraService.registrarEntregaNaoRealizada(naoPago.id, vendedor.id, 'ausente')).rejects.toThrow(/não está aguardando entrega/);
+        // Pedido já entregue: também não.
+        await CompraService.marcarEntregue(compra.id, vendedor.id);
+        await expect(CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'ausente')).rejects.toThrow(/não está aguardando entrega/);
+        expect(await tentativas(compra.id)).toHaveLength(0);
+    });
+
+    it('rota: POST /entrega-nao-realizada valida o motivo e registra', async () => {
+        const p = await novoProduto();
+        const compra = await compraPaga(p);
+        const token = await TestSetup.createTestSession(vendedor.id);
+        const device = JSON.stringify({ user_agent: 'Test Agent', device_type: 'test', screen_resolution: '1920x1080', screen_color_depth: 24, pixel_ratio: 1 });
+        const post = (body: object) => request(app).post(`/auth/compras/${compra.id}/entrega-nao-realizada`)
+            .set('Authorization', `Bearer ${token}`).set('x-device-info', device).send(body);
+        expect((await post({})).status).toBe(400);
+        expect((await post({ motivo: 'inventado' })).status).toBe(400);
+        expect((await post({ motivo: 'ausente', nota: 'x'.repeat(501) })).status).toBe(400);
+        const ok = await post({ motivo: 'recusou', nota: 'Disse que não pediu' });
+        expect(ok.status).toBe(200);
+        expect(ok.body.registrado).toBe(true);
+        expect((await tentativas(compra.id))[0]!.nota).toBe('A pessoa recusou o pedido — Disse que não pediu');
+    });
+});
+
+// ── Listas de pedidos por período ────────────────────────────────────────────
+// A tela pede só o período escolhido; o que ainda está em andamento vem
+// sempre, e o pedido que um aviso mandou abrir também.
+describe('Compras feitas e Vendas feitas por período', () => {
+    const haDias = (n: number) => new Date(Date.now() - n * 24 * 3600_000);
+    const envelhecer = (id: string, dias: number) => prisma.compra.update({ where: { id }, data: { timestamp: haDias(dias) } });
+
+    it('quando a lista é pedida por período, então vêm os pedidos do período, os em andamento de qualquer data e o que foi pedido pelo id', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 10 });
+        const recente = await compraPaga(p);                       // em andamento, de hoje
+        const antigoEmAndamento = await compraPaga(p);             // pago e não entregue, de 40 dias atrás
+        const antigoEntregue = await compraPaga(p);                // encerrado, de 40 dias atrás
+        const antigoCancelado = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await CompraService.marcarEntregue(antigoEntregue.id, vendedor.id);
+        await CompraService.cancelar(antigoCancelado.id, comprador.id);
+        await Promise.all([antigoEmAndamento, antigoEntregue, antigoCancelado].map((c) => envelhecer(c.id, 40)));
+
+        const semana = await CompraService.listMineRecorte(comprador.id, null, haDias(7));
+        const ids = semana.itens.map((c) => c.id);
+        expect(ids).toContain(recente.id);
+        expect(ids).toContain(antigoEmAndamento.id);
+        expect(ids).not.toContain(antigoEntregue.id);
+        expect(ids).not.toContain(antigoCancelado.id);
+        expect(semana.mais_antigos).toBe(2);
+        // A nota do produto não depende do período: a compra entregue há 40 dias conta.
+        expect(semana.produtos_comprados).toContain(p.id);
+
+        // O pedido que um aviso mandou abrir vem mesmo encerrado e fora do período.
+        const comAviso = await CompraService.listMineRecorte(comprador.id, null, haDias(7), antigoEntregue.id);
+        expect(comAviso.itens.map((c) => c.id)).toContain(antigoEntregue.id);
+        expect(comAviso.mais_antigos).toBe(1);
+
+        // Período largo = a mesma coisa que a lista inteira.
+        const tudo = await CompraService.listMine(comprador.id);
+        const largo = await CompraService.listMineRecorte(comprador.id, null, haDias(400));
+        expect(largo.itens.map((c) => c.id).sort()).toEqual(tudo.map((c) => c.id).sort());
+        expect(largo.mais_antigos).toBe(0);
+
+        // Lado de quem vende: mesma regra, e a data da primeira venda de todas.
+        const vendasSemana = await CompraService.listSales(vendedor.id, null, { desde: haDias(7) });
+        const idsV = vendasSemana.itens.map((c) => c.id);
+        expect(idsV).toContain(recente.id);
+        expect(idsV).toContain(antigoEmAndamento.id);
+        expect(idsV).not.toContain(antigoEntregue.id);
+        expect(vendasSemana.mais_antigos).toBeGreaterThanOrEqual(1);
+        expect(vendasSemana.primeira_em!.getTime()).toBeLessThan(haDias(39).getTime());
+        const todasAsVendas = await CompraService.listSales(vendedor.id);
+        const vendasLargo = await CompraService.listSales(vendedor.id, null, { desde: haDias(400) });
+        expect(vendasLargo.itens.map((c) => c.id).sort()).toEqual(todasAsVendas.map((c) => c.id).sort());
+    });
+
+    it('quando um pedido cancelado é a única compra de um produto, então ele não libera a nota', async () => {
+        const p = await novoProduto({ quantidade_disponivel: 2 });
+        const c = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
+        await CompraService.cancelar(c.id, comprador.id);
+        const r = await CompraService.listMineRecorte(comprador.id, null, haDias(7));
+        expect(r.produtos_comprados).not.toContain(p.id);
+    });
+});
+
 describe('AvaliacaoService', () => {
     it('records a rating (one per user) and computes the average', async () => {
         const p = await novoProduto();
@@ -960,26 +1248,6 @@ describe('Seller ratings (Phase 2)', () => {
         const found = (await ProdutoVendaService.search({})).items.find((x) => x.id === p.id);
         expect(found?.vendedor_avaliacao_count).toBe(1);
         expect(found?.vendedor_avaliacao_media).toBe(2);
-    });
-});
-
-describe('Commission split (Phase 5)', () => {
-    it('stores the seller/platform split from MARKETPLACE_COMMISSION_PCT', async () => {
-        const p = await novoProduto({ preco: 100, quantidade_disponivel: 5 });
-        process.env.MARKETPLACE_COMMISSION_PCT = '10';
-        let compra;
-        try {
-            compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
-        } finally {
-            delete process.env.MARKETPLACE_COMMISSION_PCT;
-        }
-        const pag = await prisma.pagamentoPix.findUnique({
-            where: { compra_id: compra.id },
-            select: { seller_amount: true, platform_amount: true, splits: true },
-        });
-        expect(Number(pag?.platform_amount)).toBe(10);
-        expect(Number(pag?.seller_amount)).toBe(90);
-        expect((pag?.splits as any)?.commission_pct).toBe(10);
     });
 });
 
@@ -1590,18 +1858,20 @@ describe('Images — principal swap + access (Phase 4)', () => {
     });
 });
 
-describe('Commission split — 0% default (Phase 5)', () => {
-    it('with no MARKETPLACE_COMMISSION_PCT, the platform takes nothing', async () => {
-        delete process.env.MARKETPLACE_COMMISSION_PCT;
+describe('Split — a feirinha não fica com nada (D40/D78)', () => {
+    it('venda pessoal: o produtor recebe o total e o split não tem parte da plataforma', async () => {
         const p = await novoProduto({ preco: 50, quantidade_disponivel: 5 });
         const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: enderecoComprador.id });
         const pag = await prisma.pagamentoPix.findUnique({
             where: { compra_id: compra.id },
-            select: { seller_amount: true, platform_amount: true, splits: true },
+            select: { pix_amount: true, seller_amount: true, splits: true },
         });
-        expect(Number(pag?.platform_amount)).toBe(0);
+        const splits = pag?.splits as any;
         expect(Number(pag?.seller_amount)).toBe(50);
-        expect((pag?.splits as any)?.commission_pct).toBe(0);
+        expect(Number(pag?.seller_amount)).toBe(Number(pag?.pix_amount));
+        expect(splits.produtor.amount).toBe(50);
+        expect(splits.platform).toBeUndefined();
+        expect(splits.commission_pct).toBeUndefined();
     });
 });
 

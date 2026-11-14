@@ -116,6 +116,16 @@ API/scripts/rebuild-db-from-schema.sh
 
 Num banco vazio o script só aplica o `criacao_das_tabelas.sql` (o pré-voo nota que não há nada a perder). Num banco que já tem dados ele também funciona, porque preserva os dados; o que vale em todos os casos é a seção "O banco de dados" acima e, para mudar o banco de uma instância com dados reais, o ritual da seção 12.1 do `EXPLICADOR_GERAL_DO_SISTEMA.md`.
 
+### 5b. Dados de exemplo (opcional)
+
+Para ver o sistema cheio sem clicar em tudo à mão — oito contas, duas dezenas de anúncios, dois grupos em Londrina/PR com produção, finanças, pedidos em todos os status, entregas, repasses e avaliações:
+
+```bash
+docker exec -w /repo/API api npm run seed:marketplace
+```
+
+Entre com qualquer um dos e-mails que o script imprime no fim (`maria.seller@example.com`, `pedro.buyer@example.com`…), senha `Senha123!`. É idempotente (rodar de novo não duplica) e `--reset` apaga só o que ele criou. Detalhes em [`../API/docs/MARKETPLACE_SEED.md`](../API/docs/MARKETPLACE_SEED.md). Os comprovantes de Pix do seed são linhas sem arquivo no bucket — o visor deles devolve 404, de propósito.
+
 ### 6. Abrir
 
 http://localhost:5173. Crie uma conta e confirme o e-mail (ou entre com o Google).
@@ -158,13 +168,12 @@ Os túneis rápidos **mudam de endereço toda vez que sobem**; quando um cair, [
 
 ### 9. Os primeiros acessos de administração
 
-Moderação, painel de segurança, publicação dos Termos e administração das plantas são **grants de plataforma**, concedidos por script a um e-mail que já tem conta. Com os contêineres de pé:
+Moderação, painel de segurança e publicação dos Termos são **grants de plataforma**, concedidos por script a um e-mail que já tem conta. Com os contêineres de pé:
 
 ```bash
-docker exec -w /repo/API api npx ts-node scripts/grant-moderacao.ts    seu@email --env prod
-docker exec -w /repo/API api npx ts-node scripts/grant-seguranca.ts    seu@email --env prod
-docker exec -w /repo/API api npx ts-node scripts/grant-legal.ts        seu@email --env prod
-docker exec -w /repo/API api npx ts-node scripts/grant-planta-admin.ts seu@email --env prod
+docker exec -w /repo/API api npx ts-node scripts/grant-moderacao.ts seu@email --env prod
+docker exec -w /repo/API api npx ts-node scripts/grant-seguranca.ts seu@email --env prod
+docker exec -w /repo/API api npx ts-node scripts/grant-legal.ts     seu@email --env prod
 ```
 
 (Dentro do contêiner o `DATABASE_URL` já está no ambiente; o `--env prod` só evita que o script procure o `.env.test`.) Depois, em `/admin/termos`, carregue o texto redigido dos Termos e da Política (`frontend/src/legal/`), preencha nome, e-mail de contato e cidade/UF e publique: sem versão publicada ninguém passa da tela de aceite, e o Google não aceita o link vazio.
@@ -211,6 +220,7 @@ Para rodar a API e o app fora do Docker (`pnpm dev`), o [`../ONBOARDING.md`](../
 
 **Termos, privacidade e segurança**
 - [`TERMOS_E_PRIVACIDADE.md`](./TERMOS_E_PRIVACIDADE.md) — onde estão os textos, a história de cada versão e como publicar.
+- [`TERMO_DE_PARTICIPACAO_GRUPO_FEIRINHA_TOP.md`](./TERMO_DE_PARTICIPACAO_GRUPO_FEIRINHA_TOP.md) — rascunho do combinado com quem trabalhar no grupo Feirinha Top (horas como anotação só da pessoa, o que a prestação de contas mostra, retirada).
 - [`TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md`](./TERMOS_DE_USO_PROTECAO_CONTRA_GOLPES.md) — as cláusulas anti-golpe e o mecanismo atrás de cada uma.
 - [`GUIA_RACIOCINIO_SEGURANCA.md`](./GUIA_RACIOCINIO_SEGURANCA.md) — como pensar segurança neste sistema; a versão adversária das jornadas.
 - [`GUIA_ALERTAS_SEGURANCA.md`](./GUIA_ALERTAS_SEGURANCA.md) — o que cada alerta do painel significa.

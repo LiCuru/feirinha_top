@@ -85,7 +85,7 @@ O que mais importa saber:
 
 ```bash
 cd API
-npx ts-node scripts/seed-marketplace.ts --env docker      # se o banco dev estiver vazio
+npx ts-node --transpile-only scripts/seed-marketplace.ts --env docker   # se o banco dev estiver vazio
 npx ts-node scripts/seed-acessos-teste.ts --env docker    # elenco da Associação (RELATORIO_ACESSOS_GRUPO.md)
 ```
 
@@ -202,7 +202,7 @@ UPDATE compra SET liberacao_prevista = now() - interval '1 minute'
 
 - [ ] Recarregue: virou **pendência** normal, com botão de pagar.
 
-## Passo 3 — Pagar, e "pago" só vira confirmado quando a Vera confirma
+## Passo 3 — Pagar: com o comprovante anexado o repasse já está pago (D90)
 
 1. **Glória**, lente: pendência de *Vera* (alface) → **📋 Copiar Pix** → cole
    num bloco de notas: o copia-e-cola traz o valor exato e a chave da Vera
@@ -210,26 +210,29 @@ UPDATE compra SET liberacao_prevista = now() - interval '1 minute'
 2. **Glória**: **📎 Enviar comprovante e registrar pagamento** → escolhe uma
    imagem qualquer (é o "comprovante" do Pix feito por fora).
 3. **Vera** (sem lente): sino → *Minhas plantas → Repasses*.
-4. **Vera**: no lote → **Confirmar recebimento** → modal "Confirmar
-   recebimento?" → **Já recebi, confirmar**.
-5. **Glória**: *Repasses*; sino.
+4. **Vera**: só olha o lote — não há nada a confirmar.
+5. **Glória**: *Repasses*.
 
 Esperado:
 - [ ] Passo 2: mensagem "Pagamento registrado e comprovante enviado…"; a
       pendência de Vera **sumiu**; em *Lotes já pagos* apareceu o lote com a
-      etiqueta amarela **aguardando confirmação do produtor** e a miniatura do
+      etiqueta verde **pago — comprovante anexado** e a miniatura do
       comprovante.
-- [ ] *Por pessoa*, linha Vera: Pendente caiu a R$ 0, **Aguardando** =
-      quinhão, **Confirmado** ainda R$ 0. (Pago pela gestora ≠ confirmado.)
+- [ ] *Por pessoa*, linha Vera: Pendente caiu a R$ 0, **Pago** = quinhão.
+      (Comprovante anexado = pago, sem esperar a Vera. Não há coluna "Sem
+      comprovante".)
 - [ ] Passo 3: Vera recebeu **um** sino, "Repasse do grupo a caminho" (o
       comprovante junto do pagamento **não** gera um segundo aviso). Em Meus
-      repasses o lote está lá, com o comprovante para abrir e o botão de
-      confirmar.
-- [ ] Passo 4: etiqueta vira verde **recebimento confirmado <data>**; o botão
-      some.
-- [ ] Passo 5: Glória recebeu o sino "Repasse confirmado". *Por pessoa*, Vera:
-      **Confirmado** = quinhão, Aguardando R$ 0. O botão *Anexar outro
-      comprovante* **sumiu** desse lote (confirmado sela o lote).
+      repasses o lote está lá, com o comprovante para abrir, a etiqueta
+      **pago — comprovante anexado**, o aviso "Se o Pix chegou na sua conta,
+      não precisa fazer nada" e um único botão: **✕ Não recebi / comprovante
+      inválido**, com a data-limite ("até dd/mm/aaaa", 15 dias do
+      comprovante — D91). **Não** existe botão de confirmar nem abre modal
+      sozinho.
+- [ ] Passo 4: nos dias seguintes a Vera **não** recebe lembrete pedindo
+      confirmação.
+- [ ] Passo 5: *Por pessoa* segue com **Pago** = quinhão. O botão *Anexar
+      outro comprovante* continua disponível no lote.
 - [ ] Tente pagar de novo a mesma venda: não há como — a pendência não existe
       mais (o servidor recusa duplicata; o teste automático cobre).
 

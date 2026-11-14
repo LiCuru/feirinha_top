@@ -1,7 +1,7 @@
 // Database Schema for dbdiagram.io
 // Gerado do banco vivo (ecde_db) por scripts/gerar-tabelas-para-diagramas.py — o banco é conferido
 // contra criacao_das_tabelas.sql por scripts/check-schema-sql.sh, então isto é o canônico em DBML.
-// Full UUID Schema - Auto-generated — 2026-11-02
+// Full UUID Schema - Auto-generated — 2026-11-09
 
 Table usuario [headercolor: #4B82B0, note: 'CHECK: (username_slug IS NULL) OR ((username_slug ~ \'^[a-z0-9-]+$\') AND (length(username_slug) >= 2)); perfil_fiscal IN (\'nao_contribuinte\', \'mei_dispensado_pf\', \'produtor_ie\', \'obrigado_sempre\'); (horario_pedidos_inicio IS NULL) OR (horario_pedidos_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_fim IS NULL) OR (horario_pedidos_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_pedidos_dias IS NULL) OR (horario_pedidos_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_entregas_inicio IS NULL) OR (horario_entregas_inicio ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_fim IS NULL) OR (horario_entregas_fim ~ \'^([01][0-9]|2[0-3]):[0-5][0-9]$\'); (horario_entregas_dias IS NULL) OR (horario_entregas_dias ~ \'^[0-6](,[0-6]){0,6}$\'); (horario_pedidos_inicio IS NULL) = (horario_pedidos_fim IS NULL); (horario_entregas_inicio IS NULL) = (horario_entregas_fim IS NULL)'] {
   id uuid [pk]
@@ -159,16 +159,6 @@ Table grupo_commission [headercolor: #9B59B6, note: 'Histórico append-only do p
   created_by uuid [not null, ref: > usuario.id]
 }
 
-Table plataforma_comissao [headercolor: #9B59B6, note: 'Histórico append-only do % da plataforma em cada venda — última linha vale. Editado pelo admin financeiro (grant financeiro/gerenciar); env MARKETPLACE_COMMISSION_PCT é fallback quando vazio.'] {
-  id uuid [pk]
-  commission_percent decimal(5,2) [not null]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  created_by uuid [not null, ref: > usuario.id]
-  indexes {
-    created_at [name: 'idx_plataforma_comissao_created', note: 'ordem: created_at DESC']
-  }
-}
-
 Table grupo_username_slug [headercolor: #9B59B6, note: 'Histórico append-only do @ do grupo (auditoria: quem era @x em tal data; por quais @ o grupo passou). — CHECK: origem IN (\'criacao\', \'alteracao\', \'backfill\')'] {
   id uuid [pk]
   grupo_id uuid [not null, ref: > grupo.id]
@@ -321,7 +311,7 @@ Table grupo_social_profile [headercolor: #9B59B6] {
 
 Table funcionalidade [headercolor: #6A1B9A] {
   id uuid [pk]
-  funcionalidade varchar(100) [not null, unique, note: 'Seeded: producao | pessoas | produtos | financeiro | perfil | planta_admin | seguranca | compliance | moderacao | revisor_botanico | entrega_local | entrega_correios | entrega_retirada | compras. Concedíveis em GRUPO (GRUPO_GRANT_MATRIX): producao, produtos, financeiro, perfil, entrega_*, compras (visualizar = ver compras do grupo; gerenciar = comprar em nome do grupo e agir no pedido) — pessoas e as de plataforma não. As entrega_* (uma por frete_metodo da compra) autorizam o hand-off das entregas do grupo daquele método.']
+  funcionalidade varchar(100) [not null, unique, note: 'Seeded: producao | pessoas | produtos | financeiro | perfil | seguranca | compliance | moderacao | revisor_botanico | entrega_local | entrega_correios | entrega_retirada | compras. Concedíveis em GRUPO (GRUPO_GRANT_MATRIX): producao, produtos, financeiro, perfil, entrega_*, compras (visualizar = ver compras do grupo; gerenciar = comprar em nome do grupo e agir no pedido) — pessoas e as de plataforma não. As entrega_* (uma por frete_metodo da compra) autorizam o hand-off das entregas do grupo daquele método.']
 }
 
 Table acesso [headercolor: #7B1FA2] {
@@ -453,7 +443,7 @@ Table clima_previsao_cache [headercolor: #e84393, note: 'Cache of EMBRAPA ClimAP
   }
 }
 
-Table observacao_localizacao [headercolor: #16A085, note: 'Geographic context shared across all especie_* observation tables. One row per observation; clima/solo are derived from coords.'] {
+Table observacao_localizacao [headercolor: #16A085, note: 'Geographic context of a produção (atividade.localizacao_id). One row per observation; clima/solo are derived from coords.'] {
   id uuid [pk]
   city varchar(100)
   state varchar(100)
@@ -515,67 +505,6 @@ Table municipio [headercolor: #16A085, note: 'IBGE município reference (geocód
   indexes {
     (nome_normalizado, uf) [name: 'idx_municipio_nome_uf']
   }
-}
-
-Table especie [headercolor: #808080] {
-  id uuid [pk]
-  nome_cientifico varchar(255)
-  genero varchar(100)
-  familia varchar(100)
-  zarc_crop_code varchar(60) [note: 'Maps the espécie onto the official ZARC crop catalogue']
-  unificada_para_id uuid [ref: > especie.id, note: 'Set = merged-away duplicate; merges chain, follow to the active canonical especie']
-  localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Where the species was first registered']
-  created_by uuid [ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  indexes {
-    unificada_para_id [name: 'idx_especie_unificada_para_id', note: 'Parcial: WHERE unificada_para_id IS NOT NULL']
-  }
-}
-
-Table especie_unificacao [headercolor: #4A90E2, note: 'Audit history of species-merge (deduplication) operations'] {
-  id uuid [pk]
-  especie_duplicada_id uuid [not null, ref: > especie.id]
-  especie_canonica_id uuid [not null, ref: > especie.id]
-  nome_cientifico_duplicado varchar(255)
-  genero_duplicado varchar(100) [note: 'Snapshot of the duplicate especie — lets undo recreate it']
-  familia_duplicado varchar(100)
-  nome_cientifico_canonico varchar(255)
-  motivo text
-  rows_movidas jsonb [not null, default: '{}', note: 'Re-pointed row ids per table — enables exact undo']
-  rows_removidas jsonb [not null, default: '{}', note: 'Snapshots of rows deleted to avoid UNIQUE conflicts']
-  unified_by uuid [not null, ref: > usuario.id]
-  unified_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  desfeita_em timestamp(3) [note: 'Set when the merge is undone']
-  desfeita_por uuid [ref: > usuario.id]
-  indexes {
-    especie_canonica_id [name: 'idx_especie_unificacao_canonica']
-    especie_duplicada_id [name: 'idx_especie_unificacao_duplicada']
-    unified_at [name: 'idx_especie_unificacao_unified_at']
-  }
-}
-
-Table variedade [headercolor: #808080, note: 'Variety/cultivar within a species. is_crioula marks traditional landrace varieties.'] {
-  id uuid [pk]
-  especie_id uuid [not null, ref: > especie.id]
-  nome varchar(255) [note: 'Variety name; NULL = unnamed or informally known variety.']
-  is_crioula boolean [not null, default: false, note: 'TRUE = traditional landrace selected and maintained by farming communities.']
-  localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Where the variety was first registered']
-  banned boolean [not null, default: false]
-  banned_by uuid [ref: > usuario.id]
-  banned_at timestamp(3)
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  indexes {
-    especie_id [name: 'idx_variedade_especie_id']
-  }
-}
-
-Table especie_nome_popular [headercolor: #808080, note: 'Popular/common names for species'] {
-  id uuid [pk]
-  especie_id uuid [not null, ref: > especie.id]
-  nome_popular varchar(255) [not null]
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
 }
 
 Table unidade [headercolor: #011B4E, note: 'Units of measurement for products (kg, unidade, muda, pacote, etc.)'] {
@@ -649,8 +578,6 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers 
   usuario_vendedor_id uuid [ref: > usuario.id]
   grupo_origem_id uuid [ref: > grupo.id]
   usuario_origem_id uuid [ref: > usuario.id]
-  especie_id uuid [ref: > especie.id, note: 'Optional link to species']
-  variedade_id uuid [ref: > variedade.id, note: 'Optional link to variety']
   ativo boolean [not null, default: true]
   destaque boolean [not null, default: false, note: 'Featured/highlighted product']
   semente_crioula boolean [not null, default: false, note: 'Seller declared this listing is a semente crioula (traditional/landrace seed — Lei 11.326/2006 + Decreto 10.586/2020 family-farmer exemption from RENASEM). Gated by usuario_sementes_autorizacao.']
@@ -680,10 +607,8 @@ Table produto_venda [headercolor: #2ECC71, note: 'Product listings from sellers 
     ativo [name: 'idx_produto_ativo', note: 'Parcial: WHERE ativo = true']
     created_at [name: 'idx_produto_created_at', note: 'ordem: created_at DESC']
     (destaque, created_at) [name: 'idx_produto_destaque', note: 'Parcial: WHERE destaque = true — ordem: created_at DESC']
-    especie_id [name: 'idx_produto_especie_id', note: 'Parcial: WHERE especie_id IS NOT NULL']
     grupo_vendedor_id [name: 'idx_produto_grupo_vendedor_id', note: 'Parcial: WHERE grupo_vendedor_id IS NOT NULL']
     usuario_vendedor_id [name: 'idx_produto_usuario_vendedor_id', note: 'Parcial: WHERE usuario_vendedor_id IS NOT NULL']
-    variedade_id [name: 'idx_produto_variedade_id', note: 'Parcial: WHERE variedade_id IS NOT NULL']
     (grupo_vendedor_id, excluido_em) [name: 'idx_produto_venda_excluido', note: 'Parcial: WHERE excluido_em IS NOT NULL — ordem: excluido_em DESC']
     responsavel_pessoa_id [name: 'idx_produto_venda_responsavel', note: 'Parcial: WHERE responsavel_pessoa_id IS NOT NULL']
   }
@@ -799,12 +724,11 @@ Table vendedor_documento_imagem [headercolor: #2ECC71, note: 'Documentos anexado
   }
 }
 
-Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Exactly one target FK set; per-entity denounced state derives from rows with status pendente|procedente. — CHECK: motivo IN (\'ofensivo\', \'sementes_ilegais\', \'assedio\', \'spam\', \'golpe\', \'outro\'); status IN (\'pendente\', \'procedente\', \'improcedente\'); (((((produto_id IS NOT NULL)) + ((usuario_id IS NOT NULL))) + ((atividade_id IS NOT NULL))) + ((planta_ou_semente_id IS NOT NULL))) = 1'] {
+Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Exactly one target FK set; per-entity denounced state derives from rows with status pendente|procedente. — CHECK: ((((produto_id IS NOT NULL)) + ((usuario_id IS NOT NULL))) + ((atividade_id IS NOT NULL))) = 1; motivo IN (\'ofensivo\', \'sementes_ilegais\', \'assedio\', \'spam\', \'golpe\', \'outro\'); status IN (\'pendente\', \'procedente\', \'improcedente\')'] {
   id uuid [pk]
   produto_id uuid [ref: > produto_venda.id]
   usuario_id uuid [ref: > usuario.id, note: 'Reported user']
   atividade_id uuid [ref: > atividade.id]
-  planta_ou_semente_id uuid [ref: > planta_ou_semente.id]
   denunciante_id uuid [not null, ref: > usuario.id]
   compra_id uuid [ref: > compra.id]
   motivo varchar(40) [not null, note: 'ofensivo | sementes_ilegais | assedio | spam | golpe | outro']
@@ -818,66 +742,12 @@ Table denuncia [headercolor: #E74C3C, note: 'Generic moderation reports. Exactly
   indexes {
     (atividade_id, status) [name: 'idx_denuncia_atividade', note: 'Parcial: WHERE atividade_id IS NOT NULL']
     compra_id [name: 'idx_denuncia_compra', note: 'Parcial: WHERE compra_id IS NOT NULL']
-    (planta_ou_semente_id, status) [name: 'idx_denuncia_planta', note: 'Parcial: WHERE planta_ou_semente_id IS NOT NULL']
     (produto_id, status) [name: 'idx_denuncia_produto', note: 'Parcial: WHERE produto_id IS NOT NULL']
     (status, created_at) [name: 'idx_denuncia_status']
     (usuario_id, status) [name: 'idx_denuncia_usuario', note: 'Parcial: WHERE usuario_id IS NOT NULL']
     (atividade_id, denunciante_id) [unique, name: 'uq_denuncia_atividade_user', note: 'Parcial: WHERE atividade_id IS NOT NULL']
-    (planta_ou_semente_id, denunciante_id) [unique, name: 'uq_denuncia_planta_user', note: 'Parcial: WHERE planta_ou_semente_id IS NOT NULL']
     (produto_id, denunciante_id) [unique, name: 'uq_denuncia_produto_user', note: 'Parcial: WHERE produto_id IS NOT NULL']
     (usuario_id, denunciante_id) [unique, name: 'uq_denuncia_usuario_user', note: 'Parcial: WHERE usuario_id IS NOT NULL']
-  }
-}
-
-Table planta_ou_semente [headercolor: #e67e22, note: 'Individual plant or seed instances — CHECK: visibility IN (\'private\', \'public\')'] {
-  id uuid [pk]
-  especie_id uuid [not null, ref: > especie.id]
-  variedade_id uuid [ref: > variedade.id]
-  grupo_id uuid [ref: > grupo.id]
-  visibility varchar(20) [not null, default: 'private', note: 'private | public — see usuario_block for enforcement.']
-  created_by uuid [not null, ref: > usuario.id]
-  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é a planta (grupo_pessoa); NULL = do grupo. Distinto de created_by.']
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted_at timestamp(3) [note: 'Soft-delete marker — when set, the plant card is hidden but recoverable; NULL = active.']
-  deleted_by uuid [ref: > usuario.id, note: 'D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by/usuario_vendedor_id']
-  indexes {
-    responsavel_pessoa_id [name: 'idx_planta_ou_semente_responsavel', note: 'Parcial: WHERE responsavel_pessoa_id IS NOT NULL']
-    variedade_id [name: 'idx_planta_ou_semente_variedade_id', note: 'Parcial: WHERE variedade_id IS NOT NULL']
-  }
-}
-
-Table planta_ou_semente_public [headercolor: #e67e22, note: 'History of visibility changes for plant/seed instances — CHECK: visibility IN (\'private\', \'public\')'] {
-  id uuid [pk]
-  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
-  visibility varchar(20) [not null, note: 'private | public']
-  public_by uuid [not null, ref: > usuario.id]
-  public_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-}
-
-Table planta_visibility_proposal [headercolor: #e67e22, note: 'Multi-contributor visibility-consent proposals — see LGPD/Marco Civil note above. — CHECK: proposed_visibility = \'public\'; status IN (\'pending\', \'approved\', \'rejected\', \'cancelled\', \'superseded\')'] {
-  id uuid [pk]
-  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
-  proposed_visibility varchar(20) [not null, note: 'Target level (only public — going back to private never needs consent).']
-  proposed_by uuid [not null, ref: > usuario.id]
-  proposed_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  status varchar(20) [not null, default: 'pending', note: 'Lifecycle state — only one row per planta_ou_semente_id should be pending at a time.']
-  resolved_at timestamp(3)
-  resolved_by uuid [ref: > usuario.id]
-  indexes {
-    (planta_ou_semente_id, status) [name: 'idx_planta_visibility_proposal_planta_status']
-  }
-}
-
-Table planta_visibility_vote [headercolor: #e67e22, note: 'A contributor\'s yes/no vote on a planta_visibility_proposal. Unanimous yes is required for the proposal to be approved. — CHECK: vote IN (\'yes\', \'no\')'] {
-  id uuid [pk]
-  proposal_id uuid [not null, ref: > planta_visibility_proposal.id]
-  voter_id uuid [not null, ref: > usuario.id]
-  vote varchar(10) [not null, note: 'yes | no']
-  voted_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  indexes {
-    proposal_id [name: 'idx_planta_visibility_vote_proposal']
-    voter_id [name: 'idx_planta_visibility_vote_voter']
-    (proposal_id, voter_id) [unique, name: 'planta_visibility_vote_proposal_id_voter_id_key']
   }
 }
 
@@ -925,11 +795,9 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Unified ledger rows: ma
   valor_unitario decimal(14,4) [note: 'Venda manual: unit price. See quantidade.']
   descricao text [note: 'Free-text detail (production-expense rows; formerly gasto.descricao).']
   data_atividade date [note: 'Optional date the entry refers to (separate from when it was recorded). Formerly gasto.data_gasto on production rows.']
-  especie_id uuid [ref: > especie.id, note: 'Optional species attribution — set when the entry was added from a species row; NULL for standalone category entries.']
-  produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Optional produto-artesanal attribution — set when the entry was added from a produto artesanal row; NULL otherwise. At most one of especie_id/produto_artesanal_id is set.']
+  produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Optional produto-artesanal attribution — set when the entry was added from a produto artesanal row; NULL otherwise. Exclusive with produto_venda_id.']
   atividade_avulsa_id uuid [ref: > atividade_avulsa.id, note: 'Ledger category (atividade avulsa) this manual entry belongs to; NULL on species/produto-attached and production rows.']
   atividade_id uuid [ref: > atividade.id, note: 'Production rows: the atividade the expense hangs on. Manual rows: optional link "counts toward this processo".']
-  planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Production rows: the planta the expense hangs on (formerly gasto.planta_ou_semente_id); NULL on manual rows.']
   grupo_id uuid [note: 'Lens: set when the lançamento was written while acting as a grupo — it belongs to the grupo\'s shared ledger; created_by still names the human (audit trail).']
   created_by uuid [not null, ref: > usuario.id]
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
@@ -937,56 +805,23 @@ Table atividade_financeira [headercolor: #f1c40f, note: 'Unified ledger rows: ma
   responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é o lançamento (grupo_pessoa); NULL = do grupo. Distinto de created_by.']
   deleted_by uuid [ref: > usuario.id]
   deleted_at timestamp(3)
-  produto_venda_id uuid [ref: > produto_venda.id, note: 'Lançamento manual feito no card do anúncio (D67); exclusivo com especie_id / produto_artesanal_id. SET NULL ao apagar o anúncio.']
+  produto_venda_id uuid [ref: > produto_venda.id, note: 'Lançamento manual feito no card do anúncio (D67); exclusivo com produto_artesanal_id. SET NULL ao apagar o anúncio.']
   indexes {
     atividade_avulsa_id [name: 'idx_atividade_financeira_atividade_avulsa_id', note: 'Parcial: WHERE atividade_avulsa_id IS NOT NULL']
     atividade_id [name: 'idx_atividade_financeira_atividade_id', note: 'Parcial: WHERE atividade_id IS NOT NULL']
     created_by [name: 'idx_atividade_financeira_created_by']
-    especie_id [name: 'idx_atividade_financeira_especie_id', note: 'Parcial: WHERE especie_id IS NOT NULL']
     grupo_id [name: 'idx_atividade_financeira_grupo_id', note: 'Parcial: WHERE grupo_id IS NOT NULL']
-    planta_ou_semente_id [name: 'idx_atividade_financeira_planta_ou_semente_id', note: 'Parcial: WHERE planta_ou_semente_id IS NOT NULL']
     produto_artesanal_id [name: 'idx_atividade_financeira_produto_artesanal_id', note: 'Parcial: WHERE produto_artesanal_id IS NOT NULL']
     produto_venda_id [name: 'idx_atividade_financeira_produto_venda_id', note: 'Parcial: WHERE produto_venda_id IS NOT NULL']
     responsavel_pessoa_id [name: 'idx_atividade_financeira_responsavel', note: 'Parcial: WHERE responsavel_pessoa_id IS NOT NULL']
   }
 }
 
-Table planta_nome [headercolor: #f1c40f, note: 'Names/titles for plants'] {
-  id uuid [pk]
-  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
-  nome varchar(255) [not null]
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-}
-
-Table planta_descricao [headercolor: #f1c40f, note: 'Descriptions for plants'] {
-  id uuid [pk]
-  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
-  descricao text [not null]
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-}
-
-Table planta_imagem [headercolor: #000000, note: 'Images associated with plants'] {
-  id uuid [pk]
-  planta_ou_semente_id uuid [not null, ref: > planta_ou_semente.id]
-  imagem_id uuid [not null, ref: > imagem.id]
-  principal boolean [not null, default: false]
-  created_by uuid [not null, ref: > usuario.id]
-  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
-  deleted boolean [not null, default: false]
-  deleted_by uuid [ref: > usuario.id]
-  deleted_at timestamp(3)
-}
-
 Table atividade [headercolor: #e67e22, note: 'Produção (tipo único desde D60): uma entidade só; subtipo é rótulo livre. — CHECK: visibility IN (\'private\', \'public\'); tipo = \'producao\''] {
   id uuid [pk]
   tipo varchar(20) [not null, note: 'plantio | colheita | fabricacao']
   subtipo varchar(30) [note: 'Rótulo livre da fabricação (ex-processamento.tipo): secagem, extracao, fermentacao…']
-  especie_id uuid [ref: > especie.id]
-  variedade_id uuid [ref: > variedade.id]
   grupo_id uuid [ref: > grupo.id, note: 'Lente: produção do grupo']
-  planta_ou_semente_id uuid [ref: > planta_ou_semente.id, note: 'Herdado da origem ao criar']
   produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Fabricação de produto artesanal (sem espécie)']
   localizacao_id uuid [ref: > observacao_localizacao.id, note: 'Plantio: contexto ZARC']
   data date
@@ -995,7 +830,7 @@ Table atividade [headercolor: #e67e22, note: 'Produção (tipo único desde D60)
   lote varchar(120) [note: 'Fabricação']
   taxa_germinacao decimal(5,2) [note: 'Fabricação (sementes)']
   realizado_por uuid [ref: > usuario.id]
-  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é a produção (grupo_pessoa); NULL = do grupo. Nasce herdando a dona da planta / do produto; trocável por PUT /atividades/:id/responsavel (2026-10-14).']
+  responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é a produção (grupo_pessoa); NULL = do grupo. Nasce herdando a dona do produto; trocável por PUT /atividades/:id/responsavel (2026-10-14).']
   descricao text
   visibility varchar(20) [not null, default: 'private', note: 'private | public']
   deleted boolean [not null, default: false]
@@ -1005,15 +840,11 @@ Table atividade [headercolor: #e67e22, note: 'Produção (tipo único desde D60)
   created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP`]
   indexes {
     created_by [name: 'idx_atividade_created_by']
-    especie_id [name: 'idx_atividade_especie_id', note: 'Parcial: WHERE especie_id IS NOT NULL']
     grupo_id [name: 'idx_atividade_grupo_id', note: 'Parcial: WHERE grupo_id IS NOT NULL']
     localizacao_id [name: 'idx_atividade_localizacao_id', note: 'Parcial: WHERE localizacao_id IS NOT NULL']
-    (planta_ou_semente_id, data, created_at) [name: 'idx_atividade_planta_active', note: 'Parcial: WHERE deleted = false — ordem: data DESC, created_at DESC']
-    (planta_ou_semente_id, deleted_at) [name: 'idx_atividade_planta_deleted', note: 'Parcial: WHERE deleted = true — ordem: deleted_at DESC']
     produto_artesanal_id [name: 'idx_atividade_produto_artesanal_id', note: 'Parcial: WHERE produto_artesanal_id IS NOT NULL']
     created_at [name: 'idx_atividade_public_feed', note: 'Parcial: WHERE (visibility = \'public\') AND (deleted = false) — ordem: created_at DESC']
     responsavel_pessoa_id [name: 'idx_atividade_responsavel', note: 'Parcial: WHERE responsavel_pessoa_id IS NOT NULL']
-    variedade_id [name: 'idx_atividade_variedade_id', note: 'Parcial: WHERE variedade_id IS NOT NULL']
   }
 }
 
@@ -1061,9 +892,9 @@ Table atividade_comentario [headercolor: #34495E, note: 'Anotações datadas num
   }
 }
 
-Table produto_artesanal [headercolor: #e67e22, note: 'Handmade/artisanal products — same pattern as planta_ou_semente but with no species — only atividades (fabricações) hang off it. — CHECK: visibility IN (\'private\', \'public\')'] {
+Table produto_artesanal [headercolor: #e67e22, note: 'A produção: produtos (o que a pessoa cultiva ou fabrica) — as atividades (produções) penduram aqui. Desde 2026-11-05 é a única entidade de produção (planta_ou_semente saiu). — CHECK: visibility IN (\'private\', \'public\')'] {
   id uuid [pk]
-  grupo_id uuid [ref: > grupo.id, note: 'Lente: NULL = pessoal; grupo dono quando compartilhado/criado sob a lente. Mesma partição de planta_ou_semente.grupo_id.']
+  grupo_id uuid [ref: > grupo.id, note: 'Lente: NULL = pessoal; grupo dono quando compartilhado/criado sob a lente.']
   visibility varchar(20) [not null, default: 'private', note: 'private | public']
   created_by uuid [not null, ref: > usuario.id]
   responsavel_pessoa_id uuid [ref: > grupo_pessoa.id, note: 'De quem é o produto (grupo_pessoa); NULL = do grupo. Distinto de created_by.']
@@ -1237,7 +1068,6 @@ Table pagamento_pix [headercolor: #E74C3C, note: 'PIX payment details with webho
   expires_at timestamp(3)
   paid_at timestamp(3)
   seller_amount decimal(14,4)
-  platform_amount decimal(14,4)
   splits jsonb [note: 'JSON object containing payment split details for marketplace commission']
   split_mode varchar(10) [note: 'Sempre manual: o comprador paga direto na chave do vendedor/grupo; a divisão em `splits` é informativa.']
   last_webhook_type varchar(50)
@@ -1575,8 +1405,10 @@ Table user_activity_log [headercolor: #16a085] {
   tabela_modificada_id uuid [ref: > tabela_modificada.id]
   usuario_termos_de_uso_id uuid [ref: > usuario_termos_de_uso.id]
   usuario_politica_de_privacidade_id uuid [ref: > usuario_politica_de_privacidade.id]
+  sessao_id uuid [ref: > sessao.id, note: 'Sessão que fez a requisição (desde 2026-11-03). Filtro "atividade por sessão" no painel de segurança. NULL no histórico anterior e quando a sessão expirada foi apagada.']
   indexes {
     (device_detail_id, timestamp) [name: 'idx_user_activity_log_device_timestamp', note: 'Parcial: WHERE device_detail_id IS NOT NULL — ordem: "timestamp" DESC']
+    (sessao_id, timestamp) [name: 'idx_user_activity_log_sessao_timestamp', note: 'Parcial: WHERE sessao_id IS NOT NULL — ordem: "timestamp" DESC']
     tabela_modificada_id [name: 'idx_user_activity_log_tabela_modificada', note: 'Parcial: WHERE tabela_modificada_id IS NOT NULL']
     timestamp [name: 'idx_user_activity_log_timestamp', note: 'ordem: "timestamp" DESC']
     (usuario_id, timestamp) [name: 'idx_user_activity_log_usuario_timestamp', note: 'ordem: "timestamp" DESC']
@@ -1839,12 +1671,11 @@ Table usuario_block [headercolor: #4B82B0, note: 'User blocks. blocker_id has hi
   }
 }
 
-Table trabalho_registro [headercolor: #2ECC71, note: 'Hours of own work logged on a species or produto artesanal from Minhas finanças ("+ hr trabalhada"). Time only, no money: the finance panel derives R$/h as (earned − spent) ÷ hours. Never part of the ledger totals. — CHECK: horas > (0); ((hora_inicio_min IS NULL) AND (hora_fim_min IS NULL)) OR (((hora_inicio_min >= 0) AND (hora_inicio_min <= 1439)) AND ((hora_fim_min >= 1) AND (hora_fim_min <= 1440)) AND (hora_fim_min > hora_inicio_min)); ((( CASE     WHEN (especie_id IS NOT NULL) THEN 1     ELSE 0 END + CASE     WHEN (produto_artesanal_id IS NOT NULL) THEN 1     ELSE 0 END) + CASE     WHEN (produto_venda_id IS NOT NULL) THEN 1     ELSE 0 END) <= 1) AND ((especie_id IS NOT NULL) OR (produto_artesanal_id IS NOT NULL) OR (produto_venda_id IS NOT NULL) OR (atividade_id IS NOT NULL))'] {
+Table trabalho_registro [headercolor: #2ECC71, note: 'Hours of own work logged on a produto artesanal or anúncio from Minhas finanças ("+ hr trabalhada"). Time only, no money: the finance panel derives R$/h as (earned − spent) ÷ hours. Never part of the ledger totals. — CHECK: (( CASE     WHEN (produto_artesanal_id IS NOT NULL) THEN 1     ELSE 0 END + CASE     WHEN (produto_venda_id IS NOT NULL) THEN 1     ELSE 0 END) <= 1) AND ((produto_artesanal_id IS NOT NULL) OR (produto_venda_id IS NOT NULL) OR (atividade_id IS NOT NULL)); horas > (0); ((hora_inicio_min IS NULL) AND (hora_fim_min IS NULL)) OR (((hora_inicio_min >= 0) AND (hora_inicio_min <= 1439)) AND ((hora_fim_min >= 1) AND (hora_fim_min <= 1440)) AND (hora_fim_min > hora_inicio_min))'] {
   id uuid [pk]
   horas decimal(10,2) [not null, note: 'Hours worked (> 0, half-hour steps in the UI).']
   nota varchar(255) [note: 'Optional free-text note ("capina", "embalar").']
   data_trabalho date [note: 'Optional date the work happened (period filter falls back to created_at).']
-  especie_id uuid [ref: > especie.id, note: 'Target species — exactly one of especie_id/produto_artesanal_id is set.']
   produto_artesanal_id uuid [ref: > produto_artesanal.id, note: 'Target produto artesanal (personal ledger only — produtos artesanais have no grupo axis).']
   atividade_id uuid [ref: > atividade.id, note: 'Opcional — a atividade em que as horas foram gastas']
   grupo_id uuid [ref: > grupo.id, note: 'Lens: set when logged while acting as a grupo — belongs to the grupo\'s ledger; created_by still names the human.']
@@ -1856,7 +1687,6 @@ Table trabalho_registro [headercolor: #2ECC71, note: 'Hours of own work logged o
   indexes {
     atividade_id [name: 'idx_trabalho_registro_atividade_id', note: 'Parcial: WHERE atividade_id IS NOT NULL']
     created_by [name: 'idx_trabalho_registro_created_by']
-    especie_id [name: 'idx_trabalho_registro_especie_id', note: 'Parcial: WHERE especie_id IS NOT NULL']
     grupo_id [name: 'idx_trabalho_registro_grupo_id', note: 'Parcial: WHERE grupo_id IS NOT NULL']
     produto_artesanal_id [name: 'idx_trabalho_registro_produto_artesanal_id', note: 'Parcial: WHERE produto_artesanal_id IS NOT NULL']
     produto_venda_id [name: 'idx_trabalho_registro_produto_venda_id', note: 'Parcial: WHERE produto_venda_id IS NOT NULL']
@@ -2122,7 +1952,7 @@ Table conta_exclusao_historico [headercolor: #4B82B0, note: 'CHECK: evento IN (\
   }
 }
 
-Table card_historico [headercolor: #34495E, note: 'Edit history behind the "i" on each production / Finanças card: what changed, who, when. Partitioned like the ledger (grupo_id XOR usuario_id); area hides money events from members without financeiro access. — CHECK: entidade_tipo IN (\'anuncio\', \'produto_artesanal\', \'especie\', \'atividade_avulsa\'); area IN (\'producao\', \'financeiro\'); (grupo_id IS NULL) <> (usuario_id IS NULL)'] {
+Table card_historico [headercolor: #34495E, note: 'Edit history behind the "i" on each production / Finanças card: what changed, who, when. Partitioned like the ledger (grupo_id XOR usuario_id); area hides money events from members without financeiro access. — CHECK: entidade_tipo IN (\'anuncio\', \'produto_artesanal\', \'atividade_avulsa\'); area IN (\'producao\', \'financeiro\'); (grupo_id IS NULL) <> (usuario_id IS NULL)'] {
   id uuid [pk]
   entidade_tipo varchar(20) [not null]
   entidade_id uuid [not null]

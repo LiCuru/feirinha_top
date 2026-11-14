@@ -33,7 +33,7 @@ interface ProdutoVariante {
  *  (colheita ← plantio) aparece pela `origem` na página da atividade. */
 interface AtividadeRef {
   id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null;
-  especie_nome?: string | null; imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
+  imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
 }
 /** Public identity of the grupo a listing was published under. */
 interface GrupoRef { id: string; nome: string | null; username_slug: string | null; logo_url?: string | null }

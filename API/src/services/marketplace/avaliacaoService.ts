@@ -89,9 +89,13 @@ export class AvaliacaoService {
 
     /** All reviews for a product, with reviewer profiles, comments, and the average. */
     static async listForProduto(produtoId: string) {
+        // Média e total saem do banco (todas as avaliações); a lista traz as
+        // 200 mais recentes — teto de segurança de uma rota pública.
+        const resumo = await prisma.avaliacaoProduto.aggregate({ where: { produto_id: produtoId }, _avg: { nota: true }, _count: { _all: true } });
         const rows = await prisma.avaliacaoProduto.findMany({
             where: { produto_id: produtoId },
             orderBy: { created_at: 'desc' },
+            take: 200,
             select: {
                 id: true,
                 usuario_id: true,
@@ -105,10 +109,10 @@ export class AvaliacaoService {
         });
         const userIds = rows.flatMap((r) => [r.usuario_id, ...r.comentarios.map((c) => c.created_by)]);
         const map = await fetchUserProfiles(userIds);
-        const media = rows.length ? rows.reduce((a, r) => a + r.nota, 0) / rows.length : null;
+        const media = resumo._count._all ? Number(resumo._avg.nota) : null;
         return {
             media,
-            total: rows.length,
+            total: resumo._count._all,
             avaliacoes: rows.map((r) => ({
                 id: r.id,
                 nota: r.nota,

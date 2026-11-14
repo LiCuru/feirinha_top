@@ -73,7 +73,7 @@ describe('Horas no anúncio e na lente do grupo', () => {
         expect(h.produto_venda_id).toBe(an.id);
         expect(h.grupo_id).toBeNull();
         // Não pode junto com espécie/produto; outra pessoa não registra.
-        await expect(GastoService.addHoras(criadorId, { horas: 1, produto_venda_id: an.id, especie_id: an.id }, null)).rejects.toThrow(/um alvo só/);
+        await expect(GastoService.addHoras(criadorId, { horas: 1, produto_venda_id: an.id, produto_artesanal_id: an.id }, null)).rejects.toThrow(/um alvo só/);
         await expect(GastoService.addHoras(membroId, { horas: 1, produto_venda_id: an.id }, null)).rejects.toThrow(/Só quem publicou/);
 
         const resumo: any = await GastoService.resumo(criadorId, { from: null, to: null }, null);

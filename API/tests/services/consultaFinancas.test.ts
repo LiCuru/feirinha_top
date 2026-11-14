@@ -6,6 +6,9 @@ import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService'
 import { GrupoAuthService } from '../../src/services/grupo/grupoAuthService';
 import { GrupoPessoaService } from '../../src/services/grupo/grupoPessoaService';
 import { GastoService } from '../../src/services/gasto/gastoService';
+import { UserService } from '../../src/services/user/userService';
+import { ProdutoArtesanalService } from '../../src/services/produtoArtesanal/produtoArtesanalService';
+import { UserProfileService } from '../../src/services/user/userProfileService';
 import { resolveGrupoContexto, resolveGrupoContextoConsulta } from '../../src/middleware/grupoContexto';
 import { linkDoacao, ehGrupoPlataforma } from '../../src/services/grupo/plataforma';
 
@@ -64,6 +67,9 @@ beforeAll(async () => {
 afterAll(async () => {
     if (envAntes === undefined) delete process.env.GRUPO_PLATAFORMA_ID; else process.env.GRUPO_PLATAFORMA_ID = envAntes;
     const ids = [criadorId, membroId, estranhoId];
+    await prisma.cardHistorico.deleteMany({ where: { OR: [{ usuario_id: { in: ids } }, { grupo_id: plataformaId }] } }).catch(() => {});
+    await prisma.trabalhoRegistro.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
+    await prisma.produtoArtesanal.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.atividadeFinanceira.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.atividadeAvulsa.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.grupo.deleteMany({ where: { id: { in: [plataformaId, outroGrupoId] } } }).catch(() => {});
@@ -118,26 +124,48 @@ describe('D79 — o resumo em consulta', () => {
         expect(consulta.minha_pessoa_id).toBeNull();
         expect(consulta.dono).toBeNull();
     });
-    it('as horas de todo o grupo saem pelo gráfico (escopo grupo), sem anotação em consulta', async () => {
-        await GastoService.addHoras(criadorId, { horas: 2, nota: 'telefone da amiga 9999', data_trabalho: '2026-11-01' } as any, plataformaId).catch(() => null);
+    it('D89: as horas NÃO saem na prestação de contas — nem no resumo, nem no gráfico', async () => {
+        // A hora pendura num card do grupo (o banco exige um alvo).
+        const card = await ProdutoArtesanalService.create(criadorId, { nome: 'Manter o site', grupo_id: plataformaId }) as any;
+        const h = await GastoService.addHoras(criadorId, { horas: 2, nota: 'telefone da amiga 9999', data_trabalho: '2026-11-01', produto_artesanal_id: card.id }, plataformaId) as any;
         const hoje = '2026-11-01';
-        const gestora = await GastoService.horasPeriodo(criadorId, { de: hoje, ate: hoje }, plataformaId, { doGrupo: true });
-        const consulta = await GastoService.horasPeriodo(estranhoId, { de: hoje, ate: hoje }, plataformaId, { doGrupo: true, mascarar: true });
-        expect(consulta.map((h) => h.id).sort()).toEqual(gestora.map((h) => h.id).sort());
-        for (const h of consulta) { expect(h.nota).toBeNull(); expect(h.autor?.id).toBe(criadorId); }
-        // Fora do escopo do grupo (as minhas horas) não há `autor`.
-        expect((await GastoService.horasPeriodo(criadorId, { de: hoje, ate: hoje }, plataformaId))[0]?.autor).toBeUndefined();
-        // Sem `doGrupo` o estranho não tem horas próprias no grupo — e nem é membro.
+        // Quem fez a hora a vê (é a face "Minhas finanças" dela no grupo)…
+        const minhas = await GastoService.horasPeriodo(criadorId, { de: hoje, ate: hoje }, plataformaId);
+        expect(minhas.map((x) => x.id)).toEqual([h.id]);
+        expect(minhas[0]).not.toHaveProperty('autor');
+        // …e mais ninguém: o gráfico só devolve as horas de quem pede.
         expect(await GastoService.horasPeriodo(estranhoId, { de: hoje, ate: hoje }, plataformaId)).toEqual([]);
+        expect(await GastoService.horasPeriodo(membroId, { de: hoje, ate: hoje }, plataformaId)).toEqual([]);
+        // No resumo: a dona vê as próprias; a consulta sai sem hora nenhuma,
+        // mesmo quando quem consulta é a própria dona das horas.
+        const linhas = async (viewer: string, consulta: boolean) => {
+            const r = await GastoService.resumo(viewer, {}, plataformaId, null, consulta ? { consulta: true } : {}) as any;
+            return r.por_especie as any[];
+        };
+        const aberto = await linhas(criadorId, false);
+        expect(aberto.flatMap((e) => e.registros_horas).map((x: any) => x.id)).toEqual([h.id]);
+        expect(aberto.reduce((s, e) => s + e.horas, 0)).toBe(2);
+        for (const viewer of [estranhoId, membroId, criadorId]) {
+            const consulta = await linhas(viewer, true);
+            // O card continua lá (é do grupo); as horas dele, não.
+            expect(consulta.some((e) => e.produto_artesanal_id === card.id)).toBe(true);
+            for (const e of consulta) { expect(e.horas).toBe(0); expect(e.registros_horas).toEqual([]); expect(e.valor_hora).toBeNull(); }
+            expect(JSON.stringify(consulta)).not.toContain('telefone da amiga');
+        }
+    });
+    it('o outro interruptor de Configurações (grupos no perfil) volta no perfil completo', async () => {
+        // Faltava em /auth/profile/full: gravava, mas a tela reabria sempre desligado (2026-11-09).
+        await UserService.setPerfilMostraGrupos(estranhoId, true);
+        expect((await UserProfileService.getFullProfile(estranhoId)).perfil_mostra_grupos).toBe(true);
     });
     it('o filtro "de quem é" é ignorado em consulta', async () => {
         const consulta = await GastoService.resumo(estranhoId, { dono: 'grupo' }, plataformaId, null, { consulta: true }) as any;
         expect(consulta.atividades.map((a: any) => a.nome).sort()).toEqual(['domínio pago pela amiga', 'servidor do mês']);
     });
-    it('a máscara apaga pessoas e anotações em qualquer profundidade e mantém o resto (fotos, horas, totais)', () => {
+    it('a máscara apaga pessoas, anotações e horas em qualquer profundidade e mantém o resto (fotos, totais)', () => {
         const mascarado = GastoService.mascararParaConsulta({
             total_geral: 10, minha_pessoa_id: 'p1', dono: 'grupo',
-            por_especie: [{ nome: 'mandioca', imagens: ['a.jpg'], imagem_url: 'a.jpg', fotos_editaveis: [{ id: 'i' }], horas: 3, registros_horas: [{ id: 'h', nota: 'liguei pra Dona Cida 9999', creator: { id: 'u' } }],
+            por_especie: [{ nome: 'mandioca', imagens: ['a.jpg'], imagem_url: 'a.jpg', fotos_editaveis: [{ id: 'i' }], horas: 3, valor_hora: 12.5, registros_horas: [{ id: 'h', nota: 'liguei pra Dona Cida 9999', creator: { id: 'u' } }],
                 responsaveis: [{ id: 'p1' }], vendas: [{ cliente: 'Maria', receita: 5, compras: [{ compra_id: 'c', cliente: 'Maria' }] }] }],
             atividades: [{ nome: 'x', valor: 1, responsavel: { id: 'p1' }, responsavel_pessoa_id: 'p1', creator: { id: 'u' }, created_by: 'u', imagens: [{ id: 'img' }] }],
             frete: { recebido_local: 2, extrato: [{ compra_id: 'c' }], pedidos: [{ compra_id: 'c' }] },
@@ -150,9 +178,8 @@ describe('D79 — o resumo em consulta', () => {
         expect(e.nome).toBe('mandioca');
         // Fotos ficam (2026-11-01): são as dos anúncios e da produção, as mesmas da vitrine.
         expect(e.imagens).toEqual(['a.jpg']); expect(e.imagem_url).toBe('a.jpg'); expect(e.fotos_editaveis).toEqual([{ id: 'i' }]);
-        // Horas ficam (medida pública do trabalho), só sem anotação e sem quem lançou.
-        // Horas ficam COM quem as fez (medida pública do trabalho), só sem a anotação.
-        expect(e.horas).toBe(3); expect(e.registros_horas).toEqual([{ id: 'h', nota: null, creator: { id: 'u' } }]); expect(e.responsaveis).toEqual([]);
+        // Horas não saem (D89): total zerado, registros vazios, R$/h nulo.
+        expect(e.horas).toBe(0); expect(e.registros_horas).toEqual([]); expect(e.valor_hora).toBeNull(); expect(e.responsaveis).toEqual([]);
         expect(e.vendas[0].cliente).toBeNull(); expect(e.vendas[0].receita).toBe(5); expect(e.vendas[0].compras[0].cliente).toBeNull();
         const a = mascarado.atividades[0];
         expect(a.valor).toBe(1); expect(a.responsavel).toBeNull(); expect(a.responsavel_pessoa_id).toBeNull();

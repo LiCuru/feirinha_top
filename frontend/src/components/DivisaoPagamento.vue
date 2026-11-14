@@ -1,8 +1,7 @@
 <template>
   <!--
     Divisão do dinheiro de uma compra — transparência do checkout e do
-    "Minhas Compras": quanto vai para a plataforma (Feirinha), quanto para o
-    grupo, quanto é frete (e por qual método/para quem), a estimativa de
+    "Minhas Compras": quanto vai para o grupo, quanto é frete (e por qual método/para quem), a estimativa de
     impostos (informativa — nada é retido) e quanto chega a cada produtor.
     Renderiza a partir de `compra.divisao` (congelada no momento da compra);
     compras antigas sem esse dado simplesmente não mostram o bloco.
@@ -23,10 +22,6 @@
       <span>{{ brl(divisao.frete.valor) }}</span>
     </div>
     <div class="divisao-sep" />
-    <div class="divisao-linha">
-      <span>Feirinha (plataforma){{ pct(divisao.plataforma.pct) }}</span>
-      <span>{{ brl(divisao.plataforma.valor) }}</span>
-    </div>
     <!-- Frete destacado do valor de quem recebe: a linha principal mostra o
          que é PELOS PRODUTOS; o frete (que também vai para o mesmo bolso)
          aparece como sublinha própria — nada fica embutido num "(inclui o
@@ -81,7 +76,6 @@ export interface DivisaoProdutor {
 export interface Divisao {
   total: number | null
   subtotal_produtos: number
-  plataforma: { valor: number; pct: number | null }
   grupo: { id: string | null; nome?: string | null; valor: number; pct: number | null } | null
   frete: { valor: number; para: 'grupo' | 'produtor'; metodo: string | null; servico: string | null; prazo_dias: number | null } | null
   impostos: { pct: number; valor: number; retido: boolean } | null

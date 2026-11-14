@@ -71,4 +71,16 @@ export class PixQrArquivoService {
         const obj = await SpacesService.getPrivateObject(key);
         return { body: obj.body, contentType: obj.contentType ?? 'image/png', contentLength: obj.contentLength };
     }
+
+    /**
+     * O QR REGENERADO do copia-e-cola guardado no banco, para quando a imagem
+     * não foi arquivada (bucket ausente na hora, falha de upload, registro
+     * anterior ao arquivo). O BR Code é determinístico: o mesmo texto dá o
+     * mesmo QR, com o mesmo RENDER do arquivo. Assim a tela de auditoria
+     * sempre tem o que mostrar enquanto o texto existir.
+     */
+    static async regenerar(copiaCola: string): Promise<{ body: Readable; contentType: string; contentLength?: number }> {
+        const buffer = await QRCode.toBuffer(copiaCola, RENDER);
+        return { body: Readable.from(buffer), contentType: 'image/png', contentLength: buffer.length };
+    }
 }

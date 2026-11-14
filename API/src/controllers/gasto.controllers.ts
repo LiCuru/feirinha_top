@@ -56,7 +56,6 @@ export const listGastoAlvos = async (req: Request, res: Response): Promise<void>
         if (!userId) return;
         const ctx = await resolveGrupoContextoFinanceiro(req, userId, 'visualizar');
         res.json(await GastoService.listAlvos(userId, {
-            especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
             produtoArtesanalId: typeof req.query.produto_artesanal_id === 'string' ? req.query.produto_artesanal_id : null,
             produtoVendaId: typeof req.query.produto_venda_id === 'string' ? req.query.produto_venda_id : null,
         }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null));
@@ -68,7 +67,7 @@ export const createGastoAlvoAtividade = async (req: Request, res: Response): Pro
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { especie_id, produto_artesanal_id, produto_venda_id, titulo, tipo } = req.body ?? {};
+        const { produto_artesanal_id, produto_venda_id, titulo, tipo } = req.body ?? {};
         const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'gerenciar');
         // D67: no card do anúncio a produção nova nasce vinculada a ele (caminho da D65).
         if (typeof produto_venda_id === 'string' && produto_venda_id) {
@@ -77,7 +76,6 @@ export const createGastoAlvoAtividade = async (req: Request, res: Response): Pro
             return;
         }
         const created = await GastoService.createAtividadeAlvo(userId, {
-            especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             titulo: titulo ?? '',
             tipo: typeof tipo === 'string' ? tipo : null,
@@ -91,7 +89,7 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, especie_id, produto_artesanal_id, produto_venda_id, atividade_id, imagem_ids, responsavel_pessoa_id } = req.body ?? {};
+        const { tipo, nome, valor, quantidade, valor_unitario, data_atividade, categoria, processo_rotulo, produto_artesanal_id, produto_venda_id, atividade_id, imagem_ids, responsavel_pessoa_id, chave_envio } = req.body ?? {};
         // Lens: writing while in grupo context lands on the grupo's ledger
         // (requires a `financeiro / gerenciar` grant). Próprio (2026-10-14):
         // membro sem o grant lança só no que é dele, em nome próprio — a
@@ -99,6 +97,7 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
         const ctx = await resolveGrupoContextoFinanceiro(req, userId, 'gerenciar');
         const created = await GastoService.addAtividade(userId, {
             tipo,
+            chave_envio: typeof chave_envio === 'string' ? chave_envio : null,
             responsavel_pessoa_id,
             nome: nome ?? '',
             valor,
@@ -107,7 +106,6 @@ export const addAtividadeFinanceira = async (req: Request, res: Response): Promi
             data_atividade: typeof data_atividade === 'string' ? data_atividade : null,
             categoria: typeof categoria === 'string' ? categoria : null,
             processo_rotulo: typeof processo_rotulo === 'string' ? processo_rotulo : null,
-            especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             // D67: o card do anúncio. Sem isto o lançamento caía numa categoria
             // avulsa com o nome do gasto (corrigido 2026-10-23).
@@ -132,7 +130,6 @@ export const moverGastos = async (req: Request, res: Response): Promise<void> =>
         res.json(await GastoService.moverGastos(userId, {
             ids,
             destino: {
-                especie_id: typeof destino?.especie_id === 'string' ? destino.especie_id : null,
                 produto_artesanal_id: typeof destino?.produto_artesanal_id === 'string' ? destino.produto_artesanal_id : null,
                 produto_venda_id: typeof destino?.produto_venda_id === 'string' ? destino.produto_venda_id : null,
                 categoria: typeof destino?.categoria === 'string' ? destino.categoria : null,
@@ -263,13 +260,13 @@ export const addHorasTrabalhadas = async (req: Request, res: Response): Promise<
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
-        const { horas, hora_inicio, hora_fim, nota, data_trabalho, especie_id, produto_artesanal_id, produto_venda_id } = req.body ?? {};
+        const { horas, hora_inicio, hora_fim, nota, data_trabalho, produto_artesanal_id, produto_venda_id, chave_envio } = req.body ?? {};
         const grupoId = await resolveGrupoContextoHoras(req, userId);
         const created = await GastoService.addHoras(userId, {
+            chave_envio: typeof chave_envio === 'string' ? chave_envio : null,
             horas, hora_inicio, hora_fim,
             nota: typeof nota === 'string' ? nota : null,
             data_trabalho: typeof data_trabalho === 'string' ? data_trabalho : null,
-            especie_id: typeof especie_id === 'string' ? especie_id : null,
             produto_artesanal_id: typeof produto_artesanal_id === 'string' ? produto_artesanal_id : null,
             produto_venda_id: typeof produto_venda_id === 'string' ? produto_venda_id : null,
         }, grupoId);
@@ -292,28 +289,19 @@ export const updateHorasTrabalhadas = async (req: Request, res: Response): Promi
     } catch (e) { handleServiceError(e, res); }
 };
 
-/** Gráfico semanal (2026-10-23): as minhas horas num período, com horário e card.
- *  D79 (2026-11-01): `escopo=grupo` = as horas de TODO o grupo da lente — para
- *  quem vê as finanças dele (grant) ou consulta (grupo da plataforma, sem
- *  anotação). É a medida pública do trabalho, base da retirada. */
+/** Gráfico semanal (2026-10-23): as MINHAS horas num período, com horário e card.
+ *  D89 (2026-11-09): só existem as horas de quem pede (lente pessoal ou a face
+ *  "Minhas finanças" do grupo). O `escopo=grupo` da D79/D88 — as horas de todo
+ *  o grupo, para a gestora e para a prestação de contas — saiu de vez. */
 export const listHorasPeriodo = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = requireAuth(req, res);
         if (!userId) return;
         const q = (k: string) => (typeof req.query[k] === 'string' ? req.query[k] as string : null);
-        if (q('escopo') === 'grupo') {
-            const ctx = await resolveGrupoContextoConsulta(req, userId);
-            if (!ctx.grupoId) { res.status(400).json({ error: 'Esta visão só existe no contexto de grupo' }); return; }
-            res.json(await GastoService.horasPeriodo(userId, {
-                de: q('de') ?? '', ate: q('ate') ?? '',
-                especieId: q('especie_id'), produtoArtesanalId: q('produto_artesanal_id'), produtoVendaId: q('produto_venda_id'),
-            }, ctx.grupoId, { doGrupo: true, mascarar: ctx.consulta }));
-            return;
-        }
         const grupoId = await resolveGrupoContextoHoras(req, userId);
         res.json(await GastoService.horasPeriodo(userId, {
             de: q('de') ?? '', ate: q('ate') ?? '',
-            especieId: q('especie_id'), produtoArtesanalId: q('produto_artesanal_id'), produtoVendaId: q('produto_venda_id'),
+            produtoArtesanalId: q('produto_artesanal_id'), produtoVendaId: q('produto_venda_id'),
         }, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };

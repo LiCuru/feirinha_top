@@ -19,7 +19,7 @@ Achados até agora estão no fim do arquivo.
 
 ```bash
 cd API
-npx ts-node scripts/seed-marketplace.ts --env docker      # se o banco dev estiver vazio
+npx ts-node --transpile-only scripts/seed-marketplace.ts --env docker   # se o banco dev estiver vazio
 npx ts-node scripts/seed-acessos-teste.ts --env docker    # elenco do RELATORIO_ACESSOS_GRUPO.md
 npx ts-node scripts/seed-fiscal-smoke.ts --env docker     # perfis fiscais + grupo comprador (idempotente)
 python3 scripts/smoke-fiscal-api.py                       # camada A — deve terminar "59/59 OK"

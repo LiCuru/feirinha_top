@@ -75,8 +75,6 @@ export const createProduto = async (req: Request, res: Response): Promise<void> 
     res.status(201).json(await ProdutoVendaService.create(userId, {
       titulo: b.titulo,
       descricao: b.descricao ?? null,
-      especie_id: b.especie_id ?? null,
-      variedade_id: b.variedade_id ?? null,
       semente_crioula: b.semente_crioula === true,
       is_doacao: b.is_doacao === true,
       compliance_attested: b.compliance_attested === true,
@@ -121,7 +119,6 @@ export const searchProdutos = async (req: Request, res: Response): Promise<void>
     const num = (v: unknown): number | null => (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
     res.json(await ProdutoVendaService.search({
       q: typeof req.query.q === 'string' ? req.query.q : null,
-      especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
       unidade: typeof req.query.unidade === 'string' ? req.query.unidade : null,
       precoMin: num(req.query.preco_min),
       precoMax: num(req.query.preco_max),
@@ -148,7 +145,6 @@ export const searchProdutosPublic = async (req: Request, res: Response): Promise
     const num = (v: unknown): number | null => (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null);
     res.json(await ProdutoVendaService.search({
       q: typeof req.query.q === 'string' ? req.query.q : null,
-      especieId: typeof req.query.especie_id === 'string' ? req.query.especie_id : null,
       unidade: typeof req.query.unidade === 'string' ? req.query.unidade : null,
       precoMin: num(req.query.preco_min),
       precoMax: num(req.query.preco_max),
@@ -234,40 +230,6 @@ export const setProdutoImagemPrincipal = async (req: Request, res: Response): Pr
 };
 
 // ── Compras (orders + PIX + workflow) ───────────────────────────────────────
-
-export const createCompra = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const userId = requireAuth(req, res); if (!userId) return;
-    const b = req.body ?? {};
-    // Accept either the new tipo-based shape or the legacy produto_id shape
-    // (the buyer is buying the listing's default variant).
-    const tipoId = b.produto_unidade_tipo_id ?? null;
-    if (tipoId) {
-      res.status(201).json(await CompraService.create(userId, {
-        produto_unidade_tipo_id: tipoId,
-        quantidade: b.quantidade ?? null,
-        endereco_id: b.endereco_id ?? null,
-        frete_metodo: b.frete_metodo ?? null,
-      }));
-      return;
-    }
-    // Legacy: pick the listing's first active variant.
-    const fallback = await import('../prismaClient').then(({ prisma }) => prisma.produtoUnidadeTipo.findFirst({
-      where: { produto_id: b.produto_id, deleted_at: null, ativo: true },
-      orderBy: { created_at: 'asc' }, select: { id: true },
-    }));
-    if (!fallback) {
-      res.status(404).json({ error: 'Variante não encontrada para este produto' });
-      return;
-    }
-    res.status(201).json(await CompraService.create(userId, {
-      produto_unidade_tipo_id: fallback.id,
-      quantidade: b.quantidade ?? null,
-      endereco_id: b.endereco_id ?? null,
-      frete_metodo: b.frete_metodo ?? null,
-    }));
-  } catch (e) { handleServiceError(e, res); }
-};
 
 export const createCarrinho = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -372,13 +334,30 @@ export const getCompra = async (req: Request, res: Response): Promise<void> => {
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** `?desde=` (instante ISO) e `?incluir=` (uuid) das listas de pedidos. Valor inválido = sem recorte. */
+function parseRecortePedidos(req: Request): { desde: Date; incluir: string | null } | null {
+  const bruto = typeof req.query.desde === 'string' ? req.query.desde : null;
+  if (!bruto) return null;
+  const desde = new Date(bruto);
+  if (Number.isNaN(desde.getTime())) return null;
+  const inc = typeof req.query.incluir === 'string' ? req.query.incluir : '';
+  const incluir = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inc) ? inc : null;
+  return { desde, incluir };
+}
+
 export const listMinhasCompras = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     // Sob a lente: "Compras do grupo" (compras em nome do grupo; exige
     // compras/visualizar). Fora dela: só as compras pessoais — nunca união.
     const grupoId = await resolveGrupoContexto(req, userId, 'compras', 'visualizar');
-    res.json(await CompraService.listMine(userId, grupoId));
+    // `?desde=<instante ISO>` (2026-11-13): só os pedidos do período, mais os
+    // ainda em andamento e o `?incluir=<id>` de um aviso. Sem `desde`, a lista
+    // inteira, como sempre foi.
+    const recorte = parseRecortePedidos(req);
+    res.json(recorte
+      ? await CompraService.listMineRecorte(userId, grupoId, recorte.desde, recorte.incluir)
+      : await CompraService.listMine(userId, grupoId));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -387,7 +366,10 @@ export const listMinhasVendas = async (req: Request, res: Response): Promise<voi
     const userId = requireAuth(req, res); if (!userId) return;
     // Lens: grupo context lists sales of the grupo's listings only.
     const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
-    res.json(await CompraService.listSales(userId, grupoId));
+    const recorte = parseRecortePedidos(req);
+    res.json(recorte
+      ? await CompraService.listSales(userId, grupoId, recorte)
+      : await CompraService.listSales(userId, grupoId));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -414,7 +396,7 @@ export const listEntregasHistorico = async (req: Request, res: Response): Promis
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     const grupoId = await resolveGrupoContextoEntregas(req, userId, 'gerenciar');
-    res.json(await CompraService.historicoEntregas(userId, grupoId, parseFreteMetodo(req)));
+    res.json(await CompraService.historicoEntregas(userId, grupoId, parseFreteMetodo(req), parseRecortePedidos(req)?.desde ?? null));
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -803,6 +785,14 @@ export const entregarCompra = async (req: Request, res: Response): Promise<void>
     // Venda de grupo pelos Correios: quem pagou a postagem ('membro' | 'grupo').
     const custoPagoPor = typeof req.body?.frete_custo_pago_por === 'string' ? req.body.frete_custo_pago_por : null;
     res.json(await CompraService.marcarEntregue(req.params.compraId, userId, rastreio, custoFrete, custoPagoPor));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Quem foi entregar não conseguiu: registra a tentativa e o motivo (o pedido segue aguardando entrega). */
+export const registrarEntregaNaoRealizada = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.registrarEntregaNaoRealizada(req.params.compraId, userId, req.body.motivo, req.body?.nota ?? null));
   } catch (e) { handleServiceError(e, res); }
 };
 

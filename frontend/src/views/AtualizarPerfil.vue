@@ -1025,6 +1025,7 @@ import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/Cadast
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
 import { SUBABAS_PERFIL, type SubabaPerfil } from '../utils/subabas'
+import { comprimirParaUpload } from '../utils/imageCompression'
 
 const authStore = useAuthStore()
 const message = useMessage()
@@ -1551,8 +1552,13 @@ async function handleSaveAvatar() {
   if (!avatarFile.value) return
   avatarSaving.value = true
   try {
+    // Reduz no navegador e transcodifica HEIC (iPhone) para JPEG — o servidor
+    // não lê HEIC e recusa acima de 10 MB. Mesmo caminho das fotos de anúncio.
+    let arquivo: File
+    try { arquivo = await comprimirParaUpload(avatarFile.value) }
+    catch (e) { message.error(`Não deu para preparar a imagem: ${e instanceof Error ? e.message : 'erro desconhecido'}`); return }
     const formData = new FormData()
-    formData.append('file', avatarFile.value, avatarFile.value.name)
+    formData.append('file', arquivo, arquivo.name)
     const deviceInfo = getDeviceInfo()
     const uploadRes = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
       method: 'POST',

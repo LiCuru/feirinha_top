@@ -39,19 +39,17 @@ pedido e para o rateio interno do grupo — nunca executada pela plataforma.
 Checklist do usuário: `GET /auth/vendedor/tier` (a tela "Quero vender" no
 Mercado consome isso).
 
-## 2. Comissão da plataforma — não existe (D40)
+## 2. Comissão da plataforma — não existe (D40, D78)
 
-A feirinha **não retém comissão por venda**: a receita é a mensalidade de quem
-vende. Desde 2026-10-22 ela é paga por **cobrança Pix dinâmica criada no banco
-da plataforma e confirmada pelo banco** (`assinatura_cobranca`; a conta da
-plataforma é ligada em **/financeiro**, grant `financeiro/gerenciar`; provedor:
-Mercado Pago, D72). É a única cobrança por API do sistema (D73). O card "Assinaturas" de
-/financeiro registra só cortesias e acertos à mão. No split de cada compra a parte da plataforma é 0; só o
-quinhão do grupo (definido pelos gestores do grupo) e o frete são separados.
-A env `MARKETPLACE_COMMISSION_PCT` sobrevive apenas como botão de dev/teste
-para exercitar a matemática do split — em produção fica ausente/0. A tabela
-`plataforma_comissao` ficou como histórico; as rotas GET/PUT
-`/auth/financeiro/comissao` foram removidas.
+A feirinha **não retém comissão por venda** e, desde D78 (2026-11-01), também
+**não cobra mensalidade**: o serviço é gratuito, custeado por doação. No split
+de cada compra a parte da plataforma é 0; só o quinhão do grupo (definido
+pelos gestores do grupo) e o frete são separados — não existe "parte da
+plataforma" no split, nem variável para ligar uma. A tela `/financeiro` do
+admin, a tabela `plataforma_comissao`, a coluna `pagamento_pix.platform_amount`,
+a env `MARKETPLACE_COMMISSION_PCT`, as rotas GET/PUT `/auth/financeiro/comissao`
+e o grant `financeiro / gerenciar` de plataforma foram removidos (D78, D86). `financeiro` continua existindo só como
+funcionalidade **de grupo** (caixa, Pix e repasses do grupo).
 
 ## 3. Frete (entrega × retirada × Correios)
 
@@ -111,8 +109,9 @@ próprio bolso** (recebe o reembolso do que pagou no balcão — a baixa da
 postagem numa venda de grupo pergunta se foi do bolso ou do caixa do grupo,
 `compra.frete_custo_pago_por`). A gestora paga em lote
 (`grupo_repasse_lote`, `POST /auth/grupos/:grupoId/repasses`), anexa o
-comprovante e o favorecido confirma ou rejeita; "Repasses por pessoa" separa
-confirmado de aguardando, e quinhão liberado há mais de 30 dias sem repasse
+comprovante — com ele o repasse conta como pago (D90, 2026-11-10), sem
+confirmação do favorecido, que só age para contestar (comprovante inválido /
+não recebi); "Repasses por pessoa" separa pago de sem comprovante, e quinhão liberado há mais de 30 dias sem repasse
 avisa moderação e gestoras e trava anúncio novo do grupo até pagar.
 
 **Arrependimento do comprador** (mesma janela): em *Compras feitas*, um pedido

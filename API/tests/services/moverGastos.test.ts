@@ -100,7 +100,6 @@ describe('Mover despesas para outro card', () => {
         const row = await prisma.atividadeFinanceira.findUniqueOrThrow({ where: { id: g1.id } });
         expect(row.produto_artesanal_id).toBe(geleia.id);
         expect(row.atividade_id).toBeNull();
-        expect(row.especie_id).toBeNull();
         const depois = await resumo(donaId);
         expect(linhaPa(depois, geleia.id).atividades.map((a: any) => a.id)).toContain(g1.id);
         expect(linhaPa(depois, vela.id)?.atividades.map((a: any) => a.id) ?? []).not.toContain(g1.id);

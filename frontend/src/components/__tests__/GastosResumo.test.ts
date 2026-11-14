@@ -90,8 +90,9 @@ const VENDA_PRODUTO = {
 const RESUMO = {
     total_geral: 65, total_earned: 140, from: null, to: null,
     por_especie: [{
-        especie_id: 'esp1', especie_nome: 'Solanum lycopersicum', especie_nome_popular: 'Tomate',
-        produto_artesanal_id: null, total: 30, count: 1, earned: 100,
+        // 2026-11-05 (D85): a linha de espécie saiu — a linha base é um produto artesanal.
+        especie_nome_popular: 'Tomate',
+        produto_artesanal_id: 'pa-tomate', total: 30, count: 1, earned: 100,
         vendas: [VENDA_PRODUTO], atividades: [LANC_ESPECIE],
         // Donos da linha (só a lente mostra): uma pessoa com conta e foto, e
         // uma sem conta — vira iniciais.
@@ -106,7 +107,6 @@ const RESUMO = {
 const ALVOS = [
     { tipo: 'atividade', atividade_tipo: 'producao', id: 'pl1', rotulo: 'Produção', data: '2026-01-05T12:00:00.000Z' },
     { tipo: 'atividade', atividade_tipo: 'producao', id: 'co1', rotulo: 'Produção', data: null },
-    { tipo: 'planta', id: 'pt1', rotulo: 'Tomateiro do quintal', data: null },
 ]
 const EXCLUIDOS = {
     atividades: [{ id: 'xa1', tipo: 'ganho', nome: 'encomenda', valor: 55, data_atividade: null, deleted_at: '2026-07-02' }],
@@ -126,7 +126,7 @@ async function mountResumo(): Promise<{ wrapper: VueWrapper; state: any }> {
 }
 
 const MINHA_PARTE_VAZIA = {
-    produtos: [], totais: { vendido: 0, quinhao: 0, grupo: 0, plataforma: 0, gastos: 0, saldo: 0 },
+    produtos: [], totais: { vendido: 0, quinhao: 0, grupo: 0, gastos: 0, saldo: 0 },
     gastos_sobrepostos: false,
     entregas: [], totais_entregas: { recebido: 0, a_receber: 0 },
 }
@@ -207,6 +207,9 @@ describe('GastosResumo — convite à doação (prestação de contas)', () => {
             expect(link.attributes('href')).toBe('https://apoia.se/feirinhatop')
             expect(link.attributes('target')).toBe('_blank')
             expect(link.attributes('rel')).toBe('noopener')
+            // D89 (2026-11-09): na prestação de contas não há horas — nem gráfico, nem pedido ao servidor.
+            expect(wrapper.find('[data-test="horas-barras"]').exists()).toBe(false)
+            expect(apiMock.get.mock.calls.some((c: unknown[]) => String(c[0]).includes('/gastos/horas'))).toBe(false)
         } finally {
             setGrupoContexto(null)
         }
@@ -240,8 +243,8 @@ describe('GastosResumo — rankear pelo valor da hora', () => {
                 ...RESUMO,
                 por_especie: [
                     base, // Tomate — sem horas registradas → sem R$/h
-                    { ...base, especie_id: 'esp2', especie_nome: 'Capsicum annuum', especie_nome_popular: 'Pimenta', horas: 2, valor_hora: 35 },
-                    { ...base, especie_id: 'esp3', especie_nome: 'Mentha spicata', especie_nome_popular: 'Hortelã', horas: 1, valor_hora: 80 },
+                    { ...base, produto_artesanal_id: 'pa-2', especie_nome_popular: 'Pimenta', horas: 2, valor_hora: 35 },
+                    { ...base, produto_artesanal_id: 'pa-3', especie_nome_popular: 'Hortelã', horas: 1, valor_hora: 80 },
                 ],
             })
             if (url.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
@@ -387,14 +390,14 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         // 2026-10-17 a venda entra no card do produto, não num card à parte.
         produtos: [{
             post_id: 'pv1', titulo: 'Tomate fresco', unidades: 2,
-            vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0, gastos_producao: 12, saldo: 22,
+            vendido: 40, quinhao: 34, parte_grupo: 6, gastos_producao: 12, saldo: 22,
             imagens: ['https://x/queijo.jpg'],
             compras: [{
                 compra_id: 'd1111111-0000-0000-0000-000000000000', data: '2026-08-09T12:00:00.000Z',
-                quantidade: 2, vendido: 40, quinhao: 34, parte_grupo: 6, parte_plataforma: 0, status: 'pago',
+                quantidade: 2, vendido: 40, quinhao: 34, parte_grupo: 6, status: 'pago',
             }],
         }],
-        totais: { vendido: 40, quinhao: 34, grupo: 6, plataforma: 0, gastos: 12, saldo: 22 },
+        totais: { vendido: 40, quinhao: 34, grupo: 6, gastos: 12, saldo: 22 },
         gastos_sobrepostos: false,
         entregas: [
             { compra_id: 'd2222222-0000-0000-0000-000000000000', data: '2026-08-08T12:00:00.000Z', valor: 5, pago: true },
@@ -462,9 +465,9 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             const COMISSAO = {
-                produtos: [{ post_id: 'p1', titulo: 'Couve da Joana', unidades: 1, vendido: 20, parte_grupo: 2, parte_plataforma: 0, quinhao: 18, imagens: [], compras: [] }],
+                produtos: [{ post_id: 'p1', titulo: 'Couve da Joana', unidades: 1, vendido: 20, parte_grupo: 2, quinhao: 18, imagens: [], compras: [] }],
                 pessoas: [{ chave: 'pessoa:j', nome: 'Joana Produtora', vendido: 20, parte_grupo: 2, quinhao: 18, compras: 1 }],
-                totais: { vendido: 20, grupo: 2, plataforma: 0, quinhoes: 18, compras: 1, sem_divisao: 0 },
+                totais: { vendido: 20, grupo: 2, quinhoes: 18, compras: 1, sem_divisao: 0 },
             }
             apiMock.get.mockImplementation(async (url: string) => {
                 if (url.includes('/minhas-permissoes')) return ok(PERMISSOES_GESTOR)
@@ -725,7 +728,7 @@ describe('GastosResumo — lente de grupo: menu inferior + minha parte', () => {
 // ── Minhas finanças (lente): um card por produto (2026-10-17) ────────────────
 describe('GastosResumo — Minhas finanças da lente: um card por produto', () => {
     const PRODUTO_SEM_VENDA = {
-        especie_id: null, especie_nome: null, especie_nome_popular: 'Geleia de amora',
+        especie_nome_popular: 'Geleia de amora',
         produto_artesanal_id: 'pa-geleia', total: 8, count: 1, earned: 0,
         processos: [], vendas: [], atividades: [{ ...LANC_ESPECIE, id: 'atv-geleia', tipo: 'gasto', nome: 'potes', valor: 8 }],
         responsaveis: [],
@@ -775,10 +778,10 @@ describe('GastosResumo — Minhas finanças da lente: um card por produto', () =
                 ...MINHA_PARTE_VAZIA,
                 produtos: [{
                     post_id: 'pv-orfao', titulo: 'Mel do vizinho', unidades: 1,
-                    vendido: 20, quinhao: 17, parte_grupo: 3, parte_plataforma: 0, gastos_producao: 0, saldo: 17, imagens: [],
-                    compras: [{ compra_id: 'f1111111-0000-0000-0000-000000000000', data: '2026-08-09T12:00:00.000Z', quantidade: 1, vendido: 20, quinhao: 17, parte_grupo: 3, parte_plataforma: 0, status: 'entregue' }],
+                    vendido: 20, quinhao: 17, parte_grupo: 3, gastos_producao: 0, saldo: 17, imagens: [],
+                    compras: [{ compra_id: 'f1111111-0000-0000-0000-000000000000', data: '2026-08-09T12:00:00.000Z', quantidade: 1, vendido: 20, quinhao: 17, parte_grupo: 3, status: 'entregue' }],
                 }],
-                totais: { vendido: 20, quinhao: 17, grupo: 3, plataforma: 0, gastos: 0, saldo: 17 },
+                totais: { vendido: 20, quinhao: 17, grupo: 3, gastos: 0, saldo: 17 },
             }
             mockFace(orfao)
             const { wrapper } = await mountResumo()
@@ -822,7 +825,7 @@ describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-1
             atividades: [{ ...LANC_ESPECIE, responsavel: EU }],
         }, {
             // Linha de anúncio vendido sem produção por trás: troca a dona do anúncio.
-            especie_id: null, especie_nome: null, especie_nome_popular: 'Bolo de fubá', produto_artesanal_id: null, produto_row_id: 'pv9',
+            especie_nome_popular: 'Bolo de fubá', produto_artesanal_id: null, produto_row_id: 'pv9',
             total: 0, count: 0, earned: 20, processos: [], vendas: [{ produto_id: 'pv9', titulo: 'Bolo de fubá', unidades: 1, receita: 20, compras: [] }], atividades: [],
             responsaveis: [{ id: 'p-cida', nome: 'Dona Cida', sem_conta: true, usuario: null }],
         }],
@@ -869,37 +872,35 @@ describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-1
         }
     }, 20000)
 
-    it('face do grupo: "trocar dono" na plantação PUTa cada planta da espécie; na atividade avulsa PUTa a categoria', async () => {
+    it('face do grupo: "trocar dono" na linha do produto PUTa o produto e cada produção; na atividade avulsa PUTa a categoria', async () => {
         try {
             setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
             mockLente()
             const { wrapper, state } = await mountResumo()
             const botoes = wrapper.findAll('[data-test="trocar-dono"]')
-            // Linha de espécie (2 plantas + 1 produção solta) + linha de anúncio + 2 categorias avulsas.
+            // Linha do produto (o produto + 1 produção) + linha de anúncio + 2 categorias avulsas.
             expect(botoes.length).toBe(4)
             state.abrirTrocarDono(RESUMO_LENTE.por_especie[0])
-            // Um item por produção da linha, cada um com o produtor atual —
-            // e o anúncio vendido da linha, pela dona dele.
+            // O produto, um item por produção da linha, cada um com o produtor
+            // atual — e o anúncio vendido da linha, pela dona dele.
             expect(state.trocarDono).toMatchObject({
                 kind: 'producao',
                 itens: [
-                    { seg: 'plantas', id: 'pl-a', rotulo: 'Plantação · Roça A', value: 'p-eu' },
-                    { seg: 'plantas', id: 'pl-b', rotulo: 'Plantação · Roça B', value: null },
+                    { seg: 'produtos-artesanais', id: 'pa-tomate', rotulo: 'Produto' },
                     { seg: 'atividades', id: 'at-solta', rotulo: 'Produção', value: null },
                     { seg: 'produtos', id: VENDA_PRODUTO.produto_id, rotulo: `Anúncio · ${VENDA_PRODUTO.titulo}`, value: null },
                 ],
             })
-            // "Aplicar a todos" preenche os quatro; salvar grava cada um.
+            // "Aplicar a todos" preenche os três; salvar grava cada um.
             state.aplicarDonoTodos('p-cida')
             await state.salvarTrocarDono()
-            expect(apiMock.put).toHaveBeenCalledWith('/auth/plantas/pl-a/responsavel', { responsavel_pessoa_id: 'p-cida' })
-            expect(apiMock.put).toHaveBeenCalledWith('/auth/plantas/pl-b/responsavel', { responsavel_pessoa_id: 'p-cida' })
+            expect(apiMock.put).toHaveBeenCalledWith('/auth/produtos-artesanais/pa-tomate/responsavel', { responsavel_pessoa_id: 'p-cida' })
             expect(apiMock.put).toHaveBeenCalledWith('/auth/atividades/at-solta/responsavel', { responsavel_pessoa_id: 'p-cida' })
             expect(apiMock.put).toHaveBeenCalledWith(`/auth/produtos/${VENDA_PRODUTO.produto_id}`, { responsavel_pessoa_id: 'p-cida', do_grupo: false })
             // Produtor diferente por produção: só a atividade muda → um PUT só.
             apiMock.put.mockClear()
             state.abrirTrocarDono(RESUMO_LENTE.por_especie[0])
-            state.trocarDono.itens[2].value = 'p-cida'
+            state.trocarDono.itens[1].value = 'p-cida'
             await state.salvarTrocarDono()
             expect(apiMock.put).toHaveBeenCalledTimes(1)
             expect(apiMock.put).toHaveBeenCalledWith('/auth/atividades/at-solta/responsavel', { responsavel_pessoa_id: 'p-cida' })
@@ -970,7 +971,7 @@ describe('GastosResumo — dono: filtro, face própria e atribuição (2026-10-1
             state.lancForm.valor = 9
             await state.salvarLancamento()
             expect(apiMock.post).toHaveBeenLastCalledWith('/auth/gastos/atividades', expect.objectContaining({
-                tipo: 'gasto', nome: 'adubo', valor: 9, especie_id: 'esp1', responsavel_pessoa_id: 'p-eu',
+                tipo: 'gasto', nome: 'adubo', valor: 9, produto_artesanal_id: 'pa-tomate', responsavel_pessoa_id: 'p-eu',
             }))
             expect(apiMock.post.mock.calls[apiMock.post.mock.calls.length - 1]![1]).not.toHaveProperty('atividade_id')
             // + ganho numa categoria: idem, em meu nome.
@@ -1254,7 +1255,7 @@ describe('GastosResumo — vendas discriminadas (lente pessoal)', () => {
     it('a produto sold without species link gets its own bar-graph row', async () => {
         // Antes, vendas sem vínculo desabavam todas num "outros produtos" só.
         const PROD_ROW = {
-            especie_id: null, especie_nome: null, especie_nome_popular: 'Mel da serra',
+            especie_nome_popular: 'Mel da serra',
             produto_artesanal_id: null, produto_row_id: 'pv9',
             // Sem produção fotografável: o backend cai nas fotos do anúncio.
             imagens: ['https://x/mel.jpg'], imagem_url: 'https://x/mel.jpg',
@@ -1394,8 +1395,9 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         await state.salvarLancamento()
         expect(apiMock.post).not.toHaveBeenCalledWith('/auth/atividades/pl1/gastos', expect.anything())
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', {
+            chave_envio: expect.any(String),
             tipo: 'gasto', nome: 'adubo', valor: 15, data_atividade: todayISO(),
-            especie_id: 'esp1', produto_artesanal_id: null, produto_venda_id: null,
+            produto_artesanal_id: 'pa-tomate', produto_venda_id: null,
         })
         expect(state.showNovoGasto).toBe(false)
     })
@@ -1439,8 +1441,9 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         expect(apiMock.post).not.toHaveBeenCalledWith('/auth/gastos/alvos/atividades', expect.anything())
         expect(apiMock.post).toHaveBeenCalledTimes(1)
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', {
+            chave_envio: expect.any(String),
             tipo: 'gasto', nome: 'sacaria', valor: 9, data_atividade: todayISO(),
-            especie_id: 'esp1', produto_artesanal_id: null, produto_venda_id: null,
+            produto_artesanal_id: 'pa-tomate', produto_venda_id: null,
         })
         expect(state.showNovoGasto).toBe(false)
     })
@@ -1455,7 +1458,7 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         await state.salvarLancamento()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', expect.objectContaining({
             tipo: 'ganho', nome: 'venda na feira', valor: 80, quantidade: 1, valor_unitario: 80,
-            especie_id: 'esp1',
+            produto_artesanal_id: 'pa-tomate',
         }))
     })
 
@@ -1474,7 +1477,7 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         await state.salvarLancamento()
         expect(apiMock.post).not.toHaveBeenCalledWith('/auth/gastos/alvos/atividades', expect.anything())
         expect(apiMock.post).not.toHaveBeenCalledWith('/auth/atividades/proc-novo/gastos', expect.anything())
-        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', expect.objectContaining({ tipo: 'gasto', nome: 'lenha', valor: 5, especie_id: 'esp1' }))
+        expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', expect.objectContaining({ tipo: 'gasto', nome: 'lenha', valor: 5, produto_artesanal_id: 'pa-tomate' }))
     })
 
     it('atividade context POSTs categoria + processo_rotulo with the own title', async () => {
@@ -1488,6 +1491,7 @@ describe('GastosResumo — Novo gasto / Novo ganho', () => {
         state.lancForm.valor = 22
         await state.salvarLancamento()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/atividades', {
+            chave_envio: expect.any(String),
             tipo: 'ganho', nome: 'venda de doces', categoria: 'Feira',
             processo_rotulo: 'Banca sul', valor: 22, data_atividade: todayISO(),
         })
@@ -1590,10 +1594,11 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         state.horasForm.nota = 'embalar'
         await state.salvarHoras()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/horas', {
-            horas: 2.5, hora_inicio: null, hora_fim: null, nota: 'embalar', data_trabalho: todayISO(), especie_id: 'esp1',
+            chave_envio: expect.any(String),
+            horas: 2.5, hora_inicio: null, hora_fim: null, nota: 'embalar', data_trabalho: todayISO(), produto_artesanal_id: 'pa-tomate',
         })
         // Nunca manda o outro alvo como null: o schema é xor e o Joi conta null como presente.
-        expect(apiMock.post.mock.calls[0]![1]).not.toHaveProperty('produto_artesanal_id')
+        expect(apiMock.post.mock.calls[0]![1]).not.toHaveProperty('produto_venda_id')
         expect(state.showHoras).toBe(false)
     })
 
@@ -1606,7 +1611,8 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         expect(state.horasForm.horas).toBe(3.5)
         await state.salvarHoras()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/horas', {
-            horas: 3.5, hora_inicio: '08:00', hora_fim: '11:30', nota: null, data_trabalho: todayISO(), especie_id: 'esp1',
+            chave_envio: expect.any(String),
+            horas: 3.5, hora_inicio: '08:00', hora_fim: '11:30', nota: null, data_trabalho: todayISO(), produto_artesanal_id: 'pa-tomate',
         })
     })
 
@@ -1673,7 +1679,8 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
         state.horasForm.horas = 1
         await state.salvarHoras()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/gastos/horas', {
-            horas: 1, hora_inicio: null, hora_fim: null, nota: null, data_trabalho: todayISO(), especie_id: 'esp1',
+            chave_envio: expect.any(String),
+            horas: 1, hora_inicio: null, hora_fim: null, nota: null, data_trabalho: todayISO(), produto_artesanal_id: 'pa-tomate',
         })
     })
 
@@ -1690,7 +1697,7 @@ describe('GastosResumo — horas trabalhadas (+ hr trabalhada)', () => {
 
 describe('GastosResumo — renomear produto artesanal no próprio card', () => {
     const PA_ROW = {
-        especie_id: null, especie_nome: null, especie_nome_popular: 'Geleia de amora',
+        especie_nome_popular: 'Geleia de amora',
         produto_artesanal_id: 'pa1', total: 0, count: 0, earned: 0,
         processos: [], vendas: [], atividades: [],
     }
@@ -1705,12 +1712,12 @@ describe('GastosResumo — renomear produto artesanal no próprio card', () => {
         })
     })
 
-    it('o lápis só aparece na linha do produto artesanal, não na de espécie', async () => {
+    it('o lápis aparece em toda linha de produto artesanal (2026-11-05: a linha de espécie saiu)', async () => {
         const { wrapper } = await mountResumo()
         const linhas = wrapper.findAll('.especie-row')
-        const especie = linhas.find((r) => r.find('.especie-titulo').text() === 'Tomate')!
+        const tomate = linhas.find((r) => r.find('.especie-titulo').text() === 'Tomate')!
         const pa = linhas.find((r) => r.find('.especie-titulo').text() === 'Geleia de amora')!
-        expect(especie.find('[data-test="pa-renomear"]').exists()).toBe(false)
+        expect(tomate.find('[data-test="pa-renomear"]').exists()).toBe(true)
         expect(pa.find('[data-test="pa-renomear"]').exists()).toBe(true)
     })
 
@@ -1930,16 +1937,16 @@ describe('GastosResumo — etiquetas', () => {
             if (url.startsWith('/auth/gastos/resumo')) return ok({
                 ...RESUMO,
                 por_especie: [
-                    { ...base, especie_id: null, especie_nome: null, especie_nome_popular: 'Brigadeiro', produto_row_id: 'pv-1', total: 10, earned: 100, tags: [doces, festa], responsaveis: [] },
-                    { ...base, especie_id: null, especie_nome: null, especie_nome_popular: 'Beijinho', produto_row_id: 'pv-2', total: 5, earned: 40, tags: [doces], responsaveis: [] },
-                    { ...base, especie_id: 'esp-x', especie_nome_popular: 'Tomate', produto_row_id: null, total: 30, earned: 100, responsaveis: [] },
+                    { ...base, especie_nome_popular: 'Brigadeiro', produto_row_id: 'pv-1', total: 10, earned: 100, tags: [doces, festa], responsaveis: [] },
+                    { ...base, especie_nome_popular: 'Beijinho', produto_row_id: 'pv-2', total: 5, earned: 40, tags: [doces], responsaveis: [] },
+                    { ...base, produto_artesanal_id: 'pa-x', especie_nome_popular: 'Tomate', produto_row_id: null, total: 30, earned: 100, responsaveis: [] },
                 ],
                 atividades: [], atividades_avulsas: [],
             })
             return ok([])
         })
         const { wrapper, state } = await mountResumo()
-        // Chips no card do anúncio; a linha de espécie não tem etiqueta.
+        // Chips no card do anúncio; a linha de produto sem etiqueta não tem chip.
         const chips = wrapper.findAll('[data-test="linha-tag"]').map((c) => c.text())
         expect(chips).toEqual(['Doces', 'Festa', 'Doces'])
         // A visão "Por etiqueta" troca a lista por um card por etiqueta, no desenho

@@ -4,8 +4,11 @@ import { SecurityLogCleanupService } from '../../src/services/infra/securityLogC
 
 const DAY = 24 * 60 * 60 * 1000;
 // Defaults do service (sem env): logs 90d, auditoria admin 365d.
-const LOG_DAYS = 90;
-const AUDIT_DAYS = 365;
+// Retenção de 2 anos para os dois (decisão da operadora; ver
+// SecurityLogCleanupService.LOG_RETENTION_DAYS_DEFAULT). Estes testes ainda
+// diziam 90 e 365 dias, da regra anterior.
+const LOG_DAYS = 730;
+const AUDIT_DAYS = 730;
 
 const old = (days: number) => new Date(Date.now() - days * DAY);
 
@@ -85,12 +88,12 @@ beforeAll(async () => {
     data: { usuario_id: userId, email: u.email, success: false, failure_reason: tag, attempted_at: old(LOG_DAYS - 5) },
   })).id;
 
-  // admin_action_log — retenção mais longa (365d): "mid" tem 100d e DEVE sobreviver
+  // admin_action_log — mesma retenção (730d): "mid" tem 100d e DEVE sobreviver
   ids.admin.old = (await prisma.adminActionLog.create({
     data: { admin_id: userId, action: tag, created_at: old(AUDIT_DAYS + 5) },
   })).id;
   ids.admin.mid = (await prisma.adminActionLog.create({
-    data: { admin_id: userId, action: tag, created_at: old(LOG_DAYS + 10) },
+    data: { admin_id: userId, action: tag, created_at: old(100) },
   })).id;
   ids.admin.recent = (await prisma.adminActionLog.create({
     data: { admin_id: userId, action: tag, created_at: old(1) },
@@ -137,37 +140,37 @@ describe('SecurityLogCleanupService.cleanup', () => {
     logSpy.mockRestore(); errSpy.mockRestore();
   });
 
-  it('user_activity_log: remove > 90d, mantém recente', async () => {
+  it('user_activity_log: remove > 730d, mantém recente', async () => {
     expect(await exists(prisma.userActivityLog, ids.activity.old)).toBe(false);
     expect(await exists(prisma.userActivityLog, ids.activity.recent)).toBe(true);
   });
 
-  it('suspicious_activity_log: remove > 90d, mantém recente', async () => {
+  it('suspicious_activity_log: remove > 730d, mantém recente', async () => {
     expect(await exists(prisma.suspiciousActivityLog, ids.suspicious.old)).toBe(false);
     expect(await exists(prisma.suspiciousActivityLog, ids.suspicious.recent)).toBe(true);
   });
 
-  it('auto_action_log: remove executed_at > 90d, mantém recente', async () => {
+  it('auto_action_log: remove executed_at > 730d, mantém recente', async () => {
     expect(await exists(prisma.autoActionLog, ids.autoAction.old)).toBe(false);
     expect(await exists(prisma.autoActionLog, ids.autoAction.recent)).toBe(true);
   });
 
-  it('login_attempt: remove > 90d, mantém recente', async () => {
+  it('login_attempt: remove > 730d, mantém recente', async () => {
     expect(await exists(prisma.loginAttempt, ids.login.old)).toBe(false);
     expect(await exists(prisma.loginAttempt, ids.login.recent)).toBe(true);
   });
 
-  it('two_factor_attempt: remove > 90d, mantém recente', async () => {
+  it('two_factor_attempt: remove > 730d, mantém recente', async () => {
     expect(await exists(prisma.twoFactorAttempt, ids.tfa.old)).toBe(false);
     expect(await exists(prisma.twoFactorAttempt, ids.tfa.recent)).toBe(true);
   });
 
-  it('password_reset_attempt: remove > 90d, mantém recente', async () => {
+  it('password_reset_attempt: remove > 730d, mantém recente', async () => {
     expect(await exists(prisma.passwordResetAttempt, ids.reset.old)).toBe(false);
     expect(await exists(prisma.passwordResetAttempt, ids.reset.recent)).toBe(true);
   });
 
-  it('admin_action_log: retenção de 365d — remove > 365d, mantém 100d e recente', async () => {
+  it('admin_action_log: retenção de 730d — remove > 730d, mantém 100d e recente', async () => {
     expect(await exists(prisma.adminActionLog, ids.admin.old)).toBe(false);
     expect(await exists(prisma.adminActionLog, ids.admin.mid)).toBe(true);
     expect(await exists(prisma.adminActionLog, ids.admin.recent)).toBe(true);
@@ -228,7 +231,7 @@ describe('SecurityLogCleanupService — resiliência e ciclo de vida', () => {
     process.env.SECURITY_LOG_RETENTION_DAYS = '30';
     expect((new SecurityLogCleanupService() as any).logRetentionDays).toBe(30);
     process.env.SECURITY_LOG_RETENTION_DAYS = 'abc';
-    expect((new SecurityLogCleanupService() as any).logRetentionDays).toBe(90);
+    expect((new SecurityLogCleanupService() as any).logRetentionDays).toBe(730);
     if (prev === undefined) delete process.env.SECURITY_LOG_RETENTION_DAYS; else process.env.SECURITY_LOG_RETENTION_DAYS = prev;
   });
 });

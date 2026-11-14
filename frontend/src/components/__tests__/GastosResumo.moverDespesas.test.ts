@@ -36,7 +36,7 @@ const gastoManual = (id: string, extra: Record<string, unknown> = {}) => ({
     valor: 30, data_atividade: '2026-10-20', imagens: [], ...extra,
 })
 const LINHA_PA = {
-    especie_id: null, especie_nome: null, especie_nome_popular: 'Sabão',
+    especie_nome_popular: 'Sabão',
     produto_artesanal_id: 'pa1', produto_row_id: null, total: 42, count: 2, earned: 50,
     vendas: [],
     // D75: sem gastos de produção — as despesas do card são lançamentos.
@@ -44,7 +44,7 @@ const LINHA_PA = {
     responsaveis: [], imagens: [], horas: 0, valor_hora: null, registros_horas: [], descricao: null, fotos_editaveis: [],
 }
 const LINHA_VELA = {
-    especie_id: null, especie_nome: null, especie_nome_popular: 'Vela',
+    especie_nome_popular: 'Vela',
     produto_artesanal_id: 'pa2', produto_row_id: null, total: 0, count: 0, earned: 0,
     vendas: [], atividades: [], responsaveis: [], imagens: [],
     horas: 0, valor_hora: null, registros_horas: [], descricao: null, fotos_editaveis: [],

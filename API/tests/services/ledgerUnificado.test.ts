@@ -22,7 +22,8 @@ const EMAIL = (label: string) =>
 
 let donoId: string;
 let grupoId: string;
-let especieId: string;
+let paId: string;
+let paGrupoId: string;
 let atividadePessoalId: string;
 let atividadeGrupoId: string;
 
@@ -35,19 +36,18 @@ beforeAll(async () => {
     donoId = await makeUser('dono');
     const g = await GrupoService.create(donoId, { nome: 'Associação Ledger' });
     grupoId = g.id;
-    const e = await prisma.especie.create({
-        data: { nome_cientifico: `Ledger Especie ${randomUUID().slice(0, 8)}`, created_by: donoId },
-    });
-    especieId = e.id;
-    // Duas atividades da mesma espécie, uma em cada ledger — o palco da
-    // partição. Criadas direto (o CRUD de atividade tem suíte própria).
+    // 2026-11-05 (D85): sem espécie, o card é um produto — um em cada ledger.
+    paId = (await prisma.produtoArtesanal.create({ data: { created_by: donoId, produto_nomes: { create: { nome: `Ledger Produto ${randomUUID().slice(0, 8)}`, created_by: donoId } } }, select: { id: true } })).id;
+    paGrupoId = (await prisma.produtoArtesanal.create({ data: { created_by: donoId, grupo_id: grupoId, produto_nomes: { create: { nome: `Ledger Produto do grupo ${randomUUID().slice(0, 8)}`, created_by: donoId } } }, select: { id: true } })).id;
+    // Duas atividades, uma em cada ledger — o palco da partição. Criadas
+    // direto (o CRUD de atividade tem suíte própria).
     const pessoal = await prisma.atividade.create({
-        data: { tipo: 'producao', especie_id: especieId, created_by: donoId, realizado_por: donoId },
+        data: { tipo: 'producao', produto_artesanal_id: paId, created_by: donoId, realizado_por: donoId },
         select: { id: true },
     });
     atividadePessoalId = pessoal.id;
     const doGrupo = await prisma.atividade.create({
-        data: { tipo: 'producao', especie_id: especieId, grupo_id: grupoId, created_by: donoId, realizado_por: donoId },
+        data: { tipo: 'producao', produto_artesanal_id: paGrupoId, grupo_id: grupoId, created_by: donoId, realizado_por: donoId },
         select: { id: true },
     });
     atividadeGrupoId = doGrupo.id;
@@ -57,7 +57,7 @@ afterAll(async () => {
     await prisma.atividadeFinanceira.deleteMany({ where: { created_by: donoId } }).catch(() => {});
     await prisma.atividadeAvulsa.deleteMany({ where: { created_by: donoId } }).catch(() => {});
     await prisma.atividade.deleteMany({ where: { created_by: donoId } }).catch(() => {});
-    await prisma.especie.deleteMany({ where: { id: especieId } }).catch(() => {});
+    await prisma.produtoArtesanal.deleteMany({ where: { created_by: donoId } }).catch(() => {});
     await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: grupoId } }).catch(() => {});
     await prisma.grupo.deleteMany({ where: { id: grupoId } }).catch(() => {});
     await prisma.usuario.deleteMany({ where: { id: donoId } }).catch(() => {});
@@ -71,9 +71,9 @@ describe('partição de lente: gasto do card nunca cruza ledgers', () => {
     let gastoGrupoId: string;
 
     beforeAll(async () => {
-        const gp = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'adubo pessoal', valor: 30, especie_id: especieId }) as any;
+        const gp = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'adubo pessoal', valor: 30, produto_artesanal_id: paId }) as any;
         gastoPessoalId = gp.id;
-        const gg = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'adubo do grupo', valor: 70, especie_id: especieId }, grupoId) as any;
+        const gg = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'adubo do grupo', valor: 70, produto_artesanal_id: paGrupoId }, grupoId) as any;
         gastoGrupoId = gg.id;
     });
 
@@ -123,20 +123,20 @@ describe('discriminador: as duas formas não se alcançam pelas rotas erradas', 
         expect(comCategoria.atividade_avulsa_id).not.toBe(semCategoria.atividade_avulsa_id);
     });
 
-    it('lançamento de espécie não ganha avulsa', async () => {
-        const deEspecie = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'insumo', valor: 4, especie_id: especieId }) as any;
+    it('lançamento de produto não ganha avulsa', async () => {
+        const deEspecie = await GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'insumo', valor: 4, produto_artesanal_id: paId }) as any;
         expect(deEspecie.atividade_avulsa_id).toBeNull();
         expect(deEspecie.categoria).toBeNull();
     });
 
     // D75: a forma "gasto de produção" não existe mais — nem pela rota manual.
     it('gasto não se liga a produção; ganho se liga (venda de um lote) e fica no ledger certo', async () => {
-        await expect(GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'isca', valor: 2, especie_id: especieId, atividade_id: atividadePessoalId }))
+        await expect(GastoService.addAtividade(donoId, { tipo: 'gasto', nome: 'isca', valor: 2, produto_artesanal_id: paId, atividade_id: atividadePessoalId }))
             .rejects.toThrow(/não se liga a uma produção/);
-        const ganho = await GastoService.addAtividade(donoId, { tipo: 'ganho', nome: 'lote vendido', valor: 20, especie_id: especieId, atividade_id: atividadePessoalId }) as any;
+        const ganho = await GastoService.addAtividade(donoId, { tipo: 'ganho', nome: 'lote vendido', valor: 20, produto_artesanal_id: paId, atividade_id: atividadePessoalId }) as any;
         expect(ganho.id).toBeTruthy();
         // Produção do grupo não entra num lançamento pessoal.
-        await expect(GastoService.addAtividade(donoId, { tipo: 'ganho', nome: 'x', valor: 1, especie_id: especieId, atividade_id: atividadeGrupoId }))
+        await expect(GastoService.addAtividade(donoId, { tipo: 'ganho', nome: 'x', valor: 1, produto_artesanal_id: paId, atividade_id: atividadeGrupoId }))
             .rejects.toThrow(/outra conta/);
         await GastoService.removeAtividade(donoId, ganho.id);
     });
@@ -245,21 +245,22 @@ describe('resumo: totais, card × categoria, avulsa vazia', () => {
         await prisma.usuario.deleteMany({ where: { id: dona2 } }).catch(() => {});
     });
 
-    it('gasto do card entra na linha da espécie; o da categoria em atividades; os totais somam os dois', async () => {
+    it('gasto do card entra na linha do produto; o da categoria em atividades; os totais somam os dois', async () => {
         // Usuária limpa — a aritmética não depende do que as suítes acima criaram.
         dona2 = await makeUser('dona2');
-        await GastoService.addAtividade(dona2, { tipo: 'gasto', nome: 'caixas', valor: 12.5, especie_id: especieId });
+        const pa2 = (await prisma.produtoArtesanal.create({ data: { created_by: dona2, produto_nomes: { create: { nome: 'Caixas da dona2', created_by: dona2 } } }, select: { id: true } })).id;
+        await GastoService.addAtividade(dona2, { tipo: 'gasto', nome: 'caixas', valor: 12.5, produto_artesanal_id: pa2 });
         await GastoService.addAtividade(dona2, { tipo: 'gasto', nome: 'gasolina', categoria: 'Entregas', valor: 7.5 });
         await GastoService.addAtividade(dona2, { tipo: 'ganho', nome: 'frete cobrado', categoria: 'Entregas', valor: 40 });
-        await GastoService.addAtividade(dona2, { tipo: 'ganho', nome: 'venda direta', valor: 100, especie_id: especieId });
+        await GastoService.addAtividade(dona2, { tipo: 'ganho', nome: 'venda direta', valor: 100, produto_artesanal_id: pa2 });
         await GastoService.createAtividadeAvulsa(dona2, { nome: 'Planejada' }); // vazia
 
         const r = await GastoService.resumo(dona2) as any;
-        // total_geral = 12.5 (card da espécie) + 7.5 (categoria); earned = 40 + 100.
+        // total_geral = 12.5 (card do produto) + 7.5 (categoria); earned = 40 + 100.
         expect(r.total_geral).toBeCloseTo(20, 4);
         expect(r.total_earned).toBeCloseTo(140, 4);
 
-        const linha = r.por_especie.find((e: any) => e.especie_id === especieId);
+        const linha = r.por_especie.find((e: any) => e.produto_artesanal_id === pa2);
         expect(linha.total).toBeCloseTo(12.5, 4); // só o gasto; o 100 é ganho (earned)
         expect(linha.atividades.map((a: any) => a.nome).sort()).toEqual(['caixas', 'venda direta']);
         expect(linha.earned).toBeCloseTo(100, 4);

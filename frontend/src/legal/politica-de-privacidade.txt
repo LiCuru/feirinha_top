@@ -1,5 +1,5 @@
 POLÍTICA DE PRIVACIDADE — FEIRINHA TOP
-Versão de 2 de novembro de 2026.
+Versão de 10 de novembro de 2026.
 
 Esta política explica, em linguagem simples, quais dados pessoais a Feirinha Top coleta, por quê, com quem eles são compartilhados, por quanto tempo ficam guardados e quais são os seus direitos. Ela segue a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018) e faz parte dos Termos de Uso.
 
@@ -67,9 +67,10 @@ Base legal: execução dos Termos; legítimo interesse do grupo e das pessoas pr
 
 3.8. DOAÇÕES E PRESTAÇÃO DE CONTAS
 - A Feirinha Top NÃO coleta dados de quem doa. A doação é feita na página da Feirinha no Apoia.se, e é o Apoia.se quem trata nome, e-mail, CPF e pagamento de quem doa, conforme a política de privacidade dele (https://apoia.se). O aplicativo recebe apenas o repasse mensal, como um valor total, lançado nas finanças do grupo da Feirinha Top sem nome de doador.
-- PRESTAÇÃO DE CONTAS: as finanças do grupo da própria Feirinha Top no aplicativo (lançamentos de entrada e de gasto, totais e o gráfico de horas trabalhadas do grupo) ficam visíveis, em consulta, a qualquer pessoa com conta. Essa consulta não mostra dados de pessoas: nem quem doou, nem chave Pix, nem comprovantes, nem quem comprou o quê.
+- PRESTAÇÃO DE CONTAS: as finanças do grupo da própria Feirinha Top no aplicativo (lançamentos de entrada e de gasto e totais) ficam visíveis, em consulta, a qualquer pessoa com conta. Essa consulta não mostra quem doou, chave Pix, comprovantes, quem comprou o quê nem quem lançou cada gasto.
+- AS HORAS TRABALHADAS NÃO FAZEM PARTE DA PRESTAÇÃO DE CONTAS. As horas que alguém registra, nesse grupo ou em qualquer outro, aparecem só para a própria pessoa, em "Minhas finanças".
 Para quê: manter o site no ar e mostrar para onde vai o dinheiro.
-Base legal: legítimo interesse em transparência; nenhum dado pessoal de doador é tratado pela Feirinha.
+Base legal: legítimo interesse em transparência, para os lançamentos; nenhum dado pessoal de doador é tratado pela Feirinha.
 
 3.9. DADOS DE USO DO APLICATIVO (medição)
 - Usamos o PostHog para contar quantas pessoas usam o aplicativo e quais telas são abertas. O que vai para lá: um identificador interno da sua conta (nunca seu e-mail ou nome), o caminho da tela (sem parâmetros) e alguns eventos que o próprio código envia de propósito.
@@ -105,7 +106,7 @@ Não vendemos seus dados. O aplicativo usa alguns serviços externos, que recebe
 - Quem compra vê de quem vende: nome, vitrine, contatos marcados como públicos, área de entrega e, dentro de um pedido, o cadastro fiscal necessário à nota e os comprovantes trocados. Na vitrine, de quem vende como empresa aparece o CNPJ. O CPF de quem vende como pessoa física e o CNPJ de quem é MEI NUNCA aparecem na vitrine, nem em parte: o CNPJ do MEI, consultado na Receita, revela o nome, o endereço (muitas vezes a casa da pessoa) e, em cadastros antigos, o CPF. Esses documentos só são mostrados a quem comprou, dentro do pedido — o CPF mascarado (por exemplo, ***.456.789-**) e o CNPJ do MEI inteiro, necessário para conferir a nota —, para a pessoa saber com quem negociou.
 - Quem vende vê de quem compra: nome, endereço de entrega, o WhatsApp informado no pedido e os comprovantes daquele pedido.
 - Num grupo, membros com permissão veem o que é do grupo, inclusive o que você registrou pela lente do grupo, o histórico dos cards e os seus lotes de repasse.
-- Qualquer pessoa com conta vê a prestação de contas do grupo da Feirinha Top (item 3.8), que não contém dados de pessoas.
+- Qualquer pessoa com conta vê a prestação de contas do grupo da Feirinha Top (item 3.8). Ela não mostra dados de pessoas nem horas trabalhadas.
 
 4.4. AUTORIDADES
 - Fornecemos dados mediante ordem judicial ou requisição legal. Entre as partes de um pedido, mediante pedido fundamentado, respeitando a privacidade da outra pessoa.

@@ -8,10 +8,10 @@
  *
  * O que confere, venda por venda (compras pagas com split congelado):
  *   A. o split fecha sozinho: itens = subtotal; subtotal + frete = total;
- *      plataforma + grupo + produtores = total; produtores + próprios do
- *      grupo = subtotal; parte do grupo = % × produtores + próprios + frete;
- *      cada quinhão é proporcional ao subtotal do produtor; colunas
- *      seller_amount/platform_amount/pix_amount/total_amount coerentes.
+ *      grupo + produtores = total (a feirinha não fica com nada); produtores
+ *      + próprios do grupo = subtotal; parte do grupo = % × produtores +
+ *      próprios + frete; cada quinhão é proporcional ao subtotal do produtor;
+ *      colunas seller_amount/pix_amount/total_amount coerentes.
  *   B. repasses contra o split: ninguém recebe mais que o quinhão congelado;
  *      quem recebeu, recebeu o quinhão inteiro; só recebe quem está no split;
  *      o valor de cada lote é a soma das suas linhas.
@@ -41,7 +41,7 @@ async function conferirSplits() {
         where: { pagamento: { is: { splits: { not: undefined as any } } } },
         select: {
             id: true, status: true, total_amount: true, grupo_vendedor_id: true, usuario_vendedor_id: true,
-            pagamento: { select: { pix_amount: true, pix_status: true, seller_amount: true, platform_amount: true, splits: true } },
+            pagamento: { select: { pix_amount: true, pix_status: true, seller_amount: true, splits: true } },
             itens: { select: { post_id: true, quantidade: true, preco_unitario_snapshot: true } },
             repasses: { select: { id: true, usuario_id: true, pessoa_id: true, valor: true, papel: true, lote_id: true, lote: { select: { contestado_em: true, valor: true } } } },
         },
@@ -61,7 +61,6 @@ async function conferirSplits() {
         const somaSubProd = r2(produtores.reduce((s, p) => s + num(p.subtotal ?? (produtores.length === 1 ? subtotal : 0)), 0));
         const grupoAmt = num(sp.grupo?.amount);
         const proprio = num(sp.grupo?.proprio);
-        const plat = num(sp.platform?.amount);
         const pct = num(sp.grupo_commission_pct);
         const pixAmount = num(c.pagamento?.pix_amount);
         const totalCompra = num(c.total_amount);
@@ -69,7 +68,7 @@ async function conferirSplits() {
         if (!perto(itens, subtotal)) falha('A1 itens ≠ subtotal', `itens R$ ${itens} × subtotal_produtos R$ ${subtotal}`, id);
         if (!perto(r2(subtotal + frete), pixAmount)) falha('A2 subtotal+frete ≠ pix_amount', `${subtotal} + ${frete} × ${pixAmount}`, id);
         if (!perto(pixAmount, totalCompra)) falha('A2 pix_amount ≠ total da compra', `${pixAmount} × ${totalCompra}`, id);
-        if (!perto(r2(plat + grupoAmt + somaQuinhoes), pixAmount)) falha('A3 partes ≠ total', `plataforma ${plat} + grupo ${grupoAmt} + produtores ${somaQuinhoes} = ${r2(plat + grupoAmt + somaQuinhoes)} × ${pixAmount}`, id);
+        if (!perto(r2(grupoAmt + somaQuinhoes), pixAmount)) falha('A3 partes ≠ total', `grupo ${grupoAmt} + produtores ${somaQuinhoes} = ${r2(grupoAmt + somaQuinhoes)} × ${pixAmount}`, id);
         if (!perto(r2(somaSubProd + proprio), subtotal)) falha('A4 subtotais dos produtores + próprios ≠ subtotal', `${somaSubProd} + ${proprio} × ${subtotal}`, id);
         const freteGrupo = sp.frete?.para === 'grupo' ? frete : 0;
         const grupoEsperado = r2(somaSubProd * (pct / 100) + proprio + freteGrupo);
@@ -82,7 +81,6 @@ async function conferirSplits() {
             }
         }
         if (!perto(num(c.pagamento?.seller_amount), r2(somaQuinhoes + grupoAmt))) falha('A7 seller_amount ≠ produtores + grupo', `${num(c.pagamento?.seller_amount)} × ${r2(somaQuinhoes + grupoAmt)}`, id);
-        if (!perto(num(c.pagamento?.platform_amount), plat)) falha('A7 platform_amount ≠ split.platform', `${num(c.pagamento?.platform_amount)} × ${plat}`, id);
 
         // B: repasses (papel produtor) contra os quinhões congelados.
         const chave = (pessoaId: string | null, usuarioId: string | null) => pessoaId ? `p:${pessoaId}` : `u:${usuarioId ?? ''}`;

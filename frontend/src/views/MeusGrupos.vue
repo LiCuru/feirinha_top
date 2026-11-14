@@ -27,7 +27,7 @@
                                     </n-tag>
                                     <br/>
                                     <n-text depth="3" style="font-size: 0.85rem;">
-                                        {{ g.username_slug ? `feirinhatop.com/g/${g.username_slug}` : 'Sem slug' }}
+                                        {{ g.username_slug ? `feirinhatop.com/g/${g.username_slug}` : 'Sem @ (defina nas Configurações do grupo)' }}
                                     </n-text>
                                 </div>
                                 <n-space size="small" align="center">
@@ -134,18 +134,24 @@
                         maxlength="255"
                         show-count
                     />
-                    <n-input
-                        v-model:value="form.slug"
-                        placeholder="Slug (opcional, ex: feirinha-da-vila)"
-                        :disabled="creating"
-                        maxlength="100"
-                    />
-                    <n-input
-                        v-model:value="form.cnpj"
-                        placeholder="CNPJ (opcional)"
-                        :disabled="creating"
-                        maxlength="18"
-                    />
+                    <!-- O @ é o endereço público do grupo (feirinhatop.com/g/<@>).
+                         Ninguém sabe o que é "slug" — na tela é "@". O CNPJ não
+                         entra aqui: é do cadastro fiscal, nas Configurações do
+                         grupo, e nenhum grupo precisa dele para existir. -->
+                    <div>
+                        <n-input
+                            v-model:value="form.slug"
+                            placeholder="@ do grupo (opcional, ex: feirinha-da-vila)"
+                            :disabled="creating"
+                            maxlength="100"
+                            data-test="criar-grupo-arroba"
+                        >
+                            <template #prefix>@</template>
+                        </n-input>
+                        <n-text depth="3" style="font-size: 0.8rem; display: block; margin-top: 4px;">
+                            O @ é o endereço do grupo na vitrine: feirinhatop.com/g/<strong>{{ form.slug.trim().toLowerCase() || 'seu-arroba' }}</strong>. Só letras minúsculas, números e hífen; dá para mudar depois.
+                        </n-text>
+                    </div>
                     <n-switch v-model:value="form.is_vendedor" :disabled="creating">
                         <template #checked>Vendedor</template>
                         <template #unchecked>Não vendedor</template>
@@ -206,7 +212,7 @@ const grupos     = ref<GrupoListItem[]>([])
 const loading    = ref(true)
 const showCreate = ref(false)
 const creating   = ref(false)
-const form       = ref({ nome: '', slug: '', cnpj: '', is_vendedor: false })
+const form       = ref({ nome: '', slug: '', is_vendedor: false })
 
 const saindoId = ref<string | null>(null)
 async function sairDoGrupo(g: GrupoListItem) {
@@ -267,13 +273,12 @@ async function loadGrupos() {
 
 function cancelCreate() {
   showCreate.value = false
-  form.value = { nome: '', slug: '', cnpj: '', is_vendedor: false }
+  form.value = { nome: '', slug: '', is_vendedor: false }
 }
 
 async function handleCreate() {
   const body: Record<string, unknown> = { nome: form.value.nome.trim() }
   if (form.value.slug.trim())  body.slug  = form.value.slug.trim().toLowerCase()
-  if (form.value.cnpj.trim())  body.cnpj  = form.value.cnpj.trim()
   if (form.value.is_vendedor)  body.is_vendedor = true
 
   creating.value = true

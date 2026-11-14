@@ -5,7 +5,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
 /**
  * Compartilhar produção com o grupo (decisão 2026-09-01).
  *
- * Uma planta ou produto artesanal está SEMPRE em exatamente uma partição:
+ * Um produto artesanal está SEMPRE em exatamente uma partição:
  * pessoal (`grupo_id NULL`) ou de um grupo. "Compartilhar com o grupo" não é
  * união de listas — é MOVER o registro para a partição do grupo, mantendo
  * `created_by` (a autoria). Dali em diante qualquer membro com
@@ -14,7 +14,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
  * caminho inverso.
  *
  * O histórico acompanha: atividades,
- * lançamentos financeiros e horas presos à planta/produto trocam de ledger
+ * lançamentos financeiros e horas presos ao produto trocam de ledger
  * junto — a regra da lente estrita é que a atividade herda o grupo do pai, e
  * deixar histórico pessoal pendurado num pai do grupo quebraria isso.
  *
@@ -22,28 +22,27 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
  * quando algum anúncio do Mercado aponta proveniência para uma atividade do
  * registro: a proveniência mostrada a compradores não pode trocar de dono.
  */
-export type ProducaoTipo = 'planta' | 'produto_artesanal';
+/** Só produto artesanal desde 2026-11-05 (a planta saiu com a unificação da produção). */
+export type ProducaoTipo = 'produto_artesanal';
 
 export class ProducaoGrupoService {
-    /** Move a planta/produto pessoal para a partição do grupo (header já autorizado). */
+    /** Move o produto pessoal para a partição do grupo (header já autorizado). */
     static async compartilhar(tipo: ProducaoTipo, id: string, userId: string, grupoId: string) {
         const atual = await this.carregar(tipo, id, userId);
         if (atual.grupo_id) {
             throw new ValidationError(atual.grupo_id === grupoId
-                ? (tipo === 'planta' ? 'Esta planta já é do grupo' : 'Este produto já é do grupo')
-                : (tipo === 'planta'
-                    ? 'Esta planta já é de outro grupo — devolva para a sua conta antes de compartilhar de novo'
-                    : 'Este produto já é de outro grupo — devolva para a sua conta antes de compartilhar de novo'));
+                ? 'Este produto já é do grupo'
+                : 'Este produto já é de outro grupo — devolva para a sua conta antes de compartilhar de novo');
         }
         await this.mover(tipo, id, grupoId);
         return { id, grupo_id: grupoId };
     }
 
-    /** Devolve a planta/produto do grupo para a conta pessoal de quem cadastrou. */
+    /** Devolve o produto do grupo para a conta pessoal de quem cadastrou. */
     static async devolver(tipo: ProducaoTipo, id: string, userId: string) {
         const atual = await this.carregar(tipo, id, userId);
         if (!atual.grupo_id) {
-            throw new ValidationError(tipo === 'planta' ? 'Esta planta já é pessoal' : 'Este produto já é pessoal');
+            throw new ValidationError('Este produto já é pessoal');
         }
         // Devolver tira do grupo o registro E o histórico dele (atividades de
         // qualquer integrante, lançamentos, horas — decisão de 2026-09-01: a
@@ -59,24 +58,21 @@ export class ProducaoGrupoService {
     }
 
     private static async carregar(tipo: ProducaoTipo, id: string, userId: string) {
-        const row = tipo === 'planta'
-            ? await prisma.plantaOuSemente.findUnique({ where: { id }, select: { created_by: true, grupo_id: true, deleted_at: true } })
-            : await prisma.produtoArtesanal.findUnique({ where: { id }, select: { created_by: true, grupo_id: true, deleted_at: true } });
-        if (!row || row.deleted_at) throw new NotFoundError(tipo === 'planta' ? 'Planta' : 'Produto artesanal');
+        if (tipo !== 'produto_artesanal') throw new ValidationError('Tipo de produção inválido');
+        const row = await prisma.produtoArtesanal.findUnique({ where: { id }, select: { created_by: true, grupo_id: true, deleted_at: true } });
+        if (!row || row.deleted_at) throw new NotFoundError('Produto artesanal');
         // Só a autoria move: gestores do grupo editam e registram, mas não
         // decidem em nome de quem cadastrou onde a produção dele mora.
         if (row.created_by !== userId) {
-            throw new ForbiddenError(tipo === 'planta'
-                ? 'Só quem cadastrou a planta pode compartilhá-la ou devolvê-la'
-                : 'Só quem cadastrou o produto pode compartilhá-lo ou devolvê-lo');
+            throw new ForbiddenError('Só quem cadastrou o produto pode compartilhá-lo ou devolvê-lo');
         }
         return row;
     }
 
     /** Atividades do registro: as penduradas nele. */
-    private static async atividadeIds(tipo: ProducaoTipo, id: string): Promise<string[]> {
+    private static async atividadeIds(_tipo: ProducaoTipo, id: string): Promise<string[]> {
         const diretas = await prisma.atividade.findMany({
-            where: tipo === 'planta' ? { planta_ou_semente_id: id } : { produto_artesanal_id: id },
+            where: { produto_artesanal_id: id },
             select: { id: true },
         });
         return diretas.map((a) => a.id);
@@ -87,16 +83,13 @@ export class ProducaoGrupoService {
         if (ativIds.length > 0) {
             const anuncios = await prisma.produtoVendaAtividade.count({ where: { atividade_id: { in: ativIds } } });
             if (anuncios > 0) {
-                throw new ValidationError(tipo === 'planta'
-                    ? 'Há anúncio do Mercado apontando a produção desta planta como proveniência — desvincule antes de mover'
-                    : 'Há anúncio do Mercado apontando a produção deste produto como proveniência — desvincule antes de mover');
+                throw new ValidationError('Há anúncio do Mercado apontando a produção deste produto como proveniência — desvincule antes de mover');
             }
         }
         const ativFilter = ativIds.length > 0 ? { atividade_id: { in: ativIds } } : null;
-        const proprioFilter = tipo === 'planta' ? { planta_ou_semente_id: id } : { produto_artesanal_id: id };
+        const proprioFilter = { produto_artesanal_id: id };
         await prisma.$transaction(async (tx) => {
-            if (tipo === 'planta') await tx.plantaOuSemente.update({ where: { id }, data: { grupo_id: grupoId } });
-            else await tx.produtoArtesanal.update({ where: { id }, data: { grupo_id: grupoId } });
+            await tx.produtoArtesanal.update({ where: { id }, data: { grupo_id: grupoId } });
             if (ativIds.length > 0) {
                 await tx.atividade.updateMany({ where: { id: { in: ativIds } }, data: { grupo_id: grupoId } });
             }
@@ -106,12 +99,8 @@ export class ProducaoGrupoService {
                 data: { grupo_id: grupoId },
             });
             // Horas: trabalho_registro só pendura no card (D77, 2026-10-31) —
-            // acompanham o produto artesanal; planta/espécie não têm coluna aqui.
-            const horasOr: any[] = [];
-            if (tipo === 'produto_artesanal') horasOr.push({ produto_artesanal_id: id });
-            if (horasOr.length > 0) {
-                await tx.trabalhoRegistro.updateMany({ where: { OR: horasOr }, data: { grupo_id: grupoId } });
-            }
+            // acompanham o produto artesanal.
+            await tx.trabalhoRegistro.updateMany({ where: { produto_artesanal_id: id }, data: { grupo_id: grupoId } });
         });
     }
 }

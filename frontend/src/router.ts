@@ -16,7 +16,6 @@ declare module 'vue-router' {
     requiresAuth?: boolean
     requiresAdmin?: boolean
     requiresLegal?: boolean
-    requiresPlantaAdmin?: boolean
     requiresModeration?: boolean
     requiresGuest?: boolean
     /** Página de um grupo específico (/grupos/:grupoId…): quem não participa
@@ -66,7 +65,6 @@ const routes: RouteRecordRaw[] = [
   // hosts gastos/zarc).
   { path: '/grupos/:grupoId/perfil', name: 'grupo-perfil', component: () => import('./views/AtualizarGrupo.vue'), meta: { requiresAuth: true, grupoScoped: true } },
   { path: '/plantas',           name: 'plantas',           component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
-  { path: '/plantas/:plantaId', name: 'atualizar-planta',  component: () => import('./views/AtualizarPlanta.vue'),  meta: { requiresAuth: true } },
   // Finanças (gastos/ganhos report) — sub-tab hosted inside MinhasPlantas,
   // second in its strip, immediately right of Minhas plantas itself.
   { path: '/gastos',            name: 'gastos',            component: () => import('./views/MinhasPlantas.vue'),    meta: { requiresAuth: true } },
@@ -121,7 +119,6 @@ const routes: RouteRecordRaw[] = [
   // Conta com exclusão pedida: tela única (cancelar ou sair) — D57.
   { path: '/conta-em-exclusao', name: 'conta-em-exclusao', component: () => import('./views/ContaEmExclusao.vue'), meta: { requiresAuth: true } },
   { path: '/admin/termos',    name: 'admin-termos',    component: () => import('./views/AdminTermos.vue'),     meta: { requiresAuth: true, requiresLegal: true } },
-  { path: '/admin/plantas',   name: 'planta-admin',    component: () => import('./views/PlantaAdmin.vue'),     meta: { requiresAuth: true, requiresPlantaAdmin: true } },
   // Qualquer caminho desconhecido: página "não encontrada" em vez de tela vazia.
   { path: '/:pathMatch(.*)*', name: 'nao-encontrado', component: () => import('./views/NaoEncontrado.vue') },
 ]
@@ -170,9 +167,6 @@ router.beforeEach(async (to) => {
     return { name: 'perfil' }
   }
   if (to.meta.requiresLegal && (sobLente || !authStore.hasLegalAccess)) {
-    return { name: 'perfil' }
-  }
-  if (to.meta.requiresPlantaAdmin && (sobLente || !authStore.hasPlantaAdminAccess)) {
     return { name: 'perfil' }
   }
   if (to.meta.requiresModeration && (sobLente || !authStore.hasModerationAccess)) {

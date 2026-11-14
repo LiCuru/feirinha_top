@@ -185,19 +185,20 @@ export class CarrinhoService {
         // so a missing id would delete the user's ENTIRE cart instead of one
         // line. Refuse it outright.
         if (!tipoId) throw new ValidationError('Variante inválida');
-        await prisma.carrinhoItem.deleteMany({
-            where: { usuario_id: userId, produto_unidade_tipo_id: tipoId },
-        });
         // 2026-10-26: tirar do carrinho desfaz a reserva aberta (D55) que tinha
         // esta linha — senão o pedido pendente ficava 24 h segurando estoque.
-        await CompraService.cancelarReservasAbertasDoCarrinho(userId, [tipoId]);
+        // Linha e reserva saem na mesma transação.
+        await CompraService.cancelarReservasAbertasDoCarrinho(userId, [tipoId], async (tx) => {
+            await tx.carrinhoItem.deleteMany({ where: { usuario_id: userId, produto_unidade_tipo_id: tipoId } });
+        });
         return this.get(userId);
     }
 
     /** Empty the cart entirely — and every open reservation that lived in it. */
     static async clear(userId: string) {
-        await prisma.carrinhoItem.deleteMany({ where: { usuario_id: userId } });
-        await CompraService.cancelarReservasAbertasDoCarrinho(userId, null);
+        await CompraService.cancelarReservasAbertasDoCarrinho(userId, null, async (tx) => {
+            await tx.carrinhoItem.deleteMany({ where: { usuario_id: userId } });
+        });
         return [] as Awaited<ReturnType<typeof CarrinhoService.get>>;
     }
 }

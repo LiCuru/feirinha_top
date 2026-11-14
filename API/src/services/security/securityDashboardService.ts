@@ -1238,7 +1238,6 @@ export class SecurityDashboardService {
       password_reset_token:           ['id'],
       usuario_lockout:                ['id'],
       compra:                         ['id'],
-      especie:                        ['id'],
       produto_tipo:                   ['id'],
       unidade:                        ['id'],
       usuario_nome:                   ['nome'],

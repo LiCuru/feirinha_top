@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ConflictError, ForbiddenError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
@@ -31,7 +32,7 @@ interface GrantInput {
  * `pessoas` exists in the funcionalidade catalogue but is NOT grupo-grantable:
  * no code path reads it, and offering it would let a coordinator believe they
  * delegated member management when they did not (that lives in `perfil`).
- * `seguranca`, `compliance`, `moderacao`, `planta_admin` are platform-scoped
+ * `seguranca`, `compliance`, `moderacao` are platform-scoped
  * and never group-grantable.
  */
 export const GRUPO_GRANT_MATRIX: Readonly<Record<string, readonly string[]>> = {
@@ -590,10 +591,16 @@ export class GrupoMemberService {
      * gestoras. Devolve o id de quem assumiu, ou null se o grupo não tem mais
      * ninguém (fica como está — só a operadora da plataforma resolve).
      */
-    static async sucederCriador(grupoId: string, criadorId: string, motivo: string): Promise<string | null> {
+    static async sucederCriador(
+        grupoId: string, criadorId: string, motivo: string,
+        // Gravado na MESMA transação da troca de coordenação (ex.: revogar as
+        // permissões de quem saiu): ou tudo entra, ou nada.
+        junto?: (tx: Prisma.TransactionClient) => Promise<void>,
+    ): Promise<string | null> {
         const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
         if (!grupo || grupo.created_by !== criadorId) return null;
         let sucessor = (await GrupoAuthService.gestores(grupoId)).find((id) => id !== criadorId) ?? null;
+        let concessao: { funcionalidade_id: string; acesso_id: string } | null = null;
         if (!sucessor) {
             const membro = await prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
                 where: { grupo_id: grupoId, deleted_at: null, accepted_at: { not: null }, usuario_id: { not: criadorId }, usuario: { deleted: false, banned: false } },
@@ -609,15 +616,26 @@ export class GrupoMemberService {
                 prisma.funcionalidade.findUnique({ where: { funcionalidade: 'perfil' }, select: { id: true } }),
                 prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
             ]);
-            if (f && a) {
-                await prisma.grupoUsuarioFuncionalidadeAcesso.create({
+            if (f && a) concessao = { funcionalidade_id: f.id, acesso_id: a.id };
+        }
+        const novoCriador = sucessor;
+        // Uma transação só: a permissão da sucessora, a troca de
+        // `grupo.created_by` e o que o chamador pediu junto. Eram gravações
+        // soltas; uma queda no meio deixava a coordenação trocada com a antiga
+        // ainda com as permissões, ou a permissão criada sem a troca.
+        await prisma.$transaction(async (tx) => {
+            if (concessao) {
+                await tx.grupoUsuarioFuncionalidadeAcesso.create({
                     // Sem accepted_at explícito: o DEFAULT do banco iguala às duas
                     // colunas (concessão direta, já aceita), como as demais.
-                    data: { grupo_id: grupoId, usuario_id: sucessor, funcionalidade_id: f.id, acesso_id: a.id, granted_by: criadorId },
+                    data: { grupo_id: grupoId, usuario_id: novoCriador, ...concessao, granted_by: criadorId },
                 });
             }
-        }
-        await prisma.grupo.update({ where: { id: grupoId }, data: { created_by: sucessor } });
+            // Só troca se o criador ainda é quem lemos (duas saídas juntas).
+            const { count } = await tx.grupo.updateMany({ where: { id: grupoId, created_by: criadorId }, data: { created_by: novoCriador } });
+            if (count === 0) throw new ValidationError('A coordenação do grupo mudou agora há pouco — atualize a tela');
+            if (junto) await junto(tx);
+        });
         console.log(`[Grupo] ${grupoId}: coordenação passou de ${criadorId} para ${sucessor} (criador ${motivo})`);
         const nome = await this.grupoNome(grupoId);
         await NotificacaoService.emit({
@@ -906,15 +924,18 @@ export class GrupoMemberService {
         if (grupo.created_by === userId) {
             // 2026-10-22: o criador sai se houver outra gestora — a coordenação
             // passa para ela (a mais antiga). Sozinho, não: o grupo ficaria órfão.
-            const sucessor = await this.sucederCriador(grupoId, userId, 'saiu do grupo');
+            let revoked = 0;
+            const sucessor = await this.sucederCriador(grupoId, userId, 'saiu do grupo', async (tx) => {
+                const result = await tx.grupoUsuarioFuncionalidadeAcesso.updateMany({
+                    where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null },
+                    data: { deleted_at: new Date(), deleted_by: userId },
+                });
+                revoked = result.count;
+            });
             if (!sucessor) {
                 throw new ForbiddenError('Você é a única pessoa que administra este grupo. Conceda "perfil / gerenciar" a outra pessoa antes de sair.');
             }
-            const result = await prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
-                where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null },
-                data: { deleted_at: new Date(), deleted_by: userId },
-            });
-            return { revoked: result.count, sucessor };
+            return { revoked, sucessor };
         }
         const result = await prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
             where: { grupo_id: grupoId, usuario_id: userId, deleted_at: null },
@@ -1038,20 +1059,28 @@ export class GrupoMemberService {
         // 2026-10-22: qualquer gestora remove `perfil / gerenciar` (o próprio
         // inclusive), MENOS quando isso deixaria o grupo sem ninguém vivo para
         // administrá-lo. O criador conta enquanto a conta dele existir.
-        if (this.isPerfilGerenciar(grant.funcionalidade.funcionalidade, grant.acesso.acesso) && grant.accepted_at !== null) {
-            const restantes = (await GrupoAuthService.gestores(grupoId)).filter((id) => id !== grant.usuario_id);
-            if (restantes.length === 0) {
-                throw new ForbiddenError(
-                    grant.usuario_id === revokerId
-                        ? 'Você é a única pessoa que administra este grupo. Conceda "perfil / gerenciar" a outra pessoa antes de remover o seu.'
-                        : 'Esta é a única pessoa que administra o grupo — conceda "perfil / gerenciar" a outra antes de remover.',
-                );
+        const ehGestao = this.isPerfilGerenciar(grant.funcionalidade.funcionalidade, grant.acesso.acesso) && grant.accepted_at !== null;
+        const result = await prisma.$transaction(async (tx) => {
+            if (ehGestao) {
+                // Trava a linha do grupo ANTES de contar as gestoras: duas
+                // gestoras tirando a permissão uma da outra no mesmo instante
+                // contavam "ainda sobra uma" as duas, e o grupo ficava sem
+                // ninguém. Com a trava, a segunda só conta depois que a
+                // primeira terminou (a contagem lê o que já foi confirmado).
+                await tx.$queryRaw`SELECT id FROM grupo WHERE id = ${grupoId}::uuid FOR NO KEY UPDATE`;
+                const restantes = (await GrupoAuthService.gestores(grupoId, tx)).filter((id) => id !== grant.usuario_id);
+                if (restantes.length === 0) {
+                    throw new ForbiddenError(
+                        grant.usuario_id === revokerId
+                            ? 'Você é a única pessoa que administra este grupo. Conceda "perfil / gerenciar" a outra pessoa antes de remover o seu.'
+                            : 'Esta é a única pessoa que administra o grupo — conceda "perfil / gerenciar" a outra antes de remover.',
+                    );
+                }
             }
-        }
-
-        const result = await prisma.grupoUsuarioFuncionalidadeAcesso.updateMany({
-            where: { id: grantId, grupo_id: grupoId, deleted_at: null },
-            data: { deleted_at: new Date(), deleted_by: revokerId },
+            return tx.grupoUsuarioFuncionalidadeAcesso.updateMany({
+                where: { id: grantId, grupo_id: grupoId, deleted_at: null },
+                data: { deleted_at: new Date(), deleted_by: revokerId },
+            });
         });
         if (result.count === 0) throw new NotFoundError('Permissão');
 

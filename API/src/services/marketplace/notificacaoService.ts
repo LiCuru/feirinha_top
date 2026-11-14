@@ -21,6 +21,9 @@ const PUSH_TIPOS = new Set([
     'comprovante_recebido', 'comprovante_recusado', 'pagamento_recebido',
     'pedido_pago', 'pedido_separado', 'pedido_conferido', 'pedido_entregue',
     'pedido_revertido', 'pedido_cancelado', 'pedido_reembolsado',
+    // Entrega que não deu certo: quem comprou precisa saber na hora para
+    // combinar outra; quem vende, quando foi outra pessoa que tentou.
+    'pedido_entrega_falhou', 'entrega_nao_realizada',
     'reembolso_comprovante', 'reembolso_confirmado', 'reembolso_contestado',
     'baixa_lembrete',
     'repasse_pago', 'repasse_comprovante', 'repasse_confirmado', 'repasse_comprovante_rejeitado', 'repasse_nao_recebido',
@@ -30,7 +33,7 @@ const PUSH_TIPOS = new Set([
     // D53: escada de cobrança à gestora (do vencimento ao bloqueio), aviso ao
     // produtor no vencimento e lembretes para confirmar o lote.
     'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
-    'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d',
+    'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d', 'repasse_contestar_prazo',
 ]);
 
 /**
@@ -43,7 +46,7 @@ export const EMAIL_CATEGORIA_POR_TIPO: Record<string, string> = Object.fromEntri
         'repasse_pago', 'repasse_comprovante', 'repasse_confirmado', 'repasse_comprovante_rejeitado', 'repasse_nao_recebido',
         'repasse_lembrete', 'repasse_atrasado', 'repasse_atraso_moderacao', 'quinhao_atrasado',
         'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
-        'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d',
+        'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d', 'repasse_contestar_prazo',
     ].map((t) => [t, 'repasses']),
 );
 
@@ -64,6 +67,7 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     // recusar; a gestora cai em "Repasses do grupo" no lote em questão.
     repasse_pago: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
     repasse_comprovante: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
+    repasse_contestar_prazo: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
     repasse_confirmar_2d: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
     repasse_confirmar_7d: (id) => (id ? `/repasses?face=meus&lote=${id}` : '/repasses?face=meus'),
     repasse_confirmado: (id) => (id ? `/repasses?face=grupo&lote=${id}` : '/repasses?face=grupo'),

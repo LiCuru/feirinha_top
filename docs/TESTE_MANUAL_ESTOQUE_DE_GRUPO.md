@@ -43,7 +43,7 @@ A vitrine mostra só as `disponivel`. O que é **específico de grupo**:
 
 ```bash
 cd API
-npx ts-node scripts/seed-marketplace.ts --env docker      # se o banco dev estiver vazio
+npx ts-node --transpile-only scripts/seed-marketplace.ts --env docker   # se o banco dev estiver vazio
 npx ts-node scripts/seed-acessos-teste.ts --env docker    # elenco da Associação (RELATORIO_ACESSOS_GRUPO.md)
 ```
 

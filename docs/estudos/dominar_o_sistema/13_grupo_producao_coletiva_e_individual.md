@@ -13,7 +13,7 @@ o quinhão e o repasse. É o coração do modelo gestora-cêntrico (D42).
 
 ## Modelo de dados
 - `grupo_pessoa` — as pessoas do grupo, com ou sem conta. É o alvo de `responsavel_pessoa_id`.
-- `responsavel_pessoa_id` em `produto_venda`, `planta_ou_semente`, `atividade_financeira`:
+- `responsavel_pessoa_id` em `produto_venda`, `produto_artesanal`, `atividade`, `atividade_financeira`:
   de quem é o item. NULL = do grupo. Preenchido = daquela pessoa.
 - `produto_venda_responsavel_historico` — trilha de mudanças de "de quem é".
 - `grupo_repasse_lote.pessoa_id` — o quinhão/repasse pode ir para uma pessoa sem conta.

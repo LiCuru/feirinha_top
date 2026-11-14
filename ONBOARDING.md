@@ -70,8 +70,9 @@ A few more bits before things actually run:
   from `API/` (fresh DB), or `scripts/rebuild-db-from-schema.sh` with the
   containers up (keeps data). Never `prisma db push`; a DB with real data
   gets the additive `banco_de_dados/migracao_*.sql` files instead.
-- Optionally seed: `pnpm --filter ./API run seed:especies` and/or
-  `seed:marketplace`.
+- Seeds: `seed:especies` and `seed:marketplace` were removed on 2026-11-05
+  (the species catalog left the system, D85; the marketplace seed depended on
+  services that left with the production unification of 2026-10-11).
 - Start the dev server: `pnpm --filter ./API run dev`.
 
 ### Frontend (`frontend/`)

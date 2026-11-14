@@ -42,6 +42,8 @@ export class AtividadeComentarioService {
             // Cronológico; sem data vão ao fim (notas soltas depois da linha do tempo).
             orderBy: [{ data_do_comentario: { sort: 'asc', nulls: 'last' } }, { created_at: 'asc' }],
             select: this.select,
+            // Teto de segurança (rota pública): nenhuma atividade tem perto disso.
+            take: 500,
         });
         // De fora, o autor de cada anotação é o grupo (ver atividadeAutor.ts).
         const { deDentro, autor } = await mascaraDeAutor(userId, atividadeId);

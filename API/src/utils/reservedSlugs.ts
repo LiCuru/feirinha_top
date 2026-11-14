@@ -9,7 +9,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
 
     // Backend route segments — API/src/index.ts
     'auth', 'access', '2fa', 'block', 'cep', 'change-password',
-    'especies', 'variedades', 'imagens', 'terms', 'health', 'ping',
+    'imagens', 'terms', 'health', 'ping',
     'profile', 'social', 'follow', 'proxy-debug',
 
     // Common infrastructure / reserved words

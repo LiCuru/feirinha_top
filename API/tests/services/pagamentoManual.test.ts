@@ -143,8 +143,14 @@ describe('checkout no modo manual', () => {
         } finally {
             await prisma.usuario.delete({ where: { id: outro.id } });
         }
-        // Sem pointer (bucket indisponível na criação) ⇒ 404, não 500.
+        // Sem pointer (bucket indisponível na criação) ⇒ o QR é regenerado do
+        // copia-e-cola guardado: a auditoria sempre tem a imagem.
         await prisma.pagamentoPix.update({ where: { compra_id: c.id }, data: { qr_code_image_url: null } });
+        const regenerado = await CompraService.getQrCodeArquivo(c.id, comprador.id);
+        expect(regenerado.contentType).toBe('image/png');
+        expect(regenerado.contentLength).toBeGreaterThan(100);
+        // Sem pointer E sem código ⇒ 404, não 500.
+        await prisma.pagamentoPix.update({ where: { compra_id: c.id }, data: { qr_code_text: null } });
         await expect(CompraService.getQrCodeArquivo(c.id, comprador.id)).rejects.toThrow(/QR Code/i);
     });
 

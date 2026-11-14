@@ -56,7 +56,7 @@ describe('Finanças do grupo — visão Comissão', () => {
             select: { id: true },
         });
         await prisma.pagamentoPix.create({
-            data: { compra_id: c.id, pix_amount: split.total, pix_status: 'paid', paid_at: quando, splits: split.splits, seller_amount: split.seller_amount, platform_amount: split.platform_amount, split_mode: 'manual' },
+            data: { compra_id: c.id, pix_amount: split.total, pix_status: 'paid', paid_at: quando, splits: split.splits, seller_amount: split.seller_amount, split_mode: 'manual' },
         });
         for (const i of itens) {
             await prisma.compraProduto.create({
@@ -146,7 +146,6 @@ describe('Finanças do grupo — visão Comissão', () => {
         const r: any = await GastoService.resumo(gestoraId, {}, grupoId);
         const linha = r.por_especie.find((e: any) => e.produto_row_id === anuncioCida.id);
         expect(linha).toBeTruthy();
-        expect(linha.especie_id).toBeNull();
         expect(linha.produto_artesanal_id).toBeNull();
         expect(linha.vendas).toHaveLength(1);
         expect(linha.vendas[0]).toMatchObject({ produto_id: anuncioCida.id, responsavel: { id: cidaId, nome: 'Dona Cida', sem_conta: true } });

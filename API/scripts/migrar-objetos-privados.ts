@@ -1,7 +1,7 @@
 /**
  * Migra para o bucket PRIVADO os objetos que nasceram no bucket público antes
  * de SPACES_PRIVATE_BUCKET existir: documentos de identidade e de vendedor
- * (`documentos/`), comprovantes de Pix, reembolso, repasse, assinatura e notas
+ * (`documentos/`), comprovantes de Pix, reembolso, repasse e notas
  * (`comprovantes/`) e QR arquivados (`qrcodes/`).
  *
  * Por que precisa existir: o banco guarda só a KEY do objeto. Depois que a

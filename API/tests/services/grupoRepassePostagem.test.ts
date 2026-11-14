@@ -46,7 +46,7 @@ describe('Reembolso da postagem nos Correios (venda de grupo)', () => {
         });
         await prisma.pagamentoPix.create({
             data: { compra_id: c.id, pix_amount: 30, pix_status: 'paid', paid_at: antes, split_mode: 'manual',
-                splits: { commission_pct: 0, grupo_commission_pct: 0, subtotal_produtos: 5, produtor: { id: gestoraId, pix_key: 'maria@pix', amount: 5 }, produtores: [{ id: gestoraId, pessoa_id: null, pix_key: 'maria@pix', subtotal: 5, amount: 5 }], grupo: opts.grupo ? { id: grupoId, pix_key: 'grupo@pix', amount: 0 } : null, platform: { amount: 0 } } },
+                splits: { grupo_commission_pct: 0, subtotal_produtos: 5, produtor: { id: gestoraId, pix_key: 'maria@pix', amount: 5 }, produtores: [{ id: gestoraId, pessoa_id: null, pix_key: 'maria@pix', subtotal: 5, amount: 5 }], grupo: opts.grupo ? { id: grupoId, pix_key: 'grupo@pix', amount: 0 } : null } },
         });
         await prisma.compraProduto.create({
             data: { compra_id: c.id, post_id: anuncio.id, produto_unidade_tipo_id: tipoId, quantidade: 1, preco_unitario_snapshot: 5, quantidade_por_unidade_snapshot: 1, titulo_snapshot: 'Mel' },

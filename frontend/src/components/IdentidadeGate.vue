@@ -95,6 +95,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { NModal, NAlert, NButton, NSpace, useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { prepararArquivoParaEnvio } from '../utils/imageCompression'
 import { grupoContexto, setGrupoContexto } from '../stores/GrupoContexto'
 import { on as onRealtime } from '../utils/realtime'
 
@@ -135,13 +136,14 @@ async function enviar(e: Event) {
   erro.value = null
   try {
     const form = new FormData()
-    form.append('file', file, file.name)
+    const arquivo = await prepararArquivoParaEnvio(file)
+    form.append('file', arquivo, arquivo.name)
     const r = await api.postForm('/auth/identidade/documento', form)
     const data = await r.json().catch(() => ({}))
     if (!r.ok) { erro.value = data?.error ?? 'Não foi possível enviar o documento'; return }
     estado.value = data
     message.success('Documento enviado — a avaliação está pendente de liberação pela moderação; você recebe um aviso.')
-  } catch { erro.value = 'Erro de conexão' }
+  } catch (e) { erro.value = e instanceof Error && e.message ? `Não foi possível preparar ou enviar o arquivo: ${e.message}` : 'Erro de conexão' }
   finally { enviando.value = false }
 }
 

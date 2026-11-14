@@ -83,7 +83,7 @@
             -->
             <n-tab-pane name="plantas">
               <template #tab>
-                <n-icon :size="20" title="Minhas plantas" style="vertical-align: middle;">
+                <n-icon :size="20" title="Minha produção" style="vertical-align: middle;">
                   <span class="planta-solo-icon" />
                 </n-icon>
               </template>
@@ -124,13 +124,6 @@
                   <svg viewBox="0 0 24 24">
                     <path fill="currentColor" d="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,7C13.4,7 14.8,8.1 14.8,9.5V11C15.4,11 16,11.6 16,12.3V15.8C16,16.4 15.4,17 14.7,17H9.2C8.6,17 8,16.4 8,15.7V12.2C8,11.6 8.6,11 9.2,11V9.5C9.2,8.1 10.6,7 12,7M12,8.2C11.2,8.2 10.5,8.7 10.5,9.5V11H13.5V9.5C13.5,8.7 12.8,8.2 12,8.2Z" />
                   </svg>
-                </n-icon>
-              </template>
-            </n-tab-pane>
-            <n-tab-pane v-if="administracaoVisivel && authStore.hasPlantaAdminAccess" name="planta-admin">
-              <template #tab>
-                <n-icon :size="20" title="Admin de plantas" style="vertical-align: middle;">
-                  <span class="clipboard-icon" />
                 </n-icon>
               </template>
             </n-tab-pane>
@@ -387,13 +380,11 @@ const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
   if (route.name === 'moderacao') return 'moderacao'
   if (route.name === 'admin-termos') return 'admin-termos'
-  if (route.name === 'planta-admin') return 'planta-admin'
   // `gastos` (Finanças), `minhas-financas`, `repasses` and `zarc` are
   // sub-tabs inside MinhasPlantas, so the top-level tab that highlights for
   // `/plantas`, `/gastos`, `/minhas-financas`, `/repasses` and `/zarc` is
   // the same: "plantas".
-  if (route.name === 'plantas' || route.name === 'atualizar-planta'
-      || route.name === 'gastos' || route.name === 'minhas-financas'
+  if (route.name === 'plantas' || route.name === 'gastos' || route.name === 'minhas-financas'
       || route.name === 'repasses' || route.name === 'zarc') return 'plantas'
   // Your own /u/:slug (UserProfile redirects it to the "Meu perfil" sub-tab,
   // but the highlight must not flicker on the way) lives under the Perfil
@@ -425,7 +416,6 @@ const visibleTabs = computed(() => {
   if (!administracaoVisivel.value) return tabs
   if (authStore.hasLegalAccess) tabs.push('admin-termos')
   if (authStore.isAdmin) tabs.push('seguranca')
-  if (authStore.hasPlantaAdminAccess) tabs.push('planta-admin')
   if (authStore.hasModerationAccess) tabs.push('moderacao')
   return tabs
 })

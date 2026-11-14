@@ -69,7 +69,7 @@ describe('D42 — quinhão por pessoa do grupo', () => {
             select: { id: true },
         });
         await prisma.pagamentoPix.create({
-            data: { compra_id: c.id, pix_amount: split.total, pix_status: 'paid', paid_at: antes, splits: split.splits, seller_amount: split.seller_amount, platform_amount: split.platform_amount, split_mode: 'manual' },
+            data: { compra_id: c.id, pix_amount: split.total, pix_status: 'paid', paid_at: antes, splits: split.splits, seller_amount: split.seller_amount, split_mode: 'manual' },
         });
         for (const i of itens) {
             await prisma.compraProduto.create({
@@ -234,7 +234,7 @@ describe('D42 — quinhão por pessoa do grupo', () => {
         expect(split.splits.produtores).toHaveLength(1);
         expect(split.splits.produtores[0]).toMatchObject({ pessoa_id: cidaId, subtotal: 10 });
         expect(split.splits.grupo).toMatchObject({ proprio: 30, proprios: [{ post_id: doGrupo.id, subtotal: 30 }] });
-        expect(round2(split.splits.grupo.amount + split.splits.produtores[0].amount + split.splits.platform.amount)).toBe(40);
+        expect(round2(split.splits.grupo.amount + split.splits.produtores[0].amount)).toBe(40);
         // Venda só do anúncio do grupo: nenhum favorecido, nenhuma pendência nova.
         const antes = await GrupoRepasseService.pendencias(grupoId, gestoraId);
         const totalAntes = antes.reduce((s: number, p: any) => s + p.total, 0);

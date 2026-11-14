@@ -34,10 +34,7 @@ export const createAtividade = async (req: Request, res: Response): Promise<void
         const input = {
             tipo: b.tipo,
             subtipo: strOrNull(b.subtipo),
-            planta_ou_semente_id: str(b.planta_ou_semente_id) ?? null,
             produto_artesanal_id: str(b.produto_artesanal_id) ?? null,
-            especie_id: str(b.especie_id) ?? null,
-            especie_nome_cientifico: str(b.especie_nome_cientifico) ?? null,
             localizacao_id: str(b.localizacao_id) ?? null,
             data: strOrNull(b.data),
             quantidade: b.quantidade ?? null,
@@ -177,22 +174,6 @@ export const listUnidades = async (req: Request, res: Response): Promise<void> =
 };
 
 // ── Listas escopadas ─────────────────────────────────────────────────────────
-
-export const listAtividadesByPlanta = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        res.json(await AtividadeService.listByPlanta(userId, req.params.plantaId, tipoQuery(req)));
-    } catch (e) { handleServiceError(e, res); }
-};
-
-export const listDeletedAtividadesByPlanta = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res);
-        if (!userId) return;
-        res.json(await AtividadeService.listDeletedByPlanta(userId, req.params.plantaId, tipoQuery(req)));
-    } catch (e) { handleServiceError(e, res); }
-};
 
 export const listAtividadesByProdutoArtesanal = async (req: Request, res: Response): Promise<void> => {
     try {

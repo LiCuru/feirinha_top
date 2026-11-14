@@ -19,6 +19,434 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-13 — Fundamentos: duas requisições juntas, tudo ou nada, backup que volta
+
+Dia de conferir o sistema contra dois artigos de fundamentos (engenharia de
+software e banco de dados para quem programa com IA). Nenhuma tela nova: só
+correção. O que os artigos pedem e o sistema já tinha: preço, frete e repasse
+calculados no servidor, dinheiro em `numeric`, banco fechado para fora,
+testes que batem no banco de verdade, reserva de estoque sem venda em dobro.
+
+- **Cancelar e confirmar o Pix no mesmo instante não deixa mais o pedido
+  torto.** Antes, se o comprador cancelava (ou a rotina de expiração
+  cancelava) enquanto o vendedor dava a baixa, o pedido podia terminar
+  "cancelado" com o Pix confirmado, ou "pago" com as unidades já de volta à
+  prateleira (venda em dobro). Agora a condição vai dentro do próprio comando
+  que grava, e quem chega em segundo não grava nada. A mesma correção entrou
+  em: baixa do Pix tocada duas vezes, etapas do pedido (separar, conferir,
+  entregar), reembolso tocado duas vezes e a reserva aberta do carrinho.
+- **"Marcar entregue" virou tudo ou nada.** Eram quatro gravações soltas; se
+  o servidor caísse antes da última, o pedido ficava entregue sem a data de
+  liberação e nunca entrava na fila de repasse da produtora.
+- **Ajuste de estoque no anúncio.** Dois "Salvar" juntos não dobram mais o
+  estoque, e reduzir o estoque no instante em que alguém compra não apaga
+  mais a unidade que acabou de ser reservada.
+- **Um só repasse de entrega por compra, garantido pelo banco.** O código
+  dizia que um índice garantia isso; o índice nunca tinha sido criado. Agora
+  existe (`uq_repasse_entrega_unica`).
+- **"Destaque" não é mais aceito de quem vende.** Montando a requisição à
+  mão, qualquer vendedor punha o próprio anúncio no topo do Mercado.
+- **30 índices nas chaves estrangeiras** que não tinham nenhum (pedidos por
+  vendedor, título e preço atuais do anúncio, aceites de Termos, permissões,
+  sessões). O Postgres não cria esses índices sozinho. Hoje não muda nada que
+  se veja; é para as consultas não piorarem com o crescimento.
+- **O backup foi restaurado de verdade pela primeira vez.** Script novo,
+  `API/scripts/testar-restauracao-backup.sh`: restaura o backup mais recente
+  num banco separado e compara com o banco em uso. O de hoje voltou inteiro em
+  11 segundos, com as mesmas contagens. Descoberta do dia: o backup nunca
+  saiu desta máquina (sem pendrive montado, sem R2 configurado).
+- **Seis testes novos com duas requisições disparadas juntas**, lidos como
+  frases ("quando o comprador cancela no mesmo instante em que o vendedor
+  confirma o Pix, então..."). `criacao_das_tabelas.sql` atualizado e
+  conferido com o `check-schema-sql.sh`.
+
+**Segunda rodada, no mesmo dia** (a operadora pediu para fechar a lista que
+tinha ficado para depois do deploy):
+
+- **"Finalizar com Pix" duas vezes ao mesmo tempo** não abre mais dois
+  pedidos nem dois Pix: os checkouts da mesma pessoa entram em fila, e o
+  segundo reaproveita a reserva do primeiro. O teto de 10 pedidos pendentes
+  deixou de ser furável.
+- **Formulário de gasto, ganho ou horas enviado em dobro** não grava dois
+  lançamentos: a tela gera um código por formulário aberto e o banco recusa o
+  segundo (coluna `chave_envio`).
+- **Comprovante do pedido**: não entra mais num pedido que acabou de receber
+  a baixa ou de ser cancelado; reenviado por queda de conexão, não duplica; e
+  o identificador Pix (E2E) passou a ser único no banco.
+- **Repasse**: "pagar de novo" em dobro não deixa lote órfão; confirmar,
+  contestar e recusar não avisam em dobro; a tela mostra o frete **declarado
+  por quem postou ao lado do que o comprador pagou**, com aviso quando passa
+  do dobro.
+- **Grupo**: duas gestoras tirando a permissão uma da outra não deixam mais o
+  grupo sem ninguém; a troca de coordenação virou tudo ou nada.
+- **Tudo ou nada** também em: aceite de devolução com o reembolso, gasto com
+  as fotos, item do carrinho com a reserva.
+- **Consultas mais leves**: a conta "grupo em atraso" fica guardada por um
+  minuto; finanças e prestação de contas pedem ao banco só o período
+  escolhido; o gráfico de visitas soma no banco; comentários e avaliações
+  têm teto.
+- **Saíram**: a rota de compra avulsa que a tela não usava, o botão e o
+  método do "banco de mentira", as variáveis de mensalidade e Mercado Pago do
+  modelo de `.env`, e os modelos de configuração do servidor que estavam
+  dentro da pasta do frontend.
+- **Testes que já falhavam antes** por estarem atrás das regras foram postos
+  em dia (retenção de logs de 2 anos, produtora autorizada, prateleira só com
+  estoque).
+- O que continua aberto, e por quê, está em
+  `privado/PENDENCIAS_FUNDAMENTOS_POS_DEPLOY.md`: o que só a operadora pode
+  fazer (backup fora da máquina, histórico do git), o que pede decisão
+  (sessão por Argon2, datas com fuso) e o que reescreve tela principal
+  (vitrine paginada no banco, listas de pedidos paginadas, divisão dos
+  arquivos grandes).
+
+**Terceira rodada, ainda em 13/11** (o que tinha ficado pela metade e o
+que mexe em tela principal):
+
+- **Compras feitas, Vendas feitas e histórico de entregas não baixam mais o
+  histórico inteiro.** A tela pede ao servidor só o período escolhido (abre
+  nos últimos 7 dias), mais o que ainda está em andamento e o pedido que um
+  aviso mandou abrir. Tocar em "30 dias" ou "Tudo" busca o resto. A nota no
+  card do produto continua valendo para compra antiga, e o CSV de vendas
+  continua partindo da primeira venda.
+- **"Meus grupos"** resolve as permissões com uma consulta só (eram sete por
+  grupo), usando a mesma regra de sempre; um teste compara os dois caminhos
+  para sete tipos de pessoa.
+- **O identificador Pix (E2E) é único entre pagamento e reembolso**, no
+  banco (tabela `pix_e2e_usado`).
+- **Vitrine**: o banco passou a devolver só anúncio com estoque e, na busca,
+  só o que contém o termo. O teto de 500 deixou de ser silencioso.
+- **Primeiro teste da jornada inteira pelas rotas**: anunciar, aparecer na
+  vitrine, carrinho, pedido com Pix, baixa, entrega, com as recusas no
+  caminho.
+- **Arquivos grandes, duas fatias**: `compraService.ts` perdeu 810 linhas
+  para `compraSerializacao.ts` e `compraEstoque.ts`; as três cópias do filtro
+  de período do `Mercado.vue` viraram `usePeriodoFiltro`. E o `Mercado.vue`
+  ganhou o primeiro teste que monta a tela inteira.
+- **Não foi visto num navegador.** A extensão do Chrome não respondeu; o que
+  mudou nas telas tem teste automático, mas falta percorrer no celular. A
+  lista do que olhar está em `privado/PENDENCIAS_FUNDAMENTOS_POS_DEPLOY.md`,
+  seção 1. O que depende da operadora está em
+  `privado/SO_A_OPERADORA_FUNDAMENTOS.md`.
+
+**Entrega não realizada (D92), também em 13/11:**
+
+- **Quem vai entregar e não consegue agora registra isso, com o motivo.** Na
+  fila de entregas, ao lado de "Registrar entrega", há "Não consegui
+  entregar": ninguém para receber, endereço não encontrado, a pessoa
+  recusou, pediu para remarcar (na retirada, "não veio buscar"; nos
+  Correios, "não consegui postar"), ou outro motivo, escrito. O pedido
+  continua na fila; quem comprou recebe o aviso com o motivo e quem vende
+  também, quando foi outra pessoa que tentou. O card passa a mostrar quantas
+  tentativas houve e a última, e cada tentativa aparece na história do
+  pedido dos dois lados. Testado no servidor (inclusive toque duplo e as
+  recusas) e na tela; falta ver no celular.
+
+## 2026-11-10 — Repasse do grupo: comprovante anexado já é pago (D90)
+
+- **O produtor não precisa mais confirmar o repasse.** Os repasses da
+  Feirinha da Esquina estavam pagos, com comprovante, mas parados em
+  "aguardando confirmação do produtor". A regra virou: comprovante anexado
+  = pago; só deixa de ser pago se quem recebe contestar (comprovante
+  inválido, ou "não recebi" no lote sem comprovante). Saíram os lembretes
+  de 2 e 7 dias pedindo confirmação e o modal que abria sozinho. Na tela do
+  grupo, a tabela "Por pessoa" mostra **Pago** e **Sem comprovante** no
+  lugar de Confirmado e Aguardando; o lote mostra "pago — comprovante
+  anexado" ou "falta anexar o comprovante". Em Meus repasses, o lote com
+  comprovante tem um único botão, "Não recebi / comprovante inválido".
+  Confirmar ficou opcional e só aparece no lote sem comprovante. Os lotes
+  antigos passaram a contar como pagos sem migração. Testes do servidor e
+  da tela atualizados e passando.
+- **Prazo de 15 dias para contestar (D91).** Quem recebe tem 15 dias, a
+  partir do comprovante, para dizer que o dinheiro não chegou; depois
+  disso o repasse fica encerrado como pago (não dá mais para recusar o
+  comprovante nem anexar outro). Cinco dias antes do fim sai um aviso
+  único dizendo até que dia dá para avisar. Em Meus repasses o lote mostra
+  a data-limite; encerrado, mostra "prazo para contestar encerrado" e
+  nenhum botão. O "i" da tela de repasses explica a regra. Lote sem
+  comprovante não tem prazo. O prazo nasceu em 30 dias e foi igualado aos
+  15 da tolerância de atraso do grupo no mesmo dia. Termos de Uso, item
+  9.6, reescrito com a regra nova (versão de 10/11/2026, ainda não
+  publicada). De passagem: o teste do destino dos avisos
+  esperava `/repasses` e o sistema já abria o lote direto desde a D53;
+  expectativa corrigida.
+- **"Por pessoa" sem a coluna "Sem comprovante".** Na tela, registrar o
+  pagamento e enviar o comprovante são um passo só, então a coluna vivia
+  zerada. Saiu. No caso raro de o envio do comprovante falhar depois de o
+  pagamento ser registrado, a pessoa ganha a etiqueta "falta comprovante:
+  valor" e o lote segue marcado "falta anexar o comprovante".
+- **"i" na tabela "Por pessoa".** Botão azul no canto superior direito da
+  tabela abre a explicação das colunas: Vendido e Quinhão contam todo
+  pedido já pago pelo cliente; Pendente só conta depois da entrega (mais 7
+  dias se houver item não perecível); Pago é o repasse com comprovante.
+  Explica por que o Quinhão pode ser maior que Pago + Pendente.
+- **Código Pix e QR Code à mão para auditoria.** O copia-e-cola e a
+  imagem do QR de cada repasse e de cada pedido já eram guardados (texto no
+  banco, PNG no bucket privado) e já havia rota para ler, mas nenhuma tela
+  mostrava depois do pagamento. Agora há um bloco fechado, "Código Pix e QR
+  Code usados neste pagamento", acima do comprovante em Repasses do grupo,
+  Meus repasses, Compras feitas e Vendas feitas (`PixUsado.vue`); a imagem
+  só é buscada ao abrir. Quando o PNG não foi arquivado, a rota regenera o
+  QR do código guardado em vez de responder 404
+  (`PixQrArquivoService.regenerar`). Repasse feito a quem não tinha chave
+  Pix na hora não tem código, e o bloco não aparece.
+- **Meus repasses: só os meus produtos, com link para a venda.** Em cada
+  compra do repasse aparecem apenas os itens de quem recebe (antes vinha o
+  pedido inteiro, com os dela destacados) e um link "Ver esta venda em
+  Nossas Vendas", que abre o card do pedido no Mercado. Em repasse de
+  entrega não há lista de produtos: só o aviso de que é entrega (ou
+  reembolso de postagem) e o link.
+- **Link de venda cai na venda.** O `?venda=` do Mercado (usado pelos
+  avisos, por Finanças e agora por Meus repasses) abria Nossas Vendas com o
+  botão "pendentes" aceso; venda já entregue ficava escondida. Agora, se a
+  venda está encerrada, acende "todas as vendas"; se o período escolhido a
+  deixa de fora, cai para "Tudo"; e a tela rola até o card.
+
+## 2026-11-09 — Balanço de ritmo; as horas saem da prestação de contas (D88 → D89)
+
+- **Fechamento do dia: as horas saíram da prestação de contas (D89).** Mais
+  tarde, no mesmo dia, a decisão abaixo sobre o nome (D88) foi trocada por
+  uma mais simples: hora digitada pela própria pessoa, exposta como
+  prestação de contas, abre mais brecha para má-fé do que ajuda. Agora a
+  prestação de contas mostra só dinheiro (entradas e gastos). As horas
+  ficam em "Minhas finanças", na lente pessoal e na lente de grupo, e só
+  quem as registrou vê. Saíram: o gráfico de horas na consulta, a linha
+  "por pessoa", a seção "Prestação de contas" de Configurações, a rota e a
+  coluna `usuario.prestacao_contas_mostra_nome` (DROP aplicado na dev;
+  `check-schema-sql.sh` confere; diagramas regenerados). O servidor não
+  devolve mais hora de outra pessoa: nem no resumo em consulta, nem no
+  gráfico (o `escopo=grupo` deixou de existir). Textos reescritos: Política
+  3.7, 3.8, 4.3; Termos 10.4, 10.6; termo de participação. Continuam da
+  D88: retirada não é por hora (10.6) e "registro de horas não é ponto"
+  (12.4). Testes: API 35 em quatro suítes (consulta, horas, histórico,
+  gastos); front 94 em cinco arquivos (gráfico, Finanças, Configurações,
+  sub-abas). Não foi aberto no navegador. O que está abaixo sobre "nome
+  nas horas" e sobre a coluna nova fica como registro do caminho, não do
+  estado final.
+
+- Pergunta do dia: no ritmo medido até aqui, quando o aplicativo vai ao ar,
+  e o que pensar do modelo (gratuito, por doação) e da segurança com o
+  código aberto. Resposta dada com os números do diário e do git.
+- Painel do plano de 10/04 atualizado: novembro tem 6 dias de sessão, 0 das
+  47 caixas do roteiro marcadas e 0 jornadas novas (a meta de jornadas do
+  mês é 0; o que atrasou foi o bloco A, previsto para 07–08/11). As sessões
+  de 05 e 06/11 foram de simplificação (sai "planta", sai "espécie", sai o
+  admin financeiro), que diminui o sistema mas não fecha item do plano.
+- Conferido: a licença é AGPL-3.0 nos dois repositórios (o de trabalho e
+  o `feirinha_top_publico`), coerente com o modelo.
+- Modo de percorrer mantido: o que aparece na jornada é consertado na
+  hora, como até aqui. Se o ritmo não fechar com a data, quem cede é o
+  escopo, pela regra de atraso do plano.
+- **Nome nas horas só com autorização (D88).** A prestação de contas
+  mostrava a qualquer pessoa logada quem fez cada hora. Passou a funcionar
+  assim: quem consulta vê as horas sem autoria; o nome só aparece se a
+  pessoa ligar "Prestação de contas" em Configurações (a seção só existe
+  para quem faz parte do grupo Feirinha Top; nasce desligada; desligar tira
+  o nome na leitura seguinte). No gráfico, horas sem nome somam numa linha
+  "sem nome"; se ninguém autorizou, fica só o total. Quem tem acesso de
+  verdade às finanças do grupo continua vendo quem fez cada hora. Conferido
+  no banco de dev: 16 registros de hora em 60 dias, a gestora vê os 16 com
+  autor, quem consulta vê os 16 sem autor e sem anotação.
+- **Retirada não é por hora (D88).** Decisão da operadora: por enquanto só
+  ela trabalha no grupo, e uma eventual retirada das doações não é
+  calculada pelas horas registradas. Muda o que a D79 dizia.
+- **Textos (versão de 09/11/2026, substitui a de 02/11 que não chegou a ser
+  publicada):** Política 3.7, 3.8 e 4.3 (horas na prestação de contas,
+  nome por consentimento, aviso de que com pouca gente dá para deduzir de
+  quem são); Termos 10.4, 10.6 (retirada aparece como gasto e não é por
+  hora) e 12.4 ("o registro de horas não é ponto"). Rascunho do
+  `docs/TERMO_DE_PARTICIPACAO_GRUPO_FEIRINHA_TOP.md`, para a primeira
+  pessoa que entrar no grupo. Nenhum dos três foi revisado por advogado;
+  as perguntas estão em `privado/PENDENCIAS.md`.
+- Banco: `usuario.prestacao_contas_mostra_nome`
+  (`migracao_2026-11-09_prestacao_contas_mostra_nome.sql`, aplicada na dev;
+  `criacao_das_tabelas.sql` conferido com `check-schema-sql.sh`; diagramas
+  regenerados).
+- Dois achados no caminho, corrigidos: o interruptor "Grupos" do perfil
+  gravava mas reabria sempre desligado (`/auth/profile/full` não devolvia
+  o campo); e o teste das horas em consulta nunca criava a hora, então
+  conferia listas vazias.
+- Testes: API 52 nas quatro suítes tocadas (consulta, horas, usuário);
+  front 100 nas telas tocadas (gráfico de horas, Configurações, Finanças).
+  A seção nova de Configurações não foi aberta no navegador.
+
+## 2026-11-06 — O "admin financeiro" da plataforma sai de vez (D86)
+
+- **Pedido da operadora:** o script `grant-financeiro.ts` "não precisa mais
+  porque a plataforma não cobra mensalidade mais. Remova todo esse código
+  morto e esse grant". Conferido antes de apagar: o grant `financeiro /
+  gerenciar` de plataforma não abria tela nem rota desde D78, o painel de
+  segurança já não o concedia (matriz só aceita seguranca, compliance e
+  moderacao), e a tabela `plataforma_comissao` não era lida nem escrita.
+- **Saiu:** o script; o flag `hasFinanceiroAccess` que o login e o
+  `/auth/me` devolviam e o AuthStore guardava sem ninguém ler; o modelo
+  Prisma e a tabela `plataforma_comissao` (SQL canônico, diagrama, FK).
+  Migração nova com soft-delete dos grants de plataforma `financeiro/*` e
+  `DROP TABLE`. Docs: ARCHITECTURE, EXPLICADOR §tabelas,
+  REGRAS_DO_MARKETPLACE §2 reescrito para a realidade pós-D78.
+- **Segunda rodada ("remova o código em volta do MARKETPLACE_COMMISSION_PCT.
+  O marketplace não vai cobrar comissão"):** saiu a própria ideia de "parte
+  da plataforma" no dinheiro de uma compra. Apagados o serviço que lia a env,
+  a env no `.env.docker`, a coluna `pagamento_pix.platform_amount` (Prisma,
+  SQL canônico, diagrama, migração), as chaves `platform`/`commission_pct`
+  do split, a linha "Feirinha (plataforma)" que o comprador via na divisão
+  do checkout e em Minhas compras, e `parte_plataforma`/"comissão da
+  plataforma" nas Finanças (Comissão do grupo e Minhas vendas). O split
+  agora é grupo × frete × produtores; `seller_amount` é o total do Pix.
+  Script `conferir-financas` ajustado (a conferência A3/A7 sem plataforma).
+  Testes reescritos para o que vale: produtor recebe 100% na venda pessoal,
+  80/20 na venda de grupo com 20%, frete por fora.
+- **Ficou, de propósito:** `financeiro` como funcionalidade **de grupo**
+  (é o que dá acesso ao caixa, à chave Pix e aos repasses do grupo — nada a
+  ver com a plataforma).
+- **Verificação:** `tsc` da API e `vue-tsc` do front limpos; Prisma
+  regenerado e API reiniciada; vitest do front (GastosResumo, sub-abas: 87
+  testes) e Jest da API (marketplace, vendedor autorização, frete, resumo
+  comissão, repasses, ledger, consulta) rodados.
+- **Scripts conferidos a pedido:** `migrar-objetos-privados.ts` continua
+  necessário (bucket privado ainda não existe; 173 objetos privados no
+  bucket público do dev); `seed-historico-alertas.ts` está em dia (compila,
+  chaves iguais às do motor). O `seed-marketplace.ts` já tinha saído em D84;
+  o que sobrava era o rastro: `seed-acessos-teste.ts` procurava o slug
+  antigo `associacao-feirinha-da-esquina` (no banco é `feirinha-da-esquina`)
+  e três roteiros de teste manual, o relatório de acessos, a doc de
+  autorização de venda e o EXPLICADOR ainda mandavam rodar o seed. Corrigido
+  — e desfeito horas depois, quando o seed voltou (item seguinte).
+  De quebra, o `seed-migracao-grupo.ts` (o seed vivo, da jornada D12) não
+  compilava: import duplicado da D84, `GastoService.add` que não existe
+  mais (virou `addAtividade`) e um id possivelmente nulo nas vendas.
+  Consertado; os três seeds passam no `tsc` do projeto.
+- **Seed do marketplace de volta (D87):** "recupere e atualize o
+  seed-marketplace porque eu quero que qualquer um possa rodar o projeto em
+  casa". Recuperado do git (3.195 linhas, 35 erros de tipo) e reescrito
+  para o sistema de hoje; depois, treze rodadas contra um banco recriado do
+  zero, cada uma esbarrando numa regra que nasceu depois do seed (cadastro
+  fiscal, gasto não pendura em atividade, dia do repasse, comprovante de
+  reembolso, quem pagou a postagem, atraso de repasse suspendendo o grupo,
+  identidade para agir pelo grupo, anúncio pendente não vende, estoque,
+  comprovante privado, avaliação só de quem comprou). No fim: seed do zero,
+  seed de novo sem duplicar, acessos e migração em cima, `--reset` e
+  `conferir-financas` fechando. `npm run seed:marketplace` existe de novo;
+  `docs/README.md` ganhou o passo "5b. Dados de exemplo"; os roteiros de
+  teste voltaram a apontar para o seed. Ficou de fora, de propósito: o
+  arquivo dos comprovantes do seed (só a linha no banco; o visor dá 404).
+- **Criar grupo sem CNPJ e sem "slug":** pergunta da operadora ("o sistema
+  exige CNPJ para criar grupo?"). Não exigia — o campo era opcional no modal
+  e no servidor — mas aparecer ali dava a ideia de exigência. Saiu do modal:
+  o CNPJ do grupo é do cadastro fiscal, nas Configurações, e grupo nenhum
+  precisa dele para existir (D78: pessoa física). O campo "Slug" virou
+  "@ do grupo", com prefixo @ e uma linha dizendo que é o endereço na
+  vitrine (feirinhatop.com/g/…), com o exemplo montado ao vivo; "Sem slug"
+  na lista virou "Sem @ (defina nas Configurações do grupo)"; o editor de @
+  do perfil trocou o placeholder "meu-slug" por "meu-arroba".
+- **Grupo novo não conseguia enviar imagem (iPhone):** conta criada hoje,
+  Safari no iOS 18. Diagnóstico pelos logs: nenhum upload chegou ao
+  controller em dois dias, e a recusa do multer (tipo/extensão) era muda.
+  Causa mais provável: foto HEIC — o logo do grupo e a foto de perfil
+  mandavam o arquivo original, sem transcodificar, e o filtro do servidor
+  recusa HEIC; o `sharp` deste servidor também não lê HEIC. Correção em
+  três camadas: (1) logo e avatar passam pelo mesmo `comprimirParaUpload`
+  das fotos de anúncio (HEIC vira JPEG, foto grande encolhe) e o seletor
+  aceita `image/*`; (2) o filtro do servidor decide pelo tipo declarado e
+  deixa a extensão em paz (foto transcodificada chega como `.heic` com tipo
+  JPEG) e registra no log cada recusa com nome, tipo e tamanho; (3) a
+  mensagem de "não consegui ler a imagem" explica o ajuste do iPhone.
+  **Continuou falhando** — e o log mostrou que nenhum pedido chega ao
+  servidor: o erro é no próprio telefone, antes de enviar. Duas frentes a
+  mais: (4) todo envio de arquivo que não passava pela compressão
+  (documento de identidade, documento de vendedor, comprovantes de Pix,
+  reembolso, postagem e nota) agora passa pelo `prepararArquivoParaEnvio`
+  (imagem → `comprimirParaUpload`; PDF segue como está), e os filtros de
+  comprovante do servidor ganharam a mesma régua e o mesmo log; (5) o
+  `comprimirParaUpload` ganhou um plano B: quando o `createImageBitmap`
+  falha (Safari no iPhone com HEIC, ou sem suporte às opções de
+  redimensionar), decodifica por `<img>` + canvas, que é o que o Safari
+  sabe exibir. Erro de tamanho do multer também vai para o log agora.
+  **Ainda falhou**, e continuava sem nenhum pedido no servidor. Como o erro
+  é no telefone, o app passou a contar ao servidor o que deu errado
+  (`reportarFalhaDeUpload` → `POST /auth/diagnostico/upload`, uma linha
+  `[Upload][cliente]` no console: contexto, mensagem, nome/tipo/tamanho,
+  navegador, página; nunca o arquivo). Ligado na compressão, no
+  `api.postForm`, nos envios de comprovante e no logo do grupo. O portão de
+  identidade mostra a mensagem real em vez de "Erro de conexão". Pendente:
+  a pessoa tentar de novo — agora o motivo aparece no log. Também entrou
+  um registro de requisições na API (`[req]`): uma linha por escrita e por
+  resposta de erro, com rota, status, duração e usuário; leituras com 2xx
+  ficam de fora. **Com ele, a tentativa dela apareceu: `POST /imagens 500`
+  em 51 ms, sem nenhuma outra linha** — erro do parser do multipart
+  (busboy), que não é MulterError nem tem status e morria mudo no tratador
+  final. Reproduzido com corpo truncado ("Unexpected end of form") e sem
+  boundary. Agora: o tratador final registra todo erro; esses dois viram
+  400 com "o arquivo não chegou inteiro"; e o app lê o arquivo inteiro na
+  memória antes de enviar (foto do iCloud não baixada, no iPhone, falha no
+  meio da leitura — agora falha no telefone, com orientação, em vez de
+  cortar o multipart).
+- **Banco de dev:** migração aplicada no fim da sessão (a pedido: "a live
+  db não está igual a criacao_das_tabelas.sql. Conserte isso");
+  `check-schema-sql.sh` confirma "schema idêntico". Pendente: commit.
+
+## 2026-11-05 — Um tipo só de produção: os últimos "planta" saem da tela
+
+- **Conferência pedida pela operadora:** "Minha produção" e "Produção do
+  grupo" ainda tinham dois tipos (planta e produto artesanal)? Não: desde
+  11/10 (D60) a tela lista só produções, e em 26/10 as 24 plantas do banco
+  de dev viraram produtos (zero planta viva hoje; 38 produções). O que
+  sobrava era resquício de texto e código morto, não um segundo tipo.
+- **Limpeza no front:** tooltip da aba e do menu dizia "Minhas plantas"
+  (agora "Minha produção"); "vê esta planta" na visibilidade; aviso "a
+  planta ou o produto"; o modal "Trazer para o grupo" tinha uma linha
+  "N plantas"; o "trocar dono" de Finanças oferecia "Plantação · X" por
+  planta da espécie (e gravava em `/auth/plantas/...`). A página de editar
+  planta (`/plantas/:id`), sem link em lugar nenhum desde outubro, foi
+  removida com a rota. Testes ajustados (GastosResumo, migração para o
+  grupo, sub-abas); `vue-tsc` limpo.
+- **Mesmo dia, segunda rodada ("faça o que ficou sobrando"): o esqueleto
+  da planta sai da API e do banco (D84).** Removidos 30 rotas
+  `/auth/plantas/*`, dois controladores, cinco serviços de planta, o
+  serviço de migração planta → produto e o script dele, a votação de
+  visibilidade por contribuidor (só a planta tinha), a coluna
+  `planta_ou_semente_id` em atividade, lançamento financeiro e denúncia
+  (o arco exclusivo da denúncia virou três alvos) e sete tabelas.
+  `gastoService`, `migracaoGrupoService`, `producaoGrupoService`,
+  `atividadeService`, `cardHistoricoService`, `resourceAuthService`,
+  `denunciaService`, `userService` (exportação LGPD), `especieService`
+  (popularidade = produções) e `especieUnificacaoService` ficaram sem
+  o ramo de planta. Migração `migracao_2026-11-05_sem_planta.sql`
+  aplicada no dev (zero dado vivo perdido), `criacao_das_tabelas.sql` e
+  `tabelas_para_diagramas.sql` atualizados, `check-schema-sql.sh` idêntico.
+  Testes da API reescritos para produto (grupoLens 53, migração, finanças,
+  unificação de espécie, histórico); `seed-migracao-grupo.ts` convertido;
+  `seed-marketplace.ts` apagado (morto desde a D60). Front: tipos sem
+  `planta`, detalhe da atividade e seletor de proveniência do Mercado.
+  Docs: ARCHITECTURE, ATIVIDADE_UNIFICADA, PERMISSOES_DE_GRUPO, EXPLICADOR,
+  estudos 12 e 13.
+- **Terceira rodada: a espécie sai (D85).** A operadora: "a parte que liga
+  espécie ao produto é parte do sistema que está morto… a não ser que seja
+  estritamente usado para o risco ZARC". Conferido que o ZARC lê só o
+  próprio catálogo (as duas telas usam `/auth/zarc/*` por `zarc_crop_code`),
+  saíram: 4 tabelas (`especie`, `especie_nome_popular`, `variedade`,
+  `especie_unificacao`), 6 colunas (produção, anúncio, lançamento, horas),
+  3 serviços e 1 controlador de espécie, 7 rotas de espécie/admin e a
+  `/auth/zarc/avaliar`, a funcionalidade `planta_admin` com a aba "Admin de
+  plantas" e o flag no login, 3 scripts, a linha de espécie em Finanças
+  (API e front: lançamento, horas, histórico, mover, trocar dono) e os
+  campos de espécie nos tipos do front. Migração
+  `migracao_2026-11-05_sem_especie.sql` aplicada no dev (apagou 2
+  lançamentos, 4 horas e 14 históricos de card de espécie — dado de teste;
+  63 produções só perderam o vínculo), SQL canônico e diagrama idênticos ao
+  banco. Testes: 13 suítes da API reescritas para produto (236 testes),
+  `zarcService.test` por `zarcCropCode`, 8 suítes do front (fixture de
+  Finanças vira linha de produto). Docs: EXPLICADOR §6.1, ARCHITECTURE,
+  ATIVIDADE_UNIFICADA, PERMISSOES_DE_GRUPO, ZARC (nota de revisão),
+  ONBOARDING.
+- **Achado de passagem (pendente, anterior a hoje):** a suíte completa da
+  API tem 5 arquivos que já falhavam antes desta limpeza e não tocam em
+  planta: `produtoVendaResponsavelHistorico` e `grupoPessoaService`
+  (esperam criar anúncio em nome de pessoa sem a marca de produtora
+  autorizada, regra de 26/10), `notificacaoDestino` (URL de repasse ganhou
+  `?face=meus&lote=`), `securityLogCleanupService` e `passwordHash` (a
+  suíte nem sobe). 118 arquivos / 1880 testes passam. Atualizar esses
+  cinco é tarefa de uma sessão curta.
+
 ## 2026-11-04 — "Já pode ir pro ar?" Pode; o que falta não é código
 
 - A pergunta do dia: depois de consertar as notas de segurança, o sistema
@@ -35,6 +463,19 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   endereço fixo, bucket privado e frontend de produção; termos e trava de
   criar grupo), com o que dá para fazer sozinha e o que é melhor fazer em
   sessão. Estimativa: quatro a cinco sessões. Sem código hoje.
+- **Decisão do dia (D83).** Depois de pesar "lançar este mês" contra
+  "percorrer todas as jornadas antes", a operadora fixou: **primeiro
+  deploy e código aberto em 10 de abril de 2027, ao meio-dia**. Medido
+  pelo diário, outubro teve 27 dias de sessão e fechou 4 jornadas, porque
+  cada uma levantou decisões de produto; com as decisões tomadas e o
+  congelamento, uma a duas jornadas por semana é realista. Plano de trás
+  para frente em `privado/PLANO_10_DE_ABRIL_2027.md` (definição de pronto,
+  marcos por mês, painel de acompanhamento atualizado a cada sessão, regra
+  de atraso: corta escopo, não mexe na data). O roteiro ganhou os blocos
+  F (repasse: ALT-5 e jornadas D7, D9, D10, D11, perguntas ao contador e
+  ao advogado) e G (repositório público e scan automático). O grupo com a
+  amiga já roda sem repasse; o grupo das agricultoras com repasse começa
+  em maio.
 
 ## 2026-11-03 — Sessão abandonada deixa de contar como ativa
 

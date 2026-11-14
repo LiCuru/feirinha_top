@@ -15,7 +15,13 @@ const storage = multer.memoryStorage();
  * final de erros honra `status` e só expõe `err.message` quando não é 500.
  * Sem isto a rejeição virava "Erro interno do servidor" para quem envia.
  */
-function rejeitarUpload(mensagem: string): Error {
+function rejeitarUpload(mensagem: string, file?: Express.Multer.File): Error {
+  // Antes a recusa era muda: a pessoa via "não consegui enviar a imagem" e o
+  // log não registrava nada (o multer roda antes do controller). Agora fica
+  // o motivo, o nome, o tipo declarado e o tamanho, sem o conteúdo.
+  if (file) {
+    console.warn(`[Upload] recusado: ${mensagem} — "${file.originalname}" (${file.mimetype}, ${file.size ?? '?'} B)`);
+  }
   const err = new Error(mensagem) as Error & { status: number };
   err.status = 400;
   return err;
@@ -33,47 +39,34 @@ export const upload = multer({
     fields: 10 // Limit number of fields
   },
   fileFilter: (req, file, cb) => {
-    // Strict MIME type validation
+    // O que vale é o CONTEÚDO: o ImageService reabre o arquivo no sharp e só
+    // guarda a versão reencodada em JPEG — um arquivo que não é imagem cai
+    // lá com erro claro. Aqui só se barra o que nem vale a pena receber.
+    // HEIC/HEIF (iPhone) entram na lista porque o app transcodifica no
+    // navegador antes de enviar; se chegar HEIC cru, o sharp deste servidor
+    // não lê e o ImageService explica o que fazer.
     const allowedMimeTypes = [
-      'image/jpeg',
-      'image/jpg', 
-      'image/png',
-      'image/gif',
-      'image/webp'
+      'image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp',
+      'image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence',
     ];
-    
-    // Check MIME type
-    if (!allowedMimeTypes.includes(file.mimetype.toLowerCase())) {
-      return cb(rejeitarUpload('Tipo de arquivo inválido. Apenas imagens são permitidas (JPEG, JPG, PNG, GIF, WebP)'));
+    const mime = (file.mimetype || '').toLowerCase();
+    if (!allowedMimeTypes.includes(mime)) {
+      return cb(rejeitarUpload('Tipo de arquivo inválido. Apenas imagens são permitidas (JPEG, PNG, GIF, WebP; HEIC do iPhone é convertido pelo app)', file));
     }
-    
-    // Sanitize and validate original filename
+
+    // Nome: só interessa barrar padrão perigoso. A extensão NÃO decide mais —
+    // foto transcodificada no navegador pode chegar como "IMG_0001.heic" com
+    // tipo image/jpeg, e foto de câmera sem extensão nenhuma; o sharp decide.
     const originalName = file.originalname || '';
-    const sanitizedName = originalName.replace(/[^a-zA-Z0-9.\-_]/g, '');
-    
-    if (!sanitizedName || sanitizedName.length === 0) {
-      return cb(rejeitarUpload('Nome de arquivo inválido'));
-    }
-    
-    // Check file extension
-    const fileExtension = sanitizedName.split('.').pop()?.toLowerCase();
-    const allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-    
-    if (!fileExtension || !allowedExtensions.includes(fileExtension)) {
-      return cb(rejeitarUpload('Extensão de arquivo inválida. Use: jpg, jpeg, png, gif, webp'));
-    }
-    
-    // Additional security: check for suspicious patterns in filename
     const suspiciousPatterns = [
       /\.php$/i, /\.asp$/i, /\.jsp$/i, /\.js$/i, /\.html$/i, /\.htm$/i,
       /\.exe$/i, /\.bat$/i, /\.cmd$/i, /\.scr$/i, /\.com$/i, /\.pif$/i,
       /\.svg$/i // SVG can contain scripts
     ];
-    
     if (suspiciousPatterns.some(pattern => pattern.test(originalName))) {
-      return cb(rejeitarUpload('Tipo de arquivo não permitido por motivos de segurança'));
+      return cb(rejeitarUpload('Tipo de arquivo não permitido por motivos de segurança', file));
     }
-    
+
     cb(null, true);
   }
 });
@@ -93,25 +86,23 @@ export const uploadComprovante = multer({
     fields: 10,
   },
   fileFilter: (req, file, cb) => {
+    // Mesma régua do `upload`: o conteúdo decide (sharp reencoda a imagem;
+    // o PDF é conferido pela assinatura %PDF-), a extensão não; HEIC do
+    // iPhone entra porque o app transcodifica antes de enviar.
     const allowedMimeTypes = [
       'image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp',
+      'image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence',
       'application/pdf',
     ];
-    if (!allowedMimeTypes.includes(file.mimetype.toLowerCase())) {
-      return cb(rejeitarUpload('Tipo de arquivo inválido. Envie uma imagem (JPEG, PNG, GIF, WebP) ou PDF'));
-    }
-    const sanitizedName = (file.originalname || '').replace(/[^a-zA-Z0-9.\-_]/g, '');
-    if (!sanitizedName) return cb(rejeitarUpload('Nome de arquivo inválido'));
-    const fileExtension = sanitizedName.split('.').pop()?.toLowerCase();
-    if (!fileExtension || !['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf'].includes(fileExtension)) {
-      return cb(rejeitarUpload('Extensão de arquivo inválida. Use: jpg, jpeg, png, gif, webp, pdf'));
+    if (!allowedMimeTypes.includes((file.mimetype || '').toLowerCase())) {
+      return cb(rejeitarUpload('Tipo de arquivo inválido. Envie uma imagem (JPEG, PNG, GIF, WebP) ou PDF', file));
     }
     const suspiciousPatterns = [
       /\.php$/i, /\.asp$/i, /\.jsp$/i, /\.js$/i, /\.html$/i, /\.htm$/i,
       /\.exe$/i, /\.bat$/i, /\.cmd$/i, /\.scr$/i, /\.com$/i, /\.pif$/i, /\.svg$/i,
     ];
     if (suspiciousPatterns.some((pattern) => pattern.test(file.originalname || ''))) {
-      return cb(rejeitarUpload('Tipo de arquivo não permitido por motivos de segurança'));
+      return cb(rejeitarUpload('Tipo de arquivo não permitido por motivos de segurança', file));
     }
     cb(null, true);
   },

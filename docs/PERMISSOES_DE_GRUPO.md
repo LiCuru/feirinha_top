@@ -34,7 +34,7 @@ oferece — só pares que significam algo).
 
 `pessoas` existe no catálogo de funcionalidades mas **não é concedível em
 grupo** (nada lê; membros vivem em `perfil`). `seguranca`, `compliance`,
-`moderacao`, `planta_admin` são de plataforma e, desde
+`moderacao` são de plataforma e, desde
 2026-09-09, têm matriz própria — `PLATAFORMA_GRANT_MATRIX` em
 `services/security/accessGrantService.ts` (`seguranca` visualizar/gerenciar;
 as demais só `gerenciar`). O painel de segurança (aba "Gerenciar Acessos")
@@ -292,9 +292,10 @@ serviço de compras.
   aprovada (`GrupoAuthService.ehConsultaPublica`, resolver
   `resolveGrupoContextoConsulta`). Libera **só** `GET /auth/gastos/resumo`,
   mascarado (`GastoService.mascararParaConsulta`: sem "de quem é", quem
-  comprou, quem lançou e pedidos do frete; fotos dos cards e horas ficam,
-  sem anotação; o filtro `dono` é ignorado) e `GET /auth/gastos/horas/periodo?
-  escopo=grupo` (as horas de todo o grupo, sem anotação em consulta). Todas as outras rotas de `financeiro /
+  comprou, quem lançou, pedidos do frete e **horas** — D89, 2026-11-09: `horas`
+  vem 0 e `registros_horas` vazio; fotos dos cards ficam; o filtro `dono` é
+  ignorado). `GET /auth/gastos/horas/periodo` só devolve as horas de quem
+  pede: o `escopo=grupo` deixou de existir. Todas as outras rotas de `financeiro /
   visualizar` seguem em `resolveGrupoContexto` e recusam quem consulta.
   `minhas-permissoes` devolve `consulta: true` + `financeiro / consultar`;
   `GET /auth/grupos/consulta` dá o card do grupo para o seletor de lente
@@ -309,8 +310,7 @@ serviço de compras.
   grupo aprovou (o conteúdo público) não mudou. É o "atribuir a um membro" do
   card do anúncio na lente do grupo; para planta/produto o botão já existia
   (`producao / gerenciar`).
-  Rotas: `PUT/DELETE /auth/plantas/:id/grupo` e
-  `/auth/produtos-artesanais/:id/grupo` (o grupo alvo vai no header
+  Rotas: `PUT/DELETE /auth/produtos-artesanais/:id/grupo` (o grupo alvo vai no header
   `x-grupo-contexto`); `GET /auth/grupos` devolve `producao_acesso`.
   Serviço: `ProducaoGrupoService`. Testes: `grupoLens.test.ts`, suíte
   “compartilhar planta/produto com o grupo”. Grupos coletivos (a planta nasce
@@ -357,10 +357,10 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   (`sem_conta: true`, sem e-mail nem perfil) para todo membro, **não** na
   página pública do grupo.
 - **Responsável** (`responsavel_pessoa_id`, "de quem é"): em
-  `planta_ou_semente`, `produto_artesanal`, `produto_venda`,
+  `produto_artesanal`, `produto_venda`,
   `atividade_financeira` e, desde 2026-10-14, `atividade_avulsa` (a
-  categoria do ledger) e `atividade` (a produção: nasce herdando a dona da
-  planta / do produto em que pendura, aceita valor no body e troca por
+  categoria do ledger) e `atividade` (a produção: nasce herdando a dona do
+  produto em que pendura, aceita valor no body e troca por
   `PUT /atividades/:id/responsavel`, `producao / gerenciar`, lente do grupo
   dono). `NULL` = do grupo.
  **Distinto de `created_by`**,
@@ -423,12 +423,20 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   comprovante anexado pela gestora é o registro. `meus`, `confirmar`,
   `rejeitar` e os arquivos valem para a conta do lote OU a conta vinculada à
   pessoa. Entrega continua por conta (quem entregou fez login).
-- **Pago = confirmado por quem recebeu (2026-09-07):** em "Repasses por
-  pessoa" o ledger (`repassado`) se abre em `confirmado` (o favorecido
-  confirmou o lote — o feedback de quem viu o dinheiro na conta) e
-  `aguardando_confirmacao` (Pix registrado pela gestora, sem confirmação;
-  pessoa sem conta fica aqui para sempre — vale o comprovante). Cada linha
-  traz `atraso_dias` / `atrasado`.
+- **Pago = comprovante anexado (D90, 2026-11-10; antes, desde 2026-09-07,
+  era "pago = confirmado por quem recebeu"):** o lote conta como pago assim
+  que tem um comprovante não recusado (`lotePago`, `serializarLote().pago`);
+  ninguém cobra confirmação do favorecido — ele só age para contestar. Em
+  "Repasses por pessoa" o ledger (`repassado`) se abre em `pago` (lote com
+  comprovante, ou confirmado) e `aguardando_comprovante` (Pix registrado
+  pela gestora sem comprovante). Vale igual para pessoa com ou sem conta.
+  Cada linha traz `atraso_dias` / `atrasado`.
+- **Prazo para contestar (D91, 2026-11-10):** `PRAZO_CONTESTACAO_DIAS` (15)
+  dias do comprovante válido mais recente; vencido, o lote sela
+  (`rejeitarComprovante` e `anexarComprovante` recusam;
+  `serializarLote().contestar_ate` / `prazo_contestacao_encerrado`). Aviso
+  único `repasse_contestar_prazo` 5 dias antes (`avisarPrazoContestacao`).
+  Lote sem comprovante não tem prazo.
 - **Dia do repasse (D53, 2026-10-03):** `grupo.repasse_ciclo`
   ('semanal' | 'mensal') + `repasse_dia` (0-6 dom→sáb | 1-28), CHECK no banco,
   `PUT /auth/grupos/:id` (perfil/gerenciar; cartão "Dia do repasse" em
@@ -443,9 +451,9 @@ operando o sistema em nome de todas. A lente de grupo é a ferramenta dela.
   favorecido com conta), V+7 `repasse_vencido_7d`, V+12
   `repasse_bloqueio_proximo` — a quem tem financeiro/gerenciar + criador, uma
   vez por vencimento (dedupe tipo+grupo desde V-3d). **Lembrete de
-  confirmação** (`lembrarConfirmacoes`, `LEMBRETES_CONFIRMACAO`):
-  `repasse_confirmar_2d` / `_7d` ao favorecido, por lote, uma vez cada; lote
-  contestado não lembra. **Lote contestado:** sem confirmação e com todo
+  confirmação:** removido na D90 (os tipos `repasse_confirmar_2d` / `_7d`
+  seguem conhecidos só para os avisos antigos abrirem a tela certa).
+  **Lote contestado:** sem confirmação e com todo
   comprovante recusado (`loteContestado`) — a linha de `repasse` não conta
   como paga (`jaRepassadoA`), o quinhão volta às pendências com o mesmo
   vencimento, `serializarLote().contestado = true`; `pagar` de novo MOVE a

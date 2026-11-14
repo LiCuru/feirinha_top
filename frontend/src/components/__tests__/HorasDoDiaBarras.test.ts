@@ -87,13 +87,13 @@ describe('HorasDoDiaBarras', () => {
     })
 
     it('com `editavel`, cada registro do dia tem "editar" que emite o registro inteiro (2026-10-27)', async () => {
-        const reg = { id: 'a', horas: 1.5, nota: 'capina', dia: '2026-10-20', hora_inicio: '07:00', hora_fim: '08:30', card: 'Alface', card_chave: 'esp:1', data_trabalho: '2026-10-20', especie_id: '1', produto_artesanal_id: null, produto_venda_id: null, atividade_id: null }
+        const reg = { id: 'a', horas: 1.5, nota: 'capina', dia: '2026-10-20', hora_inicio: '07:00', hora_fim: '08:30', card: 'Alface', card_chave: 'pa:1', data_trabalho: '2026-10-20', produto_artesanal_id: '1', produto_venda_id: null, atividade_id: null }
         apiMock.get.mockResolvedValue(resposta([reg]))
         const w = mount(HorasDoDiaBarras, { props: { de: null, ate: dia(2026, 10, 20), editavel: true } })
         await flushPromises()
         await w.findAll('[data-test="horas-barra-dia"]')[1]!.trigger('click')
         await w.find('[data-test="horas-reg-editar"]').trigger('click')
-        expect(w.emitted('editar')?.[0]?.[0]).toMatchObject({ id: 'a', especie_id: '1', data_trabalho: '2026-10-20' })
+        expect(w.emitted('editar')?.[0]?.[0]).toMatchObject({ id: 'a', produto_artesanal_id: '1', data_trabalho: '2026-10-20' })
         // A lixeira só avisa quem a recebe (o modal de confirmação é de Finanças).
         await w.find('[data-test="horas-reg-apagar"]').trigger('click')
         expect(w.emitted('apagar')?.[0]?.[0]).toMatchObject({ id: 'a' })
@@ -136,9 +136,9 @@ describe('HorasDoDiaBarras', () => {
 
     it('nome do card azul clicável: destaca as horas dele na semana; de novo, ou "mostrar todos", desfaz', async () => {
         apiMock.get.mockResolvedValue(resposta([
-            { id: 'a', horas: 2, nota: null, dia: '2026-10-20', hora_inicio: '07:00', hora_fim: '09:00', card: 'Alface', card_chave: 'esp:1' },
+            { id: 'a', horas: 2, nota: null, dia: '2026-10-20', hora_inicio: '07:00', hora_fim: '09:00', card: 'Alface', card_chave: 'pa:1' },
             { id: 'b', horas: 1, nota: null, dia: '2026-10-20', hora_inicio: '10:00', hora_fim: '11:00', card: 'Sabão', card_chave: 'pa:2' },
-            { id: 'c', horas: 3, nota: null, dia: '2026-10-22', hora_inicio: '13:00', hora_fim: '16:00', card: 'Alface', card_chave: 'esp:1' },
+            { id: 'c', horas: 3, nota: null, dia: '2026-10-22', hora_inicio: '13:00', hora_fim: '16:00', card: 'Alface', card_chave: 'pa:1' },
         ]))
         const w = mount(HorasDoDiaBarras, { props: { de: null, ate: dia(2026, 10, 20) } })
         await flushPromises()
@@ -158,31 +158,18 @@ describe('HorasDoDiaBarras', () => {
         expect(w.find('[data-test="horas-destaque"]').exists()).toBe(false)
     })
 
-    // D79 (2026-11-01): no escopo do grupo (prestação de contas) cada hora diz
-    // de quem é, e a semana soma por pessoa.
-    it('escopo grupo: pede as horas de todo o grupo, mostra de quem é e soma a semana por pessoa', async () => {
-        const ligia = { id: 'u1', nome: 'Lígia', username_slug: 'licuru', avatar_url: null }
-        const maria = { id: 'u2', nome: null, username_slug: 'maria-vendedora', avatar_url: null }
+    // D89 (2026-11-09): o gráfico é só das MINHAS horas. Não existe escopo de
+    // grupo, nem nome de pessoa, nem soma por pessoa.
+    it('pede só as minhas horas e não desenha nome de ninguém, mesmo que a resposta traga autor', async () => {
         apiMock.get.mockResolvedValue(resposta([
-            { id: 'a', horas: 3, nota: null, dia: '2026-10-20', hora_inicio: '06:00', hora_fim: '09:00', card: 'Servidor', autor: ligia },
-            { id: 'b', horas: 2, nota: null, dia: '2026-10-21', hora_inicio: null, hora_fim: null, card: 'Servidor', autor: ligia },
-            { id: 'c', horas: 1, nota: null, dia: '2026-10-21', hora_inicio: '10:00', hora_fim: '11:00', card: 'Vitrine', autor: maria },
+            { id: 'a', horas: 3, nota: null, dia: '2026-10-21', hora_inicio: '06:00', hora_fim: '09:00', card: 'Servidor', autor: { id: 'u1', nome: 'Ana', username_slug: 'ana' } },
         ]))
-        const w = mount(HorasDoDiaBarras, { props: { de: dia(2026, 10, 1), ate: dia(2026, 10, 22), escopo: 'grupo' } })
+        const w = mount(HorasDoDiaBarras, { props: { de: dia(2026, 10, 1), ate: dia(2026, 10, 22) } })
         await flushPromises()
-        expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/horas/periodo?de=2026-10-19&ate=2026-10-25&escopo=grupo')
-        expect(w.find('[data-test="horas-pessoas"]').text()).toBe('Lígia 5h@maria-vendedora 1h')
-        expect(w.find('[data-test="horas-total-semana"]').text()).toBe('6h')
+        expect(apiMock.get).toHaveBeenCalledWith('/auth/gastos/horas/periodo?de=2026-10-19&ate=2026-10-25')
+        expect(w.find('[data-test="horas-pessoas"]').exists()).toBe(false)
         await w.findAll('[data-test="horas-barra-dia"]')[2]!.trigger('click')
-        const autores = w.findAll('[data-test="horas-reg-autor"]').map((a) => a.text())
-        expect(autores).toEqual(['Lígia', '@maria-vendedora'])
-        // Tocar na pessoa: só as horas dela nas barras e nos totais; a linha de pessoas continua inteira.
-        await w.findAll('[data-test="horas-pessoa"]')[1]!.trigger('click')
-        expect(w.find('[data-test="horas-total-semana"]').text()).toBe('1h')
-        expect(w.findAll('[data-test="horas-reg-autor"]').map((a) => a.text())).toEqual(['@maria-vendedora'])
-        expect(w.find('[data-test="horas-pessoas"]').text()).toBe('Lígia 5h@maria-vendedora 1h')
-        // Tocar de novo volta ao grupo inteiro.
-        await w.findAll('[data-test="horas-pessoa"]')[1]!.trigger('click')
-        expect(w.find('[data-test="horas-total-semana"]').text()).toBe('6h')
+        expect(w.find('[data-test="horas-reg-autor"]').exists()).toBe(false)
+        expect(w.text()).not.toContain('Ana')
     })
 })

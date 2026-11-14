@@ -3,7 +3,6 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
-import { PlantaService } from '../../src/services/planta/plantaService';
 import { ProdutoArtesanalService } from '../../src/services/produtoArtesanal/produtoArtesanalService';
 import { AtividadeService } from '../../src/services/atividade/atividadeService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
@@ -24,7 +23,6 @@ let criadorId: string;      // cria o grupo; gere tudo
 let membroId: string;       // membro com producao/gerenciar + produtos/gerenciar — quem migra
 let soProducaoId: string;   // membro só com producao/gerenciar
 let grupoId: string;
-let especieId: string;
 
 async function makeUser(label: string): Promise<string> {
     const u = await prisma.usuario.create({ data: { email: TEST_EMAIL(label), email_validado: true } });
@@ -65,8 +63,6 @@ beforeAll(async () => {
     await grant(membroId, 'producao', 'gerenciar');
     await grant(membroId, 'produtos', 'gerenciar');
     await grant(soProducaoId, 'producao', 'gerenciar');
-    const e = await prisma.especie.create({ data: { nome_cientifico: `Migra Especie ${randomUUID().slice(0, 8)}`, created_by: criadorId } });
-    especieId = e.id;
 });
 
 afterAll(async () => {
@@ -77,9 +73,7 @@ afterAll(async () => {
     await prisma.atividade.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.produtoVenda.deleteMany({ where: { usuario_vendedor_id: { in: ids } } }).catch(() => {});
     await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
-    await prisma.plantaOuSemente.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
     await prisma.produtoArtesanal.deleteMany({ where: { created_by: { in: ids } } }).catch(() => {});
-    await prisma.especie.deleteMany({ where: { id: especieId } }).catch(() => {});
     await prisma.grupoPessoa.deleteMany({ where: { grupo_id: grupoId } }).catch(() => {});
     await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: grupoId } }).catch(() => {});
     await prisma.grupo.deleteMany({ where: { id: grupoId } }).catch(() => {});
@@ -87,10 +81,10 @@ afterAll(async () => {
 });
 
 describe('MigracaoGrupoService — planejar e migrar', () => {
-    it('um anúncio leva junto a planta que é a proveniência dele; tudo vira do grupo e o anúncio volta à fila', async () => {
-        const planta = await PlantaService.create(membroId, { especie_id: especieId, nome: 'Pé de limão pessoal', descricao: null } as any);
-        const colheita: any = await AtividadeService.create(membroId, { tipo: 'producao', planta_ou_semente_id: planta.id });
-        const gasto = await prisma.atividadeFinanceira.create({ data: { tipo: 'gasto', nome: 'adubo', valor: 10, planta_ou_semente_id: planta.id, created_by: membroId }, select: { id: true } });
+    it('um anúncio leva junto o produto que é a proveniência dele; tudo vira do grupo e o anúncio volta à fila', async () => {
+        const planta = await ProdutoArtesanalService.create(membroId, { nome: 'Pé de limão pessoal' });
+        const colheita: any = await AtividadeService.create(membroId, { tipo: 'producao', produto_artesanal_id: planta.id });
+        const gasto = await prisma.atividadeFinanceira.create({ data: { tipo: 'gasto', nome: 'adubo', valor: 10, produto_artesanal_id: planta.id, created_by: membroId }, select: { id: true } });
         const anuncio = await anuncioPessoal(membroId, 'Limões do pé', colheita.id);
         // Um anúncio pessoal SEM ligação fica onde está.
         const avulso = await anuncioPessoal(membroId, 'Geleia avulsa');
@@ -98,8 +92,8 @@ describe('MigracaoGrupoService — planejar e migrar', () => {
         const plano = await MigracaoGrupoService.planejar(membroId, grupoId, { anuncio_id: anuncio.id });
         expect(plano.bloqueios).toEqual([]);
         expect(plano.anuncios.map((a) => a.id)).toEqual([anuncio.id]);
-        expect(plano.plantas.map((p) => p.id)).toEqual([planta.id]);
-        expect(plano.plantas[0].nome).toBe('Pé de limão pessoal');
+        expect(plano.produtos_artesanais.map((p) => p.id)).toEqual([planta.id]);
+        expect(plano.produtos_artesanais[0].nome).toBe('Pé de limão pessoal');
         expect(plano.atividades).toBe(1);
         // Planejar não mexe em nada.
         expect((await prisma.produtoVenda.findUnique({ where: { id: anuncio.id }, select: { grupo_vendedor_id: true } }))?.grupo_vendedor_id).toBeNull();
@@ -112,7 +106,7 @@ describe('MigracaoGrupoService — planejar e migrar', () => {
         expect(pv?.responsavel_pessoa_id).toBeNull();
         expect(pv?.aprovado_em).toBeNull();            // fila de aprovação do grupo
         expect(pv?.usuario_vendedor_id).toBe(membroId); // quem publicou continua registrado
-        const p = await prisma.plantaOuSemente.findUnique({ where: { id: planta.id }, select: { grupo_id: true, created_by: true, responsavel_pessoa_id: true } });
+        const p = await prisma.produtoArtesanal.findUnique({ where: { id: planta.id }, select: { grupo_id: true, created_by: true, responsavel_pessoa_id: true } });
         expect(p?.grupo_id).toBe(grupoId);
         expect(p?.created_by).toBe(membroId);
         expect(p?.responsavel_pessoa_id).toBeNull();
@@ -127,7 +121,7 @@ describe('MigracaoGrupoService — planejar e migrar', () => {
         expect(eventos).toContain('enviado_para_aprovacao');
         // O avulso não foi.
         expect((await prisma.produtoVenda.findUnique({ where: { id: avulso.id }, select: { grupo_vendedor_id: true } }))?.grupo_vendedor_id).toBeNull();
-        // Na lente do grupo o anúncio só aparece em Produção depois de aprovado; a planta já é do grupo.
+        // Na lente do grupo o anúncio só aparece em Produção depois de aprovado; o produto já é do grupo.
         expect((await ProducaoDoAnuncioService.listarAnuncios(criadorId, grupoId)).some((a) => a.id === anuncio.id)).toBe(false);
         expect((await ProducaoDoAnuncioService.listarAnuncios(membroId, null)).some((a) => a.id === anuncio.id)).toBe(false);
     });
@@ -135,7 +129,7 @@ describe('MigracaoGrupoService — planejar e migrar', () => {
     it('"tudo" leva toda a produção pessoal e todos os anúncios pessoais de quem pede — e só os dela', async () => {
         const pa = await ProdutoArtesanalService.create(soProducaoId, { nome: 'Farinha pessoal', descricao: null } as any) as any;
         const fab: any = await AtividadeService.create(soProducaoId, { tipo: 'producao', produto_artesanal_id: pa.id });
-        const plantaDeOutro = await PlantaService.create(criadorId, { especie_id: especieId, nome: 'Pé do criador', descricao: null } as any);
+        const plantaDeOutro = await ProdutoArtesanalService.create(criadorId, { nome: 'Pé do criador' });
 
         // Só produção (sem anúncio) exige só producao/gerenciar.
         const plano = await MigracaoGrupoService.planejar(soProducaoId, grupoId, { tudo: true });
@@ -145,7 +139,7 @@ describe('MigracaoGrupoService — planejar e migrar', () => {
         await MigracaoGrupoService.migrar(soProducaoId, grupoId, { tudo: true });
         expect((await prisma.produtoArtesanal.findUnique({ where: { id: pa.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
         expect((await prisma.atividade.findUnique({ where: { id: fab.id }, select: { grupo_id: true } }))?.grupo_id).toBe(grupoId);
-        expect((await prisma.plantaOuSemente.findUnique({ where: { id: plantaDeOutro.id }, select: { grupo_id: true } }))?.grupo_id).toBeNull();
+        expect((await prisma.produtoArtesanal.findUnique({ where: { id: plantaDeOutro.id }, select: { grupo_id: true } }))?.grupo_id).toBeNull();
 
         // Sem nada pessoal, migrar de novo é recusado.
         await expect(MigracaoGrupoService.migrar(soProducaoId, grupoId, { tudo: true })).rejects.toThrow(/nada pessoal/);
@@ -156,10 +150,10 @@ describe('MigracaoGrupoService — planejar e migrar', () => {
         const plano = await MigracaoGrupoService.planejar(soProducaoId, grupoId, { anuncio_id: anuncio.id });
         expect(plano.bloqueios.some((b) => /Produtos · gerenciar/.test(b))).toBe(true);
         await expect(MigracaoGrupoService.migrar(soProducaoId, grupoId, { anuncio_id: anuncio.id })).rejects.toThrow(/Produtos · gerenciar/);
-        // Só quem publicou migra o anúncio; só quem cadastrou migra a planta; anúncio de grupo não migra.
+        // Só quem publicou migra o anúncio; só quem cadastrou migra o produto; anúncio de grupo não migra.
         await expect(MigracaoGrupoService.planejar(membroId, grupoId, { anuncio_id: anuncio.id })).rejects.toThrow(/Só quem publicou/);
-        const plantaAlheia = await PlantaService.create(criadorId, { especie_id: especieId, nome: 'Alheia', descricao: null } as any);
-        await expect(MigracaoGrupoService.planejar(membroId, grupoId, { planta_id: plantaAlheia.id })).rejects.toThrow(/Só quem cadastrou/);
+        const plantaAlheia = await ProdutoArtesanalService.create(criadorId, { nome: 'Alheia' });
+        await expect(MigracaoGrupoService.planejar(membroId, grupoId, { produto_artesanal_id: plantaAlheia.id })).rejects.toThrow(/Só quem cadastrou/);
     });
 });
 

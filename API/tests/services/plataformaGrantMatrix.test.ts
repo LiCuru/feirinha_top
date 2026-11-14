@@ -12,7 +12,7 @@ import AccessGrantService, {
  */
 describe('Matriz de concessão da plataforma', () => {
     it('lista só administração do site', () => {
-        expect([...PLATAFORMA_FUNCIONALIDADES].sort()).toEqual(['compliance', 'moderacao', 'planta_admin', 'seguranca']);
+        expect([...PLATAFORMA_FUNCIONALIDADES].sort()).toEqual(['compliance', 'moderacao', 'seguranca']);
     });
 
     it('aceita os pares que as rotas usam', () => {

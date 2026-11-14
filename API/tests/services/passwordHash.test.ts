@@ -35,7 +35,7 @@ describe('PasswordService — hash, pepper e migração', () => {
         const h = await PasswordService.hashPassword(longa);
         expect(h.startsWith('a2$$argon2id$')).toBe(true);
         expect(await PasswordService.verifyPassword(longa, h)).toBe(true);
-        expect(await PasswordService.verifyPassword('x'.repeat(80) + 'B', h)).toBe(true === false);
+        expect(await PasswordService.verifyPassword('x'.repeat(80) + 'B', h)).toBe(false);
         expect(PasswordService.hashAtualizado(h)).toBe(true);
         process.env.PASSWORD_PEPPER = PEPPER;
         // Com pepper configurado, a2$ passa a ser "desatualizado" (vira a2p$ no próximo login).

@@ -40,7 +40,7 @@
           <input
             ref="arquivoInput"
             type="file"
-            accept="image/jpeg,image/png,image/gif,image/webp"
+            accept="image/*"
             style="display: none;"
             @change="onArquivoEscolhido"
           />
@@ -234,7 +234,7 @@
           ref="inputCampo"
           v-model:value="rascunho"
           maxlength="100"
-          placeholder="meu-slug"
+          placeholder="meu-arroba"
           :disabled="salvando"
           @keyup.enter="confirmarEdicao"
         >

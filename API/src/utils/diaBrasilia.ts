@@ -40,3 +40,20 @@ export function janelaDeDias(de?: string | null, ate?: string | null) {
         contemCalendario: (d: Date): boolean => (ini === null && fim === null) || ((ini === null || diaCalendario(d) >= ini) && (fim === null || diaCalendario(d) <= fim)),
     };
 }
+
+/**
+ * Pré-filtro de banco para uma janela de dias: o intervalo de INSTANTES que
+ * com certeza contém todos os dias da janela no relógio do Brasil, com um dia
+ * de folga de cada lado (o fuso desloca no máximo algumas horas). É de
+ * propósito mais largo que a janela: serve para o banco não devolver o
+ * histórico inteiro; quem decide o dia exato continua sendo `contemInstante`.
+ * null = janela aberta dos dois lados (sem filtro).
+ */
+export function intervaloFolgadoDaJanela(janela: { de: string | null; ate: string | null }): { gte?: Date; lte?: Date } | null {
+    if (!janela.de && !janela.ate) return null;
+    const DIA_MS = 24 * 3600_000;
+    return {
+        ...(janela.de ? { gte: new Date(new Date(`${janela.de}T00:00:00Z`).getTime() - DIA_MS) } : {}),
+        ...(janela.ate ? { lte: new Date(new Date(`${janela.ate}T00:00:00Z`).getTime() + 2 * DIA_MS) } : {}),
+    };
+}

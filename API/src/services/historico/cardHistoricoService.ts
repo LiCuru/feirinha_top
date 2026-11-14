@@ -17,7 +17,7 @@ import { ProdutoVendaService } from '../marketplace/produtoVendaService';
  * O anúncio já tinha histórico próprio (produto_evento + tabelas append-only,
  * ProdutoVendaService.historico) — a leitura junta os dois.
  */
-export type CardTipo = 'anuncio' | 'produto_artesanal' | 'especie' | 'atividade_avulsa';
+export type CardTipo = 'anuncio' | 'produto_artesanal' | 'atividade_avulsa';
 export type CardArea = 'producao' | 'financeiro';
 export interface CardRef {
     tipo: CardTipo;
@@ -26,7 +26,7 @@ export interface CardRef {
     grupoId?: string | null;
     usuarioId?: string | null;
 }
-export const CARD_TIPOS: readonly CardTipo[] = ['anuncio', 'produto_artesanal', 'especie', 'atividade_avulsa'];
+export const CARD_TIPOS: readonly CardTipo[] = ['anuncio', 'produto_artesanal', 'atividade_avulsa'];
 
 const brl = (v: unknown) => `R$ ${Number(v ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dataBr = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10).split('-').reverse().join('/') : null);
@@ -84,45 +84,31 @@ export class CardHistoricoService {
     }
 
     // ── De onde vêm os cards de um evento ────────────────────────────────────
-    /** A produção aparece no card do(s) anúncio(s) dela e no do produto/espécie. */
+    /** A produção aparece no card do(s) anúncio(s) dela e no do produto. */
     static async cardsDaAtividade(atividadeId: string | null | undefined): Promise<CardRef[]> {
         if (!atividadeId) return [];
         const a = await prisma.atividade.findUnique({
             where: { id: atividadeId },
             select: {
-                grupo_id: true, created_by: true, especie_id: true, produto_artesanal_id: true,
-                planta_ou_semente: { select: { especie_id: true } },
+                grupo_id: true, created_by: true, produto_artesanal_id: true,
                 produtos_vinculados: { select: { produto_id: true } },
             },
         }).catch(() => null);
         if (!a) return [];
-        const ledger = a.grupo_id ? { grupoId: a.grupo_id, usuarioId: null } : { grupoId: null, usuarioId: a.created_by };
         const refs: CardRef[] = a.produtos_vinculados.map((v) => ({ tipo: 'anuncio' as const, id: v.produto_id }));
         if (a.produto_artesanal_id) refs.push({ tipo: 'produto_artesanal', id: a.produto_artesanal_id });
-        const especie = a.especie_id ?? a.planta_ou_semente?.especie_id ?? null;
-        if (especie && !a.produto_artesanal_id) refs.push({ tipo: 'especie', id: especie, ...ledger });
         return refs;
     }
 
-    static async cardsDaPlanta(plantaId: string | null | undefined): Promise<CardRef[]> {
-        if (!plantaId) return [];
-        const p = await prisma.plantaOuSemente.findUnique({ where: { id: plantaId }, select: { especie_id: true, grupo_id: true, created_by: true } }).catch(() => null);
-        if (!p?.especie_id) return [];
-        return [{ tipo: 'especie', id: p.especie_id, ...(p.grupo_id ? { grupoId: p.grupo_id, usuarioId: null } : { grupoId: null, usuarioId: p.created_by }) }];
-    }
-
-    /** Card(s) de uma linha do ledger: o alvo direto, ou a produção/planta do gasto de produção. */
+    /** Card(s) de uma linha do ledger: o alvo direto, ou a produção do gasto de produção. */
     static async cardsDoLancamento(row: {
-        especie_id?: string | null; produto_artesanal_id?: string | null; produto_venda_id?: string | null; atividade_avulsa_id?: string | null;
-        atividade_id?: string | null; planta_ou_semente_id?: string | null; grupo_id?: string | null; created_by: string;
+        produto_artesanal_id?: string | null; produto_venda_id?: string | null; atividade_avulsa_id?: string | null;
+        atividade_id?: string | null; grupo_id?: string | null; created_by: string;
     }): Promise<CardRef[]> {
-        const ledger = row.grupo_id ? { grupoId: row.grupo_id, usuarioId: null } : { grupoId: null, usuarioId: row.created_by };
         if (row.produto_venda_id) return [{ tipo: 'anuncio', id: row.produto_venda_id }];
         if (row.produto_artesanal_id) return [{ tipo: 'produto_artesanal', id: row.produto_artesanal_id }];
-        if (row.especie_id) return [{ tipo: 'especie', id: row.especie_id, ...ledger }];
         if (row.atividade_avulsa_id) return [{ tipo: 'atividade_avulsa', id: row.atividade_avulsa_id }];
         if (row.atividade_id) return this.cardsDaAtividade(row.atividade_id);
-        if (row.planta_ou_semente_id) return this.cardsDaPlanta(row.planta_ou_semente_id);
         return [];
     }
 
@@ -137,10 +123,6 @@ export class CardHistoricoService {
                 case 'produto_artesanal': {
                     const p = await prisma.produtoArtesanal.findUnique({ where: { id: ref.id }, select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } });
                     return p?.produto_nomes[0]?.nome ?? 'produto';
-                }
-                case 'especie': {
-                    const e = await prisma.especie.findUnique({ where: { id: ref.id }, select: { nome_cientifico: true, nomes_populares: { orderBy: { created_at: 'asc' }, take: 1, select: { nome_popular: true } } } });
-                    return e?.nomes_populares[0]?.nome_popular ?? e?.nome_cientifico ?? 'espécie';
                 }
                 case 'atividade_avulsa': {
                     const a = await prisma.atividadeAvulsa.findUnique({ where: { id: ref.id }, select: { nome: true } });

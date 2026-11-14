@@ -31,12 +31,12 @@ const { apiMock } = vi.hoisted(() => ({
 vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
 
 const ok = (body: unknown = {}) => ({ ok: true, json: async () => body })
-const ANUNCIO = { id: 'an1', titulo: 'Mel silvestre', descricao: null, imagem_url: null, imagens: [], especie_nome: null, especie_nome_popular: null, ativo: true, responsavel: null, do_grupo: false, grupo_vendedor_id: null, atividades: [] }
+const ANUNCIO = { id: 'an1', titulo: 'Mel silvestre', descricao: null, imagem_url: null, imagens: [], ativo: true, responsavel: null, do_grupo: false, grupo_vendedor_id: null, atividades: [] }
 const GRUPOS = [
     { id: 'g-ok', nome: 'Associação Boa', producao_acesso: 'gerenciar', produtos_acesso: 'gerenciar' },
     { id: 'g-so-producao', nome: 'Só Produção', producao_acesso: 'gerenciar', produtos_acesso: null },
 ]
-const PLANO = { grupo_id: 'g-ok', plantas: [{ id: 'pl1', nome: 'Pé de limão' }], produtos_artesanais: [], anuncios: [{ id: 'an1', titulo: 'Mel silvestre' }], atividades: 2, bloqueios: [] as string[] }
+const PLANO = { grupo_id: 'g-ok', produtos_artesanais: [{ id: 'pr1', nome: 'Pé de limão' }], anuncios: [{ id: 'an1', titulo: 'Mel silvestre' }], atividades: 2, bloqueios: [] as string[] }
 
 const Host = defineComponent({
     components: { NMessageProvider, NDialogProvider },
@@ -98,7 +98,7 @@ describe('MinhasPlantas — migrar para o grupo (2026-10-23)', () => {
         const plano = document.querySelector('[data-test="migracao-plano"]')
         expect(plano?.textContent).toContain('Associação Boa')
         expect(plano?.textContent).toContain('1 anúncio: Mel silvestre')
-        expect(plano?.textContent).toContain('1 planta: Pé de limão')
+        expect(plano?.textContent).toContain('1 produto: Pé de limão')
         expect(plano?.textContent).toContain('2 produções registradas')
         // Nada executado ainda.
         expect(apiMock.post.mock.calls.some((c) => c[0] === '/auth/grupo/migracao')).toBe(false)

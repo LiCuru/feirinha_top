@@ -13,6 +13,7 @@ interface Pessoa { usuario_id: string; nome: string | null; username_slug: strin
 interface Politica {
   ciclo: { repasse_ciclo: string | null; repasse_dia: number | null; definido: boolean; sem_repasse?: boolean; descricao: string | null; proximo_vencimento: string | null }
   tolerancia_dias: number
+  prazo_contestacao_dias?: number
   responsaveis: Array<Pessoa & { papel: 'criador' | 'financeiro'; desde: string; concedido_por: Pessoa | null }>
   avisos: { gestora: Array<{ tipo: string; quando: string }>; produtor: Array<{ tipo: string; quando: string }>; moderacao: Array<{ tipo: string; quando: string }> }
   canais: string[]
@@ -142,6 +143,15 @@ async function abrirHistorico() {
         Passados <strong>{{ politica.tolerancia_dias }} dias</strong> do dia do repasse sem o pagamento registrado, o grupo
         <strong>para de vender</strong> na feirinha: não publica anúncio novo, os anúncios no ar saem da vitrine e o checkout recusa.
         Pagar a parcela vencida destrava na hora. O bloqueio só conta repasses que o grupo registrou sem anexar comprovante (ou que quem recebe diz não ter recebido). Um comprovante marcado como inválido por quem recebe reabre a pendência, mas não trava o grupo: a prova foi enviada.
+      </p>
+
+      <!-- 3b. Pago × contestado (D90/D91) -->
+      <h4>Quando o repasse conta como pago</h4>
+      <p>
+        Assim que o grupo anexa o comprovante do Pix, o repasse conta como <strong>pago</strong> — quem recebe não precisa confirmar.
+        Se o dinheiro não chegou, quem recebe marca o comprovante como inválido em Meus repasses<template v-if="politica.prazo_contestacao_dias">,
+        em até <strong>{{ politica.prazo_contestacao_dias }} dias</strong> do comprovante</template>, e a pendência reabre.
+        <template v-if="politica.prazo_contestacao_dias">Passado esse prazo, o repasse fica encerrado como pago.</template>
       </p>
 
       <!-- 4. Avisos — gerados do código -->

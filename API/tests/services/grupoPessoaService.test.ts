@@ -3,7 +3,6 @@ import { prisma } from '../../src/prismaClient';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { GrupoMemberService } from '../../src/services/grupo/grupoMemberService';
 import { GrupoPessoaService, MOTIVO_PESSOA_REMOVIDA } from '../../src/services/grupo/grupoPessoaService';
-import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 
 /**
  * Pessoas do grupo (D42): a gestora cadastra quem produz/vende pelo grupo
@@ -181,8 +180,14 @@ describe('GrupoPessoaService — pessoas do grupo (D42)', () => {
         expect(await GrupoPessoaService.pessoaIdsDoUsuario(grupoId, gestoraId)).toHaveLength(1);
 
         // O anúncio dela saiu da prateleira (excluído, inativo); o do grupo ficou.
-        const prateleira = await ProdutoVendaService.listMine(gestoraId, grupoId);
-        expect(prateleira.map((p: any) => p.id)).toEqual([doGrupo]);
+        // Conferido direto no banco: desde 2026-10-20 a prateleira (listMine)
+        // só mostra anúncio COM estoque, e estes dois nascem sem unidades — o
+        // listMine voltava vazio e o teste falhava por um motivo que não é o
+        // dele. O que importa aqui é qual anúncio a remoção atingiu.
+        const ficou = await prisma.produtoVenda.findUnique({ where: { id: doGrupo }, select: { ativo: true, excluido_em: true } });
+        expect(ficou).toEqual({ ativo: true, excluido_em: null });
+        const naPrateleira = await prisma.produtoVenda.findMany({ where: { grupo_vendedor_id: grupoId, aprovado_em: { not: null }, excluido_em: null }, select: { id: true } });
+        expect(naPrateleira.map((p) => p.id)).toEqual([doGrupo]);
         const linha = await prisma.produtoVenda.findUnique({ where: { id: daCida }, select: { ativo: true, excluido_em: true, excluido_por: true, excluido_motivo: true, responsavel_pessoa_id: true } });
         expect(linha!.ativo).toBe(false);
         expect(linha!.excluido_em).not.toBeNull();

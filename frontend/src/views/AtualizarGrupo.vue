@@ -895,6 +895,8 @@ import { invalidarPessoas } from '../stores/GrupoPessoas'
 import { useGrupoContatos } from '../utils/useGrupoContatos'
 import { useGrupoHorarios } from '../utils/useGrupoHorarios'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
+import { comprimirParaUpload, prepararArquivoParaEnvio } from '../utils/imageCompression'
+import { reportarFalhaDeUpload } from '../utils/diagnosticoUpload'
 import { SUBABAS_GRUPO, type SubabaGrupo } from '../utils/subabas'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import GrupoPerfil from '../components/GrupoPerfil.vue'
@@ -1228,7 +1230,8 @@ async function enviarIdentidadeSolicitante(e: Event) {
   enviandoIdentidade.value = true
   try {
     const form = new FormData()
-    form.append('file', file, file.name)
+    const arquivo = await prepararArquivoParaEnvio(file)
+    form.append('file', arquivo, arquivo.name)
     const r = await api.postForm('/auth/identidade/documento', form)
     const body = await r.json().catch(() => ({}))
     if (!r.ok) { message.error(body?.error ?? 'Não foi possível enviar o documento'); return }
@@ -1548,10 +1551,14 @@ async function onCidadesEntregaGrupo(cidades: EntregaCidade[]) {
 // ── Logo ──
 // Picking the file IS the save action (same one-click flow AtualizarPerfil's
 // avatar uses) — the header's pencil opens the picker, this uploads and links.
-async function handleTrocarLogo(file: File) {
-  if (file.size > 10 * 1024 * 1024) { message.error('Imagem muito grande (máximo 10MB)'); return }
+async function handleTrocarLogo(original: File) {
   logoSaving.value = true
   try {
+    // Reduz no navegador e transcodifica HEIC (iPhone) para JPEG — o servidor
+    // não lê HEIC e recusa acima de 10 MB. Mesmo caminho das fotos de anúncio.
+    let file: File
+    try { file = await comprimirParaUpload(original) }
+    catch (e) { message.error(`Não deu para preparar a imagem: ${e instanceof Error ? e.message : 'erro desconhecido'}`); return }
     const formData = new FormData()
     formData.append('file', file, file.name)
     const deviceInfo = getDeviceInfo()
@@ -1578,7 +1585,7 @@ async function handleTrocarLogo(file: File) {
     if (!linkRes.ok) { message.error(linkData?.error ?? 'Falha ao definir logo'); return }
     logoUrl.value = uploadData.imagem.imagem_url
     message.success('Logo atualizado')
-  } catch { message.error('Erro de conexão') }
+  } catch (e) { reportarFalhaDeUpload('logo do grupo', e, original); message.error('Erro de conexão') }
   finally  { logoSaving.value = false }
 }
 async function handleClearLogo() {

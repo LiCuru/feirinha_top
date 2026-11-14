@@ -59,7 +59,7 @@
                      explains itself (empty state + "Pedir acesso"). -->
                 <n-tab-pane v-if="!emConsulta" name="plantas">
                     <template #tab>
-                        <n-icon :size="20" :title="grupoContexto ? 'Produção do grupo' : 'Minhas plantas'" style="vertical-align: middle;">
+                        <n-icon :size="20" :title="grupoContexto ? 'Produção do grupo' : 'Minha produção'" style="vertical-align: middle;">
                             <span class="planta-solo-icon" />
                         </n-icon>
                     </template>
@@ -214,8 +214,8 @@
                 style="width: 92vw; max-width: 460px;"
             >
                 <!--
-                  Custom header — same trash-can SVG the planta card's
-                  "Excluir planta" button uses (and the photo-carousel
+                  Custom header — same trash-can SVG the produção card's
+                  "Excluir" button uses (and the photo-carousel
                   delete button), replacing the previous 🗑 emoji so every
                   destructive affordance in this view reads with the same
                   glyph.
@@ -357,7 +357,7 @@
                                             <div class="titulo-linha">
                                                 <span class="produto-seller-nome titulo-nome">{{ an.titulo ?? '(sem título)' }}</span>
                                             </div>
-                                            <span class="titulo-autor anuncio-sub">{{ an.especie_nome_popular ?? an.especie_nome ?? 'produto do mercado' }}</span>
+                                            <span class="titulo-autor anuncio-sub">produto do mercado</span>
                                         </div>
                                     </div>
                                     <div style="display: flex; align-items: center; gap: 8px;">
@@ -838,10 +838,6 @@
                                 {{ migracao.plano.produtos_artesanais.length }} {{ migracao.plano.produtos_artesanais.length === 1 ? 'produto' : 'produtos' }}:
                                 {{ migracao.plano.produtos_artesanais.map((x) => x.nome ?? '(sem nome)').join(', ') }}
                             </li>
-                            <li v-if="migracao.plano.plantas.length">
-                                {{ migracao.plano.plantas.length }} {{ migracao.plano.plantas.length === 1 ? 'planta' : 'plantas' }}:
-                                {{ migracao.plano.plantas.map((x) => x.nome ?? '(sem nome)').join(', ') }}
-                            </li>
                             <li v-if="migracao.plano.atividades">
                                 {{ migracao.plano.atividades }} {{ migracao.plano.atividades === 1 ? 'produção registrada' : 'produções registradas' }} (com gastos e horas)
                             </li>
@@ -1080,7 +1076,7 @@ const VIS_LABELS: Record<Visibility, string> = {
 }
 
 const VIS_DESCRIPTIONS: Record<Visibility, string> = {
-  private: 'Apenas você (e o grupo, sob a lente) vê esta planta.',
+  private: 'Apenas você (e o grupo, sob a lente) vê esta produção.',
   public:  'Visível para qualquer pessoa, inclusive sem login.',
 }
 
@@ -1600,7 +1596,7 @@ const ativFilePreviews    = ref<string[]>([])
 
 const ativPaiNome   = computed(() => ativCreatePai.value?.nome ?? null)
 function openAtividadeCreate(pai: AtivPai | null) {
-  if (!pai) { message.warning('Não foi possível identificar a planta ou o produto desta produção'); return }
+  if (!pai) { message.warning('Não foi possível identificar o produto desta produção'); return }
   closingDetailModalViaBack = false
   ativCreatePai.value = pai
   ativForm.value = ativFormVazio('producao')
@@ -1729,7 +1725,6 @@ type ProducaoTipo = 'produto_artesanal'
 type AlvoMigracao = { tudo: true } | { anuncio_id: string } | { produto_artesanal_id: string }
 interface PlanoMigracao {
   grupo_id: string
-  plantas: { id: string; nome: string | null }[]
   produtos_artesanais: { id: string; nome: string | null }[]
   anuncios: { id: string; titulo: string | null }[]
   atividades: number
@@ -1757,7 +1752,7 @@ const gruposElegiveis = computed(() => {
 })
 const migracaoVazia = computed(() => {
   const pl = migracao.value.plano
-  return !pl || (pl.anuncios.length + pl.produtos_artesanais.length + pl.plantas.length + pl.atividades === 0)
+  return !pl || (pl.anuncios.length + pl.produtos_artesanais.length + pl.atividades === 0)
 })
 
 /** Lente pessoal: tudo é meu, sempre posso migrar. Lente do grupo: só quem cadastrou devolve. */
@@ -1914,8 +1909,6 @@ interface AnuncioProducao {
   descricao: string | null
   imagem_url: string | null
   imagens: { id: string; url: string }[]
-  especie_nome: string | null
-  especie_nome_popular: string | null
   ativo: boolean
   responsavel: ProdutoArtesanalListItem['responsavel']
   /** 2026-10-23: anúncio DO GRUPO (sem produtor, sem repasse) — o card mostra "Atribuir a um membro". */

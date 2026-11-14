@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prismaClient';
 import { ForbiddenError, NotFoundError } from '../../middleware/errorHandler';
 import { ehGrupoPlataforma } from './plataforma';
@@ -134,6 +135,19 @@ export class GrupoAuthService {
      * Creator, root admin and perfil/gerenciar holders pass regardless
      * (canManage cases).
      */
+    /**
+     * Quais níveis gravados satisfazem o nível PEDIDO (a tabela de implicações
+     * descrita acima). Um lugar só: `hasGrupoGrant` e quem resolve permissões
+     * em lote (GrupoService.listarDoUsuario) usam a mesma regra.
+     */
+    static acessosQueSatisfazem(acesso: 'visualizar' | 'gerenciar' | 'aprovar' | 'entregar'): string[] {
+        return acesso === 'visualizar'
+            ? ['visualizar', 'gerenciar', 'aprovar', 'entregar']
+            : acesso === 'entregar'
+                ? ['entregar', 'gerenciar']
+                : [acesso];
+    }
+
     static async hasGrupoGrant(
         usuarioId: string,
         grupoId: string,
@@ -150,11 +164,7 @@ export class GrupoAuthService {
         } else if (await this.canManage(usuarioId, grupoId)) return true;
         const f = await prisma.funcionalidade.findFirst({ where: { funcionalidade }, select: { id: true } });
         if (!f) return false;
-        const acessos = acesso === 'visualizar'
-            ? ['visualizar', 'gerenciar', 'aprovar', 'entregar']
-            : acesso === 'entregar'
-                ? ['entregar', 'gerenciar']
-                : [acesso];
+        const acessos = this.acessosQueSatisfazem(acesso);
         const grant = await prisma.grupoUsuarioFuncionalidadeAcesso.findFirst({
             where: {
                 grupo_id: grupoId,
@@ -176,15 +186,15 @@ export class GrupoAuthService {
      * ordem da sucessão. Conta apagada ou banida não conta: um grupo cujo
      * criador morreu não pode continuar "com gestora" só no papel.
      */
-    static async gestores(grupoId: string): Promise<string[]> {
-        const grupo = await prisma.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
+    static async gestores(grupoId: string, db: Prisma.TransactionClient = prisma): Promise<string[]> {
+        const grupo = await db.grupo.findUnique({ where: { id: grupoId }, select: { created_by: true } });
         if (!grupo) return [];
         const ids: string[] = [];
         if (grupo.created_by) {
-            const criador = await prisma.usuario.findUnique({ where: { id: grupo.created_by }, select: { deleted: true, banned: true } });
+            const criador = await db.usuario.findUnique({ where: { id: grupo.created_by }, select: { deleted: true, banned: true } });
             if (criador && !criador.deleted && !criador.banned) ids.push(grupo.created_by);
         }
-        const rows = await prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+        const rows = await db.grupoUsuarioFuncionalidadeAcesso.findMany({
             where: {
                 grupo_id: grupoId, deleted_at: null, accepted_at: { not: null },
                 funcionalidade: { funcionalidade: 'perfil' }, acesso: { acesso: 'gerenciar' },

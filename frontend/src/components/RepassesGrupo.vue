@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
@@ -12,6 +12,7 @@ import { acessoDe, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import AcessoTag from './AcessoTag.vue'
 import GrupoAcessoPainel from './GrupoAcessoPainel.vue'
 import ComprovantesPix from './ComprovantesPix.vue'
+import PixUsado from './PixUsado.vue'
 import TituloSticky from './TituloSticky.vue'
 import RepassePoliticaInfo from './RepassePoliticaInfo.vue'
 
@@ -21,8 +22,11 @@ import RepassePoliticaInfo from './RepassePoliticaInfo.vue'
 //    produtor (splits congelados, só compras com a janela do CDC vencida) e
 //    lotes já pagos. O admin paga escaneando o QR / copiando o Pix e ENVIA o
 //    comprovante — isso registra o pagamento e muda o status num passo só.
-//  • MEUS REPASSES (lente pessoal do produtor): lotes recebidos, onde ele
-//    confirma o recebimento OU marca um comprovante como inválido.
+//  • MEUS REPASSES (lente pessoal do produtor): lotes recebidos. Com o
+//    comprovante anexado o lote está PAGO (2026-11-10) — ninguém cobra
+//    confirmação; a pessoa só age se o dinheiro não chegou (comprovante
+//    inválido / não recebi). Confirmar o recebimento ficou opcional, só no
+//    lote sem comprovante.
 
 interface PendenciaCompra {
   compra_id: string
@@ -36,6 +40,8 @@ interface PendenciaCompra {
   ciclo_ate?: string | null
   /** Papel 'entrega': 'entrega' = frete do Delivery; 'postagem' = reembolso do que pagou nos Correios. */
   tipo?: 'entrega' | 'postagem'
+  /** Só em 'postagem': o frete que o comprador pagou (o reembolso é o valor declarado por quem postou). */
+  frete_cobrado?: number
 }
 interface Pendencia {
   produtor: { id: string | null; nome: string | null } | null
@@ -99,6 +105,12 @@ interface Lote {
   pago_por: { id: string; nome: string | null } | null
   pago_em: string
   confirmado_em: string | null
+  /** Auditoria: o copia-e-cola gerado no ato do pagamento (null = favorecido sem chave Pix na hora). */
+  copia_cola?: string | null
+  /** D91: até quando quem recebe pode recusar o comprovante (null = sem prazo correndo). */
+  contestar_ate?: string | null
+  /** D91: o prazo de contestação venceu — lote selado, sem recusar nem anexar. */
+  prazo_contestacao_encerrado?: boolean
   /** D53: comprovante recusado e nada confirmado — a dívida voltou a contar. */
   contestado?: boolean
   /** "Não recebi": contestação de lote sem comprovante próprio. */
@@ -119,12 +131,12 @@ interface PorPessoaLinha {
   favorecido: { pessoa_id: string | null; usuario_id: string | null; nome: string | null; username_slug: string | null; sem_conta: boolean }
   vendido: number
   quinhao: number
-  /** Ledger (Pix registrado pela gestora) = confirmado + aguardando_confirmacao. */
+  /** Ledger (Pix registrado pela gestora) = pago + aguardando_comprovante. */
   repassado: number
-  /** Pago de verdade: quem recebeu confirmou no lote. */
-  confirmado?: number
-  /** Lote pago sem a confirmação do favorecido (pessoa sem conta nunca confirma). */
-  aguardando_confirmacao?: number
+  /** Pago: lote com comprovante não recusado (ou confirmado por quem recebe). */
+  pago?: number
+  /** Lote registrado sem comprovante: falta a gestora anexar. */
+  aguardando_comprovante?: number
   pendente: number
   compras: number
   atraso_dias?: number
@@ -146,6 +158,11 @@ interface Atraso {
 const message = useMessage()
 // Sem router (testes unitários) a rota é undefined — tudo abaixo é opcional.
 const route = useRoute()
+const router = useRouter()
+/** Abre o card desta venda em Nossas Vendas (Mercado) — mesmo deep link dos avisos de pedido. */
+function abrirVenda(compraId: string) {
+  void router?.push({ name: 'mercado', query: { venda: compraId } })
+}
 const podeVerLenteGrupo = computed(() => !!grupoContexto.value?.id)
 // D53: o link do aviso diz a FACE (`?face=meus|grupo`) e o LOTE (`?lote=`):
 // o produtor cai em Meus repasses com o lote aberto para confirmar; a gestora
@@ -249,8 +266,8 @@ const valorPendente = computed(() => Math.round(pendencias.value.reduce((s, p) =
 function temComprovanteValido(l: Lote): boolean {
   return l.comprovantes.some((c) => !c.rejeitado_em)
 }
-/** Membros ainda sem comprovante nas mãos: pendência não paga, ou lote pago
- *  e não confirmado cujo(s) comprovante(s) faltam ou foram recusados. */
+/** Membros ainda sem comprovante nas mãos: pendência não paga, ou lote
+ *  registrado e não confirmado cujo(s) comprovante(s) faltam ou foram recusados. */
 const membrosAguardandoComprovante = computed(() => {
   const ids = new Set<string>()
   for (const p of pendencias.value) ids.add(p.pessoa_id ?? p.produtor_id ?? '')
@@ -268,6 +285,10 @@ const confirmando = ref<string | null>(null)   // lote_id
 const rejeitando = ref<string | null>(null)     // comprovante_id
 const contestando = ref<string | null>(null)    // lote_id ("não recebi")
 
+/** Reembolso de postagem declarado acima do dobro do frete que o comprador pagou: pede conferência do recibo. */
+function postagemAcimaDoCobrado(c: { valor: number; frete_cobrado?: number }): boolean {
+  return c.frete_cobrado != null && c.frete_cobrado > 0 && c.valor > 2 * c.frete_cobrado
+}
 function formatBRL(v: number): string {
   return `R$ ${v.toFixed(2).replace('.', ',')}`
 }
@@ -392,7 +413,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', recarregarSeVisivel)
 })
 
-/** D53: rola até o lote do link; produtor com lote em aberto já vê o diálogo de confirmação. */
+/** D53: rola até o lote do link. (Não abre mais o diálogo de confirmação: o comprovante anexado já vale como pago.) */
 async function tratarLoteDaRota() {
   if (!loteDaRota || loteDaRotaTratado) return
   const lote = lotes.value.find((l) => l.id === loteDaRota)
@@ -407,7 +428,6 @@ async function tratarLoteDaRota() {
   }
   await nextTick()
   try { document.getElementById(`lote-${lote.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) } catch { /* sem DOM */ }
-  if (modo.value === 'meus' && !lote.confirmado_em && !aguardandoNovoComprovante(lote)) abrirConfirmacao(lote)
 }
 
 function setModo(m: Modo) {
@@ -544,11 +564,15 @@ async function enviarComprovanteLote(loteId: string, ev: Event) {
   }
 }
 
-// Confirmar recebimento é irreversível e diz ao grupo "o dinheiro caiu" — vale
-// um passo a mais antes. A flag do modal é separada do payload: derivar o
+// Confirmar recebimento é OPCIONAL (só aparece no lote sem comprovante — com
+// comprovante o lote já conta como pago). É irreversível e diz ao grupo "o
+// dinheiro caiu" — vale um passo a mais antes. A flag do modal é separada do payload: derivar o
 // `show` do payload esvazia o conteúdo no meio da animação de saída e parece um
 // segundo diálogo (mesmo problema já corrigido no diálogo de pagamento).
 const confirmarShow = ref(false)
+/** O "i" da tabela Por pessoa (o que cada coluna soma). */
+const colunasInfoShow = ref(false)
+useBackButtonClose(colunasInfoShow)
 const loteParaConfirmar = ref<Lote | null>(null)
 useBackButtonClose(confirmarShow)
 
@@ -591,6 +615,14 @@ function comprovantesProprios(l: Lote): Comprovante[] {
  */
 function aguardandoNovoComprovante(l: Lote): boolean {
   return comprovantesProprios(l).length > 0 && !comprovanteAtivo(l)
+}
+/** Meus repasses: só os itens do pedido que são de quem recebe este repasse. */
+function itensMeus(v: Lote['compras'][number]) {
+  return v.itens.filter((it) => it.meu)
+}
+/** Conta como pago: quem recebe confirmou, ou há comprovante próprio não recusado. */
+function lotePago(l: Lote): boolean {
+  return !!l.confirmado_em || !!comprovanteAtivo(l)
 }
 /**
  * Lote em que a gestora ainda deve mandar comprovante: não confirmado e sem
@@ -639,7 +671,7 @@ interface EventoLote { chave: string; tipo: 'pagamento_anterior' | 'envio' | 'co
 const ROTULO_EVENTO: Record<EventoLote['tipo'], string> = {
   pagamento_anterior: 'Data do pagamento anterior:',
   envio: 'Data do envio do comprovante:',
-  nao_confirmacao: 'Data da minha não confirmação:',
+  nao_confirmacao: 'Data em que recusei o comprovante:',
   nao_recebido: 'Data em que disse que não recebi:',
   confirmacao: 'Data da minha confirmação:',
 }
@@ -770,7 +802,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
           <span v-for="(f, i) in atraso.favorecidos" :key="f.pessoa_id ?? f.usuario_id ?? i">
             <strong>{{ f.nome ?? 'Produtor' }}</strong> ({{ formatBRL(f.atrasado) }} há {{ f.dias }} dias){{ i < atraso.favorecidos.length - 1 ? ', ' : '.' }}
           </span>
-          Enquanto não pagar, o grupo não publica anúncio novo. Pague pelas pendências abaixo — quem recebeu confirma por aqui, e a moderação foi avisada.
+          Enquanto não pagar, o grupo não publica anúncio novo. Pague pelas pendências abaixo e anexe o comprovante — com ele o repasse conta como pago. A moderação foi avisada.
           <!-- O atraso é sobre TUDO o que se deve; a lista abaixo obedece ao
                filtro de período (7 dias por padrão). Sem este atalho a faixa
                falava de uma pendência que a lista não mostrava — e parecia
@@ -796,7 +828,16 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
              com ou sem conta, ou quem publicou no legado), o que vendeu, o
              quinhão, o que já foi repassado e o que ainda falta, no recorte. -->
         <div v-if="!carregando && !semAcesso && !semAcessoFinanceiro && porPessoa.length" class="por-pessoa" data-test="por-pessoa">
-          <div class="por-pessoa-titulo">Por pessoa <span class="por-pessoa-moeda">(valores em R$)</span></div>
+          <div class="por-pessoa-topo">
+            <div class="por-pessoa-titulo">Por pessoa <span class="por-pessoa-moeda">(valores em R$)</span></div>
+            <!-- O "i" da tabela: o que cada coluna soma e por que Quinhão pode
+                 ser maior que Pago + Pendente (pedido ainda não liberado). -->
+            <n-button
+              size="tiny" circle secondary type="info" class="por-pessoa-info"
+              title="O que cada coluna soma" aria-label="O que cada coluna soma"
+              data-test="por-pessoa-info" @click="colunasInfoShow = true"
+            ><span class="por-pessoa-info-i">i</span></n-button>
+          </div>
           <!-- Uma tabela de verdade (2026-10-22): antes, cabeçalho e cada linha
                eram grades CSS separadas, cada uma medindo as próprias colunas —
                "CONFIRMADO" e "R$ 1.234,56" empurravam larguras diferentes e os
@@ -811,8 +852,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 <th class="col-nome">Pessoa</th>
                 <th class="col-num">Vendido</th>
                 <th class="col-num">Quinhão</th>
-                <th class="col-num" title="Quem recebeu confirmou o recebimento do lote"><span class="th-longo">Confirmado</span><span class="th-curto">Confirm.</span></th>
-                <th class="col-num" title="Lote pago pela gestora, ainda sem a confirmação de quem recebe"><span class="th-longo">Aguardando</span><span class="th-curto">Aguard.</span></th>
+                <th class="col-num" title="Repasse com comprovante anexado (ou confirmado por quem recebeu)">Pago</th>
                 <th class="col-num">Pendente</th>
               </tr>
             </thead>
@@ -823,24 +863,26 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                     {{ l.favorecido.nome ?? 'Produtor' }}
                     <n-tag v-if="l.favorecido.sem_conta" size="tiny" round type="warning">sem conta</n-tag>
                     <n-tag v-if="l.atrasado" size="tiny" round type="error" data-test="por-pessoa-atraso">{{ l.atraso_dias }} dias</n-tag>
+                    <!-- Caso raro (o envio do comprovante falhou depois de o
+                         pagamento ser registrado): o valor não está em Pago nem
+                         em Pendente; a etiqueta diz onde ele está. -->
+                    <n-tag
+                      v-if="(l.aguardando_comprovante ?? 0) > 0"
+                      size="tiny" round type="warning" data-test="por-pessoa-falta-comprovante"
+                      title="Pagamento registrado sem comprovante — anexe o comprovante no lote, abaixo"
+                    >falta comprovante: {{ formatNum(l.aguardando_comprovante ?? 0) }}</n-tag>
                   </span>
                 </td>
                 <td class="col-num">{{ formatNum(l.vendido) }}</td>
                 <td class="col-num">{{ formatNum(l.quinhao) }}</td>
-                <td class="col-num" data-test="por-pessoa-confirmado">{{ formatNum(l.confirmado ?? 0) }}</td>
-                <td
-                  class="col-num"
-                  :class="{ 'por-pessoa-aguardando': (l.aguardando_confirmacao ?? 0) > 0 }"
-                  :title="l.favorecido.sem_conta && (l.aguardando_confirmacao ?? 0) > 0 ? 'Pessoa sem conta não confirma pelo app — a prova é o comprovante do lote' : undefined"
-                  data-test="por-pessoa-aguardando"
-                >{{ formatNum(l.aguardando_confirmacao ?? 0) }}</td>
+                <td class="col-num" data-test="por-pessoa-pago">{{ formatNum(l.pago ?? 0) }}</td>
                 <td class="col-num" :class="{ 'por-pessoa-pendente': l.pendente > 0 }">{{ formatNum(l.pendente) }}</td>
               </tr>
             </tbody>
           </table>
           <div class="por-pessoa-nota">
-            Confirmado = quem recebeu disse que recebeu. Aguardando = a gestora registrou o Pix, mas a pessoa ainda não confirmou
-            (quem não tem conta não confirma — vale o comprovante). Pendente = liberado e ainda sem repasse.
+            Pago = repasse com comprovante anexado; quem recebe não precisa confirmar, só avisa se o dinheiro não chegou.
+            Pendente = liberado e ainda sem repasse (ou contestado por quem recebe).
           </div>
         </div>
 
@@ -899,6 +941,15 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                     {{ p.papel === 'entrega' ? (c.tipo === 'postagem' ? 'Reembolso da postagem' : 'Entrega') : 'Venda' }} {{ i + 1 }}<template v-if="c.liberado_em"> · liberada {{ formatData(c.liberado_em) }}</template><template v-if="c.vence_em"> · vence {{ formatData(c.vence_em) }}</template>
                   </span>
                   <span class="repasse-valor">{{ formatBRL(c.valor) }}</span>
+                  <!-- Reembolso da postagem: o valor é o que a pessoa DECLAROU
+                       ter pago nos Correios. Ao lado, o que o comprador pagou
+                       de frete, para conferir com o recibo antes de pagar. -->
+                  <div v-if="c.tipo === 'postagem' && c.frete_cobrado != null" class="repasse-postagem-conferencia" data-test="postagem-conferencia">
+                    <n-text depth="3">declarado por quem postou · o comprador pagou {{ formatBRL(c.frete_cobrado) }} de frete</n-text>
+                    <n-tag v-if="postagemAcimaDoCobrado(c)" size="tiny" round type="warning" data-test="postagem-acima">
+                      mais que o dobro do frete cobrado — confira o recibo
+                    </n-tag>
+                  </div>
                 </div>
               </n-collapse-item>
             </n-collapse>
@@ -955,14 +1006,17 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
               <n-tag v-if="l.confirmado_em" size="tiny" type="success" round>recebimento confirmado {{ formatData(l.confirmado_em) }}</n-tag>
               <!-- D53: comprovante recusado e nada confirmado — o quinhão voltou às pendências. -->
               <n-tag v-else-if="l.contestado" size="tiny" type="error" round data-test="lote-contestado">contestado — a pendência reabriu (não trava o grupo: o comprovante foi enviado); anexe um comprovante válido ou pague de novo</n-tag>
-              <!-- Pessoa sem conta não confirma no app: o comprovante anexado é o registro. -->
-              <n-tag v-else-if="l.pessoa?.sem_conta" size="tiny" type="info" round>pago — sem confirmação no app (pessoa sem conta)</n-tag>
-              <n-tag v-else size="tiny" type="warning" round>aguardando confirmação do produtor</n-tag>
+              <!-- Comprovante anexado = pago (2026-11-10), com ou sem conta: ninguém espera confirmação. -->
+              <n-tag v-else-if="l.prazo_contestacao_encerrado" size="tiny" type="success" round data-test="lote-encerrado">pago — prazo para contestar encerrado</n-tag>
+              <n-tag v-else-if="lotePago(l)" size="tiny" type="success" round data-test="lote-pago">pago — comprovante anexado</n-tag>
+              <n-tag v-else size="tiny" type="warning" round data-test="lote-sem-comprovante">falta anexar o comprovante</n-tag>
             </div>
 
-            <ComprovantesPix :comprovantes="l.comprovantes" :pago="!!l.confirmado_em" />
+            <!-- Auditoria: o Pix usado neste pagamento, fechado até clicar. -->
+            <PixUsado :codigo="l.copia_cola" :arquivo-url="`/auth/repasses-lote/${l.id}/qrcode/arquivo`" />
+            <ComprovantesPix :comprovantes="l.comprovantes" :pago="!!l.confirmado_em" sem-confirmacao />
 
-            <template v-if="podeGerenciar && !l.confirmado_em">
+            <template v-if="podeGerenciar && !l.confirmado_em && !l.prazo_contestacao_encerrado">
               <input
                 type="file"
                 accept="image/*,application/pdf"
@@ -971,7 +1025,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 @change="enviarComprovanteLote(l.id, $event)"
               />
               <!-- Verde quando o comprovante ainda está por mandar: é a ação
-                   que falta da gestora para a pessoa poder confirmar. -->
+                   que falta da gestora para o repasse contar como pago. -->
               <n-button
                 size="small"
                 :type="precisaComprovante(l) ? 'success' : 'default'"
@@ -1027,8 +1081,8 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                   <dd>{{ l.pago_por?.nome ?? '—' }}</dd>
                 </div>
                 <!-- A linha do tempo do lote, em ordem cronológica: cada envio
-                     de comprovante pelo grupo, cada um que recusei ("não
-                     confirmação") e, por fim, a confirmação do recebimento —
+                     de comprovante pelo grupo, cada um que recusei e, se
+                     houver, a confirmação do recebimento —
                      mesmas linhas de rótulo/valor. -->
                 <div v-for="ev in eventosDoLote(l)" :key="ev.chave" class="repasse-dado" :data-test="`evento-${ev.tipo}`">
                   <dt>{{ ROTULO_EVENTO[ev.tipo] }}</dt>
@@ -1040,7 +1094,9 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
             <div v-if="!l.confirmado_em" class="repasse-sub repasse-sub-centro">
               <n-tag v-if="l.contestado && comprovantesProprios(l).length > 0" size="tiny" type="error" round>você recusou o comprovante — o grupo voltou a dever este valor</n-tag>
               <n-tag v-else-if="l.contestado" size="tiny" type="error" round data-test="lote-nao-recebido">você disse que não recebeu — o grupo voltou a dever este valor</n-tag>
-              <n-tag v-else size="tiny" type="warning" round>aguardando confirmação</n-tag>
+              <n-tag v-else-if="l.prazo_contestacao_encerrado" size="tiny" type="success" round data-test="meu-lote-encerrado">pago — prazo para contestar encerrado</n-tag>
+              <n-tag v-else-if="lotePago(l)" size="tiny" type="success" round data-test="meu-lote-pago">pago — comprovante anexado</n-tag>
+              <n-tag v-else size="tiny" type="warning" round data-test="meu-lote-sem-comprovante">aguardando o comprovante do grupo</n-tag>
             </div>
 
             <!-- Detalhe de cada venda: o que foi comprado e por quem, com a sua
@@ -1057,46 +1113,73 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                     <span class="repasse-valor destaque">{{ formatBRL(v.valor) }}</span>
                   </div>
                 </template>
-                <div class="repasse-sub">
-                  {{ formatDataHora(v.data) }}
-                  <template v-if="v.total != null"> · pedido {{ formatBRL(v.total) }}</template>
-                  · {{ v.itens.length }} {{ v.itens.length === 1 ? 'item' : 'itens' }}
+                <!-- Entrega: o que se recebe aqui é o frete, não produto — só
+                     diz que é entrega e aponta para o card da venda. -->
+                <template v-if="l.papel === 'entrega'">
+                  <div class="repasse-sub" data-test="venda-entrega">
+                    {{ formatDataHora(v.data) }} ·
+                    {{ v.tipo === 'postagem' ? 'Reembolso da postagem deste pedido nos Correios' : 'Entrega deste pedido — você recebe o frete' }}
+                  </div>
+                </template>
+                <template v-else>
+                  <div class="repasse-sub">
+                    {{ formatDataHora(v.data) }}
+                    · {{ itensMeus(v).length }} {{ itensMeus(v).length === 1 ? 'item seu' : 'itens seus' }}
+                  </div>
+                  <!-- Só os produtos DESTE produtor: o que os outros venderam
+                       no mesmo pedido não é assunto do repasse dele. -->
+                  <ul class="venda-itens">
+                    <li v-for="(it, i) in itensMeus(v)" :key="i" class="venda-item meu" data-test="venda-item">
+                      <span class="venda-item-nome">
+                        {{ it.titulo || 'Item' }}<template v-if="it.rotulo"> · {{ it.rotulo }}</template>
+                      </span>
+                      <span class="venda-item-qtd">
+                        {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
+                      </span>
+                    </li>
+                  </ul>
+                </template>
+                <div class="venda-link-linha">
+                  <!-- Mesmo azul do botão Compartilhar do card de produto (info + quaternary). -->
+                  <n-button type="info" quaternary size="small" class="venda-link" data-test="venda-link" @click="abrirVenda(v.compra_id)">
+                    Ver esta venda em Nossas Vendas ›
+                  </n-button>
                 </div>
-                <ul class="venda-itens">
-                  <li
-                    v-for="(it, i) in v.itens"
-                    :key="i"
-                    class="venda-item"
-                    :class="{ meu: it.meu }"
-                  >
-                    <span class="venda-item-nome">
-                      {{ it.titulo || 'Item' }}<template v-if="it.rotulo"> · {{ it.rotulo }}</template>
-                    </span>
-                    <span class="venda-item-qtd">
-                      {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
-                    </span>
-                    <n-tag v-if="it.meu" size="tiny" type="success" round>seu</n-tag>
-                  </li>
-                </ul>
               </n-collapse-item>
             </n-collapse>
 
-            <!-- Aqui o comprovante é a prova que se olha ANTES de confirmar, então
-                 fica aberto e centralizado — não atrás de um dropdown. -->
+            <!-- Aqui o comprovante é a prova do pagamento — a pessoa confere com
+                 a própria conta —, então fica aberto e centralizado, não atrás
+                 de um dropdown. -->
+            <!-- Auditoria: o Pix usado neste pagamento, fechado até clicar. -->
+            <PixUsado :codigo="l.copia_cola" :arquivo-url="`/auth/repasses-lote/${l.id}/qrcode/arquivo`" centralizado />
             <h4 v-if="l.comprovantes.length > 0" class="repasse-secao-titulo">Comprovante desse repasse</h4>
             <ComprovantesPix
               :comprovantes="l.comprovantes"
               :pago="!!l.confirmado_em"
+              sem-confirmacao
               sem-dropdown
               centralizado
               com-hora
             />
 
-            <template v-if="!l.confirmado_em">
-              <!-- As duas saídas possíveis lado a lado: recebi, ou o comprovante
-                   não presta. -->
+            <!-- D91: passado o prazo de contestar, o lote está selado — não há ação. -->
+            <div v-if="!l.confirmado_em && l.prazo_contestacao_encerrado" class="repasse-sub repasse-sub-centro" data-test="aviso-prazo-encerrado">
+              O prazo para contestar este repasse terminou<template v-if="l.contestar_ate"> em {{ formatData(l.contestar_ate) }}</template>.
+              Se o dinheiro não chegou, fale com o grupo.
+            </div>
+            <template v-else-if="!l.confirmado_em">
+              <!-- Com comprovante anexado o repasse já conta como pago: não há
+                   o que confirmar, só a saída de contestar. -->
+              <div v-if="comprovanteAtivo(l)" class="repasse-sub repasse-sub-centro" data-test="aviso-sem-confirmacao">
+                Se o Pix chegou na sua conta, não precisa fazer nada. Se não chegou, ou o comprovante não é
+                deste repasse, avise o grupo pelo botão abaixo<template v-if="l.contestar_ate"> até <strong>{{ formatData(l.contestar_ate) }}</strong></template>.
+              </div>
               <div class="repasse-acoes">
+                <!-- Confirmar é opcional e só cabe no lote SEM comprovante em
+                     avaliação (Pix combinado por fora: dá baixa sem a prova). -->
                 <n-button
+                  v-if="!comprovanteAtivo(l)"
                   size="small"
                   type="primary"
                   class="btn-acao"
@@ -1113,10 +1196,10 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                 >
                   <template #trigger>
                     <n-button size="small" type="error" class="btn-acao" :loading="rejeitando === comprovanteAtivo(l)?.id">
-                      ✕ Comprovante inválido
+                      ✕ Não recebi / comprovante inválido
                     </n-button>
                   </template>
-                  Marcar este comprovante como inválido? O grupo será avisado para anexar um correto.
+                  Marcar este comprovante como inválido? O repasse deixa de contar como pago e o grupo será avisado para anexar um comprovante correto ou pagar de novo.
                 </n-popconfirm>
 
                 <!-- Sem comprovante próprio não há o que recusar: a outra saída
@@ -1145,6 +1228,14 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
         </template>
       </template>
     </div>
+
+    <!-- O "i" da tabela Por pessoa. -->
+    <n-modal v-model:show="colunasInfoShow" preset="card" title="O que cada coluna soma" class="colunas-info-modal" style="max-width: 460px;" data-test="por-pessoa-info-modal">
+      <p><strong>Vendido</strong> e <strong>Quinhão</strong> contam todo pedido do grupo que o cliente já pagou, mesmo antes da entrega. Vendido é o valor dos itens da pessoa; Quinhão é a parte que cabe a ela, descontada a parte do grupo.</p>
+      <p><strong>Pendente</strong> só começa a contar depois que o pedido é <strong>entregue</strong>. Se o pedido tem algum item não perecível, espera ainda os <strong>7 dias</strong> em que o cliente pode desistir da compra (Código de Defesa do Consumidor). Pedido só com perecíveis libera na hora da entrega.</p>
+      <p><strong>Pago</strong> é o repasse já feito, com comprovante anexado.</p>
+      <p>Por isso o Quinhão pode ser maior que Pago + Pendente: a diferença são pedidos pagos que ainda não foram entregues, ou que estão dentro dos 7 dias.</p>
+    </n-modal>
 
     <!-- Confirmação do recebimento. Fecha no botão voltar do celular, como os
          outros modais do app. -->
@@ -1221,7 +1312,10 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 /* D42: tabela "Por pessoa" — <table> (2026-10-22): cabeçalho e linhas na mesma
    grade de colunas; o nome ocupa o que sobra, os números ficam à direita. */
 .por-pessoa { margin: 0 0 14px; }
-.por-pessoa-titulo { font-weight: 700; margin-bottom: 6px; }
+.por-pessoa-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.por-pessoa-titulo { font-weight: 700; }
+.por-pessoa-info { flex: none; }
+.por-pessoa-info-i { font-weight: 700; font-style: italic; font-family: Georgia, serif; }
 .por-pessoa-moeda { font-weight: 400; font-size: 11px; opacity: 0.7; }
 /* Títulos compridos encurtam só no celular (a tabela tem de caber em ~360px). */
 .th-curto { display: none; }
@@ -1257,7 +1351,8 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 /* Títulos das seções do lote em Meus repasses (clientes, comprovante):
    centralizados como o título do card, um degrau menores, 30px acima. */
 .repasse-secao-titulo { margin: 30px 0 6px; font-size: 0.95rem; font-weight: 700; text-align: center; line-height: 1.3; }
-.repasse-venda-linha { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 2px 0; }
+.repasse-venda-linha { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; padding: 2px 0; }
+.repasse-postagem-conferencia { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; margin-top: -4px; }
 .repasse-rejeitar { margin-top: 6px; }
 
 /* Confirmar recebimento × comprovante inválido, lado a lado. */
@@ -1306,6 +1401,20 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
 .venda-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; padding: 4px 6px; border-radius: 6px; }
 .venda-item.meu { background: rgba(127, 231, 196, 0.12); border-left: 3px solid #7fe7c4; }
 .venda-item-nome { flex: 1 1 60%; font-weight: 500; }
+.venda-link-linha { text-align: center; margin-top: 8px; }
+/* O `.repasses :deep(*) { color: #fff }` lá em cima pinta TUDO de branco,
+   inclusive o texto de dentro do botão. Aqui a cor volta a ser a do próprio
+   botão (info = o azul do Compartilhar), nos três estados. Vale também
+   para o "i" da tabela e para o botão do Pix usado (PixUsado.vue). */
+.repasses :deep(.venda-link), .repasses :deep(.venda-link *),
+.repasses :deep(.por-pessoa-info), .repasses :deep(.por-pessoa-info *),
+.repasses :deep(.pix-usado-botao), .repasses :deep(.pix-usado-botao *) { color: var(--n-text-color); }
+.repasses :deep(.venda-link:hover), .repasses :deep(.venda-link:hover *),
+.repasses :deep(.por-pessoa-info:hover), .repasses :deep(.por-pessoa-info:hover *),
+.repasses :deep(.pix-usado-botao:hover), .repasses :deep(.pix-usado-botao:hover *) { color: var(--n-text-color-hover); }
+.repasses :deep(.venda-link:active), .repasses :deep(.venda-link:active *),
+.repasses :deep(.por-pessoa-info:active), .repasses :deep(.por-pessoa-info:active *),
+.repasses :deep(.pix-usado-botao:active), .repasses :deep(.pix-usado-botao:active *) { color: var(--n-text-color-pressed); }
 .venda-item-qtd { color: #fff; opacity: 0.7; font-size: 12px; }
 
 /* Pix QR + copia-e-cola block. */

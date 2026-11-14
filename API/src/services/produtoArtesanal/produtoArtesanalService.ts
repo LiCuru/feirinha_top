@@ -23,14 +23,14 @@ interface CreateProdutoArtesanalInput {
 
 /**
  * Produto artesanal (handmade/processed product) CRUD. Same core+history+image
- * pattern as {@link PlantaService}, but with no species/variedade and no
+ * pattern the old PlantaService had (removed 2026-11-05), but with no species/variedade and no
  * plantio/colheita stages — only processamentos hang off it. Privacy-first per
  * LGPD: created `private`; owner opts into `public` via setVisibility.
  *
  * Produtos are single-owner (no cross-user contribution flow), so there is no
  * "external contributions" visibility lock here — the owner can always share.
  *
- * Lente (2026-09-01): `grupo_id` particiona igual a planta_ou_semente —
+ * Lente (2026-09-01): `grupo_id` particiona a produção —
  * pessoal (NULL) × do grupo. Um produto pessoal pode ser compartilhado com um
  * grupo depois (ProducaoGrupoService); sob a lente, qualquer membro com
  * producao/gerenciar edita e registra fabricação nele.
@@ -112,7 +112,7 @@ export class ProdutoArtesanalService {
     }
 
     /** Produtos the user owns — lente pessoal: só os fora de grupo (partição
-     *  estrita, igual a PlantaService.listMine). Soft-deleted ones live in
+     *  estrita). Soft-deleted ones live in
      *  {@link listDeleted}. */
     static async listMine(usuarioId: string) {
         const produtos = await prisma.produtoArtesanal.findMany({

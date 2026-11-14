@@ -31,7 +31,7 @@ const ok = (body: unknown = {}) => ({ ok: true, status: 200, json: async () => b
 const BASE = {
     id: 'a1', tipo: 'producao', subtipo: 'secagem', data: '2026-03-01T00:00:00.000Z',
     descricao: null, visibility: 'private', denounced: false, is_owner: true, pode_gerenciar: true,
-    especie_id: 'esp1', planta_ou_semente_id: 'pl1', produto_artesanal_id: null,
+    produto_artesanal_id: null,
     quantidade: null, unidade_id: null, unidade: null, lote: null, taxa_germinacao: null,
     creator: null, registros_horas: [], horas: 0,
 }
@@ -124,7 +124,7 @@ describe('AtividadeDetailView — campos opcionais da fabricação', () => {
     })
 
     it('esconde a taxa de germinação (mas não o lote) numa fabricação de produto artesanal', async () => {
-        const w = await mountAtiv({ taxa_germinacao: 95, lote: 'L-1', planta_ou_semente_id: null, produto_artesanal_id: 'pa1' })
+        const w = await mountAtiv({ taxa_germinacao: 95, lote: 'L-1', produto_artesanal_id: 'pa1' })
         expect(labels(w)).toEqual(['Lote:'])
         w.unmount()
     })

@@ -56,6 +56,10 @@ describe('D42 — histórico do responsável do anúncio', () => {
         cidaId = (await GrupoPessoaService.criar(grupoId, gestoraId, { nome: 'Dona Cida' })).id;
         joanaPessoaId = (await GrupoPessoaService.listar(grupoId, gestoraId)).find((p) => p.usuario_id === joanaId)!.id;
         gestoraPessoaId = (await GrupoPessoaService.listar(grupoId, gestoraId)).find((p) => p.usuario_id === gestoraId)!.id;
+        // 2026-10-26: só pessoa marcada como produtora pode ser responsável por
+        // anúncio. Este conjunto testa o histórico do responsável, não essa
+        // regra, então as três pessoas já nascem autorizadas.
+        await prisma.grupoPessoa.updateMany({ where: { grupo_id: grupoId }, data: { produtora_autorizada: true } });
         // Anunciar exige endereço (do grupo sob a lente; do usuário fora dela).
         const MUNICIPIO = { localidade: 'São Paulo', uf: 'SP', ibge_code: '3550308' };
         const endGrupo = await prisma.endereco.create({ data: { cep: '01310-100', ...MUNICIPIO, created_by: gestoraId }, select: { id: true } });

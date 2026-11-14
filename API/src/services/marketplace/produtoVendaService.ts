@@ -38,8 +38,6 @@ interface CreateProdutoInput {
     /** Etiquetas (2026-10-26): nomes livres; o conjunto do anúncio. */
     tags?: string[] | null;
     descricao?: string | null;
-    especie_id?: string | null;
-    variedade_id?: string | null;
     destaque?: boolean | null;
     semente_crioula?: boolean | null;
     is_doacao?: boolean | null;
@@ -189,8 +187,6 @@ const listingSelect = {
     tags: { select: { tag: { select: { id: true, nome: true } } } },
     aprovado_por: true,
     aprovado_em: true,
-    especie_id: true,
-    variedade_id: true,
     ativo: true,
     destaque: true,
     semente_crioula: true,
@@ -206,15 +202,14 @@ const listingSelect = {
     comprimento_cm: true,
     denuncias: { where: DENUNCIA_ATIVA, select: { id: true }, take: 1 },
     created_at: true,
-    // Provenance links (N:N) — id + tipo + date + species name so the card can
-    // render readable "Ver produção" slides without a second query.
+    // Provenance links (N:N) — id + tipo + date so the card can render
+    // readable "Ver produção" slides without a second query.
     atividades: {
         orderBy: { vinculado_em: 'asc' as const },
         select: {
             atividade: {
                 select: {
                     id: true, tipo: true, subtipo: true, data: true, taxa_germinacao: true, lote: true,
-                    especie: { select: { nome_cientifico: true } },
                     imagens: {
                         where: { deleted: false },
                         orderBy: [{ principal: 'desc' as const }, { created_at: 'desc' as const }],
@@ -356,8 +351,6 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
         largura_cm: p.largura_cm,
         comprimento_cm: p.comprimento_cm,
         denunciado: (p.denuncias?.length ?? 0) > 0,
-        especie_id: p.especie_id,
-        variedade_id: p.variedade_id,
         // Provenance links for the produto card / detail page (N:N, 2026-09-06).
         atividade_ids: (p.atividades ?? []).map((v: any) => v.atividade.id),
         atividades: (p.atividades ?? []).map((v: any) => ({
@@ -368,7 +361,6 @@ function summarize(p: any, vendedores: Map<string, any>, counts: Map<string, num
             data: v.atividade.data,
             taxa_germinacao: v.atividade.taxa_germinacao,
             lote: v.atividade.lote,
-            especie_nome: v.atividade.especie?.nome_cientifico ?? null,
             imagem_url: v.atividade.imagens?.[0]?.imagem?.imagem_url ?? null,
         })),
         created_at: p.created_at,
@@ -599,7 +591,7 @@ export class ProdutoVendaService {
         const atividadeIds = this.atividadeIdsDe(input) ?? [];
         await this.linkProvenance(userId, atividadeIds, grupoId);
         // D42: "de quem é" — explícito no body (validado contra a lente) ou
-        // herdado da planta/produto da produção vinculada; sem produção com
+        // herdado do produto da produção vinculada; sem produção com
         // dona, é de quem anuncia (2026-10-20). Um anúncio de grupo é sempre
         // de alguém: null/vazio no body vale como "automático", não "do grupo".
         // Exceção: anúncio DO GRUPO (do_grupo) — sem produtor; a venda não gera repasse.
@@ -639,8 +631,6 @@ export class ProdutoVendaService {
                     grupo_vendedor_id: grupoId,
                     responsavel_pessoa_id: responsavelId,
                     do_grupo: doGrupo,
-                    especie_id: input.especie_id || null,
-                    variedade_id: input.variedade_id || null,
                     ativo: true,
                     destaque: false,
                     semente_crioula: isSementeCrioula,
@@ -1100,7 +1090,6 @@ export class ProdutoVendaService {
      */
     static async search(args: {
         q?: string | null;
-        especieId?: string | null;
         unidade?: string | null;
         precoMin?: number | null;
         precoMax?: number | null;
@@ -1155,8 +1144,14 @@ export class ProdutoVendaService {
         const suspensos = await UsuarioSuspensaoService.bannedSellerIds();
         // D56: vendedor/grupo que bloqueou ESTE visitante também some para ele.
         const bloqueadores = args.forUserId ? await CompraBloqueioService.bloqueadoresDe(args.forUserId) : { vendedores: [], grupos: [] };
-        const rowsAll = await prisma.produtoVenda.findMany({
-            where: {
+        // Busca por texto, já no banco: qualquer título ou descrição do anúncio
+        // que contenha o termo (inclusive versões antigas — o filtro exato,
+        // sobre o título e a descrição ATUAIS, continua em memória logo
+        // abaixo; aqui é só para o banco não devolver o que com certeza não
+        // serve).
+        const termo = (args.q ?? '').trim();
+        const TETO_VITRINE = 500;
+        const where: Prisma.ProdutoVendaWhereInput = {
                 ativo: true,
                 // Both semente-crioula and ordinary listings are shown in the
                 // storefront (the seller chooses the type at creation).
@@ -1170,6 +1165,15 @@ export class ProdutoVendaService {
                 // mesmo objeto se sobrescrevem (o spread de baixo apagava este
                 // sempre que havia algum vendedor suspenso).
                 AND: [
+                    // Só anúncio COM estoque (alguma variante não apagada com
+                    // unidade disponível): é a mesma conta que tirava o anúncio
+                    // da lista em memória, feita agora pelo banco. Sem isto os
+                    // esgotados ocupavam lugar no teto de anúncios lidos.
+                    { unidades_tipo: { some: { deleted_at: null, unidades: { some: { status: 'disponivel' } } } } },
+                    ...(termo.length >= 2 ? [{ OR: [
+                        { titulos: { some: { titulo: { contains: termo, mode: 'insensitive' as const } } } },
+                        { descricoes: { some: { descricao: { contains: termo, mode: 'insensitive' as const } } } },
+                    ] }] : []),
                     { OR: [{ grupo_vendedor_id: null }, { aprovado_em: { not: null } }] },
                     ...(suspensos.length ? [{ OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] }] : []),
                     ...(bloqueadores.vendedores.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: bloqueadores.vendedores } }] }] : []),
@@ -1178,15 +1182,25 @@ export class ProdutoVendaService {
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
                 ...(vendedorId && soPessoais ? { grupo_vendedor_id: null } : {}),
                 ...(grupoId ? { grupo_vendedor_id: grupoId } : {}),
-                ...(args.especieId ? { especie_id: args.especieId } : {}),
                 ...(args.unidade
                     ? { unidades_tipo: { some: { unidade: { unidade: args.unidade }, deleted_at: null } } }
                     : {}),
-            },
+        };
+        const rowsAll = await prisma.produtoVenda.findMany({
+            where,
             orderBy: [{ destaque: 'desc' }, { created_at: 'desc' }],
-            take: 500,
+            take: TETO_VITRINE,
             select: listingSelect,
         });
+        // O teto deixou de ser silencioso: se há mais anúncios com estoque do
+        // que o teto, fica registrado (é o sinal de que chegou a hora de
+        // paginar a vitrine no banco — ver PENDENCIAS_FUNDAMENTOS).
+        if (rowsAll.length === TETO_VITRINE) {
+            const existentes = await prisma.produtoVenda.count({ where });
+            if (existentes > TETO_VITRINE) {
+                console.warn(`[Vitrine] ${existentes} anúncios com estoque para este filtro; só os ${TETO_VITRINE} mais recentes foram considerados`);
+            }
+        }
 
         // Horário dos pedidos: a listing is only shown while its seller's order
         // window (weekdays + hours, São Paulo) contains the current moment.
@@ -1544,9 +1558,9 @@ export class ProdutoVendaService {
 
     private static async responsavelDaProducao(grupoId: string, atividadeIds: string[]): Promise<string | null> {
         if (atividadeIds.length === 0) return null;
-        const sel = { planta_ou_semente: { select: { responsavel_pessoa_id: true } }, produto_artesanal: { select: { responsavel_pessoa_id: true } } } as const;
-        const de = (x: { planta_ou_semente: { responsavel_pessoa_id: string | null } | null; produto_artesanal: { responsavel_pessoa_id: string | null } | null } | null | undefined) =>
-            x?.planta_ou_semente?.responsavel_pessoa_id ?? x?.produto_artesanal?.responsavel_pessoa_id ?? null;
+        const sel = { produto_artesanal: { select: { responsavel_pessoa_id: true } } } as const;
+        const de = (x: { produto_artesanal: { responsavel_pessoa_id: string | null } | null } | null | undefined) =>
+            x?.produto_artesanal?.responsavel_pessoa_id ?? null;
         // Várias atividades: vale a primeira (na ordem escolhida) que tenha dona.
         for (const atividadeId of atividadeIds) {
             const a = await prisma.atividade.findUnique({
@@ -1793,6 +1807,11 @@ export class ProdutoVendaService {
                     // the requested target — mint the shortfall, or delete surplus
                     // 'disponivel' units (never touching reserved/sold/returned ones).
                     if (v.quantidade_disponivel != null && v.quantidade_disponivel >= 0) {
+                        // Trava a linha da variante até o fim da transação: dois
+                        // "Salvar" simultâneos contavam o mesmo estoque e cada um
+                        // criava a diferença (estoque em dobro). Agora o segundo
+                        // espera o primeiro e conta de novo.
+                        await tx.$queryRaw`SELECT id FROM produto_unidade_tipo WHERE id = ${v.id}::uuid FOR UPDATE`;
                         const current = await tx.produtoUnidade.count({
                             where: { produto_unidade_tipo_id: v.id, status: 'disponivel' },
                         });
@@ -1811,9 +1830,16 @@ export class ProdutoVendaService {
                                 select: { id: true },
                                 take: current - target,
                             });
-                            await tx.produtoUnidade.deleteMany({ where: { id: { in: surplus.map((u) => u.id) } } });
+                            // `status: 'disponivel'` DE NOVO no DELETE: entre a
+                            // leitura acima e aqui um comprador pode ter reservado
+                            // uma destas unidades, e sem a condição a unidade
+                            // reservada (já ligada a um pedido) era apagada.
+                            const { count: apagadas } = await tx.produtoUnidade.deleteMany({
+                                where: { id: { in: surplus.map((u) => u.id) }, status: 'disponivel' },
+                            });
+                            if (apagadas > 0) await estoqueEvento(-apagadas);
                         }
-                        if (target !== current) await estoqueEvento(target - current);
+                        if (target > current) await estoqueEvento(target - current);
                     }
                 } else {
                     // Create new variant.

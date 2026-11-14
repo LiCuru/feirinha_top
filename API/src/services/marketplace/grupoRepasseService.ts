@@ -21,12 +21,16 @@ import { CicloRepasse, cicloDefinido, semRepasse, vencimentoDe, janelaDoVencimen
  *   `repasse` para aquele produtor)
  *     → admin financeiro do grupo paga o ACUMULADO num Pix só (lote)
  *     → anexa comprovante (histórico append-only)
- *     → o PRODUTOR confirma o recebimento.
+ *     → com o comprovante anexado o lote está PAGO (2026-11-10). Ninguém
+ *       cobra confirmação do produtor: ele só age se o dinheiro NÃO chegou —
+ *       marca o comprovante como inválido (ou diz "não recebi" no lote sem
+ *       comprovante) e a dívida reabre.
  *
- * O invariante de segurança que atravessa todo o app: quem confirma é sempre
- * quem vê o dinheiro na própria conta. Pagar exige `financeiro / gerenciar`
- * no grupo; confirmar é só do produtor; a confirmação SELA o conjunto de
- * comprovantes (conferido = enviado antes da confirmação).
+ * Pagar exige `financeiro / gerenciar` no grupo; contestar é só de quem
+ * recebe. A confirmação do recebimento continua existindo como gesto
+ * OPCIONAL (dá baixa num lote sem comprovante e SELA o conjunto de
+ * comprovantes: conferido = enviado antes da confirmação), mas não é mais
+ * ela que faz o lote contar como pago.
  *
  * As linhas de `repasse` criadas aqui (metodo 'grupo_pix_manual') são o MESMO
  * ledger do painel da plataforma — uma compra liquidada por um lote some das
@@ -39,6 +43,10 @@ interface PendenciaCompra {
     /** Papel 'entrega': 'entrega' = frete do Delivery; 'postagem' = reembolso
      *  do que o membro pagou nos Correios (do próprio bolso). */
     tipo?: 'entrega' | 'postagem';
+    /** Só em 'postagem': o frete que o comprador pagou no pedido. O reembolso
+     *  é o valor DECLARADO por quem postou; a tela mostra os dois lado a lado
+     *  para a financeira conferir com o recibo antes de pagar. */
+    frete_cobrado?: number;
     entregue_em: string | Date | null;
     liberado_em: string | Date;
     /** D53: quando o grupo tinha de pagar (dia do repasse a partir da liberação). */
@@ -93,6 +101,49 @@ function loteContestado(lote: RepasseRef['lote']): boolean {
         return !comps.some((c) => !c.rejeitado_em && c.enviado_em != null && c.enviado_em > marco);
     }
     return false;
+}
+
+/**
+ * Lote PAGO (2026-11-10): tem comprovante não recusado, ou quem recebe
+ * confirmou. O comprovante anexado basta — a palavra do produtor só entra
+ * para CONTESTAR (ver `loteContestado`). Lote registrado sem comprovante e
+ * sem confirmação não é dívida (a linha do ledger existe), mas também não é
+ * "pago": fica como "aguardando comprovante" até a gestora anexar.
+ */
+function lotePago(lote: RepasseRef['lote']): boolean {
+    if (!lote) return false;
+    if (lote.confirmado_em) return true;
+    if (loteContestado(lote)) return false;
+    return lote.comprovantes.some((c) => !c.rejeitado_em);
+}
+
+/**
+ * Prazo para contestar (D91, 2026-11-10): quem recebe tem
+ * PRAZO_CONTESTACAO_DIAS, contados do comprovante válido mais recente, para
+ * marcá-lo como inválido. Passado o prazo o lote fica SELADO, como se
+ * confirmado: não se recusa nem se anexa mais nada. É derivado da data do
+ * comprovante (sem coluna nem varredura). Comprovante novo — só possível
+ * antes de selar — reabre a contagem, porque é uma prova nova a conferir.
+ * Lote sem comprovante válido não tem prazo: ali o grupo ainda não provou
+ * nada, e o "não recebi" segue sempre possível.
+ */
+export const PRAZO_CONTESTACAO_DIAS = 15;
+/** Aviso único a quem recebe, estes dias antes de o prazo fechar. */
+export const AVISO_CONTESTACAO_DIAS_ANTES = 5;
+const DIA_MS = 24 * 3600_000;
+
+/** Até quando dá para contestar; null = sem prazo correndo (confirmado, ou sem comprovante válido). */
+function contestarAte(lote: RepasseRef['lote']): Date | null {
+    if (!lote || lote.confirmado_em) return null;
+    const envios = lote.comprovantes.filter((c) => !c.rejeitado_em && c.enviado_em != null).map((c) => c.enviado_em!.getTime());
+    if (envios.length === 0) return null;
+    return new Date(Math.max(...envios) + PRAZO_CONTESTACAO_DIAS * DIA_MS);
+}
+
+/** O prazo de contestação venceu: o lote está selado sem a confirmação de ninguém. */
+function prazoContestacaoEncerrado(lote: RepasseRef['lote'], agora: Date = new Date()): boolean {
+    const ate = contestarAte(lote);
+    return !!ate && agora.getTime() >= ate.getTime();
 }
 
 /**
@@ -239,12 +290,6 @@ export const ESCADA_COBRANCA = [
     { tipo: 'repasse_vencido', de: 0, ate: 6, rotulo: 'no dia do repasse, se não foi registrado' },
     { tipo: 'repasse_vencido_7d', de: 7, ate: 11, rotulo: '7 dias depois do vencimento' },
     { tipo: 'repasse_bloqueio_proximo', de: 12, ate: ATRASO_DIAS - 1, rotulo: `3 dias antes do bloqueio (${ATRASO_DIAS - 3} dias depois do vencimento)` },
-] as const;
-
-/** Lembretes ao favorecido para confirmar um lote registrado e ainda não confirmado. */
-export const LEMBRETES_CONFIRMACAO = [
-    { tipo: 'repasse_confirmar_2d', de: 2, ate: 6, rotulo: '2 dias depois de o grupo registrar o pagamento' },
-    { tipo: 'repasse_confirmar_7d', de: 7, ate: 10_000, rotulo: '7 dias depois, se ainda não confirmou' },
 ] as const;
 
 const diasDesde = (d: Date | string | null | undefined): number => diasDesdeData(d);
@@ -432,6 +477,7 @@ export class GrupoRepasseService {
                 compra_id: c.id,
                 valor,
                 tipo: postagem ? 'postagem' : 'entrega',
+                ...(postagem ? { frete_cobrado: decToNum(c.frete_valor) ?? 0 } : {}),
                 entregue_em: c.eventos[0]?.criado_em ?? null,
                 liberado_em: c.liberacao_prevista!,
                 ...cicloDaVenda(c.liberacao_prevista!, cicloEntrega),
@@ -546,13 +592,13 @@ export class GrupoRepasseService {
         });
         const pendentes = await this.coletarPendencias(grupoId, periodo);
         type Linha = Favorecido & {
-            vendido: number; quinhao: number; repassado: number; confirmado: number; aguardando_confirmacao: number;
+            vendido: number; quinhao: number; repassado: number; pago: number; aguardando_comprovante: number;
             pendente: number; compras: number; mais_antiga_liberada_em: Date | null; mais_antiga_vence_em: Date | null;
         };
         const linhas = new Map<string, Linha>();
         const linha = (f: Favorecido) => {
             const l = linhas.get(f.key) ?? {
-                ...f, vendido: 0, quinhao: 0, repassado: 0, confirmado: 0, aguardando_confirmacao: 0,
+                ...f, vendido: 0, quinhao: 0, repassado: 0, pago: 0, aguardando_comprovante: 0,
                 pendente: 0, compras: 0, mais_antiga_liberada_em: null, mais_antiga_vence_em: null,
             };
             linhas.set(f.key, l);
@@ -568,11 +614,11 @@ export class GrupoRepasseService {
                 l.vendido += Number(p.subtotal ?? 0);
                 l.quinhao += Number(p.amount ?? 0);
                 l.compras += 1;
-                // "Pago" só vira PAGO quando quem recebeu diz que recebeu: a
-                // linha do ledger nasce no ato do Pix da gestora, mas o que
-                // conta como quitado é a confirmação do favorecido no lote
-                // (feedback de quem vê o dinheiro na própria conta). Sem
-                // confirmação, o valor fica em "aguardando confirmação".
+                // PAGO = lote com comprovante anexado (ou confirmado por quem
+                // recebe). Não se espera a confirmação do favorecido: ele só
+                // age para contestar. A linha do ledger nasce no ato do
+                // registro; sem comprovante, o valor fica em "aguardando
+                // comprovante" — a parte da gestora por fazer.
                 for (const r of c.repasses) {
                     const dele = f.pessoa_id ? r.pessoa_id === f.pessoa_id : (r.pessoa_id === null && r.usuario_id === f.usuario_id);
                     if (!dele) continue;
@@ -581,8 +627,8 @@ export class GrupoRepasseService {
                     if (loteContestado(r.lote)) continue;
                     const v = decToNum(r.valor) ?? 0;
                     l.repassado += v;
-                    if (r.lote?.confirmado_em) l.confirmado += v;
-                    else l.aguardando_confirmacao += v;
+                    if (lotePago(r.lote)) l.pago += v;
+                    else l.aguardando_comprovante += v;
                 }
             }
         }
@@ -611,13 +657,13 @@ export class GrupoRepasseService {
                     },
                     vendido: r2(l.vendido),
                     quinhao: r2(l.quinhao),
-                    // Ledger (Pix registrado pela gestora) = confirmado + aguardando.
+                    // Ledger (Pix registrado pela gestora) = pago + aguardando comprovante.
                     repassado: r2(l.repassado),
-                    // Pago DE VERDADE: o favorecido confirmou no lote. Pessoa sem
-                    // conta não tem como confirmar — fica em aguardando, e a tela
-                    // avisa que ali a única prova é o comprovante.
-                    confirmado: r2(l.confirmado),
-                    aguardando_confirmacao: r2(l.aguardando_confirmacao),
+                    // Pago: lote com comprovante não recusado (ou confirmado).
+                    // Vale igual para pessoa com ou sem conta.
+                    pago: r2(l.pago),
+                    // Registrado sem comprovante: falta a gestora anexar.
+                    aguardando_comprovante: r2(l.aguardando_comprovante),
                     pendente: r2(l.pendente),
                     compras: l.compras,
                     mais_antiga_liberada_em: l.mais_antiga_liberada_em,
@@ -722,7 +768,23 @@ export class GrupoRepasseService {
 
     /** Um grupo só: a mesma conta de `exigirSemAtraso`, como pergunta. */
     static async emAtraso(grupoId: string): Promise<boolean> {
-        return (await this.atrasoDoGrupo(grupoId)).atrasado;
+        return this.atrasadoComMemoria(grupoId);
+    }
+
+    // "Este grupo está em atraso?" é uma conta cara (lê todas as vendas
+    // entregues do grupo) e era refeita a cada visita à vitrine e a cada linha
+    // do carrinho. A resposta fica guardada por 1 minuto por grupo. Virar
+    // atrasado depende do relógio (1 minuto de demora não muda nada); deixar
+    // de estar atrasado depende de um repasse, e toda gravação de repasse
+    // esvazia a memória (ver serializarLote). Nos testes fica desligada.
+    private static readonly ATRASO_MEMORIA_MS = process.env.NODE_ENV === 'test' ? 0 : 60_000;
+    private static atrasoMemoria = new Map<string, { em: number; atrasado: boolean }>();
+    private static async atrasadoComMemoria(grupoId: string): Promise<boolean> {
+        const guardado = this.atrasoMemoria.get(grupoId);
+        if (guardado && Date.now() - guardado.em < this.ATRASO_MEMORIA_MS) return guardado.atrasado;
+        const atrasado = (await this.atrasoDoGrupo(grupoId)).atrasado;
+        if (this.ATRASO_MEMORIA_MS > 0) this.atrasoMemoria.set(grupoId, { em: Date.now(), atrasado });
+        return atrasado;
     }
 
     /**
@@ -745,7 +807,7 @@ export class GrupoRepasseService {
         });
         const out = new Set<string>();
         await Promise.all(candidatos.map(async (c) => {
-            if (c.grupo_vendedor_id && (await this.atrasoDoGrupo(c.grupo_vendedor_id)).atrasado) out.add(c.grupo_vendedor_id);
+            if (c.grupo_vendedor_id && (await this.atrasadoComMemoria(c.grupo_vendedor_id))) out.add(c.grupo_vendedor_id);
         }));
         return out;
     }
@@ -836,7 +898,7 @@ export class GrupoRepasseService {
                     tipo: 'repasse_atrasado',
                     titulo: 'Repasse atrasado — o grupo parou de vender',
                     corpo: `${nome} deve ${valor} a ${quem} há ${a.dias} dias do dia do repasse${vencidoEm}, mais que os ${ATRASO_DIAS} de tolerância${noTotal}. `
-                        + 'Enquanto não pagar, o grupo não publica anúncio novo e os anúncios no ar ficam suspensos (fora da feirinha, sem compra). Pague em Repasses do grupo — quem recebeu confirma por lá.',
+                        + 'Enquanto não pagar, o grupo não publica anúncio novo e os anúncios no ar ficam suspensos (fora da feirinha, sem compra). Pague em Repasses do grupo e anexe o comprovante.',
                     refTipo: 'grupo', refId: grupoId, grupoId,
                 });
             }
@@ -852,7 +914,7 @@ export class GrupoRepasseService {
                     titulo: 'Seu repasse está atrasado',
                     corpo: `${nome} está há ${f.dias} dias sem repassar ${brl(f.atrasado)} do seu quinhão${noTotalDele}${f.vencida_em ? `, vencido em ${formatarDataSP(f.vencida_em)}` : ''}. `
                         + 'Quem deve é o grupo: cobre quem cuida do financeiro dele. Enquanto não pagar, o grupo fica sem vender na feirinha. '
-                        + 'A Feirinha da Esquina não recebe nem guarda esse dinheiro — ela só registra. Acompanhe em Meus repasses e confirme quando o Pix chegar.',
+                        + 'A Feirinha da Esquina não recebe nem guarda esse dinheiro — ela só registra. Acompanhe em Meus repasses — quando o grupo pagar, o comprovante aparece lá.',
                     refTipo: 'grupo', refId: grupoId, grupoId,
                 });
             }
@@ -977,7 +1039,7 @@ export class GrupoRepasseService {
             const faltam = ATRASO_DIAS - dias;
             const resumo = `${brl(Math.round(total * 100) / 100)} a ${quantos} pessoa${quantos > 1 ? 's' : ''} (${quem})`;
             const [titulo, corpo] = passo.tipo === 'repasse_vence_em_breve'
-                ? ['Repasse vence em 2 dias', `${nome}: ${resumo} vence ${data}, o dia do repasse do grupo. Pague em Repasses do grupo até lá — quem recebeu confirma por lá.`]
+                ? ['Repasse vence em 2 dias', `${nome}: ${resumo} vence ${data}, o dia do repasse do grupo. Pague em Repasses do grupo até lá e anexe o comprovante.`]
                 : passo.tipo === 'repasse_vencido'
                     ? ['Repasse venceu — o grupo ainda não pagou', `${nome} tinha de repassar ${resumo} em ${data} e ainda não registrou o pagamento. Em ${faltam} dias o grupo para de vender na feirinha. Pague em Repasses do grupo.`]
                     : passo.tipo === 'repasse_vencido_7d'
@@ -1009,44 +1071,48 @@ export class GrupoRepasseService {
     }
 
     /**
-     * D53 — lembrete ao favorecido para CONFIRMAR um lote registrado e ainda
-     * sem confirmação (2 dias depois, e de novo aos 7). A confirmação é o
-     * registro de que o dinheiro chegou — é ela que protege o grupo e a
-     * plataforma. Lote contestado não é lembrado (a pessoa já agiu); pessoa
-     * sem conta não tem sino. Uma vez por degrau por lote.
+     * D91 — aviso ÚNICO a quem recebe, AVISO_CONTESTACAO_DIAS_ANTES dias antes
+     * de o prazo de contestação fechar. Não pede confirmação: só diz que a
+     * porta vai fechar. Uma vez por comprovante vigente (comprovante novo
+     * reabre o prazo e, a seu tempo, avisa de novo). Pessoa sem conta não
+     * tem sino.
      */
-    static async lembrarConfirmacoes(): Promise<number> {
+    static async avisarPrazoContestacao(): Promise<number> {
+        const agora = Date.now();
         const lotes = await prisma.grupoRepasseLote.findMany({
-            where: { confirmado_em: null, substituido_por: null, pago_em: { lte: new Date(Date.now() - 2 * 24 * 3600_000) } },
+            where: {
+                confirmado_em: null, substituido_por: null,
+                comprovantes: { some: { rejeitado_em: null, enviado_em: { lte: new Date(agora - (PRAZO_CONTESTACAO_DIAS - AVISO_CONTESTACAO_DIAS_ANTES) * DIA_MS) } } },
+            },
             select: {
-                id: true, grupo_id: true, produtor_id: true, valor: true, pago_em: true, contestado_em: true,
+                id: true, grupo_id: true, produtor_id: true, valor: true,
                 pessoa: { select: { usuario_id: true } },
                 comprovantes: { select: { rejeitado_em: true, enviado_em: true } },
             },
         });
         const brl = (n: number) => `R$ ${n.toFixed(2).replace('.', ',')}`;
-        let lembrados = 0;
+        let avisados = 0;
         for (const l of lotes) {
             const uid = l.produtor_id ?? l.pessoa?.usuario_id ?? null;
             if (!uid) continue;
-            if (loteContestado({ confirmado_em: null, contestado_em: l.contestado_em, comprovantes: l.comprovantes })) continue;
-            const dias = diasDesde(l.pago_em);
-            const passo = LEMBRETES_CONFIRMACAO.find((p) => dias >= p.de && dias <= p.ate);
-            if (!passo) continue;
-            if (await this.jaAvisado(passo.tipo, l.id, l.pago_em)) continue;
+            const ate = contestarAte({ confirmado_em: null, comprovantes: l.comprovantes });
+            if (!ate) continue;
+            const falta = ate.getTime() - agora;
+            if (falta <= 0 || falta > AVISO_CONTESTACAO_DIAS_ANTES * DIA_MS) continue;
+            const desde = new Date(ate.getTime() - PRAZO_CONTESTACAO_DIAS * DIA_MS);
+            if (await this.jaAvisado('repasse_contestar_prazo', l.id, desde, uid)) continue;
             const nome = (await fetchGrupoRefs([l.grupo_id])).get(l.grupo_id)?.nome ?? 'o grupo';
             await NotificacaoService.emit({
                 usuarioId: uid,
-                tipo: passo.tipo,
-                titulo: 'Confirme o recebimento do repasse',
-                corpo: `${nome} registrou ${brl(decToNum(l.valor) ?? 0)} para você em ${formatarDataSP(l.pago_em)}, há ${dias} dias. `
-                    + 'Confira sua conta: se o Pix chegou, confirme; se o comprovante não bate, marque como inválido. '
-                    + 'Sua confirmação é o registro de que o dinheiro chegou.',
+                tipo: 'repasse_contestar_prazo',
+                titulo: 'Prazo para contestar o repasse está acabando',
+                corpo: `${nome} registrou ${brl(decToNum(l.valor) ?? 0)} para você, com comprovante. Se o Pix chegou, não precisa fazer nada. `
+                    + `Se não chegou, avise em Meus repasses até ${formatarDataSP(ate)} — depois disso o repasse fica encerrado como pago.`,
                 refTipo: 'grupo_repasse_lote', refId: l.id, grupoId: l.grupo_id,
             });
-            lembrados++;
+            avisados++;
         }
-        return lembrados;
+        return avisados;
     }
 
     /**
@@ -1088,6 +1154,7 @@ export class GrupoRepasseService {
                 proximo_vencimento: proximoVencimento(ciclo),
             },
             tolerancia_dias: ATRASO_DIAS,
+            prazo_contestacao_dias: PRAZO_CONTESTACAO_DIAS,
             responsaveis,
             avisos: {
                 gestora: [
@@ -1095,12 +1162,13 @@ export class GrupoRepasseService {
                     { tipo: 'repasse_atrasado', quando: `${ATRASO_DIAS} dias depois do vencimento: o grupo para de vender até pagar a parcela vencida` },
                     { tipo: 'repasse_comprovante_rejeitado', quando: 'quando quem recebe marca um comprovante como inválido (a pendência reabre; como o comprovante foi enviado, isso não trava o grupo)' },
                     { tipo: 'repasse_nao_recebido', quando: 'quando quem recebe diz que não recebeu um repasse registrado sem comprovante (a dívida volta a contar para o bloqueio)' },
-                    { tipo: 'repasse_confirmado', quando: 'quando quem recebe confirma o recebimento' },
+                    { tipo: 'repasse_confirmado', quando: 'quando quem recebe confirma o recebimento (opcional — o comprovante anexado já vale como pago)' },
                 ],
                 produtor: [
                     { tipo: 'quinhao_vencido', quando: 'no dia do repasse, se o grupo não registrou o pagamento' },
                     { tipo: 'repasse_pago', quando: 'quando o grupo registra o pagamento' },
-                    ...LEMBRETES_CONFIRMACAO.map((p) => ({ tipo: p.tipo, quando: p.rotulo })),
+                    { tipo: 'repasse_comprovante', quando: 'quando o grupo anexa um comprovante depois de registrar o pagamento' },
+                    { tipo: 'repasse_contestar_prazo', quando: `${AVISO_CONTESTACAO_DIAS_ANTES} dias antes de acabar o prazo de ${PRAZO_CONTESTACAO_DIAS} dias para contestar um repasse com comprovante` },
                     { tipo: 'quinhao_atrasado', quando: `${ATRASO_DIAS} dias depois do vencimento, quando o grupo para de vender` },
                 ],
                 moderacao: [
@@ -1360,10 +1428,15 @@ export class GrupoRepasseService {
             });
             for (const l of linhas) {
                 if (l.repasse_contestado_id) {
-                    await tx.repasse.update({
-                        where: { id: l.repasse_contestado_id },
+                    // Só reaponta a linha se ela AINDA está no lote contestado
+                    // que lemos: dois "pagar de novo" juntos criavam dois lotes
+                    // e o primeiro ficava órfão (valor cheio, nenhuma linha).
+                    // 0 linhas = alguém pagou primeiro; desfaz este lote inteiro.
+                    const { count } = await tx.repasse.updateMany({
+                        where: { id: l.repasse_contestado_id, lote_id: l.lote_contestado_id ?? null },
                         data: { valor: l.valor, pix_key: l.pix_key, pago_por: adminId, pago_em: agora, lote_id: novo.id },
                     });
+                    if (count !== 1) throw new ValidationError('Este repasse acabou de ser pago de novo por outra pessoa — atualize a tela');
                     continue;
                 }
                 await tx.repasse.create({
@@ -1411,8 +1484,8 @@ export class GrupoRepasseService {
             tipo: 'repasse_pago',
             titulo: 'Repasse do grupo a caminho',
             corpo: papel === 'entrega'
-                ? `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} pelo frete de ${linhas.length} entrega${linhas.length > 1 ? 's' : ''} — confira sua conta e confirme o recebimento em Finanças.`
-                : `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} (${linhas.length} venda${linhas.length > 1 ? 's' : ''}) — confira sua conta e confirme o recebimento em Finanças.`,
+                ? `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} pelo frete de ${linhas.length} entrega${linhas.length > 1 ? 's' : ''} — confira sua conta. Se o Pix não chegar, avise em Meus repasses.`
+                : `R$ ${total.toFixed(2).replace('.', ',')} de ${grupos.get(grupoId)?.nome ?? 'seu grupo'} (${linhas.length} venda${linhas.length > 1 ? 's' : ''}) — confira sua conta. Se o Pix não chegar, avise em Meus repasses.`,
             refTipo: 'grupo_repasse_lote',
             refId: lote.id,
             grupoId: grupoId,
@@ -1421,15 +1494,21 @@ export class GrupoRepasseService {
         return this.serializarLote(lote.id, adminId);
     }
 
-    /** Anexa comprovante ao lote — append-only, só até a confirmação selar. */
+    /** Anexa comprovante ao lote — append-only, só até o lote selar (confirmação, ou prazo de contestação vencido). */
     static async anexarComprovante(loteId: string, adminId: string, imagemId: string) {
         const lote = await prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
-            select: { id: true, grupo_id: true, produtor_id: true, confirmado_em: true, valor: true, pago_em: true },
+            select: {
+                id: true, grupo_id: true, produtor_id: true, confirmado_em: true, valor: true, pago_em: true,
+                comprovantes: { select: { rejeitado_em: true, enviado_em: true } },
+            },
         });
         if (!lote) throw new NotFoundError('Repasse');
         await this.exigirGrant(lote.grupo_id, adminId, 'gerenciar');
         if (lote.confirmado_em) throw new ValidationError('O produtor já confirmou — o conjunto de comprovantes está selado');
+        if (prazoContestacaoEncerrado(lote)) {
+            throw new ValidationError(`O prazo de ${PRAZO_CONTESTACAO_DIAS} dias para contestar terminou — o repasse está encerrado e o conjunto de comprovantes, selado`);
+        }
         const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, file_size: true, mime_type: true } });
         if (!img) throw new NotFoundError('Imagem');
         if (img.uploaded_by !== adminId) throw new ForbiddenError('A imagem não é um upload seu');
@@ -1474,7 +1553,7 @@ export class GrupoRepasseService {
                 usuarioId: lote.produtor_id,
                 tipo: 'repasse_comprovante',
                 titulo: primeiro ? 'Comprovante do repasse anexado' : 'Novo comprovante do repasse',
-                corpo: `R$ ${valor.toFixed(2).replace('.', ',')} de ${grupos.get(lote.grupo_id)?.nome ?? 'seu grupo'} — o comprovante do Pix foi anexado. Confira sua conta e confirme o recebimento em Meus repasses.`,
+                corpo: `R$ ${valor.toFixed(2).replace('.', ',')} de ${grupos.get(lote.grupo_id)?.nome ?? 'seu grupo'} — o comprovante do Pix foi anexado e o repasse conta como pago. Se o dinheiro não chegou, marque o comprovante como inválido em Meus repasses em até ${PRAZO_CONTESTACAO_DIAS} dias.`,
                 refTipo: 'grupo_repasse_lote',
                 refId: loteId,
                 grupoId: lote.grupo_id,
@@ -1484,12 +1563,16 @@ export class GrupoRepasseService {
         return this.serializarLote(loteId, adminId);
     }
 
-    /** Confirmação do produtor: só ele, uma vez — sela os comprovantes. */
     /** D42: a conta favorecida do lote — a do lote ou a vinculada à pessoa. */
     private static ehFavorecido(lote: { produtor_id: string | null; pessoa?: { usuario_id: string | null } | null }, userId: string): boolean {
         return lote.produtor_id === userId || lote.pessoa?.usuario_id === userId;
     }
 
+    /**
+     * Confirmação do produtor: só ele, uma vez — sela os comprovantes.
+     * OPCIONAL desde 2026-11-10: o lote com comprovante já conta como pago;
+     * serve para dar baixa num lote sem comprovante (Pix combinado por fora).
+     */
     static async confirmar(loteId: string, produtorId: string) {
         const lote = await prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
@@ -1511,7 +1594,9 @@ export class GrupoRepasseService {
                 'Você marcou o comprovante como inválido — aguarde o grupo anexar um novo para confirmar o recebimento',
             );
         }
-        await prisma.grupoRepasseLote.update({ where: { id: loteId }, data: { confirmado_em: new Date() } });
+        // Condição no UPDATE: dois toques juntos avisavam o grupo em dobro.
+        const { count } = await prisma.grupoRepasseLote.updateMany({ where: { id: loteId, confirmado_em: null }, data: { confirmado_em: new Date() } });
+        if (count === 0) throw new ValidationError('Repasse já confirmado');
         const perfis = await fetchUserProfiles([produtorId]);
         await NotificacaoService.emit({
             usuarioId: lote.pago_por,
@@ -1552,10 +1637,16 @@ export class GrupoRepasseService {
         }
         if (loteContestado(lote)) throw new ValidationError('Você já disse que não recebeu — o grupo foi avisado');
 
-        await prisma.grupoRepasseLote.update({
-            where: { id: loteId },
-            data: { contestado_em: new Date(), contestado_motivo: typeof motivo === 'string' ? motivo.slice(0, 500) : null },
+        // O motivo cortado em 500 vale para o banco E para o aviso (antes ia
+        // inteiro para o sino, o push e o e-mail).
+        motivo = typeof motivo === 'string' ? motivo.trim().slice(0, 500) || null : null;
+        // Condição no UPDATE: só contesta se ninguém confirmou nem contestou
+        // desde a leitura acima (dois toques juntos avisavam em dobro).
+        const { count } = await prisma.grupoRepasseLote.updateMany({
+            where: { id: loteId, confirmado_em: null, contestado_em: lote.contestado_em },
+            data: { contestado_em: new Date(), contestado_motivo: motivo },
         });
+        if (count === 0) throw new ValidationError('Você já disse que não recebeu — o grupo foi avisado');
         const perfis = await fetchUserProfiles([produtorId]);
         await NotificacaoService.emit({
             usuarioId: lote.pago_por,
@@ -1571,8 +1662,10 @@ export class GrupoRepasseService {
     }
 
     /**
-     * O produtor marca um comprovante como inválido (errado/ilegível) antes de
-     * confirmar. Só ele, só enquanto o lote não foi confirmado. O admin é
+     * O produtor marca um comprovante como inválido (errado/ilegível, ou o
+     * dinheiro não chegou). É a CONTESTAÇÃO do lote com comprovante: sem
+     * outro comprovante válido, o lote deixa de contar como pago e o quinhão
+     * volta às pendências. Só ele, só enquanto o lote não foi confirmado. O admin é
      * avisado para anexar um comprovante correto (append-only). Não desfaz o
      * lote — o dinheiro já foi (ou não) enviado por fora; isto só sinaliza que
      * a prova anexada não serve.
@@ -1580,11 +1673,17 @@ export class GrupoRepasseService {
     static async rejeitarComprovante(loteId: string, comprovanteId: string, produtorId: string, motivo?: string | null) {
         const lote = await prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
-            select: { id: true, produtor_id: true, confirmado_em: true, pago_por: true, grupo_id: true, pessoa: { select: { usuario_id: true } } },
+            select: {
+                id: true, produtor_id: true, confirmado_em: true, pago_por: true, grupo_id: true, pessoa: { select: { usuario_id: true } },
+                comprovantes: { select: { rejeitado_em: true, enviado_em: true } },
+            },
         });
         if (!lote) throw new NotFoundError('Repasse');
         if (!this.ehFavorecido(lote, produtorId)) throw new ForbiddenError('Só o produtor favorecido pode marcar um comprovante como inválido');
         if (lote.confirmado_em) throw new ValidationError('Repasse já confirmado — os comprovantes estão selados');
+        if (prazoContestacaoEncerrado(lote)) {
+            throw new ValidationError(`O prazo de ${PRAZO_CONTESTACAO_DIAS} dias para contestar este repasse terminou — fale com o grupo`);
+        }
 
         const comp = await prisma.grupoRepasseComprovante.findFirst({
             where: { id: comprovanteId, lote_id: loteId },
@@ -1593,14 +1692,12 @@ export class GrupoRepasseService {
         if (!comp) throw new NotFoundError('Comprovante');
         if (comp.rejeitado_em) throw new ValidationError('Este comprovante já foi marcado como inválido');
 
-        await prisma.grupoRepasseComprovante.update({
-            where: { id: comprovanteId },
-            data: {
-                rejeitado_em: new Date(),
-                rejeitado_por: produtorId,
-                motivo: typeof motivo === 'string' ? motivo.slice(0, 500) : null,
-            },
+        motivo = typeof motivo === 'string' ? motivo.trim().slice(0, 500) || null : null;
+        const { count } = await prisma.grupoRepasseComprovante.updateMany({
+            where: { id: comprovanteId, rejeitado_em: null },
+            data: { rejeitado_em: new Date(), rejeitado_por: produtorId, motivo },
         });
+        if (count === 0) throw new ValidationError('Este comprovante já foi marcado como inválido');
 
         const perfis = await fetchUserProfiles([produtorId]);
         await NotificacaoService.emit({
@@ -1630,7 +1727,7 @@ export class GrupoRepasseService {
         return Promise.all(lotes.map((l) => this.serializarLote(l.id, viewerId)));
     }
 
-    /** Lotes DO produtor logado (visão pessoal — é aqui que ele confirma). */
+    /** Lotes DO produtor logado (visão pessoal — é aqui que ele contesta, se o dinheiro não chegou). */
     static async meus(produtorId: string, grupoId: string | null = null) {
         // Repasses são assunto da lente de GRUPO: sem contexto de grupo não há
         // o que listar (a lente pessoal não mostra nada de grupo), e com
@@ -1674,13 +1771,14 @@ export class GrupoRepasseService {
     /**
      * PNG do QR do lote arquivado no bucket privado (auditoria), pelo proxy
      * autenticado. Mesma autorização do comprovante: o produtor favorecido ou
-     * `financeiro / visualizar` no grupo. 404 se o lote não teve QR arquivado
-     * (favorecido sem chave Pix, bucket ausente, falha de upload).
+     * `financeiro / visualizar` no grupo. Sem imagem arquivada (bucket
+     * ausente, falha de upload), o QR é regenerado do copia-e-cola guardado.
+     * 404 só quando o lote não teve Pix gerado (favorecido sem chave Pix).
      */
     static async qrCodeArquivo(loteId: string, viewerId: string) {
         const lote = await prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
-            select: { id: true, grupo_id: true, produtor_id: true, qr_code_key: true, pessoa: { select: { usuario_id: true } } },
+            select: { id: true, grupo_id: true, produtor_id: true, qr_code_key: true, qr_code_text: true, pessoa: { select: { usuario_id: true } } },
         });
         if (!lote) throw new NotFoundError('Repasse');
         if (!this.ehFavorecido(lote, viewerId)) {
@@ -1688,12 +1786,20 @@ export class GrupoRepasseService {
                 throw new ForbiddenError('Você não tem acesso a este repasse');
             }
         }
-        if (!lote.qr_code_key) throw new NotFoundError('QR Code arquivado');
+        if (!lote.qr_code_key) {
+            if (!lote.qr_code_text) throw new NotFoundError('QR Code arquivado');
+            console.log(`[GrupoRepasse] QR regenerado do copia-e-cola: lote=${loteId} leitor=${viewerId}`);
+            return PixQrArquivoService.regenerar(lote.qr_code_text);
+        }
         console.log(`[GrupoRepasse] QR arquivado servido: lote=${loteId} leitor=${viewerId}`);
         return PixQrArquivoService.ler(lote.qr_code_key);
     }
 
     private static async serializarLote(loteId: string, _viewerId: string) {
+        // Toda gravação de repasse (pagar, anexar, confirmar, contestar,
+        // recusar) termina aqui: a resposta guardada de "grupo em atraso"
+        // deixa de valer.
+        this.atrasoMemoria.clear();
         const l = await prisma.grupoRepasseLote.findUnique({
             where: { id: loteId },
             select: {
@@ -1782,6 +1888,12 @@ export class GrupoRepasseService {
             pago_por: perfis.get(l.pago_por) ?? null,
             pago_em: l.pago_em,
             confirmado_em: l.confirmado_em,
+            // Conta como pago: comprovante não recusado, ou confirmado.
+            pago: lotePago({ confirmado_em: l.confirmado_em, contestado_em: l.contestado_em, comprovantes: l.comprovantes }),
+            // D91: até quando quem recebe pode recusar o comprovante (null =
+            // sem prazo correndo) e se esse prazo já fechou o lote.
+            contestar_ate: contestarAte(l),
+            prazo_contestacao_encerrado: prazoContestacaoEncerrado(l),
             contestado,
             // "Não recebi" (lote sem comprovante próprio): quando e por quê.
             contestado_em: l.contestado_em,

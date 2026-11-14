@@ -11,28 +11,26 @@ import { CompraQuarentenaService } from '../marketplace/compraQuarentenaService'
 /**
  * Generic moderation reports. Replaces DenunciaProdutoService + the old
  * DenunciaUsuarioService — one `denuncia` table targets any moderatable entity
- * (produto / usuario / atividade / planta) via an
+ * (produto / usuario / atividade) via an
  * exclusive-arc FK. The per-entity "denounced" state is *derived* from this
  * table: a target is denounced while it has a row with status pendente|procedente.
  * `DENUNCIA_ATIVA` is the reusable filter for that condition, applied to the
  * `denuncias` relation in each entity service.
  */
 
-export type AlvoTipo = 'produto' | 'usuario' | 'atividade' | 'planta';
+export type AlvoTipo = 'produto' | 'usuario' | 'atividade';
 
 // Maps a target type to its FK column on `denuncia`.
 const ALVO_FIELD: Record<AlvoTipo, string> = {
     produto: 'produto_id',
     usuario: 'usuario_id',
     atividade: 'atividade_id',
-    planta: 'planta_ou_semente_id',
 };
 // The Prisma model each target lives in (for existence checks).
-const ALVO_MODEL: Record<AlvoTipo, 'produtoVenda' | 'usuario' | 'atividade' | 'plantaOuSemente'> = {
+const ALVO_MODEL: Record<AlvoTipo, 'produtoVenda' | 'usuario' | 'atividade'> = {
     produto: 'produtoVenda',
     usuario: 'usuario',
     atividade: 'atividade',
-    planta: 'plantaOuSemente',
 };
 
 const MOTIVOS = ['ofensivo', 'sementes_ilegais', 'assedio', 'spam', 'golpe', 'outro'] as const;

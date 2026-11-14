@@ -119,8 +119,16 @@ export const api = {
     }),
   
   /** POST multipart (FormData) — uploads autenticados (documentos, comprovantes). */
-  postForm: (endpoint: string, form: FormData, options?: RequestOptions) =>
-    apiRequest(endpoint, { ...options, method: 'POST', body: form }),
+  postForm: async (endpoint: string, form: FormData, options?: RequestOptions) => {
+    try {
+      return await apiRequest(endpoint, { ...options, method: 'POST', body: form });
+    } catch (e) {
+      const { reportarFalhaDeUpload } = await import('./diagnosticoUpload');
+      const f = form.get('file');
+      reportarFalhaDeUpload(`postForm ${endpoint}`, e, f instanceof Blob ? f : null);
+      throw e;
+    }
+  },
 
   /** PUT multipart (FormData) — credenciais da conta bancária com certificado (2026-10-21). */
   putForm: (endpoint: string, form: FormData, options?: RequestOptions) =>

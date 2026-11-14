@@ -221,21 +221,38 @@ export class GrupoService {
         // pode fechar pedido em nome dele (compras/gerenciar), só ver
         // (visualizar) ou nada — sem uma chamada por grupo. Poucos grupos por
         // pessoa; duas consultas por grupo é barato.
+        // Todas as permissões aceitas da pessoa nesses grupos, numa consulta
+        // só (eram sete consultas por grupo). A regra de cada nível continua
+        // sendo a do GrupoAuthService (`acessosQueSatisfazem`), e quem
+        // administra o grupo (criador, perfil/gerenciar, conta raiz) passa em
+        // tudo, como em `hasGrupoGrant`: `canManage` é perguntado uma vez por grupo.
+        const concessoes = grupos.length
+            ? await prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
+                where: { grupo_id: { in: grupos.map((g) => g.id) }, usuario_id: usuarioId, deleted_at: null, accepted_at: { not: null } },
+                select: { grupo_id: true, funcionalidade: { select: { funcionalidade: true } }, acesso: { select: { acesso: true } } },
+            })
+            : [];
         return Promise.all(grupos.map(async (g) => {
-            const gerenciar = await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'gerenciar');
-            const visualizar = gerenciar || await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'compras', 'visualizar');
-            // Nível em `producao`: o "Compartilhar com grupo" da planta/produto
-            // só oferece grupos onde a pessoa pode gerenciar a produção.
-            const producaoGerenciar = await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'producao', 'gerenciar');
-            const producaoVisualizar = producaoGerenciar || await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'producao', 'visualizar');
-            // Nível em `produtos`: o "Migrar para o grupo" do anúncio pessoal (2026-10-23)
-            // só oferece grupos onde a pessoa gerencia os anúncios.
-            const produtosGerenciar = await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'produtos', 'gerenciar');
+            const perfilGerenciar = await GrupoAuthService.canManage(usuarioId, g.id);
+            const tem = (f: string, a: 'visualizar' | 'gerenciar'): boolean => {
+                if (perfilGerenciar) return true;
+                const niveis = GrupoAuthService.acessosQueSatisfazem(a);
+                return concessoes.some((c) => c.grupo_id === g.id && c.funcionalidade.funcionalidade === f && niveis.includes(c.acesso.acesso));
+            };
+            // `compras`: o seletor "Comprar como" do checkout. `producao`: o
+            // "Compartilhar com grupo". `produtos`: o "Migrar para o grupo".
+            const gerenciar = tem('compras', 'gerenciar');
+            const comprasVer = tem('compras', 'visualizar');
+            const producaoGerenciar = tem('producao', 'gerenciar');
+            const producaoVer = tem('producao', 'visualizar');
+            const produtosGerenciar = tem('produtos', 'gerenciar');
+            const financeiroVer = tem('financeiro', 'visualizar');
+            const visualizar = gerenciar || comprasVer;
+            const producaoVisualizar = producaoGerenciar || producaoVer;
             // Mesma máscara do getById: CNPJ e chave Pix do grupo só para quem
             // gerencia o perfil ou enxerga o financeiro — a listagem os
             // entregava a qualquer integrante.
-            const podeVerFinanceiro = await GrupoAuthService.canManage(usuarioId, g.id)
-                || await GrupoAuthService.hasGrupoGrant(usuarioId, g.id, 'financeiro', 'visualizar');
+            const podeVerFinanceiro = perfilGerenciar || financeiroVer;
             return {
                 id: g.id,
                 username_slug: g.username_slug,
@@ -251,7 +268,7 @@ export class GrupoService {
                 compras_acesso: (gerenciar ? 'gerenciar' : visualizar ? 'visualizar' : null) as 'gerenciar' | 'visualizar' | null,
                 producao_acesso: (producaoGerenciar ? 'gerenciar' : producaoVisualizar ? 'visualizar' : null) as 'gerenciar' | 'visualizar' | null,
                 produtos_acesso: (produtosGerenciar ? 'gerenciar' : null) as 'gerenciar' | null,
-                perfil_gerenciar: await GrupoAuthService.canManage(usuarioId, g.id),
+                perfil_gerenciar: perfilGerenciar,
             };
         }));
     }

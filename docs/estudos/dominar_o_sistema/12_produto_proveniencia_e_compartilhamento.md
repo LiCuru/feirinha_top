@@ -17,15 +17,14 @@ preservando a autoria e o histórico.
   ao produto, com `vinculado_por` e `vinculado_em`.
 - `atividade` — a atividade unificada (plantio/colheita/processamento) que é a origem.
 - `produto_venda_responsavel_historico` — trilha de "de quem é" o produto ao longo do tempo.
-- `planta_ou_semente` / `produto_artesanal` — o que pode ser compartilhado com o grupo.
+- `produto_artesanal` — o que pode ser compartilhado com o grupo (a `planta_ou_semente` saiu em 2026-11-05, D84).
 
 ## Caminho no código
 - Proveniência: ligada na CRIAÇÃO do produto — `produtoVendaService.create` chama
   `linkProvenance`, que grava `produto_venda_atividade` (ver `src/services/marketplace/produtoVendaService.ts`).
   Vincular uma atividade a um produto PROMOVE a atividade a `public`.
 - Atividade e seus vínculos: `/auth/atividades/:id/origem` e `/produto-artesanal` (`index.ts:1159-1162`).
-- Compartilhar com o grupo: `PUT /auth/plantas/:plantaId/grupo` (`index.ts:793`) e
-  `PUT /auth/produtos-artesanais/:id/grupo` (`index.ts:822`) → `src/services/producao/producaoGrupoService.ts`
+- Compartilhar com o grupo: `PUT /auth/produtos-artesanais/:id/grupo` → `src/services/producao/producaoGrupoService.ts`
   (`compartilhar` / `devolver` / `mover`).
 
 ## Experiência do usuário e jornada

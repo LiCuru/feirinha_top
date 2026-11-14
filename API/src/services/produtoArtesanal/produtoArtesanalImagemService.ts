@@ -6,7 +6,7 @@ import { CardHistoricoService } from '../historico/cardHistoricoService';
 /**
  * Produto artesanal images (produto_artesanal_imagem). Soft-delete via
  * deleted/deleted_by/deleted_at. Only one image is "principal" at a time.
- * Mirrors {@link PlantaImagemService}.
+ * Same shape as AtividadeImagemService.
  */
 export class ProdutoArtesanalImagemService {
     static async add(userId: string, produtoId: string, imagemId: string, makePrincipal = false) {

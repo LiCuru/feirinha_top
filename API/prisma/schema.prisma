@@ -111,8 +111,6 @@ model Usuario {
   usuario_funcionalidades_deleted       UsuarioFuncionalidadeAcesso[]      @relation("UsuarioFuncionalidadeAcessoDeleter")
   grupo_funcionalidades_granted         GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGranter")
   grupo_funcionalidades_deleted         GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoDeleter")
-  especie_unificacoes                   EspecieUnificacao[]                @relation("EspecieUnificacaoUnifier")
-  especie_unificacoes_desfeitas         EspecieUnificacao[]                @relation("EspecieUnificacaoDesfazedor")
   grupos_criados                        Grupo[]
   usuario_forbidden                     UsuarioForbiddenDevice[]
   devices_forbidden_by_user             UsuarioForbiddenDevice[]           @relation("ForbiddenByUsuario")
@@ -168,16 +166,6 @@ model Usuario {
   politicas_revogadas                   PoliticaDePrivacidade[]            @relation("PoliticaDePrivacidadeRevogador")
   usuario_termos_de_uso                 UsuarioTermosDeUso[]               @relation("UsuarioTermosDeUso")
   usuario_politicas                     UsuarioPoliticaDePrivacidade[]     @relation("UsuarioPoliticaDePrivacidade")
-  // Plantas (Stage 1)
-  plantas_ou_sementes_criadas           PlantaOuSemente[]                  @relation("PlantaOuSementeCreator")
-  plantas_ou_sementes_public_changes    PlantaOuSementePublic[]            @relation("PlantaOuSementePublicChanger")
-  planta_visibility_proposals_made      PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalProposer")
-  planta_visibility_proposals_resolved  PlantaVisibilityProposal[]         @relation("PlantaVisibilityProposalResolver")
-  planta_visibility_votes               PlantaVisibilityVote[]             @relation("PlantaVisibilityVoter")
-  planta_nomes_criados                  PlantaNome[]                       @relation("PlantaNomeCreator")
-  planta_descricoes_criadas             PlantaDescricao[]                  @relation("PlantaDescricaoCreator")
-  planta_imagens_criadas                PlantaImagem[]                     @relation("PlantaImagemCreator")
-  planta_imagens_deletadas              PlantaImagem[]                     @relation("PlantaImagemDeleter")
   // Produtos artesanais
   produtos_artesanais_criados           ProdutoArtesanal[]                 @relation("ProdutoArtesanalCreator")
   produtos_artesanais_public_changes    ProdutoArtesanalPublic[]           @relation("ProdutoArtesanalPublicChanger")
@@ -202,9 +190,6 @@ model Usuario {
   compra_bloqueios_feitos               CompraBloqueioComprador[]          @relation("CompraBloqueioVendedor")
   blocks_received                       UsuarioBlock[]                     @relation("UsuarioBlocked")
   // Botanical contributions
-  variedades_criadas                    Variedade[]                        @relation("VariedadeCreator")
-  variedades_banidas                    Variedade[]                        @relation("VariedadeBanner")
-  nomes_populares_criados               EspecieNomePopular[]               @relation("EspecieNomePopularCreator")
   produto_eventos                       ProdutoEvento[]                    @relation("ProdutoEventoAutor")
   atividade_imagens_criadas             AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemCreator")
   atividade_imagens_deletadas           AtividadeFinanceiraImagem[]        @relation("AtividadeFinanceiraImagemDeleter")
@@ -267,6 +252,7 @@ model UsuarioPassword {
   device_detail DeviceDetail? @relation(fields: [device_detail_id], references: [id], onDelete: Restrict)
   creator       Usuario       @relation("UsuarioPasswordCreator", fields: [created_by], references: [id], onDelete: Restrict)
 
+  @@index([usuario_id, created_at(sort: Desc)], map: "idx_usuario_password_usuario_id_fk")
   @@map("usuario_password")
 }
 
@@ -318,6 +304,7 @@ model UsuarioSocialProfile {
   deleter Usuario? @relation("SocialProfileDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, added_at])
+  @@index([usuario_id], map: "idx_usuario_social_profile_usuario_id_fk")
   @@map("usuario_social_profile")
 }
 
@@ -338,6 +325,7 @@ model UsuarioWhatsapp {
   deleter Usuario? @relation("WhatsappDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@index([usuario_id, added_at])
+  @@index([usuario_id], map: "idx_usuario_whatsapp_usuario_id_fk")
   @@map("usuario_whatsapp")
 }
 
@@ -353,6 +341,7 @@ model UsuarioBio {
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
   @@index([usuario_id, created_at])
+  @@index([usuario_id, created_at(sort: Desc)], map: "idx_usuario_bio_usuario_id_fk")
   @@map("usuario_bio")
 }
 
@@ -402,6 +391,7 @@ model SessaoIpLog {
 
   sessao Sessao @relation(fields: [sessao_id], references: [id], onDelete: Cascade)
 
+  @@index([sessao_id], map: "idx_sessao_ip_log_sessao_id_fk")
   @@map("sessao_ip_log")
 }
 
@@ -430,6 +420,8 @@ model SessaoDetail {
   user_activity_logs UserActivityLog[]
 
   @@index([device_detail_id])
+  @@index([sessao_id], map: "idx_sessao_detail_sessao_id_fk")
+  @@index([usuario_id], map: "idx_sessao_detail_usuario_id_fk")
   @@map("sessao_detail")
 }
 
@@ -607,6 +599,7 @@ model TwoFactorEmailOtp {
 
   usuario Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
 
+  @@index([usuario_id], map: "idx_two_factor_email_otp_usuario_id_fk")
   @@map("two_factor_email_otp")
 }
 
@@ -692,6 +685,7 @@ model PasswordResetToken {
   usuario Usuario  @relation("UserPasswordResetTokens", fields: [usuario_id], references: [id], onDelete: Cascade)
   revoker Usuario? @relation("RevokedPasswordResetTokens", fields: [revoked_by], references: [id], onDelete: Restrict)
 
+  @@index([usuario_id], map: "idx_password_reset_token_usuario_id_fk")
   @@map("password_reset_token")
 }
 
@@ -963,7 +957,6 @@ model Grupo {
   grupo_commissions         GrupoCommission[]
   grupo_funcionalidades     GrupoUsuarioFuncionalidadeAcesso[] @relation("GrupoUsuarioFuncionalidadeAcessoGrupo")
   fornece                   GrupoOuUsuarioFornece[]            @relation("ForneceGrupo")
-  plantas_ou_sementes       PlantaOuSemente[]
   produtos_artesanais       ProdutoArtesanal[]
   atividades                Atividade[]
   atividades_financeiras    AtividadeFinanceira[]
@@ -1022,17 +1015,8 @@ model GrupoBio {
   creator Usuario @relation("GrupoBioCreator", fields: [created_by], references: [id], onDelete: Cascade)
 
   @@index([grupo_id, created_at])
+  @@index([grupo_id, created_at(sort: Desc)], map: "idx_grupo_bio_grupo_id_fk")
   @@map("grupo_bio")
-}
-
-model PlataformaComissao {
-  id                 String   @id @default(uuid()) @db.Uuid
-  commission_percent Decimal  @db.Decimal(5, 2)
-  created_at         DateTime @default(now()) @db.Timestamp(3)
-  created_by         String   @db.Uuid
-
-  @@index([created_at(sort: Desc)])
-  @@map("plataforma_comissao")
 }
 
 model GrupoCommission {
@@ -1136,8 +1120,8 @@ model ClimaPrevisaoCache {
   @@map("clima_previsao_cache")
 }
 
-// Geographic context shared across all especie_* observation tables. One row
-// per observation; clima/solo are derived from coords.
+// Geographic context of a produção (atividade.localizacao_id). One row per
+// observation; clima/solo are derived from coords.
 // Append-only audit log of PronaSolos soil-detection lookups (EMBRAPA WFS).
 // One row per WFS query — success, no-coverage, no-match or HTTP error alike —
 // capturing the raw SiBCS attributes returned by the soil map.
@@ -1187,8 +1171,6 @@ model ObservacaoLocalizacao {
   clima         Clima?        @relation(fields: [clima_id], references: [id], onDelete: SetNull)
   solo          Solo?         @relation(fields: [solo_id], references: [id], onDelete: SetNull)
   solo_deteccao SoloDeteccao? @relation(fields: [solo_deteccao_id], references: [id], onDelete: SetNull)
-  especies      Especie[]
-  variedades    Variedade[]
   atividades    Atividade[]
 
   @@index([clima_id])
@@ -1275,102 +1257,6 @@ model Municipio {
   @@map("municipio")
 }
 
-model Especie {
-  id                String   @id @default(uuid()) @db.Uuid
-  nome_cientifico   String?  @db.VarChar(255)
-  genero            String?  @db.VarChar(100)
-  familia           String?  @db.VarChar(100)
-  // ZARC crop key — maps this espécie onto the official ZARC crop catalogue.
-  // Null when the espécie has no ZARC zoning (ZARC covers ~40 crops).
-  zarc_crop_code    String?  @db.VarChar(60)
-  // When set, this row is a merged-away duplicate pointing at the canonical especie.
-  unificada_para_id String?  @db.Uuid
-  localizacao_id    String?  @db.Uuid
-  created_by        String?  @db.Uuid
-  created_at        DateTime @default(now()) @db.Timestamp(3)
-
-  // Relations
-  plantas_ou_sementes    PlantaOuSemente[]
-  atividades             Atividade[]
-  variedades             Variedade[]
-  nomes_populares        EspecieNomePopular[]
-  atividades_financeiras AtividadeFinanceira[]
-  trabalho_registros     TrabalhoRegistro[]
-
-  localizacao                ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
-  unificada_para             Especie?               @relation("EspecieMerge", fields: [unificada_para_id], references: [id], onDelete: SetNull)
-  duplicatas                 Especie[]              @relation("EspecieMerge")
-  unificacoes_como_duplicada EspecieUnificacao[]    @relation("UnificacaoDuplicada")
-  unificacoes_como_canonica  EspecieUnificacao[]    @relation("UnificacaoCanonica")
-
-  @@index([unificada_para_id])
-  @@map("especie")
-}
-
-model EspecieUnificacao {
-  id                        String    @id @default(uuid()) @db.Uuid
-  especie_duplicada_id      String    @db.Uuid
-  especie_canonica_id       String    @db.Uuid
-  nome_cientifico_duplicado String?   @db.VarChar(255)
-  genero_duplicado          String?   @db.VarChar(100)
-  familia_duplicado         String?   @db.VarChar(100)
-  nome_cientifico_canonico  String?   @db.VarChar(255)
-  motivo                    String?
-  rows_movidas              Json      @default("{}")
-  rows_removidas            Json      @default("{}")
-  unified_by                String    @db.Uuid
-  unified_at                DateTime  @default(now()) @db.Timestamp(3)
-  desfeita_em               DateTime? @db.Timestamp(3)
-  desfeita_por              String?   @db.Uuid
-
-  especie_duplicada Especie  @relation("UnificacaoDuplicada", fields: [especie_duplicada_id], references: [id], onDelete: Restrict)
-  especie_canonica  Especie  @relation("UnificacaoCanonica", fields: [especie_canonica_id], references: [id], onDelete: Restrict)
-  unifier           Usuario  @relation("EspecieUnificacaoUnifier", fields: [unified_by], references: [id], onDelete: Restrict)
-  desfazedor        Usuario? @relation("EspecieUnificacaoDesfazedor", fields: [desfeita_por], references: [id], onDelete: SetNull)
-
-  @@index([especie_canonica_id])
-  @@index([especie_duplicada_id])
-  @@index([unified_at])
-  @@map("especie_unificacao")
-}
-
-model Variedade {
-  id             String    @id @default(uuid()) @db.Uuid
-  especie_id     String    @db.Uuid
-  nome           String?   @db.VarChar(255)
-  is_crioula     Boolean   @default(false)
-  localizacao_id String?   @db.Uuid
-  banned         Boolean   @default(false)
-  banned_by      String?   @db.Uuid
-  banned_at      DateTime? @db.Timestamp(3)
-  created_by     String    @db.Uuid
-  created_at     DateTime  @default(now()) @db.Timestamp(3)
-
-  // Relations
-  especie             Especie                @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  creator             Usuario                @relation("VariedadeCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  banner              Usuario?               @relation("VariedadeBanner", fields: [banned_by], references: [id], onDelete: SetNull)
-  localizacao         ObservacaoLocalizacao? @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
-  plantas_ou_sementes PlantaOuSemente[]
-  atividades          Atividade[]
-
-  @@index([especie_id])
-  @@map("variedade")
-}
-
-model EspecieNomePopular {
-  id           String   @id @default(uuid()) @db.Uuid
-  especie_id   String   @db.Uuid
-  nome_popular String   @db.VarChar(255)
-  created_by   String   @db.Uuid
-  created_at   DateTime @default(now()) @db.Timestamp(3)
-
-  especie Especie @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  creator Usuario @relation("EspecieNomePopularCreator", fields: [created_by], references: [id], onDelete: Cascade)
-
-  @@index([especie_id])
-  @@map("especie_nome_popular")
-}
 
 model PostUnidade {
   id      String @id @default(uuid()) @db.Uuid
@@ -1410,7 +1296,6 @@ model Imagem {
   produto_imagens            ProdutoImagem[]
   usuario_imagens            UsuarioImagem[]
   grupo_imagens              GrupoImagem[]
-  planta_imagens             PlantaImagem[]
   produto_artesanal_imagens  ProdutoArtesanalImagem[]
   registro_atividade_imagens AtividadeImagem[]
   documentos                 DocumentoImagem[]
@@ -1427,7 +1312,7 @@ model Imagem {
 // MARKETPLACE — models matching the hand-maintained SQL (criacao_das_tabelas.sql)
 // Listings (produto_venda) carry title/description/price as history tables; the
 // current value is the most-recent row. Orders use compra + compra_produto +
-// pagamento_pix (EFI PIX). User/espécie/variedade FKs are kept as scalars and
+// pagamento_pix (EFI PIX). User FKs are kept as scalars and
 // hydrated separately (userProfileSelect), to avoid bloating core models.
 // =============================================================================
 
@@ -1454,8 +1339,6 @@ model ProdutoVenda {
   registro_sanitario     String?   @db.VarChar(80)
   grupo_origem_id        String?   @db.Uuid
   usuario_origem_id      String?   @db.Uuid
-  especie_id             String?   @db.Uuid
-  variedade_id           String?   @db.Uuid
   // Proveniência mora em `atividades` (ProdutoVendaAtividade, N:N, 2026-09-06).
   ativo                  Boolean   @default(true)
   destaque               Boolean   @default(false)
@@ -1522,7 +1405,6 @@ model ProdutoVenda {
   moderacao_eventos ModeracaoEvento[] @relation("ModeracaoEventoProduto")
   @@index([usuario_vendedor_id])
   @@index([responsavel_pessoa_id])
-  @@index([especie_id])
   @@index([ativo])
   @@map("produto_venda")
 }
@@ -1823,7 +1705,6 @@ model Denuncia {
   produto_id           String?   @db.Uuid
   usuario_id           String?   @db.Uuid
   atividade_id         String?   @db.Uuid
-  planta_ou_semente_id String?   @db.Uuid
   denunciante_id       String    @db.Uuid
   // D56: pedido de onde a denúncia saiu (contexto, não alvo) — a moderação
   // abre pedido e comprovantes direto da fila.
@@ -1843,7 +1724,6 @@ model Denuncia {
   produto     ProdutoVenda?    @relation("DenunciaProdutoAlvo", fields: [produto_id], references: [id], onDelete: Cascade)
   usuario     Usuario?         @relation("DenunciaUsuarioAlvo", fields: [usuario_id], references: [id], onDelete: Cascade)
   atividade   Atividade?       @relation("DenunciaAtividadeAlvo", fields: [atividade_id], references: [id], onDelete: Cascade)
-  planta      PlantaOuSemente? @relation("DenunciaPlantaAlvo", fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
   denunciante Usuario          @relation("DenunciaReporter", fields: [denunciante_id], references: [id], onDelete: Cascade)
   reviewer    Usuario?         @relation("DenunciaReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
   compra      Compra?          @relation("DenunciaCompra", fields: [compra_id], references: [id], onDelete: SetNull)
@@ -1854,7 +1734,6 @@ model Denuncia {
   @@index([produto_id])
   @@index([usuario_id])
   @@index([atividade_id])
-  @@index([planta_ou_semente_id])
   @@map("denuncia")
 }
 
@@ -1868,6 +1747,7 @@ model ProdutoTitulo {
   produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
 
   @@index([produto_id])
+  @@index([produto_id, created_at(sort: Desc)], map: "idx_produto_titulo_produto_id_fk")
   @@map("produto_titulo")
 }
 
@@ -1881,6 +1761,7 @@ model ProdutoDescricao {
   produto ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
 
   @@index([produto_id])
+  @@index([produto_id, created_at(sort: Desc)], map: "idx_produto_descricao_produto_id_fk")
   @@map("produto_descricao")
 }
 
@@ -1897,6 +1778,7 @@ model ProdutoPrecoUnitario {
   tipo ProdutoUnidadeTipo @relation(fields: [produto_unidade_tipo_id], references: [id], onDelete: Cascade)
 
   @@index([produto_unidade_tipo_id])
+  @@index([produto_unidade_tipo_id, created_at(sort: Desc)], map: "idx_produto_preco_unitario_produto_unidade_tipo_id_fk")
   @@map("produto_preco_unitario")
 }
 
@@ -2087,6 +1969,8 @@ model Compra {
   @@index([usuario_vendedor_id])
   @@index([reembolso_e2e_id])
   @@index([status])
+  @@index([usuario_vendedor_id], map: "idx_compra_usuario_vendedor_id_fk")
+  @@index([grupo_vendedor_id], map: "idx_compra_grupo_vendedor_id_fk")
   @@map("compra")
 }
 
@@ -2175,7 +2059,6 @@ model PagamentoPix {
   expires_at             DateTime? @db.Timestamp(3)
   paid_at                DateTime? @db.Timestamp(3)
   seller_amount          Decimal?  @db.Decimal(14, 4)
-  platform_amount        Decimal?  @db.Decimal(14, 4)
   splits                 Json?
   // Sempre 'manual' (2026-10-12: a integração com PSP saiu — a plataforma não
   // intermedeia o dinheiro): a divisão em `splits` é informativa; o comprador
@@ -2288,6 +2171,9 @@ model Repasse {
   @@index([compra_id])
   @@index([pago_em(sort: Desc)])
   @@index([lote_id])
+  @@index([usuario_id], map: "idx_repasse_usuario_id_fk")
+  @@index([grupo_id], map: "idx_repasse_grupo_id_fk")
+  @@index([pessoa_id], map: "idx_repasse_pessoa_id_fk")
   @@map("repasse")
 }
 
@@ -2361,7 +2247,6 @@ model GrupoPessoa {
   criador Usuario  @relation("GrupoPessoaCreator", fields: [created_by], references: [id], onDelete: Cascade)
   deleter Usuario? @relation("GrupoPessoaDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
-  plantas             PlantaOuSemente[]                  @relation("PlantaOuSementeResponsavel")
   produtos_artesanais ProdutoArtesanal[]                 @relation("ProdutoArtesanalResponsavel")
   anuncios            ProdutoVenda[]                     @relation("ProdutoVendaResponsavel")
   lancamentos         AtividadeFinanceira[]              @relation("AtividadeFinanceiraResponsavel")
@@ -2378,6 +2263,7 @@ model GrupoPessoa {
   // deleted_at IS NULL) — só no banco; o serviço trata P2002.
   @@index([grupo_id])
   @@index([usuario_id])
+  @@index([usuario_id], map: "idx_grupo_pessoa_usuario_id_fk")
   @@map("grupo_pessoa")
 }
 
@@ -2532,111 +2418,6 @@ model PushSubscription {
   @@map("push_subscription")
 }
 
-// =============================================================================
-// PLANTS — Stage 1: planta_ou_semente + sub-resources
-// =============================================================================
-// public defaults to TRUE in SQL but the API enforces private-by-default at
-// creation time per LGPD. The history table planta_ou_semente_public records
-// every visibility change.
-// =============================================================================
-
-model PlantaOuSemente {
-  id                    String    @id @default(uuid()) @db.Uuid
-  especie_id            String    @db.Uuid
-  variedade_id          String?   @db.Uuid
-  grupo_id              String?   @db.Uuid
-  visibility            String    @default("private") @db.VarChar(20)
-  created_by            String    @db.Uuid
-  // D42: de quem é (pessoa do grupo); NULL = do grupo. Distinto de created_by.
-  responsavel_pessoa_id String?   @db.Uuid
-  created_at            DateTime  @default(now()) @db.Timestamp(3)
-  // Soft-delete: when set, the plant card is hidden from listings but recoverable.
-  deleted_at            DateTime? @db.Timestamp(3)
-  deleted_by            String?   @db.Uuid
-
-  // Relations
-  especie                Especie                    @relation(fields: [especie_id], references: [id], onDelete: Cascade)
-  variedade              Variedade?                 @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
-  grupo                  Grupo?                     @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  creator                Usuario                    @relation("PlantaOuSementeCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  responsavel            GrupoPessoa?               @relation("PlantaOuSementeResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
-  denuncias              Denuncia[]                 @relation("DenunciaPlantaAlvo")
-  planta_nomes           PlantaNome[]
-  planta_descricoes      PlantaDescricao[]
-  planta_imagens         PlantaImagem[]
-  public_changes         PlantaOuSementePublic[]
-  visibility_proposals   PlantaVisibilityProposal[]
-  atividades             Atividade[]
-  atividades_financeiras AtividadeFinanceira[]
-
-  @@index([created_by])
-  @@index([responsavel_pessoa_id])
-  @@index([especie_id])
-  @@index([variedade_id])
-  @@map("planta_ou_semente")
-}
-
-model PlantaNome {
-  id                   String   @id @default(uuid()) @db.Uuid
-  planta_ou_semente_id String   @db.Uuid
-  nome                 String   @db.VarChar(255)
-  created_by           String   @db.Uuid
-  created_at           DateTime @default(now()) @db.Timestamp(3)
-
-  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
-  creator           Usuario         @relation("PlantaNomeCreator", fields: [created_by], references: [id], onDelete: Cascade)
-
-  @@index([planta_ou_semente_id, created_at])
-  @@map("planta_nome")
-}
-
-model PlantaDescricao {
-  id                   String   @id @default(uuid()) @db.Uuid
-  planta_ou_semente_id String   @db.Uuid
-  descricao            String   @db.Text
-  created_by           String   @db.Uuid
-  created_at           DateTime @default(now()) @db.Timestamp(3)
-
-  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
-  creator           Usuario         @relation("PlantaDescricaoCreator", fields: [created_by], references: [id], onDelete: Cascade)
-
-  @@index([planta_ou_semente_id, created_at])
-  @@map("planta_descricao")
-}
-
-model PlantaImagem {
-  id                   String    @id @default(uuid()) @db.Uuid
-  planta_ou_semente_id String    @db.Uuid
-  imagem_id            String    @db.Uuid
-  principal            Boolean   @default(false)
-  created_by           String    @db.Uuid
-  created_at           DateTime  @default(now()) @db.Timestamp(3)
-  deleted              Boolean   @default(false)
-  deleted_by           String?   @db.Uuid
-  deleted_at           DateTime? @db.Timestamp(3)
-
-  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
-  imagem            Imagem          @relation(fields: [imagem_id], references: [id], onDelete: Cascade)
-  creator           Usuario         @relation("PlantaImagemCreator", fields: [created_by], references: [id], onDelete: Cascade)
-  deleter           Usuario?        @relation("PlantaImagemDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
-
-  @@index([planta_ou_semente_id])
-  @@map("planta_imagem")
-}
-
-model PlantaOuSementePublic {
-  id                   String   @id @default(uuid()) @db.Uuid
-  planta_ou_semente_id String   @db.Uuid
-  visibility           String   @db.VarChar(20)
-  public_by            String   @db.Uuid
-  public_at            DateTime @default(now()) @db.Timestamp(3)
-
-  planta_ou_semente PlantaOuSemente @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
-  public_changer    Usuario         @relation("PlantaOuSementePublicChanger", fields: [public_by], references: [id], onDelete: Cascade)
-
-  @@index([planta_ou_semente_id, public_at])
-  @@map("planta_ou_semente_public")
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ATIVIDADE — produção (tipo único desde D60). Os poucos campos por
@@ -2650,10 +2431,7 @@ model Atividade {
   tipo                 String    @db.VarChar(20)
   // Rótulo livre da fabricação (secagem, extracao, fermentacao…).
   subtipo              String?   @db.VarChar(30)
-  especie_id           String?   @db.Uuid
-  variedade_id         String?   @db.Uuid
   grupo_id             String?   @db.Uuid
-  planta_ou_semente_id String?   @db.Uuid
   produto_artesanal_id String?   @db.Uuid
   localizacao_id       String?   @db.Uuid
   data                 DateTime? @db.Date
@@ -2663,7 +2441,7 @@ model Atividade {
   taxa_germinacao      Decimal?  @db.Decimal(5, 2)
   realizado_por        String?   @db.Uuid
   // D42 (2026-10-14): de quem é a produção (pessoa do grupo); NULL = do
-  // grupo. Nasce herdando a dona da planta / do produto; trocável depois.
+  // grupo. Nasce herdando a dona do produto; trocável depois.
   responsavel_pessoa_id String?  @db.Uuid
   descricao            String?   @db.Text
   visibility           String    @default("private") @db.VarChar(20)
@@ -2674,10 +2452,7 @@ model Atividade {
   created_at           DateTime  @default(now()) @db.Timestamp(3)
 
   responsavel            GrupoPessoa?            @relation("AtividadeResponsavel", fields: [responsavel_pessoa_id], references: [id], onDelete: SetNull)
-  especie                Especie?                @relation(fields: [especie_id], references: [id], onDelete: SetNull)
-  variedade              Variedade?              @relation(fields: [variedade_id], references: [id], onDelete: SetNull)
   grupo                  Grupo?                  @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
-  planta_ou_semente      PlantaOuSemente?        @relation(fields: [planta_ou_semente_id], references: [id], onDelete: SetNull)
   produto_artesanal      ProdutoArtesanal?       @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
   localizacao            ObservacaoLocalizacao?  @relation(fields: [localizacao_id], references: [id], onDelete: SetNull)
   unidade                PostUnidade?            @relation(fields: [unidade_id], references: [id], onDelete: SetNull)
@@ -2693,10 +2468,7 @@ model Atividade {
   trabalho_registros     TrabalhoRegistro[]
 
   @@index([created_by])
-  @@index([especie_id])
-  @@index([variedade_id])
   @@index([grupo_id])
-  @@index([planta_ou_semente_id])
   @@index([produto_artesanal_id])
   @@index([localizacao_id])
   @@index([responsavel_pessoa_id])
@@ -2853,49 +2625,12 @@ model ProdutoArtesanalPublic {
   @@map("produto_artesanal_public")
 }
 
-// =============================================================================
-// LGPD / Marco Civil — multi-contributor visibility consent (voting flow)
-// =============================================================================
-model PlantaVisibilityProposal {
-  id                   String    @id @default(uuid()) @db.Uuid
-  planta_ou_semente_id String    @db.Uuid
-  proposed_visibility  String    @db.VarChar(20)
-  proposed_by          String    @db.Uuid
-  proposed_at          DateTime  @default(now()) @db.Timestamp(3)
-  status               String    @default("pending") @db.VarChar(20)
-  resolved_at          DateTime? @db.Timestamp(3)
-  resolved_by          String?   @db.Uuid
-
-  planta_ou_semente PlantaOuSemente        @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
-  proposer          Usuario                @relation("PlantaVisibilityProposalProposer", fields: [proposed_by], references: [id], onDelete: Cascade)
-  resolver          Usuario?               @relation("PlantaVisibilityProposalResolver", fields: [resolved_by], references: [id], onDelete: SetNull)
-  votes             PlantaVisibilityVote[]
-
-  @@index([planta_ou_semente_id, status])
-  @@map("planta_visibility_proposal")
-}
-
-model PlantaVisibilityVote {
-  id          String   @id @default(uuid()) @db.Uuid
-  proposal_id String   @db.Uuid
-  voter_id    String   @db.Uuid
-  vote        String   @db.VarChar(10)
-  voted_at    DateTime @default(now()) @db.Timestamp(3)
-
-  proposal PlantaVisibilityProposal @relation(fields: [proposal_id], references: [id], onDelete: Cascade)
-  voter    Usuario                  @relation("PlantaVisibilityVoter", fields: [voter_id], references: [id], onDelete: Cascade)
-
-  @@unique([proposal_id, voter_id])
-  @@index([proposal_id])
-  @@index([voter_id])
-  @@map("planta_visibility_vote")
-}
 
 // =============================================================================
 // PLANTIOS — Stage 2: planting records
 // =============================================================================
-// Same private-by-default + moderation pattern as PlantaOuSemente.
-// Optionally linked to a specific PlantaOuSemente (planta_ou_semente_id).
+// Private-by-default + moderation pattern (o mesmo que a planta tinha).
+// Optionally linked to a produto artesanal (produto_artesanal_id).
 // =============================================================================
 
 // =============================================================================
@@ -2968,12 +2703,12 @@ model AtividadeAvulsaImagem {
 // =============================================================================
 // ATIVIDADE FINANCEIRA — the unified ledger. One row per hand-recorded money
 // movement: manual gasto/ganho entries (Minhas finanças) AND production
-// expenses hanging on an atividade/planta (the former `gasto` table,
+// expenses hanging on an atividade (the former `gasto` table,
 // consolidated here — see migracao_ledger_unificado.sql). Shapes
 // (service-enforced):
-//   production expense: atividade_id or planta_ou_semente_id set, and NONE of
-//                       especie_id / produto_artesanal_id / atividade_avulsa_id;
-//   manual entry      : especie_id OR produto_artesanal_id (card drawer) OR
+//   production expense: atividade_id set, and NONE of
+//                       produto_artesanal_id / atividade_avulsa_id;
+//   manual entry      : produto_artesanal_id OR produto_venda_id (card drawer) OR
 //                       atividade_avulsa_id (ledger category); atividade_id is
 //                       then only the optional "counts toward" link.
 // =============================================================================
@@ -2985,7 +2720,7 @@ model AtividadeFinanceira {
   // picked from the category's existing labels or typed new. Display-only.
   processo_rotulo       String?   @db.VarChar(255)
   valor                 Decimal   @db.Decimal(14, 4)
-  // Venda manual (added from a produto/planta card's "+ Ganho"): units and
+  // Venda manual (added from a produto card's "+ Ganho"): units and
   // unit price, valor = quantidade × valor_unitario. Both null on plain entries.
   quantidade            Decimal?  @db.Decimal(14, 4)
   valor_unitario        Decimal?  @db.Decimal(14, 4)
@@ -2995,23 +2730,22 @@ model AtividadeFinanceira {
   // Optional attribution — set when the entry was added from a species or
   // produto-artesanal row's details drawer; both null for standalone
   // category entries. At most one of the two is set (service-enforced).
-  especie_id            String?   @db.Uuid
   produto_artesanal_id  String?   @db.Uuid
   // Ledger category (atividade avulsa) of a standalone manual entry.
   atividade_avulsa_id   String?   @db.Uuid
   // Production rows: the atividade the expense hangs on. Manual rows: optional
   // link to a concrete atividade the amount counts toward.
   atividade_id          String?   @db.Uuid
-  // Production rows only: the planta the expense hangs on.
-  planta_ou_semente_id  String?   @db.Uuid
   // D67 (2026-10-16): lançamento manual feito no card do ANÚNCIO (o card
-  // padrão de Finanças). Exclusivo com especie_id / produto_artesanal_id.
+  // padrão de Finanças). Exclusivo com produto_artesanal_id.
   produto_venda_id      String?   @db.Uuid
   // Lens: set when the lançamento was written while acting as a grupo — it
   // belongs to the grupo's shared ledger, not the member's personal one.
   // created_by still names the human (audit trail).
   grupo_id              String?   @db.Uuid
   created_by            String    @db.Uuid
+  // Código da tela por formulário aberto: envio repetido não grava em dobro.
+  chave_envio           String?   @db.Uuid
   // D42: de quem é o lançamento (pessoa do grupo); NULL = do grupo.
   responsavel_pessoa_id String?   @db.Uuid
   created_at            DateTime  @default(now()) @db.Timestamp(3)
@@ -3019,11 +2753,9 @@ model AtividadeFinanceira {
   deleted_by            String?   @db.Uuid
   deleted_at            DateTime? @db.Timestamp(3)
 
-  especie           Especie?                    @relation(fields: [especie_id], references: [id], onDelete: SetNull)
   produto_artesanal ProdutoArtesanal?           @relation(fields: [produto_artesanal_id], references: [id], onDelete: SetNull)
   atividade_avulsa  AtividadeAvulsa?            @relation(fields: [atividade_avulsa_id], references: [id], onDelete: SetNull)
   atividade         Atividade?                  @relation(fields: [atividade_id], references: [id], onDelete: SetNull)
-  planta_ou_semente PlantaOuSemente?            @relation(fields: [planta_ou_semente_id], references: [id], onDelete: Cascade)
   produto_venda     ProdutoVenda?               @relation("AtividadeFinanceiraProdutoVenda", fields: [produto_venda_id], references: [id], onDelete: SetNull)
   grupo             Grupo?                      @relation(fields: [grupo_id], references: [id], onDelete: SetNull)
   creator           Usuario                     @relation("AtividadeFinanceiraCreator", fields: [created_by], references: [id], onDelete: Cascade)
@@ -3033,11 +2765,9 @@ model AtividadeFinanceira {
 
   @@index([created_by])
   @@index([responsavel_pessoa_id])
-  @@index([especie_id])
   @@index([produto_artesanal_id])
   @@index([atividade_avulsa_id])
   @@index([atividade_id])
-  @@index([planta_ou_semente_id])
   @@index([produto_venda_id])
   @@index([grupo_id])
   @@map("atividade_financeira")
@@ -3052,7 +2782,6 @@ model TrabalhoRegistro {
   data_trabalho        DateTime? @db.Date
   // Exactly one of the three (DB check + service). 2026-10-23: o anúncio
   // (produto_venda_id) é alvo também — o card de Finanças é o anúncio (D67).
-  especie_id           String?   @db.Uuid
   produto_artesanal_id String?   @db.Uuid
   produto_venda_id     String?   @db.Uuid
   // Opcional: a atividade (plantio/colheita/fabricação) em que as horas foram gastas.
@@ -3060,12 +2789,13 @@ model TrabalhoRegistro {
   // Lens: grupo ledger when set; created_by still names the human.
   grupo_id             String?   @db.Uuid
   created_by           String    @db.Uuid
+  // Código da tela por formulário aberto: envio repetido não grava em dobro.
+  chave_envio           String?   @db.Uuid
   created_at           DateTime  @default(now()) @db.Timestamp(3)
   // 2026-10-23: horário do trabalho em minutos desde a meia-noite (opcional, os dois juntos).
   hora_inicio_min      Int?      @db.SmallInt
   hora_fim_min         Int?      @db.SmallInt
 
-  especie           Especie?          @relation(fields: [especie_id], references: [id], onDelete: Cascade)
   produto_artesanal ProdutoArtesanal? @relation(fields: [produto_artesanal_id], references: [id], onDelete: Cascade)
   produto_venda     ProdutoVenda?     @relation("TrabalhoRegistroProdutoVenda", fields: [produto_venda_id], references: [id], onDelete: Cascade)
   atividade         Atividade?        @relation(fields: [atividade_id], references: [id], onDelete: SetNull)
@@ -3074,14 +2804,13 @@ model TrabalhoRegistro {
 
   @@index([created_by])
   @@index([grupo_id])
-  @@index([especie_id])
   @@index([produto_artesanal_id])
   @@index([produto_venda_id])
   @@index([atividade_id])
   @@map("trabalho_registro")
 }
 
-// Photos on a manual finance entry — mirrors PlantaImagem. The Minhas Finanças
+// Photos on a manual finance entry — mirrors ProdutoArtesanalImagem. The Minhas Finanças
 // category cards aggregate these into their carousel.
 model AtividadeFinanceiraImagem {
   id                      String    @id @default(uuid()) @db.Uuid
@@ -3213,6 +2942,7 @@ model GrupoSocialProfile {
   grupo Grupo @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
 
   @@index([grupo_id, added_at])
+  @@index([grupo_id], map: "idx_grupo_social_profile_grupo_id_fk")
   @@map("grupo_social_profile")
 }
 
@@ -3231,6 +2961,7 @@ model GrupoWhatsapp {
   grupo Grupo @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
 
   @@index([grupo_id, added_at])
+  @@index([grupo_id], map: "idx_grupo_whatsapp_grupo_id_fk")
   @@map("grupo_whatsapp")
 }
 
@@ -3283,6 +3014,7 @@ model UsuarioEndereco {
   endereco Endereco @relation(fields: [endereco_id], references: [id], onDelete: Cascade)
   modifier Usuario  @relation("UsuarioEnderecoModifier", fields: [modified_by], references: [id], onDelete: Cascade)
 
+  @@index([usuario_id], map: "idx_usuario_endereco_usuario_id_fk")
   @@map("usuario_endereco")
 }
 
@@ -3308,6 +3040,7 @@ model GrupoEndereco {
   deleter  Usuario? @relation("GrupoEnderecoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
   @@index([grupo_id, created_at])
+  @@index([grupo_id], map: "idx_grupo_endereco_grupo_id_fk")
   @@map("grupo_endereco")
 }
 
@@ -3376,6 +3109,7 @@ model UsuarioFuncionalidadeAcesso {
   granter        Usuario        @relation("UsuarioFuncionalidadeAcessoGranter", fields: [granted_by], references: [id], onDelete: Cascade)
   deleter        Usuario?       @relation("UsuarioFuncionalidadeAcessoDeleter", fields: [deleted_by], references: [id], onDelete: SetNull)
 
+  @@index([usuario_id], map: "idx_usuario_funcionalidade_acesso_usuario_id_fk")
   @@map("usuario_funcionalidade_acesso")
 }
 
@@ -3407,6 +3141,7 @@ model GrupoUsuarioFuncionalidadeAcesso {
   // IS NULL — one ACTIVE row per pair; revoked rows stay as history. See
   // criacao_das_tabelas.sql / migracao_permissoes_grupo.sql. grantAccess maps
   // the P2002 to a ConflictError.
+  @@index([usuario_id], map: "idx_grupo_usuario_funcionalidade_acesso_usuario_id_fk")
   @@map("grupo_usuario_funcionalidade_acesso")
 }
 
@@ -3444,6 +3179,7 @@ model GrupoOuUsuarioFornece {
   produto            ProdutoVenda @relation(fields: [produto_id], references: [id], onDelete: Cascade)
   modificador        Usuario?     @relation("ForneceModificador", fields: [modified_by], references: [id], onDelete: SetNull)
 
+  @@index([produto_id], map: "idx_grupo_ou_usuario_fornece_produto_id_fk")
   @@map("grupo_ou_usuario_fornece")
 }
 
@@ -3486,6 +3222,7 @@ model UsuarioTermosDeUso {
   usuario            Usuario           @relation("UsuarioTermosDeUso", fields: [usuario_id], references: [id], onDelete: Cascade)
   user_activity_logs UserActivityLog[]
 
+  @@index([usuario_id], map: "idx_usuario_termos_de_uso_usuario_id_fk")
   @@map("usuario_termos_de_uso")
 }
 
@@ -3524,12 +3261,12 @@ model UsuarioPoliticaDePrivacidade {
   usuario                 Usuario               @relation("UsuarioPoliticaDePrivacidade", fields: [usuario_id], references: [id], onDelete: Cascade)
   user_activity_logs      UserActivityLog[]
 
+  @@index([usuario_id], map: "idx_usuario_politica_de_privacidade_usuario_id_fk")
   @@map("usuario_politica_de_privacidade")
 }
 
 // ============================================================================
-// Crowdsourced botanical profile (EspecieProfileService / DiscussaoBotanica /
-// EspecieUnificacao). Scalar-only models — relations are resolved in service
+// Scalar-only models — relations are resolved in service
 // code via explicit lookups, mirroring how the rest of these services already
 // hydrate creators/reviewers. @@map keeps the snake_case table names.
 // ============================================================================
@@ -3602,7 +3339,7 @@ model ContaExclusaoHistorico {
 }
 
 // 2026-10-23: histórico do card ("i" nos cards de produção e de Finanças).
-// Card = entidade (anuncio | produto_artesanal | especie | atividade_avulsa),
+// Card = entidade (anuncio | produto_artesanal | atividade_avulsa),
 // particionado como o ledger: grupo_id XOR usuario_id. area: producao | financeiro.
 model CardHistorico {
   id             String   @id @default(uuid()) @db.Uuid
@@ -3621,6 +3358,8 @@ model CardHistorico {
   registrador Usuario? @relation("CardHistoricoRegistrador", fields: [registrado_por], references: [id], onDelete: SetNull, map: "fk_card_historico_registrado_por")
 
   @@index([entidade_tipo, entidade_id, registrado_em(sort: Desc)], map: "idx_card_historico_entidade")
+  @@index([usuario_id], map: "idx_card_historico_usuario_id_fk")
+  @@index([grupo_id], map: "idx_card_historico_grupo_id_fk")
   @@map("card_historico")
 }
 
@@ -3676,4 +3415,17 @@ model ProdutoArtesanalTag {
   @@id([produto_artesanal_id, tag_id])
   @@index([tag_id])
   @@map("produto_artesanal_tag")
+}
+
+// Registro único de identificadores Pix (E2E): um E2E vale para UM pedido e
+// UMA perna (pagamento ou reembolso). A chave primária garante no banco o que
+// antes era só busca antes de gravar. Gravado por SQL direto no CompraService.
+model PixE2eUsado {
+  e2e_id    String   @id @db.VarChar(32)
+  compra_id String   @db.Uuid
+  perna     String   @db.VarChar(10)
+  criado_em DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([compra_id], map: "idx_pix_e2e_usado_compra")
+  @@map("pix_e2e_usado")
 }

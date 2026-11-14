@@ -91,37 +91,8 @@ const toDate = (v: unknown): Date | null => {
   return Number.isNaN(d.getTime()) ? new Date(NaN) : d;
 };
 
-export const assessZarc = async (req: Request, res: Response): Promise<void> => {
-  try {
-    if (!requireAuth(req, res)) return;
-
-    const especieId = typeof req.query.especie_id === 'string' ? req.query.especie_id.trim() : '';
-    if (!especieId) {
-      res.status(400).json({ error: 'especie_id é obrigatório', code: 'VALIDATION_ERROR' });
-      return;
-    }
-    const dataPlantio = toDate(req.query.data);
-    if (dataPlantio && Number.isNaN(dataPlantio.getTime())) {
-      res.status(400).json({ error: 'data inválida (use YYYY-MM-DD)', code: 'VALIDATION_ERROR' });
-      return;
-    }
-    const soloTipo = toNum(req.query.solo_tipo);
-
-    res.json(await ZarcService.assessByEspecie({
-      especieId,
-      latitude: toNum(req.query.lat),
-      longitude: toNum(req.query.lon),
-      soloTextural: Number.isFinite(soloTipo) ? soloTipo : null,
-      dataPlantio,
-      cicloGrupo: typeof req.query.ciclo_grupo === 'string' ? req.query.ciclo_grupo : null,
-      manejo: typeof req.query.manejo === 'string' ? req.query.manejo : null,
-      safra: typeof req.query.safra === 'string' ? req.query.safra : null,
-    }));
-  } catch (e) { handleServiceError(e, res); }
-};
-
 // "What to plant" — given a place (coords or município code) and a date, the
-// crops whose ZARC window is open now. The inverse of assessZarc.
+// crops whose ZARC window is open now.
 export const recommendZarcCrops = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!requireAuth(req, res)) return;
@@ -305,10 +276,7 @@ export const getZarcRiscoAnual = async (req: Request, res: Response): Promise<vo
       res.status(400).json({ error: 'informe municipio ou lat/lon', code: 'VALIDATION_ERROR' });
       return;
     }
-    const especieId = typeof req.query.especie_id === 'string' ? req.query.especie_id.trim() : '';
-
     res.json(await ZarcService.riskOverYear({
-      especieId: especieId || null,
       zarcCropCode: typeof req.query.crop === 'string' ? req.query.crop : null,
       municipioIbge: municipio || null,
       latitude: hasCoords ? lat : null,

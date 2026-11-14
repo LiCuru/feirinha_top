@@ -22,7 +22,7 @@ interface Variante {
   rotulo: string | null; preco: number | null; disponivel: number; ativo: boolean;
 }
 interface GrupoRef { id: string; nome: string | null; username_slug: string | null }
-interface AtividadeRef { id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null; especie_nome?: string | null; imagem_url?: string | null }
+interface AtividadeRef { id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null; imagem_url?: string | null }
 interface PublicProduto {
   id: string
   titulo: string | null

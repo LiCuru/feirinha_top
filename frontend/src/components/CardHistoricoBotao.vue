@@ -38,7 +38,7 @@ import { historicoAnuncioLabel } from '../utils/historicoAnuncio'
 import { useBackButtonClose } from '../utils/backButtonClose'
 
 const props = defineProps<{
-  tipo: 'anuncio' | 'produto_artesanal' | 'especie' | 'atividade_avulsa'
+  tipo: 'anuncio' | 'produto_artesanal' | 'atividade_avulsa'
   id: string
   titulo: string
 }>()

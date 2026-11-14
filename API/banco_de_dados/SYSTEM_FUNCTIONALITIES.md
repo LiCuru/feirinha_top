@@ -76,7 +76,7 @@ Feirinha de Sementes is a comprehensive platform that combines a **collaborative
 
 ### 3. Botanical Knowledge Base (Crowdsourced)
 
-#### 3.1 Species Information (`especie`)
+#### 3.1 Species Information (`especie`) — **removed 2026-11-05 (D85)**: the species catalog, varieties and popular names left the system
 - **Basic Botanical Data**
   - Scientific name, genus, family, variety
   - Native/heirloom species marking (`especie_crioula`)
@@ -143,7 +143,7 @@ climate/soil descriptors that live on `observacao_localizacao`.
 - Planting date
 - Created by and timestamp
 
-#### 4.2 Plant/Seed Instances (`planta_ou_semente`)
+#### 4.2 Plant/Seed Instances (`planta_ou_semente`) — **removed 2026-11-05 (D84)**; the only production root is now `produto_artesanal`
 - Represents individual physical plants or seed batches
 - Linked to a species
 - Public/private visibility flag (`public`)
@@ -368,7 +368,7 @@ A community platform for **sharing and discovering plants and seeds**, anchored 
 - PIX keys and commission tracking
 - Expert verification (add in Phase 2)
 
-#### 2. Plant/Seed Listings (`planta_ou_semente`)
+#### 2. Plant/Seed Listings (`planta_ou_semente`) — **historical**: the table was removed on 2026-11-05 (D84)
 This is the central MVP entity — not `produto`.
 
 **Each listing includes:**

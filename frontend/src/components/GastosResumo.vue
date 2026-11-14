@@ -56,8 +56,8 @@
                 </div>
             </div>
         </Teleport>
-        <!-- "De quem é" (2026-10-14): filtra o ledger do grupo pelo dono da
-             plantação / produto / atividade — ou "do grupo" (sem dono). O
+        <!-- "De quem é" (2026-10-14): filtra o ledger do grupo pelo dono do
+             produto / da atividade — ou "do grupo" (sem dono). O
              servidor recorta por item e recalcula os totais. Só na face
              do grupo: a face "Minhas finanças" já é o filtro "eu". Fica na
              página (não na faixa fixa), para a faixa não crescer demais. -->
@@ -89,7 +89,7 @@
         <!-- Horas trabalhadas por dia (2026-10-23): uma barra de 24h por data,
              preenchida nos horários trabalhados. Segue o filtro de período;
              só onde as horas existem (lente pessoal / face "Minhas finanças"). -->
-        <HorasDoDiaBarras v-if="horasVisiveis" :de="fromDate" :ate="toDate" :versao="horasVersao" :editavel="horasPermitidas" :escopo="horasPermitidas ? undefined : 'grupo'" @editar="abrirEditarHorasDoGrafico" @apagar="(r: RegistroHorasGrafico) => abrirConfirmRemoverHoras(r.id)" @dia="onDiaDoGrafico" @semana="onSemanaDoGrafico" />
+        <HorasDoDiaBarras v-if="horasVisiveis" :de="fromDate" :ate="toDate" :versao="horasVersao" editavel @editar="abrirEditarHorasDoGrafico" @apagar="(r: RegistroHorasGrafico) => abrirConfirmRemoverHoras(r.id)" @dia="onDiaDoGrafico" @semana="onSemanaDoGrafico" />
         <!-- 2026-10-24: o mesmo "+ hr trabalhada" dos cards, centralizado embaixo do
              gráfico; o modal pergunta de qual card de Finanças são as horas. -->
         <div v-if="horasPermitidas && opcoesCardHoras.length" class="horas-add-geral">
@@ -218,10 +218,6 @@
                                             <span>separado para o grupo</span>
                                             <strong class="val-gasto">−{{ brl(l.parte_grupo) }}</strong>
                                         </span>
-                                        <span v-if="l.parte_plataforma" class="frete-extrato-mov">
-                                            <span>comissão da plataforma</span>
-                                            <strong class="val-gasto">−{{ brl(l.parte_plataforma) }}</strong>
-                                        </span>
                                         <span v-if="l.quinhao != null" class="frete-extrato-mov">
                                             <span>meu quinhão</span>
                                             <strong class="val-earn">+{{ brl(l.quinhao) }}</strong>
@@ -298,7 +294,7 @@
                             </span>
                         </div>
                         <div class="minha-producao-sub minha-parte-aviso">
-                            {{ comissao.totais.compras }} {{ comissao.totais.compras === 1 ? 'venda paga' : 'vendas pagas' }}<template v-if="comissao.totais.plataforma > 0"> · comissão da plataforma {{ brl(comissao.totais.plataforma) }}</template><template v-if="comissao.totais.sem_divisao > 0"> · {{ comissao.totais.sem_divisao }} sem divisão registrada (só o bruto conta)</template>
+                            {{ comissao.totais.compras }} {{ comissao.totais.compras === 1 ? 'venda paga' : 'vendas pagas' }}<template v-if="comissao.totais.sem_divisao > 0"> · {{ comissao.totais.sem_divisao }} sem divisão registrada (só o bruto conta)</template>
                         </div>
 
                         <div v-if="comissao.pessoas.length" class="frete-card">
@@ -341,7 +337,7 @@
             <template v-else>
                 <!--
                   Gasto · saldo · ganho, in that order — the same reading order
-                  every espécie/atividade row below uses (.especie-valores), so
+                  every produto/atividade row below uses (.especie-valores), so
                   the header totals and the list scan identically. The saldo
                   takes its colour from its sign, red in the red and green in
                   the black, matching those rows too.
@@ -577,7 +573,7 @@
                 </div>
                 <div v-if="visaoLista === 'produtos'" class="especie-list">
                     <template v-for="linha in linhasOrdenadas" :key="linha.chave">
-                    <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'" class="especie-row" data-test="card-produto">
+                    <div v-for="e in (linha.especie ? [linha.especie] : [])" :key="e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'" class="especie-row" data-test="card-produto">
                         <!-- Nome popular como título, científico como subtítulo abaixo.
                              Produto-artesanal rows carry the product name as título
                              and identify themselves in the subtitle slot. -->
@@ -591,11 +587,11 @@
                                 <PessoaAvatar v-for="r in donosDoCard(e.responsaveis)" :key="r.id" :pessoa="r" :size="28" com-nome class="card-dono" />
                             </div>
                             <!-- Canto superior direito do card: trocar dono (2026-10-14 —
-                                 plantação = todas as plantas da espécie nesta lente, produto
-                                 = a entidade; producao/gerenciar) e, no produto, a lixeira. -->
+                                 produto = a entidade, mais cada produção da linha;
+                                 producao/gerenciar) e, no produto, a lixeira. -->
                             <div class="card-topo-acoes">
                                 <!-- 2026-10-24: o "i" — histórico do card (o que mudou, quem e quando). -->
-                                <CardHistoricoBotao v-if="cardHistDe(e)" :tipo="cardHistDe(e)!.tipo" :id="cardHistDe(e)!.id" :titulo="e.especie_nome_popular || e.especie_nome || 'Card'" />
+                                <CardHistoricoBotao v-if="cardHistDe(e)" :tipo="cardHistDe(e)!.tipo" :id="cardHistDe(e)!.id" :titulo="e.especie_nome_popular || 'Card'" />
                                 <n-button v-if="podeTrocarDonoLinha(e)" text size="small" class="trocar-dono-topo" title="Trocar dono" data-test="trocar-dono" @click="abrirTrocarDono(e)">
                                     <template #icon>
                                         <n-icon :size="20"><svg viewBox="0 0 24 24"><path fill="#FFC107" d="M21.7,13.35L20.7,14.35L18.65,12.3L19.65,11.3C19.86,11.08 20.21,11.08 20.42,11.3L21.7,12.58C21.92,12.79 21.92,13.14 21.7,13.35M12,18.94L18.06,12.88L20.11,14.93L14.06,21H12V18.94M12,14C7.58,14 4,15.79 4,18V20H10V18.11L14.11,14C13.43,14 12.72,14 12,14M12,4A4,4 0 0,0 8,8A4,4 0 0,0 12,12A4,4 0 0,0 16,8A4,4 0 0,0 12,4Z"/></svg></n-icon>
@@ -634,7 +630,7 @@
                                 </n-space>
                             </div>
                             <div v-else class="categoria-titulo-row">
-                                <div class="especie-titulo">{{ e.especie_nome_popular || e.especie_nome || 'outros produtos' }}</div>
+                                <div class="especie-titulo">{{ e.especie_nome_popular || 'outros produtos' }}</div>
                                 <span v-if="e.produto_artesanal_id && podeGerenciar('financeiro')" class="categoria-acoes">
                                     <n-button text size="tiny" class="inline-edit-pencil" title="Renomear produto" data-test="pa-renomear" @click="abrirRenomearPa(e)">
                                         <template #icon>
@@ -666,7 +662,6 @@
                                     </n-button>
                                 </template>
                             </div>
-                            <div v-else-if="e.especie_nome_popular && e.especie_nome" class="especie-sci">{{ e.especie_nome }}</div>
                             <!-- Descrição da entidade da linha (2026-10-23): anúncio ou produto
                                  artesanal, editada NO LUGAR como o nome. Anúncio do grupo: editar
                                  manda de volta à fila de aprovação, como no Mercado. -->
@@ -715,7 +710,7 @@
                                  cheia (FotoLightbox, app-wide, por ser um carrossel). As demais
                                  fotos do carrossel (produção, outros anúncios) não se excluem daqui. -->
                             <div v-for="(url, i) in fotosDaLinha(e)" :key="i" class="planta-carousel-slide carousel-fit-slide">
-                                <img :src="url" :alt="e.especie_nome_popular ?? e.especie_nome ?? ''" />
+                                <img :src="url" :alt="e.especie_nome_popular ?? ''" />
                                 <button
                                     v-if="podeGerenciar('financeiro') && fotoEditavelPorUrl(e, url)"
                                     type="button"
@@ -779,10 +774,6 @@
                                         <span v-if="l.parte_grupo != null" class="frete-extrato-mov">
                                             <span>separado para o grupo</span>
                                             <strong class="val-gasto">−{{ brl(l.parte_grupo) }}</strong>
-                                        </span>
-                                        <span v-if="l.parte_plataforma" class="frete-extrato-mov">
-                                            <span>comissão da plataforma</span>
-                                            <strong class="val-gasto">−{{ brl(l.parte_plataforma) }}</strong>
                                         </span>
                                         <span v-if="l.quinhao != null" class="frete-extrato-mov">
                                             <span>meu quinhão</span>
@@ -851,7 +842,7 @@
                              records) so the "+ Gasto"/"+ Ganho" buttons inside
                              stay reachable for every species. -->
                         <n-collapse class="especie-processos-wrap">
-                            <n-collapse-item :name="'det-' + (e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem')">
+                            <n-collapse-item :name="'det-' + (e.produto_artesanal_id ?? e.produto_row_id ?? 'sem')">
                                 <template #header>
                                     <span class="processos-toggle">
                                         Detalhes{{ detalheLabel(e) ? ` (${detalheLabel(e)})` : '' }}
@@ -872,7 +863,7 @@
                                         >Todas as despesas ({{ despesasDoCard(e).length }})</n-checkbox>
                                         <span class="mover-barra-acoes">
                                             <n-button size="tiny" quaternary @click="cancelarMover">Cancelar</n-button>
-                                            <n-button size="tiny" type="info" :disabled="!moverIds.length" data-test="btn-mover" @click="abrirMover(e.especie_nome_popular || e.especie_nome || 'este card')">
+                                            <n-button size="tiny" type="info" :disabled="!moverIds.length" data-test="btn-mover" @click="abrirMover(e.especie_nome_popular || 'este card')">
                                                 Mover {{ moverIds.length || '' }} para outro card
                                             </n-button>
                                         </span>
@@ -1051,13 +1042,13 @@
                                      lançado ainda — diz o que fazer em vez de
                                      abrir um drawer vazio. -->
                                 <div v-else class="especie-sem-lancamento">
-                                    Nada registrado ainda para {{ e.especie_nome_popular || e.especie_nome || 'este produto' }} — use “+ Gasto” ou “+ Venda” abaixo.
+                                    Nada registrado ainda para {{ e.especie_nome_popular || 'este produto' }} — use “+ Gasto” ou “+ Venda” abaixo.
                                 </div>
 
                                 <!-- Add a manual gasto (red), ganho (green) or hours
-                                     (neutral) to this species or produto artesanal -->
+                                     (neutral) to this produto artesanal or anúncio -->
                                 <!-- D67: a linha do anúncio (produto_row_id) também recebe gasto/ganho. -->
-                <div v-if="e.especie_id || e.produto_artesanal_id || e.produto_row_id" class="atv-add-row">
+                <div v-if="e.produto_artesanal_id || e.produto_row_id" class="atv-add-row">
                                     <n-button size="small" type="error" secondary class="atv-add-btn" @click="abrirLancamentoGrupo(e, 'gasto')">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M7,13H17V11H7"/></svg></n-icon>
@@ -1065,7 +1056,7 @@
                                         </span>
                                     </n-button>
                                     <!-- 2026-10-23: também na linha do anúncio e na face "Minhas finanças" da lente. -->
-                                    <n-button v-if="horasPermitidas && (e.especie_id || e.produto_artesanal_id || e.produto_row_id)" size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
+                                    <n-button v-if="horasPermitidas && (e.produto_artesanal_id || e.produto_row_id)" size="small" secondary class="atv-add-btn" data-test="btn-horas" @click="abrirNovoHoras(e)">
                                         <span class="atv-add-btn-inner">
                                             <n-icon :size="22"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"/></svg></n-icon>
                                             <span>+ hr trabalhada</span>
@@ -1310,16 +1301,16 @@
             </div>
         </Teleport>
 
-        <!-- Modal: trocar "de quem é" num card (2026-10-14) — plantação (cada
-             planta da espécie nesta lente), produto artesanal ou atividade
-             avulsa. Mesmo gesto do "trocar" da aba Produção. -->
+        <!-- Modal: trocar "de quem é" num card (2026-10-14) — produto, cada
+             produção da linha ou atividade avulsa. Mesmo gesto do "trocar"
+             da aba Produção. -->
         <n-modal :mask-closable="false" v-model:show="showTrocarDono" preset="card" :title="trocarDono.titulo" style="width: 92vw; max-width: 420px;">
             <p v-if="trocarDono.kind === 'anuncio'" class="trocar-dono-nota">
                 Esta linha só tem anúncio vendido no Mercado, sem produção por trás: aqui troca a dona do anúncio.
             </p>
             <!-- Um item só: um seletor. Vários (as produções da linha): "aplicar
                  a todos" em cima e um seletor por produção embaixo — cada
-                 plantação e cada atividade pode ter o seu produtor. -->
+                 produção pode ter o seu produtor. -->
             <template v-if="trocarDono.itens.length === 1">
                 <ResponsavelSelect :model-value="trocarDono.itens[0]!.value" :label="null" :disabled="trocarDono.salvando" :grupo-opcao="trocarDono.itens[0]!.seg === 'produtos'" @update:model-value="(v) => { trocarDono.itens[0]!.value = v }" />
             </template>
@@ -2042,6 +2033,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api, getDeviceInfo } from '../utils/api'
+import { prepararArquivoParaEnvio } from '../utils/imageCompression'
 import { useAuthStore } from '../stores/AuthStore'
 import ENDERECO_DE_REDE_DA_API from '../environment/environment'
 import { grupoContexto } from '../stores/GrupoContexto'
@@ -2068,13 +2060,12 @@ interface ResponsavelRef { id: string; nome: string; sem_conta: boolean; usuario
 interface VendaCompraLinha { compra_id: string; data: string; quantidade: number; receita: number; /** Etapa do pedido (2026-10-17): pago mas não entregue ganha uma marca. */ status?: string; /** Quem comprou (2026-10-19) — pessoa ou grupo comprador. */ cliente?: string | null }
 interface VendaItem { produto_id: string; titulo: string; unidades: number; receita: number; compras?: VendaCompraLinha[]; /** Dona do anúncio (2026-10-14) — o "trocar dono" troca nela. */ responsavel?: ResponsavelRef | null; /** Anúncio do grupo (2026-10-20): sem produtor, sem repasse. */ do_grupo?: boolean }
 interface PorEspecie {
-    especie_id: string | null
-    especie_nome: string | null
+    /** Rótulo do card (nome do produto ou título do anúncio). O nome do campo
+     *  é histórico: a linha de espécie saiu em 2026-11-05 (D85). */
     especie_nome_popular: string | null
-    /** Set when this row is a produto artesanal (renders exactly like a species). */
+    /** Set when this row is a produto artesanal. */
     produto_artesanal_id: string | null
-    /** Set when this row is a produto vendido sem vínculo de espécie/PA — one
-     *  row per anúncio instead of the old "outros produtos" lump. */
+    /** Set when this row is um anúncio sem produto por trás — one row per anúncio. */
     produto_row_id?: string | null
     /** Etiquetas da linha (2026-10-26): união das do produto e dos anúncios atrás dela. */
     tags?: { id: string; nome: string }[]
@@ -2091,8 +2082,6 @@ interface PorEspecie {
     fotos_editaveis?: { id: string; url: string }[]
     /** Donos da linha (pessoas do grupo, com ou sem conta) — a foto no card; vazio fora da lente. */
     responsaveis?: ResponsavelRef[]
-    /** As plantações da espécie nesta lente — o "trocar dono" troca em cada uma (2026-10-14). */
-    plantas?: { id: string; nome: string | null; responsavel: ResponsavelRef | null }[]
     /** As produções (atividades) da espécie / do produto nesta lente — idem. */
     atividades_producao?: { id: string; rotulo: string; data: string | null; responsavel: ResponsavelRef | null }[]
     total: number
@@ -2280,16 +2269,14 @@ interface AtividadeCategoria {
  *  photos on the row's own lançamentos (added via the edit modal). */
 // ── Descrição e fotos da entidade da linha (2026-10-23) ─────────────────────
 // A linha de anúncio (produto_row_id) e a de produto artesanal têm uma entidade
-// com descrição e fotos próprias; o card mostra e edita no lugar. A linha de
-// espécie não tem (várias plantas).
+// com descrição e fotos próprias; o card mostra e edita no lugar.
 function chaveLinha(e: PorEspecie): string {
-    return e.produto_row_id ? `pv:${e.produto_row_id}` : e.produto_artesanal_id ? `pa:${e.produto_artesanal_id}` : (e.especie_id ?? 'sem')
+    return e.produto_row_id ? `pv:${e.produto_row_id}` : e.produto_artesanal_id ? `pa:${e.produto_artesanal_id}` : 'sem'
 }
-/** O card para o "i" (histórico): anúncio, produto artesanal ou espécie. */
-function cardHistDe(e: PorEspecie): { tipo: 'anuncio' | 'produto_artesanal' | 'especie'; id: string } | null {
+/** O card para o "i" (histórico): anúncio ou produto artesanal. */
+function cardHistDe(e: PorEspecie): { tipo: 'anuncio' | 'produto_artesanal'; id: string } | null {
     if (e.produto_row_id) return { tipo: 'anuncio', id: e.produto_row_id }
     if (e.produto_artesanal_id) return { tipo: 'produto_artesanal', id: e.produto_artesanal_id }
-    if (e.especie_id) return { tipo: 'especie', id: e.especie_id }
     return null
 }
 function entidadeDaLinha(e: PorEspecie): { tipo: 'anuncio' | 'produto_artesanal'; id: string } | null {
@@ -2556,11 +2543,11 @@ const linhasOrdenadas = computed<LinhaOrdenada[]>(() => {
     const porEspecie = (data.value?.por_especie ?? []).filter((e) => !tagFiltro.value || (e.tags ?? []).some((t) => t.id === tagFiltro.value))
     const linhas: LinhaOrdenada[] = [
         ...porEspecie.map((e) => ({
-            chave: 'esp-' + (e.especie_id ?? e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'),
+            chave: 'esp-' + (e.produto_artesanal_id ?? e.produto_row_id ?? 'sem'),
             especie: e,
             total: e.total,
             earned: e.earned,
-            nome: e.especie_nome_popular ?? e.especie_nome ?? '',
+            nome: e.especie_nome_popular ?? '',
             valorHora: valorHoraLinha(e),
         })),
         ...(tagFiltro.value ? [] : atividadeCategorias.value).map((c) => ({
@@ -2728,22 +2715,21 @@ useBackButtonClose(showTrocarDono)
  *  produtor escolhido (`value`) × o atual (`original`, para só gravar o que
  *  mudou). 'produtos' é o anúncio (PUT /auth/produtos/:id com
  *  responsavel_pessoa_id); os demais têm PUT /auth/<seg>/:id/responsavel. */
-interface ItemDono { seg: 'plantas' | 'atividades' | 'produtos-artesanais' | 'gastos/atividades-avulsas' | 'produtos'; id: string; rotulo: string; value: string | null; original: string | null }
+interface ItemDono { seg: 'atividades' | 'produtos-artesanais' | 'gastos/atividades-avulsas' | 'produtos'; id: string; rotulo: string; value: string | null; original: string | null }
 const trocarDono = ref<{ kind: 'producao' | 'avulsa' | 'anuncio'; itens: ItemDono[]; todos: string | null; titulo: string; salvando: boolean }>(
     { kind: 'producao', itens: [], todos: null, titulo: 'De quem é', salvando: false },
 )
 /** Tudo que se atribui numa linha, com o produtor atual de cada coisa
- *  (2026-10-14): o produto, cada planta, cada atividade (producao/gerenciar)
+ *  (2026-10-14): o produto, cada atividade (producao/gerenciar)
  *  e cada anúncio vendido da linha (produtos/gerenciar). Uma linha que só
  *  tem anúncio (sem produção por trás) atribui pelo anúncio — antes ficava
  *  sem botão. */
 function itensDonoLinha(e: PorEspecie): ItemDono[] {
-    const nome = e.especie_nome_popular || e.especie_nome || 'este produto'
+    const nome = e.especie_nome_popular || 'este produto'
     const item = (seg: ItemDono['seg'], id: string, rotulo: string, atual: string | null): ItemDono => ({ seg, id, rotulo, value: atual, original: atual })
     const itens: ItemDono[] = []
     if (podeGerenciar('producao')) {
         if (e.produto_artesanal_id) itens.push(item('produtos-artesanais', e.produto_artesanal_id, 'Produto', e.responsaveis?.[0]?.id ?? null))
-        for (const p of e.plantas ?? []) itens.push(item('plantas', p.id, `Plantação · ${p.nome ?? nome}`, p.responsavel?.id ?? null))
         for (const a of e.atividades_producao ?? []) itens.push(item('atividades', a.id, a.data ? `${a.rotulo} · ${fmtDate(a.data)}` : a.rotulo, a.responsavel?.id ?? null))
     }
     if (podeGerenciar('produtos')) {
@@ -2761,7 +2747,7 @@ function itensDonoLinha(e: PorEspecie): ItemDono[] {
 }
 /** Abre o "De quem é" da linha: um seletor por item, mais "aplicar a todos". */
 function abrirTrocarDono(e: PorEspecie) {
-    const nome = e.especie_nome_popular || e.especie_nome || 'este produto'
+    const nome = e.especie_nome_popular || 'este produto'
     const itens = itensDonoLinha(e)
     const soAnuncio = itens.length > 0 && itens.every((i) => i.seg === 'produtos')
     trocarDono.value = { kind: soAnuncio ? 'anuncio' : 'producao', itens, todos: null, titulo: `De quem é — ${nome}`, salvando: false }
@@ -2816,10 +2802,10 @@ type Visao = 'producao' | 'comissao' | 'frete'
 const visao = ref<Visao>('producao')
 // D79: em consulta não há visões de comissão/frete (rotas fechadas para quem consulta).
 const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value && !somenteConsulta.value)
-interface ComissaoCompra { compra_id: string; data: string; quantidade: number; vendido: number; parte_grupo: number | null; parte_plataforma: number | null; quinhao: number | null; status?: string }
-interface ComissaoProduto { post_id: string; titulo: string; unidades: number; vendido: number; parte_grupo: number | null; parte_plataforma: number | null; quinhao: number | null; imagens: string[]; responsavel?: ResponsavelRef | null; compras: ComissaoCompra[] }
+interface ComissaoCompra { compra_id: string; data: string; quantidade: number; vendido: number; parte_grupo: number | null; quinhao: number | null; status?: string }
+interface ComissaoProduto { post_id: string; titulo: string; unidades: number; vendido: number; parte_grupo: number | null; quinhao: number | null; imagens: string[]; responsavel?: ResponsavelRef | null; compras: ComissaoCompra[] }
 interface ComissaoPessoa { chave: string; nome: string; vendido: number; parte_grupo: number; quinhao: number; compras: number }
-interface Comissao { produtos: ComissaoProduto[]; pessoas: ComissaoPessoa[]; totais: { vendido: number; grupo: number; plataforma: number; quinhoes: number; compras: number; sem_divisao: number } }
+interface Comissao { produtos: ComissaoProduto[]; pessoas: ComissaoPessoa[]; totais: { vendido: number; grupo: number; quinhoes: number; compras: number; sem_divisao: number } }
 const comissao = ref<Comissao | null>(null)
 const loadingComissao = ref(false)
 async function loadComissao() {
@@ -2854,12 +2840,12 @@ function setVisao(v: Visao) {
 type ModoFinancas = 'grupo' | 'minhas'
 const route = useRoute()
 const modo = computed<ModoFinancas>(() => (grupoContexto.value && route.name === 'minhas-financas' ? 'minhas' : 'grupo'))
-interface MinhaCompraLinha { compra_id: string; data: string; quantidade: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null; status?: string }
-interface MinhaVendaProduto { post_id: string; titulo: string; unidades: number; vendido: number; quinhao: number | null; parte_grupo: number | null; parte_plataforma: number | null; imagens?: string[]; compras: MinhaCompraLinha[] }
+interface MinhaCompraLinha { compra_id: string; data: string; quantidade: number; vendido: number; quinhao: number | null; parte_grupo: number | null; status?: string }
+interface MinhaVendaProduto { post_id: string; titulo: string; unidades: number; vendido: number; quinhao: number | null; parte_grupo: number | null; imagens?: string[]; compras: MinhaCompraLinha[] }
 interface MinhaEntrega { compra_id: string; data: string | null; valor: number; pago: boolean }
 interface MinhaParte {
     produtos: MinhaVendaProduto[]
-    totais: { vendido: number; quinhao: number; grupo: number; plataforma: number }
+    totais: { vendido: number; quinhao: number; grupo: number }
     entregas: MinhaEntrega[]
     totais_entregas: { recebido: number; a_receber: number }
 }
@@ -3020,7 +3006,8 @@ async function uploadFotoAtividade(file: File): Promise<FotoPendente> {
     // and only this user-triggered path needs the session token.
     const authStore = useAuthStore()
     const form = new FormData()
-    form.append('file', file, file.name)
+    const arquivo = await prepararArquivoParaEnvio(file)
+    form.append('file', arquivo, arquivo.name)
     const di = getDeviceInfo()
     const res = await fetch(`${ENDERECO_DE_REDE_DA_API}/imagens`, {
         method: 'POST',
@@ -3182,26 +3169,41 @@ async function onFotoNovoGasto(e: Event) {
     } finally { novoGastoEnviandoFoto.value = false }
 }
 const salvandoLanc = ref(false)
+// Chave de envio: um código por formulário ABERTO. Se o mesmo formulário for
+// enviado duas vezes (toque duplo, ou a conexão cai e a pessoa manda de novo),
+// o servidor reconhece o código e devolve o lançamento já gravado, em vez de
+// gravar outro igual. Abrir o formulário de novo gera um código novo.
+function novaChaveEnvio(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+    // Sem contexto seguro (http na rede local) não há randomUUID: UUID v4 à mão.
+    const b = new Uint8Array(16)
+    crypto.getRandomValues(b)
+    b[6] = (b[6]! & 0x0f) | 0x40
+    b[8] = (b[8]! & 0x3f) | 0x80
+    const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+const chaveEnvioLanc = ref(novaChaveEnvio())
+watch([showNovoGasto, showNovoGanho], ([g, n]) => { if (g || n) chaveEnvioLanc.value = novaChaveEnvio() })
 const lancForm = ref<{
     tipo: 'gasto' | 'ganho'
     contexto: 'grupo' | 'categoria'
-    especieId: string | null
     produtoArtesanalId: string | null
     /** D67: lançamento no card do anúncio. */
     produtoVendaId?: string | null
     categoria: string | null
-    /** 'atividade:<id>' | 'planta:<id>' for real targets; free label in categoria context. */
+    /** 'atividade:<id>' for real targets; free label in categoria context. */
     alvo: string | null
     titulo: string | null
     valor: number | null
     data: number | null
-    /** Venda (ganho no card de produto/planta): unidades × preço unitário. */
+    /** Venda (ganho no card de produto/anúncio): unidades × preço unitário. */
     quantidade: number | null
     valorUnitario: number | null
     /** D42: de quem é o lançamento (pessoa do grupo); só sob a lente. */
     responsavelPessoaId?: string | null
-}>({ tipo: 'gasto', contexto: 'categoria', especieId: null, produtoArtesanalId: null, categoria: null, alvo: null, titulo: null, valor: null, data: null, quantidade: null, valorUnitario: null, responsavelPessoaId: null })
-/** Whether the open ganho modal is the venda form (product/plant card). */
+}>({ tipo: 'gasto', contexto: 'categoria', produtoArtesanalId: null, categoria: null, alvo: null, titulo: null, valor: null, data: null, quantidade: null, valorUnitario: null, responsavelPessoaId: null })
+/** Whether the open ganho modal is the venda form (product/anúncio card). */
 const ehVenda = computed(() => lancForm.value.contexto === 'grupo' && lancForm.value.tipo === 'ganho')
 /** Total of the venda form — lives in lancForm.valor, kept in sync by vendaCampo. */
 const vendaTotal = computed(() => (ehVenda.value && lancForm.value.valor) || 0)
@@ -3230,14 +3232,14 @@ function abrirLancamentoGrupo(e: PorEspecie, tipo: 'gasto' | 'ganho') {
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
     lancForm.value = {
         tipo, contexto: 'grupo',
-        especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id,
+        produtoArtesanalId: e.produto_artesanal_id,
         produtoVendaId: e.produto_row_id ?? null,
         categoria: null, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
         quantidade: tipo === 'ganho' ? 1 : null, valorUnitario: null,
         // Face "Minhas finanças": em meu nome, sempre.
         responsavelPessoaId: modoProprio.value ? minhaPessoaId.value : null,
     }
-    lancAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    lancAlvoNome.value = e.especie_nome_popular || null
     ;(tipo === 'gasto' ? showNovoGasto : showNovoGanho).value = true
     // D75: o gasto do card não escolhe produção — a lista de alvos é só do ganho.
     if (tipo === 'gasto') alvoOptions.value = []
@@ -3255,11 +3257,13 @@ useBackButtonClose(showHoras)
 // Modal fechado com a lista aberta — solta a lista da pilha pra o próximo
 // Voltar não ser consumido por um dropdown que nem existe mais.
 const salvandoHoras = ref(false)
+const chaveEnvioHoras = ref(novaChaveEnvio())
+watch(showHoras, (aberto) => { if (aberto) chaveEnvioHoras.value = novaChaveEnvio() })
 const horasAlvoNome = ref<string | null>(null)
 // 2026-10-23: `produtoVendaId` — a linha do anúncio (D67) é alvo de horas; na
 // lente, só na face "Minhas finanças" (as horas são da pessoa, o R$/h é do quinhão).
-const horasForm = ref<{ editId: string | null; especieId: string | null; produtoArtesanalId: string | null; produtoVendaId: string | null; horas: number | null; inicio: string | null; fim: string | null; data: number | null; nota: string | null }>(
-    { editId: null, especieId: null, produtoArtesanalId: null, produtoVendaId: null, horas: null, inicio: null, fim: null, data: null, nota: null },
+const horasForm = ref<{ editId: string | null; produtoArtesanalId: string | null; produtoVendaId: string | null; horas: number | null; inicio: string | null; fim: string | null; data: number | null; nota: string | null }>(
+    { editId: null, produtoArtesanalId: null, produtoVendaId: null, horas: null, inicio: null, fim: null, data: null, nota: null },
 )
 /** Recarrega as barras de horas por dia junto com a tela. */
 const horasVersao = ref(0)
@@ -3283,11 +3287,10 @@ watch(horarioIntervalo, (iv) => {
     if (iv) horasForm.value.horas = Math.round(((iv.fim - iv.ini) / 60) * 100) / 100
 })
 const horasPermitidas = computed(() => !grupoContexto.value || modoProprio.value)
-/** D79: em CONSULTA (prestação de contas do grupo da plataforma) o gráfico mostra
- *  as horas de TODO o grupo, só leitura — a medida pública do trabalho. Na face
- *  da gestora continua não havendo horas de outras pessoas (D42); lançar e
- *  editar só na face própria (horasPermitidas). */
-const horasVisiveis = computed(() => horasPermitidas.value || somenteConsulta.value)
+/** D89 (2026-11-09): hora só existe onde é de quem olha — lente pessoal e face
+ *  "Minhas finanças" do grupo. Na face do grupo e na prestação de contas (a
+ *  consulta às contas do grupo da plataforma) não aparece hora de ninguém. */
+const horasVisiveis = horasPermitidas
 /** R$/h da linha: fora da lente, o do servidor (saldo ÷ horas); na face "minhas",
  *  (meu quinhão nos anúncios da linha) ÷ minhas horas. D75: sem gastos de
  *  produção, o quinhão é o saldo da pessoa. */
@@ -3297,10 +3300,10 @@ function valorHoraLinha(e: PorEspecie): number | null {
     const quinhao = minhasVendasDaLinha(e).reduce((s, p) => s + (p.quinhao ?? 0), 0)
     return Math.round((quinhao / e.horas) * 100) / 100
 }
-/** Alvo das horas da linha: o anúncio (linha D67) antes da espécie / do produto. */
-function alvoHorasDe(e: PorEspecie): { especieId: string | null; produtoArtesanalId: string | null; produtoVendaId: string | null } {
-    if (e.produto_row_id) return { especieId: null, produtoArtesanalId: null, produtoVendaId: e.produto_row_id }
-    return { especieId: e.especie_id, produtoArtesanalId: e.produto_artesanal_id, produtoVendaId: null }
+/** Alvo das horas da linha: o anúncio (linha D67) antes do produto. */
+function alvoHorasDe(e: PorEspecie): { produtoArtesanalId: string | null; produtoVendaId: string | null } {
+    if (e.produto_row_id) return { produtoArtesanalId: null, produtoVendaId: e.produto_row_id }
+    return { produtoArtesanalId: e.produto_artesanal_id, produtoVendaId: null }
 }
 function fmtHoras(h: number): string {
     const n = Math.round(h * 100) / 100
@@ -3308,20 +3311,20 @@ function fmtHoras(h: number): string {
 }
 // ── "+ hr trabalhada" embaixo do gráfico (2026-10-24) ──────────────────────
 // Mesmo modal do card, com um seletor a mais: de qual card de Finanças
-// (espécie, produto ou anúncio) são as horas. Escolhido o card, o resto do
+// (produto ou anúncio) são as horas. Escolhido o card, o resto do
 // formulário é o mesmo (inclusive a produção opcional daquele card).
 const horasEscolherCard = ref(false)
 const horasCardEscolhido = ref<string | null>(null)
 const opcoesCardHoras = computed(() => (data.value?.por_especie ?? [])
-    .filter((e) => e.especie_id || e.produto_artesanal_id || e.produto_row_id)
+    .filter((e) => e.produto_artesanal_id || e.produto_row_id)
     .map((e) => ({
-        label: `${e.especie_nome_popular || e.especie_nome || 'Sem nome'} · ${e.produto_row_id ? 'anúncio' : e.produto_artesanal_id ? 'produto' : 'espécie'}`,
+        label: `${e.especie_nome_popular || 'Sem nome'} · ${e.produto_row_id ? 'anúncio' : 'produto'}`,
         value: chaveLinha(e),
     }))
     .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR')))
 const horasTemAlvo = computed(() => {
     const f = horasForm.value
-    return !!f.editId || !!(f.especieId || f.produtoArtesanalId || f.produtoVendaId)
+    return !!f.editId || !!(f.produtoArtesanalId || f.produtoVendaId)
 })
 // ── Dia tocado no gráfico (2026-10-27) ──────────────────────────────────
 // Vale para dois lugares: vira o filtro de período do cabeçalho (Início =
@@ -3356,7 +3359,7 @@ function dataInicialHoras(): number {
     return hoje.getTime()
 }
 function abrirNovoHorasGeral() {
-    horasForm.value = { editId: null, especieId: null, produtoArtesanalId: null, produtoVendaId: null, horas: null, inicio: null, fim: null, data: dataInicialHoras(), nota: null }
+    horasForm.value = { editId: null, produtoArtesanalId: null, produtoVendaId: null, horas: null, inicio: null, fim: null, data: dataInicialHoras(), nota: null }
     horasAlvoNome.value = null
     horasCardEscolhido.value = null
     horasEscolherCard.value = true
@@ -3366,14 +3369,14 @@ function onEscolherCardHoras(chave: string | null) {
     const e = (data.value?.por_especie ?? []).find((x) => chaveLinha(x) === chave)
     if (!e) return
     horasForm.value = { ...horasForm.value, ...alvoHorasDe(e) }
-    horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    horasAlvoNome.value = e.especie_nome_popular || null
 }
 watch(showHoras, (aberto) => { if (!aberto) horasEscolherCard.value = false })
 
 function abrirNovoHoras(e: PorEspecie) {
     horasEscolherCard.value = false
     horasForm.value = { editId: null, ...alvoHorasDe(e), horas: null, inicio: null, fim: null, data: dataInicialHoras(), nota: null }
-    horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    horasAlvoNome.value = e.especie_nome_popular || null
     showHoras.value = true
 }
 /** "editar" na lista do dia do gráfico (2026-10-27): o mesmo formulário, com o alvo vindo do registro. */
@@ -3381,7 +3384,7 @@ function abrirEditarHorasDoGrafico(r: RegistroHorasGrafico) {
     horasEscolherCard.value = false
     horasForm.value = {
         editId: r.id,
-        especieId: r.especie_id ?? null, produtoArtesanalId: r.produto_artesanal_id ?? null, produtoVendaId: r.produto_venda_id ?? null,
+        produtoArtesanalId: r.produto_artesanal_id ?? null, produtoVendaId: r.produto_venda_id ?? null,
         horas: r.horas, inicio: r.hora_inicio ?? null, fim: r.hora_fim ?? null,
         data: r.data_trabalho ? dateMs(r.data_trabalho) : null, nota: r.nota,
     }
@@ -3395,7 +3398,7 @@ function abrirEditarHoras(e: PorEspecie, h: HorasRegistro) {
         horas: h.horas, inicio: h.hora_inicio ?? null, fim: h.hora_fim ?? null,
         data: h.data_trabalho ? dateMs(h.data_trabalho) : null, nota: h.nota,
     }
-    horasAlvoNome.value = e.especie_nome_popular || e.especie_nome || null
+    horasAlvoNome.value = e.especie_nome_popular || null
     showHoras.value = true
 }
 async function salvarHoras() {
@@ -3411,11 +3414,12 @@ async function salvarHoras() {
         // D77 (2026-10-31): hora não se liga a produção — só o card.
         const res = f.editId
             ? await api.put(`/auth/gastos/horas/${f.editId}`, body)
-            // Só o alvo preenchido: o schema é xor(especie_id, produto_artesanal_id)
+            // Só o alvo preenchido: o schema é or(produto_artesanal_id, produto_venda_id)
             // e o Joi conta chave com null como presente → 'Dados de entrada inválidos'.
             : await api.post('/auth/gastos/horas', {
                 ...body,
-                ...(f.produtoVendaId ? { produto_venda_id: f.produtoVendaId } : f.especieId ? { especie_id: f.especieId } : { produto_artesanal_id: f.produtoArtesanalId }),
+                chave_envio: chaveEnvioHoras.value,
+                ...(f.produtoVendaId ? { produto_venda_id: f.produtoVendaId } : { produto_artesanal_id: f.produtoArtesanalId }),
             })
         if (!(await respostaOk(res))) return
         message.success(f.editId ? 'Horas atualizadas' : 'Horas registradas')
@@ -3473,14 +3477,13 @@ function alternarTodas(ids: string[]) {
     moverIds.value = todasSelecionadas(ids) ? [] : [...ids]
 }
 
-/** Valor do destino: 'pv:' anúncio, 'pa:' produto artesanal, 'esp:' espécie, 'cat:' atividade avulsa (pelo nome). */
+/** Valor do destino: 'pv:' anúncio, 'pa:' produto artesanal, 'cat:' atividade avulsa (pelo nome). */
 function valorDestinoDaLinha(l: LinhaOrdenada): string | null {
     if (l.atividade) return 'cat:' + l.atividade.nome
     const e = l.especie
     if (!e) return null
     if (e.produto_row_id) return 'pv:' + e.produto_row_id
     if (e.produto_artesanal_id) return 'pa:' + e.produto_artesanal_id
-    if (e.especie_id) return 'esp:' + e.especie_id
     return null
 }
 const moverDestinoOptions = computed(() => linhasOrdenadas.value
@@ -3489,7 +3492,7 @@ const moverDestinoOptions = computed(() => linhasOrdenadas.value
         const value = valorDestinoDaLinha(l)
         if (!value) return null
         const e = l.especie
-        const tipo = l.atividade ? 'atividade avulsa' : e?.produto_row_id ? 'anúncio' : e?.produto_artesanal_id ? 'produto artesanal' : 'espécie'
+        const tipo = l.atividade ? 'atividade avulsa' : e?.produto_row_id ? 'anúncio' : 'produto artesanal'
         return { label: `${l.nome || 'Sem nome'} · ${tipo}`, value }
     })
     .filter((o): o is { label: string; value: string } => !!o)
@@ -3533,7 +3536,7 @@ async function confirmarMover() {
     const sep = f.destino.indexOf(':')
     const tipo = f.destino.slice(0, sep)
     const id = f.destino.slice(sep + 1)
-    const destino = tipo === 'pv' ? { produto_venda_id: id } : tipo === 'pa' ? { produto_artesanal_id: id } : tipo === 'esp' ? { especie_id: id } : { categoria: id }
+    const destino = tipo === 'pv' ? { produto_venda_id: id } : tipo === 'pa' ? { produto_artesanal_id: id } : { categoria: id }
     const body: Record<string, unknown> = { ids: moverIds.value, destino }
     if (tipo === 'cat') {
         if (f.categoria === MOVER_SEM) body.processo_rotulo = null
@@ -3559,7 +3562,7 @@ function abrirLancamentoCategoria(c: AtividadeCategoria, tipo: 'gasto' | 'ganho'
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
     lancForm.value = {
         tipo, contexto: 'categoria',
-        especieId: null, produtoArtesanalId: null,
+        produtoArtesanalId: null,
         categoria: c.nome, alvo: null, titulo: null, valor: null, data: hoje.getTime(),
         quantidade: null, valorUnitario: null,
         responsavelPessoaId: modoProprio.value ? minhaPessoaId.value : null,
@@ -3575,12 +3578,11 @@ async function carregarAlvos() {
     const f = lancForm.value
     // "Sem atividade" existe mesmo antes da lista chegar (ou se ela falhar).
     alvoOptions.value = [OPCAO_SEM_ATIVIDADE]
-    if (!f.especieId && !f.produtoArtesanalId && !f.produtoVendaId) return
+    if (!f.produtoArtesanalId && !f.produtoVendaId) return
     alvosLoading.value = true
     try {
         const params = new URLSearchParams()
-        if (f.especieId) params.set('especie_id', f.especieId)
-        else if (f.produtoArtesanalId) params.set('produto_artesanal_id', f.produtoArtesanalId)
+        if (f.produtoArtesanalId) params.set('produto_artesanal_id', f.produtoArtesanalId)
         else if (f.produtoVendaId) params.set('produto_venda_id', f.produtoVendaId)
         const res = await api.get(`/auth/gastos/alvos?${params}`)
         if (res.ok) {
@@ -3620,19 +3622,20 @@ async function salvarLancamento() {
             // Venda manual no card: mesmo lançamento manual (ganho), mas com
             // quantidade e preço unitário — o resumo mostra como uma venda.
             ok = await respostaOk(await api.post('/auth/gastos/atividades', {
+                chave_envio: chaveEnvioLanc.value,
                 tipo: 'ganho',
                 nome: titulo || 'Venda',
                 valor: vendaTotal.value,
                 quantidade: f.quantidade,
                 valor_unitario: f.valorUnitario,
                 data_atividade: f.data ? localISO(f.data) : null,
-                especie_id: f.especieId,
                 produto_artesanal_id: f.produtoArtesanalId,
                 produto_venda_id: f.produtoVendaId ?? null,
                 ...resp,
             }))
         } else if (f.contexto === 'categoria') {
             ok = await respostaOk(await api.post('/auth/gastos/atividades', {
+                chave_envio: chaveEnvioLanc.value,
                 tipo: f.tipo,
                 nome: titulo,
                 categoria: f.categoria,
@@ -3650,16 +3653,15 @@ async function salvarLancamento() {
             const alvoBruto = f.alvo?.trim() || null
             // "Sem atividade — só no produto" = nenhum alvo (nunca cria atividade).
             // D75 (2026-10-31): gasto do card NUNCA pendura em produção — o que
-            // sobrar no estado é ignorado; ele vai como lançamento no produto/planta.
+            // sobrar no estado é ignorado; ele vai como lançamento no produto/anúncio.
             const alvo = f.tipo === 'gasto' || alvoBruto === SEM_ATIVIDADE ? null : alvoBruto
             if (alvo) {
-                const m = alvo.match(/^(atividade|planta):(.+)$/)
+                const m = alvo.match(/^(atividade):(.+)$/)
                 if (m && alvoOptions.value.some((o) => o.value === alvo)) {
                     alvoTipo = m[1] ?? null; alvoId = m[2] ?? null
                 } else {
                     const res = await api.post('/auth/gastos/alvos/atividades', {
                         titulo: alvo,
-                        especie_id: f.especieId,
                         produto_artesanal_id: f.produtoArtesanalId,
                         produto_venda_id: f.produtoVendaId ?? null,
                     })
@@ -3672,11 +3674,11 @@ async function salvarLancamento() {
             // O gasto nunca leva alvo; o ganho pode levar a produção (venda do lote).
             {
                 const body: Record<string, unknown> = {
+                    chave_envio: chaveEnvioLanc.value,
                     tipo: f.tipo,
                     nome: titulo,
                     valor: f.valor,
                     data_atividade: f.data ? localISO(f.data) : null,
-                    especie_id: f.especieId,
                     produto_artesanal_id: f.produtoArtesanalId,
                     produto_venda_id: f.produtoVendaId ?? null,
                     ...resp,
@@ -3748,7 +3750,7 @@ interface GastoSemComprovante { chave: string; card: string; origem: string | nu
 const gastosSemComprovante = computed<GastoSemComprovante[]>(() => {
     const out: GastoSemComprovante[] = []
     for (const e of data.value?.por_especie ?? []) {
-        const card = e.especie_nome_popular || e.especie_nome || 'outros produtos'
+        const card = e.especie_nome_popular || 'outros produtos'
         for (const a of e.atividades ?? []) {
             if (a.tipo === 'gasto' && !a.imagens?.length) out.push({ chave: `a:${a.id}`, card, origem: a.processo_rotulo, nome: a.nome, valor: a.valor, data: a.data_atividade })
         }
@@ -3763,7 +3765,7 @@ const gastosSemComprovante = computed<GastoSemComprovante[]>(() => {
 // ── Rename a produto artesanal in place (pencil on its row title) ────────────
 const renomearPa = ref<{ id: string | null; nome: string; salvando: boolean }>({ id: null, nome: '', salvando: false })
 function abrirRenomearPa(e: PorEspecie) {
-    renomearPa.value = { id: e.produto_artesanal_id, nome: e.especie_nome_popular || e.especie_nome || '', salvando: false }
+    renomearPa.value = { id: e.produto_artesanal_id, nome: e.especie_nome_popular || '', salvando: false }
 }
 function cancelarRenomearPa() {
     renomearPa.value = { id: null, nome: '', salvando: false }
@@ -3938,7 +3940,7 @@ function abrirConfirmRemoverFoto(e: PorEspecie, foto: { id: string; url: string 
 
 function abrirConfirmRemoverProduto(e: PorEspecie) {
     if (!e.produto_artesanal_id) return
-    removerAlvo.value = { kind: 'produto', id: e.produto_artesanal_id, nome: e.especie_nome_popular || e.especie_nome || 'este produto' }
+    removerAlvo.value = { kind: 'produto', id: e.produto_artesanal_id, nome: e.especie_nome_popular || 'este produto' }
     showConfirmRemover.value = true
 }
 

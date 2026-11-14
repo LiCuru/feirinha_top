@@ -47,7 +47,7 @@ export class SocialGraphService {
 }
 
 /**
- * Allowed visibility levels for plantas, atividades e produtos artesanais.
+ * Allowed visibility levels for atividades e produtos artesanais.
  * Dois degraus só: `private` (dono + grupo da lente + admin) e `public`
  * (qualquer um, deslogado incluso — é o degrau que autoriza a proveniência
  * dos anúncios do Mercado). O antigo degrau intermediário "amigos" e o

@@ -68,12 +68,14 @@ describe('destinosDe — lente e URL de cada notificação', () => {
     });
 
     it('dados.grupo carimbado pelo emissor vale como lente; repasse abre /repasses', async () => {
+        const loteId = randomUUID();
         const [d] = await destinosDe([{
-            usuario_id: vendedor.id, tipo: 'repasse_pago', ref_tipo: 'grupo_repasse_lote', ref_id: randomUUID(),
+            usuario_id: vendedor.id, tipo: 'repasse_pago', ref_tipo: 'grupo_repasse_lote', ref_id: loteId,
             dados: { grupo: { id: grupoId, nome: 'Nome Carimbado' } },
         }]);
         expect(d.lente).toBe(grupoId);
-        expect(d.url).toBe('/repasses');
+        // D53: o aviso abre o lote certo, na face de quem recebe.
+        expect(d.url).toBe(`/repasses?face=meus&lote=${loteId}`);
         expect(d.grupo).toEqual({ id: grupoId, nome: 'Nome Carimbado' });
     });
 

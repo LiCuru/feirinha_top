@@ -280,49 +280,39 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
     }
 
     it('freezes the grupo split (set at the grupo profile) into pagamento_pix', async () => {
-        const prevPct = process.env.MARKETPLACE_COMMISSION_PCT;
-        process.env.MARKETPLACE_COMMISSION_PCT = '10';
-        try {
-            const g = await GrupoService.create(vendedor.id, { nome: `Grupo Split ${randomUUID().slice(0, 8)}`, repasse_ciclo: 'semanal', repasse_dia: 5 });
-            // Managers set the split on the grupo profile: 20% grupo / 80% produtor.
-            await habilitarRetiradaDoGrupo(g.id, vendedor.id);
-            const comissao = await GrupoService.setComissao(g.id, vendedor.id, 20);
-            expect(comissao.percentual_grupo).toBe(20);
-            expect(comissao.percentual_produtor).toBe(80);
+        const g = await GrupoService.create(vendedor.id, { nome: `Grupo Split ${randomUUID().slice(0, 8)}`, repasse_ciclo: 'semanal', repasse_dia: 5 });
+        // Managers set the split on the grupo profile: 20% grupo / 80% produtor.
+        await habilitarRetiradaDoGrupo(g.id, vendedor.id);
+        const comissao = await GrupoService.setComissao(g.id, vendedor.id, 20);
+        expect(comissao.percentual_grupo).toBe(20);
+        expect(comissao.percentual_produtor).toBe(80);
 
-            const { tipoId } = await novoProdutoDoGrupo(g.id);
-            const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
+        const { tipoId } = await novoProdutoDoGrupo(g.id);
+        const compra = await CompraService.create(comprador.id, { produto_unidade_tipo_id: tipoId, endereco_id: enderecoComprador });
 
-            const pag = await prisma.pagamentoPix.findFirst({
-                where: { compra: { usuario_comprador_id: comprador.id } },
-                orderBy: { created_at: 'desc' },
-            });
-            expect(pag).not.toBeNull();
-            const splits = pag!.splits as any;
-            // R$100: plataforma 10, grupo 20, produtor 70 (residual).
-            expect(Number(pag!.platform_amount)).toBeCloseTo(10, 2);
-            expect(splits.grupo_commission_pct).toBe(20);
-            expect(splits.grupo.amount).toBeCloseTo(20, 2);
-            expect(splits.produtor.amount).toBeCloseTo(70, 2);
-            // seller_amount keeps its historical meaning: everything that is
-            // not the platform's (produtor + grupo).
-            expect(Number(pag!.seller_amount)).toBeCloseTo(90, 2);
-            // Pix manual direto para a chave do grupo — a divisão é informativa.
-            expect(pag!.split_mode).toBe('manual');
-            // The compra carries the grupo lens for the sales partition.
-            expect((compra as any).id).toBeTruthy();
-            const compraRow = await prisma.compra.findUnique({
-                where: { id: (compra as any).id }, select: { grupo_vendedor_id: true },
-            });
-            expect(compraRow?.grupo_vendedor_id).toBe(g.id);
-        } finally {
-            process.env.MARKETPLACE_COMMISSION_PCT = prevPct;
-        }
+        const pag = await prisma.pagamentoPix.findFirst({
+            where: { compra: { usuario_comprador_id: comprador.id } },
+            orderBy: { created_at: 'desc' },
+        });
+        expect(pag).not.toBeNull();
+        const splits = pag!.splits as any;
+        // R$100: grupo 20, produtor 80 (residual) — a feirinha não fica com nada.
+        expect(splits.grupo_commission_pct).toBe(20);
+        expect(splits.grupo.amount).toBeCloseTo(20, 2);
+        expect(splits.produtor.amount).toBeCloseTo(80, 2);
+        // seller_amount: tudo que quem vende recebe (produtor + grupo) = total.
+        expect(Number(pag!.seller_amount)).toBeCloseTo(100, 2);
+        // Pix manual direto para a chave do grupo — a divisão é informativa.
+        expect(pag!.split_mode).toBe('manual');
+        // The compra carries the grupo lens for the sales partition.
+        expect((compra as any).id).toBeTruthy();
+        const compraRow = await prisma.compra.findUnique({
+            where: { id: (compra as any).id }, select: { grupo_vendedor_id: true },
+        });
+        expect(compraRow?.grupo_vendedor_id).toBe(g.id);
     });
 
-    it('personal listings split only produtor × plataforma (no grupo cut)', async () => {
-        const prevPct = process.env.MARKETPLACE_COMMISSION_PCT;
-        process.env.MARKETPLACE_COMMISSION_PCT = '5';
+    it('personal listings: tudo vai ao produtor (no grupo cut)', async () => {
         await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: CPF_VALIDO, pix_key_type: 'cpf' } });
         try {
             const { tipoId } = await novoProdutoDoGrupo(null);
@@ -333,10 +323,9 @@ describe('Split de pagamento — grupo × produtor × plataforma', () => {
             });
             const splits = pag!.splits as any;
             expect(splits.grupo).toBeNull();
-            expect(Number(pag!.platform_amount)).toBeCloseTo(5, 2);
-            expect(splits.produtor.amount).toBeCloseTo(95, 2);
+            expect(splits.produtor.amount).toBeCloseTo(100, 2);
+            expect(Number(pag!.seller_amount)).toBeCloseTo(100, 2);
         } finally {
-            process.env.MARKETPLACE_COMMISSION_PCT = prevPct;
             await prisma.usuario.update({ where: { id: vendedor.id }, data: { pix_key: null, pix_key_type: null } });
         }
     });

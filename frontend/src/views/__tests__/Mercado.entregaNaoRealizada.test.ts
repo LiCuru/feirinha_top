@@ -1,0 +1,145 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { defineComponent } from 'vue'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import naive, { NMessageProvider, NDialogProvider } from 'naive-ui'
+import { createPinia, setActivePinia } from 'pinia'
+import Mercado from '../Mercado.vue'
+
+// Entrega não realizada (2026-11-13): na fila de entregas, quem foi entregar e
+// não conseguiu registra o motivo. O pedido continua na fila e o card passa a
+// mostrar a tentativa.
+const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+        { path: '/mercado', name: 'mercado', component: Mercado },
+        { path: '/:resto(.*)*', component: { template: '<div />' } },
+    ],
+})
+
+const { apiMock } = vi.hoisted(() => ({
+    apiMock: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+}))
+vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
+
+const ok = (body: unknown = {}) => ({ ok: true, status: 200, json: async () => body })
+const Host = defineComponent({
+    components: { NMessageProvider, NDialogProvider },
+    template: '<n-dialog-provider><n-message-provider><router-view /></n-message-provider></n-dialog-provider>',
+})
+
+const entrega = (extra: Record<string, unknown> = {}) => ({
+    id: 'e1', status: 'pago', criado_em: new Date().toISOString(),
+    comprador: { id: 'u1', nome: 'Maria Compradora' },
+    endereco: { id: 'end1', resumo: 'Rua das Flores, 10, Centro', cep: '86000-000', nome: null },
+    frete_metodo: 'local', frete_valor: 8, itens_count: 2, total: 50,
+    contato_whatsapp_comprador: null, comprovante_postagem: false, nota_fiscal: null,
+    tentativas: [],
+    ...extra,
+})
+let fila: unknown[] = []
+
+let pinia = createPinia()
+beforeEach(() => {
+    vi.clearAllMocks()
+    pinia = createPinia(); setActivePinia(pinia)
+    fila = [entrega()]
+    apiMock.get.mockImplementation(async (url: string) => {
+        if (url.startsWith('/auth/compras/entregas')) return ok(fila)
+        if (url.startsWith('/auth/compras/minhas')) return ok({ itens: [], mais_antigos: 0, produtos_comprados: [] })
+        if (url.startsWith('/produtos')) return ok({ items: [], total: 0, page: 1, pageSize: 24, ocultos_fora_da_area: 0 })
+        return ok([])
+    })
+    apiMock.post.mockResolvedValue(ok({ ok: true, registrado: true }))
+    for (const id of ['topmenu-actions-slot', 'app-bottom-slot']) {
+        document.getElementById(id)?.remove()
+        const el = document.createElement('div'); el.id = id; document.body.appendChild(el)
+    }
+})
+
+async function abrirFila() {
+    await router.push({ name: 'mercado' })
+    const wrapper = mount(Host, { global: { plugins: [pinia, naive, router] }, attachTo: document.body })
+    await flushPromises()
+    const vm: any = wrapper.findComponent(Mercado).vm
+    vm.modo = 'vender'
+    vm.irEntregas()
+    await flushPromises()
+    await flushPromises()
+    return { wrapper, vm }
+}
+const clicar = async (el: Element | null | undefined) => { (el as HTMLElement).click(); await flushPromises() }
+const radioCom = (texto: string) => [...document.querySelectorAll('.n-radio')].find((r) => r.textContent?.includes(texto))
+
+describe('Mercado — entrega não realizada', () => {
+    it('quando quem entrega toca em "Não consegui entregar", escolhe o motivo e confirma, então o motivo vai ao servidor e a fila é recarregada', async () => {
+        const { wrapper } = await abrirFila()
+        try {
+            const botao = document.querySelector('[data-test="entrega-nao-realizada"]')
+            expect(botao).not.toBeNull()
+            await clicar(botao)
+            // Entrega na cidade: as opções são as de quem bateu na porta.
+            const form = document.querySelector('[data-test="nao-entregue-form"]')!
+            expect(form.textContent).toContain('Maria Compradora')
+            expect(form.textContent).toContain('continua na fila de entregas')
+            expect(radioCom('Não tinha ninguém para receber')).toBeDefined()
+            expect(radioCom('não veio buscar')).toBeUndefined()
+            // Sem motivo escolhido, não registra.
+            const confirmar = document.querySelector('[data-test="nao-entregue-confirmar"]') as HTMLButtonElement
+            expect(confirmar.disabled).toBe(true)
+
+            await clicar(radioCom('Não encontrei o endereço')?.querySelector('input') ?? radioCom('Não encontrei o endereço'))
+            expect(confirmar.disabled).toBe(false)
+            const antes = apiMock.get.mock.calls.filter((c) => String(c[0]).startsWith('/auth/compras/entregas')).length
+            // Depois de registrada, a fila volta com a tentativa no card.
+            fila = [entrega({ tentativas: [{ em: new Date().toISOString(), motivo: 'Endereço não encontrado', por: null }] })]
+            await clicar(confirmar)
+            await flushPromises()
+
+            expect(apiMock.post).toHaveBeenCalledWith('/auth/compras/e1/entrega-nao-realizada', { motivo: 'endereco_nao_encontrado', nota: null })
+            const depois = apiMock.get.mock.calls.filter((c) => String(c[0]).startsWith('/auth/compras/entregas')).length
+            expect(depois).toBe(antes + 1)
+            const card = document.querySelector('[data-test="entrega-tentativas"]')
+            expect(card?.textContent).toContain('1 tentativa sem sucesso')
+            expect(card?.textContent).toContain('Endereço não encontrado')
+        } finally { wrapper.unmount() }
+    })
+
+    it('quando o motivo é "Outro", então só registra com a explicação escrita', async () => {
+        const { wrapper, vm } = await abrirFila()
+        try {
+            await clicar(document.querySelector('[data-test="entrega-nao-realizada"]'))
+            await clicar(radioCom('Outro motivo')?.querySelector('input') ?? radioCom('Outro motivo'))
+            const confirmar = document.querySelector('[data-test="nao-entregue-confirmar"]') as HTMLButtonElement
+            expect(confirmar.disabled).toBe(true)
+            vm.naoEntregueNota = 'Portão trancado e cachorro solto'
+            await flushPromises()
+            expect(confirmar.disabled).toBe(false)
+            await clicar(confirmar)
+            expect(apiMock.post).toHaveBeenCalledWith('/auth/compras/e1/entrega-nao-realizada', { motivo: 'outro', nota: 'Portão trancado e cachorro solto' })
+        } finally { wrapper.unmount() }
+    })
+
+    it('quando a entrega é retirada, então as opções são as de quem ficou esperando', async () => {
+        fila = [entrega({ frete_metodo: 'retirada', endereco: null })]
+        const { wrapper } = await abrirFila()
+        try {
+            await clicar(document.querySelector('[data-test="entrega-nao-realizada"]'))
+            expect(radioCom('Quem comprou não veio buscar')).toBeDefined()
+            expect(radioCom('Não encontrei o endereço')).toBeUndefined()
+        } finally { wrapper.unmount() }
+    })
+
+    it('quando o card já tem duas tentativas, então mostra quantas e o motivo da última', async () => {
+        fila = [entrega({ tentativas: [
+            { em: new Date().toISOString(), motivo: 'Quem comprou pediu para remarcar — sábado cedo', por: null },
+            { em: new Date(Date.now() - 86400000).toISOString(), motivo: 'Ninguém para receber', por: null },
+        ] })]
+        const { wrapper } = await abrirFila()
+        try {
+            const card = document.querySelector('[data-test="entrega-tentativas"]')!
+            expect(card.textContent).toContain('2 tentativas sem sucesso')
+            expect(card.textContent).toContain('última: Quem comprou pediu para remarcar — sábado cedo')
+        } finally { wrapper.unmount() }
+    })
+})

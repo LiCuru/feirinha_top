@@ -83,7 +83,7 @@ API/src/
 │   twoFactor, identidade, termsAndPolicy, imagens, push, social, moderacaoUsuario,
 │   grupo, grupoMember, grupoPessoa, grupoSubresources,
 │   planta, plantaVisibilityProposal, atividade, gasto, produtoArtesanal,
-│   especie, geo, marketplace, assinatura, fiscal,
+│   geo, marketplace, assinatura, fiscal,
 │   securityDashboard, accessGrant, deviceDetailView, ipBlock, securityAlert, debug
 ├── middleware/
 │   ├── validation.ts               # Joi schemas, sanitizeBody, createIP/User/HybridRateLimiter
@@ -107,7 +107,7 @@ API/src/
 │   ├── atividade/   atividadeService (unified plantio/colheita/fabricação), comments, images, labels
 │   ├── gasto/       gastoService → unified ledger `atividade_financeira` (+ atividade_avulsa, hours)
 │   ├── producao/    producaoGrupoService (group production lens)
-│   ├── produtoArtesanal/, colheita/ (unidadeService), especie/ (especie, variedade, discussão, unificação)
+│   ├── produtoArtesanal/, colheita/ (unidadeService)
 │   ├── marketplace/ produtoVendaService, compraService, carrinhoService, pixManualService,
 │   │                freteService/correios*, grupoRepasseService, assinaturaService,
 │   │                notificacaoService, realtimeBus (SSE), vendedor/grupo autorização…
@@ -168,14 +168,13 @@ All routes live in `API/src/index.ts` on a single Express `Router` (`taskRouter`
 | `/auth/grupos/*` | 52 | Groups: CRUD, members/invites, grants, people without account (`/pessoas`), addresses, whatsapp, socials, logo, cadastro fiscal, comissão, deleted listings (`/anuncios-excluidos`) |
 | `/auth/compras/*` | 35 | Orders: create, mine/sales, deliveries, status events, Pix receipt (send/confirm/refuse), Open Finance payment initiation (start/status), nota fiscal, cancel, não-entregue, refund contest |
 | `/webhooks/open-finance` · `/open-finance/simulador/*` | 3 | Payment-initiation result from the licensed initiator (HMAC-signed) · dev-only fake bank |
-| `/auth/plantas/*` | 30 | Plants/seeds: CRUD, name/description/image history, visibility (private/public) + proposals/votes, move to group, expenses |
 | `/auth/atividades/*` (+4 public `/atividades/*`) | 28 | Unified activities (plantio / colheita / fabricação): CRUD, images, comments, hours, origin links, visibility |
-| `/admin/access/*` · `/admin/security/*` · `/admin/terms/*` · `/admin/especies/*` | 29 · 28 · 4 · 3 | Ops tooling: grants, sessions, devices, lockouts, 2FA admin; dashboard, alerts, IP blocks, activity/auto-action logs, slugs; terms/policy publishing; species admin |
+| `/admin/access/*` · `/admin/security/*` · `/admin/terms/*` | 29 · 28 · 4 | Ops tooling: grants, sessions, devices, lockouts, 2FA admin; dashboard, alerts, IP blocks, activity/auto-action logs, slugs; terms/policy publishing |
 | `/auth/produtos/*` (+ public `/produtos`) | 19 | Listings (`produto_venda`): CRUD, images, pause, trash/restore, responsible person |
 | `/auth/produtos-artesanais/*` | 20 | Artisanal products + history/images |
 | `/auth/gastos/*` | 20 | Unified financial ledger: `atividade_financeira`, `atividade_avulsa`, hours (`trabalho_registro`) |
 | `/auth/profile/*` · `/auth/perfil/*` | 19 · 2 | Profile sub-resources; cadastro fiscal |
-| `/auth/especies/*` · `/auth/zarc/*` · `/auth/clima/*` · `/auth/geo/*` · `/auth/localizacoes/*` · `/auth/previsao-tempo` | 10+ | Species catalog, ZARC planting risk, climate/soil lookups |
+| `/auth/zarc/*` · `/auth/clima/*` · `/auth/geo/*` · `/auth/localizacoes/*` · `/auth/previsao-tempo` | 10+ | ZARC planting risk (reads the ZARC catalog directly; the species table left on 2026-11-05, D85), climate/soil lookups |
 | `/auth/vendedor/*` · `/auth/vendedores/*` · `/auth/grupo-vendedor/*` · `/auth/sementes/*` | 10 · 3 · 5 · 8 | Seller onboarding/authorization (user and group), seed (crioula) compliance flag |
 | `/auth/financeiro/*` · `/auth/repasses-lote/*` · `/auth/assinatura/*` · `/auth/pagamento/*` | 9 · 6 · 4 · 3 | Platform finance view, group payout batches (`repasse`), seller subscription, Pix QR |
 | `/auth/carrinho/*` · `/auth/notificacoes/*` · `/auth/push/*` · `/auth/avaliacoes` · `/auth/denuncias/*` | 4 · 4 · 3 · 1 · 2 | Cart, notifications, web push subscriptions, reviews, reports (chat removido em 2026-10-11: conversa do pedido vai pelo WhatsApp) |
@@ -256,7 +255,7 @@ Canonical DDL: `API/banco_de_dados/criacao_das_tabelas.sql` (138 tables); `API/p
 | `GrupoUsuarioFuncionalidadeAcesso` | Per-user grants inside a group (the "lens" permissions) |
 | `GrupoPessoa` / `GrupoPessoaPixHistorico` | People of the group **without an account** (D42), with Pix history |
 | `GrupoVendedorAutorizacao`, `UsuarioVendedorAutorizacao`, `UsuarioSementesAutorizacao` (+ `*Evento`) | Seller onboarding / crioula-seed compliance |
-| `Assinatura` / `AssinaturaComprovante` / `PlataformaComissao` / `GrupoCommission` / `UsuarioCommission` | Seller subscription (SaaS) and commission config |
+| `GrupoCommission` / `UsuarioCommission` | Group share of a sale and the seller's own share history (no platform fee, no subscription since D78) |
 
 ### Production
 | Model | Purpose |
@@ -286,7 +285,7 @@ Canonical DDL: `API/banco_de_dados/criacao_das_tabelas.sql` (138 tables); `API/p
 ### Permissions & Ops
 | Model | Purpose |
 |---|---|
-| `Funcionalidade` / `Acesso` | Feature × access-level grid (producao, pessoas, produtos, financeiro, perfil, planta_admin, seguranca, compliance, moderacao…) |
+| `Funcionalidade` / `Acesso` | Feature × access-level grid (producao, pessoas, produtos, financeiro, perfil, seguranca, compliance, moderacao…) |
 | `UsuarioFuncionalidadeAcesso` | Platform-level grants (admin areas) |
 | `GrupoUsuarioFuncionalidadeAcesso` | Group-level grants |
 | `SuspiciousActivityLog`, `AutoActionLog`, `IpBlock`, `UserActivityLog`, `AdminActionLog`, `Tabela`/`TabelaModificada` | Security monitoring and audit |

@@ -5,7 +5,6 @@ import { createUserWithPassword } from '../helpers/testHelpers';
 import { CorreiosFreteService } from '../../src/services/marketplace/correiosFreteService';
 import { FreteService } from '../../src/services/marketplace/freteService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
-import { PlataformaComissaoService } from '../../src/services/marketplace/plataformaComissaoService';
 import { CompraService } from '../../src/services/marketplace/compraService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 
@@ -16,7 +15,6 @@ import { GrupoService } from '../../src/services/grupo/grupoService';
 //     opt-in) × itens sem entrega (perecível fora do município);
 //   - checkout com frete: total = subtotal + frete, frete 100% do produtor
 //     (fora da base de comissão), colunas frete_* na compra;
-//   - PlataformaComissaoService: 0% salvo env de dev/teste (D40; D78: sem mensalidade).
 // Tier gates globais estão OFF (tests/test-environment.ts).
 
 let vendedor: any;
@@ -51,7 +49,6 @@ async function limpar(ids: string[]) {
     // Área declarada (sem relação Prisma → não cai por cascade do usuário).
     await prisma.entregaLocalCidade.deleteMany({ where: { usuario_id: { in: ids } } });
     await prisma.notificacao.deleteMany({ where: { usuario_id: { in: ids } } });
-    await prisma.plataformaComissao.deleteMany({ where: { created_by: { in: ids } } });
     await prisma.grupo.deleteMany({ where: { created_by: { in: ids } } });
 }
 
@@ -179,12 +176,6 @@ describe('Checkout com frete', () => {
         const destinoId = await criarEndereco(comprador.id, CEP_BH, 'Belo Horizonte', 'MG', '3106200');
         const { tipoId } = await novoProduto(); // R$50
 
-        // Env de dev/teste (10%) só para provar que o frete fica fora da base —
-        // em produção a plataforma é 0 (D40).
-        const prevPct = process.env.MARKETPLACE_COMMISSION_PCT;
-        process.env.MARKETPLACE_COMMISSION_PCT = '10';
-        try {
-
         const compra = await CompraService.create(comprador.id, {
             produto_unidade_tipo_id: tipoId,
             endereco_id: destinoId,
@@ -199,14 +190,9 @@ describe('Checkout com frete', () => {
         });
         const splits = pag!.splits as any;
         expect(Number(pag!.pix_amount)).toBeCloseTo(60, 2);
-        // Plataforma: 10% de 50 = 5 (não 10% de 60).
-        expect(Number(pag!.platform_amount)).toBeCloseTo(5, 2);
-        // Produtor: 45 + 10 de frete.
-        expect(splits.produtor.amount).toBeCloseTo(55, 2);
+        // Produtor: 50 pelos produtos + 10 de frete — a feirinha não fica com nada.
+        expect(splits.produtor.amount).toBeCloseTo(60, 2);
         expect(splits.frete).toEqual({ valor: 10, para: 'produtor' });
-        } finally {
-            process.env.MARKETPLACE_COMMISSION_PCT = prevPct;
-        }
     });
 
     it('venda de GRUPO: frete vai para o grupo e a divisão sai na compra', async () => {
@@ -328,22 +314,5 @@ describe('Checkout com frete', () => {
         expect(depois.grupos[0].opcoes).toEqual([
             { metodo: 'retirada', valor: 0, endereco: expect.anything() },
         ]);
-    });
-});
-
-describe('PlataformaComissaoService', () => {
-    it('é 0 por padrão (D40: sem comissão; D78: sem mensalidade) e só lê a env de dev/teste', async () => {
-        const prev = process.env.MARKETPLACE_COMMISSION_PCT;
-        delete process.env.MARKETPLACE_COMMISSION_PCT;
-        try {
-            expect(await PlataformaComissaoService.currentPercent()).toBe(0);
-            process.env.MARKETPLACE_COMMISSION_PCT = '7';
-            expect(await PlataformaComissaoService.currentPercent()).toBe(7);
-            process.env.MARKETPLACE_COMMISSION_PCT = '250';
-            expect(await PlataformaComissaoService.currentPercent()).toBe(100);
-        } finally {
-            if (prev === undefined) delete process.env.MARKETPLACE_COMMISSION_PCT;
-            else process.env.MARKETPLACE_COMMISSION_PCT = prev;
-        }
     });
 });

@@ -68,7 +68,7 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
             select: { id: true },
         });
         await prisma.pagamentoPix.create({
-            data: { compra_id: c.id, pix_amount: split.total, pix_status: 'paid', paid_at: paga, splits: split.splits, seller_amount: split.seller_amount, platform_amount: split.platform_amount, split_mode: 'manual' },
+            data: { compra_id: c.id, pix_amount: split.total, pix_status: 'paid', paid_at: paga, splits: split.splits, seller_amount: split.seller_amount, split_mode: 'manual' },
         });
         const tipoId = (await prisma.produtoUnidadeTipo.findFirst({ where: { produto_id: anuncio.id }, select: { id: true } }))!.id;
         await prisma.compraProduto.create({
@@ -206,7 +206,8 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         const linhas = await GrupoRepasseService.porPessoa(grupoId, gestoraId, {});
         const joana = linhas.find((l) => l.favorecido.pessoa_id === joanaPessoaId)!;
         expect(joana.pendente).toBeCloseTo(20, 2);
-        expect(joana.aguardando_confirmacao).toBe(0);
+        expect(joana.aguardando_comprovante).toBe(0);
+        expect(joana.pago).toBe(0);
         expect((await GrupoRepasseService.pendencias(grupoId, gestoraId)).some((p: any) => p.pessoa_id === joanaPessoaId)).toBe(true);
 
         // Pagar de novo: a linha do ledger muda de lote (sem duplicar). O lote
@@ -257,7 +258,7 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
 
         await GrupoRepasseService.confirmar(lote2.id, joanaId);
         const depois = (await GrupoRepasseService.porPessoa(grupoId, gestoraId, {})).find((l) => l.favorecido.pessoa_id === joanaPessoaId)!;
-        expect(depois.confirmado).toBeCloseTo(20, 2);
+        expect(depois.pago).toBeCloseTo(20, 2);
         expect(depois.pendente).toBe(0);
     });
 
@@ -277,9 +278,6 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         await expect(GrupoRepasseService.contestar(lote.id, joanaId)).rejects.toThrow(/já disse/);
         const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: gestoraId, tipo: 'repasse_nao_recebido', ref_id: lote.id } });
         expect(aviso?.corpo).toMatch(/não recebeu R\$ 7,00: nada caiu na conta/);
-        // Lote contestado não recebe lembrete de confirmação (a pessoa já agiu).
-        await GrupoRepasseService.lembrarConfirmacoes();
-        expect(await contar(joanaId, 'repasse_confirmar_2d', lote.id)).toBe(0);
         // Um comprovante enviado depois levanta a contestação; recusado, ela volta.
         const img = await prisma.imagem.create({ data: { imagem_url: `comp-${lote.id}`, uploaded_by: gestoraId }, select: { id: true } });
         await GrupoRepasseService.anexarComprovante(lote.id, gestoraId, img.id);
@@ -292,29 +290,75 @@ describe('D53 — dia do repasse, escada de cobrança e lote contestado', () => 
         await prisma.grupoRepasseLote.deleteMany({ where: { id: lote.id } });
     });
 
-    it('lembrete de confirmação aos 2 e aos 7 dias do registro, uma vez cada; lote confirmado não lembra', async () => {
+    it('ninguém cobra confirmação: lote antigo com comprovante conta como pago e não gera lembrete ao produtor', async () => {
         jest.useRealTimers();
         const lote = await prisma.grupoRepasseLote.create({
-            data: { grupo_id: grupoId, produtor_id: joanaId, valor: 5, pago_por: gestoraId, pago_em: new Date(Date.now() - 3 * DIA) },
+            data: { grupo_id: grupoId, produtor_id: joanaId, valor: 5, pago_por: gestoraId, pago_em: new Date(Date.now() - 8 * DIA) },
             select: { id: true },
         });
-        expect(await GrupoRepasseService.lembrarConfirmacoes()).toBeGreaterThanOrEqual(1);
-        expect(await contar(joanaId, 'repasse_confirmar_2d', lote.id)).toBe(1);
-        await GrupoRepasseService.lembrarConfirmacoes();
-        expect(await contar(joanaId, 'repasse_confirmar_2d', lote.id)).toBe(1);
+        const img = await prisma.imagem.create({ data: { imagem_url: `comp-${lote.id}`, uploaded_by: gestoraId }, select: { id: true } });
+        await GrupoRepasseService.anexarComprovante(lote.id, gestoraId, img.id);
+        const meu = (await GrupoRepasseService.meus(joanaId, grupoId)).find((l: any) => l.id === lote.id) as any;
+        expect(meu.pago).toBe(true);
+        expect(meu.confirmado_em).toBeNull();
+        expect((GrupoRepasseService as any).lembrarConfirmacoes).toBeUndefined();
+        expect(await contar(joanaId, 'repasse_confirmar_2d', lote.id)).toBe(0);
         expect(await contar(joanaId, 'repasse_confirmar_7d', lote.id)).toBe(0);
-
-        await prisma.grupoRepasseLote.update({ where: { id: lote.id }, data: { pago_em: new Date(Date.now() - 8 * DIA) } });
-        await GrupoRepasseService.lembrarConfirmacoes();
-        const sete = await prisma.notificacao.findFirst({ where: { usuario_id: joanaId, tipo: 'repasse_confirmar_7d', ref_id: lote.id } });
-        expect(sete?.corpo).toMatch(/há 8 dias/);
-        await GrupoRepasseService.lembrarConfirmacoes();
-        expect(await contar(joanaId, 'repasse_confirmar_7d', lote.id)).toBe(1);
-
-        await prisma.grupoRepasseLote.update({ where: { id: lote.id }, data: { confirmado_em: new Date() } });
+        const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: joanaId, tipo: 'repasse_comprovante', ref_id: lote.id } });
+        expect(aviso?.corpo).toMatch(/conta como pago/);
         await prisma.notificacao.deleteMany({ where: { ref_id: lote.id } });
-        await GrupoRepasseService.lembrarConfirmacoes();
-        expect(await contar(joanaId, 'repasse_confirmar_7d', lote.id)).toBe(0);
+        await prisma.grupoRepasseLote.deleteMany({ where: { id: lote.id } });
+    });
+
+    it('D91 — prazo de 15 dias para contestar: aviso único 5 dias antes; vencido, o lote sela (não recusa nem anexa)', async () => {
+        jest.useRealTimers();
+        const lote = await prisma.grupoRepasseLote.create({
+            data: { grupo_id: grupoId, produtor_id: joanaId, valor: 9, pago_por: gestoraId, pago_em: new Date(Date.now() - 40 * DIA) },
+            select: { id: true },
+        });
+        const img = await prisma.imagem.create({ data: { imagem_url: `comp-${lote.id}`, uploaded_by: gestoraId }, select: { id: true } });
+        const comp = await prisma.grupoRepasseComprovante.create({ data: { lote_id: lote.id, imagem_id: img.id, enviado_em: new Date(Date.now() - 5 * DIA) }, select: { id: true } });
+        const ver = async () => (await GrupoRepasseService.meus(joanaId, grupoId)).find((l: any) => l.id === lote.id) as any;
+
+        // Dia 5: prazo correndo, longe do fim — sem aviso.
+        let meu = await ver();
+        expect(meu.prazo_contestacao_encerrado).toBe(false);
+        expect(new Date(meu.contestar_ate).getTime()).toBeCloseTo(Date.now() + 10 * DIA, -5);
+        await GrupoRepasseService.avisarPrazoContestacao();
+        expect(await contar(joanaId, 'repasse_contestar_prazo', lote.id)).toBe(0);
+
+        // Dia 11: dentro dos 5 dias finais — um aviso, uma vez só.
+        await prisma.grupoRepasseComprovante.update({ where: { id: comp.id }, data: { enviado_em: new Date(Date.now() - 11 * DIA) } });
+        expect(await GrupoRepasseService.avisarPrazoContestacao()).toBeGreaterThanOrEqual(1);
+        await GrupoRepasseService.avisarPrazoContestacao();
+        expect(await contar(joanaId, 'repasse_contestar_prazo', lote.id)).toBe(1);
+        const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: joanaId, tipo: 'repasse_contestar_prazo', ref_id: lote.id } });
+        expect(aviso?.corpo).toMatch(/não precisa fazer nada/);
+        expect(aviso?.corpo).toMatch(/avise em Meus repasses até/);
+
+        // Dia 16: selado. Segue pago, sem confirmação de ninguém; não recusa, não anexa, não avisa.
+        await prisma.grupoRepasseComprovante.update({ where: { id: comp.id }, data: { enviado_em: new Date(Date.now() - 16 * DIA) } });
+        await prisma.notificacao.deleteMany({ where: { ref_id: lote.id } });
+        meu = await ver();
+        expect(meu.prazo_contestacao_encerrado).toBe(true);
+        expect(meu.pago).toBe(true);
+        expect(meu.confirmado_em).toBeNull();
+        await expect(GrupoRepasseService.rejeitarComprovante(lote.id, comp.id, joanaId)).rejects.toThrow(/prazo de 15 dias/);
+        const img2 = await prisma.imagem.create({ data: { imagem_url: `comp2-${lote.id}`, uploaded_by: gestoraId }, select: { id: true } });
+        await expect(GrupoRepasseService.anexarComprovante(lote.id, gestoraId, img2.id)).rejects.toThrow(/prazo de 15 dias/);
+        await GrupoRepasseService.avisarPrazoContestacao();
+        expect(await contar(joanaId, 'repasse_contestar_prazo', lote.id)).toBe(0);
+
+        // Lote SEM comprovante não tem prazo: "não recebi" vale mesmo 40 dias depois.
+        const semProva = await prisma.grupoRepasseLote.create({
+            data: { grupo_id: grupoId, produtor_id: joanaId, valor: 3, pago_por: gestoraId, pago_em: new Date(Date.now() - 40 * DIA) },
+            select: { id: true },
+        });
+        const contestado = await GrupoRepasseService.contestar(semProva.id, joanaId);
+        expect(contestado.contestar_ate).toBeNull();
+        expect(contestado.contestado).toBe(true);
+        await prisma.notificacao.deleteMany({ where: { ref_id: { in: [lote.id, semProva.id] } } });
+        await prisma.grupoRepasseLote.deleteMany({ where: { id: { in: [lote.id, semProva.id] } } });
     });
 
     it('politica() e historicoGrants(): o "i" diz o dia, a tolerância, quem responde e quando avisa', async () => {

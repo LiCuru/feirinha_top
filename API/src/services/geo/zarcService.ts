@@ -23,7 +23,7 @@ export type ZarcReason =
     | 'out_of_window'  // ZARC data exists, but the date is outside every window
     | 'no_data'        // no ZARC zoning for this crop/município/soil/safra
     | 'no_municipio'   // coordinate could not be resolved to a município
-    | 'no_crop_code'   // the espécie has no ZARC crop mapping
+    | 'no_crop_code'   // no ZARC crop code given
     | 'no_solo'        // no ZARC soil class for the location
     | 'no_date';       // the planting has no data to evaluate
 
@@ -107,7 +107,6 @@ export interface ZarcComboSerie {
 }
 
 export interface ZarcRiskYearResult {
-    especie_id: string | null;
     zarc_crop_code: string | null;
     cultura_nome: string | null;
     municipio_ibge: string | null;
@@ -229,80 +228,6 @@ export class ZarcService {
             risco_pct: match ? match.risco_pct : null,
             reason: match ? 'ok' : 'out_of_window',
         };
-    }
-
-    /**
-     * Assess by espécie — resolves the espécie's ZARC crop code, then delegates
-     * to {@link assess}. Used by the standalone "is this a good time?" endpoint.
-     */
-    static async assessByEspecie(args: {
-        especieId: string;
-        latitude: number;
-        longitude: number;
-        soloTextural: number | null;
-        dataPlantio: Date | null;
-        cicloGrupo?: string | null;
-        manejo?: string | null;
-        safra?: string | null;
-    }): Promise<ZarcAssessment> {
-        const especie = await prisma.especie.findUnique({
-            where: { id: args.especieId },
-            select: { zarc_crop_code: true },
-        });
-        if (!especie) throw new NotFoundError('Espécie');
-
-        return this.assess({
-            zarcCropCode: especie.zarc_crop_code,
-            latitude: args.latitude,
-            longitude: args.longitude,
-            soloTextural: args.soloTextural,
-            dataPlantio: args.dataPlantio,
-            cicloGrupo: args.cicloGrupo,
-            manejo: args.manejo,
-            safra: args.safra,
-        });
-    }
-
-    /**
-     * Assess an existing atividade de plantio. Pulls the crop code from its
-     * espécie, the coordinate and soil class from its linked localização, and
-     * the date from `data`. Returns a `reason` (never throws for missing inputs).
-     */
-    static async assessAtividade(atividadeId: string): Promise<ZarcAssessment> {
-        const plantio = await prisma.atividade.findUnique({
-            where: { id: atividadeId },
-            select: {
-                data: true,
-                especie: { select: { zarc_crop_code: true } },
-                localizacao: {
-                    select: {
-                        latitude: true,
-                        longitude: true,
-                        solo: { select: { zarc_solo_tipo: true } },
-                    },
-                },
-            },
-        });
-        if (!plantio) throw new NotFoundError('Atividade');
-
-        const loc = plantio.localizacao;
-        if (!loc || loc.latitude == null || loc.longitude == null) {
-            return this.assess({
-                zarcCropCode: plantio.especie?.zarc_crop_code ?? null,
-                latitude: 0,
-                longitude: 0,
-                soloTextural: null,
-                dataPlantio: plantio.data,
-            });
-        }
-
-        return this.assess({
-            zarcCropCode: plantio.especie?.zarc_crop_code ?? null,
-            latitude: Number(loc.latitude),
-            longitude: Number(loc.longitude),
-            soloTextural: loc.solo?.zarc_solo_tipo ?? null,
-            dataPlantio: plantio.data,
-        });
     }
 
     /**
@@ -451,12 +376,11 @@ export class ZarcService {
      * (null where no window covers that decêndio). This is the data behind the
      * "risco ZARC ao longo do ano por espécie" graph.
      *
-     * Resolves the crop code from `especieId` when not given directly, and the
+     * The crop code comes from the ZARC catalog (`zarc_crop_code`); the
      * município from its explicit IBGE code. Never throws for missing data —
      * `reason` explains an empty curve.
      */
     static async riskOverYear(input: {
-        especieId?: string | null;
         zarcCropCode?: string | null;
         municipioIbge?: string | null;
         latitude?: number | null;
@@ -464,7 +388,6 @@ export class ZarcService {
         safra?: string | null;
     }): Promise<ZarcRiskYearResult> {
         const base = {
-            especie_id: input.especieId ?? null,
             zarc_crop_code: input.zarcCropCode?.trim() || null,
             cultura_nome: null as string | null,
             municipio_ibge: null as string | null,
@@ -479,17 +402,7 @@ export class ZarcService {
             reason,
         });
 
-        // Resolve the crop code — explicit wins, else via the espécie.
-        let cropCode = base.zarc_crop_code;
-        if (!cropCode && input.especieId) {
-            const especie = await prisma.especie.findUnique({
-                where: { id: input.especieId },
-                select: { zarc_crop_code: true },
-            });
-            if (!especie) throw new NotFoundError('Espécie');
-            cropCode = especie.zarc_crop_code;
-        }
-        base.zarc_crop_code = cropCode;
+        const cropCode = base.zarc_crop_code;
         if (!cropCode) return empty('no_crop_code');
 
         // Resolve the município — explicit IBGE code wins, else reverse-geocode

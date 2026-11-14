@@ -76,7 +76,7 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
             select: { id: true },
         });
         await prisma.pagamentoPix.create({
-            data: { compra_id: c.id, pix_amount: split.total, pix_status: 'paid', paid_at: paga, splits: split.splits, seller_amount: split.seller_amount, platform_amount: split.platform_amount, split_mode: 'manual' },
+            data: { compra_id: c.id, pix_amount: split.total, pix_status: 'paid', paid_at: paga, splits: split.splits, seller_amount: split.seller_amount, split_mode: 'manual' },
         });
         for (const i of itens) {
             await prisma.compraProduto.create({
@@ -162,8 +162,8 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         const linhas = await GrupoRepasseService.porPessoa(grupoId, gestoraId);
         const joana = linhas.find((l) => l.favorecido.pessoa_id === joanaPessoaId)!;
         expect(joana.quinhao).toBeCloseTo(40, 2);
-        expect(joana.confirmado).toBe(0);
-        expect(joana.aguardando_confirmacao).toBe(0);
+        expect(joana.pago).toBe(0);
+        expect(joana.aguardando_comprovante).toBe(0);
         expect(joana.pendente).toBeCloseTo(40, 2);
         expect(joana.atrasado).toBe(true);
         expect(joana.atraso_dias).toBeGreaterThanOrEqual(ATRASO_DIAS + 14);
@@ -205,7 +205,7 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         expect(fila.find((x) => x.grupo.id === grupoId)!.ultimo_aviso_em).not.toBeNull();
     });
 
-    it('pagar o que está atrasado destrava; "pago" só vira CONFIRMADO quando a Joana confirma', async () => {
+    it('pagar o que está atrasado destrava; vira PAGO quando o comprovante é anexado, sem esperar confirmação', async () => {
         const loteJoana = await GrupoRepasseService.pagar(grupoId, gestoraId, { pessoa_id: joanaPessoaId, compra_ids: [compraVelha] });
         await GrupoRepasseService.pagar(grupoId, gestoraId, { pessoa_id: cidaId, compra_ids: [compraVelha] });
 
@@ -217,26 +217,40 @@ describe('Repasse atrasado — confirmado pelo favorecido, alerta e trava', () =
         expect((await GrupoRepasseService.gruposEmAtraso([grupoId])).size).toBe(0);
         expect((await GrupoRepasseService.listarAtrasos()).some((x) => x.grupo.id === grupoId)).toBe(false);
 
-        // Gestora registrou o Pix, mas ninguém confirmou: aguardando, não confirmado.
+        // Gestora registrou o Pix sem comprovante: aguardando comprovante, ainda não "pago".
         let linhas = await GrupoRepasseService.porPessoa(grupoId, gestoraId);
         let joana = linhas.find((l) => l.favorecido.pessoa_id === joanaPessoaId)!;
         expect(joana.repassado).toBeCloseTo(20, 2);
-        expect(joana.confirmado).toBe(0);
-        expect(joana.aguardando_confirmacao).toBeCloseTo(20, 2);
+        expect(joana.pago).toBe(0);
+        expect(joana.aguardando_comprovante).toBeCloseTo(20, 2);
         expect(joana.pendente).toBeCloseTo(20, 2);
         expect(joana.atrasado).toBe(false);
+        expect(loteJoana.pago).toBe(false);
 
-        // Joana confirma que o dinheiro caiu → vira confirmado.
-        await GrupoRepasseService.confirmar(loteJoana.id, joanaId);
+        // O comprovante anexado basta: vira pago SEM a Joana confirmar nada.
+        const img = await prisma.imagem.create({ data: { imagem_url: `comp-${loteJoana.id}`, uploaded_by: gestoraId }, select: { id: true } });
+        const comComprovante = await GrupoRepasseService.anexarComprovante(loteJoana.id, gestoraId, img.id);
+        expect(comComprovante.pago).toBe(true);
+        expect(comComprovante.confirmado_em).toBeNull();
         linhas = await GrupoRepasseService.porPessoa(grupoId, gestoraId);
         joana = linhas.find((l) => l.favorecido.pessoa_id === joanaPessoaId)!;
-        expect(joana.confirmado).toBeCloseTo(20, 2);
-        expect(joana.aguardando_confirmacao).toBe(0);
+        expect(joana.pago).toBeCloseTo(20, 2);
+        expect(joana.aguardando_comprovante).toBe(0);
 
-        // Cida não tem conta: ninguém confirma pelo app — segue em aguardando.
+        // Só deixa de ser pago se ela contestar: comprovante recusado → volta a pendente.
+        const comp = (await prisma.grupoRepasseComprovante.findFirst({ where: { lote_id: loteJoana.id }, select: { id: true } }))!;
+        const recusado = await GrupoRepasseService.rejeitarComprovante(loteJoana.id, comp.id, joanaId, 'não caiu');
+        expect(recusado.pago).toBe(false);
+        expect(recusado.contestado).toBe(true);
+        linhas = await GrupoRepasseService.porPessoa(grupoId, gestoraId);
+        joana = linhas.find((l) => l.favorecido.pessoa_id === joanaPessoaId)!;
+        expect(joana.pago).toBe(0);
+        expect(joana.pendente).toBeCloseTo(40, 2);
+
+        // Cida não tem conta e o lote dela não tem comprovante: aguardando comprovante.
         const cida = linhas.find((l) => l.favorecido.pessoa_id === cidaId)!;
         expect(cida.repassado).toBeCloseTo(10, 2);
-        expect(cida.confirmado).toBe(0);
-        expect(cida.aguardando_confirmacao).toBeCloseTo(10, 2);
+        expect(cida.pago).toBe(0);
+        expect(cida.aguardando_comprovante).toBeCloseTo(10, 2);
     });
 });

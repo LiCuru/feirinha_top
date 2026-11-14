@@ -131,9 +131,12 @@ produtor.
 - O rateio interno de uma venda em grupo é **acordo entre os membros**, fora
   da plataforma. A plataforma só registra quem repassou quanto a quem, com
   comprovante, e quem confirmou.
-- Só o produtor favorecido confirma o recebimento do repasse; a confirmação
-  sela o lote. O produtor pode marcar comprovante como inválido antes de
-  confirmar (já construído).
+- O repasse conta como pago quando o grupo anexa o comprovante (D90,
+  2026-11-10); o produtor favorecido não precisa confirmar. Só ele pode
+  contestar: marcar o comprovante como inválido ou dizer que não recebeu
+  (já construído) — aí o repasse deixa de contar como pago. A contestação
+  do comprovante tem prazo de 15 dias (D91), já no item 9.6 dos Termos
+  (versão de 10/11/2026, ainda não publicada).
 - A plataforma não garante repasses, não adianta valores e não responde por
   inadimplência entre membros.
 - Ao entrar num grupo, o membro aceita que o grupo (pela lente de grupo)

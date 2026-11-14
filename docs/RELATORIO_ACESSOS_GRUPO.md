@@ -29,7 +29,7 @@
 | Cida Convidada | `teste.convidado@acessos.example.com` | producao / visualizar — convite ainda não aceito |
 | Estevão Estranho | `teste.estranho@acessos.example.com` | nenhuma |
 
-Script: `API/scripts/seed-acessos-teste.ts --env docker` (idempotente; depende do seed-marketplace).
+Script: `API/scripts/seed-acessos-teste.ts --env docker` (idempotente; depende do grupo da Associação criado pelo `seed-marketplace.ts` — ou do @feirinha-da-esquina já existente no banco de dev).
 
 ## Mapa geral (✓ = conseguiu, ✗ = 403)
 

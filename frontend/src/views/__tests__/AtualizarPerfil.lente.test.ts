@@ -21,6 +21,8 @@ const router = createRouter({
         { path: '/perfil', name: 'perfil', component: AtualizarPerfil },
         { path: '/grupos/:grupoId', name: 'atualizar-grupo', component: Stub },
         { path: '/grupos/:grupoId/perfil', name: 'grupo-perfil', component: Stub },
+        // Destino de um link dentro da tela de Configurações (só precisa existir).
+        { path: '/ajuda/nota-fiscal', name: 'ajuda-nota-fiscal', component: Stub },
     ],
 })
 

@@ -49,7 +49,7 @@ interface Produto {
 /** Proveniência: as atividades (produção) de que o produto veio (N:N). */
 interface AtividadeRef {
   id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null;
-  especie_nome: string | null; imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
+  imagem_url?: string | null; lote?: string | null; taxa_germinacao?: number | string | null
 }
 
 const route = useRoute()

@@ -17,14 +17,12 @@ export type Visibility = 'private' | 'public'
  */
 export interface UserChipShape { id: string; username_slug: string | null; nome: string | null; avatar_url?: string | null; grupo?: boolean }
 
-/** Resumo de lista (GET /auth/plantas/:id/atividades etc.). */
+/** Resumo de lista (GET /auth/produtos-artesanais/:id/atividades etc.). */
 export interface AtividadeResumo {
   id: string
   tipo: AtividadeTipo
   subtipo: string | null
-  especie_id?: string | null
   grupo_id?: string | null
-  planta_ou_semente_id?: string | null
   produto_artesanal_id?: string | null
   data: string | null
   quantidade?: number | string | null

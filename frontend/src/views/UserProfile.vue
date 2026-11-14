@@ -239,7 +239,7 @@ interface Produto {
   atividade_ids: string[]
   atividades: AtividadeRef[]
 }
-interface AtividadeRef { id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null; especie_nome: string | null; imagem_url?: string | null }
+interface AtividadeRef { id: string; tipo: 'producao'; subtipo?: string | null; data?: string | null; imagem_url?: string | null }
 
 const route = useRoute()
 const router = useRouter()

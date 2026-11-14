@@ -115,7 +115,6 @@ export class TestSetup {
       // when this failure was swallowed — every later suite's seedTestData
       // collided on username_slug (231 cascading failures, 2026-07-17).
       await prisma.produtoUnidade.deleteMany({ where: { created_by: { in: ids } } });
-      await prisma.especieUnificacao.deleteMany({ where: { unified_by: { in: ids } } });
       await prisma.grupoSocialProfile.deleteMany({ where: { added_by: { in: ids } } });
       await prisma.grupoWhatsapp.deleteMany({ where: { added_by: { in: ids } } });
       await prisma.usuario.deleteMany({ where: { id: { in: ids } } });

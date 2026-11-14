@@ -17,8 +17,12 @@
  *     keyword URL that matches the produto on the card (banana → banana photo,
  *     seedling → seedling photo) instead of the picsum random-from-title URL
  *     used before.
- *   • Phase 5 — every order's `pagamento_pix` records its seller/platform split
- *     (uses MARKETPLACE_COMMISSION_PCT — set 10 in `.env.test` to see it move).
+ *   • Split — every order's `pagamento_pix` freezes the division grupo ×
+ *     frete × produtores in `splits` (the platform keeps nothing, D40/D78).
+ *   • Produção (D60/D84, 2026-11-06) — cada vendedor tem produtos de produção
+ *     (`produto_artesanal`) com atividades (plantio, colheita, secagem…),
+ *     fotos e gastos; os anúncios de semente apontam para essas atividades
+ *     (proveniência N:N). Não existe mais planta nem espécie.
  *   • Phase 7 — everyone is placed in LONDRINA/PR e região (the pilot's real
  *     footprint): sellers in Londrina, Ibiporã and Cambé; grupos in Londrina
  *     and Tamarana; buyers in Londrina (Pedro) and Rolândia (Lia). Both
@@ -46,7 +50,9 @@
  *     ratings from buyers.
  *   • Phase 11a — notifications are emitted as a *side-effect* of all of the
  *     above (paid → seller, delivery → buyer, refund → buyer, etc.).
- *   • (chat interno removido em 2026-10-11 — a conversa do pedido vai pelo WhatsApp)
+ *   • (chat interno removido em 2026-10-11 — a conversa do pedido vai pelo WhatsApp;
+ *     repasse da plataforma ao produtor removido em 2026-11-01 (D78) — o
+ *     dinheiro nunca passa pela feirinha; só o repasse DO GRUPO existe)
  *   • Histórico de entregas — 3 entregadores da Associação (Carlos 🛵, Duda
  *     🏠📦, Rafa 🛵🏠) com grants `entrega_* / entregar|gerenciar`, dando
  *     baixa em 12 compras do grupo espalhadas de hoje até ~40 dias atrás,
@@ -153,14 +159,11 @@ import type { FreteMetodo } from '../src/services/marketplace/freteService';
 import { AvaliacaoService } from '../src/services/marketplace/avaliacaoService';
 import { AvaliacaoVendedorService } from '../src/services/marketplace/avaliacaoVendedorService';
 import { normalizeName } from '../src/services/geo/zarcUtils';
-import { PlantaService } from '../src/services/planta/plantaService';
-import { PlantioService } from '../src/services/plantio/plantioService';
-import { ColheitaService } from '../src/services/colheita/colheitaService';
-import { ProcessamentoService } from '../src/services/processamento/processamentoService';
+import { ProdutoArtesanalService } from '../src/services/produtoArtesanal/produtoArtesanalService';
+import { AtividadeService } from '../src/services/atividade/atividadeService';
 import { GastoService } from '../src/services/gasto/gastoService';
 import { GrupoService } from '../src/services/grupo/grupoService';
-import { RepasseService } from '../src/services/marketplace/repasseService';
-import { GrupoRepasseService } from '../src/services/marketplace/grupoRepasseService';
+import { GrupoRepasseService, ATRASO_DIAS } from '../src/services/marketplace/grupoRepasseService';
 import { DenunciaService } from '../src/services/social/denunciaService';
 
 const RESET = process.argv.includes('--reset');
@@ -295,7 +298,7 @@ const GRUPO_HORARIOS: Record<string, SeedHorarios> = {
 // "created" vs "skipped (already existed)".
 const counters = {
     usuarios: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0, horarios: 0,
-    plantas: 0, plantios: 0, colheitas: 0, processamentos: 0, gastos: 0, nomes_populares: 0,
+    produtos_producao: 0, atividades: 0, gastos: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
     compras_cancelado: 0, compras_cart: 0, compras_multi_item: 0,
@@ -753,6 +756,22 @@ async function ensureSementesAutorizado(userId: string): Promise<void> {
  * exercite o fluxo de frete. Idempotente: não duplica autorização nem
  * sobrescreve dados de recebimento já preenchidos.
  */
+/**
+ * Identidade aprovada: agir em nome de um grupo (anunciar, repasses, baixas)
+ * exige documento aprovado pela moderação (IdentidadeService.exigirAprovada).
+ * O seed insere a linha já `aprovada` — mesmo atalho das autorizações acima.
+ */
+async function ensureIdentidadeAprovada(userId: string): Promise<void> {
+    const ident = await prisma.usuarioIdentidade.findUnique({ where: { usuario_id: userId }, select: { status: true } });
+    if (ident?.status === 'aprovada') return;
+    if (!ident) {
+        const [imagemId] = await seedImagens(userId, ['receipt'], 9900 + counters.usuarios);
+        await prisma.usuarioIdentidade.create({ data: { usuario_id: userId, imagem_id: imagemId, status: 'aprovada', reviewed_at: new Date() } });
+    } else {
+        await prisma.usuarioIdentidade.update({ where: { usuario_id: userId }, data: { status: 'aprovada', reviewed_at: new Date(), rejection_reason: null } });
+    }
+}
+
 async function ensureVendedorHabilitado(userId: string, cpf: string): Promise<void> {
     const existing = await prisma.usuarioVendedorAutorizacao.findFirst({
         where: { usuario_id: userId, status: 'aprovada' },
@@ -770,9 +789,11 @@ async function ensureVendedorHabilitado(userId: string, cpf: string): Promise<vo
     }
     const u = await prisma.usuario.findUnique({
         where: { id: userId },
-        select: { cpf: true, pix_key: true, entrega_local_valor: true },
+        select: { cpf: true, pix_key: true, entrega_local_valor: true, perfil_fiscal_em: true },
     });
     const patch: Record<string, unknown> = {};
+    // Cadastro fiscal respondido ("nenhum destes" — pessoa física): anunciar exige.
+    if (!u?.perfil_fiscal_em) patch.perfil_fiscal_em = new Date();
     if (!u?.cpf) patch.cpf = cpf;
     if (!u?.pix_key) { patch.pix_key = cpf; patch.pix_key_type = 'cpf'; }
     // Entrega local grátis + despacho pelos Correios + retirada no local, para
@@ -873,6 +894,21 @@ async function seedImagens(uploaderId: string, keywords: string[], lockBase = 1)
 }
 
 /**
+ * Comprovante (Pix do comprador, Pix do reembolso): o serviço só aceita
+ * arquivo do bucket PRIVADO — reconhecido pela URL ser uma chave de objeto
+ * (sem esquema, sem barra inicial; ImageService.isPrivada). O seed grava só a
+ * linha com uma chave fictícia; o arquivo não existe, então o visor do
+ * comprovante devolve 404 — suficiente para a baixa, o status e a auditoria.
+ */
+async function seedComprovante(uploaderId: string, lock: number): Promise<string> {
+    const img = await prisma.imagem.create({
+        data: { imagem_url: `comprovantes/seed/${uploaderId.slice(0, 8)}-${lock}.svg`, uploaded_by: uploaderId },
+    });
+    counters.imagens++;
+    return img.id;
+}
+
+/**
  * Wire up the listing-linked provenance chain. Builds a proper planta → plantio
  * → colheita → processamento chain for the seller (each record carrying photos)
  * so they show up grouped under the plant in Minhas Plantas, then links all
@@ -888,82 +924,106 @@ async function seedImagens(uploaderId: string, keywords: string[], lockBase = 1)
  */
 async function seedGastos(
     sellerId: string,
-    tipo: 'plantio' | 'colheita' | 'processamento',
-    alvoId: string,
+    /** D75 (2026-10-31): gasto não se liga a uma atividade — fica no card do produto de produção. */
+    produtoProducaoId: string,
     itens: { nome: string; valor: number; descricao?: string; data?: string }[],
+    /** Produto de um grupo: o lançamento vai para o caixa do grupo (lente). */
+    grupoId: string | null = null,
 ): Promise<void> {
     for (const it of itens) {
-        await GastoService.add(sellerId, tipo, alvoId, {
-            nome: it.nome, valor: it.valor, descricao: it.descricao ?? null, data_gasto: it.data ?? null,
-        });
+        // O lançamento não tem campo de descrição à parte — vai no nome.
+        await GastoService.addAtividade(sellerId, {
+            tipo: 'gasto', nome: it.descricao ? `${it.nome} (${it.descricao})` : it.nome, valor: it.valor,
+            data_atividade: it.data ?? null, produto_artesanal_id: produtoProducaoId,
+        }, grupoId);
         counters.gastos++;
     }
 }
 
+/**
+ * Uma atividade de produção (plantio / colheita / secagem…) pendurada num
+ * produto de produção. Tipo único 'producao' (D60); o `subtipo` é o rótulo
+ * livre que a tela mostra ("Produção (colheita)").
+ */
+async function atividade(
+    userId: string,
+    produtoProducaoId: string,
+    subtipo: string,
+    campos: { data: string; descricao?: string; quantidade?: number | null; lote?: string | null; taxa?: number | null; imagem_ids?: string[] },
+    grupoId: string | null = null,
+): Promise<string> {
+    const a: { id: string } = await AtividadeService.create(userId, {
+        tipo: 'producao', subtipo, produto_artesanal_id: produtoProducaoId,
+        data: campos.data, descricao: campos.descricao ?? null,
+        quantidade: campos.quantidade ?? null, lote: campos.lote ?? null, taxa_germinacao: campos.taxa ?? null,
+        imagem_ids: campos.imagem_ids ?? [],
+    }, grupoId);
+    counters.atividades++;
+    return a.id;
+}
+
+/** Produto de produção (idempotente por nome + dono/grupo). null = já existia. */
+async function produtoProducaoNovo(
+    userId: string, nome: string, descricao: string, grupoId: string | null = null, imagem_ids: string[] = [],
+): Promise<string | null> {
+    const existe = await prisma.produtoArtesanalNome.findFirst({
+        where: { nome, produto_artesanal: grupoId ? { grupo_id: grupoId } : { created_by: userId, grupo_id: null } },
+        select: { produto_artesanal_id: true },
+    });
+    if (existe) return null;
+    const pa: { id: string } = await ProdutoArtesanalService.create(userId, { nome, descricao, grupo_id: grupoId, imagem_ids });
+    counters.produtos_producao++;
+    return pa.id;
+}
+
 async function ensureProvenanciaLink(sellerId: string, produtoId: string | undefined): Promise<void> {
     if (!produtoId) return;
-    const ja = await prisma.produtoVenda.findUnique({ where: { id: produtoId }, select: { plantio_id: true } });
-    if (ja?.plantio_id) return; // already linked on a previous run
+    const ja = await prisma.produtoVendaAtividade.count({ where: { produto_id: produtoId } });
+    if (ja > 0) return; // already linked on a previous run
 
-    const planta: { id: string } = await PlantaService.create(sellerId, {
-        nome: 'Tomate Cereja Crioulo',
-        especie_nome_cientifico: 'Solanum lycopersicum',
-        descricao: 'Variedade crioula de tomate cereja mantida pela Ana — fonte das sementes vendidas na feirinha.',
-    } as any);
-    counters.plantas++;
-    const plantio: { id: string } = await PlantioService.create(sellerId, {
-        planta_ou_semente_id: planta.id,
-        data_plantio: '2026-02-15',
+    const tomate = await produtoProducaoNovo(sellerId, 'Tomate Cereja Crioulo',
+        'Variedade crioula de tomate cereja mantida pela Ana — fonte das sementes vendidas na feirinha.',
+        null, await seedImagens(sellerId, ['tomato'], 999));
+    if (!tomate) return;
+    const plantio = await atividade(sellerId, tomate, 'plantio', {
+        data: '2026-02-15',
         descricao: 'Semeadura do tomate cereja crioulo em canteiro suspenso, mudas próprias.',
         imagem_ids: await seedImagens(sellerId, ['tomato', 'seedling', 'garden'], 1000),
-    } as any);
-    counters.plantios++;
-    const colheita: { id: string } = await ColheitaService.create(sellerId, {
-        plantio_id: plantio.id,
-        data_colheita: '2026-05-20',
+    });
+    const colheita = await atividade(sellerId, tomate, 'colheita', {
+        data: '2026-05-20',
         descricao: 'Colheita do tomate cereja — frutos selecionados para extração das sementes.',
         imagem_ids: await seedImagens(sellerId, ['tomato', 'harvest'], 1010),
-    } as any);
-    counters.colheitas++;
-    const processamento: { id: string } = await ProcessamentoService.create(sellerId, {
-        colheita_id: colheita.id,
-        tipo: 'fermentacao',
-        data_processamento: '2026-05-25',
-        taxa_germinacao: 95,
-        lote: 'TC-2026-01',
+    });
+    const fermentacao = await atividade(sellerId, tomate, 'fermentacao', {
+        data: '2026-05-25', taxa: 95, lote: 'TC-2026-01',
         descricao: 'Fermentação da polpa por 3 dias, lavagem, secagem à sombra e teste de germinação (95%).',
         imagem_ids: await seedImagens(sellerId, ['seeds', 'drying'], 1020),
-    } as any);
-    counters.processamentos++;
-    await seedGastos(sellerId, 'plantio', plantio.id, [
+    });
+    await seedGastos(sellerId, tomate, [
         { nome: 'Sementes matrizes', valor: 18, data: '2026-02-15' },
         { nome: 'Substrato e adubo', valor: 32.5, descricao: 'preparo dos canteiros suspensos' },
     ]);
-    await seedGastos(sellerId, 'colheita', colheita.id, [
+    await seedGastos(sellerId, tomate, [
         { nome: 'Mão de obra (colheita)', valor: 60, data: '2026-05-20' },
     ]);
-    await seedGastos(sellerId, 'processamento', processamento.id, [
+    await seedGastos(sellerId, tomate, [
         { nome: 'Envelopes e etiquetas', valor: 14.9, data: '2026-05-25', descricao: 'embalagem das sementes' },
     ]);
-    await ProdutoVendaService.update(produtoId, sellerId, {
-        plantio_id: plantio.id,
-        colheita_id: colheita.id,
-        processamento_id: processamento.id,
-    });
+    await ProdutoVendaService.update(produtoId, sellerId, { atividade_ids: [plantio, colheita, fermentacao] });
     counters.listings_vinculados++;
 }
 
-// ─── Provenance chains (many plantas/plantios/colheitas/processamentos) ──────
-// Standalone (not listing-linked) chains that populate Minhas Plantas richly for
-// each seller, with photos on every plantio/colheita/processamento. Each planta
-// is created once (idempotency keys on planta_nome + created_by).
+// ─── Provenance chains (produtos de produção com plantio/colheita/beneficiamento) ──
+// Standalone (not listing-linked) chains that populate Minha produção richly for
+// each seller, with photos on every atividade. Each produto de produção is
+// created once (idempotency key: produto_artesanal_nome + created_by).
 interface SeedProcessamento { tipo: string; data: string; taxa?: number; lote?: string; descricao: string; fotos: string[] }
 interface SeedColheita { data: string; quantidade?: number; descricao: string; fotos: string[]; processamentos: SeedProcessamento[] }
 interface SeedPlantio { data: string; descricao: string; fotos: string[]; colheitas: SeedColheita[] }
 interface SeedChain {
     sellerEmail: string;
     plantaNome: string;
-    especie: string;
     plantaDescricao: string;
     plantios: SeedPlantio[];
 }
@@ -971,7 +1031,7 @@ const PROVENANCE_CHAINS: SeedChain[] = [
     // ── Maria ──────────────────────────────────────────────────────────────
     {
         sellerEmail: 'maria.seller@example.com', plantaNome: 'Alface Crespa Crioula',
-        especie: 'Lactuca sativa', plantaDescricao: 'Alface crespa de polinização aberta, sementes próprias há 5 safras.',
+        plantaDescricao: 'Alface crespa de polinização aberta, sementes próprias há 5 safras.',
         plantios: [{
             data: '2026-01-10', descricao: 'Semeadura em bandeja, transplante após 21 dias.', fotos: ['lettuce', 'seedling'],
             colheitas: [{
@@ -985,7 +1045,7 @@ const PROVENANCE_CHAINS: SeedChain[] = [
     },
     {
         sellerEmail: 'maria.seller@example.com', plantaNome: 'Cenoura Brasília',
-        especie: 'Daucus carota', plantaDescricao: 'Cenoura Brasília adaptada ao calor, produção de semente no 2º ano.',
+        plantaDescricao: 'Cenoura Brasília adaptada ao calor, produção de semente no 2º ano.',
         plantios: [
             {
                 data: '2026-01-15', descricao: 'Canteiro a pleno sol, desbaste após germinação.', fotos: ['carrot', 'garden'],
@@ -1006,7 +1066,7 @@ const PROVENANCE_CHAINS: SeedChain[] = [
     // ── José ───────────────────────────────────────────────────────────────
     {
         sellerEmail: 'jose.seller@example.com', plantaNome: 'Milho Crioulo Palha Roxa',
-        especie: 'Zea mays', plantaDescricao: 'Milho crioulo de palha roxa, mantido pela família há gerações.',
+        plantaDescricao: 'Milho crioulo de palha roxa, mantido pela família há gerações.',
         plantios: [{
             data: '2025-10-01', descricao: 'Plantio direto no início das águas, 1 m entre fileiras.', fotos: ['corn', 'field'],
             colheitas: [{
@@ -1020,7 +1080,7 @@ const PROVENANCE_CHAINS: SeedChain[] = [
     },
     {
         sellerEmail: 'jose.seller@example.com', plantaNome: 'Feijão Carioca Crioulo',
-        especie: 'Phaseolus vulgaris', plantaDescricao: 'Feijão carioquinha de ciclo curto, resistente na seca.',
+        plantaDescricao: 'Feijão carioquinha de ciclo curto, resistente na seca.',
         plantios: [{
             data: '2025-11-10', descricao: 'Semeadura adensada para boa produção de vagem.', fotos: ['beans', 'plant'],
             colheitas: [{
@@ -1032,7 +1092,7 @@ const PROVENANCE_CHAINS: SeedChain[] = [
     // ── Ana ────────────────────────────────────────────────────────────────
     {
         sellerEmail: 'ana.seller@example.com', plantaNome: 'Abóbora Moranga',
-        especie: 'Cucurbita maxima', plantaDescricao: 'Moranga de mesa, frutos grandes e doces para extração de semente.',
+        plantaDescricao: 'Moranga de mesa, frutos grandes e doces para extração de semente.',
         plantios: [{
             data: '2025-09-20', descricao: 'Covas adubadas com esterco curtido, condução rasteira.', fotos: ['pumpkin', 'garden'],
             colheitas: [{
@@ -1046,7 +1106,7 @@ const PROVENANCE_CHAINS: SeedChain[] = [
     },
     {
         sellerEmail: 'ana.seller@example.com', plantaNome: 'Pimenta Dedo-de-Moça',
-        especie: 'Capsicum baccatum', plantaDescricao: 'Pimenta dedo-de-moça de cheiro forte, ótima para conserva e semente.',
+        plantaDescricao: 'Pimenta dedo-de-moça de cheiro forte, ótima para conserva e semente.',
         plantios: [{
             data: '2025-12-05', descricao: 'Mudas em copo, transplante após 40 dias.', fotos: ['chili', 'seedling'],
             colheitas: [{
@@ -1057,79 +1117,32 @@ const PROVENANCE_CHAINS: SeedChain[] = [
     },
 ];
 
-// Popular (common) names for the seeded species, so the gastos "Por espécie"
-// bars can show a friendly name alongside the scientific one.
-const NOMES_POPULARES: Record<string, string> = {
-    'Lactuca sativa':       'alface',
-    'Daucus carota':        'cenoura',
-    'Zea mays':             'milho',
-    'Phaseolus vulgaris':   'feijão',
-    'Cucurbita maxima':     'abóbora (moranga)',
-    'Capsicum baccatum':    'pimenta dedo-de-moça',
-    'Solanum lycopersicum': 'tomate',
-    // The grupo's species. Missing here, they rendered in Finanças as bare
-    // latin binomials — the report shows `nome_popular` as the title and falls
-    // back to `nome_cientifico` only when there is no popular name, so a gap in
-    // this map reads on screen as "the group ledger names plants differently".
-    // Their plantas are seeded as "Couve da Horta Comunitária" / "Mandioca do
-    // Mutirão", but those go in through prisma.plantaNome directly rather than
-    // PlantaNomeService.update, so they never triggered its crowdsourcing
-    // side-effect into especie_nome_popular.
-    'Brassica oleracea':    'couve',
-    'Manihot esculenta':    'mandioca',
-    'Cucurbita moschata':   'abóbora (jerimum)',
-};
-
-/**
- * Attach one popular name to each seeded species (idempotent). Runs independently
- * of the chain guards above so it backfills species created on earlier runs.
- */
-async function seedNomesPopulares(byEmail: Record<string, string>): Promise<void> {
-    const fallbackUser = byEmail['ana.seller@example.com'] ?? Object.values(byEmail)[0];
-    for (const [nomeCientifico, nomePopular] of Object.entries(NOMES_POPULARES)) {
-        const esp = await prisma.especie.findFirst({
-            where: { nome_cientifico: nomeCientifico },
-            select: { id: true, created_by: true },
-        });
-        if (!esp) continue;
-        const ja = await prisma.especieNomePopular.findFirst({ where: { especie_id: esp.id }, select: { id: true } });
-        if (ja) continue;
-        await prisma.especieNomePopular.create({
-            data: { especie_id: esp.id, nome_popular: nomePopular, created_by: esp.created_by ?? fallbackUser },
-        });
-        counters.nomes_populares++;
-    }
-}
-
-// ─── Ana's marketplace earnings (Finanças → "Por espécie" ganhos) ────────────
-// Each entry builds a small planta→plantio→colheita→processamento chain for Ana,
-// mints a crioula-seed listing LINKED to that chain (so the product carries a
-// species via its provenance), then sells it across a couple of paid/delivered
-// orders. The Finanças report maps each sold product back to its species and
-// shows the green earnings bar + one "vendas" drawer per product. Several
-// species, a few with more than one product, so the report has real variety.
+// ─── Ana's marketplace earnings (Finanças → ganhos por produto) ─────────────
+// Each entry builds a small produto de produção → plantio → colheita → secagem
+// chain for Ana, mints a crioula-seed listing LINKED to that chain (proveniência
+// N:N), then sells it across a couple of paid/delivered orders. The Finanças
+// report shows the green earnings bar + one "vendas" drawer per product.
 interface AnaEarning {
-    especie: string;        // scientific name (reuses/creates the especie)
-    planta: string;         // distinct planta nome (idempotency key)
+    planta: string;         // distinct produto de produção nome (idempotency key)
     produto: string;        // listing title
     preco: number;          // price per envelope
     foto: string;           // LoremFlickr keyword
     vendas: { buyer: 'pedro' | 'lia'; qty: number; target: SeedTarget }[];
 }
 const ANA_EARNINGS: AnaEarning[] = [
-    { especie: 'Solanum lycopersicum', planta: 'Tomate Cereja (lote vendas)', produto: 'Sementes Crioulas de Tomate Cereja',
+    { planta: 'Tomate Cereja (lote vendas)', produto: 'Sementes Crioulas de Tomate Cereja',
       preco: 7.0, foto: 'tomato', vendas: [{ buyer: 'pedro', qty: 4, target: 'entregue' }, { buyer: 'lia', qty: 6, target: 'pago' }] },
-    { especie: 'Solanum lycopersicum', planta: 'Tomate Italiano (lote vendas)', produto: 'Sementes Crioulas de Tomate Italiano',
+    { planta: 'Tomate Italiano (lote vendas)', produto: 'Sementes Crioulas de Tomate Italiano',
       preco: 7.5, foto: 'tomato', vendas: [{ buyer: 'lia', qty: 3, target: 'entregue' }] },
-    { especie: 'Cucurbita maxima', planta: 'Moranga (lote vendas)', produto: 'Sementes de Abóbora Moranga',
+    { planta: 'Moranga (lote vendas)', produto: 'Sementes de Abóbora Moranga',
       preco: 9.0, foto: 'pumpkin', vendas: [{ buyer: 'pedro', qty: 5, target: 'entregue' }, { buyer: 'lia', qty: 2, target: 'conferido' }] },
-    { especie: 'Capsicum baccatum', planta: 'Dedo-de-Moça (lote vendas)', produto: 'Sementes de Pimenta Dedo-de-Moça',
+    { planta: 'Dedo-de-Moça (lote vendas)', produto: 'Sementes de Pimenta Dedo-de-Moça',
       preco: 8.0, foto: 'chili', vendas: [{ buyer: 'pedro', qty: 3, target: 'pago' }] },
-    { especie: 'Phaseolus vulgaris', planta: 'Feijão Carioca (lote vendas)', produto: 'Sementes de Feijão Carioca',
+    { planta: 'Feijão Carioca (lote vendas)', produto: 'Sementes de Feijão Carioca',
       preco: 6.0, foto: 'beans', vendas: [{ buyer: 'lia', qty: 8, target: 'entregue' }, { buyer: 'pedro', qty: 4, target: 'separado' }] },
-    { especie: 'Zea mays', planta: 'Milho Roxo (lote vendas)', produto: 'Sementes de Milho Crioulo Roxo',
+    { planta: 'Milho Roxo (lote vendas)', produto: 'Sementes de Milho Crioulo Roxo',
       preco: 5.5, foto: 'corn', vendas: [{ buyer: 'pedro', qty: 10, target: 'entregue' }] },
-    { especie: 'Daucus carota', planta: 'Cenoura (lote vendas)', produto: 'Sementes de Cenoura Brasília',
+    { planta: 'Cenoura (lote vendas)', produto: 'Sementes de Cenoura Brasília',
       preco: 5.0, foto: 'carrot', vendas: [{ buyer: 'lia', qty: 7, target: 'pago' }] },
 ];
 
@@ -1149,27 +1162,22 @@ async function seedAnaEarnings(anaId: string, buyers: { pedro: string; lia: stri
         if (existing) { substep(`${e.produto} (já existe)`); continue; }
 
         substep(`${e.produto} — cadeia + anúncio + ${e.vendas.length} venda[s]…`);
-        const planta: { id: string } = await PlantaService.create(anaId, {
-            nome: e.planta, especie_nome_cientifico: e.especie,
-            descricao: `Lote crioulo de ${e.planta} mantido pela Ana para produção de sementes.`,
-        } as any);
-        counters.plantas++;
-        const plantio: { id: string } = await PlantioService.create(anaId, {
-            planta_ou_semente_id: planta.id, data_plantio: '2025-10-05', descricao: 'Plantio para produção de sementes.',
+        const planta = await produtoProducaoNovo(anaId, e.planta,
+            `Lote crioulo de ${e.planta} mantido pela Ana para produção de sementes.`,
+            null, await seedImagens(anaId, [e.foto], lock + 8));
+        if (!planta) { substep(`${e.planta} já existe sem anúncio — pulando`); continue; }
+        const plantio = await atividade(anaId, planta, 'plantio', {
+            data: '2025-10-05', descricao: 'Plantio para produção de sementes.',
             imagem_ids: await seedImagens(anaId, [e.foto, 'seedling'], lock),
-        } as any);
-        counters.plantios++;
-        const colheita: { id: string } = await ColheitaService.create(anaId, {
-            plantio_id: plantio.id, data_colheita: '2026-01-20', descricao: 'Colheita das matrizes para semente.',
+        });
+        const colheita = await atividade(anaId, planta, 'colheita', {
+            data: '2026-01-20', descricao: 'Colheita das matrizes para semente.',
             imagem_ids: await seedImagens(anaId, [e.foto, 'harvest'], lock + 2),
-        } as any);
-        counters.colheitas++;
-        const proc: { id: string } = await ProcessamentoService.create(anaId, {
-            colheita_id: colheita.id, tipo: 'secagem', data_processamento: '2026-01-28',
-            lote: 'VD-' + e.foto.toUpperCase(), descricao: 'Limpeza, secagem e ensaque das sementes.',
+        });
+        const proc = await atividade(anaId, planta, 'secagem', {
+            data: '2026-01-28', lote: 'VD-' + e.foto.toUpperCase(), descricao: 'Limpeza, secagem e ensaque das sementes.',
             imagem_ids: await seedImagens(anaId, ['seeds', 'drying'], lock + 4),
-        } as any);
-        counters.processamentos++;
+        });
 
         const imagemIds = await seedImagens(anaId, [e.foto, 'seeds'], lock + 6);
         lock += 10;
@@ -1184,9 +1192,7 @@ async function seedAnaEarnings(anaId: string, buyers: { pedro: string; lia: stri
             unidades_tipo: [{ unidade: 'envelope', quantidade_por_unidade: 1, preco: e.preco, quantidade_inicial: 300 }],
         });
         counters.listings++;
-        await ProdutoVendaService.update(produto.id, anaId, {
-            plantio_id: plantio.id, colheita_id: colheita.id, processamento_id: proc.id,
-        });
+        await ProdutoVendaService.update(produto.id, anaId, { atividade_ids: [plantio, colheita, proc] });
         counters.listings_vinculados++;
 
         for (const s of e.vendas) {
@@ -1203,8 +1209,8 @@ async function seedAnaEarnings(anaId: string, buyers: { pedro: string; lia: stri
 }
 
 /**
- * Create the standalone provenance chains above (plantas/plantios/colheitas/
- * processamentos with photos). Idempotent per-planta: skips a chain whose planta
+ * Create the standalone provenance chains above (produto de produção +
+ * atividades with photos). Idempotent per produto: skips a chain whose produto
  * (nome + creator) already exists.
  */
 async function ensureProvenanceChains(byEmail: Record<string, string>): Promise<void> {
@@ -1212,48 +1218,40 @@ async function ensureProvenanceChains(byEmail: Record<string, string>): Promise<
     for (const chain of PROVENANCE_CHAINS) {
         const sellerId = byEmail[chain.sellerEmail];
         if (!sellerId) continue;
-        const existing = await prisma.plantaNome.findFirst({
-            where: { nome: chain.plantaNome, created_by: sellerId }, select: { id: true },
-        });
-        if (existing) { substep(`${chain.plantaNome} (já existe)`); continue; }
+        const planta = await produtoProducaoNovo(sellerId, chain.plantaNome, chain.plantaDescricao,
+            null, await seedImagens(sellerId, [chain.plantios[0]?.fotos[0] ?? 'plant'], lock + 5));
+        if (!planta) { substep(`${chain.plantaNome} (já existe)`); continue; }
 
-        substep(`${chain.plantaNome} — planta + plantios/colheitas/processamentos…`);
-        const planta: { id: string } = await PlantaService.create(sellerId, {
-            nome: chain.plantaNome, especie_nome_cientifico: chain.especie, descricao: chain.plantaDescricao,
-        } as any);
-        counters.plantas++;
-
+        substep(`${chain.plantaNome} — produto + plantios/colheitas/beneficiamento…`);
         for (const pl of chain.plantios) {
-            const plantio: { id: string } = await PlantioService.create(sellerId, {
-                planta_ou_semente_id: planta.id, data_plantio: pl.data, descricao: pl.descricao,
+            const plantio = await atividade(sellerId, planta, 'plantio', {
+                data: pl.data, descricao: pl.descricao,
                 imagem_ids: await seedImagens(sellerId, pl.fotos, lock),
-            } as any);
-            lock += 10; counters.plantios++;
+            });
+            lock += 10;
             substep(`  plantio ${pl.data} (${pl.colheitas.length} colheita[s])`);
-            await seedGastos(sellerId, 'plantio', plantio.id, [
+            await seedGastos(sellerId, planta, [
                 { nome: 'Sementes / mudas', valor: 22, data: pl.data },
                 { nome: 'Preparo do solo', valor: 45, data: pl.data, descricao: 'adubação e correção do canteiro' },
             ]);
 
             for (const co of pl.colheitas) {
-                const colheita: { id: string } = await ColheitaService.create(sellerId, {
-                    plantio_id: plantio.id, data_colheita: co.data,
-                    quantidade_colhida: co.quantidade ?? null, descricao: co.descricao,
+                const colheita = await atividade(sellerId, planta, 'colheita', {
+                    data: co.data, quantidade: co.quantidade ?? null, descricao: co.descricao,
                     imagem_ids: await seedImagens(sellerId, co.fotos, lock),
-                } as any);
-                lock += 10; counters.colheitas++;
-                await seedGastos(sellerId, 'colheita', colheita.id, [
+                });
+                lock += 10;
+                await seedGastos(sellerId, planta, [
                     { nome: 'Mão de obra (colheita)', valor: 55, data: co.data },
                 ]);
 
                 for (const pr of co.processamentos) {
-                    const processamento: { id: string } = await ProcessamentoService.create(sellerId, {
-                        colheita_id: colheita.id, tipo: pr.tipo, data_processamento: pr.data,
-                        taxa_germinacao: pr.taxa ?? null, lote: pr.lote ?? null, descricao: pr.descricao,
+                    const processamento = await atividade(sellerId, planta, pr.tipo, {
+                        data: pr.data, taxa: pr.taxa ?? null, lote: pr.lote ?? null, descricao: pr.descricao,
                         imagem_ids: await seedImagens(sellerId, pr.fotos, lock),
-                    } as any);
-                    lock += 10; counters.processamentos++;
-                    await seedGastos(sellerId, 'processamento', processamento.id, [
+                    });
+                    lock += 10;
+                    await seedGastos(sellerId, planta, [
                         { nome: 'Embalagem e rotulagem', valor: 19.5, data: pr.data },
                     ]);
                 }
@@ -1295,7 +1293,7 @@ async function advanceOrder(compraId: string, _pixTxid: string | null, opts: {
     // conferência do vendedor; nos alvos pagos ele persiste no card depois da
     // confirmação, como um pedido real do piloto.
     if (opts.comprovante) {
-        const [imagemId] = await seedImagens(opts.buyerId, ['receipt'], 9100 + counters.comprovantes);
+        const imagemId = await seedComprovante(opts.buyerId, 9100 + counters.comprovantes);
         await CompraService.anexarComprovante(compraId, opts.buyerId, imagemId);
         counters.comprovantes++;
     }
@@ -1311,7 +1309,10 @@ async function advanceOrder(compraId: string, _pixTxid: string | null, opts: {
     counters.baixas_manuais++;
     if (opts.target === 'pago') { counters.compras_paid++; return compraId; }
     if (opts.target === 'reembolsado') {
-        await CompraService.refund(compraId, opts.sellerId);
+        // O reembolso só fecha com o comprovante da transferência de volta
+        // (2026-10): o vendedor anexa a prova do Pix devolvido.
+        const reembolsoImg = await seedComprovante(opts.sellerId, 9300 + counters.compras_reembolsado);
+        await CompraService.refund(compraId, opts.sellerId, reembolsoImg);
         counters.compras_reembolsado++; return compraId;
     }
 
@@ -1326,7 +1327,8 @@ async function advanceOrder(compraId: string, _pixTxid: string | null, opts: {
         // Correios: a baixa exige rastreio + valor + recibo da postagem.
         await anexarReciboPostagemSeed(compraId, opts.sellerId);
     }
-    await CompraService.marcarEntregue(compraId, opts.sellerId, opts.custoCorreios != null ? rastreioSeed() : null, opts.custoCorreios ?? null);
+    // Venda de grupo pelos Correios: quem postou pagou do próprio bolso ('membro') — vira "a repassar" no resumo.
+    await CompraService.marcarEntregue(compraId, opts.sellerId, opts.custoCorreios != null ? rastreioSeed() : null, opts.custoCorreios ?? null, opts.custoCorreios != null ? 'membro' : null);
     if (opts.target === 'entregue') { counters.compras_entregue++; return compraId; }
 
     if (opts.target === 'entregue_nao_recebi') {
@@ -1546,7 +1548,8 @@ async function seedGrupoLens(
     // is_vendedor: the seed also inserts an approved seller authorization for
     // the grupo below, and an authorized grupo is a seller — keep the profile
     // flag consistent with that (the "Vendedor" switch on Dados financeiros).
-    const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME, slug: GRUPO_SLUG, is_vendedor: true } as any);
+    // D53: dia do repasse é obrigatório para anunciar pelo grupo — semanal, sexta.
+    const grupo = await GrupoService.create(maria, { nome: GRUPO_NOME, slug: GRUPO_SLUG, is_vendedor: true, repasse_ciclo: 'semanal', repasse_dia: 5 } as any);
     counters.grupos++;
     // Autorização de venda do GRUPO já aprovada (o dono solicitaria e um
     // admin aprovaria — mesmo atalho do ensureVendedorHabilitado pessoal):
@@ -1565,6 +1568,8 @@ async function seedGrupoLens(
         where: { id: grupo.id },
         data: {
             pix_key: GRUPO_SLUG + '@feirinha.local', pix_key_type: 'email',
+            // Cadastro fiscal do grupo respondido: anunciar pelo grupo exige.
+            perfil_fiscal_em: new Date(),
             entrega_local_valor: 0, envio_correios: true,
             // Retirada no local: o comprador busca na sede da associação.
             retirada_local: true,
@@ -1578,73 +1583,44 @@ async function seedGrupoLens(
     await grantGrupo(grupo.id, maria, ana, 'produtos', 'aprovar');
     await grantGrupo(grupo.id, maria, ana, 'financeiro', 'gerenciar');
 
-    // Nossa Produção — collective: Maria and José add the plantas; José does
-    // the plantios; Maria and Ana harvest; Ana runs the farinhada.
+    // Nossa Produção — collective: Maria and José add the produtos (do grupo);
+    // José plants; Maria and Ana harvest; Ana runs the farinhada. Cross-member
+    // steps are authorized by the produto's grupo_id + their `producao` grants.
     substep('Nossa Produção coletiva…');
-    const couve: { id: string } = await PlantaService.create(maria, {
-        nome: 'Couve da Horta Comunitária',
-        especie_nome_cientifico: 'Brassica oleracea',
-        descricao: 'Canteiro coletivo da associação — colheita partilhada entre os membros.',
-    } as any);
-    const mandioca: { id: string } = await PlantaService.create(jose, {
-        nome: 'Mandioca do Mutirão',
-        especie_nome_cientifico: 'Manihot esculenta',
-        descricao: 'Roça de mandioca plantada em mutirão para a farinhada anual.',
-    } as any);
-    counters.plantas += 2;
-    await prisma.plantaOuSemente.updateMany({ where: { id: { in: [couve.id, mandioca.id] } }, data: { grupo_id: grupo.id } });
+    const couve = (await produtoProducaoNovo(maria, 'Couve da Horta Comunitária',
+        'Canteiro coletivo da associação — colheita partilhada entre os membros.', grupo.id))!;
+    const mandioca = (await produtoProducaoNovo(jose, 'Mandioca do Mutirão',
+        'Roça de mandioca plantada em mutirão para a farinhada anual.', grupo.id))!;
 
-    const plantioCouve: { id: string } = await PlantioService.create(jose, {
-        planta_ou_semente_id: couve.id,
-        data_plantio: '2026-03-10',
-        descricao: 'Mutirão de plantio da couve no canteiro coletivo.',
-    } as any);
-    const plantioMandioca: { id: string } = await PlantioService.create(jose, {
-        planta_ou_semente_id: mandioca.id,
-        data_plantio: '2026-01-20',
-        descricao: 'Manivas plantadas no mutirão de janeiro.',
-    } as any);
-    counters.plantios += 2;
-    // Attach the plantios to the grupo BEFORE the cross-member steps below:
-    // Maria harvesting José's plantio (and Ana processing it) is authorized
-    // exactly through the record's grupo_id + their `plantas` grants.
-    await prisma.plantio.updateMany({ where: { id: { in: [plantioCouve.id, plantioMandioca.id] } }, data: { grupo_id: grupo.id } });
+    await atividade(jose, couve, 'plantio', {
+        data: '2026-03-10', descricao: 'Mutirão de plantio da couve no canteiro coletivo.',
+    }, grupo.id);
+    await atividade(jose, mandioca, 'plantio', {
+        data: '2026-01-20', descricao: 'Manivas plantadas no mutirão de janeiro.',
+    }, grupo.id);
+    const colheitaCouve = await atividade(maria, couve, 'colheita', {
+        data: '2026-05-02', descricao: 'Primeira colheita coletiva da couve.',
+    }, grupo.id);
+    await atividade(ana, mandioca, 'colheita', {
+        data: '2026-06-15', descricao: 'Arranca da mandioca para a farinhada.',
+    }, grupo.id);
+    const farinha = await atividade(ana, mandioca, 'farinha', {
+        data: '2026-06-20', descricao: 'Farinhada coletiva no forno da associação.',
+    }, grupo.id);
 
-    const colheitaCouve: { id: string } = await ColheitaService.create(maria, {
-        plantio_id: plantioCouve.id,
-        data_colheita: '2026-05-02',
-        descricao: 'Primeira colheita coletiva da couve.',
-    } as any);
-    const colheitaMandioca: { id: string } = await ColheitaService.create(ana, {
-        plantio_id: plantioMandioca.id,
-        data_colheita: '2026-06-15',
-        descricao: 'Arranca da mandioca para a farinhada.',
-    } as any);
-    counters.colheitas += 2;
-    await prisma.colheita.updateMany({ where: { id: { in: [colheitaCouve.id, colheitaMandioca.id] } }, data: { grupo_id: grupo.id } });
-
-    const farinha: { id: string } = await ProcessamentoService.create(ana, {
-        colheita_id: colheitaMandioca.id,
-        tipo: 'farinha',
-        data_processamento: '2026-06-20',
-        descricao: 'Farinhada coletiva no forno da associação.',
-    } as any);
-    counters.processamentos++;
-    await prisma.processamento.updateMany({ where: { id: farinha.id }, data: { grupo_id: grupo.id } });
-
-    // Nossas Finanças — gastos on grupo processos (by different members; the
-    // resumo picks them up through the targets' grupo_id)…
+    // Nossas Finanças — gastos on grupo atividades (by different members, on
+    // the grupo's ledger)…
     substep('Nossas Finanças (gastos + lançamentos)…');
-    await seedGastos(jose, 'plantio', plantioCouve.id, [
+    await seedGastos(jose, couve, [
         { nome: 'Mudas de couve', valor: 25, data: '2026-03-10' },
         { nome: 'Adubo orgânico (compra coletiva)', valor: 40, data: '2026-03-12' },
-    ]);
-    await seedGastos(maria, 'colheita', colheitaCouve.id, [
+    ], grupo.id);
+    await seedGastos(maria, couve, [
         { nome: 'Caixas plásticas', valor: 30, data: '2026-05-02' },
-    ]);
-    await seedGastos(ana, 'processamento', farinha.id, [
+    ], grupo.id);
+    await seedGastos(ana, mandioca, [
         { nome: 'Lenha para o forno', valor: 22, data: '2026-06-20' },
-    ]);
+    ], grupo.id);
     // …and two manual lançamentos on the grupo's own ledger.
     await GastoService.addAtividade(maria, {
         tipo: 'gasto', nome: 'Barraca da feira (aluguel do mês)',
@@ -1664,7 +1640,7 @@ async function seedGrupoLens(
     const cesta = await ProdutoVendaService.create(jose, {
         titulo: 'Cesta de Couve da Associação',
         descricao: 'Couve do canteiro coletivo, colhida no mutirão de maio.',
-        colheita_id: colheitaCouve.id,
+        atividade_ids: [colheitaCouve],
         unidades_tipo: [{ unidade: 'maço', quantidade_por_unidade: 1, preco: 6.5, quantidade_inicial: 20 }],
     } as any, grupo.id) as any;
     counters.listings++; counters.listings_vinculados++;
@@ -1680,7 +1656,7 @@ async function seedGrupoLens(
         unidades_tipo: [{ unidade: 'kg', quantidade_por_unidade: 1, preco: 14, quantidade_inicial: 30 }],
     } as any, grupo.id) as any;
     counters.listings++;
-    await ProdutoVendaService.update(farinhaAnuncio.id, maria, { processamento_id: farinha.id } as any);
+    await ProdutoVendaService.update(farinhaAnuncio.id, maria, { atividade_ids: [farinha] } as any);
     counters.listings_vinculados++;
     await ProdutoVendaService.update(farinhaAnuncio.id, maria, { titulo: 'Farinha de Mandioca Artesanal (1kg)' } as any);
     await ProdutoVendaService.aprovar(maria, grupo.id, farinhaAnuncio.id);
@@ -1716,8 +1692,8 @@ async function seedGrupoLens(
  *   • two grupo chips on /u/jose-vendedor
  *   • "Minhas vendas" showing sales made under either grupo
  *
- * Runs after seedGrupoLens because it reuses the couve/mandioca species those
- * steps create, and skips itself on a re-run the same way.
+ * Runs after seedGrupoLens and skips itself on a re-run the same way (guard
+ * on the grupo's nome).
  */
 async function seedSegundoGrupo(
     ids: { maria: string; jose: string; ana: string; pedro: string; lia: string },
@@ -1730,7 +1706,7 @@ async function seedSegundoGrupo(
     substep(`${GRUPO2_NOME} — criação + grants…`);
     // Ana founds this one; José joins it while already belonging to the
     // Associação, which is the whole point of this phase.
-    const grupo2 = await GrupoService.create(ana, { nome: GRUPO2_NOME, slug: GRUPO2_SLUG, is_vendedor: true } as any);
+    const grupo2 = await GrupoService.create(ana, { nome: GRUPO2_NOME, slug: GRUPO2_SLUG, is_vendedor: true, repasse_ciclo: 'mensal', repasse_dia: 10 } as any);
     counters.grupos++;
     // Autorização de venda do grupo (mesmo atalho da associação acima).
     await prisma.grupoVendedorAutorizacao.create({
@@ -1741,7 +1717,7 @@ async function seedSegundoGrupo(
     // cobra NA chave do grupo — sem ela o pedido do seed seria recusado.
     await prisma.grupo.update({
         where: { id: grupo2.id },
-        data: { pix_key: GRUPO2_SLUG + '@feirinha.local', pix_key_type: 'email' },
+        data: { pix_key: GRUPO2_SLUG + '@feirinha.local', pix_key_type: 'email', perfil_fiscal_em: new Date() },
     });
     await grantGrupo(grupo2.id, ana, jose, 'producao', 'gerenciar');
     await grantGrupo(grupo2.id, ana, jose, 'produtos', 'gerenciar');
@@ -1749,34 +1725,19 @@ async function seedSegundoGrupo(
     counters.membros_multi_grupo++;
 
     substep('produção da Rede (milho crioulo)…');
-    const milho: { id: string } = await PlantaService.create(jose, {
-        nome: 'Milho Crioulo Palha Roxa',
-        especie_nome_cientifico: 'Zea mays',
-        descricao: 'Variedade crioula guardada pela Rede — sementes trocadas entre as famílias a cada safra.',
-    } as any);
-    counters.plantas++;
-    await prisma.plantaOuSemente.updateMany({ where: { id: milho.id }, data: { grupo_id: grupo2.id } });
-
-    const plantioMilho: { id: string } = await PlantioService.create(jose, {
-        planta_ou_semente_id: milho.id,
-        data_plantio: '2026-02-05',
-        descricao: 'Plantio da safra na roça do José, sob a guarda da Rede.',
-    } as any);
-    counters.plantios++;
-    await prisma.plantio.updateMany({ where: { id: plantioMilho.id }, data: { grupo_id: grupo2.id } });
-
-    const colheitaMilho: { id: string } = await ColheitaService.create(jose, {
-        plantio_id: plantioMilho.id,
-        data_colheita: '2026-07-10',
-        descricao: 'Espigas selecionadas para semente.',
-    } as any);
-    counters.colheitas++;
-    await prisma.colheita.updateMany({ where: { id: colheitaMilho.id }, data: { grupo_id: grupo2.id } });
+    const milho = (await produtoProducaoNovo(jose, 'Milho Crioulo Palha Roxa',
+        'Variedade crioula guardada pela Rede — sementes trocadas entre as famílias a cada safra.', grupo2.id))!;
+    await atividade(jose, milho, 'plantio', {
+        data: '2026-02-05', descricao: 'Plantio da safra na roça do José, sob a guarda da Rede.',
+    }, grupo2.id);
+    const colheitaMilho = await atividade(jose, milho, 'colheita', {
+        data: '2026-07-10', descricao: 'Espigas selecionadas para semente.',
+    }, grupo2.id);
 
     substep('finanças da Rede…');
-    await seedGastos(jose, 'plantio', plantioMilho.id, [
+    await seedGastos(jose, milho, [
         { nome: 'Preparo do solo (trator da Rede)', valor: 60, data: '2026-02-04' },
-    ]);
+    ], grupo2.id);
     await GastoService.addAtividade(ana, {
         tipo: 'ganho', nome: 'Troca de sementes na feira crioula',
         categoria: 'Feira de Sementes', valor: 90, data_atividade: '2026-07-18',
@@ -1790,7 +1751,7 @@ async function seedSegundoGrupo(
         titulo: 'Semente de Milho Crioulo Palha Roxa',
         descricao: 'Sementes selecionadas da safra 2026, guardadas pela Rede. Pacote de 500 g.',
         enviavel_correios: true, peso_gramas: 500, altura_cm: 5, largura_cm: 12, comprimento_cm: 18,
-        colheita_id: colheitaMilho.id,
+        atividade_ids: [colheitaMilho],
         unidades_tipo: [{ unidade: 'pacote', quantidade_por_unidade: 0.5, preco: 18, quantidade_inicial: 12 }],
     } as any, grupo2.id) as any;
     counters.listings++; counters.listings_vinculados++;
@@ -1816,8 +1777,8 @@ const HORA_MS = 60 * 60 * 1000;
 /**
  * Uma entrega CONCLUÍDA para o Histórico de entregas: um LOTE de itens do
  * grupo (feira costuma ser mais de um produto) fechado via carrinho — itens
- * de produtores diferentes do mesmo grupo viram UMA compra —, pago via
- * webhook, com a trilha completa do workflow feita por gente de verdade:
+ * de produtores diferentes do mesmo grupo viram UMA compra —, com a baixa do
+ * Pix dada por `confirmadorId` (gestora do grupo) e a trilha completa do workflow feita por gente de verdade:
  * `separadorId` separa, `conferenteId` confere (ambos precisam ser seller
  * party: produtor de um item ou produtos/gerenciar; omitidos = baixa direta
  * pago → entregue) e o ENTREGADOR dá a baixa — o ator do evento `entregar` é
@@ -1832,6 +1793,9 @@ async function seedEntregaHistorica(opts: {
     enderecoId: string;
     freteMetodo: FreteMetodo;
     grupoId: string;
+    /** Quem confirma o Pix (baixa manual) — gestora do grupo; sem ele, quem
+     *  confere ou separa (ambos são parte vendedora). */
+    confirmadorId?: string;
     separadorId?: string;
     conferenteId?: string;
     /** Quem dá a baixa — precisa do grant `entrega_<metodo> / entregar`. */
@@ -1849,9 +1813,9 @@ async function seedEntregaHistorica(opts: {
         throw new Error(`seedEntregaHistorica esperava 1 compra do grupo, recebeu ${compras.length}`);
     }
     const compra = compras[0];
-    await CompraService.handleWebhook({
-        pix: [{ txid: compra.pix!.txid, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }],
-    });
+    const confirmador = opts.confirmadorId ?? opts.conferenteId ?? opts.separadorId;
+    if (!confirmador) throw new Error('seedEntregaHistorica precisa de confirmadorId (ou conferente/separador) para a baixa do Pix');
+    await CompraService.confirmarPagamento(compra.id, confirmador);
     if (opts.separadorId) await CompraService.marcarSeparado(compra.id, opts.separadorId);
     if (opts.conferenteId) await CompraService.marcarConferido(compra.id, opts.conferenteId);
     // Postagem correios com o custo de balcão informado — dados do card de
@@ -1862,45 +1826,101 @@ async function seedEntregaHistorica(opts: {
         // Correios: a baixa exige rastreio + valor + recibo da postagem.
         await anexarReciboPostagemSeed(compra.id, opts.entregadorId);
     }
-    await CompraService.marcarEntregue(compra.id, opts.entregadorId, custoHistorico != null ? rastreioSeed() : null, custoHistorico);
+    await CompraService.marcarEntregue(compra.id, opts.entregadorId, custoHistorico != null ? rastreioSeed() : null, custoHistorico, custoHistorico != null ? 'membro' : null);
     counters.compras_entregue++;
     counters.entregas_historico++;
 
-    // Backdate — o seed é o único lugar onde escrever nessas colunas é
-    // legítimo. Cada passo recua junto: sem isto a entrega apareceria "há 20
-    // dias" com separação/conferência de hoje.
-    const entregueEm = new Date(Date.now() - opts.diasAtras * DIA_MS);
-    await prisma.compraStatusEvento.updateMany({
-        where: { compra_id: compra.id, acao: 'entregar' },
-        data: { criado_em: entregueEm },
-    });
-    await prisma.compraStatusEvento.updateMany({
-        where: { compra_id: compra.id, acao: 'separar' },
-        data: { criado_em: new Date(entregueEm.getTime() - 5 * HORA_MS) },
-    });
-    await prisma.compraStatusEvento.updateMany({
-        where: { compra_id: compra.id, acao: 'conferir' },
-        data: { criado_em: new Date(entregueEm.getTime() - 3 * HORA_MS) },
-    });
-    await prisma.compraStatusEvento.updateMany({
-        where: { compra_id: compra.id, acao: { notIn: ['separar', 'conferir', 'entregar'] } },
-        data: { criado_em: new Date(entregueEm.getTime() - 8 * HORA_MS) },
-    });
-    // liberacao_prevista foi estampada a partir de "agora" pelo marcarEntregue;
-    // desloca pelo mesmo recuo para a janela de repasse contar da entrega real.
-    const atual = await prisma.compra.findUnique({
-        where: { id: compra.id }, select: { liberacao_prevista: true },
-    });
-    await prisma.compra.update({
-        where: { id: compra.id },
-        data: {
-            timestamp: new Date(entregueEm.getTime() - 8 * HORA_MS),
-            ...(atual?.liberacao_prevista
-                ? { liberacao_prevista: new Date(atual.liberacao_prevista.getTime() - opts.diasAtras * DIA_MS) }
-                : {}),
-        },
-    });
+    // O recuo no tempo fica PENDENTE e é aplicado em lote por `aplicarRecuos()`
+    // no fim da fase: enquanto as vendas ainda estão "em hoje", o grupo não
+    // entra em atraso de repasse (D48/D53) e os pedidos seguintes da mesma
+    // fase não são recusados com "anúncio suspenso".
+    recuosPendentes.push({ compraId: compra.id, diasAtras: opts.diasAtras });
     return compra.id;
+}
+
+
+/** Vendas do histórico ainda por recuar no tempo (ver seedEntregaHistorica). */
+const recuosPendentes: Array<{ compraId: string; diasAtras: number }> = [];
+
+/**
+ * Aplica os recuos pendentes. Backdate — o seed é o único lugar onde escrever
+ * nessas colunas é legítimo. Cada passo recua junto: sem isto a entrega
+ * apareceria "há 20 dias" com separação/conferência de hoje.
+ */
+async function aplicarRecuos(): Promise<void> {
+    for (const { compraId, diasAtras } of recuosPendentes.splice(0)) {
+        // Backdate — o seed é o único lugar onde escrever nessas colunas é
+        // legítimo. Cada passo recua junto: sem isto a entrega apareceria "há 20
+        // dias" com separação/conferência de hoje.
+        const entregueEm = new Date(Date.now() - diasAtras * DIA_MS);
+        await prisma.compraStatusEvento.updateMany({
+            where: { compra_id: compraId, acao: 'entregar' },
+            data: { criado_em: entregueEm },
+        });
+        await prisma.compraStatusEvento.updateMany({
+            where: { compra_id: compraId, acao: 'separar' },
+            data: { criado_em: new Date(entregueEm.getTime() - 5 * HORA_MS) },
+        });
+        await prisma.compraStatusEvento.updateMany({
+            where: { compra_id: compraId, acao: 'conferir' },
+            data: { criado_em: new Date(entregueEm.getTime() - 3 * HORA_MS) },
+        });
+        await prisma.compraStatusEvento.updateMany({
+            where: { compra_id: compraId, acao: { notIn: ['separar', 'conferir', 'entregar'] } },
+            data: { criado_em: new Date(entregueEm.getTime() - 8 * HORA_MS) },
+        });
+        // liberacao_prevista foi estampada a partir de "agora" pelo marcarEntregue;
+        // desloca pelo mesmo recuo para a janela de repasse contar da entrega real.
+        const atual = await prisma.compra.findUnique({
+            where: { id: compraId }, select: { liberacao_prevista: true },
+        });
+        await prisma.compra.update({
+            where: { id: compraId },
+            data: {
+                timestamp: new Date(entregueEm.getTime() - 8 * HORA_MS),
+                ...(atual?.liberacao_prevista
+                    ? { liberacao_prevista: new Date(atual.liberacao_prevista.getTime() - diasAtras * DIA_MS) }
+                    : {}),
+            },
+        });
+    }
+}
+
+const QUITACAO_SEED_OBS = 'Pix do repasse de vendas antigas (seed — quitação do atraso).';
+
+/**
+ * Depois de recuar vendas para semanas atrás, o grupo passa a dever repasse
+ * vencido há mais de ATRASO_DIAS — e a regra D48 suspende os anúncios dele.
+ * Paga, pela porta do app, só a parcela vencida (um lote por produtor, com
+ * comprovante), para o grupo terminar o seed vendendo e ainda com pendências
+ * recentes "a repassar" na tela.
+ */
+async function quitarRepassesAtrasados(grupoId: string, pagadorId: string): Promise<void> {
+    const corte = new Date(Date.now() - (ATRASO_DIAS - 1) * DIA_MS);
+    const pendentes = await GrupoRepasseService.pendencias(grupoId, pagadorId);
+    let lotes = 0;
+    for (const p of pendentes as Array<{ papel: string; produtor_id: string | null; pessoa_id: string | null; compras: Array<{ compra_id: string; vence_em: Date | string }> }>) {
+        if (p.papel !== 'produtor') continue;
+        const vencidas = p.compras.filter((c) => new Date(c.vence_em) < corte).map((c) => c.compra_id);
+        if (vencidas.length === 0) continue;
+        const lote: { id: string } = await GrupoRepasseService.pagar(grupoId, pagadorId, {
+            produtor_id: p.produtor_id, pessoa_id: p.pessoa_id, compra_ids: vencidas, observacao: QUITACAO_SEED_OBS,
+        } as any);
+        const img = await prisma.imagem.create({
+            data: { imagem_url: placeholderDataUri('receipt', 7500 + counters.repasses_lotes), uploaded_by: pagadorId },
+        });
+        counters.imagens++;
+        await GrupoRepasseService.anexarComprovante(lote.id, pagadorId, img.id);
+        counters.repasses_lotes++; lotes++;
+    }
+    if (lotes) substep(`atraso de repasse quitado: ${lotes} lote(s) de vendas antigas pagos com comprovante`);
+}
+
+/** Recua as vendas da fase e quita o atraso que o recuo criou (Associação). */
+async function fecharFaseHistorica(pagadorId: string): Promise<void> {
+    await aplicarRecuos();
+    const g = await prisma.grupoNome.findFirst({ where: { nome: GRUPO_NOME }, select: { grupo_id: true } });
+    if (g) await quitarRepassesAtrasados(g.grupo_id, pagadorId);
 }
 
 /**
@@ -2005,7 +2025,7 @@ async function seedEntregasHistorico(
     // passo com sua pessoa; a do "sistema" fica sem separar/conferir (baixa
     // direta pago → entregue, o fluxo da aba Entregas).
     substep('12 entregas concluídas (hoje → 40 dias atrás)…');
-    const base = { enderecoId: pedroEndereco, buyerId: pedro, grupoId };
+    const base = { enderecoId: pedroEndereco, buyerId: pedro, grupoId, confirmadorId: maria };
     const cestaFarinha = [{ produtoId: cesta, quantidade: 1 }, { produtoId: farinha, quantidade: 1 }];
     // Carlos — 🛵 entrega na cidade, semana corrente.
     await seedEntregaHistorica({ ...base, itens: cestaFarinha, freteMetodo: 'local', separadorId: jose, conferenteId: maria, entregadorId: carlos, diasAtras: 0 });
@@ -2018,10 +2038,10 @@ async function seedEntregasHistorico(
     // Duda — 🏠 retiradas na sede + 📦 postagens para a Lia.
     await seedEntregaHistorica({ ...base, itens: cestaFarinha, freteMetodo: 'retirada', separadorId: jose,  conferenteId: maria, entregadorId: duda, diasAtras: 3 });
     await seedEntregaHistorica({ ...base, itens: cestaFarinha, freteMetodo: 'retirada', separadorId: maria, conferenteId: jose,  entregadorId: duda, diasAtras: 8 });
-    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: duda, diasAtras: 5 });
-    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, itens: [{ produtoId: farinha, quantidade: 2 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: duda, diasAtras: 15 });
+    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, confirmadorId: maria, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: duda, diasAtras: 5 });
+    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, confirmadorId: maria, itens: [{ produtoId: farinha, quantidade: 2 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: duda, diasAtras: 15 });
     // Maria — a própria vendedora dando baixa (seller party, sem grant)…
-    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: maria, diasAtras: 40 });
+    await seedEntregaHistorica({ buyerId: lia, enderecoId: liaEndereco, grupoId, confirmadorId: maria, itens: [{ produtoId: farinha, quantidade: 1 }], freteMetodo: 'correios', separadorId: maria, conferenteId: maria, entregadorId: maria, diasAtras: 40 });
     // …e uma baixa "do sistema": ator apagado depois, como num webhook.
     const sistemaId = await seedEntregaHistorica({ ...base, itens: [{ produtoId: farinha, quantidade: 1 }, { produtoId: cesta, quantidade: 1 }], freteMetodo: 'local', entregadorId: maria, diasAtras: 35 });
     await prisma.compraStatusEvento.updateMany({
@@ -2056,8 +2076,11 @@ async function seedPostagensCorreios(
     if (!grupoNome) { substep('Associação não existe — pulando as postagens'); return; }
     const grupoId = grupoNome.grupo_id;
 
-    const jaTem = await prisma.compra.count({
-        where: { grupo_vendedor_id: grupoId, frete_metodo: 'correios', frete_comprovante_imagem_id: { not: null } },
+    // Guarda da fase: o recibo em PDF só nasce aqui (o histórico de entregas
+    // anexa recibos em imagem). Antes a guarda contava qualquer recibo Correios
+    // do grupo — e a fase anterior já cria vários, então esta pulava sempre.
+    const jaTem = await prisma.imagem.count({
+        where: { imagem_url: { startsWith: 'data:application/pdf' }, uploader: { email: { in: USERS.map((u) => u.email) } } },
     });
     if (jaTem > 0) { substep('postagens Correios já semeadas — pulando'); return; }
 
@@ -2101,9 +2124,7 @@ async function seedPostagensCorreios(
             { usuario_vendedor_id: null, grupo_vendedor_id: grupoId, metodo: 'correios' },
         ]);
         const compra = compras[0];
-        await CompraService.handleWebhook({
-            pix: [{ txid: compra.pix!.txid, endToEndId: 'E' + randomUUID().replace(/-/g, '').slice(0, 16) }],
-        });
+        await CompraService.confirmarPagamento(compra.id, maria);
         if (ate === 'separado' || ate === 'conferido') await CompraService.marcarSeparado(compra.id, maria);
         if (ate === 'conferido') await CompraService.marcarConferido(compra.id, maria);
         counters.postagens_por_postar++;
@@ -2171,12 +2192,27 @@ async function seedRepassesGrupo(
     const jaTem = await prisma.grupoRepasseLote.count({ where: { observacao: REPASSE_SEED_OBS } });
     if (jaTem > 0) { substep('repasses do grupo já semeados — pulando'); return; }
 
-    const [cesta, farinha, feijao] = await Promise.all([
+    // (o "Feijão do Mutirão" fica de fora: está pendente de aprovação e, desde
+    // 2026-10, anúncio pendente não vende — é o que a fila de aprovação testa)
+    const [cesta, farinha] = await Promise.all([
         anuncioDoGrupo(grupoId, 'Cesta de Couve da Associação'),
         anuncioDoGrupo(grupoId, 'Farinha de Mandioca Artesanal (1kg)'),
-        anuncioDoGrupo(grupoId, 'Feijão do Mutirão'),
     ]);
     if (!cesta || !farinha) { substep('anúncios do grupo não encontrados — pulando os repasses'); return; }
+
+    // Estoque: o histórico de entregas e as postagens já consumiram boa parte
+    // das 20 cestas e 30 farinhas; repõe o que faltar para as vendas desta
+    // fase (mesmo "mintar unidades" da reposição de estoque no app).
+    for (const [produtoId, precisa, rotulo] of [[cesta, 8, 'cesta'], [farinha, 10, 'farinha']] as Array<[string, number, string]>) {
+        const tipoId = await defaultTipoId(produtoId);
+        const disponiveis = await prisma.produtoUnidade.count({ where: { produto_unidade_tipo_id: tipoId, status: 'disponivel' } });
+        if (disponiveis < precisa) {
+            substep(`repondo estoque da ${rotulo} (+${precisa - disponiveis} un.)…`);
+            await prisma.produtoUnidade.createMany({
+                data: Array.from({ length: precisa - disponiveis }, () => ({ produto_unidade_tipo_id: tipoId, status: 'disponivel', created_by: maria })),
+            });
+        }
+    }
 
     // Seis vendas do grupo já liberadas. Quase todas misturam produtores (a
     // cesta/feijão do José com a farinha da Maria), que é como a feira fecha
@@ -2184,7 +2220,7 @@ async function seedRepassesGrupo(
     const base = { grupoId, buyerId: pedro, enderecoId: pedroEndereco };
     substep('vendas do grupo já liberadas (viram pendências de repasse)…');
     await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 2 }, { produtoId: farinha, quantidade: 1 }], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 26 });
-    await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 1 }, ...(feijao ? [{ produtoId: feijao, quantidade: 2 }] : [])], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 21 });
+    await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 3 }], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 21 });
     await seedEntregaHistorica({ ...base, itens: [{ produtoId: farinha, quantidade: 2 }], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 16 });
     await seedEntregaHistorica({ ...base, itens: [{ produtoId: cesta, quantidade: 1 }, { produtoId: farinha, quantidade: 1 }], freteMetodo: 'local', separadorId: maria, conferenteId: maria, entregadorId: carlos, diasAtras: 11 });
     // Lia mora fora da área presencial — as dela vão de Correios.
@@ -2195,18 +2231,23 @@ async function seedRepassesGrupo(
     // status e quinhão), deixando o resto na fila. Um lote por produtor, com
     // comprovante anexado e SEM confirmação: é esse o estado que "Meus
     // repasses" mostra com o botão de confirmar e o de recusar.
+    await aplicarRecuos();
     const pendentes = await GrupoRepasseService.pendencias(grupoId, maria);
     counters.repasses_pendencias = pendentes.length;
-    for (const p of pendentes as Array<{ produtor_id: string; compras: Array<{ compra_id: string }> }>) {
+    for (const p of pendentes as Array<{ papel: string; produtor_id: string | null; pessoa_id: string | null; compras: Array<{ compra_id: string }> }>) {
+        // Desde D53 a lista traz também o que o grupo deve a quem ENTREGOU
+        // (frete/postagem) — fica como pendência; aqui só o quinhão de produtor.
+        if (p.papel !== 'produtor') continue;
         // Só as duas mais antigas de cada produtor viram lote — o restante
         // continua como "a repassar" na tela do grupo.
         const paraPagar = p.compras.slice(-2).map((c) => c.compra_id);
         if (paraPagar.length === 0) continue;
         const lote: { id: string } = await GrupoRepasseService.pagar(grupoId, maria, {
             produtor_id: p.produtor_id,
+            pessoa_id: p.pessoa_id,
             compra_ids: paraPagar,
             observacao: REPASSE_SEED_OBS,
-        });
+        } as any);
         // Comprovante como data-URI (mesma tática das fotos): o front abre
         // data: direto, sem passar pelo proxy autenticado de imagem.
         const img = await prisma.imagem.create({
@@ -2229,9 +2270,9 @@ async function seedRepassesGrupo(
 // O arquivo no R2 sobrevive (aqui é um DELETE de linha, sem chamada de
 // storage), então basta guardar a URL + a que entidade estava vinculada e
 // recriar o vínculo depois que o seed reconstruir tudo. A re-vinculação usa
-// chaves estáveis (título do anúncio, e-mail, nome do grupo/planta, data +
-// descrição do plantio/colheita) — as mesmas que o seed regenera.
-type VinculoImagem = 'produto' | 'avatar' | 'grupo' | 'planta' | 'plantio' | 'colheita';
+// chaves estáveis (título do anúncio, e-mail, nome do grupo/produto de
+// produção, data + descrição da atividade) — as mesmas que o seed regenera.
+type VinculoImagem = 'produto' | 'avatar' | 'grupo' | 'produto_producao' | 'atividade';
 interface FotoPreservada {
     url: string;
     video_url: string | null;
@@ -2283,7 +2324,7 @@ async function snapshotFotosReais(userIds: string[]): Promise<FotoPreservada[]> 
             uploaded_by: { in: userIds },
             deleted: false,
             // Placeholder = LoremFlickr (seeds antigos) ou SVG data-URI (atual).
-            NOT: { OR: [{ imagem_url: { contains: PLACEHOLDER_HOST } }, { imagem_url: { startsWith: 'data:' } }] },
+            NOT: { OR: [{ imagem_url: { contains: PLACEHOLDER_HOST } }, { imagem_url: { startsWith: 'data:' } }, { imagem_url: { startsWith: 'comprovantes/seed/' } }] },
         },
         select: { id: true, imagem_url: true, video_url: true, uploader: { select: { email: true } } },
     });
@@ -2321,25 +2362,20 @@ async function snapshotFotosReais(userIds: string[]): Promise<FotoPreservada[]> 
         },
     })) push(l.imagem_id, 'grupo', l.grupo?.grupo_nomes[0]?.nome, true);
 
-    // planta → nome atual da planta
-    for (const l of await prisma.plantaImagem.findMany({
+    // produto de produção → nome atual
+    for (const l of await prisma.produtoArtesanalImagem.findMany({
         where: { imagem_id: { in: ids }, deleted: false },
         select: {
             imagem_id: true, principal: true,
-            planta_ou_semente: { select: { planta_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
+            produto_artesanal: { select: { produto_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } } } },
         },
-    })) push(l.imagem_id, 'planta', l.planta_ou_semente?.planta_nomes[0]?.nome, l.principal);
+    })) push(l.imagem_id, 'produto_producao', l.produto_artesanal?.produto_nomes[0]?.nome, l.principal);
 
-    // plantio / colheita → data + descrição (estáveis em PROVENANCE_CHAINS)
-    for (const l of await prisma.plantioImagem.findMany({
+    // atividade → data + descrição (estáveis em PROVENANCE_CHAINS)
+    for (const l of await prisma.atividadeImagem.findMany({
         where: { imagem_id: { in: ids }, deleted: false },
-        select: { imagem_id: true, principal: true, plantio: { select: { data_plantio: true, descricao: true } } },
-    })) push(l.imagem_id, 'plantio', chaveData(l.plantio?.data_plantio, l.plantio?.descricao), l.principal);
-
-    for (const l of await prisma.colheitaImagem.findMany({
-        where: { imagem_id: { in: ids }, deleted: false },
-        select: { imagem_id: true, principal: true, colheita: { select: { data_colheita: true, descricao: true } } },
-    })) push(l.imagem_id, 'colheita', chaveData(l.colheita?.data_colheita, l.colheita?.descricao), l.principal);
+        select: { imagem_id: true, principal: true, atividade: { select: { data: true, descricao: true } } },
+    })) push(l.imagem_id, 'atividade', chaveData(l.atividade?.data, l.atividade?.descricao), l.principal);
 
     // Fotos reais sem vínculo nenhum (upload solto) também são preservadas,
     // para não perder o arquivo — ficam sem re-vinculação.
@@ -2405,19 +2441,17 @@ async function resolverAlvo(vinculo: VinculoImagem, chave: string): Promise<stri
         const g = await prisma.grupoNome.findFirst({ where: { nome: chave }, select: { grupo_id: true } });
         return g?.grupo_id ?? null;
     }
-    if (vinculo === 'planta') {
-        const p = await prisma.plantaNome.findFirst({
-            where: { nome: chave }, orderBy: { created_at: 'desc' }, select: { planta_ou_semente_id: true },
+    if (vinculo === 'produto_producao') {
+        const p = await prisma.produtoArtesanalNome.findFirst({
+            where: { nome: chave }, orderBy: { created_at: 'desc' }, select: { produto_artesanal_id: true },
         });
-        return p?.planta_ou_semente_id ?? null;
+        return p?.produto_artesanal_id ?? null;
     }
     const [dataIso, descricao] = chave.split('|');
     const where: any = {};
     if (descricao) where.descricao = descricao;
-    if (dataIso) where[vinculo === 'plantio' ? 'data_plantio' : 'data_colheita'] = new Date(dataIso);
-    const row = vinculo === 'plantio'
-        ? await prisma.plantio.findFirst({ where, select: { id: true } })
-        : await prisma.colheita.findFirst({ where, select: { id: true } });
+    if (dataIso) where.data = new Date(dataIso);
+    const row = await prisma.atividade.findFirst({ where, select: { id: true } });
     return row?.id ?? null;
 }
 
@@ -2434,12 +2468,10 @@ async function vincularFoto(
         });
     } else if (vinculo === 'grupo') {
         await prisma.grupoImagem.create({ data: { grupo_id: alvoId, imagem_id: imagemId, created_by: autorId } });
-    } else if (vinculo === 'planta') {
-        await prisma.plantaImagem.create({ data: { planta_ou_semente_id: alvoId, ...base } });
-    } else if (vinculo === 'plantio') {
-        await prisma.plantioImagem.create({ data: { plantio_id: alvoId, ...base } });
+    } else if (vinculo === 'produto_producao') {
+        await prisma.produtoArtesanalImagem.create({ data: { produto_artesanal_id: alvoId, ...base } });
     } else {
-        await prisma.colheitaImagem.create({ data: { colheita_id: alvoId, ...base } });
+        await prisma.atividadeImagem.create({ data: { atividade_id: alvoId, ...base } });
     }
     counters.imagens++;
 }
@@ -2521,10 +2553,6 @@ async function resetSeed(): Promise<FotoPreservada[]> {
     await prisma.usuarioSocialProfile.deleteMany({ where: { OR: [{ usuario_id: { in: ids } }, { added_by: { in: ids } }] } });
     await prisma.grupoWhatsapp.deleteMany({ where: { added_by: { in: ids } } });
     await prisma.grupoSocialProfile.deleteMany({ where: { added_by: { in: ids } } });
-    // Catálogo/financeiro: `unified_by` e `created_by` também são RESTRICT.
-    await prisma.especieUnificacao.deleteMany({ where: { unified_by: { in: ids } } });
-    await prisma.plataformaComissao.deleteMany({ where: { created_by: { in: ids } } });
-
     await prisma.usuario.deleteMany({ where: { id: { in: ids } } });
     console.log('[seed-marketplace] --reset done.');
     return fotos;
@@ -2581,6 +2609,11 @@ async function main(): Promise<void> {
     for (const sellerId of [maria, jose, ana]) {
         await ensureVendedorHabilitado(sellerId, CPFS_SELLER[sellerId]);
     }
+    // Identidade aprovada para TODO o elenco: quem age por um grupo (gestoras,
+    // membros, entregadores) precisa dela; compradores ganham também, para
+    // que qualquer conta do seed sirva para testar a lente de grupo.
+    step('Fase 0d: identidade aprovada (todo o elenco)…');
+    for (const id of Object.values(byEmail)) await ensureIdentidadeAprovada(id);
 
     // Phase 7 — buyer addresses
     // Os dois compradores ficam em municípios DIFERENTES da região de
@@ -2607,12 +2640,12 @@ async function main(): Promise<void> {
     const produtos = await ensureListings(byEmail);
 
     // Phase 4b — sample provenance link: Ana's crioula tomato seeds point at the
-    // plantio + colheita + processamento they came from (promotes those records
-    // to super_public). Then a broader set of plantas/plantios/colheitas/
-    // processamentos (with photos) across all sellers populates Minhas Plantas.
+    // plantio + colheita + fermentação they came from. Then a broader set of
+    // produtos de produção with atividades (and photos) across all sellers
+    // populates Minha produção.
     step('Fase 4b: proveniência das sementes de tomate da Ana…');
     await ensureProvenanciaLink(ana, produtos['Sementes de Tomate Cereja']);
-    step(`Cadeias de proveniência (${PROVENANCE_CHAINS.length} plantas)…`);
+    step(`Cadeias de proveniência (${PROVENANCE_CHAINS.length} produtos de produção)…`);
     await ensureProvenanceChains(byEmail);
     // Quantas compras JÁ existiam antes desta execução. Medido AQUI, e não
     // junto do bail lá embaixo, porque a fase da lente (logo abaixo) cria
@@ -2634,14 +2667,6 @@ async function main(): Promise<void> {
     // seeded marketplace.
     step('Fase lente: Rede de Sementes Crioulas (segundo grupo)…');
     await seedSegundoGrupo({ maria, jose, ana, pedro, lia }, { pedroEndereco, liaEndereco });
-
-    // AFTER seedGrupoLens, not before: the grupo's species (Brassica oleracea,
-    // Manihot esculenta) are created on demand by PlantaService.create inside
-    // that step. Running the popular-name pass first meant its findFirst missed
-    // them entirely, so they rendered in Finanças as bare latin binomials while
-    // every species created earlier in the run got a friendly name.
-    step('Nomes populares das espécies…');
-    await seedNomesPopulares(byEmail);
 
     // Working hours — after the grupos exist (the grupo entries key on slug).
     // Runs before the jaTem bail so re-runs backfill an already-seeded DB.
@@ -2704,29 +2729,24 @@ async function main(): Promise<void> {
     // Roda ANTES do bail "já tem compras" com guarda própria, para backfillar
     // um banco já semeado sem duplicar a cada re-run: se existe repasse no
     // ledger OU devolução em análise, a fase já rodou.
-    const temFase13 =
-        (await prisma.repasse.count()) > 0 ||
-        (await prisma.compra.count({ where: { status: 'devolucao_solicitada' } })) > 0;
+    const temFase13 = (await prisma.compra.count({ where: { status: 'devolucao_solicitada' } })) > 0;
     if (temFase13) {
         substep('fase repasses/arrependimento já semeada — pulando');
     } else {
-    // Cobre TODOS os estados entre a entrega e o dinheiro no bolso do
-    // vendedor, para o painel /financeiro → Repasses e o fluxo de devolução
-    // nascerem populados:
+    // Cobre os estados entre a entrega e a liberação do dinheiro (janela de
+    // arrependimento, CDC art. 49) e o fluxo de devolução. O dinheiro nunca
+    // passa pela feirinha (D40/D78): "liberação" aqui é só a janela que o
+    // repasse DO GRUPO respeita; na venda pessoal é informativa.
     //
-    //   a. entregue não perecível HOJE      → repasse "aguardando janela" (7d)
-    //   b. entregue com janela VENCIDA      → fila "liberados" (backdate)
-    //   c. repasse EXECUTADO (manual)       → histórico/ledger `repasse`
-    //   d. devolução SOLICITADA (em análise)→ fora da fila, workflow travado
+    //   a. entregue não perecível HOJE      → janela de 7 dias correndo
+    //   b. entregue com janela VENCIDA      → liberado (backdate)
+    //   d. devolução SOLICITADA (em análise)→ workflow travado
     //   e. devolução ACEITA → reembolsado   → ciclo do arrependimento completo
     //      + denúncia de comprador abusivo  → fila da moderação (Pessoas)
-    //
-    // (Perecíveis entregues acima já caem em "liberados" na hora — janela
-    // zero — então o caso f. vem de graça das fases anteriores.)
-    step('Fase 13: repasses + arrependimento (CDC art. 49)…');
+    step('Fase 13: janela de arrependimento + devolução (CDC art. 49)…');
 
     // a. aguardando janela — Café (não perecível) entregue agora.
-    substep('repasse aguardando janela (Café, 7 dias)…');
+    substep('janela correndo (Café, 7 dias)…');
     await seedOrder({
         buyerId: pedro, produtoId: produtos['Café Especial'], quantidade: 1,
         target: 'entregue', sellerId: jose, enderecoId: pedroEndereco,
@@ -2734,7 +2754,7 @@ async function main(): Promise<void> {
 
     // b. janela vencida → fila "liberados". A entrega aconteceu "há 8 dias":
     // backdate direto na coluna (o seed é o único lugar onde isso é legítimo).
-    substep('repasse liberado (Mel, janela vencida)…');
+    substep('janela vencida (Mel, entregue há 8 dias)…');
     const melLiberadoId = await seedOrder({
         buyerId: lia, produtoId: produtos['Mel Silvestre'], quantidade: 1,
         target: 'entregue', sellerId: jose, enderecoId: liaEndereco, freteMetodo: 'correios',
@@ -2744,34 +2764,14 @@ async function main(): Promise<void> {
         data: { liberacao_prevista: new Date(Date.now() - 24 * 60 * 60 * 1000) },
     });
 
-    // c. repasse executado → ledger. Pimenta entregue, janela vencida, e a
-    // Maria (admin financeiro do seed) registra o Pix manual ao José.
-    substep('repasse executado (Pimenta → ledger)…');
-    const pimentaPagaId = await seedOrder({
-        buyerId: pedro, produtoId: produtos['Pimenta Biquinho'], quantidade: 1,
-        target: 'entregue', sellerId: ana, enderecoId: pedroEndereco,
-    });
-    await prisma.compra.update({
-        where: { id: pimentaPagaId },
-        data: { liberacao_prevista: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) },
-    });
-    await RepasseService.pagar(maria, {
-        compra_id: pimentaPagaId, favorecido_tipo: 'produtor', automatico: false,
-        observacao: 'Pix feito pelo app do banco (seed).',
-    });
-
-    // d. devolução em análise — comprador desistiu dentro da janela; o pedido
-    // some da fila de repasses e o workflow do vendedor trava.
+    // d. devolução em análise — comprador desistiu dentro da janela; o
+    // workflow do vendedor trava.
     substep('devolução solicitada (Café da Lia, em análise)…');
     const cafeDevolucaoId = await seedOrder({
         buyerId: lia, produtoId: produtos['Café Especial'], quantidade: 2,
         target: 'entregue', sellerId: jose, enderecoId: liaEndereco, freteMetodo: 'correios',
     });
     await CompraService.solicitarDevolucao(cafeDevolucaoId, lia, 'A torra veio mais escura do que eu esperava.');
-    await seedChat(cafeDevolucaoId, lia, jose, [
-        { from: 'buyer',  msg: 'Oi José! Pedi a devolução do café — combinamos a retirada?' },
-        { from: 'seller', msg: 'Claro, Lia! Passo aí amanhã de manhã para buscar e o reembolso sai na hora.' },
-    ]);
 
     // e. arrependimento completo — solicitado e ACEITO (reembolso integral);
     // o vendedor ainda denuncia o comprador (caso de abuso claro) — o
@@ -2786,7 +2786,7 @@ async function main(): Promise<void> {
         motivo: 'golpe',
         detalhe: `[Devolução do pedido ${melDevolvidoId.slice(0, 8)}] Pote voltou pela metade — padrão repetido de devolução após consumo.`,
     });
-    await CompraService.aceitarDevolucao(melDevolvidoId, jose);
+    await CompraService.aceitarDevolucao(melDevolvidoId, jose, await seedComprovante(jose, 9400));
 
     }
 
@@ -2805,6 +2805,7 @@ async function main(): Promise<void> {
         },
         { pedroEndereco, liaEndereco },
     );
+    await fecharFaseHistorica(maria);
 
     // ── Fase postagens Correios — fila por postar + recibos no histórico ────
     // Depois das entregas (a Duda já tem entrega_correios / entregar) e antes
@@ -2816,6 +2817,7 @@ async function main(): Promise<void> {
         { maria, pedro, lia, duda: byEmail['duda.entregadora@example.com'] },
         { pedroEndereco, liaEndereco },
     );
+    await fecharFaseHistorica(maria);
 
     // ── Fase repasses do grupo ──────────────────────────────────────────────
     // Depois das entregas (reusa os mesmos anúncios e entregadores) e antes do
@@ -2830,6 +2832,7 @@ async function main(): Promise<void> {
         },
         { pedroEndereco, liaEndereco },
     );
+    await fecharFaseHistorica(maria);
 
     if (comprasAntes > 0 && FORCE_ORDERS) {
         console.log(`[seed-marketplace] ${comprasAntes} compra(s) já existentes — --force-orders: semeando a matriz por cima.`);
@@ -3103,7 +3106,8 @@ async function main(): Promise<void> {
         await AvaliacaoService.comment(maria, r.avaliacoes[0].id, 'Obrigada Pedro! Acabei de colher.');
         counters.reviews_produto++; counters.comentarios++;
     }
-    await AvaliacaoService.rate(lia,   { produto_id: produtos['Tomate Orgânico'], nota: 4 }); counters.reviews_produto++;
+    // A Lia (Rolândia) nunca compra o Tomate da Maria (perecível fora da área) — avalia o Café, que comprou.
+    await AvaliacaoService.rate(lia,   { produto_id: produtos['Café Especial'],   nota: 4 }); counters.reviews_produto++;
     await AvaliacaoService.rate(pedro, { produto_id: produtos['Cenoura Brasília'], nota: 4 }); counters.reviews_produto++;
     await AvaliacaoService.rate(lia,   { produto_id: produtos['Mel Silvestre'],   nota: 5 }); counters.reviews_produto++;
     // A Banana reembolsada é do Pedro (a Lia, em Rolândia, não é alcançada
@@ -3136,12 +3140,9 @@ function printSummary(): void {
     console.log(`    listings criados        : ${counters.listings}`);
     console.log(`    listings c/ proveniência: ${counters.listings_vinculados}`);
     console.log(`    imagens placeholder     : ${counters.imagens}`);
-    console.log(`    plantas criadas         : ${counters.plantas}`);
-    console.log(`    plantios criados        : ${counters.plantios}`);
-    console.log(`    colheitas criadas       : ${counters.colheitas}`);
-    console.log(`    processamentos criados  : ${counters.processamentos}`);
+    console.log(`    produtos de produção    : ${counters.produtos_producao}`);
+    console.log(`    atividades (plantio/colheita/fabricação): ${counters.atividades}`);
     console.log(`    gastos registrados      : ${counters.gastos}`);
-    console.log(`    nomes populares         : ${counters.nomes_populares}`);
     console.log(`    horários definidos      : ${counters.horarios}`);
     console.log(`    repasses a fazer        : ${counters.repasses_pendencias} produtor(es) com pendência`);
     console.log(`    lotes a confirmar       : ${counters.repasses_lotes}  (Meus repasses: entre como José ou Maria)`);

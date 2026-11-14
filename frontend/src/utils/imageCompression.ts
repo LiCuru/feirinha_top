@@ -1,3 +1,4 @@
+import { reportarFalhaDeUpload } from './diagnosticoUpload'
 // Client-side image compression utility
 // Provides compressImage(file, options) returning a Promise<Blob>
 // - Respects target max width/height while preserving aspect ratio
@@ -138,26 +139,48 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number):
 // memória do Chrome no Android com fotos grandes.
 // ─────────────────────────────────────────────────────────────────────────────
 export async function comprimirParaUpload(file: File): Promise<File> {
+  try {
+    return await comprimirParaUploadInterno(file)
+  } catch (e) {
+    reportarFalhaDeUpload('comprimirParaUpload', e, file)
+    throw e
+  }
+}
+
+async function comprimirParaUploadInterno(file: File): Promise<File> {
   const MAX_BYTES = 3 * 1024 * 1024
   // HEIC/HEIF (common on iPhones) the server can't accept, so always transcode
   // those even when they're small; web-friendly images under the cap pass as-is.
   const isHeic = /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)
-  if (file.size <= MAX_BYTES && !isHeic) return file
+  if (file.size <= MAX_BYTES && !isHeic) return materializar(file)
 
   // Downscale so the longest side fits a phone/desktop screen. We decode the
   // image *already scaled down* (see decodeScaled) so the full-resolution bitmap
   // is never held in memory — that full decode is what crashes the renderer on
   // Chrome for Android with big phone photos.
   const MAX_DIM = 2048
-  const bitmap = await decodeScaled(file, MAX_DIM)
-
   const canvas = document.createElement('canvas')
-  canvas.width = bitmap.width
-  canvas.height = bitmap.height
   const ctx = canvas.getContext('2d')
-  if (!ctx) { bitmap.close(); throw new Error('Falha ao comprimir imagem') }
-  ctx.drawImage(bitmap, 0, 0)
-  bitmap.close()
+  if (!ctx) throw new Error('Falha ao comprimir imagem')
+  try {
+    const bitmap = await decodeScaled(file, MAX_DIM)
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    ctx.drawImage(bitmap, 0, 0)
+    bitmap.close()
+  } catch (e) {
+    // Safari (iPhone) nem sempre decodifica pelo createImageBitmap — sobretudo
+    // HEIC e as opções de redimensionar. O caminho clássico <img> + canvas
+    // decodifica o que o navegador sabe mostrar (o Safari mostra HEIC).
+    // Sem este plano B a pessoa via "Não deu para preparar a imagem" e o
+    // pedido nunca chegava ao servidor (2026-11-06).
+    const img = await decodeViaImg(file)
+    const escala = Math.min(1, MAX_DIM / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height))
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || img.width) * escala))
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || img.height) * escala))
+    if (!canvas.width || !canvas.height) throw e instanceof Error ? e : new Error('Falha ao ler a imagem')
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  }
 
   // Reduce quality until under the size cap (or we hit the floor).
   let quality = 0.85
@@ -194,6 +217,12 @@ async function decodeScaled(file: File, maxDim: number): Promise<ImageBitmap> {
     ? { resizeWidth: maxDim, resizeQuality: 'high' }
     : { resizeHeight: maxDim, resizeQuality: 'high' }
   return withTimeout(createImageBitmap(file, opts), 10000, 'decode')
+}
+
+/** Plano B de decodificação: <img> com object URL (o que o navegador exibe, ele decodifica). */
+function decodeViaImg(file: File): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(file)
+  return withTimeout(loadImage(url), 15000, 'decode-img').finally(() => URL.revokeObjectURL(url))
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -239,3 +268,40 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
   } catch { return null }
 }
 
+
+/**
+ * Prepara QUALQUER arquivo que vai num FormData (documento de identidade,
+ * documento de vendedor, comprovante de Pix/reembolso/postagem, nota):
+ * imagem passa pelo comprimirParaUpload (HEIC do iPhone vira JPEG, foto
+ * grande encolhe para caber nos 5 MB dos comprovantes); PDF e o resto
+ * seguem como estão. Sem isto, foto tirada no iPhone era recusada pelo
+ * servidor (que não lê HEIC) e a pessoa só via "não consegui enviar".
+ */
+export async function prepararArquivoParaEnvio(file: File): Promise<File> {
+  const ehImagem = /^image\//i.test(file.type) || /\.(heic|heif|jpe?g|png|gif|webp)$/i.test(file.name)
+  if (!ehImagem) return materializar(file)
+  return comprimirParaUpload(file)
+}
+
+/**
+ * Lê o arquivo INTEIRO para a memória antes de enviar. O File que vem do
+ * seletor é só uma referência: no iPhone, foto que está no iCloud (com
+ * "Otimizar armazenamento") ou que o sistema já descartou falha NO MEIO da
+ * leitura — o servidor recebia um multipart cortado ("Unexpected end of
+ * form", um 500 mudo até 2026-11-06). Lendo aqui, a falha aparece no
+ * telefone com uma mensagem que diz o que fazer, e o que sai está completo.
+ */
+async function materializar(file: File): Promise<File> {
+  try {
+    const bytes = await file.arrayBuffer()
+    if (bytes.byteLength === 0) throw new Error('arquivo vazio')
+    if (bytes.byteLength !== file.size) throw new Error(`leitura incompleta (${bytes.byteLength} de ${file.size} bytes)`)
+    return new File([bytes], file.name, { type: file.type, lastModified: file.lastModified })
+  } catch (e) {
+    throw new Error(
+      'Não foi possível ler o arquivo escolhido'
+      + (e instanceof Error && e.message ? ` (${e.message})` : '')
+      + '. Se a foto está no iCloud, abra-a na galeria para baixar e tente de novo.',
+    )
+  }
+}

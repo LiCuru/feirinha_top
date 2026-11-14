@@ -77,7 +77,8 @@ describe('GrupoRepasseService.anexarComprovante — aviso ao produtor', () => {
         expect(n).toHaveLength(1);
         expect(n[0].titulo).toBe('Comprovante do repasse anexado');
         expect(n[0].corpo).toMatch(/R\$ 42,50 de Grupo Repasse Aviso/);
-        expect(n[0].corpo).toMatch(/confirme o recebimento/);
+        expect(n[0].corpo).toMatch(/conta como pago/);
+        expect(n[0].corpo).not.toMatch(/confirme o recebimento/);
 
         await GrupoRepasseService.anexarComprovante(loteId, criador.id, await novaImagem(criador.id));
         n = await avisos(loteId);

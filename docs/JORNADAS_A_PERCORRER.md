@@ -454,7 +454,7 @@ publicada → publicar de novo e ver os 30 dias de tolerância.
 **Estado:** `[ ]`
 
 ### F6 — Painel de segurança e unificação de espécies
-**Quem:** `seguranca`, `planta_admin`.
+**Quem:** `seguranca`.
 **Caminho:** `/seguranca` (alertas, histórico, logs, dispositivos, IPs,
 contestações) → `/admin/plantas` (unificar duplicatas e desfazer).
 **Estado:** `[x]` 2026-10-08 para o painel; `[ ]` para espécies.

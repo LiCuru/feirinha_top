@@ -1,6 +1,8 @@
 # Marketplace seed
 
-> Revisado em 2026-09-11: o seed hoje cria 8 usuários (3 vendedores, 2 compradores, 3 entregadores), ~16 anúncios, dois grupos na região de Londrina/PR, roda no modo Pix MANUAL por padrão e cobre entregas, repasses e comprovantes; as contagens da seção "Data summary" são da versão antiga (5 usuários/12 anúncios/22 pedidos) e ficaram como registro.
+> **Recuperado e atualizado em 2026-11-06 (D87).** Tinha sido removido na véspera (D84) por não rodar desde a unificação da produção (D60); a operadora pediu de volta "porque eu quero que qualquer um possa rodar o projeto em casa". Reescrito para o sistema de hoje: produção = produto de produção + atividades (sem planta/espécie), gasto no card do produto (D75), Pix manual com baixa do vendedor (sem webhook), reembolso com comprovante, identidade e cadastro fiscal aprovados para todo o elenco, dia do repasse nos grupos (D53), atraso de repasse quitado (D48), sem comissão da plataforma (D40/D78). Validado do zero num banco recriado do `criacao_das_tabelas.sql`, re-executado (idempotente), com `--reset`, encadeado com `seed-acessos-teste` e `seed-migracao-grupo`, e conferido pelo `conferir-financas` ("tudo fecha").
+
+> Revisado em 2026-09-11: o seed cria 8 usuários (3 vendedores, 2 compradores, 3 entregadores), ~27 anúncios, dois grupos na região de Londrina/PR, roda no modo Pix MANUAL e cobre entregas, repasses e comprovantes; as contagens da seção "Data summary" são da versão antiga (5 usuários/12 anúncios/22 pedidos) e ficaram como registro.
 
 Reference for `scripts/seed-marketplace.ts`. Run it to populate the test
 database with eight users (3 sellers, 2 buyers, 3 entregadores), ~16 listings,
@@ -11,21 +13,28 @@ clicking through PIX, checkout and seller workflows by hand.
 ## Run
 
 ```bash
+# The usual way (dev database of the compose stack; DATABASE_URL already in the container):
+docker exec -w /repo/API api npm run seed:marketplace
+docker exec -w /repo/API api npm run seed:marketplace -- --reset   # wipe seeded users and reseed
+
+# From the host, against a file:
 cd API
-unset DATABASE_URL                                  # if it's pointing somewhere other than .env.test
-npm run seed:marketplace                            # idempotent re-run
-npx ts-node scripts/seed-marketplace.ts --reset     # wipe seeded users and reseed
-npx ts-node scripts/seed-marketplace.ts --env prod  # against .env instead of .env.test
-npm run seed:marketplace:docker                     # --env docker: against .env.docker (the compose DB)
+npm run seed:marketplace:docker                     # --env docker: .env.docker (database:5432 → localhost:5432 outside Docker)
+npx ts-node --transpile-only scripts/seed-marketplace.ts --env test   # .env.test
 ```
+
+Seeded comprovantes (buyer Pix receipts, refund receipts) are database rows
+whose `imagem_url` is a fake private-bucket key (`comprovantes/seed/…`): the
+services require a private file, the seed never uploads one, so the receipt
+viewer answers 404 for them. Everything else (status, audit trail, baixa)
+behaves like a real order.
 
 Payments are **manual Pix** (the only mode since 2026-10-12 — the Efí
 integration and its `--with-efi` flag are gone): every payment confirmation is
 the seller's own baixa (with an actor in the audit log), and extra orders cover
 each state of a Pix with a buyer-attached comprovante (awaiting baixa, paid,
-delivered, refunded) plus one already-expired pending charge.
-`MARKETPLACE_COMMISSION_PCT` defaults to 10 inside the script (dev/test only —
-in production the platform takes no commission, D40).
+delivered, refunded) plus one already-expired pending charge. The platform
+takes no commission (D40/D78): every split is grupo × frete × produtores.
 
 ## Login
 
@@ -117,9 +126,8 @@ What `--reset && npm run seed:marketplace` produces:
   `pedido_nao_entregue` → seller, `nova_avaliacao` → seller — one per
   product *and* per seller rating, so the 6 + 4 = 10 ratings each emit one,
   `nova_mensagem` → recipient — one per chat message)
-- Commission split: `MARKETPLACE_COMMISSION_PCT=10` is set for the seed run,
-  so every `pagamento_pix` row records non-zero `seller_amount` /
-  `platform_amount` / `splits.commission_pct`.
+- Split: every `pagamento_pix` row records `seller_amount` (= the Pix total)
+  and the frozen `splits` JSON (grupo × frete × produtores).
 
 The seed is idempotent: a second run with no flag short-circuits on the first
 existing `compra` for the seeded buyers, so re-running won't duplicate orders.

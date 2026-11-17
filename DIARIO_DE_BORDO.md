@@ -19,9 +19,9 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
-## 2026-11-17 — Limpeza do histórico do git: lista e script prontos, nada executado
+## 2026-11-17 — Limpeza do histórico do git e dos arquivos de migração
 
-Sessão curta, de preparação. Nenhuma mudança no sistema.
+Dia de faxina. Nenhuma mudança no comportamento do sistema.
 
 - **Levantado o que precisa sair do histórico do repositório de
   desenvolvimento.** Além dos arquivos de ambiente, logs e cópias do banco
@@ -33,9 +33,15 @@ Sessão curta, de preparação. Nenhuma mudança no sistema.
   nenhum caminho sobrou. Não faz push. Testado numa cópia descartável:
   492 → 464 commits, histórico de 355 MB para 30 MB, os arquivos de hoje
   idênticos.
-- **Fica com a operadora:** trocar os segredos, rodar o script e levar o
-  histórico novo aos remotos privados. O repositório público não é afetado
-  (já nasceu com histórico novo).
+- **Saíram os 47 arquivos de migração do banco.** A operadora rodou o
+  rebuild a partir do `criacao_das_tabelas.sql`: 132 tabelas, as contagens
+  de linhas iguais antes e depois. Com o arquivo canônico provado, as
+  migrações já aplicadas viraram só registro, e o registro está no git. A
+  regra para as próximas mudanças não muda (migração aditiva + edição do
+  canônico).
+- **Histórico reescrito pela operadora no mesmo dia** e enviado a um dos
+  remotos privados; o outro ainda recebe. O repositório público não é
+  afetado (já nasceu com histórico novo).
 - **Em aberto:** nomes trocados dentro de arquivos que continuam no
   repositório ainda aparecem nas versões antigas; pede uma segunda passada,
   de troca de texto.

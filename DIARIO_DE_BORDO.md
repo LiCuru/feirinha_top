@@ -19,6 +19,29 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-17 — Limpeza do histórico do git: lista e script prontos, nada executado
+
+Sessão curta, de preparação. Nenhuma mudança no sistema.
+
+- **Levantado o que precisa sair do histórico do repositório de
+  desenvolvimento.** Além dos arquivos de ambiente, logs e cópias do banco
+  já apontados nas revisões de segurança, entraram os documentos que em
+  02/11 foram para a pasta privada: cada um foi localizado no histórico pelo
+  conteúdo ou pelo nome que tinha na época. São 202 caminhos.
+- **Script de reescrita com conferência antes e depois.** Sem argumento ele
+  só confere; para valer, copia o histórico atual, reescreve e verifica que
+  nenhum caminho sobrou. Não faz push. Testado numa cópia descartável:
+  492 → 464 commits, histórico de 355 MB para 30 MB, os arquivos de hoje
+  idênticos.
+- **Fica com a operadora:** trocar os segredos, rodar o script e levar o
+  histórico novo aos remotos privados. O repositório público não é afetado
+  (já nasceu com histórico novo).
+- **Em aberto:** nomes trocados dentro de arquivos que continuam no
+  repositório ainda aparecem nas versões antigas; pede uma segunda passada,
+  de troca de texto.
+
+---
+
 ## 2026-11-13 — Fundamentos: duas requisições juntas, tudo ou nada, backup que volta
 
 Dia de conferir o sistema contra dois artigos de fundamentos (engenharia de

@@ -75,7 +75,6 @@ jobs:
           DATABASE_URL: postgresql://ecde_user:test_password@localhost:5432/ecde_db?schema=public
           NODE_ENV: test
           SESSION_CLEANUP_INTERVAL_MS: 3600000
-          ENDERECO_DE_REDE_DA_API: http://localhost:3000
           FRONTEND_BASE_URL: http://localhost:5173
           EMAIL_VERIFY_SECRET: test_secret_please_change
           SPACES_ACCESS_KEY: test-access-key

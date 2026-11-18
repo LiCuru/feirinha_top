@@ -21,8 +21,7 @@ const KOPPEN_LEGEND: readonly string[] = [
 ];
 const KOPPEN_RASTER_WIDTH = 4320;
 const KOPPEN_RASTER_HEIGHT = 2160;
-const KOPPEN_RASTER_PATH = process.env.KOPPEN_RASTER_PATH
-    ?? path.resolve(__dirname, '../../../data/koppen-geiger.bin.gz');
+const KOPPEN_RASTER_PATH = path.resolve(__dirname, '../../../data/koppen-geiger.bin.gz');
 
 /** The decompressed raster, loaded once on first use (`null` if unreadable). */
 let koppenRaster: Uint8Array | null | undefined;

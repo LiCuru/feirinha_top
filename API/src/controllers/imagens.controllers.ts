@@ -145,8 +145,7 @@ export const createImagem = async (req: Request, res: Response): Promise<void> =
 
     const novaImagem = await ImageService.createImage({
       file: req.file,
-      userId: req.user!.id,
-      baseUrl: process.env.ENDERECO_DE_REDE_DA_API
+      userId: req.user!.id
     });
 
     console.log('✅ Image created successfully:', novaImagem);

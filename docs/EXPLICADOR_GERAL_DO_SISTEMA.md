@@ -320,7 +320,7 @@ O app abre uma conexão SSE (`GET /auth/stream`) com o token de sessão na URL, 
 
 ### 12.3 Limitadores de taxa
 
-Além do limitador global por IP, `API/src/index.ts` define limitadores por finalidade: login, registro, logout e logout geral, troca e redefinição de senha, regenerar códigos de 2FA, confiar em dispositivo, revogar sessão, envio de mensagem, upload e exclusão de imagem, exportar dados, apagar conta, consulta de CEP. Há três fábricas: por IP, por usuário e híbrida (IP antes do login, usuário depois). Nos testes os limitadores ficam desligados por padrão; `DISABLE_RATE_LIMIT=true` desliga em dev, e `ENABLE_RATE_LIMIT=true` força ligar.
+Além do limitador global por IP, `API/src/index.ts` define limitadores por finalidade: login, registro, logout e logout geral, troca e redefinição de senha, regenerar códigos de 2FA, confiar em dispositivo, revogar sessão, envio de mensagem, upload e exclusão de imagem, exportar dados, apagar conta, consulta de CEP. Há três fábricas: por IP, por usuário e híbrida (IP antes do login, usuário depois). Nos testes os limitadores ficam desligados por padrão; `DEV_DISABLE_RATE_LIMIT=true` desliga em dev, e `TEST_ENABLE_RATE_LIMIT=true` força ligar.
 
 ### 12.4 As variáveis de ambiente
 
@@ -328,10 +328,10 @@ A API lê 89 variáveis (87 por `process.env.X` e duas de retenção por nome di
 
 - **Banco e servidor**: `DATABASE_URL`, `PORT`, `NODE_ENV`, `FRONTEND_BASE_URL` (endereço público do app: links de e-mail e, desde 2026-09-15, o `og:url` da prévia de link), `PRISMA_TX_*`.
 - **Segredos de senha e sessão**: `PASSWORD_PEPPER`, `SESSION_TOKEN_PEPPER`, `ARGON2_PEPPER`, `EMAIL_VERIFY_SECRET`. Perder o primeiro impede qualquer login; trocar o segundo desloga todo mundo.
-- **Login e proteção**: `GOOGLE_CLIENT_ID`, `TURNSTILE_SECRET_KEY`, `IDENTIDADE_EXIGIR`, `IP_ROTATION_*`, `IP_GEO_LOOKUP`, `DISABLE_RATE_LIMIT`, `SESSION_CLEANUP_INTERVAL_MS`, `SECURITY_LOG_RETENTION_DAYS`, `ADMIN_AUDIT_RETENTION_DAYS`.
+- **Login e proteção**: `GOOGLE_CLIENT_ID`, `TURNSTILE_SECRET_KEY`, `IDENTIDADE_EXIGIR`, `IP_ROTATION_*`, `IP_GEO_LOOKUP`, `DEV_DISABLE_RATE_LIMIT`, `SESSION_CLEANUP_INTERVAL_MS`, `SECURITY_LOG_RETENTION_DAYS`, `ADMIN_AUDIT_RETENTION_DAYS`.
 - **Pagamento e marketplace**: `MARKETPLACE_EXIGIR_VENDEDOR_APROVADO`, `MARKETPLACE_EXIGIR_PIX_VENDEDOR`, `MARKETPLACE_COMPROVANTE_RECUSADO_HORAS`, `MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS`, `MARKETPLACE_REEMBOLSO_CONFIRMACAO_DIAS`, `FRETE_CORREIOS_MARGEM_PCT`, `CORREIOS_*`.
 - **Fiscal e cobrança**: `FISCAL_EXIGIR_CADASTRO`, `FISCAL_GRACE_ATE`, `FISCAL_PRODUTOR_IE_DISPENSA_PF`, `COBRANCA_ATIVA`, `COBRANCA_PIX_CHAVE`, `COBRANCA_PIX_NOME`.
-- **Serviços externos**: `SPACES_*` (armazenamento, bucket público e privado, CDN), `SMTP_*` ou `RESEND_API_KEY`, `VAPID_*` (push), `SIGHTENGINE_*` (moderação de imagem), `LOCATIONIQ_*`, `CLIMAPI_*`, `PRONASOLOS_WFS_URL`, `KOPPEN_RASTER_PATH`.
+- **Serviços externos**: `SPACES_*` (armazenamento, bucket público e privado, CDN), `SMTP_*` ou `RESEND_API_KEY`, `VAPID_*` (push), `SIGHTENGINE_*` (moderação de imagem), `LOCATIONIQ_*`.
 - **Só desenvolvimento**: `ALLOW_LAN`, `LAN_PORT_FLEX`, `PERMISSIVE_DEV_CORS`, `DEV_CORS_ALLOW_ORIGINS`, `CORS_DEBUG`, `DEBUG_HTTP`, `DEBUG_FORCE_PERMISSIVE`, `DISABLE_HTTP_CACHE`.
 
 O modelo comentado, com as 89 e o padrão de cada uma, é `API/exemplo.env.docker` (reescrito em 2026-09-11); o de testes, `API/exemplo.env.test`, sem peppers de propósito.
@@ -374,7 +374,7 @@ Igual ao do usuário: `grupo_username_slug` grava uma linha por valor assumido, 
 ### 12.12 Miudezas que enganam
 
 - As rotas de clima, localização e previsão do tempo existem só no servidor; nenhuma tela as chama.
-- `API/.env` está rastreado pelo git (só com uma URL de banco local, com senha antiga); `API/.env.docker`, o arquivo real, não está. O runbook das pendências diz como fechar isso.
+- `API/.env` já não existe (era só uma URL de banco local antiga; saiu do git em outubro e foi apagado em 18/11/2026); `API/.env.docker`, o arquivo real, nunca esteve no git.
 - `DIARIO_DE_BORDO.md` para em 2026-08-22; o `DECISION_LOG.md` já tem D41 a D45.
 - `primevue`, `@primeuix/themes`, `tailwindcss-primeui` e `vite-ssg` estão instalados no app sem nenhum uso.
 - `API/.nvmrc` ainda diz Node 18.18; as imagens usam Node 22.

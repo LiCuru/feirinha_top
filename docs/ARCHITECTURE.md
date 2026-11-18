@@ -91,7 +91,6 @@ API/src/
 │   ├── sessionAuth.ts              # authenticateSession / optionalAuth (Bearer header or `session` cookie)
 │   ├── adminAuth.ts                # funcionalidade/acesso grant guards (seguranca, moderacao, financeiro, legal…)
 │   ├── grupoContexto.ts            # Group "lens": `x-grupo-contexto` header → grant check + approved identity
-│   ├── apiKeyAuth.ts               # FRONTEND_API_KEY check
 │   ├── deviceVerification.ts       # Device family binding for sessions (D33)
 │   ├── activityLogger.ts           # Logs authenticated requests to user_activity_log
 │   ├── threatDetection.ts          # detectThreats (runs the detectors below)

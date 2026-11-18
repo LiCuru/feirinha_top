@@ -1402,6 +1402,19 @@
             </n-space>
           </n-alert>
 
+          <!-- Para colher e separar (2026-11-17): soma dos itens dos pedidos
+               pagos e ainda não separados — por produtora sob a lente do
+               grupo. Lê TODAS as vendas carregadas, não o recorte dos filtros
+               abaixo (pedido em aberto sempre vem do servidor, em qualquer
+               período): a lista do que colher não pode mudar porque alguém
+               tocou num chip. -->
+          <ListaColheita
+            v-if="!semAcessoProdutos && !loadingPedidos"
+            :vendas="vendas"
+            :agrupar="!!grupoContexto"
+            :meu-id="authStore.user?.id != null ? String(authStore.user.id) : null"
+          />
+
           <!-- Filtro de período — mesmo idioma de Minhas finanças e do
                histórico de entregas: presets + dois pickers, recorte no
                cliente. A data efetiva é a mesma das finanças (pago ??
@@ -1612,8 +1625,11 @@
                       @click.stop="verProdutoDoItem(it)"
                       @keydown.enter.prevent="verProdutoDoItem(it)"
                     >{{ it.titulo || 'Item' }}</a>
-                    <span v-if="c.grupo_vendedor && it.vendedor" class="batch-item-produtor">
-                      de {{ nomeUser(it.vendedor) }}
+                    <!-- De quem é: a produtora congelada na compra (inclui pessoa sem
+                         conta e "do grupo") — a mesma da lista Para colher e separar;
+                         compra antiga sem esse dado mostra quem publicou. -->
+                    <span v-if="c.grupo_vendedor && (it.produtora || it.vendedor)" class="batch-item-produtor">
+                      {{ it.produtora ? (it.produtora.do_grupo ? 'do grupo' : `de ${it.produtora.nome ?? 'sem nome'}`) : `de ${nomeUser(it.vendedor)}` }}
                     </span>
                     <span class="batch-item-qtd">
                       {{ it.quantidade }} × {{ formatBRL(it.preco_unitario) }}
@@ -4091,6 +4107,7 @@ import FreteComprovanteBotao, { type FreteComprovante } from '../components/Fret
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import TituloSticky from '../components/TituloSticky.vue'
+import ListaColheita from '../components/ListaColheita.vue'
 import { historicoAnuncioLabel } from '../utils/historicoAnuncio'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
@@ -4203,6 +4220,13 @@ interface CompraItem {
   // Produtor do item (via o anúncio) — discrimina quem vende o quê numa
   // compra de grupo com vários produtores.
   vendedor: UserRef | null
+  // De quem é o item numa venda de GRUPO, congelado no split da compra —
+  // inclui pessoa sem conta e "do grupo". Só no lado vendedor; alimenta a
+  // lista "Para colher e separar" (ListaColheita). Null em venda pessoal.
+  produtora?: { chave: string; usuario_id: string | null; nome: string | null; do_grupo: boolean } | null
+  // Variante vendida: rótulo e tamanho do pacote na unidade (ex.: 0,2 kg).
+  rotulo?: string | null
+  quantidade_por_unidade?: number | null
   // Phase 8 — buyer reported non-delivery. Hides the buyer's "Não recebi"
   // button after the report (already done — visible on the seller side as a
   // red tag next to the status).

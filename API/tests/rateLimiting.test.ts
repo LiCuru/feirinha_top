@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, it, expect, afterAll } from '@jest/glo
 import { TestSetup } from './setup';
 
 // Enable rate limiting BEFORE importing the app
-process.env.ENABLE_RATE_LIMIT = 'true';
+process.env.TEST_ENABLE_RATE_LIMIT = 'true';
 
 // Import the REAL app with all rate limiters, not the simplified test-app
 import { app } from '../src/index';

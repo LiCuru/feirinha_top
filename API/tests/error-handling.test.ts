@@ -3,7 +3,7 @@
 import request from 'supertest';
 import { afterEach, beforeEach, describe, it, expect } from '@jest/globals';
 // Enable rate limiting only for this suite before importing the app
-process.env.ENABLE_RATE_LIMIT = 'true';
+process.env.TEST_ENABLE_RATE_LIMIT = 'true';
 const { app } = require('./test-app');
 import { TestSetup } from './setup';
 import { prisma } from '../src/prismaClient';

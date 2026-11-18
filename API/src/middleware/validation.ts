@@ -708,14 +708,17 @@ export const sanitizeBody = (req: Request, res: Response, next: NextFunction): v
 // Rate limiting helpers (for additional security)
 
 // Helper to check if rate limiting is disabled
-// Em production/staging o interruptor DISABLE_RATE_LIMIT não vale: um flag
+// Ligado por padrão em production/staging e development; desligado em test.
+//   DEV_DISABLE_RATE_LIMIT=true  → desliga, só fora de production/staging
+//   TEST_ENABLE_RATE_LIMIT=true  → liga dentro dos testes
+// Em production/staging o interruptor DEV_DISABLE_RATE_LIMIT não vale: um flag
 // esquecido no .env do servidor tiraria todo freio de força bruta de uma vez.
 export const isRateLimitingDisabled = (): boolean => {
-    const forceEnable = (process.env.ENABLE_RATE_LIMIT || '').toLowerCase() === 'true';
+    const forceEnable = (process.env.TEST_ENABLE_RATE_LIMIT || '').toLowerCase() === 'true';
     if (forceEnable) return false;
     if (process.env.NODE_ENV === 'test') return true;
     const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
-    return !isProd && (process.env.DISABLE_RATE_LIMIT || '').toLowerCase() === 'true';
+    return !isProd && (process.env.DEV_DISABLE_RATE_LIMIT || '').toLowerCase() === 'true';
 };
 
 // IP-based rate limiter - for public/unauthenticated endpoints

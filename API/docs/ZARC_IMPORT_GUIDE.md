@@ -48,11 +48,8 @@ contains the crops zoned for that year, so you import the recent safras —
 
 2. **`DATABASE_URL` must be exported.** The script checks it *before anything
    else*, so **every** command below — including the discovery command in
-   Section 4 — fails without it. Pick the option matching the database your app
-   actually runs against, and `export` it as its **own** command:
-
-   **Option A — dockerised app database** (`ecde_db`, used by the Docker `api`
-   container). The password is a Docker secret, so build the URL the way
+   Section 4 — fails without it. `export` it as its **own** command, pointing at
+   the app database (`ecde_db`, used by the Docker `api` container). The password is a Docker secret, so build the URL the way
    `refresh-zarc.sh` does — copy these three lines verbatim:
 
    ```bash
@@ -61,18 +58,10 @@ contains the crops zoned for that year, so you import the recent safras —
    export DATABASE_URL="postgresql://ecde_user:${ENC}@localhost:5432/ecde_db"
    ```
 
-   **Option B — local dev database** (`ecde_database`, from `API/.env` — used
-   when you run the API directly with `pnpm dev`, not in Docker). The link is
-   fixed, so just export it literally:
-
-   ```bash
-   export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/ecde_database"
-   ```
-
    > Do **not** import into the test database (`.env.test` → `ecde_db` on a test
    > role): it is wiped before every test run, so the data would not survive.
 
-   Either way, confirm it took before continuing:
+   Confirm it took before continuing:
 
    ```bash
    [ -n "$DATABASE_URL" ] && echo "DATABASE_URL ok" || echo "DATABASE_URL ainda vazia"

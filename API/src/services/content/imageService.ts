@@ -30,7 +30,6 @@ const MAX_PIXELS_ENTRADA = 50_000_000;
 export interface CreateImageData {
   file: Express.Multer.File;
   userId: string;
-  baseUrl?: string;
 }
 
 export interface ImageData {

@@ -11,10 +11,9 @@ const SOLO_CACHE_DECIMALS = 2;
 /**
  * PronaSolos soil map — EMBRAPA's GeoServer WFS, the 1:5,000,000 Brazil layer.
  * `geometry` is the geometry attribute; the layer's `ordem1` property carries
- * the dominant SiBCS soil order. The base URL can be overridden via env.
+ * the dominant SiBCS soil order.
  */
-const PRONASOLOS_WFS_URL = process.env.PRONASOLOS_WFS_URL
-    ?? 'https://geoinfo.dados.embrapa.br/geoserver/ows';
+const PRONASOLOS_WFS_URL = 'https://geoinfo.dados.embrapa.br/geoserver/ows';
 const PRONASOLOS_LAYER = 'geonode:brasil_solos_5m_20201104';
 
 const SOLO_SOURCES = ['pronasolos', 'user', 'expert', 'unknown'] as const;

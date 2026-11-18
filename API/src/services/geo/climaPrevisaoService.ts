@@ -106,36 +106,15 @@ export class ClimaPrevisaoService {
     }
 
     /**
-     * EMBRAPA ClimAPI integration seam. Delegated to CLIMAPI_URL when configured
-     * (ClimAPI requires an EMBRAPA AgroAPI token, passed via CLIMAPI_TOKEN);
-     * otherwise forecasts are unavailable and getForecast falls back to cache.
+     * Ponto de integração com a ClimAPI (Embrapa). A integração nunca foi
+     * ligada e as variáveis CLIMAPI_URL / CLIMAPI_TOKEN saíram em 2026-11-18:
+     * hoje não há fonte de previsão, e getForecast responde só com o que já
+     * estiver no cache (ou null). Para ligar de novo, a chamada entra aqui.
      */
     private static async fetchClimApi(
-        lat: number,
-        lon: number,
+        _lat: number,
+        _lon: number,
     ): Promise<{ data_execucao: Date; previsao: any } | null> {
-        const endpoint = process.env.CLIMAPI_URL;
-        if (!endpoint) return null;
-        try {
-            const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}lat=${lat}&lon=${lon}`;
-            const headers: Record<string, string> = {};
-            if (process.env.CLIMAPI_TOKEN) {
-                headers.Authorization = `Bearer ${process.env.CLIMAPI_TOKEN}`;
-            }
-            const res = await fetch(url, { headers });
-            if (!res.ok) {
-                console.error(`ClimaPrevisaoService: ClimAPI request failed (${res.status})`);
-                return null;
-            }
-            const data = (await res.json()) as { data_execucao?: string; previsao?: unknown };
-            const execucao = data.data_execucao ? new Date(data.data_execucao) : new Date();
-            return {
-                data_execucao: Number.isNaN(execucao.getTime()) ? new Date() : execucao,
-                previsao: data.previsao ?? data,
-            };
-        } catch (err) {
-            console.error('ClimaPrevisaoService: ClimAPI request error', err);
-            return null;
-        }
+        return null;
     }
 }

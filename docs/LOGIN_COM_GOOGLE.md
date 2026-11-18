@@ -39,8 +39,9 @@ aceita quando `GOOGLE_CLIENT_ID` está preenchido — os dois com o MESMO valor.
      (`VITE_GOOGLE_CLIENT_ID=`) e `API/.env.docker` (`GOOGLE_CLIENT_ID=`).
      Depois `docker compose up -d --force-recreate server frontend` — um
      `restart` não relê o `env_file`.
-   - **Sem Docker** (`pnpm dev` na máquina): `frontend/.env.development` e
-     `API/.env`. Reinicie os dois processos.
+   - **Sem Docker** (`pnpm dev` na máquina): `frontend/.env.development`, e a
+     variável exportada no terminal que sobe a API (a API não carrega arquivo
+     `.env` sozinha). Reinicie os dois processos.
    Em "Origens JavaScript autorizadas" vai só o endereço do FRONTEND
    (`http://localhost:5173` e, se for testar pelo túnel, o túnel do app, que
    muda a cada execução do trycloudflare); "URIs de redirecionamento" fica

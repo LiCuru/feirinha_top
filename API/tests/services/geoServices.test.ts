@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeEach, afterEach, afterAll } from '@jest/globals';
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { ClimaService } from '../../src/services/geo/climaService';
@@ -42,11 +42,6 @@ async function cleanGeo(): Promise<void> {
     await prisma.observacaoLocalizacao.deleteMany({});
     await prisma.soloDeteccao.deleteMany({});
 }
-
-beforeAll(() => {
-    delete process.env.CLIMAPI_URL;
-    delete process.env.CLIMAPI_TOKEN;
-});
 
 beforeEach(async () => {
     await cleanGeo();

@@ -575,6 +575,32 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
               })),
           }
         : null;
+    // "De quem é" cada item numa venda de GRUPO — alimenta a lista "Para
+    // colher e separar" de Nossas Vendas (2026-11-17). Lido do split
+    // CONGELADO na compra (`produtores[].post_ids`, `grupo.proprios`), como o
+    // repasse: trocar a dona do anúncio depois não muda quem colhe o que já
+    // foi vendido, e a pessoa SEM conta (D42) aparece pelo nome congelado.
+    // Só para o lado vendedor: quem é quem dentro do grupo é assunto interno.
+    // Null em venda pessoal e em compra antiga sem `post_ids` (a tela cai no
+    // `vendedor` do item, quem publicou).
+    const propriosSplit: any[] = Array.isArray(spRaw?.grupo?.proprios) ? spRaw.grupo.proprios : [];
+    const produtoraDoItem = (postId: string | null | undefined) => {
+        if (opts.ladoComprador || !c.grupo_vendedor_id || !postId) return null;
+        const p = produtoresSplit.find((x) => Array.isArray(x.post_ids) && x.post_ids.includes(postId));
+        if (p) {
+            const perfil = p.id ? map.get(p.id) : null;
+            return {
+                chave: p.pessoa_id ? `pessoa:${p.pessoa_id}` : `usuario:${p.id ?? ''}`,
+                // Conta vinculada (null = pessoa sem conta): a tela põe os
+                // itens de quem está olhando em primeiro, como "você".
+                usuario_id: p.id ?? null,
+                nome: p.nome ?? perfil?.nome ?? perfil?.username_slug ?? null,
+                do_grupo: false,
+            };
+        }
+        if (propriosSplit.some((x) => x?.post_id === postId)) return { chave: 'grupo', usuario_id: null, nome: null, do_grupo: true };
+        return null;
+    };
     const arrependimento = await CompraService.arrependimentoPublico(c, ctx?.naoPerecivel.get(c.id));
     const reembolsoComprovantes = await comprovantesReembolso(c, ctx);
     const freteComprovante = await comprovanteFrete(c, ctx);
@@ -698,6 +724,7 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
             vendedor: sellerByPost.get(i.post_id)
                 ? map.get(sellerByPost.get(i.post_id)!) ?? null
                 : null,
+            produtora: produtoraDoItem(i.post_id),
             titulo: i.titulo_snapshot,
             unidade: i.unidade_snapshot,
             rotulo: i.rotulo_snapshot,

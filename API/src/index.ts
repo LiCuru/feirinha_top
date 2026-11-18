@@ -266,7 +266,6 @@ import { securityAlertHistoricoService } from './services/infra/securityAlertHis
 import { getVapidKey, subscribePush, unsubscribePush } from './controllers/push.controllers';
 import { exigirConfiguracaoSegura } from './utils/configGuard';
 import { reservaExpiracaoService } from './services/marketplace/reservaExpiracaoService';
-require('dotenv').config({path:__dirname+'/./../../.env'})
 
 // Create an Express application
 export const app = express();

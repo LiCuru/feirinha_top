@@ -19,9 +19,78 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
-## 2026-11-17 — Limpeza do histórico do git e dos arquivos de migração
+## 2026-11-18 — Modelo de variáveis de ambiente da API volta a bater com o código
 
-Dia de faxina. Nenhuma mudança no comportamento do sistema.
+- **`API/exemplo.env.docker` lista de novo tudo o que a API lê.** Faltavam
+  oito variáveis opcionais (inatividade da sessão, redes para o alerta de
+  sessões simultâneas, intervalo do histórico de alertas, carência da
+  exclusão de conta, limite de recusas de comprovante, os dois números da
+  quarentena de compras e o serviço de consulta de CNPJ). Todas têm valor
+  padrão no código; agora quem instala sabe que existem.
+- **Saíram duas variáveis que não faziam nada, com o código morto delas.**
+  A chave do frontend (`FRONTEND_API_KEY`) era conferida por um middleware
+  que nenhuma rota usava: parecia proteção e não protegia. O endereço de
+  rede da API era entregue ao serviço de imagens, que o ignorava. O
+  middleware e o parâmetro foram apagados; a variável do Jest saiu do modelo
+  por não ser configuração. Ficam 85 variáveis, conferidas uma a uma contra
+  `API/src`; tipos e testes de imagem (18) verdes.
+- **Saíram do modelo as referências a documentos que não são mais públicos.**
+- **Os interruptores do limitador de taxa dizem no nome onde valem.**
+  `DISABLE_RATE_LIMIT` virou `DEV_DISABLE_RATE_LIMIT` (só desliga em
+  desenvolvimento; em produção é ignorada) e `ENABLE_RATE_LIMIT` virou
+  `TEST_ENABLE_RATE_LIMIT` (só os testes usam). O comportamento é o mesmo.
+  Conferido na API rodando: de 35 buscas seguidas num endereço limitado a 30
+  por minuto, 5 foram recusadas.
+- **Saíram quatro variáveis de geo que ninguém configurava**: as duas da
+  previsão do tempo (ClimAPI), o endereço do PronaSolos e o caminho do mapa
+  de clima. Solo e clima passam a usar o endereço e o arquivo fixos do
+  código, como já usavam; a previsão do tempo, que nunca teve fonte ligada,
+  fica respondendo vazio. O modelo e o arquivo real ficam com 81 variáveis.
+- **O `.env.docker` real foi reorganizado na ordem do modelo**, com as
+  mesmas variáveis em uso e os mesmos valores, sem as duas que não tinham
+  efeito.
+- **Apagado o `API/.env`, resto de antes do Docker.** Apontava para um banco
+  que não existe mais e nada do que roda hoje o lia. Saiu junto a linha do
+  `index.ts` que tentava carregar um `.env` na raiz do projeto, arquivo que
+  também não existe. A API recebe as variáveis só pelo `env_file` do compose.
+
+---
+
+## 2026-11-17 — "Para colher e separar" no topo das vendas; limpeza do histórico do git e dos arquivos de migração
+
+Dia de faxina, e de uma lacuna da jornada "vender no grupo" fechada.
+
+### Para colher e separar
+
+- **A lista do que colher aparece no topo de Minhas Vendas e de Nossas
+  Vendas.** Soma os itens dos pedidos pagos e ainda não separados, por
+  produto e unidade ("Tomate — 12 kg"), sem misturar unidades nem tamanhos
+  de pacote. Antes era preciso abrir pedido por pedido e somar à mão. Ao
+  marcar um pedido como Separado, os itens dele saem da lista.
+- **Sob a lente do grupo, um dropdown escolhe a produtora** e a lista mostra
+  só o que ela tem para colher. Abre em quem está olhando ("você"), quando
+  ela tem itens; a opção "Todo o grupo" soma todas, para quem monta as
+  cestas. Fora da lente é uma lista só, sem dropdown.
+- **Pedido com comprovante enviado mas sem baixa fica à parte**, apagado,
+  como "aguardando baixa do pagamento — ainda não colher": serve para
+  planejar, não para colher para um Pix que não caiu.
+- **A lista não muda com os filtros da tela** (período, estado): pedido em
+  aberto sempre conta.
+- **"De quem é" cada item passou a vir da divisão congelada na compra**, a
+  mesma do repasse. Com isso a pessoa cadastrada sem conta e o anúncio "do
+  grupo" aparecem na lista e no card do pedido, e trocar a dona do anúncio
+  depois não muda quem colhe o que já foi vendido. Só o lado de quem vende
+  recebe esse dado. Nenhuma mudança no banco.
+- **Conferido:** testes da soma e do bloco (17) e da API (pessoa sem conta,
+  pessoa com conta, anúncio antigo, do grupo, lado comprador). Na API de
+  desenvolvimento os itens já chegam com a produtora.
+- **Em aberto:** falta ver o bloco na tela com um pedido de verdade — o
+  banco de desenvolvimento não tem hoje nenhuma venda paga esperando
+  separação. Fica para a jornada "vender no grupo".
+
+### Limpeza
+
+Nenhuma mudança no comportamento do sistema nesta parte.
 
 - **Levantado o que precisa sair do histórico do repositório de
   desenvolvimento.** Além dos arquivos de ambiente, logs e cópias do banco

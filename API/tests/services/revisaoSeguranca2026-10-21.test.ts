@@ -137,7 +137,7 @@ describe('M2 — teto por conta no código 2FA por e-mail', () => {
         const u = await novaConta('otp');
         await setEmailTwoFactorEnabled(u.id, true, u.id);
         const token = await TestSetup.createTestSession(u.id);
-        await comEnv({ ENABLE_RATE_LIMIT: 'true' }, async () => {
+        await comEnv({ TEST_ENABLE_RATE_LIMIT: 'true' }, async () => {
             await request(app).post('/auth/2fa/email/request-otp').set(auth(token)).send({}).expect(200);
             await request(app).post('/auth/2fa/email/request-otp').set(auth(token)).send({}).expect(429);
         });

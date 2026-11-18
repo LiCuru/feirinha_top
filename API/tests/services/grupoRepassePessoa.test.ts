@@ -259,4 +259,38 @@ describe('D42 — quinhão por pessoa do grupo', () => {
         expect(gestora.produtos.map((p: any) => p.titulo)).toEqual(['Cesta do grupo']);
         expect(gestora.totais.quinhao).toBe(5);
     });
+
+    it('lista "Para colher e separar" (2026-11-17): cada item da venda do grupo diz de quem é, pelo split congelado; o comprador não vê', async () => {
+        const vendas = await CompraService.listSales(gestoraId, grupoId);
+        const a = vendas.find((c) => c.id === compraA)!;
+        const itemDe = (c: any, postId: string) => c.itens.find((i: any) => i.post_id === postId);
+        // Pessoa SEM conta: nome congelado, sem usuario_id.
+        expect(itemDe(a, anuncioCida.id).produtora).toEqual({ chave: `pessoa:${cidaId}`, usuario_id: null, nome: 'Dona Cida', do_grupo: false });
+        // Pessoa COM conta: a conta vinculada vai junto (a tela marca "você").
+        expect(itemDe(a, anuncioJoana.id).produtora).toEqual({ chave: `pessoa:${joanaPessoaId}`, usuario_id: joanaId, nome: 'Joana Produtora', do_grupo: false });
+        // Legado (sem responsável): quem publicou.
+        const b = vendas.find((c) => c.id === compraB)!;
+        expect(itemDe(b, anuncioGrupo.id).produtora).toEqual({ chave: `usuario:${gestoraId}`, usuario_id: gestoraId, nome: 'Maria Gestora', do_grupo: false });
+
+        // Anúncio DO GRUPO: sem produtora — a seção "Do grupo" da lista.
+        const doGrupo = await ProdutoVendaService.create(gestoraId, {
+            titulo: 'Cesta pronta', unidades_tipo: [{ unidade: 'unidade', quantidade_por_unidade: 1, preco: 30, quantidade_inicial: 3 }], do_grupo: true,
+        } as any, grupoId);
+        const row = await prisma.produtoVenda.findUnique({ where: { id: doGrupo.id }, select: { id: true, usuario_vendedor_id: true, responsavel_pessoa_id: true, do_grupo: true } });
+        const compraC = await compraFabricada([{ produto: { ...row, titulo: 'Cesta pronta' }, preco: 30, qtd: 2 }]);
+        try {
+            const c = (await CompraService.listSales(gestoraId, grupoId)).find((x) => x.id === compraC)!;
+            expect(itemDe(c, doGrupo.id).produtora).toEqual({ chave: 'grupo', usuario_id: null, nome: null, do_grupo: true });
+        } finally {
+            await prisma.compraStatusEvento.deleteMany({ where: { compra_id: compraC } });
+            await prisma.compraProduto.deleteMany({ where: { compra_id: compraC } });
+            await prisma.pagamentoPix.deleteMany({ where: { compra_id: compraC } });
+            await prisma.compra.deleteMany({ where: { id: compraC } });
+        }
+
+        // Lado comprador: quem é quem dentro do grupo é assunto interno.
+        const minhas = await CompraService.listMine(pedroId);
+        const compradorA = minhas.find((c) => c.id === compraA)!;
+        expect(compradorA.itens.every((i: any) => i.produtora === null)).toBe(true);
+    });
 });

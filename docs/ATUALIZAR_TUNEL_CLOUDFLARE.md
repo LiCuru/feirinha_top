@@ -59,8 +59,6 @@ endereço novo do app.
   qualquer origem na dev. Link de túnel mudar não mexe em CORS — ele olha a origem de QUEM
   chama (o app), não o endereço da própria API. (Se um dia desligar o modo permissivo, aí
   sim o link do app entra em `DEV_CORS_ALLOW_ORIGINS`.)
-- **`ENDERECO_DE_REDE_DA_API=http://192.168.2.11:3000`** (`API/.env.docker`): é endereço de
-  LAN para gerar URL de imagem, NÃO é o túnel. Deixa como está.
 - **`frontend/.env`** tem um `VITE_API_URL` apontando para um IP de LAN (`192.168.2.x:3000`):
   é o modo LAN, usado quando se testa na rede local sem túnel. O setup de túnel usa o
   `.env.docker`, então o link do túnel vai no `.env.docker`, não aqui.

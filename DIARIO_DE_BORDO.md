@@ -37,6 +37,17 @@ abre). A pasta `API/scripts` não é montada no container, então o comando do
 cabeçalho do script não roda como está escrito; foi preciso mandar o arquivo
 para dentro do container antes.
 
+**Lista de jornadas revisada** (`docs/JORNADAS_A_PERCORRER.md`). Entrou no
+topo "O que falta percorrer": das 40 jornadas vivas, 2 percorridas, 10 pela
+metade, 28 não começadas, na ordem em que fazem falta. C7 (pagar a
+mensalidade) e F4 (conferir a mensalidade) voltaram, reescritas para a D93.
+Os caminhos de B2, C1, C2, C4, C5, D7, D8, D10, D11 e F1 foram acertados com
+o que mudou desde outubro (chat interno fora, repasse pago pelo comprovante,
+prazo de 15 dias, entrega não realizada, pedir documento, lista para
+colher). D1, D5, D6, E2 e E3 passaram a "pela metade" com base neste diário;
+falta a operadora confirmar até onde cada uma foi. Nenhuma jornada nova foi
+percorrida hoje.
+
 ---
 
 ## 2026-11-18 (tarde) — A mensalidade volta, manual; sai a prestação de contas pública (D93, D94)

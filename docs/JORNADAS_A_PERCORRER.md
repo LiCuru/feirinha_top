@@ -10,6 +10,12 @@
 > A versão adversária das mesmas jornadas (a mesma pessoa querendo levar
 > vantagem) está em `GUIA_RACIOCINIO_SEGURANCA.md`, seção 10. O estudo de
 > cada fluxo está em `estudos/dominar_o_sistema/`.
+>
+> Revisado em 2026-11-19: entrou a lista "O que falta percorrer"; C7 e F4
+> voltaram (a mensalidade voltou, manual, na D93); os caminhos de B2, C1,
+> C2, C4, C5, D7, D8, D10, D11 e F1 foram acertados com o que mudou desde
+> outubro (D59, D90, D91, D92, D95); D1, D5, D6, E2 e E3 foram marcadas
+> como parciais pelo que o diário registra.
 
 ## Como usar
 
@@ -25,6 +31,33 @@
   esperas (carência de 30 dias, vencimento de repasse, prazo de contestação),
   recue a data no banco e dispare a varredura correspondente, como os testes
   automatizados fazem.
+
+## O que falta percorrer (em 2026-11-19)
+
+Das 40 jornadas vivas, 2 estão percorridas (F1, F3), 10 estão pela metade
+e 28 não foram começadas. Na ordem em que fazem falta:
+
+1. **Pessoa comprando e vendendo (primeira onda).**
+   - Pela metade: A1 (repetir com os Termos publicados e o cadastro novo),
+     B1 (falta o celular inteiro).
+   - Não começadas: A3, B2, C1, C2, C3, C4, C5, C6, C7 (mensalidade), F4
+     (conferir a mensalidade), F5, F7.
+   - A2 (Google) espera o ID do cliente; sem ele o botão fica escondido.
+2. **Repasse do grupo.**
+   - Pela metade: D8 (o teste manual é anterior à regra nova, D90).
+   - Não começadas: D7, D9, D10, D11.
+3. **O resto do grupo.**
+   - Pela metade: D1, D5, D6, E3 (andadas em outubro, com achados
+     corrigidos; falta fechar do começo ao fim).
+   - Não começadas: D2, D3, D4, D12, E4.
+4. **Conta e pós-venda.** Não começadas: A4, A5, A6, B3.
+5. **Produção e finanças pessoais.** Pela metade: E2. Não começadas: E1,
+   E5.
+6. **Operadora.** Pela metade: F2 (falta o vínculo com a conta anterior),
+   F6 (falta a unificação de espécies). Repetir a suspensão de F3.
+
+As marcas "pela metade" de D1, D5, D6, E2 e E3 vêm do diário de bordo, não
+de uma conferência com quem percorreu: confirmar até onde cada uma foi.
 
 ## Resumo
 
@@ -45,29 +78,29 @@
 | C4 | Separar o produto | vendedora | `[ ]` |
 | C5 | Entregar o produto | vendedora | `[ ]` |
 | C6 | Verificar as próprias vendas | vendedora | `[ ]` |
-| C7 | ~~Fazer a assinatura~~ — saiu em D78 (2026-11-01): o serviço é gratuito | — | `—` |
-| D1 | Criar o grupo e atualizar o perfil do grupo | gestora | `[ ]` |
+| C7 | Pagar a mensalidade (voltou na D93, 2026-11-18) | vendedora ou quem administra o grupo | `[ ]` |
+| D1 | Criar o grupo e atualizar o perfil do grupo | gestora | `[~]` 2026-10-25, até o cadastro fiscal do grupo |
 | D2 | Adicionar membros e pessoas do grupo | gestora | `[ ]` |
 | D3 | Verificar membros e permissões | gestora e membro | `[ ]` |
 | D4 | Enviar a identidade para agir pelo grupo | membro | `[ ]` |
-| D5 | O grupo vira vendedor | gestora + moderação | `[ ]` |
-| D6 | Anunciar pelo grupo e aprovar o anúncio | membro + aprovadora | `[~]` estoque de grupo (teste manual) |
+| D5 | O grupo vira vendedor | gestora + moderação | `[~]` 2026-10-25/26, pedido de autorização |
+| D6 | Anunciar pelo grupo e aprovar o anúncio | membro + aprovadora | `[~]` 2026-10-26, anunciar pelo grupo; estoque no teste manual |
 | D7 | Verificar vendas do grupo e vendas próprias | gestora e produtora | `[ ]` |
-| D8 | Fazer o repasse | financeiro do grupo | `[~]` `TESTE_MANUAL_REPASSES_DE_GRUPO.md` |
+| D8 | Fazer o repasse | financeiro do grupo | `[~]` teste manual anterior à D90; refazer |
 | D9 | Mandar o repasse depois de um alerta | financeiro do grupo | `[ ]` |
 | D10 | Verificar o repasse recebido | produtora | `[ ]` |
 | D11 | Entregar pelo grupo | entregador do grupo | `[ ]` |
 | D12 | Começar como pessoa e migrar para o grupo depois de meses | representante + membro + moderação | `[ ]` roteiro e seed prontos (2026-10-24) |
 | E1 | Adicionar plantio, colheita ou fabricação | produtora | `[ ]` |
-| E2 | Verificar as próprias finanças | produtora | `[ ]` |
-| E3 | Verificar as finanças do grupo | financeiro do grupo | `[ ]` |
+| E2 | Verificar as próprias finanças | produtora | `[~]` 2026-10-29, gastos |
+| E3 | Verificar as finanças do grupo | financeiro do grupo | `[~]` 2026-10-14 a 20 |
 | E4 | Compartilhar uma planta com o grupo e devolver | produtora | `[ ]` |
 | E5 | Olhar o risco ZARC | produtora | `[ ]` |
 | E6 | ~~Cadastrar dicas de cultivo~~ | — | removida em 2026-10-12 (D63) |
 | F1 | Aceitar que um perfil vire vendedor | moderação | `[x]` 2026-10-08 |
 | F2 | Aceitar a identidade (e vincular a conta anterior) | moderação | `[~]` 2026-10-08, sem o vínculo (novo em 10/10) |
 | F3 | As outras moderações | moderação | `[x]` 2026-10-08 |
-| F4 | ~~Receber a assinatura do grupo ou da pessoa~~ — saiu em D78 (2026-11-01) | — | `—` |
+| F4 | Conferir a mensalidade e dar cortesia (voltou na D93, 2026-11-18) | operadora | `[ ]` |
 | F5 | Publicar termos e política e viver o reaceite | compliance + qualquer pessoa | `[ ]` |
 | F6 | Painel de segurança e unificação de espécies | operadora | `[x]` 2026-10-08 (painel); `[ ]` espécies |
 | F7 | Avisos: sino, push e e-mail | qualquer pessoa | `[ ]` |
@@ -102,22 +135,25 @@ senha depois em Segurança se quiser.
 
 ### A3 — Editar o perfil pessoal
 **Quem:** qualquer pessoa logada.
-**Caminho:** `/perfil` → nome de exibição e @ → foto → bio, site, gênero,
+**Caminho:** `/perfil` → subaba Configurações (a edição mora só ali; "Meu
+perfil" é leitura) → nome de exibição e @ → foto → bio, site, gênero,
 nascimento → WhatsApp e redes (cada um com público/privado) → endereços e
 localização → horários de atendimento → segurança (senha, 2FA, aparelhos,
 sessões).
 **Conferir:** o padrão de contato é privado; marcar WhatsApp como público
 muda a vitrine (pré-venda vai para o WhatsApp); o histórico de @ e de nome
 fica; trocar o @ não quebra links antigos; a troca de senha derruba as
-outras sessões.
+outras sessões; todo campo digitado tem botão "Salvar".
 **Estado:** `[ ]`
 
 ### A4 — Procurar o próprio perfil e compartilhar
 **Quem:** vendedora que quer mandar o link para clientes.
-**Caminho:** `/perfil` → "Meu perfil" (exige @) → `/u/:slug` → "Compartilhar"
+**Caminho:** subaba "Meu perfil" (exige @) → "Compartilhar"
 → folha nativa do celular ou copiar → abrir o link no WhatsApp e ver a prévia
 (foto com a logo, título, preço) → abrir deslogada.
-**Conferir:** perfil privado gera prévia só com o @; produto excluído,
+**Conferir:** o link compartilhado é sempre o público (`/u/@`), nunca o
+endereço da aba (corrigido em 2026-11-18); perfil privado gera prévia só
+com o @; produto excluído,
 pausado ou de vendedora suspensa dá 404; o link abre no app e no navegador.
 **Estado:** `[ ]`
 
@@ -164,11 +200,13 @@ o mesmo Pix; compra em nome de grupo com CNPJ avisa "sem arrependimento".
 **Caminho:** pedido no `/mercado` (aba de compras) → anexar comprovante (foto,
 PDF, ou compartilhado do app do banco em `/comprovante-compartilhado`) → sino
 e push "comprovante recebido" → vendedora confirma ou marca "Não confere" →
-reenviar → 48 h sem novo comprovante cancela → chat do pedido → linha do
-tempo até "entregue".
+reenviar → 48 h sem novo comprovante cancela → conversa com quem vende pelo
+WhatsApp (o chat interno saiu na D59) → linha do tempo até "entregue".
 **Conferir:** o comprovante só é visível às partes; a recusa mostra o motivo;
 a terceira recusa cancela; o texto dos avisos manda conferir o extrato e
-nunca diz "pagamento confirmado"; a nota fiscal aparece quando exigida.
+nunca diz "pagamento confirmado"; o código Pix e o QR usados ficam num
+bloco fechado acima do comprovante; a nota fiscal, quando anexada, aparece
+(a plataforma não exige nota, só avisa, D51).
 **Estado:** `[ ]`
 
 ### B3 — Devolver, pedir reembolso, contestar
@@ -190,9 +228,12 @@ CNPJ não oferece arrependimento.
 (CPF/CNPJ, IE, MEI) e perfil fiscal derivado → chave Pix → área de entrega e
 taxa → documentos para a moderação → espera → aprovação (sino, e-mail) →
 anunciar liberado.
-**Conferir:** a tela diz exatamente o que falta; o perfil fiscal explica o
-que exige nota; a chave Pix é a própria; a cobrança de assinatura só aparece
-com `COBRANCA_ATIVA`.
+Se a moderação pedir um documento que faltou (D95): aviso → "Quero vender"
+mostra a mensagem → enviar a foto, com prévia → a solicitação volta à fila.
+**Conferir:** a tela diz exatamente o que falta; o perfil fiscal explica
+quando a lei pede nota (a plataforma não exige, só avisa); a chave Pix é a
+própria; o texto "Quanto custa vender" fala da mensalidade e do mês de
+teste, sem dizer que é gratuito.
 **Estado:** `[ ]` (é a "vendedora do zero" anotada em 2026-10-08).
 
 ### C2 — Cadastrar produto
@@ -203,7 +244,8 @@ plantio/colheita/fabricação, E1) → semente crioula pede autorização →
 publicar → ver o próprio cartão na feirinha → pausar, ajustar estoque,
 excluir e recuperar da lixeira.
 **Conferir:** a imagem passa pela análise automática; cada ajuste vira
-evento no histórico do anúncio; o anúncio aparece só na área de entrega.
+evento no histórico do anúncio; o anúncio aparece só na área de entrega; o
+primeiro anúncio publicado começa o mês de teste da mensalidade (C7).
 **Estado:** `[ ]`
 
 ### C3 — Receber o comprovante de pagamento
@@ -217,10 +259,16 @@ bloqueio cancela só os pendentes daquele par e abre denúncia.
 
 ### C4 — Separar o produto
 **Quem:** vendedora.
-**Caminho:** pedido pago → "Separado" → foto de conferência → "Conferido" →
-cada passo com autor e data; reverter com motivo.
+**Caminho:** Minhas Vendas → lista "Para colher e separar" no topo (soma os
+itens dos pedidos pagos, por produto e unidade) → pedido pago → "Separado"
+→ foto de conferência → "Conferido" → cada passo com autor e data; reverter
+com motivo.
 **Conferir:** estados fora de ordem são recusados; a foto fica no pedido para
-as duas partes.
+as duas partes; pedido com comprovante sem baixa aparece à parte, como
+"aguardando baixa — ainda não colher"; ao marcar "Separado" os itens saem
+da lista; os filtros da tela não mudam a lista; o nome do produto abre o
+anúncio. Em 2026-11-17 a lista só foi vista nos testes: falta vê-la na tela
+com um pedido pago de verdade.
 **Estado:** `[ ]`
 
 ### C5 — Entregar o produto
@@ -228,27 +276,45 @@ as duas partes.
 **Caminho:** na cidade: "Entregue" → data de liberação (perecível: na hora;
 senão 7 dias). Retirada: comprador busca → "Entregue". Correios: rastreio,
 valor pago, recibo de postagem → "Postado". Nota fiscal quando exigida:
-chave de 44 dígitos ou arquivo; o aviso não trava (D51).
+chave de 44 dígitos ou arquivo; o aviso não trava (D51). Quando a entrega
+não acontece (D92): "Não consegui entregar" com o motivo → o pedido segue
+na fila → quem comprou é avisada.
 **Conferir:** o frete mostrado é o cobrado; o recibo fica visível ao
 comprador; `entregue_sem_nota` fica registrado; a página `/ajuda/nota-fiscal`
-explica.
+explica; o card mostra quantas tentativas de entrega houve e a última, e
+cada tentativa entra na história do pedido dos dois lados.
 **Estado:** `[ ]`
 
 ### C6 — Verificar as próprias vendas
 **Quem:** vendedora.
 **Caminho:** `/mercado` (aba de vendas) → lista por estado → totais → filtro
 por período → CSV de operações (quando for o caso).
-**Conferir:** vendas pela lente pessoal nunca mostram as do grupo (D7).
+**Conferir:** vendas pela lente pessoal nunca mostram as do grupo (D7); o
+card mostra a data e a hora do pedido; com a mensalidade vencida ou
+suspensa aparece o aviso com "Pagar agora" (C7).
 **Estado:** `[ ]`
 
-### C7 — Fazer a assinatura (SAIU em D78, 2026-11-01 — histórico)
-**Quem:** vendedora avulsa ou gestora de grupo, com `COBRANCA_ATIVA=true`.
-**Caminho:** aviso de vencimento → tela de assinatura → plano por tamanho →
-Pix manual à chave da plataforma → anexar comprovante → espera a conferência
-(F4) → anunciar liberado.
-**Conferir:** anúncio no ar nunca cai por vencimento; o piloto é cortesia e
-diz isso.
-**Estado:** `[ ]`
+### C7 — Pagar a mensalidade
+A assinatura saiu em 2026-11-01 (D78) e a mensalidade voltou em 2026-11-18
+(D93), manual: Pix e comprovante, sem provedor de pagamento.
+**Quem:** vendedora em nome próprio, ou quem administra um grupo que vende.
+Quem só compra não paga; o grupo da própria plataforma é isento.
+**Caminho:** publicar o primeiro anúncio → começa o mês de teste → aviso 7
+dias antes do vencimento (sino; tocar leva à caixa da Mensalidade) →
+Configurações → Mensalidade (da pessoa ou do grupo) → QR e código Pix →
+pagar no banco → anexar o comprovante (abre a prévia antes de enviar) →
+espera a conferência (F4) → "pagamento confirmado" e mais um mês, contado
+do fim do período atual. Recusado: ler o motivo e enviar de novo.
+**Conferir:** em dia, o Pix fica escondido e a caixa diz quando volta a
+aparecer; vencido, nada muda por 7 dias; depois os anúncios saem da
+vitrine e não entram pedidos nem anúncios novos, mas pedidos feitos,
+repasses, finanças e dados continuam; comprovante aguardando conferência
+segura a suspensão; cada período abre mostrando o comprovante que o pagou;
+no grupo, só quem administra vê o aviso e paga.
+**Depende de:** os dois valores definidos e a chave Pix do grupo da
+plataforma cadastrada (F4). Sem isso ninguém consegue pagar.
+**Estado:** `[ ]` (em 2026-11-18 testada pela API e por testes de tela; as
+telas não foram abertas no navegador).
 
 ## D. Grupo
 
@@ -260,7 +326,8 @@ dia do repasse (semanal/mensal) → área de entrega e taxa → `/g/:slug` como 
 público vê.
 **Conferir:** sem dia do repasse o grupo não anuncia; o histórico de nome e @
 fica; quem criou não sai do grupo.
-**Estado:** `[ ]`
+**Estado:** `[~]` 2026-10-25: andada até o cadastro fiscal do grupo, que não
+salvava (corrigido). Falta fechar do começo ao fim, com `/g/:slug`.
 
 ### D2 — Adicionar membros e pessoas do grupo
 **Quem:** gestora (`perfil / gerenciar`).
@@ -294,7 +361,10 @@ permite reenviar.
 **Quem:** gestora, com a moderação do outro lado (F1).
 **Caminho:** pedir autorização de venda do grupo → documentos → moderação
 aprova → cadastro fiscal do grupo completo → anunciar pelo grupo liberado.
-**Estado:** `[ ]`
+**Conferir:** quem pede precisa estar identificada; a moderação vê os dados
+antes de aprovar.
+**Estado:** `[~]` 2026-10-25 e 26: pedido de autorização feito na jornada
+"vender no grupo". Falta a volta inteira com a moderação do outro lado.
 
 ### D6 — Anunciar pelo grupo e aprovar o anúncio
 **Quem:** membro com `produtos / gerenciar` e outra pessoa com `aprovar`.
@@ -303,13 +373,17 @@ aprova → cadastro fiscal do grupo completo → anunciar pelo grupo liberado.
 feirinha → estoque por unidade.
 **Conferir:** quem gerencia não aprova o próprio anúncio; grupo com repasse
 atrasado não anuncia nem aprova.
-**Estado:** `[~]` `TESTE_MANUAL_ESTOQUE_DE_GRUPO.md`.
+**Estado:** `[~]` 2026-10-20 e 26: anunciar pelo grupo com outra pessoa como
+produtora (achados: o card mostrava quem publicou; "+ Anunciar produto"
+não abria). Falta a aprovação por uma segunda pessoa. O estoque está em
+`TESTE_MANUAL_ESTOQUE_DE_GRUPO.md`.
 
 ### D7 — Verificar vendas do grupo e vendas próprias
 **Quem:** gestora e uma produtora do grupo.
-**Caminho:** lente do grupo → vendas do grupo e "Repasses por pessoa"
-(vendido, quinhão, confirmado, aguardando, pendente) → trocar para a lente
-pessoal → só as vendas próprias.
+**Caminho:** lente do grupo → Nossas Vendas → "Para colher e separar" com o
+dropdown da produtora ("você", cada pessoa, "Todo o grupo") → "Por pessoa"
+em Repasses (vendido, quinhão, pago, pendente; o "i" explica as colunas) →
+trocar para a lente pessoal → só as vendas próprias.
 **Conferir:** a partição é estrita; o quinhão nunca aparece em "Minhas
 finanças".
 **Estado:** `[ ]`
@@ -317,9 +391,13 @@ finanças".
 ### D8 — Fazer o repasse
 **Quem:** `financeiro / gerenciar`.
 **Caminho:** `/repasses` → pendências por pessoa → fechar lote → QR Pix da
-pessoa → pagar no banco → anexar comprovante → aguardar confirmação da
-produtora (D10) → lote selado.
-**Estado:** `[~]` `TESTE_MANUAL_REPASSES_DE_GRUPO.md`.
+pessoa → pagar no banco → anexar comprovante → o lote já conta como pago
+(D90, 2026-11-10: a produtora não precisa mais confirmar).
+**Conferir:** registrar o pagamento e enviar o comprovante são um passo só;
+o lote mostra "pago — comprovante anexado" ou "falta anexar o comprovante";
+o código Pix e o QR usados ficam guardados no lote.
+**Estado:** `[~]` `TESTE_MANUAL_REPASSES_DE_GRUPO.md`, feito antes da D90:
+refazer com a regra nova.
 
 ### D9 — Mandar o repasse depois de um alerta
 **Quem:** `financeiro / gerenciar`.
@@ -334,18 +412,25 @@ saem; o link de descadastro desliga só aquela categoria.
 
 ### D10 — Verificar o repasse recebido
 **Quem:** produtora com conta.
-**Caminho:** aviso "repasse a confirmar" → lote → ver comprovante → conferir
-o extrato → confirmar ou "comprovante inválido" (lote contestado, valor
-volta a dever) → lembretes aos 2 e 7 dias.
-**Conferir:** pessoa sem conta não confirma (vale o comprovante); o grupo vê
-a recusa pela lente.
+**Caminho:** aviso do repasse → Meus repasses → lote → ver o comprovante →
+conferir o extrato → se o dinheiro não chegou, "Não recebi / comprovante
+inválido" (lote contestado, valor volta a dever). Não é preciso confirmar:
+comprovante anexado já é pago (D90).
+**Conferir:** o prazo para contestar é de 15 dias a partir do comprovante,
+com a data-limite no lote e um aviso 5 dias antes (D91); encerrado, o lote
+mostra "prazo para contestar encerrado" e nenhum botão; cada compra mostra
+só os itens de quem recebe, com link para a venda; pessoa sem conta não
+contesta pelo app; o grupo vê a contestação pela lente.
 **Estado:** `[ ]`
 
 ### D11 — Entregar pelo grupo
 **Quem:** membro com `entrega_local`, `entrega_correios` ou
 `entrega_retirada`.
 **Caminho:** lente do grupo → pedidos a entregar do tipo que ela pode →
-marcar entregue/postado → `gerenciar` vê o histórico com totais.
+marcar entregue/postado, ou "Não consegui entregar" com o motivo (D92) →
+`gerenciar` vê o histórico com totais.
+**Conferir:** quando quem tentou entregar não é quem vende, as duas recebem
+o aviso da tentativa.
 **Estado:** `[ ]`
 
 ### D12 — Começar como pessoa e migrar para o grupo depois de meses
@@ -385,14 +470,19 @@ grupo.
 **Caminho:** `/gastos` → gasto preso a uma atividade ou planta → lançamento
 manual (espécie, produto, atividade avulsa) → horas e valor-hora → resumo
 por período e por espécie → frete dos Correios como card próprio.
-**Estado:** `[ ]`
+**Estado:** `[~]` 2026-10-29: a parte de gastos foi percorrida (saiu o
+vínculo de gasto com produção). Falta horas, resumo e frete.
 
 ### E3 — Verificar as finanças do grupo
 **Quem:** `financeiro / visualizar` e `gerenciar`.
 **Caminho:** lente do grupo → "Nossas finanças" → ledger coletivo → quem
 gerencia edita qualquer linha; quem visualiza só lê.
-**Conferir:** nunca mistura com a lente pessoal.
-**Estado:** `[ ]`
+**Conferir:** nunca mistura com a lente pessoal; cada anúncio do grupo
+aparece com a dona certa ("De quem é"); a prestação de contas mostra só
+dinheiro, sem horas (D89).
+**Estado:** `[~]` 2026-10-14 a 20: percorrida com achados ("De quem é", um
+card por produto, drawer por venda e por gasto). Falta repetir depois da
+D89 e com quem só visualiza.
 
 ### E4 — Compartilhar uma planta com o grupo e devolver
 **Quem:** quem cadastrou a planta.
@@ -417,9 +507,10 @@ discussão e o perfil da espécie saíram do sistema.
 
 ### F1 — Aceitar que um perfil vire vendedor
 **Quem:** `moderacao / gerenciar`.
-**Caminho:** `/moderacao` → vendedores → documentos → aprovar ou rejeitar com
-motivo → a pessoa é avisada → histórico e CSV.
-**Estado:** `[x]` 2026-10-08.
+**Caminho:** `/moderacao` → vendedores → documentos → aprovar, rejeitar com
+motivo ou "Pedir documento" (D95) → a pessoa é avisada → histórico e CSV.
+**Estado:** `[x]` 2026-10-08. O "Pedir documento" é de 2026-11-18 e ainda
+não foi percorrido (anda junto com C1).
 
 ### F2 — Aceitar a identidade (e vincular a conta anterior)
 **Quem:** moderação.
@@ -439,10 +530,21 @@ sessões na hora; a quarentena libera.
 **Estado:** `[x]` 2026-10-08 (modais de confirmação, CSV). Repetir a
 suspensão depois de 2026-10-10.
 
-### F4 — Receber a assinatura do grupo ou da pessoa (SAIU em D78, 2026-11-01 — histórico)
-**Quem:** financeiro da plataforma.
-**Caminho:** `/financeiro` → comprovantes de assinatura → conferir →
-registrar pagamento (ou cortesia) → a pessoa vê a assinatura ativa.
+### F4 — Conferir a mensalidade e dar cortesia
+Voltou em 2026-11-18 (D93). O painel `/financeiro` não existe mais (D86).
+**Quem:** quem tem `financeiro / gerenciar` no grupo da plataforma.
+**Caminho:** lente do grupo da plataforma → Finanças → aba Mensalidades →
+definir os dois valores (pessoa e grupo), com Salvar → fila "para conferir"
+→ abrir o comprovante → conferir o extrato → confirmar, ou recusar com o
+motivo → o cliente é avisado → "Ver pagamentos" de um cliente (períodos e
+comprovantes) → dar cortesia de 1 a 12 meses → as contas: quanto entrou,
+quanto foi dispensado, quanto entraria por mês.
+**Conferir:** conta comum não enxerga a aba nem as rotas; cada confirmação
+vira um ganho no card "Mensalidades" das Finanças do grupo; teste e
+cortesia não entram como ganho; a lista de clientes está em ordem
+alfabética e tem busca; as filas vêm de 5 em 5.
+**Antes de começar:** cadastrar a chave Pix do grupo da plataforma e os
+dois valores.
 **Estado:** `[ ]`
 
 ### F5 — Publicar termos e política e viver o reaceite

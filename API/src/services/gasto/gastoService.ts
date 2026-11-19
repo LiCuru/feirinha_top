@@ -1346,21 +1346,6 @@ export class GastoService {
         grupoId: string | null = null,
         /** 2026-10-14: membro sem grant financeiro — o resumo vira "só o que é meu". */
         proprio: RecorteProprio | null = null,
-        /** D79 (2026-11-01): prestação de contas do grupo da plataforma — resumo mascarado. */
-        modo: { consulta?: boolean } = {},
-    ) {
-        if (modo.consulta) {
-            const aberto = await this.resumoAberto(userId, { from: opts.from, to: opts.to, dono: null }, grupoId, null);
-            return this.mascararParaConsulta(aberto);
-        }
-        return this.resumoAberto(userId, opts, grupoId, proprio);
-    }
-
-    private static async resumoAberto(
-        userId: string,
-        opts: { from?: string | null; to?: string | null; dono?: string | null } = {},
-        grupoId: string | null = null,
-        proprio: RecorteProprio | null = null,
     ) {
         // ── Filtro "de quem é" (2026-10-14) ──────────────────────────────────
         // `dono`: 'eu' (as pessoas vinculadas à minha conta — a face "Minhas
@@ -2224,51 +2209,6 @@ export class GastoService {
      * Autorização é do controller (financeiro/visualizar via lente), como o
      * ledger do grupo.
      */
-    /**
-     * Prestação de contas (D79, 2026-11-01): o resumo do grupo da plataforma
-     * como QUALQUER pessoa logada o vê. Mesma forma do resumo da gestora, para
-     * a tela de Finanças desenhar igual, mas sem o que identifica pessoas ou
-     * prova pagamento:
-     *  - "de quem é" some: `responsavel`/`responsaveis`/`responsavel_pessoa_id`
-     *    viram vazios — o gasto de uma pessoa do grupo aparece como gasto do
-     *    grupo (pedido da operadora: "mostre os gastos individuais marcados
-     *    como gastos do grupo");
-     *  - quem comprou (`cliente`), quem lançou (`creator`, `created_by`,
-     *    `registrado_por`) e `minha_pessoa_id` somem;
-     *  - as fotos dos cards ficam (são as dos anúncios e da produção, as
-     *    mesmas da vitrine — pedido da operadora em 2026-11-01); comprovantes
-     *    de pagamento nunca estiveram no resumo (vivem no bucket privado);
-     *  - as HORAS não saem (D89, 2026-11-09): `horas` vira 0, `valor_hora`
-     *    vira null e `registros_horas` vira lista vazia. Hora é anotação da
-     *    própria pessoa e só existe em "Minhas finanças"; a prestação de
-     *    contas é do dinheiro (o que entrou e o que foi gasto);
-     *  - a lista de pedidos do frete (`pedidos`, `extrato`) some — ficam os totais.
-     * Lista fechada de chaves, aplicada em profundidade: um campo novo no
-     * resumo que caia numa dessas chaves já nasce mascarado; um campo novo
-     * sensível com outro nome precisa entrar aqui (ver tests/services/
-     * consultaFinancas.test.ts).
-     */
-    static mascararParaConsulta<T>(resumo: T): T {
-        const NULOS = new Set(['responsavel', 'responsavel_pessoa_id', 'minha_pessoa_id', 'dono', 'cliente', 'creator', 'created_by', 'registrado_por', 'nota', 'valor_hora']);
-        const VAZIOS = new Set(['responsaveis', 'pedidos', 'extrato', 'registros_horas']);
-        const ZEROS = new Set<string>(['horas']);
-        const walk = (v: unknown): unknown => {
-            if (Array.isArray(v)) return v.map((x) => walk(x));
-            if (v && typeof v === 'object' && !(v instanceof Date)) {
-                const out: Record<string, unknown> = {};
-                for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-                    if (NULOS.has(k)) out[k] = null;
-                    else if (VAZIOS.has(k)) out[k] = [];
-                    else if (ZEROS.has(k)) out[k] = 0;
-                    else out[k] = walk(val);
-                }
-                return out;
-            }
-            return v;
-        };
-        return walk(resumo) as T;
-    }
-
     static async resumoComissao(grupoId: string, opts: { from?: string | null; to?: string | null } = {}) {
         const round = (n: number) => Math.round(n * 1e4) / 1e4;
         // Recorte em dias do calendário do Brasil (utils/diaBrasilia.ts, 2026-10-27).

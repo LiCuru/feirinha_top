@@ -694,6 +694,16 @@
               pagamento"); virou um bloco daqui, porque é a mesma pergunta
               (para onde vai o dinheiro) vista de outro ângulo.
             -->
+            <!-- Mensalidade do grupo (D93, 2026-11-18): só quem administra o
+                 grupo vê e paga. No grupo da plataforma a caixa não aparece. -->
+            <template v-if="grupo.can_manage">
+                <div class="container">
+                    <h2 class="subtitulo">Mensalidade</h2>
+                </div>
+                <div class="container">
+                    <MensalidadeCaixa class="grupo-card" :grupo-id="grupoId" />
+                </div>
+            </template>
             <div class="container">
                 <h2 class="subtitulo">Dados financeiros</h2>
             </div>
@@ -882,6 +892,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import CompradoresBloqueados from '../components/CompradoresBloqueados.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'

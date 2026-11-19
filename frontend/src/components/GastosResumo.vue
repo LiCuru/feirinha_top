@@ -62,7 +62,7 @@
              do grupo: a face "Minhas finanças" já é o filtro "eu". Fica na
              página (não na faixa fixa), para a faixa não crescer demais. -->
         <n-select
-            v-if="grupoContexto && modo === 'grupo' && !semAcessoFinanceiro && !somenteConsulta"
+            v-if="grupoContexto && modo === 'grupo' && !semAcessoFinanceiro"
             v-model:value="donoFiltro"
             :options="donoOptions"
             :loading="pessoasLoading"
@@ -74,17 +74,6 @@
             data-test="filtro-dono"
             @update:value="onDonoChange"
         />
-
-        <!-- D82 (2026-11-01): nas contas do grupo da plataforma (prestação de
-             contas), o convite à doação — quem vê as contas é quem confia em
-             doar. O link vem do servidor (LINK_DOACAO) só nesse grupo; sem
-             link, nada aparece. Abre fora do app, em aba nova. -->
-        <div v-if="grupoContexto && modo === 'grupo' && data?.doacao_url" class="doacao-aviso" data-test="doacao-aviso">
-            <p class="doacao-texto">A Feirinha é gratuita e se mantém por doação. Estas são as contas.</p>
-            <n-button size="small" type="info" ghost tag="a" :href="data.doacao_url" target="_blank" rel="noopener" data-test="doacao-link">
-                Apoiar pelo Apoia.se
-            </n-button>
-        </div>
 
         <!-- Horas trabalhadas por dia (2026-10-23): uma barra de 24h por data,
              preenchida nos horários trabalhados. Segue o filtro de período;
@@ -2149,8 +2138,6 @@ interface Resumo {
     dono?: string | null
     /** Minha pessoa no quadro do grupo (sob a lente) — trava o "de quem é" na face "Minhas finanças". */
     minha_pessoa_id?: string | null
-    /** D82 (2026-11-01): só nas contas do grupo da plataforma — o link de doação (Apoia.se). */
-    doacao_url?: string | null
 }
 
 const message = useMessage()
@@ -2597,6 +2584,11 @@ async function load() {
     if (mostrarVisoes.value && visao.value === 'comissao') loadComissao()
 }
 
+// D93: confirmar uma mensalidade (aba da operadora, acima desta tela) cria um
+// ganho no card "Mensalidades" — a tela que hospeda as duas manda recarregar
+// para o card aparecer atualizado sem sair daqui.
+defineExpose({ recarregar: load })
+
 // ── Dono(s) no topo de cada card (2026-10-13) ────────────────────────────────
 // Sempre há um cabeçalho: sob a lente, todos os donos da linha (pessoas do
 // grupo, com ou sem conta) ou, sem dono definido, o próprio grupo (logo e
@@ -2785,11 +2777,8 @@ async function salvarTrocarDono() {
     finally { t.salvando = false }
 }
 // Pessoas do grupo: o filtro e os seletores "de quem é" leem do store.
-// D79: em consulta (nível "consultar" em financeiro — quem não é do grupo da
-// plataforma OU membro dele sem acesso a finanças) não há "de quem é", e
-// /pessoas está fechado para quem consulta. Espera as permissões chegarem.
-const somenteConsulta = computed(() => !!grupoContexto.value && acessoDe('financeiro') === 'consultar')
-watch(() => [grupoContexto.value?.id ?? null, permissoesProntas.value, somenteConsulta.value] as const, ([gid, prontas, consulta]) => { donoFiltro.value = null; if (gid && prontas && !consulta) void carregarPessoas() }, { immediate: true })
+// Espera as permissões da lente chegarem.
+watch(() => [grupoContexto.value?.id ?? null, permissoesProntas.value] as const, ([gid, prontas]) => { donoFiltro.value = null; if (gid && prontas) void carregarPessoas() }, { immediate: true })
 /** "De quem é" do "+ produção" — só sob a lente. */
 const novaProducaoResponsavelId = ref<string | null>(null)
 
@@ -2800,8 +2789,7 @@ const novaProducaoResponsavelId = ref<string | null>(null)
 // sempre, com o frete dentro do ledger.
 type Visao = 'producao' | 'comissao' | 'frete'
 const visao = ref<Visao>('producao')
-// D79: em consulta não há visões de comissão/frete (rotas fechadas para quem consulta).
-const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value && !somenteConsulta.value)
+const mostrarVisoes = computed(() => !!grupoContexto.value && modo.value === 'grupo' && !semAcessoFinanceiro.value)
 interface ComissaoCompra { compra_id: string; data: string; quantidade: number; vendido: number; parte_grupo: number | null; quinhao: number | null; status?: string }
 interface ComissaoProduto { post_id: string; titulo: string; unidades: number; vendido: number; parte_grupo: number | null; quinhao: number | null; imagens: string[]; responsavel?: ResponsavelRef | null; compras: ComissaoCompra[] }
 interface ComissaoPessoa { chave: string; nome: string; vendido: number; parte_grupo: number; quinhao: number; compras: number }
@@ -3288,8 +3276,7 @@ watch(horarioIntervalo, (iv) => {
 })
 const horasPermitidas = computed(() => !grupoContexto.value || modoProprio.value)
 /** D89 (2026-11-09): hora só existe onde é de quem olha — lente pessoal e face
- *  "Minhas finanças" do grupo. Na face do grupo e na prestação de contas (a
- *  consulta às contas do grupo da plataforma) não aparece hora de ninguém. */
+ *  "Minhas finanças" do grupo. Na face do grupo não aparece hora de ninguém. */
 const horasVisiveis = horasPermitidas
 /** R$/h da linha: fora da lente, o do servidor (saldo ÷ horas); na face "minhas",
  *  (meu quinhão nos anúncios da linha) ÷ minhas horas. D75: sem gastos de
@@ -4077,26 +4064,6 @@ onMounted(load)
     border: 1px solid rgba(99, 226, 183, 0.25);
     border-radius: 10px;
     margin-bottom: 24px;
-}
-/* D82: convite à doação, na prestação de contas. Azul "info" = ação, como
-   o resto dos links clicáveis do app; borda fina para não competir com os
-   totais. */
-.doacao-aviso {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    padding: 10px 12px;
-    margin-bottom: 16px;
-    border: 1px solid rgba(32, 128, 240, 0.3);
-    border-radius: 10px;
-    background: rgba(32, 128, 240, 0.06);
-}
-.doacao-texto {
-    margin: 0;
-    font-size: 0.9em;
-    flex: 1 1 200px;
 }
 /* Frete — card próprio, deliberadamente NEUTRO (borda cinza, não verde):
    ele não participa dos totais e não deve competir visualmente com eles. */

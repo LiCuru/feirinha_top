@@ -17,7 +17,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 import { setGrupoContexto } from '../GrupoContexto'
 import {
     acessoDe, podeGerenciar, podeVer, souCriador,
-    permissoesProntas, permissoesCarregadas, recarregarPermissoes, emConsulta,
+    permissoesProntas, permissoesCarregadas, recarregarPermissoes,
 } from '../GrupoPermissoes'
 
 describe('GrupoPermissoes — leitura das permissões da lente', () => {
@@ -92,38 +92,5 @@ describe('GrupoPermissoes — leitura das permissões da lente', () => {
         await vi.advanceTimersByTimeAsync(10000)
         expect(permissoesProntas.value).toBe(true)
         expect(podeGerenciar('producao')).toBe(true)
-    })
-})
-
-// D79 (2026-11-01): prestação de contas — quem não é do grupo da plataforma
-// recebe `consulta: true` e o nível implícito "consultar" em financeiro.
-describe('GrupoPermissoes — lente de consulta (D79)', () => {
-    beforeEach(() => {
-        vi.useRealTimers()
-        apiMock.get.mockReset()
-        setGrupoContexto(null)
-    })
-    it('consultar abre a porta de Finanças (podeVer) sem gerenciar nada, e marca emConsulta', async () => {
-        apiMock.get.mockResolvedValueOnce(resposta(200, { can_manage: false, is_creator: false, consulta: true, permissoes: [{ funcionalidade: 'financeiro', acesso: 'consultar' }] }))
-        setGrupoContexto({ id: 'plat', nome: 'Feirinha Top', consulta: true })
-        await flush()
-        expect(permissoesProntas.value).toBe(true)
-        expect(emConsulta.value).toBe(true)
-        expect(acessoDe('financeiro')).toBe('consultar')
-        expect(podeVer('financeiro')).toBe(true)
-        expect(podeGerenciar('financeiro')).toBe(false)
-        expect(podeVer('producao')).toBe(false)
-        expect(souCriador()).toBe(false)
-    })
-    it('a lente seguinte limpa a marca de consulta', async () => {
-        apiMock.get.mockResolvedValueOnce(resposta(200, { can_manage: false, is_creator: false, consulta: true, permissoes: [{ funcionalidade: 'financeiro', acesso: 'consultar' }] }))
-        setGrupoContexto({ id: 'plat', nome: 'Feirinha Top', consulta: true })
-        await flush()
-        expect(emConsulta.value).toBe(true)
-        apiMock.get.mockResolvedValueOnce(resposta(200, { can_manage: true, is_creator: true, permissoes: [] }))
-        setGrupoContexto({ id: 'g1', nome: 'Meu grupo' })
-        await flush()
-        expect(emConsulta.value).toBe(false)
-        expect(acessoDe('financeiro')).toBe('gerenciar')
     })
 })

@@ -19,6 +19,8 @@ export interface ColheitaItem {
   rotulo?: string | null
   quantidade: number
   quantidade_por_unidade?: number | null
+  /** Anúncio de origem — a linha vira um link para o card do produto. */
+  post_id?: string | null
   vendedor?: { id: string; nome: string | null; username_slug: string | null } | null
   produtora?: { chave: string; usuario_id: string | null; nome: string | null; do_grupo: boolean } | null
 }
@@ -41,6 +43,12 @@ export interface ColheitaLinha {
   quantidade: number
   /** Em quantos pedidos este produto aparece. */
   pedidos: number
+  /**
+   * Anúncio que a linha abre ao ser tocada. A soma junta por nome + variante;
+   * se dois anúncios diferentes caírem na mesma linha (duas produtoras com o
+   * mesmo produto, em "Todo o grupo"), vale o primeiro. Null = sem anúncio.
+   */
+  postId: string | null
 }
 export interface ColheitaGrupo {
   chave: string
@@ -108,10 +116,12 @@ function somar(linhas: Map<string, ColheitaLinha & { _vendas: Set<string> }>, i:
       porUnidade: i.quantidade_por_unidade && i.quantidade_por_unidade !== 1 ? i.quantidade_por_unidade : null,
       quantidade: 0,
       pedidos: 0,
+      postId: null,
       _vendas: new Set(),
     }
     linhas.set(chave, l)
   }
+  if (!l.postId && i.post_id) l.postId = i.post_id
   l.quantidade += i.quantidade
   l._vendas.add(vendaId)
   l.pedidos = l._vendas.size

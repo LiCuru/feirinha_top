@@ -346,7 +346,15 @@ async function compartilhar() {
     message.warning('Seu perfil está privado: quem abrir o link vê só o @, sem foto nem nome. Para compartilhar a vitrine, ligue "Perfil público" em Editar perfil.', { duration: 8000 })
     return
   }
-  const url = window.location.origin + window.location.pathname
+  // O link é SEMPRE o público da pessoa (/u/@). Esta tela também aparece
+  // dentro da aba "Meu perfil" (/meu-perfil): usar o endereço da página mandava
+  // /meu-perfil, que para quem recebe abre o perfil DELE (ou o login), não o
+  // de quem compartilhou.
+  if (!slug.value) {
+    message.warning('Defina o seu @ em Configurações para ter um link de vitrine para compartilhar.', { duration: 8000 })
+    return
+  }
+  const url = `${window.location.origin}/u/${encodeURIComponent(slug.value)}`
   const quem = nome.value && nome.value !== 'Perfil Privado' ? nome.value : `@${slug.value}`
   const r = await compartilharLink({ titulo: quem, texto: `Vitrine de ${quem} na Feirinha Top:`, url })
   if (r === 'copiado') message.success('Link copiado! É só colar no WhatsApp.')

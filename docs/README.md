@@ -4,7 +4,7 @@
 
 A Feirinha Top é um aplicativo para **pequenas produtoras rurais e artesãs venderem o que produzem sem atravessador**: um caderno de produção e finanças (plantas, produtos, atividades, horas, gastos, receitas) e uma vitrine regional onde quem produz anuncia e quem mora perto compra. O dinheiro nunca passa pela plataforma: quem compra paga por Pix direto a quem vende e anexa o comprovante. Grupos (associações, coletivos, cooperativas) vendem em nome próprio e dividem o resultado entre as produtoras dentro do sistema.
 
-O serviço é **gratuito**, mantido por doações, operado por uma pessoa física, e o código é **software livre** (licença AGPL-3.0, arquivo `LICENSE`). Qualquer pessoa pode rodar a própria instância; este guia mostra como.
+O serviço é mantido por uma **mensalidade de quem vende** (D93: Pix + comprovante, conferido à mão; quem compra não paga), operado por uma pessoa física, e o código é **software livre** (licença AGPL-3.0, arquivo `LICENSE`). Qualquer pessoa pode rodar a própria instância; este guia mostra como.
 
 ## Comece por aqui
 
@@ -178,7 +178,7 @@ docker exec -w /repo/API api npx ts-node scripts/grant-legal.ts     seu@email --
 
 (Dentro do contêiner o `DATABASE_URL` já está no ambiente; o `--env prod` só evita que o script procure o `.env.test`.) Depois, em `/admin/termos`, carregue o texto redigido dos Termos e da Política (`frontend/src/legal/`), preencha nome, e-mail de contato e cidade/UF e publique: sem versão publicada ninguém passa da tela de aceite, e o Google não aceita o link vazio.
 
-Para a **prestação de contas** e a **doação**: crie o grupo da sua instância no app, ponha o id dele em `GRUPO_PLATAFORMA_ID` e, se houver página de doação, o link em `LINK_DOACAO` (`API/.env.docker`).
+Para marcar o grupo da sua instância como o da plataforma: crie o grupo no app e ponha o id dele em `GRUPO_PLATAFORMA_ID` (`API/.env.docker`). É a chave Pix desse grupo que recebe a mensalidade, e é quem tem `financeiro / gerenciar` nele que opera a aba Mensalidades (em Finanças, sob a lente do grupo): define o valor, confere os comprovantes e concede cortesia. Sem a variável, ou com o grupo sem chave Pix, ninguém consegue pagar; quem instala a própria cópia e não quer cobrar deixa o valor em R$ 0,00 ou dá cortesia. A consulta pública das finanças desse grupo e o link de doação (`LINK_DOACAO`) saíram em 2026-11-18.
 
 ### 10. Rodar os testes
 

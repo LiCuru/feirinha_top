@@ -34,6 +34,13 @@ const PUSH_TIPOS = new Set([
     // produtor no vencimento e lembretes para confirmar o lote.
     'repasse_vence_em_breve', 'repasse_vencido', 'repasse_vencido_7d', 'repasse_bloqueio_proximo',
     'quinhao_vencido', 'repasse_confirmar_2d', 'repasse_confirmar_7d', 'repasse_contestar_prazo',
+    // D93: mensalidade — a operadora confere o comprovante e acompanha quem
+    // vence; o cliente sabe do vencimento, da suspensão e da confirmação.
+    'mensalidade_comprovante_recebido', 'mensalidade_vence_operadora',
+    'mensalidade_registrada', 'mensalidade_comprovante_recusado',
+    'mensalidade_vence', 'mensalidade_vencida', 'mensalidade_suspensa',
+    // D95: a moderação pediu um documento a quem quer vender / o documento chegou.
+    'vendedor_documento_pedido', 'vendedor_documento_enviado',
 ]);
 
 /**
@@ -90,6 +97,14 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     nova_avaliacao: (id) => (id ? `/produto/${id}` : null),
     // Convite → Perfil → Meus grupos, onde a seção Convites vive.
     grupo_convite: () => '/grupos',
+    // D93: avisos da operadora → Finanças do grupo da plataforma, onde fica a
+    // aba Mensalidades (a lente vem carimbada em `dados.grupo`).
+    mensalidade_comprovante_recebido: () => '/gastos?mensalidades=1',
+    mensalidade_vence_operadora: () => '/gastos?mensalidades=1',
+    // D95: quem quer vender cai no formulário "Quero vender", onde está a
+    // mensagem da moderação e o campo do documento; quem modera, na fila.
+    vendedor_documento_pedido: () => '/mercado?vender=1',
+    vendedor_documento_enviado: () => '/moderacao?aba=vendedores',
 };
 
 type Lado = 'comprador' | 'vendedor' | null;
@@ -114,10 +129,18 @@ function urlDe(n: { tipo: string; ref_tipo: string | null; ref_id: string | null
             // Anúncio aguardando aprovação / aprovado / reprovado → Mercado (Vender).
             return id ? `/mercado?anuncio=${id}` : '/mercado';
         case 'grupo':
+            // D93: avisos da mensalidade do GRUPO (confirmada, recusada, vence,
+            // venceu, suspensa) → Configurações do grupo, já rolando até a
+            // caixa da Mensalidade (`mensalidade=1`), onde se paga.
+            if (id && n.tipo.startsWith('mensalidade_')) return `/grupos/${id}?mensalidade=1`;
             // Concessão/revogação/entrada/saída → a página do próprio grupo.
             return id ? `/grupos/${id}` : '/grupos';
         case 'grupo_convite':
             return '/grupos';
+        case 'mensalidade':
+            // D93: mensalidade da PESSOA → Configurações do perfil, onde ela paga.
+            // (A do grupo usa ref 'grupo' e cai na página do grupo, acima.)
+            return '/perfil?mensalidade=1';
         default:
             return null;
     }

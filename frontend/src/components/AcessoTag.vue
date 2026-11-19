@@ -57,8 +57,6 @@ const props = withDefaults(defineProps<{
 const rotulo = computed(() =>
   props.nivel === 'gerenciar' ? props.rotuloGerenciar
     : props.nivel === 'visualizar' ? props.rotuloVisualizar
-    // D79: prestação de contas do grupo da plataforma — quem não é membro consulta.
-    : props.nivel === 'consultar' ? 'Prestação de contas: você pode consultar'
     : 'Você não tem acesso',
 )
 

@@ -33,12 +33,8 @@ export const ENTREGA_FUNCIONALIDADES: Record<'local' | 'correios' | 'retirada', 
   retirada: 'entrega_retirada',
 }
 
-/**
- * Effective level on a surface. `null` = no access at all. `consultar` (D79,
- * 2026-11-01) é o nível implícito de quem não é do grupo da plataforma: só o
- * resumo de Finanças, mascarado — lê, não gerencia.
- */
-export type NivelAcesso = 'gerenciar' | 'visualizar' | 'consultar' | null
+/** Effective level on a surface. `null` = no access at all. */
+export type NivelAcesso = 'gerenciar' | 'visualizar' | null
 
 interface Permissao {
   funcionalidade: string
@@ -48,8 +44,6 @@ interface Permissao {
 const permissoes = ref<Permissao[]>([])
 const canManage = ref(false)
 const isCreator = ref(false)
-/** D79: a lente atual é de CONSULTA (o servidor respondeu `consulta: true`). */
-export const emConsulta = ref(false)
 export const permissoesLoading = ref(false)
 /** Flips true once a load settles, so tags can stay hidden until we know. */
 export const permissoesCarregadas = ref(false)
@@ -88,7 +82,6 @@ function limpar(): void {
   permissoes.value = []
   canManage.value = false
   isCreator.value = false
-  emConsulta.value = false
 }
 
 async function carregar(grupoId: string | null): Promise<void> {
@@ -120,7 +113,6 @@ async function carregar(grupoId: string | null): Promise<void> {
         permissoes.value = Array.isArray(data?.permissoes) ? data.permissoes : []
         canManage.value = data?.can_manage === true
         isCreator.value = data?.is_creator === true
-        emConsulta.value = data?.consulta === true
         decidiu = true
         break
       }
@@ -175,7 +167,6 @@ export function acessoDe(funcionalidade: Funcionalidade): NivelAcesso {
   if (minhas.some((p) => p.acesso === 'gerenciar')) return 'gerenciar'
   // Same as the server: aprovar and entregar both need to SEE the surface.
   if (minhas.some((p) => p.acesso === 'visualizar' || p.acesso === 'aprovar' || p.acesso === 'entregar')) return 'visualizar'
-  if (minhas.some((p) => p.acesso === 'consultar')) return 'consultar'
   return null
 }
 

@@ -35,16 +35,6 @@ export const listMyGrupos = async (req: Request, res: Response): Promise<void> =
     }
 };
 
-/** D79 (2026-11-01): o grupo da plataforma como entrada de consulta no seletor de lente. */
-export const getGrupoConsulta = async (req: Request, res: Response): Promise<void> => {
-    try {
-        if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }
-        res.status(200).json({ grupo: await GrupoService.consultaPublica(String(req.user.id)) });
-    } catch (error) {
-        handleServiceError(error, res);
-    }
-};
-
 export const getGrupo = async (req: Request, res: Response): Promise<void> => {
     try {
         if (!req.user) { res.status(401).json({ error: 'Usuário não autenticado' }); return; }

@@ -1573,13 +1573,19 @@ model CadastroFiscalHistorico {
 model UsuarioVendedorAutorizacao {
   id               String    @id @default(uuid()) @db.Uuid
   usuario_id       String    @db.Uuid
-  // pendente | aprovada | rejeitada | revogada
+  // pendente | aguardando_documento | aprovada | rejeitada | revogada
   status           String    @default("pendente") @db.VarChar(20)
   observacao       String?   @db.Text
   submitted_at     DateTime  @default(now()) @db.Timestamp(3)
   reviewed_by      String?   @db.Uuid
   reviewed_at      DateTime? @db.Timestamp(3)
   rejection_reason String?   @db.Text
+  // D95 (2026-11-18): o documento que a moderação pediu, a mensagem, quando e
+  // por quem. Só em aguardando_documento; limpos quando a pessoa envia.
+  documento_pedido          String?   @db.VarChar(120)
+  documento_pedido_mensagem String?   @db.Text
+  documento_pedido_em       DateTime? @db.Timestamp(3)
+  documento_pedido_por      String?   @db.Uuid
 
   usuario    Usuario                            @relation("VendedorAutorizacaoRequester", fields: [usuario_id], references: [id], onDelete: Cascade)
   reviewer   Usuario?                           @relation("VendedorAutorizacaoReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
@@ -1683,7 +1689,7 @@ model VendedorDocumentoImagem {
 model UsuarioVendedorAutorizacaoEvento {
   id             String   @id @default(uuid()) @db.Uuid
   autorizacao_id String   @db.Uuid
-  // aprovada | rejeitada | revogada | reativada
+  // aprovada | rejeitada | revogada | reativada | documento_pedido | documento_enviado
   acao           String   @db.VarChar(20)
   motivo         String?  @db.Text
   por            String?  @db.Uuid
@@ -3428,4 +3434,63 @@ model PixE2eUsado {
 
   @@index([compra_id], map: "idx_pix_e2e_usado_compra")
   @@map("pix_e2e_usado")
+}
+
+// D93 (2026-11-18): mensalidade de quem vende (pessoa ou grupo), paga por Pix
+// para a conta do grupo da plataforma e conferida à mão pela operadora.
+// Append-only: cada período é uma linha; a situação (em dia, vencida,
+// suspensa) é derivada da linha de maior valido_ate. Sem relações, como as
+// demais tabelas de registro financeiro.
+model Mensalidade {
+  id                    String   @id @default(uuid()) @db.Uuid
+  usuario_id            String?  @db.Uuid
+  grupo_id              String?  @db.Uuid
+  // teste | paga | cortesia
+  tipo                  String   @db.VarChar(10)
+  meses                 Int      @default(1)
+  valor_centavos        Int      @default(0)
+  valor_tabela_centavos Int?
+  valido_de             DateTime @db.Timestamp(3)
+  valido_ate            DateTime @db.Timestamp(3)
+  motivo                String?  @db.VarChar(300)
+  marcado_por           String?  @db.Uuid
+  created_at            DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([usuario_id, valido_ate(sort: Desc)], map: "idx_mensalidade_usuario")
+  @@index([grupo_id, valido_ate(sort: Desc)], map: "idx_mensalidade_grupo")
+  @@map("mensalidade")
+}
+
+model MensalidadeComprovante {
+  id             String    @id @default(uuid()) @db.Uuid
+  usuario_id     String?   @db.Uuid
+  grupo_id       String?   @db.Uuid
+  valor_centavos Int       @default(0)
+  observacao     String?   @db.VarChar(300)
+  imagem_id      String    @db.Uuid
+  enviado_por    String    @db.Uuid
+  // pendente | confirmado | recusado
+  status         String    @default("pendente") @db.VarChar(12)
+  mensalidade_id String?   @db.Uuid
+  decidido_por   String?   @db.Uuid
+  decidido_em    DateTime? @db.Timestamp(3)
+  motivo_recusa  String?   @db.VarChar(300)
+  created_at     DateTime  @default(now()) @db.Timestamp(3)
+
+  @@index([status, created_at(sort: Desc)], map: "idx_mensalidade_comprovante_status")
+  @@index([usuario_id, created_at(sort: Desc)], map: "idx_mensalidade_comprovante_usuario")
+  @@index([grupo_id, created_at(sort: Desc)], map: "idx_mensalidade_comprovante_grupo")
+  @@map("mensalidade_comprovante")
+}
+
+model MensalidadePreco {
+  id             String   @id @default(uuid()) @db.Uuid
+  // usuario | grupo
+  alvo           String   @db.VarChar(8)
+  valor_centavos Int
+  created_by     String   @db.Uuid
+  created_at     DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([alvo, created_at(sort: Desc)], map: "idx_mensalidade_preco_alvo")
+  @@map("mensalidade_preco")
 }

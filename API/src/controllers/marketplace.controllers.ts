@@ -1189,6 +1189,14 @@ export const rejectVendedorAutorizacao = async (req: Request, res: Response): Pr
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** D95 — moderação pede um documento que faltou: { documento, mensagem }. */
+export const pedirDocumentoVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await VendedorAutorizacaoService.pedirDocumento(req.params.autorizacaoId, userId, String(req.body?.documento ?? ''), String(req.body?.mensagem ?? '')));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 export const revokeVendedorAutorizacao = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = requireAuth(req, res); if (!userId) return;

@@ -120,6 +120,22 @@ export const enviarDocumentoVendedor = async (req: Request, res: Response): Prom
     } catch (e) { handleServiceError(e, res); }
 };
 
+/**
+ * D95 — POST /auth/vendedor/autorizacao/:autorizacaoId/documento-pedido (multipart: file).
+ * A pessoa responde ao pedido da moderação: a foto vai para o bucket privado,
+ * entra na solicitação e ela volta para a fila. Se o vínculo falhar, o arquivo é descartado.
+ */
+export const enviarDocumentoPedidoVendedor = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+        const imagem = await ImageService.createDocumento({ file: req.file, userId });
+        const out = await ImageService.descartarSeFalhar(imagem.id, () =>
+            VendedorAutorizacaoService.enviarDocumentoPedido(req.params.autorizacaoId, userId, imagem.id));
+        res.status(201).json({ id: out.id, status: out.status });
+    } catch (e) { handleServiceError(e, res); }
+};
+
 /** Arquivo de um documento da solicitação (rota já exige moderacao/gerenciar). */
 export const baixarDocumentoVendedor = async (req: Request, res: Response): Promise<void> => {
     try {

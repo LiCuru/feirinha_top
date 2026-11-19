@@ -39,10 +39,13 @@ pedido e para o rateio interno do grupo — nunca executada pela plataforma.
 Checklist do usuário: `GET /auth/vendedor/tier` (a tela "Quero vender" no
 Mercado consome isso).
 
-## 2. Comissão da plataforma — não existe (D40, D78)
+## 2. Comissão da plataforma — não existe (D40); mensalidade de quem vende (D93)
 
-A feirinha **não retém comissão por venda** e, desde D78 (2026-11-01), também
-**não cobra mensalidade**: o serviço é gratuito, custeado por doação. No split
+A feirinha **não retém comissão por venda**. Desde D93 (2026-11-18) quem vende
+paga uma **mensalidade** fixa, por fora do pedido: Pix para o grupo da
+plataforma com comprovante, conferido pela operadora (`MensalidadeService`).
+Dono de venda com a mensalidade suspensa sai da vitrine e não recebe pedido
+novo; pedido já feito não é tocado. No split
 de cada compra a parte da plataforma é 0; só o quinhão do grupo (definido
 pelos gestores do grupo) e o frete são separados — não existe "parte da
 plataforma" no split, nem variável para ligar uma. A tela `/financeiro` do

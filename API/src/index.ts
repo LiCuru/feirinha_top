@@ -31,7 +31,7 @@ import { previewCep, listEnderecos, addEndereco, removeEndereco } from './contro
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
 import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas } from './controllers/fiscal.controllers';
-import { createGrupo, listMyGrupos, getGrupoConsulta, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
+import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
     previewGrupoCep, listGrupoEnderecos, addGrupoEndereco, removeGrupoEndereco, setGrupoEnderecoPrincipal,
@@ -105,7 +105,7 @@ import {
     consultarCnpjGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, getGrupoRepassesPorPessoa, getGrupoRepasseAtraso, listRepassesAtrasadosModeracao, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
     confirmarGrupoRepasse, contestarGrupoRepasse, meusRepasses, baixarComprovanteRepasse, rejeitarComprovanteRepasse, baixarQrCodeRepasse,
-    listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao,
+    listVendedorAutorizacoes, approveVendedorAutorizacao, rejectVendedorAutorizacao, revokeVendedorAutorizacao, reactivateVendedorAutorizacao, pedirDocumentoVendedorAutorizacao,
     avaliarFrete,
     getPagamentoModo,
     solicitarDevolucao, aceitarDevolucao,
@@ -251,13 +251,20 @@ import { reembolsoEncerramentoService } from './services/marketplace/reembolsoEn
 import { comprovanteRecusadoService } from './services/marketplace/comprovanteRecusadoService';
 import {
     enviarDocumentoIdentidade, getIdentidade, listIdentidades, aprovarIdentidade, rejeitarIdentidade,
-    baixarIdentidadeArquivo, enviarDocumentoVendedor, baixarDocumentoVendedor,
+    baixarIdentidadeArquivo, enviarDocumentoVendedor, baixarDocumentoVendedor, enviarDocumentoPedidoVendedor,
     vincularContaAnterior, getMinhaContaAnterior, getHistoricoExclusaoUsuario,
 } from './controllers/identidade.controllers';
 import { suspenderUsuario, reativarUsuario, getSuspensaoUsuario, listUsuariosSuspensos, quarentenarUsuario, liberarQuarentenaUsuario, listUsuariosQuarentena } from './controllers/moderacaoUsuario.controllers';
 import { listBloqueiosComprador, desbloquearComprador } from './controllers/compraBloqueio.controllers';
 import { getLinhaDoTempoProduto, getLinhaDoTempoUsuario } from './controllers/moderacaoLinhaDoTempo.controllers';
 import { bloqueioIdParams } from './middleware/validationPerfil';
+import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody } from './middleware/validationPerfil';
+import {
+    requireOperadoraMensalidade, getMensalidade, enviarComprovanteMensalidade, baixarComprovanteMensalidade,
+    souOperadoraMensalidade, getPainelMensalidades, getHistoricoMensalidade, listarComprovantesMensalidade, definirPrecosMensalidade, concederCortesiaMensalidade,
+    baixarComprovanteMensalidadeOperadora, confirmarComprovanteMensalidade, recusarComprovanteMensalidade,
+} from './controllers/mensalidade.controllers';
+import { mensalidadeLembreteService } from './services/marketplace/mensalidadeLembreteService';
 import { baixaLembreteService } from './services/marketplace/baixaLembreteService';
 import { repasseLembreteService } from './services/marketplace/repasseLembreteService';
 import { securityLogCleanupService } from './services/infra/securityLogCleanupService';
@@ -723,10 +730,6 @@ taskRouter.delete('/auth/profile/whatsapp/:whatsappId',  ...A, validateParams(wh
 // ── Grupo CRUD ─────────────────────────────────────────────────────────────
 taskRouter.post('/auth/grupos',          ...A, validateBody(createGrupoBody),                                    createGrupo);
 taskRouter.get('/auth/grupos',           ...A,                                                                   listMyGrupos);
-// D79 (2026-11-01): o grupo da plataforma (prestação de contas) para o seletor
-// de lente de quem NÃO é membro. Antes de `/auth/grupos/:grupoId` — "consulta"
-// não é um id.
-taskRouter.get('/auth/grupos/consulta',  ...A,                                                                   getGrupoConsulta);
 // Invitations — registered before /:grupoId so "convites" isn't captured as an id.
 taskRouter.get('/auth/grupos/convites',  ...A,                                                                   listMyGrupoConvites);
 // Grant catalogue (funcionalidade × valid acessos) — also before /:grupoId.
@@ -945,6 +948,9 @@ taskRouter.get   ('/auth/vendedor/autorizacao',                ...A, requireGran
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/aprovar',  ...A, requireGrant('moderacao', 'gerenciar'), approveVendedorAutorizacao);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/rejeitar', ...A, requireGrant('moderacao', 'gerenciar'), rejectVendedorAutorizacao);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/revogar',  ...A, requireGrant('moderacao', 'gerenciar'), revokeVendedorAutorizacao);
+// D95: faltou um documento — a moderação pede (com mensagem) e a pessoa responde com a foto.
+taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/pedir-documento',  ...A, requireGrant('moderacao', 'gerenciar'), validateParams(vendedorAutorizacaoIdParams), validateBody(pedirDocumentoVendedorBody), pedirDocumentoVendedorAutorizacao);
+taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/documento-pedido', ...A, uploadImageLimiter, validateParams(vendedorAutorizacaoIdParams), uploadComprovante.single('file'), enviarDocumentoPedidoVendedor);
 taskRouter.post  ('/auth/vendedor/autorizacao/:autorizacaoId/reativar', ...A, requireGrant('moderacao', 'gerenciar'), reactivateVendedorAutorizacao);
 // Documentos da solicitação são RETIDOS após a decisão (registro de quem
 // vende — ver vendedorAutorizacaoService); só saem pelo proxy autenticado.
@@ -1051,6 +1057,24 @@ taskRouter.get   ('/auth/compras/:compraId/comprovantes/:imagemId/arquivo', ...A
 // QR da cobrança arquivado no bucket privado na criação do pedido (auditoria):
 // o PNG exatamente como o comprador viu. Comprador ou seller party.
 taskRouter.get   ('/auth/compras/:compraId/qrcode/arquivo', ...A, validateParams(compraIdParams),                 baixarQrCodeCompra);
+// Mensalidade de quem vende (D93, 2026-11-18): Pix para a conta do grupo da
+// plataforma + comprovante, conferido à mão pela operadora. Primeiro mês de
+// teste, cortesia a critério da operadora, tolerância antes da suspensão.
+// Cliente = a pessoa, ou quem administra o grupo (`grupo_id`).
+taskRouter.get   ('/auth/mensalidade',                              ...A,                                                                          getMensalidade);
+taskRouter.post  ('/auth/mensalidade/comprovante/arquivo',          ...A, uploadImageLimiter, uploadComprovante.single('file'),                    enviarComprovanteMensalidade);
+taskRouter.get   ('/auth/mensalidade/comprovantes/:id/arquivo',     ...A, validateParams(mensalidadeComprovanteIdParams),                          baixarComprovanteMensalidade);
+// Operadora = financeiro / gerenciar no grupo da plataforma (GRUPO_PLATAFORMA_ID).
+taskRouter.get   ('/auth/plataforma/mensalidades/operadora',        ...A,                                                                          souOperadoraMensalidade);
+taskRouter.get   ('/auth/plataforma/mensalidades',                  ...A, requireOperadoraMensalidade,                                             getPainelMensalidades);
+taskRouter.get   ('/auth/plataforma/mensalidades/historico',        ...A, requireOperadoraMensalidade,                                             getHistoricoMensalidade);
+taskRouter.get   ('/auth/plataforma/mensalidades/comprovantes',     ...A, requireOperadoraMensalidade,                                             listarComprovantesMensalidade);
+taskRouter.put   ('/auth/plataforma/mensalidades/precos',           ...A, requireOperadoraMensalidade, validateBody(mensalidadePrecosBody),        definirPrecosMensalidade);
+taskRouter.post  ('/auth/plataforma/mensalidades/cortesia',         ...A, requireOperadoraMensalidade, validateBody(mensalidadeCortesiaBody),      concederCortesiaMensalidade);
+taskRouter.get   ('/auth/plataforma/mensalidades/comprovantes/:id/arquivo',   ...A, requireOperadoraMensalidade, validateParams(mensalidadeComprovanteIdParams), baixarComprovanteMensalidadeOperadora);
+taskRouter.post  ('/auth/plataforma/mensalidades/comprovantes/:id/confirmar', ...A, requireOperadoraMensalidade, validateParams(mensalidadeComprovanteIdParams), confirmarComprovanteMensalidade);
+taskRouter.post  ('/auth/plataforma/mensalidades/comprovantes/:id/recusar',   ...A, requireOperadoraMensalidade, validateParams(mensalidadeComprovanteIdParams), validateBody(mensalidadeRecusaBody), recusarComprovanteMensalidade);
+
 // Web push (avisos no celular): assinatura por navegador. A chave pública
 // VAPID é dado público; assinar/remover exige sessão.
 taskRouter.get   ('/auth/push/vapid-key',   ...A, getVapidKey);
@@ -1942,6 +1966,7 @@ if (process.env.NODE_ENV !== 'test') {
     // Lembrete semanal de repasses a fazer, para quem cuida do dinheiro do
     // grupo (sexta, 08:00 Brasília).
     repasseLembreteService.start();
+    mensalidadeLembreteService.start();
 
     // Retention/pruning for security log tables (daily).
     securityLogCleanupService.start();
@@ -1965,6 +1990,7 @@ process.on('SIGTERM', () => {
   reservaExpiracaoService.stop();
   baixaLembreteService.stop();
   repasseLembreteService.stop();
+  mensalidadeLembreteService.stop();
   securityLogCleanupService.stop();
   securityAlertHistoricoService.stop();
   process.exit(0);
@@ -1980,6 +2006,7 @@ process.on('SIGINT', () => {
   reservaExpiracaoService.stop();
   baixaLembreteService.stop();
   repasseLembreteService.stop();
+  mensalidadeLembreteService.stop();
   securityLogCleanupService.stop();
   securityAlertHistoricoService.stop();
   process.exit(0);

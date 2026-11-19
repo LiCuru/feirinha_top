@@ -102,7 +102,7 @@
           <li :class="{ ok: tier.anunciar.requisitos.aprovado_como_vendedor }">
             Solicitar autorização para vender
             <n-tag v-if="solicitacaoStatus" size="tiny" :type="solicitacaoTagType">
-              {{ solicitacaoStatus }}
+              {{ solicitacaoStatus === 'aguardando_documento' ? 'falta um documento' : solicitacaoStatus }}
             </n-tag>
           </li>
         </ul>
@@ -127,14 +127,33 @@
           Quanto custa vender
         </div>
         <p class="modal-sub" style="margin-left: 30px;">
-          Nada. A Feirinha não cobra mensalidade nem comissão: quem compra paga por
-          Pix direto para quem vende. O site é mantido por doações, e as contas do
-          que ele custa ficam abertas para consulta no grupo <strong>Feirinha Top</strong>.
+          O primeiro mês é de teste, sem custo. Depois há uma mensalidade fixa de
+          quem vende, sem comissão por venda: quem compra paga por Pix direto para
+          você. O valor e como pagar ficam em Configurações → Mensalidade.
         </p>
       </div>
 
       <!-- ── Solicitação de aprovação (Tier 0) ── -->
-      <template v-if="!tier.anunciar.requisitos.aprovado_como_vendedor && solicitacaoStatus !== 'pendente'">
+      <!-- D95: a moderação pediu um documento que faltou. A pessoa lê a
+           mensagem, escolhe a foto (com prévia antes de enviar) e a
+           solicitação volta para a fila — sem refazer o pedido inteiro. -->
+      <template v-if="solicitacaoStatus === 'aguardando_documento' && solicitacao">
+        <n-divider style="margin: 12px 0;" />
+        <n-alert type="warning" :show-icon="false" data-test="doc-pedido">
+          <div class="campo-label" style="margin-bottom: 4px;">A moderação pediu um documento</div>
+          <div><strong>{{ solicitacao.documento_pedido }}</strong></div>
+          <p v-if="solicitacao.documento_pedido_mensagem" class="doc-pedido-mensagem" data-test="doc-pedido-mensagem">{{ solicitacao.documento_pedido_mensagem }}</p>
+          <p class="modal-sub" style="margin: 6px 0;">
+            Tire uma foto nítida do documento e envie. Ela fica em área privada, só a moderação vê,
+            e a sua solicitação volta para a análise.
+          </p>
+          <input ref="inputDocPedido" type="file" accept="image/*" hidden data-test="doc-pedido-arquivo" @change="onPickDocumentoPedido" />
+          <n-button type="primary" :loading="enviandoDocPedido" :disabled="enviandoDocPedido" data-test="doc-pedido-enviar" @click="inputDocPedido?.click()">
+            Enviar foto do documento
+          </n-button>
+        </n-alert>
+      </template>
+      <template v-else-if="!tier.anunciar.requisitos.aprovado_como_vendedor && solicitacaoStatus !== 'pendente'">
         <n-divider style="margin: 12px 0;" />
         <div class="campo-label">Solicitar aprovação como vendedor</div>
         <p class="modal-sub">
@@ -219,6 +238,7 @@ import { persistRef, clearPersisted } from '../utils/persistState'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
 import { prepararArquivoParaEnvio } from '../utils/imageCompression'
+import { confirmarArquivo } from '../utils/confirmarArquivo'
 import { isValidCpf, somenteDigitos } from '../utils/documentosFiscais'
 import CadastroFiscalForm, { type CadastroFiscalDto } from '../components/CadastroFiscalForm.vue'
 
@@ -235,7 +255,11 @@ interface TierStatus {
       endereco_definido: boolean
       entrega_configurada: boolean
     }
-    solicitacao: { id: string; status: string; submitted_at: string; rejection_reason: string | null } | null
+    solicitacao: {
+      id: string; status: string; submitted_at: string; rejection_reason: string | null
+      // D95: o documento que a moderação pediu e a mensagem dela (status aguardando_documento).
+      documento_pedido?: string | null; documento_pedido_mensagem?: string | null; documento_pedido_em?: string | null
+    } | null
   }
   receber: { liberado: boolean; pix_configurado: boolean }
   categorias: { sementes_crioulas: boolean }
@@ -278,14 +302,42 @@ const tier = ref<TierStatus | null>(null)
 // Ordem: vendedor sozinho primeiro — é a opção de quem chega sem grupo (a
 // maioria de quem abre este modal); as faixas de grupo vêm em seguida.
 
+const solicitacao = computed(() => tier.value?.anunciar.solicitacao ?? null)
 const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)
 const rejectionReason = computed(() => tier.value?.anunciar.solicitacao?.rejection_reason ?? null)
 const solicitacaoTagType = computed(() => {
   const s = solicitacaoStatus.value
   if (s === 'aprovada') return 'success'
-  if (s === 'pendente') return 'warning'
+  if (s === 'pendente' || s === 'aguardando_documento') return 'warning'
   return 'error'
 })
+
+// D95 — resposta ao pedido de documento da moderação. Escolher o arquivo abre
+// a prévia ("é este mesmo?"); confirmando, a foto vai para o bucket privado e
+// a solicitação volta para a fila.
+const inputDocPedido = ref<HTMLInputElement | null>(null)
+const enviandoDocPedido = ref(false)
+async function onPickDocumentoPedido(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const s = solicitacao.value
+  if (!file || !s || enviandoDocPedido.value) return
+  if (file.size > 5 * 1024 * 1024) { message.error('Documento muito grande (máximo 5MB)'); return }
+  if (!(await confirmarArquivo(file, { titulo: `Enviar esta foto como "${s.documento_pedido ?? 'documento'}"?`, confirmar: 'Enviar para a moderação' }))) return
+  enviandoDocPedido.value = true
+  try {
+    const form = new FormData()
+    const arquivo = await prepararArquivoParaEnvio(file)
+    form.append('file', arquivo, arquivo.name)
+    const res = await api.postForm(`/auth/vendedor/autorizacao/${s.id}/documento-pedido`, form)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { message.error(data?.error ?? 'Falha ao enviar o documento'); return }
+    message.success('Documento enviado. Sua solicitação voltou para a análise da moderação.')
+    await carregar()
+  } catch { message.error('Erro ao enviar o documento') }
+  finally { enviandoDocPedido.value = false }
+}
 
 const docs = ref<{ imagem_id: string; descricao: string; preview: string }[]>([])
 const observacao = ref('')
@@ -465,6 +517,12 @@ watch(() => props.show, (v) => { if (v) void carregar() }, { immediate: true })
 </script>
 
 <style scoped lang="sass">
+// D95: a mensagem que a moderação escreveu, com as quebras de linha dela.
+.doc-pedido-mensagem
+  margin: 6px 0 0
+  white-space: pre-wrap
+  overflow-wrap: anywhere
+
 .passo-form
   display: flex
   flex-wrap: wrap

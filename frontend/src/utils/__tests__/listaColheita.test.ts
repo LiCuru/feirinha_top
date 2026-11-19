@@ -95,6 +95,14 @@ describe('montarListaColheita', () => {
         expect(l.grupos.map((g) => [g.nome, g.meu])).toEqual([['Ana', true], ['Sem produtora definida', false]])
     })
 
+    it('a linha guarda o anúncio de origem; nomes iguais de anúncios diferentes ficam com o primeiro', () => {
+        const l = montarListaColheita([
+            venda('1', 'pago', [item('Couve', 1), item('Mel', 1, { post_id: 'p-mel' })]),
+            venda('2', 'pago', [item('Couve', 2, { post_id: 'p-couve' }), item('Couve', 1, { post_id: 'p-outra' })]),
+        ])
+        expect(l.total.map((x) => [x.titulo, x.postId])).toEqual([['Couve', 'p-couve'], ['Mel', 'p-mel']])
+    })
+
     it('nada pago nem aguardando → lista vazia', () => {
         const l = montarListaColheita([venda('1', 'entregue', [item('Tomate', 1)])])
         expect(l).toMatchObject({ grupos: [], total: [], totalAguardando: [], pedidos: 0, pedidosAguardando: 0 })
@@ -102,7 +110,7 @@ describe('montarListaColheita', () => {
 })
 
 describe('texto das linhas', () => {
-    const linha = (extra: object) => ({ chave: 'k', titulo: 'Tomate', unidade: 'kg', rotulo: null, porUnidade: null, quantidade: 12, pedidos: 1, ...extra })
+    const linha = (extra: object) => ({ chave: 'k', titulo: 'Tomate', unidade: 'kg', rotulo: null, porUnidade: null, quantidade: 12, pedidos: 1, postId: null, ...extra })
     it('quantidade simples, com pacote e sem unidade', () => {
         expect(quantidadeDaLinha(linha({}))).toBe('12 kg')
         expect(quantidadeDaLinha(linha({ quantidade: 5, porUnidade: 0.2 }))).toBe('5 × 0,2 kg (1 kg)')

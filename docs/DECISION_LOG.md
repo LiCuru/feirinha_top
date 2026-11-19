@@ -1831,3 +1831,87 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   ignorar anotações no mesmo status, que antes roubavam a data e o autor da
   etapa. Entrou durante o congelamento, a pedido da operadora.
 
+- **D93 — A mensalidade volta, em versão manual: quem vende paga, por Pix e
+  comprovante (2026-11-18).** Revoga a D78 (serviço gratuito por doação). A
+  operadora: "eu posso cobrar pelo serviço de rodar a feirinha sem que isso
+  passe por um gateway de pagamento" e "eu sou uma trabalhadora". Volta a
+  cobrança que saiu em 1º de novembro, sem nada do que a tornava pesada (sem
+  provedor, sem webhook, sem cofre, sem cupom, sem afiliação, sem faixa por
+  tamanho de grupo). **Quem paga:** a pessoa que anuncia em nome próprio e o
+  grupo que anuncia; quem só compra nunca paga; o grupo da plataforma é
+  isento. **Como:** Pix estático para a chave do grupo da plataforma
+  (`GRUPO_PLATAFORMA_ID`), comprovante anexado em Configurações →
+  Mensalidade, e a operadora confere o extrato e confirma: mais 1 mês,
+  contado do fim do período em curso. É o mesmo desenho do pagamento de um
+  pedido. **Mês de teste:** o primeiro, criado quando o cliente publica o
+  primeiro anúncio (ou pela varredura diária, para quem já vendia quando a
+  regra entrou). **Cortesia:** a operadora dispensa de 1 a 12 meses; no
+  começo, sem CNPJ, ela vai conceder sempre. **Vencimento:** aviso 7 dias
+  antes ao cliente E à operadora; vencido, 7 dias de tolerância em que nada
+  muda; depois, suspensão. **Suspensão** = não publica anúncio novo, os
+  anúncios saem da vitrine, o checkout recusa pedido novo. Nunca toca em
+  pedido já feito, repasse, finanças ou dados ("nunca trave o que já está em
+  andamento"). Comprovante aguardando conferência segura a suspensão: o
+  cliente não paga pela demora de quem confere. **Preço:** um valor para
+  pessoa e um para grupo, definidos pela operadora na aba (tabela
+  `mensalidade_preco`, append-only); sem valor definido ninguém paga. Cada
+  período guarda o preço de tabela do dia, inclusive teste e cortesia: é o
+  que deixa a operadora "fazer as contas de quanto vou ganhar antes de abrir
+  o CNPJ" (recebido, dispensado e quanto entraria por mês se todos pagassem).
+  **Operadora** = `financeiro / gerenciar` no grupo da plataforma; a aba
+  Mensalidades aparece em Finanças sob a lente desse grupo. Não volta o
+  grant de plataforma que a D86 removeu. Código: `MensalidadeService`,
+  `mensalidade.controllers.ts`, `MensalidadeLembreteService` (8h),
+  `MensalidadeCaixa.vue`, `MensalidadesPlataforma.vue`; travas em
+  `ProdutoVendaService.create/aprovar/search` e `CompraService`. Migração
+  `migracao_2026-11-18_mensalidade.sql` (três tabelas, aditiva). Testes: 14
+  na API, 9 no front. O seed dá 12 meses de cortesia às contas dele.
+  **Escolhas minhas, a confirmar com a operadora:** 7 dias de tolerância; o
+  mês de teste começa no primeiro anúncio, não no cadastro; um preço único
+  por grupo, sem faixa por tamanho. Entrou durante o congelamento (D83), por
+  decisão dela. Pendências dela: definir os dois valores, cadastrar a chave
+  Pix do grupo da plataforma, ler e publicar os Termos de 18/11, e a
+  conversa com contador sobre receber como pessoa física.
+
+- **D94 — Sai a prestação de contas pública da plataforma e o convite de
+  doação (2026-11-18).** Consequência da D93: sem doação, não há o que
+  prestar ao público. Revoga a D79 (nível implícito `financeiro /
+  consultar` no grupo da plataforma, lente de consulta, `GET
+  /auth/grupos/consulta`, máscara do resumo) e a D82 (`LINK_DOACAO`, botão
+  do Apoia.se). As finanças do grupo da plataforma passam a exigir
+  `financeiro / visualizar`, como em qualquer grupo. **Fica intacto:** a
+  prestação de contas e os repasses de cada grupo para as suas produtoras.
+  Efeito colateral aceito: quem tinha a lente de consulta gravada no
+  navegador vê uma vez o aviso "o grupo do contexto não está mais
+  disponível". `GRUPO_PLATAFORMA_ID` continua, agora servindo à D93.
+  Pendência: `docs/TERMO_DE_PARTICIPACAO_GRUPO_FEIRINHA_TOP.md` ainda
+  pressupõe as contas abertas (itens 4 e 91) e precisa de decisão da
+  operadora.
+
+- **D95 — A moderação pode pedir um documento que faltou, em vez de só
+  aprovar ou rejeitar a solicitação de vendedor (2026-11-18).** Pedido da
+  operadora: "caso a pessoa preencha o formulário para vender e faltar um
+  documento, faça com que seja possível responder a solicitação exigindo o
+  tal documento e escrevendo uma mensagem". Antes a única saída era
+  rejeitar, e a pessoa refazia o pedido inteiro. **Como ficou:** no card da
+  solicitação, "Pedir documento" abre dois campos (qual documento falta e a
+  mensagem que a pessoa vai ler). A solicitação passa ao estado novo
+  `aguardando_documento`: sai da contagem da fila, a pessoa recebe o aviso
+  (sino e push) e, em "Quero vender", vê o nome do documento, a mensagem e
+  o botão para enviar a foto, com prévia antes de mandar. A foto vai para o
+  bucket privado, entra na mesma solicitação com o nome do que foi pedido,
+  a solicitação volta a `pendente` e a moderação é avisada. **Escolhas:**
+  enquanto espera, a moderação ainda pode aprovar (dispensando o documento)
+  ou rejeitar; pedir de novo troca o pedido em aberto; a pessoa não abre
+  outra solicitação enquanto há uma esperando documento; não há prazo para
+  responder. Cada pedido e cada envio ficam no histórico da solicitação
+  (`documento_pedido`, `documento_enviado`). Vale para a solicitação da
+  PESSOA; a fila de autorização de venda do grupo não ganhou isso. Código:
+  `VendedorAutorizacaoService.pedirDocumento/enviarDocumentoPedido`, rotas
+  `POST /auth/vendedor/autorizacao/:id/pedir-documento` (moderação) e
+  `…/documento-pedido` (a dona), `PedirDocumentoVendedor.vue`,
+  `VendedorOnboarding.vue`. Migração
+  `migracao_2026-11-18_vendedor_documento_pedido.sql` (um estado, dois tipos
+  de evento, quatro colunas). Testes: 6 na API, 5 no front. Entrou durante o
+  congelamento, a pedido da operadora.
+

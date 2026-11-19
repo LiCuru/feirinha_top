@@ -2,9 +2,8 @@ import { Request, Response } from 'express';
 import { ProducaoDoAnuncioService } from '../services/atividade/producaoDoAnuncioService';
 import { GastoService } from '../services/gasto/gastoService';
 import { handleServiceError, ForbiddenError, NotFoundError } from '../middleware/errorHandler';
-import { resolveGrupoContexto, resolveGrupoContextoFinanceiro, resolveGrupoContextoConsulta } from '../middleware/grupoContexto';
+import { resolveGrupoContexto, resolveGrupoContextoFinanceiro } from '../middleware/grupoContexto';
 import { GrupoAuthService } from '../services/grupo/grupoAuthService';
-import { ehGrupoPlataforma, linkDoacao } from '../services/grupo/plataforma';
 import { IdentidadeService } from '../services/user/identidadeService';
 import { prisma } from '../prismaClient';
 
@@ -333,13 +332,8 @@ export const getGastosResumo = async (req: Request, res: Response): Promise<void
             res.json(await GastoService.resumo(userId, { from, to, dono }, ctx.grupoId, ctx.proprio ? { pessoaIds: ctx.pessoaIds } : null));
             return;
         }
-        // D79 (2026-11-01): no grupo da plataforma, quem não tem o grant entra
-        // em CONSULTA — resumo mascarado, sem filtro "de quem é".
-        const ctx = await resolveGrupoContextoConsulta(req, userId);
-        const resumo = await GastoService.resumo(userId, { from, to, dono: ctx.consulta ? null : dono }, ctx.grupoId, null, { consulta: ctx.consulta });
-        // D82 (2026-11-01): nas contas do grupo da plataforma vai o link de
-        // doação (LINK_DOACAO) — para quem consulta e para quem é do grupo.
-        res.json(ehGrupoPlataforma(ctx.grupoId) ? { ...resumo, doacao_url: linkDoacao() } : resumo);
+        const grupoId = await resolveGrupoContexto(req, userId, 'financeiro', 'visualizar');
+        res.json(await GastoService.resumo(userId, { from, to, dono }, grupoId));
     } catch (e) { handleServiceError(e, res); }
 };
 

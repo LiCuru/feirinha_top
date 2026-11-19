@@ -1366,6 +1366,8 @@
           <!-- Same permission surface as Nossos Anúncios (produtos). -->
           <AcessoTag :nivel="acessoDe('produtos')" :sem-acesso="semAcessoProdutos" />
           <TituloSticky :texto="grupoContexto ? 'Nossas Vendas' : 'Minhas Vendas'" icone="compras" />
+          <!-- D93: mensalidade vencida ou suspensa → aviso ao entrar nas vendas. -->
+          <MensalidadeAvisoVendas :grupo-id="grupoContexto?.id ?? null" />
           <!--
             Status filter — a row of `n-tag` chips, one per reachable status
             plus "Todos". Clicking one narrows `vendasFiltradas` (computed)
@@ -1413,6 +1415,7 @@
             :vendas="vendas"
             :agrupar="!!grupoContexto"
             :meu-id="authStore.user?.id != null ? String(authStore.user.id) : null"
+            @ver-produto="(id: string) => router.push({ name: 'produto', params: { id } })"
           />
 
           <!-- Filtro de período — mesmo idioma de Minhas finanças e do
@@ -1551,7 +1554,7 @@
                   </span>
                 </div>
                 <div class="pedido-sub">
-                  {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
+                  {{ formatBRL(c.total) }} · {{ formatDataHora(c.criado_em) }} ·
                   {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
                   <!-- Vendas do grupo: de QUEM é esta venda. Sem isto duas
                        vendas do mesmo comprador no mesmo estado são cards
@@ -4108,6 +4111,7 @@ import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../ut
 import { confirmarArquivo } from '../utils/confirmarArquivo'
 import TituloSticky from '../components/TituloSticky.vue'
 import ListaColheita from '../components/ListaColheita.vue'
+import MensalidadeAvisoVendas from '../components/MensalidadeAvisoVendas.vue'
 import { historicoAnuncioLabel } from '../utils/historicoAnuncio'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
@@ -8476,6 +8480,12 @@ async function handleDeepLink() {
     if (aba === 'compras') await irMinhasCompras()
     else comprarView.value = 'produtos'
     router.replace({ query: { ...route.query, aba: undefined } })
+  } else if (route.query.vender) {
+    // `?vender=1` (D95): o aviso "a moderação pediu um documento" abre o
+    // formulário "Quero vender", onde estão a mensagem e o campo da foto.
+    modo.value = 'vender'
+    showVendedorOnboarding.value = true
+    router.replace({ query: { ...route.query, vender: undefined } })
   } else if (aba === 'vendas') {
     // Deep-link do lembrete matinal de baixas pendentes.
     modo.value = 'vender'

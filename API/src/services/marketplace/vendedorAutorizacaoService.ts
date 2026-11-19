@@ -37,10 +37,15 @@ import { FiscalService } from '../fiscal/fiscalService';
 const OBSERVACAO_MAX = 2000;
 const REJECTION_MAX = 2000;
 
-const ALL_STATUS = ['pendente', 'aprovada', 'rejeitada', 'revogada'] as const;
+const DOCUMENTO_PEDIDO_MAX = 120;
+const MENSAGEM_PEDIDO_MAX = 1000;
+
+const ALL_STATUS = ['pendente', 'aguardando_documento', 'aprovada', 'rejeitada', 'revogada'] as const;
 type Status = (typeof ALL_STATUS)[number];
-/** O que a moderação fez — cada decisão vira uma linha em *_evento. */
-type Acao = 'aprovada' | 'rejeitada' | 'revogada' | 'reativada';
+/** Em análise = ainda sem decisão: na fila da moderação, ou esperando um documento da pessoa (D95). */
+const EM_ANALISE: string[] = ['pendente', 'aguardando_documento'];
+/** O que aconteceu com a solicitação — cada passo vira uma linha em *_evento. */
+type Acao = 'aprovada' | 'rejeitada' | 'revogada' | 'reativada' | 'documento_pedido' | 'documento_enviado';
 function isStatus(s: string): s is Status {
     return (ALL_STATUS as readonly string[]).includes(s);
 }
@@ -71,6 +76,10 @@ async function hydrate(rows: any[]) {
         reviewed_at: r.reviewed_at,
         reviewer: r.reviewed_by ? profiles.get(r.reviewed_by) ?? null : null,
         rejection_reason: r.rejection_reason,
+        // D95: o documento que a moderação pediu e a mensagem dela (só em aguardando_documento).
+        documento_pedido: r.documento_pedido ?? null,
+        documento_pedido_mensagem: r.documento_pedido_mensagem ?? null,
+        documento_pedido_em: r.documento_pedido_em ?? null,
         // Trilha completa de decisões (mais antiga primeiro) — o card da
         // moderação lista; a linha só guarda a última.
         historico: (r.eventos ?? []).map((e: any) => ({
@@ -103,6 +112,9 @@ const fullSelect = {
     reviewed_by: true,
     reviewed_at: true,
     rejection_reason: true,
+    documento_pedido: true,
+    documento_pedido_mensagem: true,
+    documento_pedido_em: true,
     documentos: {
         select: {
             id: true,
@@ -116,6 +128,23 @@ const fullSelect = {
         select: { id: true, acao: true, motivo: true, por: true, created_at: true },
     },
 } as const;
+
+/** Contas com grant de plataforma moderacao/gerenciar (mesma régua do requireGrant). */
+async function moderadores(): Promise<string[]> {
+    const [f, a] = await Promise.all([
+        prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' }, select: { id: true } }),
+        prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+    ]);
+    if (!f || !a) return [];
+    const rows = await prisma.usuarioFuncionalidadeAcesso.findMany({
+        where: { funcionalidade_id: f.id, acesso_id: a.id, deleted_at: null },
+        select: { usuario_id: true },
+    });
+    return [...new Set(rows.map((r) => r.usuario_id))];
+}
+
+/** Limpa a pendência de documento da linha (decidiu, ou a pessoa enviou). */
+const SEM_PENDENCIA = { documento_pedido: null, documento_pedido_mensagem: null, documento_pedido_em: null, documento_pedido_por: null } as const;
 
 /** Uma linha no histórico da autorização. Append-only: nunca se edita. */
 async function registrarEvento(autorizacaoId: string, acao: Acao, por: string, motivo: string | null) {
@@ -169,11 +198,13 @@ export class VendedorAutorizacaoService {
         }
 
         const pendente = await prisma.usuarioVendedorAutorizacao.findFirst({
-            where: { usuario_id: userId, status: 'pendente' },
-            select: { id: true },
+            where: { usuario_id: userId, status: { in: EM_ANALISE } },
+            select: { id: true, status: true },
         });
         if (pendente) {
-            throw new ValidationError('Você já tem uma solicitação aguardando revisão');
+            throw new ValidationError(pendente.status === 'aguardando_documento'
+                ? 'Sua solicitação está esperando um documento que a moderação pediu. Envie o documento em vez de abrir outra solicitação.'
+                : 'Você já tem uma solicitação aguardando revisão');
         }
 
         // Toda imagem anexada precisa ser do próprio usuário (mesmo gate da
@@ -254,12 +285,14 @@ export class VendedorAutorizacaoService {
             select: { id: true, usuario_id: true, status: true },
         });
         if (!existing) throw new NotFoundError('Solicitação');
-        if (existing.status !== 'pendente') {
+        // Aguardando documento também pode ser decidida: a moderação pode
+        // dispensar o documento (aprovar) ou desistir de esperar (rejeitar).
+        if (!EM_ANALISE.includes(existing.status)) {
             throw new ValidationError(`Solicitação já está ${existing.status}`);
         }
         await prisma.usuarioVendedorAutorizacao.update({
             where: { id },
-            data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date() },
+            data: { status: 'aprovada', reviewed_by: moderatorId, reviewed_at: new Date(), ...SEM_PENDENCIA },
         });
         await registrarEvento(id, 'aprovada', moderatorId, null);
         await NotificacaoService.emit({
@@ -285,7 +318,7 @@ export class VendedorAutorizacaoService {
             select: { id: true, usuario_id: true, status: true },
         });
         if (!existing) throw new NotFoundError('Solicitação');
-        if (existing.status !== 'pendente') {
+        if (!EM_ANALISE.includes(existing.status)) {
             throw new ValidationError(`Solicitação já está ${existing.status}`);
         }
         await prisma.usuarioVendedorAutorizacao.update({
@@ -295,6 +328,7 @@ export class VendedorAutorizacaoService {
                 reviewed_by: moderatorId,
                 reviewed_at: new Date(),
                 rejection_reason: trimmed,
+                ...SEM_PENDENCIA,
             },
         });
         await registrarEvento(id, 'rejeitada', moderatorId, trimmed);
@@ -308,6 +342,93 @@ export class VendedorAutorizacaoService {
             createdBy: moderatorId,
         });
         return this.getById(id, moderatorId, { allowOwner: true });
+    }
+
+    /**
+     * D95 — faltou um documento: em vez de rejeitar (e a pessoa refazer tudo),
+     * a moderação diz QUAL documento falta e escreve uma mensagem. A
+     * solicitação sai da fila (`aguardando_documento`) e a pessoa é avisada;
+     * no formulário de vender ela vê a mensagem e o campo para enviar a foto.
+     * Pedir de novo enquanto espera troca o pedido (o anterior fica no histórico).
+     */
+    static async pedirDocumento(id: string, moderatorId: string, documento: string, mensagem: string) {
+        const doc = (documento ?? '').trim();
+        const msg = (mensagem ?? '').trim();
+        if (!doc) throw new ValidationError('Diga qual documento está faltando');
+        if (doc.length > DOCUMENTO_PEDIDO_MAX) throw new ValidationError(`Nome do documento muito longo (máximo ${DOCUMENTO_PEDIDO_MAX} caracteres)`);
+        if (!msg) throw new ValidationError('Escreva a mensagem que a pessoa vai ler');
+        if (msg.length > MENSAGEM_PEDIDO_MAX) throw new ValidationError(`Mensagem muito longa (máximo ${MENSAGEM_PEDIDO_MAX} caracteres)`);
+        const existing = await prisma.usuarioVendedorAutorizacao.findUnique({
+            where: { id },
+            select: { id: true, usuario_id: true, status: true },
+        });
+        if (!existing) throw new NotFoundError('Solicitação');
+        if (!EM_ANALISE.includes(existing.status)) {
+            throw new ValidationError(`Solicitação já está ${existing.status}`);
+        }
+        await prisma.usuarioVendedorAutorizacao.update({
+            where: { id },
+            data: {
+                status: 'aguardando_documento',
+                documento_pedido: doc, documento_pedido_mensagem: msg,
+                documento_pedido_em: new Date(), documento_pedido_por: moderatorId,
+            },
+        });
+        await registrarEvento(id, 'documento_pedido', moderatorId, `${doc}: ${msg}`);
+        await NotificacaoService.emit({
+            usuarioId: existing.usuario_id,
+            tipo: 'vendedor_documento_pedido',
+            titulo: `A moderação pediu um documento: ${doc}`,
+            corpo: `${msg} Envie a foto do documento em "Quero vender".`,
+            refTipo: 'usuario_vendedor_autorizacao',
+            refId: id,
+            createdBy: moderatorId,
+        });
+        return this.getById(id, moderatorId, { allowOwner: true });
+    }
+
+    /**
+     * D95 — a pessoa responde ao pedido: a foto entra na solicitação como
+     * mais um documento (com o nome do que foi pedido), a solicitação volta
+     * para a fila da moderação e quem modera é avisado.
+     */
+    static async enviarDocumentoPedido(id: string, userId: string, imagemId: string) {
+        const existing = await prisma.usuarioVendedorAutorizacao.findUnique({
+            where: { id },
+            select: { id: true, usuario_id: true, status: true, documento_pedido: true },
+        });
+        if (!existing || existing.usuario_id !== userId) throw new NotFoundError('Solicitação');
+        if (existing.status !== 'aguardando_documento') {
+            throw new ValidationError('Esta solicitação não está esperando documento');
+        }
+        const img = await prisma.imagem.findFirst({ where: { id: imagemId, uploaded_by: userId, deleted: false }, select: { id: true } });
+        if (!img) throw new ValidationError('Você só pode anexar imagens que você mesmo enviou');
+        const pedido = existing.documento_pedido ?? 'Documento pedido pela moderação';
+        // O `where` com o status segura dois envios ao mesmo tempo: só um volta a fila.
+        const voltou = await prisma.$transaction(async (tx) => {
+            const u = await tx.usuarioVendedorAutorizacao.updateMany({
+                where: { id, status: 'aguardando_documento' },
+                data: { status: 'pendente', ...SEM_PENDENCIA },
+            });
+            if (u.count === 0) return false;
+            await tx.vendedorDocumentoImagem.create({ data: { autorizacao_id: id, imagem_id: imagemId, descricao: pedido.slice(0, 255) } });
+            await tx.usuarioVendedorAutorizacaoEvento.create({ data: { autorizacao_id: id, acao: 'documento_enviado', por: userId, motivo: pedido } });
+            return true;
+        });
+        if (!voltou) throw new ValidationError('Esta solicitação não está esperando documento');
+        const quem = (await fetchUserProfiles([userId])).get(userId);
+        for (const modId of await moderadores()) {
+            await NotificacaoService.emit({
+                usuarioId: modId,
+                tipo: 'vendedor_documento_enviado',
+                titulo: 'Documento pedido chegou para conferência',
+                corpo: `${quem?.nome ?? quem?.username_slug ?? 'Uma pessoa'} enviou "${pedido}". A solicitação de vendedor voltou para a fila.`,
+                refTipo: 'usuario_vendedor_autorizacao',
+                refId: id,
+                createdBy: userId,
+            });
+        }
+        return this.getById(id, userId, { allowOwner: true });
     }
 
     /** Revoga uma aprovação anterior (violação encontrada depois). */
@@ -432,7 +553,7 @@ export class VendedorAutorizacaoService {
             prisma.usuarioVendedorAutorizacao.findFirst({
                 where: { usuario_id: userId },
                 orderBy: { submitted_at: 'desc' },
-                select: { id: true, status: true, submitted_at: true, rejection_reason: true },
+                select: { id: true, status: true, submitted_at: true, rejection_reason: true, documento_pedido: true, documento_pedido_mensagem: true, documento_pedido_em: true },
             }),
             SementesAutorizacaoService.isAuthorized(userId),
             origemDoDono(userId, null),
@@ -475,6 +596,10 @@ export class VendedorAutorizacaoService {
                           status: ultimaSolicitacao.status,
                           submitted_at: ultimaSolicitacao.submitted_at,
                           rejection_reason: ultimaSolicitacao.rejection_reason,
+                          // D95: o que a moderação pediu e a mensagem dela (aguardando_documento).
+                          documento_pedido: ultimaSolicitacao.documento_pedido,
+                          documento_pedido_mensagem: ultimaSolicitacao.documento_pedido_mensagem,
+                          documento_pedido_em: ultimaSolicitacao.documento_pedido_em,
                       }
                     : null,
             },

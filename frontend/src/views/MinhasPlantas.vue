@@ -31,8 +31,7 @@
                      aba "gastos" JÁ É Minhas finanças e fica na ponta direita.
                      ZARC e Repasses (só lente) ficam à esquerda de Produção.
                      A ordem do swipe (useSubTabSwipe) espelha esta faixa. -->
-                <!-- D79: na lente de CONSULTA (prestação de contas) só Finanças existe. -->
-                <n-tab-pane v-if="!emConsulta" name="zarc">
+                <n-tab-pane name="zarc">
                     <template #tab>
                         <n-icon :size="20" title="Risco ZARC" style="vertical-align: middle;">
                             <svg viewBox="0 0 15 15" fill="none">
@@ -45,7 +44,7 @@
                      SÓ na lente de grupo: repasses são a relação do membro com
                      aquele grupo (partição das finanças); a lente pessoal não
                      tem a aba. -->
-                <n-tab-pane v-if="mostrarRepasses && !emConsulta" name="repasses">
+                <n-tab-pane v-if="mostrarRepasses" name="repasses">
                     <template #tab>
                         <n-icon :size="20" title="Repasses do grupo" style="vertical-align: middle;">
                             <svg viewBox="0 0 24 24">
@@ -57,7 +56,7 @@
                 <!-- Doors visible under the lens: the production tab exists
                      for every member; without a `producao` grant the screen
                      explains itself (empty state + "Pedir acesso"). -->
-                <n-tab-pane v-if="!emConsulta" name="plantas">
+                <n-tab-pane name="plantas">
                     <template #tab>
                         <n-icon :size="20" :title="grupoContexto ? 'Produção do grupo' : 'Minha produção'" style="vertical-align: middle;">
                             <span class="planta-solo-icon" />
@@ -69,7 +68,7 @@
                      Every member has one, so the door is always there under
                      the lens; it replaced the Nossas/Minhas toggle that lived
                      in GastosResumo's bottom bar until 2026-10-13. -->
-                <n-tab-pane v-if="grupoContexto && !emConsulta" name="minhas-financas">
+                <n-tab-pane v-if="grupoContexto" name="minhas-financas">
                     <template #tab>
                         <n-icon :size="20" title="Minhas finanças" style="vertical-align: middle;">
                             <IconeAba nome="financas-minhas" />
@@ -105,7 +104,10 @@
           <!-- Planta/produto cadastrados pelo "+ Atividade econômica" do ledger
                entram em Minha produção também — recarrega as listas na hora
                (loadProducao recarrega a produção). -->
-          <GastosResumo @producao-criada="loadProducao" />
+          <!-- D93: aba da operadora. O componente só aparece sob a lente do
+               grupo da plataforma, para quem tem financeiro / gerenciar nele. -->
+          <MensalidadesPlataforma v-if="activeSubTab === 'gastos' && grupoContexto" :grupo-id="grupoContexto.id" @pagamento-confirmado="financas?.recarregar()" />
+          <GastosResumo ref="financas" @producao-criada="loadProducao" />
         </template>
         <!-- Repasses do grupo — own sub-tab (moved out of Finanças 2026-08-10).
              Rateio grupo→produtor (Pix manual): admin registra e anexa
@@ -965,8 +967,9 @@ import { grupoContexto } from '../stores/GrupoContexto'
 const podeEditar = computed(() => podeGerenciar('producao'))
 /** Under a grupo lens without any `plantas` grant: the list is a 403, not "empty". */
 const semAcessoPlantas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('producao'))
-import { acessoDe, podeGerenciar, podeVer, permissoesProntas, emConsulta } from '../stores/GrupoPermissoes'
-import { SUBABAS_PLANTAS_LENTE, SUBABAS_PLANTAS_PESSOAL, SUBABAS_PLANTAS_CONSULTA } from '../utils/subabas'
+import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
+import { SUBABAS_PLANTAS_LENTE, SUBABAS_PLANTAS_PESSOAL } from '../utils/subabas'
+import MensalidadesPlataforma from '../components/MensalidadesPlataforma.vue'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
@@ -995,6 +998,8 @@ import {
   ordenarAtividades,
 } from '../utils/atividade'
 import GastosResumo from '../components/GastosResumo.vue'
+// D93: a aba Mensalidades manda as Finanças recarregarem quando um pagamento é confirmado.
+const financas = ref<InstanceType<typeof GastosResumo> | null>(null)
 import IconeAba from '../components/IconeAba.vue'
 import RepassesGrupo from '../components/RepassesGrupo.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'
@@ -1117,11 +1122,8 @@ const mostrarRepasses = computed(() => !!grupoContexto.value?.id)
 // lente pessoal JÁ É "Minhas finanças". (Nossa Produção sem grant NÃO
 // redireciona mais: a porta fica visível e se explica — estado vazio +
 // "Pedir acesso".)
-watch([mostrarRepasses, activeSubTab, emConsulta], () => {
-    // D79: na lente de consulta só Finanças existe — qualquer outra sub-aba cai nela.
-    if (emConsulta.value && activeSubTab.value !== 'gastos') {
-        router.replace({ name: 'gastos' })
-    } else if (activeSubTab.value === 'repasses' && !mostrarRepasses.value) {
+watch([mostrarRepasses, activeSubTab], () => {
+    if (activeSubTab.value === 'repasses' && !mostrarRepasses.value) {
         router.replace({ name: 'plantas' })
     } else if (activeSubTab.value === 'minhas-financas' && !grupoContexto.value) {
         router.replace({ name: 'gastos' })
@@ -1134,7 +1136,7 @@ watch([mostrarRepasses, activeSubTab, emConsulta], () => {
 // (lente), e Finanças na ponta direita. Swiping past either end is declined and propagates
 // to TopMenu, which steps to the neighbouring top-level tab.
 useSubTabSwipe({
-    subViews: () => (emConsulta.value ? SUBABAS_PLANTAS_CONSULTA : mostrarRepasses.value ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL),
+    subViews: () => (mostrarRepasses.value ? SUBABAS_PLANTAS_LENTE : SUBABAS_PLANTAS_PESSOAL),
     current: () => activeSubTab.value,
     onChange: (next) => router.push({ name: next }),
 })
@@ -2358,13 +2360,11 @@ function restoreOpenModalHistory() {
 }
 onMounted(restoreOpenModalHistory)
 
-// A produção carrega quando se sabe a lente: na lente de CONSULTA (D79) a aba
-// de produção não existe e /auth/produtos-artesanais recusaria (403) — era o
-// toast "Erro ao carregar produtos artesanais" na prestação de contas. Fora da
-// lente, permissoesProntas já é true e o carregamento é imediato, como antes.
+// A produção carrega quando as permissões da lente chegaram. Fora da lente,
+// permissoesProntas já é true e o carregamento é imediato.
 let producaoCarregada = false
-watch([permissoesProntas, emConsulta], ([prontas, consulta]) => {
-  if (!prontas || consulta || producaoCarregada) return
+watch(permissoesProntas, (prontas) => {
+  if (!prontas || producaoCarregada) return
   producaoCarregada = true
   void loadProducao()
 }, { immediate: true })

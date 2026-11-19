@@ -274,6 +274,18 @@
         </div>
 
         <!--
+          ── Mensalidade (D93, 2026-11-18) ──
+          O que quem vende em nome próprio paga para usar a Feirinha: situação,
+          Pix e envio do comprovante. Quem só compra vê só o aviso do mês de teste.
+        -->
+        <div class='container'>
+            <h2 class="subtitulo">Mensalidade</h2>
+        </div>
+        <div class='container'>
+            <MensalidadeCaixa class="perfil-card" />
+        </div>
+
+        <!--
           ── Dados financeiros ──
           O que você precisa para RECEBER. Sem "Comissão do grupo": a divisão
           por comissão é do grupo, não de uma pessoa.
@@ -299,6 +311,7 @@
                             <template #unchecked>Não vendedor</template>
                         </n-switch>
                         <n-tag v-if="vendedorPendente" type="warning" size="small">em análise</n-tag>
+                        <n-tag v-else-if="vendedorFaltaDocumento" type="warning" size="small">falta um documento</n-tag>
                         <n-tag v-else-if="vendedorRecusado" type="error" size="small">
                             {{ vendedorSolicitacao?.status === 'revogada' ? 'revogado' : 'recusado' }}
                         </n-tag>
@@ -1017,6 +1030,7 @@ import MeusGrupos from './MeusGrupos.vue'
 // "Meu perfil": a vitrine pública embutida (recebe o @ por prop em vez de ler
 // a rota), para a pessoa ver o que o comprador vê sem sair da aba Perfil.
 import UserProfile from './UserProfile.vue'
+import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'
@@ -1284,7 +1298,9 @@ function onCadastroFiscalSalvo(dto: CadastroFiscalDto) {
 //
 // Os nomes vêm do backend (ALL_STATUS em vendedorAutorizacaoService).
 const vendedorAprovado = ref(false)
-const vendedorSolicitacao = ref<{ status: string; rejection_reason: string | null } | null>(null)
+const vendedorSolicitacao = ref<{ status: string; rejection_reason: string | null; documento_pedido?: string | null } | null>(null)
+// D95: a moderação pediu um documento; ligar o switch abre o formulário com a mensagem e o campo da foto.
+const vendedorFaltaDocumento = computed(() => vendedorSolicitacao.value?.status === 'aguardando_documento')
 const showVendedorAutorizacao = ref(false)
 // Reload (F5 / pull-to-refresh) não fecha o onboarding de vendedor.
 persistRef('perfil:vendedorOnboarding:show', showVendedorAutorizacao)
@@ -1299,6 +1315,7 @@ const vendedorMotivoRecusa = computed(() => vendedorSolicitacao.value?.rejection
 const vendedorStatusTexto = computed(() => {
   if (vendedorAprovado.value) return 'Cadastro aprovado pela moderação.'
   if (vendedorPendente.value) return 'Pedido em análise pela moderação. Você será avisado do resultado.'
+  if (vendedorFaltaDocumento.value) return `A moderação pediu um documento: ${vendedorSolicitacao.value?.documento_pedido ?? 'veja a mensagem'}. Ligue para ler a mensagem e enviar a foto.`
   if (vendedorRecusado.value) {
     const revogada = vendedorSolicitacao.value?.status === 'revogada'
     const cabeca = revogada ? 'Autorização revogada' : 'Pedido recusado'

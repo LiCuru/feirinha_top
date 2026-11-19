@@ -79,25 +79,3 @@ describe('abrirNaLente (clique no sino)', () => {
     expect(assign).toHaveBeenCalledWith('/grupos?lente=eu')
   })
 })
-
-import { destinoNaConsulta } from '../lente'
-// D79 (2026-11-01): na lente de consulta só Finanças abre — nem por link.
-describe('destinoNaConsulta', () => {
-    const consulta = { id: 'plat', consulta: true }
-    const auth = { requiresAuth: true }
-    it('fora da consulta nada muda', () => {
-        expect(destinoNaConsulta(null, { name: 'mercado', meta: auth })).toBeNull()
-        expect(destinoNaConsulta({ id: 'g1' }, { name: 'mercado', meta: auth })).toBeNull()
-    })
-    it('na consulta, qualquer tela logada que não seja Finanças cai em Finanças', () => {
-        expect(destinoNaConsulta(consulta, { name: 'mercado', meta: auth })).toEqual({ name: 'gastos' })
-        expect(destinoNaConsulta(consulta, { name: 'plantas', meta: auth })).toEqual({ name: 'gastos' })
-        expect(destinoNaConsulta(consulta, { name: 'perfil', meta: auth })).toEqual({ name: 'gastos' })
-        expect(destinoNaConsulta(consulta, { name: 'gastos', meta: auth })).toBeNull()
-    })
-    it('telas públicas e as do estado da conta continuam abrindo', () => {
-        expect(destinoNaConsulta(consulta, { name: 'grupo-publico', meta: {} })).toBeNull()
-        expect(destinoNaConsulta(consulta, { name: 'termos', meta: auth })).toBeNull()
-        expect(destinoNaConsulta(consulta, { name: 'conta-em-exclusao', meta: auth })).toBeNull()
-    })
-})

@@ -38,7 +38,18 @@
 
     <div v-if="linhasVisiveis.length" class="colheita-grupo" data-test="colheita-linhas">
       <div v-for="l in linhasVisiveis" :key="l.chave" class="colheita-linha" data-test="colheita-linha">
-        <span>{{ nomeDaLinha(l) }}</span>
+        <!-- O nome abre o card do produto (a página do anúncio). -->
+        <a
+          v-if="l.postId"
+          class="colheita-link"
+          role="link"
+          tabindex="0"
+          title="Ver o card deste produto"
+          data-test="colheita-link"
+          @click="emit('ver-produto', l.postId)"
+          @keydown.enter.prevent="emit('ver-produto', l.postId)"
+        >{{ nomeDaLinha(l) }}</a>
+        <span v-else>{{ nomeDaLinha(l) }}</span>
         <span>{{ quantidadeDaLinha(l) }}</span>
       </div>
     </div>
@@ -48,7 +59,17 @@
     <div v-if="aguardandoVisiveis.length" class="colheita-grupo">
       <div class="colheita-aguardando-titulo">Aguardando baixa do pagamento — ainda não colher</div>
       <div v-for="l in aguardandoVisiveis" :key="'ag-' + l.chave" class="colheita-linha colheita-linha--aguardando" data-test="colheita-aguardando">
-        <span>{{ nomeDaLinha(l) }}</span>
+        <a
+          v-if="l.postId"
+          class="colheita-link"
+          role="link"
+          tabindex="0"
+          title="Ver o card deste produto"
+          data-test="colheita-link"
+          @click="emit('ver-produto', l.postId)"
+          @keydown.enter.prevent="emit('ver-produto', l.postId)"
+        >{{ nomeDaLinha(l) }}</a>
+        <span v-else>{{ nomeDaLinha(l) }}</span>
         <span>{{ quantidadeDaLinha(l) }}</span>
       </div>
     </div>
@@ -71,6 +92,10 @@ const props = defineProps<{
   agrupar?: boolean
   /** Id de quem está olhando — é a opção que abre escolhida, com "(você)". */
   meuId?: string | null
+}>()
+const emit = defineEmits<{
+  /** Tocaram no nome de um produto: a tela abre o card dele. */
+  (e: 'ver-produto', postId: string): void
 }>()
 
 /** Opção "Todo o grupo": a soma de todas as produtoras (o que chega para as cestas). */
@@ -150,7 +175,7 @@ const aguardandoVisiveis = computed(() => grupoEscolhido.value ? grupoEscolhido.
   padding: 2px 0
   font-size: 0.92rem
   // Nome do produto encolhe e quebra; a quantidade nunca quebra.
-  > span:first-child
+  > :first-child
     flex: 1 1 auto
     min-width: 0
   > span:last-child
@@ -159,6 +184,15 @@ const aguardandoVisiveis = computed(() => grupoEscolhido.value ? grupoEscolhido.
     text-align: right
     font-weight: 600
     font-variant-numeric: tabular-nums
+
+// Nome do produto que abre o card: azul de link, como todo nome clicável.
+.colheita-link
+  color: var(--cor-link, #70c0e8)
+  cursor: pointer
+  text-decoration: none
+  overflow-wrap: anywhere
+  &:hover, &:focus-visible
+    text-decoration: underline
 
 .colheita-aguardando-titulo
   margin-top: 6px

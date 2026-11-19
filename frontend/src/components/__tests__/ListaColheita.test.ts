@@ -87,6 +87,18 @@ describe('ListaColheita', () => {
         expect(w.text()).not.toContain('Dona Cida')
     })
 
+    it('o nome do produto com anúncio é um link que pede para abrir o card; sem anúncio é texto', async () => {
+        const vendas = [{ id: '1', status: 'pago', pix: null, itens: [
+            { titulo: 'Farinha', unidade: 'kg', quantidade: 2, post_id: 'p-farinha' },
+            { titulo: 'Couve', unidade: 'maço', quantidade: 3 },
+        ] }] as ColheitaVenda[]
+        const w = mount(ListaColheita, { props: { vendas } })
+        const links = w.findAll('[data-test="colheita-link"]')
+        expect(links.map((l) => l.text())).toEqual(['Farinha'])
+        await links[0]!.trigger('click')
+        expect(w.emitted('ver-produto')).toEqual([['p-farinha']])
+    })
+
     it('nada pago nem aguardando: o bloco não aparece', () => {
         const w = mount(ListaColheita, { props: { vendas: [SEPARADA], agrupar: true } })
         expect(w.find('[data-test="lista-colheita"]').exists()).toBe(false)

@@ -19,6 +19,143 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-19 — Bucket privado ligado no ambiente de desenvolvimento
+
+A operadora criou o bucket privado no provedor de armazenamento, deu à chave
+permissão nos dois buckets e ligou `SPACES_PRIVATE_BUCKET`. Conferido de
+dentro do container: leitura e escrita funcionam no bucket privado, e o aviso
+"R2 sem SPACES_PRIVATE_BUCKET" sumiu do log da API.
+
+Os arquivos antigos (`documentos/`, `comprovantes/`, `qrcodes/`) foram
+copiados do bucket público para o privado com
+`API/scripts/migrar-objetos-privados.ts --copiar`: 200 de 200, nenhum erro;
+a segunda passada achou os 200 já no destino.
+
+Fica em aberto: as cópias antigas continuam no bucket público (falta rodar
+com `--apagar-origem`, depois de ver na tela que um comprovante antigo
+abre). A pasta `API/scripts` não é montada no container, então o comando do
+cabeçalho do script não roda como está escrito; foi preciso mandar o arquivo
+para dentro do container antes.
+
+---
+
+## 2026-11-18 (tarde) — A mensalidade volta, manual; sai a prestação de contas pública (D93, D94)
+
+Decisão da operadora no meio da sessão: cobrar pelo serviço de rodar a
+Feirinha, sem provedor de pagamento, e parar de apresentar o projeto como
+doação. Entrou durante o congelamento, por decisão dela.
+
+- **Quem vende paga uma mensalidade; quem compra não paga.** Vale para a
+  pessoa que anuncia em nome próprio e para o grupo que anuncia. O grupo
+  Feirinha Top é isento.
+- **O primeiro mês é de teste.** Começa quando o cliente publica o primeiro
+  anúncio. Quem já vende entra no mês de teste na varredura das 8h do dia
+  seguinte à subida.
+- **Paga-se como se paga um pedido:** Pix para a chave do grupo Feirinha
+  Top, comprovante anexado em Configurações → Mensalidade (da pessoa ou do
+  grupo). A operadora vê o comprovante, confere o extrato e confirma: o
+  cliente fica liberado por mais um mês, contado do fim do período atual.
+  Se não confere, recusa com o motivo e a pessoa envia de novo.
+- **Cortesia:** a operadora dispensa de 1 a 12 meses de qualquer cliente.
+- **Vencimento:** aviso 7 dias antes, para o cliente e para a operadora.
+  Vencido, nada muda por 7 dias. Depois disso os anúncios saem da vitrine,
+  não entram pedidos novos e não se publica anúncio novo. Pedidos já
+  feitos, repasses, finanças e dados nunca são tocados. Comprovante
+  aguardando conferência segura a suspensão.
+- **Aba Mensalidades**, em Finanças sob a lente do grupo Feirinha Top, só
+  para quem tem financeiro/gerenciar nele: o valor da mensalidade (um para
+  pessoa, um para grupo, com botão Salvar), a fila de comprovantes, os
+  clientes com a situação de cada um e o botão da cortesia, e as contas:
+  quanto entrou, quanto foi dispensado (teste e cortesia, pelo preço de
+  tabela) e quanto entraria por mês se todos pagassem. Em cada cliente,
+  "Ver pagamentos" abre os períodos dele (teste, pagos, cortesias) e os
+  comprovantes enviados, com o arquivo e a decisão.
+- **Ao anexar o comprovante da mensalidade, abre a prévia do arquivo** (a
+  mesma dos outros comprovantes): só confirmando ele é enviado.
+- **Aviso ao entrar em Minhas Vendas / Nossas Vendas** quando a mensalidade
+  está vencida ou suspensa e não há comprovante aguardando conferência, com
+  o botão "Pagar agora" levando às Configurações. No grupo, só quem
+  administra o grupo vê. Aparece a cada entrada na tela.
+- **Histórico de comprovantes da mensalidade dos dois lados:** quem
+  enviou vê, em Configurações → Mensalidade, a lista "Comprovantes
+  enviados"; a operadora vê, na aba Mensalidades, "Comprovantes já
+  conferidos". Em cada um, tocar abre o arquivo; a linha traz data, valor,
+  a decisão e o motivo da recusa.
+- **Cada período da mensalidade virou um dropdown:** abrindo, aparece o
+  comprovante que pagou aquele mês (ou "não houve pagamento", no mês de
+  teste e na cortesia). Vale na caixa do cliente e no "Ver pagamentos" da
+  operadora. Comprovantes aguardando ou recusados, que não pertencem a
+  período nenhum, ficam numa lista à parte logo abaixo.
+- **O comprovante recusado aparece dentro do período que ele tentava
+  pagar:** o primeiro mês pago registrado depois do envio dele, junto com o
+  comprovante aceito e com o motivo da recusa. Recusado sem pagamento
+  depois, e o que aguarda conferência, ficam num dropdown igual aos outros,
+  com as datas do mês seguinte ao último período e a etiqueta "não pago";
+  quando o mês é pago, passam para dentro do período de verdade.
+- **Em dia, o Pix da mensalidade fica escondido.** O QR, o código e o
+  botão de anexar só aparecem a partir de 7 dias antes do vencimento (junto
+  com o aviso) e depois dele. Antes disso a caixa mostra o valor e a data em
+  que o Pix volta a aparecer, e a API recusa comprovante enviado fora dessa
+  janela. Evita pagamento por engano.
+- **Tocar num aviso da mensalidade leva direto à caixa da Mensalidade:**
+  pagamento confirmado, comprovante recusado, vence em breve, venceu e
+  suspensa abrem as Configurações (do grupo ou da pessoa) já roladas até
+  onde se paga. Vale também para os avisos antigos que já estavam no sino.
+- **Comprovantes paginados no servidor.** A aba Mensalidades não carrega
+  mais todos os comprovantes de uma vez: a fila "para conferir" e os "já
+  conferidos" chegam 5 por página (o servidor nunca manda mais de 50), cada
+  lista com a sua paginação e o total no título. Os comprovantes de um
+  cliente vêm só quando se abre o "Ver pagamentos" dele.
+- **Mensalidade paga entra nas Finanças do grupo Feirinha Top.** Cada
+  comprovante confirmado vira um ganho no card "Mensalidades" (criado
+  sozinho na primeira vez), com o nome do cliente, o valor e a data da
+  confirmação. Entra nos totais e nos filtros de período como qualquer
+  ganho. Teste e cortesia não entram. Os dois pagamentos que já estavam
+  confirmados no ambiente de desenvolvimento foram lançados (R$ 180,00).
+  Ao confirmar um comprovante na aba Mensalidades, a tela de Finanças logo
+  abaixo recarrega sozinha e o card já aparece com a linha nova.
+- **Lista de clientes da aba Mensalidades em ordem alfabética, com busca
+  pelo nome** (não diferencia acento nem maiúscula).
+- **Corrigido o link do "Compartilhar" na aba Meu perfil.** Ele mandava o
+  endereço da própria aba (`/meu-perfil`), que para quem recebe abre o
+  perfil de quem recebeu, ou o login. Agora manda sempre o link público da
+  pessoa (`/u/@`), o mesmo que a página pública compartilha.
+- **A moderação pode pedir um documento que faltou (D95).** Na solicitação
+  de vendedor, além de aprovar e rejeitar, há "Pedir documento": a
+  moderadora diz qual documento falta e escreve uma mensagem. A pessoa é
+  avisada e, em "Quero vender", lê a mensagem e envia a foto (com prévia). O
+  documento entra na mesma solicitação, que volta para a fila, e a moderação
+  é avisada. Enquanto espera, a solicitação aparece na fila marcada como
+  "aguardando documento" e ainda pode ser aprovada ou rejeitada.
+- **Corrigido o texto "Quanto custa vender" do formulário de vendedor**, que
+  ainda dizia que a Feirinha não cobra mensalidade e vive de doação.
+- **Os valores da mensalidade aceitam vírgula** (mesmo campo dos preços de
+  anúncio).
+- **Saiu a prestação de contas pública da plataforma** (a consulta das
+  finanças do grupo Feirinha Top por qualquer pessoa logada) e o botão de
+  doação pelo Apoia.se. A prestação de contas e os repasses de cada grupo
+  para as suas produtoras continuam iguais.
+- **Termos de Uso e Política de Privacidade reescritos nos trechos de
+  gratuidade e doação** (versão de 18/11, não publicada).
+- **Conferido:** 14 testes da regra na API e 9 das duas telas; na API
+  rodando, uma conta comum recebe "não encontrado" em todas as rotas da
+  operadora e "sem permissão" na mensalidade de um grupo que não
+  administra; o arquivo do banco continua fiel ao banco de desenvolvimento.
+  As telas não foram abertas no navegador.
+- **Falta, do lado da operadora:** definir os dois valores na aba (sem
+  valor ninguém consegue pagar e as contas ficam em zero); cadastrar a
+  chave Pix do grupo Feirinha Top (hoje está sem); ler os itens 10.2 a 10.5
+  dos Termos, que trazem prazos e uma devolução proporcional que são
+  compromissos dela, e publicar; decidir o que fazer com o rascunho do
+  Termo de Participação do grupo, que ainda fala em contas abertas; e a
+  conversa com contador sobre receber como pessoa física.
+- **Escolhas feitas sem perguntar, fáceis de mudar:** 7 dias de tolerância;
+  o mês de teste começa no primeiro anúncio, não no cadastro; um preço só
+  para grupo, sem faixa por tamanho; o seed dá 12 meses de cortesia às
+  contas de teste.
+
+---
+
 ## 2026-11-18 — Modelo de variáveis de ambiente da API volta a bater com o código
 
 - **`API/exemplo.env.docker` lista de novo tudo o que a API lê.** Faltavam
@@ -53,6 +190,30 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
   que não existe mais e nada do que roda hoje o lia. Saiu junto a linha do
   `index.ts` que tentava carregar um `.env` na raiz do projeto, arquivo que
   também não existe. A API recebe as variáveis só pelo `env_file` do compose.
+- **Pepper das senhas trocado; as contas de seed não precisaram ser
+  refeitas.** As senhas do seed são gravadas em bcrypt, formato que não usa
+  o pepper, então `Senha123!` continua valendo (conferido nas oito contas
+  `@example.com` e com um login real na API). Só as senhas gravadas no
+  formato com pepper (`a2p$`) dependem dele: as criadas com o pepper antigo
+  param de abrir login até a pessoa redefinir a senha. Ficou anotado também
+  que o login de hoje não converte o bcrypt antigo para o formato novo: a
+  conversão automática existe em `verifyCredentials`, mas o login passa por
+  outro caminho.
+- **Em "Para colher e separar", o nome de cada produto abre o card dele.**
+  Vale em Minhas Vendas e Nossas Vendas, na lista paga e na "aguardando
+  baixa". O nome fica azul, como todo nome clicável, e leva à página do
+  anúncio (a mesma que o nome do item abre dentro do pedido). Quando a soma
+  junta dois anúncios diferentes de mesmo nome (duas produtoras com o mesmo
+  produto, em "Todo o grupo"), abre o primeiro; escolhendo a produtora no
+  dropdown, abre o dela. Testes da lista (19) verdes. A checagem de tipos
+  do frontend (`vue-tsc -p tsconfig.app.json`) acusa 76 erros que já
+  existiam antes desta mudança, nenhum nos arquivos da lista.
+- **O card de Minhas Vendas / Nossas Vendas mostra a hora do pedido além
+  da data** (ex.: 18/11/2026, 11:45).
+- **Notificação de compra sem som: investigado, sem causa no código.** O
+  servidor mandou o aviso com som ligado (fora das horas de silêncio,
+  21h–7h) e sem erro de envio; o app aberto nunca teve som próprio, só a
+  notificação do sistema toca. Falta saber em qual aparelho e conta foi.
 
 ---
 

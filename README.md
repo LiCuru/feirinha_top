@@ -1,6 +1,6 @@
 # Feirinha Top
 
-Um aplicativo gratuito e de código aberto para pequenas produtoras rurais e artesãs venderem o que produzem sem atravessador: caderno de produção e finanças, vitrine regional, pedidos pagos por Pix direto a quem vende, e grupos (associações, coletivos, cooperativas) que vendem em nome próprio e dividem o resultado entre as produtoras com transparência.
+Um aplicativo de código aberto para pequenas produtoras rurais e artesãs venderem o que produzem sem atravessador: caderno de produção e finanças, vitrine regional, pedidos pagos por Pix direto a quem vende, e grupos (associações, coletivos, cooperativas) que vendem em nome próprio e dividem o resultado entre as produtoras com transparência.
 
 - **Guia do repositório e como rodar em casa:** [`docs/README.md`](docs/README.md)
 - **O sistema explicado de fora para dentro:** [`docs/EXPLICADOR_GERAL_DO_SISTEMA.md`](docs/EXPLICADOR_GERAL_DO_SISTEMA.md)

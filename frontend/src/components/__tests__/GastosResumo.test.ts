@@ -179,60 +179,6 @@ describe('GastosResumo — lens (contexto de grupo)', () => {
     })
 })
 
-// D82 (2026-11-01): o convite à doação só existe quando o servidor manda o
-// link — e ele só manda nas contas do grupo da plataforma. Aqui o front:
-// botão com o link, fora do app, só na face "Nossas finanças".
-describe('GastosResumo — convite à doação (prestação de contas)', () => {
-    const PERMISSOES_CONSULTA = { can_manage: false, is_creator: false, consulta: true, permissoes: [{ funcionalidade: 'financeiro', acesso: 'consultar' }] }
-    function comLink(url: string | null) {
-        apiMock.get.mockImplementation(async (u: string) => {
-            if (u.includes('/minhas-permissoes')) return ok(PERMISSOES_CONSULTA)
-            if (u.startsWith('/auth/gastos/resumo-minha-parte')) return ok(MINHA_PARTE_VAZIA)
-            if (u.startsWith('/auth/gastos/resumo')) return ok({ ...RESUMO, doacao_url: url })
-            if (u.startsWith('/auth/gastos/alvos')) return ok(ALVOS)
-            return fail({})
-        })
-    }
-
-    it('mostra o botão com o link do Apoia.se, em aba nova, quando o resumo traz doacao_url', async () => {
-        try {
-            comLink('https://apoia.se/feirinhatop')
-            setGrupoContexto({ id: 'plat', nome: 'Feirinha Top', consulta: true })
-            const { wrapper } = await mountResumo()
-            const aviso = wrapper.find('[data-test="doacao-aviso"]')
-            expect(aviso.exists()).toBe(true)
-            expect(aviso.text()).toContain('se mantém por doação')
-            const link = wrapper.find('[data-test="doacao-link"]')
-            expect(link.element.tagName).toBe('A')
-            expect(link.attributes('href')).toBe('https://apoia.se/feirinhatop')
-            expect(link.attributes('target')).toBe('_blank')
-            expect(link.attributes('rel')).toBe('noopener')
-            // D89 (2026-11-09): na prestação de contas não há horas — nem gráfico, nem pedido ao servidor.
-            expect(wrapper.find('[data-test="horas-barras"]').exists()).toBe(false)
-            expect(apiMock.get.mock.calls.some((c: unknown[]) => String(c[0]).includes('/gastos/horas'))).toBe(false)
-        } finally {
-            setGrupoContexto(null)
-        }
-    })
-
-    it('sem doacao_url (outro grupo, ou LINK_DOACAO vazio) não aparece nada', async () => {
-        try {
-            comLink(null)
-            setGrupoContexto({ id: 'g1', nome: 'Associação Teste' })
-            const { wrapper } = await mountResumo()
-            expect(wrapper.find('[data-test="doacao-aviso"]').exists()).toBe(false)
-        } finally {
-            setGrupoContexto(null)
-        }
-    })
-
-    it('na lente pessoal nunca aparece, mesmo que o resumo traga o campo', async () => {
-        comLink('https://apoia.se/feirinhatop')
-        const { wrapper } = await mountResumo()
-        expect(wrapper.find('[data-test="doacao-aviso"]').exists()).toBe(false)
-    })
-})
-
 describe('GastosResumo — rankear pelo valor da hora', () => {
     it('ordena por R$/h (desc, depois asc no re-clique) com as linhas sem horas por último', async () => {
         const base = RESUMO.por_especie[0]!

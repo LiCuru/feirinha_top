@@ -58,6 +58,20 @@ describe('destinosDe — lente e URL de cada notificação', () => {
         expect(d.grupo).toBeNull();
     });
 
+    it('mensalidade confirmada ou recusada abre as Configurações já na caixa da Mensalidade (grupo e pessoa)', async () => {
+        const [conf, rec, pessoa, outro] = await destinosDe([
+            { usuario_id: admin.id, tipo: 'mensalidade_registrada', ref_tipo: 'grupo', ref_id: grupoId, dados: { grupo: { id: grupoId, nome: 'Grupo Destino' } } },
+            { usuario_id: admin.id, tipo: 'mensalidade_comprovante_recusado', ref_tipo: 'grupo', ref_id: grupoId, dados: { grupo: { id: grupoId, nome: 'Grupo Destino' } } },
+            { usuario_id: vendedor.id, tipo: 'mensalidade_registrada', ref_tipo: 'mensalidade', ref_id: vendedor.id, dados: null },
+            // Outro aviso de grupo continua abrindo a página do grupo, sem rolar.
+            { usuario_id: admin.id, tipo: 'grupo_acesso_concedido', ref_tipo: 'grupo', ref_id: grupoId, dados: null },
+        ]);
+        expect(conf).toMatchObject({ lente: grupoId, url: `/grupos/${grupoId}?mensalidade=1` });
+        expect(rec).toMatchObject({ lente: grupoId, url: `/grupos/${grupoId}?mensalidade=1` });
+        expect(pessoa).toMatchObject({ lente: 'eu', url: '/perfil?mensalidade=1' });
+        expect(outro.url).toBe(`/grupos/${grupoId}`);
+    });
+
     it('convite é para a pessoa: lente pessoal mesmo com dados.grupo carimbado', async () => {
         const [d] = await destinosDe([{
             usuario_id: comprador.id, tipo: 'grupo_convite', ref_tipo: 'grupo_convite', ref_id: grupoId,

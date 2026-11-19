@@ -27,7 +27,7 @@ oferece — só pares que significam algo).
 |---|---|---|
 | `producao` | visualizar, gerenciar | Nossa produção (plantas, **produtos artesanais** e as **atividades** — plantio, colheita, fabricação — numa tabela só, `atividade`, desde D41 2026-08-30). `gerenciar` edita e registra em QUALQUER planta/produto do grupo, inclusive os compartilhados por outro membro (ver “Compartilhar com o grupo”, 2026-09-01). Desde 2026-10-16 vale também na **tela de detalhe da produção**: `GET /auth/atividades/:id` devolve `pode_gerenciar` (= `canManage`) e o front liga os controles por ele, não mais por `is_owner`. Desde 2026-10-31 (D76) `visualizar` também decide **quem assina** no detalhe: membro com `producao / visualizar` (e dona, e raiz) vê o `@` de quem postou cada foto/anotação e quem definiu a visibilidade; quem é de fora vê o **grupo** (nome e logo) como autor de tudo, sem `@` nem id de membro. *Chamava-se `plantas` até 2026-08-16; renomeada porque o nome da superfície é Produção e “plantas” lia como “só a tabela planta”.* |
 | `produtos` | visualizar, gerenciar, **aprovar** | Mercado lado vendedor; `aprovar` = fila de anúncios do grupo |
-| `financeiro` | visualizar, gerenciar (+ `consultar`, implícito, só no grupo da plataforma — D79) | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
+| `financeiro` | visualizar, gerenciar | Nossas finanças (lançamentos, repasses, comissão, Pix/CNPJ) |
 | `perfil` | gerenciar | o grupo em si — perfil, membros, permissões (super-grant) |
 | `entrega_local` / `entrega_correios` / `entrega_retirada` | entregar, gerenciar | dar baixa nas entregas daquele método; `gerenciar` abre histórico + totais |
 | `compras` | visualizar, gerenciar | **Compras do grupo** (sprint fiscal, 2026-08-22): `visualizar` lê as compras feitas em nome do grupo (só sob a lente); `gerenciar` fecha pedido **em nome do grupo** (CNPJ do grupo, endereço do grupo, nota fiscal em nome do grupo), anexa comprovante, contesta reembolso, confirma reembolso, reporta não-entregue, cancela e pede nota. `compras / aprovar` não existe. Exige `cnpj` no cadastro fiscal do grupo. Ver `SPRINT_FISCAL_E_COMPRA_POR_GRUPO.md` etapas 8–10 e D38. |
@@ -284,24 +284,16 @@ serviço de compras.
 - **Afiliação — "Vender a Feirinha" (D69, 2026-10-23) — SAIU em D78
   (2026-11-01)** junto com a mensalidade: contrato, aceite, link `?v=@slug`,
   indicação, cupom e anúncio interno não existem mais. `GRUPO_PLATAFORMA_ID`
-  continua, agora para a prestação de contas (abaixo).
-- **Prestação de contas — nível implícito `consultar` (D79, 2026-11-01).**
-  Só no grupo da plataforma (`GRUPO_PLATAFORMA_ID`; `plataforma: true` no
-  payload). Qualquer pessoa logada que NÃO tem `financeiro / visualizar` nele
-  entra em consulta: sem linha de acesso, sem convite, sem identidade
-  aprovada (`GrupoAuthService.ehConsultaPublica`, resolver
-  `resolveGrupoContextoConsulta`). Libera **só** `GET /auth/gastos/resumo`,
-  mascarado (`GastoService.mascararParaConsulta`: sem "de quem é", quem
-  comprou, quem lançou, pedidos do frete e **horas** — D89, 2026-11-09: `horas`
-  vem 0 e `registros_horas` vazio; fotos dos cards ficam; o filtro `dono` é
-  ignorado). `GET /auth/gastos/horas/periodo` só devolve as horas de quem
-  pede: o `escopo=grupo` deixou de existir. Todas as outras rotas de `financeiro /
-  visualizar` seguem em `resolveGrupoContexto` e recusam quem consulta.
-  `minhas-permissoes` devolve `consulta: true` + `financeiro / consultar`;
-  `GET /auth/grupos/consulta` dá o card do grupo para o seletor de lente
-  (com `membro`, para não repetir quem já está em `/auth/grupos`). No front,
-  `GrupoPermissoes.acessoDe('financeiro') === 'consultar'` e `emConsulta`:
-  a lente mostra só a aba de Finanças.
+  continua, só como marca de qual grupo é o da plataforma.
+- **Prestação de contas — nível implícito `consultar` (D79, 2026-11-01) —
+  SAIU em 2026-11-18**, junto com o link de doação (D82). De 2026-11-01 a
+  2026-11-18, qualquer pessoa logada consultava o resumo de Finanças do grupo
+  da plataforma, mascarado, sem ser membro. Não existem mais o nível
+  `consultar`, a rota `GET /auth/grupos/consulta`, o resolver de consulta, a
+  máscara do resumo nem a lente de consulta no front. As finanças do grupo da
+  plataforma seguem a regra de qualquer grupo: `financeiro / visualizar`.
+  `GET /auth/gastos/horas/periodo` continua devolvendo só as horas de quem
+  pede (D89).
 - **"De quem é" do anúncio pelo card de Produção (2026-10-23).** `PUT
   /auth/produtos/:id/responsavel` (`ProdutoVendaService.setResponsavel`,
   `produtos / gerenciar`) aponta uma pessoa do grupo — o quinhão e o repasse

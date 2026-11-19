@@ -3,7 +3,7 @@ import { normalizarChavePix } from '../../utils/chavePix';
 import { FiscalService } from '../fiscal/fiscalService';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import { GrupoAuthService } from './grupoAuthService';
-import { ehGrupoPlataforma, grupoPlataformaId } from './plataforma';
+import { ehGrupoPlataforma } from './plataforma';
 import { assertSlugAvailable } from '../../utils/slugValidation';
 import { buildHorariosPatch, HorariosInput } from '../../utils/horarioComercial';
 import { parseEntregaCidades, replaceEntregaCidades } from '../marketplace/marketplaceUtils';
@@ -352,43 +352,8 @@ export class GrupoService {
             // 2026-10-22: quantas pessoas vivas administram (criador + perfil/gerenciar).
             // Com uma só, a tela avisa que o grupo depende dela.
             gestores: (await GrupoAuthService.gestores(grupoId)).length,
-            // O grupo da própria Feirinha (GRUPO_PLATAFORMA_ID): o das contas
-            // abertas a qualquer pessoa logada (D79, 2026-11-01).
+            // O grupo da própria Feirinha (GRUPO_PLATAFORMA_ID).
             plataforma: ehGrupoPlataforma(grupoId),
-        };
-    }
-
-    /**
-     * O grupo da plataforma como entrada de CONSULTA no seletor de lente (D79,
-     * 2026-11-01): id, @, nome e logo, mais se a pessoa já é membro (aí ele já
-     * está em listMine e o seletor não o repete). `null` sem
-     * GRUPO_PLATAFORMA_ID ou se o grupo não existe.
-     */
-    static async consultaPublica(viewerId: string) {
-        const id = grupoPlataformaId();
-        if (!id) return null;
-        const g = await prisma.grupo.findUnique({
-            where: { id },
-            select: {
-                id: true,
-                username_slug: true,
-                grupo_nomes: { orderBy: { created_at: 'desc' }, take: 1, select: { nome: true } },
-                grupo_imagens: {
-                    where: { deleted: false, imagem: { deleted: false } },
-                    orderBy: { created_at: 'desc' },
-                    take: 1,
-                    select: { imagem: { select: { imagem_url: true } } },
-                },
-            },
-        });
-        if (!g) return null;
-        return {
-            id: g.id,
-            username_slug: g.username_slug,
-            nome: g.grupo_nomes[0]?.nome ?? null,
-            logo_url: g.grupo_imagens[0]?.imagem?.imagem_url ?? null,
-            consulta: true as const,
-            membro: await GrupoAuthService.canView(viewerId, g.id),
         };
     }
 
@@ -585,18 +550,6 @@ export class GrupoService {
      * are a member of.
      */
     static async getOwnPermissions(grupoId: string, viewerId: string) {
-        // D79 (2026-11-01): quem não é do grupo da PLATAFORMA ainda consulta
-        // as finanças dele — um nível próprio, "consultar", implícito (sem
-        // linha de acesso, sem convite; a página de configurações do grupo não
-        // lista ninguém a mais). O front esconde o resto da lente.
-        if (!(await GrupoAuthService.canView(viewerId, grupoId)) && GrupoAuthService.ehConsultaPublica(grupoId)) {
-            return {
-                can_manage: false,
-                is_creator: false,
-                consulta: true,
-                permissoes: [{ funcionalidade: 'financeiro', acesso: 'consultar' }],
-            };
-        }
         await GrupoAuthService.assertCanView(viewerId, grupoId);
 
         const rows = await prisma.grupoUsuarioFuncionalidadeAcesso.findMany({
@@ -618,12 +571,6 @@ export class GrupoService {
             funcionalidade: r.funcionalidade.funcionalidade,
             acesso: r.acesso.acesso,
         }));
-        // D79: membro do grupo da plataforma SEM acesso a finanças consulta como
-        // qualquer pessoa — o nível implícito entra na lista, sem linha no banco.
-        if (GrupoAuthService.ehConsultaPublica(grupoId)
-            && !(await GrupoAuthService.hasGrupoGrant(viewerId, grupoId, 'financeiro', 'visualizar'))) {
-            permissoes.push({ funcionalidade: 'financeiro', acesso: 'consultar' });
-        }
         return {
             can_manage: await GrupoAuthService.canManage(viewerId, grupoId),
             // Creator-only actions (request seller authorization, grant/revoke

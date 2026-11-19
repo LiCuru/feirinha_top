@@ -2,7 +2,7 @@ import { createRouter, createWebHistory, type RouteLocationRaw, type RouteRecord
 import { useAuthStore } from './stores/AuthStore'
 import { api } from './utils/api'
 import { grupoContexto, setGrupoContexto } from './stores/GrupoContexto'
-import { aplicarLente, destinoNaConsulta } from './utils/lente'
+import { aplicarLente } from './utils/lente'
 
 // All route components are lazy-loaded: each `() => import('./views/X.vue')`
 // becomes its own chunk that Vite fetches only when the route is first visited,
@@ -172,9 +172,6 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresModeration && (sobLente || !authStore.hasModerationAccess)) {
     return { name: 'perfil' }
   }
-  // D79: lente de consulta — só Finanças, nem por link (utils/lente.ts).
-  const naConsulta = destinoNaConsulta(grupoContexto.value, to)
-  if (naConsulta && authStore.isAuthenticated) return naConsulta
   // Link de grupo aberto por quem não participa de NENHUM grupo (ex.: link
   // colado no WhatsApp): em vez de uma tela de grupo vazia/quebrada, cai no
   // espaço pessoal equivalente. Também limpa um contexto de grupo órfão que

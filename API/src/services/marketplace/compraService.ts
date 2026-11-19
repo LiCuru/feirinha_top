@@ -13,6 +13,7 @@ import { NotificacaoService } from './notificacaoService';
 import { FreteService, FreteEscolha, FreteMetodo } from './freteService';
 import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { GrupoRepasseService } from './grupoRepasseService';
+import { MensalidadeService } from './mensalidadeService';
 import { SpacesService } from '../infra/spacesService';
 import { ImageService } from '../content/imageService';
 import { CompraBloqueioService, LadoVendedor } from './compraBloqueioService';
@@ -384,6 +385,11 @@ export class CompraService {
         // grupo é assunto de quem gere o grupo, não do comprador.
         if (tipo.produto.grupo_vendedor_id && (await GrupoRepasseService.emAtraso(tipo.produto.grupo_vendedor_id))) {
             throw new ValidationError('Este anúncio está suspenso no momento: o grupo vendedor tem repasses pendentes com quem produziu');
+        }
+        // D93: dono da venda com a mensalidade suspensa não recebe pedido
+        // novo. Sem detalhe: a conta de quem vende não é assunto do comprador.
+        if (await MensalidadeService.vendaSuspensa(tipo.produto)) {
+            throw new ValidationError('Este anúncio não está recebendo pedidos no momento');
         }
         if (tipo.produto.usuario_vendedor_id === userId) {
             throw new ValidationError('Você não pode comprar seu próprio produto');
@@ -865,6 +871,11 @@ export class CompraService {
             if (t.produto.grupo_vendedor_id && (await GrupoRepasseService.emAtraso(t.produto.grupo_vendedor_id))) {
                 const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
                 throw new ValidationError(`“${titulo}” está suspenso no momento: o grupo vendedor tem repasses pendentes com quem produziu`);
+            }
+            // D93: mesma trava da compra avulsa — mensalidade suspensa não recebe pedido novo.
+            if (await MensalidadeService.vendaSuspensa(t.produto)) {
+                const titulo = t.produto.titulos?.[0]?.titulo ?? 'Produto';
+                throw new ValidationError(`“${titulo}” não está recebendo pedidos no momento`);
             }
             if (t.produto.usuario_vendedor_id === userId) {
                 throw new ValidationError('Você não pode comprar seu próprio produto');

@@ -297,7 +297,7 @@ const GRUPO_HORARIOS: Record<string, SeedHorarios> = {
 // Tracks every entity the seed created so the final summary can be honest about
 // "created" vs "skipped (already existed)".
 const counters = {
-    usuarios: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0, horarios: 0,
+    usuarios: 0, cortesias: 0, bios: 0, listings: 0, listings_vinculados: 0, imagens: 0, enderecos: 0, horarios: 0,
     produtos_producao: 0, atividades: 0, gastos: 0,
     compras_pending: 0, compras_paid: 0, compras_separado: 0, compras_conferido: 0,
     compras_entregue: 0, compras_nao_entregue: 0, compras_reembolsado: 0,
@@ -2559,6 +2559,35 @@ async function resetSeed(): Promise<FotoPreservada[]> {
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
+/**
+ * D93 (mensalidade): as contas do seed e os grupos criados por elas ficam em
+ * cortesia por 12 meses. Sem isto, passado o mês de teste mais a tolerância,
+ * os anúncios do seed sairiam sozinhos da vitrine de desenvolvimento.
+ * Idempotente: quem já tem período valendo por mais de 10 meses não ganha outro.
+ */
+async function cortesiaDoSeed(): Promise<number> {
+    const usuarios = await prisma.usuario.findMany({ where: { email: { in: USERS.map((u) => u.email) } }, select: { id: true } });
+    const ids = usuarios.map((u) => u.id);
+    const grupos = await prisma.grupo.findMany({ where: { created_by: { in: ids } }, select: { id: true } });
+    const plataforma = process.env.GRUPO_PLATAFORMA_ID?.trim() || null;
+    const alvos = [
+        ...ids.map((id) => ({ usuario_id: id as string | null, grupo_id: null as string | null })),
+        ...grupos.filter((g) => g.id !== plataforma).map((g) => ({ usuario_id: null as string | null, grupo_id: g.id as string | null })),
+    ];
+    const agora = new Date();
+    const dezMeses = new Date(agora); dezMeses.setMonth(dezMeses.getMonth() + 10);
+    let criadas = 0;
+    for (const alvo of alvos) {
+        const ultima = await prisma.mensalidade.findFirst({ where: alvo.usuario_id ? { usuario_id: alvo.usuario_id } : { grupo_id: alvo.grupo_id }, orderBy: { valido_ate: 'desc' }, select: { valido_ate: true } });
+        if (ultima && ultima.valido_ate > dezMeses) continue;
+        const de = ultima && ultima.valido_ate > agora ? ultima.valido_ate : agora;
+        const ate = new Date(de); ate.setMonth(ate.getMonth() + 12);
+        await prisma.mensalidade.create({ data: { ...alvo, tipo: 'cortesia', meses: 12, valor_centavos: 0, valido_de: de, valido_ate: ate, motivo: 'seed de desenvolvimento' } });
+        criadas++;
+    }
+    return criadas;
+}
+
 async function main(): Promise<void> {
     // Fail fast with a clear message if the DB isn't reachable instead of
     // hanging mid-seed. Prisma's first query otherwise blocks indefinitely
@@ -2842,6 +2871,7 @@ async function main(): Promise<void> {
         console.log('[seed-marketplace] (use --force-orders para semear a matriz de pedidos sem apagar nada)');
         // Mesmo saindo cedo, as fotos reais guardadas pelo --reset voltam.
         await restaurarFotosReais(fotosPreservadas);
+        counters.cortesias = await cortesiaDoSeed();
         printSummary();
         return;
     }
@@ -3130,6 +3160,7 @@ async function main(): Promise<void> {
     await restaurarFotosReais(fotosPreservadas);
 
     step('Concluído — gerando resumo.');
+    counters.cortesias = await cortesiaDoSeed();
     printSummary();
 }
 
@@ -3178,6 +3209,7 @@ function printSummary(): void {
     console.log(`       anúncios aprovados   : ${counters.grupo_anuncios_aprovados}`);
     console.log(`       anúncios pendentes   : ${counters.grupo_anuncios_pendentes}  (fila Aprovar Anúncios — aprove como Ana ou Maria)`);
     console.log('');
+    console.log(`    mensalidade (D93)       : ${counters.cortesias} cortesia(s) de 12 meses para as contas e grupos do seed`);
     console.log('    Entre como qualquer dos e-mails acima para experimentar:');
     for (const u of USERS) console.log(`      • ${u.email}  (${u.role})`);
     console.log(`    Senha para todos: ${PASS}`);

@@ -991,3 +991,37 @@ export const produtoResponsavelBody = Joi.object({
     responsavel_pessoa_id: Joi.string().guid({ version: ['uuidv4'] }).allow(null),
     do_grupo:              Joi.boolean(),
 }).or('responsavel_pessoa_id', 'do_grupo');
+
+// ── Mensalidade (D93, 2026-11-18) ────────────────────────────────────────────
+export const mensalidadeComprovanteIdParams = Joi.object({
+    id: Joi.string().uuid().required(),
+});
+export const mensalidadeAlvoQuery = Joi.object({
+    grupo_id: Joi.string().uuid().optional(),
+});
+export const mensalidadeHistoricoQuery = Joi.object({
+    usuario_id: Joi.string().uuid().optional(),
+    grupo_id: Joi.string().uuid().optional(),
+}).xor('usuario_id', 'grupo_id');
+export const mensalidadePrecosBody = Joi.object({
+    usuario_centavos: Joi.number().integer().min(0).max(1_000_000).required(),
+    grupo_centavos: Joi.number().integer().min(0).max(1_000_000).required(),
+});
+export const mensalidadeCortesiaBody = Joi.object({
+    usuario_id: Joi.string().uuid().allow(null).optional(),
+    grupo_id: Joi.string().uuid().allow(null).optional(),
+    meses: Joi.number().integer().min(1).max(12).required(),
+    motivo: Joi.string().trim().max(300).allow('', null).optional(),
+});
+export const mensalidadeRecusaBody = Joi.object({
+    motivo: Joi.string().trim().min(1).max(300).required(),
+});
+
+// ── Vendedor: documento pedido pela moderação (D95, 2026-11-18) ─────────────
+export const vendedorAutorizacaoIdParams = Joi.object({
+    autorizacaoId: Joi.string().uuid().required(),
+});
+export const pedirDocumentoVendedorBody = Joi.object({
+    documento: Joi.string().trim().min(1).max(120).required(),
+    mensagem: Joi.string().trim().min(1).max(1000).required(),
+});

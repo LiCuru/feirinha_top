@@ -1,0 +1,71 @@
+<template>
+  <!--
+    D95 (2026-11-18) — "Pedir documento" no card de uma solicitação de
+    vendedor, na fila da moderação. Em vez de rejeitar (e a pessoa refazer
+    tudo), a moderação diz QUAL documento falta e escreve a mensagem que a
+    pessoa vai ler. A solicitação fica esperando; quando a foto chega, volta
+    para a fila.
+  -->
+  <div class="pedir-doc">
+    <n-button :disabled="disabled" data-test="pedir-doc-abrir" @click="aberto = !aberto">
+      {{ jaPedido ? 'Pedir outro documento' : 'Pedir documento' }}
+    </n-button>
+    <div v-if="aberto" class="pedir-doc-form" data-test="pedir-doc-form">
+      <label class="pedir-doc-campo">
+        <span>Qual documento falta?</span>
+        <n-input v-model:value="documento" size="small" maxlength="120" placeholder="Ex.: foto do CPF" data-test="pedir-doc-documento" />
+      </label>
+      <label class="pedir-doc-campo">
+        <span>Mensagem para a pessoa (ela vai ler)</span>
+        <n-input v-model:value="mensagem" type="textarea" size="small" :rows="3" maxlength="1000" show-count placeholder="Ex.: o RG enviado não mostra o CPF. Mande uma foto do cartão do CPF ou da CNH." data-test="pedir-doc-mensagem" />
+      </label>
+      <n-button type="primary" size="small" :loading="enviando" :disabled="enviando || !documento.trim() || !mensagem.trim()" data-test="pedir-doc-enviar" @click="enviar">
+        Enviar pedido
+      </n-button>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+import { NButton, NInput, useMessage } from 'naive-ui'
+import { api } from '../utils/api'
+
+const props = defineProps<{
+  /** Id da solicitação (usuario_vendedor_autorizacao). */
+  autorizacaoId: string
+  /** Já há um pedido em aberto: pedir de novo troca o anterior. */
+  jaPedido?: boolean
+  disabled?: boolean
+}>()
+const emit = defineEmits<{ (e: 'pedido'): void }>()
+const message = useMessage()
+
+const aberto = ref(false)
+const documento = ref('')
+const mensagem = ref('')
+const enviando = ref(false)
+
+async function enviar() {
+  if (!documento.value.trim() || !mensagem.value.trim() || enviando.value) return
+  enviando.value = true
+  try {
+    const r = await api.post(`/auth/vendedor/autorizacao/${props.autorizacaoId}/pedir-documento`, {
+      documento: documento.value.trim(), mensagem: mensagem.value.trim(),
+    })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) { message.error(d?.error ?? 'Não foi possível enviar o pedido'); return }
+    message.success('Pedido enviado. A pessoa foi avisada e a solicitação fica esperando o documento.')
+    aberto.value = false
+    documento.value = ''
+    mensagem.value = ''
+    emit('pedido')
+  } catch { message.error('Erro de conexão') } finally { enviando.value = false }
+}
+</script>
+
+<style scoped>
+.pedir-doc { display: contents; }
+.pedir-doc-form { flex: 0 0 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; text-align: left; }
+.pedir-doc-campo { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
+</style>

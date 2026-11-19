@@ -75,12 +75,19 @@
                 </div>
                 <div class="item-sub">{{ formatDate(a.submitted_at) }}</div>
               </div>
-              <n-tag :type="statusTagType(a.status)">{{ a.status }}</n-tag>
+              <n-tag :type="statusTagType(a.status)">{{ a.status === 'aguardando_documento' ? 'aguardando documento' : a.status }}</n-tag>
             </div>
 
             <p v-if="a.observacao" class="item-observacao">
               <strong>Observação:</strong> {{ a.observacao }}
             </p>
+
+            <!-- D95: o que a moderação pediu e está esperando a pessoa enviar. -->
+            <div v-if="a.status === 'aguardando_documento'" class="rejection" data-test="vend-doc-pedido">
+              <strong>Aguardando a pessoa enviar:</strong> {{ a.documento_pedido }}
+              <template v-if="a.documento_pedido_em"> (pedido em {{ formatDate(a.documento_pedido_em) }})</template>
+              <div v-if="a.documento_pedido_mensagem">Mensagem enviada: {{ a.documento_pedido_mensagem }}</div>
+            </div>
 
             <div v-if="a.documentos.length > 0" class="documentos">
               <div class="documentos-label">Documentos enviados:</div>
@@ -99,14 +106,26 @@
               </div>
             </div>
 
-            <div v-if="modo === 'pendente' && a.status === 'pendente'" class="acoes">
-              <n-button type="primary" :loading="busy === a.id" data-test="vend-aprovar" @click="confirmarAprovacaoVendedor(a)">
-                Aprovar
-              </n-button>
-              <n-button :loading="busy === a.id" @click="abrirRejeicaoVendedor(a)">
-                Rejeitar
-              </n-button>
-            </div>
+            <template v-if="modo === 'pendente' && emAnaliseVendedor(a)">
+              <!-- D95: pedidos de documento e respostas desta solicitação. -->
+              <div v-if="a.historico?.length" class="historico" data-test="vend-historico-analise">
+                <div class="historico-label">Histórico</div>
+                <div v-for="h in a.historico" :key="h.id" class="historico-item">
+                  <n-tag size="tiny" :type="statusTagType(h.acao)">{{ acaoRotulo(h.acao) }}</n-tag>
+                  <span class="historico-meta">{{ formatDate(h.em) }} · {{ h.por?.nome ?? h.por?.username_slug ?? '—' }}</span>
+                  <span v-if="h.motivo" class="historico-motivo">— {{ h.motivo }}</span>
+                </div>
+              </div>
+              <div class="acoes">
+                <n-button type="primary" :loading="busy === a.id" data-test="vend-aprovar" @click="confirmarAprovacaoVendedor(a)">
+                  Aprovar
+                </n-button>
+                <n-button :loading="busy === a.id" @click="abrirRejeicaoVendedor(a)">
+                  Rejeitar
+                </n-button>
+                <PedirDocumentoVendedor :autorizacao-id="a.id" :ja-pedido="a.status === 'aguardando_documento'" :disabled="busy === a.id" @pedido="loadVendedores" />
+              </div>
+            </template>
             <template v-else>
               <div v-if="a.reviewer" class="item-revisor">
                 Revisada por
@@ -121,7 +140,7 @@
               <div v-if="(a.historico?.length ?? 0) > 1" class="historico" data-test="vend-historico">
                 <div class="historico-label">Histórico</div>
                 <div v-for="h in a.historico" :key="h.id" class="historico-item">
-                  <n-tag size="tiny" :type="statusTagType(h.acao === 'reativada' ? 'aprovada' : h.acao)">{{ h.acao }}</n-tag>
+                  <n-tag size="tiny" :type="statusTagType(h.acao === 'reativada' ? 'aprovada' : h.acao)">{{ acaoRotulo(h.acao) }}</n-tag>
                   <span class="historico-meta">{{ formatDate(h.em) }} · {{ h.por?.nome ?? h.por?.username_slug ?? '—' }}</span>
                   <span v-if="h.motivo" class="historico-motivo">— {{ h.motivo }}</span>
                 </div>
@@ -829,6 +848,7 @@ import { api } from '../utils/api'
 import { PERFIL_FISCAL_LABEL } from '../utils/documentosFiscais'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import LinhaDoTempoModeracao from '../components/LinhaDoTempoModeracao.vue'
+import PedirDocumentoVendedor from '../components/PedirDocumentoVendedor.vue'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface DocumentoRef { id: string; descricao: string | null; imagem_url: string | null; uploaded_at: string }
@@ -846,12 +866,16 @@ interface Autorizacao {
   historico?: HistoricoItem[]
 }
 /** Uma decisão da moderação sobre uma autorização (append-only) — mesmo shape nas três filas. */
-interface HistoricoItem { id: string; acao: 'aprovada' | 'rejeitada' | 'revogada' | 'reativada'; motivo: string | null; por: UserRef | null; em: string }
+interface HistoricoItem { id: string; acao: 'aprovada' | 'rejeitada' | 'revogada' | 'reativada' | 'documento_pedido' | 'documento_enviado'; motivo: string | null; por: UserRef | null; em: string }
 // Vendedor (Tier 0) — mesmo shape da Autorizacao de sementes, sem categoria.
 interface VendedorAutorizacao {
   id: string
   usuario: UserRef | null
-  status: 'pendente' | 'aprovada' | 'rejeitada' | 'revogada'
+  // D95: aguardando_documento = a moderação pediu um documento e espera a pessoa.
+  status: 'pendente' | 'aguardando_documento' | 'aprovada' | 'rejeitada' | 'revogada'
+  documento_pedido?: string | null
+  documento_pedido_mensagem?: string | null
+  documento_pedido_em?: string | null
   observacao: string | null
   submitted_at: string
   reviewed_at: string | null
@@ -996,11 +1020,18 @@ const usuariosTabLabel = computed(() => {
     : denunciasUsuarios.value.filter((d) => d.status !== 'pendente').length + suspensos.value.length
   return `Usuários (${n})`
 })
+// D95: "pendente" na tela = ainda sem decisão — na fila, ou esperando um
+// documento que a moderação pediu. Na fila primeiro (são as que pedem ação).
+const emAnaliseVendedor = (a: VendedorAutorizacao) => a.status === 'pendente' || a.status === 'aguardando_documento'
 const vendedoresFiltrados = computed(() =>
   modo.value === 'pendente'
-    ? vendedores.value.filter((a) => a.status === 'pendente')
-    : vendedores.value.filter((a) => a.status !== 'pendente'),
+    ? vendedores.value.filter(emAnaliseVendedor).sort((a, b) => (a.status === 'pendente' ? 0 : 1) - (b.status === 'pendente' ? 0 : 1))
+    : vendedores.value.filter((a) => !emAnaliseVendedor(a)),
 )
+/** Rótulo de cada passo do histórico de uma solicitação. */
+function acaoRotulo(acao: string): string {
+  return acao === 'documento_pedido' ? 'documento pedido' : acao === 'documento_enviado' ? 'documento enviado' : acao
+}
 const gruposFiltrados = computed(() =>
   modo.value === 'pendente'
     ? gruposAut.value.filter((a) => a.status === 'pendente')
@@ -1023,9 +1054,10 @@ const denunciasTabLabel = computed(() => {
   return `Denúncias (${n})`
 })
 const vendedoresTabLabel = computed(() => {
+  // O número da aba é o que espera AÇÃO da moderação: quem aguarda documento não conta.
   const n = modo.value === 'pendente'
     ? vendedores.value.filter((a) => a.status === 'pendente').length
-    : vendedores.value.filter((a) => a.status !== 'pendente').length
+    : vendedores.value.filter((a) => !emAnaliseVendedor(a)).length
   return `Vendedores (${n})`
 })
 const gruposTabLabel = computed(() => {
@@ -1686,8 +1718,8 @@ function categoriaTagType(c: string | null): 'success' | 'warning' | 'info' | 'd
   return 'default'
 }
 function statusTagType(s: string): 'warning' | 'success' | 'error' | 'default' {
-  if (s === 'pendente') return 'warning'
-  if (s === 'aprovada') return 'success'
+  if (s === 'pendente' || s === 'documento_pedido') return 'warning'
+  if (s === 'aprovada' || s === 'documento_enviado') return 'success'
   if (s === 'rejeitada' || s === 'revogada') return 'error'
   return 'default'
 }

@@ -20,6 +20,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { NotificacaoService } from './notificacaoService';
 import { FiscalService } from '../fiscal/fiscalService';
 import { GrupoRepasseService } from './grupoRepasseService';
+import { MensalidadeService } from './mensalidadeService';
 import { CompraBloqueioService } from './compraBloqueioService';
 
 // One variant offered for a listing — granularity + unit + price + initial
@@ -527,6 +528,9 @@ export class ProdutoVendaService {
         // produtor): sem ele não se sabe se a venda exige nota. Gate
         // desligável em dev (FISCAL_EXIGIR_CADASTRO=false).
         await FiscalService.exigirCadastro(grupoId ? { grupoId } : { usuarioId: userId });
+        // D93: mensalidade do dono da venda. O primeiro anúncio começa o mês
+        // de teste; suspenso (vencida há mais que a tolerância) não publica.
+        await MensalidadeService.exigirLiberada(grupoId ? { grupoId } : { usuarioId: userId });
         // D53: anunciar pelo grupo exige o dia do repasse definido. Grupo com
         // quinhão vencido há mais de ATRASO_DIAS sem repasse não anuncia de
         // novo até pagar quem já produziu (a obrigação por trás do alerta).
@@ -840,6 +844,8 @@ export class ProdutoVendaService {
         // do anunciar. Sem isso, editar + re-aprovar contornava o atraso.
         await GrupoRepasseService.exigirCicloDefinido(grupoId);
         await GrupoRepasseService.exigirSemAtraso(grupoId);
+        // D93: mesma trava do anunciar — aprovar é o que põe à venda.
+        await MensalidadeService.exigirLiberada({ grupoId });
         await prisma.$transaction(async (tx) => {
             await tx.produtoVenda.update({
                 where: { id: produtoId },
@@ -1144,6 +1150,10 @@ export class ProdutoVendaService {
         const suspensos = await UsuarioSuspensaoService.bannedSellerIds();
         // D56: vendedor/grupo que bloqueou ESTE visitante também some para ele.
         const bloqueadores = args.forUserId ? await CompraBloqueioService.bloqueadoresDe(args.forUserId) : { vendedores: [], grupos: [] };
+        // D93: dono da venda com a mensalidade suspensa sai da vitrine até
+        // pagar (pedidos já feitos não são tocados). Anúncio pessoal responde
+        // pela pessoa; anúncio de grupo, pelo grupo.
+        const semMensalidade = await MensalidadeService.suspensos();
         // Busca por texto, já no banco: qualquer título ou descrição do anúncio
         // que contenha o termo (inclusive versões antigas — o filtro exato,
         // sobre o título e a descrição ATUAIS, continua em memória logo
@@ -1178,6 +1188,8 @@ export class ProdutoVendaService {
                     ...(suspensos.length ? [{ OR: [{ usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: suspensos } }] }] : []),
                     ...(bloqueadores.vendedores.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: bloqueadores.vendedores } }] }] : []),
                     ...(bloqueadores.grupos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: bloqueadores.grupos } }] }] : []),
+                    ...(semMensalidade.usuarios.length ? [{ OR: [{ grupo_vendedor_id: { not: null } }, { usuario_vendedor_id: null }, { usuario_vendedor_id: { notIn: semMensalidade.usuarios } }] }] : []),
+                    ...(semMensalidade.grupos.length ? [{ OR: [{ grupo_vendedor_id: null }, { grupo_vendedor_id: { notIn: semMensalidade.grupos } }] }] : []),
                 ],
                 ...(vendedorId ? { usuario_vendedor_id: vendedorId } : {}),
                 ...(vendedorId && soPessoais ? { grupo_vendedor_id: null } : {}),

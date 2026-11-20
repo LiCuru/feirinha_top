@@ -4,6 +4,7 @@ Um aplicativo de código aberto para produtores venderem sem atravessador:
 
 - espaço para organizar a produção e finanças
 - vitrine de produtos que vendem na sua cidade
+- o produto na vitrine pode exibir o histórico da produção via fotos, vídeos e descrição. 
 - o pagamento é por Pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) que vendem em nome próprio e dividem o resultado entre os produtores com transparência. O sistema calcula os repasses devidos aos produtores. Não tem comissão. Caso tenha um preço mensal configurado, é cobrado a devida mensalidade dos produtores/grupos
 
 

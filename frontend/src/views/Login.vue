@@ -744,8 +744,11 @@ function onSwipeEnd(e: TouchEvent) {
 // `redirect` vem da feirinha pública: a vitrine de quem vende, rolada até o
 // anúncio (ou a página do anúncio quando não há vitrine pública).
 function onComprarPublic(_id: string, redirect: string) {
-  router.replace({ name: 'login', query: { redirect } });
-  tab.value = 'entrar';
+  // Aba e destino numa navegação só. Trocar a aba pelo ref logo depois do
+  // replace fazia o espelho da aba na URL (watch(tab), abaixo) rodar com a
+  // query ANTIGA e apagar o ?redirect= — a pessoa entrava e não chegava à
+  // vitrine do anúncio. O watch de route.query.tab troca a aba.
+  router.replace({ name: 'login', query: { tab: 'entrar', redirect } });
   message.info('Entre ou cadastre-se para concluir a compra.');
 }
 const formRef = ref<FormInst | null>(null);
@@ -849,8 +852,15 @@ else if (route.query.redirect || route.query.forgot) tab.value = 'entrar';
 // vitrine e devolver à MESMA aba (Feirinha/Usuários), em vez de aterrissar no
 // formulário de login. Sem isso a aba vivia só num ref local e o histórico só
 // conhecia /login.
+//
+// A Feirinha é a aba padrão e por isso fica fora da URL — MENOS quando a URL
+// carrega um destino pós-login (?redirect=) ou ?forgot: sozinhos eles abrem o
+// formulário (bloco acima), então quem tocou "Entrar para comprar", desistiu,
+// voltou à Feirinha e abriu um anúncio caía no formulário ao apertar Voltar.
+// Com a aba explícita, o Voltar devolve à Feirinha.
 watch(tab, (t) => {
-  const query = { ...route.query, tab: t === 'produtos' ? undefined : t };
+  const abreNoFormulario = !!(route.query.redirect || route.query.forgot);
+  const query = { ...route.query, tab: t === 'produtos' && !abreNoFormulario ? undefined : t };
   router.replace({ query });
 });
 // E o caminho inverso: já em /login, um push para ?tab=entrar (o stepper de um
@@ -875,22 +885,36 @@ async function goAfterLogin() {
   // Só caminho interno absoluto (ver redirectSeguro): um ?redirect= forjado
   // não manda a pessoa para fora do app.
   const redirect = redirectSeguro(route.query.redirect);
+  // O Voltar depois de entrar tem que cair na vitrine geral (o feed da
+  // Feirinha), nunca no login: logada, a guarda de /login reenviaria ao mesmo
+  // ?redirect= e a pessoa ficava presa no destino.
   if (cs && cs.consentRequired) {
-    // Termos pendentes: a tela de Termos recebe o destino e volta a ele
-    // depois do aceite, em vez de descartá-lo.
+    // Termos pendentes: a tela de Termos recebe o destino e, depois do aceite,
+    // TROCA a si mesma por ele (replace) — o feed continua logo atrás.
+    loginViraHomeNoHistorico();
     router.push({ name: 'termos', query: redirect ? { redirect } : {} });
     return;
   }
   // Honor a post-login redirect (e.g. a product the user tried to buy while
   // logged out → the seller's storefront scrolled to it).
   if (redirect) {
+    loginViraHomeNoHistorico();
     router.push(redirect);
     return;
   }
   // Default post-login destination: Mercado's "Sementes & Produtos" view.
   // Mercado's deep-link handler maps ?aba=produtos → modo='comprar' +
-  // comprarView='produtos' (the "Sementes & Produtos" tab).
-  router.push({ name: 'mercado', query: { aba: 'produtos' } });
+  // comprarView='produtos' (the "Sementes & Produtos" tab). Replace: o feed
+  // toma o lugar do login no histórico em vez de empilhar sobre ele.
+  router.replace({ name: 'mercado', query: { aba: 'produtos' } });
+}
+// A entrada do login no histórico vira a HOME antes de empilhar o destino.
+// Direto no history (e não router.replace) para o Mercado não montar e piscar
+// no meio do caminho; `current` é o que o vue-router regrava nesta entrada ao
+// empilhar a próxima, e a URL é o que ele lê quando o Voltar chega aqui.
+function loginViraHomeNoHistorico() {
+  const home = router.resolve({ name: 'mercado', query: { aba: 'produtos' } }).fullPath;
+  window.history.replaceState({ ...window.history.state, current: home }, '', home);
 }
 const formData = ref({
   email: '',

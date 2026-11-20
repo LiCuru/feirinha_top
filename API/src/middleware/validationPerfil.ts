@@ -744,6 +744,15 @@ export const entregaNaoRealizadaBody = Joi.object({
     nota: Joi.string().trim().max(500).allow('', null),
 });
 
+// Produto de uma devolução recebido de volta por quem vende.
+export const devolucaoRecebidaBody = Joi.object({
+    imagem_id: Joi.string().guid({ version: ['uuidv4'] }).required()
+        .messages({ 'any.required': 'Tire uma foto do produto devolvido para registrar' }),
+    volta_a_venda: Joi.boolean().required()
+        .messages({ 'any.required': 'Diga se o produto pode voltar à venda' }),
+    observacao: Joi.string().trim().max(500).allow('', null),
+});
+
 export const naoEntregueBody = Joi.object({
     note: Joi.string().trim().max(2000).allow('', null),
 });

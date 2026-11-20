@@ -93,12 +93,20 @@
             <LocalizacaoComprador @mudou="onLocalizacaoMudou" />
           </div>
           <div v-if="localizacao.temPin" class="container">
-            <n-button text size="small" @click="showFiltros = !showFiltros">{{ showFiltros ? 'Ocultar filtros ▴' : 'Filtros ▾' }}</n-button>
-            <div v-if="showFiltros" class="filtros">
-              <n-input-number v-model:value="precoMin" placeholder="R$ mín" :min="0" size="small" style="width: 100px;" @update:value="aplicarFiltros" />
-              <n-input-number v-model:value="precoMax" placeholder="R$ máx" :min="0" size="small" style="width: 100px;" @update:value="aplicarFiltros" />
-              <n-select v-model:value="unidadeFiltro" :options="unidadeFiltroOptions" size="small" style="width: 120px;" @update:value="aplicarFiltros" />
-              <n-select v-model:value="ordenar" :options="ordenarOptions" size="small" style="width: 150px;" @update:value="aplicarFiltros" />
+            <!-- Filtros sempre à vista (2026-11-19), sem o "Filtros ▾": preço
+                 mínimo e máximo numa linha, a ordem em três etiquetas na
+                 linha de baixo. O filtro por unidade de medida saiu. -->
+            <div class="filtros-preco" data-test="filtros-preco">
+              <n-input-number v-model:value="precoMin" placeholder="R$ mín" :min="0" size="small" class="filtro-preco" @update:value="aplicarFiltros" />
+              <n-input-number v-model:value="precoMax" placeholder="R$ máx" :min="0" size="small" class="filtro-preco" @update:value="aplicarFiltros" />
+            </div>
+            <div class="filtros-ordem" data-test="filtros-ordem" role="group" aria-label="Ordenar">
+              <n-button
+                v-for="o in ordenarOptions" :key="o.label"
+                size="small" round type="info" :ghost="ordenar !== o.value"
+                :aria-pressed="ordenar === o.value"
+                @click="ordenar = o.value; aplicarFiltros()"
+              >{{ o.label }}</n-button>
             </div>
           </div>
           <div v-if="localizacao.temPin && !pixConfigurado" class="container">
@@ -108,6 +116,7 @@
           </div>
 
           <div v-if="localizacao.temPin" class="container">
+            <FiltroEtiquetas :etiquetas="etiquetasFeed" :model-value="etiquetaFiltro" @update:model-value="filtrarPorEtiqueta" />
             <n-spin v-if="loadingProdutos" />
             <n-empty
               v-else-if="produtos.length === 0"
@@ -125,6 +134,8 @@
                 :is-own="isOwnProduto(p)"
                 :minha-nota="p.minha_nota ?? 0"
                 show-compartilhar
+                :tags-editaveis="podeModerarEtiquetas"
+                @editar-tags="abrirTagsModeracao"
                 @ver-produto="verProduto"
                 @ver-provenancia="(payload) => verProvenancia(payload.kind, payload.id, p.id)"
                 @go-vendedor="goToVendedor"
@@ -216,19 +227,32 @@
                 @keydown.enter.prevent="toggleCompra(c.id)"
                 @keydown.space.prevent="toggleCompra(c.id)"
               >
-                <div class="pedido-topo">
-                  <span class="pedido-titulo">{{ nomeVendedorCompra(c) }}</span>
+                <!-- Cabeçalho no desenho das gavetas do Histórico de entregas
+                     (2026-11-19, igual ao card de Vendas feitas): etiqueta
+                     colorida do tipo de entrega, quem vendeu em negrito,
+                     data e itens em letra miúda; o total à direita. A
+                     etiqueta de estado segue embaixo. -->
+                <div class="venda-header-linha">
+                  <div class="proc-header">
+                    <span v-if="c.frete" class="proc-badge" :class="'metodo-' + (c.frete.metodo ?? 'outro')">{{ metodoIcone(c.frete.metodo ?? null) }} {{ entregaTipo(c) }}</span>
+                    <span class="proc-rotulo pedido-titulo">{{ nomeVendedorCompra(c) }}</span>
+                    <span class="proc-data">
+                      {{ formatData(c.criado_em) }} ·
+                      {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
+                    </span>
+                    <!-- Compra do grupo: quem fez a compra em nome dele. -->
+                    <span v-if="c.comprador_grupo?.por" class="proc-data">por {{ c.comprador_grupo.por }}</span>
+                  </div>
+                  <span class="venda-header-direita">
+                    <strong class="proc-total">{{ formatBRL(c.total) }}</strong>
+                    <span class="batch-chevron">{{ comprasExpandidas[c.id] ? '▴' : '▾' }}</span>
+                  </span>
+                </div>
+                <span class="status-tags venda-header-tags">
                   <!-- Minhas Compras: nenhuma tag azul — azul aqui é ação
                        (botões/links); "comprovante enviado" vai em verde. -->
                   <n-tag size="small" :type="compraStatusTypeComprador(c)" round>{{ compraStatusLabel(c) }}</n-tag>
-                </div>
-                <div class="pedido-sub">
-                  {{ formatBRL(c.total) }} · {{ formatData(c.criado_em) }} ·
-                  {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
-                  <!-- Compra do grupo: quem fez a compra em nome dele. -->
-                  <span v-if="c.comprador_grupo?.por"> · por {{ c.comprador_grupo.por }}</span>
-                  <span class="batch-chevron">{{ comprasExpandidas[c.id] ? '▴' : '▾' }}</span>
-                </div>
+                </span>
                 <!-- Quem responde pela venda: documento do vendedor. Saiu da
                      vitrine (2026-10-31) e aparece só para quem comprou. -->
                 <div v-if="c.vendedor_documento_exibicao" class="pedido-sub" data-test="pedido-vendedor-doc">
@@ -236,7 +260,7 @@
                 </div>
               </div>
 
-              <div v-if="comprasExpandidas[c.id]" class="batch-body">
+              <div v-if="comprasExpandidas[c.id]" class="batch-body venda-detalhe">
                 <!-- Sem "Vendedor: …" aqui: o nome já é o título do card. -->
                 <!-- Endereço de ENTREGA (o do comprador, escolhido no checkout):
                      título em negrito em cima, endereço embaixo, sem emoji. -->
@@ -264,6 +288,7 @@
                      title links to the product page (which shows the status if
                      the listing is no longer live); numa compra de grupo cada
                      item também credita seu produtor. -->
+                <div class="pedido-sub pedido-sub-titulo">Itens do pedido</div>
                 <ul class="batch-itens">
                   <!-- Como o pedido chega, antes dos itens e no mesmo estilo:
                        "Entrega", o tipo e o valor (retirada = R$ 0,00). -->
@@ -272,9 +297,12 @@
                     <span class="batch-item-qtd">{{ entregaTipo(c) }}</span>
                     <span class="batch-item-sub">{{ formatBRL(c.frete.valor ?? 0) }}</span>
                   </li>
-                  <li v-for="it in c.itens" :key="it.id" class="batch-item">
+                  <!-- Itens na cor da lente, como nas vendas (2026-11-19): o
+                       que foi comprado salta no meio do resto do card. -->
+                  <li v-for="it in c.itens" :key="it.id" class="batch-item batch-item-separar">
                     <a
                       class="batch-item-nome batch-item-link"
+                      :style="estiloItemSeparar"
                       role="link"
                       tabindex="0"
                       title="Ver o anúncio deste produto"
@@ -286,7 +314,7 @@
                     </span>
                     <!-- Só a quantidade (sem unidade): a unidade já está no
                          título do anúncio. -->
-                    <span class="batch-item-qtd">
+                    <span class="batch-item-qtd" :style="estiloItemSeparar">
                       {{ it.quantidade }} × {{ formatBRL(it.preco_unitario) }}
                     </span>
                     <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
@@ -419,11 +447,58 @@
                      registrada pelo vendedor na etapa "Conferido". Visível
                      para o comprador — é o retrato do estado real da
                      mercadoria caso haja disputa sobre como ela chegou. -->
-                <div v-if="c.workflow?.conferido?.imagem_url" class="conferir-foto-registro">
-                  <span class="pedido-sub">📷 Foto do pedido na conferência:</span>
-                  <a :href="c.workflow.conferido.imagem_url" target="_blank" rel="noopener" class="audit-row-foto">
-                    <img :src="c.workflow.conferido.imagem_url" alt="Foto do pedido na conferência" />
-                  </a>
+                <!-- Mesmo desenho do comprovante aberto e do card de venda
+                     (2026-11-19; antes era uma miniatura com link): título
+                     de bloco do card, linhas rótulo/valor, imagem centrada,
+                     toque para ampliar. -->
+                <div v-if="c.workflow?.conferido?.imagem_url" class="conferencia-foto" data-test="conferencia-foto-compra">
+                  <div class="pedido-sub pedido-sub-titulo conferencia-foto-titulo">Foto do pedido na conferência</div>
+                  <dl class="conferencia-foto-dados">
+                    <div v-if="c.workflow.conferido.at" class="conferencia-foto-dado">
+                      <dt>Data da conferência:</dt>
+                      <dd>{{ formatData(c.workflow.conferido.at) }}</dd>
+                    </div>
+                    <div v-if="c.workflow.conferido.por" class="conferencia-foto-dado">
+                      <dt>Conferido por:</dt>
+                      <dd>{{ nomeUser(c.workflow.conferido.por) }}</dd>
+                    </div>
+                  </dl>
+                  <div class="conferencia-foto-midia">
+                    <img
+                      :src="c.workflow.conferido.imagem_url"
+                      alt="Foto do pedido na conferência"
+                      title="Toque para ampliar"
+                      data-lightbox
+                    />
+                  </div>
+                </div>
+                <!-- Devolução (arrependimento): o produto voltou para quem
+                     vendeu (2026-11-19). Mesmo desenho da foto da conferência:
+                     quem recebeu, quando, em que estado, e a foto. -->
+                <div v-if="devolucaoRecebidaDe(c)" class="conferencia-foto" data-test="devolucao-recebida-compra">
+                  <div class="pedido-sub pedido-sub-titulo conferencia-foto-titulo">Produto devolvido</div>
+                  <dl class="conferencia-foto-dados">
+                    <div v-if="devolucaoRecebidaDe(c)!.at" class="conferencia-foto-dado">
+                      <dt>Recebido de volta em:</dt>
+                      <dd>{{ formatDataHora(devolucaoRecebidaDe(c)!.at) }}</dd>
+                    </div>
+                    <div v-if="devolucaoRecebidaDe(c)!.por" class="conferencia-foto-dado">
+                      <dt>Recebido por:</dt>
+                      <dd>{{ nomeUser(devolucaoRecebidaDe(c)!.por) }}</dd>
+                    </div>
+                    <div v-if="devolucaoRecebidaDe(c)!.nota" class="conferencia-foto-dado">
+                      <dt>Estado:</dt>
+                      <dd>{{ devolucaoRecebidaDe(c)!.nota }}</dd>
+                    </div>
+                  </dl>
+                  <div v-if="devolucaoRecebidaDe(c)!.imagem_url" class="conferencia-foto-midia">
+                    <img
+                      :src="devolucaoRecebidaDe(c)!.imagem_url!"
+                      alt="Foto do produto devolvido"
+                      title="Toque para ampliar"
+                      data-lightbox
+                    />
+                  </div>
                 </div>
 
                 <!-- Ações em duas linhas: primeiro o CAMINHO FELIZ do pedido
@@ -996,75 +1071,151 @@
             :description="entregasFiltro ? 'Nenhuma entrega pendente desse tipo' : 'Nenhuma entrega pendente'"
           />
           <div v-else class="lista">
-            <!-- Enxuto de propósito: quem entrega precisa do nome do
-                 comprador, do endereço e do botão de dar baixa — o resto
-                 (itens, pagamento, workflow) mora em Vendas feitas. -->
-            <div v-for="e in entregasFiltradas" :key="e.id" class="batch-card entrega-card">
-              <div class="entrega-info">
-                <div class="pedido-topo">
-                  <span class="pedido-titulo">{{ nomeUser(e.comprador) }}</span>
-                </div>
-                <div class="pedido-sub">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</div>
-                <!-- Retirada: o comprador vem buscar, então o endereço dele
-                     não diz nada a quem entrega — some do card. -->
-                <div v-if="e.endereco && e.frete_metodo !== 'retirada'" class="pedido-sub">
-                  📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
-                </div>
-                <!-- Tentativas de entrega que não deram certo: quem vai de novo
-                     vê quantas foram e o que aconteceu na última. -->
-                <div v-if="e.tentativas?.length" class="pedido-sub entrega-tentativas" data-test="entrega-tentativas">
-                  ⚠️ {{ e.tentativas.length === 1 ? '1 tentativa sem sucesso' : `${e.tentativas.length} tentativas sem sucesso` }}
-                  · {{ e.tentativas.length === 1 ? '' : 'última: ' }}{{ e.tentativas[0]?.motivo ?? 'sem motivo' }}
-                  <template v-if="e.tentativas[0]?.em"> ({{ formatDataHora(e.tentativas[0]?.em) }})</template>
-                </div>
-                <!-- Conversar com o cliente (WhatsApp): quem entrega combina
-                     horário e ponto de encontro por lá — mesmo botão do card
-                     de Vendas feitas. Some quando o pedido não tem o número. -->
-                <div v-if="e.contato_whatsapp_comprador" class="pedido-cta entrega-cta">
-                  <n-button
-                    size="small"
-                    type="info"
-                    secondary
-                    title="Abre o WhatsApp de quem comprou"
-                    @click="conversarEntrega(e)"
-                  >
-                    <template #icon>
-                      <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2m.01 1.67c4.55 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01"/></svg></n-icon>
+            <!-- Mesmo desenho do Histórico de entregas (2026-11-19): uma
+                 gaveta por entrega dentro de um card só. Fechada, a linha
+                 diz o tipo (etiqueta colorida), quem comprou, a data do
+                 pedido e o frete; aberta, os mesmos blocos centrados com
+                 título (tipo, endereço, pedido, tentativas) e, no fim, os
+                 botões de quem entrega. Itens, pagamento e workflow seguem
+                 em Vendas feitas. -->
+            <div class="batch-card entregador-card entregas-fila" data-test="entregas-fila">
+              <n-collapse
+                class="entregas-gavetas entregas-gavetas--fila"
+                :expanded-names="entregasPendentesAbertas"
+                @update:expanded-names="(nomes: Array<string | number>) => entregasPendentesAbertas = nomes.map(String)"
+              >
+                <n-collapse-item v-for="e in entregasFiltradas" :key="e.id" :name="e.id" data-test="entrega-pendente-gaveta">
+                  <template #header>
+                    <div class="proc-header">
+                      <span class="proc-badge" :class="'metodo-' + (e.frete_metodo ?? 'outro')">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</span>
+                      <span class="proc-rotulo">{{ nomeUser(e.comprador) }}</span>
+                      <span class="proc-data">pedido de {{ formatData(e.criado_em) }}</span>
+                      <!-- Fechada, a gaveta já avisa que alguém tentou e não deu. -->
+                      <span v-if="e.tentativas?.length" class="proc-data entrega-tentativas" data-test="entrega-tentativas-resumo">
+                        ⚠️ {{ e.tentativas.length === 1 ? '1 tentativa sem sucesso' : `${e.tentativas.length} tentativas sem sucesso` }}
+                      </span>
+                    </div>
+                  </template>
+                  <template #header-extra>
+                    <!-- O frete que o comprador pagou por esta entrega;
+                         retirada não tem frete. -->
+                    <strong v-if="e.frete_metodo !== 'retirada' && e.frete_valor != null" class="proc-total">{{ formatBRL(e.frete_valor) }}</strong>
+                    <span v-else class="proc-total proc-sem-valor">sem frete</span>
+                  </template>
+
+                  <div class="entrega-info entrega-detalhe">
+                    <div class="pedido-sub pedido-sub-titulo entrega-titulo">Tipo de entrega</div>
+                    <div class="pedido-sub">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</div>
+
+                    <!-- Retirada: o comprador vem buscar, então o endereço dele
+                         não diz nada a quem entrega — some do card. -->
+                    <template v-if="e.endereco && e.frete_metodo !== 'retirada'">
+                      <div class="pedido-sub pedido-sub-titulo entrega-titulo">Endereço da entrega</div>
+                      <div class="pedido-sub">
+                        📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
+                      </div>
                     </template>
-                    Conversar com o cliente
-                  </n-button>
-                </div>
-              </div>
-              <!-- Verbo de AÇÃO, não estado: "Entregue ✓" lia como se o pedido
-                   já estivesse entregue; "Registrar entrega" diz o que o toque
-                   faz. Empilhado em duas linhas para o botão não alargar o
-                   card, com o ✓ fechando a segunda. -->
-              <div class="entrega-acoes">
-                <n-button
-                  size="small"
-                  type="primary"
-                  :disabled="!podeEntregarMetodo(e.frete_metodo)"
-                  :loading="checkoutPendente === e.id"
-                  :title="podeEntregarMetodo(e.frete_metodo) ? 'Registrar a entrega deste pedido' : 'Você não tem permissão para entregas desse tipo'"
-                  style="height: auto; padding-top: 4px; padding-bottom: 4px;"
-                  @click="pedirCheckout(e)"
-                >
-                  <span class="btn-registrar-entrega"><span>Registrar</span><span>entrega ✓</span></span>
-                </n-button>
-                <!-- Fui entregar e não deu: registra a tentativa com o motivo.
-                     O pedido continua na fila e quem comprou é avisado. -->
-                <n-button
-                  v-if="podeEntregarMetodo(e.frete_metodo)"
-                  size="small"
-                  secondary
-                  data-test="entrega-nao-realizada"
-                  title="Registrar que a entrega não foi feita, e por quê"
-                  style="height: auto; padding-top: 4px; padding-bottom: 4px;"
-                  @click="pedirNaoEntregue(e)"
-                >
-                  <span class="btn-registrar-entrega"><span>Não consegui</span><span>entregar</span></span>
-                </n-button>
-              </div>
+
+                    <div class="pedido-sub pedido-sub-titulo entrega-titulo">Pedido</div>
+                    <div class="pedido-sub">
+                      {{ e.itens_count }} {{ e.itens_count === 1 ? 'item' : 'itens' }}<template v-if="e.total != null"> · {{ formatBRL(e.total) }}</template> · {{ formatDataHora(e.criado_em) }}
+                    </div>
+
+                    <!-- O que vai na sacola (2026-11-19): nome e quantidade,
+                         sem preço, na cor da lente — é o que quem entrega
+                         confere antes de sair. -->
+                    <template v-if="e.itens?.length">
+                      <div class="pedido-sub pedido-sub-titulo entrega-titulo">Itens da entrega</div>
+                      <ul class="entrega-itens" data-test="entrega-pendente-itens">
+                        <li v-for="it in e.itens" :key="it.id" :style="estiloItemSeparar">
+                          <span class="entrega-item-nome">{{ it.titulo || 'Item' }}</span>
+                          <span class="entrega-item-qtd">{{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }}</span>
+                        </li>
+                      </ul>
+                    </template>
+
+                    <!-- Foto do pedido tirada na conferência: como a sacola
+                         saiu. Mesmo desenho do comprovante (imagem centrada,
+                         toque para ampliar). -->
+                    <template v-if="e.conferencia_foto?.imagem_url">
+                      <div class="pedido-sub pedido-sub-titulo entrega-titulo">Foto do pedido na conferência</div>
+                      <div class="pedido-sub">
+                        <template v-if="e.conferencia_foto.em">{{ formatDataHora(e.conferencia_foto.em) }}</template><template v-if="e.conferencia_foto.por"> · por {{ nomeUser(e.conferencia_foto.por) }}</template>
+                      </div>
+                      <div class="conferencia-foto-midia" style="margin-top: 6px;" data-test="entrega-pendente-foto">
+                        <img
+                          :src="e.conferencia_foto.imagem_url"
+                          alt="Foto do pedido na conferência"
+                          title="Toque para ampliar"
+                          data-lightbox
+                        />
+                      </div>
+                    </template>
+
+                    <!-- Tentativas de entrega que não deram certo: quem vai de
+                         novo vê quantas foram e o que aconteceu em CADA uma,
+                         da mais recente para a mais antiga. Numa venda de
+                         grupo, quem tentou. -->
+                    <template v-if="e.tentativas?.length">
+                      <div class="pedido-sub pedido-sub-titulo entrega-titulo">Tentativas sem sucesso</div>
+                      <div class="pedido-sub entrega-tentativas" data-test="entrega-tentativas">
+                        <div>⚠️ {{ e.tentativas.length === 1 ? '1 tentativa sem sucesso' : `${e.tentativas.length} tentativas sem sucesso` }}</div>
+                        <ul class="entrega-tentativas-lista">
+                          <li v-for="(t, i) in e.tentativas" :key="i" data-test="entrega-tentativa">
+                            <template v-if="t.em">{{ formatDataHora(t.em) }} · </template>{{ t.motivo ?? 'sem motivo' }}<template v-if="grupoContexto && t.por"> · por {{ nomeUser(t.por) }}</template>
+                          </li>
+                        </ul>
+                      </div>
+                    </template>
+
+                    <!-- Conversar com o cliente (WhatsApp): quem entrega combina
+                         horário e ponto de encontro por lá — mesmo botão do card
+                         de Vendas feitas. Some quando o pedido não tem o número. -->
+                    <div v-if="e.contato_whatsapp_comprador" class="entrega-fila-botoes entrega-titulo">
+                      <n-button
+                        size="small"
+                        type="info"
+                        secondary
+                        title="Abre o WhatsApp de quem comprou"
+                        @click="conversarEntrega(e)"
+                      >
+                        <template #icon>
+                          <n-icon><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2m.01 1.67c4.55 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.24 8.24-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24M8.53 7.33c-.16 0-.43.06-.66.31-.22.25-.87.86-.87 2.07 0 1.22.89 2.39 1 2.56.14.17 1.76 2.67 4.25 3.73.59.27 1.05.42 1.41.53.59.19 1.13.16 1.56.1.48-.07 1.46-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.07-.1-.23-.16-.48-.27-.25-.14-1.47-.74-1.69-.82-.23-.08-.37-.12-.56.12-.16.25-.64.81-.78.97-.15.17-.29.19-.53.07-.26-.13-1.06-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.12-.24-.01-.39.11-.5.11-.11.27-.29.37-.44.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.11-.56-1.35-.77-1.84-.2-.48-.4-.42-.56-.43-.14 0-.3-.01-.47-.01"/></svg></n-icon>
+                        </template>
+                        Conversar com o cliente
+                      </n-button>
+                    </div>
+
+                    <!-- Verbo de AÇÃO, não estado: "Entregue ✓" lia como se o
+                         pedido já estivesse entregue; "Registrar entrega" diz
+                         o que o toque faz. -->
+                    <div class="entrega-fila-botoes entrega-titulo">
+                      <n-button
+                        size="small"
+                        type="primary"
+                        :disabled="!podeEntregarMetodo(e.frete_metodo)"
+                        :loading="checkoutPendente === e.id"
+                        :title="podeEntregarMetodo(e.frete_metodo) ? 'Registrar a entrega deste pedido' : 'Você não tem permissão para entregas desse tipo'"
+                        @click="pedirCheckout(e)"
+                      >
+                        Registrar entrega ✓
+                      </n-button>
+                      <!-- Fui entregar e não deu: registra a tentativa com o motivo.
+                           O pedido continua na fila e quem comprou é avisado. -->
+                      <n-button
+                        v-if="podeEntregarMetodo(e.frete_metodo)"
+                        size="small"
+                        secondary
+                        data-test="entrega-nao-realizada"
+                        title="Registrar que a entrega não foi feita, e por quê"
+                        @click="pedirNaoEntregue(e)"
+                      >
+                        Não consegui entregar
+                      </n-button>
+                    </div>
+                  </div>
+                </n-collapse-item>
+              </n-collapse>
             </div>
           </div>
           </template>
@@ -1133,8 +1284,13 @@
             <div class="entregas-contador">
               <strong>{{ historicoFiltrado.length }}</strong>
               {{ historicoFiltrado.length === 1 ? 'entrega concluída' : 'entregas concluídas' }}
-              <span class="contador-sep">·</span>
-              <strong class="entregador-valor-total">{{ formatBRL(histTotalAReceber) }}</strong> a repassar
+              <!-- "A repassar" só existe no grupo: na lente pessoal quem
+                   vende é a única pessoa que entrega, não há a quem repassar
+                   (2026-11-19). -->
+              <template v-if="grupoContexto">
+                <span class="contador-sep">·</span>
+                <strong class="entregador-valor-total">{{ formatBRL(histTotalAReceber) }}</strong> a repassar
+              </template>
               <!-- O que saiu do caixa para os Correios no recorte (soma do
                    que foi pago no balcão em cada postagem, frete_custo_real).
                    O que saiu do bolso de um membro entra em "a repassar". -->
@@ -1210,7 +1366,7 @@
                 >
                   <div class="pedido-topo">
                     <span class="pedido-titulo">{{ r.entregador ? nomeUser(r.entregador) : 'Sistema' }}</span>
-                    <strong class="entregador-valor">{{ formatBRL(r.a_receber) }}</strong>
+                    <strong v-if="grupoContexto" class="entregador-valor">{{ formatBRL(r.a_receber) }}</strong>
                     <span class="batch-chevron">{{ entregadoresAbertos[r.chave] ? '▴' : '▾' }}</span>
                   </div>
                   <div class="pedido-sub">
@@ -1281,7 +1437,8 @@
                     </template>
                     <div v-else class="pedido-sub">
                       <!-- Frete da entrega na cidade = repasse a quem entregou: dinheiro que sai, no mesmo vermelho do cabeçalho. -->
-                      <template v-if="e.frete_valor != null"><strong class="valor-saida">{{ formatBRL(e.frete_valor) }}</strong> a repassar a quem entregou</template>
+                      <template v-if="e.frete_valor != null && grupoContexto"><strong class="valor-saida">{{ formatBRL(e.frete_valor) }}</strong> a repassar a quem entregou</template>
+                      <template v-else-if="e.frete_valor != null">Frete cobrado do comprador: <strong>{{ formatBRL(e.frete_valor) }}</strong></template>
                       <template v-else>Sem frete informado</template>
                     </div>
                   </template>
@@ -1410,6 +1567,30 @@
                abaixo (pedido em aberto sempre vem do servidor, em qualquer
                período): a lista do que colher não pode mudar porque alguém
                tocou num chip. -->
+          <!-- Minhas Vendas (lente pessoal): o que a pessoa tem para colher
+               num GRUPO não está na lista daqui (as vendas de grupo ficam nas
+               Nossas Vendas) — vira um aviso por grupo, que leva até lá, onde
+               a lista abre no que ela tem para separar (2026-11-19). -->
+          <template v-if="!grupoContexto && !loadingPedidos">
+            <n-alert
+              v-for="g in pendenciasColheitaDeGrupo" :key="g.grupo_id"
+              type="info" :show-icon="false" class="colheita-aviso-grupo" data-test="colheita-aviso-grupo"
+            >
+              <div class="colheita-aviso-texto">
+                <template v-if="g.colher > 0">
+                  Você tem <strong>{{ g.colher }} {{ g.colher === 1 ? 'pedido pago' : 'pedidos pagos' }}</strong>
+                  para colher e separar no grupo <strong>{{ g.nome }}</strong>.
+                </template>
+                <template v-else>
+                  <strong>{{ g.aguardando }} {{ g.aguardando === 1 ? 'pedido' : 'pedidos' }}</strong>
+                  do grupo <strong>{{ g.nome }}</strong> {{ g.aguardando === 1 ? 'aguarda' : 'aguardam' }} a baixa do pagamento — ainda não colher.
+                </template>
+              </div>
+              <n-button size="small" type="info" ghost class="colheita-aviso-botao" data-test="colheita-aviso-grupo-ir" @click="verColheitaDoGrupo(g.grupo_id)">
+                Ver o que separar em {{ g.nome }}
+              </n-button>
+            </n-alert>
+          </template>
           <ListaColheita
             v-if="!semAcessoProdutos && !loadingPedidos"
             :vendas="vendas"
@@ -1487,23 +1668,26 @@
             </n-tag>
           </div>
 
-          <!-- Toggle "todas × pendentes" (2026-10-27), no mesmo estilo dos
-               botões de período do cabeçalho. Cada botão é também o
-               contador do recorte (período + status): quantas vendas e
-               quanto dinheiro — à esquerda só as pendentes (o padrão ao
-               abrir), à direita todas (comprovante enviado e ainda não entregues,
-               canceladas nem reembolsadas). O botão aceso diz o que a
-               lista abaixo está mostrando. Fica FORA da lista: com zero
-               pendentes a lista some, e o toggle tem que continuar ali
-               para voltar a "todas". -->
+          <!-- Toggle "pendentes × entregues" (2026-10-27; a direita virou
+               "entregues" em 2026-11-19 — antes contava TODAS as vendas do
+               recorte, somando canceladas e reembolsadas num dinheiro que
+               não entrou). Cada botão é também o contador do recorte
+               (período + status): quantas vendas e quanto dinheiro — à
+               esquerda as pendentes (o padrão ao abrir), à direita as
+               entregues. O botão aceso diz o que a lista abaixo está
+               mostrando; tocar de novo no botão aceso apaga os dois e a
+               lista mostra todas as vendas do recorte (é assim que se
+               chega às canceladas e reembolsadas). Fica FORA da lista:
+               com zero pendentes a lista some, e o toggle tem que
+               continuar ali. -->
           <div v-if="!semAcessoProdutos && !loadingPedidos" class="filtro-presets vendas-toggle" data-test="vendas-toggle">
-            <n-button size="small" :type="vendasModo === 'pendentes' ? 'primary' : 'default'" class="vendas-toggle-btn" @click="vendasModo = 'pendentes'">
+            <n-button size="small" :type="vendasModo === 'pendentes' ? 'primary' : 'default'" class="vendas-toggle-btn" @click="alternarVendasModo('pendentes')">
               <span class="vendas-toggle-num">{{ vendasPendentesRecorte.length }} {{ vendasPendentesRecorte.length === 1 ? 'pendente' : 'pendentes' }}</span>
               <span class="vendas-toggle-resto">{{ formatBRL(totalVendasPendentesRecorte) }} no recorte</span>
             </n-button>
-            <n-button size="small" :type="vendasModo === 'todas' ? 'primary' : 'default'" class="vendas-toggle-btn" @click="vendasModo = 'todas'">
-              <span class="vendas-toggle-num">{{ vendasRecorte.length }} {{ vendasRecorte.length === 1 ? 'venda' : 'vendas' }}</span>
-              <span class="vendas-toggle-resto">{{ formatBRL(totalVendasRecorte) }} no recorte</span>
+            <n-button size="small" :type="vendasModo === 'entregues' ? 'primary' : 'default'" class="vendas-toggle-btn" data-test="vendas-toggle-entregues" @click="alternarVendasModo('entregues')">
+              <span class="vendas-toggle-num">{{ vendasEntreguesRecorte.length }} {{ vendasEntreguesRecorte.length === 1 ? 'entregue' : 'entregues' }}</span>
+              <span class="vendas-toggle-resto">{{ formatBRL(totalVendasEntreguesRecorte) }} no recorte</span>
             </n-button>
           </div>
           <n-spin v-if="loadingPedidos" />
@@ -1512,6 +1696,8 @@
             v-else-if="vendasFiltradas.length === 0"
             :description="vendasModo === 'pendentes'
               ? 'Nenhuma venda pendente nesse recorte'
+              : vendasModo === 'entregues'
+              ? 'Nenhuma venda entregue nesse recorte'
               : vendasStatusFiltro
                 ? 'Nenhuma venda nesse status'
                 : vendasPreset !== 'all' ? 'Nenhuma venda neste período' : 'Nenhuma venda ainda'"
@@ -1542,30 +1728,40 @@
                 @keydown.enter.prevent="toggleVenda(c.id)"
                 @keydown.space.prevent="toggleVenda(c.id)"
               >
-                <div class="pedido-topo">
-                  <span class="pedido-titulo">{{ c.comprador_grupo ? `🏢 ${c.comprador_grupo.razao_social ?? c.comprador_grupo.nome}` : nomeUser(c.comprador) }}</span>
-                  <span class="status-tags">
-                    <!-- Jornada do Pix manual, no verbo de quem vende:
-                         comprovante recebido → pagamento confirmado. Desde
-                         2026-10-26 a reserva sem comprovante não entra na
-                         lista (ainda é carrinho do comprador). -->
-                    <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c, 'vendedor') }}</n-tag>
-                    <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
+                <!-- Cabeçalho no desenho das gavetas do Histórico de entregas
+                     (2026-11-19): etiqueta colorida do tipo de entrega, quem
+                     comprou em negrito, data e itens em letra miúda; o total
+                     à direita. As etiquetas de estado seguem embaixo. -->
+                <div class="venda-header-linha">
+                  <div class="proc-header">
+                    <span v-if="c.frete" class="proc-badge" :class="'metodo-' + (c.frete.metodo ?? 'outro')">{{ metodoIcone(c.frete.metodo ?? null) }} {{ entregaTipo(c) }}</span>
+                    <span class="proc-rotulo pedido-titulo">{{ c.comprador_grupo ? `🏢 ${c.comprador_grupo.razao_social ?? c.comprador_grupo.nome}` : nomeUser(c.comprador) }}</span>
+                    <span class="proc-data">
+                      {{ formatDataHora(c.criado_em) }} ·
+                      {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
+                    </span>
+                    <!-- Vendas do grupo: de QUEM é esta venda. Sem isto duas
+                         vendas do mesmo comprador no mesmo estado são cards
+                         idênticos, e o gestor age (comprovante do reembolso,
+                         baixa) no pedido errado. -->
+                    <span v-if="grupoContexto && c.vendedor" class="proc-data venda-produtor">produção de <strong>{{ nomeUser(c.vendedor) }}</strong></span>
+                  </div>
+                  <span class="venda-header-direita">
+                    <strong class="proc-total">{{ formatBRL(c.total) }}</strong>
+                    <span class="batch-chevron">{{ vendasExpandidas[c.id] ? '▴' : '▾' }}</span>
                   </span>
                 </div>
-                <div class="pedido-sub">
-                  {{ formatBRL(c.total) }} · {{ formatDataHora(c.criado_em) }} ·
-                  {{ c.itens?.length ?? 0 }} {{ (c.itens?.length ?? 0) === 1 ? 'item' : 'itens' }}
-                  <!-- Vendas do grupo: de QUEM é esta venda. Sem isto duas
-                       vendas do mesmo comprador no mesmo estado são cards
-                       idênticos, e o gestor age (comprovante do reembolso,
-                       baixa) no pedido errado. -->
-                  <span v-if="grupoContexto && c.vendedor" class="venda-produtor"> · produção de <strong>{{ nomeUser(c.vendedor) }}</strong></span>
-                  <span class="batch-chevron">{{ vendasExpandidas[c.id] ? '▴' : '▾' }}</span>
-                </div>
+                <span class="status-tags venda-header-tags">
+                  <!-- Jornada do Pix manual, no verbo de quem vende:
+                       comprovante recebido → pagamento confirmado. Desde
+                       2026-10-26 a reserva sem comprovante não entra na
+                       lista (ainda é carrinho do comprador). -->
+                  <n-tag size="small" :type="compraStatusType(c)" round>{{ compraStatusLabel(c, 'vendedor') }}</n-tag>
+                  <n-tag v-if="temNaoEntregue(c)" size="small" type="error" round>Comprador não recebeu</n-tag>
+                </span>
               </div>
 
-              <div v-if="vendasExpandidas[c.id]" class="batch-body">
+              <div v-if="vendasExpandidas[c.id]" class="batch-body venda-detalhe">
                 <!-- Compra EM NOME de grupo: destinatário da nota (razão
                      social + CNPJ + endereço), copiável de uma vez. -->
                 <div v-if="c.comprador_grupo" class="comprador-grupo-bloco">
@@ -1611,6 +1807,7 @@
                      flag. Titles link to the product page (status shown there
                      when the listing is gone); numa venda de grupo cada item
                      credita seu produtor. -->
+                <div class="pedido-sub pedido-sub-titulo">Itens do pedido</div>
                 <ul class="batch-itens">
                   <!-- O combinado de entrega — leva, posta ou o comprador vem
                        buscar — como primeira linha da lista, igual em Compras. -->
@@ -1619,9 +1816,15 @@
                     <span class="batch-item-qtd">{{ entregaTipo(c) }}</span>
                     <span class="batch-item-sub">{{ formatBRL(c.frete.valor ?? 0) }}</span>
                   </li>
-                  <li v-for="it in c.itens" :key="it.id" class="batch-item">
+                  <!-- Os itens na cor da lente (verde na pessoa, âmbar no
+                       grupo — 2026-11-19): é o que a pessoa procura na hora
+                       de separar, e o card tem endereço, divisão do
+                       pagamento, etapas e botões em volta. O mesmo vale
+                       para os itens de Minhas/Nossas compras. -->
+                  <li v-for="it in c.itens" :key="it.id" class="batch-item batch-item-separar">
                     <a
                       class="batch-item-nome batch-item-link"
+                      :style="estiloItemSeparar"
                       role="link"
                       tabindex="0"
                       title="Ver o anúncio deste produto"
@@ -1634,7 +1837,7 @@
                     <span v-if="c.grupo_vendedor && (it.produtora || it.vendedor)" class="batch-item-produtor">
                       {{ it.produtora ? (it.produtora.do_grupo ? 'do grupo' : `de ${it.produtora.nome ?? 'sem nome'}`) : `de ${nomeUser(it.vendedor)}` }}
                     </span>
-                    <span class="batch-item-qtd">
+                    <span class="batch-item-qtd" :style="estiloItemSeparar">
                       {{ it.quantidade }} × {{ formatBRL(it.preco_unitario) }}
                     </span>
                     <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
@@ -1807,9 +2010,8 @@
                      linhas rótulo/valor, imagem centrada, toque para ampliar):
                      é prova do estado em que o pedido saiu, não um anexo. -->
                 <div v-if="c.workflow?.conferido?.imagem_url" class="conferencia-foto" data-test="conferencia-foto">
-                  <div class="conferencia-foto-titulo">Conferência</div>
+                  <div class="pedido-sub pedido-sub-titulo conferencia-foto-titulo">Foto do pedido na conferência</div>
                   <dl class="conferencia-foto-dados">
-                    <div class="conferencia-foto-dado conferencia-foto-numero"><dt>Foto do pedido</dt></div>
                     <div v-if="c.workflow.conferido.at" class="conferencia-foto-dado">
                       <dt>Data da conferência:</dt>
                       <dd>{{ formatData(c.workflow.conferido.at) }}</dd>
@@ -1827,6 +2029,42 @@
                       data-lightbox
                     />
                   </div>
+                </div>
+                <!-- Devolução (arrependimento): o produto voltou para quem
+                     vendeu (2026-11-19). Mesmo desenho da foto da conferência:
+                     quem recebeu, quando, em que estado, e a foto. -->
+                <div v-if="devolucaoRecebidaDe(c)" class="conferencia-foto" data-test="devolucao-recebida-venda">
+                  <div class="pedido-sub pedido-sub-titulo conferencia-foto-titulo">Produto devolvido</div>
+                  <dl class="conferencia-foto-dados">
+                    <div v-if="devolucaoRecebidaDe(c)!.at" class="conferencia-foto-dado">
+                      <dt>Recebido de volta em:</dt>
+                      <dd>{{ formatDataHora(devolucaoRecebidaDe(c)!.at) }}</dd>
+                    </div>
+                    <div v-if="devolucaoRecebidaDe(c)!.por" class="conferencia-foto-dado">
+                      <dt>Recebido por:</dt>
+                      <dd>{{ nomeUser(devolucaoRecebidaDe(c)!.por) }}</dd>
+                    </div>
+                    <div v-if="devolucaoRecebidaDe(c)!.nota" class="conferencia-foto-dado">
+                      <dt>Estado:</dt>
+                      <dd>{{ devolucaoRecebidaDe(c)!.nota }}</dd>
+                    </div>
+                  </dl>
+                  <div v-if="devolucaoRecebidaDe(c)!.imagem_url" class="conferencia-foto-midia">
+                    <img
+                      :src="devolucaoRecebidaDe(c)!.imagem_url!"
+                      alt="Foto do produto devolvido"
+                      title="Toque para ampliar"
+                      data-lightbox
+                    />
+                  </div>
+                </div>
+                <!-- Ainda não registrado: quem vende registra que o produto
+                     voltou (foi buscar, ou quem comprou trouxe/postou). Não
+                     trava nem substitui o reembolso. -->
+                <div v-else-if="podeRegistrarDevolucaoRecebida(c)" class="pedido-acao-centro" @click.stop>
+                  <n-button type="info" ghost size="small" class="cta-pix" data-test="registrar-devolucao-recebida" @click="abrirDevolucaoRecebida(c)">
+                    Registrar que recebi o produto de volta
+                  </n-button>
                 </div>
 
                 <!--
@@ -2076,10 +2314,11 @@
            de "Nossos anúncios", sem passar pelo editar. -->
       <n-modal :mask-closable="false" v-model:show="showTagsModal" preset="card" :title="`Etiquetas — ${tagsAnuncio.titulo ?? 'Anúncio'}`" style="width: 92vw; max-width: 440px;">
         <n-dynamic-tags v-model:value="tagsAnuncio.nomes" :max="10" :input-props="{ maxlength: 40 }" />
-        <div v-if="tagsSugeridas(tagsAnuncio.nomes).length" class="tags-sugeridas">
-          <n-tag v-for="t in tagsSugeridas(tagsAnuncio.nomes)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="tagsAnuncio.nomes = [...tagsAnuncio.nomes, t.nome]">+ {{ t.nome }}</n-tag>
+        <div v-if="tagsSugeridas(tagsAnuncio.nomes, tagsAnuncio.moderacao).length" class="tags-sugeridas">
+          <n-tag v-for="t in tagsSugeridas(tagsAnuncio.nomes, tagsAnuncio.moderacao)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="tagsAnuncio.nomes = [...tagsAnuncio.nomes, t.nome]">+ {{ t.nome }}</n-tag>
         </div>
-        <p class="campo-explicacao" style="margin: 8px 0 0;">Em Finanças, cada etiqueta vira um card com ganhos, gastos e saldo da categoria.</p>
+        <p v-if="tagsAnuncio.moderacao" class="campo-explicacao" style="margin: 8px 0 0;" data-test="tags-moderacao-aviso">Você está corrigindo este anúncio pela moderação. Toque numa etiqueta que já existe na feira ou digite uma nova. A troca fica registrada na linha do tempo do anúncio.</p>
+        <p v-else class="campo-explicacao" style="margin: 8px 0 0;">{{ EXPLICACAO_ETIQUETAS }}</p>
         <template #footer>
           <n-space justify="center" size="small">
             <n-button :disabled="tagsAnuncio.salvando" @click="showTagsModal = false">Cancelar</n-button>
@@ -2271,7 +2510,7 @@
           <div v-if="tagsSugeridas(novoForm.tags).length" class="tags-sugeridas">
             <n-tag v-for="t in tagsSugeridas(novoForm.tags)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="novoForm.tags = [...novoForm.tags, t.nome]">+ {{ t.nome }}</n-tag>
           </div>
-          <p class="campo-explicacao" style="margin: 4px 0 0;">Ex.: doces, artesanato, horta. Em Finanças, cada etiqueta vira um card com o total da categoria.</p>
+          <p class="campo-explicacao" style="margin: 4px 0 0;">Ex.: hortaliças, doces, artesanato. {{ EXPLICACAO_ETIQUETAS }}</p>
         </div>
 
         <!--
@@ -2585,6 +2824,7 @@
           <div v-if="tagsSugeridas(editForm.tags).length" class="tags-sugeridas">
             <n-tag v-for="t in tagsSugeridas(editForm.tags)" :key="t.id" size="small" round :bordered="false" class="tag-sugerida" @click="editForm.tags = [...editForm.tags, t.nome]">+ {{ t.nome }}</n-tag>
           </div>
+          <p class="campo-explicacao" style="margin: 4px 0 0;">{{ EXPLICACAO_ETIQUETAS }}</p>
         </div>
         <ResponsavelSelect v-model="editForm.responsavel_pessoa_id" vazio-label="Automático (quem publicou, se for produtora; senão do grupo)" placeholder="Automático" grupo-opcao so-produtoras />
         <!-- D42: trilha do "de quem é" deste anúncio — cada definição/troca,
@@ -3746,6 +3986,78 @@
         </template>
       </n-modal>
 
+      <!-- Devolução recebida: foto obrigatória do produto como voltou, se ele
+           pode ser vendido de novo e uma observação opcional. -->
+      <n-modal :mask-closable="false"
+        v-model:show="showDevolucaoRecebida"
+        preset="card"
+        title="Recebeu o produto de volta?"
+        style="width: 92vw; max-width: 440px;"
+      >
+        <template v-if="devolucaoRecebidaCompra">
+          <div data-test="devolucao-recebida-form">
+            <p class="modal-sub">
+              {{ tituloPedido(devolucaoRecebidaCompra) }} · {{ nomeUser(devolucaoRecebidaCompra.comprador) }}
+            </p>
+            <p class="modal-sub">
+              Fica registrado na história do pedido quem recebeu, quando e em que
+              estado o produto voltou. Quem comprou é avisado. O reembolso não
+              depende deste registro.
+            </p>
+            <input
+              id="devolucao-foto-input"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              style="display: none"
+              @change="onPickDevolucaoFoto"
+            />
+            <div class="conferir-foto-bloco">
+              <div v-if="devolucaoFotoPreview" class="conferir-foto-preview">
+                <img :src="devolucaoFotoPreview" alt="Foto do produto devolvido" />
+                <n-button size="tiny" tertiary type="error" @click="devolucaoFotoId = null; devolucaoFotoPreview = null">Remover</n-button>
+              </div>
+              <div v-else class="pedido-acao-centro">
+                <n-button type="info" ghost size="small" class="cta-pix" tag="label" for="devolucao-foto-input" :loading="devolucaoFotoUploading" :disabled="devolucaoFotoUploading">
+                  📷 Tirar foto do produto devolvido
+                </n-button>
+              </div>
+            </div>
+            <n-radio-group v-model:value="devolucaoVoltaAVenda" class="radios-azuis" style="margin-top: 14px;">
+              <n-space vertical :size="12">
+                <n-radio :value="true">Está em condições de voltar à venda</n-radio>
+                <n-radio :value="false">Não volta à venda (usado, avariado…)</n-radio>
+              </n-space>
+            </n-radio-group>
+            <n-input
+              v-model:value="devolucaoObservacao"
+              type="textarea"
+              :autosize="{ minRows: 2, maxRows: 4 }"
+              maxlength="500"
+              placeholder="Quer acrescentar algum detalhe? (opcional)"
+              style="margin-top: 12px;"
+            />
+            <p class="modal-sub" style="margin-top: 10px;">
+              O estoque não muda sozinho: se o produto volta à venda, reponha a
+              quantidade no anúncio.
+            </p>
+            <div class="pedido-acoes" style="margin-top: 12px;">
+              <n-button size="small" tertiary :disabled="devolucaoRecebidaBusy" @click="showDevolucaoRecebida = false">Voltar</n-button>
+              <n-button
+                size="small"
+                type="primary"
+                data-test="devolucao-recebida-confirmar"
+                :loading="devolucaoRecebidaBusy"
+                :disabled="!devolucaoFotoId || devolucaoVoltaAVenda === null || devolucaoFotoUploading"
+                @click="confirmarDevolucaoRecebida"
+              >
+                Registrar
+              </n-button>
+            </div>
+          </div>
+        </template>
+      </n-modal>
+
       <!--
         Reembolsar / Aceitar devolução — confirmação ANTES de fechar o pedido.
         Reembolsar é irreversível (estoque vira "devolvido", comprador avisado)
@@ -4089,6 +4401,9 @@ import { useAuthStore } from '../stores/AuthStore'
 import { linkWhatsapp } from '../utils/contatoFormat'
 import { usePeriodoFiltro } from '../utils/usePeriodoFiltro'
 import ProdutoCard from '../components/ProdutoCard.vue'
+import FiltroEtiquetas, { type EtiquetaDaFeira } from '../components/FiltroEtiquetas.vue'
+import { useVoltarAoTopoDoFeed } from '../utils/voltarAoTopoDoFeed'
+import { abrirNaLente } from '../utils/lente'
 import StepperCarrinho from '../components/StepperCarrinho.vue'
 import ResponsavelSelect from '../components/ResponsavelSelect.vue'
 import { DONO_GRUPO_ANUNCIO } from '../stores/GrupoPessoas'
@@ -4385,13 +4700,18 @@ const produtosTotal = ref(0)
 // Correios. Contado no backend antes da paginação; aqui só explica o vazio,
 // para a lista curta não parecer falta de produto.
 const produtosOcultos = ref(0)
+// Filtro por etiqueta no topo do feed (2026-11-19): os botões vêm do próprio feed.
+const etiquetasFeed = ref<EtiquetaDaFeira[]>([])
+const etiquetaFiltro = ref<string | null>(null)
+function filtrarPorEtiqueta(chave: string | null) {
+  etiquetaFiltro.value = chave
+  aplicarFiltros()
+}
 const page = ref(1)
 const pageSize = 24
 const precoMin = ref<number | null>(null)
 const precoMax = ref<number | null>(null)
-const unidadeFiltro = ref<string | null>(null)
 const ordenar = ref<string | null>(null)
-const showFiltros = ref(false)
 const totalPaginas = computed(() => Math.max(1, Math.ceil(produtosTotal.value / pageSize)))
 
 const compras = ref<Compra[]>([])
@@ -4453,6 +4773,9 @@ const entregasExpandidas = ref<Record<string, boolean>>({})
 // por entregador). Este mapa diz quais cards estão abertos; o de cima, quais
 // gavetas de entrega estão abertas dentro deles.
 const entregadoresAbertos = ref<Record<string, boolean>>({})
+// Fila de Entregas pendentes (2026-11-19): mesmas gavetas do histórico, sem
+// o agrupamento por entregador — aqui só a lista de ids abertos.
+const entregasPendentesAbertas = ref<string[]>([])
 function toggleEntregador(chave: string) {
   entregadoresAbertos.value[chave] = !entregadoresAbertos.value[chave]
 }
@@ -4467,8 +4790,8 @@ function setEntregasAbertas(chave: string, nomes: Array<string | number>) {
 }
 // O Back do celular fecha primeiro as gavetas e os cards abertos, depois sai.
 const entregaBatchAberto = computed<boolean>({
-  get: () => Object.values(entregasExpandidas.value).some(Boolean) || Object.values(entregadoresAbertos.value).some(Boolean),
-  set: (v) => { if (!v) { entregasExpandidas.value = {}; entregadoresAbertos.value = {} } },
+  get: () => Object.values(entregasExpandidas.value).some(Boolean) || Object.values(entregadoresAbertos.value).some(Boolean) || entregasPendentesAbertas.value.length > 0,
+  set: (v) => { if (!v) { entregasExpandidas.value = {}; entregadoresAbertos.value = {}; entregasPendentesAbertas.value = [] } },
 })
 useBackButtonClose(entregaBatchAberto)
 const vendasExpandidas = ref<Record<string, boolean>>({})
@@ -4661,6 +4984,9 @@ const numericKeypadInput = { inputmode: 'numeric' } as const
 // Sinais + e − do stepper do carrinho no mesmo azul `info` dos cards
 // (ProdutoCard.estiloSinal): a cor do tema, lida em vez de fixada em hex.
 const themeVars = useThemeVars()
+// Cor da lente (verde na pessoa, âmbar no grupo) nos itens de uma venda
+// e de uma compra.
+const estiloItemSeparar = computed(() => ({ color: themeVars.value.primaryColor }))
 const estiloSinal = computed(() => ({ color: themeVars.value.infoColor }))
 
 // Parser for n-input-number that accepts comma OR dot as the decimal separator
@@ -5564,7 +5890,6 @@ const ordenarOptions = [
   { label: 'Menor preço', value: 'preco_asc' },
   { label: 'Maior preço', value: 'preco_desc' },
 ]
-const unidadeFiltroOptions = [{ label: 'Todas', value: null }, ...unidadeOptions]
 async function loadProdutos() {
   // Pin obrigatório: sem a cidade do comprador a vitrine não busca nada —
   // entrega e retirada dependem da região atendida pelo vendedor, então não
@@ -5574,6 +5899,7 @@ async function loadProdutos() {
     produtos.value = []
     produtosTotal.value = 0
     produtosOcultos.value = 0
+    etiquetasFeed.value = []
     return
   }
   loadingProdutos.value = true
@@ -5583,7 +5909,6 @@ async function loadProdutos() {
     if (q) params.set('q', q)
     if (precoMin.value != null) params.set('preco_min', String(precoMin.value))
     if (precoMax.value != null) params.set('preco_max', String(precoMax.value))
-    if (unidadeFiltro.value) params.set('unidade', unidadeFiltro.value)
     if (ordenar.value) params.set('ordenar', ordenar.value)
     params.set('page', String(page.value))
     params.set('page_size', String(pageSize))
@@ -5592,11 +5917,21 @@ async function loadProdutos() {
     // atendida pelo vendedor ou grupo). Sempre presente — o guard acima
     // impede a busca sem pin.
     localizacao.aplicarParams(params)
+    if (etiquetaFiltro.value) params.set('etiqueta', etiquetaFiltro.value)
     const res = await api.get(`/auth/produtos?${params.toString()}`)
     const data = res.ok ? await res.json() : { items: [], total: 0 }
     produtos.value = data.items ?? []
     produtosTotal.value = data.total ?? 0
     produtosOcultos.value = data.ocultos_fora_da_area ?? 0
+    etiquetasFeed.value = Array.isArray(data.etiquetas) ? data.etiquetas : []
+    // A etiqueta escolhida deixou de existir no que se vê (trocou a cidade, a
+    // busca, o anúncio esgotou): volta para "Todas" em vez de um feed vazio.
+    if (res.ok && etiquetaFiltro.value && !etiquetasFeed.value.some((e) => e.chave === etiquetaFiltro.value)) {
+      etiquetaFiltro.value = null
+      page.value = 1
+      void loadProdutos()
+      return
+    }
   } catch { produtos.value = []; produtosTotal.value = 0; produtosOcultos.value = 0 } finally { loadingProdutos.value = false }
 }
 // Clicking a produto now navigates to its dedicated, shareable page
@@ -5892,12 +6227,29 @@ function onVenderViewChange(name: string | number) {
 // Mesmo desenho de Compras feitas: o que foi carregado, quantas vendas
 // encerradas mais antigas ficaram no servidor, e a data da primeira venda de
 // todas (o CSV "desde o começo" precisa dela).
+// Minhas Vendas, lente pessoal (2026-11-19): as vendas de grupo não vêm na
+// lista pessoal (o servidor separa), então o que a pessoa tem para colher num
+// grupo chega por um endpoint à parte e vira um aviso por grupo, com o nome,
+// que troca a lente e abre as Nossas Vendas dele.
+const pendenciasColheitaDeGrupo = ref<{ grupo_id: string; nome: string; colher: number; aguardando: number }[]>([])
+async function carregarPendenciasColheitaDeGrupo() {
+  if (grupoContexto.value) { pendenciasColheitaDeGrupo.value = []; return }
+  try {
+    const r = await api.get('/auth/compras/vendas/pendencias-grupos')
+    const body = r.ok ? await r.json() : []
+    pendenciasColheitaDeGrupo.value = Array.isArray(body) ? body : []
+  } catch { pendenciasColheitaDeGrupo.value = [] }
+}
+function verColheitaDoGrupo(grupoId: string) {
+  abrirNaLente(router, '/mercado?aba=vendas', grupoId)
+}
 let vendasDesdeCarregado: number | null | undefined = undefined
 const vendasMaisAntigas = ref(0)
 const vendasPrimeiraEm = ref<number | null>(null)
 async function irMinhasVendas() {
   venderView.value = 'vendas'
   loadingPedidos.value = true
+  void carregarPendenciasColheitaDeGrupo()
   // Carga por período, como em Compras feitas (ver loadMinhasCompras).
   const desde = vendasFromDate.value
   try {
@@ -6224,17 +6576,14 @@ function pedirAvanco(c: Compra, step: typeof workflowSteps[number]) {
 const conferirFotoId = ref<string | null>(null)
 const conferirFotoPreview = ref<string | null>(null)
 const conferirFotoUploading = ref(false)
-async function onPickConferirFoto(e: Event) {
-  const input = e.target as HTMLInputElement
-  const original = input.files?.[0]
-  if (!original) return
-  conferirFotoUploading.value = true
+/** Sobe uma foto para /imagens (reduzida no navegador) e devolve id + URL; avisa o erro e devolve null. */
+async function enviarFotoDoPedido(original: File): Promise<{ id: string; url: string } | null> {
   try {
     // Reduz no navegador antes de enviar: economiza dados do celular. O
     // servidor aceita até 10 MB e guarda a foto normalizada (1600 px, JPEG 80).
     let file: File
     try { file = await comprimirParaUpload(original) }
-    catch (e) { message.error(`Não deu para preparar a imagem: ${e instanceof Error ? e.message : 'erro desconhecido'}`); return }
+    catch (e) { message.error(`Não deu para preparar a imagem: ${e instanceof Error ? e.message : 'erro desconhecido'}`); return null }
     const form = new FormData()
     form.append('file', file, file.name)
     const di = getDeviceInfo()
@@ -6250,10 +6599,87 @@ async function onPickConferirFoto(e: Event) {
       body: form,
     })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok || !data?.imagem?.id) { message.error(data?.error ?? 'Falha ao enviar a foto'); return }
-    conferirFotoId.value = data.imagem.id
-    conferirFotoPreview.value = data.imagem.imagem_url ?? ''
-  } catch { message.error('Erro ao enviar a foto') } finally { conferirFotoUploading.value = false; input.value = '' }
+    if (!res.ok || !data?.imagem?.id) { message.error(data?.error ?? 'Falha ao enviar a foto'); return null }
+    return { id: data.imagem.id, url: data.imagem.imagem_url ?? '' }
+  } catch { message.error('Erro ao enviar a foto'); return null }
+}
+async function onPickConferirFoto(e: Event) {
+  const input = e.target as HTMLInputElement
+  const original = input.files?.[0]
+  if (!original) return
+  conferirFotoUploading.value = true
+  try {
+    const foto = await enviarFotoDoPedido(original)
+    if (!foto) return
+    conferirFotoId.value = foto.id
+    conferirFotoPreview.value = foto.url
+  } finally { conferirFotoUploading.value = false; input.value = '' }
+}
+
+// ── Devolução recebida (2026-11-19) ─────────────────────────────────────────
+// Arrependimento com o produto já entregue: quem vende registra que ele
+// voltou (foi buscar, ou quem comprou trouxe/postou). Anotação na história do
+// pedido, com foto obrigatória; não mexe no status nem no reembolso.
+type DevolucaoRecebida = { at: string | null; por: UserRef | null; nota: string | null; imagem_url: string | null }
+function devolucaoRecebidaDe(c: Compra): DevolucaoRecebida | null {
+  const e = (c.eventos ?? []).find((ev) => ev.acao === 'devolucao_recebida')
+  return e ? { at: e.at ?? null, por: e.por ?? null, nota: e.nota ?? null, imagem_url: e.imagem_url ?? null } : null
+}
+/** Só pedido que chegou a ser entregue e está em devolução (ou já reembolsado por ela). */
+function podeRegistrarDevolucaoRecebida(c: Compra): boolean {
+  if (!['devolucao_solicitada', 'reembolsado'].includes(c.status)) return false
+  const evs = c.eventos ?? []
+  return evs.some((e) => e.acao === 'entregar') && evs.some((e) => e.acao === 'solicitar_devolucao')
+}
+const showDevolucaoRecebida = ref(false)
+const devolucaoRecebidaCompra = ref<Compra | null>(null)
+const devolucaoFotoId = ref<string | null>(null)
+const devolucaoFotoPreview = ref<string | null>(null)
+const devolucaoFotoUploading = ref(false)
+const devolucaoVoltaAVenda = ref<boolean | null>(null)
+const devolucaoObservacao = ref('')
+const devolucaoRecebidaBusy = ref(false)
+useBackButtonClose(showDevolucaoRecebida)
+function abrirDevolucaoRecebida(c: Compra) {
+  devolucaoRecebidaCompra.value = c
+  devolucaoFotoId.value = null
+  devolucaoFotoPreview.value = null
+  devolucaoVoltaAVenda.value = null
+  devolucaoObservacao.value = ''
+  showDevolucaoRecebida.value = true
+}
+async function onPickDevolucaoFoto(e: Event) {
+  const input = e.target as HTMLInputElement
+  const original = input.files?.[0]
+  if (!original) return
+  devolucaoFotoUploading.value = true
+  try {
+    const foto = await enviarFotoDoPedido(original)
+    if (!foto) return
+    devolucaoFotoId.value = foto.id
+    devolucaoFotoPreview.value = foto.url
+  } finally { devolucaoFotoUploading.value = false; input.value = '' }
+}
+async function confirmarDevolucaoRecebida() {
+  const c = devolucaoRecebidaCompra.value
+  if (!c || devolucaoRecebidaBusy.value || !devolucaoFotoId.value || devolucaoVoltaAVenda.value === null) return
+  devolucaoRecebidaBusy.value = true
+  try {
+    const r = await api.post(`/auth/compras/${c.id}/devolucao-recebida`, {
+      imagem_id: devolucaoFotoId.value,
+      volta_a_venda: devolucaoVoltaAVenda.value,
+      observacao: devolucaoObservacao.value.trim() || null,
+    })
+    if (r.ok) {
+      message.success('Registrado. Quem comprou foi avisado.')
+      showDevolucaoRecebida.value = false
+      irMinhasVendas()
+    } else {
+      const body = await r.json().catch(() => ({}))
+      message.error(body?.details?.[0] ?? body?.error ?? 'Não foi possível registrar')
+    }
+  } catch { message.error('Erro de conexão') }
+  finally { devolucaoRecebidaBusy.value = false }
 }
 function removerConferirFoto() {
   conferirFotoId.value = null
@@ -6543,7 +6969,7 @@ const vendasFilterOptions = computed(() => VENDAS_STATUS_OPTIONS.map((o) => ({
   count: o.value == null ? vendasPeriodo.value.length : vendasPeriodo.value.filter((c) => vendaNoFiltro(c, o.value!)).length,
 })))
 // O recorte = período + chip de status. É sobre ele que os dois botões do
-// toggle contam (todas × pendentes) e que a lista é montada.
+// toggle contam (pendentes × entregues) e que a lista é montada.
 const vendasRecorte = computed(() => {
   if (!vendasStatusFiltro.value) return vendasPeriodo.value
   return vendasPeriodo.value.filter((c) => vendaNoFiltro(c, vendasStatusFiltro.value!))
@@ -6559,12 +6985,21 @@ function vendaPendente(c: Compra): boolean {
 }
 const vendasPendentesRecorte = computed(() => vendasRecorte.value.filter(vendaPendente))
 // Qual dos dois botões está aceso — e, portanto, o que a lista mostra.
-const vendasModo = ref<'todas' | 'pendentes'>('pendentes')
-const vendasFiltradas = computed(() => vendasModo.value === 'pendentes' ? vendasPendentesRecorte.value : vendasRecorte.value)
+const vendasEntreguesRecorte = computed(() => vendasRecorte.value.filter((c) => c.status === 'entregue'))
+// 'todas' = nenhum botão aceso (lista o recorte inteiro, com canceladas e
+// reembolsadas). Chega-se nele tocando de novo no botão que está aceso.
+const vendasModo = ref<'todas' | 'pendentes' | 'entregues'>('pendentes')
+function alternarVendasModo(modo: 'pendentes' | 'entregues') {
+  vendasModo.value = vendasModo.value === modo ? 'todas' : modo
+}
+const vendasFiltradas = computed(() =>
+  vendasModo.value === 'pendentes' ? vendasPendentesRecorte.value
+    : vendasModo.value === 'entregues' ? vendasEntreguesRecorte.value
+      : vendasRecorte.value)
 // Os dois totais em dinheiro do toggle (mesmo papel do contador do
 // histórico de entregas).
 const somaTotais = (lista: Compra[]) => lista.reduce((s, c) => s + (c.total ?? 0), 0)
-const totalVendasRecorte = computed(() => somaTotais(vendasRecorte.value))
+const totalVendasEntreguesRecorte = computed(() => somaTotais(vendasEntreguesRecorte.value))
 const totalVendasPendentesRecorte = computed(() => somaTotais(vendasPendentesRecorte.value))
 
 // ── Audit modal — opens on row click, shows every workflow step that fired ─
@@ -6587,13 +7022,14 @@ const ACAO_LABEL: Record<string, string> = {
   tentativa_entrega: 'Entrega não realizada',
   solicitar_devolucao: 'Devolução solicitada (CDC art. 49)',
   aceitar_devolucao: 'Devolução aceita pelo vendedor',
+  devolucao_recebida: 'Produto devolvido recebido por quem vendeu',
   contestar_reembolso: 'Comprador contestou o reembolso (não recebeu)',
   encerrar_reembolso: 'Reembolso encerrado sem contestação no prazo',
 }
 const ACAO_TONE: Record<string, 'ok' | 'error' | 'muted'> = {
   criar: 'ok', pagar: 'ok', separar: 'ok', conferir: 'ok', entregar: 'ok',
   reverter: 'muted', cancelar: 'error', reembolsar: 'muted', tentativa_entrega: 'error',
-  solicitar_devolucao: 'muted', aceitar_devolucao: 'ok',
+  solicitar_devolucao: 'muted', aceitar_devolucao: 'ok', devolucao_recebida: 'ok',
   contestar_reembolso: 'error', encerrar_reembolso: 'muted',
 }
 const STATUS_LABEL_PT: Record<string, string> = {
@@ -6905,6 +7341,10 @@ interface EntregaPendente {
   nota_fiscal?: NotaFiscalDto | null
   /** Tentativas de entrega que não deram certo (mais recente primeiro). */
   tentativas?: Array<{ em: string | null; motivo: string | null; por: UserRef | null }>
+  /** O que vai na sacola: nome e quantidade, sem preço. */
+  itens?: Array<{ id: string; titulo: string | null; quantidade: number; unidade: string | null }>
+  /** Foto do pedido na conferência (só com o pedido conferido). */
+  conferencia_foto?: { imagem_url: string; em: string | null; por: UserRef | null } | null
 }
 interface EntregaPasso { em: string | null; por: UserRef | null }
 interface EntregaFeita {
@@ -7249,7 +7689,11 @@ async function confirmarNaoEntregue() {
   try {
     const r = await api.post(`/auth/compras/${e.id}/entrega-nao-realizada`, { motivo, nota: naoEntregueNota.value.trim() || null })
     if (r.ok) {
-      message.success('Registrado. Quem comprou foi avisado.')
+      // O servidor descarta o mesmo toque repetido em poucos segundos
+      // (`registrado: false`): a tela diz a verdade em vez de "Registrado".
+      const body = await r.json().catch(() => ({}))
+      if (body?.registrado === false) message.info('Essa tentativa acabou de ser registrada. Para registrar outra, espere alguns segundos.')
+      else message.success('Registrado. Quem comprou foi avisado.')
       entregaNaoFeita.value = null
       // Recarrega a fila: o card passa a mostrar a tentativa.
       await loadEntregas()
@@ -7836,9 +8280,21 @@ const showEditarModal = ref(false)
 // Modal de etiquetas do card (2026-10-26).
 const showTagsModal = ref(false)
 useBackButtonClose(showTagsModal)
-const tagsAnuncio = ref<{ id: string | null; titulo: string | null; nomes: string[]; salvando: boolean }>({ id: null, titulo: null, nomes: [], salvando: false })
+// O texto do cadastro, da edição e do modal do card: diz os DOIS lugares onde
+// a etiqueta aparece (antes só falava de Finanças, onde ela fica atrás de um botão).
+const EXPLICACAO_ETIQUETAS = 'A etiqueta aparece no anúncio e vira filtro no topo da Feirinha Top para quem compra. Em Finanças, o botão "Por etiqueta" soma ganhos e gastos de cada uma.'
+const tagsAnuncio = ref<{ id: string | null; titulo: string | null; nomes: string[]; salvando: boolean; moderacao: boolean }>({ id: null, titulo: null, nomes: [], salvando: false, moderacao: false })
 function abrirTagsAnuncio(p: { id: string; titulo: string | null; tags?: { id: string; nome: string }[] }) {
-  tagsAnuncio.value = { id: p.id, titulo: p.titulo, nomes: (p.tags ?? []).map((t) => t.nome), salvando: false }
+  tagsAnuncio.value = { id: p.id, titulo: p.titulo, nomes: (p.tags ?? []).map((t) => t.nome), salvando: false, moderacao: false }
+  void carregarTagsExistentes()
+  showTagsModal.value = true
+}
+// Moderação da plataforma (2026-11-19): quem tem o acesso de moderação vê o
+// lápis das etiquetas em QUALQUER card do feed e corrige ali mesmo. Fora da
+// lente de grupo, como toda tela de administração (o servidor confere o grant).
+const podeModerarEtiquetas = computed(() => authStore.hasModerationAccess && !grupoContexto.value)
+function abrirTagsModeracao(p: { id: string; titulo: string | null; tags?: { id: string; nome: string }[] }) {
+  tagsAnuncio.value = { id: p.id, titulo: p.titulo, nomes: (p.tags ?? []).map((t) => t.nome), salvando: false, moderacao: true }
   void carregarTagsExistentes()
   showTagsModal.value = true
 }
@@ -7847,11 +8303,13 @@ async function salvarTagsAnuncio() {
   if (!t.id || t.salvando) return
   t.salvando = true
   try {
-    const res = await api.put(`/auth/produtos/${t.id}/tags`, { tags: t.nomes })
+    const res = await api.put(t.moderacao ? `/auth/moderacao/produtos/${t.id}/tags` : `/auth/produtos/${t.id}/tags`, { tags: t.nomes })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) { message.error(body?.error ?? 'Não foi possível salvar as etiquetas'); return }
     const alvo = meusAnuncios.value.find((p) => p.id === t.id)
     if (alvo) alvo.tags = body.tags ?? []
+    // No feed: recarrega, porque os botões de filtro do topo mudam junto.
+    if (t.moderacao) void loadProdutos()
     showTagsModal.value = false
     message.success('Etiquetas salvas')
   } catch { message.error('Erro de conexão') }
@@ -7859,15 +8317,31 @@ async function salvarTagsAnuncio() {
 }
 // Etiquetas do dono da lente (2026-10-26) — sugestões para tocar e colocar.
 const tagsExistentes = ref<{ id: string; nome: string; anuncios: number }[]>([])
+// E as mais usadas na feira inteira (2026-11-19): quem ia escrever "horta" vê
+// "hortaliças" já existindo e toca nela — é o que mantém curto o filtro do feed.
+const tagsDaFeira = ref<EtiquetaDaFeira[]>([])
 async function carregarTagsExistentes() {
-  try {
-    const r = await api.get('/auth/tags')
-    tagsExistentes.value = r.ok ? await r.json() : []
-  } catch { tagsExistentes.value = [] }
+  const [minhas, feira] = await Promise.all([
+    api.get('/auth/tags').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    api.get('/auth/tags/sugestoes').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+  ])
+  tagsExistentes.value = Array.isArray(minhas) ? minhas : []
+  tagsDaFeira.value = Array.isArray(feira) ? feira : []
 }
-function tagsSugeridas(escolhidas: string[]) {
-  const tem = new Set(escolhidas.map((t) => t.trim().replace(/\s+/g, ' ').toLowerCase()))
-  return tagsExistentes.value.filter((t) => !tem.has(t.nome.toLowerCase()))
+const chaveEtiqueta = (nome: string) => nome.trim().replace(/\s+/g, ' ').toLowerCase()
+/** Sugestões para tocar: primeiro as do dono da lente, depois as da feira. Na moderação, só as da feira (as "minhas" são de quem modera, não do anúncio). */
+function tagsSugeridas(escolhidas: string[], soDaFeira = false) {
+  const tem = new Set(escolhidas.map(chaveEtiqueta))
+  const out: { id: string; nome: string }[] = []
+  const por = (id: string, nome: string) => {
+    const k = chaveEtiqueta(nome)
+    if (tem.has(k)) return
+    tem.add(k)
+    out.push({ id, nome })
+  }
+  if (!soDaFeira) for (const t of tagsExistentes.value) por(t.id, t.nome)
+  for (const t of tagsDaFeira.value) por(`feira:${t.chave}`, t.nome)
+  return out
 }
 watch(showEditarModal, (v) => { if (v) void carregarTagsExistentes() })
 useBackButtonClose(showEditarModal)
@@ -8180,8 +8654,14 @@ function pushTabHistory() {
   if (restoringTab) return
   const snap = tabSnapshot()
   if (sameTab(history.state?.mercadoTab, snap)) return
-  history.pushState({ ...history.state, mercadoTab: snap }, '')
+  // `feedRolado` é o marcador do "Voltar sobe o feed" (voltarAoTopoDoFeed) e
+  // vale só para a entrada dele — não acompanha a entrada da aba.
+  const { feedRolado: _feedRolado, ...estado } = history.state ?? {}
+  history.pushState({ ...estado, mercadoTab: snap }, '')
 }
+// Feed rolado: o Voltar do celular sobe ao topo (busca, filtros e etiquetas)
+// antes de sair ou de trocar de aba.
+useVoltarAoTopoDoFeed(() => modo.value === 'comprar' && comprarView.value === 'produtos')
 // Apply a snapshot without pushing (used by popstate). Reuses the same loaders
 // the click handlers do so the active list refreshes. No-op when already there
 // — which also makes "back to close a modal" leave the tabs untouched.
@@ -8366,6 +8846,10 @@ const EVENTO_PEDIDO_INFO: Record<string, EventoPedidoInfo> = {
     icone: '💸', titulo: 'Pedido reembolsado',
     explicacao: 'O vendedor marcou este pedido como reembolsado. No Pix manual, ele devolve o valor pelo banco e anexa o comprovante aqui — você recebe outro aviso para confirmar quando o dinheiro cair.',
   },
+  devolucao_recebida: {
+    icone: '📦', titulo: 'Produto devolvido recebido',
+    explicacao: 'Quem vendeu registrou que recebeu de volta o produto da sua devolução, com foto e data. O reembolso segue o próprio caminho: o comprovante aparece no pedido quando for anexado.',
+  },
   reembolso_comprovante: {
     icone: '🧾', titulo: 'Comprovante do reembolso',
     explicacao: 'O vendedor anexou o comprovante da devolução do seu dinheiro. Confira o comprovante no pedido e, quando o valor aparecer na sua conta, toque em "Recebi o reembolso".',
@@ -8387,6 +8871,7 @@ const EVENTO_ACAO: Record<string, string> = {
   pedido_pago: 'pagar', pedido_separado: 'separar', pedido_conferido: 'conferir', pedido_entregue: 'entregar',
   pedido_revertido: 'reverter', pedido_cancelado: 'cancelar', pedido_reembolsado: 'reembolsar',
   pedido_entrega_falhou: 'tentativa_entrega',
+  devolucao_recebida: 'devolucao_recebida',
   reembolso_comprovante: 'reembolso_comprovante',
 }
 const eventoPedidoRowAtual = computed(() => {
@@ -8498,6 +8983,18 @@ watch(() => route.query, () => { handleDeepLink() })
 
 <style scoped lang="sass">
 // Etiquetas (2026-10-26): sugestões para tocar e colocar.
+.colheita-aviso-grupo
+    margin: 0 0 12px
+    text-align: left
+.colheita-aviso-texto
+    font-size: 0.9rem
+    margin-bottom: 8px
+.colheita-aviso-botao
+    background-color: rgb(24, 24, 28)
+    white-space: normal
+    height: auto
+    padding: 6px 12px
+
 .tags-sugeridas
     display: flex
     flex-wrap: wrap
@@ -8616,10 +9113,18 @@ $tablet: 640px
 .search-container
   margin-bottom: 10px
 
-.filtros
+.filtros-preco
   display: flex
+  justify-content: space-between
   gap: 8px
-  flex-wrap: wrap
+  margin: 8px 0
+.filtro-preco
+  flex: 0 1 48%
+  min-width: 0
+.filtros-ordem
+  display: flex
+  justify-content: space-around
+  gap: 6px
   margin: 8px 0
 
 .pager
@@ -9535,6 +10040,16 @@ $tablet: 640px
   margin-left: auto
   font-variant-numeric: tabular-nums
 
+// Item de uma VENDA: nome e quantidade na cor da lente, para saltar aos
+// olhos na hora de separar. O subtotal fica neutro (não é o que se separa).
+// A cor vem por estilo no próprio elemento (`estiloItemSeparar`): por
+// v-bind() no CSS a variável não chegava ao item e ele ficava branco.
+.batch-item-separar
+  .batch-item-nome
+    font-weight: 700
+  .batch-item-qtd
+    font-size: 0.85rem
+
 .batch-total-linha
   display: flex
   justify-content: space-between
@@ -9696,11 +10211,11 @@ $tablet: 640px
 .conferencia-foto
   margin: 0 0 20px
 
+// Título no padrão dos blocos do card (`.pedido-sub-titulo`, como "Endereço
+// de entrega" e os títulos do Histórico de entregas): centrado, 30px de ar.
 .conferencia-foto-titulo
   text-align: center
-  font-weight: 700
-  font-size: 0.95rem
-  margin: 35px 0 8px
+  margin: 30px 0 8px
 
 .conferencia-foto-dados
   margin: 0 0 6px 8px
@@ -10116,6 +10631,15 @@ $tablet: 640px
 .entrega-tentativas
   color: #f0a020
 
+.entrega-tentativas-lista
+  list-style: none
+  margin: 4px 0 0
+  padding: 0
+  display: flex
+  flex-direction: column
+  gap: 2px
+  font-size: 0.8rem
+
 .btn-registrar-entrega
   display: flex
   flex-direction: column
@@ -10353,6 +10877,50 @@ $tablet: 640px
   :deep(.n-collapse-item:last-child)
     border-bottom: 1px solid rgba(255, 255, 255, 0.12)
     padding-bottom: 14px
+
+// Na fila de Entregas pendentes as gavetas são o card inteiro (não há o
+// cabeçalho do entregador em cima): sem a linha divisória do topo.
+.entregas-gavetas--fila
+  border-top: none
+  padding-top: 2px
+
+// Botões do fim da gaveta da fila: centrados, lado a lado, quebram no celular.
+.entrega-fila-botoes
+  display: flex
+  flex-wrap: wrap
+  justify-content: center
+  gap: 8px
+
+// Cards de Vendas feitas e de Compras feitas no desenho do Histórico de
+// entregas (2026-11-19):
+// cabeçalho como o da gaveta (etiqueta, nome, data · total à direita) e, no
+// corpo, os títulos de bloco centrados com 30px de ar, como lá. Só os blocos
+// simples (endereço, rastreio, itens) entram; etapas, pagamento, nota e
+// botões ficam como estavam.
+.venda-header-linha
+  display: flex
+  justify-content: space-between
+  align-items: flex-start
+  gap: 10px
+
+.venda-header-direita
+  display: inline-flex
+  align-items: center
+  gap: 4px
+  white-space: nowrap
+
+.venda-header-tags
+  margin-top: 6px
+  justify-content: flex-start
+
+.venda-detalhe
+  > .pedido-sub-titulo
+    text-align: center
+    margin-top: 30px
+  > .pedido-sub-titulo + .pedido-sub
+    text-align: center
+  > .rastreio-linha
+    justify-content: center
 
 .proc-header
   display: flex

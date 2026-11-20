@@ -1025,6 +1025,25 @@ describe('Entrega não realizada (tentativa com motivo)', () => {
         expect(avisos).toHaveLength(1);
     });
 
+    // 2026-11-19: com um motivo só (Correios) e sem detalhe, a segunda tentativa
+    // tem o mesmo texto da primeira; a janela de 1 minuto a engolia.
+    it('quando a mesma pessoa tenta de novo com o mesmo motivo, então cada tentativa é registrada', async () => {
+        const p = await novoProduto();
+        const compra = await compraPaga(p);
+        for (let i = 0; i < 3; i++) {
+            const r = await CompraService.registrarEntregaNaoRealizada(compra.id, vendedor.id, 'nao_postado');
+            expect(r.registrado).toBe(true);
+            // Passa o tempo do "mesmo toque": empurra as tentativas para trás.
+            await prisma.compraStatusEvento.updateMany({
+                where: { compra_id: compra.id, acao: 'tentativa_entrega' },
+                data: { criado_em: new Date(Date.now() - (3 - i) * 10_000) },
+            });
+        }
+        expect(await tentativas(compra.id)).toHaveLength(3);
+        const naFila = (await CompraService.listEntregas(vendedor.id)).find((e) => e.id === compra.id)!;
+        expect(naFila.tentativas).toHaveLength(3);
+    });
+
     it('recusas: "outro" sem explicação, motivo desconhecido, quem comprou, e pedido que não aguarda entrega', async () => {
         const p = await novoProduto();
         const compra = await compraPaga(p);

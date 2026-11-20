@@ -19,6 +19,25 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-20 — Conferência das chaves depois de uma troca
+
+- **Script novo, `API/scripts/conferir-chaves.sh`.** Recria a API (para ela
+  reler o arquivo de ambiente) e pergunta a cada serviço se aceita a chave
+  em uso: banco, os dois buckets (grava, lê e apaga um arquivo de teste),
+  e-mail (login no servidor, sem enviar), captcha, par de chaves do push,
+  moderação de imagens (uma foto do bucket público, gasta uma análise da
+  cota) e município por GPS. Os segredos gerados na máquina só são vistos
+  por tamanho. Não imprime valor de chave; sai com erro se algo falhar.
+  Antes dele nada avisava de uma chave errada: os testes automáticos não
+  usam as chaves de verdade e a API sobe do mesmo jeito.
+- **Rodado depois das trocas feitas pela operadora:** 13 conferências
+  passaram, nenhuma falhou; o captcha não tem chave em desenvolvimento. Na
+  primeira rodada, sem recriar a API, duas chaves foram recusadas: o
+  container ainda estava com os valores antigos, já cancelados nos
+  provedores.
+
+---
+
 ## 2026-11-19 — Bucket privado ligado no ambiente de desenvolvimento
 
 A operadora criou o bucket privado no provedor de armazenamento, deu à chave
@@ -36,6 +55,200 @@ com `--apagar-origem`, depois de ver na tela que um comprovante antigo
 abre). A pasta `API/scripts` não é montada no container, então o comando do
 cabeçalho do script não roda como está escrito; foi preciso mandar o arquivo
 para dentro do container antes.
+
+**Minhas vendas: o botão da direita conta as entregues** (`Mercado.vue`).
+Antes dizia "28 vendas — R$ 855,00", somando canceladas e reembolsadas num
+dinheiro que não entrou. Agora diz "10 entregues" com a soma só das
+entregues do recorte, e tocar nele lista só essas. Para ver todas as vendas
+do recorte (inclusive canceladas e reembolsadas), tocar de novo no botão que
+está aceso: os dois apagam e a lista mostra tudo. Passou na checagem de
+tipos; falta conferir no celular.
+
+**Minhas vendas / Nossas vendas: itens na cor da lente** (`Mercado.vue`).
+No card aberto de uma venda, o nome e a quantidade de cada item aparecem na
+cor da lente (verde na pessoa, âmbar no grupo) e em negrito, para achar
+rápido o que separar no meio de endereço, divisão do pagamento e etapas. O
+subtotal e a linha "Entrega" seguem neutros. A pedido, o mesmo destaque
+entrou depois nos cards de Minhas compras / Nossas compras.
+Passou na checagem de tipos e no build; falta conferir no celular.
+
+**Defeito: "Dados de entrada inválidos" ao registrar entrega não feita**
+(`API/src/middleware/validation.ts`). Achado pela dona do projeto na
+jornada: Entregas pendentes → "Não consegui entregar" → "Não consegui
+postar nos Correios" → Registrar. A limpeza de texto que roda em toda
+requisição tirava o sublinhado dos campos de texto comum, então o motivo
+`nao_postado` chegava à validação como `naopostado` e era recusado. O mesmo
+defeito pegava, sem ninguém ter visto ainda: "Quem comprou não veio buscar",
+"Não encontrei o endereço", três motivos de recusa de comprovante
+(valor diferente, favorecido errado, não está no extrato) e dois de
+cancelamento (comprovante não conferido, sem estoque). Correção: o
+sublinhado passa a ser aceito em texto comum (não abre brecha: não fecha tag
+nem atributo). Teste de regressão em `API/tests/sanitizeBody.test.ts`
+(passou). Falta repetir o toque no celular.
+
+**Entregas pendentes: quantas tentativas sem sucesso forem necessárias**
+(`compraService.ts`, `Mercado.vue`). O servidor já aceitava várias, mas
+descartava em silêncio a tentativa igual (mesma pessoa, mesmo texto) feita
+em até 1 minuto, e a tela dizia "Registrado" do mesmo jeito. Nos Correios há
+um motivo só e sem detalhe, então toda segunda tentativa era "igual". A
+janela caiu para 5 segundos (só segura o toque repetido) e, quando o
+servidor descarta, a tela avisa em vez de dizer "Registrado". Cada tentativa
+registrada avisa quem comprou. Teste novo em `marketplaceService.test.ts`
+(passou). Falta conferir no celular.
+
+**Entregas pendentes: o card lista todas as tentativas sem sucesso**
+(`Mercado.vue`). Antes mostrava a quantidade e só o motivo da última; agora
+uma linha por tentativa (data e hora, motivo e detalhe), da mais recente
+para a mais antiga; na lente do grupo, também quem tentou. Teste da tela
+ajustado (passou). Falta conferir no celular.
+
+**Link de anúncio sem estoque não morre mais** (`UserProfile.vue`,
+`GrupoPublico.vue`, `ProdutoDetalhe.vue`). O link compartilhado de um card
+leva à vitrine de quem vende com `?produto=`; como anúncio com estoque
+zerado sai da prateleira, quem tocava no link caía na vitrine sem o produto
+e sem explicação. Agora, se o card não está na vitrine, a pessoa vai para a
+página do anúncio: vê o produto, o aviso "Sem estoque no momento." e não
+consegue pôr no carrinho. Deslogada, o aviso entra no lugar do "Entrar para
+comprar". Vale também para anúncio pausado ou fora da área de entrega. As
+vitrines e o feed continuam mostrando só o que tem estoque. Passou na
+checagem de tipos; falta conferir no celular.
+
+**Entregas pendentes no mesmo desenho do Histórico de entregas**
+(`Mercado.vue`). Cada entrega pendente virou uma gaveta, como no histórico:
+fechada mostra a etiqueta colorida do tipo, quem comprou, a data do pedido,
+o aviso de tentativas sem sucesso e o frete à direita; aberta mostra os
+blocos centrados com título (tipo, endereço, pedido, tentativas) e, no fim,
+"Conversar com o cliente", "Registrar entrega ✓" e "Não consegui entregar".
+As gavetas abrem fechadas (escolha minha, para a fila ficar igual ao
+histórico); o Voltar do celular fecha as abertas. Testes da tela passaram;
+falta conferir no celular. Observado: um erro solto de `MensalidadeCaixa`
+aparece ao rodar o teste de `AtualizarGrupo` (não é desta mudança; os testes
+passam) — fica para olhar.
+
+**Histórico de entregas da pessoa: sai o "a repassar"** (`Mercado.vue`).
+Na lente pessoal quem vende é a única pessoa que entrega, então não há a
+quem repassar: somem o total "a repassar" do contador e o valor no cabeçalho
+do card; dentro da entrega, o frete do Delivery aparece como "Frete cobrado
+do comprador". No grupo nada mudou. Falta conferir no celular.
+
+**Vendas feitas: card aproximado do desenho do Histórico de entregas**
+(`Mercado.vue`). Só onde cabia: o cabeçalho do card passa a ter a etiqueta
+colorida do tipo de entrega, quem comprou em negrito, data e quantidade de
+itens em letra miúda e o total à direita (as etiquetas de estado ficam
+embaixo); no card aberto, os títulos "Endereço de entrega", "Código de
+rastreio" e o novo "Itens do pedido" ficam centrados com o mesmo espaço do
+histórico. Etapas, divisão do pagamento, nota fiscal, comprovantes e botões
+não mudaram. Testes da tela passaram; falta conferir no celular. A pedido,
+o mesmo desenho entrou depois nos cards de Minhas compras / Nossas compras
+(com quem vendeu no lugar de quem comprou).
+
+**Foto da conferência e itens no card da entrega** (`Mercado.vue`,
+`compraService.ts`).
+
+- Minhas/Nossas compras: a foto do pedido na conferência deixa de ser uma
+  miniatura com link e passa ao desenho do comprovante (data, quem conferiu,
+  imagem centrada, toque para ampliar).
+- O título do bloco, em compras e em vendas, vira "Foto do pedido na
+  conferência" no padrão dos outros blocos do card (centrado, como no
+  Histórico de entregas).
+- Entregas pendentes: a gaveta ganha "Itens da entrega" (nome e quantidade,
+  sem preço, na cor da lente) e a foto da conferência. O servidor passa a
+  mandar os itens e a foto na fila de entregas; a foto só vem enquanto o
+  pedido está conferido.
+
+Testes do servidor e das telas passaram; conferido com dado real que a fila
+devolve itens e foto. Falta conferir no celular.
+
+**Devolução: registrar que o produto voltou** (`compraService.ts`,
+`Mercado.vue`; entrou apesar do congelamento, a pedido). Até aqui a
+plataforma só registrava o dinheiro voltando (reembolso). Agora, num pedido
+que chegou a ser entregue e está em "devolução solicitada" ou já
+"reembolsado", o card da venda mostra "Registrar que recebi o produto de
+volta": foto obrigatória do produto como voltou, a resposta "volta à venda /
+não volta" e uma observação opcional.
+
+- Vira uma linha na história do pedido (quem, quando, estado, foto), visível
+  para os dois lados, e um bloco "Produto devolvido" no card da venda e no
+  da compra. Quem comprou recebe aviso no sino.
+- É anotação: não muda o status e o reembolso não depende dela (pode vir
+  antes ou depois).
+- Uma vez por pedido; só quem vende registra (no grupo, quem gerencia os
+  anúncios ou a produtora do item).
+- O estoque NÃO muda sozinho: a resposta "volta à venda" fica só registrada;
+  repor a quantidade continua sendo no anúncio.
+- Sem mudança no banco: usa a tabela de eventos do pedido.
+
+Ficou de fora (versão maior, para depois do lançamento): coleta como item da
+fila de Entregas pendentes, tentativas de coleta, repasse de quem foi buscar
+e o rastreio da devolução pelos Correios. Testes do servidor (3 novos) e das
+telas passaram; a tela nova não foi aberta no navegador — falta percorrer no
+celular.
+
+**Botão Voltar na área deslogada e depois de entrar** (`Login.vue`,
+`TermosEPolitica.vue`). Conferido no navegador do computador (deslogada);
+falta o teste no celular e o teste entrando de verdade com uma conta:
+
+- Deslogada, quem tocava "Entrar para comprar", desistia, voltava à aba
+  Feirinha Top e abria um anúncio caía no formulário de login ao apertar
+  Voltar. Agora volta à Feirinha Top.
+- Depois de entrar vindo de um "Entrar para comprar", o Voltar devolvia a
+  pessoa ao mesmo lugar (ficava presa). Agora vai para o feed de produtos —
+  também quando a pessoa passa pela tela de Termos antes (conta nova), que
+  agora sai do histórico depois do aceite.
+- Entrar sem destino (login comum): o feed toma o lugar do login no
+  histórico, em vez de empilhar sobre ele.
+- Defeito achado no caminho: o "Entrar para comprar" de um card do feed
+  deslogado perdia o destino — a pessoa entrava e caía no feed, não na
+  vitrine do anúncio. Corrigido.
+
+**Etiquetas viram filtro da Feirinha Top, com sugestões e moderação**
+(decisão da dona do projeto: não dá para lançar sem; entrou apesar do
+congelamento). Sem tabela nova — a etiqueta continua sendo de quem vende.
+
+- **Filtro no topo do feed** (deslogado e logado; `FiltroEtiquetas.vue`): uma
+  linha de botões com as etiquetas dos anúncios visíveis para a cidade,
+  somadas pelo nome ("Hortaliças" e "hortaliças" são um botão só), da mais
+  usada para a menos, até 20. `GET /produtos` e `/auth/produtos` aceitam
+  `?etiqueta=` e devolvem `etiquetas`. Conferido no navegador, deslogada.
+- **Sugestões no cadastro**: além das etiquetas da própria pessoa/grupo,
+  aparecem as mais usadas na feira inteira (`GET /auth/tags/sugestoes`).
+- **Moderação**: quem tem o acesso de moderação (fora da lente de grupo) vê
+  o lápis das etiquetas em qualquer card do feed logado e corrige ali. A
+  troca fica na linha do tempo do anúncio ("Etiquetas corrigidas pela
+  moderação", com antes e depois). Quem vende NÃO recebe aviso no sino.
+- Texto de ajuda do cadastro/edição agora diz os dois lugares onde a
+  etiqueta aparece (anúncio + filtro; Finanças em "Por etiqueta").
+- Testes do servidor passando (`tagProduto.test.ts`, 8). Falta testar
+  logada: o filtro no feed logado, as sugestões e o lápis da moderação.
+
+**Filtros do feed logado sempre à vista** (`Mercado.vue`): saiu o
+"Filtros ▾"; preço mínimo e máximo numa linha, a ordem em três etiquetas na
+linha de baixo; o filtro por unidade de medida foi removido. Sem teste na
+tela (precisa entrar).
+
+**Voltar sobe o feed** (`utils/voltarAoTopoDoFeed.ts`, nos dois feeds): com
+o feed da Feirinha Top rolado para baixo, o Voltar do celular sobe ao topo
+(busca, filtros e etiquetas) em vez de sair; já no topo, faz o de sempre.
+Custou três versões. (1) Só marcador no histórico: no Chrome do celular o
+Voltar pula entradas criadas sem toque, e rolar não conta como toque. (2) Só
+CloseWatcher: no Firefox e no Opera o Voltar da barra não passa por ele e
+saía da página. (3) As duas técnicas ligadas juntas — a que vale. Testado
+com o Voltar de verdade no Firefox (feed deslogado: rolar e voltar, subir
+com o dedo, abrir anúncio e voltar) e no Chrome do computador. Falta
+confirmar no celular e no feed logado. Limite conhecido: em Chrome/Opera, se
+a pessoa não tocou em nada na página desde que chegou, o Voltar da barra
+ainda pode sair do feed.
+
+**Aviso de colheita pendente em grupo, em Minhas Vendas** (`Mercado.vue`,
+`CompraService.pendenciasColheitaPorGrupo`, `GET
+/auth/compras/vendas/pendencias-grupos`). Na lente pessoal, acima de "Para
+colher e separar", um aviso por grupo ("Você tem N pedidos pagos para colher
+e separar no grupo X") com botão que troca a lente e abre as Nossas Vendas
+do grupo. Conferido nos dados de desenvolvimento pelo servidor (Maria 2,
+José 1, Gustavo 2, na Feirinha Da Esquina); a tela não foi vista (precisa
+entrar) e não há teste automático. Achado: a lista que aparece em Minhas
+Vendas da Ana Vendedora são 5 vendas PESSOAIS pagas e nunca marcadas como
+separadas (4 de agosto, 1 de 19/11) — não são do grupo; continuam lá.
 
 **Lista de jornadas revisada** (`docs/JORNADAS_A_PERCORRER.md`). Entrou no
 topo "O que falta percorrer": das 40 jornadas vivas, 2 percorridas, 10 pela

@@ -13,7 +13,9 @@ import { useRouter } from 'vue-router'
 import API_BASE from '../environment/environment'
 import ProdutoCard from './ProdutoCard.vue'
 import LocalizacaoComprador from './LocalizacaoComprador.vue'
+import FiltroEtiquetas, { type EtiquetaDaFeira } from './FiltroEtiquetas.vue'
 import { useLocalizacaoComprador } from '../stores/LocalizacaoCompradorStore'
+import { useVoltarAoTopoDoFeed } from '../utils/voltarAoTopoDoFeed'
 
 interface UserRef { id: string; username_slug: string | null; nome: string | null; avatar_url: string | null }
 interface Img { id: string; imagem_url: string | null; principal: boolean }
@@ -51,6 +53,8 @@ interface PublicProduto {
 // rolada até o anúncio (ver rolarAteProdutoDaQuery em UserProfile/GrupoPublico).
 // Sem vitrine pública (sem slug), a página do anúncio.
 const emit = defineEmits<{ comprar: [id: string, redirect: string] }>()
+// Feed rolado: o Voltar do celular sobe ao topo (filtros e etiquetas) antes de sair.
+useVoltarAoTopoDoFeed(() => true)
 const router = useRouter()
 const produtos = ref<PublicProduto[]>([])
 const loading = ref(true)
@@ -58,6 +62,13 @@ const erro = ref(false)
 // Quantos anúncios o backend escondeu por não chegarem na cidade pinada —
 // muda a mensagem da lista vazia ("nenhum vendedor atende X ainda").
 const produtosOcultos = ref(0)
+// Filtro por etiqueta (2026-11-19): os botões vêm do próprio feed.
+const etiquetas = ref<EtiquetaDaFeira[]>([])
+const etiqueta = ref<string | null>(null)
+function filtrarPorEtiqueta(chave: string | null) {
+  etiqueta.value = chave
+  void carregar()
+}
 // Mesma regra do Mercado logado: entrega e retirada dependem da região que o
 // vendedor atende, então sem a cidade do comprador a vitrine não tem o que
 // prometer. O pin fica no localStorage e vale também depois do login.
@@ -151,7 +162,7 @@ function verProvenancia(payload: { kind: ProvKind; id: string }, produtoId: stri
 
 async function carregar() {
   // Sem pin a vitrine não busca nada — o template mostra só o convite.
-  if (!localizacao.temPin) { produtos.value = []; produtosOcultos.value = 0; loading.value = false; return }
+  if (!localizacao.temPin) { produtos.value = []; produtosOcultos.value = 0; etiquetas.value = []; loading.value = false; return }
   loading.value = true
   erro.value = false
   try {
@@ -159,11 +170,16 @@ async function carregar() {
     // lê e decide, por anúncio, se entrega local / retirada valem para lá.
     const params = new URLSearchParams()
     localizacao.aplicarParams(params)
+    if (etiqueta.value) params.set('etiqueta', etiqueta.value)
     const r = await fetch(`${API_BASE}/produtos?${params.toString()}`)
     if (!r.ok) { erro.value = true; return }
     const d = await r.json()
     produtos.value = (d.items ?? d ?? []) as PublicProduto[]
     produtosOcultos.value = Number(d.ocultos_fora_da_area ?? 0)
+    etiquetas.value = Array.isArray(d.etiquetas) ? d.etiquetas : []
+    // A etiqueta escolhida deixou de existir nesta cidade (trocou o pin, o
+    // anúncio esgotou): volta para "Todas" em vez de mostrar um feed vazio.
+    if (etiqueta.value && !etiquetas.value.some((e) => e.chave === etiqueta.value)) { etiqueta.value = null; void carregar(); return }
     void restaurar()
   } catch { erro.value = true } finally { loading.value = false }
 }
@@ -178,6 +194,7 @@ onMounted(carregar)
            pin só ele aparece; com pin, a grade filtrada pela cidade. -->
       <LocalizacaoComprador @mudou="carregar" />
       <template v-if="localizacao.temPin">
+      <FiltroEtiquetas :etiquetas="etiquetas" :model-value="etiqueta" @update:model-value="filtrarPorEtiqueta" />
       <n-spin v-if="loading" />
       <n-empty
         v-else-if="erro || produtos.length === 0"

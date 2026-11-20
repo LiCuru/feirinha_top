@@ -59,6 +59,8 @@ const ENTREGA_NAO_REALIZADA_ROTULO: Record<EntregaNaoRealizadaMotivo, string> = 
 export class CompraService {
     /** Teto por linha do pedido — o mesmo do carrinho (`setCarrinhoItemBody`). */
     static readonly QUANTIDADE_MAX_POR_ITEM = 9999;
+    /** Dentro desta janela, a mesma tentativa de entrega (pessoa + texto) é o mesmo toque repetido. */
+    static readonly TENTATIVA_REPETIDA_MS = 5_000;
 
     /**
      * D55 — no modo manual o CARRINHO segura o pedido até o comprovante.
@@ -1301,6 +1303,59 @@ export class CompraService {
         }
     }
 
+    /**
+     * Minhas Vendas, lente pessoal (2026-11-19): as vendas de grupo NÃO entram
+     * na lista pessoal (ver a partição em listSales), então quem produz para
+     * um grupo não via, fora da lente, que tinha o que colher para ele. Isto
+     * devolve, por grupo em que a pessoa vê as vendas (`produtos / visualizar`),
+     * quantos pedidos têm item DELA esperando: `colher` = pago e ainda não
+     * separado; `aguardando` = comprovante enviado, baixa ainda não dada.
+     * "Dela" = a produtora congelada no item; pedido antigo sem esse dado cai
+     * em quem publicou — a mesma regra da lista "Para colher e separar".
+     * Só grupos com algo pendente voltam.
+     */
+    static async pendenciasColheitaPorGrupo(userId: string): Promise<Array<{ grupo_id: string; nome: string; colher: number; aguardando: number }>> {
+        const grupos = await prisma.grupo.findMany({
+            where: {
+                OR: [
+                    { created_by: userId },
+                    { grupo_funcionalidades: { some: { usuario_id: userId, deleted_at: null, accepted_at: { not: null } } } },
+                ],
+            },
+            select: { id: true },
+        });
+        const out: Array<{ grupo_id: string; nome: string; colher: number; aguardando: number }> = [];
+        for (const g of grupos) {
+            if (!(await GrupoAuthService.hasGrupoGrant(userId, g.id, 'produtos', 'visualizar'))) continue;
+            // Mesma partição de listSales sob a lente: pedidos com anúncio do grupo.
+            const postIds = (await prisma.produtoVenda.findMany({ where: { grupo_vendedor_id: g.id }, select: { id: true } })).map((p) => p.id);
+            if (!postIds.length) continue;
+            const rows = await prisma.compra.findMany({
+                where: {
+                    status: { in: ['pago', 'pending'] },
+                    itens: { some: { post_id: { in: postIds } } },
+                    NOT: this.reservaAbertaSemCompradorWhere(),
+                },
+                select: compraSelect,
+            });
+            if (!rows.length) continue;
+            const ctx = await buildCompraCtx(rows);
+            const vendas = await Promise.all(rows.map((r) => toCompra(r, ctx)));
+            let colher = 0;
+            let aguardando = 0;
+            for (const v of vendas) {
+                const fase = v.status === 'pago' ? 'colher' : (v.status === 'pending' && v.pix?.comprovante ? 'aguardando' : null);
+                if (!fase) continue;
+                const meu = (v.itens as Array<{ produtora?: { usuario_id: string | null } | null; vendedor?: { id: string } | null }>)
+                    .some((i) => (i.produtora ? i.produtora.usuario_id === userId : i.vendedor?.id === userId));
+                if (!meu) continue;
+                if (fase === 'colher') colher += 1; else aguardando += 1;
+            }
+            if (colher || aguardando) out.push({ grupo_id: g.id, nome: vendas.find((v) => v.grupo_vendedor?.nome)?.grupo_vendedor?.nome ?? 'Grupo', colher, aguardando });
+        }
+        return out.sort((a, b) => b.colher - a.colher || a.nome.localeCompare(b.nome, 'pt-BR'));
+    }
+
     static async listSales(userId: string, grupoId?: string | null): Promise<Awaited<ReturnType<typeof toCompra>>[]>;
     static async listSales(userId: string, grupoId: string | null, recorte: { desde: Date; incluir?: string | null }): Promise<{ itens: Awaited<ReturnType<typeof toCompra>>[]; mais_antigos: number; primeira_em: Date | null }>;
     static async listSales(userId: string, grupoId: string | null = null, recorte?: { desde: Date; incluir?: string | null }) {
@@ -1421,8 +1476,17 @@ export class CompraService {
                 nota_fiscal_chave: true, nota_fiscal_modelo: true, nota_fiscal_imagem_id: true, nota_fiscal_anexada_em: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true } },
                 _count: { select: { itens: true } },
-                // Tentativas de entrega que não deram certo (mais recente primeiro).
-                eventos: { where: { acao: 'tentativa_entrega' }, orderBy: { criado_em: 'desc' }, select: { nota: true, criado_em: true, ator_id: true } },
+                // O que vai na sacola (2026-11-19): nome e quantidade, sem
+                // preço — quem entrega confere o pedido, o dinheiro mora em
+                // Vendas feitas. Mesmo recorte do histórico de entregas.
+                itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true } },
+                // Tentativas de entrega que não deram certo e a conferência
+                // (pela foto do pedido), mais recente primeiro.
+                eventos: {
+                    where: { acao: { in: ['tentativa_entrega', 'conferir'] } },
+                    orderBy: { criado_em: 'desc' },
+                    select: { acao: true, nota: true, criado_em: true, ator_id: true, imagem: { select: { imagem_url: true } } },
+                },
             },
         });
         await FiscalService.preencherSnapshotEmitente(rows);
@@ -1468,9 +1532,18 @@ export class CompraService {
             // Correios: o recibo da postagem já está no pedido? (a baixa exige)
             comprovante_postagem: !!r.frete_comprovante_imagem_id,
             itens_count: r._count.itens,
+            itens: r.itens.map((i) => ({ id: i.id, titulo: i.titulo_snapshot, quantidade: i.quantidade, unidade: i.unidade_snapshot })),
+            // Foto do pedido na conferência: só enquanto o pedido ESTÁ
+            // conferido (conferência desfeita não deixa foto valendo), e a
+            // da conferência mais recente.
+            conferencia_foto: (() => {
+                if (r.status !== 'conferido') return null;
+                const e = r.eventos.find((ev) => ev.acao === 'conferir');
+                return e?.imagem?.imagem_url ? { imagem_url: e.imagem.imagem_url, em: e.criado_em, por: e.ator_id ? perfis.get(e.ator_id) ?? null : null } : null;
+            })(),
             // Tentativas que não deram certo: quem vai entregar de novo vê o
             // que já aconteceu (e quantas vezes).
-            tentativas: r.eventos.map((e) => ({ em: e.criado_em, motivo: e.nota, por: e.ator_id ? perfis.get(e.ator_id) ?? null : null })),
+            tentativas: r.eventos.filter((e) => e.acao === 'tentativa_entrega').map((e) => ({ em: e.criado_em, motivo: e.nota, por: e.ator_id ? perfis.get(e.ator_id) ?? null : null })),
         }));
     }
 
@@ -2732,9 +2805,14 @@ export class CompraService {
             if (!CompraService.AGUARDANDO_ENTREGA.includes(linha.status)) {
                 throw new ValidationError('Este pedido não está aguardando entrega');
             }
-            // Toque duplo: a mesma pessoa, o mesmo texto, no último minuto.
+            // Toque duplo: a mesma pessoa, o mesmo texto, nos últimos segundos.
+            // A janela é curta de propósito (era 1 minuto até 2026-11-19): com
+            // um motivo só na lista (Correios) e sem detalhe, a segunda
+            // tentativa de verdade tem o mesmo texto da primeira, e a janela
+            // longa a engolia em silêncio. Pode haver quantas tentativas forem
+            // necessárias; isto só segura o envio repetido do mesmo toque.
             const repetida = await tx.compraStatusEvento.findFirst({
-                where: { compra_id: id, acao: 'tentativa_entrega', ator_id: userId, nota: notaEvento, criado_em: { gte: new Date(Date.now() - 60_000) } },
+                where: { compra_id: id, acao: 'tentativa_entrega', ator_id: userId, nota: notaEvento, criado_em: { gte: new Date(Date.now() - CompraService.TENTATIVA_REPETIDA_MS) } },
                 select: { id: true },
             });
             if (repetida) return false;
@@ -3151,6 +3229,72 @@ export class CompraService {
         await this.notifySellers(
             compraId, c.usuario_vendedor_id, userId, 'devolucao_solicitada', 'Devolução solicitada',
             'O comprador desistiu da compra (CDC art. 49). Combine a devolução pelo chat e aceite para reembolsar.',
+        );
+        return this.getById(compraId, userId);
+    }
+
+    /**
+     * O produto de uma devolução VOLTOU para quem vendeu (2026-11-19): o grupo
+     * (ou a pessoa) foi buscar, ou quem comprou trouxe/postou de volta. Até
+     * aqui a plataforma só registrava o dinheiro voltando (reembolso); nada
+     * dizia quem recebeu a mercadoria, quando, nem em que estado.
+     *
+     * É uma ANOTAÇÃO na história do pedido (como a tentativa de entrega), não
+     * uma etapa: o status não muda e o reembolso NÃO depende dela — o
+     * arrependimento do art. 49 segue reembolsável antes ou depois da coleta.
+     * Foto obrigatória: é a prova do estado em que o produto voltou.
+     *
+     * `voltaAVenda` é só o registro do que quem recebeu constatou. O estoque
+     * NÃO muda sozinho: as unidades do pedido ficam "devolvidas" e, se o
+     * produto pode ser vendido de novo, quem vende repõe o estoque no anúncio.
+     *
+     * Vale para pedido que chegou a ser ENTREGUE e está em devolução
+     * solicitada ou já reembolsado; uma vez só por pedido.
+     */
+    static async registrarDevolucaoRecebida(compraId: string, userId: string, imagemId: string | null, voltaAVenda: boolean, observacao: string | null = null) {
+        const c = await prisma.compra.findUnique({
+            where: { id: compraId },
+            select: { id: true, usuario_vendedor_id: true, grupo_vendedor_id: true, usuario_comprador_id: true },
+        });
+        if (!c) throw new NotFoundError('Pedido');
+        if (!(await this.isSellerParty(c, userId))) {
+            throw new ForbiddenError('Apenas quem vende pode registrar o recebimento da devolução');
+        }
+        if (typeof voltaAVenda !== 'boolean') throw new ValidationError('Diga se o produto pode voltar à venda');
+        if (!imagemId) throw new ValidationError('Tire uma foto do produto devolvido para registrar');
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(imagemId)) {
+            throw new ValidationError('imagem_id inválido');
+        }
+        // Mesma regra da foto da conferência: imagem do PRÓPRIO autor — anexar
+        // a de outra pessoa forjaria a autoria da evidência.
+        const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { uploaded_by: true, deleted: true } });
+        if (!img || img.deleted || img.uploaded_by !== userId) {
+            throw new ValidationError('Foto da devolução inválida — envie a foto pela sua conta e tente de novo');
+        }
+        const obs = observacao?.trim().slice(0, 500) || null;
+        const nota = [voltaAVenda ? 'Produto em condições de voltar à venda' : 'Produto não volta à venda', obs].filter(Boolean).join(' — ');
+        await prisma.$transaction(async (tx) => {
+            // Trava a linha do pedido: dois toques juntos não gravam duas vezes.
+            const [linha] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM compra WHERE id = ${compraId}::uuid FOR UPDATE`;
+            if (!linha) throw new NotFoundError('Pedido');
+            if (!['devolucao_solicitada', 'reembolsado'].includes(linha.status)) {
+                throw new ValidationError('Este pedido não está em devolução');
+            }
+            const eventos = await tx.compraStatusEvento.findMany({
+                where: { compra_id: compraId, acao: { in: ['entregar', 'devolucao_recebida'] } },
+                select: { acao: true },
+            });
+            if (!eventos.some((e) => e.acao === 'entregar')) {
+                throw new ValidationError('Este pedido não chegou a ser entregue — não há produto para receber de volta');
+            }
+            if (eventos.some((e) => e.acao === 'devolucao_recebida')) {
+                throw new ValidationError('O recebimento desta devolução já foi registrado');
+            }
+            await this.logEvento(tx, compraId, linha.status, linha.status, 'devolucao_recebida', userId, nota, imagemId);
+        });
+        await this.notifyBuyers(
+            compraId, userId, 'devolucao_recebida', 'Produto devolvido recebido',
+            'Quem vendeu registrou que recebeu de volta o produto da sua devolução. A foto e a data estão na linha do tempo do pedido.',
         );
         return this.getById(compraId, userId);
     }

@@ -284,7 +284,13 @@ watch(() => route.params.id, (id) => { if (id) carregar(String(id)) })
            públicas. Depois do login, cai na vitrine de quem vende, rolada
            até este anúncio. -->
       <template v-if="!authStore.isAuthenticated" #footer>
-        <n-button size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar">
+        <!-- Sem estoque / pausado / fora do horário: o visitante vê o
+             anúncio e o motivo, sem o convite para entrar e comprar o que
+             não está à venda agora (2026-11-19). -->
+        <n-alert v-if="statusIndisponivel" type="warning" :show-icon="true" style="margin-top: 10px;" data-test="status-indisponivel">
+          {{ statusIndisponivel }}
+        </n-alert>
+        <n-button v-else size="small" type="info" ghost class="cta-entrar" data-test="cta-entrar" @click="entrarParaComprar">
           Entrar para comprar
         </n-button>
       </template>

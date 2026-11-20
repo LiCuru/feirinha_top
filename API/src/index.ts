@@ -62,7 +62,7 @@ import {
     produtoIdParams, reprovarProdutoBody, compraIdParams, comprovanteArquivoParams, avaliacaoIdParams, vendedorIdParams, compraItemParams,
     produtoImagemParams, addProdutoImagemBody, notificacaoIdParams,
     produtoTagsBody,
-    createProdutoBody, updateProdutoBody, createCarrinhoBody, pagarGrupoRepasseBody, motivoRepasseBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, entregaNaoRealizadaBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
+    createProdutoBody, updateProdutoBody, createCarrinhoBody, pagarGrupoRepasseBody, motivoRepasseBody, avaliarProdutoBody, comentarAvaliacaoBody, naoEntregueBody, entregaNaoRealizadaBody, devolucaoRecebidaBody, contestarReembolsoBody, setCarrinhoItemBody, comprovantePixBody, comprovantePixParams, recusarComprovanteBody, cancelarCompraBody,
     reportUserBody, denunciaUsuarioIdParams, reviewDenunciaUsuarioBody,
     gastoAlvoAtividadeBody,
     addAtividadeFinanceiraBody, updateAtividadeFinanceiraBody, moverGastosBody, cardHistoricoParams, atividadeFinanceiraParams,
@@ -87,12 +87,12 @@ import {
 import {
     createProduto, listMeusProdutos, listProdutosProducao, listProdutosExcluidos, restaurarProduto, searchProdutos, searchProdutosPublic, getProduto, getProdutoPublico, updateProduto, deleteProduto,
     listProdutosPendentesAprovacao, aprovarProduto, reprovarProduto, getProdutoHistorico, getProdutoResponsavelHistorico, setProdutoResponsavel,
-    setProdutoTags, listProdutoTags, setProdutoArtesanalTags,
-    getCompra, listMinhasCompras, listMinhasVendas,
+    setProdutoTags, listProdutoTags, setProdutoArtesanalTags, setProdutoTagsModeracao, listTagSugestoes,
+    getCompra, listMinhasCompras, listMinhasVendas, listPendenciasColheitaGrupos,
     listEntregas, listEntregasHistorico,
     separarCompra, conferirCompra, entregarCompra, enviarComprovanteFrete, baixarComprovanteFrete, enviarComprovanteReembolso, baixarComprovanteReembolso, baixarComprovanteReembolsoPorImagem, confirmarReembolsoCompra, contestarReembolsoCompra, reverterCompra, cancelarCompra, confirmarPagamentoCompra, anexarComprovanteCompra, recusarComprovanteCompra, enviarComprovanteCompra, baixarComprovanteCompra, baixarQrCodeCompra,
     listAvaliacoes, avaliarProduto, comentarAvaliacao, getPagamentoStatus,
-    getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue, registrarEntregaNaoRealizada,
+    getVendedorAvaliacao, avaliarVendedor, reportarNaoEntregue, registrarEntregaNaoRealizada, registrarDevolucaoRecebida,
     addProdutoImagem, removeProdutoImagem, setProdutoImagemPrincipal, createCarrinho, reembolsarCompra,
     getCarrinho, setCarrinhoItem, removeCarrinhoItem, clearCarrinho,
     listNotificacoes, countNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas,
@@ -904,6 +904,9 @@ taskRouter.put   ('/auth/produtos/:produtoId/responsavel', ...A, validateParams(
 // Etiquetas de produto (2026-10-26): o conjunto do anúncio (quem gerencia o anúncio) e a lista do dono (lente).
 taskRouter.put   ('/auth/produtos/:produtoId/tags',        ...A, validateParams(produtoIdParams), validateBody(produtoTagsBody),        setProdutoTags);
 taskRouter.get   ('/auth/tags',                            ...A,                                                                       listProdutoTags);
+taskRouter.get   ('/auth/tags/sugestoes',                  ...A,                                                                       listTagSugestoes);
+// Moderação da plataforma corrige as etiquetas de qualquer anúncio (2026-11-19).
+taskRouter.put   ('/auth/moderacao/produtos/:produtoId/tags', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(produtoIdParams), validateBody(produtoTagsBody), setProdutoTagsModeracao);
 taskRouter.put   ('/auth/produtos-artesanais/:produtoArtesanalId/tags', ...A, validateParams(produtoArtesanalIdParams), validateBody(produtoTagsBody), setProdutoArtesanalTags);
 taskRouter.post  ('/auth/produtos',                  ...A, validateBody(createProdutoBody),                       createProduto);
 taskRouter.get   ('/auth/produtos/:produtoId',       ...A, validateParams(produtoIdParams),                       getProduto);
@@ -1024,6 +1027,7 @@ taskRouter.post  ('/auth/denuncias/:denunciaId/review',        ...A, requireGran
 
 taskRouter.get   ('/auth/compras/minhas',            ...A,                                                        listMinhasCompras);
 taskRouter.get   ('/auth/compras/vendas',            ...A,                                                        listMinhasVendas);
+taskRouter.get   ('/auth/compras/vendas/pendencias-grupos', ...A,                                                  listPendenciasColheitaGrupos);
 // CSV das próprias vendas por período (lente: vendas do grupo) — grava user_activity_log.
 taskRouter.get   ('/auth/compras/vendas.csv',        ...A,                                                        baixarCsvVendas);
 // Aba Entregas — fila de hand-off (pedidos pagos aguardando retirada/postagem/
@@ -1085,6 +1089,8 @@ taskRouter.post  ('/auth/compras/:compraId/separar', ...A, validateParams(compra
 taskRouter.post  ('/auth/compras/:compraId/conferir',...A, validateParams(compraIdParams),                        conferirCompra);
 taskRouter.post  ('/auth/compras/:compraId/entregar',...A, validateParams(compraIdParams),                        entregarCompra);
 taskRouter.post  ('/auth/compras/:compraId/entrega-nao-realizada', ...A, validateParams(compraIdParams), validateBody(entregaNaoRealizadaBody), registrarEntregaNaoRealizada);
+// Devolução (arrependimento): quem vende registra que o produto voltou — foto + estado. Anotação; não mexe em status nem em reembolso.
+taskRouter.post  ('/auth/compras/:compraId/devolucao-recebida', ...A, validateParams(compraIdParams), validateBody(devolucaoRecebidaBody), registrarDevolucaoRecebida);
 // Recibo da postagem nos Correios (método correios): anexo pelo entregador —
 // junto com o valor pago no balcão ou depois, pelo Histórico — e leitura pelo
 // proxy autenticado (bucket privado, sem URL pública). Um por pedido.

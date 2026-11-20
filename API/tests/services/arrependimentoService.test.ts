@@ -314,3 +314,63 @@ describe('fluxo solicitar → aceitar / recusar', () => {
             .rejects.toThrow(/apenas o vendedor/i);
     });
 });
+
+// 2026-11-19: até aqui a plataforma só registrava o dinheiro voltando. Quando
+// o grupo (ou a pessoa) busca o produto na casa de quem desistiu, fica na
+// história do pedido quem recebeu, quando, em que estado — com foto.
+describe('devolução recebida (o produto voltou para quem vendeu)', () => {
+    const fotoDe = async (userId: string) => (await prisma.imagem.create({
+        data: { imagem_url: 'data:image/png;base64,iVBORw0KGgo=', mime_type: 'image/png', uploaded_by: userId },
+        select: { id: true },
+    })).id;
+    const recebidas = (compraId: string) => prisma.compraStatusEvento.findMany({ where: { compra_id: compraId, acao: 'devolucao_recebida' } });
+
+    it('quando quem vende registra com foto, então vira uma linha na história, o status não muda e quem comprou é avisado', async () => {
+        const compraId = await pedidoEntregue(await novoProduto(true));
+        await CompraService.solicitarDevolucao(compraId, comprador.id, 'Mudei de ideia');
+        const foto = await fotoDe(vendedor.id);
+        const c: any = await CompraService.registrarDevolucaoRecebida(compraId, vendedor.id, foto, false, 'Caixa aberta');
+        expect(c.status).toBe('devolucao_solicitada');
+        const [ev] = await recebidas(compraId);
+        expect(ev).toMatchObject({ de_status: 'devolucao_solicitada', para_status: 'devolucao_solicitada', ator_id: vendedor.id, imagem_id: foto });
+        expect(ev!.nota).toBe('Produto não volta à venda — Caixa aberta');
+        expect(c.eventos.some((e: any) => e.acao === 'devolucao_recebida' && e.imagem_url)).toBe(true);
+        const avisos = await prisma.notificacao.findMany({ where: { usuario_id: comprador.id, tipo: 'devolucao_recebida' } });
+        expect(avisos).toHaveLength(1);
+        // O reembolso segue o próprio caminho, depois do registro.
+        const done: any = await CompraService.aceitarDevolucao(compraId, vendedor.id, await comprovanteDoVendedor());
+        expect(done.status).toBe('reembolsado');
+    });
+
+    it('quando o pedido já foi reembolsado, então ainda dá para registrar; e só uma vez', async () => {
+        const compraId = await pedidoEntregue(await novoProduto(true));
+        await CompraService.solicitarDevolucao(compraId, comprador.id, null);
+        await CompraService.aceitarDevolucao(compraId, vendedor.id, await comprovanteDoVendedor());
+        const c: any = await CompraService.registrarDevolucaoRecebida(compraId, vendedor.id, await fotoDe(vendedor.id), true);
+        expect(c.status).toBe('reembolsado');
+        expect((await recebidas(compraId))[0]!.nota).toBe('Produto em condições de voltar à venda');
+        await expect(CompraService.registrarDevolucaoRecebida(compraId, vendedor.id, await fotoDe(vendedor.id), true))
+            .rejects.toThrow(/já foi registrado/i);
+        expect(await recebidas(compraId)).toHaveLength(1);
+        // Estoque não muda sozinho: as unidades seguem devolvidas.
+        const unidades = await prisma.produtoUnidade.findMany({ where: { compra_produto: { compra_id: compraId } }, select: { status: true } });
+        expect(unidades.every((u) => u.status === 'devolvido')).toBe(true);
+    });
+
+    it('recusas: sem foto, foto de outra pessoa, quem comprou, pedido que não foi entregue e pedido sem devolução', async () => {
+        const compraId = await pedidoEntregue(await novoProduto(true));
+        // Sem devolução solicitada.
+        await expect(CompraService.registrarDevolucaoRecebida(compraId, vendedor.id, await fotoDe(vendedor.id), true))
+            .rejects.toThrow(/não está em devolução/i);
+        await CompraService.solicitarDevolucao(compraId, comprador.id, null);
+        await expect(CompraService.registrarDevolucaoRecebida(compraId, vendedor.id, null, true)).rejects.toThrow(/foto/i);
+        await expect(CompraService.registrarDevolucaoRecebida(compraId, vendedor.id, await fotoDe(comprador.id), true)).rejects.toThrow(/inválida/i);
+        await expect(CompraService.registrarDevolucaoRecebida(compraId, comprador.id, await fotoDe(comprador.id), true)).rejects.toThrow(/quem vende/i);
+        // Desistiu antes de receber: não há produto para voltar.
+        const naoEntregue = await pedidoPago(await novoProduto(true));
+        await CompraService.solicitarDevolucao(naoEntregue, comprador.id, null);
+        await expect(CompraService.registrarDevolucaoRecebida(naoEntregue, vendedor.id, await fotoDe(vendedor.id), true))
+            .rejects.toThrow(/não chegou a ser entregue/i);
+        expect(await recebidas(compraId)).toHaveLength(0);
+    });
+});

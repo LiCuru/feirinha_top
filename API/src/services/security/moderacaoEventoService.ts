@@ -49,6 +49,7 @@ const ROTULOS: Record<string, string> = {
     denuncia_improcedente: 'Denúncia julgada improcedente',
     produto_removido: 'Anúncio retirado pela moderação',
     vendedor_avisado: 'Vendedora avisada pela moderação',
+    etiquetas_alteradas: 'Etiquetas corrigidas pela moderação',
     usuario_avisado: 'Conta avisada pela moderação',
     usuario_suspenso: 'Conta suspensa pela moderação',
     identidade_enviada: 'Documento de identidade enviado',

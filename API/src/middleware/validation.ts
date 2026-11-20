@@ -49,9 +49,15 @@ const TEXT_PATTERNS: Record<TextType, RegExp> = {
     // "Geleia 500g", "Feira 12/08, R$ 5,50", "3 un. + frete", "50% off".
     // XSS não depende desta lista: sanitizeHtml() já tirou tags, `javascript:`
     // e `on*=` antes, e o Vue escapa na saída. `<` e `>` continuam fora.
-    general: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'"\-.()&,;:!?$%/+*#@ºª°\u2013\u2014]/g,
+    // O `_` entra na lista (2026-11-19): vários campos de escolha fechada
+    // viajam com nome de texto livre — `motivo` é texto em um endpoint e
+    // lista em outro ("nao_postado", "valor_diferente", "sem_estoque"). Sem o
+    // `_`, "nao_postado" chegava ao Joi como "naopostado" e a tela respondia
+    // "Dados de entrada inválidos". Sublinhado não abre nada: não fecha tag
+    // nem atributo.
+    general: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'"\-_.()&,;:!?$%/+*#@ºª°\u2013\u2014]/g,
     // Description: same set as general (longer free text).
-    description: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'"\-.()&,;:!?$%/+*#@ºª°\u2013\u2014]/g,
+    description: /[^a-zA-ZÀ-ÿŀ-ſƀ-ɏ0-9\s'"\-_.()&,;:!?$%/+*#@ºª°\u2013\u2014]/g,
     // URLs: keep the RFC-3986 URL character set so links survive intact (the
     // 'general' whitelist would strip `:/?=&` and corrupt every URL). Still safe
     // because sanitizeHtml() above already removes tags, `javascript:` and

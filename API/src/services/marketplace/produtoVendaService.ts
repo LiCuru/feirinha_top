@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { responsavelEmbedSelect, toResponsavelEmbed } from '../grupo/responsavelEmbed';
 import { userProfileSelect, toUserProfile } from '../user/userProfileSelect';
 import { GrupoPessoaService } from '../grupo/grupoPessoaService';
-import { TagProdutoService } from './tagProdutoService';
+import { TagProdutoService, chaveDaTag, etiquetasDaFeira } from './tagProdutoService';
 import { UsuarioSuspensaoService } from '../user/usuarioSuspensaoService';
 import { prisma } from '../../prismaClient';
 import { ImageService } from '../content/imageService';
@@ -1114,6 +1114,8 @@ export class ProdutoVendaService {
          * atende. Ausente = selos não confirmados (ver attachEntregaDisponivel).
          */
         comprador?: LocalRef | null;
+        /** Filtro do topo do feed (2026-11-19): só anúncios com esta etiqueta, pelo nome (qualquer grafia). */
+        etiqueta?: string | null;
     }) {
         let vendedorId: string | null = null;
         let grupoId: string | null = null;
@@ -1128,7 +1130,7 @@ export class ProdutoVendaService {
                 select: { id: true, perfil_mostra_grupos: true },
             });
             if (!v) {
-                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24, ocultos_fora_da_area: 0 };
+                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24, ocultos_fora_da_area: 0, etiquetas: [] };
             }
             vendedorId = v.id;
             soPessoais = !v.perfil_mostra_grupos;
@@ -1140,7 +1142,7 @@ export class ProdutoVendaService {
                 select: { id: true },
             });
             if (!g) {
-                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24, ocultos_fora_da_area: 0 };
+                return { items: [], total: 0, page: args.page ?? 1, pageSize: args.pageSize ?? 24, ocultos_fora_da_area: 0, etiquetas: [] };
             }
             grupoId = g.id;
         }
@@ -1275,6 +1277,13 @@ export class ProdutoVendaService {
             items = visiveis;
         }
 
+        // Etiquetas do feed (2026-11-19): os botões do topo. Contadas sobre o
+        // que ESTE comprador de fato vê (depois de busca, preço e área) e ANTES
+        // do filtro de etiqueta — escolher uma não faz as outras sumirem.
+        const etiquetas = etiquetasDaFeira(items.map((i) => (i.tags ?? []).map((t) => t.nome)), 20);
+        const etiquetaChave = chaveDaTag(args.etiqueta ?? '');
+        if (etiquetaChave) items = items.filter((i) => (i.tags ?? []).some((t) => chaveDaTag(t.nome) === etiquetaChave));
+
         const total = items.length;
         const page = Math.max(1, args.page ?? 1);
         const pageSize = Math.min(Math.max(args.pageSize ?? 24, 1), 60);
@@ -1282,7 +1291,7 @@ export class ProdutoVendaService {
         const pageItems = await attachVendedorRatings(items.slice(start, start + pageSize));
         await attachContatoWhatsapp(pageItems);
         await attachMinhaNota(pageItems, args.forUserId ?? null);
-        return { items: pageItems, total, page, pageSize, ocultos_fora_da_area };
+        return { items: pageItems, total, page, pageSize, ocultos_fora_da_area, etiquetas };
     }
 
     static async getById(id: string, forUserId: string | null = null, comprador: LocalRef | null = null) {

@@ -57,6 +57,13 @@ beforeEach(() => {
     }
 })
 
+// Desde 2026-11-19 cada entrega pendente é uma gaveta fechada (mesmo desenho
+// do histórico): o detalhe e os botões só existem com a gaveta aberta.
+async function abrirGavetas(vm: any) {
+    vm.entregasPendentesAbertas = fila.map((e: any) => e.id)
+    await flushPromises()
+}
+
 async function abrirFila() {
     await router.push({ name: 'mercado' })
     const wrapper = mount(Host, { global: { plugins: [pinia, naive, router] }, attachTo: document.body })
@@ -66,6 +73,7 @@ async function abrirFila() {
     vm.irEntregas()
     await flushPromises()
     await flushPromises()
+    await abrirGavetas(vm)
     return { wrapper, vm }
 }
 const clicar = async (el: Element | null | undefined) => { (el as HTMLElement).click(); await flushPromises() }
@@ -130,7 +138,7 @@ describe('Mercado — entrega não realizada', () => {
         } finally { wrapper.unmount() }
     })
 
-    it('quando o card já tem duas tentativas, então mostra quantas e o motivo da última', async () => {
+    it('quando o card já tem duas tentativas, então mostra quantas e o motivo de cada uma', async () => {
         fila = [entrega({ tentativas: [
             { em: new Date().toISOString(), motivo: 'Quem comprou pediu para remarcar — sábado cedo', por: null },
             { em: new Date(Date.now() - 86400000).toISOString(), motivo: 'Ninguém para receber', por: null },
@@ -139,7 +147,10 @@ describe('Mercado — entrega não realizada', () => {
         try {
             const card = document.querySelector('[data-test="entrega-tentativas"]')!
             expect(card.textContent).toContain('2 tentativas sem sucesso')
-            expect(card.textContent).toContain('última: Quem comprou pediu para remarcar — sábado cedo')
+            const linhas = Array.from(card.querySelectorAll('[data-test="entrega-tentativa"]')).map((l) => l.textContent ?? '')
+            expect(linhas).toHaveLength(2)
+            expect(linhas[0]).toContain('Quem comprou pediu para remarcar — sábado cedo')
+            expect(linhas[1]).toContain('Ninguém para receber')
         } finally { wrapper.unmount() }
     })
 })

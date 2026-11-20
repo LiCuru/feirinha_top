@@ -106,7 +106,9 @@ describe('Mercado — listas de pedidos por período', () => {
         const id = '99999999-2222-4333-8444-555555555555'
         const w = await abrir({ venda: id })
         try {
-            const pedidas = chamadas('/auth/compras/vendas')
+            // Com `?`: só a lista de vendas, não `/vendas/pendencias-grupos`
+            // (aviso de colheita por grupo, 2026-11-19), que divide o prefixo.
+            const pedidas = chamadas('/auth/compras/vendas?')
             expect(pedidas.length).toBeGreaterThan(0)
             expect(pedidas[0]).toContain('desde=')
             expect(pedidas[0]).toContain(`incluir=${id}`)

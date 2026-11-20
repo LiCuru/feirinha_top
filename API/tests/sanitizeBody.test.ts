@@ -42,6 +42,16 @@ describe('sanitizeBody — texto de venda sobrevive', () => {
         expect(out.titulo).not.toMatch(/[<>]/);
     });
 
+    // Regressão 2026-11-19: `motivo` é texto livre num endpoint e lista
+    // fechada em outro. Sem o `_`, "nao_postado" virava "naopostado" e o Joi
+    // recusava ("Dados de entrada inválidos" ao registrar entrega não feita
+    // pelos Correios).
+    it('valores de lista com sublinhado chegam inteiros', () => {
+        for (const motivo of ['nao_postado', 'nao_retirou', 'endereco_nao_encontrado', 'valor_diferente', 'nao_esta_no_extrato', 'sem_estoque', 'sementes_ilegais']) {
+            expect(run({ motivo }).motivo).toBe(motivo);
+        }
+    });
+
     it("tipo 'name' continua estrito para quem o pede explicitamente", () => {
         expect(sanitizeText('Ana 123', 'name')).toBe('Ana');
     });

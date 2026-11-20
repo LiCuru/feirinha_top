@@ -15,7 +15,9 @@
 > voltaram (a mensalidade voltou, manual, na D93); os caminhos de B2, C1,
 > C2, C4, C5, D7, D8, D10, D11 e F1 foram acertados com o que mudou desde
 > outubro (D59, D90, D91, D92, D95); D1, D5, D6, E2 e E3 foram marcadas
-> como parciais pelo que o diário registra.
+> como parciais pelo que o diário registra. No mesmo dia, mais tarde: B3
+> ganhou o registro do produto devolvido (quem vende registra, com foto, que
+> o produto voltou).
 
 ## Como usar
 
@@ -71,7 +73,7 @@ de uma conferência com quem percorreu: confirmar até onde cada uma foi.
 | A6 | Conta apagada há mais de 30 dias quer os dados de volta (mesmo CPF) | pessoa + moderação | `[ ]` |
 | B1 | Comprar | comprador | `[~]` 2026-10-05/07, até o comprovante; celular pendente |
 | B2 | Enviar o comprovante e acompanhar o pedido | comprador | `[ ]` |
-| B3 | Devolver, pedir reembolso, contestar | comprador + vendedora | `[ ]` |
+| B3 | Devolver, pedir reembolso, contestar, receber o produto de volta | comprador + vendedora | `[ ]` |
 | C1 | Virar vendedora | vendedora avulsa | `[ ]` |
 | C2 | Cadastrar produto | vendedora | `[ ]` |
 | C3 | Receber o comprovante de pagamento | vendedora | `[ ]` |
@@ -209,15 +211,33 @@ bloco fechado acima do comprovante; a nota fiscal, quando anexada, aparece
 (a plataforma não exige nota, só avisa, D51).
 **Estado:** `[ ]`
 
-### B3 — Devolver, pedir reembolso, contestar
+### B3 — Devolver, pedir reembolso, contestar, receber o produto de volta
 **Quem:** comprador, com a vendedora do outro lado.
 **Caminho:** pedido entregue com item não perecível → "Pedir devolução"
 dentro de 7 dias → vendedora aceita (ou 3 dias de silêncio aceitam) →
 vendedora anexa o comprovante do reembolso → comprador confirma ou "Não
 recebi" → 7 dias sem contestação encerra.
+O produto de volta (2026-11-19): a vendedora (ou alguém do grupo) busca o
+produto na casa de quem desistiu, ou a pessoa traz/posta de volta → no card
+da venda, "Registrar que recebi o produto de volta" → foto do produto como
+voltou, "volta à venda / não volta" e uma observação → aparece o bloco
+"Produto devolvido" no card da venda e no da compra, e uma linha na linha
+do tempo → comprador recebe o aviso no sino. Percorrer nas duas ordens:
+registrar o produto antes do reembolso e depois dele.
 **Conferir:** perecível não oferece devolução; o reembolso inclui o frete;
 "Não recebi" avisa a vendedora e não muda o estado; compra por grupo com
 CNPJ não oferece arrependimento.
+Do produto de volta: o botão só aparece em pedido que chegou a ser entregue
+(quem desistiu antes de receber não tem o que devolver); sem foto não
+registra; registra uma vez só e some o botão; o estado do pedido não muda e
+o reembolso não fica preso ao registro (o aceite automático de 3 dias
+continua valendo); o estoque não volta sozinho, mesmo com "volta à venda":
+é preciso repor no anúncio; na lente do grupo, quem gerencia os anúncios ou
+a produtora do item consegue registrar, e a linha do tempo diz quem foi.
+Ainda não existe na plataforma (fica para depois do lançamento): a coleta
+como item de Entregas pendentes, as tentativas de coleta, o repasse de quem
+foi buscar e o rastreio da devolução pelos Correios; por enquanto a busca é
+combinada pelo WhatsApp.
 **Estado:** `[ ]`
 
 ## C. Vender como pessoa
@@ -281,8 +301,8 @@ não acontece (D92): "Não consegui entregar" com o motivo → o pedido segue
 na fila → quem comprou é avisada.
 **Conferir:** o frete mostrado é o cobrado; o recibo fica visível ao
 comprador; `entregue_sem_nota` fica registrado; a página `/ajuda/nota-fiscal`
-explica; o card mostra quantas tentativas de entrega houve e a última, e
-cada tentativa entra na história do pedido dos dois lados.
+explica; o card mostra quantas tentativas de entrega houve e lista todas,
+e cada tentativa entra na história do pedido dos dois lados.
 **Estado:** `[ ]`
 
 ### C6 — Verificar as próprias vendas

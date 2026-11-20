@@ -127,6 +127,7 @@ export const searchProdutos = async (req: Request, res: Response): Promise<void>
       pageSize: num(req.query.page_size),
       vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
       grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
+      etiqueta: typeof req.query.etiqueta === 'string' ? req.query.etiqueta.slice(0, 60) : null,
       grupoId: typeof req.query.grupo_id === 'string' ? req.query.grupo_id : null,
       // Surface this viewer's own rating per item so the Mercado card can
       // pre-fill the "Sua nota" stars (upsert obviousness — see service).
@@ -153,6 +154,7 @@ export const searchProdutosPublic = async (req: Request, res: Response): Promise
       pageSize: num(req.query.page_size),
       vendedorSlug: typeof req.query.vendedor_slug === 'string' ? req.query.vendedor_slug : null,
       grupoSlug: typeof req.query.grupo_slug === 'string' ? req.query.grupo_slug : null,
+      etiqueta: typeof req.query.etiqueta === 'string' ? req.query.etiqueta.slice(0, 60) : null,
       forUserId: null,
       comprador: parseCompradorLocal(req),
     }));
@@ -373,6 +375,14 @@ export const listMinhasVendas = async (req: Request, res: Response): Promise<voi
   } catch (e) { handleServiceError(e, res); }
 };
 
+/** GET /auth/compras/vendas/pendencias-grupos — o que a pessoa tem para colher em cada grupo (aviso de Minhas Vendas). */
+export const listPendenciasColheitaGrupos = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.pendenciasColheitaPorGrupo(userId));
+  } catch (e) { handleServiceError(e, res); }
+};
+
 /** `?metodo=` narrows both entrega lists to one frete_metodo; absent = all. */
 function parseFreteMetodo(req: Request): 'local' | 'correios' | 'retirada' | null {
   const raw = typeof req.query.metodo === 'string' ? req.query.metodo : null;
@@ -468,6 +478,22 @@ export const setProdutoTags = async (req: Request, res: Response): Promise<void>
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json({ tags: await ProdutoVendaService.setTags(req.params.produtoId, userId, req.body?.tags) });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** PUT /auth/moderacao/produtos/:produtoId/tags — a moderação da plataforma corrige as etiquetas de qualquer anúncio (grant na rota). */
+export const setProdutoTagsModeracao = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json({ tags: await TagProdutoService.definirPelaModeracao(req.params.produtoId, req.body?.tags, userId) });
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** GET /auth/tags/sugestoes — as etiquetas mais usadas na feira inteira, para quem cadastra tocar e colocar. */
+export const listTagSugestoes = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await TagProdutoService.sugestoes());
   } catch (e) { handleServiceError(e, res); }
 };
 
@@ -793,6 +819,14 @@ export const registrarEntregaNaoRealizada = async (req: Request, res: Response):
   try {
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await CompraService.registrarEntregaNaoRealizada(req.params.compraId, userId, req.body.motivo, req.body?.nota ?? null));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+/** Quem vende recebeu de volta o produto de uma devolução: foto, estado e observação (anotação na história do pedido). */
+export const registrarDevolucaoRecebida = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await CompraService.registrarDevolucaoRecebida(req.params.compraId, userId, req.body.imagem_id, req.body.volta_a_venda, req.body?.observacao ?? null));
   } catch (e) { handleServiceError(e, res); }
 };
 

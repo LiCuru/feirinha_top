@@ -185,7 +185,9 @@ function sairDepoisDoAceite() {
   saindo = true
   message.success('Aceites confirmados!')
   const destino = redirectSeguro(route.query.redirect)
-  void router.push(destino ?? { name: 'perfil' })
+  // Replace: a tela de Termos sai do histórico, então o Voltar a partir do
+  // destino cai no que havia antes dela (o feed, quando veio do login).
+  void router.replace(destino ?? { name: 'perfil' })
 }
 
 async function handleAceitar() {

@@ -1,5 +1,6 @@
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
+import { ModeracaoEventoService } from '../security/moderacaoEventoService';
 
 /**
  * Etiquetas de produto (2026-10-26): categorias livres que a pessoa (ou o
@@ -19,6 +20,39 @@ const MAX_POR_ANUNCIO = 10;
 /** Chave de igualdade: espaços normalizados, minúsculas. */
 export function chaveDaTag(nome: string): string {
     return nome.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** Etiqueta da feira: o mesmo nome (pela chave) somado entre todos os donos. */
+export interface EtiquetaDaFeira { chave: string; nome: string; anuncios: number }
+
+/**
+ * Junta as etiquetas de vários anúncios pelo NOME (chave), não pelo id: cada
+ * dono tem a sua linha "hortaliças", mas para quem compra é uma categoria só.
+ * `porAnuncio` = a lista de nomes de cada anúncio. O nome mostrado é a grafia
+ * mais usada; a ordem é do mais usado para o menos, depois alfabética.
+ */
+export function etiquetasDaFeira(porAnuncio: string[][], limite: number): EtiquetaDaFeira[] {
+    const acc = new Map<string, { anuncios: number; grafias: Map<string, number> }>();
+    for (const nomes of porAnuncio) {
+        const vistas = new Set<string>();
+        for (const nome of nomes) {
+            const chave = chaveDaTag(nome);
+            if (!chave || vistas.has(chave)) continue;
+            vistas.add(chave);
+            const e = acc.get(chave) ?? { anuncios: 0, grafias: new Map<string, number>() };
+            e.anuncios += 1;
+            e.grafias.set(nome, (e.grafias.get(nome) ?? 0) + 1);
+            acc.set(chave, e);
+        }
+    }
+    return [...acc.entries()]
+        .map(([chave, e]) => ({
+            chave,
+            nome: [...e.grafias.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))[0][0],
+            anuncios: e.anuncios,
+        }))
+        .sort((a, b) => b.anuncios - a.anuncios || a.chave.localeCompare(b.chave, 'pt-BR'))
+        .slice(0, limite);
 }
 
 function whereDono(dono: DonoTag) {
@@ -91,6 +125,54 @@ export class TagProdutoService {
             tirar: (tx, ids) => tx.produtoVendaTag.deleteMany({ where: { produto_id: produtoId, tag_id: { in: ids } } }),
             por: (tx, ids) => tx.produtoVendaTag.createMany({ data: ids.map((tag_id) => ({ produto_id: produtoId, tag_id, created_by: userId })) }),
         });
+    }
+
+    /**
+     * Sugestões para quem cadastra (2026-11-19): as etiquetas mais usadas na
+     * feira inteira, somadas pelo nome. Só as de anúncios ativos e não
+     * apagados — o que já é público nos cards. Serve para a pessoa tocar numa
+     * que já existe ("hortaliças") em vez de criar uma variação ("horta").
+     */
+    static async sugestoes(limite = 30): Promise<EtiquetaDaFeira[]> {
+        const rows = await prisma.produtoVendaTag.findMany({
+            where: { produto: { ativo: true, excluido_em: null } },
+            select: { produto_id: true, tag: { select: { nome: true } } },
+            take: 20000,
+        });
+        const porAnuncio = new Map<string, string[]>();
+        for (const r of rows) {
+            const l = porAnuncio.get(r.produto_id) ?? [];
+            l.push(r.tag.nome);
+            porAnuncio.set(r.produto_id, l);
+        }
+        return etiquetasDaFeira([...porAnuncio.values()], limite);
+    }
+
+    /**
+     * Moderação da plataforma (2026-11-19): quem tem `moderacao / gerenciar`
+     * corrige as etiquetas de QUALQUER anúncio — põe a que faltou, troca a
+     * errada. A etiqueta continua sendo do dono da venda (aparece nas
+     * Finanças dele, em "Por etiqueta"); a troca fica na linha do tempo do
+     * anúncio com o antes e o depois. A rota confere o grant.
+     */
+    static async definirPelaModeracao(produtoId: string, nomesCrus: unknown, moderadorId: string): Promise<TagRef[]> {
+        const pv = await prisma.produtoVenda.findUnique({
+            where: { id: produtoId },
+            select: { usuario_vendedor_id: true, tags: { select: { tag: { select: { nome: true } } } } },
+        });
+        if (!pv) throw new NotFoundError('Produto');
+        const lista = (nomes: string[]) => nomes.length ? [...nomes].sort((a, b) => a.localeCompare(b, 'pt-BR')).join(', ') : 'nenhuma';
+        const antes = pv.tags.map((t) => t.tag.nome);
+        const depois = await this.definirDoAnuncio(produtoId, nomesCrus, moderadorId);
+        const mudou = lista(antes.map(chaveDaTag)) !== lista(depois.map((t) => chaveDaTag(t.nome)));
+        if (mudou) {
+            await ModeracaoEventoService.registrar({
+                alvoTipo: 'produto', alvoId: produtoId, acao: 'etiquetas_alteradas',
+                motivo: `Antes: ${lista(antes)}. Depois: ${lista(depois.map((t) => t.nome))}.`,
+                usuarioId: pv.usuario_vendedor_id, produtoId, por: moderadorId,
+            });
+        }
+        return depois;
     }
 
     /** O mesmo para o PRODUTO (card de Produção/Finanças) — 2026-10-26. */

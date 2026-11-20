@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import { randomUUID } from 'crypto';
 import { prisma } from '../../src/prismaClient';
 import { createUserWithPassword } from '../helpers/testHelpers';
-import { TagProdutoService, chaveDaTag } from '../../src/services/marketplace/tagProdutoService';
+import { TagProdutoService, chaveDaTag, etiquetasDaFeira } from '../../src/services/marketplace/tagProdutoService';
 import { ProdutoVendaService } from '../../src/services/marketplace/produtoVendaService';
 import { GrupoService } from '../../src/services/grupo/grupoService';
 import { ProdutoArtesanalService } from '../../src/services/produtoArtesanal/produtoArtesanalService';
@@ -101,5 +101,49 @@ describe('TagProdutoService', () => {
         await TagProdutoService.definirDoProduto(pa.id, [], dona.id);
         lista = await TagProdutoService.listar({ usuarioId: dona.id });
         expect(lista.map((t) => t.nome)).toEqual(['Doces', 'Natal']);
+    });
+    // ── Etiquetas da feira (2026-11-19): filtro do feed, sugestões e moderação ──
+    it('etiquetasDaFeira soma pelo NOME entre donos, mostra a grafia mais usada e ordena do mais usado', () => {
+        const r = etiquetasDaFeira([['Hortaliças', 'Orgânico'], ['hortaliças'], ['hortaliças', 'HORTALIÇAS'], ['Doces']], 10);
+        expect(r).toEqual([
+            { chave: 'hortaliças', nome: 'hortaliças', anuncios: 3 },
+            { chave: 'doces', nome: 'Doces', anuncios: 1 },
+            { chave: 'orgânico', nome: 'Orgânico', anuncios: 1 },
+        ]);
+        expect(etiquetasDaFeira([['a'], ['b'], ['b']], 1)).toEqual([{ chave: 'b', nome: 'b', anuncios: 2 }]);
+    });
+
+    it('sugestões juntam a mesma palavra da pessoa e do grupo; anúncio inativo não conta', async () => {
+        const unica = `Feira ${randomUUID().slice(0, 8)}`;
+        await TagProdutoService.definirDoAnuncio(anuncioA, ['Doces', unica], dona.id);
+        await TagProdutoService.definirDoAnuncio(anuncioGrupo, ['Doces', unica.toUpperCase()], dona.id);
+        let s = (await TagProdutoService.sugestoes(1000)).find((e) => e.chave === chaveDaTag(unica));
+        expect(s?.anuncios).toBe(2);
+        await prisma.produtoVenda.update({ where: { id: anuncioGrupo }, data: { ativo: false } });
+        s = (await TagProdutoService.sugestoes(1000)).find((e) => e.chave === chaveDaTag(unica));
+        expect(s?.anuncios).toBe(1);
+        await prisma.produtoVenda.update({ where: { id: anuncioGrupo }, data: { ativo: true } });
+    });
+
+    it('a moderação corrige as etiquetas de um anúncio alheio: a etiqueta nasce do DONO e a troca vai para a linha do tempo', async () => {
+        const moderadora = await createUserWithPassword({ email: `tag-mod-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        try {
+            await TagProdutoService.definirDoAnuncio(anuncioB, ['doces'], dona.id);
+            const r = await TagProdutoService.definirPelaModeracao(anuncioB, ['Doces', 'Matinais'], moderadora.id);
+            expect(r.map((t) => t.nome)).toEqual(['Doces', 'Matinais']);
+            // "Matinais" é da dona do anúncio (aparece nas etiquetas dela), não de quem moderou.
+            expect((await TagProdutoService.listar({ usuarioId: dona.id })).map((t) => t.nome)).toContain('Matinais');
+            expect(await TagProdutoService.listar({ usuarioId: moderadora.id })).toEqual([]);
+            const eventos = await prisma.moderacaoEvento.findMany({ where: { produto_id: anuncioB, acao: 'etiquetas_alteradas' } });
+            expect(eventos).toHaveLength(1);
+            expect(eventos[0]).toMatchObject({ registrado_por: moderadora.id, usuario_id: dona.id });
+            expect(eventos[0].motivo).toMatch(/Antes: Doces\. Depois: Doces, Matinais\./);
+            // Salvar o mesmo conjunto (só mudou a caixa) não gera outro registro.
+            await TagProdutoService.definirPelaModeracao(anuncioB, ['doces', 'matinais'], moderadora.id);
+            expect(await prisma.moderacaoEvento.count({ where: { produto_id: anuncioB, acao: 'etiquetas_alteradas' } })).toBe(1);
+        } finally {
+            await prisma.moderacaoEvento.deleteMany({ where: { produto_id: anuncioB } });
+            await prisma.usuario.deleteMany({ where: { id: moderadora.id } });
+        }
     });
 });

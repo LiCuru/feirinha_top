@@ -333,12 +333,18 @@ function redirectPosLogin(id: string): string {
 function entrarParaComprar(id: string) {
   router.push({ name: 'login', query: { tab: 'entrar', redirect: redirectPosLogin(id) } })
 }
-/** `?produto=<id>` (volta do login): rola até o card e limpa a query para o reload não rolar de novo. */
+/** `?produto=<id>` (link compartilhado do card, volta do login): rola até o
+ *  card e limpa a query para o reload não rolar de novo. Se o card não está na
+ *  vitrine — estoque zerado sai da prateleira (2026-10-20), anúncio pausado,
+ *  fora da área de entrega — o link não pode morrer em silêncio: abre a página
+ *  do anúncio, que mostra o produto, diz por que não dá para comprar agora e
+ *  trava carrinho e compra (2026-11-19). `replace`, para o Voltar não quicar. */
 async function rolarAteProdutoDaQuery() {
   const produtoId = typeof route.query.produto === 'string' ? route.query.produto : null
   if (!produtoId) return
-  await rolarAteProduto(produtoId)
-  router.replace({ query: { ...route.query, produto: undefined } })
+  const achou = await rolarAteProduto(produtoId)
+  if (achou) router.replace({ query: { ...route.query, produto: undefined } })
+  else router.replace({ name: 'produto', params: { id: produtoId } })
 }
 function goToVendedor(v: { username_slug?: string | null } | null) {
   if (v?.username_slug) router.push({ name: 'user-profile', params: { slug: v.username_slug } })

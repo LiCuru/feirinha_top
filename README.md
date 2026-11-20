@@ -6,6 +6,8 @@ Um aplicativo de código aberto para produtores venderem sem atravessador:
 - vitrine de produtos que vendem na sua cidade
 - o pagamento é por Pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) que vendem em nome próprio e dividem o resultado entre os produtores com transparência. O sistema calcula os repasses devidos aos produtores. Não tem comissão.
 
+
+## Para entender melhor o sistema:
 - **Guia do repositório e como rodar em casa:** [`docs/README.md`](docs/README.md)
 - **O sistema explicado de fora para dentro:** [`docs/EXPLICADOR_GERAL_DO_SISTEMA.md`](docs/EXPLICADOR_GERAL_DO_SISTEMA.md)
 - **Por que cada coisa é como é:** [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md)

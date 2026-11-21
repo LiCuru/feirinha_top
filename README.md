@@ -6,8 +6,8 @@ Um aplicativo de código aberto para produtores venderem sem atravessador:
 - Tem vitrine de produtos que vendem na sua cidade
 - O produto na vitrine pode exibir o histórico da produção via fotos, vídeos e descrição. 
 - O pagamento é por Pix direto a quem vende ou a grupos (associações, coletivos, cooperativas) de produtores.
-- Nos grupos, o sistema calcula os repasses devidos aos produtores.
-- O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrado a devida mensalidade dos produtores/grupos
+- Dentro dos grupos, o sistema calcula os repasses devidos aos participantes. Cada grupo define a sua comissão e recebe 100% do valor cobrado do cliente que no site.
+- O sistema não tem comissão, mas sim mensalidade. Caso um preço tenha sido configurado na moderação do site, é cobrada a devida mensalidade dos produtores/grupos
 - Consulta a risco ZARC (Zoneamento Agrícola de Risco Climático) do ministério da agricultura.
 
 

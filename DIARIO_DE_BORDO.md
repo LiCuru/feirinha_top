@@ -19,6 +19,141 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-22 (tarde) — A conferência da sessão fica leve
+
+Pendência antiga (item 4 de `privado/SO_A_OPERADORA_FUNDAMENTOS.md`),
+decidida hoje pela operadora.
+
+- **Sessão conferida com conta rápida.** Toda requisição de alguém logado
+  refazia uma conta de senha (Argon2: 22 ms de processador, 32 MB de
+  memória, 2 threads) para conferir o token da sessão. Isso era o teto de
+  pessoas simultâneas e não protegia nada: o token é um número aleatório de
+  256 bits, e o banco já guardava ao lado um hash rápido dele. Agora a
+  conferência é HMAC-SHA-256 (0,003 ms). Senha continua em Argon2.
+- **Ninguém foi deslogado.** Sessão antiga é aceita uma vez pelo caminho
+  antigo e regravada no formato novo na hora. O caminho antigo pode ser
+  apagado do código depois de 2026-12-22.
+- **Detecção de ameaças uma vez só.** Em 66 rotas ela rodava duas vezes por
+  requisição (dentro da conferência da sessão e de novo logo depois, cerca
+  de 15 consultas repetidas). A segunda passada agora aproveita o resultado
+  da primeira.
+- `hashIP`, função que nunca era chamada, foi apagada.
+
+Achado, sem mudança: ameaça de nota menor que 7 em requisição autenticada
+nunca é gravada nem gera ação automática, porque o registro é tentado sem o
+id da sessão e é recusado. Já era assim. Ligar isso passaria a aplicar
+captcha e limite de taxa para notas 3 a 6; fica como decisão da operadora.
+
+Detalhes em `docs/SEGURANCA_HASH_SALT_PEPPER.md`, seção 3.3.
+
+## 2026-11-22 — Testes voltam a terminar, e mais rápido
+
+Os testes estavam demorando demais e deixando o computador lento. Eram
+duas causas, uma em cada lado.
+
+- **Frontend (Vitest): a suíte não terminava.** Nenhum teste desmontava a
+  tela que montava. Em `GastosResumo.test.ts` as telas dos testes
+  anteriores ficavam vivas e todas reagiam a cada troca de lente de grupo;
+  o custo crescia a cada teste até o processo ficar preso, usando um
+  núcleo inteiro e quase 3 GB de memória. Agora todo teste desmonta o que
+  montou (`enableAutoUnmount` em `src/utils/__tests__/setup.ts`). A suíte
+  inteira (57 arquivos, 433 testes) termina em cerca de 1 min 10 s.
+  Também em `vitest.config.ts`: a suíte usa metade dos núcleos, para o
+  computador continuar utilizável, e o limite por teste foi de 5 s para
+  15 s.
+- **API (Jest): de 11 min 41 s para 6 min 24 s.** Cada compra criada nos
+  testes desenhava o QR Pix como imagem PNG, o que é muito lento dentro do
+  Jest. Os testes agora usam um QR de mentira
+  (`API/tests/__mocks__/qrcode.js`); só `pixQrArquivoService.test.ts`, que
+  confere o QR de verdade, usa o pacote real. O `npm test` também recriava
+  o banco de teste duas vezes seguidas; ficou uma vez só. 125 arquivos,
+  1.935 testes, todos passando.
+- Um erro solto em `AtualizarGrupo.salvar.test.ts` (a caixa da mensalidade
+  recebia uma resposta falsa sem `comprovantes`) foi corrigido no teste.
+
+O que continua lento: `tests/auth.test.ts` (76 s). O tempo é o hash de
+senha e de sessão de verdade; não foi enfraquecido para o teste andar.
+
+## 2026-11-21 e 22 — Seis jornadas percorridas no celular, com correções
+
+A operadora percorreu do começo ao fim, no celular: **A2** (entrar com
+Google), **B1** (comprar), **B2** (enviar o comprovante e acompanhar o
+pedido), **C3** (receber o comprovante), **C4** (separar o produto) e
+**C5** (entregar o produto). Os achados abaixo foram corrigidos. As seis
+ficam marcadas como `[~]` em `docs/JORNADAS_A_PERCORRER.md`: falta
+repassar mais uma vez para dar como completas e aprovadas.
+
+O que passou a funcionar por causa delas:
+
+- **Localização sem login.** "Usar minha localização" dava "Não
+  identificamos seu município" quando o site era aberto pelo endereço do
+  túnel: a API de desenvolvimento não aceitava esse endereço. Agora aceita
+  o endereço configurado em `FRONTEND_BASE_URL`.
+- **Depois de criar a conta com Google**, o primeiro login leva à vitrine,
+  não ao perfil.
+- **Chave Pix: trocar de tipo.** Mudar de e-mail para CPF (no grupo e no
+  perfil) era recusado, porque o tipo era gravado sozinho, ainda com a
+  chave antiga. Tipo e chave agora são gravados juntos, pelo botão Salvar.
+- **Cartão do pagamento Pix.** Títulos "Endereço de entrega", "Produtos e
+  frete" e "Para onde vai o seu dinheiro" no mesmo formato, com as partes
+  do dinheiro listadas como os produtos; mais espaço em volta do QR e dos
+  botões. O bloco "Para onde vai o seu dinheiro" perdeu as linhas
+  repetidas de produtos e frete e a de impostos (a plataforma não
+  intermedia imposto).
+- **Depois de anexar o comprovante compartilhado do app do banco**, a
+  pessoa cai em Minhas Compras com o pedido selecionado. Minhas Compras
+  ganhou o convite para ligar os avisos do pedido.
+- **Foto de conferência do pedido.** Antes de enviar aparece a
+  confirmação com a foto grande, e tocar nela abre em tela cheia. Vale
+  também para a foto do produto devolvido.
+- **Botão Voltar do celular** fecha a confirmação da foto e a linha do
+  tempo do pedido de quem comprou (esta fechava e reabria sozinha).
+- **Entregas pendentes.** "Registrar entrega" à direita; "Não consegui
+  entregar" à esquerda, em vermelho. A quantidade do item mostra
+  embalagens × tamanho ("1 × 500 g") em vez de "1 g"; o mesmo conserto no
+  histórico de entregas e nos itens do repasse do grupo.
+- **"Entregue" duas vezes na história do pedido.** Não eram dois
+  registros da entrega: o segundo é o aviso `entregue_sem_nota`. Ele
+  ganhou nome próprio para quem vende e deixou de aparecer para quem
+  compra.
+
+**Comprar passa a exigir nome (22/11, complemento da D96).** A porta do
+carrinho pede também o nome de quem ainda não tem (conta criada por e-mail
+nasce sem; a do Google já vem com o nome da conta Google). A garantia é do
+servidor: `assertCompradorTemNome` recusa o pedido sem nome, inclusive na
+compra pelo grupo, ao lado das que já existiam (WhatsApp, CPF na compra
+pessoal, endereço). O modal grava na ordem nome → CPF → WhatsApp → endereço.
+Testes: servidor 249/249 nos nove arquivos ligados, modal 11/11. Não aberto
+no navegador.
+
+**Comprar passa a exigir CPF (D96, 22/11).** Conversa que começou em
+"o que fica quando a conta é apagada" (as vendas já ficavam 6 anos, com
+"Conta removida" no lugar do nome) e terminou numa regra nova, pedida pela
+operadora para a declaração de quem vende:
+
+- A porta do carrinho pede o CPF junto do WhatsApp e do endereço, e o
+  servidor recusa a compra pessoal sem ele. Compra em nome de grupo
+  continua pelo CNPJ.
+- O CPF é copiado para dentro de cada pedido, então continua com a venda
+  pelo prazo fiscal mesmo que quem comprou apague a conta.
+- O pedido mostra o CPF aos dois lados ("CPF no pedido" em Minhas
+  Compras, "CPF de quem comprou" em Vendas feitas) e a planilha das vendas
+  traz o CPF.
+- "Resumo do ano para a declaração" em Vendas feitas: o que entrou em
+  cada mês e no ano, pela data do pagamento, na tela e em CSV.
+- Política de Privacidade (3.6, 4.3, 5.3, 5.7) e Termos (6.1) reescritos,
+  versão de 22/11, ainda não publicada.
+
+Fica para a contadora: quais colunas cada tipo de vendedora declara, e se
+o frete entra na receita. Quem vende dentro de um grupo declara o repasse,
+e o resumo ainda não cobre isso.
+
+Em aberto: nada disto foi commitado; a conta de teste do Google foi
+apagada do banco de desenvolvimento quatro vezes para repetir a A2, e o
+registro de auditoria de cada remoção ficou.
+
+---
+
 ## 2026-11-20 — Conferência das chaves depois de uma troca
 
 - **Script novo, `API/scripts/conferir-chaves.sh`.** Recria a API (para ela

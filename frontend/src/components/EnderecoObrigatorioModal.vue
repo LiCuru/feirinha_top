@@ -12,6 +12,15 @@
     (`precisaWhatsapp`); com endereço já cadastrado só a parte do WhatsApp
     aparece. O servidor recusa a compra de quem não tem número.
 
+    CPF (2026-11-22): a mesma porta pede o CPF de quem ainda não informou
+    (`precisaCpf`). Ele é gravado em cada pedido e fica com a venda pelo prazo
+    fiscal: é o que quem vende precisa para a nota e para a declaração. O
+    servidor recusa a compra pessoal de quem não tem CPF.
+
+    Nome (2026-11-22): a mesma porta pede o nome de quem ainda não tem
+    (`precisaNome`) — conta criada por e-mail nasce sem. O servidor recusa a
+    compra de quem não tem nome.
+
     UM botão só (2026-10-11): com dois botões ("Adicionar WhatsApp" e
     "Adicionar endereço") a pessoa clicava num e achava que tinha acabado. O
     botão grava o que falta, na ordem WhatsApp → endereço; o endereço passa
@@ -49,6 +58,37 @@
   >
     <div class="eo-form" data-test="porta-do-carrinho" @focusin="onFocoNoCampo" @focusout="onFocoSaiu">
       <p class="eo-texto" data-test="eo-texto">{{ texto }}</p>
+
+      <template v-if="precisaNome">
+        <n-input
+          :value="nome"
+          placeholder="Nome completo"
+          maxlength="255"
+          :disabled="salvando"
+          :input-props="{ autocomplete: 'name' }"
+          data-test="eo-nome"
+          @update:value="(v: string) => { nome = v; erroNome = null }"
+        />
+        <p v-if="erroNome" class="eo-erro" data-test="eo-nome-erro">{{ erroNome }}</p>
+      </template>
+
+      <template v-if="precisaCpf">
+        <!-- inputmode=numeric: CPF é só dígitos. Máscara progressiva
+             000.000.000-00; vai para o servidor só os dígitos. -->
+        <n-input
+          :value="cpf"
+          placeholder="CPF — ex: 000.000.000-00"
+          maxlength="14"
+          :disabled="salvando"
+          :input-props="{ inputmode: 'numeric', autocomplete: 'off' }"
+          data-test="eo-cpf"
+          @update:value="onCpfInput"
+        />
+        <p class="eo-hint" data-test="eo-cpf-porque">
+          O CPF fica no pedido: quem vende usa para emitir a nota fiscal e declarar a venda.
+        </p>
+        <p v-if="erroCpf" class="eo-erro" data-test="eo-cpf-erro">{{ erroCpf }}</p>
+      </template>
 
       <template v-if="precisaWhatsapp">
         <!-- inputmode=tel: o celular abre o teclado de telefone. Máscara
@@ -115,7 +155,7 @@
     v-model:show="confirmando"
     preset="dialog"
     type="info"
-    :title="precisaWhatsapp ? 'Confirmar cadastro?' : 'Confirmar endereço?'"
+    :title="precisaWhatsapp || precisaCpf || precisaNome ? 'Confirmar cadastro?' : 'Confirmar endereço?'"
     :content="textoConfirmacao"
     positive-text="Cadastrar"
     negative-text="Cancelar"
@@ -132,6 +172,7 @@ import { NModal, NInput, NButton } from 'naive-ui'
 import { api } from '../utils/api'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { mascaraCep, mascaraTelefone } from '../utils/contatoFormat'
+import { isValidCpf, mascararCpfInput, somenteDigitos } from '../utils/documentosFiscais'
 import { formatEndereco, type EnderecoItem, type WhatsItem } from '../utils/useGrupoContatos'
 
 const props = withDefaults(defineProps<{
@@ -140,30 +181,74 @@ const props = withDefaults(defineProps<{
   precisaEndereco?: boolean
   /** Pede também o WhatsApp (a pessoa ainda não tem número cadastrado). */
   precisaWhatsapp?: boolean
-}>(), { precisaEndereco: true, precisaWhatsapp: false })
+  /** Pede também o CPF (a pessoa ainda não informou). */
+  precisaCpf?: boolean
+  /** Pede também o nome (a conta ainda não tem). */
+  precisaNome?: boolean
+}>(), { precisaEndereco: true, precisaWhatsapp: false, precisaCpf: false, precisaNome: false })
 const emit = defineEmits<{
   (e: 'update:show', v: boolean): void
   /** Endereço criado no servidor — o pai o adiciona à lista e abre o carrinho. */
   (e: 'adicionado', endereco: EnderecoItem): void
   /** WhatsApp criado no servidor — o pai o adiciona à lista. */
   (e: 'whatsapp-adicionado', whatsapp: WhatsItem): void
+  /** CPF gravado no servidor (só dígitos) — o pai deixa de pedir. */
+  (e: 'cpf-adicionado', cpf: string): void
+  /** Nome gravado no servidor — o pai deixa de pedir. */
+  (e: 'nome-adicionado', nome: string): void
 }>()
 
+/** "nome, CPF, WhatsApp e endereço" — só o que falta, na ordem dos campos. */
+const oQueFalta = computed(() => {
+  const partes = [props.precisaNome ? 'nome' : null, props.precisaCpf ? 'CPF' : null, props.precisaWhatsapp ? 'WhatsApp' : null, props.precisaEndereco ? 'endereço' : null].filter(Boolean) as string[]
+  return partes.length > 1 ? `${partes.slice(0, -1).join(', ')} e ${partes[partes.length - 1]}` : partes[0] ?? ''
+})
+/** Mais de um item entre os que entraram em 22/11 (nome, CPF) e os antigos. */
+const variosItens = computed(() => [props.precisaNome, props.precisaCpf, props.precisaWhatsapp, props.precisaEndereco].filter(Boolean).length > 1)
 const titulo = computed(() => {
+  if (props.precisaNome || props.precisaCpf) {
+    if (variosItens.value) return `${oQueFalta.value[0].toUpperCase()}${oQueFalta.value.slice(1)}`
+    return props.precisaNome ? 'Nome para o pedido' : 'CPF para o pedido'
+  }
   if (props.precisaEndereco && props.precisaWhatsapp) return 'WhatsApp e endereço'
   if (props.precisaWhatsapp) return 'WhatsApp para o pedido'
   return 'Endereço de entrega'
 })
 const texto = computed(() => {
+  if (props.precisaNome || props.precisaCpf) {
+    if (variosItens.value) return `Para comprar, informe ${oQueFalta.value}`
+    return props.precisaNome ? 'Para comprar, informe seu nome — é ele que aparece no pedido para quem vende' : 'Para comprar, informe seu CPF'
+  }
   if (props.precisaEndereco && props.precisaWhatsapp) return 'Para comprar, informe seu WhatsApp (é por ele que o vendedor combina a entrega) e seu endereço de entrega'
   if (props.precisaWhatsapp) return 'Informe seu WhatsApp para o vendedor combinar a entrega com você'
   return 'Adicione seu endereço para poder receber delivery'
 })
 const rotuloBotao = computed(() => {
+  if (props.precisaNome || props.precisaCpf) {
+    if (variosItens.value) return `Cadastrar ${oQueFalta.value}`
+    return props.precisaNome ? 'Salvar nome' : 'Salvar CPF'
+  }
   if (props.precisaEndereco && props.precisaWhatsapp) return 'Cadastrar WhatsApp e endereço'
   if (props.precisaWhatsapp) return 'Adicionar WhatsApp'
   return 'Adicionar endereço'
 })
+
+// ── Nome ──
+const nome = ref('')
+const erroNome = ref<string | null>(null)
+// Mesma regra do servidor: ao menos 2 caracteres.
+const nomeValido = computed(() => nome.value.trim().length >= 2)
+
+// ── CPF ──
+const cpf = ref('')
+const erroCpf = ref<string | null>(null)
+const cpfDigitos = computed(() => somenteDigitos(cpf.value))
+const cpfValido = computed(() => isValidCpf(cpfDigitos.value))
+function onCpfInput(bruto: string) {
+  cpf.value = mascararCpfInput(bruto)
+  // Onze dígitos que não fecham a conta: avisa na hora, sem esperar o botão.
+  erroCpf.value = cpfDigitos.value.length === 11 && !cpfValido.value ? 'CPF inválido (confira os dígitos)' : null
+}
 
 // ── WhatsApp ──
 const whatsapp = ref('')
@@ -189,12 +274,16 @@ const textoConfirmacao = computed(() => {
   const c = form.value.complemento.trim()
   const partes = [preview.value, c || null, `CEP ${form.value.cep}`]
   if (props.precisaWhatsapp) partes.unshift(`WhatsApp ${whatsapp.value}`)
+  if (props.precisaCpf) partes.unshift(`CPF ${cpf.value}`)
+  if (props.precisaNome) partes.unshift(nome.value.trim())
   return partes.filter(Boolean).join(' · ')
 })
 
 /** O botão único só liga quando TUDO que falta está preenchido e válido. */
 const podeEnviar = computed(() =>
   !salvando.value && !buscandoCep.value
+  && (!props.precisaNome || nomeValido.value)
+  && (!props.precisaCpf || cpfValido.value)
   && (!props.precisaWhatsapp || whatsappValido.value)
   && (!props.precisaEndereco || !!preview.value),
 )
@@ -209,6 +298,10 @@ watch(() => props.show, (aberto) => {
   confirmando.value = false
   whatsapp.value = ''
   erroWhatsapp.value = null
+  cpf.value = ''
+  erroCpf.value = null
+  nome.value = ''
+  erroNome.value = null
 })
 
 function onCepInput(bruto: string) {
@@ -244,7 +337,7 @@ function confirmarOuEnviar() {
   else void submeter()
 }
 
-/** Grava o que falta, na ordem WhatsApp → endereço. Se o WhatsApp gravar e o
+/** Grava o que falta, na ordem nome → CPF → WhatsApp → endereço. Se o WhatsApp gravar e o
  *  endereço falhar, o pai já recebeu o WhatsApp (a parte dele some daqui) e
  *  o erro do endereço fica à vista para tentar de novo. */
 async function submeter() {
@@ -252,7 +345,24 @@ async function submeter() {
   salvando.value = true
   erro.value = null
   erroWhatsapp.value = null
+  erroCpf.value = null
+  erroNome.value = null
   try {
+    if (props.precisaNome) {
+      // Mesma rota do nome do perfil.
+      const res = await api.put('/auth/profile/nome', { nome: nome.value.trim() })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { erroNome.value = data?.error ?? 'Erro ao salvar o nome'; return }
+      emit('nome-adicionado', nome.value.trim())
+    }
+    if (props.precisaCpf) {
+      // Mesma rota do CPF do perfil: valida os dígitos e recusa CPF que já
+      // está em outra conta.
+      const res = await api.put('/auth/profile/recebimento', { cpf: cpfDigitos.value })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { erroCpf.value = data?.error ?? 'Erro ao salvar o CPF'; return }
+      emit('cpf-adicionado', cpfDigitos.value)
+    }
     if (props.precisaWhatsapp) {
       // Número do pedido é dado privado — nunca vai para o perfil público.
       const res = await api.post('/auth/profile/whatsapp', { whatsapp_number: whatsappDigitos.value, publico: false })
@@ -272,7 +382,9 @@ async function submeter() {
       emit('adicionado', data.endereco as EnderecoItem)
     }
   } catch {
-    if (props.precisaWhatsapp && !erroWhatsapp.value) erroWhatsapp.value = 'Erro de conexão'
+    if (props.precisaNome && !erroNome.value) erroNome.value = 'Erro de conexão'
+    else if (props.precisaCpf && !erroCpf.value) erroCpf.value = 'Erro de conexão'
+    else if (props.precisaWhatsapp && !erroWhatsapp.value) erroWhatsapp.value = 'Erro de conexão'
     else erro.value = 'Erro de conexão'
   } finally {
     salvando.value = false

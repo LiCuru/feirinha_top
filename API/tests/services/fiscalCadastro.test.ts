@@ -287,7 +287,7 @@ describe('CPF único entre perfis (uq_usuario_cpf + checagem amigável)', () => 
     const CPF_OUTRO = '11144477735';
     let u2: any;
     beforeAll(async () => {
-        u2 = await createUserWithPassword({ email: `fiscal-cpf2-${Date.now()}@example.com`, senha: 'Senha123!' });
+        u2 = await createUserWithPassword({ email: `fiscal-cpf2-${Date.now()}@example.com`, senha: 'Senha123!', cpf: false });
     });
     afterAll(async () => {
         await prisma.usuario.deleteMany({ where: { id: u2.id } });

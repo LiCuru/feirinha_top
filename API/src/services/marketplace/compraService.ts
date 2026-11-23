@@ -5,7 +5,7 @@ import { ValidationError, NotFoundError, ForbiddenError, ConflictError } from '.
 import { randomUUID } from 'crypto';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
 import { FiscalService, MotivoNota } from '../fiscal/fiscalService';
-import { parseChaveNFe, somenteDigitos, formatarCnpj, documentoExibicao } from '../fiscal/documentos';
+import { parseChaveNFe, somenteDigitos, formatarCnpj, formatarCpf, documentoExibicao } from '../fiscal/documentos';
 import { AccessGrantService } from '../security/accessGrantService';
 import { PixManualService } from './pixManualService';
 import { PixQrArquivoService } from './pixQrArquivoService';
@@ -35,7 +35,7 @@ import { AdminActionLogService } from '../security/adminActionLogService';
 
 import { compraSelect, reembolsoAplicavel, whatsappDoVendedorParaPedido, whatsappDoComprador, whatsappPublicoDoVendedor, RECUSA_MOTIVOS, RECUSA_ROTULO, CANCELAMENTO_MOTIVOS, CANCELAMENTO_ROTULO, comprovantesReembolso, comprovanteFrete, comprovantesPix, compradorGrupoDto, notaFiscalDto, zapComMemoria, buildCompraCtx, toCompra } from './compraSerializacao';
 import type { RecusaMotivo, CancelamentoMotivo, ComprovantePixItem, ComprovanteReembolsoItem, CompraCtx } from './compraSerializacao';
-import { assertCompradorTemWhatsapp, assertEnderecoOwned, claimUnits, linkUnitsToCompraProduto, transitionCompraProdutoUnits } from './compraEstoque';
+import { assertCompradorTemNome, assertCompradorTemWhatsapp, cpfDoCompradorExigido, assertEnderecoOwned, claimUnits, linkUnitsToCompraProduto, transitionCompraProdutoUnits } from './compraEstoque';
 export { RECUSA_MOTIVOS, CANCELAMENTO_MOTIVOS };
 export type { RecusaMotivo, CancelamentoMotivo };
 
@@ -404,7 +404,9 @@ export class CompraService {
             throw new ValidationError('Quantidade inválida');
         }
         if (input.endereco_id) await assertEnderecoOwned(userId, input.endereco_id);
+        await assertCompradorTemNome(userId);
         await assertCompradorTemWhatsapp(userId);
+        const cpfComprador = await cpfDoCompradorExigido(userId);
         await this.assertLimitePedidosPendentes(userId, 1);
 
         const preco = decToNum(tipo.precos?.[0]?.preco_unitario);
@@ -474,6 +476,7 @@ export class CompraService {
                     frete_servico: frete?.servico ?? null,
                     frete_prazo_dias: frete?.prazo_dias ?? null,
                     ...emitente,
+                    comprador_documento: cpfComprador,
                 },
                 select: { id: true },
             });
@@ -814,7 +817,10 @@ export class CompraService {
         }
         if (!grupoComprador) await assertEnderecoOwned(userId, enderecoId);
         // Mesmo em compra pelo grupo: quem clica é quem o vendedor vai chamar.
+        await assertCompradorTemNome(userId);
         await assertCompradorTemWhatsapp(userId);
+        // CPF só na compra pessoal: em nome do grupo o documento é o CNPJ.
+        const cpfComprador = grupoComprador ? null : await cpfDoCompradorExigido(userId);
 
         // Merge duplicate cart lines for the same variant by summing quantities.
         const merged = new Map<string, number>();
@@ -1104,7 +1110,7 @@ export class CompraService {
                             grupo_comprador_id: grupoComprador.id,
                             comprador_documento: grupoComprador.cnpj,
                             comprador_razao_social: grupoComprador.razao_social,
-                        } : {}),
+                        } : { comprador_documento: cpfComprador }),
                     },
                     select: { id: true },
                 });
@@ -1479,7 +1485,7 @@ export class CompraService {
                 // O que vai na sacola (2026-11-19): nome e quantidade, sem
                 // preço — quem entrega confere o pedido, o dinheiro mora em
                 // Vendas feitas. Mesmo recorte do histórico de entregas.
-                itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true } },
+                itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
                 // Tentativas de entrega que não deram certo e a conferência
                 // (pela foto do pedido), mais recente primeiro.
                 eventos: {
@@ -1532,7 +1538,9 @@ export class CompraService {
             // Correios: o recibo da postagem já está no pedido? (a baixa exige)
             comprovante_postagem: !!r.frete_comprovante_imagem_id,
             itens_count: r._count.itens,
-            itens: r.itens.map((i) => ({ id: i.id, titulo: i.titulo_snapshot, quantidade: i.quantidade, unidade: i.unidade_snapshot })),
+            // `quantidade` é o nº de embalagens; o tamanho de cada uma vai junto
+            // (sem ele a tela lia "1 g" num pacote de 500 g).
+            itens: r.itens.map((i) => ({ id: i.id, titulo: i.titulo_snapshot, quantidade: i.quantidade, unidade: i.unidade_snapshot, quantidade_por_unidade: decToNum(i.quantidade_por_unidade_snapshot), rotulo: i.rotulo_snapshot })),
             // Foto do pedido na conferência: só enquanto o pedido ESTÁ
             // conferido (conferência desfeita não deixa foto valendo), e a
             // da conferência mais recente.
@@ -1578,7 +1586,7 @@ export class CompraService {
                 frete_comprovante_imagem_id: true,
                 frete_comprovante_em: true,
                 endereco: { select: { id: true, cep: true, logradouro: true, complemento: true, bairro: true, localidade: true, uf: true, nome: true } },
-                itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true } },
+                itens: { select: { id: true, titulo_snapshot: true, quantidade: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true, rotulo_snapshot: true } },
                 // Todos os passos do workflow, não só a baixa: o histórico
                 // mostra quem separou / conferiu / entregou cada pedido.
                 eventos: {
@@ -1644,6 +1652,7 @@ export class CompraService {
                     : null,
                 itens: r.itens.map((i) => ({
                     id: i.id, titulo: i.titulo_snapshot, quantidade: i.quantidade, unidade: i.unidade_snapshot,
+                    quantidade_por_unidade: decToNum(i.quantidade_por_unidade_snapshot), rotulo: i.rotulo_snapshot,
                 })),
                 entregue_em: entregue?.criado_em ?? null,
                 entregador: entregue?.ator_id ? (perfis.get(entregue.ator_id) ?? null) : null,
@@ -2082,7 +2091,8 @@ export class CompraService {
 
     /**
      * Linhas do CSV fiscal do operador (plano B.5): uma por pedido pago no
-     * período — vendedor (perfil, documento), comprador (documento se CNPJ),
+     * período — vendedor (perfil, documento), comprador (CNPJ do grupo ou,
+     * desde 2026-11-22, o CPF gravado no pedido na hora da compra),
      * valores, datas, chave/modelo/arquivo da nota.
      */
     static async linhasCsvFiscal(de: Date, ate: Date) {
@@ -2098,6 +2108,52 @@ export class CompraService {
     static async linhasCsvVendas(userId: string, grupoId: string | null, de: Date, ate: Date) {
         const partition = await this.entregasPartition(userId, grupoId);
         return this.csvFiscalLinhas({ ...partition, paid_at: { gte: de, lte: ate } });
+    }
+
+    /**
+     * Resumo do ano para a declaração de quem vende (2026-11-22): o que entrou
+     * mês a mês e no ano, pela data do PAGAMENTO (regime de caixa — é como a
+     * Receita pede a atividade rural e o carnê-leão mês a mês, e o MEI o total
+     * do ano). Mesma partição do CSV: sob a lente, as vendas do grupo.
+     * Pedido pago e depois reembolsado ou cancelado entra em "devolvido", no
+     * mês em que foi pago, e sai do líquido. O mês é o do horário de Brasília.
+     */
+    static async resumoFiscalVendas(userId: string, grupoId: string | null, ano: number) {
+        const partition = await this.entregasPartition(userId, grupoId);
+        // Brasília = UTC-3 o ano inteiro (sem horário de verão desde 2019).
+        const FUSO_MS = 3 * 60 * 60 * 1000;
+        const de = new Date(Date.UTC(ano, 0, 1) + FUSO_MS);
+        const ate = new Date(Date.UTC(ano + 1, 0, 1) + FUSO_MS);
+        const rows = await prisma.compra.findMany({
+            where: { ...partition, paid_at: { gte: de, lt: ate } },
+            select: { status: true, paid_at: true, total_amount: true, frete_valor: true },
+        });
+        const vazio = () => ({ vendas: 0, produtos: 0, frete: 0, recebido: 0, devolvidas: 0, devolvido: 0, liquido: 0 });
+        const meses = Array.from({ length: 12 }, (_, i) => ({ mes: i + 1, ...vazio() }));
+        const DEVOLVIDO = new Set(['reembolsado', 'cancelado', 'devolvido']);
+        for (const r of rows) {
+            if (!r.paid_at) continue;
+            const m = meses[new Date(r.paid_at.getTime() - FUSO_MS).getUTCMonth()];
+            const total = decToNum(r.total_amount) ?? 0;
+            const frete = decToNum(r.frete_valor) ?? 0;
+            m.vendas += 1;
+            m.produtos += total - frete;
+            m.frete += frete;
+            m.recebido += total;
+            if (DEVOLVIDO.has(r.status)) { m.devolvidas += 1; m.devolvido += total; }
+        }
+        const c2 = (n: number) => Math.round(n * 100) / 100;
+        const totalAno = vazio();
+        for (const m of meses) {
+            m.produtos = c2(m.produtos); m.frete = c2(m.frete); m.recebido = c2(m.recebido); m.devolvido = c2(m.devolvido);
+            m.liquido = c2(m.recebido - m.devolvido);
+            totalAno.vendas += m.vendas; totalAno.devolvidas += m.devolvidas;
+            totalAno.produtos += m.produtos; totalAno.frete += m.frete; totalAno.recebido += m.recebido; totalAno.devolvido += m.devolvido;
+        }
+        totalAno.produtos = c2(totalAno.produtos); totalAno.frete = c2(totalAno.frete);
+        totalAno.recebido = c2(totalAno.recebido); totalAno.devolvido = c2(totalAno.devolvido);
+        totalAno.liquido = c2(totalAno.recebido - totalAno.devolvido);
+        return { ano, de_grupo: !!grupoId, meses, total: totalAno };
     }
 
     private static async csvFiscalLinhas(where: Record<string, unknown>) {
@@ -2117,7 +2173,7 @@ export class CompraService {
             fetchUserProfiles(rows.flatMap((r) => [r.usuario_vendedor_id, r.usuario_comprador_id])),
             fetchGrupoRefs(rows.flatMap((r) => [r.grupo_vendedor_id, r.grupo_comprador_id])),
         ]);
-        const doc = (d: string | null) => { const x = somenteDigitos(d); return x.length === 14 ? formatarCnpj(x) : x; };
+        const doc = (d: string | null) => { const x = somenteDigitos(d); return x.length === 14 ? formatarCnpj(x) : x.length === 11 ? formatarCpf(x) : x; };
         return rows.map((r) => ({
             pedido_id: r.id,
             status: r.status,

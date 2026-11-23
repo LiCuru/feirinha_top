@@ -158,16 +158,24 @@ nunca guarda o token em claro**.
 
 Duas colunas, com papéis diferentes:
 
-- `token`: Argon2id do token apimentado, isto é, `argon2id(HMAC-SHA256(SESSION_TOKEN_PEPPER, token))`.
-  É o segredo. Salt embutido, como nas senhas.
-- `token_lookup`: `SHA-256(HMAC-SHA256(pepper, token))` em hex. **Não é o segredo**,
-  é uma chave de busca. Sem ela, para achar a sessão de uma requisição o
-  servidor teria de rodar `argon2.verify` contra todas as sessões ativas (o
-  comentário no código mede: 97 sessões ≈ 1,5 s). Com ela, o servidor
-  calcula o SHA-256 do token recebido, acha a linha em um índice, e só então
-  confirma com o Argon2 daquela linha. O SHA-256 puro é rápido de calcular,
-  mas o que ele resume são 256 bits aleatórios: não há dicionário possível
-  para adivinhar um token desses, então a rapidez não é fraqueza aqui.
+- `token`: `hmac256$` + `HMAC-SHA256("sessao-token-v1:" + SESSION_TOKEN_PEPPER, token)` em hex.
+  É o segredo conferido a cada requisição, em tempo constante.
+- `token_lookup`: `SHA-256(HMAC-SHA256(pepper, token))` em hex. É a chave de
+  busca: o servidor calcula o valor do token recebido, acha a linha por um
+  índice e só então confere o `token` daquela linha.
+
+Nenhum dos dois usa Argon2, e isso é de propósito. Argon2 é lento para
+atrapalhar quem tenta adivinhar um segredo fraco (senha). O token são 256
+bits aleatórios: não há dicionário possível, então a conta rápida não é
+fraqueza. Até 2026-11-22 o `token` era Argon2id (32 MiB, ~22 ms) refeito a
+cada requisição autenticada; era o teto de pessoas simultâneas do servidor e
+não protegia nada a mais, porque o `token_lookup` ao lado já era um hash
+rápido do mesmo token.
+
+Sessões abertas antes da troca ainda têm Argon2 em `token`. Elas são aceitas
+uma vez pelo caminho antigo e regravadas em HMAC na hora, então ninguém
+precisou entrar de novo. Como a sessão vive no máximo 30 dias, esse caminho
+antigo pode ser apagado do código depois de 2026-12-22.
 
 ### 3.4 Por que o pepper importa mais ainda aqui
 
@@ -226,7 +234,7 @@ adivinhar ali, então hash rápido é o correto; Argon2 seria custo sem ganho.
 | Variável | Lida em | Usada para | Se faltar |
 |---|---|---|---|
 | `PASSWORD_PEPPER` | `passwordService.ts` (`pepperDeSenha`) | HMAC da senha antes do Argon2id | senhas novas ficam `a2$` (sem pepper); senhas `a2p$` **param de verificar** |
-| `SESSION_TOKEN_PEPPER` | `sessionServiceSecure.ts` (`getPepper`) | HMAC do token de sessão antes do Argon2id e do SHA-256 de busca | cai para `ARGON2_PEPPER`; se nenhum, token sem pepper |
+| `SESSION_TOKEN_PEPPER` | `sessionServiceSecure.ts` (`getPepper`) | chave do HMAC do token de sessão (`token`) e do SHA-256 de busca (`token_lookup`) | cai para `ARGON2_PEPPER`; se nenhum, token sem pepper |
 | `ARGON2_PEPPER` | `passwordResetService.ts` (`getPepper`); reserva das sessões | HMAC do token de redefinição | token sem pepper |
 | `EMAIL_VERIFY_SECRET` | `emailVerificationService.ts` (`getSecret`) | assinatura HMAC do link de confirmação | **erro**: o serviço se recusa a gerar ou validar links |
 
@@ -261,7 +269,7 @@ Regras de guarda:
 | Segredo | Aleatoriedade | Salt | Pepper | Algoritmo lento | Busca |
 |---|---|---|---|---|---|
 | Senha | escolhida pela pessoa | 16 B, embutido | `PASSWORD_PEPPER` via HMAC | Argon2id 64 MiB/t3/p4 | por usuário (linha mais recente) |
-| Token de sessão | 32 B aleatórios | 16 B, embutido | `SESSION_TOKEN_PEPPER` via HMAC | Argon2id | `token_lookup` = SHA-256 do apimentado |
+| Token de sessão | 32 B aleatórios | não há (o token já é aleatório) | `SESSION_TOKEN_PEPPER` via HMAC | HMAC-SHA256 | `token_lookup` = SHA-256 do apimentado |
 | Token de redefinição | 32 B aleatórios | 16 B, embutido | `ARGON2_PEPPER` via HMAC | Argon2id | por usuário, com prazo e uso único |
 | Link de e-mail | — | — | `EMAIL_VERIFY_SECRET` como assinatura | HMAC-SHA256 | dados no próprio link |
 | Código de backup 2FA | 1 por código | embutido | nenhum (pendência) | bcrypt custo 10 | lista JSON por usuário |

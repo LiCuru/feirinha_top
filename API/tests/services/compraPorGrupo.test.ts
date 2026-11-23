@@ -160,11 +160,15 @@ describe('checkout em nome do grupo — validações', () => {
         expect(dto.arrependimento.motivo_inelegivel).toBe('empresa');
     });
 
-    it('compra pessoal continua igual: sem grupo, comprador_grupo null', async () => {
+    // Desde 2026-11-22 a compra pessoal grava o CPF de quem comprou no pedido.
+    it('compra pessoal continua sem grupo: comprador_grupo null e o documento do pedido é o CPF de quem comprou', async () => {
         const [c]: any[] = await CompraService.createFromCart(gestor.id, [{ produto_unidade_tipo_id: tipoMei, quantidade: 1 }], enderecoGestor, []);
         expect(c.comprador_grupo).toBeNull();
         const row = await prisma.compra.findUnique({ where: { id: c.id }, select: { grupo_comprador_id: true, comprador_documento: true } });
-        expect(row).toEqual({ grupo_comprador_id: null, comprador_documento: null });
+        const cpf = (await prisma.usuario.findUnique({ where: { id: gestor.id }, select: { cpf: true } }))?.cpf;
+        expect(cpf).toMatch(/^\d{11}$/);
+        expect(row).toEqual({ grupo_comprador_id: null, comprador_documento: cpf });
+        expect(c.comprador_cpf).toBe(`${cpf!.slice(0, 3)}.${cpf!.slice(3, 6)}.${cpf!.slice(6, 9)}-${cpf!.slice(9)}`);
     });
 });
 

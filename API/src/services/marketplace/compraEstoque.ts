@@ -37,6 +37,32 @@ export async function assertCompradorTemWhatsapp(userId: string): Promise<void> 
     if (!w) throw new ValidationError('Cadastre um WhatsApp para comprar — é por ele que o vendedor combina a entrega com você');
 }
 
+/** Comprar exige nome (2026-11-22). Conta criada por e-mail nasce sem nome,
+ *  e o pedido chegava a quem vende sem dizer de quem era. Vale também na
+ *  compra pelo grupo: quem clica é a pessoa que o vendedor vai procurar. O
+ *  front pede o nome na porta do carrinho; aqui é a garantia. */
+export async function assertCompradorTemNome(userId: string): Promise<void> {
+    const n = await prisma.usuarioNome.findFirst({
+        where: { usuario_id: userId },
+        orderBy: { timestamp: 'desc' },
+        select: { nome: true },
+    });
+    if ((n?.nome ?? '').trim().length < 2) throw new ValidationError('Informe seu nome para comprar — é ele que aparece no pedido para quem vende');
+}
+
+/** Comprar exige CPF (2026-11-22). Ele é gravado no pedido
+ *  (`compra.comprador_documento`) e fica com a venda pelo prazo fiscal, mesmo
+ *  que a conta seja apagada depois: é o que quem vende precisa para a nota e
+ *  para fechar as contas do ano. O front pede o número na porta do carrinho;
+ *  aqui é a garantia. Devolve os 11 dígitos. Compra em nome de grupo não
+ *  passa por aqui: o documento do pedido é o CNPJ do grupo. */
+export async function cpfDoCompradorExigido(userId: string): Promise<string> {
+    const u = await prisma.usuario.findUnique({ where: { id: userId }, select: { cpf: true } });
+    const d = somenteDigitos(u?.cpf);
+    if (d.length !== 11) throw new ValidationError('Informe seu CPF para comprar — ele fica no pedido para quem vende emitir a nota fiscal e declarar a venda');
+    return d;
+}
+
 export async function assertEnderecoOwned(userId: string, enderecoId: string): Promise<void> {
     const link = await prisma.usuarioEndereco.findFirst({
         where: { usuario_id: userId, endereco_id: enderecoId },

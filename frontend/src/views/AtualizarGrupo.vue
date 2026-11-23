@@ -743,8 +743,7 @@
                         <!-- O CNPJ do grupo saiu daqui: mora no bloco "Cadastro
                              fiscal" acima, que deriva o perfil fiscal. -->
                         <n-form-item label="Tipo de chave PIX" :show-feedback="false">
-                            <!-- O tipo grava na hora (seletor); a chave, digitada,
-                                 continua no "Salvar dados básicos". -->
+                            <!-- Tipo e chave gravam juntos no "Salvar" da chave. -->
                             <n-select
                                 v-model:value="basicForm.pix_key_type"
                                 :options="pixTypeOptions"
@@ -752,7 +751,6 @@
                                 :disabled="!grupo.can_manage || basicSaving"
                                 clearable
                                 data-test="grupo-pix-tipo"
-                                @update:value="onPixTipoGrupo"
                             />
                         </n-form-item>
                         <n-form-item label="Chave PIX" :show-feedback="false">
@@ -767,7 +765,7 @@
                                     data-test="grupo-pix-key"
                                     @keydown.enter.prevent="salvarPixKeyGrupo"
                                 />
-                                <n-button strong v-if="grupo.can_manage" size="small" type="primary" :disabled="basicForm.pix_key.trim() === (originalBasic.pix_key ?? '').trim()" data-test="grupo-pix-key-salvar" @click="salvarPixKeyGrupo">Salvar</n-button>
+                                <n-button strong v-if="grupo.can_manage" size="small" type="primary" :disabled="!pixGrupoMudou" data-test="grupo-pix-key-salvar" @click="salvarPixKeyGrupo">Salvar</n-button>
                             </div>
                         </n-form-item>
                         </template>
@@ -1145,16 +1143,26 @@ function salvarTaxaEntregaGrupo() {
   basicForm.value.entrega_local_valor = v
   void gravarCampoGrupo({ entrega_local_valor: v }, ['entrega_local_valor'], () => { basicForm.value.entrega_local_valor = antes }, 'Taxa de entrega salva')
 }
+// Tipo e chave gravam JUNTOS, no Salvar (2026-11-21). Antes o tipo gravava
+// sozinho ao ser escolhido: trocar de e-mail para CPF mandava o tipo novo com
+// a chave antiga, o servidor recusava ("Chave Pix de CPF inválida") e o
+// seletor voltava — não havia como trocar o tipo da chave.
+const pixGrupoMudou = computed(() =>
+  basicForm.value.pix_key.trim() !== (originalBasic.value.pix_key ?? '').trim()
+  || (basicForm.value.pix_key_type ?? null) !== (originalBasic.value.pix_key_type ?? null),
+)
 function salvarPixKeyGrupo() {
+  if (!pixGrupoMudou.value) return
   const v = basicForm.value.pix_key.trim()
-  if (v === (originalBasic.value.pix_key ?? '').trim()) return
-  const antes = originalBasic.value.pix_key
+  const tipo = basicForm.value.pix_key_type || null
+  const antes = { chave: originalBasic.value.pix_key, tipo: originalBasic.value.pix_key_type }
   basicForm.value.pix_key = v
-  void gravarCampoGrupo({ pix_key: v || null }, ['pix_key'], () => { basicForm.value.pix_key = antes }, v ? 'Chave PIX salva' : 'Chave PIX removida')
-}
-function onPixTipoGrupo(v: string | null) {
-  const antes = originalBasic.value.pix_key_type
-  void gravarCampoGrupo({ pix_key_type: v || null }, ['pix_key_type'], () => { basicForm.value.pix_key_type = antes }, 'Tipo de chave PIX salvo')
+  void gravarCampoGrupo(
+    { pix_key: v || null, pix_key_type: tipo },
+    ['pix_key', 'pix_key_type'],
+    () => { basicForm.value.pix_key = antes.chave; basicForm.value.pix_key_type = antes.tipo },
+    v ? 'Chave PIX salva' : 'Chave PIX removida',
+  )
 }
 
 async function handleSaveRepasse() {

@@ -138,7 +138,8 @@ async function anexarNo(c: PedidoCandidato) {
     }
     message.success('Comprovante anexado — aguardando a confirmação do vendedor')
     await limparArquivoCompartilhado()
-    await router.push({ name: 'mercado', query: { aba: 'compras' } })
+    // Cai em Minhas Compras já com ESTE pedido aberto (deep link ?compra=).
+    await router.push({ name: 'mercado', query: { compra: c.id } })
   } catch (err) {
     message.error(ehTimeout(err)
       ? 'O envio demorou demais e foi cancelado — verifique a conexão e tente de novo.'

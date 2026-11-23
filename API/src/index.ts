@@ -30,7 +30,7 @@ import { getFullProfile, updateNome, updateBio, updateSlug, updateHorarios, upda
 import { previewCep, listEnderecos, addEndereco, removeEndereco } from './controllers/userEndereco.controllers';
 import { listSocialProfiles, addSocialProfile, removeSocialProfile } from './controllers/userSocialProfile.controllers';
 import { listWhatsapp, addWhatsapp, removeWhatsapp } from './controllers/userWhatsapp.controllers';
-import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas } from './controllers/fiscal.controllers';
+import { getMeuCadastroFiscal, putMeuCadastroFiscal, getCadastroFiscalGrupo, putCadastroFiscalGrupo, anexarNotaFiscalCompra, baixarNotaFiscalCompra, solicitarNotaFiscalCompra, baixarCsvFiscal, baixarCsvVendas, resumoFiscalVendas } from './controllers/fiscal.controllers';
 import { createGrupo, listMyGrupos, getGrupo, updateGrupo, updateGrupoBio, updateGrupoHorarios, getMinhasPermissoesGrupo, getGrupoPublicoBySlug, getGrupoComissao, setGrupoComissao } from './controllers/grupo.controllers';
 import {
     updateGrupoNome,
@@ -358,7 +358,11 @@ const corsOptions = {
             'http://localhost:3000',
             'https://localhost:3000',
             'http://192.168.2.15:5173',
-            ...extraDev
+            ...extraDev,
+            // FRONTEND_BASE_URL também vale em dev: o túnel muda de endereço a
+            // cada subida e DEV_CORS_ALLOW_ORIGINS fica para trás — a tela
+            // abria, mas toda chamada à API morria no preflight.
+            ...[origemDe((process.env.FRONTEND_BASE_URL || '').trim())].filter((o): o is string => !!o),
         ];
 
         // Allow any private LAN host with typical dev ports (3000/5173) or any port if ALLOW_LAN=any_ports
@@ -1030,6 +1034,7 @@ taskRouter.get   ('/auth/compras/vendas',            ...A,                      
 taskRouter.get   ('/auth/compras/vendas/pendencias-grupos', ...A,                                                  listPendenciasColheitaGrupos);
 // CSV das próprias vendas por período (lente: vendas do grupo) — grava user_activity_log.
 taskRouter.get   ('/auth/compras/vendas.csv',        ...A,                                                        baixarCsvVendas);
+taskRouter.get   ('/auth/compras/vendas/resumo-fiscal', ...A,                                                     resumoFiscalVendas);
 // Aba Entregas — fila de hand-off (pedidos pagos aguardando retirada/postagem/
 // entrega) e histórico com totais por entregador. Registradas antes de
 // /auth/compras/:compraId para "entregas" não ser capturado como compraId.

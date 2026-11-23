@@ -1,5 +1,5 @@
 TERMOS DE USO — FEIRINHA TOP
-Versão de 18 de novembro de 2026.
+Versão de 22 de novembro de 2026.
 
 Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia estes termos com calma: ao aceitar, você concorda com as regras abaixo. Se algo não estiver claro, fale com a gente antes de aceitar (contato no item 17).
 
@@ -39,7 +39,7 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 5.7. Todo acerto num anúncio (preço, estoque, texto, pausa, exclusão) fica no histórico do anúncio, com quem fez e quando. O mesmo vale para os cards de Produção e de Finanças: o "i" de cada card mostra o que mudou nele (nome, descrição, fotos, produções, lançamentos, despesas movidas de um card para outro, horas registradas), quem mudou e quando. Num grupo, o histórico é visto pelos membros; as linhas com valores e horas, só por quem vê o financeiro do grupo.
 
 6. COMPRAR: PAGAMENTO POR PIX MANUAL
-6.1. No fechamento do pedido, o aplicativo gera um código Pix (BR Code) com a chave de quem vende, ou do grupo que vende. Você paga no aplicativo do seu banco e ANEXA O COMPROVANTE ao pedido. A cobrança vale por 24 horas. Enquanto o comprovante não entra, o pedido continua no seu carrinho.
+6.1. Para comprar em nome próprio você informa o seu CPF, uma única vez, antes da primeira compra. Ele fica gravado em cada pedido e é mostrado a quem vende, que precisa dele para emitir a nota fiscal e declarar a venda. O CPF continua no pedido pelo prazo fiscal mesmo que você apague a conta depois (Política de Privacidade, itens 3.6 e 5.3). No fechamento do pedido, o aplicativo gera um código Pix (BR Code) com a chave de quem vende, ou do grupo que vende. Você paga no aplicativo do seu banco e ANEXA O COMPROVANTE ao pedido. A cobrança vale por 24 horas. Enquanto o comprovante não entra, o pedido continua no seu carrinho.
 6.2. O COMPROVANTE É UMA DECLARAÇÃO SUA, não uma confirmação da plataforma. A Feirinha Top não verifica comprovantes e não tem como fazê-lo. Só o extrato bancário de quem vende confirma que o dinheiro chegou.
 6.3. Quem vende confirma o recebimento ("Confirmar pagamento recebido") sob a própria responsabilidade. Despachar sem conferir o extrato é risco de quem vende.
 6.4. Quem vende pode marcar um comprovante como "Não confere", com motivo (valor diferente, favorecido errado, não está no extrato, ilegível). A recusa fica registrada e visível a quem comprou, que pode enviar um novo comprovante. Sem comprovante novo em 48 horas, o pedido é cancelado e o estoque volta. Isso não gera indenização para nenhuma das partes.

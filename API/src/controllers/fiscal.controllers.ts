@@ -123,6 +123,32 @@ function periodoDaQuery(req: Request, res: Response): { de: Date; ate: Date; deR
     return { de, ate, deRaw, ateRaw };
 }
 
+/**
+ * GET /auth/compras/vendas/resumo-fiscal?ano=YYYY[&formato=csv] — o que entrou
+ * mês a mês e no ano (data do pagamento), para a declaração de quem vende.
+ * Mesma permissão do CSV das vendas. Só somas: nenhum dado de comprador.
+ */
+export const resumoFiscalVendas = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const userId = requireAuth(req, res); if (!userId) return;
+        const grupoId = await resolveGrupoContexto(req, userId, 'produtos', 'visualizar');
+        const ano = Number(String(req.query.ano ?? ''));
+        if (!Number.isInteger(ano) || ano < 2020 || ano > new Date().getFullYear() + 1) {
+            res.status(400).json({ error: 'Ano inválido' }); return;
+        }
+        const resumo = await CompraService.resumoFiscalVendas(userId, grupoId, ano);
+        if (String(req.query.formato ?? '') !== 'csv') { res.json(resumo); return; }
+        const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+        const br = (n: number) => n.toFixed(2).replace('.', ',');
+        const linha = (rotulo: string, m: typeof resumo.total) => ({
+            mes: rotulo, vendas_pagas: m.vendas, produtos: br(m.produtos), frete: br(m.frete), recebido: br(m.recebido),
+            vendas_devolvidas: m.devolvidas, devolvido: br(m.devolvido), liquido: br(m.liquido),
+        });
+        responderCsv(res, [...resumo.meses.map((m) => linha(MESES[m.mes - 1], m)), linha(`total de ${ano}`, resumo.total)],
+            `resumo-vendas-${grupoId ? 'grupo' : 'minhas'}-${ano}.csv`);
+    } catch (e) { handleServiceError(e, res); }
+};
+
 /** Serializa as linhas em CSV (;-separado, UTF-8 com BOM) e responde como download. */
 function responderCsv(res: Response, linhas: Array<Record<string, unknown>>, nomeArquivo: string): void {
     const cols = linhas.length ? Object.keys(linhas[0]) : ['pedido_id'];

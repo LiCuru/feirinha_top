@@ -172,11 +172,11 @@ CREATE TABLE sessao (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id UUID NOT NULL,
     token VARCHAR(255) NOT NULL UNIQUE,
-    -- Chave de BUSCA da sessão: SHA-256 (hex) do token apimentado. Não é o
-    -- segredo (o segredo continua sendo o Argon2 em `token`): serve só para
-    -- achar a ÚNICA candidata em vez de rodar argon2.verify contra todas as
-    -- sessões ativas a cada requisição (~15 ms × N sessões). NULL = sessão
-    -- anterior à coluna; valida pelo caminho lento até expirar.
+    -- `token` guarda o HMAC-SHA-256 do token ('hmac256$' + hex) desde
+    -- 2026-11-22; antes era Argon2id, refeito a cada requisição. Sessões
+    -- antigas são regravadas em HMAC no primeiro uso.
+    -- `token_lookup`: chave de BUSCA, SHA-256 (hex) do token apimentado — acha
+    -- a única linha candidata pelo índice.
     token_lookup CHAR(64),
     expires_at TIMESTAMP(3) NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

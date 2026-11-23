@@ -14,7 +14,7 @@ export const TEXTO_TERMOS_DE_USO: string = termosDeUso
 export const TEXTO_POLITICA_DE_PRIVACIDADE: string = politicaDePrivacidade
 
 /** Data que aparece na primeira linha "Versão de ..." dos textos. */
-export const DATA_REDACAO = '18/11/2026'
+export const DATA_REDACAO = '22/11/2026'
 
 /**
  * Campos que a responsável precisa preencher antes de publicar:

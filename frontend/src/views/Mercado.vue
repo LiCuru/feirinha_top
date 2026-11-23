@@ -196,6 +196,32 @@
               />
             </div>
           </div>
+          <!-- Convite de push para quem COMPRA (2026-11-21): mesmo convite de
+               Vendas feitas, com o texto do comprador. Só com permissão ainda
+               não decidida e ao menos uma compra; "Agora não" dispensa por
+               sessão de navegador (a mesma dispensa vale para os dois). -->
+          <n-alert
+            v-if="mostrarConvitePushCompras"
+            type="info"
+            style="margin-bottom: 12px;"
+            :show-icon="false"
+            data-test="convite-push-compras"
+          >
+            <strong>🔔 Quer saber na hora o que acontece com a sua compra?</strong>
+            <div style="font-size: 13px; margin: 4px 0 8px;">
+              Ative os avisos no celular e fique sabendo a cada passo — pagamento
+              confirmado, pedido separado, conferido e entregue — mesmo com o
+              app fechado. Sem som entre 21h e 7h.
+            </div>
+            <n-space size="small">
+              <n-button size="small" type="primary" :loading="ativandoPush" @click="onAtivarPush('compras')">
+                Ativar avisos
+              </n-button>
+              <n-button size="small" quaternary @click="dispensarConvitePush">
+                Agora não
+              </n-button>
+            </n-space>
+          </n-alert>
           <n-spin v-if="loadingPedidos" />
           <n-empty
             v-else-if="comprasVisiveis.length === 0"
@@ -262,6 +288,12 @@
 
               <div v-if="comprasExpandidas[c.id]" class="batch-body venda-detalhe">
                 <!-- Sem "Vendedor: …" aqui: o nome já é o título do card. -->
+                <!-- CPF que ficou gravado neste pedido (2026-11-22): quem
+                     comprou vê o que quem vendeu recebeu para a nota. -->
+                <template v-if="c.comprador_cpf">
+                  <div class="pedido-sub pedido-sub-titulo">CPF no pedido</div>
+                  <div class="pedido-sub" data-test="compra-comprador-cpf">{{ c.comprador_cpf }}</div>
+                </template>
                 <!-- Endereço de ENTREGA (o do comprador, escolhido no checkout):
                      título em negrito em cima, endereço embaixo, sem emoji. -->
                 <template v-if="c.endereco">
@@ -1129,7 +1161,7 @@
                       <ul class="entrega-itens" data-test="entrega-pendente-itens">
                         <li v-for="it in e.itens" :key="it.id" :style="estiloItemSeparar">
                           <span class="entrega-item-nome">{{ it.titulo || 'Item' }}</span>
-                          <span class="entrega-item-qtd">{{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }}</span>
+                          <span class="entrega-item-qtd">{{ formatQuantidadeItem(it) }}</span>
                         </li>
                       </ul>
                     </template>
@@ -1189,28 +1221,33 @@
                     <!-- Verbo de AÇÃO, não estado: "Entregue ✓" lia como se o
                          pedido já estivesse entregue; "Registrar entrega" diz
                          o que o toque faz. -->
-                    <div class="entrega-fila-botoes entrega-titulo">
-                      <n-button
-                        size="small"
-                        type="primary"
-                        :disabled="!podeEntregarMetodo(e.frete_metodo)"
-                        :loading="checkoutPendente === e.id"
-                        :title="podeEntregarMetodo(e.frete_metodo) ? 'Registrar a entrega deste pedido' : 'Você não tem permissão para entregas desse tipo'"
-                        @click="pedirCheckout(e)"
-                      >
-                        Registrar entrega ✓
-                      </n-button>
+                    <!-- Falha à esquerda (vermelho), registrar à direita
+                         (2026-11-21). Sem permissão só existe o "Registrar"
+                         (desabilitado), que continua à direita. -->
+                    <div class="entrega-fila-botoes entrega-fila-acoes entrega-titulo">
                       <!-- Fui entregar e não deu: registra a tentativa com o motivo.
                            O pedido continua na fila e quem comprou é avisado. -->
                       <n-button
                         v-if="podeEntregarMetodo(e.frete_metodo)"
                         size="small"
+                        type="error"
                         secondary
                         data-test="entrega-nao-realizada"
                         title="Registrar que a entrega não foi feita, e por quê"
                         @click="pedirNaoEntregue(e)"
                       >
                         Não consegui entregar
+                      </n-button>
+                      <n-button
+                        size="small"
+                        type="primary"
+                        class="entrega-fila-registrar"
+                        :disabled="!podeEntregarMetodo(e.frete_metodo)"
+                        :loading="checkoutPendente === e.id"
+                        :title="podeEntregarMetodo(e.frete_metodo) ? 'Registrar a entrega deste pedido' : 'Você não tem permissão para entregas desse tipo'"
+                        @click="pedirCheckout(e)"
+                      >
+                        Registrar entrega ✓
                       </n-button>
                     </div>
                   </div>
@@ -1472,7 +1509,7 @@
                   <ul v-if="e.itens?.length" class="entrega-itens">
                     <li v-for="it in e.itens" :key="it.id">
                       <span class="entrega-item-nome">{{ it.titulo || 'Item' }}</span>
-                      <span class="entrega-item-qtd">{{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }}</span>
+                      <span class="entrega-item-qtd">{{ formatQuantidadeItem(it) }}</span>
                     </li>
                   </ul>
 
@@ -1552,7 +1589,7 @@
               Sem som entre 21h e 7h.
             </div>
             <n-space size="small">
-              <n-button size="small" type="primary" :loading="ativandoPush" @click="onAtivarPush">
+              <n-button size="small" type="primary" :loading="ativandoPush" @click="onAtivarPush('vendas')">
                 Ativar avisos
               </n-button>
               <n-button size="small" quaternary @click="dispensarConvitePush">
@@ -1644,6 +1681,11 @@
               <span class="vendas-csv-label">Planilha das vendas pagas no período</span>
               <n-button size="small" tertiary :loading="vendasCsvBaixando" :disabled="vendas.length === 0" data-test="vendas-csv" @click="baixarVendasCsv">
                 Exportar CSV
+              </n-button>
+              <!-- Resumo do ano (2026-11-22): o que entrou mês a mês e no ano,
+                   pela data do pagamento — os números da declaração. -->
+              <n-button size="small" tertiary data-test="vendas-resumo-ano" @click="abrirResumoAno">
+                Resumo do ano para a declaração
               </n-button>
             </div>
           </div>
@@ -1775,6 +1817,12 @@
                 </div>
                 <!-- Mesmo bloco do card de Minhas Compras (2026-10-11): título
                      em negrito, endereço de entrega do comprador embaixo. -->
+                <!-- CPF gravado no pedido na hora da compra (2026-11-22): é o
+                     que vai na nota fiscal e na declaração de quem vende. -->
+                <template v-if="c.comprador_cpf">
+                  <div class="pedido-sub pedido-sub-titulo">CPF de quem comprou</div>
+                  <div class="pedido-sub" data-test="venda-comprador-cpf">{{ c.comprador_cpf }}</div>
+                </template>
                 <template v-if="c.endereco">
                   <div class="pedido-sub pedido-sub-titulo">Endereço de entrega</div>
                   <div class="pedido-sub">{{ c.endereco.resumo }}</div>
@@ -2277,7 +2325,7 @@
                  aviso fica destacada. -->
             <div class="evento-timeline">
               <div
-                v-for="row in auditoriaRows(eventoPedidoCompra)"
+                v-for="row in auditoriaRows(eventoPedidoCompra, true)"
                 :key="row.key"
                 class="audit-row"
                 :class="{ 'audit-row-atual': row.key === eventoPedidoRowAtual }"
@@ -3283,6 +3331,16 @@
             Cadastre seu WhatsApp no perfil para finalizar — é por ele que o
             vendedor combina a entrega com você.
           </n-alert>
+          <!-- CPF obrigatório (2026-11-22): fica no pedido para a nota e a
+               declaração de quem vende. Mesmo esquema do aviso do WhatsApp. -->
+          <n-alert v-if="carrinhoSemNome" type="warning" :show-icon="false" style="margin-top: 10px;" data-test="carrinho-sem-nome">
+            Informe seu nome no perfil para finalizar — é ele que aparece no
+            pedido para quem vende.
+          </n-alert>
+          <n-alert v-if="carrinhoSemCpf" type="warning" :show-icon="false" style="margin-top: 10px;" data-test="carrinho-sem-cpf">
+            Informe seu CPF no perfil para finalizar — ele fica no pedido para
+            quem vende emitir a nota fiscal e declarar a venda.
+          </n-alert>
           <div v-if="!pixConfigurado" class="modal-sub" style="margin-top: 10px;">
             Pagamento PIX não configurado neste servidor.
           </div>
@@ -3422,7 +3480,7 @@
               size="small"
               class="cta-pix"
               :loading="finalizandoVendedorKey === grupo.vendedorKey"
-              :disabled="!pixConfigurado || !enderecoAtivoId || carrinhoSemWhatsapp || (!!grupoContexto && !compraGrupoPronta) || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
+              :disabled="!pixConfigurado || !enderecoAtivoId || carrinhoSemWhatsapp || carrinhoSemCpf || carrinhoSemNome || (!!grupoContexto && !compraGrupoPronta) || (finalizandoVendedorKey !== null && finalizandoVendedorKey !== grupo.vendedorKey)"
               @click="finalizarVendedor(grupo)"
             >
               Pagar com PIX · {{ formatBRL(grupo.total) }}
@@ -3440,7 +3498,45 @@
            campos para cadastrar; o carrinho fica visível atrás. Fica DEPOIS
            do carrinho no template para ativar o foco por último quando os
            dois abrem no mesmo tick. Ver `carrinhoSemEndereco`. -->
-      <EnderecoObrigatorioModal :show="showEnderecoGate" :precisa-endereco="carrinhoSemEndereco" :precisa-whatsapp="carrinhoSemWhatsapp" @update:show="(v: boolean) => { if (!v) fecharPortaDoEndereco() }" @adicionado="onEnderecoAdicionado" @whatsapp-adicionado="onWhatsappAdicionado" />
+      <!-- RESUMO DO ANO PARA A DECLARAÇÃO (2026-11-22) -->
+      <n-modal v-model:show="showResumoAno" preset="card" title="Resumo do ano para a declaração" style="width: 96vw; max-width: 620px;">
+        <div class="resumo-ano" data-test="resumo-ano">
+          <p class="modal-sub">
+            O que entrou em cada mês e no ano, pela data em que o pagamento foi confirmado.
+            {{ resumoAno?.de_grupo ? 'São as vendas do grupo.' : 'São as suas vendas pessoais.' }}
+            Pedido pago e depois reembolsado aparece em "devolvido" e sai do líquido.
+          </p>
+          <n-select v-model:value="resumoAnoSel" :options="resumoAnoOpcoes" size="small" style="max-width: 140px;" data-test="resumo-ano-select" @update:value="carregarResumoAno" />
+          <n-spin v-if="resumoAnoCarregando" size="small" />
+          <div v-else-if="resumoAno" class="resumo-ano-rolagem">
+            <table class="resumo-ano-tabela">
+              <thead>
+                <tr><th>Mês</th><th>Vendas</th><th>Produtos</th><th>Frete</th><th>Recebido</th><th>Devolvido</th><th>Líquido</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="m in resumoAno.meses" :key="m.mes" :class="{ 'resumo-ano-vazio': m.vendas === 0 }">
+                  <td>{{ MESES_NOME[m.mes - 1] }}</td><td>{{ m.vendas }}</td><td>{{ formatBRL(m.produtos) }}</td><td>{{ formatBRL(m.frete) }}</td>
+                  <td>{{ formatBRL(m.recebido) }}</td><td>{{ formatBRL(m.devolvido) }}</td><td>{{ formatBRL(m.liquido) }}</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr data-test="resumo-ano-total">
+                  <td>Total de {{ resumoAno.ano }}</td><td>{{ resumoAno.total.vendas }}</td><td>{{ formatBRL(resumoAno.total.produtos) }}</td><td>{{ formatBRL(resumoAno.total.frete) }}</td>
+                  <td>{{ formatBRL(resumoAno.total.recebido) }}</td><td>{{ formatBRL(resumoAno.total.devolvido) }}</td><td>{{ formatBRL(resumoAno.total.liquido) }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <n-button size="small" tertiary :loading="resumoAnoBaixando" :disabled="!resumoAno" data-test="resumo-ano-csv" @click="baixarResumoAno">
+            Baixar este resumo (CSV)
+          </n-button>
+          <p class="modal-sub">
+            A planilha "Exportar CSV" traz venda por venda, com o CPF de quem comprou. Confirme com quem faz sua contabilidade quais colunas entram na sua declaração.
+          </p>
+        </div>
+      </n-modal>
+
+      <EnderecoObrigatorioModal :show="showEnderecoGate" :precisa-endereco="carrinhoSemEndereco" :precisa-whatsapp="carrinhoSemWhatsapp" :precisa-cpf="carrinhoSemCpf" :precisa-nome="carrinhoSemNome" @cpf-adicionado="onCpfAdicionado" @nome-adicionado="onNomeAdicionado" @update:show="(v: boolean) => { if (!v) fecharPortaDoEndereco() }" @adicionado="onEnderecoAdicionado" @whatsapp-adicionado="onWhatsappAdicionado" />
 
       <!--
         Confirmation dialog for removing a cart line. `indexToRemove` tracks
@@ -3961,7 +4057,7 @@
                 Ela fica no histórico e protege você caso o cliente aja de má fé.
               </p>
               <div v-if="conferirFotoPreview" class="conferir-foto-preview">
-                <img :src="conferirFotoPreview" alt="Foto da conferência" />
+                <img :src="conferirFotoPreview" alt="Foto da conferência" data-lightbox title="Toque para ver em tela cheia" />
                 <n-button size="tiny" tertiary type="error" @click="removerConferirFoto">Remover</n-button>
               </div>
               <!-- Mesmo esquema do "Pagar com PIX" (fundo preto, borda e
@@ -4014,7 +4110,7 @@
             />
             <div class="conferir-foto-bloco">
               <div v-if="devolucaoFotoPreview" class="conferir-foto-preview">
-                <img :src="devolucaoFotoPreview" alt="Foto do produto devolvido" />
+                <img :src="devolucaoFotoPreview" alt="Foto do produto devolvido" data-lightbox title="Toque para ver em tela cheia" />
                 <n-button size="tiny" tertiary type="error" @click="devolucaoFotoId = null; devolucaoFotoPreview = null">Remover</n-button>
               </div>
               <div v-else class="pedido-acao-centro">
@@ -4241,9 +4337,14 @@
           </div>
           <div class="batch-body">
             <template v-if="c.endereco">
-              <div class="pedido-sub pedido-sub-titulo">Endereço de entrega</div>
-              <div class="pedido-sub">{{ c.endereco.resumo }}</div>
+              <div class="pedido-sub pedido-sub-titulo checkout-bloco-titulo">Endereço de entrega</div>
+              <div class="pedido-sub checkout-bloco-texto">{{ c.endereco.resumo }}</div>
             </template>
+            <!-- Dois blocos com o mesmo desenho (2026-11-21): título centrado
+                 como os do Histórico de entregas, lista nome / detalhe / valor
+                 e a linha de total. Primeiro o que se paga, depois para onde
+                 o dinheiro vai. -->
+            <div class="pedido-sub pedido-sub-titulo checkout-bloco-titulo">Produtos e frete</div>
             <ul class="batch-itens">
               <li v-if="c.frete" class="batch-item">
                 <span class="batch-item-nome">Entrega</span>
@@ -4264,7 +4365,20 @@
               <strong>{{ formatBRL(c.total) }}</strong>
             </div>
             <!-- Transparência: para onde vai cada parte do pagamento. -->
-            <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
+            <template v-if="divisaoLinhas(c).length">
+              <div class="pedido-sub pedido-sub-titulo checkout-bloco-titulo" data-test="checkout-divisao-titulo">Para onde vai o seu dinheiro</div>
+              <ul class="batch-itens" data-test="checkout-divisao">
+                <li v-for="(l, i) in divisaoLinhas(c)" :key="i" class="batch-item">
+                  <span class="batch-item-nome">{{ l.nome }}</span>
+                  <span class="batch-item-qtd">{{ l.detalhe }}</span>
+                  <span class="batch-item-sub">{{ formatBRL(l.valor) }}</span>
+                </li>
+              </ul>
+              <div class="batch-total-linha">
+                <span>Total</span>
+                <strong>{{ formatBRL(c.total) }}</strong>
+              </div>
+            </template>
           <template v-if="c.pix">
           <img v-if="c.pix?.qr_code_base64" :src="c.pix.qr_code_base64" class="pix-qr" alt="QR Code PIX" />
           <div class="pix-copiar">
@@ -4285,7 +4399,7 @@
             style="display: none"
             @change="anexarComprovante(c, $event)"
           />
-          <n-space style="margin-top: 6px;" justify="center">
+          <n-space class="pix-anexar" justify="center">
             <n-button
               v-if="pagamentoManual && c.pix?.status !== 'paid'"
               size="small"
@@ -4393,6 +4507,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, h } from 'vue'
 import { useMessage, NTag, useThemeVars } from 'naive-ui'
+import { somenteDigitos } from '../utils/documentosFiscais'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { api, getDeviceInfo } from '../utils/api'
 import { comprimirParaUpload, prepararArquivoParaEnvio } from '../utils/imageCompression'
@@ -4418,12 +4533,13 @@ import NotaFiscalBloco, { type NotaFiscalDto } from '../components/NotaFiscalBlo
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import { copyText } from '../utils/clipboard'
 import CompraPeloGrupoBloco, { type GrupoComprador, type ItemInformal } from '../components/CompraPeloGrupoBloco.vue'
-import DivisaoPagamento from '../components/DivisaoPagamento.vue'
+import DivisaoPagamento, { type Divisao } from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import PixUsado from '../components/PixUsado.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
 import { enviarComprovanteArquivo, reembolsarComArquivo, ehTimeout } from '../utils/comprovante'
 import { confirmarArquivo } from '../utils/confirmarArquivo'
+import { formatQuantidadeItem } from '../utils/quantidadeItem'
 import TituloSticky from '../components/TituloSticky.vue'
 import ListaColheita from '../components/ListaColheita.vue'
 import MensalidadeAvisoVendas from '../components/MensalidadeAvisoVendas.vue'
@@ -4571,6 +4687,9 @@ interface Compra {
   comprador: UserRef | null; vendedor: UserRef | null; itens: CompraItem[]; pix: PixInfo | null;
   // Compra EM NOME de grupo (CNPJ): destinatário da nota — razão social,
   // CNPJ formatado, endereço completo e quem clicou. Null em compra pessoal.
+  // CPF de quem comprou, por extenso, como ficou gravado no pedido. Null em
+  // compra de grupo e em pedido anterior a 2026-11-22.
+  comprador_cpf?: string | null;
   comprador_grupo?: { tipo: 'grupo'; grupo_id: string; nome: string | null; razao_social: string | null; cnpj: string | null; endereco_completo: string | null; por: string | null } | null;
   // Grupo dono da venda (anúncio grupo-branded). Numa compra de grupo com
   // vários produtores `vendedor` é null e este é o nome exibido.
@@ -4859,6 +4978,23 @@ async function loadWhatsapps() {
     if (r.ok) { whatsapps.value = await r.json(); whatsappsOk.value = true }
   } catch { /* ignore */ }
 }
+// CPF do comprador (2026-11-22): obrigatório na compra pessoal — fica gravado
+// no pedido. Só importa aqui se a conta já tem um; o número em si vem de
+// volta dentro de cada pedido (`comprador_cpf`).
+const temCpf = ref(false)
+const temNome = ref(false) // nome também é obrigatório para comprar
+const cpfOk = ref(false) // GET /auth/profile/full respondeu 2xx
+async function loadCpf() {
+  try {
+    const r = await api.get('/auth/profile/full')
+    if (r.ok) {
+      const perfil = await r.json()
+      temCpf.value = somenteDigitos(perfil?.cpf).length === 11
+      temNome.value = String(perfil?.nome ?? '').trim().length >= 2
+      cpfOk.value = true
+    }
+  } catch { /* ignore */ }
+}
 const enderecoSel = ref<string | null>(null)
 /** Endereço inteiro, com complemento e CEP — é o que cada radio do carrinho mostra. */
 function enderecoCompleto(e: Endereco): string {
@@ -5018,12 +5154,16 @@ const carrinhoSemEndereco = computed(() =>
   enderecosOk.value && !grupoContexto.value && enderecos.value.length === 0,
 )
 const carrinhoSemWhatsapp = computed(() => whatsappsOk.value && whatsapps.value.length === 0)
+// Sob a lente do grupo a compra sai no CNPJ do grupo: o CPF não se aplica.
+const carrinhoSemCpf = computed(() => cpfOk.value && !grupoContexto.value && !temCpf.value)
+// Nome vale também sob a lente do grupo: quem clica é a pessoa do pedido.
+const carrinhoSemNome = computed(() => cpfOk.value && !temNome.value)
 // A porta é DERIVADA: aberta enquanto o carrinho está aberto e não há
 // endereço. Cobre os dois caminhos — abrir o carrinho já sem endereço, ou a
 // consulta terminar com o carrinho já aberto (CartIcon liga `showModal`
 // antes de o Mercado montar) — e cadastrar fecha a porta sozinho (a lista
 // deixa de estar vazia) com o carrinho ainda aberto.
-const showEnderecoGate = computed(() => showCartModal.value && (carrinhoSemEndereco.value || carrinhoSemWhatsapp.value))
+const showEnderecoGate = computed(() => showCartModal.value && (carrinhoSemEndereco.value || carrinhoSemWhatsapp.value || carrinhoSemCpf.value || carrinhoSemNome.value))
 // Sem useBackButtonClose próprio: carrinho + porta são UMA camada para o
 // Voltar do celular. A porta não empilha marcador de histórico, então o
 // Voltar cai no marcador do carrinho e fecha os dois de uma vez. Pelo X ou
@@ -5037,6 +5177,12 @@ function fecharPortaDoEndereco() {
 function onEnderecoAdicionado(e: Endereco) {
   enderecos.value = [e, ...enderecos.value]
   enderecoSel.value = e.id
+}
+function onCpfAdicionado() {
+  temCpf.value = true
+}
+function onNomeAdicionado() {
+  temNome.value = true
 }
 function onWhatsappAdicionado(w: WhatsappItem) {
   whatsapps.value = [w, ...whatsapps.value]
@@ -5069,6 +5215,36 @@ function motivoRecusaTexto(cp: ComprovantePix | null | undefined): string {
   if (!cp) return ''
   const m = cp.motivo ? MOTIVO_RECUSA_ROTULO[cp.motivo] ?? cp.motivo : ''
   return [m, cp.nota].filter(Boolean).join(' — ')
+}
+
+/**
+ * "Para onde vai o seu dinheiro" do cartão de pagamento Pix, em linhas no
+ * mesmo desenho da lista de produtos (nome / detalhe / valor). Mesma conta do
+ * DivisaoPagamento: a linha de quem recebe mostra só a mercadoria e o frete
+ * vira linha própria, dizendo para quem vai. Compra antiga sem `divisao` → [].
+ */
+function divisaoLinhas(c: Compra): Array<{ nome: string; detalhe: string; valor: number }> {
+  const d = ((c as any).divisao ?? null) as Divisao | null
+  if (!d) return []
+  const linhas: Array<{ nome: string; detalhe: string; valor: number }> = []
+  const freteGrupo = d.frete?.para === 'grupo' ? d.frete.valor : 0
+  const freteProdutor = d.frete?.para === 'produtor' ? d.frete.valor : 0
+  if (d.grupo) {
+    linhas.push({
+      nome: `Grupo${d.grupo.nome ? ` — ${d.grupo.nome}` : ''}`,
+      detalhe: d.grupo.pct != null && d.grupo.pct > 0 ? `${d.grupo.pct}% dos produtos` : 'pelos produtos',
+      valor: d.grupo.valor - freteGrupo,
+    })
+    if (freteGrupo > 0) linhas.push({ nome: 'Frete', detalhe: 'vai para o grupo', valor: freteGrupo })
+  }
+  const produtores = d.produtores ?? []
+  if (produtores.length > 1) {
+    for (const p of produtores) linhas.push({ nome: `Produtor${p.nome ? ` — ${p.nome}` : ''}`, detalhe: 'pelos produtos', valor: p.valor })
+  } else {
+    linhas.push({ nome: `Produtor${produtores[0]?.nome ? ` — ${produtores[0].nome}` : ''}`, detalhe: 'pelos produtos', valor: d.produtor.valor - freteProdutor })
+    if (freteProdutor > 0) linhas.push({ nome: 'Frete', detalhe: 'vai para o produtor', valor: freteProdutor })
+  }
+  return linhas
 }
 
 async function anexarComprovante(c: Compra, e: Event) {
@@ -6299,12 +6475,17 @@ const ativandoPush = ref(false)
 const mostrarConvitePush = computed(() =>
   pushPermissaoAtual.value === 'default' && !convitePushDispensado.value && vendas.value.length > 0)
 
-async function onAtivarPush() {
+const mostrarConvitePushCompras = computed(() =>
+  pushPermissaoAtual.value === 'default' && !convitePushDispensado.value && compras.value.length > 0)
+
+async function onAtivarPush(de: 'vendas' | 'compras') {
   ativandoPush.value = true
   try {
     const r = await ativarPush()
     pushPermissaoAtual.value = pushPermissao()
-    if (r === 'ok') message.success('Avisos ativados — você fica sabendo na hora que um comprovante chegar.')
+    if (r === 'ok') message.success(de === 'compras'
+      ? 'Avisos ativados — você fica sabendo na hora quando a sua compra andar.'
+      : 'Avisos ativados — você fica sabendo na hora que um comprovante chegar.')
     else if (r === 'negado') message.warning('Permissão negada pelo navegador — para reativar, use as configurações do site.')
     else message.error('Não foi possível ativar os avisos agora.')
   } finally { ativandoPush.value = false }
@@ -6607,6 +6788,9 @@ async function onPickConferirFoto(e: Event) {
   const input = e.target as HTMLInputElement
   const original = input.files?.[0]
   if (!original) return
+  // Preview grande antes de subir, igual aos comprovantes (2026-11-21): a
+  // pessoa vê a foto, pode abrir em tela cheia e só então confirma.
+  if (!(await confirmarArquivo(original, { titulo: 'Usar esta foto do pedido?', confirmar: 'É esta, usar' }))) { input.value = ''; return }
   conferirFotoUploading.value = true
   try {
     const foto = await enviarFotoDoPedido(original)
@@ -6652,6 +6836,7 @@ async function onPickDevolucaoFoto(e: Event) {
   const input = e.target as HTMLInputElement
   const original = input.files?.[0]
   if (!original) return
+  if (!(await confirmarArquivo(original, { titulo: 'Usar esta foto do produto devolvido?', confirmar: 'É esta, usar' }))) { input.value = ''; return }
   devolucaoFotoUploading.value = true
   try {
     const foto = await enviarFotoDoPedido(original)
@@ -6924,6 +7109,50 @@ watch(vendasFromDate, (novo) => {
 // "Tudo" vira [primeira venda, hoje]. Mesmas colunas do CSV do operador, só
 // que das vendas de quem exporta (ou do grupo, sob a lente).
 const vendasCsvBaixando = ref(false)
+
+// ── Resumo do ano para a declaração (2026-11-22) ────────────────────────────
+// Somas por mês e do ano, pela data do PAGAMENTO (regime de caixa): a
+// atividade rural e o carnê-leão pedem mês a mês; o MEI, o total do ano. Sob
+// a lente são as vendas do grupo. Os anos oferecidos cobrem o prazo fiscal.
+interface ResumoMes { vendas: number; produtos: number; frete: number; recebido: number; devolvidas: number; devolvido: number; liquido: number }
+interface ResumoAno { ano: number; de_grupo: boolean; meses: (ResumoMes & { mes: number })[]; total: ResumoMes }
+const MESES_NOME = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
+const showResumoAno = ref(false)
+useBackButtonClose(showResumoAno)
+const resumoAnoSel = ref(new Date().getFullYear())
+const resumoAnoOpcoes = computed(() => {
+  const atual = new Date().getFullYear()
+  return Array.from({ length: 7 }, (_, i) => ({ label: String(atual - i), value: atual - i }))
+})
+const resumoAno = ref<ResumoAno | null>(null)
+const resumoAnoCarregando = ref(false)
+const resumoAnoBaixando = ref(false)
+async function carregarResumoAno() {
+  resumoAnoCarregando.value = true
+  try {
+    const r = await api.get(`/auth/compras/vendas/resumo-fiscal?ano=${resumoAnoSel.value}`)
+    const b = await r.json().catch(() => ({}))
+    if (!r.ok) { resumoAno.value = null; message.error(b?.error ?? 'Falha ao carregar o resumo'); return }
+    resumoAno.value = b as ResumoAno
+  } catch { resumoAno.value = null; message.error('Erro de conexão') }
+  finally { resumoAnoCarregando.value = false }
+}
+function abrirResumoAno() {
+  showResumoAno.value = true
+  void carregarResumoAno()
+}
+async function baixarResumoAno() {
+  resumoAnoBaixando.value = true
+  try {
+    const r = await api.get(`/auth/compras/vendas/resumo-fiscal?ano=${resumoAnoSel.value}&formato=csv`)
+    if (!r.ok) { const b = await r.json().catch(() => ({})); message.error(b?.error ?? 'Falha ao exportar'); return }
+    const url = URL.createObjectURL(await r.blob())
+    const a = document.createElement('a')
+    a.href = url; a.download = `resumo-vendas-${resumoAnoSel.value}.csv`; a.click()
+    URL.revokeObjectURL(url)
+  } catch { message.error('Erro de conexão') }
+  finally { resumoAnoBaixando.value = false }
+}
 function isoDiaLocal(ts: number): string {
   const d = new Date(ts)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -7020,6 +7249,10 @@ const ACAO_LABEL: Record<string, string> = {
   criar: 'Pedido criado', pagar: 'Pagamento confirmado', separar: 'Separado',
   conferir: 'Conferido', entregar: 'Entregue', cancelar: 'Cancelado', reembolsar: 'Reembolsado',
   tentativa_entrega: 'Entrega não realizada',
+  // Registro de diligência gravado JUNTO com o "Entregue" quando a venda pedia
+  // nota fiscal e nenhuma foi anexada (compraService.entregar). Sem rótulo
+  // caía no para_status e aparecia como um segundo "entregue".
+  entregue_sem_nota: 'Aviso registrado: entregue sem nota fiscal anexada',
   solicitar_devolucao: 'Devolução solicitada (CDC art. 49)',
   aceitar_devolucao: 'Devolução aceita pelo vendedor',
   devolucao_recebida: 'Produto devolvido recebido por quem vendeu',
@@ -7030,7 +7263,7 @@ const ACAO_TONE: Record<string, 'ok' | 'error' | 'muted'> = {
   criar: 'ok', pagar: 'ok', separar: 'ok', conferir: 'ok', entregar: 'ok',
   reverter: 'muted', cancelar: 'error', reembolsar: 'muted', tentativa_entrega: 'error',
   solicitar_devolucao: 'muted', aceitar_devolucao: 'ok', devolucao_recebida: 'ok',
-  contestar_reembolso: 'error', encerrar_reembolso: 'muted',
+  contestar_reembolso: 'error', encerrar_reembolso: 'muted', entregue_sem_nota: 'muted',
 }
 const STATUS_LABEL_PT: Record<string, string> = {
   pending: 'Pendente', pago: 'Pago', separado: 'Separado', conferido: 'Conferido',
@@ -7040,7 +7273,9 @@ const STATUS_LABEL_PT: Record<string, string> = {
 // The audit timeline now renders the full append-only event history (oldest →
 // newest), so undos appear as their own "Desfeito" rows rather than silently
 // rewinding the earlier steps.
-function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: string | null; por: UserRef | null; tone: 'ok' | 'error' | 'muted'; imagem_url: string | null }> {
+// `paraComprador`: tira o aviso de nota fiscal ausente, que é assunto de quem
+// vende — na tela de quem compra ele só parecia um "entregue" repetido.
+function auditoriaRows(c: Compra, paraComprador = false): Array<{ key: string; label: string; at: string | null; por: UserRef | null; tone: 'ok' | 'error' | 'muted'; imagem_url: string | null }> {
   const evs = c.eventos ?? []
   if (evs.length === 0) {
     return [{ key: 'criado', label: 'Pedido criado', at: c.criado_em, por: c.comprador, tone: 'ok', imagem_url: null }]
@@ -7081,7 +7316,7 @@ function auditoriaRows(c: Compra): Array<{ key: string; label: string; at: strin
   })
   // Ordem cronológica: as linhas sintéticas entram no lugar certo da história
   // (sort estável — empates e datas nulas mantêm a ordem de inserção).
-  return rows
+  return (paraComprador ? rows.filter((r) => !r.key.startsWith('entregue_sem_nota-')) : rows)
     .map((r, i) => ({ r, i, t: r.at ? new Date(r.at).getTime() : NaN }))
     .sort((a, b) => (Number.isNaN(a.t) || Number.isNaN(b.t)) ? a.i - b.i : (a.t - b.t || a.i - b.i))
     .map((x) => x.r)
@@ -7342,7 +7577,7 @@ interface EntregaPendente {
   /** Tentativas de entrega que não deram certo (mais recente primeiro). */
   tentativas?: Array<{ em: string | null; motivo: string | null; por: UserRef | null }>
   /** O que vai na sacola: nome e quantidade, sem preço. */
-  itens?: Array<{ id: string; titulo: string | null; quantidade: number; unidade: string | null }>
+  itens?: Array<{ id: string; titulo: string | null; quantidade: number; unidade: string | null; quantidade_por_unidade?: number | null; rotulo?: string | null }>
   /** Foto do pedido na conferência (só com o pedido conferido). */
   conferencia_foto?: { imagem_url: string; em: string | null; por: UserRef | null } | null
 }
@@ -7356,7 +7591,7 @@ interface EntregaFeita {
   /** Venda de grupo: quem pagou a postagem ('membro' = do bolso, 'grupo' = caixa do grupo). */
   frete_custo_pago_por?: 'membro' | 'grupo' | null
   frete_comprovante: FreteComprovante | null
-  itens: { id: string; titulo: string | null; quantidade: number; unidade: string | null }[]
+  itens: { id: string; titulo: string | null; quantidade: number; unidade: string | null; quantidade_por_unidade?: number | null; rotulo?: string | null }[]
   entregue_em: string | null; entregador: UserRef | null
   workflow: { separado: EntregaPasso | null; conferido: EntregaPasso | null; entregue: EntregaPasso | null } | null
 }
@@ -8741,6 +8976,7 @@ onMounted(async () => {
   loadProdutos()
   loadEnderecos()
   loadWhatsapps()
+  loadCpf()
   loadMeusGruposCompra()
   // Silent — feeds `produtosComprados` so the "Sua nota" widget shows up on
   // the card grid without waiting for the user to open the Compras tab.
@@ -8878,7 +9114,7 @@ const eventoPedidoRowAtual = computed(() => {
   const c = eventoPedidoCompra.value
   const tipo = eventoPedidoModal.value?.tipo
   if (!c || !tipo) return null
-  const rows = auditoriaRows(c)
+  const rows = auditoriaRows(c, true)
   const acao = EVENTO_ACAO[tipo]
   for (let i = rows.length - 1; i >= 0; i--) {
     const key = rows[i]?.key
@@ -8910,11 +9146,17 @@ async function handleDeepLink() {
     modo.value = 'comprar'
     comprasExpandidas.value[compraId] = true
     await irMinhasCompras()
+    void rolarAteCompra(compraId)
+    // Limpa a URL ANTES de abrir a linha do tempo, e espera (2026-11-21). Na
+    // ordem inversa o replace caía em cima da entrada de histórico que o
+    // Voltar consome para fechar o modal: o Voltar então navegava de volta
+    // para ?compra=&evento=, este handler rodava de novo e REABRIA o modal —
+    // no celular a linha do tempo "não fechava".
+    await router.replace({ query: { ...route.query, compra: undefined, evento: undefined } })
     if (evento && EVENTO_PEDIDO_INFO[evento]) {
       eventoPedidoModal.value = { tipo: evento, compraId }
       showEventoPedidoModal.value = true
     }
-    router.replace({ query: { ...route.query, compra: undefined, evento: undefined } })
   } else if (vendaId) {
     modo.value = 'vender'
     vendasExpandidas.value[vendaId] = true
@@ -8950,7 +9192,7 @@ async function handleDeepLink() {
   } else if (anunciarDe) {
     modo.value = 'vender'
     await irMeusAnuncios()
-    router.replace({ query: { ...route.query, anunciar: undefined } })
+    await router.replace({ query: { ...route.query, anunciar: undefined } })
     await abrirNovoProduto(consumirPrefill(anunciarDe))
   } else if (anuncioId) {
     // `?anuncio=<id>`: notificações do fluxo de aprovação (aguardando /
@@ -8969,8 +9211,9 @@ async function handleDeepLink() {
     // `?vender=1` (D95): o aviso "a moderação pediu um documento" abre o
     // formulário "Quero vender", onde estão a mensagem e o campo da foto.
     modo.value = 'vender'
+    // Mesma ordem do ?compra: URL limpa primeiro, modal depois.
+    await router.replace({ query: { ...route.query, vender: undefined } })
     showVendedorOnboarding.value = true
-    router.replace({ query: { ...route.query, vender: undefined } })
   } else if (aba === 'vendas') {
     // Deep-link do lembrete matinal de baixas pendentes.
     modo.value = 'vender'
@@ -10187,15 +10430,21 @@ $tablet: 640px
   font-size: 0.82rem
   color: rgba(255, 255, 255, 0.65)
 
+// Foto já enviada, grande (antes era uma miniatura de 110px) e com toque
+// para tela cheia (data-lightbox → FotoLightbox).
 .conferir-foto-preview
   display: flex
-  align-items: flex-end
+  flex-direction: column
+  align-items: center
   gap: 8px
 
   img
-    width: 110px
+    max-width: 100%
+    max-height: 50vh
+    object-fit: contain
     border-radius: 6px
     display: block
+    cursor: zoom-in
 
 // Foto da conferência no card do pedido (lado do comprador).
 .conferir-foto-registro
@@ -10525,12 +10774,28 @@ $tablet: 640px
 // (já nasce aberto) e com o QR logo abaixo da divisão.
 .checkout-pix-card
   margin: 0 4px 12px
+  // Título de bloco como os do Histórico de entregas: centrado, 30px de ar.
+  .checkout-bloco-titulo
+    text-align: center
+    margin-top: 30px
+    // 70% maior que o .pedido-sub (0.8rem), a pedido (2026-11-21).
+    font-size: 1.36rem
+  // O endereço acompanha o título centrado.
+  .checkout-bloco-texto
+    text-align: center
   .checkout-pix-header
     cursor: default
     &:hover
       background-color: transparent
+  // 50px de ar acima do QR, acima e abaixo do "Copiar código" e acima do
+  // "Anexar comprovante" (a pedido, 2026-11-21).
   .pix-qr
-    margin-top: 12px
+    margin-top: 50px
+    margin-bottom: 0
+  .pix-copiar
+    margin: 50px 0
+  .pix-anexar
+    margin-top: 50px
 
 .pix-pago
   text-align: center
@@ -10891,6 +11156,13 @@ $tablet: 640px
   justify-content: center
   gap: 8px
 
+// Linha de ações da entrega: falha à esquerda, registrar à direita.
+.entrega-fila-acoes
+  justify-content: space-between
+
+  .entrega-fila-registrar
+    margin-left: auto
+
 // Cards de Vendas feitas e de Compras feitas no desenho do Histórico de
 // entregas (2026-11-19):
 // cabeçalho como o da gaveta (etiqueta, nome, data · total à direita) e, no
@@ -10996,6 +11268,34 @@ $tablet: 640px
 
 .hist-filtro--vendas
   margin-bottom: 40px
+
+.resumo-ano
+  display: flex
+  flex-direction: column
+  gap: 12px
+
+.resumo-ano-rolagem
+  overflow-x: auto
+
+.resumo-ano-tabela
+  width: 100%
+  border-collapse: collapse
+  font-size: 0.8rem
+  font-variant-numeric: tabular-nums
+  th, td
+    padding: 4px 6px
+    text-align: right
+    white-space: nowrap
+  th:first-child, td:first-child
+    text-align: left
+  thead th
+    border-bottom: 1px solid rgba(128, 128, 128, 0.4)
+  tfoot td
+    border-top: 1px solid rgba(128, 128, 128, 0.4)
+    font-weight: 700
+
+.resumo-ano-vazio
+  opacity: 0.45
 
 .vendas-csv-label
   font-size: 0.8rem

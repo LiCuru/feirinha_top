@@ -7,7 +7,7 @@ import naive from 'naive-ui'
 // com tudo preenchido; ao salvar emite o que criou para o Mercado abrir o
 // carrinho.
 
-const apiMock = { post: vi.fn(), get: vi.fn() }
+const apiMock = { post: vi.fn(), get: vi.fn(), put: vi.fn() }
 vi.mock('../../utils/api', () => ({ api: apiMock, getDeviceInfo: () => ({}) }))
 
 function resposta(ok: boolean, body: unknown, status = ok ? 200 : 400) {
@@ -36,6 +36,7 @@ const botao = () => corpo().querySelector<HTMLButtonElement>('[data-test="eo-adi
 describe('EnderecoObrigatorioModal', () => {
     beforeEach(() => {
         apiMock.post.mockReset()
+        apiMock.put.mockReset()
         document.body.innerHTML = ''
     })
 
@@ -196,5 +197,74 @@ describe('EnderecoObrigatorioModal', () => {
         expect(corpo().querySelector('[data-test="eo-whatsapp-erro"]')?.textContent).toContain('Número de WhatsApp inválido')
         expect(apiMock.post).toHaveBeenCalledTimes(2)
         expect(w.emitted('adicionado')).toBeUndefined()
+    })
+
+    // CPF obrigatório (2026-11-22): a mesma porta pede o CPF de quem ainda
+    // não informou; ele fica gravado no pedido para a nota de quem vende.
+    it('só CPF: mascara, acusa dígito errado, só liga com CPF válido e grava só os dígitos', async () => {
+        apiMock.put.mockImplementationOnce(() => resposta(true, { cpf: '52998224725' }))
+        const w = await montar({ precisaEndereco: false, precisaCpf: true })
+        await flushPromises()
+        expect(corpo().textContent).toContain('CPF para o pedido')
+        expect(corpo().textContent).toContain('quem vende usa para emitir a nota fiscal')
+        expect(corpo().querySelector('[data-test="eo-cep"]')).toBeNull()
+        expect(botao().textContent).toContain('Salvar CPF')
+        expect(botao().disabled).toBe(true)
+
+        await digitar('[data-test="eo-cpf"]', '52998224724')
+        expect(corpo().querySelector('[data-test="eo-cpf-erro"]')?.textContent).toContain('CPF inválido')
+        expect(botao().disabled).toBe(true)
+
+        const input = await digitar('[data-test="eo-cpf"]', '52998224725')
+        expect(input.value).toBe('529.982.247-25')
+        expect(corpo().querySelector('[data-test="eo-cpf-erro"]')).toBeNull()
+        expect(botao().disabled).toBe(false)
+        botao().click()
+        await flushPromises()
+
+        expect(apiMock.put).toHaveBeenCalledWith('/auth/profile/recebimento', { cpf: '52998224725' })
+        expect(w.emitted('cpf-adicionado')).toEqual([['52998224725']])
+    })
+
+    it('CPF recusado pelo servidor (já está em outra conta): mostra o motivo e não segue para o WhatsApp', async () => {
+        apiMock.put.mockImplementationOnce(() => resposta(false, { error: 'CPF já cadastrado em outra conta' }))
+        const w = await montar({ precisaEndereco: false, precisaWhatsapp: true, precisaCpf: true })
+        await flushPromises()
+        expect(corpo().textContent).toContain('CPF e WhatsApp')
+        await digitar('[data-test="eo-cpf"]', '52998224725')
+        expect(botao().disabled).toBe(true)
+        await digitar('[data-test="eo-whatsapp"]', '43999990000')
+        expect(botao().disabled).toBe(false)
+        botao().click()
+        await flushPromises()
+
+        expect(corpo().querySelector('[data-test="eo-cpf-erro"]')?.textContent).toContain('CPF já cadastrado em outra conta')
+        expect(apiMock.post).not.toHaveBeenCalled()
+        expect(w.emitted('cpf-adicionado')).toBeUndefined()
+        expect(w.emitted('whatsapp-adicionado')).toBeUndefined()
+    })
+    it('nome + CPF: o botão só liga com os dois; grava o nome primeiro, pela rota do perfil', async () => {
+        apiMock.put.mockImplementation(() => resposta(true, {}))
+        const w = await montar({ precisaEndereco: false, precisaCpf: true, precisaNome: true })
+        await flushPromises()
+        expect(corpo().textContent).toContain('Para comprar, informe nome e CPF')
+        await digitar('[data-test="eo-cpf"]', '52998224725')
+        expect(botao().disabled).toBe(true)
+        await digitar('[data-test="eo-nome"]', ' M ')
+        expect(botao().disabled).toBe(true)
+        await digitar('[data-test="eo-nome"]', ' Maria da Feira ')
+        expect(botao().disabled).toBe(false)
+        botao().click()
+        await flushPromises()
+
+        expect(apiMock.put.mock.calls[0]).toEqual(['/auth/profile/nome', { nome: 'Maria da Feira' }])
+        expect(apiMock.put.mock.calls[1]).toEqual(['/auth/profile/recebimento', { cpf: '52998224725' }])
+        expect(w.emitted('nome-adicionado')).toEqual([['Maria da Feira']])
+    })
+
+    it('sem precisaNome o campo do nome não aparece', async () => {
+        await montar({ precisaEndereco: false, precisaCpf: true })
+        await flushPromises()
+        expect(corpo().querySelector('[data-test="eo-nome"]')).toBeNull()
     })
 })

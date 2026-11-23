@@ -155,6 +155,40 @@ export const monitorThreats = async (
 ): Promise<void> => {
   try {
     const ip = getClientIP(req) || 'unknown';
+
+    // authenticateSession já rodou os mesmos detectores dentro de
+    // validateSession (com o aparelho e a sessão em mãos). Reaproveita o
+    // resultado: antes, cada requisição autenticada repetia ~15 consultas para
+    // responder a mesma pergunta — e uma ameaça de nota >= 7 era registrada
+    // duas vezes. Aqui sobra a tentativa de registrar as de nota menor, que
+    // validateSession não grava.
+    //
+    // ATENÇÃO (comportamento antigo, mantido de propósito): este registro vai
+    // SEM id de sessão, e recordSuspiciousActivity recusa registro sem sessão
+    // ou tentativa — então, na prática, ameaça de nota < 7 numa requisição
+    // autenticada nunca foi gravada nem gerou ação automática. Passar o
+    // sessionId aqui LIGARIA ações automáticas (captcha, limite de taxa…) para
+    // notas 3 a 6; é decisão de produto, não foi tomada.
+    const daSessao = (req as any).sessionThreat;
+    if (daSessao) {
+      if (daSessao.threatDetected && !daSessao.recorded) {
+        await ThreatDetectionService.recordAndRespondToThreat(daSessao, {
+          usuarioId: (req as any).user?.id,
+          deviceDetailId: (req as any).deviceDetailId ?? null,
+          ipAddress: ip,
+        });
+      }
+      (req as any).threatInfo = {
+        detected: daSessao.threatDetected,
+        riskScore: daSessao.riskScore,
+        reason: daSessao.reason,
+      };
+      next();
+      return;
+    }
+
+    // Sem resultado da sessão (rota sem authenticateSession antes, ou a
+    // detecção falhou lá): roda aqui.
     const deviceInfo = extractDeviceInfo(req);
     
     let deviceDetailId: string | null = null;

@@ -167,10 +167,9 @@ function detectDeviceType(userAgent?: string): 'mobile' | 'tablet' | 'desktop' {
 }
 
 /**
- * Chave de BUSCA da sessão: SHA-256 do token apimentado. Não substitui o
- * Argon2 (que continua sendo o segredo verificado) — só reduz o conjunto de
- * candidatas a UMA linha. Sem ela, cada requisição autenticada rodava
- * argon2.verify contra todas as sessões ativas (97 sessões ≈ 1,5 s).
+ * Chave de BUSCA da sessão: SHA-256 do token apimentado. Acha a ÚNICA linha
+ * candidata pelo índice; quem confere o segredo é verifySessionToken (HMAC em
+ * `token`).
  */
 function lookupSessionToken(token: string): string {
     return crypto.createHash('sha256').update(applyPepper(token)).digest('hex');
@@ -191,23 +190,47 @@ async function candidateSessions<T extends { where: any; include?: any }>(token:
     return prisma.sessao.findMany({ ...args, where: { ...args.where, token_lookup: lookup } } as any);
 }
 
-// Hash session token with Argon2id
-async function hashSessionToken(token: string): Promise<string> {
-    const pepperedToken = applyPepper(token);
-    
-    return await argon2.hash(pepperedToken, {
-        type: argon2.argon2id,
-        memoryCost: 32768,  // 32 MB (lighter than password reset)
-        timeCost: 2,        // 2 iterations (faster for frequent validation)
-        parallelism: 2      // 2 threads
-    });
+/**
+ * O que fica gravado em `sessao.token`: HMAC-SHA-256 do token (2026-11-22).
+ *
+ * Antes era Argon2id (32 MB, 2 threads, ~22 ms) refeito a CADA requisição
+ * autenticada. Argon2 existe para segredo fraco (senha); o token de sessão são
+ * 32 bytes aleatórios, que ninguém adivinha com conta lenta ou rápida — e a
+ * coluna vizinha `token_lookup` já guardava um SHA-256 do mesmo token, então o
+ * Argon2 não protegia nada a mais contra roubo do banco. Senha continua em
+ * Argon2id (passwordService).
+ *
+ * O rótulo de domínio separa este valor do `token_lookup` (mesmo token, mesma
+ * pimenta, contas diferentes).
+ */
+const PREFIXO_HMAC = 'hmac256$';
+function hashSessionToken(token: string): string {
+    const mac = crypto.createHmac('sha256', `sessao-token-v1:${getPepper()}`).update(token).digest('hex');
+    return PREFIXO_HMAC + mac;
 }
 
-// Verify session token (timing-safe)
-async function verifySessionToken(hash: string, token: string): Promise<boolean> {
+/**
+ * Confere o token contra a linha da sessão (comparação em tempo constante).
+ *
+ * LEGADO — apagar depois de 2026-12-22: sessões abertas antes da troca ainda
+ * têm Argon2 em `token`. Elas valem pelo caminho antigo UMA vez e são
+ * regravadas em HMAC na hora, para ninguém precisar entrar de novo. A sessão
+ * vive no máximo 30 dias, então depois dessa data não resta nenhuma. O Argon2
+ * só roda aqui para um token que já achou a própria linha pelo `token_lookup`
+ * — um token inventado não chega a custar nada.
+ */
+async function verifySessionToken(sessao: { id: string; token: string }, token: string): Promise<boolean> {
     try {
-        const pepperedToken = applyPepper(token);
-        return await argon2.verify(hash, pepperedToken);
+        if (sessao.token.startsWith(PREFIXO_HMAC)) {
+            const esperado = Buffer.from(hashSessionToken(token));
+            const gravado = Buffer.from(sessao.token);
+            return esperado.length === gravado.length && crypto.timingSafeEqual(esperado, gravado);
+        }
+        if (!sessao.token.startsWith('$argon2')) return false;
+        if (!(await argon2.verify(sessao.token, applyPepper(token)))) return false;
+        await prisma.sessao.update({ where: { id: sessao.id }, data: { token: hashSessionToken(token) } })
+            .catch((e: any) => console.error('[Session] Falha ao regravar sessão legada em HMAC:', e?.message));
+        return true;
     } catch (error) {
         return false;
     }
@@ -269,7 +292,7 @@ export class SecureSessionService {
         const sessionToken = crypto.randomBytes(32).toString('base64url');
         
         // Hash token for database storage
-        const tokenHash = await hashSessionToken(sessionToken);
+        const tokenHash = hashSessionToken(sessionToken);
         
         // Detect device type if not provided, then normalise into a single object
         // so the same reference is used for both the fingerprint and the DB record.
@@ -382,6 +405,8 @@ export class SecureSessionService {
         reason?: string;
         suspicious?: boolean;
         requiresReauth?: boolean;
+        /** Resultado da detecção de ameaças já rodada aqui — monitorThreats reaproveita em vez de rodar de novo. */
+        threat?: { threatDetected: boolean; riskScore: number; reason?: string; recorded: boolean } & Record<string, any>;
     }> {
         // No device info at all on the incoming request — find and revoke the matching
         // session before rejecting, so the event is fully recorded in the audit trail.
@@ -391,7 +416,7 @@ export class SecureSessionService {
                     where: { expires_at: { gt: new Date() }, revoked: false }
                 });
                 for (const s of allActive) {
-                    if (await verifySessionToken(s.token, token)) {
+                    if (await verifySessionToken(s, token)) {
                         console.warn(`[Security] Session ${s.id} accessed without device info — revoking`);
                         await this.revokeSessionById(s.id, 'missing_device_info', null);
                         break;
@@ -439,9 +464,9 @@ export class SecureSessionService {
                 }
             });
 
-            // Find matching session using timing-safe Argon2 verification
+            // Confere o token contra a candidata (HMAC, tempo constante)
             for (const candidate of candidates) {
-                const matches = await verifySessionToken(candidate.token, token);
+                const matches = await verifySessionToken(candidate, token);
                 
                 if (matches) {
                     // Check if user is banned or deleted
@@ -671,6 +696,7 @@ export class SecureSessionService {
                     });
 
                     // Run comprehensive threat detection on session validation
+                    let threatResult: any = undefined;
                     try {
                         const threat = await ThreatDetectionService.detectThreats({
                             usuarioId: candidate.usuario_id,
@@ -682,6 +708,7 @@ export class SecureSessionService {
                             previousIpAddress: candidate.ip_address,
                         });
 
+                        threatResult = { ...threat, recorded: threat.threatDetected && threat.riskScore >= 7 };
                         if (threat.threatDetected && threat.riskScore >= 7) {
                             // Only record high-risk threats during session validation
                             await ThreatDetectionService.recordAndRespondToThreat(threat, {
@@ -705,7 +732,8 @@ export class SecureSessionService {
                         valid: true,
                         session: candidate,
                         user: candidate.usuario,
-                        suspicious
+                        suspicious,
+                        threat: threatResult,
                     };
                 }
             }
@@ -761,7 +789,7 @@ export class SecureSessionService {
                 },
             });
             for (const candidate of candidates) {
-                if (!(await verifySessionToken(candidate.token, token))) continue;
+                if (!(await verifySessionToken(candidate, token))) continue;
 
                 if (candidate.usuario.banned || candidate.usuario.deleted_at) {
                     return { valid: false, reason: 'Usuário banido ou deletado' };
@@ -794,7 +822,7 @@ export class SecureSessionService {
         });
         
         for (const session of sessions) {
-            const matches = await verifySessionToken(session.token, token);
+            const matches = await verifySessionToken(session, token);
             if (matches) {
                 const now = new Date();
                 
@@ -887,12 +915,12 @@ export class SecureSessionService {
         });
         
         for (const session of sessions) {
-            const matches = await verifySessionToken(session.token, oldToken);
+            const matches = await verifySessionToken(session, oldToken);
             
             if (matches) {
                 // Generate new token
                 const newToken = crypto.randomBytes(32).toString('base64url');
-                const newTokenHash = await hashSessionToken(newToken);
+                const newTokenHash = hashSessionToken(newToken);
                 
                 // Update session
                 await prisma.sessao.update({
@@ -965,18 +993,6 @@ export class SecureSessionService {
         return await prisma.sessao.findMany({
             where: whereSessaoAtiva({ usuario_id: userId }),
             orderBy: { last_used_at: 'desc' }
-        });
-    }
-
-    /**
-     * ADAPTIVE IP BINDING: Hash IP address with Argon2id
-     */
-    private static async hashIP(ipAddress: string): Promise<string> {
-        return await argon2.hash(ipAddress, {
-            type: argon2.argon2id,
-            memoryCost: 32768,  // 32 MB
-            timeCost: 2,        // 2 iterations
-            parallelism: 2      // 2 threads
         });
     }
 

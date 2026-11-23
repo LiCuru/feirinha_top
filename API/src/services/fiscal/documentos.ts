@@ -40,6 +40,13 @@ export function formatarCnpj(cnpj: string): string {
 }
 
 /** `***.456.789-**` — nunca o CPF inteiro em JSON público (LGPD). */
+/** CPF por extenso (000.000.000-00); devolve a entrada se não tiver 11 dígitos. */
+export function formatarCpf(cpf: string | null | undefined): string {
+    const d = somenteDigitos(cpf);
+    if (d.length !== 11) return cpf ?? '';
+    return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+}
+
 export function mascararCpf(cpf: string | null | undefined): string | null {
     const d = somenteDigitos(cpf);
     if (d.length !== 11) return null;

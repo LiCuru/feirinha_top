@@ -5,7 +5,7 @@ import { ValidationError, NotFoundError, ForbiddenError, ConflictError } from '.
 import { randomUUID } from 'crypto';
 import { fetchUserProfiles, fetchGrupoRefs, decToNum } from './marketplaceUtils';
 import { FiscalService, MotivoNota } from '../fiscal/fiscalService';
-import { parseChaveNFe, somenteDigitos, formatarCnpj, documentoExibicao } from '../fiscal/documentos';
+import { parseChaveNFe, somenteDigitos, formatarCnpj, formatarCpf, documentoExibicao } from '../fiscal/documentos';
 import { AccessGrantService } from '../security/accessGrantService';
 import { PixManualService } from './pixManualService';
 import { PixQrArquivoService } from './pixQrArquivoService';
@@ -676,6 +676,11 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
         // nota) — razão social + CNPJ + endereço do grupo, "por {pessoa}".
         // NULL em compra pessoal. `comprador` acima continua sendo a pessoa.
         comprador_grupo: compradorGrupoDto(c, map.get(c.usuario_comprador_id)?.nome ?? null, gruposRef),
+        // CPF de quem comprou, gravado no pedido na hora da compra
+        // (2026-11-22). Inteiro: este DTO só vai às duas partes do pedido, e
+        // quem vende precisa dele para a nota e para a declaração. NULL em
+        // compra de grupo (lá vale o CNPJ acima) e em pedido anterior à regra.
+        comprador_cpf: !c.grupo_comprador_id && somenteDigitos(c.comprador_documento).length === 11 ? formatarCpf(c.comprador_documento) : null,
         // Venda de grupo lida pelo comprador: o produtor não vai — o vendedor é
         // o grupo (`grupo_vendedor`); o produtor de cada item segue em `itens`
         // porque é informação pública do anúncio.

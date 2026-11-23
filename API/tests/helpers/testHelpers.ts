@@ -47,6 +47,23 @@ export function generateDeviceFingerprint(userAgent: string | undefined): string
   return hexHash + hexHash + hexHash + hexHash;
 }
 
+/** CPF válido (dígitos verificadores certos) e aleatório, para o índice único. */
+export function cpfDeTeste(): string {
+  for (;;) {
+    const n = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
+    if (n.every((d) => d === n[0])) continue;
+    const dv = (len: number) => {
+      let soma = 0;
+      for (let i = 0; i < len; i++) soma += n[i] * (len + 1 - i);
+      const r = (soma * 10) % 11;
+      return r === 10 ? 0 : r;
+    };
+    n.push(dv(9));
+    n.push(dv(10));
+    return n.join('');
+  }
+}
+
 /**
  * Create a user with password using the new schema
  * Password is stored in separate usuario_password table
@@ -61,15 +78,26 @@ export async function createUserWithPassword(data: {
   two_factor_required?: boolean;
   /** false = sem WhatsApp (para testar a exigência do checkout). Padrão: com. */
   whatsapp?: boolean;
+  /** false = sem CPF (para testar a exigência do checkout e o cadastro de
+   *  quem vende). Padrão: com um CPF válido e único. */
+  cpf?: boolean;
+  /** false = sem nome (para testar a exigência do checkout). Padrão: com. */
+  nome?: boolean;
 }) {
   // Step 1: Create user
+  // Comprar exige CPF (2026-11-22): o usuário de teste já nasce com um.
   const user = await prisma.usuario.create({
     data: {
       email: data.email,
       banned: data.banned ?? false,
       email_validado: data.email_validado ?? false,
+      ...(data.cpf !== false ? { cpf: cpfDeTeste() } : {}),
     }
   });
+  // Comprar exige nome (2026-11-22): o usuário de teste já nasce com um.
+  if (data.nome !== false) {
+    await prisma.usuarioNome.create({ data: { usuario_id: user.id, nome: 'Pessoa de Teste' } });
+  }
   // Comprar exige WhatsApp (2026-10-11): o usuário de teste já nasce com um,
   // como o checkout real garante, para os testes de compra não tropeçarem.
   if (data.whatsapp !== false) {

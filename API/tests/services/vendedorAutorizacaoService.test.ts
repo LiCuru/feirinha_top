@@ -111,7 +111,7 @@ describe('isValidCpf', () => {
 
 describe('VendedorAutorizacaoService — fila de aprovação (Tier 0)', () => {
     it('rejects a request from a user without a valid CPF on file', async () => {
-        const semCpf = await createUserWithPassword({ email: `nocpf-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        const semCpf = await createUserWithPassword({ email: `nocpf-${randomUUID()}@example.com`, senha: 'Senha123!', cpf: false });
         try {
             await expect(
                 VendedorAutorizacaoService.request(semCpf.id, { documentos: [{ imagem_id: randomUUID() }] }),

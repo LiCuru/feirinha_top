@@ -342,15 +342,13 @@
                     </n-form-item>
                     <p v-if="cpfErro" class="campo-explicacao campo-erro" data-test="receb-cpf-erro">{{ cpfErro }}</p>
                     <n-form-item label="Tipo de chave PIX" :show-feedback="false">
-                        <!-- O tipo grava na hora (é um seletor); CPF e chave,
-                             digitados, continuam no botão abaixo. -->
+                        <!-- Tipo e chave gravam juntos no "Salvar" da chave. -->
                         <n-select
                             v-model:value="recebForm.pix_key_type"
                             :options="pixTypeOptions"
                             placeholder="Selecione o tipo"
                             clearable
                             data-test="pix-tipo"
-                            @update:value="onPixTipo"
                         />
                     </n-form-item>
                     <n-form-item label="Chave PIX" :show-feedback="false">
@@ -362,7 +360,7 @@
                                 data-test="receb-pix-key"
                                 @keydown.enter.prevent="salvarPixKey"
                             />
-                            <n-button strong size="small" type="primary" :disabled="recebForm.pix_key.trim() === pixKeySalva" data-test="receb-pix-key-salvar" @click="salvarPixKey">Salvar</n-button>
+                            <n-button strong size="small" type="primary" :disabled="!pixMudou" data-test="receb-pix-key-salvar" @click="salvarPixKey">Salvar</n-button>
                         </div>
                     </n-form-item>
                 </n-space>
@@ -1348,8 +1346,8 @@ function onToggleVendedor(v: boolean) {
 // ── Dados financeiros (2026-10-10) ──────────────────────────────────────────
 // PUT /auth/profile/recebimento parcial, um campo por vez. O CPF grava quando
 // fica válido (700 ms depois da última tecla), no Enter ou no botão; a chave
-// PIX, texto livre, no Enter ou no botão "Salvar" (2026-10-25); o tipo, ao
-// escolher (onPixTipo). Em falha o campo volta. cpfSalvo/pixKeySalva são
+// PIX, texto livre, no Enter ou no botão "Salvar" (2026-10-25), junto com o
+// tipo. Em falha o campo volta. cpfSalvo/pixKeySalva são
 // refs para o botão saber se há algo a gravar.
 const cpfSalvo = ref('')
 const pixKeySalva = ref('')
@@ -1386,9 +1384,15 @@ function onCpfInput() {
 }
 async function salvarPixKey() {
   const v = recebForm.value.pix_key.trim()
-  if (v === pixKeySalva.value) return
-  const antes = pixKeySalva.value
-  if (await gravarRecebimento({ pix_key: v || null }, () => { recebForm.value.pix_key = antes }, v ? 'Chave PIX salva' : 'Chave PIX removida')) pixKeySalva.value = v
+  if (!pixMudou.value) return
+  const tipo = recebForm.value.pix_key_type || null
+  const antes = { chave: pixKeySalva.value, tipo: pixTipoSalvo.value }
+  const ok = await gravarRecebimento(
+    { pix_key: v || null, pix_key_type: tipo },
+    () => { recebForm.value.pix_key = antes.chave; recebForm.value.pix_key_type = antes.tipo },
+    v ? 'Chave PIX salva' : 'Chave PIX removida',
+  )
+  if (ok) { pixKeySalva.value = v; pixTipoSalvo.value = tipo }
 }
 
 // Cidades de entrega gravam NA HORA (2026-10-10): marcar ou tirar uma tag já
@@ -1480,19 +1484,15 @@ function onCorreios(v: boolean) {
 function onRetirada(v: boolean) {
   void gravarEntrega({ retirada_local: v }, () => { entregaForm.value.retirada = !v }, v ? 'Retirada no local ligada' : 'Retirada no local desligada')
 }
-// Tipo de chave PIX: seletor, grava na hora (PUT parcial). CPF e chave,
-// digitados, continuam no "Salvar dados financeiros".
-let pixTipoAnterior: string | null = null
-async function onPixTipo(v: string | null) {
-  const antes = pixTipoAnterior
-  pixTipoAnterior = v
-  try {
-    const r = await api.put('/auth/profile/recebimento', { pix_key_type: v || null })
-    const data = await r.json().catch(() => ({}))
-    if (!r.ok) { recebForm.value.pix_key_type = antes; pixTipoAnterior = antes; message.error(data?.error ?? 'Falha ao salvar o tipo da chave'); return }
-    message.success('Tipo de chave PIX salvo')
-  } catch { recebForm.value.pix_key_type = antes; pixTipoAnterior = antes; message.error('Erro de conexão') }
-}
+// Tipo e chave PIX gravam JUNTOS, no Salvar da chave (2026-11-21): gravado
+// sozinho, o tipo novo era validado contra a chave antiga e o servidor
+// recusava a troca (e-mail → CPF dava "Chave Pix de CPF inválida").
+// pixTipoSalvo = o que está no banco.
+const pixTipoSalvo = ref<string | null>(null)
+const pixMudou = computed(() =>
+  recebForm.value.pix_key.trim() !== pixKeySalva.value
+  || (recebForm.value.pix_key_type ?? null) !== pixTipoSalvo.value,
+)
 
 // ── Privacidade ──────────────────────────────────────────────────────────────
 // Master switch da vitrine: com ele desligado, /u/<slug> some para quem não
@@ -1643,7 +1643,7 @@ async function loadProfile() {
       pix_key: data.pix_key ?? '',
       pix_key_type: data.pix_key_type ?? null,
     }
-    pixTipoAnterior = recebForm.value.pix_key_type
+    pixTipoSalvo.value = recebForm.value.pix_key_type
     cpfSalvo.value = somenteDigitos(recebForm.value.cpf)
     pixKeySalva.value = recebForm.value.pix_key.trim()
     taxaSalva.value = data.entrega_local_valor != null ? Number(data.entrega_local_valor) : 0

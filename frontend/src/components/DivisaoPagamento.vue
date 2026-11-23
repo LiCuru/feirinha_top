@@ -1,8 +1,8 @@
 <template>
   <!--
     Divisão do dinheiro de uma compra — transparência do checkout e do
-    "Minhas Compras": quanto vai para o grupo, quanto é frete (e por qual método/para quem), a estimativa de
-    impostos (informativa — nada é retido) e quanto chega a cada produtor.
+    "Minhas Compras": quanto vai para o grupo, quanto é frete (e para quem) e quanto chega a cada
+    produtor. Impostos não aparecem: a plataforma não intermedia imposto algum.
     Renderiza a partir de `compra.divisao` (congelada no momento da compra);
     compras antigas sem esse dado simplesmente não mostram o bloco.
     Uma compra de grupo com VÁRIOS produtores lista uma linha por produtor
@@ -10,27 +10,15 @@
   -->
   <div v-if="divisao" class="divisao">
     <div class="divisao-titulo">{{ titulo ?? 'Para onde vai o seu dinheiro' }}</div>
-    <div class="divisao-linha">
-      <span>Produtos</span>
-      <span>{{ brl(divisao.subtotal_produtos) }}</span>
-    </div>
-    <div v-if="divisao.frete" class="divisao-linha">
-      <span>
-        Frete — {{ freteLabel }}
-        <span class="divisao-nota">(vai para {{ divisao.frete.para === 'grupo' ? 'o grupo' : 'o produtor' }})</span>
-      </span>
-      <span>{{ brl(divisao.frete.valor) }}</span>
-    </div>
-    <div class="divisao-sep" />
     <!-- Frete destacado do valor de quem recebe: a linha principal mostra o
          que é PELOS PRODUTOS; o frete (que também vai para o mesmo bolso)
          aparece como sublinha própria — nada fica embutido num "(inclui o
          frete)". As sublinhas somam com as principais no Total abaixo. -->
-    <div v-if="divisao.grupo" class="divisao-linha">
+    <div v-if="divisao.grupo" class="divisao-linha divisao-forte">
       <span>Grupo<template v-if="divisao.grupo.nome"> — {{ divisao.grupo.nome }}</template>{{ pct(divisao.grupo.pct) }}</span>
       <span>{{ brl(divisao.grupo.valor - freteGrupo) }}</span>
     </div>
-    <div v-if="divisao.grupo && freteGrupo > 0" class="divisao-linha divisao-sub">
+    <div v-if="divisao.grupo && freteGrupo > 0" class="divisao-linha divisao-sub divisao-forte">
       <span>+ frete (para o grupo)</span>
       <span>{{ brl(freteGrupo) }}</span>
     </div>
@@ -46,15 +34,11 @@
         <span>Produtor<template v-if="produtores[0]?.nome"> — {{ produtores[0].nome }}</template></span>
         <span>{{ brl(divisao.produtor.valor - freteProdutor) }}</span>
       </div>
-      <div v-if="freteProdutor > 0" class="divisao-linha divisao-sub">
+      <div v-if="freteProdutor > 0" class="divisao-linha divisao-sub divisao-forte">
         <span>+ frete (para o produtor)</span>
         <span>{{ brl(freteProdutor) }}</span>
       </div>
     </template>
-    <div class="divisao-linha divisao-impostos">
-      <span>Impostos<span class="divisao-nota"> (estimativa — nada é retido pela feirinha)</span></span>
-      <span>{{ divisao.impostos && divisao.impostos.valor > 0 ? brl(divisao.impostos.valor) : 'isento' }}</span>
-    </div>
     <div class="divisao-sep" />
     <div class="divisao-linha divisao-total">
       <span>Total</span>
@@ -97,19 +81,6 @@ const freteProdutor = computed(() =>
 const freteGrupo = computed(() =>
   props.divisao?.frete?.para === 'grupo' ? props.divisao.frete.valor : 0,
 )
-
-const freteLabel = computed(() => {
-  const f = props.divisao?.frete
-  if (!f) return ''
-  if (f.metodo === 'retirada') return 'retirada no local (sem frete)'
-  if (f.metodo === 'correios') {
-    const servico = f.servico && f.servico !== 'estimado' ? f.servico : 'Correios'
-    const est = f.servico === 'estimado' ? ' (estimado)' : ''
-    const prazo = f.prazo_dias ? `, ${f.prazo_dias} dia(s)` : ''
-    return `${servico}${est}${prazo}`
-  }
-  return 'Delivery'
-})
 
 function brl(v: number | null | undefined): string {
   return (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -160,15 +131,13 @@ function pct(p: number | null | undefined): string {
   border-top: 1px dashed rgba(128, 128, 128, 0.3)
   margin: 4px 0
 
-.divisao-produtor
+// Grupo e frete com o mesmo peso da linha do produtor (2026-11-21).
+.divisao-produtor, .divisao-forte
   font-weight: 600
 
 .divisao-sub
   padding-left: 14px
   opacity: 0.8
-
-.divisao-impostos
-  opacity: 0.75
 
 .divisao-total
   font-weight: 700

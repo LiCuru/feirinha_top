@@ -187,7 +187,7 @@ function sairDepoisDoAceite() {
   const destino = redirectSeguro(route.query.redirect)
   // Replace: a tela de Termos sai do histórico, então o Voltar a partir do
   // destino cai no que havia antes dela (o feed, quando veio do login).
-  void router.replace(destino ?? { name: 'perfil' })
+  void router.replace(destino ?? { name: 'mercado', query: { aba: 'produtos' } })
 }
 
 async function handleAceitar() {
@@ -219,7 +219,8 @@ async function handleLogout() {
 
 // Com os dois documentos assinados: volta ao destino que trouxe a pessoa até
 // aqui (?redirect=, vindo do login ou da guarda de consentimento — por
-// exemplo a vitrine com o anúncio que ela tocou) ou, sem destino, ao perfil.
+// exemplo a vitrine com o anúncio que ela tocou) ou, sem destino, ao feed da
+// Feirinha Top (a mesma HOME de um login comum — ver router.ts).
 watch(
   () => authStore.consentStatus?.consentRequired,
   (required, antes) => {

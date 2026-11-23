@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../utils/api'
+import { formatQuantidadeItem } from '../utils/quantidadeItem'
 import { useBackButtonClose } from '../utils/backButtonClose'
 import { inicioDoDia } from '../utils/dia'
 import { enviarComprovanteRepasseArquivo } from '../utils/comprovante'
@@ -79,6 +80,7 @@ interface VendaItem {
   titulo: string | null
   rotulo: string | null
   unidade: string | null
+  quantidade_por_unidade?: number | null
   quantidade: number
   preco_unitario: number
   meu: boolean            // pertence a este produtor (destaque)
@@ -1134,7 +1136,7 @@ async function rejeitarComprovante(lote: Lote, comp: Comprovante) {
                         {{ it.titulo || 'Item' }}<template v-if="it.rotulo"> · {{ it.rotulo }}</template>
                       </span>
                       <span class="venda-item-qtd">
-                        {{ it.quantidade }}{{ it.unidade ? ' ' + it.unidade : '' }} × {{ formatBRL(it.preco_unitario) }}
+                        {{ formatQuantidadeItem({ quantidade: it.quantidade, unidade: it.unidade, quantidade_por_unidade: it.quantidade_por_unidade }) }} · {{ formatBRL(it.preco_unitario) }} cada
                       </span>
                     </li>
                   </ul>

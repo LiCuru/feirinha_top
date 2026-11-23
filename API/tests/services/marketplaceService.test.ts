@@ -2274,6 +2274,89 @@ describe('RealtimeBus — fan-in/fan-out (Phase 11c)', () => {
     });
 });
 
+// Comprar exige CPF (2026-11-22): fica gravado no pedido para a nota e a
+// declaração de quem vende, e continua lá depois que a conta é apagada.
+describe('Checkout exige CPF do comprador e grava no pedido', () => {
+    it('recusa sem CPF; com CPF, o pedido guarda o número, mostra aos dois lados, sai na planilha e no resumo do ano, e sobrevive à exclusão da conta', async () => {
+        const { UserService } = await import('../../src/services/user/userService');
+        const semCpf = await createUserWithPassword({ email: `sem-cpf-${Date.now()}@example.com`, senha: 'Senha@123', email_validado: true, cpf: false });
+        try {
+            const endereco = await enderecoNoMunicipioPadrao(semCpf.id);
+            const p = await novoProduto();
+            const pedido = { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: endereco.id };
+            await expect(CompraService.create(semCpf.id, pedido)).rejects.toThrow(/CPF/);
+            await expect(CompraService.createFromCart(semCpf.id, [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }], endereco.id)).rejects.toThrow(/CPF/);
+
+            await prisma.usuario.update({ where: { id: semCpf.id }, data: { cpf: '52998224725' } });
+            const compra: any = await CompraService.create(semCpf.id, pedido);
+            expect(compra.comprador_cpf).toBe('529.982.247-25');
+            const venda: any = await CompraService.getById(compra.id, vendedor.id);
+            expect(venda.comprador_cpf).toBe('529.982.247-25');
+            const linha = await prisma.compra.findUnique({ where: { id: compra.id }, select: { comprador_documento: true } });
+            expect(linha?.comprador_documento).toBe('52998224725');
+
+            // Pago: entra na planilha (com o CPF) e no resumo do ano.
+            await prisma.compra.update({ where: { id: compra.id }, data: { status: 'pago', paid_at: new Date() } });
+            const de = new Date(Date.now() - 3600_000); const ate = new Date(Date.now() + 3600_000);
+            const csv = (await CompraService.linhasCsvVendas(vendedor.id, null, de, ate)).find((l) => l.pedido_id === compra.id);
+            expect(csv?.comprador_documento).toBe('529.982.247-25');
+            const ano = new Date(Date.now() - 3 * 3600_000).getUTCFullYear();
+            const mes = new Date(Date.now() - 3 * 3600_000).getUTCMonth();
+            const antes = await CompraService.resumoFiscalVendas(vendedor.id, null, ano);
+            expect(antes.meses).toHaveLength(12);
+            expect(antes.meses[mes].vendas).toBeGreaterThanOrEqual(1);
+            expect(antes.total.recebido).toBeCloseTo(antes.meses.reduce((s, m) => s + m.recebido, 0), 2);
+            expect(antes.total.liquido).toBeCloseTo(antes.total.recebido - antes.total.devolvido, 2);
+            // Reembolsado: continua no "recebido", passa a contar em "devolvido".
+            await prisma.compra.update({ where: { id: compra.id }, data: { status: 'reembolsado' } });
+            const depois = await CompraService.resumoFiscalVendas(vendedor.id, null, ano);
+            expect(depois.meses[mes].devolvidas).toBe(antes.meses[mes].devolvidas + 1);
+            expect(depois.total.recebido).toBeCloseTo(antes.total.recebido, 2);
+            await prisma.compra.update({ where: { id: compra.id }, data: { status: 'pago' } });
+
+            // Conta apagada: a venda continua com quem vendeu, com o CPF do
+            // pedido; o nome vira "Conta removida" e o CPF sai do cadastro.
+            await UserService.deleteUser(semCpf.id);
+            const aposExclusao: any = await CompraService.getById(compra.id, vendedor.id);
+            expect(aposExclusao.comprador_cpf).toBe('529.982.247-25');
+            expect(aposExclusao.comprador?.nome).toBe('Conta removida');
+            expect((await prisma.usuario.findUnique({ where: { id: semCpf.id }, select: { cpf: true } }))?.cpf).toBeNull();
+            const csvDepois = (await CompraService.linhasCsvVendas(vendedor.id, null, de, ate)).find((l) => l.pedido_id === compra.id);
+            expect(csvDepois?.comprador_documento).toBe('529.982.247-25');
+        } finally {
+            await cleanMarketplace([semCpf.id]);
+            await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: semCpf.id } });
+            await prisma.usuario.delete({ where: { id: semCpf.id } }).catch(() => {});
+        }
+    });
+});
+
+// Comprar exige nome (2026-11-22): conta criada por e-mail nasce sem nome. A
+// garantia é do servidor — o modal do carrinho só pede; quem monta o POST à
+// mão também é recusado.
+describe('Checkout exige nome do comprador', () => {
+    it('recusa a compra de quem não tem nome (ou só espaços) e aceita depois de preencher', async () => {
+        const semNome = await createUserWithPassword({ email: `sem-nome-${Date.now()}@example.com`, senha: 'Senha@123', email_validado: true, nome: false });
+        try {
+            const endereco = await enderecoNoMunicipioPadrao(semNome.id);
+            const p = await novoProduto();
+            const pedido = { produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1, endereco_id: endereco.id };
+            await expect(CompraService.create(semNome.id, pedido)).rejects.toThrow(/nome/);
+            await expect(CompraService.createFromCart(semNome.id, [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }], endereco.id)).rejects.toThrow(/nome/);
+            await prisma.usuarioNome.create({ data: { usuario_id: semNome.id, nome: '   ' } });
+            await expect(CompraService.createFromCart(semNome.id, [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }], endereco.id)).rejects.toThrow(/nome/);
+            await prisma.usuarioNome.create({ data: { usuario_id: semNome.id, nome: 'Maria da Feira', timestamp: new Date(Date.now() + 1000) } });
+            const [compra]: any[] = await CompraService.createFromCart(semNome.id, [{ produto_unidade_tipo_id: p.default_tipo_id, quantidade: 1 }], endereco.id);
+            const venda: any = await CompraService.getById(compra.id, vendedor.id);
+            expect(venda.comprador?.nome).toBe('Maria da Feira');
+        } finally {
+            await cleanMarketplace([semNome.id]);
+            await prisma.usuarioWhatsapp.deleteMany({ where: { usuario_id: semNome.id } });
+            await prisma.usuario.delete({ where: { id: semNome.id } }).catch(() => {});
+        }
+    });
+});
+
 // Comprar exige WhatsApp (2026-10-11): sem chat interno, é por ele que o
 // vendedor combina a entrega. O usuário de teste padrão já nasce com um
 // (testHelpers); este nasce sem.

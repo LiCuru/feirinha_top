@@ -132,6 +132,9 @@ export const authenticateSession = async (req: Request, res: Response, next: Nex
         req.sessionId = sessionData.session?.id;
         req.sessionToken = sessionToken;
         req.deviceDetailId = sessionData.session?.device_detail_id ?? undefined;
+        // validateSession já rodou os detectores de ameaça: monitorThreats usa
+        // este resultado em vez de repetir as mesmas consultas.
+        (req as any).sessionThreat = sessionData.threat;
 
         // Senha temporária: a sessão só serve para trocá-la (e sair / ler os
         // termos). Sem esta trava a "troca obrigatória" era um aviso que o

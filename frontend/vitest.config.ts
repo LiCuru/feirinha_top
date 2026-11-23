@@ -8,6 +8,12 @@ export default defineConfig({
     globals: true,
     environment: 'happy-dom',
     setupFiles: ['./src/utils/__tests__/setup.ts'],
+    // Metade dos núcleos: a suíte inteira não deixa o computador travado
+    // enquanto roda (e os testes disputam menos CPU entre si).
+    maxWorkers: '50%',
+    // Telas grandes (GastosResumo, Mercado) passam de 5 s quando a suíte roda
+    // em paralelo; 15 s evita falso "timed out" sem esconder teste travado.
+    testTimeout: 15000,
   },
   resolve: {
     alias: [

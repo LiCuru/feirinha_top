@@ -21,6 +21,22 @@ export function isValidCpf(cpf: string | null | undefined): boolean {
   return dv(9) === Number(d[9]) && dv(10) === Number(d[10])
 }
 
+export function formatarCpf(cpf: string | null | undefined): string {
+  const d = somenteDigitos(cpf)
+  if (d.length !== 11) return cpf ?? ''
+  return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`
+}
+
+/** Máscara progressiva enquanto digita: 000.000.000-00 */
+export function mascararCpfInput(raw: string): string {
+  const d = somenteDigitos(raw).slice(0, 11)
+  let out = d
+  if (d.length > 3) out = `${d.slice(0, 3)}.${d.slice(3)}`
+  if (d.length > 6) out = `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`
+  if (d.length > 9) out = `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`
+  return out
+}
+
 export function isValidCnpj(cnpj: string | null | undefined): boolean {
   const d = somenteDigitos(cnpj)
   if (d.length !== 14) return false

@@ -1859,7 +1859,7 @@ export class GrupoRepasseService {
                           itens: {
                               select: {
                                   post_id: true,
-                                  titulo_snapshot: true, rotulo_snapshot: true, unidade_snapshot: true,
+                                  titulo_snapshot: true, rotulo_snapshot: true, unidade_snapshot: true, quantidade_por_unidade_snapshot: true,
                                   quantidade: true, preco_unitario_snapshot: true,
                                   tipo: { select: { produto: { select: { usuario_vendedor_id: true, responsavel_pessoa_id: true } } } },
                               },
@@ -1925,6 +1925,7 @@ export class GrupoRepasseService {
                         titulo: i.titulo_snapshot,
                         rotulo: i.rotulo_snapshot,
                         unidade: i.unidade_snapshot,
+                        quantidade_por_unidade: decToNum(i.quantidade_por_unidade_snapshot),
                         quantidade: i.quantidade,
                         preco_unitario: decToNum(i.preco_unitario_snapshot),
                         meu: itemDoFavorecido(c?.pagamento?.splits, i, l),

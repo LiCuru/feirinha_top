@@ -13,7 +13,12 @@
     @update:show="(v: boolean) => { if (!v) responderConfirmacao(false) }"
   >
     <div v-if="arquivo" class="ca-preview">
-      <img v-if="ehImagem && previewUrl" :src="previewUrl" alt="Arquivo escolhido" />
+      <!-- Toque na foto abre em tela cheia (FotoLightbox, via data-lightbox)
+           para conferir se ela ficou boa antes de enviar. -->
+      <template v-if="ehImagem && previewUrl">
+        <img :src="previewUrl" alt="Arquivo escolhido" data-lightbox class="ca-img" title="Toque para ver em tela cheia" />
+        <span class="ca-dica">toque na foto para ver em tela cheia</span>
+      </template>
       <template v-else-if="ehPdf">
         <canvas v-show="pdfPreviewOk" ref="pdfCanvas" class="ca-canvas" />
         <div v-if="!pdfPreviewOk" class="ca-cartao">📄 {{ arquivo.name }}</div>
@@ -37,6 +42,16 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { NModal, NButton, NSpace } from 'naive-ui'
 import { arquivoEmConfirmacao as arquivo, opcoesDaConfirmacao, confirmacaoAberta, responderConfirmacao } from '../utils/confirmarArquivo'
+import { useBackButtonClose } from '../utils/backButtonClose'
+
+// O Voltar do celular fecha ESTE modal (2026-11-21). Sem entrar na pilha
+// compartilhada, o Voltar fechava o modal de baixo (ex.: a conferência do
+// pedido) e deixava este aberto. Fechado pelo Voltar conta como "escolher
+// outro": a promessa de quem chamou precisa ser respondida, senão a tela fica
+// esperando para sempre. Depois de um confirmar/cancelar normal a chamada
+// abaixo não faz nada (já respondido).
+useBackButtonClose(confirmacaoAberta)
+watch(confirmacaoAberta, (aberta) => { if (!aberta) responderConfirmacao(false) })
 
 const previewUrl = ref<string | null>(null)
 const pdfCanvas = ref<HTMLCanvasElement | null>(null)
@@ -88,5 +103,7 @@ watch(arquivo, (file) => {
 .ca-preview img, .ca-canvas { max-width: 100%; max-height: 60vh; object-fit: contain; border-radius: 6px; }
 .ca-cartao { padding: 24px 12px; border: 1px dashed rgba(255, 255, 255, 0.25); border-radius: 8px; width: 100%; text-align: center; word-break: break-all; }
 .ca-abrir { font-size: 0.85rem; }
+.ca-img { cursor: zoom-in; }
+.ca-dica { font-size: 12px; opacity: 0.6; }
 .ca-nome { margin: 0; font-size: 12px; opacity: 0.75; word-break: break-all; text-align: center; }
 </style>

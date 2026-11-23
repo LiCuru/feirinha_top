@@ -18,7 +18,7 @@ Feirinha de Sementes is a farmer's market / agribusiness platform supporting use
 | Backend runtime | Node.js 22 (`node:22-alpine` image; `API/.nvmrc` still says 18.18), Express 4.22, TypeScript 5.9 |
 | Database | PostgreSQL 18, Prisma 6.19 as query client only — the schema is applied from `API/banco_de_dados/criacao_das_tabelas.sql` (138 tables), not from Prisma migrations |
 | Security headers | Set by hand in `index.ts` (X-Frame-Options, CSP, HSTS in prod…); `helmet` is in `package.json` but not used |
-| Authentication | Database-backed sessions (`sessao` table; token sent as `Authorization: Bearer` or `session` cookie), TOTP 2FA (speakeasy), email OTP, "Entrar com Google" (google-auth-library). Passwords: Argon2id over HMAC(PASSWORD_PEPPER) (`a2p$` prefix); legacy bcrypt hashes migrate on login. Session/reset tokens hashed with Argon2id + pepper |
+| Authentication | Database-backed sessions (`sessao` table; token sent as `Authorization: Bearer` or `session` cookie), TOTP 2FA (speakeasy), email OTP, "Entrar com Google" (google-auth-library). Passwords: Argon2id over HMAC(PASSWORD_PEPPER) (`a2p$` prefix); legacy bcrypt hashes migrate on login. Session tokens stored as HMAC-SHA256 + pepper (not Argon2: 256-bit random tokens gain nothing from a slow hash); reset tokens hashed with Argon2id + pepper |
 | File storage | S3-compatible bucket via `@aws-sdk/client-s3` — Cloudflare R2 today (env vars keep the `SPACES_*` names; path-style forced for R2); private bucket for identity documents / receipts |
 | Email | Nodemailer (SMTP), Resend |
 | Content moderation | Sightengine AI (images), Cloudflare Turnstile (CAPTCHA) |

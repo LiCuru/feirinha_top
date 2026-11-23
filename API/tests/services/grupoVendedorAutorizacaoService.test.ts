@@ -57,7 +57,7 @@ describe('GrupoVendedorAutorizacaoService — solicitante identificado (2026-10-
     let outro: { id: string };
     let grupo2: string;
     beforeAll(async () => {
-        outro = await createUserWithPassword({ email: `gva-outro-${randomUUID()}@example.com`, senha: 'Senha123!' });
+        outro = await createUserWithPassword({ email: `gva-outro-${randomUUID()}@example.com`, senha: 'Senha123!', cpf: false });
         grupo2 = (await GrupoService.create(outro.id, { nome: 'Grupo Sem Identidade' })).id;
     });
     afterAll(async () => {

@@ -34,17 +34,17 @@
   recue a data no banco e dispare a varredura correspondente, como os testes
   automatizados fazem.
 
-## O que falta percorrer (em 2026-11-19)
+## O que falta percorrer (em 2026-11-22)
 
-Das 40 jornadas vivas, 2 estão percorridas (F1, F3), 10 estão pela metade
-e 28 não foram começadas. Na ordem em que fazem falta:
+Das 40 jornadas vivas, 2 estão percorridas (F1, F3), 15 estão pela metade
+e 23 não foram começadas. Na ordem em que fazem falta:
 
 1. **Pessoa comprando e vendendo (primeira onda).**
-   - Pela metade: A1 (repetir com os Termos publicados e o cadastro novo),
-     B1 (falta o celular inteiro).
-   - Não começadas: A3, B2, C1, C2, C3, C4, C5, C6, C7 (mensalidade), F4
-     (conferir a mensalidade), F5, F7.
-   - A2 (Google) espera o ID do cliente; sem ele o botão fica escondido.
+   - Percorridas em 2026-11-22 com correções feitas, esperando só o
+     repasse final para aprovar: A2, B1, B2, C3, C4, C5.
+   - Pela metade: A1 (repetir com os Termos publicados e o cadastro novo).
+   - Não começadas: A3, C1, C2, C6, C7 (mensalidade), F4 (conferir a
+     mensalidade), F5, F7.
 2. **Repasse do grupo.**
    - Pela metade: D8 (o teste manual é anterior à regra nova, D90).
    - Não começadas: D7, D9, D10, D11.
@@ -66,19 +66,19 @@ de uma conferência com quem percorreu: confirmar até onde cada uma foi.
 | # | Jornada | Persona | Estado |
 |---|---|---|---|
 | A1 | Entrar pela primeira vez | qualquer pessoa | `[~]` 2026-10-05, do link ao login |
-| A2 | Entrar com Google | qualquer pessoa | `[ ]` (falta o ID do cliente no Google Cloud) |
+| A2 | Entrar com Google | qualquer pessoa | `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar |
 | A3 | Editar o perfil pessoal | qualquer pessoa | `[ ]` |
 | A4 | Procurar o próprio perfil e compartilhar | vendedora | `[ ]` |
 | A5 | Apagar a conta e voltar dentro de 30 dias | qualquer pessoa | `[ ]` |
 | A6 | Conta apagada há mais de 30 dias quer os dados de volta (mesmo CPF) | pessoa + moderação | `[ ]` |
-| B1 | Comprar | comprador | `[~]` 2026-10-05/07, até o comprovante; celular pendente |
-| B2 | Enviar o comprovante e acompanhar o pedido | comprador | `[ ]` |
+| B1 | Comprar | comprador | `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar |
+| B2 | Enviar o comprovante e acompanhar o pedido | comprador | `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar |
 | B3 | Devolver, pedir reembolso, contestar, receber o produto de volta | comprador + vendedora | `[ ]` |
 | C1 | Virar vendedora | vendedora avulsa | `[ ]` |
 | C2 | Cadastrar produto | vendedora | `[ ]` |
-| C3 | Receber o comprovante de pagamento | vendedora | `[ ]` |
-| C4 | Separar o produto | vendedora | `[ ]` |
-| C5 | Entregar o produto | vendedora | `[ ]` |
+| C3 | Receber o comprovante de pagamento | vendedora | `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar |
+| C4 | Separar o produto | vendedora | `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar |
+| C5 | Entregar o produto | vendedora | `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar |
 | C6 | Verificar as próprias vendas | vendedora | `[ ]` |
 | C7 | Pagar a mensalidade (voltou na D93, 2026-11-18) | vendedora ou quem administra o grupo | `[ ]` |
 | D1 | Criar o grupo e atualizar o perfil do grupo | gestora | `[~]` 2026-10-25, até o cadastro fiscal do grupo |
@@ -132,7 +132,7 @@ dos termos → destino.
 **Conferir:** o botão só aparece com `VITE_GOOGLE_CLIENT_ID`; e-mail não
 verificado no Google é recusado; conta suspensa é recusada; a pessoa cria
 senha depois em Segurança se quiser.
-**Estado:** `[ ]` (depende de criar o ID do cliente no Google Cloud; ver
+**Estado:** `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar. O ID do cliente no Google Cloud já existe (ver
 `LOGIN_COM_GOOGLE.md`).
 
 ### A3 — Editar o perfil pessoal
@@ -194,8 +194,13 @@ Correios) → "Finalizar com PIX" → um Pix por vendedor → QR e cópia-e-cola
 **Conferir:** perecível de quem não entrega na cidade sai do carrinho; o
 pedido fica no carrinho até o comprovante (D55); reabrir e finalizar devolve
 o mesmo Pix; compra em nome de grupo com CNPJ avisa "sem arrependimento".
-**Estado:** `[~]` 2026-10-05 e 07, até o comprovante. Falta o celular inteiro
-(carrinho → endereço → frete → Pix).
+Desde 2026-11-22 a porta do carrinho pede também o nome de quem ainda não
+tem (conta criada por e-mail); o servidor recusa o pedido sem nome.
+
+Desde 2026-11-22 (D96) a porta do carrinho pede também o CPF de quem ainda
+não informou, e o pedido mostra "CPF no pedido": conferir no repasse da
+jornada.
+**Estado:** `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar.
 
 ### B2 — Enviar o comprovante e acompanhar o pedido
 **Quem:** comprador.
@@ -209,7 +214,7 @@ a terceira recusa cancela; o texto dos avisos manda conferir o extrato e
 nunca diz "pagamento confirmado"; o código Pix e o QR usados ficam num
 bloco fechado acima do comprovante; a nota fiscal, quando anexada, aparece
 (a plataforma não exige nota, só avisa, D51).
-**Estado:** `[ ]`
+**Estado:** `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar.
 
 ### B3 — Devolver, pedir reembolso, contestar, receber o produto de volta
 **Quem:** comprador, com a vendedora do outro lado.
@@ -275,7 +280,8 @@ conferir o extrato do banco → "Confirmar pagamento recebido" (reversível) ou
 "Não confere" com motivo → opcionalmente bloquear o comprador (D56).
 **Conferir:** o aviso não afirma pagamento; a recusa registra e avisa; o
 bloqueio cancela só os pendentes daquele par e abre denúncia.
-**Estado:** `[ ]`
+Desde 2026-11-22 (D96) o card da venda mostra "CPF de quem comprou".
+**Estado:** `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar.
 
 ### C4 — Separar o produto
 **Quem:** vendedora.
@@ -289,7 +295,7 @@ as duas partes; pedido com comprovante sem baixa aparece à parte, como
 da lista; os filtros da tela não mudam a lista; o nome do produto abre o
 anúncio. Em 2026-11-17 a lista só foi vista nos testes: falta vê-la na tela
 com um pedido pago de verdade.
-**Estado:** `[ ]`
+**Estado:** `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar.
 
 ### C5 — Entregar o produto
 **Quem:** vendedora (ou entregador do grupo, D11).
@@ -303,7 +309,7 @@ na fila → quem comprou é avisada.
 comprador; `entregue_sem_nota` fica registrado; a página `/ajuda/nota-fiscal`
 explica; o card mostra quantas tentativas de entrega houve e lista todas,
 e cada tentativa entra na história do pedido dos dois lados.
-**Estado:** `[ ]`
+**Estado:** `[~]` 2026-11-22: percorrida do começo ao fim no celular, com correções feitas; falta repassar mais uma vez para aprovar.
 
 ### C6 — Verificar as próprias vendas
 **Quem:** vendedora.

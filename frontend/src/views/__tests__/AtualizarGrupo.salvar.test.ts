@@ -43,6 +43,9 @@ beforeEach(() => {
         if (url.includes('/minhas-permissoes')) return ok({ can_manage: true, is_creator: true, permissoes: [] })
         if (url.endsWith('/logo')) return ok({ logo_url: null })
         if (url.endsWith('/vendedor-autorizacao/status')) return ok({ status: 'aprovada' })
+        // MensalidadeCaixa: sem mensalidade neste teste (um `[]` aqui virava dto
+        // sem `comprovantes` e estourava um erro solto no render).
+        if (url.startsWith('/auth/mensalidade')) return { ok: false, json: async () => ({}) }
         return ok([])
     })
     apiMock.post.mockResolvedValue(ok({}))

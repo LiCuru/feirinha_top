@@ -2,6 +2,10 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 import QRCode from 'qrcode';
 import { Readable } from 'stream';
 
+// Esta suíte confere os bytes do QR de verdade: desliga o mock global rápido
+// (tests/__mocks__/qrcode.js).
+jest.unmock('qrcode');
+
 // ── About this suite ─────────────────────────────────────────────────────────
 // Arquivo de auditoria dos QR Codes Pix (PixQrArquivoService). Puro — o
 // SpacesService é mockado: o que se garante aqui é o CONTRATO —

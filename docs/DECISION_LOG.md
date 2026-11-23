@@ -1915,3 +1915,42 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   de evento, quatro colunas). Testes: 6 na API, 5 no front. Entrou durante o
   congelamento, a pedido da operadora.
 
+- **D96 — Comprar exige CPF; ele fica gravado no pedido, aparece para quem
+  vende e sai na planilha; resumo do ano mês a mês (2026-11-22).** Pedido
+  da operadora, depois de percorrer as jornadas de compra e venda: o site
+  existe para facilitar a vida fiscal de quem vende, e quem vende precisa
+  identificar para quem vendeu (nota fiscal com destinatário, declaração de
+  conteúdo dos Correios, fechamento do ano). Os marketplaces grandes pedem
+  CPF em toda compra pelo mesmo motivo. **Como ficou:** (1) a porta do
+  carrinho, que já pedia WhatsApp e endereço, pede também o CPF de quem
+  ainda não informou; o servidor recusa a compra pessoal sem CPF
+  (`cpfDoCompradorExigido`). Compra em nome de grupo não pede: o documento
+  do pedido é o CNPJ do grupo. (2) O CPF é copiado para
+  `compra.comprador_documento` na hora da compra (a coluna já existia e só
+  recebia CNPJ de grupo; sem migração). Por ser um retrato no pedido, ele
+  continua lá pelo prazo fiscal de 6 anos (D57) mesmo que a conta seja
+  apagada: o nome vira "Conta removida", o CPF do cadastro é zerado, o do
+  pedido fica. (3) O pedido mostra o CPF por extenso às duas partes
+  (`comprador_cpf` no DTO): "CPF no pedido" em Minhas Compras, "CPF de quem
+  comprou" em Vendas feitas. A lista de entregas (entregador do grupo) não
+  mostra. (4) A planilha "Exportar CSV" traz o CPF na coluna
+  `comprador_documento`. (5) "Resumo do ano para a declaração", em Vendas
+  feitas: vendas, produtos, frete, recebido, devolvido e líquido de cada
+  mês e do ano, pela data do pagamento, na tela e em CSV
+  (`GET /auth/compras/vendas/resumo-fiscal?ano=`). **Escolhas minhas, a
+  confirmar:** o mês é o do pagamento (regime de caixa) no horário de
+  Brasília; pedido pago e depois reembolsado ou cancelado conta em
+  "devolvido" no mês em que foi pago, não no mês da devolução; o frete vem
+  em coluna separada porque não sei se entra na receita de cada tipo de
+  vendedora; o NOME de quem comprou continua sendo apagado com a conta (só
+  o CPF fica); pedidos anteriores a esta data não têm CPF. **Não
+  resolvido:** quem vende dentro de um grupo declara o REPASSE recebido,
+  não a venda do grupo, e o resumo sob a lente é o do grupo; quais colunas
+  cada tipo de vendedora declara é pergunta para a contadora. Textos:
+  Política 3.6, 4.3, 5.3 e 5.7(c); Termos 6.1; versão de 22/11/2026, não
+  publicada. Entrou durante o congelamento, a pedido da operadora.
+  **Complemento (22/11):** comprar exige também NOME. A porta do carrinho
+  pede o de quem ainda não tem e o servidor recusa o pedido sem nome
+  (`assertCompradorTemNome`), inclusive na compra pelo grupo. O nome NÃO é
+  copiado para o pedido: continua vindo da conta e vira "Conta removida"
+  quando ela é apagada (só o CPF fica).

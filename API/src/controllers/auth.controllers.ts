@@ -42,17 +42,20 @@ import '../middleware/sessionAuth';
 /**
  * Resolve the platform-level access flags for a user, used to drive which
  * admin tabs the frontend shows. Each flag is a `<funcionalidade>/gerenciar`
- * grant: seguranca → admin, compliance → legal.
+ * grant: seguranca → admin, compliance → legal, moderacao → moderação,
+ * mensalidades → operadora das mensalidades (2026-11-23).
  */
 async function resolveAccessFlags(userId: string): Promise<{
     isAdmin: boolean;
     hasLegalAccess: boolean;
     hasModerationAccess: boolean;
+    hasMensalidadesAccess: boolean;
 }> {
-    const [segurancaFunc, complianceFunc, moderacaoFunc, gerenciarAcesso] = await Promise.all([
+    const [segurancaFunc, complianceFunc, moderacaoFunc, mensalidadesFunc, gerenciarAcesso] = await Promise.all([
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'seguranca' } }),
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'compliance' } }),
         prisma.funcionalidade.findUnique({ where: { funcionalidade: 'moderacao' } }),
+        prisma.funcionalidade.findUnique({ where: { funcionalidade: 'mensalidades' } }),
         prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
     ]);
     const hasGrant = async (func: { id: string } | null): Promise<boolean> => {
@@ -68,12 +71,13 @@ async function resolveAccessFlags(userId: string): Promise<{
         });
         return grant !== null;
     };
-    const [isAdmin, hasLegalAccess, hasModerationAccess] = await Promise.all([
+    const [isAdmin, hasLegalAccess, hasModerationAccess, hasMensalidadesAccess] = await Promise.all([
         hasGrant(segurancaFunc),
         hasGrant(complianceFunc),
         hasGrant(moderacaoFunc),
+        hasGrant(mensalidadesFunc),
     ]);
-    return { isAdmin, hasLegalAccess, hasModerationAccess };
+    return { isAdmin, hasLegalAccess, hasModerationAccess, hasMensalidadesAccess };
 }
 
 /**
@@ -373,8 +377,9 @@ async function responderLogin(
         let isAdmin = false;
         let hasLegalAccess = false;
         let hasModerationAccess = false;
+        let hasMensalidadesAccess = false;
         if (result.user?.id) {
-            ({ isAdmin, hasLegalAccess, hasModerationAccess } = await resolveAccessFlags(String(result.user.id)));
+            ({ isAdmin, hasLegalAccess, hasModerationAccess, hasMensalidadesAccess } = await resolveAccessFlags(String(result.user.id)));
         }
 
         logAuthenticatedAction(String(result.user!.id), req as any, 200, { deviceDetailId: (result as any).deviceDetailId ?? null }).catch(() => { /* non-fatal */ });
@@ -398,6 +403,7 @@ async function responderLogin(
             isAdmin,
             hasLegalAccess,
             hasModerationAccess,
+            hasMensalidadesAccess,
             consentStatus,
             exclusaoPendente,
         });
@@ -534,7 +540,7 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        const { isAdmin, hasLegalAccess, hasModerationAccess } = await resolveAccessFlags(String(req.user.id));
+        const { isAdmin, hasLegalAccess, hasModerationAccess, hasMensalidadesAccess } = await resolveAccessFlags(String(req.user.id));
 
         const consentStatus = await TermsService.getUserConsentStatus(req.user.id);
         // Avatar atual (foto "on display") — o seletor de lente mostra a pessoa, não só a inicial.
@@ -542,7 +548,7 @@ export const getCurrentUser = async (req: Request, res: Response): Promise<void>
 
         const exclusaoPendente = req.user.exclusao_solicitada_em ? ContaExclusaoService.descreverPedido(req.user.exclusao_solicitada_em) : null;
 
-        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasModerationAccess, consentStatus, exclusaoPendente });
+        res.status(200).json({ user: { ...req.user, avatar_url: avatarUrl }, isAdmin, hasLegalAccess, hasModerationAccess, hasMensalidadesAccess, consentStatus, exclusaoPendente });
     } catch (error) {
         handleServiceError(error, res);
     }
@@ -1458,7 +1464,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
         const requiresPasswordChange = latestPassword?.is_one_time ?? false;
 
         // Resolve admin / legal / moderation status
-        const { isAdmin, hasLegalAccess, hasModerationAccess } = await resolveAccessFlags(String(user.id));
+        const { isAdmin, hasLegalAccess, hasModerationAccess, hasMensalidadesAccess } = await resolveAccessFlags(String(user.id));
 
         // Check if this device is already trusted
         let deviceAlreadyTrusted = false;
@@ -1489,6 +1495,7 @@ export const verifyLogin2FA = async (req: Request, res: Response): Promise<void>
             isAdmin,
             hasLegalAccess,
             hasModerationAccess,
+            hasMensalidadesAccess,
             deviceAlreadyTrusted,
         });
     } catch (error) {

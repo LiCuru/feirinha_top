@@ -72,6 +72,15 @@ describe('destinosDe — lente e URL de cada notificação', () => {
         expect(outro.url).toBe(`/grupos/${grupoId}`);
     });
 
+    it('avisos da operadora das mensalidades abrem a aba de administração, na lente pessoal — mesmo os antigos, carimbados com o grupo da plataforma', async () => {
+        const [novo, antigo, vence] = await destinosDe([
+            { usuario_id: admin.id, tipo: 'mensalidade_comprovante_recebido', ref_tipo: 'mensalidade_comprovante', ref_id: randomUUID(), dados: null },
+            { usuario_id: admin.id, tipo: 'mensalidade_comprovante_recebido', ref_tipo: 'mensalidade_comprovante', ref_id: randomUUID(), dados: { grupo: { id: grupoId, nome: 'Grupo Destino' } } },
+            { usuario_id: admin.id, tipo: 'mensalidade_vence_operadora', ref_tipo: 'mensalidade_cliente', ref_id: vendedor.id, dados: { grupo: { id: grupoId, nome: 'Grupo Destino' } } },
+        ]);
+        for (const d of [novo, antigo, vence]) expect(d).toMatchObject({ lente: 'eu', url: '/mensalidades', grupo: null });
+    });
+
     it('convite é para a pessoa: lente pessoal mesmo com dados.grupo carimbado', async () => {
         const [d] = await destinosDe([{
             usuario_id: comprador.id, tipo: 'grupo_convite', ref_tipo: 'grupo_convite', ref_id: grupoId,

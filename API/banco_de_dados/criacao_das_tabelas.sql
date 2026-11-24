@@ -500,6 +500,14 @@ CREATE TABLE funcionalidade (
 --                     to access /moderacao in the frontend. Gated by the
 --                     `requireGrant('moderacao', 'gerenciar')` middleware on
 --                     every moderation endpoint.
+--     mensalidades  → operadora das mensalidades (D93): confere os
+--                     comprovantes, define a tabela de preços e concede
+--                     cortesia na aba de administração /mensalidades. Gated
+--                     by `requireGrant('mensalidades', 'gerenciar')` on every
+--                     /auth/plataforma/mensalidades* endpoint. Added
+--                     2026-11-23 (migracao_2026-11-23_permissao_mensalidades.sql);
+--                     before that the operadora was `financeiro / gerenciar`
+--                     in the platform grupo.
 --   Group-scoped delivery surfaces (one per frete_metodo of a compra):
 --     entrega_local     → entrega na cidade (frete_metodo 'local')
 --     entrega_correios  → postagem nos Correios (frete_metodo 'correios')
@@ -518,6 +526,7 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('seguranca'),
     ('compliance'),
     ('moderacao'),
+    ('mensalidades'),
     ('entrega_local'),
     ('entrega_correios'),
     ('entrega_retirada'),
@@ -4701,6 +4710,7 @@ INSERT INTO funcionalidade (funcionalidade) VALUES
     ('pessoas'),
     ('perfil'),
     ('moderacao'),
+    ('mensalidades'),
     ('entrega_local'),
     ('entrega_correios'),
     ('entrega_retirada'),

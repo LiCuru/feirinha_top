@@ -26,6 +26,24 @@ export function pushPermissao(): NotificationPermission | 'unsupported' {
   return pushSuportado() ? Notification.permission : 'unsupported'
 }
 
+/**
+ * Os avisos estão LIGADOS neste navegador? Permissão concedida E assinatura
+ * de push existente — é o que a seção Notificações das Configurações mostra.
+ * Quem desligou por lá continua com a permissão do navegador concedida, só
+ * sem assinatura. Sem service worker pronto em 3s (ambiente sem SW), responde
+ * "desligado" em vez de ficar esperando para sempre.
+ */
+export async function pushAtivoNesteAparelho(): Promise<boolean> {
+  if (!pushSuportado() || Notification.permission !== 'granted') return false
+  try {
+    const reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+    ])
+    return !!reg && !!(await reg.pushManager.getSubscription())
+  } catch { return false }
+}
+
 async function registrarNoServidor(sub: PushSubscription): Promise<boolean> {
   const resp = await api.post('/auth/push/subscribe', { subscription: sub.toJSON() })
   return resp.ok

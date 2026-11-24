@@ -3484,10 +3484,13 @@ export class CompraService {
 
     /** Notifica o(s) vendedor(es) do pedido — o vendedor de registro, ou todos
      *  os produtores dos itens numa compra de grupo multi-produtor. Com
-     *  `incluirGestoresDoGrupo`, numa venda do grupo também quem tem acesso
-     *  total nele (quem criou + `perfil / gerenciar`): 2026-10-26, a venda
+     *  `incluirGestaoDeVendas`, numa venda do grupo também quem gerencia as
+     *  vendas dele: quem criou, `perfil / gerenciar` (2026-10-26: a venda
      *  nasce para o grupo quando o comprovante entra, e é a gestão do grupo
-     *  que confere o extrato da conta do grupo — não só a produtora do item. */
+     *  que confere o extrato da conta do grupo — não só a produtora do item)
+     *  e, desde 2026-11-23, quem tem `produtos / gerenciar` — a mesma régua
+     *  de `isSellerParty`: quem pode dar a baixa e tocar o pedido fica
+     *  sabendo que ele chegou. `produtos / visualizar` e `aprovar` não. */
     private static async notifySellers(
         compraId: string,
         vendedorId: string | null | undefined,
@@ -3495,15 +3498,21 @@ export class CompraService {
         tipo: string,
         titulo: string,
         corpo: string,
-        incluirGestoresDoGrupo = false,
+        incluirGestaoDeVendas = false,
     ): Promise<void> {
         // Venda grupo-branded (grupo_vendedor_id set): o aviso é sobre a venda
         // do grupo — rotula os destinatários com o grupo. Venda pessoal = null.
         const c = await prisma.compra.findUnique({ where: { id: compraId }, select: { grupo_vendedor_id: true } });
         const grupoId = c?.grupo_vendedor_id ?? null;
         const alvos = new Set<string>(vendedorId ? [vendedorId] : await this.produtoresDaCompra(compraId));
-        if (incluirGestoresDoGrupo && grupoId) {
-            for (const g of await GrupoAuthService.gestores(grupoId)) alvos.add(g);
+        if (incluirGestaoDeVendas && grupoId) {
+            // usuariosComGrant já traz criador + perfil/gerenciar; conta apagada
+            // ou banida não recebe aviso.
+            const ids = await GrupoAuthService.usuariosComGrant(grupoId, 'produtos', 'gerenciar');
+            const vivos = ids.length
+                ? await prisma.usuario.findMany({ where: { id: { in: ids }, deleted: false, banned: false }, select: { id: true } })
+                : [];
+            for (const u of vivos) alvos.add(u.id);
         }
         for (const alvo of alvos) {
             await this.notify(alvo, actorId, tipo, titulo, corpo, compraId, grupoId);
@@ -3638,7 +3647,7 @@ export class CompraService {
             // emite; a nota, quando exigida, aparece no próprio pedido).
             'comprovante_recebido', 'Comprovante enviado',
             `${valor} de ${quem} — comprovante anexado. Confira o extrato e confirme em Vendas feitas.`,
-            // Venda do grupo: quem tem acesso total no grupo também recebe
+            // Venda do grupo: quem gerencia as vendas dele também recebe
             // (sino + push, abrindo a venda na lente do grupo).
             true,
         );

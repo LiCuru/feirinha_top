@@ -30,4 +30,54 @@ describe('ConviteInstalarApp — Voltar fecha o convite', () => {
         // prova o fechamento é o `show` do modal cair para false.
         expect(modal.props('show')).toBe(false)
     })
+
+    // O Chrome Android manda `appinstalled` duas vezes (no aceite e quando o
+    // WebAPK termina). O aviso sai uma vez só, no segundo — ou no prazo.
+    async function montar() {
+        vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', standalone: false })
+        window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia
+        const { default: Convite } = await import('../ConviteInstalarApp.vue')
+        const Host = defineComponent({ render: () => h(NMessageProvider, null, { default: () => h(Convite) }) })
+        const w = mount(Host, { global: { plugins: [naive] }, attachTo: document.body })
+        await flushPromises()
+        return w
+    }
+    const avisos = () => (document.body.textContent ?? '').split('Feirinha Top instalado!').length - 1
+
+    it('o primeiro appinstalled fica em silêncio e o segundo avisa, uma vez só', async () => {
+        vi.useFakeTimers()
+        try {
+            const w = await montar()
+            window.dispatchEvent(new Event('appinstalled'))
+            await nextTick()
+            expect(avisos()).toBe(0)
+            window.dispatchEvent(new Event('appinstalled'))
+            await nextTick()
+            expect(avisos()).toBe(1)
+            // Um terceiro evento não repete o aviso, e o prazo armado pelo
+            // primeiro foi cancelado (a mensagem some sozinha após 6 s).
+            window.dispatchEvent(new Event('appinstalled'))
+            await nextTick()
+            expect(avisos()).toBe(1)
+            vi.advanceTimersByTime(31_000)
+            await nextTick()
+            expect(avisos()).toBe(0)
+            w.unmount()
+        } finally { vi.useRealTimers() }
+    })
+
+    it('se o segundo appinstalled não vier, o aviso sai ao fim do prazo', async () => {
+        vi.useFakeTimers()
+        try {
+            const w = await montar()
+            window.dispatchEvent(new Event('appinstalled'))
+            vi.advanceTimersByTime(29_000)
+            await nextTick()
+            expect(avisos()).toBe(0)
+            vi.advanceTimersByTime(2_000)
+            await nextTick()
+            expect(avisos()).toBe(1)
+            w.unmount()
+        } finally { vi.useRealTimers() }
+    })
 })

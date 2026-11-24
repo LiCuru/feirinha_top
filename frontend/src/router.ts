@@ -17,6 +17,7 @@ declare module 'vue-router' {
     requiresAdmin?: boolean
     requiresLegal?: boolean
     requiresModeration?: boolean
+    requiresMensalidades?: boolean
     requiresGuest?: boolean
     /** Página de um grupo específico (/grupos/:grupoId…): quem não participa
      *  de NENHUM grupo é redirecionado ao espaço pessoal (perfil). */
@@ -108,6 +109,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/g/:slug',                name: 'grupo-publico',   component: () => import('./views/GrupoPublico.vue') },
   { path: '/seguranca',       name: 'seguranca',       component: () => import('./views/SecurityDashboard.vue'), meta: { requiresAuth: true, requiresAdmin: true } },
   { path: '/moderacao',       name: 'moderacao',       component: () => import('./views/Moderacao.vue'),        meta: { requiresAuth: true, requiresModeration: true } },
+  // Operadora das mensalidades (2026-11-23): aba de administração própria, fora das Finanças do grupo da plataforma.
+  { path: '/mensalidades',    name: 'mensalidades',    component: () => import('./views/Mensalidades.vue'),     meta: { requiresAuth: true, requiresMensalidades: true } },
   { path: '/reset-password',  name: 'reset-password',  component: () => import('./views/ResetPassword.vue') },
   { path: '/2fa-recovery',    name: '2fa-recovery',    component: () => import('./views/TwoFactorRecovery.vue') },
   { path: '/verify-email',    name: 'verify-email',    component: () => import('./views/VerifyEmail.vue') },
@@ -170,6 +173,9 @@ router.beforeEach(async (to) => {
     return { name: 'perfil' }
   }
   if (to.meta.requiresModeration && (sobLente || !authStore.hasModerationAccess)) {
+    return { name: 'perfil' }
+  }
+  if (to.meta.requiresMensalidades && (sobLente || !authStore.hasMensalidadesAccess)) {
     return { name: 'perfil' }
   }
   // Link de grupo aberto por quem não participa de NENHUM grupo (ex.: link

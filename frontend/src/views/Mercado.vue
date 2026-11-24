@@ -286,7 +286,7 @@
                 </div>
               </div>
 
-              <div v-if="comprasExpandidas[c.id]" class="batch-body venda-detalhe">
+              <div v-if="comprasExpandidas[c.id]" class="batch-body venda-detalhe compra-detalhe">
                 <!-- Sem "Vendedor: …" aqui: o nome já é o título do card. -->
                 <!-- CPF que ficou gravado neste pedido (2026-11-22): quem
                      comprou vê o que quem vendeu recebeu para a nota. -->
@@ -360,7 +360,23 @@
                 </div>
 
                 <!-- Divisão do pagamento (plataforma × grupo × frete × produtor). -->
-                <DivisaoPagamento :divisao="(c as any).divisao ?? null" />
+                <!-- Mesmo desenho de "Itens do pedido" (2026-11-23): título de
+                     bloco, lista nome / detalhe / valor e a linha de total —
+                     igual ao cartão do Pagamento PIX (`divisaoLinhas`). -->
+                <template v-if="divisaoLinhas(c).length">
+                  <div class="pedido-sub pedido-sub-titulo" data-test="compra-divisao-titulo">Para onde vai o seu dinheiro</div>
+                  <ul class="batch-itens" data-test="compra-divisao">
+                    <li v-for="(l, i) in divisaoLinhas(c)" :key="i" class="batch-item">
+                      <span class="batch-item-nome">{{ l.nome }}</span>
+                      <span class="batch-item-qtd">{{ l.detalhe }}</span>
+                      <span class="batch-item-sub">{{ formatBRL(l.valor) }}</span>
+                    </li>
+                  </ul>
+                  <div class="batch-total-linha">
+                    <span>Total</span>
+                    <strong>{{ formatBRL(c.total) }}</strong>
+                  </div>
+                </template>
 
                 <!--
                   Comprovantes do Pix (modo manual) — espelho do card de
@@ -384,6 +400,7 @@
                   :pago="c.pix?.status === 'paid'"
                   sem-dropdown
                   centralizado
+                  em-lista
                   titulo="Pagamento"
                 />
                 <!-- Recibo da postagem nos Correios (método correios): no mesmo
@@ -395,6 +412,7 @@
                   :pago="false"
                   sem-dropdown
                   centralizado
+                  em-lista
                   sem-estado
                   titulo="Correios"
                   rotulo="Comprovante dos Correios"
@@ -416,6 +434,7 @@
                     rotulo="Comprovante de reembolso"
                     sem-dropdown
                     centralizado
+                    em-lista
                     titulo="Reembolso"
                   />
                   <div v-if="c.reembolso?.e2e_id" class="pedido-sub reembolso-e2e">
@@ -1135,16 +1154,20 @@
                     <span v-else class="proc-total proc-sem-valor">sem frete</span>
                   </template>
 
-                  <div class="entrega-info entrega-detalhe">
+                  <!-- Corpo no desenho do card de Minhas compras (2026-11-23):
+                       `compra-detalhe` dá os títulos de bloco grandes; itens em
+                       lista (nome em cima, quantidade embaixo); foto da
+                       conferência com as linhas rótulo/valor. -->
+                  <div class="entrega-info entrega-detalhe compra-detalhe" data-test="entrega-pendente-detalhe">
                     <div class="pedido-sub pedido-sub-titulo entrega-titulo">Tipo de entrega</div>
                     <div class="pedido-sub">{{ metodoIcone(e.frete_metodo) }} {{ metodoLabel(e.frete_metodo) }}</div>
 
                     <!-- Retirada: o comprador vem buscar, então o endereço dele
                          não diz nada a quem entrega — some do card. -->
                     <template v-if="e.endereco && e.frete_metodo !== 'retirada'">
-                      <div class="pedido-sub pedido-sub-titulo entrega-titulo">Endereço da entrega</div>
+                      <div class="pedido-sub pedido-sub-titulo entrega-titulo">Endereço de entrega</div>
                       <div class="pedido-sub">
-                        📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
+                        {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
                       </div>
                     </template>
 
@@ -1158,10 +1181,10 @@
                          confere antes de sair. -->
                     <template v-if="e.itens?.length">
                       <div class="pedido-sub pedido-sub-titulo entrega-titulo">Itens da entrega</div>
-                      <ul class="entrega-itens" data-test="entrega-pendente-itens">
-                        <li v-for="it in e.itens" :key="it.id" :style="estiloItemSeparar">
-                          <span class="entrega-item-nome">{{ it.titulo || 'Item' }}</span>
-                          <span class="entrega-item-qtd">{{ formatQuantidadeItem(it) }}</span>
+                      <ul class="batch-itens" data-test="entrega-pendente-itens">
+                        <li v-for="it in e.itens" :key="it.id" class="batch-item batch-item-separar">
+                          <span class="batch-item-nome" :style="estiloItemSeparar">{{ it.titulo || 'Item' }}</span>
+                          <span class="batch-item-qtd" :style="estiloItemSeparar">{{ formatQuantidadeItem(it) }}</span>
                         </li>
                       </ul>
                     </template>
@@ -1171,10 +1194,17 @@
                          toque para ampliar). -->
                     <template v-if="e.conferencia_foto?.imagem_url">
                       <div class="pedido-sub pedido-sub-titulo entrega-titulo">Foto do pedido na conferência</div>
-                      <div class="pedido-sub">
-                        <template v-if="e.conferencia_foto.em">{{ formatDataHora(e.conferencia_foto.em) }}</template><template v-if="e.conferencia_foto.por"> · por {{ nomeUser(e.conferencia_foto.por) }}</template>
-                      </div>
-                      <div class="conferencia-foto-midia" style="margin-top: 6px;" data-test="entrega-pendente-foto">
+                      <dl class="conferencia-foto-dados">
+                        <div v-if="e.conferencia_foto.em" class="conferencia-foto-dado">
+                          <dt>Data da conferência:</dt>
+                          <dd>{{ formatData(e.conferencia_foto.em) }}</dd>
+                        </div>
+                        <div v-if="e.conferencia_foto.por" class="conferencia-foto-dado">
+                          <dt>Conferido por:</dt>
+                          <dd>{{ nomeUser(e.conferencia_foto.por) }}</dd>
+                        </div>
+                      </dl>
+                      <div class="conferencia-foto-midia" data-test="entrega-pendente-foto">
                         <img
                           :src="e.conferencia_foto.imagem_url"
                           alt="Foto do pedido na conferência"
@@ -1438,7 +1468,11 @@
                       <span v-else class="proc-total proc-sem-valor">sem frete</span>
                     </template>
 
-                    <div class="entrega-info entrega-detalhe">
+                    <!-- Corpo no desenho do card de Minhas compras
+                         (2026-11-23), como a gaveta de Entregas pendentes:
+                         títulos de bloco grandes, valores e itens em lista,
+                         comprovante dos Correios em lista. -->
+                    <div class="entrega-info entrega-detalhe compra-detalhe" data-test="entrega-detalhe">
                   <!-- Blocos com título centrado (2026-10-12): tipo, valor,
                        endereço, rastreio, itens, histórico e comprovante. -->
                   <div class="pedido-sub pedido-sub-titulo entrega-titulo">Tipo de entrega</div>
@@ -1452,40 +1486,52 @@
                        a quem entregou. Retirada não tem frete. -->
                   <template v-if="e.frete_metodo === 'correios' || e.frete_metodo === 'local'">
                     <div class="pedido-sub pedido-sub-titulo entrega-titulo">Valor pago pela entrega</div>
-                    <template v-if="e.frete_metodo === 'correios'">
-                      <div v-if="e.frete_valor != null" class="pedido-sub">
-                        Frete cobrado do comprador: <strong>{{ formatBRL(e.frete_valor) }}</strong>
-                      </div>
-                      <div class="pedido-sub">
-                        <template v-if="e.frete_custo_real != null">
-                          💸 Pago nos Correios: <strong class="valor-saida">{{ formatBRL(e.frete_custo_real) }}</strong>
+                    <!-- Lista nome / detalhe / valor, como "Para onde vai o
+                         dinheiro" dos cards de compra e venda. -->
+                    <ul class="batch-itens" data-test="entrega-valores">
+                      <template v-if="e.frete_metodo === 'correios'">
+                        <li v-if="e.frete_valor != null" class="batch-item">
+                          <span class="batch-item-nome">Frete cobrado do comprador</span>
+                          <span class="batch-item-qtd">pago junto com o pedido</span>
+                          <span class="batch-item-sub">{{ formatBRL(e.frete_valor) }}</span>
+                        </li>
+                        <li class="batch-item">
+                          <span class="batch-item-nome">Pago nos Correios</span>
                           <!-- Venda de grupo: o que quem postou respondeu na baixa.
                                "Do bolso" é o que o grupo deve reembolsar a essa
                                pessoa (pendência em Repasses). -->
-                          <n-tag v-if="e.frete_custo_pago_por === 'membro'" size="tiny" round type="warning" class="pago-por-tag">
-                            do bolso de {{ e.entregador ? nomeUser(e.entregador) : 'quem postou' }}
-                          </n-tag>
-                          <n-tag v-else-if="e.frete_custo_pago_por === 'grupo'" size="tiny" round type="info" class="pago-por-tag">
-                            dinheiro do grupo
-                          </n-tag>
-                        </template>
-                        <template v-else>💸 Valor pago nos Correios não informado</template>
-                      </div>
-                    </template>
-                    <div v-else class="pedido-sub">
+                          <span class="batch-item-qtd">
+                            <template v-if="e.frete_custo_real == null">valor não informado</template>
+                            <template v-else-if="e.frete_custo_pago_por === 'membro'">do bolso de {{ e.entregador ? nomeUser(e.entregador) : 'quem postou' }}</template>
+                            <template v-else-if="e.frete_custo_pago_por === 'grupo'">dinheiro do grupo</template>
+                            <template v-else>na postagem</template>
+                          </span>
+                          <strong v-if="e.frete_custo_real != null" class="batch-item-sub valor-saida">{{ formatBRL(e.frete_custo_real) }}</strong>
+                        </li>
+                      </template>
                       <!-- Frete da entrega na cidade = repasse a quem entregou: dinheiro que sai, no mesmo vermelho do cabeçalho. -->
-                      <template v-if="e.frete_valor != null && grupoContexto"><strong class="valor-saida">{{ formatBRL(e.frete_valor) }}</strong> a repassar a quem entregou</template>
-                      <template v-else-if="e.frete_valor != null">Frete cobrado do comprador: <strong>{{ formatBRL(e.frete_valor) }}</strong></template>
-                      <template v-else>Sem frete informado</template>
-                    </div>
+                      <li v-else-if="e.frete_valor != null && grupoContexto" class="batch-item">
+                        <span class="batch-item-nome">Frete da entrega</span>
+                        <span class="batch-item-qtd">a repassar a quem entregou</span>
+                        <strong class="batch-item-sub valor-saida">{{ formatBRL(e.frete_valor) }}</strong>
+                      </li>
+                      <li v-else-if="e.frete_valor != null" class="batch-item">
+                        <span class="batch-item-nome">Frete cobrado do comprador</span>
+                        <span class="batch-item-qtd">pago junto com o pedido</span>
+                        <span class="batch-item-sub">{{ formatBRL(e.frete_valor) }}</span>
+                      </li>
+                      <li v-else class="batch-item">
+                        <span class="batch-item-nome">Sem frete informado</span>
+                      </li>
+                    </ul>
                   </template>
 
                   <!-- Mesma regra da fila: em retirada o endereço não é
                        parte da entrega, então não aparece no histórico. -->
                   <template v-if="e.endereco && e.frete_metodo !== 'retirada'">
-                    <div class="pedido-sub pedido-sub-titulo entrega-titulo">Endereço da entrega</div>
+                    <div class="pedido-sub pedido-sub-titulo entrega-titulo">Endereço de entrega</div>
                     <div class="pedido-sub">
-                      📍 {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
+                      {{ e.endereco.resumo }}<template v-if="e.endereco.cep"> · CEP {{ e.endereco.cep }}</template>
                     </div>
                   </template>
 
@@ -1506,10 +1552,10 @@
                   <template v-if="e.itens?.length">
                     <div class="pedido-sub pedido-sub-titulo entrega-titulo">Itens da entrega</div>
                   </template>
-                  <ul v-if="e.itens?.length" class="entrega-itens">
-                    <li v-for="it in e.itens" :key="it.id">
-                      <span class="entrega-item-nome">{{ it.titulo || 'Item' }}</span>
-                      <span class="entrega-item-qtd">{{ formatQuantidadeItem(it) }}</span>
+                  <ul v-if="e.itens?.length" class="batch-itens" data-test="entrega-itens">
+                    <li v-for="it in e.itens" :key="it.id" class="batch-item batch-item-separar">
+                      <span class="batch-item-nome" :style="estiloItemSeparar">{{ it.titulo || 'Item' }}</span>
+                      <span class="batch-item-qtd" :style="estiloItemSeparar">{{ formatQuantidadeItem(it) }}</span>
                     </li>
                   </ul>
 
@@ -1531,21 +1577,30 @@
                        ou PDF para baixar. Sem recibo, quem pode dar baixa
                        nesse tipo de entrega ainda anexa por aqui. -->
                   <template v-if="e.frete_metodo === 'correios'">
-                    <div class="pedido-sub pedido-sub-titulo entrega-titulo">Comprovante dos Correios</div>
+                    <!-- Com recibo: o mesmo bloco "Correios" do card da compra
+                         (aberto, em lista, o título é do próprio componente). -->
                     <ComprovantesPix
                       v-if="e.frete_comprovante"
                       :comprovantes="[e.frete_comprovante]"
                       :pago="false"
+                      sem-dropdown
+                      centralizado
+                      em-lista
+                      sem-estado
+                      titulo="Correios"
                       rotulo="Comprovante dos Correios"
                     />
-                    <div v-else-if="podeEntregarMetodo('correios')" class="pedido-sub entrega-centro" style="margin-top: 6px;">
-                      <FreteComprovanteBotao
-                        :compra-id="e.id"
-                        rotulo="Anexar comprovante dos Correios"
-                        @anexado="(c: FreteComprovante) => e.frete_comprovante = c"
-                      />
-                    </div>
-                    <div v-else class="pedido-sub entrega-centro">Sem comprovante anexado</div>
+                    <template v-else>
+                      <div class="pedido-sub pedido-sub-titulo entrega-titulo">Correios</div>
+                      <div v-if="podeEntregarMetodo('correios')" class="pedido-sub entrega-centro" style="margin-top: 6px;">
+                        <FreteComprovanteBotao
+                          :compra-id="e.id"
+                          rotulo="Anexar comprovante dos Correios"
+                          @anexado="(c: FreteComprovante) => e.frete_comprovante = c"
+                        />
+                      </div>
+                      <div v-else class="pedido-sub entrega-centro">Sem comprovante anexado</div>
+                    </template>
                   </template>
                     </div>
                   </n-collapse-item>
@@ -1803,7 +1858,13 @@
                 </span>
               </div>
 
-              <div v-if="vendasExpandidas[c.id]" class="batch-body venda-detalhe">
+              <!-- Mesmo desenho do card de Minhas compras (2026-11-23): a
+                   classe `compra-detalhe` traz os títulos de bloco grandes, o
+                   ar em volta do código Pix e o título dos comprovantes; a
+                   divisão do dinheiro e os comprovantes vêm em lista (nome /
+                   detalhe / valor), como lá. O que é só de quem vende — etapas,
+                   baixa, nota, reembolso, botões — continua como estava. -->
+              <div v-if="vendasExpandidas[c.id]" class="batch-body venda-detalhe compra-detalhe" data-test="venda-detalhe">
                 <!-- Compra EM NOME de grupo: destinatário da nota (razão
                      social + CNPJ + endereço), copiável de uma vez. -->
                 <div v-if="c.comprador_grupo" class="comprador-grupo-bloco">
@@ -1898,9 +1959,24 @@
                   <strong>{{ formatBRL(c.total) }}</strong>
                 </div>
 
-                <!-- Divisão do pagamento (plataforma × grupo × frete × produtor),
-                     a mesma do card de Minhas Compras, no verbo de quem vende. -->
-                <DivisaoPagamento :divisao="(c as any).divisao ?? null" titulo="Para onde vai o dinheiro" />
+                <!-- Divisão do pagamento (grupo × frete × produtor), no mesmo
+                     desenho do card de Minhas Compras — título de bloco, lista
+                     nome / detalhe / valor e a linha de total (`divisaoLinhas`)
+                     —, no verbo de quem vende. -->
+                <template v-if="divisaoLinhas(c).length">
+                  <div class="pedido-sub pedido-sub-titulo" data-test="venda-divisao-titulo">Para onde vai o dinheiro</div>
+                  <ul class="batch-itens" data-test="venda-divisao">
+                    <li v-for="(l, i) in divisaoLinhas(c)" :key="i" class="batch-item">
+                      <span class="batch-item-nome">{{ l.nome }}</span>
+                      <span class="batch-item-qtd">{{ l.detalhe }}</span>
+                      <span class="batch-item-sub">{{ formatBRL(l.valor) }}</span>
+                    </li>
+                  </ul>
+                  <div class="batch-total-linha">
+                    <span>Total</span>
+                    <strong>{{ formatBRL(c.total) }}</strong>
+                  </div>
+                </template>
 
                 <!--
                   Workflow tick row. Reached steps are checked; the next
@@ -1965,6 +2041,7 @@
                   :pago="c.pix?.status === 'paid'"
                   sem-dropdown
                   centralizado
+                  em-lista
                   titulo="Pagamento"
                 />
                 <!-- Recibo da postagem nos Correios (método correios): no mesmo
@@ -1976,6 +2053,7 @@
                   :pago="false"
                   sem-dropdown
                   centralizado
+                  em-lista
                   sem-estado
                   titulo="Correios"
                   rotulo="Comprovante dos Correios"
@@ -2004,6 +2082,7 @@
                     rotulo="Comprovante de reembolso"
                     sem-dropdown
                     centralizado
+                    em-lista
                     titulo="Reembolso"
                   />
                   <div v-if="c.reembolso?.e2e_id" class="pedido-sub reembolso-e2e">
@@ -3066,6 +3145,24 @@
         </n-space>
       </n-modal>
 
+      <!--
+        "Ative as notificações" (2026-11-23) — abre quando a pessoa termina a
+        compra (comprovante enviado) e cai em Minhas compras, no card do
+        pedido. Só aparece com a permissão do navegador ainda não decidida:
+        quem já ativou não precisa, e quem bloqueou (ou usa um navegador sem
+        push) não teria o que fazer aqui. O pedido de permissão sai do toque
+        no botão, nunca sozinho. Back do celular fecha pelo useBackButtonClose.
+      -->
+      <n-modal :mask-closable="false" v-model:show="showAtivarNotificacoes" preset="card" title="Ative as notificações" header-style="text-align: center;" style="width: 92vw; max-width: 460px;" data-test="modal-ativar-notificacoes">
+        <p class="modal-sub" style="margin: 35px 0; text-align: center;" data-test="ativar-notificacoes-texto">
+          Fique sabendo quando sua compra foi reconhecida, separada, conferida e entregue
+        </p>
+        <n-space justify="space-around">
+          <n-button type="error" ghost :disabled="ativandoPush" data-test="ativar-notificacoes-agora-nao" @click="recusarNotificacoesDoModal">Agora não</n-button>
+          <n-button type="info" ghost :loading="ativandoPush" data-test="ativar-notificacoes-ativar" @click="ativarNotificacoesDoModal">Ativar notificações</n-button>
+        </n-space>
+      </n-modal>
+
       <!-- ══════════════ DEVOLUÇÃO — denunciar comprador abusivo ══════════════ -->
       <!--
         "Recebi o reembolso" — confirmação antes de fechar o ciclo: depois de
@@ -3536,7 +3633,7 @@
         </div>
       </n-modal>
 
-      <EnderecoObrigatorioModal :show="showEnderecoGate" :precisa-endereco="carrinhoSemEndereco" :precisa-whatsapp="carrinhoSemWhatsapp" :precisa-cpf="carrinhoSemCpf" :precisa-nome="carrinhoSemNome" @cpf-adicionado="onCpfAdicionado" @nome-adicionado="onNomeAdicionado" @update:show="(v: boolean) => { if (!v) fecharPortaDoEndereco() }" @adicionado="onEnderecoAdicionado" @whatsapp-adicionado="onWhatsappAdicionado" />
+      <EnderecoObrigatorioModal :show="showEnderecoGate" :precisa-endereco="carrinhoSemEndereco" :precisa-whatsapp="carrinhoSemWhatsapp" :precisa-cpf="carrinhoSemCpf" :precisa-nome="carrinhoPedeNome" :nome-atual="nomePerfil" @cpf-adicionado="onCpfAdicionado" @nome-adicionado="onNomeAdicionado" @update:show="(v: boolean) => { if (!v) fecharPortaDoEndereco() }" @adicionado="onEnderecoAdicionado" @whatsapp-adicionado="onWhatsappAdicionado" />
 
       <!--
         Confirmation dialog for removing a cart line. `indexToRemove` tracks
@@ -4533,7 +4630,7 @@ import NotaFiscalBloco, { type NotaFiscalDto } from '../components/NotaFiscalBlo
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import { copyText } from '../utils/clipboard'
 import CompraPeloGrupoBloco, { type GrupoComprador, type ItemInformal } from '../components/CompraPeloGrupoBloco.vue'
-import DivisaoPagamento, { type Divisao } from '../components/DivisaoPagamento.vue'
+import type { Divisao } from '../components/DivisaoPagamento.vue'
 import ComprovantesPix from '../components/ComprovantesPix.vue'
 import PixUsado from '../components/PixUsado.vue'
 import FreteComprovanteBotao, { type FreteComprovante } from '../components/FreteComprovanteBotao.vue'
@@ -4983,6 +5080,7 @@ async function loadWhatsapps() {
 // volta dentro de cada pedido (`comprador_cpf`).
 const temCpf = ref(false)
 const temNome = ref(false) // nome também é obrigatório para comprar
+const nomePerfil = ref('') // nome que a conta já tem (ex.: veio do Google)
 const cpfOk = ref(false) // GET /auth/profile/full respondeu 2xx
 async function loadCpf() {
   try {
@@ -4990,7 +5088,8 @@ async function loadCpf() {
     if (r.ok) {
       const perfil = await r.json()
       temCpf.value = somenteDigitos(perfil?.cpf).length === 11
-      temNome.value = String(perfil?.nome ?? '').trim().length >= 2
+      nomePerfil.value = String(perfil?.nome ?? '').trim()
+      temNome.value = nomePerfil.value.length >= 2
       cpfOk.value = true
     }
   } catch { /* ignore */ }
@@ -5158,6 +5257,10 @@ const carrinhoSemWhatsapp = computed(() => whatsappsOk.value && whatsapps.value.
 const carrinhoSemCpf = computed(() => cpfOk.value && !grupoContexto.value && !temCpf.value)
 // Nome vale também sob a lente do grupo: quem clica é a pessoa do pedido.
 const carrinhoSemNome = computed(() => cpfOk.value && !temNome.value)
+// Na primeira compra (ainda sem CPF) o campo do nome aparece mesmo quando a
+// conta já tem um — quem entrou com Google confere o nome que veio de lá.
+// Só o nome FALTANDO abre a porta; aqui é só o que ela mostra.
+const carrinhoPedeNome = computed(() => carrinhoSemNome.value || carrinhoSemCpf.value)
 // A porta é DERIVADA: aberta enquanto o carrinho está aberto e não há
 // endereço. Cobre os dois caminhos — abrir o carrinho já sem endereço, ou a
 // consulta terminar com o carrinho já aberto (CartIcon liga `showModal`
@@ -5181,7 +5284,8 @@ function onEnderecoAdicionado(e: Endereco) {
 function onCpfAdicionado() {
   temCpf.value = true
 }
-function onNomeAdicionado() {
+function onNomeAdicionado(nome: string) {
+  nomePerfil.value = nome
   temNome.value = true
 }
 function onWhatsappAdicionado(w: WhatsappItem) {
@@ -5286,6 +5390,7 @@ async function anexarComprovante(c: Compra, e: Event) {
     comprasExpandidas.value[c.id] = true
     await irMinhasCompras()
     void rolarAteCompra(c.id)
+    oferecerNotificacoesDaCompra()
   } catch (err) {
     message.error(ehTimeout(err)
       ? 'O envio demorou demais e foi cancelado — verifique a conexão e tente de novo.'
@@ -6494,6 +6599,27 @@ async function onAtivarPush(de: 'vendas' | 'compras') {
 function dispensarConvitePush() {
   convitePushDispensado.value = true
   try { sessionStorage.setItem(CONVITE_PUSH_DISPENSADO, '1') } catch { /* sem storage, volta a oferecer */ }
+}
+
+// ── Modal "Ative as notificações" ao terminar a compra (2026-11-23) ─────────
+// O momento em que o aviso mais vale: a pessoa acabou de pagar e daqui em
+// diante só espera. Abre a cada compra terminada enquanto a permissão estiver
+// por decidir — inclusive depois de um "Agora não" no convite da lista, que é
+// outro momento. "Agora não" aqui cala também o convite da lista, que está
+// logo atrás do modal, até o fim da sessão.
+const showAtivarNotificacoes = ref(false)
+useBackButtonClose(showAtivarNotificacoes)
+function oferecerNotificacoesDaCompra() {
+  pushPermissaoAtual.value = pushPermissao()
+  if (pushPermissaoAtual.value === 'default') showAtivarNotificacoes.value = true
+}
+async function ativarNotificacoesDoModal() {
+  await onAtivarPush('compras')
+  showAtivarNotificacoes.value = false
+}
+function recusarNotificacoesDoModal() {
+  showAtivarNotificacoes.value = false
+  dispensarConvitePush()
 }
 // ── Cancelar pedido (Minhas Compras) ────────────────────────────────────────
 // Cancelar libera o estoque reservado e encerra o pedido, então passa por uma
@@ -9129,6 +9255,10 @@ async function handleDeepLink() {
   // de status (sino e push). Além de abrir o pedido, mostra um modal
   // explicando a etapa — quem toca no aviso quer saber "o que aconteceu?".
   const evento = typeof route.query.evento === 'string' ? route.query.evento : null
+  // `?notificacoes=1`: junto do `?compra`, quando a compra acabou de ser
+  // terminada FORA desta tela (comprovante compartilhado do app do banco,
+  // ComprovanteCompartilhado.vue) — oferece o modal "Ative as notificações".
+  const oferecerNotificacoes = route.query.notificacoes === '1'
   // `?venda=<compraId>`: deep-link do push "comprovante recebido" — abre
   // Vendas feitas com o lote do pedido já expandido, o comprovante e o botão
   // de baixa na cara. Cada toque a menos aqui é latência de baixa a menos.
@@ -9152,10 +9282,12 @@ async function handleDeepLink() {
     // Voltar consome para fechar o modal: o Voltar então navegava de volta
     // para ?compra=&evento=, este handler rodava de novo e REABRIA o modal —
     // no celular a linha do tempo "não fechava".
-    await router.replace({ query: { ...route.query, compra: undefined, evento: undefined } })
+    await router.replace({ query: { ...route.query, compra: undefined, evento: undefined, notificacoes: undefined } })
     if (evento && EVENTO_PEDIDO_INFO[evento]) {
       eventoPedidoModal.value = { tipo: evento, compraId }
       showEventoPedidoModal.value = true
+    } else if (oferecerNotificacoes) {
+      oferecerNotificacoesDaCompra()
     }
   } else if (vendaId) {
     modo.value = 'vender'
@@ -10032,10 +10164,6 @@ $tablet: 640px
   flex-direction: column
   gap: 4px
   margin-top: 8px
-
-.pago-por-tag
-  margin-left: 6px
-  vertical-align: middle
 
 .confirm-acoes
   display: flex
@@ -11077,29 +11205,6 @@ $tablet: 640px
 .entrega-card .entrega-centro
   text-align: center
 
-// Itens da compra dentro do card do histórico — feira costuma ser mais de
-// um item; lista enxuta (nome + quantidade), sem preços: dinheiro mora em
-// Vendas feitas.
-.entrega-itens
-  list-style: none
-  margin: 4px 0
-  padding: 4px 8px
-  background-color: rgba(255, 255, 255, 0.04)
-  border-radius: 6px
-  display: flex
-  flex-direction: column
-  gap: 2px
-  font-size: 0.85rem
-  color: #fff
-  li
-    display: flex
-    justify-content: space-between
-    gap: 8px
-
-.entrega-item-qtd
-  opacity: 0.7
-  white-space: nowrap
-
 .entregadores-resumo
   margin-bottom: 14px
 
@@ -11194,6 +11299,25 @@ $tablet: 640px
   > .rastreio-linha
     justify-content: center
 
+// Minhas compras: títulos de bloco ("Endereço de entrega", "Itens do pedido",
+// "Foto do pedido na conferência"…) do mesmo tamanho dos do modal Pagamento
+// PIX (`.checkout-bloco-titulo`), a pedido (2026-11-23). O card de Vendas
+// feitas usa a mesma classe desde o mesmo dia: os dois cards têm um desenho só.
+.compra-detalhe .pedido-sub-titulo
+  font-size: 1.36rem
+// O título dos comprovantes ("Pagamento", "Correios", "Reembolso") vive
+// dentro do ComprovantesPix (estilo scoped de lá), por isso o :deep. Mesmo
+// desenho dos outros títulos de bloco: tamanho, cor e 30px de ar acima.
+.compra-detalhe :deep(.cp-titulo)
+  font-size: 1.36rem
+  color: rgba(255, 255, 255, 0.82)
+  margin-top: 30px
+// "Código Pix e QR Code usados neste pagamento": 50px de ar acima e 30px
+// abaixo (a pedido, 2026-11-23) — os 30px de baixo coincidem com o ar do
+// título "Pagamento" que vem em seguida.
+.compra-detalhe :deep(.pix-usado)
+  margin: 50px 0 30px
+
 .proc-header
   display: flex
   flex-direction: column
@@ -11230,6 +11354,11 @@ $tablet: 640px
   text-align: center
   .entrega-titulo
     margin-top: 30px
+  // Listas (itens, valores) e linhas rótulo/valor no desenho do card da
+  // compra (2026-11-23): alinhadas à esquerda, valor à direita.
+  .batch-itens,
+  .conferencia-foto-dados
+    text-align: left
   .pedido-topo
     justify-content: center
   .entrega-centro

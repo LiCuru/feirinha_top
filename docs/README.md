@@ -168,17 +168,18 @@ Os túneis rápidos **mudam de endereço toda vez que sobem**; quando um cair, [
 
 ### 9. Os primeiros acessos de administração
 
-Moderação, painel de segurança e publicação dos Termos são **grants de plataforma**, concedidos por script a um e-mail que já tem conta. Com os contêineres de pé:
+Moderação, painel de segurança, publicação dos Termos e conferência das mensalidades são **grants de plataforma**, concedidos por script a um e-mail que já tem conta. Com os contêineres de pé:
 
 ```bash
 docker exec -w /repo/API api npx ts-node scripts/grant-moderacao.ts seu@email --env prod
 docker exec -w /repo/API api npx ts-node scripts/grant-seguranca.ts seu@email --env prod
 docker exec -w /repo/API api npx ts-node scripts/grant-legal.ts     seu@email --env prod
+docker exec -w /repo/API api npx ts-node scripts/grant-mensalidades.ts seu@email --env prod
 ```
 
 (Dentro do contêiner o `DATABASE_URL` já está no ambiente; o `--env prod` só evita que o script procure o `.env.test`.) Depois, em `/admin/termos`, carregue o texto redigido dos Termos e da Política (`frontend/src/legal/`), preencha nome, e-mail de contato e cidade/UF e publique: sem versão publicada ninguém passa da tela de aceite, e o Google não aceita o link vazio.
 
-Para marcar o grupo da sua instância como o da plataforma: crie o grupo no app e ponha o id dele em `GRUPO_PLATAFORMA_ID` (`API/.env.docker`). É a chave Pix desse grupo que recebe a mensalidade, e é quem tem `financeiro / gerenciar` nele que opera a aba Mensalidades (em Finanças, sob a lente do grupo): define o valor, confere os comprovantes e concede cortesia. Sem a variável, ou com o grupo sem chave Pix, ninguém consegue pagar; quem instala a própria cópia e não quer cobrar deixa o valor em R$ 0,00 ou dá cortesia. A consulta pública das finanças desse grupo e o link de doação (`LINK_DOACAO`) saíram em 2026-11-18.
+Para marcar o grupo da sua instância como o da plataforma: crie o grupo no app e ponha o id dele em `GRUPO_PLATAFORMA_ID` (`API/.env.docker`). É a chave Pix desse grupo que recebe a mensalidade, e cada pagamento confirmado entra no card "Mensalidades" das Finanças dele. Quem opera a cobrança é quem tem a permissão de plataforma `mensalidades / gerenciar` (concedida em Segurança → Permissões, ou com `npx ts-node scripts/grant-mensalidades.ts <email>`): na aba de administração Mensalidades, fora da lente de qualquer grupo, define o valor, confere os comprovantes e concede cortesia. Sem a variável, ou com o grupo sem chave Pix, ninguém consegue pagar; quem instala a própria cópia e não quer cobrar deixa o valor em R$ 0,00 ou dá cortesia. A consulta pública das finanças desse grupo e o link de doação (`LINK_DOACAO`) saíram em 2026-11-18.
 
 ### 10. Rodar os testes
 

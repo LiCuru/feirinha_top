@@ -260,8 +260,8 @@ import { getLinhaDoTempoProduto, getLinhaDoTempoUsuario } from './controllers/mo
 import { bloqueioIdParams } from './middleware/validationPerfil';
 import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody } from './middleware/validationPerfil';
 import {
-    requireOperadoraMensalidade, getMensalidade, enviarComprovanteMensalidade, baixarComprovanteMensalidade,
-    souOperadoraMensalidade, getPainelMensalidades, getHistoricoMensalidade, listarComprovantesMensalidade, definirPrecosMensalidade, concederCortesiaMensalidade,
+    getMensalidade, enviarComprovanteMensalidade, baixarComprovanteMensalidade,
+    getPainelMensalidades, getHistoricoMensalidade, listarComprovantesMensalidade, definirPrecosMensalidade, concederCortesiaMensalidade,
     baixarComprovanteMensalidadeOperadora, confirmarComprovanteMensalidade, recusarComprovanteMensalidade,
 } from './controllers/mensalidade.controllers';
 import { mensalidadeLembreteService } from './services/marketplace/mensalidadeLembreteService';
@@ -1073,16 +1073,17 @@ taskRouter.get   ('/auth/compras/:compraId/qrcode/arquivo', ...A, validateParams
 taskRouter.get   ('/auth/mensalidade',                              ...A,                                                                          getMensalidade);
 taskRouter.post  ('/auth/mensalidade/comprovante/arquivo',          ...A, uploadImageLimiter, uploadComprovante.single('file'),                    enviarComprovanteMensalidade);
 taskRouter.get   ('/auth/mensalidade/comprovantes/:id/arquivo',     ...A, validateParams(mensalidadeComprovanteIdParams),                          baixarComprovanteMensalidade);
-// Operadora = financeiro / gerenciar no grupo da plataforma (GRUPO_PLATAFORMA_ID).
-taskRouter.get   ('/auth/plataforma/mensalidades/operadora',        ...A,                                                                          souOperadoraMensalidade);
-taskRouter.get   ('/auth/plataforma/mensalidades',                  ...A, requireOperadoraMensalidade,                                             getPainelMensalidades);
-taskRouter.get   ('/auth/plataforma/mensalidades/historico',        ...A, requireOperadoraMensalidade,                                             getHistoricoMensalidade);
-taskRouter.get   ('/auth/plataforma/mensalidades/comprovantes',     ...A, requireOperadoraMensalidade,                                             listarComprovantesMensalidade);
-taskRouter.put   ('/auth/plataforma/mensalidades/precos',           ...A, requireOperadoraMensalidade, validateBody(mensalidadePrecosBody),        definirPrecosMensalidade);
-taskRouter.post  ('/auth/plataforma/mensalidades/cortesia',         ...A, requireOperadoraMensalidade, validateBody(mensalidadeCortesiaBody),      concederCortesiaMensalidade);
-taskRouter.get   ('/auth/plataforma/mensalidades/comprovantes/:id/arquivo',   ...A, requireOperadoraMensalidade, validateParams(mensalidadeComprovanteIdParams), baixarComprovanteMensalidadeOperadora);
-taskRouter.post  ('/auth/plataforma/mensalidades/comprovantes/:id/confirmar', ...A, requireOperadoraMensalidade, validateParams(mensalidadeComprovanteIdParams), confirmarComprovanteMensalidade);
-taskRouter.post  ('/auth/plataforma/mensalidades/comprovantes/:id/recusar',   ...A, requireOperadoraMensalidade, validateParams(mensalidadeComprovanteIdParams), validateBody(mensalidadeRecusaBody), recusarComprovanteMensalidade);
+// Operadora (2026-11-23): permissão de PLATAFORMA `mensalidades / gerenciar`,
+// como as outras abas de administração — pessoal, recusada sob lente de grupo.
+const OPERADORA_MENSALIDADES = requireGrant('mensalidades', 'gerenciar');
+taskRouter.get   ('/auth/plataforma/mensalidades',                  ...A, OPERADORA_MENSALIDADES,                                             getPainelMensalidades);
+taskRouter.get   ('/auth/plataforma/mensalidades/historico',        ...A, OPERADORA_MENSALIDADES,                                             getHistoricoMensalidade);
+taskRouter.get   ('/auth/plataforma/mensalidades/comprovantes',     ...A, OPERADORA_MENSALIDADES,                                             listarComprovantesMensalidade);
+taskRouter.put   ('/auth/plataforma/mensalidades/precos',           ...A, OPERADORA_MENSALIDADES, validateBody(mensalidadePrecosBody),        definirPrecosMensalidade);
+taskRouter.post  ('/auth/plataforma/mensalidades/cortesia',         ...A, OPERADORA_MENSALIDADES, validateBody(mensalidadeCortesiaBody),      concederCortesiaMensalidade);
+taskRouter.get   ('/auth/plataforma/mensalidades/comprovantes/:id/arquivo',   ...A, OPERADORA_MENSALIDADES, validateParams(mensalidadeComprovanteIdParams), baixarComprovanteMensalidadeOperadora);
+taskRouter.post  ('/auth/plataforma/mensalidades/comprovantes/:id/confirmar', ...A, OPERADORA_MENSALIDADES, validateParams(mensalidadeComprovanteIdParams), confirmarComprovanteMensalidade);
+taskRouter.post  ('/auth/plataforma/mensalidades/comprovantes/:id/recusar',   ...A, OPERADORA_MENSALIDADES, validateParams(mensalidadeComprovanteIdParams), validateBody(mensalidadeRecusaBody), recusarComprovanteMensalidade);
 
 // Web push (avisos no celular): assinatura por navegador. A chave pública
 // VAPID é dado público; assinar/remover exige sessão.

@@ -7,7 +7,8 @@ import MensalidadesPlataforma from '../MensalidadesPlataforma.vue'
 import MensalidadeAvisoVendas from '../MensalidadeAvisoVendas.vue'
 
 // Mensalidade de quem vende (D93, 2026-11-18): a caixa do cliente nas
-// Configurações e a aba da operadora em Finanças do grupo da plataforma.
+// Configurações e o painel da operadora — desde 2026-11-23 na aba de
+// administração Mensalidades (/mensalidades), fora das Finanças do grupo.
 
 const { apiMock, confirmarMock, pushMock, rota } = vi.hoisted(() => ({
     rota: { query: {} as Record<string, string> },
@@ -224,7 +225,6 @@ const pagina = (itens: unknown[], total: number, n = 1) => ok({ itens, total, pa
 const comoOperadora = (extra?: (rota: string) => unknown) => apiMock.get.mockImplementation(async (rota: string) => {
     const r = extra?.(rota)
     if (r) return r
-    if (rota.endsWith('/operadora')) return ok({ operadora: true, grupo_id: 'g-plataforma' })
     if (rota.includes('/comprovantes?status=pendente')) return pagina([CP_PENDENTE], 1)
     if (rota.includes('/comprovantes?status=conferidos')) return pagina([CP_CONFIRMADO], 7, Number(new URL(rota, 'http://x').searchParams.get('pagina')))
     if (rota.includes('/historico')) return ok({ periodos: [], comprovantes: [] })
@@ -234,22 +234,26 @@ const comoOperadora = (extra?: (rota: string) => unknown) => apiMock.get.mockImp
 describe('MensalidadesPlataforma — a aba da operadora', () => {
     beforeEach(() => { Object.values(apiMock).forEach((m) => m.mockReset()); confirmarMock.mockReset(); pushMock.mockReset() })
 
-    it('não aparece para quem não opera, nem sob a lente de outro grupo', async () => {
-        apiMock.get.mockResolvedValue(ok({ operadora: false, grupo_id: null }))
-        const naoOpera = montar(MensalidadesPlataforma, { grupoId: 'g-plataforma' })
+    it('servidor recusou ou caiu: nada do painel aparece, e "Tentar de novo" carrega', async () => {
+        apiMock.get.mockResolvedValue(negado())
+        const w = montar(MensalidadesPlataforma, {})
         await flushPromises()
-        expect(naoOpera.find('[data-test="mensalidades-plataforma"]').exists()).toBe(false)
+        // Quem decide quem vê é a rota e o servidor; o painel não pergunta mais "sou operadora?".
+        expect(apiMock.get).toHaveBeenCalledWith('/auth/plataforma/mensalidades')
+        expect(apiMock.get).not.toHaveBeenCalledWith('/auth/plataforma/mensalidades/operadora')
+        expect(w.find('[data-test="mensalidades-plataforma"]').exists()).toBe(false)
+        expect(w.find('[data-test="mp-falhou"]').text()).toContain('Não foi possível carregar')
 
         comoOperadora()
-        const outroGrupo = montar(MensalidadesPlataforma, { grupoId: 'g-hortas' })
+        await w.find('[data-test="mp-tentar"]').trigger('click')
         await flushPromises()
-        expect(outroGrupo.find('[data-test="mensalidades-plataforma"]').exists()).toBe(false)
-        expect(apiMock.get).not.toHaveBeenCalledWith('/auth/plataforma/mensalidades')
+        expect(w.find('[data-test="mensalidades-plataforma"]').exists()).toBe(true)
+        expect(w.find('[data-test="mp-falhou"]').exists()).toBe(false)
     })
 
     it('mostra as contas, a fila e os clientes', async () => {
         comoOperadora()
-        const w = montar(MensalidadesPlataforma, { grupoId: 'g-plataforma' })
+        const w = montar(MensalidadesPlataforma, {})
         await flushPromises()
         const contas = w.find('[data-test="mp-contas"]').text()
         expect(contas).toContain('250,00')
@@ -286,7 +290,7 @@ describe('MensalidadesPlataforma — a aba da operadora', () => {
         // O servidor manda por vencimento; a tela reordena pelo nome.
         const clientes = [cliente('1', 'Zélia', '2026-12-01T12:00:00.000Z'), cliente('2', null, '2026-12-02T12:00:00.000Z'), cliente('3', 'ana', '2026-12-03T12:00:00.000Z'), cliente('4', 'José', '2026-12-04T12:00:00.000Z'), cliente('5', 'Álvaro', '2026-12-05T12:00:00.000Z')]
         comoOperadora((rota) => (rota === '/auth/plataforma/mensalidades' ? ok({ ...PAINEL, clientes }) : null))
-        const w = montar(MensalidadesPlataforma, { grupoId: 'g-plataforma' })
+        const w = montar(MensalidadesPlataforma, {})
         await flushPromises()
         const nomes = () => w.findAll('[data-test="mp-cliente"] .mp-item-topo strong').map((n) => n.text())
         expect(nomes()).toEqual(['Álvaro', 'ana', 'José', 'Zélia', 'Sem nome'])
@@ -304,13 +308,11 @@ describe('MensalidadesPlataforma — a aba da operadora', () => {
     it('confirmar libera 1 mês; recusar exige o motivo', async () => {
         comoOperadora()
         apiMock.post.mockResolvedValue(ok({}))
-        const w = montar(MensalidadesPlataforma, { grupoId: 'g-plataforma' })
+        const w = montar(MensalidadesPlataforma, {})
         await flushPromises()
         await w.find('[data-test="mp-confirmar"]').trigger('click')
         await flushPromises()
         expect(apiMock.post).toHaveBeenCalledWith('/auth/plataforma/mensalidades/comprovantes/cp-1/confirmar', {})
-        // Confirmar avisa a tela de Finanças para recarregar (o card "Mensalidades" ganhou uma linha).
-        expect(w.findComponent(MensalidadesPlataforma).emitted('pagamento-confirmado')).toHaveLength(1)
 
         await w.find('[data-test="mp-recusar-abrir"]').trigger('click')
         expect(w.find('[data-test="mp-recusar"]').attributes('disabled')).toBeDefined()
@@ -318,8 +320,6 @@ describe('MensalidadesPlataforma — a aba da operadora', () => {
         await w.find('[data-test="mp-recusar"]').trigger('click')
         await flushPromises()
         expect(apiMock.post).toHaveBeenLastCalledWith('/auth/plataforma/mensalidades/comprovantes/cp-1/recusar', { motivo: 'valor diferente' })
-        // Recusar não mexe nas Finanças: nenhum aviso a mais.
-        expect(w.findComponent(MensalidadesPlataforma).emitted('pagamento-confirmado')).toHaveLength(1)
     })
 
     it('"Ver pagamentos" mostra os períodos e os comprovantes daquele cliente', async () => {
@@ -333,7 +333,7 @@ describe('MensalidadesPlataforma — a aba da operadora', () => {
             })
             return null
         })
-        const w = montar(MensalidadesPlataforma, { grupoId: 'g-plataforma' })
+        const w = montar(MensalidadesPlataforma, {})
         await flushPromises()
         const ana = w.findAll('[data-test="mp-cliente"]')[0]!
         await ana.find('[data-test="mp-historico-abrir"]').trigger('click')
@@ -370,7 +370,7 @@ describe('MensalidadesPlataforma — a aba da operadora', () => {
         comoOperadora()
         apiMock.post.mockResolvedValue(ok({}, 201))
         apiMock.put.mockResolvedValue(ok({}))
-        const w = montar(MensalidadesPlataforma, { grupoId: 'g-plataforma' })
+        const w = montar(MensalidadesPlataforma, {})
         await flushPromises()
         const grupo = w.findAll('[data-test="mp-cliente"]')[1]!
         await grupo.find('[data-test="mp-cortesia-abrir"]').trigger('click')

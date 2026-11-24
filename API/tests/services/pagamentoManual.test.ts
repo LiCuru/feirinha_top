@@ -976,27 +976,32 @@ describe('freios contra comprovante falso que trava estoque (D56)', () => {
     });
 });
 
-describe('comprovante numa venda do grupo avisa quem tem acesso total (2026-10-26)', () => {
-    it('produtora de registro, quem criou o grupo e quem tem perfil/gerenciar recebem sino + push abrindo a venda na lente do grupo', async () => {
+describe('comprovante numa venda do grupo avisa quem gerencia as vendas dele (2026-10-26; produtos/gerenciar desde 2026-11-23)', () => {
+    it('produtora de registro, quem criou o grupo, perfil/gerenciar e produtos/gerenciar recebem sino + push abrindo a venda na lente do grupo; produtos/visualizar não', async () => {
         const { GrupoService } = await import('../../src/services/grupo/grupoService');
         const { GrupoMemberService } = await import('../../src/services/grupo/grupoMemberService');
         const { PushService } = await import('../../src/services/infra/pushService');
         const gestora = await createUserWithPassword({ email: `gestora-${randomUUID()}@example.com`, senha: 'Senha123!', email_validado: true });
         const total = await createUserWithPassword({ email: `total-${randomUUID()}@example.com`, senha: 'Senha123!', email_validado: true });
         const soProdutos = await createUserWithPassword({ email: `prod-${randomUUID()}@example.com`, senha: 'Senha123!', email_validado: true });
+        const soVe = await createUserWithPassword({ email: `ve-${randomUUID()}@example.com`, senha: 'Senha123!', email_validado: true });
+        const banida = await createUserWithPassword({ email: `banida-${randomUUID()}@example.com`, senha: 'Senha123!', email_validado: true });
         const grupo = await GrupoService.create(gestora.id, { nome: `Grupo Aviso ${randomUUID().slice(0, 6)}` });
         const push = jest.spyOn(PushService, 'sendToUser').mockResolvedValue(undefined as any);
         try {
-            const grant = async (alvo: string, funcionalidade: string) => {
+            const grant = async (alvo: string, funcionalidade: string, nivel = 'gerenciar') => {
                 const [f, a] = await Promise.all([
                     prisma.funcionalidade.findFirst({ where: { funcionalidade }, select: { id: true } }),
-                    prisma.acesso.findFirst({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+                    prisma.acesso.findFirst({ where: { acesso: nivel }, select: { id: true } }),
                 ]);
                 const g = await GrupoMemberService.grantAccess({ granterId: gestora.id, grupoId: grupo.id, targetUserId: alvo, funcionalidadeId: f!.id, acessoId: a!.id });
                 if (g.pending) await GrupoMemberService.acceptInvite(alvo, grupo.id);
             };
             await grant(total.id, 'perfil');       // acesso total
-            await grant(soProdutos.id, 'produtos'); // só produtos: não é gestão
+            await grant(soProdutos.id, 'produtos'); // gerencia as vendas do grupo
+            await grant(soVe.id, 'produtos', 'visualizar'); // só vê: não age no pedido
+            await grant(banida.id, 'produtos');     // gerenciava, mas a conta foi banida
+            await prisma.usuario.update({ where: { id: banida.id }, data: { banned: true } });
 
             const compra = await prisma.compra.create({
                 data: { usuario_comprador_id: comprador.id, grupo_vendedor_id: grupo.id, usuario_vendedor_id: vendedor.id, status: 'pending', total_amount: 10 },
@@ -1009,9 +1014,10 @@ describe('comprovante numa venda do grupo avisa quem tem acesso total (2026-10-2
             await CompraService.anexarComprovante(compra.id, comprador.id, img.id);
 
             const avisados = (await prisma.notificacao.findMany({ where: { tipo: 'comprovante_recebido', ref_id: compra.id }, select: { usuario_id: true } })).map((n) => n.usuario_id).sort();
-            expect(avisados).toEqual([vendedor.id, gestora.id, total.id].sort());
-            expect(avisados).not.toContain(soProdutos.id);
-            for (const quem of [gestora.id, total.id]) {
+            expect(avisados).toEqual([vendedor.id, gestora.id, total.id, soProdutos.id].sort());
+            expect(avisados).not.toContain(soVe.id);
+            expect(avisados).not.toContain(banida.id);
+            for (const quem of [gestora.id, total.id, soProdutos.id]) {
                 const chamada = push.mock.calls.find((c) => c[0] === quem && (c[1] as any).tipo === 'comprovante_recebido');
                 expect((chamada?.[1] as any)?.url).toBe(`/mercado?venda=${compra.id}&lente=${grupo.id}`);
             }
@@ -1019,9 +1025,9 @@ describe('comprovante numa venda do grupo avisa quem tem acesso total (2026-10-2
             push.mockRestore();
             await prisma.compra.deleteMany({ where: { grupo_vendedor_id: grupo.id } });
             await prisma.grupoUsuarioFuncionalidadeAcesso.deleteMany({ where: { grupo_id: grupo.id } });
-            await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [gestora.id, total.id, soProdutos.id] } } });
+            await prisma.notificacao.deleteMany({ where: { usuario_id: { in: [gestora.id, total.id, soProdutos.id, soVe.id, banida.id] } } });
             await prisma.grupo.deleteMany({ where: { id: grupo.id } });
-            await prisma.usuario.deleteMany({ where: { id: { in: [gestora.id, total.id, soProdutos.id] } } });
+            await prisma.usuario.deleteMany({ where: { id: { in: [gestora.id, total.id, soProdutos.id, soVe.id, banida.id] } } });
         }
     });
 });

@@ -2584,11 +2584,6 @@ async function load() {
     if (mostrarVisoes.value && visao.value === 'comissao') loadComissao()
 }
 
-// D93: confirmar uma mensalidade (aba da operadora, acima desta tela) cria um
-// ganho no card "Mensalidades" — a tela que hospeda as duas manda recarregar
-// para o card aparecer atualizado sem sair daqui.
-defineExpose({ recarregar: load })
-
 // ── Dono(s) no topo de cada card (2026-10-13) ────────────────────────────────
 // Sempre há um cabeçalho: sob a lente, todos os donos da linha (pessoas do
 // grupo, com ou sem conta) ou, sem dono definido, o próprio grupo (logo e

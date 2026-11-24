@@ -88,6 +88,10 @@ export const useAuthStore = defineStore('auth', () => {
   // gerenciar` funcionalidade-acesso pair, same shape the security dashboard
   // uses for `seguranca / gerenciar`.
   const hasModerationAccess = ref(false)
+  // Mensalidades grant (2026-11-23) — aba de administração /mensalidades: a
+  // operadora confere comprovantes, define preços e concede cortesias
+  // (`mensalidades / gerenciar`).
+  const hasMensalidadesAccess = ref(false)
   const requiresPasswordChange = ref(false)
   const consentStatus = ref<ConsentStatus | null>(null)
   const exclusaoPendente = ref<ExclusaoPendente | null>(null)
@@ -97,6 +101,7 @@ export const useAuthStore = defineStore('auth', () => {
   const pendingIsAdmin = ref(false)
   const pendingHasLegalAccess = ref(false)
   const pendingHasModerationAccess = ref(false)
+  const pendingHasMensalidadesAccess = ref(false)
   // Holds the email while 2FA verification is pending
   const pendingTwoFactorEmail = ref<string | null>(null)
   // Prova de que a senha (ou o Google) conferiu: o servidor a emite na 1ª etapa
@@ -150,7 +155,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('🟢 [AuthStore.autenticar] Response status:', response.status);
 
   // Use a typed structure with optional known fields to avoid 'any'
-  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasModerationAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus; exclusaoPendente?: ExclusaoPendente | null } = {};
+  let data: { sessionToken?: string; user?: User; error?: string; raw?: string; isAdmin?: boolean; hasLegalAccess?: boolean; hasModerationAccess?: boolean; hasMensalidadesAccess?: boolean; code?: string; requiresPasswordChange?: boolean; requiresTwoFactor?: boolean; requiresTwoFactorSetup?: boolean; email?: string; twoFactorMethods?: ('mobile' | 'email')[]; twoFactorToken?: string; consentStatus?: ConsentStatus; exclusaoPendente?: ExclusaoPendente | null } = {};
       const contentType = response.headers.get('content-type');
       try {
         if (contentType && contentType.includes('application/json')) {
@@ -180,6 +185,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingIsAdmin.value = data.isAdmin === true;
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
           pendingHasModerationAccess.value = data.hasModerationAccess === true;
+          pendingHasMensalidadesAccess.value = data.hasMensalidadesAccess === true;
           requiresPasswordChange.value = true;
           return { success: true, requiresPasswordChange: true };
         }
@@ -191,6 +197,7 @@ export const useAuthStore = defineStore('auth', () => {
           pendingIsAdmin.value = data.isAdmin === true;
           pendingHasLegalAccess.value = data.hasLegalAccess === true;
           pendingHasModerationAccess.value = data.hasModerationAccess === true;
+          pendingHasMensalidadesAccess.value = data.hasMensalidadesAccess === true;
           return { success: true, requiresTwoFactorSetup: true };
         }
         sessionToken.value = data.sessionToken;
@@ -200,6 +207,7 @@ export const useAuthStore = defineStore('auth', () => {
         isAdmin.value = data.isAdmin === true;
         hasLegalAccess.value = data.hasLegalAccess === true;
         hasModerationAccess.value = data.hasModerationAccess === true;
+        hasMensalidadesAccess.value = data.hasMensalidadesAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         exclusaoPendente.value = data.exclusaoPendente ?? null;
         requiresPasswordChange.value = false;
@@ -348,6 +356,7 @@ export const useAuthStore = defineStore('auth', () => {
       isAdmin.value = false;
       hasLegalAccess.value = false;
       hasModerationAccess.value = false;
+      hasMensalidadesAccess.value = false;
       consentStatus.value = null;
       exclusaoPendente.value = null;
       localStorage.removeItem('sessionToken');
@@ -426,6 +435,7 @@ export const useAuthStore = defineStore('auth', () => {
         isAdmin.value = data.isAdmin === true;
         hasLegalAccess.value = data.hasLegalAccess === true;
         hasModerationAccess.value = data.hasModerationAccess === true;
+        hasMensalidadesAccess.value = data.hasMensalidadesAccess === true;
         consentStatus.value = data.consentStatus ?? null;
         exclusaoPendente.value = data.exclusaoPendente ?? null;
         if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
@@ -436,6 +446,7 @@ export const useAuthStore = defineStore('auth', () => {
         isAdmin.value = false;
         hasLegalAccess.value = false;
         hasModerationAccess.value = false;
+        hasMensalidadesAccess.value = false;
         consentStatus.value = null;
       exclusaoPendente.value = null;
         localStorage.removeItem('sessionToken');
@@ -635,6 +646,7 @@ export const useAuthStore = defineStore('auth', () => {
       pendingIsAdmin.value = data.isAdmin === true;
       pendingHasLegalAccess.value = data.hasLegalAccess === true;
       pendingHasModerationAccess.value = data.hasModerationAccess === true;
+      pendingHasMensalidadesAccess.value = data.hasMensalidadesAccess === true;
       return { success: true, deviceAlreadyTrusted: data.deviceAlreadyTrusted === true };
     } catch {
       error.value = 'Erro de conexão';
@@ -664,6 +676,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAdmin.value = pendingIsAdmin.value;
     hasLegalAccess.value = pendingHasLegalAccess.value;
     hasModerationAccess.value = pendingHasModerationAccess.value;
+    hasMensalidadesAccess.value = pendingHasMensalidadesAccess.value;
     // Cookie-only (prod): não persiste o token (sessão no cookie httpOnly).
     if (!AUTENTICA_POR_COOKIE) localStorage.setItem('sessionToken', pendingSessionToken.value);
     // Mesmo motivo do login direto: a assinatura de push segue a conta atual.
@@ -674,6 +687,7 @@ export const useAuthStore = defineStore('auth', () => {
     pendingIsAdmin.value = false;
     pendingHasLegalAccess.value = false;
     pendingHasModerationAccess.value = false;
+    pendingHasMensalidadesAccess.value = false;
     requiresPasswordChange.value = false;
     if (user.value) identifyUser(user.value.id, user.value.email, user.value.nome);
   };
@@ -724,6 +738,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAdmin: readonly(isAdmin),
     hasLegalAccess: readonly(hasLegalAccess),
     hasModerationAccess: readonly(hasModerationAccess),
+    hasMensalidadesAccess: readonly(hasMensalidadesAccess),
     requiresPasswordChange: readonly(requiresPasswordChange),
     
     // Actions

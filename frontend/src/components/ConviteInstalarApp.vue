@@ -84,16 +84,32 @@ function temConvite(): boolean {
   return promptEvent.value !== null || ehIos.value || semPromptNativo.value
 }
 
-// Instalação CONCLUÍDA — o Chrome dispara `appinstalled` na própria aba onde
-// ela aconteceu (via nosso prompt() ou pelo menu do navegador). O userChoice
-// "accepted" só diz que a pessoa topou; o WebAPK termina de instalar segundos
-// depois, e este evento é a confirmação real. Mesma regra do convite: só no
-// celular — no desktop o componente fica em silêncio.
+// Instalação CONCLUÍDA — o Chrome Android dispara `appinstalled` DUAS vezes:
+// a primeira na hora em que a pessoa aceita (o app ainda não existe) e a
+// segunda quando o WebAPK termina de instalar, segundos depois. Só a segunda
+// é verdade; a primeira é segurada em silêncio. Como nem todo navegador manda
+// as duas, a primeira arma um prazo: se a segunda não vier, o aviso sai
+// sozinho ao fim dele — uma mensagem só, nunca duas. Mesma regra do convite:
+// só no celular — no desktop o componente fica em silêncio.
+const ESPERA_SEGUNDO_APPINSTALLED_MS = 30_000
+let esperaInstalado: ReturnType<typeof setTimeout> | null = null
+let avisouInstalado = false
+
+function avisarInstalado() {
+  if (esperaInstalado) { clearTimeout(esperaInstalado); esperaInstalado = null }
+  if (avisouInstalado) return
+  avisouInstalado = true
+  message.success('Feirinha Top instalado! O ícone já está na sua tela inicial.', { duration: 6000 })
+}
+
 function onAppInstalled() {
   mostrar.value = false
   promptEvent.value = null
-  if (!ehMobile()) return
-  message.success('Feirinha Top instalado! O ícone já está na sua tela inicial.', { duration: 6000 })
+  if (!ehMobile() || avisouInstalado) return
+  // Segundo evento: a instalação terminou de verdade.
+  if (esperaInstalado) { avisarInstalado(); return }
+  // Primeiro evento: só o aceite. Espera o segundo (ou o prazo).
+  esperaInstalado = setTimeout(avisarInstalado, ESPERA_SEGUNDO_APPINSTALLED_MS)
 }
 
 function onBeforeInstallPrompt(e: Event) {
@@ -157,6 +173,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
   window.removeEventListener('appinstalled', onAppInstalled)
+  if (esperaInstalado) { clearTimeout(esperaInstalado); esperaInstalado = null }
   document.removeEventListener('click', onDocumentClick, { capture: true })
 })
 </script>

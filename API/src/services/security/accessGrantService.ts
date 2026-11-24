@@ -46,6 +46,8 @@ export const PLATAFORMA_GRANT_MATRIX: Readonly<Record<string, readonly string[]>
   seguranca:        ['visualizar', 'gerenciar'],
   moderacao:        ['gerenciar'],
   compliance:       ['gerenciar'],
+  // 2026-11-23: conferir os comprovantes das mensalidades, preços e cortesias.
+  mensalidades:     ['gerenciar'],
 };
 export const PLATAFORMA_FUNCIONALIDADES = Object.keys(PLATAFORMA_GRANT_MATRIX) as readonly string[];
 

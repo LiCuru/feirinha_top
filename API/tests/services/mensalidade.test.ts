@@ -10,7 +10,9 @@ import { MensalidadeService, TOLERANCIA_DIAS } from '../../src/services/marketpl
  *  • comprovante aguardando conferência segura a suspensão;
  *  • confirmar libera por mais 1 mês; pagar adiantado não perde dias;
  *  • cortesia de N meses, sem valor, guardando o preço de tabela;
- *  • o grupo da plataforma é isento; só a operadora mexe;
+ *  • o grupo da plataforma é isento; só a operadora mexe — e operadora é
+ *    quem tem a permissão de PLATAFORMA mensalidades/gerenciar (2026-11-23),
+ *    não quem cuida das finanças do grupo da plataforma;
  *  • aviso de vencimento 7 dias antes, ao cliente e à operadora, uma vez;
  *  • o painel soma quanto entrou e quanto entraria se todos pagassem.
  */
@@ -53,9 +55,25 @@ describe('Mensalidade — teste, tolerância, suspensão, comprovante e cortesia
         if (envAntes === undefined) delete process.env.GRUPO_PLATAFORMA_ID; else process.env.GRUPO_PLATAFORMA_ID = envAntes;
     });
 
-    it('só quem tem financeiro/gerenciar no grupo da plataforma é operadora', async () => {
+    it('operadora é quem tem a permissão de plataforma mensalidades/gerenciar — cuidar das finanças do grupo da plataforma não basta', async () => {
+        // Criou o grupo da plataforma (tem financeiro/gerenciar nele): era a regra antiga, não vale mais.
+        expect(await MensalidadeService.ehOperadora(operadoraId)).toBe(false);
+        expect(await MensalidadeService.operadoras()).not.toContain(operadoraId);
+        const [f, a] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: 'mensalidades' } }),
+            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' } }),
+        ]);
+        const grant = await prisma.usuarioFuncionalidadeAcesso.create({
+            data: { usuario_id: operadoraId, funcionalidade_id: f!.id, acesso_id: a!.id, granted_by: operadoraId },
+        });
         expect(await MensalidadeService.ehOperadora(operadoraId)).toBe(true);
+        expect(await MensalidadeService.operadoras()).toContain(operadoraId);
         expect(await MensalidadeService.ehOperadora(anaId)).toBe(false);
+        // Permissão revogada deixa de valer; devolvida, volta.
+        await prisma.usuarioFuncionalidadeAcesso.update({ where: { id: grant.id }, data: { deleted_at: new Date(), deleted_by: operadoraId } });
+        expect(await MensalidadeService.ehOperadora(operadoraId)).toBe(false);
+        await prisma.usuarioFuncionalidadeAcesso.update({ where: { id: grant.id }, data: { deleted_at: null, deleted_by: null } });
+        expect(await MensalidadeService.ehOperadora(operadoraId)).toBe(true);
     });
 
     it('o primeiro anúncio começa o mês de teste, uma vez só, e avisa', async () => {
@@ -127,6 +145,10 @@ describe('Mensalidade — teste, tolerância, suspensão, comprovante e cortesia
         expect((await MensalidadeService.suspensos()).usuarios).not.toContain(anaId);
         await expect(MensalidadeService.exigirLiberada({ usuarioId: anaId })).resolves.toBeUndefined();
         expect(await avisos(operadoraId, 'mensalidade_comprovante_recebido')).toBe(1);
+        // Aviso pessoal: administração não vive sob a lente de um grupo.
+        const aviso = await prisma.notificacao.findFirst({ where: { usuario_id: operadoraId, tipo: 'mensalidade_comprovante_recebido' } });
+        expect((aviso!.dados as any)?.grupo).toBeUndefined();
+        expect(aviso!.corpo).toContain('na aba Mensalidades');
         await expect(MensalidadeService.enviarComprovante({ alvo: { usuarioId: anaId }, atorId: anaId, imagemId: await makeImagem(anaId) }))
             .rejects.toThrow(/aguardando conferência/);
         // O arquivo: a dona lê, a estranha não, a operadora lê pela rota dela.

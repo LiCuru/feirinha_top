@@ -6,7 +6,7 @@ import { AuthenticatedRequest } from './sessionAuth';
  * Administração é pessoal (2026-10-25). Sob a lente de um grupo (header
  * `x-grupo-contexto`) a pessoa está agindo PELO grupo, e grupo não administra
  * a plataforma — nenhum grant de plataforma (seguranca, compliance, moderacao,
- * financeiro) vale nessa condição. O front esconde as abas e
+ * mensalidades) vale nessa condição. O front esconde as abas e
  * redireciona as rotas; esta é a trava de verdade, nos três middlewares.
  * Responde 403 e devolve true quando a lente está ligada.
  */

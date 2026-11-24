@@ -367,6 +367,17 @@
             </n-card>
         </div>
 
+        <!--
+          ── Notificações (2026-11-23) ──
+          Liga e desliga os avisos (push) neste aparelho.
+        -->
+        <div class='container'>
+            <h2 class="subtitulo">Notificações</h2>
+        </div>
+        <div class='container'>
+            <NotificacoesConfig />
+        </div>
+
         <div class='container'>
             <h2 class="subtitulo">Alterar Senha</h2>
         </div>
@@ -1029,6 +1040,7 @@ import MeusGrupos from './MeusGrupos.vue'
 // a rota), para a pessoa ver o que o comprador vê sem sair da aba Perfil.
 import UserProfile from './UserProfile.vue'
 import MensalidadeCaixa from '../components/MensalidadeCaixa.vue'
+import NotificacoesConfig from '../components/NotificacoesConfig.vue'
 import PerfilHeader from '../components/PerfilHeader.vue'
 import TituloSticky from '../components/TituloSticky.vue'
 import EntregaCidadesPicker, { type EntregaCidade } from '../components/EntregaCidadesPicker.vue'

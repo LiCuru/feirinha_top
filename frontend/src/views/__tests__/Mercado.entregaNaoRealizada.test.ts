@@ -79,6 +79,30 @@ async function abrirFila() {
 const clicar = async (el: Element | null | undefined) => { (el as HTMLElement).click(); await flushPromises() }
 const radioCom = (texto: string) => [...document.querySelectorAll('.n-radio')].find((r) => r.textContent?.includes(texto))
 
+describe('Mercado — gaveta de entrega pendente no desenho do card da compra (2026-11-23)', () => {
+    it('corpo com a classe do card da compra, itens em lista (nome em cima, quantidade embaixo) e a foto da conferência com rótulo/valor', async () => {
+        fila = [entrega({
+            itens: [{ id: 'i1', titulo: 'Brinco azul', quantidade: 2, unidade: 'un' }, { id: 'i2', titulo: 'Ovos caipira', quantidade: 1, unidade: 'dz' }],
+            conferencia_foto: { imagem_url: '/foto.jpg', em: '2026-11-20T15:00:00.000Z', por: { id: 'u9', nome: 'Ana Vendedora' } },
+        })]
+        const { wrapper } = await abrirFila()
+        try {
+            const corpo = document.querySelector('[data-test="entrega-pendente-detalhe"]')!
+            expect(corpo.classList.contains('compra-detalhe')).toBe(true)
+            expect(corpo.textContent).toContain('Endereço de entrega')
+            expect(corpo.textContent).toContain('Rua das Flores, 10, Centro')
+            const itens = [...corpo.querySelectorAll('[data-test="entrega-pendente-itens"] .batch-item')]
+            expect(itens.map((li) => li.querySelector('.batch-item-nome')!.textContent!.trim())).toEqual(['Brinco azul', 'Ovos caipira'])
+            expect(itens.every((li) => li.querySelector('.batch-item-qtd')!.textContent!.trim().length > 0)).toBe(true)
+            const dados = [...corpo.querySelectorAll('.conferencia-foto-dado')].map((d) => d.textContent!.replace(/\s+/g, ' ').trim())
+            expect(dados).toEqual(['Data da conferência:20/11/2026', 'Conferido por:Ana Vendedora'])
+            expect(corpo.querySelector('[data-test="entrega-pendente-foto"] img')).not.toBeNull()
+            // Os botões de quem entrega continuam no fim da gaveta.
+            expect(corpo.querySelector('[data-test="entrega-nao-realizada"]')).not.toBeNull()
+        } finally { wrapper.unmount() }
+    })
+})
+
 describe('Mercado — entrega não realizada', () => {
     it('quando quem entrega toca em "Não consegui entregar", escolhe o motivo e confirma, então o motivo vai ao servidor e a fila é recarregada', async () => {
         const { wrapper } = await abrirFila()

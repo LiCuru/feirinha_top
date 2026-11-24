@@ -12,11 +12,12 @@ import AccessGrantService, {
  */
 describe('Matriz de concessão da plataforma', () => {
     it('lista só administração do site', () => {
-        expect([...PLATAFORMA_FUNCIONALIDADES].sort()).toEqual(['compliance', 'moderacao', 'seguranca']);
+        expect([...PLATAFORMA_FUNCIONALIDADES].sort()).toEqual(['compliance', 'mensalidades', 'moderacao', 'seguranca']);
     });
 
     it('aceita os pares que as rotas usam', () => {
         expect(() => assertGrantableNaPlataforma('moderacao', 'gerenciar')).not.toThrow();
+        expect(() => assertGrantableNaPlataforma('mensalidades', 'gerenciar')).not.toThrow();
         expect(() => assertGrantableNaPlataforma('seguranca', 'visualizar')).not.toThrow();
         expect(() => assertGrantableNaPlataforma('seguranca', 'gerenciar')).not.toThrow();
         // Funcionalidade fora do catálogo conhecido (as test-func-* das suítes) passa.
@@ -30,6 +31,7 @@ describe('Matriz de concessão da plataforma', () => {
         }
         expect(() => assertGrantableNaPlataforma('moderacao', 'entregar')).toThrow(/níveis possíveis são: gerenciar/);
         expect(() => assertGrantableNaPlataforma('moderacao', 'aprovar')).toThrow(ForaDoEscopoError);
+        expect(() => assertGrantableNaPlataforma('mensalidades', 'visualizar')).toThrow(/níveis possíveis são: gerenciar/);
         expect(() => assertGrantableNaPlataforma('seguranca', 'entregar')).toThrow(ForaDoEscopoError);
     });
 

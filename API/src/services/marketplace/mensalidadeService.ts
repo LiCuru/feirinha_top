@@ -23,7 +23,12 @@
  *     grupo), definida pela operadora. Cada período guarda o preço de tabela
  *     do dia (`valor_tabela_centavos`), inclusive teste e cortesia — é o que
  *     permite somar "quanto entraria se todos pagassem".
- *   • Operadora: quem tem `financeiro / gerenciar` no grupo da plataforma.
+ *   • Operadora: quem tem a permissão de PLATAFORMA `mensalidades / gerenciar`
+ *     (2026-11-23). Antes era `financeiro / gerenciar` no grupo da plataforma;
+ *     separou-se para a conferência das mensalidades não se misturar com as
+ *     finanças do grupo — hoje ela vive na aba de administração Mensalidades.
+ *     O grupo da plataforma segue sendo só o RECEBEDOR (chave Pix e o card
+ *     "Mensalidades" das Finanças dele).
  */
 import { prisma } from '../../prismaClient';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
@@ -35,6 +40,8 @@ import { PixManualService } from './pixManualService';
 import { grupoPlataformaId, ehGrupoPlataforma } from '../grupo/plataforma';
 import { GastoService } from '../gasto/gastoService';
 
+/** Funcionalidade de PLATAFORMA que faz de alguém operadora das mensalidades (com o acesso `gerenciar`). */
+export const FUNCIONALIDADE_MENSALIDADES = 'mensalidades';
 /** Nome do card de Finanças do grupo da plataforma onde entram as mensalidades pagas. */
 export const CARD_MENSALIDADES = 'Mensalidades';
 
@@ -77,16 +84,30 @@ export class MensalidadeService {
         return w.usuario_id ? `u:${w.usuario_id}` : `g:${w.grupo_id}`;
     }
 
-    /** Operadora = `financeiro / gerenciar` no grupo da plataforma. */
-    static async ehOperadora(usuarioId: string): Promise<boolean> {
-        const plataforma = grupoPlataformaId();
-        if (!plataforma) return false;
-        return GrupoAuthService.hasGrupoGrant(usuarioId, plataforma, 'financeiro', 'gerenciar');
+    /** Ids do par `mensalidades / gerenciar` nos catálogos (null = seed não aplicado). */
+    private static async parOperadora(): Promise<{ funcionalidade_id: string; acesso_id: string } | null> {
+        const [f, a] = await Promise.all([
+            prisma.funcionalidade.findUnique({ where: { funcionalidade: FUNCIONALIDADE_MENSALIDADES }, select: { id: true } }),
+            prisma.acesso.findUnique({ where: { acesso: 'gerenciar' }, select: { id: true } }),
+        ]);
+        return f && a ? { funcionalidade_id: f.id, acesso_id: a.id } : null;
     }
+    /** Operadora = permissão de plataforma `mensalidades / gerenciar` (pessoal, fora de qualquer grupo). */
+    static async ehOperadora(usuarioId: string): Promise<boolean> {
+        const par = await this.parOperadora();
+        if (!par) return false;
+        return (await prisma.usuarioFuncionalidadeAcesso.findFirst({
+            where: { usuario_id: usuarioId, ...par, deleted_at: null }, select: { id: true },
+        })) !== null;
+    }
+    /** Quem recebe os avisos da operadora — contas banidas ou excluídas ficam de fora. */
     static async operadoras(): Promise<string[]> {
-        const plataforma = grupoPlataformaId();
-        if (!plataforma) return [];
-        return GrupoAuthService.usuariosComGrant(plataforma, 'financeiro', 'gerenciar');
+        const par = await this.parOperadora();
+        if (!par) return [];
+        const rows = await prisma.usuarioFuncionalidadeAcesso.findMany({
+            where: { ...par, deleted_at: null, usuario: { banned: false, deleted_at: null } }, select: { usuario_id: true },
+        });
+        return Array.from(new Set(rows.map((r) => r.usuario_id)));
     }
 
     /** Quem age pelo cliente: a própria pessoa, ou quem administra o grupo. */
@@ -417,12 +438,12 @@ export class MensalidadeService {
         this.esquecer();
         console.log(`[Mensalidade] comprovante enviado id=${row.id} ${this.chave(w)} por=${input.atorId}`);
         const quem = await this.nomeDe(w);
-        const plataforma = grupoPlataformaId();
+        // Aviso PESSOAL (sem `grupoId`): administração não vive sob lente de grupo.
         for (const opId of await this.operadoras()) {
             await NotificacaoService.emit({
                 usuarioId: opId, tipo: 'mensalidade_comprovante_recebido', titulo: 'Comprovante de mensalidade para conferir',
-                corpo: `${quem} enviou o comprovante da mensalidade (R$ ${(row.valor_centavos / 100).toFixed(2).replace('.', ',')}). Confira o extrato e confirme em Finanças → Mensalidades.`,
-                refTipo: 'mensalidade_comprovante', refId: row.id, grupoId: plataforma, createdBy: input.atorId,
+                corpo: `${quem} enviou o comprovante da mensalidade (R$ ${(row.valor_centavos / 100).toFixed(2).replace('.', ',')}). Confira o extrato e confirme na aba Mensalidades.`,
+                refTipo: 'mensalidade_comprovante', refId: row.id, createdBy: input.atorId,
             });
         }
         return this.formatarComprovante(row, false);
@@ -667,7 +688,6 @@ export class MensalidadeService {
             where: { valido_ate: { gte: new Date(agora.getTime() - (TOLERANCIA_DIAS + 2) * DIA), lte: new Date(agora.getTime() + (AVISO_DIAS + 1) * DIA) } },
             orderBy: { valido_ate: 'desc' },
         });
-        const plataforma = grupoPlataformaId();
         let enviados = 0;
         for (const l of linhas) {
             const w: Where = { usuario_id: l.usuario_id, grupo_id: l.grupo_id };
@@ -703,8 +723,8 @@ export class MensalidadeService {
                 for (const opId of await this.operadoras()) {
                     await NotificacaoService.emit({
                         usuarioId: opId, tipo: 'mensalidade_vence_operadora', titulo: `Mensalidade de ${quem} vence em ${dias} dia${dias === 1 ? '' : 's'}`,
-                        corpo: `Vale até ${ate} (${l.tipo === 'paga' ? 'pagou o último mês' : l.tipo === 'cortesia' ? 'está em cortesia' : 'está no mês de teste'}). Veja em Finanças → Mensalidades.`,
-                        dados: { periodo: l.id }, refTipo: 'mensalidade_cliente', refId: w.grupo_id ?? w.usuario_id!, grupoId: plataforma,
+                        corpo: `Vale até ${ate} (${l.tipo === 'paga' ? 'pagou o último mês' : l.tipo === 'cortesia' ? 'está em cortesia' : 'está no mês de teste'}). Veja na aba Mensalidades.`,
+                        dados: { periodo: l.id }, refTipo: 'mensalidade_cliente', refId: w.grupo_id ?? w.usuario_id!,
                     });
                 }
             }

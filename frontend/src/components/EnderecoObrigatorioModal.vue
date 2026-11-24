@@ -21,6 +21,12 @@
     (`precisaNome`) — conta criada por e-mail nasce sem. O servidor recusa a
     compra de quem não tem nome.
 
+    Nome que veio do Google (2026-11-23): quem entra com Google já chega com
+    o nome do perfil de lá, e a porta pulava o campo — a pessoa nunca via que
+    nome ia no pedido. Agora, na primeira compra (enquanto falta o CPF), o
+    campo aparece já preenchido com o nome da conta (`nomeAtual`) para ela
+    conferir ou corrigir. Sem mudança, nada é regravado.
+
     UM botão só (2026-10-11): com dois botões ("Adicionar WhatsApp" e
     "Adicionar endereço") a pessoa clicava num e achava que tinha acabado. O
     botão grava o que falta, na ordem WhatsApp → endereço; o endereço passa
@@ -183,9 +189,11 @@ const props = withDefaults(defineProps<{
   precisaWhatsapp?: boolean
   /** Pede também o CPF (a pessoa ainda não informou). */
   precisaCpf?: boolean
-  /** Pede também o nome (a conta ainda não tem). */
+  /** Pede também o nome (a conta ainda não tem, ou é a primeira compra). */
   precisaNome?: boolean
-}>(), { precisaEndereco: true, precisaWhatsapp: false, precisaCpf: false, precisaNome: false })
+  /** Nome que a conta já tem (ex.: veio do Google) — o campo abre com ele. */
+  nomeAtual?: string
+}>(), { precisaEndereco: true, precisaWhatsapp: false, precisaCpf: false, precisaNome: false, nomeAtual: '' })
 const emit = defineEmits<{
   (e: 'update:show', v: boolean): void
   /** Endereço criado no servidor — o pai o adiciona à lista e abre o carrinho. */
@@ -234,7 +242,8 @@ const rotuloBotao = computed(() => {
 })
 
 // ── Nome ──
-const nome = ref('')
+// Começa com o nome que a conta já tem (vazio quando não tem).
+const nome = ref(props.nomeAtual.trim())
 const erroNome = ref<string | null>(null)
 // Mesma regra do servidor: ao menos 2 caracteres.
 const nomeValido = computed(() => nome.value.trim().length >= 2)
@@ -300,8 +309,13 @@ watch(() => props.show, (aberto) => {
   erroWhatsapp.value = null
   cpf.value = ''
   erroCpf.value = null
-  nome.value = ''
+  nome.value = props.nomeAtual.trim()
   erroNome.value = null
+})
+// O perfil pode chegar com a porta já aberta (ela abre pelo endereço antes):
+// preenche o campo se a pessoa ainda não digitou nada.
+watch(() => props.nomeAtual, (v) => {
+  if (props.show && !nome.value.trim()) nome.value = v.trim()
 })
 
 function onCepInput(bruto: string) {
@@ -349,10 +363,13 @@ async function submeter() {
   erroNome.value = null
   try {
     if (props.precisaNome) {
-      // Mesma rota do nome do perfil.
-      const res = await api.put('/auth/profile/nome', { nome: nome.value.trim() })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) { erroNome.value = data?.error ?? 'Erro ao salvar o nome'; return }
+      // Mesma rota do nome do perfil. Nome conferido sem mudança não é
+      // regravado (o histórico de nomes não ganha linha repetida).
+      if (nome.value.trim() !== props.nomeAtual.trim()) {
+        const res = await api.put('/auth/profile/nome', { nome: nome.value.trim() })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) { erroNome.value = data?.error ?? 'Erro ao salvar o nome'; return }
+      }
       emit('nome-adicionado', nome.value.trim())
     }
     if (props.precisaCpf) {

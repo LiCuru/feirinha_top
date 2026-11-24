@@ -1860,7 +1860,8 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   o CNPJ" (recebido, dispensado e quanto entraria por mês se todos pagassem).
   **Operadora** = `financeiro / gerenciar` no grupo da plataforma; a aba
   Mensalidades aparece em Finanças sob a lente desse grupo. Não volta o
-  grant de plataforma que a D86 removeu. Código: `MensalidadeService`,
+  grant de plataforma que a D86 removeu. (**Mudou em 2026-11-23, D97:**
+  permissão de plataforma própria e aba de administração própria.) Código: `MensalidadeService`,
   `mensalidade.controllers.ts`, `MensalidadeLembreteService` (8h),
   `MensalidadeCaixa.vue`, `MensalidadesPlataforma.vue`; travas em
   `ProdutoVendaService.create/aprovar/search` e `CompraService`. Migração
@@ -1954,3 +1955,36 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   (`assertCompradorTemNome`), inclusive na compra pelo grupo. O nome NÃO é
   copiado para o pedido: continua vindo da conta e vira "Conta removida"
   quando ela é apagada (só o CPF fica).
+
+- **D97 — A conferência das mensalidades ganha aba e permissão próprias
+  (2026-11-23).** Pergunta da operadora: "a parte da moderação dos
+  pagamentos das mensalidades na verdade deveria ter uma tab própria? Me
+  parece melhor do que misturar com as finanças do grupo Feirinha Top" — e,
+  em seguida, "crie uma nova permissão e faça essa mudança". Na D93 a
+  operadora era quem tinha `financeiro / gerenciar` no grupo da plataforma, e
+  o painel aparecia dentro das Finanças desse grupo, sob a lente dele. Eram
+  duas coisas diferentes no mesmo lugar: a prestação de contas de um grupo e
+  a cobrança dos clientes da plataforma. **Como ficou:** funcionalidade nova
+  de PLATAFORMA `mensalidades` (nível `gerenciar`), pessoal como `seguranca`,
+  `compliance` e `moderacao`: entra na matriz do painel de Segurança, vale só
+  fora da lente de grupo e é checada por `requireGrant` em todas as rotas
+  `/auth/plataforma/mensalidades*`. A tela é a aba de administração
+  Mensalidades (`/mensalidades`, `views/Mensalidades.vue`), ao lado de
+  Moderação. O login e o `/auth/me` devolvem `hasMensalidadesAccess`. Os
+  avisos da operadora (comprovante recebido, mensalidade de cliente vencendo)
+  passam a ser pessoais e abrem `/mensalidades`; os já emitidos, carimbados
+  com o grupo da plataforma, abrem no mesmo lugar. **O que não mudou:** o
+  grupo da plataforma segue sendo o recebedor (a chave Pix é a dele, e ele é
+  isento), e cada pagamento confirmado segue virando um ganho no card
+  "Mensalidades" das Finanças dele; só a fila, os preços e as cortesias
+  saíram de lá. **Em relação à D86:** ela tirou o grant de plataforma
+  `financeiro` porque não havia cobrança; a cobrança voltou na D93. O nome
+  novo é `mensalidades`, não `financeiro`, para não se confundir com a
+  funcionalidade de grupo. **Atenção na migração:** ter `financeiro /
+  gerenciar` no grupo da plataforma deixa de bastar, e ninguém ganha a
+  permissão nova sozinho. Quem é root concede em Segurança → Permissões, ou
+  roda `scripts/grant-mensalidades.ts <email>`. Saem: a rota
+  `/auth/plataforma/mensalidades/operadora` (o painel perguntava "sou
+  operadora?"; agora a rota e o servidor decidem) e o recarregar das Finanças
+  ao confirmar. Migração `migracao_2026-11-23_permissao_mensalidades.sql`
+  (uma linha no catálogo `funcionalidade`, aditiva).

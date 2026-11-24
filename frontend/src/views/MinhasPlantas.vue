@@ -104,10 +104,7 @@
           <!-- Planta/produto cadastrados pelo "+ Atividade econômica" do ledger
                entram em Minha produção também — recarrega as listas na hora
                (loadProducao recarrega a produção). -->
-          <!-- D93: aba da operadora. O componente só aparece sob a lente do
-               grupo da plataforma, para quem tem financeiro / gerenciar nele. -->
-          <MensalidadesPlataforma v-if="activeSubTab === 'gastos' && grupoContexto" :grupo-id="grupoContexto.id" @pagamento-confirmado="financas?.recarregar()" />
-          <GastosResumo ref="financas" @producao-criada="loadProducao" />
+          <GastosResumo @producao-criada="loadProducao" />
         </template>
         <!-- Repasses do grupo — own sub-tab (moved out of Finanças 2026-08-10).
              Rateio grupo→produtor (Pix manual): admin registra e anexa
@@ -969,7 +966,6 @@ const podeEditar = computed(() => podeGerenciar('producao'))
 const semAcessoPlantas = computed(() => !!grupoContexto.value && permissoesProntas.value && !podeVer('producao'))
 import { acessoDe, podeGerenciar, podeVer, permissoesProntas } from '../stores/GrupoPermissoes'
 import { SUBABAS_PLANTAS_LENTE, SUBABAS_PLANTAS_PESSOAL } from '../utils/subabas'
-import MensalidadesPlataforma from '../components/MensalidadesPlataforma.vue'
 import GrupoAcessoPainel from '../components/GrupoAcessoPainel.vue'
 import AcessoTag from '../components/AcessoTag.vue'
 import TituloSticky from '../components/TituloSticky.vue'
@@ -998,8 +994,6 @@ import {
   ordenarAtividades,
 } from '../utils/atividade'
 import GastosResumo from '../components/GastosResumo.vue'
-// D93: a aba Mensalidades manda as Finanças recarregarem quando um pagamento é confirmado.
-const financas = ref<InstanceType<typeof GastosResumo> | null>(null)
 import IconeAba from '../components/IconeAba.vue'
 import RepassesGrupo from '../components/RepassesGrupo.vue'
 import { useSubTabSwipe } from '../utils/useSubTabSwipe'

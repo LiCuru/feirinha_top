@@ -1,12 +1,24 @@
 <template>
   <!--
-    Aba da OPERADORA (D93, 2026-11-18) — aparece em Finanças só sob a lente do
-    grupo da plataforma, e só para quem tem financeiro / gerenciar nele.
+    Painel da OPERADORA das mensalidades (D93, 2026-11-18). Desde 2026-11-23
+    é o conteúdo da aba de administração Mensalidades (views/Mensalidades.vue,
+    rota /mensalidades), para quem tem a permissão de plataforma
+    mensalidades / gerenciar — antes ficava dentro das Finanças do grupo da
+    plataforma. Quem pode ver é decidido pela rota e pelo servidor; aqui só
+    se carrega e se mostra.
     De cima para baixo: as contas (quanto entrou, quanto foi dispensado e
     quanto entraria se todos pagassem), a tabela de preços, a fila de
     comprovantes para conferir e os clientes, com o botão da cortesia.
   -->
-  <section v-if="painel" class="mp" data-test="mensalidades-plataforma">
+  <section v-if="!painel" class="mp" data-test="mensalidades-aguarde">
+    <h2 class="mp-titulo">Mensalidades</h2>
+    <div v-if="falhou" class="mp-sub" data-test="mp-falhou">
+      Não foi possível carregar as mensalidades.
+      <n-button size="small" ghost type="info" data-test="mp-tentar" @click="carregar">Tentar de novo</n-button>
+    </div>
+    <div v-else class="mp-sub">Carregando…</div>
+  </section>
+  <section v-else class="mp" data-test="mensalidades-plataforma">
     <h2 class="mp-titulo">Mensalidades</h2>
 
     <!-- As contas -->
@@ -194,7 +206,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { NButton, NCollapse, NCollapseItem, NInput, NPagination, NSelect, NTag, useMessage } from 'naive-ui'
 import InputDecimalMascara from './InputDecimalMascara.vue'
 import { api } from '../utils/api'
@@ -234,27 +246,18 @@ const VAZIA: Pagina = { itens: [], total: 0, pagina: 1, paginas: 1 }
 /** Quantos comprovantes por página, nas duas listas. */
 const POR_PAGINA = 5
 
-/** Lente atual: a aba só existe sob o grupo da plataforma. */
-const props = defineProps<{ grupoId: string | null }>()
-const emit = defineEmits<{
-  /** Um pagamento foi confirmado: há um ganho novo no card "Mensalidades" das Finanças. */
-  (e: 'pagamento-confirmado'): void
-}>()
 const message = useMessage()
 
 const painel = ref<Painel | null>(null)
 const precoPessoa = ref<number | null>(null)
 const precoGrupo = ref<number | null>(null)
 
+/** A primeira carga não veio (sem rede, servidor fora): a tela oferece tentar de novo. */
+const falhou = ref(false)
 async function carregar() {
-  painel.value = null
-  if (!props.grupoId) return
-  try {
-    const quem = await api.get('/auth/plataforma/mensalidades/operadora')
-    const q = quem.ok ? await quem.json() : null
-    if (!q?.operadora || q.grupo_id !== props.grupoId) return
-    await recarregar()
-  } catch { /* sem rede: a aba não aparece */ }
+  falhou.value = false
+  try { await recarregar() } catch { /* cai no aviso abaixo */ }
+  if (!painel.value) falhou.value = true
 }
 async function recarregar() {
   const r = await api.get('/auth/plataforma/mensalidades')
@@ -268,7 +271,6 @@ async function recarregar() {
   precoGrupo.value = p.precos.grupo_centavos == null ? null : p.precos.grupo_centavos / 100
 }
 onMounted(carregar)
-watch(() => props.grupoId, carregar)
 
 // A fila e os já conferidos chegam do servidor em páginas (POR_PAGINA de
 // cada vez): a aba não carrega todos os comprovantes de todos os clientes.
@@ -323,7 +325,6 @@ async function confirmar(c: ComprovanteFila) {
     const r = await api.post(`/auth/plataforma/mensalidades/comprovantes/${c.id}/confirmar`, {})
     if (await falar(r, `Pagamento confirmado: ${c.alvo.nome ?? 'cliente'} liberado por mais 1 mês`, 'Não foi possível confirmar')) {
       await recarregar()
-      emit('pagamento-confirmado')
     }
   } catch { message.error('Sem conexão. Tente de novo.') } finally { agindo.value = null }
 }

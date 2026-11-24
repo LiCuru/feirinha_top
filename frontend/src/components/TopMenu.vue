@@ -140,6 +140,21 @@
                 </n-icon>
               </template>
             </n-tab-pane>
+            <!--
+              Mensalidades (2026-11-23) — só para quem tem `mensalidades /
+              gerenciar`: conferir os comprovantes das mensalidades, preços e
+              cortesias. Glyph de cédula, para não confundir com o das
+              Finanças do grupo.
+            -->
+            <n-tab-pane v-if="administracaoVisivel && authStore.hasMensalidadesAccess" name="mensalidades">
+              <template #tab>
+                <n-icon :size="20" title="Mensalidades" style="vertical-align: middle;">
+                  <svg viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M5,6H23V18H5V6M14,9A3,3 0 0,1 17,12A3,3 0 0,1 14,15A3,3 0 0,1 11,12A3,3 0 0,1 14,9M9,8A2,2 0 0,1 7,10V14A2,2 0 0,1 9,16H19A2,2 0 0,1 21,14V10A2,2 0 0,1 19,8H9M1,10H3V20H19V22H1V10Z" />
+                  </svg>
+                </n-icon>
+              </template>
+            </n-tab-pane>
           </n-tabs>
         </n-card>
         <!--
@@ -346,6 +361,7 @@ const ehDonoDoPerfil = computed(() =>
 const activeTab = computed(() => {
   if (route.name === 'seguranca') return 'seguranca'
   if (route.name === 'moderacao') return 'moderacao'
+  if (route.name === 'mensalidades') return 'mensalidades'
   if (route.name === 'admin-termos') return 'admin-termos'
   // `gastos` (Finanças), `minhas-financas`, `repasses` and `zarc` are
   // sub-tabs inside MinhasPlantas, so the top-level tab that highlights for
@@ -382,6 +398,7 @@ const visibleTabs = computed(() => {
   if (authStore.hasLegalAccess) tabs.push('admin-termos')
   if (authStore.isAdmin) tabs.push('seguranca')
   if (authStore.hasModerationAccess) tabs.push('moderacao')
+  if (authStore.hasMensalidadesAccess) tabs.push('mensalidades')
   return tabs
 })
 

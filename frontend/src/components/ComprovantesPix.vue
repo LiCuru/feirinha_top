@@ -79,6 +79,13 @@ const props = defineProps<{
    * ninguém está esperando confirmação. Recusado/conferido seguem aparecendo.
    */
   semConfirmacao?: boolean
+  /**
+   * Modo aberto no desenho de lista dos cards de pedido ("Itens do pedido"):
+   * cada comprovante vira uma linha — "Comprovante N" em cima, a data do envio
+   * à esquerda e o estado à direita — com a imagem logo abaixo. Minhas compras
+   * usa assim (2026-11-23); sem a prop, valem as linhas rótulo/valor.
+   */
+  emLista?: boolean
 }>()
 
 function formatData(s: string): string {
@@ -194,7 +201,14 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
       >
         <!-- Modo aberto (Meus repasses): data do envio e estado nas mesmas
              linhas rótulo/valor do cabeçalho do card. -->
-        <dl v-if="semDropdown" class="cp-dados">
+        <div v-if="semDropdown && emLista" class="cp-linha" data-test="cp-linha">
+          <span class="cp-linha-nome" data-test="cp-numero">Comprovante {{ numeroDe(i) }}</span>
+          <span class="cp-linha-det">
+            enviado em {{ formatData(cp.enviado_em) }}<template v-if="cp.herdado_de"> · pagamento anterior<template v-if="cp.herdado_pago_em"> de {{ formatData(cp.herdado_pago_em) }}</template></template>
+          </span>
+          <span v-if="!semEstado && estadoDe(cp, i)" class="cp-linha-estado" data-test="cp-linha-estado">{{ estadoDe(cp, i) }}</span>
+        </div>
+        <dl v-else-if="semDropdown" class="cp-dados">
           <div class="cp-dado cp-numero" data-test="cp-numero">
             <dt>Comprovante {{ numeroDe(i) }}</dt>
           </div>
@@ -320,6 +334,17 @@ onBeforeUnmount(() => { objectUrls.forEach((u) => URL.revokeObjectURL(u)) })
 .cp-dado { display: flex; align-items: baseline; gap: 6px; font-size: 0.9rem; line-height: 1.35; }
 .cp-dado dt { font-weight: 700; margin: 0; }
 .cp-dado dd { margin: 0; font-weight: 400; }
+
+/* Modo lista (`emLista`): as mesmas medidas de `.batch-item` do Mercado — nome
+   na linha de cima, detalhe cinza à esquerda e o estado encostado à direita. */
+.cp-linha {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
+  margin: 0 0 8px; text-align: left;
+  font-size: 0.85rem; color: rgba(255, 255, 255, 0.82);
+}
+.cp-linha-nome { flex: 0 0 100%; font-weight: 500; overflow-wrap: anywhere; }
+.cp-linha-det { color: rgba(255, 255, 255, 0.6); font-size: 0.8rem; }
+.cp-linha-estado { margin-left: auto; }
 
 /* Centralizado: imagem, título e metadados no eixo da coluna. */
 .cp-centro { text-align: center; }

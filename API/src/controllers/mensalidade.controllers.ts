@@ -1,7 +1,6 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import { MensalidadeService } from '../services/marketplace/mensalidadeService';
 import { ImageService } from '../services/content/imageService';
-import { grupoPlataformaId } from '../services/grupo/plataforma';
 import { AdminActionLogService } from '../services/security/adminActionLogService';
 import { handleServiceError, ValidationError } from '../middleware/errorHandler';
 
@@ -10,7 +9,8 @@ import { getClientIP } from '../utils/getClientIP';
 
 // Mensalidade de quem vende (D93). Duas faces:
 //   /auth/mensalidade/*             — o cliente (a pessoa, ou quem administra o grupo)
-//   /auth/plataforma/mensalidades/* — a operadora (financeiro / gerenciar no grupo da plataforma)
+//   /auth/plataforma/mensalidades/* — a operadora (permissão de plataforma mensalidades / gerenciar;
+//                                     a guarda é `requireGrant` nas rotas, em index.ts)
 
 function requireAuth(req: Request, res: Response): string | null {
     const id = req.user?.id;
@@ -25,15 +25,6 @@ function alvoDe(req: Request, userId: string, origem: 'body' | 'query') {
     if (grupoId && !UUID.test(grupoId)) throw new ValidationError('Grupo inválido');
     return grupoId ? { grupoId } : { usuarioId: userId };
 }
-
-/** Guarda das rotas da operadora. 404 para quem não é: a rota não se anuncia. */
-export const requireOperadoraMensalidade = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res); if (!userId) return;
-        if (!(await MensalidadeService.ehOperadora(userId))) { res.status(404).json({ error: 'Não encontrado' }); return; }
-        next();
-    } catch (e) { handleServiceError(e, res); }
-};
 
 // ── Cliente ──────────────────────────────────────────────────────────────────
 
@@ -83,16 +74,6 @@ export const baixarComprovanteMensalidade = async (req: Request, res: Response):
 };
 
 // ── Operadora ────────────────────────────────────────────────────────────────
-
-/** GET /auth/plataforma/mensalidades/operadora — a tela pergunta se mostra a aba (nunca 403). */
-export const souOperadoraMensalidade = async (req: Request, res: Response): Promise<void> => {
-    try {
-        const userId = requireAuth(req, res); if (!userId) return;
-        const operadora = await MensalidadeService.ehOperadora(userId);
-        // O id do grupo da plataforma só vai para quem opera: é sob a lente dele que a aba aparece.
-        res.json({ operadora, grupo_id: operadora ? grupoPlataformaId() : null });
-    } catch (e) { handleServiceError(e, res); }
-};
 
 /** GET /auth/plataforma/mensalidades — preços, fila, clientes e as contas. */
 export const getPainelMensalidades = async (_req: Request, res: Response): Promise<void> => {

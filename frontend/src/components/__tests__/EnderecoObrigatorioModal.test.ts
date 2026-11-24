@@ -267,4 +267,34 @@ describe('EnderecoObrigatorioModal', () => {
         await flushPromises()
         expect(corpo().querySelector('[data-test="eo-nome"]')).toBeNull()
     })
+
+    // Quem entra com Google já tem nome: na primeira compra o campo abre
+    // preenchido, para conferir. Sem mudança, o nome não é regravado.
+    it('nome que a conta já tem abre preenchido; conferido sem mudar, só o CPF é gravado', async () => {
+        apiMock.put.mockImplementation(() => resposta(true, {}))
+        const w = await montar({ precisaEndereco: false, precisaCpf: true, precisaNome: true, nomeAtual: 'Ligia Mello' })
+        await flushPromises()
+        expect(corpo().querySelector<HTMLInputElement>('[data-test="eo-nome"] input')!.value).toBe('Ligia Mello')
+        await digitar('[data-test="eo-cpf"]', '52998224725')
+        expect(botao().disabled).toBe(false)
+        botao().click()
+        await flushPromises()
+
+        expect(apiMock.put.mock.calls).toEqual([['/auth/profile/recebimento', { cpf: '52998224725' }]])
+        expect(w.emitted('nome-adicionado')).toEqual([['Ligia Mello']])
+    })
+
+    it('nome que a conta já tem, corrigido na porta, é gravado antes do CPF', async () => {
+        apiMock.put.mockImplementation(() => resposta(true, {}))
+        const w = await montar({ precisaEndereco: false, precisaCpf: true, precisaNome: true, nomeAtual: 'Ligia Mello' })
+        await flushPromises()
+        await digitar('[data-test="eo-nome"]', 'Ligia de Mello Souza')
+        await digitar('[data-test="eo-cpf"]', '52998224725')
+        botao().click()
+        await flushPromises()
+
+        expect(apiMock.put.mock.calls[0]).toEqual(['/auth/profile/nome', { nome: 'Ligia de Mello Souza' }])
+        expect(apiMock.put.mock.calls[1]).toEqual(['/auth/profile/recebimento', { cpf: '52998224725' }])
+        expect(w.emitted('nome-adicionado')).toEqual([['Ligia de Mello Souza']])
+    })
 })

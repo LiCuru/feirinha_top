@@ -19,6 +19,135 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-24 — Nove jornadas aprovadas
+
+A operadora repassou as jornadas no celular e deu por aprovadas: A2 (entrar
+com Google), B1 (comprar), B2 (comprovante e acompanhamento), C3 (receber o
+comprovante), C4 (separar), C5 (entregar), C6 (verificar as próprias
+vendas), D7 (vendas do grupo e próprias) e D11 (entregar pelo grupo).
+Marcadas `[x]` em `docs/JORNADAS_A_PERCORRER.md`.
+
+Placar: 11 de 40 jornadas aprovadas, 9 pela metade, 20 não começadas. Das
+16 que o plano de 10/04 trata como necessárias, 8 estão aprovadas; pelo
+calendário do plano, C3 a C6 eram de janeiro e D7 e D11 de dezembro.
+
+## 2026-11-23 (fim da tarde) — "Ative as notificações" ao terminar a compra
+
+- **Modal ao terminar a compra.** Depois de enviar o comprovante a pessoa
+  continua caindo em Minhas compras, no card do pedido, e agora vê o modal
+  "Ative as notificações": "Fique sabendo quando sua compra foi reconhecida,
+  separada, conferida e entregue", com "Ativar notificações" e "Agora não".
+  Vale também para quem anexa o comprovante compartilhando do app do banco.
+- **Só aparece quando há o que decidir.** Quem já ativou não vê; quem
+  bloqueou no navegador, ou usa um navegador sem push, também não. A
+  permissão só é pedida no toque do botão. Enquanto a pessoa não decidir, o
+  modal volta a cada compra terminada.
+- Quatro testes novos. Falta conferir no celular (no iPhone o push só existe
+  com o app instalado, então lá o modal não aparece no navegador).
+- **Venda do grupo avisa quem gerencia as vendas.** Quando o comprador anexa
+  o comprovante de uma compra feita num grupo, o aviso "Comprovante enviado"
+  (sino e push, abrindo a venda na lente do grupo) vai também para quem tem
+  `produtos / gerenciar` nele. Antes ia só para a produtora do item, quem
+  criou o grupo e quem tem acesso total. Quem só visualiza ou só aprova
+  anúncios não recebe; conta banida ou apagada também não. O aviso de
+  entrega não realizada segue a mesma regra. Teste ajustado (45 passando na
+  suíte de pagamento manual).
+- **Seção Notificações nas Configurações.** Em Configurações do perfil,
+  antes de "Alterar Senha", uma chave liga e desliga as notificações neste
+  aparelho. Até aqui só dava para ligar (pelos convites do Mercado); para
+  desligar era preciso mexer no navegador. Se o navegador bloqueou, ou não
+  tem push (iPhone fora do app instalado, navegador de dentro do Instagram),
+  a seção explica o que fazer em vez de mostrar a chave. Quatro testes novos;
+  vista no navegador do computador com a conta de teste, sem tocar na chave.
+  Falta conferir no celular.
+- **Card da venda no desenho do card da compra.** Em Vendas feitas, o card
+  aberto ganhou os mesmos títulos de bloco grandes ("Endereço de entrega",
+  "Itens do pedido", "Pagamento"…), "Para onde vai o dinheiro" virou lista
+  com nome, detalhe, valor e linha de total (antes era uma caixa à parte), e
+  os comprovantes de pagamento, Correios e reembolso aparecem em lista
+  ("Comprovante N", data do envio, imagem abaixo). O que é só de quem vende
+  — etapas, confirmar pagamento, nota, reembolso, botões — ficou como estava.
+  Dois testes novos; visto no navegador do computador com uma venda paga de
+  uma conta de teste. Falta conferir no celular.
+- **Entregas pendentes e Histórico de entregas no mesmo desenho.** As
+  gavetas das duas telas, abertas, ganharam os títulos de bloco grandes do
+  card da compra. Os itens viraram lista (nome em cima, quantidade embaixo,
+  na cor da lente) no lugar da caixinha cinza. No histórico, "Valor pago
+  pela entrega" virou lista com nome, detalhe e valor à direita (frete
+  cobrado do comprador, pago nos Correios, a repassar a quem entregou), e o
+  comprovante dos Correios aparece aberto, em lista, sob o título
+  "Correios" (antes ficava fechado num dropdown). Na fila, a foto da
+  conferência mostra "Data da conferência" e "Conferido por" como nos
+  outros cards. O título do endereço passou a ser "Endereço de entrega",
+  sem o alfinete, igual a compra e venda. Botões e regras não mudaram. Um
+  teste novo; vistas no navegador do computador com uma conta de teste.
+  Falta conferir no celular.
+- **Conta de teste apagada** do banco de desenvolvimento três vezes, com os
+  pedidos dela, para refazer a jornada da primeira compra; as unidades
+  reservadas voltaram ao estoque.
+
+## 2026-11-23 (tarde) — Mensalidades ganham aba e permissão próprias (D97)
+
+- **Aba Mensalidades no topo, ao lado de Moderação.** A conferência dos
+  comprovantes, a tabela de preços, as cortesias e as contas saíram de dentro
+  das Finanças do grupo Feirinha Top. Agora é uma aba de administração
+  (`/mensalidades`), que aparece na lente pessoal e some sob a lente de
+  qualquer grupo, como Termos, Segurança e Moderação. As Finanças do grupo
+  voltam a ser só a prestação de contas dele.
+- **Permissão nova: `mensalidades / gerenciar`.** É de plataforma e pessoal.
+  Cuidar das finanças do grupo Feirinha Top não dá mais acesso à cobrança dos
+  clientes, e vice-versa. A permissão é concedida em Segurança → Permissões
+  ou com `scripts/grant-mensalidades.ts`. A conta da operadora no banco de
+  desenvolvimento já recebeu a permissão.
+- **O dinheiro continua indo para o mesmo lugar.** O Pix cai na chave do
+  grupo Feirinha Top e cada pagamento confirmado segue entrando no card
+  "Mensalidades" das Finanças dele.
+- **Avisos apontam para a aba nova.** "Comprovante para conferir" e
+  "mensalidade de fulano vence em N dias" abrem `/mensalidades` na lente
+  pessoal, inclusive os avisos antigos que estavam no sino.
+- **Se a tela não carregar, ela diz.** Antes o painel simplesmente não
+  aparecia; agora mostra "Não foi possível carregar" com "Tentar de novo".
+- Testes: 112 passando nas quatro suítes da API tocadas (mensalidade, destino
+  dos avisos, matriz de permissões, concessão) e 27 nas três do frontend.
+  Schema conferido com `check-schema-sql.sh`.
+- Conferido no navegador com uma conta de teste do seed: a aba aparece no
+  topo, abre o painel completo e o endereço `/mensalidades` abre direto.
+- **Falta:** percorrer a aba no celular e com a conta da operadora, e
+  conceder a permissão em produção no dia do deploy.
+
+## 2026-11-23 — O aviso "instalado" sai uma vez só
+
+- **Um aviso de instalação, não dois.** No celular, ao tocar em Instalar no
+  convite, a mensagem "Feirinha Top instalado!" aparecia na hora (antes de o
+  app existir) e de novo quando a instalação terminava. O Chrome Android
+  manda o sinal de "instalado" duas vezes: no aceite e na conclusão. Agora o
+  primeiro sinal fica em silêncio e só o segundo avisa. Se o navegador mandar
+  um sinal só, o aviso sai sozinho 30 segundos depois, para ninguém ficar sem
+  resposta. Dois testes novos cobrem os dois caminhos. Falta conferir no
+  celular de verdade.
+- **A primeira compra mostra o nome, mesmo de quem entrou com Google.** Quem
+  entra com Google já chega com o nome do perfil de lá, então a porta do
+  carrinho pulava o campo e a pessoa nunca via que nome ia no pedido. Agora,
+  enquanto falta o CPF (primeira compra), o campo do nome aparece já
+  preenchido para conferir ou corrigir. Sem mudança, nada é regravado. Sob a
+  lente do grupo continua igual: o nome só é pedido se faltar. Dois testes
+  novos. Falta conferir no celular.
+- **Títulos dos cards de Minhas compras no tamanho do Pagamento PIX.** Os
+  títulos de bloco do card aberto ("Endereço de entrega", "Itens do
+  pedido"…) passam a ter o mesmo tamanho dos do modal de pagamento, assim
+  como o título "Pagamento" (e "Correios") acima dos comprovantes. O link
+  do código Pix e QR Code usados ganhou 50px de ar acima e 30px abaixo. E
+  "Para onde vai o seu dinheiro" deixou de ser uma caixa à parte: virou
+  bloco com título, lista (nome, detalhe, valor) e linha de total, no mesmo
+  desenho de "Itens do pedido" e do cartão do Pagamento PIX. Os comprovantes
+  ("Pagamento", "Correios", "Reembolso") seguem o mesmo desenho: cada um é
+  uma linha com "Comprovante N", a data do envio e o estado à direita, e a
+  imagem logo abaixo. Os cards
+  de Minhas vendas ficaram como estavam.
+- **Conta de teste limpa.** A conta de compradora de primeira viagem foi
+  apagada do banco de desenvolvimento para refazer a jornada da primeira
+  compra.
+
 ## 2026-11-22 (tarde) — A conferência da sessão fica leve
 
 Pendência antiga (item 4 de `privado/SO_A_OPERADORA_FUNDAMENTOS.md`),

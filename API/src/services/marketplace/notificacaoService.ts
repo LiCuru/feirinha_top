@@ -97,15 +97,26 @@ const URL_POR_TIPO: Record<string, (refId: string | null) => string | null> = {
     nova_avaliacao: (id) => (id ? `/produto/${id}` : null),
     // Convite → Perfil → Meus grupos, onde a seção Convites vive.
     grupo_convite: () => '/grupos',
-    // D93: avisos da operadora → Finanças do grupo da plataforma, onde fica a
-    // aba Mensalidades (a lente vem carimbada em `dados.grupo`).
-    mensalidade_comprovante_recebido: () => '/gastos?mensalidades=1',
-    mensalidade_vence_operadora: () => '/gastos?mensalidades=1',
+    // D93 (2026-11-23): avisos da operadora → aba de administração
+    // Mensalidades (aviso de plataforma, sem lente — ver TIPOS_SEMPRE_PESSOAIS).
+    mensalidade_comprovante_recebido: () => '/mensalidades',
+    mensalidade_vence_operadora: () => '/mensalidades',
     // D95: quem quer vender cai no formulário "Quero vender", onde está a
     // mensagem da moderação e o campo do documento; quem modera, na fila.
     vendedor_documento_pedido: () => '/mercado?vender=1',
     vendedor_documento_enviado: () => '/moderacao?aba=vendedores',
 };
+
+/**
+ * Avisos que abrem SEMPRE na lente pessoal, mesmo com `dados.grupo` carimbado:
+ *   • o convite é para a pessoa (ela ainda não está no grupo);
+ *   • os da operadora das mensalidades abrem uma aba de administração, que
+ *     não existe sob lente de grupo — os emitidos antes de 2026-11-23 ainda
+ *     trazem o grupo da plataforma carimbado.
+ */
+const TIPOS_SEMPRE_PESSOAIS: ReadonlySet<string> = new Set([
+    'grupo_convite', 'mensalidade_comprovante_recebido', 'mensalidade_vence_operadora',
+]);
 
 type Lado = 'comprador' | 'vendedor' | null;
 
@@ -249,7 +260,7 @@ export async function destinosDe(rows: NotifRef[]): Promise<Destino[]> {
             grupoDaRef = grupoDeRef.get(`${n.ref_tipo}:${n.ref_id}`) ?? null;
         }
         const carimbado: string | null = typeof n.dados?.grupo?.id === 'string' ? n.dados.grupo.id : null;
-        const grupoId = n.tipo === 'grupo_convite' ? null : (carimbado ?? grupoDaRef);
+        const grupoId = TIPOS_SEMPRE_PESSOAIS.has(n.tipo) ? null : (carimbado ?? grupoDaRef);
         return { n, lado, grupoId, carimbado };
     });
 

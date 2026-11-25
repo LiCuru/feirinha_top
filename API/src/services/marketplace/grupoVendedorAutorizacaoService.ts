@@ -7,6 +7,7 @@ import { GrupoAuthService } from '../grupo/grupoAuthService';
 import { FiscalService } from '../fiscal/fiscalService';
 import { IdentidadeService, type IdentidadeStatus } from '../user/identidadeService';
 import { mascararCpf } from '../fiscal/documentos';
+import { TesteFechadoService } from './testeFechadoService';
 
 /**
  * Autorização de venda do GRUPO — o análogo grupo-level da fila de vendedores
@@ -213,6 +214,8 @@ export class GrupoVendedorAutorizacaoService {
                 identidade_motivo: meus.identidade.status === 'rejeitada' ? (await IdentidadeService.status(viewerId)).motivo : null,
             } : null,
             autorizado: ultima?.status === 'aprovada',
+            // Teste fechado (D100): só grupos convidados pedem a autorização.
+            teste_fechado: await TesteFechadoService.estadoGrupo(grupoId),
             ultima: ultima ? (await hydrate([ultima]))[0] : null,
         };
     }
@@ -231,6 +234,8 @@ export class GrupoVendedorAutorizacaoService {
         if (!(await GrupoAuthService.canManage(userId, grupoId))) {
             throw new ForbiddenError('Só quem administra o grupo pode solicitar a autorização de venda');
         }
+        // Teste fechado (D100): só pede o grupo que a moderação convidou.
+        await TesteFechadoService.exigirGrupoConvidado(grupoId);
         if (observacao && observacao.length > OBSERVACAO_MAX) {
             throw new ValidationError(`Observação muito longa (máximo ${OBSERVACAO_MAX} caracteres)`);
         }

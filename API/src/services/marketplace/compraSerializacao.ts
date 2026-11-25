@@ -20,6 +20,8 @@ import { CompraQuarentenaService } from './compraQuarentenaService';
 import { DenunciaService } from '../social/denunciaService';
 import { AdminActionLogService } from '../security/adminActionLogService';
 import { CompraService } from './compraService';
+import { devolucaoCompletaOPedido, restanteDevolvivel } from './compraDevolucao';
+import type { LinhaDevolucao } from './compraDevolucao';
 
 // ── Como um pedido é montado para a tela ────────────────────────────────────
 // Saiu de compraService.ts em 2026-11-13 (o arquivo passava de 4.500 linhas),
@@ -63,6 +65,9 @@ export const compraSelect = {
     reembolso_e2e_id: true,
     reembolso_encerrado_auto: true,
     liberacao_prevista: true,
+    devolvido_valor: true,
+    // Devolução por item: o que foi pedido e o que já foi reembolsado.
+    devolucao_itens: { select: { compra_produto_id: true, quantidade: true, valor: true, reembolsada_em: true } },
     // Nota fiscal do pedido (snapshot do emitente + chave/arquivo) e
     // comprador em nome de grupo (snapshot do destinatário).
     vendedor_perfil_fiscal: true,
@@ -141,6 +146,8 @@ export const compraSelect = {
  */
 export function reembolsoAplicavel(c: any): boolean {
     if (c.status === 'reembolsado') return true;
+    // Devolução parcial já aceita: o pedido segue 'entregue', mas há reembolso.
+    if ((decToNum(c.devolvido_valor) ?? 0) > 0) return true;
     if (c.status !== 'cancelado') return false;
     if (c.reembolso_comprovante_imagem_id || (c.reembolso_comprovantes?.length ?? 0) > 0) return true;
     const comprovantes: Array<{ rejeitado_em: Date | null }> = c.pagamento?.comprovantes ?? [];
@@ -399,6 +406,8 @@ export interface CompraCtx {
     perfis: Map<string, any>;
     grupos: Map<string, any>;
     naoPerecivel: Map<string, boolean>;
+    /** Anúncio → perecível? (devolução por item: perecível não volta). */
+    perecivelByPost: Map<string, boolean>;
     imagemMime: Map<string, string | null>;
     /** WhatsApp já buscado nesta lista, por lado (ver zapComMemoria). */
     zap: Map<string, Promise<string | null>>;
@@ -452,7 +461,7 @@ export async function buildCompraCtx(rows: any[]): Promise<CompraCtx> {
         fetchGrupoRefs(grupoIds),
         imagemIds.length ? prisma.imagem.findMany({ where: { id: { in: imagemIds } }, select: { id: true, mime_type: true } }) : Promise.resolve([]),
     ]);
-    return { sellerByPost, perfis, grupos, naoPerecivel, imagemMime: new Map(imagens.map((i) => [i.id, i.mime_type])), zap: new Map() };
+    return { sellerByPost, perfis, grupos, naoPerecivel, perecivelByPost, imagemMime: new Map(imagens.map((i) => [i.id, i.mime_type])), zap: new Map() };
 }
 
 /**
@@ -477,10 +486,28 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
         : postIds.length
         ? await prisma.produtoVenda.findMany({
               where: { id: { in: postIds } },
-              select: { id: true, usuario_vendedor_id: true },
+              select: { id: true, usuario_vendedor_id: true, perecivel: true },
           })
         : [];
     const sellerByPost = new Map(postSellers.map((p) => [p.id, p.usuario_vendedor_id]));
+    // Devolução por item (2026-11-24): por linha, quanto já voltou, quanto
+    // está pedido e quanto ainda pode voltar.
+    const perecivelDoPost = (id: string): boolean =>
+        (ctx ? ctx.perecivelByPost.get(id) : (postSellers as any[]).find((p) => p.id === id)?.perecivel) !== false;
+    const devItens: Array<{ compra_produto_id: string; quantidade: number; valor: unknown; reembolsada_em: Date | null }> = c.devolucao_itens ?? [];
+    const linhasDev: LinhaDevolucao[] = ((c.itens ?? []) as any[]).map((i) => ({
+        compra_produto_id: i.id,
+        post_id: i.post_id,
+        quantidade: i.quantidade,
+        preco_unitario: decToNum(i.preco_unitario_snapshot) ?? 0,
+        perecivel: perecivelDoPost(i.post_id),
+        nao_entregue: !!i.nao_entregue,
+        devolvido: devItens.filter((d) => d.compra_produto_id === i.id && d.reembolsada_em).reduce((s, d) => s + d.quantidade, 0),
+        pendente: devItens.filter((d) => d.compra_produto_id === i.id && !d.reembolsada_em).reduce((s, d) => s + d.quantidade, 0),
+    }));
+    const linhaDev = new Map(linhasDev.map((l) => [l.compra_produto_id, l]));
+    const devPendenteValor = Math.round(devItens.filter((d) => !d.reembolsada_em).reduce((s, d) => s + (decToNum(d.valor as any) ?? 0), 0) * 100) / 100;
+    const devolvidoValor = decToNum(c.devolvido_valor) ?? 0;
     // Divisão por produtor congelada em splits.produtores (compras novas);
     // compras antigas caem no `produtor` único.
     const spRaw: any = c.pagamento?.splits ?? null;
@@ -541,7 +568,8 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
     const sp: any = spRaw;
     const divisao = sp && sp.subtotal_produtos != null
         ? {
-              total: decToNum(c.total_amount),
+              // Depois de uma devolução parcial a divisão é a do que ficou.
+              total: devolvidoValor > 0 && c.status !== 'reembolsado' ? Math.round(((decToNum(c.total_amount) ?? 0) - devolvidoValor) * 100) / 100 : decToNum(c.total_amount),
               subtotal_produtos: sp.subtotal_produtos,
               grupo: sp.grupo
                   ? {
@@ -601,7 +629,14 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
         if (propriosSplit.some((x) => x?.post_id === postId)) return { chave: 'grupo', usuario_id: null, nome: null, do_grupo: true };
         return null;
     };
-    const arrependimento = await CompraService.arrependimentoPublico(c, ctx?.naoPerecivel.get(c.id));
+    const arrependimentoBase = await CompraService.arrependimentoPublico(c, ctx?.naoPerecivel.get(c.id));
+    // Pedido entregue em que tudo o que podia voltar já voltou (ou já está
+    // pedido): não há mais o que devolver, mesmo com a janela aberta.
+    const arrependimento = arrependimentoBase.elegivel && c.status === 'entregue' && !linhasDev.some((l) => restanteDevolvivel(l) > 0)
+        ? { ...arrependimentoBase, elegivel: false, texto: 'Os itens deste pedido que podiam ser devolvidos já foram.' }
+        : arrependimentoBase;
+    const devPedidoInteiro = devolucaoCompletaOPedido(linhasDev);
+    const pixPago = decToNum(c.pagamento?.pix_amount) ?? decToNum(c.total_amount) ?? 0;
     const reembolsoComprovantes = await comprovantesReembolso(c, ctx);
     const freteComprovante = await comprovanteFrete(c, ctx);
     return {
@@ -663,6 +698,15 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
             elegivel: arrependimento.elegivel,
             ate: arrependimento.ate,
             solicitada: c.status === 'devolucao_solicitada',
+            // Devolução por item (2026-11-24). `parcial`: o pedido em análise
+            // é de parte do pedido. `valor_pendente`: quanto quem vende tem a
+            // reembolsar agora (pedido inteiro: o que falta, frete incluído).
+            // `devolvido_valor`: o que já voltou em devoluções parciais.
+            parcial: c.status === 'devolucao_solicitada' && devItens.some((d) => !d.reembolsada_em) && !devPedidoInteiro,
+            valor_pendente: c.status === 'devolucao_solicitada'
+                ? (devItens.some((d) => !d.reembolsada_em) && !devPedidoInteiro ? devPendenteValor : Math.round((pixPago - devolvidoValor) * 100) / 100)
+                : null,
+            devolvido_valor: devolvidoValor > 0 ? devolvidoValor : null,
         },
         // Arrependimento completo (CDC art. 49): elegível também ANTES da
         // entrega quando há item não perecível; motivo quando não.
@@ -736,6 +780,12 @@ export async function toCompra(c: any, ctx?: CompraCtx, opts: { ladoComprador?: 
             quantidade: i.quantidade,
             quantidade_por_unidade: decToNum(i.quantidade_por_unidade_snapshot),
             preco_unitario: decToNum(i.preco_unitario_snapshot),
+            // Devolução por item: perecível não volta; `pode_devolver` é
+            // quantas unidades ainda podem entrar num pedido de devolução.
+            perecivel: linhaDev.get(i.id)?.perecivel ?? true,
+            devolvido: linhaDev.get(i.id)?.devolvido ?? 0,
+            devolucao_pendente: linhaDev.get(i.id)?.pendente ?? 0,
+            pode_devolver: linhaDev.get(i.id) ? restanteDevolvivel(linhaDev.get(i.id)!) : 0,
             nao_entregue: !!i.nao_entregue,
             nao_entregue_at: i.nao_entregue_informado_at,
             nao_entregue_note: i.nao_entregue_note ?? null,

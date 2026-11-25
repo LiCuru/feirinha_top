@@ -374,3 +374,167 @@ describe('devolução recebida (o produto voltou para quem vendeu)', () => {
         expect(await recebidas(compraId)).toHaveLength(0);
     });
 });
+
+// ── Devolução por item (2026-11-24) ──────────────────────────────────────────
+// Quem compra escolhe quais itens, e quantas unidades de cada, devolver. O
+// pedido só fecha em 'reembolsado' quando TUDO voltou; devolução de parte
+// deixa o pedido 'entregue', com `devolvido_valor` e a divisão do dinheiro
+// encolhida. O frete fica com quem vendeu até o pedido inteiro voltar.
+describe('devolução por item', () => {
+    /** Pedido entregue com 3 cafés (não perecível, R$ 30) e 1 alface (perecível, R$ 30). */
+    async function pedidoMisto(qtdCafe = 3, comAlface = true) {
+        const cafe = await novoProduto(true);
+        const alface = comAlface ? await novoProduto(false) : null;
+        const cart = [{ produto_unidade_tipo_id: cafe, quantidade: qtdCafe }, ...(alface ? [{ produto_unidade_tipo_id: alface, quantidade: 1 }] : [])];
+        const [compra]: any[] = await CompraService.createFromCart(comprador.id, cart, enderecoComprador);
+        await (CompraService as any).markPaidByTxid(compra.pix.txid, 'E2E-TEST', {});
+        return { id: compra.id as string, cafe, alface };
+    }
+    async function entregar(id: string) {
+        await CompraService.marcarSeparado(id, vendedor.id);
+        await CompraService.marcarConferido(id, vendedor.id);
+        await CompraService.marcarEntregue(id, vendedor.id);
+    }
+    const item = (c: any, tipoId: string | null) => c.itens.find((i: any) => i.produto_unidade_tipo_id === tipoId);
+    const unidadesDe = async (compraProdutoId: string) =>
+        (await prisma.produtoUnidade.findMany({ where: { compra_produto_id: compraProdutoId }, select: { status: true } })).map((u) => u.status).sort();
+
+    it('devolve 1 de 3 unidades: só ela volta, o pedido segue entregue, o dinheiro de quem vende encolhe; depois o resto', async () => {
+        const { id, cafe, alface } = await pedidoMisto();
+        await entregar(id);
+        let c: any = await CompraService.getById(id, comprador.id);
+        expect(item(c, cafe)).toMatchObject({ perecivel: false, pode_devolver: 3, devolvido: 0 });
+        expect(item(c, alface)).toMatchObject({ perecivel: true, pode_devolver: 0 });
+        const cafeId = item(c, cafe).id; const alfaceId = item(c, alface).id;
+
+        // Recusas: perecível, quantidade acima do que há, item de outro pedido.
+        await expect(CompraService.solicitarDevolucao(id, comprador.id, null, [{ compra_produto_id: alfaceId, quantidade: 1 }])).rejects.toThrow(/perecível/i);
+        await expect(CompraService.solicitarDevolucao(id, comprador.id, null, [{ compra_produto_id: cafeId, quantidade: 4 }])).rejects.toThrow(/só 3/);
+        await expect(CompraService.solicitarDevolucao(id, comprador.id, null, [{ compra_produto_id: randomUUID(), quantidade: 1 }])).rejects.toThrow(/não pertence/);
+
+        c = await CompraService.solicitarDevolucao(id, comprador.id, 'Comprei demais', [{ compra_produto_id: cafeId, quantidade: 1 }]);
+        expect(c.status).toBe('devolucao_solicitada');
+        expect(c.devolucao).toMatchObject({ solicitada: true, parcial: true, valor_pendente: 30 });
+        expect(item(c, cafe)).toMatchObject({ devolucao_pendente: 1, pode_devolver: 2 });
+        const pedido = await prisma.compraStatusEvento.findFirst({ where: { compra_id: id, acao: 'solicitar_devolucao' } });
+        expect(pedido?.nota).toContain('1× Café de Teste');
+        expect(pedido?.nota).toContain('Comprei demais');
+
+        const done: any = await CompraService.aceitarDevolucao(id, vendedor.id, await comprovanteDoVendedor());
+        expect(done.status).toBe('entregue');
+        expect(done.devolucao).toMatchObject({ solicitada: false, devolvido_valor: 30 });
+        expect(done.pix.status).toBe('paid');
+        expect(item(done, cafe)).toMatchObject({ devolvido: 1, devolucao_pendente: 0, pode_devolver: 2 });
+        expect(await unidadesDe(cafeId)).toEqual(['devolvido', 'vendido', 'vendido']);
+        expect(await unidadesDe(alfaceId)).toEqual(['vendido']);
+        // Divisão: pagou 120, voltou 30, quem vende fica com 90; a original fica guardada.
+        expect(done.divisao.total).toBe(90);
+        expect(done.divisao.produtor.valor).toBe(90);
+        const pag = await prisma.pagamentoPix.findUnique({ where: { compra_id: id }, select: { splits: true, seller_amount: true } });
+        expect(Number(pag?.seller_amount)).toBe(90);
+        expect((pag?.splits as any).antes_da_devolucao.subtotal_produtos).toBe(120);
+        expect((pag?.splits as any).devolucoes).toHaveLength(1);
+        const acoes = (await prisma.compraStatusEvento.findMany({ where: { compra_id: id }, orderBy: { criado_em: 'asc' }, select: { acao: true, nota: true } }));
+        expect(acoes.map((e) => e.acao)).toEqual(expect.arrayContaining(['aceitar_devolucao', 'reembolsar_parcial']));
+        expect(acoes.find((e) => e.acao === 'reembolsar_parcial')?.nota).toContain('1× Café de Teste');
+        // O bloco do reembolso existe e quem comprou confirma o recebimento.
+        expect(done.reembolso?.comprovante).toBeTruthy();
+        await CompraService.confirmarReembolsoRecebido(id, comprador.id);
+
+        // Segunda rodada, sem lista: volta o que ainda pode voltar (2 cafés).
+        // A alface fica, então o pedido não fecha e o resumo do ano soma só os cafés.
+        c = await CompraService.solicitarDevolucao(id, comprador.id, null);
+        expect(c.devolucao).toMatchObject({ parcial: true, valor_pendente: 60 });
+        const fim: any = await CompraService.aceitarDevolucao(id, vendedor.id, await comprovanteDoVendedor());
+        expect(fim.status).toBe('entregue');
+        expect(fim.devolucao.devolvido_valor).toBe(90);
+        expect(fim.reembolso.confirmado_em).toBeNull();
+        expect(fim.arrependimento.elegivel).toBe(false);
+        await expect(CompraService.solicitarDevolucao(id, comprador.id, null)).rejects.toThrow(/ainda possam ser devolvidos/);
+        const ano = new Date(Date.now() - 3 * 3600_000).getUTCFullYear();
+        const resumo = await CompraService.resumoFiscalVendas(vendedor.id, null, ano);
+        expect(resumo.total.recebido).toBe(120);
+        expect(resumo.total.devolvido).toBe(90);
+        expect(resumo.total.liquido).toBe(30);
+    });
+
+    it('o frete fica na devolução de parte e volta quando o pedido inteiro acaba devolvido', async () => {
+        const { id, cafe } = await pedidoMisto(2, false);
+        // Frete de R$ 10 para quem vende (simulado direto no pedido).
+        await prisma.compra.update({ where: { id }, data: { total_amount: 70, frete_valor: 10, frete_metodo: 'local' } });
+        const pag0 = await prisma.pagamentoPix.findUnique({ where: { compra_id: id }, select: { splits: true } });
+        const sp0: any = pag0!.splits;
+        await prisma.pagamentoPix.update({
+            where: { compra_id: id },
+            data: { pix_amount: 70, seller_amount: 70, splits: { ...sp0, frete: { valor: 10, para: 'produtor' }, produtor: { ...sp0.produtor, amount: 70 }, produtores: sp0.produtores.map((p: any) => ({ ...p, amount: 70 })) } },
+        });
+        await entregar(id);
+        let c: any = await CompraService.getById(id, comprador.id);
+        const cafeId = item(c, cafe).id;
+
+        c = await CompraService.solicitarDevolucao(id, comprador.id, null, [{ compra_produto_id: cafeId, quantidade: 1 }]);
+        expect(c.devolucao.valor_pendente).toBe(30);
+        c = await CompraService.aceitarDevolucao(id, vendedor.id, await comprovanteDoVendedor());
+        expect(c.status).toBe('entregue');
+        expect(c.divisao.produtor.valor).toBe(40); // 30 do café que ficou + 10 de frete
+
+        // O que faltava: agora o pedido inteiro voltou — fecha e o frete vai junto.
+        c = await CompraService.solicitarDevolucao(id, comprador.id, null, [{ compra_produto_id: cafeId, quantidade: 1 }]);
+        expect(c.devolucao).toMatchObject({ parcial: false, valor_pendente: 40 });
+        c = await CompraService.aceitarDevolucao(id, vendedor.id, await comprovanteDoVendedor());
+        expect(c.status).toBe('reembolsado');
+        const pag = await prisma.pagamentoPix.findUnique({ where: { compra_id: id }, select: { pix_status: true, splits: true } });
+        expect(pag?.pix_status).toBe('refunded');
+        expect((pag?.splits as any).refund.valor).toBe(40);
+        expect(await unidadesDe(cafeId)).toEqual(['devolvido', 'devolvido']);
+    });
+
+    it('antes da entrega a desistência é do pedido inteiro', async () => {
+        const { id, cafe } = await pedidoMisto(2, false);
+        const c: any = await CompraService.getById(id, comprador.id);
+        await expect(CompraService.solicitarDevolucao(id, comprador.id, null, [{ compra_produto_id: item(c, cafe).id, quantidade: 1 }])).rejects.toThrow(/pedido inteiro/);
+        const tudo: any = await CompraService.solicitarDevolucao(id, comprador.id, null);
+        expect(tudo.devolucao).toMatchObject({ parcial: false, valor_pendente: 60 });
+    });
+
+    it('aceite automático de devolução parcial: volta a entregue sem comprovante, e quem vende anexa depois', async () => {
+        const { id, cafe } = await pedidoMisto(2, false);
+        await entregar(id);
+        const c: any = await CompraService.getById(id, comprador.id);
+        await CompraService.solicitarDevolucao(id, comprador.id, null, [{ compra_produto_id: item(c, cafe).id, quantidade: 1 }]);
+        await prisma.compraStatusEvento.updateMany({ where: { compra_id: id, acao: 'solicitar_devolucao' }, data: { criado_em: new Date(Date.now() - 10 * 86400_000) } });
+        const prev = process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS;
+        process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS = '3';
+        try { expect((await CompraService.autoAceitarDevolucoesSilenciosas()).aceitas).toBe(1); }
+        finally { if (prev === undefined) delete process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS; else process.env.MARKETPLACE_DEVOLUCAO_AUTO_ACEITE_DIAS = prev; }
+        const depois: any = await CompraService.getById(id, vendedor.id);
+        expect(depois.status).toBe('entregue');
+        expect(depois.devolucao.devolvido_valor).toBe(30);
+        expect(depois.reembolso?.comprovante ?? null).toBeNull();
+        await CompraService.anexarComprovanteReembolso(id, vendedor.id, await comprovanteDoVendedor());
+        const comProva: any = await CompraService.getById(id, comprador.id);
+        expect(comProva.reembolso.comprovante).toBeTruthy();
+    });
+
+    it('divisão de grupo: sai da parte de quem produziu o item; a comissão recalcula e o frete do grupo fica', async () => {
+        const { ajustarSplitsPorDevolucao } = await import('../../src/services/marketplace/compraDevolucao');
+        const splits = {
+            grupo_commission_pct: 10, subtotal_produtos: 100, frete: { valor: 8, para: 'grupo' },
+            produtor: null,
+            produtores: [
+                { id: 'a', subtotal: 60, amount: 54, post_ids: ['pa'] },
+                { id: 'b', subtotal: 40, amount: 36, post_ids: ['pb'] },
+            ],
+            grupo: { id: 'g', amount: 18, proprio: 0, proprios: [] },
+        };
+        const { splits: sp, seller_amount } = ajustarSplitsPorDevolucao(splits, [{ post_id: 'pa', valor: 20 }]);
+        expect(sp.produtores[0]).toMatchObject({ subtotal: 40, amount: 36 });
+        expect(sp.produtores[1]).toMatchObject({ subtotal: 40, amount: 36 });
+        expect(sp.grupo.amount).toBe(16); // 10% de 80 + 8 de frete
+        expect(sp.subtotal_produtos).toBe(80);
+        expect(seller_amount).toBe(88);
+        expect(sp.antes_da_devolucao.produtores[0].amount).toBe(54);
+        // A entrada não é alterada.
+        expect(splits.produtores[0].subtotal).toBe(60);
+    });
+});

@@ -802,7 +802,14 @@
                                      estar identificado — CPF no perfil e documento de
                                      identidade aprovado pela moderação. Os passos que
                                      faltam aparecem aqui; o servidor recusa sem eles. -->
-                                <template v-if="vendaGrupoStatus.pode_solicitar">
+                                <!-- Teste fechado (D100): só grupos convidados pela
+                                     moderação pedem a autorização; o servidor recusa os outros. -->
+                                <p v-if="vendaGrupoFechada" class="split-explicacao" style="margin-top: 6px;" data-test="venda-grupo-fechada">
+                                    A Feirinha Top está em fase de teste: por enquanto só vendem os
+                                    grupos convidados. As inscrições abrem para todos ao fim do teste.
+                                    O grupo continua funcionando para todo o resto.
+                                </p>
+                                <template v-else-if="vendaGrupoStatus.pode_solicitar">
                                     <div v-if="vendaGrupoStatus.requisitos_solicitante && !solicitanteIdentificado" class="req-solicitante" data-test="venda-grupo-requisitos">
                                         <p class="split-explicacao">
                                             Quem solicita responde pelo grupo. Antes de pedir, a plataforma
@@ -1213,8 +1220,14 @@ interface VendaGrupoStatus {
     identidade_motivo: string | null
   } | null
   ultima: { status: string; rejection_reason: string | null; submitted_at: string } | null
+  /** Teste fechado (D100): só grupos convidados pedem a autorização. */
+  teste_fechado?: { ativo: boolean; convidado: boolean; inscricao_aberta: boolean }
 }
 const vendaGrupoStatus = ref<VendaGrupoStatus | null>(null)
+const vendaGrupoFechada = computed(() => {
+  const t = vendaGrupoStatus.value?.teste_fechado
+  return !!t?.ativo && !t.inscricao_aberta
+})
 const solicitandoVendaGrupo = ref(false)
 /** CPF válido + identidade aprovada (ou gate da identidade desligado). */
 const solicitanteIdentificado = computed(() => {

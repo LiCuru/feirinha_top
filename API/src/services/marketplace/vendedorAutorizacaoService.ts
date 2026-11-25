@@ -6,6 +6,7 @@ import { NotificacaoService } from './notificacaoService';
 import { SementesAutorizacaoService } from './sementesAutorizacaoService';
 import { TermsService } from '../user/termsService';
 import { FiscalService } from '../fiscal/fiscalService';
+import { TesteFechadoService } from './testeFechadoService';
 
 /**
  * Fila de aprovação manual de VENDEDORES — o coração do onboarding em tiers
@@ -173,6 +174,8 @@ export class VendedorAutorizacaoService {
             select: { cpf: true },
         });
         if (!usuario) throw new NotFoundError('Usuário');
+        // Teste fechado (D100): só pede quem a moderação convidou.
+        await TesteFechadoService.exigirPessoaConvidada(userId);
         if (!isValidCpf(usuario.cpf)) {
             throw new ValidationError(
                 'Cadastre um CPF válido no seu perfil antes de solicitar aprovação como vendedor',
@@ -531,7 +534,7 @@ export class VendedorAutorizacaoService {
      * vender" do frontend. Cada tier diz o que falta em vez de só bloquear.
      */
     static async tierStatus(userId: string) {
-        const [usuario, consent, aprovado, ultimaSolicitacao, sementes, origem] = await Promise.all([
+        const [usuario, consent, aprovado, ultimaSolicitacao, sementes, origem, testeFechado] = await Promise.all([
             prisma.usuario.findUnique({
                 where: { id: userId },
                 select: {
@@ -557,6 +560,7 @@ export class VendedorAutorizacaoService {
             }),
             SementesAutorizacaoService.isAuthorized(userId),
             origemDoDono(userId, null),
+            TesteFechadoService.estadoPessoa(userId),
         ]);
         if (!usuario) throw new NotFoundError('Usuário');
 
@@ -579,6 +583,9 @@ export class VendedorAutorizacaoService {
             anunciar: {
                 liberado: (exigido ? aprovado : true) && enderecoDefinido,
                 aprovacao_exigida: exigido,
+                // Teste fechado (D100): com o modo ligado, só convidados pedem a
+                // autorização. A tela troca o formulário pela mensagem de teste.
+                teste_fechado: testeFechado,
                 requisitos: {
                     cpf_valido: cpfValido,
                     termos_assinados: termosAssinados,

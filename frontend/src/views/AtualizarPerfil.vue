@@ -304,13 +304,15 @@
                     <div class="vendedor-toggle">
                         <n-switch
                             :value="vendedorAprovado"
-                            :disabled="vendedorAprovado || vendedorPendente"
+                            :disabled="vendedorAprovado || vendedorPendente || vendedorInscricaoFechada"
+                            data-test="vendedor-switch"
                             @update:value="onToggleVendedor"
                         >
                             <template #checked>Vendedor</template>
                             <template #unchecked>Não vendedor</template>
                         </n-switch>
-                        <n-tag v-if="vendedorPendente" type="warning" size="small">em análise</n-tag>
+                        <n-tag v-if="vendedorInscricaoFechada" size="small" data-test="vendedor-inscricao-fechada">fase de teste</n-tag>
+                        <n-tag v-else-if="vendedorPendente" type="warning" size="small">em análise</n-tag>
                         <n-tag v-else-if="vendedorFaltaDocumento" type="warning" size="small">falta um documento</n-tag>
                         <n-tag v-else-if="vendedorRecusado" type="error" size="small">
                             {{ vendedorSolicitacao?.status === 'revogada' ? 'revogado' : 'recusado' }}
@@ -1316,6 +1318,12 @@ const showVendedorAutorizacao = ref(false)
 persistRef('perfil:vendedorOnboarding:show', showVendedorAutorizacao)
 
 const vendedorPendente = computed(() => vendedorSolicitacao.value?.status === 'pendente')
+// Teste fechado (D100): o servidor diz se a inscrição está aberta para esta
+// conta. Fechada só vale para quem não está aprovado nem com pedido andando.
+const vendedorTesteFechado = ref(false)
+const vendedorInscricaoFechada = computed(
+  () => vendedorTesteFechado.value && !vendedorAprovado.value && !vendedorPendente.value && !vendedorFaltaDocumento.value,
+)
 const vendedorRecusado = computed(
   () => vendedorSolicitacao.value?.status === 'rejeitada' || vendedorSolicitacao.value?.status === 'revogada',
 )
@@ -1324,6 +1332,7 @@ const vendedorMotivoRecusa = computed(() => vendedorSolicitacao.value?.rejection
 /** Frase de estado sob o switch — o que está acontecendo e o que fazer. */
 const vendedorStatusTexto = computed(() => {
   if (vendedorAprovado.value) return 'Cadastro aprovado pela moderação.'
+  if (vendedorInscricaoFechada.value) return 'A Feirinha Top está em fase de teste: por enquanto só vende quem foi convidado. As inscrições abrem para todo mundo ao fim do teste.'
   if (vendedorPendente.value) return 'Pedido em análise pela moderação. Você será avisado do resultado.'
   if (vendedorFaltaDocumento.value) return `A moderação pediu um documento: ${vendedorSolicitacao.value?.documento_pedido ?? 'veja a mensagem'}. Ligue para ler a mensagem e enviar a foto.`
   if (vendedorRecusado.value) {
@@ -1342,6 +1351,7 @@ async function carregarTierVendedor() {
     if (r.ok) {
       const t = await r.json()
       vendedorAprovado.value = t?.anunciar?.requisitos?.aprovado_como_vendedor === true
+      vendedorTesteFechado.value = t?.anunciar?.teste_fechado?.ativo === true && t?.anunciar?.teste_fechado?.inscricao_aberta !== true
       const sol = t?.anunciar?.solicitacao
       vendedorSolicitacao.value = sol
         ? { status: String(sol.status), rejection_reason: sol.rejection_reason ?? null }

@@ -101,6 +101,7 @@ import {
     listSementesAutorizacoes, approveSementesAutorizacao, rejectSementesAutorizacao, revokeSementesAutorizacao, reactivateSementesAutorizacao,
     requestVendedorAutorizacao, listMinhasVendedorAutorizacoes, getVendedorTierStatus,
     requestGrupoVendedorAutorizacao, getGrupoVendedorAutorizacaoStatus, listGrupoVendedorAutorizacoes,
+    listConvitesTeste, criarConviteTeste, removerConviteTeste,
     approveGrupoVendedorAutorizacao, rejectGrupoVendedorAutorizacao, revokeGrupoVendedorAutorizacao, reactivateGrupoVendedorAutorizacao,
     consultarCnpjGrupoVendedorAutorizacao,
     getGrupoRepassePendencias, getGrupoRepassesPorPessoa, getGrupoRepasseAtraso, listRepassesAtrasadosModeracao, listGrupoRepasses, pagarGrupoRepasse, enviarComprovanteRepasse,
@@ -258,7 +259,7 @@ import { suspenderUsuario, reativarUsuario, getSuspensaoUsuario, listUsuariosSus
 import { listBloqueiosComprador, desbloquearComprador } from './controllers/compraBloqueio.controllers';
 import { getLinhaDoTempoProduto, getLinhaDoTempoUsuario } from './controllers/moderacaoLinhaDoTempo.controllers';
 import { bloqueioIdParams } from './middleware/validationPerfil';
-import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody } from './middleware/validationPerfil';
+import { mensalidadeComprovanteIdParams, mensalidadePrecosBody, mensalidadeCortesiaBody, mensalidadeRecusaBody, vendedorAutorizacaoIdParams, pedirDocumentoVendedorBody, conviteTesteIdParams, conviteTesteBody } from './middleware/validationPerfil';
 import {
     getMensalidade, enviarComprovanteMensalidade, baixarComprovanteMensalidade,
     getPainelMensalidades, getHistoricoMensalidade, listarComprovantesMensalidade, definirPrecosMensalidade, concederCortesiaMensalidade,
@@ -988,6 +989,11 @@ taskRouter.get   ('/auth/moderacao/linha-do-tempo/usuario/:usuarioId', ...A, req
 taskRouter.post  ('/auth/vendedor/autorizacao/documento',      ...A, uploadImageLimiter, uploadComprovante.single('file'), enviarDocumentoVendedor);
 taskRouter.get   ('/auth/vendedor/autorizacao/:id/documentos/:docId/arquivo', ...A, requireGrant('moderacao', 'gerenciar'), baixarDocumentoVendedor);
 
+// Teste fechado (D100): com MODO_TESTE_FECHADO=true só pede autorização para
+// vender quem está na lista de convidados — a moderação mantém a lista aqui.
+taskRouter.get   ('/auth/moderacao/teste-fechado',                     ...A, requireGrant('moderacao', 'gerenciar'), listConvitesTeste);
+taskRouter.post  ('/auth/moderacao/teste-fechado/convites',            ...A, requireGrant('moderacao', 'gerenciar'), validateBody(conviteTesteBody), criarConviteTeste);
+taskRouter.delete('/auth/moderacao/teste-fechado/convites/:conviteId', ...A, requireGrant('moderacao', 'gerenciar'), validateParams(conviteTesteIdParams), removerConviteTeste);
 taskRouter.post  ('/auth/grupos/:grupoId/vendedor-autorizacao',        ...A,                                        requestGrupoVendedorAutorizacao);
 taskRouter.get   ('/auth/grupos/:grupoId/vendedor-autorizacao/status', ...A,                                        getGrupoVendedorAutorizacaoStatus);
 // Rateio grupo→produtor (Pix manual): pendências derivadas dos splits

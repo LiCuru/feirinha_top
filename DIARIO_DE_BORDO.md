@@ -19,6 +19,108 @@ nunca de mérito. Um dia de 40 linhas pode valer mais que um de 2.000.
 
 ---
 
+## 2026-11-25 — Conferência: as duas suítes passam com a devolução por item
+
+Dia sem código. Fecha o que a entrada de 24/11 deixou em aberto ("a suíte
+inteira não foi rodada").
+
+- **Suítes inteiras rodadas com tudo o que está sem commit**, incluindo a
+  devolução por item (D99). API: 127 arquivos, 1.951 testes, nenhuma falha
+  (2 marcados para pular, como antes). Frontend: 62 arquivos, 455 testes,
+  nenhuma falha. As duas terminaram sozinhas; o travamento de 22/11 não
+  voltou.
+- **A troca da conferência de sessão (22/11) funciona no uso real.** No
+  banco de desenvolvimento, das 14 sessões ativas, 7 já foram regravadas
+  no formato novo ao serem usadas e 7 ainda estão no antigo, à espera do
+  próximo uso. Ninguém foi deslogado.
+
+**Teste fechado (D100), feito no mesmo dia, mais tarde.** A operadora
+decidiu começar um teste só de convidados em 11/04/2027, em vez de
+esperar o scan com o sistema parado.
+
+- **Variável nova, `MODO_TESTE_FECHADO=true`.** Com ela ligada, só pede
+  autorização para vender quem a moderação convidou: a pessoa pelo e-mail
+  da conta, o grupo pelo endereço dele. Desligada, tudo continua como
+  estava. Nesta máquina ela está desligada (linha comentada no
+  `.env.docker`).
+- **Quem recusa é o servidor**, no pedido da pessoa, no pedido do grupo e
+  no envio do documento. Quem não foi convidado não chega a mandar
+  documento de identidade.
+- **Aba Convites na moderação**: convidar pessoa, convidar grupo, ver a
+  lista (com "já tem conta" ou "ainda não criou a conta") e tirar
+  convite. A aba avisa se o modo está ligado ou desligado no servidor.
+- **Aviso no lugar do formulário** para quem não foi convidado: no "Quero
+  vender", no interruptor de vendedor das Configurações do perfil e na
+  autorização de venda das Configurações do grupo.
+- Criar grupo e comprar continuam abertos, por decisão da operadora.
+- Testes: 4 novos na API e 7 novos de tela; junto com os vizinhos, 27 na
+  API e 22 de tela, todos passando. As suítes inteiras não foram rodadas
+  de novo depois desta mudança. Nada foi aberto no celular.
+- Tabela nova `convite_teste` (migração de 25/11 aplicada no banco de
+  desenvolvimento; o arquivo canônico confere).
+- Falta decidir: se o código abre em 11/04/2027 junto com o teste ou só
+  depois do scan; se entra um aviso de "fase de teste" no cadastro de
+  quem compra. O plano em `privado/` ganhou uma nota, mas não foi refeito.
+
+**Conta de teste apagada de novo (noite).** A pedido da operadora, a
+conta de teste dela foi apagada por inteiro do banco de desenvolvimento
+(cadastro, sessão, senha, aceites e registros de acesso), para ela
+refazer a entrada do zero até ser autorizada a vender. A conta era de
+24/11, sem compras, anúncios, grupos nem arquivos. A varredura final não
+achou o e-mail nem o id em nenhuma tabela.
+
+**Jornadas atualizadas (noite).** Entrou a F8, "Convidar para o teste
+fechado", com roteiro; C1, D5 e F1 ganharam o caminho com o modo ligado.
+Placar: 12 de 41 aprovadas, 8 pela metade, 21 não começadas. A lista do
+que falta passou a apontar os trechos novos ainda sem conferir no celular
+(nome na compra em B1, "Pedir documento" em F1, devolução por item em B3).
+
+Continua em aberto, das entradas anteriores:
+
+- Conferir no celular o que as entradas de 23 e 24/11 marcam com "falta
+  conferir no celular".
+- Commit: a devolução por item (D99), as datas novas (D98), as jornadas
+  de 24/11 e o teste fechado (D100) ainda estão só na pasta de trabalho.
+- Depois de 22/12/2026: apagar o caminho antigo da conferência de sessão
+  (trecho LEGADO em `sessionServiceSecure.ts`).
+- Decisão da operadora: gravar ou não as ameaças de nota menor que 7 em
+  requisição autenticada (ver 22/11 à tarde).
+
+## 2026-11-24 (noite) — A1 aprovada: entrar pela primeira vez
+
+A operadora refez a jornada A1 do zero e aprovou. Para isso a conta de
+teste dela foi apagada por inteiro do banco de desenvolvimento (cadastro,
+sessão, aceites, registros de acesso e o pedido de teste de R$ 18,00 que
+ela tinha feito; a unidade vendida voltou ao estoque), deixando e-mail e
+CPF livres para um cadastro novo. O arquivo do comprovante daquele pedido
+ficou no bucket, sem registro apontando para ele.
+
+Placar: 12 de 40 jornadas aprovadas, 8 pela metade, 20 não começadas. Das
+16 necessárias do plano, 9. Dia sem código.
+
+## 2026-11-24 (depois) — As duas datas se separam: código em 11/04/2027, deploy em 25/03/2028
+
+Dia de decisão, não de código (D98).
+
+- **Código aberto em 11/04/2027, deploy em 25/03/2028.** A operadora não
+  confia em pôr o sistema no ar sem ela mesma fazer o scan de
+  vulnerabilidade, depois de terminar o curso de cibersegurança. O código
+  abre primeiro, sem nada em produção. Curso e scan viraram condição do
+  deploy.
+- **Pausa.** Até o scan, ninguém de fora usa o sistema; o grupo com a
+  amiga fica parado.
+- **Plano reescrito** (arquivo fora do repositório): uma definição de
+  pronto para cada data, marcos novos, painel com três linhas a mais
+  (curso, scan da operadora, uso por gente de fora). A versão anterior
+  ficou guardada. Acabou a cota mensal de jornadas: as 18 necessárias
+  têm até o início de 2028. O que tem prazo curto agora é a higiene do
+  repositório para abril.
+- **Ficou em aberto:** a nova data do grupo das agricultoras (era maio de
+  2027, agora depende do deploy); se o congelamento vale entre a
+  abertura do código e o scan; qual curso e quando começa; os dois
+  túneis abertos, que continuam de pé e são por onde o celular alcança o
+  ambiente de desenvolvimento.
+
 ## 2026-11-24 — Nove jornadas aprovadas
 
 A operadora repassou as jornadas no celular e deu por aprovadas: A2 (entrar
@@ -30,6 +132,33 @@ Marcadas `[x]` em `docs/JORNADAS_A_PERCORRER.md`.
 Placar: 11 de 40 jornadas aprovadas, 9 pela metade, 20 não começadas. Das
 16 que o plano de 10/04 trata como necessárias, 8 estão aprovadas; pelo
 calendário do plano, C3 a C6 eram de janeiro e D7 e D11 de dezembro.
+
+**Devolução por item (D99).** Pergunta da operadora: o que acontece quando
+alguém se arrepende de um item só de um pedido com vários? Resposta lida
+no código: nada de bom, a devolução era sempre do pedido inteiro, e pedido
+com perecível junto era reembolsado inteiro. Passou a funcionar:
+
+- "Quero devolver" num pedido entregue lista os itens. Os que podem voltar
+  têm caixa de marcar e, com mais de uma unidade, um seletor de quantas.
+  Perecível e item "não recebido" aparecem desligados, com o motivo. O
+  modal mostra o valor a receber de volta antes de confirmar.
+- Devolveu parte: o pedido continua entregue, só as unidades escolhidas
+  viram devolvidas, o frete fica com quem vendeu e a divisão do dinheiro
+  encolhe na parte de quem produziu o item (o repasse do grupo e o resumo
+  do ano acompanham). Devolveu tudo: fecha em reembolsado, com o frete,
+  como antes.
+- Quem vende vê no card o que volta e quanto reembolsar; o aceite, o prazo
+  de 3 dias e o comprovante não mudaram.
+- Banco: tabela `compra_devolucao_item` e coluna `compra.devolvido_valor`
+  (`migracao_2026-11-24_devolucao_parcial.sql`; `criacao_das_tabelas.sql`
+  conferido com o `check-schema-sql.sh`).
+- Termos 8.1 reescrito; versão de 24/11/2026 dos dois textos, não
+  publicada.
+
+Testes: servidor 264/264 nos 14 arquivos de pedido, reembolso e repasse
+(5 novos em `arrependimentoService.test.ts`); telas 23/23 nos testes do
+Mercado (novo `Mercado.devolucaoPorItem.test.ts`). Não foi aberto no
+navegador nem no celular. A suíte inteira não foi rodada. Nada commitado.
 
 ## 2026-11-23 (fim da tarde) — "Ative as notificações" ao terminar a compra
 

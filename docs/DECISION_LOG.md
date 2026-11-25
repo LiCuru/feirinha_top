@@ -1594,7 +1594,9 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   Congelamento de funcionalidades vale até o dia 10. O grupo das
   agricultoras com repasse começa a vender em maio de 2027, depois de o
   grupo da amiga fechar um ciclo em produção. Calendário e painel de
-  acompanhamento em arquivo fora do repositório.
+  acompanhamento em arquivo fora do repositório. (**Mudou em 2026-11-24, D98:**
+  as duas datas se separaram e o curso e o scan viraram condição do
+  deploy.)
 
 - **D84 — A planta sai do sistema: produção é um tipo só, o produto
   (2026-11-05).** A operadora, conferindo "Minha produção" e "Produção do
@@ -1988,3 +1990,95 @@ O detalhe mora em: [MVP_VALIDATION_STRATEGY.md](MVP_VALIDATION_STRATEGY.md) ·
   operadora?"; agora a rota e o servidor decidem) e o recarregar das Finanças
   ao confirmar. Migração `migracao_2026-11-23_permissao_mensalidades.sql`
   (uma linha no catálogo `funcionalidade`, aditiva).
+
+- **D98 — Código aberto em 11 de abril de 2027; primeiro deploy em 25 de
+  março de 2028, depois do curso e do scan (2026-11-24).** Substitui a
+  D83 no que ela dizia sobre datas. A operadora: "eu não confio em lançar
+  o sistema sem fazer o scan de vulnerabilidade com propriedade depois de
+  terminar o curso". **Como ficou:** o código abre primeiro, sem nada em
+  produção; o deploy espera o curso de cibersegurança concluído e o scan
+  de vulnerabilidade feito por ela, com os achados graves corrigidos e
+  conferidos. Curso e scan, que na D83 eram só aprendizado, passam a ser
+  condição do deploy. **Pausa:** até o scan, ninguém de fora usa o
+  sistema; o grupo que já funcionava com uma amiga fica parado, e o
+  ambiente de desenvolvimento serve só à operadora. **Consequências:** o
+  grupo das agricultoras com repasse, previsto para maio de 2027, passa
+  para depois do deploy (data a confirmar); a mensalidade (D93) só começa
+  a valer com o sistema no ar; para abrir o código o que tem prazo é a
+  higiene do repositório (varredura de segredos no histórico inteiro,
+  segredos trocados, `SECURITY.md` dizendo que ainda não há produção), e
+  não as jornadas, que passam a ter até o início de 2028. **Em aberto:**
+  se o congelamento de funcionalidades vale também entre a abertura do
+  código e o scan (do scan ao deploy vale, porque o scan só cobre o
+  código que foi escaneado). O agente tinha sugerido subir uma primeira
+  onda pequena antes, com critérios objetivos em vez do curso; a
+  operadora preferiu esperar, e a responsabilidade pelo sistema é dela.
+  (**Mudou em 2026-11-25, D100:** a pausa de uso por gente de fora acaba
+  em 11/04/2027, com um teste fechado só de convidados. A abertura ao
+  público continua esperando o curso e o scan.)
+
+- **D99 — Devolução por item: quem compra escolhe quais itens e quantas
+  unidades devolver (2026-11-24).** Até aqui o arrependimento (CDC art. 49)
+  era do pedido inteiro: quem queria devolver um item de um pedido com
+  vários, do mesmo vendedor, devolvia tudo ou combinava por fora, sem
+  registro. Um pedido com perecível e não perecível era reembolsado
+  inteiro, perecível incluído. Pedido da operadora: no "Quero devolver", um
+  modal com os itens; os que podem voltar vêm com caixa de marcar, e a
+  pessoa escreve o motivo. **Como ficou:** depois da entrega, a pessoa
+  marca itens e, em item com mais de uma unidade, quantas voltam;
+  perecível e item marcado como não recebido aparecem desligados, com o
+  motivo; o motivo continua opcional (a lei não exige). A escolha fica em
+  `compra_devolucao_item`. No aceite (manual com comprovante, ou
+  automático em 3 dias), se o pedido INTEIRO voltou ele fecha em
+  `reembolsado` como antes; se voltou parte, o pedido continua `entregue`,
+  só as unidades escolhidas viram `devolvido`, `compra.devolvido_valor`
+  soma o que voltou e a divisão do dinheiro (`pagamento_pix.splits`)
+  encolhe na parte de quem produziu cada item, com a comissão do grupo
+  recalculada (a divisão original fica em `antes_da_devolucao`). Com isso
+  o repasse do grupo, o card dos dois lados e o resumo do ano passam a
+  contar só o que ficou vendido. **Decisões da operadora:** o frete fica
+  com quem vendeu (grupo ou pessoa) na devolução de parte; a quantidade
+  parcial de um mesmo item entrou já. **Escolhas do agente, a
+  confirmar:** o frete volta quando o pedido inteiro acaba devolvido,
+  mesmo que em duas rodadas; dá para pedir mais de uma devolução no mesmo
+  pedido enquanto a janela de 7 dias estiver aberta, uma por vez; antes da
+  entrega a desistência continua sendo do pedido inteiro; cada rodada
+  nova zera a confirmação de recebimento do reembolso anterior; "recebi o
+  produto de volta" continua sendo um registro só por pedido. **Não
+  resolvido:** repasse já pago à produtora antes da devolução (não deve
+  acontecer, porque o repasse só libera depois dos 7 dias, mas não há
+  trava); item devolvido ainda pode ser avaliado; a regra do frete é
+  pergunta para o advogado. Texto: Termos 8.1, versão de 24/11/2026, não
+  publicada. Entrou durante o congelamento, a pedido da operadora.
+
+- **D100 — Teste fechado a partir de 11 de abril de 2027: só vende quem a
+  moderação convidou (2026-11-25).** Muda a D98 num ponto: em vez de
+  ninguém de fora usar o sistema até o scan, em 11/04/2027 começa um
+  teste pequeno, com pessoas e grupos convidados. A abertura ao público
+  continua esperando o curso de cibersegurança e o scan feito pela
+  operadora. **Como funciona:** a variável `MODO_TESTE_FECHADO=true` na
+  API liga o modo. Com ele ligado, só pede autorização para vender quem
+  está na lista de convidados (`convite_teste`): a pessoa pelo e-mail da
+  conta, o grupo pelo endereço dele. A lista é mantida na aba Convites
+  do `/moderacao` (grant `moderacao / gerenciar`). A recusa é do
+  servidor, nos serviços de solicitação da pessoa e do grupo e no envio
+  do documento da solicitação, então quem não foi convidado não chega a
+  mandar documento. As telas leem o estado do servidor
+  (`teste_fechado` em `/auth/vendedor/tier` e no status do grupo) e
+  trocam o formulário por um aviso: no "Quero vender", no interruptor de
+  vendedor das Configurações do perfil e na autorização de venda das
+  Configurações do grupo. Com a variável desligada nada muda.
+  **Decisões da operadora:** fazer agora; criar grupo continua aberto no
+  modo de teste (o grupo existe, só não vende sem convite); o teste
+  começa em 11/04/2027. **Escolhas do agente, a confirmar:** o convite
+  só abre a porta do pedido, e a moderação continua aprovando cada
+  inscrição; quem já está aprovado ou com pedido em análise não é
+  afetado ao ligar o modo; tirar um convite não revoga uma aprovação
+  (para isso existe "revogar"); quem anuncia por um grupo convidado
+  precisa também do próprio convite de pessoa; não há número máximo no
+  código, a lista é o teto; comprar continua aberto a qualquer conta.
+  **Em aberto:** se o código abre no mesmo dia 11/04/2027 (como diz a
+  D98) ou só depois do scan, já que agora haverá dados de gente real no
+  ar; um aviso de "fase de teste" no cadastro de quem compra; o que do
+  roteiro de deploy precisa estar pronto para o teste. Entrou durante o
+  congelamento, a pedido da operadora.

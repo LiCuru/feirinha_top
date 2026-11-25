@@ -124,6 +124,25 @@ export async function linkUnitsToCompraProduto(
 }
 
 /**
+ * Devolução por item (2026-11-24): marca como devolvidas `n` unidades da
+ * linha — não todas, como faz o reembolso do pedido inteiro.
+ */
+export async function devolverUnidades(tx: Prisma.TransactionClient, compraProdutoId: string, n: number): Promise<number> {
+    if (n <= 0) return 0;
+    const unidades = await tx.produtoUnidade.findMany({
+        where: { compra_produto_id: compraProdutoId, status: { in: ['vendido', 'reservado'] } },
+        select: { id: true },
+        take: n,
+    });
+    if (unidades.length === 0) return 0;
+    const { count } = await tx.produtoUnidade.updateMany({
+        where: { id: { in: unidades.map((u) => u.id) } },
+        data: { status: 'devolvido', devolvido_em: new Date() },
+    });
+    return count;
+}
+
+/**
  * Flip the units owned by a compra_produto line to a new status. Used on PIX
  * confirmation (reservado → vendido), refund (vendido → devolvido) and
  * cancellation (reservado → disponivel).

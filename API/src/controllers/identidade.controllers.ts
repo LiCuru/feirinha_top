@@ -4,6 +4,7 @@ import { ContaAnteriorService } from '../services/user/contaAnteriorService';
 import { ContaExclusaoHistoricoService } from '../services/user/contaExclusaoHistoricoService';
 import { IdentidadeService } from '../services/user/identidadeService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
+import { TesteFechadoService } from '../services/marketplace/testeFechadoService';
 import { ImageService } from '../services/content/imageService';
 import { handleServiceError } from '../middleware/errorHandler';
 import '../middleware/sessionAuth';
@@ -115,6 +116,8 @@ export const enviarDocumentoVendedor = async (req: Request, res: Response): Prom
     try {
         const userId = requireAuth(req, res); if (!userId) return;
         if (!req.file) { res.status(400).json({ error: 'Nenhum arquivo foi enviado' }); return; }
+        // Teste fechado (D100): quem não foi convidado não chega a enviar documento.
+        await TesteFechadoService.exigirPessoaConvidada(userId);
         const imagem = await ImageService.createDocumento({ file: req.file, userId });
         res.status(201).json({ imagem: { id: imagem.id } });
     } catch (e) { handleServiceError(e, res); }

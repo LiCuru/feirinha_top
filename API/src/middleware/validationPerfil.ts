@@ -940,6 +940,12 @@ export const avaliarFreteBody = Joi.object({
 // denúncia de usuário, não bloqueio do reembolso.
 export const solicitarDevolucaoBody = Joi.object({
     motivo: Joi.string().trim().max(2000).allow('', null),
+    // Devolução por item (2026-11-24): quais itens e quantas unidades de cada.
+    // Sem a lista, volta tudo o que pode voltar.
+    itens: Joi.array().max(200).items(Joi.object({
+        compra_produto_id: Joi.string().uuid().required(),
+        quantidade: Joi.number().integer().min(1).max(100000).required(),
+    })).allow(null),
 });
 
 // Configuração de entrega do vendedor (perfil pessoal). null em
@@ -1033,4 +1039,14 @@ export const vendedorAutorizacaoIdParams = Joi.object({
 export const pedirDocumentoVendedorBody = Joi.object({
     documento: Joi.string().trim().min(1).max(120).required(),
     mensagem: Joi.string().trim().min(1).max(1000).required(),
+});
+
+// ── Teste fechado (D100, 2026-11-25): convites da moderação ─────────────────
+export const conviteTesteIdParams = Joi.object({
+    conviteId: Joi.string().uuid().required(),
+});
+export const conviteTesteBody = Joi.object({
+    tipo: Joi.string().valid('pessoa', 'grupo').required(),
+    email: Joi.when('tipo', { is: 'pessoa', then: Joi.string().trim().email({ tlds: false }).max(100).required(), otherwise: Joi.forbidden() }),
+    grupo: Joi.when('tipo', { is: 'grupo', then: Joi.string().trim().min(1).max(200).required(), otherwise: Joi.forbidden() }),
 });

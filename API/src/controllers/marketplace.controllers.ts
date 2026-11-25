@@ -12,6 +12,7 @@ import { ImageService } from '../services/content/imageService';
 import { SementesAutorizacaoService } from '../services/marketplace/sementesAutorizacaoService';
 import { VendedorAutorizacaoService } from '../services/marketplace/vendedorAutorizacaoService';
 import { GrupoVendedorAutorizacaoService } from '../services/marketplace/grupoVendedorAutorizacaoService';
+import { TesteFechadoService } from '../services/marketplace/testeFechadoService';
 import { CnpjConsultaService } from '../services/fiscal/cnpjConsultaService';
 import { TagProdutoService } from '../services/marketplace/tagProdutoService';
 import { ResourceAuthService } from '../services/auth/resourceAuthService';
@@ -283,6 +284,7 @@ export const solicitarDevolucao = async (req: Request, res: Response): Promise<v
     const userId = requireAuth(req, res); if (!userId) return;
     res.json(await CompraService.solicitarDevolucao(
       req.params.compraId, userId, typeof req.body?.motivo === 'string' ? req.body.motivo : null,
+      Array.isArray(req.body?.itens) ? req.body.itens : null,
     ));
   } catch (e) { handleServiceError(e, res); }
 };
@@ -1255,6 +1257,32 @@ export const requestGrupoVendedorAutorizacao = async (req: Request, res: Respons
     const userId = requireAuth(req, res); if (!userId) return;
     const observacao = typeof req.body?.observacao === 'string' ? req.body.observacao : null;
     res.status(201).json(await GrupoVendedorAutorizacaoService.request(req.params.grupoId, userId, observacao));
+  } catch (e) { handleServiceError(e, res); }
+};
+
+// ── Teste fechado (D100): lista de convidados a vender — moderação ──────────
+export const listConvitesTeste = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await TesteFechadoService.listar());
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const criarConviteTeste = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    const b = req.body ?? {};
+    const out = b.tipo === 'grupo'
+      ? await TesteFechadoService.convidarGrupo(String(b.grupo ?? ''), userId)
+      : await TesteFechadoService.convidarPessoa(String(b.email ?? ''), userId);
+    res.status(201).json(out);
+  } catch (e) { handleServiceError(e, res); }
+};
+
+export const removerConviteTeste = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = requireAuth(req, res); if (!userId) return;
+    res.json(await TesteFechadoService.remover(req.params.conviteId, userId));
   } catch (e) { handleServiceError(e, res); }
 };
 

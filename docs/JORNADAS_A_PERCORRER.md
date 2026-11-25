@@ -18,6 +18,11 @@
 > como parciais pelo que o diário registra. No mesmo dia, mais tarde: B3
 > ganhou o registro do produto devolvido (quem vende registra, com foto, que
 > o produto voltou).
+>
+> Revisado em 2026-11-25: entrou a F8 (convidar para o teste fechado, D100);
+> C1, D5 e F1 ganharam o caminho com o teste fechado ligado; B3 já trazia o
+> roteiro da devolução por item (D99) e B1 a exigência do nome (D96), os
+> dois de 24/11 e ainda não percorridos no celular.
 
 ## Como usar
 
@@ -34,17 +39,21 @@
   recue a data no banco e dispare a varredura correspondente, como os testes
   automatizados fazem.
 
-## O que falta percorrer (em 2026-11-24)
+## O que falta percorrer (em 2026-11-25)
 
-Das 40 jornadas vivas, 11 estão percorridas e aprovadas (A2, B1, B2, C3,
-C4, C5, C6, D7, D11, F1, F3), 9 estão pela metade e 20 não foram
-começadas. Na ordem em que fazem falta:
+Das 41 jornadas vivas, 12 estão percorridas e aprovadas (A1, A2, B1, B2,
+C3, C4, C5, C6, D7, D11, F1, F3), 8 estão pela metade e 21 não foram
+começadas. O teste fechado, só de convidados, começa em 11/04/2027
+(D100); a ordem abaixo é a em que as jornadas fazem falta para ele:
 
 1. **Pessoa comprando e vendendo (primeira onda).**
-   - Aprovadas em 2026-11-24: A2, B1, B2, C3, C4, C5, C6.
-   - Pela metade: A1 (repetir com os Termos publicados e o cadastro novo).
+   - Aprovadas em 2026-11-24: A1, A2, B1, B2, C3, C4, C5, C6.
    - Não começadas: A3, C1, C2, C7 (mensalidade), F4 (conferir a
-     mensalidade), F5, F7.
+     mensalidade), F5, F7, F8 (convidar para o teste fechado; anda junto
+     com C1).
+   - Aprovadas, mas com trecho novo sem conferir no celular: B1 (o nome
+     passou a ser exigido na compra, 24/11) e F1 (o "Pedir documento", de
+     18/11).
 2. **Repasse do grupo.**
    - Aprovadas em 2026-11-24: D7, D11.
    - Pela metade: D8 (o teste manual é anterior à regra nova, D90).
@@ -53,7 +62,8 @@ começadas. Na ordem em que fazem falta:
    - Pela metade: D1, D5, D6, E3 (andadas em outubro, com achados
      corrigidos; falta fechar do começo ao fim).
    - Não começadas: D2, D3, D4, D12, E4.
-4. **Conta e pós-venda.** Não começadas: A4, A5, A6, B3.
+4. **Conta e pós-venda.** Não começadas: A4, A5, A6, B3 (inclui a
+   devolução por item, de 24/11).
 5. **Produção e finanças pessoais.** Pela metade: E2. Não começadas: E1,
    E5.
 6. **Operadora.** Pela metade: F2 (falta o vínculo com a conta anterior),
@@ -66,7 +76,7 @@ de uma conferência com quem percorreu: confirmar até onde cada uma foi.
 
 | # | Jornada | Persona | Estado |
 |---|---|---|---|
-| A1 | Entrar pela primeira vez | qualquer pessoa | `[~]` 2026-10-05, do link ao login |
+| A1 | Entrar pela primeira vez | qualquer pessoa | `[x]` 2026-11-24: refeita do zero com conta nova, aprovada |
 | A2 | Entrar com Google | qualquer pessoa | `[x]` 2026-11-24: percorrida no celular, corrigida e aprovada |
 | A3 | Editar o perfil pessoal | qualquer pessoa | `[ ]` |
 | A4 | Procurar o próprio perfil e compartilhar | vendedora | `[ ]` |
@@ -107,6 +117,7 @@ de uma conferência com quem percorreu: confirmar até onde cada uma foi.
 | F5 | Publicar termos e política e viver o reaceite | compliance + qualquer pessoa | `[ ]` |
 | F6 | Painel de segurança e unificação de espécies | operadora | `[x]` 2026-10-08 (painel); `[ ]` espécies |
 | F7 | Avisos: sino, push e e-mail | qualquer pessoa | `[ ]` |
+| F8 | Convidar para o teste fechado (nova na D100, 2026-11-25) | moderação + pessoa e grupo convidados | `[ ]` |
 
 ---
 
@@ -121,9 +132,10 @@ confirmação → login → captcha → aceite dos Termos e da Política em um c
 **Conferir:** o destino sobrevive ao login; o e-mail de confirmação chega e o
 link funciona no celular; a tela de aceite mostra os dois textos; o rodapé
 do login leva às páginas públicas; a senha temporária força a troca.
-**Estado:** `[~]` 2026-10-05, do link ao login (achados: logo morta, redirect
-perdido, produtos fora da área). Falta repetir com a tela de aceite e o
-cadastro novo depois dos textos publicados.
+**Estado:** `[x]` 2026-11-24: refeita do zero com uma conta nova (a de teste
+foi apagada do banco antes) e aprovada. Primeira passada em 2026-10-05, do
+link ao login (achados: logo morta, redirect perdido, produtos fora da
+área), já corrigidos.
 
 ### A2 — Entrar com Google
 **Quem:** pessoa que prefere não criar senha.
@@ -230,6 +242,20 @@ voltou, "volta à venda / não volta" e uma observação → aparece o bloco
 "Produto devolvido" no card da venda e no da compra, e uma linha na linha
 do tempo → comprador recebe o aviso no sino. Percorrer nas duas ordens:
 registrar o produto antes do reembolso e depois dele.
+Devolução por item (2026-11-24, D99): em pedido já entregue, "Quero
+devolver" abre a lista dos itens → marcar o que volta e, em item com mais
+de uma unidade, quantas → o modal mostra o valor a receber de volta →
+vendedora vê no card o que volta e quanto reembolsar → aceita com o
+comprovante. Percorrer três casos: devolver 1 unidade de um item com 3;
+devolver um item inteiro de um pedido com dois itens; devolver tudo.
+Conferir da devolução por item: perecível e item "não recebido" aparecem
+desligados com o motivo; devolvendo parte, o pedido continua "entregue",
+o item ganha a etiqueta "devolvido" nos dois cards, o frete fica com quem
+vendeu e "Para onde vai o dinheiro" passa a somar só o que ficou;
+devolvendo tudo (de uma vez ou em duas rodadas) o pedido fecha em
+"reembolsado" e o frete volta; em venda de grupo, o repasse da produtora
+do item devolvido diminui; o resumo do ano mostra o valor em "Devolvido";
+antes da entrega não há lista, a desistência é do pedido inteiro.
 **Conferir:** perecível não oferece devolução; o reembolso inclui o frete;
 "Não recebi" avisa a vendedora e não muda o estado; compra por grupo com
 CNPJ não oferece arrependimento.
@@ -256,6 +282,9 @@ taxa → documentos para a moderação → espera → aprovação (sino, e-mail)
 anunciar liberado.
 Se a moderação pedir um documento que faltou (D95): aviso → "Quero vender"
 mostra a mensagem → enviar a foto, com prévia → a solicitação volta à fila.
+Com o teste fechado ligado (D100, `MODO_TESTE_FECHADO=true`): quem não foi
+convidada vê o aviso de fase de teste no lugar do formulário; a moderação
+convida pelo e-mail na aba Convites e o formulário volta a aparecer.
 **Conferir:** a tela diz exatamente o que falta; o perfil fiscal explica
 quando a lei pede nota (a plataforma não exige, só avisa); a chave Pix é a
 própria; o texto "Quanto custa vender" fala da mensalidade e do mês de
@@ -388,8 +417,12 @@ permite reenviar.
 **Quem:** gestora, com a moderação do outro lado (F1).
 **Caminho:** pedir autorização de venda do grupo → documentos → moderação
 aprova → cadastro fiscal do grupo completo → anunciar pelo grupo liberado.
+Com o teste fechado ligado (D100): grupo não convidado vê o aviso de fase
+de teste no lugar do botão de solicitar, nas Configurações do grupo; a
+moderação convida o grupo pelo endereço dele (F8) e o botão volta.
 **Conferir:** quem pede precisa estar identificada; a moderação vê os dados
-antes de aprovar.
+antes de aprovar; com o teste fechado, o grupo sem convite continua
+funcionando para todo o resto.
 **Estado:** `[~]` 2026-10-25 e 26: pedido de autorização feito na jornada
 "vender no grupo". Falta a volta inteira com a moderação do outro lado.
 
@@ -537,7 +570,8 @@ discussão e o perfil da espécie saíram do sistema.
 **Caminho:** `/moderacao` → vendedores → documentos → aprovar, rejeitar com
 motivo ou "Pedir documento" (D95) → a pessoa é avisada → histórico e CSV.
 **Estado:** `[x]` 2026-10-08. O "Pedir documento" é de 2026-11-18 e ainda
-não foi percorrido (anda junto com C1).
+não foi percorrido (anda junto com C1). Com o teste fechado ligado (D100),
+só chegam à fila os pedidos de quem foi convidado (F8).
 
 ### F2 — Aceitar a identidade (e vincular a conta anterior)
 **Quem:** moderação.
@@ -596,4 +630,27 @@ contestações) → `/admin/plantas` (unificar duplicatas e desfazer).
 **Caminho:** "Ativar avisos" → push chega com o app fechado (silêncio 21h às
 7h) → toque abre a tela certa na lente certa → e-mail de aviso com link de
 descadastro (`/avisos/descadastrar`) → sino continua.
+**Estado:** `[ ]`
+
+### F8 — Convidar para o teste fechado
+**Quem:** `moderacao / gerenciar`, com uma pessoa e um grupo do outro lado.
+Nova na D100 (2026-11-25).
+**Preparar:** ligar `MODO_TESTE_FECHADO=true` no `API/.env.docker` e recriar
+o container (`docker compose up -d server`).
+**Caminho:** conta sem convite → "Quero vender" mostra o aviso de fase de
+teste; em Configurações do perfil o interruptor de vendedor fica travado,
+com o mesmo aviso → `/moderacao` → aba Convites → convidar a pessoa pelo
+e-mail → a conta recarrega e o formulário aparece → segue a C1 até a
+aprovação. Para o grupo: Configurações do grupo mostram o aviso → convidar
+o grupo pelo endereço (o que vem depois de `/g/`) → o botão de solicitar
+aparece → segue a D5. Por fim, tirar um convite e ver a porta fechar.
+**Conferir:** a aba diz se o modo está ligado ou desligado no servidor; dá
+para convidar um e-mail que ainda não tem conta ("ainda não criou a
+conta") e ele passa a "já tem conta" depois do cadastro; e-mail com
+maiúsculas casa com a conta; grupo que não existe é recusado com mensagem
+clara; quem não foi convidado compra e cria grupo normalmente; quem já
+estava aprovado ou com pedido em análise não é afetado; tirar o convite
+não revoga uma aprovação; quem anuncia por um grupo convidado precisa do
+próprio convite de pessoa; com a variável desligada, tudo volta a aparecer
+para todo mundo.
 **Estado:** `[ ]`

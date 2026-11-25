@@ -1559,6 +1559,32 @@ CREATE INDEX idx_grupo_vendedor_autorizacao_evento_aut
 
 COMMENT ON TABLE grupo_vendedor_autorizacao_evento IS 'Histórico append-only das decisões (aprovada/rejeitada/revogada/reativada) de cada grupo_vendedor_autorizacao.';
 
+-- convite_teste
+-- Teste fechado (D100, 2026-11-25): com MODO_TESTE_FECHADO=true na API, só
+-- pede autorização para vender quem a moderação convidou — a pessoa pelo
+-- e-mail da conta, o grupo pelo próprio grupo. removido_em guarda a retirada.
+CREATE TABLE convite_teste (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tipo VARCHAR(10) NOT NULL CHECK (tipo IN ('pessoa', 'grupo')),
+    -- Pessoa: e-mail da conta, em minúsculas.
+    email VARCHAR(100),
+    -- Grupo: o grupo convidado.
+    grupo_id UUID,
+    convidado_por UUID,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    removido_em TIMESTAMP(3),
+    removido_por UUID,
+    CONSTRAINT convite_teste_alvo_check CHECK (
+        (tipo = 'pessoa' AND email IS NOT NULL AND grupo_id IS NULL)
+        OR (tipo = 'grupo' AND grupo_id IS NOT NULL AND email IS NULL)
+    )
+);
+
+CREATE UNIQUE INDEX uq_convite_teste_email_ativo ON convite_teste (email) WHERE removido_em IS NULL AND email IS NOT NULL;
+CREATE UNIQUE INDEX uq_convite_teste_grupo_ativo ON convite_teste (grupo_id) WHERE removido_em IS NULL AND grupo_id IS NOT NULL;
+
+COMMENT ON TABLE convite_teste IS 'Teste fechado (MODO_TESTE_FECHADO): quem a moderação convidou a pedir autorização de venda — pessoa por e-mail, grupo por id. removido_em NULL = convite valendo.';
+
 -- vendedor_documento_imagem
 -- Documentos (imagens) anexados a uma solicitação de aprovação de vendedor —
 -- mesmo pipeline de upload (`imagem`) e mesmo shape da documento_imagem da
@@ -2063,8 +2089,14 @@ CREATE TABLE compra (
     -- perecíveis); qualquer item não perecível → entrega + 7 dias corridos
     -- (janela de arrependimento — o prazo conta do RECEBIMENTO).
     -- NULL = ainda não entregue, o relógio nem começou.
-    liberacao_prevista TIMESTAMP(3)
+    liberacao_prevista TIMESTAMP(3),
+    -- Soma reembolsada em devoluções PARCIAIS (2026-11-24): o pedido segue
+    -- 'entregue' e só os itens de compra_devolucao_item voltaram. NULL =
+    -- nenhuma. Pedido devolvido inteiro fecha em 'reembolsado', como antes.
+    devolvido_valor DECIMAL(14,2)
 );
+
+COMMENT ON COLUMN compra.devolvido_valor IS 'Soma reembolsada em devoluções parciais (pedido segue entregue). NULL = nenhuma.';
 
 COMMENT ON TABLE compra IS 'Customer orders. Current state is `status` (denormalized cache); the full who/when transition history — including reverts — lives in compra_status_evento.';
 COMMENT ON COLUMN compra.status IS 'Current order status (cache of the latest compra_status_evento): pending, pago, separado, conferido, entregue, devolucao_solicitada (arrependimento CDC art. 49 em análise), cancelado, reembolsado.';
@@ -2244,6 +2276,28 @@ CREATE INDEX idx_compra_reembolso_comprovante_compra
     ON compra_reembolso_comprovante (compra_id, enviado_em DESC);
 
 COMMENT ON TABLE compra_reembolso_comprovante IS 'Histórico append-only dos comprovantes do reembolso anexados pelo vendedor (Pix devolvido por fora). A linha mais recente é a vigente.';
+
+-- compra_devolucao_item
+-- Devolução por item (2026-11-24): quem compra escolhe quais itens, e quantas
+-- unidades de cada, devolver. Uma linha por item em cada pedido de devolução;
+-- reembolsada_em NULL = aguardando o aceite de quem vende.
+CREATE TABLE compra_devolucao_item (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    compra_id UUID NOT NULL,
+    compra_produto_id UUID NOT NULL,
+    -- Quantas unidades (pacotes) deste item voltam.
+    quantidade INTEGER NOT NULL CHECK (quantidade > 0),
+    -- preço pago × quantidade, congelado no pedido de devolução.
+    valor DECIMAL(14,2) NOT NULL,
+    solicitada_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- NULL = aguardando o aceite; preenchido quando o reembolso é registrado.
+    reembolsada_em TIMESTAMP(3)
+);
+
+CREATE INDEX idx_compra_devolucao_item_compra ON compra_devolucao_item (compra_id);
+CREATE INDEX idx_compra_devolucao_item_compra_produto ON compra_devolucao_item (compra_produto_id);
+
+COMMENT ON TABLE compra_devolucao_item IS 'Itens (e quantidades) escolhidos por quem compra em cada pedido de devolução. reembolsada_em NULL = pendente.';
 
 -- repasse
 -- Ledger append-only dos repasses EXECUTADOS ao produtor/grupo — um por
@@ -3706,6 +3760,25 @@ ADD CONSTRAINT fk_grupo_vendedor_autorizacao_evento_por
     REFERENCES usuario(id)
     ON DELETE SET NULL;
 
+-- convite_teste FKs (teste fechado)
+ALTER TABLE convite_teste
+ADD CONSTRAINT fk_convite_teste_grupo_id
+    FOREIGN KEY (grupo_id)
+    REFERENCES grupo(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE convite_teste
+ADD CONSTRAINT fk_convite_teste_convidado_por
+    FOREIGN KEY (convidado_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
+ALTER TABLE convite_teste
+ADD CONSTRAINT fk_convite_teste_removido_por
+    FOREIGN KEY (removido_por)
+    REFERENCES usuario(id)
+    ON DELETE SET NULL;
+
 -- repasse FKs — a compra leva o repasse junto (CASCADE); favorecidos viram
 -- NULL se a conta some (o ledger sobrevive); pago_por é RESTRICT porque a
 -- linha é registro de auditoria de quem executou o pagamento.
@@ -4089,6 +4162,18 @@ ADD CONSTRAINT fk_ppc_rejeitado_por
     FOREIGN KEY (rejeitado_por)
     REFERENCES usuario(id)
     ON DELETE SET NULL;
+
+ALTER TABLE compra_devolucao_item
+ADD CONSTRAINT fk_cdi_compra_id
+    FOREIGN KEY (compra_id)
+    REFERENCES compra(id)
+    ON DELETE CASCADE;
+
+ALTER TABLE compra_devolucao_item
+ADD CONSTRAINT fk_cdi_compra_produto_id
+    FOREIGN KEY (compra_produto_id)
+    REFERENCES compra_produto(id)
+    ON DELETE CASCADE;
 
 ALTER TABLE compra_reembolso_comprovante
 ADD CONSTRAINT fk_crc_compra_id

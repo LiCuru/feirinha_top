@@ -351,6 +351,9 @@
                     </span>
                     <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
                     <n-tag v-if="it.nao_entregue" size="tiny" type="error" round>não recebido</n-tag>
+                    <!-- Devolução por item (2026-11-24). -->
+                    <n-tag v-if="(it.devolvido ?? 0) > 0" size="tiny" type="warning" round data-test="item-devolvido">{{ it.devolvido === it.quantidade ? 'devolvido' : `${it.devolvido} devolvido(s)` }}</n-tag>
+                    <n-tag v-if="(it.devolucao_pendente ?? 0) > 0" size="tiny" type="warning" round data-test="item-devolucao-pedida">devolução pedida: {{ it.devolucao_pendente }}</n-tag>
                   </li>
                 </ul>
 
@@ -425,6 +428,9 @@
                      pagamento ficou sem recusa, ou quando o vendedor já
                      anexou a prova da devolução). -->
                 <div v-if="c.reembolso" class="reembolso-bloco">
+                  <div v-if="c.devolucao?.devolvido_valor && c.status !== 'reembolsado'" class="pedido-sub" data-test="devolucao-parcial-compra">
+                    Devolução de parte do pedido: <strong>{{ formatBRL(c.devolucao.devolvido_valor) }}</strong> a receber de volta.
+                  </div>
                   <!-- Histórico inteiro, ABERTO (sem dropdown) e centrado: é a
                        prova que os dois lados precisam ver, não um anexo. -->
                   <ComprovantesPix
@@ -1951,6 +1957,9 @@
                     </span>
                     <span class="batch-item-sub">{{ formatBRL((it.preco_unitario ?? 0) * it.quantidade) }}</span>
                     <n-tag v-if="it.nao_entregue" size="tiny" type="error" round>não recebido</n-tag>
+                    <!-- Devolução por item (2026-11-24). -->
+                    <n-tag v-if="(it.devolvido ?? 0) > 0" size="tiny" type="warning" round data-test="item-devolvido">{{ it.devolvido === it.quantidade ? 'devolvido' : `${it.devolvido} devolvido(s)` }}</n-tag>
+                    <n-tag v-if="(it.devolucao_pendente ?? 0) > 0" size="tiny" type="warning" round data-test="item-devolucao-pedida">devolução pedida: {{ it.devolucao_pendente }}</n-tag>
                   </li>
                 </ul>
 
@@ -2067,7 +2076,10 @@
                 <!-- Reembolsado OU cancelado: no Pix manual o comprador pode
                      ter pago antes do cancelamento, e a devolução precisa de
                      comprovante do mesmo jeito. -->
-                <div v-if="c.status === 'reembolsado' || c.status === 'cancelado'" class="reembolso-bloco" @click.stop>
+                <div v-if="c.status === 'reembolsado' || c.status === 'cancelado' || (c.devolucao?.devolvido_valor ?? 0) > 0" class="reembolso-bloco" @click.stop>
+                  <div v-if="c.devolucao?.devolvido_valor && c.status !== 'reembolsado'" class="pedido-sub" data-test="devolucao-parcial-venda">
+                    Devolução de parte do pedido: <strong>{{ formatBRL(c.devolucao.devolvido_valor) }}</strong> a devolver a quem comprou. O pedido segue entregue.
+                  </div>
                   <!-- Sob a lente, repete de quem é a venda bem ao lado do
                        botão de anexar: é aqui que o engano custa caro. -->
                   <div v-if="grupoContexto && c.vendedor" class="pedido-sub">
@@ -2249,6 +2261,18 @@
                     consumido, golpe) não bloqueia o reembolso: o vendedor
                     denuncia o comprador e a moderação decide sobre a conta.
                   -->
+                  <!-- Devolução por item (2026-11-24): o que volta e quanto reembolsar. -->
+                  <div class="pedido-sub" data-test="devolucao-pedida-venda" style="flex-basis: 100%;">
+                    <template v-if="c.devolucao?.parcial">
+                      Quer devolver <strong>parte do pedido</strong>:
+                      {{ c.itens.filter((i) => (i.devolucao_pendente ?? 0) > 0).map((i) => `${i.devolucao_pendente}× ${i.titulo || 'item'}`).join(', ') }}.
+                      Reembolso de <strong>{{ formatBRL(c.devolucao.valor_pendente) }}</strong> — o frete fica com você.
+                    </template>
+                    <template v-else>
+                      Quer devolver o <strong>pedido inteiro</strong>. Reembolso de
+                      <strong>{{ formatBRL(c.devolucao?.valor_pendente ?? c.pix?.valor ?? c.total) }}</strong>, frete incluído.
+                    </template>
+                  </div>
                   <n-button size="tiny" type="primary" :loading="devolucaoBusy === c.id" @click="abrirReembolso(c, true)">Aceitar devolução</n-button>
                   <n-tag v-if="devolucaoAutoAceiteDias" size="tiny" type="warning" round>
                     aceite automático em {{ devolucaoAutoAceiteDias }} dia(s) sem resposta
@@ -3119,9 +3143,65 @@
         <p class="modal-sub" style="margin-bottom: 8px;">
           Pelo <strong>art. 49 do Código de Defesa do Consumidor</strong> você
           pode desistir da compra em até <strong>7 dias após o recebimento</strong>
-          (produtos perecíveis não têm essa janela). O reembolso é integral —
-          produtos e frete. Combine a entrega de volta com o vendedor pelo WhatsApp;
-          o custo do retorno é do vendedor.
+          (produtos perecíveis não têm essa janela). Devolvendo o pedido
+          inteiro, o reembolso inclui o frete; devolvendo parte, o frete fica
+          com quem vendeu, porque a entrega dos outros itens aconteceu.
+          Combine a entrega de volta com o vendedor pelo WhatsApp; o custo do
+          retorno é do vendedor.
+        </p>
+        <!-- Devolução por item (2026-11-24): depois de receber, a pessoa
+             marca o que volta e quantas unidades. Perecível e item não
+             recebido aparecem desligados, com o motivo. Antes de receber, a
+             desistência é do pedido inteiro. -->
+        <template v-if="devolucaoTarget && devolucaoPorItem">
+          <div class="devolucao-itens-topo">
+            <strong>O que você quer devolver?</strong>
+            <n-button text type="info" size="tiny" data-test="devolucao-marcar-todos" @click="devolucaoMarcarTodos">Marcar todos</n-button>
+          </div>
+          <ul class="devolucao-itens" data-test="devolucao-itens">
+            <li v-for="it in devolucaoTarget.itens" :key="it.id" class="devolucao-item" :class="{ 'devolucao-item-off': !(it.pode_devolver ?? 0) }">
+              <n-checkbox
+                :checked="(devolucaoSel[it.id] ?? 0) > 0"
+                :disabled="!(it.pode_devolver ?? 0)"
+                :data-test="`devolucao-item-${it.id}`"
+                @update:checked="(v: boolean) => { devolucaoSel[it.id] = v ? (it.pode_devolver ?? 0) : 0 }"
+              >
+                {{ it.titulo || 'Item' }}
+                <span class="devolucao-item-preco">· {{ formatBRL(it.preco_unitario) }}</span>
+              </n-checkbox>
+              <span v-if="!(it.pode_devolver ?? 0)" class="devolucao-item-motivo">
+                {{ it.perecivel ? 'perecível, sem os 7 dias de arrependimento'
+                  : it.nao_entregue ? 'marcado como não recebido'
+                  : (it.devolucao_pendente ?? 0) > 0 ? 'devolução já pedida'
+                  : 'já devolvido' }}
+              </span>
+              <div v-else-if="(it.pode_devolver ?? 0) > 1 && (devolucaoSel[it.id] ?? 0) > 0" class="devolucao-item-qtd">
+                <span>Quantas unidades (de {{ it.pode_devolver }}):</span>
+                <n-input-number
+                  :value="devolucaoSel[it.id]"
+                  :min="1"
+                  :max="it.pode_devolver"
+                  :precision="0"
+                  size="small"
+                  button-placement="both"
+                  style="width: 120px;"
+                  :data-test="`devolucao-qtd-${it.id}`"
+                  @update:value="(v: number | null) => { devolucaoSel[it.id] = Math.min(it.pode_devolver ?? 1, Math.max(1, Math.round(v ?? 1))) }"
+                />
+              </div>
+            </li>
+          </ul>
+          <p class="modal-sub devolucao-valor" data-test="devolucao-valor">
+            <template v-if="devolucaoQtdEscolhida === 0">Marque ao menos um item.</template>
+            <template v-else>
+              Valor a receber de volta: <strong>{{ formatBRL(devolucaoValorEscolhido) }}</strong>
+              <template v-if="devolucaoPedidoInteiro"> (pedido inteiro, frete incluído)</template>
+              <template v-else-if="(devolucaoTarget.frete?.valor ?? 0) > 0"> (o frete de {{ formatBRL(devolucaoTarget.frete?.valor ?? 0) }} fica com quem vendeu)</template>
+            </template>
+          </p>
+        </template>
+        <p v-else-if="devolucaoTarget" class="modal-sub" style="margin-bottom: 8px;" data-test="devolucao-pedido-inteiro">
+          Como o pedido ainda não foi entregue, a desistência é do <strong>pedido inteiro</strong>.
         </p>
         <p v-if="devolucaoTarget && (devolucaoTarget as any).devolucao?.ate" class="modal-sub" style="margin-bottom: 8px;">
           Prazo: até <strong>{{ formatData(String((devolucaoTarget as any).devolucao.ate)) }}</strong>
@@ -3139,7 +3219,7 @@
         />
         <n-space justify="end" style="margin-top: 12px;">
           <n-button @click="showDevolucaoModal = false">Voltar</n-button>
-          <n-button type="warning" :loading="devolucaoBusy !== null" @click="confirmarDevolucao">
+          <n-button type="warning" :loading="devolucaoBusy !== null" :disabled="devolucaoPorItem && devolucaoQtdEscolhida === 0" data-test="devolucao-confirmar" @click="confirmarDevolucao">
             Solicitar devolução
           </n-button>
         </n-space>
@@ -4268,8 +4348,9 @@
         <template v-if="reembolsoCompra">
           <p class="modal-sub">
             {{ tituloPedido(reembolsoCompra) }} · {{ nomeUser(reembolsoCompra.comprador) }} ·
-            <strong>{{ formatBRL(reembolsoCompra.pix?.valor ?? reembolsoCompra.total) }}</strong>
-            <template v-if="reembolsoAceite"> (integral — produtos + frete, CDC art. 49)</template>
+            <strong>{{ formatBRL(reembolsoAceite ? (reembolsoCompra.devolucao?.valor_pendente ?? reembolsoCompra.pix?.valor ?? reembolsoCompra.total) : (reembolsoCompra.pix?.valor ?? reembolsoCompra.total)) }}</strong>
+            <template v-if="reembolsoAceite && reembolsoCompra.devolucao?.parcial"> (só os itens devolvidos; o frete fica com você — CDC art. 49)</template>
+            <template v-else-if="reembolsoAceite"> (integral — produtos + frete, CDC art. 49)</template>
           </p>
           <template v-if="compraManual(reembolsoCompra)">
             <p class="modal-sub">
@@ -4763,6 +4844,9 @@ interface CompraItem {
   // button after the report (already done — visible on the seller side as a
   // red tag next to the status).
   nao_entregue: boolean; nao_entregue_at: string | null; nao_entregue_note: string | null
+  // Devolução por item (2026-11-24): perecível não volta; `pode_devolver` é
+  // quantas unidades ainda podem entrar num pedido de devolução.
+  perecivel?: boolean; devolvido?: number; devolucao_pendente?: number; pode_devolver?: number
 }
 interface EnderecoResumo { id: string; resumo: string; cep: string; nome: string | null }
 // `imagem_url`: foto tirada na etapa (hoje só a conferência) — ver
@@ -4811,6 +4895,10 @@ interface Compra {
   // confirmação do comprador. Vem em 'reembolsado' e em 'cancelado' que pode
   // dever dinheiro (comprovante de pagamento sem recusa, ou devolução anexada).
   reembolso?: ReembolsoInfo | null;
+  // Arrependimento: `parcial` = o pedido em análise é de parte do pedido;
+  // `valor_pendente` = quanto quem vende reembolsa agora; `devolvido_valor` =
+  // o que já voltou em devoluções de parte do pedido.
+  devolucao?: { elegivel: boolean; ate: string | null; solicitada: boolean; parcial?: boolean; valor_pendente?: number | null; devolvido_valor?: number | null } | null;
   // Nota fiscal do pedido (exigida? motivo? anexada?) — ver NotaFiscalBloco.
   nota_fiscal?: NotaFiscalDto | null;
 }
@@ -6937,7 +7025,7 @@ function devolucaoRecebidaDe(c: Compra): DevolucaoRecebida | null {
 }
 /** Só pedido que chegou a ser entregue e está em devolução (ou já reembolsado por ela). */
 function podeRegistrarDevolucaoRecebida(c: Compra): boolean {
-  if (!['devolucao_solicitada', 'reembolsado'].includes(c.status)) return false
+  if (!['devolucao_solicitada', 'reembolsado'].includes(c.status) && !((c.devolucao?.devolvido_valor ?? 0) > 0)) return false
   const evs = c.eventos ?? []
   return evs.some((e) => e.acao === 'entregar') && evs.some((e) => e.acao === 'solicitar_devolucao')
 }
@@ -7381,6 +7469,7 @@ const ACAO_LABEL: Record<string, string> = {
   entregue_sem_nota: 'Aviso registrado: entregue sem nota fiscal anexada',
   solicitar_devolucao: 'Devolução solicitada (CDC art. 49)',
   aceitar_devolucao: 'Devolução aceita pelo vendedor',
+  reembolsar_parcial: 'Devolução de parte do pedido reembolsada',
   devolucao_recebida: 'Produto devolvido recebido por quem vendeu',
   contestar_reembolso: 'Comprador contestou o reembolso (não recebeu)',
   encerrar_reembolso: 'Reembolso encerrado sem contestação no prazo',
@@ -7388,7 +7477,7 @@ const ACAO_LABEL: Record<string, string> = {
 const ACAO_TONE: Record<string, 'ok' | 'error' | 'muted'> = {
   criar: 'ok', pagar: 'ok', separar: 'ok', conferir: 'ok', entregar: 'ok',
   reverter: 'muted', cancelar: 'error', reembolsar: 'muted', tentativa_entrega: 'error',
-  solicitar_devolucao: 'muted', aceitar_devolucao: 'ok', devolucao_recebida: 'ok',
+  solicitar_devolucao: 'muted', aceitar_devolucao: 'ok', devolucao_recebida: 'ok', reembolsar_parcial: 'muted',
   contestar_reembolso: 'error', encerrar_reembolso: 'muted', entregue_sem_nota: 'muted',
 }
 const STATUS_LABEL_PT: Record<string, string> = {
@@ -7462,9 +7551,34 @@ const devolucaoBusy = ref<string | null>(null)
 useBackButtonClose(showDevolucaoModal)
 useBackButtonClose(showDenunciaCompradorModal)
 
+// Devolução por item (2026-11-24): id do item → quantas unidades voltam
+// (0 = não marcado). Só depois da entrega; antes dela é o pedido inteiro.
+const devolucaoSel = ref<Record<string, number>>({})
+const devolucaoPorItem = computed(() => devolucaoTarget.value?.status === 'entregue')
+const devolucaoQtdEscolhida = computed(() => Object.values(devolucaoSel.value).reduce((s, n) => s + (n || 0), 0))
+/** Com o que está marcado, o pedido inteiro volta? (aí o frete volta junto) */
+const devolucaoPedidoInteiro = computed(() => {
+  const c = devolucaoTarget.value
+  if (!c || !c.itens.length) return false
+  return c.itens.every((i) => (i.devolvido ?? 0) + (i.devolucao_pendente ?? 0) + (devolucaoSel.value[i.id] ?? 0) >= i.quantidade)
+})
+const devolucaoValorEscolhido = computed(() => {
+  const c = devolucaoTarget.value
+  if (!c) return 0
+  if (devolucaoPedidoInteiro.value) return Math.round(((c.pix?.valor ?? c.total ?? 0) - (c.devolucao?.devolvido_valor ?? 0)) * 100) / 100
+  return Math.round(c.itens.reduce((s, i) => s + (i.preco_unitario ?? 0) * (devolucaoSel.value[i.id] ?? 0), 0) * 100) / 100
+})
+function devolucaoMarcarTodos() {
+  const c = devolucaoTarget.value
+  if (!c) return
+  devolucaoSel.value = Object.fromEntries(c.itens.map((i) => [i.id, i.pode_devolver ?? 0]))
+}
 function abrirDevolucao(c: Compra) {
   devolucaoTarget.value = c
   devolucaoMotivo.value = ''
+  // Um item só, uma unidade só: não há o que escolher, já vem marcado.
+  const devolviveis = c.itens.filter((i) => (i.pode_devolver ?? 0) > 0)
+  devolucaoSel.value = devolviveis.length === 1 && (devolviveis[0].pode_devolver ?? 0) === 1 ? { [devolviveis[0].id]: 1 } : {}
   showDevolucaoModal.value = true
 }
 async function confirmarDevolucao() {
@@ -7472,7 +7586,11 @@ async function confirmarDevolucao() {
   if (!c) return
   devolucaoBusy.value = c.id
   try {
-    const r = await api.post(`/auth/compras/${c.id}/devolucao`, { motivo: devolucaoMotivo.value.trim() || null })
+    const itens = devolucaoPorItem.value
+      ? Object.entries(devolucaoSel.value).filter(([, n]) => n > 0).map(([compra_produto_id, quantidade]) => ({ compra_produto_id, quantidade }))
+      : null
+    if (devolucaoPorItem.value && !itens?.length) { message.warning('Marque ao menos um item para devolver'); return }
+    const r = await api.post(`/auth/compras/${c.id}/devolucao`, { motivo: devolucaoMotivo.value.trim() || null, ...(itens ? { itens } : {}) })
     const data = await r.json().catch(() => ({}))
     if (!r.ok) { message.error(data?.error ?? 'Falha ao solicitar devolução'); return }
     message.success('Devolução solicitada — combine a entrega de volta pelo chat.')
@@ -7629,7 +7747,7 @@ async function confirmarReembolsoVendedor() {
     const data = await r.json().catch(() => ({}))
     if (r.status === 503) { message.error('Pagamento PIX não está configurado neste servidor'); return }
     if (!r.ok) { message.error(data?.error ?? (reembolsoAceite.value ? 'Falha ao aceitar devolução' : 'Falha ao reembolsar')); return }
-    message.success(reembolsoAceite.value ? 'Devolução aceita — pedido reembolsado integralmente.' : 'Pedido reembolsado — o comprador foi avisado')
+    message.success(reembolsoAceite.value ? (c.devolucao?.parcial ? 'Devolução aceita — os itens devolvidos foram reembolsados.' : 'Devolução aceita — pedido reembolsado integralmente.') : 'Pedido reembolsado — o comprador foi avisado')
     showReembolso.value = false
     irMinhasVendas()
   } catch (err) { message.error(ehTimeout(err) ? 'O envio demorou demais — tente de novo' : 'Erro de conexão') }
@@ -11498,4 +11616,50 @@ $tablet: 640px
 // Deep link ?venda=: o card rola até o topo sem ficar atrás do título fixo.
 .batch-card
   scroll-margin-top: 96px
+
+// Devolução por item (2026-11-24).
+.devolucao-itens-topo
+  display: flex
+  justify-content: space-between
+  align-items: baseline
+  gap: 8px
+  margin: 4px 0 6px
+
+.devolucao-itens
+  list-style: none
+  margin: 0 0 8px
+  padding: 0
+  display: flex
+  flex-direction: column
+  gap: 8px
+
+.devolucao-item
+  display: flex
+  flex-direction: column
+  gap: 4px
+  padding: 8px
+  border: 1px solid rgba(128, 128, 128, 0.25)
+  border-radius: 8px
+
+.devolucao-item-off
+  opacity: 0.6
+
+.devolucao-item-preco
+  opacity: 0.75
+
+.devolucao-item-motivo
+  font-size: 0.8rem
+  opacity: 0.85
+  padding-left: 24px
+
+.devolucao-item-qtd
+  display: flex
+  align-items: center
+  gap: 8px
+  flex-wrap: wrap
+  font-size: 0.85rem
+  padding-left: 24px
+
+.devolucao-valor
+  margin: 0 0 8px
 </style>

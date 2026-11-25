@@ -1,5 +1,5 @@
 TERMOS DE USO — FEIRINHA TOP
-Versão de 22 de novembro de 2026.
+Versão de 24 de novembro de 2026.
 
 Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia estes termos com calma: ao aceitar, você concorda com as regras abaixo. Se algo não estiver claro, fale com a gente antes de aceitar (contato no item 17).
 
@@ -55,7 +55,7 @@ Bem-vinda, bem-vindo. A Feirinha Top é um aplicativo em fase de piloto. Leia es
 7.5. Quem vende pode registrar uma foto de conferência do pedido antes de despachar. Ela serve como registro do estado dos itens e pode ser usada numa eventual disputa.
 
 8. ARREPENDIMENTO, DEVOLUÇÃO E REEMBOLSO
-8.1. Para itens NÃO perecíveis, você pode desistir da compra em até 7 dias corridos a partir da entrega (ou antes dela), nos termos do art. 49 do Código de Defesa do Consumidor. Quem vende não pode recusar; se não responder em 3 dias, o sistema aceita sozinho. O reembolso é integral e inclui o frete pago. O reembolso depende da devolução do item no estado em que foi entregue.
+8.1. Para itens NÃO perecíveis, você pode desistir da compra em até 7 dias corridos a partir da entrega (ou antes dela), nos termos do art. 49 do Código de Defesa do Consumidor. Quem vende não pode recusar; se não responder em 3 dias, o sistema aceita sozinho. Depois de receber, você pode devolver o pedido inteiro ou só alguns itens (e, de um mesmo item, só algumas unidades). Devolvendo o pedido inteiro, o reembolso é integral e inclui o frete pago. Devolvendo parte, o reembolso é o valor dos itens devolvidos e o frete não é devolvido, porque a entrega dos demais itens aconteceu. Antes da entrega, a desistência é do pedido inteiro. O reembolso depende da devolução do item no estado em que foi entregue.
 8.2. Itens PERECÍVEIS (hortifrúti, alimentos frescos) não têm prazo de arrependimento, por se deteriorarem; por isso o aplicativo considera a venda liberada no momento da entrega. Problemas de qualidade devem ser tratados diretamente com quem vendeu, e persistindo, pelos canais do item 6.7.
 8.3. O REEMBOLSO é uma transferência direta de quem vende para quem comprou, fora da plataforma. Quem vende anexa o comprovante do reembolso. Você tem 7 dias para contestar ("Não recebi"); sem contestação, o reembolso é considerado recebido. A contestação é um registro, não uma decisão: a plataforma não arbitra.
 8.4. Compra feita EM NOME DE UM GRUPO COM CNPJ (comprador empresarial) não tem direito de arrependimento, por não ser relação de consumo; o fechamento avisa antes. Devolução por vício ou defeito continua possível.

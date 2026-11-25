@@ -219,6 +219,8 @@ model Usuario {
   vendedor_autorizacoes_reviewed        UsuarioVendedorAutorizacao[]       @relation("VendedorAutorizacaoReviewer")
   grupo_vendedor_autorizacoes_requested GrupoVendedorAutorizacao[]         @relation("GrupoVendedorAutorizacaoRequester")
   grupo_vendedor_autorizacoes_reviewed  GrupoVendedorAutorizacao[]         @relation("GrupoVendedorAutorizacaoReviewer")
+  convites_teste_feitos                 ConviteTeste[]                     @relation("ConviteTesteConvidadoPor")
+  convites_teste_removidos              ConviteTeste[]                     @relation("ConviteTesteRemovidoPor")
   // Moderation denúncias (generic — any target type)
   denuncias_feitas                      Denuncia[]                         @relation("DenunciaReporter")
   denuncias_revisadas                   Denuncia[]                         @relation("DenunciaReviewer")
@@ -946,6 +948,7 @@ model Grupo {
   grupo_nomes               GrupoNome[]
   username_slugs            GrupoUsernameSlug[]
   vendedor_autorizacoes     GrupoVendedorAutorizacao[]
+  convites_teste            ConviteTeste[]
   repasse_lotes             GrupoRepasseLote[]                 @relation("GrupoRepasseLoteGrupo")
   pessoas                   GrupoPessoa[]                      @relation("GrupoPessoaGrupo")
   produto_tags              ProdutoTag[]                       @relation("ProdutoTagGrupo")
@@ -1641,6 +1644,27 @@ model GrupoVendedorAutorizacaoEvento {
   @@map("grupo_vendedor_autorizacao_evento")
 }
 
+// Teste fechado (D100, 2026-11-25): com MODO_TESTE_FECHADO=true, só pede
+// autorização para vender quem está aqui — pessoa pelo e-mail da conta, grupo
+// pelo id. Únicos parciais (convite ativo) vivem só no SQL.
+model ConviteTeste {
+  id            String    @id @default(uuid()) @db.Uuid
+  // pessoa | grupo
+  tipo          String    @db.VarChar(10)
+  email         String?   @db.VarChar(100)
+  grupo_id      String?   @db.Uuid
+  convidado_por String?   @db.Uuid
+  created_at    DateTime  @default(now()) @db.Timestamp(3)
+  removido_em   DateTime? @db.Timestamp(3)
+  removido_por  String?   @db.Uuid
+
+  grupo     Grupo?   @relation(fields: [grupo_id], references: [id], onDelete: Cascade)
+  convidou  Usuario? @relation("ConviteTesteConvidadoPor", fields: [convidado_por], references: [id], onDelete: SetNull)
+  removeu   Usuario? @relation("ConviteTesteRemovidoPor", fields: [removido_por], references: [id], onDelete: SetNull)
+
+  @@map("convite_teste")
+}
+
 // Documentos anexados à solicitação de aprovação de vendedor. Mesmo pipeline
 // de upload (`imagem`); tabela própria (não reutiliza documento_imagem) para
 // não mexer no FK NOT NULL da fila de sementes. LGPD (minimização): revisar e
@@ -1961,7 +1985,11 @@ model Compra {
   // perecíveis); qualquer item não perecível → entrega + 7 dias corridos.
   // NULL = ainda não entregue.
   liberacao_prevista              DateTime? @db.Timestamp(3)
+  // Soma reembolsada em devoluções PARCIAIS (2026-11-24): o pedido segue
+  // 'entregue'. NULL = nenhuma. Devolvido inteiro → 'reembolsado', como antes.
+  devolvido_valor                 Decimal?  @db.Decimal(14, 2)
 
+  devolucao_itens CompraDevolucaoItem[]
   itens     CompraProduto[]
   pagamento PagamentoPix?
   repasses  Repasse[]
@@ -2031,6 +2059,7 @@ model CompraProduto {
   tipo      ProdutoUnidadeTipo            @relation(fields: [produto_unidade_tipo_id], references: [id], onDelete: NoAction)
   snapshots CompraProdutoImagemSnapshot[]
   unidades  ProdutoUnidade[] // specific packs fulfilling this line
+  devolucao_itens CompraDevolucaoItem[]
 
   @@index([compra_id])
   @@index([produto_unidade_tipo_id])
@@ -2113,6 +2142,26 @@ model CompraReembolsoComprovante {
 
   @@index([compra_id, enviado_em(sort: Desc)])
   @@map("compra_reembolso_comprovante")
+}
+
+// Devolução por item (2026-11-24): os itens, e quantas unidades de cada, que
+// quem compra escolheu em cada pedido de devolução. reembolsada_em NULL =
+// aguardando o aceite de quem vende.
+model CompraDevolucaoItem {
+  id                String    @id @default(uuid()) @db.Uuid
+  compra_id         String    @db.Uuid
+  compra_produto_id String    @db.Uuid
+  quantidade        Int
+  valor             Decimal   @db.Decimal(14, 2)
+  solicitada_em     DateTime  @default(now()) @db.Timestamp(3)
+  reembolsada_em    DateTime? @db.Timestamp(3)
+
+  compra Compra        @relation(fields: [compra_id], references: [id], onDelete: Cascade)
+  item   CompraProduto @relation(fields: [compra_produto_id], references: [id], onDelete: Cascade)
+
+  @@index([compra_id])
+  @@index([compra_produto_id])
+  @@map("compra_devolucao_item")
 }
 
 model PagamentoPixComprovante {

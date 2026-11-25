@@ -17,6 +17,19 @@
     @update:show="(v: boolean) => emit('update:show', v)"
   >
     <n-spin v-if="loading" style="width: 100%;" />
+    <!-- Teste fechado (D100): com o modo ligado no servidor, só quem a
+         moderação convidou vê o formulário. Os outros leem o aviso — o
+         servidor recusaria o pedido e o envio de documento de qualquer jeito. -->
+    <template v-else-if="tier && inscricaoFechada">
+      <n-alert type="info" :show-icon="false" data-test="inscricao-fechada">
+        <div class="campo-label" style="margin-bottom: 4px;">Inscrições fechadas durante o teste</div>
+        <p style="margin: 0;">
+          A Feirinha Top está em fase de teste: por enquanto só vende quem foi
+          convidado. As inscrições abrem para todo mundo ao fim do teste — até lá
+          você pode comprar normalmente.
+        </p>
+      </n-alert>
+    </template>
     <template v-else-if="tier">
       <!-- ── Intro enxuta ── -->
       <div class="modal-intro">
@@ -246,6 +259,8 @@ interface TierStatus {
   anunciar: {
     liberado: boolean
     aprovacao_exigida: boolean
+    /** Teste fechado (D100): só convidados pedem a autorização. */
+    teste_fechado?: { ativo: boolean; convidado: boolean; inscricao_aberta: boolean }
     requisitos: {
       cpf_valido: boolean
       termos_assinados: boolean
@@ -304,6 +319,14 @@ const tier = ref<TierStatus | null>(null)
 
 const solicitacao = computed(() => tier.value?.anunciar.solicitacao ?? null)
 const solicitacaoStatus = computed(() => tier.value?.anunciar.solicitacao?.status ?? null)
+// Teste fechado (D100): porta fechada para quem não foi convidado. Quem já
+// está aprovado ou tem pedido em andamento segue o fluxo normal.
+const inscricaoFechada = computed(() => {
+  const a = tier.value?.anunciar
+  if (!a?.teste_fechado?.ativo || a.teste_fechado.inscricao_aberta) return false
+  if (a.requisitos.aprovado_como_vendedor) return false
+  return !['pendente', 'aguardando_documento'].includes(a.solicitacao?.status ?? '')
+})
 const rejectionReason = computed(() => tier.value?.anunciar.solicitacao?.rejection_reason ?? null)
 const solicitacaoTagType = computed(() => {
   const s = solicitacaoStatus.value

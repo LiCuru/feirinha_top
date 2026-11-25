@@ -35,7 +35,9 @@ import { AdminActionLogService } from '../security/adminActionLogService';
 
 import { compraSelect, reembolsoAplicavel, whatsappDoVendedorParaPedido, whatsappDoComprador, whatsappPublicoDoVendedor, RECUSA_MOTIVOS, RECUSA_ROTULO, CANCELAMENTO_MOTIVOS, CANCELAMENTO_ROTULO, comprovantesReembolso, comprovanteFrete, comprovantesPix, compradorGrupoDto, notaFiscalDto, zapComMemoria, buildCompraCtx, toCompra } from './compraSerializacao';
 import type { RecusaMotivo, CancelamentoMotivo, ComprovantePixItem, ComprovanteReembolsoItem, CompraCtx } from './compraSerializacao';
-import { assertCompradorTemNome, assertCompradorTemWhatsapp, cpfDoCompradorExigido, assertEnderecoOwned, claimUnits, linkUnitsToCompraProduto, transitionCompraProdutoUnits } from './compraEstoque';
+import { assertCompradorTemNome, assertCompradorTemWhatsapp, cpfDoCompradorExigido, assertEnderecoOwned, claimUnits, linkUnitsToCompraProduto, transitionCompraProdutoUnits, devolverUnidades } from './compraEstoque';
+import { ajustarSplitsPorDevolucao, devolucaoCompletaOPedido, restanteDevolvivel } from './compraDevolucao';
+import type { ItemEscolhido, LinhaDevolucao } from './compraDevolucao';
 export { RECUSA_MOTIVOS, CANCELAMENTO_MOTIVOS };
 export type { RecusaMotivo, CancelamentoMotivo };
 
@@ -2126,7 +2128,7 @@ export class CompraService {
         const ate = new Date(Date.UTC(ano + 1, 0, 1) + FUSO_MS);
         const rows = await prisma.compra.findMany({
             where: { ...partition, paid_at: { gte: de, lt: ate } },
-            select: { status: true, paid_at: true, total_amount: true, frete_valor: true },
+            select: { status: true, paid_at: true, total_amount: true, frete_valor: true, devolvido_valor: true },
         });
         const vazio = () => ({ vendas: 0, produtos: 0, frete: 0, recebido: 0, devolvidas: 0, devolvido: 0, liquido: 0 });
         const meses = Array.from({ length: 12 }, (_, i) => ({ mes: i + 1, ...vazio() }));
@@ -2141,6 +2143,9 @@ export class CompraService {
             m.frete += frete;
             m.recebido += total;
             if (DEVOLVIDO.has(r.status)) { m.devolvidas += 1; m.devolvido += total; }
+            // Devolução PARCIAL: o pedido segue vendido; só o valor dos itens
+            // que voltaram entra em "devolvido".
+            else if ((decToNum(r.devolvido_valor) ?? 0) > 0) { m.devolvidas += 1; m.devolvido += decToNum(r.devolvido_valor) ?? 0; }
         }
         const c2 = (n: number) => Math.round(n * 100) / 100;
         const totalAno = vazio();
@@ -2237,6 +2242,13 @@ export class CompraService {
         });
     }
 
+    /** Há reembolso neste pedido? O pedido inteiro ('reembolsado', ou
+     *  'cancelado' depois de pago) ou uma devolução PARCIAL já aceita (o
+     *  pedido segue 'entregue' e `devolvido_valor` guarda quanto voltou). */
+    private static temReembolso(c: { status: string; devolvido_valor?: Prisma.Decimal | number | null }): boolean {
+        return ['reembolsado', 'cancelado'].includes(c.status) || (decToNum(c.devolvido_valor as any) ?? 0) > 0;
+    }
+
     /**
      * Comprovante do REEMBOLSO (transferência feita por fora, modo manual):
      * anexado por quem vende, num pedido já 'reembolsado'. Reenviar substitui
@@ -2248,7 +2260,7 @@ export class CompraService {
         const e2e = await this.normalizarE2eReembolso(e2eId, compraId);
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, status: true },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_vendedor_id: true, status: true, devolvido_valor: true },
         });
         if (!c) throw new NotFoundError('Pedido');
         if (!(await this.isSellerParty(c, userId))) {
@@ -2256,7 +2268,7 @@ export class CompraService {
         }
         // Cancelado entra: no Pix manual o comprador pode ter pago antes do
         // cancelamento, e a devolução precisa de prova do mesmo jeito.
-        if (!['reembolsado', 'cancelado'].includes(c.status)) {
+        if (!this.temReembolso(c)) {
             throw new ValidationError('O comprovante do reembolso só se aplica a pedidos reembolsados ou cancelados');
         }
         const img = await prisma.imagem.findUnique({ where: { id: imagemId }, select: { mime_type: true } });
@@ -2337,11 +2349,11 @@ export class CompraService {
     static async confirmarReembolsoRecebido(compraId: string, userId: string) {
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true, status: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true, status: true, devolvido_valor: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true },
         });
         if (!c) throw new NotFoundError('Pedido');
         await this.assertPodeAtuarComoComprador(c, userId, 'gerenciar');
-        if (!['reembolsado', 'cancelado'].includes(c.status)) throw new ValidationError('Este pedido não foi reembolsado');
+        if (!this.temReembolso(c)) throw new ValidationError('Este pedido não foi reembolsado');
         if (!c.reembolso_comprovante_imagem_id) throw new ValidationError('Aguarde o vendedor anexar o comprovante do reembolso');
         if (c.reembolso_confirmado_em) throw new ValidationError('Reembolso já confirmado');
         // Confirmar depois de contestar é permitido e encerra a disputa — a
@@ -2371,11 +2383,11 @@ export class CompraService {
     static async contestarReembolso(compraId: string, userId: string, nota: string | null = null) {
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
-            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true, status: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true, reembolso_contestado_em: true },
+            select: { id: true, usuario_vendedor_id: true, usuario_comprador_id: true, grupo_comprador_id: true, grupo_vendedor_id: true, status: true, devolvido_valor: true, reembolso_comprovante_imagem_id: true, reembolso_confirmado_em: true, reembolso_contestado_em: true },
         });
         if (!c) throw new NotFoundError('Pedido');
         await this.assertPodeAtuarComoComprador(c, userId, 'gerenciar');
-        if (!['reembolsado', 'cancelado'].includes(c.status)) throw new ValidationError('Este pedido não foi reembolsado');
+        if (!this.temReembolso(c)) throw new ValidationError('Este pedido não foi reembolsado');
         if (!c.reembolso_comprovante_imagem_id) throw new ValidationError('Aguarde o vendedor anexar o comprovante do reembolso');
         if (c.reembolso_confirmado_em) throw new ValidationError('Reembolso já confirmado');
         if (c.reembolso_contestado_em) throw new ValidationError('Reembolso já contestado — aguarde o vendedor reenviar o comprovante');
@@ -2410,7 +2422,8 @@ export class CompraService {
         const corte = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
         const pendentes = await prisma.compra.findMany({
             where: {
-                status: { in: ['reembolsado', 'cancelado'] },
+                // Devolução parcial reembolsada entra também (pedido 'entregue').
+                OR: [{ status: { in: ['reembolsado', 'cancelado'] } }, { devolvido_valor: { gt: 0 } }],
                 reembolso_comprovante_imagem_id: { not: null },
                 reembolso_comprovante_em: { lt: corte },
                 reembolso_confirmado_em: null,
@@ -3044,6 +3057,7 @@ export class CompraService {
                 usuario_vendedor_id: true,
                 usuario_comprador_id: true,
                 status: true,
+                devolvido_valor: true,
                 pagamento: { select: { id: true, end_to_end_id: true, pix_amount: true, pix_status: true, splits: true, split_mode: true } },
             },
         });
@@ -3058,7 +3072,19 @@ export class CompraService {
         if (!pag) throw new ValidationError('Pagamento não encontrado');
         if (pag.pix_status === 'refunded') throw new ValidationError('Pedido já reembolsado');
 
-        const valor = decToNum(pag.pix_amount) ?? 0;
+        // Devolução de PARTE do pedido (2026-11-24): só os itens escolhidos
+        // voltam; o pedido não fecha em 'reembolsado'.
+        const linhasDev = compra.status === 'devolucao_solicitada' ? await this.linhasDevolucao(compraId) : [];
+        if (linhasDev.some((l) => l.pendente > 0) && !devolucaoCompletaOPedido(linhasDev)) {
+            return this.executarReembolsoParcial(
+                { id: compra.id, usuario_vendedor_id: compra.usuario_vendedor_id, usuario_comprador_id: compra.usuario_comprador_id, devolvido_valor: decToNum(compra.devolvido_valor) ?? 0 },
+                { id: pag.id, splits: pag.splits },
+                linhasDev.filter((l) => l.pendente > 0), atorId, imagemId, e2eId, aceiteDevolucaoNota,
+            );
+        }
+        // O que já voltou em devoluções parciais anteriores não volta de novo:
+        // este reembolso fecha o pedido com o que faltava (frete incluído).
+        const valor = Math.round(((decToNum(pag.pix_amount) ?? 0) - (decToNum(compra.devolvido_valor) ?? 0)) * 100) / 100;
         // O dinheiro nunca passou pela plataforma: o pedido fecha em
         // 'reembolsado' e a devolução é uma transferência feita pelo vendedor
         // por fora (com o comprovante anexado ao pedido).
@@ -3105,6 +3131,7 @@ export class CompraService {
                 });
             }
             await this.logEvento(tx, compraId, compra.status, 'reembolsado', 'reembolsar', atorId);
+            await tx.compraDevolucaoItem.updateMany({ where: { compra_id: compraId, reembolsada_em: null }, data: { reembolsada_em: agora } });
             const itens = await tx.compraProduto.findMany({ where: { compra_id: compraId }, select: { id: true } });
             for (const it of itens) {
                 await transitionCompraProdutoUnits(tx, it.id, ['vendido', 'reservado'], 'devolvido');
@@ -3117,6 +3144,81 @@ export class CompraService {
             compraId,
             atorId ?? compra.usuario_vendedor_id ?? compra.usuario_comprador_id,
             'pedido_reembolsado', 'Pedido reembolsado', corpoNotificacao,
+        );
+        return this.getById(compraId, compra.usuario_comprador_id);
+    }
+
+    /**
+     * Reembolso de PARTE do pedido (2026-11-24). Só as unidades escolhidas
+     * viram 'devolvido'; o pedido volta para a etapa em que estava (entregue)
+     * com `devolvido_valor` somando o que voltou; a divisão do dinheiro
+     * (splits) encolhe na parte de quem produziu cada item; o frete fica. O
+     * pagamento continua 'paid' — o pedido não foi desfeito.
+     */
+    private static async executarReembolsoParcial(
+        compra: { id: string; usuario_vendedor_id: string | null; usuario_comprador_id: string; devolvido_valor: number },
+        pag: { id: string; splits: unknown },
+        pendentes: Array<LinhaDevolucao & { titulo: string | null; pendente_valor: number }>,
+        atorId: string | null, imagemId: string | null, e2eId: string | null, aceiteDevolucaoNota?: string | null,
+    ) {
+        const compraId = compra.id;
+        const c2 = (n: number) => Math.round(n * 100) / 100;
+        const valor = c2(pendentes.reduce((s, l) => s + l.pendente_valor, 0));
+        const brl = valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const lista = pendentes.map((l) => `${l.pendente}× ${l.titulo ?? 'item'}`).join(', ');
+        const ajuste = ajustarSplitsPorDevolucao(pag.splits, pendentes.map((l) => ({ post_id: l.post_id, valor: l.pendente_valor })));
+        await prisma.$transaction(async (tx) => {
+            const agora = new Date();
+            // A etapa de onde a devolução foi pedida — é para lá que o pedido volta.
+            const pedido = await tx.compraStatusEvento.findFirst({
+                where: { compra_id: compraId, acao: 'solicitar_devolucao' }, orderBy: { criado_em: 'desc' }, select: { de_status: true },
+            });
+            const voltaPara = pedido?.de_status ?? 'entregue';
+            const { count } = await tx.compra.updateMany({
+                where: { id: compraId, status: 'devolucao_solicitada' },
+                data: {
+                    status: voltaPara,
+                    devolvido_valor: c2(compra.devolvido_valor + valor),
+                    // Rodada nova de reembolso: confirmação e contestação zeram.
+                    reembolso_confirmado_em: null, reembolso_contestado_em: null, reembolso_contestado_nota: null, reembolso_encerrado_auto: false,
+                    ...(imagemId ? { reembolso_comprovante_imagem_id: imagemId, reembolso_comprovante_em: agora, reembolso_e2e_id: e2eId } : { reembolso_comprovante_imagem_id: null, reembolso_comprovante_em: null, reembolso_e2e_id: null }),
+                },
+            });
+            if (count === 0) throw new ValidationError('Não há devolução solicitada neste pedido');
+            await this.reservarE2e(tx, e2eId, compraId, 'reembolso');
+            if (aceiteDevolucaoNota !== undefined) {
+                await this.logEvento(tx, compraId, 'devolucao_solicitada', 'devolucao_solicitada', 'aceitar_devolucao', atorId, aceiteDevolucaoNota);
+            }
+            const sp: any = ajuste.splits && typeof ajuste.splits === 'object' ? ajuste.splits : {};
+            await tx.pagamentoPix.update({
+                where: { id: pag.id },
+                data: {
+                    ...(ajuste.seller_amount != null ? { seller_amount: ajuste.seller_amount } : {}),
+                    splits: {
+                        ...sp,
+                        devolucoes: [
+                            ...(Array.isArray(sp.devolucoes) ? sp.devolucoes : []),
+                            { valor, at: agora.toISOString(), itens: pendentes.map((l) => ({ compra_produto_id: l.compra_produto_id, quantidade: l.pendente, valor: l.pendente_valor })) },
+                        ],
+                    },
+                },
+            });
+            if (imagemId) {
+                await tx.compraReembolsoComprovante.create({
+                    data: { compra_id: compraId, imagem_id: imagemId, enviado_em: agora, enviado_por: atorId, e2e_id: e2eId },
+                });
+            }
+            await this.logEvento(tx, compraId, 'devolucao_solicitada', voltaPara, 'reembolsar_parcial', atorId, `${brl} — ${lista}`);
+            for (const l of pendentes) await devolverUnidades(tx, l.compra_produto_id, l.pendente);
+            await tx.compraDevolucaoItem.updateMany({ where: { compra_id: compraId, reembolsada_em: null }, data: { reembolsada_em: agora } });
+        });
+        await this.notifyBuyers(
+            compraId,
+            atorId ?? compra.usuario_vendedor_id ?? compra.usuario_comprador_id,
+            'pedido_reembolsado', 'Devolução reembolsada',
+            imagemId
+                ? `Quem vendeu reembolsou ${brl} da sua devolução (${lista}). O comprovante está no pedido — confirme quando o dinheiro cair na sua conta.`
+                : `Sua devolução (${lista}) foi aceita. O reembolso de ${brl} está a caminho; o comprovante aparece no pedido quando quem vendeu anexar.`,
         );
         return this.getById(compraId, compra.usuario_comprador_id);
     }
@@ -3253,7 +3355,49 @@ export class CompraService {
 
     /** Comprador solicita a devolução dentro da janela. `motivo` é opcional —
      *  o art. 49 não exige justificativa. */
-    static async solicitarDevolucao(compraId: string, userId: string, motivo: string | null) {
+    /**
+     * Linhas do pedido para a devolução por item: quanto de cada uma já voltou,
+     * quanto está pedido aguardando aceite e se pode voltar (perecível e item
+     * não entregue não podem).
+     */
+    static async linhasDevolucao(compraId: string): Promise<Array<LinhaDevolucao & { titulo: string | null; pendente_valor: number }>> {
+        const itens = await prisma.compraProduto.findMany({
+            where: { compra_id: compraId },
+            select: {
+                id: true, post_id: true, quantidade: true, preco_unitario_snapshot: true, nao_entregue: true, titulo_snapshot: true,
+                devolucao_itens: { select: { quantidade: true, valor: true, reembolsada_em: true } },
+            },
+            orderBy: { created_at: 'asc' },
+        });
+        const posts = itens.length
+            ? await prisma.produtoVenda.findMany({ where: { id: { in: itens.map((i) => i.post_id) } }, select: { id: true, perecivel: true } })
+            : [];
+        const perecivel = new Map(posts.map((p) => [p.id, p.perecivel]));
+        return itens.map((i) => ({
+            compra_produto_id: i.id,
+            post_id: i.post_id,
+            titulo: i.titulo_snapshot,
+            quantidade: i.quantidade,
+            preco_unitario: decToNum(i.preco_unitario_snapshot) ?? 0,
+            // Anúncio apagado ou sem a marca: trata como perecível (sem janela),
+            // a mesma leitura de `temItemNaoPerecivel`.
+            perecivel: perecivel.get(i.post_id) !== false,
+            nao_entregue: !!i.nao_entregue,
+            devolvido: i.devolucao_itens.filter((d) => d.reembolsada_em).reduce((s, d) => s + d.quantidade, 0),
+            pendente: i.devolucao_itens.filter((d) => !d.reembolsada_em).reduce((s, d) => s + d.quantidade, 0),
+            pendente_valor: Math.round(i.devolucao_itens.filter((d) => !d.reembolsada_em).reduce((s, d) => s + (decToNum(d.valor) ?? 0), 0) * 100) / 100,
+        }));
+    }
+
+    /**
+     * `itens` (2026-11-24): quais itens, e quantas unidades de cada, voltam.
+     * Sem `itens`, volta tudo o que pode voltar. Antes da entrega a
+     * desistência é sempre do pedido inteiro. Perecível e item não entregue
+     * não entram. Devolução de parte do pedido: o frete fica com quem vendeu
+     * (a entrega dos outros itens aconteceu); ele só volta quando o pedido
+     * inteiro é devolvido.
+     */
+    static async solicitarDevolucao(compraId: string, userId: string, motivo: string | null, itens: ItemEscolhido[] | null = null) {
         const c = await prisma.compra.findUnique({
             where: { id: compraId },
             select: {
@@ -3280,11 +3424,49 @@ export class CompraService {
                         : 'Este pedido não pode entrar em devolução agora',
             );
         }
-        const nota = (motivo ?? '').trim().slice(0, 2000) || null;
-        await this.transicionar(compraId, 'devolucao_solicitada', 'solicitar_devolucao', userId, nota);
+        const linhas = await this.linhasDevolucao(compraId);
+        const escolha = new Map<string, number>();
+        if (c.status !== 'entregue') {
+            // Antes de receber: o pedido inteiro, como sempre foi.
+            if (itens?.length && !linhas.every((l) => itens.some((x) => x.compra_produto_id === l.compra_produto_id && x.quantidade === l.quantidade))) {
+                throw new ValidationError('Antes da entrega a desistência é do pedido inteiro');
+            }
+            for (const l of linhas) escolha.set(l.compra_produto_id, l.quantidade);
+        } else if (itens?.length) {
+            for (const x of itens) {
+                const l = linhas.find((y) => y.compra_produto_id === x.compra_produto_id);
+                if (!l) throw new ValidationError('Item não pertence a este pedido');
+                if (!Number.isInteger(x.quantidade) || x.quantidade < 1) throw new ValidationError('Quantidade inválida');
+                if (escolha.has(l.compra_produto_id)) throw new ValidationError('Item repetido no pedido de devolução');
+                if (l.perecivel) throw new ValidationError(`"${l.titulo ?? 'Item'}" é perecível e não tem os 7 dias de arrependimento (CDC art. 49)`);
+                if (l.nao_entregue) throw new ValidationError(`"${l.titulo ?? 'Item'}" não foi entregue — não há o que devolver`);
+                if (x.quantidade > restanteDevolvivel(l)) throw new ValidationError(`"${l.titulo ?? 'Item'}": só ${restanteDevolvivel(l)} unidade(s) ainda podem ser devolvidas`);
+                escolha.set(l.compra_produto_id, x.quantidade);
+            }
+        } else {
+            for (const l of linhas) if (restanteDevolvivel(l) > 0) escolha.set(l.compra_produto_id, restanteDevolvivel(l));
+        }
+        if (escolha.size === 0) throw new ValidationError('Não há itens deste pedido que ainda possam ser devolvidos');
+        const escolhidas = linhas.filter((l) => escolha.has(l.compra_produto_id)).map((l) => ({ ...l, pedida: escolha.get(l.compra_produto_id)! }));
+        const pedidoInteiro = devolucaoCompletaOPedido(linhas.map((l) => ({ ...l, pendente: l.pendente + (escolha.get(l.compra_produto_id) ?? 0) })));
+        // Devolução de parte do pedido: a lista do que volta entra na nota do
+        // evento, para quem vende ler no histórico.
+        const lista = escolhidas.map((l) => `${l.pedida}× ${l.titulo ?? 'item'}`).join(', ');
+        const motivoLimpo = (motivo ?? '').trim().slice(0, 1800) || null;
+        const nota = pedidoInteiro ? motivoLimpo : [`Itens: ${lista}`, motivoLimpo].filter(Boolean).join(' — ');
+        await this.transicionar(compraId, 'devolucao_solicitada', 'solicitar_devolucao', userId, nota, null, null, async (tx) => {
+            await tx.compraDevolucaoItem.createMany({
+                data: escolhidas.map((l) => ({
+                    compra_id: compraId, compra_produto_id: l.compra_produto_id, quantidade: l.pedida,
+                    valor: Math.round(l.preco_unitario * l.pedida * 100) / 100,
+                })),
+            });
+        });
         await this.notifySellers(
             compraId, c.usuario_vendedor_id, userId, 'devolucao_solicitada', 'Devolução solicitada',
-            'O comprador desistiu da compra (CDC art. 49). Combine a devolução pelo chat e aceite para reembolsar.',
+            pedidoInteiro
+                ? 'O comprador desistiu da compra (CDC art. 49). Combine a devolução pelo chat e aceite para reembolsar.'
+                : `O comprador quer devolver parte do pedido (CDC art. 49): ${lista}. Combine a devolução e aceite para reembolsar só esses itens.`,
         );
         return this.getById(compraId, userId);
     }
@@ -3331,9 +3513,9 @@ export class CompraService {
         const nota = [voltaAVenda ? 'Produto em condições de voltar à venda' : 'Produto não volta à venda', obs].filter(Boolean).join(' — ');
         await prisma.$transaction(async (tx) => {
             // Trava a linha do pedido: dois toques juntos não gravam duas vezes.
-            const [linha] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM compra WHERE id = ${compraId}::uuid FOR UPDATE`;
+            const [linha] = await tx.$queryRaw<{ status: string; devolvido_valor: unknown }[]>`SELECT status, devolvido_valor FROM compra WHERE id = ${compraId}::uuid FOR UPDATE`;
             if (!linha) throw new NotFoundError('Pedido');
-            if (!['devolucao_solicitada', 'reembolsado'].includes(linha.status)) {
+            if (!['devolucao_solicitada', 'reembolsado'].includes(linha.status) && !(Number(linha.devolvido_valor ?? 0) > 0)) {
                 throw new ValidationError('Este pedido não está em devolução');
             }
             const eventos = await tx.compraStatusEvento.findMany({

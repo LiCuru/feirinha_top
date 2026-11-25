@@ -23,6 +23,9 @@
 > C1, D5 e F1 ganharam o caminho com o teste fechado ligado; B3 já trazia o
 > roteiro da devolução por item (D99) e B1 a exigência do nome (D96), os
 > dois de 24/11 e ainda não percorridos no celular.
+> No mesmo dia, mais tarde: entraram as **fases** (jornadas gerais, de 0 a
+> 8), que costuram os trechos na ordem da vida real e passam a ser a ordem
+> de trabalho.
 
 ## Como usar
 
@@ -44,7 +47,8 @@
 Das 41 jornadas vivas, 12 estão percorridas e aprovadas (A1, A2, B1, B2,
 C3, C4, C5, C6, D7, D11, F1, F3), 8 estão pela metade e 21 não foram
 começadas. O teste fechado, só de convidados, começa em 11/04/2027
-(D100); a ordem abaixo é a em que as jornadas fazem falta para ele:
+(D100). A ordem de trabalho agora é a das **fases** (seção seguinte); a
+lista abaixo agrupa as mesmas jornadas por assunto:
 
 1. **Pessoa comprando e vendendo (primeira onda).**
    - Aprovadas em 2026-11-24: A1, A2, B1, B2, C3, C4, C5, C6.
@@ -71,6 +75,168 @@ começadas. O teste fechado, só de convidados, começa em 11/04/2027
 
 As marcas "pela metade" de D1, D5, D6, E2 e E3 vêm do diário de bordo, não
 de uma conferência com quem percorreu: confirmar até onde cada uma foi.
+
+## Fases — as jornadas gerais (definidas em 2026-11-25)
+
+As jornadas de A1 a F8 são trechos. Uma **fase** é um caminho inteiro que
+uma pessoa faz de ponta a ponta, costurando vários trechos na ordem em que
+acontecem na vida real. As fases são a ordem de trabalho: cada uma só
+fecha quando todos os trechos dela estão `[x]` e a fase foi percorrida de
+uma vez, no celular, sem pular etapa.
+
+Uma jornada pode aparecer em mais de uma fase. Trecho já aprovado não
+precisa ser refeito com o mesmo cuidado, mas é percorrido de novo dentro
+da fase, porque é na emenda entre dois trechos que as coisas quebram.
+
+| Fase | Jornada geral | Trechos | Estado |
+|---|---|---|---|
+| 0 | Quem usa: entrar e comprar | A1, A2, B1, B2 | `[x]` 2026-11-24 |
+| 1 | Quem vende: de conta sem autorização, no teste fechado, até vender online | F8, C1, F1, A3, D1, D2, D3, D4, F2, D5, C2, D6, C7, A4 | `[ ]` próxima |
+| 2 | Quem compra: comprar e depois se arrepender ou cancelar | B1, B2, B3 (com C3, C4, C5 do outro lado) | `[ ]` |
+| 3 | Registrar uma produção | E1 (com E4 e E5) | `[ ]` |
+| 4 | Administrar as finanças | E2, E3 | `[ ]` |
+| 5 | Adicionar uma despesa | E2 (trecho dos gastos) | `[ ]` |
+| 6 | Adicionar um ganho | E2 (trecho dos ganhos) | `[ ]` |
+| 7 | Fazer os repasses | D7, D8, D9 | `[ ]` |
+| 8 | Receber os repasses | D10 | `[ ]` |
+
+### Fase 0 — Quem usa: entrar e comprar
+**Estado:** `[x]` concluída em 2026-11-24.
+**Roteiro:** chegar por um link e criar a conta (A1) ou entrar com o Google
+(A2) → comprar (B1) → pagar, enviar o comprovante e acompanhar o pedido até
+a entrega (B2).
+**Ficou por conferir depois da aprovação:** o nome completo exigido no modal
+de dados da primeira compra (B1, de 24/11). Entra na Fase 2.
+
+### Fase 1 — Quem vende: do zero, no teste fechado, até vender online
+**Quem:** uma conta nova, sem autorização para vender; a operadora do outro
+lado, como moderação.
+**Preparar:** ligar `MODO_TESTE_FECHADO=true` no `API/.env.docker` e recriar
+o container (`docker compose up -d server`). Duas contas: a nova e a de
+moderação. Uma terceira para ser a pessoa convidada ao grupo.
+**Roteiro:**
+1. **Porta fechada.** Com a conta nova, abrir "Quero vender" e as
+   Configurações do perfil: aparece o aviso de fase de teste, sem
+   formulário (F8).
+2. **Convite.** Na moderação, aba Convites, convidar o e-mail da conta. A
+   conta recarrega e o formulário aparece (F8).
+3. **Pedir autorização para vender.** Preencher o que falta, enviar o
+   documento e pedir (C1). Do outro lado, a moderação aprova; vale também
+   pedir um documento que faltou e responder (F1).
+4. **Arrumar o perfil.** Nome, @, foto, contatos e endereço (A3).
+5. **Criar o grupo.** Nome, @, foto, contatos, endereço, cadastro fiscal,
+   chave Pix, dia do repasse, área de entrega (D1). Criar grupo continua
+   aberto mesmo sem convite.
+6. **Convidar pessoas.** Chamar membros por @ ou e-mail, escolher as
+   permissões, e cadastrar as pessoas sem conta (D2). Conferir o quadro de
+   permissões e o "Pedir acesso" de quem não tem (D3).
+7. **Identidade para agir pelo grupo.** Enviar o documento e esperar a
+   aprovação (D4); a moderação aprova (F2).
+8. **O grupo vira vendedor.** Nas Configurações do grupo aparece o aviso de
+   fase de teste; a moderação convida o grupo pelo endereço dele (F8); a
+   gestora pede a autorização de venda e a moderação aprova (D5).
+9. **Cadastrar produtos.** Um anúncio em nome próprio (C2) e um pelo grupo,
+   com a aprovação do anúncio (D6). O primeiro anúncio começa o mês de
+   teste da mensalidade: conferir a caixa da Mensalidade (C7, só o começo;
+   o pagamento em si fica com F4).
+10. **Compartilhar para vender online.** Compartilhar o perfil da pessoa
+    (A4) e a página do grupo (`/g/:slug`, fim da D1), abrir o link no
+    WhatsApp, ver a prévia e abrir deslogada.
+**Fecha quando:** uma pessoa de fora consegue abrir o link compartilhado e
+ver os produtos à venda, e nenhum passo precisou de ajuda fora da tela.
+
+### Fase 2 — Quem compra: comprar e depois se arrepender ou cancelar
+**Quem:** compradora, com quem vende do outro lado (pessoa e grupo da
+Fase 1).
+**Roteiro:**
+1. **Comprar de novo.** Com conta sem nome cadastrado, conferir que o modal
+   pede o nome completo antes de pagar (B1).
+2. **Cancelar antes de pagar.** Fazer um pedido e cancelar sem enviar
+   comprovante (B2).
+3. **Desistir antes da entrega.** Pedido pago, "Desistir da compra": é do
+   pedido inteiro; quem vende devolve o dinheiro com comprovante (B3, com
+   C3 do outro lado).
+4. **Devolver depois da entrega, por item.** Pedido com vários itens,
+   entregue (C4, C5): "Quero devolver" → marcar itens e quantidades → quem
+   vende aceita com o comprovante. Os três casos da B3: 1 unidade de um
+   item com 3; um item inteiro de um pedido com dois; tudo.
+5. **Fechar o reembolso.** Confirmar o recebimento, ou "Não recebi"; quem
+   vende registra o produto de volta, com foto (B3).
+6. **Repetir numa venda de grupo**, para ver o repasse da produtora do item
+   devolvido diminuir (B3, e prepara a Fase 7).
+**Fecha quando:** os dois lados entendem, só pela tela, quanto volta, para
+quem, e o que aconteceu com o frete.
+
+### Fase 3 — Registrar uma produção
+**Quem:** produtora, na lente pessoal e na do grupo.
+**Roteiro:** cadastrar uma planta cultivada e um produto artesanal →
+registrar plantio, colheita e fabricação, com data, quantidade e fotos
+(E1) → ligar a produção a um anúncio da Fase 1 e ver a proveniência no
+anúncio (E1 com C2) → olhar o risco ZARC da planta (E5) → compartilhar uma
+planta com o grupo e devolver (E4).
+**Fecha quando:** a produção registrada aparece no anúncio certo e nada da
+lente pessoal vaza para a do grupo.
+
+### Fase 4 — Administrar as finanças
+**Quem:** produtora (as próprias) e quem cuida do financeiro do grupo.
+**Roteiro:** abrir "Minhas finanças" depois das vendas das fases 1 e 2 →
+ver um card por produto com vendas, gastos e saldo → resumo por período e
+por espécie → horas e valor-hora → frete dos Correios como card próprio
+(E2) → trocar para a lente do grupo, "Nossas finanças": ledger coletivo,
+"De quem é" em cada anúncio, prestação de contas só com dinheiro; repetir
+com quem só visualiza (E3).
+**Fecha quando:** os números batem com os pedidos das fases 1 e 2,
+incluindo a devolução parcial, e as duas lentes nunca se misturam.
+As fases 5 e 6 são dois trechos desta, percorridos com mais cuidado.
+
+### Fase 5 — Adicionar uma despesa
+**Quem:** produtora; depois, quem gerencia o financeiro do grupo.
+**Roteiro:** em "Minhas finanças", "+ gasto" no card de um produto → gasto
+preso a uma atividade ou planta → lançamento manual (espécie, produto,
+atividade avulsa) → editar e apagar → ver o saldo do card e o resumo do
+período mudarem (E2). Repetir em "Nossas finanças" (E3).
+**Conferir:** todo campo digitado tem botão "Salvar"; o gasto aparece no
+card certo e no período certo; quem só visualiza não edita.
+**Estado do trecho:** os gastos pessoais foram percorridos em 2026-10-29;
+falta refazer junto com a fase e no grupo.
+
+### Fase 6 — Adicionar um ganho
+**Quem:** produtora; depois, quem gerencia o financeiro do grupo.
+**Roteiro:** "+ ganho" no card de um produto (uma venda feita fora da
+plataforma, por exemplo) → editar e apagar → ver ganho, gasto e saldo do
+card e do resumo mudarem (E2). Conferir que as vendas feitas pela
+plataforma entram sozinhas, sem lançar à mão, e que o quinhão recebido do
+grupo não aparece como ganho pessoal (D7). Repetir em "Nossas finanças"
+(E3).
+**Conferir:** ganho manual e venda da plataforma não se somam em dobro; a
+devolução parcial da Fase 2 diminui o ganho do produto.
+
+### Fase 7 — Fazer os repasses
+**Quem:** quem tem `financeiro / gerenciar` no grupo.
+**Roteiro:** depois das vendas de grupo das fases 1 e 2, conferir em
+Nossas Vendas quanto cabe a cada pessoa (D7) → `/repasses` → pendências
+por pessoa → fechar o lote → QR Pix da pessoa → pagar e anexar o
+comprovante: o lote já conta como pago (D8) → forçar um vencimento no
+banco e viver a escada de avisos, a suspensão aos 15 dias e o desbloqueio
+ao pagar (D9).
+**Conferir:** o item devolvido na Fase 2 não entra no repasse; o repasse só
+libera depois dos 7 dias do arrependimento.
+
+### Fase 8 — Receber os repasses
+**Quem:** produtora com conta, do outro lado da Fase 7.
+**Roteiro:** aviso do repasse → Meus repasses → lote → ver o comprovante →
+conferir no extrato → "Não recebi / comprovante inválido" num dos lotes
+(volta a dever) → deixar outro lote encerrar no prazo de 15 dias (D10).
+**Fecha quando:** a produtora sabe, só pela tela, quanto recebeu, de quais
+vendas, e até quando pode reclamar.
+
+### Jornadas fora das fases
+Continuam valendo, sem fase por enquanto: A5 e A6 (apagar a conta e
+voltar), C6 e D11 (já aprovadas), D12 (migrar de pessoa para grupo), F3
+(outras moderações), F4 (conferir a mensalidade, junto com o resto da C7),
+F5 (publicar termos e viver o reaceite), F6 (segurança e espécies) e F7
+(avisos). Das necessárias para o teste de 11/04/2027, ficam de fora das
+fases: F4, F5 e F7.
 
 ## Resumo
 

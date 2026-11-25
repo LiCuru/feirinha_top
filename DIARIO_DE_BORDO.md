@@ -75,6 +75,16 @@ Placar: 12 de 41 aprovadas, 8 pela metade, 21 não começadas. A lista do
 que falta passou a apontar os trechos novos ainda sem conferir no celular
 (nome na compra em B1, "Pedir documento" em F1, devolução por item em B3).
 
+**Fases (noite).** A operadora definiu as jornadas gerais que vai
+percorrer, e elas viraram a ordem de trabalho em
+`docs/JORNADAS_A_PERCORRER.md`: nove fases, de 0 a 8, cada uma com
+roteiro que cita os trechos já traçados. A Fase 0 (entrar e comprar) está
+concluída. A próxima é a Fase 1: quem vende, de conta sem autorização no
+teste fechado até compartilhar o perfil para vender online, passando por
+convite, autorização, grupo, pessoas e produtos. Depois: comprar e se
+arrepender ou cancelar; registrar produção; administrar finanças;
+despesa; ganho; fazer repasses; receber repasses.
+
 Continua em aberto, das entradas anteriores:
 
 - Conferir no celular o que as entradas de 23 e 24/11 marcam com "falta
